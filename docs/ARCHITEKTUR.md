@@ -57,7 +57,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 |---|---|
 | Kurseinstellungen | **Je Kurs** (Gymnasium und Grundschule): Stundenplan (wann der Kurs stattfindet) und Schülerzahl. Neue Einheiten übernehmen den Stundenplan (in der Einheit änderbar); Claude kennt die Schülerzahl (z. B. als Zahl der Ausdrucke) |
 | Menü | „**Gymnasium** · **Grundschule** · Planungsgrundlagen · Einstellungen · Abmelden“ („Unterricht“ heißt seitdem „Gymnasium“) |
-| Wochenkalender | zeigt **immer beide Schulformen** – auf der Startseite „Gymnasium“ und im Bereich „Grundschule“; Grundschul-Termine gekennzeichnet, Klick öffnet den Kurs |
+| Wochenkalender | zeigt **immer beide Schulformen** – seit Nachtrag 58 auf der eigenen Startseite (4zzc); Grundschul-Termine gekennzeichnet, Klick öffnet den Kurs |
 | Grundschulkurse | Jahrgang 1–4, eine bis drei Klassen (a–c), Fach Religion oder ein frei benanntes Fach mit optionaler Beschreibung; Knopf **„Neuen Kurs anlegen“** gleich oben im Bereich; bei einem anderen Fach optional ein Curriculum als PDF |
 | Planungsgrundlagen | **überall anklickbar** in einem neuen Tab: neu hochgeladene als Original-PDF (in R2), ältere als lesbarer Text, bis die PDF nachgereicht wird; Ev. Religion auch Jahrgänge 1–4 (Schulcurriculum der Grundschule) |
 | Grundschul-Sitzung | **kein Schulportal-Eintrag**, keine Präsentation: ganz oben der **Verlaufsplan** (Button „Bearbeiten“, Zwischenstopp) mit den PDF-Namen **gelb markiert** (dunkle Schrift auf gelbem Grund, als Link unterstrichen), Materialkasten, ganz unten Elternlink, „Elternansicht ausprobieren“ und „Hinweis der Lehrkraft“ |
@@ -1039,8 +1039,8 @@ Lehrkraft zieht die Datei einmal auf das Ablagefeld (keine automatische Übergab
   Voraus); fehlt dem Token das Recht, nur eine Warnung.
 * **CSP:** `media-src 'self'` in `public/_headers` und in `securityHeaders` (`worker/index.js`), auf GitHub Pages `media-src 'self' <Worker>` im `<meta>`
   (`scripts/build.mjs`). Das `<audio>` lädt ohne `crossorigin` (kein CORS nötig).
-* **Oberfläche** (`public/podcast.js`, `podcastCard()`): direkt unter dem Wochenkalender auf der Startseite „Gymnasium“ (`teacher.js`) und der Übersicht
-  „Grundschule“ (`grundschule.js`). Ohne Podcast ab heute der Knopf „Podcast für den kommenden Unterricht entwickeln“ (Kopfhörer, `icon("headphones")`);
+* **Oberfläche** (`public/podcast.js`, `podcastCard()`): direkt unter dem Wochenkalender auf der Startseite (`teacher.js`, `startPage`; bis Nachtrag 58 auch auf der
+  Übersicht „Grundschule“). Ohne Podcast ab heute der Knopf „Podcast für den kommenden Unterricht entwickeln“ (Kopfhörer, `icon("headphones")`);
   Klick → Plan → Dialog „Für welchen Unterricht ist der Podcast gedacht?“ („Heute, Montag, 16.11.“ / „Nächster Schultag, …“) bzw. gleich der nächste
   Schultag bzw. „In den nächsten Wochen ist kein Unterricht geplant …“ → Karte (gleiche Stelle): Sitzungen in Unterrichtsreihenfolge (Kopfzeile als Link
   zur Sitzung, Abzeichen „Zusammenfassung“ / „Ersatz aus der Planung“ / „noch nicht geplant“ / „Vertretung – nicht im Podcast“, Hinweise „frühere
@@ -3239,8 +3239,8 @@ unverändert für den nächsten Arbeitstag.
   Tagen, ein Batch mit den Sitzungen und Dateien des Tages), ohne Tag 6. Die Termine der Einheiten rechnen mit den unterrichtsfreien Tagen
   ihrer Schule (4r) – ist der nominelle nächste Arbeitstag für beide Schulen frei, gilt der nächste Tag mit Unterricht (auch für den Podcast). Die Sitzungen eines Tages findet der Index `lessons_day` (`lessons(lesson_date)`,
   in `INDEXES` von `worker/db.js`) – sonst durchsuchte jeder Aufruf einer Startseite mehrmals alle Sitzungen.
-* **Oberfläche** (`public/printnext.js`, `printNextCard()`): auf der Startseite „Gymnasium“ (`teacher.js`) und der Übersicht
-  „Grundschule“ (`grundschule.js`) direkt unter dem Kopfband und vor dem Wochenkalender, lädt eigenständig (ein Fehler dort verhindert
+* **Oberfläche** (`public/printnext.js`, `printNextCard()`): auf der Startseite (`teacher.js`, `startPage`; bis Nachtrag 58 auch auf der Fächerseite
+  „Gymnasium“ und der Übersicht „Grundschule“) direkt unter dem Kopfband und vor dem Wochenkalender, lädt eigenständig (ein Fehler dort verhindert
   die Seite nicht; „Erneut versuchen“). Zeile zum Tag („für morgen, Mittwoch, 19.11.2026“ bzw. „Am Montag, 16.11.2026, ist laut
   Stundenplan kein Unterricht – deshalb …“; mit unterrichtsfreien Tagen der Einstellungen „… ist unterrichtsfrei (Herbstferien, beide
   Schulen) – deshalb …“, liegen sie nur in einem Teil des Zeitraums „… ist laut Stundenplan kein Unterricht (darin unterrichtsfrei: …)“), je Sitzung eine Gruppe (Überschrift = Link zur Sitzung; „In der Sitzung bearbeiten“ führt
@@ -3813,7 +3813,7 @@ Sitzung verknüpft); keine Präsentation. Jg. 5/6 ohne Feibeitsblatt-Punkte; in 
 bei „Eintrag kopieren“ (Sitzungsseite und Fenster aus 4zy). Ändert sich der Eintrag, geht das Fenster wieder auf – nie von selbst zu, während die Lehrkraft
 arbeitet.
 
-**Startseite** (`public/hometop.js`, beide Startseiten): `printNextCards(load, {onData})` und `podcastCard(load, {onMode})` melden ihren Stand;
+**Startseite** (`public/hometop.js`; seit Nachtrag 58 nur noch auf der eigenen Startseite, 4zzc): `printNextCards(load, {onData})` und `podcastCard(load, {onMode})` melden ihren Stand;
 `GET /api/teacher/print-next` liefert dazu `firstStart` (Beginn der ersten Stunde des Tages, in der die Lehrkraft unterrichtet – auch wenn sie schon vorbei ist;
 ohne Selbstlern-Phase und aktive Vertretung) und kennzeichnet aktive Vertretungen (`substitute`). `homeState(d, now)` bestimmt Fenster, laufende Sitzungen
 und die nächste Grenze; die Reihenfolge wird zu jeder Grenze, beim Zurückkehren in den Tab und nach jedem Neuladen neu gesetzt (ohne den Fokus zu verlieren).
@@ -3821,3 +3821,64 @@ und die nächste Grenze; die Reihenfolge wird zu jeder Grenze, beim Zurückkehre
 **Grenzen.** Die neue Anordnung gilt für die Sitzungsseite am Gymnasium; die Grundschule behält ihre Seite. Im E2E-Test sind die aufklappbaren Bereiche über
 eine Testhilfe aufgeklappt (`test/e2e/student.mjs`, `OPEN_FOLDS`); das echte Zuklappen prüft ein eigener Schritt ohne sie. Tests: `todo`, `sessionhead`,
 `hometop`, `printnext` (Unit), E2E-Schritt „Nachträge 50, 51, 53“.
+
+## 4zza. Wortwolke und Textbündel in der Live-Präsentation (Nachtrag 54)
+
+Wunsch der Lehrkraft (29.11.2026): Folien lösen eine Funktion von Unterricks aus – **Wortwolke** (die Schüler:innen schicken einzeln Begriffe zur
+Fragestellung der Folie; häufiger genannte größer, gleich häufige gleich groß; Höchstzahl je Schüler:in fragt Claude beim Planen) und **Textbündel** (kurze
+Texte bis 300 Zeichen). Die Lehrkraft zeigt bzw. versteckt die Einträge am Beamer mit Knöpfen und sperrt die Eingabe; mit der nächsten Folie endet die
+Sammlung; danach steht sie ganz unten in der Schüleransicht der Sitzung (Textbündel aufklappbar). Rückfragen: **einzeln ausblenden** (ausgeblendete nie am
+Beamer und nie bei den Schüler:innen), **zurückblättern = bleibt beendet** („Wieder öffnen“), **Höchstzahl auch beim Textbündel** (Vorgabe 1; Wortwolke 3),
+Reihenfolge unten: Fachbegriffe → Abstimmungsergebnis → Wortwolke → Textbündel → „Bisherige Unterrichtssitzungen …“ (bleibt zuletzt).
+
+**Vorbild ist die Umfrage (4zs)** – gleiche Bauweise in allen Schichten:
+* **Kern** `public/collects.js` (reine Funktionen, Unit-Test `collects.test.mjs`): unsichtbare Zeile `Unterricks-Wortwolke: Frage | 3` bzw.
+  `Unterricks-Textbündel: Frage | 1` in der PDF (`collectMarkLine`, `parseCollectMark`), `COLLECT_LIMITS` (u. a. 20 Folien, Frage 240, Höchstzahl 1–10,
+  Begriff 40, Text 300 Zeichen, 800 Begriffe bzw. 400 Texte je Sammlung, 150 Begriffe bzw. 200 Texte am Beamer), `termKey` (gleiche Begriffe ohne
+  Groß-/Kleinschreibung und Satzzeichen am Rand), `collectAdd`/`collectEnd`/`collectReopen`/`collectLock`/`collectHide`, `collectMessage` je Rolle
+  (Schüler:innen nie Einträge, Beamer nur sichtbare und nur, solange gezeigt), `cloudSizes` (Größe nach Rang der Häufigkeit – gleiche Zahl, gleiche Größe),
+  `collectResultsPut/Drop/ForStudents`. Steht auf einer Folie auch eine Umfrage, gilt die Umfrage (`withoutPollSlides`).
+* **Daten:** `files.collect_slides` = `{v:1, pdf, hand}` (aus der PDF bzw. von Hand), `lessons.collects` = `{v:1, list:[…]}` (Ergebnisse beendeter Sammlungen,
+  nur sichtbare Einträge für die Schüler:innen). Präsentation ersetzt/gelöscht → ihre Ergebnisse entfallen.
+* **Durable Object** (`worker/live.js`, `worker/livestate.js`): `liveCollect(st)`, `collectShown` endet mit jedem Folienwechsel; Speicher „collects“,
+  „cv:<k>“ (Zahl der Einträge je Gerät unter einem HMAC-Prüfwert, sortiert gespeichert – nie, welches Gerät welchen Begriff schickte), „collectr“ (gelöscht);
+  Ende bei Folienwechsel, `stop`, `/reset` und per Wecker 15 Minuten (`COLLECT_IDLE_MS`) nach der letzten Lehrkraft-Verbindung; der Wecker ist einer für
+  Umfragen und Sammlungen. Angenommen wird nur, solange genau diese Folie live ist und eine Lehrkraft verbunden ist (bzw. höchstens 90 s weg). `collectAt`
+  lässt die Seiten der Schüler:innen nachladen (wie `pollAt`). Eine Sammlung ohne einen einzigen Eintrag hinterlässt kein Ergebnis und beginnt beim nächsten
+  Zeigen von vorn.
+* **Routen:** `POST /api/student/lessons/:id/collect {k, text}`; Lehrkraft `GET …/lessons/:id/collects`, `POST …/collects/hide`, `POST …/collects/reset`,
+  `PUT /api/teacher/files/:id/collects {hand}`, `/ready` nimmt `collects`/`collectsHand`; `GET /api/student/lessons/:id` liefert `collects`.
+* **Oberfläche:** `public/collectview.js` (Wolke, Texte, Eingabe der Schüler:innen, Ergebnisse unten, Beamer), Präsentationsansicht (`presenter.js`: Knöpfe
+  zeigen/verstecken, sperren, „Wieder öffnen“, je Eintrag „Ausblenden“; bei einem gespiegelten Bildschirm Einträge nur nach bewusstem Aufklappen), Beamerfenster
+  und Beamergerät (`beamer.js`), Sitzungsseite (`collectpanel.js`, „Wortwolken- und Textbündelfolien“: Folien prüfen oder festlegen, Einträge nach der Stunde
+  aus-/einblenden, Ergebnis löschen), Sitzungsdatei und Sicherung tragen die Festlegungen mit.
+* **Claude:** Präsentations-Prompt und Planungsregel (`collectPromptSection`, `collectPlanningRule`: nach der Höchstzahl fragen, nie erfinden),
+  `get_lesson` mit den Folien und den Ergebnissen. Nicht in Jg. 5/6, nicht in der Grundschule, nicht in einer Selbstlern-Phase.
+
+Tests: `collects`, `collectui`, `collectpanel` (Unit), E2E-Schritt „Wortwolke und Textbündel“ (`test/e2e/collects.mjs`).
+
+## 4zzb. Lerngruppe mit mehreren Einheiten, Freigabe-Link mit Auswahl, Ansicht für Kolleg:innen (Nachtrag 57)
+
+Wunsch der Lehrkraft (29.11.2026): Den Freigabe-Link (4zx) auch auf der Seite einer Lerngruppe erstellen können; mehrere Einheiten einer Lerngruppe
+aufklappbar, die aktuelle aufgeklappt, vergangene zugeklappt. Rückfragen: **der Dialog fragt, welche Einheit geteilt wird**; aktuell = **heute laufend, sonst
+die nächste**; **auch in der Grundschule**.
+
+* `public/unitgroup.js` (Unit-Test `unitgroup.test.mjs`): `unitRange` (erste bis letzte Sitzung mit Termin, sonst Rahmendaten), `currentUnitId` (heute im
+  Zeitraum – bei Überschneidung die zuletzt begonnene –, sonst die als Nächstes beginnende, sonst die zuerst angelegte ohne Termin; alles vorbei → keine),
+  `unitCard` (mehrere Einheiten: `details.card.fold.unit-card` mit „aktuell“ im summary, ohne Link im summary – „Einheit öffnen“ darunter; eine Einheit: feste
+  Karte wie bisher), `groupLinkButton` → `colleagueLinkButton({scope:"unit", id, choices})`.
+* `public/colleaguelink.js`: mit `choices` zeigt der Dialog `fieldset.kl-pick` „Welche Unterrichtseinheit möchten Sie teilen?“ (Optionsfelder, vorausgewählt
+  die aktuelle) und lädt beim Wechsel die Links der gewählten Einheit; ein neuer Link gilt fest für sie.
+* Verwendet in `teacher.js` (`lessonsPage`) und `grundschule.js` (`gsCoursePage`).
+* **Ansicht für Kolleg:innen** (`public/colleague.js`, Wunsch vom selben Tag): bei einer Einheit zuerst „Sitzungen (n)“ mit den aufklappbaren Sitzungen,
+  darunter die Angaben zur Einheit.
+* Nebenbei: „Bisherige Unterrichtssitzungen zu diesem Thema“ bei den Schüler:innen (`worker/student.js`) zählt nur Sitzungen, die laut Termin begonnen haben –
+  der Testschalter `DEV_IGNORE_START_GATE` öffnet nur den Zugang, nicht die Liste.
+
+## 4zzc. Eigene Startseite der Lehrkraft (Nachtrag 58)
+
+Wunsch der Lehrkraft (29.11.2026): Menüpunkt „Startseite“. Rückfrage: **eigene Startseite**. `#/lk` = `startPage()` in `public/teacher.js`: „Sie sind gerade im
+Unterricht“, Druckaufträge, Gegenstände, Wochenkalender und Podcast beider Schulformen (`hometop.js`, `printnext.js`, `podcast.js` – vorher auf der Fächerseite
+„Gymnasium“ und der Übersicht „Grundschule“), darunter die Kacheln „Gymnasium“ (mit den Fächern) und „Grundschule“ (Kurse der Jahrgänge 1–4). Die Fächerseite
+liegt jetzt unter `#/lk/gymnasium` (`GYM_HOME`, Brotkrumen und Rücklinks zeigen dorthin), die Übersicht „Grundschule“ zeigt nur noch Kurse und „Zuletzt
+bearbeitet“. Nach der Anmeldung landet die Lehrkraft auf der Startseite. Menü: Startseite · Gymnasium · Grundschule · Planungsgrundlagen · Einstellungen.

@@ -885,6 +885,15 @@ Dialog: Name (ein Feld mit Hinweis), Hauptknopf „Link erstellen und kopieren�
 ### Schüler:innen: Code-Eingabe, Hinweis „noch nicht begonnen“, bisherige Sitzungen (Nachtrag 50)
 Startseite: dieselbe Folienbühne, die Karte heißt „Sitzung öffnen“ (Feld für den Code, Hinweis darunter, Hauptknopf); die Schritte lauten „Sitzungscode eingeben“ und „Fach und Klasse wählen (nur beim ersten Mal)“. Die Auswahl erscheint darunter als Karte „Wähle dein Fach und deine Klasse“ (Fokus auf die Überschrift). „Noch nicht begonnen“ (`.pending-box`): ruhige Karte mit grauer Kante links, Überschrift, Satz, Beginn fett, „Erneut prüfen“. Ganz unten in der Sitzung `details.card.unitsess`: Kopf „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ mit der Zahl klein, darin eine Liste – Fragestellung groß (700), Datum und Länge klein (`--muted`), die geöffnete Sitzung auf Fachtönung mit „Diese Sitzung“ statt eines Links.
 
+### Wortwolke und Textbündel (`.cloud`, `.collectbox`, `.collectresbox`, `.collectpane`, `.bm-collect`, `public/collectview.js`, Nachtrag 54)
+Wortwolke: Begriffe zentriert in einer umbrechenden Reihe, fett (800), die Schriftgröße nach Rang der Häufigkeit (`--s`; gleich häufig = gleich groß), die Farben reihum aus Blau, Violett, Kupfer, Grün und Marke (`--cw0…4`); lange Begriffe brechen um, nie seitliches Schieben. Textbündel: Karten mit Fachkante links. Schüler:innen: Karte `.collectbox` auf Fachtönung mit der Fragestellung groß (800), Eingabefeld (≥ 48px) und Knopf in einer Zeile, darunter „Deine Einträge“ als Pillen bzw. Karten und der Zustand fett (offen, gesperrt, beendet). Ganz unten `.collectresbox`: je Wortwolke Frage und Wolke, je Textbündel ein aufklappbarer Kopf (≥ 48px, Winkel wie `.nfdetails`). Präsentationsansicht: dunkle Fläche `.collectpane` über der Folie mit Knöpfen (≥ 44px; gezeigt bzw. gesperrt als Klasse `on` in kräftigerem Blau); Beamer `.bm-collect` hell auf dunkel.
+
+### Lerngruppe mit mehreren Einheiten (`details.card.fold.unit-card`, `.kl-pick`, `public/unitgroup.js`, Nachtrag 57)
+Jede Einheit als aufklappbare Karte wie die Bereiche der Sitzungsseite; im Kopf der Titel (ohne Link) und das Schild „aktuell“, darunter klein der Zeitraum; im geöffneten Teil die Sitzungen und unten klein „Einheit öffnen“. Eine einzige Einheit bleibt eine feste Karte mit dem Titel als Link. Im Freigabe-Dialog steht über dem Namensfeld ein `fieldset.kl-pick` mit Optionsfeldern als ganze Zeilen (`label.checkrow`, ≥ 44px).
+
+### Startseite und Bereiche (`.home-tiles`, Nachtrag 58)
+Die Startseite trägt oben die Bausteine aus „Startseite der Lehrkraft“ (siehe oben), darunter zwei Kacheln wie die Fachkacheln (`.tile`): „Gymnasium“ (Unterzeile: die Fächer) und „Grundschule“ (Fachfarbe der Grundschule, „Kurse der Jahrgänge 1–4“).
+
 ### Vergangene Sitzungen (`.item.past`, `.wk-ev.past`, Nachtrag 49)
 Grau statt Fachfarbe (Fläche `--surface-2`, Schrift `--muted`, Fachstreifen grau), weiterhin Links mit Fokusring; im Kalender graue Blöcke.
 

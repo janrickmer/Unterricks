@@ -250,8 +250,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Benutzerkonto speichern“). Danach verbindet sich Unterricks auf jedem Gerät, auf dem Sie sich mit Ihrem Passwort anmelden,
   automatisch; Geräte, die schon vorher angemeldet waren, entsperren sie einmal mit dem Unterricks-Passwort. Der Server sieht dabei
   weder Passwort noch Schlüssel.
-* **Druckaufträge für den nächsten Arbeitstag:** Ganz oben auf beiden Startseiten (Startseite „Gymnasium“ und Übersicht
-  „Grundschule“) steht ein oranges Feld mit Drucker-Symbol. Es zeigt die Druckaufträge **beider Schulformen** für den nächsten Tag mit
+* **Druckaufträge für den nächsten Arbeitstag:** Ganz oben auf der Startseite (Menüpunkt „Startseite“, Nachtrag 58) steht ein
+  oranges Feld mit Drucker-Symbol. Es zeigt die Druckaufträge **beider Schulformen** für den nächsten Tag mit
   Unterricht: Montag bis Donnerstag den folgenden Tag, Freitag bis Sonntag den Montag; ist dort laut Stundenplan kein Unterricht (Ferien,
   Feiertag oder ein ausgefallener Termin – maßgeblich sind die Stundenpläne der Einheiten mit den unterrichtsfreien Tagen aus den
   Einstellungen und die Termine der Sitzungen, Ausfall-Einträge der Grundschule zählen nicht), nennt das Feld den freien Tag und zeigt den
@@ -301,7 +301,7 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Unterrichtseinheiten (Wochentag, Uhrzeit, Dauer, Zeitraum, Ferien/Ausfälle). Mit ‹ › blättern Sie, „Heute“ führt zurück; am
   Wochenende zeigt er die kommende Woche. Unterricht ohne eingetragene Uhrzeit steht in der Zeile „ohne Uhrzeit“. Ein Klick auf einen
   Eintrag öffnet die Klasse bzw. den Kurs. Auf dem Handy und dem iPad hochkant erscheint die Woche als Liste je Tag. Der Kalender zeigt
-  immer beide Schulformen – auf der Startseite „Gymnasium“ ebenso wie im Bereich „Grundschule“; Termine der Grundschule sind mit
+  immer beide Schulformen – auf der Startseite (Nachtrag 58); Termine der Grundschule sind mit
   „Grundschule“ gekennzeichnet und öffnen den Grundschulkurs. **Unterrichtsfreie Tage** (Einstellungen) stehen als schraffiertes Band
   oben am Tag, z. B. „Herbstferien – unterrichtsfrei (Gymnasium)“; der Unterricht der anderen Schule erscheint an dem Tag weiter, ist der
   Tag für beide Schulen frei, ist der ganze Tag schraffiert. Eine Sitzung, die trotzdem an einem solchen Tag liegt (nach „Nur speichern“),
@@ -328,8 +328,7 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   nur dieser Klasse (z. B. eine Exkursion). Claude sieht die Tage in `get_unit` (Abschnitt „Unterrichtsfreie Tage (…)“, im Zeitraum und bis acht
   Wochen danach) und in den Prompts („Unterrichtsfreie Tage: …“); Stunden, die nach „Nur speichern“ an einem solchen Tag liegen, nennen
   `get_unit`, `get_lesson` und der Prompt „Einheit mit Claude überarbeiten“ ausdrücklich – Claude fragt dann, ob sie verschoben werden sollen.
-* **Podcast für den kommenden Unterricht:** Direkt unter dem Wochenkalender (Startseite „Gymnasium“ und Übersicht „Grundschule“ –
-  derselbe Podcast) steht der Knopf mit Kopfhörer-Symbol **„Podcast für den kommenden Unterricht entwickeln“**. Ein Podcast erklärt den
+* **Podcast für den kommenden Unterricht:** Direkt unter dem Wochenkalender auf der Startseite steht der Knopf mit Kopfhörer-Symbol **„Podcast für den kommenden Unterricht entwickeln“**. Ein Podcast erklärt den
   Ablauf **aller Stunden eines Tages** beider Schulformen in der Reihenfolge, in der Sie unterrichten. Ablauf:
   1. Klick auf den Knopf: Steht heute noch Unterricht bevor (eine Sitzung, deren Beginn später ist als jetzt; eine Sitzung ohne
      eingetragenen Beginn zählt bis 18 Uhr), fragt Unterricks „Für welchen Unterricht ist der Podcast gedacht?“ – „Heute, …“ oder
@@ -716,14 +715,40 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 * **Startseite (53):** „Druckaufträge für den nächsten Arbeitstag“ ist zugeklappt („Aufklappen (n Dateien)“), an seinem Platz und in
   seiner Farbe. In den 90 Minuten vor der ersten Stunde eines Tages (in der Sie selbst unterrichten) ordnet sich die Startseite um:
   oben der Podcast (nur wenn einer hochgeladen ist), darunter die Gegenstände, die zugeklappte Druckliste, dann Kalender und Rest. Läuft
-  laut Termin gerade eine Ihrer Sitzungen, steht ganz oben „Sie sind gerade im Unterricht“ mit „Diese Sitzung öffnen“. Beides gilt auch auf
-  der Übersicht „Grundschule“.
+  laut Termin gerade eine Ihrer Sitzungen, steht ganz oben „Sie sind gerade im Unterricht“ mit „Diese Sitzung öffnen“. Seit Nachtrag 58
+  steht all das auf der eigenen Startseite (Menüpunkt „Startseite“).
+
+## Nachträge vom 29.11.2026 (54–58)
+
+* **Wortwolke und Textbündel in der Live-Präsentation (54):** Eine Folie kann eine Wortwolke oder ein Textbündel auslösen (nur in Klassen
+  mit iPads, also nicht in Jg. 5/6, nicht in der Grundschule und nicht in einer Selbstlern-Phase). Die Schüler:innen sehen die Fragestellung
+  der Folie in ihrer Sitzung und schicken einzeln Begriffe (Wortwolke) bzw. kurze Texte bis 300 Zeichen (Textbündel) – höchstens so viele,
+  wie Sie festgelegt haben (Claude fragt beim Planen danach; Vorgabe Wortwolke 3, Textbündel 1; änderbar auf der Sitzungsseite unter
+  „Wortwolken- und Textbündelfolien“). Live sehen die Schüler:innen nur ihre eigenen Einträge. Gleiche Begriffe zählen zusammen: häufiger genannte
+  stehen größer, gleich häufige gleich groß. In der Präsentationsansicht entscheiden Sie mit Knöpfen, ab wann die Einträge über der Folie am
+  Beamer stehen und ab wann nicht mehr, sperren die Eingabe und blenden einzelne Einträge aus (ausgeblendete erscheinen weder am Beamer noch
+  bei den Schüler:innen; wieder einblenden geht jederzeit, auch nach der Stunde auf der Sitzungsseite). Mit der nächsten Folie endet die
+  Sammlung; blättern Sie zurück, bleibt sie beendet, bis Sie „Wieder öffnen“ wählen. Danach stehen die sichtbaren Einträge ganz unten in der
+  Sitzung der Schüler:innen (Reihenfolge: Fachbegriffe → Abstimmungsergebnis → Wortwolke → Textbündel (aufklappbar) → „Bisherige
+  Unterrichtssitzungen zu diesem Thema auf Unterricks“). Steht auf einer Folie auch eine Umfrage, gilt die Umfrage. Eine Sammlung ohne einen
+  einzigen Eintrag hinterlässt kein Ergebnis und beginnt beim nächsten Zeigen von vorn. Der Server speichert nicht, wer welchen Eintrag
+  geschickt hat. Claude kennzeichnet diese Folien laut Präsentations-Prompt mit einer unsichtbaren Zeile in der PDF
+  („Unterricks-Wortwolke: Frage | 3“ bzw. „Unterricks-Textbündel: Frage | 1“).
+* **Lerngruppe mit mehreren Einheiten (57):** Hat eine Klasse (Gymnasium) bzw. ein Kurs (Grundschule) mehr als eine Unterrichtseinheit,
+  steht jede aufklappbar da: die aktuelle aufgeklappt und mit „aktuell“ gekennzeichnet, alle anderen zugeklappt. Aktuell ist die Einheit,
+  in deren Zeitraum heute liegt (überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als
+  Nächstes beginnende. Eine einzige Einheit bleibt eine feste Karte. Auf der Seite der Lerngruppe gibt es „Per Link mit Kolleg:in teilen“:
+  Der Dialog fragt zuerst, welche der Einheiten geteilt wird (vorausgewählt die aktuelle); der Link gehört dann fest zu dieser Einheit.
+* **Ansicht für Kolleg:innen:** Bei einer geteilten Einheit stehen die aufklappbaren Sitzungen oben, die Angaben zur Einheit
+  (Leupold-Schema, Ablauf) darunter.
+* **Startseite (58):** Menüpunkt **„Startseite“** ganz vorn; nach der Anmeldung landen Sie dort. Sie zeigt für beide Schulformen „Sie sind
+  gerade im Unterricht“, die Druckaufträge, die Gegenstände zum Mitbringen, den Wochenkalender und den Podcast, darunter zwei Kacheln
+  „Gymnasium“ und „Grundschule“. Der Menüpunkt „Gymnasium“ zeigt nur noch die Fächer, „Grundschule“ nur noch die Kurse.
 
 ## Grundschule
 
-Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“). Ganz oben stehen die **Druckaufträge für den nächsten
-Arbeitstag** (dasselbe Feld wie auf der Startseite „Gymnasium“, mit beiden Schulformen), darunter der Wochenkalender beider Schulformen,
-der **Podcast für den kommenden Unterricht** (derselbe wie auf der Startseite „Gymnasium“), „Ihre Kurse“ und „Zuletzt bearbeitet“.
+Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,
+Gegenstände, Wochenkalender und Podcast beider Schulformen stehen seit Nachtrag 58 auf der Startseite (Menüpunkt „Startseite“).
 
 * **Kurs anlegen:** Knopf **„Neuen Kurs anlegen“** im Kopf der Seite → Jahrgang 1–4, eine bis drei Klassen (a, b, c – z. B. alle Kinder aus
   2a oder gemischt 2a und 2b), Fach **„Religion (evangelisch)“** oder **„Anderes Fach“** mit Namen und optional einer Beschreibung, was
