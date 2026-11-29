@@ -1141,7 +1141,7 @@ export async function sessionPage(id) {
         const solWarn = h("p", { class: "small warnc" + (looksLikeSolution(t.solution) ? "" : " hidden"), role: "status", text: "Das sieht nach einer Musterlösung aus. Formulieren Sie bitte einen Auftrag an die KI, z. B. „Achte darauf, ob die Antwort … enthält.“ – die KI soll beraten, nicht abgleichen." });
         const sol = h("textarea", { rows: "6", value: t.solution || "", oninput: (e) => { t.solution = e.target.value; solWarn.classList.toggle("hidden", !looksLikeSolution(t.solution)); } });
         const typ = h("select", { style: { width: "auto" } }, h("option", { value: "text", selected: t.answer.type === "text" ? true : null }, "Textfeld"), h("option", { value: "table", selected: t.answer.type === "table" ? true : null }, "Tabelle"),
-          h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto (z. B. eines Lernprodukts)"),
+          h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto oder Zeichnung (z. B. Lernprodukt, Schaubild)"),
           h("option", { value: "gap", selected: t.answer.type === "gap" ? true : null }, "Lückentext"));
         // Lückentext (Wunsch der Lehrkraft vom 29.11.2026): Variante je nach Schwierigkeit, Text mit [Lösung|Synonym], Ablenker nur mit Bausteinen
         const gMode = h("select", { style: { width: "auto" }, "aria-label": "Variante des Lückentexts (Aufgabe " + (i + 1) + ")" },
@@ -1193,7 +1193,7 @@ export async function sessionPage(id) {
           mediaField(t, i),
           solBox,
           h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox, preBox, gapBox,
-          h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (verkleinert, ohne Ortsdaten, verschlüsselt). Fotos gehen nie an die KI – deshalb gibt es hier keinen Auftrag an die KI." })));
+          h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto oder Zeichnung: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (auch einen Screenshot) – oder sie zeichnen direkt im Feibeitsblatt auf einer weißen Fläche (z. B. ein Schaubild; am Tablet mit Finger oder Stift, am Laptop mit der Maus). Abgegeben wird genau ein Bild (verkleinert, ohne Ortsdaten, verschlüsselt). Es geht nie an die KI – deshalb gibt es hier keinen Auftrag an die KI." })));
         solBox.append(h("div", { class: "field" }, h("label", null, "Auftrag an die KI (Einstellung der KI-Rückmeldung)"), sol, solWarn,
           h("p", { class: "hint", text: "Keine Musterlösung, sondern ein Auftrag an die korrigierende KI: Worauf soll sie achten, wenn sie die Antwort liest? Erwartete Inhalte, Kriterien, typische Fehler, " +
             "worauf es nicht ankommt – ihre Rückmeldung zeigt den Schüler:innen, was schon gut ist und was sie verbessern können (vor der Abgabe verrät sie die Lösung nicht). " +
@@ -1330,8 +1330,8 @@ export async function sessionPage(id) {
             const fin = (a && (a.final != null ? a.final : a.first)) || "";
             const fbk = (p.feedback || [])[i], fin2 = s.final && s.final.results ? s.final.results[i] : null;
             box.append(h("details", { open: rows.length <= 6 ? true : null }, h("summary", null, "Aufgabe " + (i + 1) + ": " + String(t.text || "").slice(0, 90)),
-              photoOf(a) ? photoNode(photoOf(a), "Foto-" + sheet.code + "-" + (p.person && p.person.klasse ? p.person.klasse + "-" : "") + personLabel(p.person).replace(/[^\wÄÖÜäöüß-]+/g, "-").slice(0, 40) + "-Aufgabe-" + (i + 1) + ".jpg")
-                : t.answer && t.answer.type === "photo" ? h("div", { class: "answer muted", text: s.stage === "final" ? "(kein Foto abgegeben)" : "(Foto – erst in der Abgabe sichtbar)" })
+              photoOf(a) ? photoNode(photoOf(a), (drawnOf(a) ? "Zeichnung-" : "Foto-") + sheet.code + "-" + (p.person && p.person.klasse ? p.person.klasse + "-" : "") + personLabel(p.person).replace(/[^\wÄÖÜäöüß-]+/g, "-").slice(0, 40) + "-Aufgabe-" + (i + 1) + ".jpg", drawnOf(a))
+                : t.answer && t.answer.type === "photo" ? h("div", { class: "answer muted", text: s.stage === "final" ? "(kein Bild abgegeben)" : "(Foto bzw. Zeichnung – erst in der Abgabe sichtbar)" })
                 : h("div", { class: "answer", text: typeof fin === "string" ? fin || "(leer)" : JSON.stringify(fin) }),
               a && a.first && a.final && a.first !== a.final ? h("details", { class: "small" }, h("summary", null, "Erste Fassung (vor dem KI-Feedback)"), h("div", { class: "answer", text: a.first })) : null,
               fbk ? fbBlock("KI-Feedback vor der Abgabe", fbk, "Gelingt schon", "Tipps") : null,
@@ -1362,22 +1362,25 @@ export async function sessionPage(id) {
   // Foto-Antwort: das Feibeitsblatt legt das Bild nur in der Abgabe (stage "final") als answers[i].photo ab (JPEG, data:-URL);
   // final ist dann „[Foto]“. Fremde Daten → nur nach Prüfung als Bildquelle verwenden.
   const photoOf = (a) => (a && typeof a === "object" ? cleanPhoto(a.photo) : null);
+  // direkt im Feibeitsblatt gezeichnet (Zeichenfläche der Foto-Aufgabe): answers[i].drawn = true neben dem Bild
+  const drawnOf = (a) => !!photoOf(a) && a.drawn === true;
   // eine data:-Adresse öffnen Browser nicht im neuen Tab (Chrome blockiert sie): das Bild in ein leeres Fenster setzen
-  function openImage(url, name) {
+  function openImage(url, name, what = "Foto") {
     const w = window.open("about:blank", "_blank");
-    if (!w) { toast("Das Fenster wurde blockiert – bitte Pop-ups für Unterricks erlauben oder „Foto speichern“ nutzen.", "err"); return; }
+    if (!w) { toast("Das Fenster wurde blockiert – bitte Pop-ups für Unterricks erlauben oder „" + what + " speichern“ nutzen.", "err"); return; }
     try { w.opener = null; } catch {}
     const d = w.document, img = d.createElement("img");
-    d.title = name || "Foto"; img.src = url; img.alt = "Foto der Abgabe";
+    d.title = name || what; img.src = url; img.alt = what + " der Abgabe";
     img.style.cssText = "max-width:100%;max-height:100vh;height:auto;display:block;margin:auto";
     d.body.style.cssText = "margin:0;background:#111;min-height:100vh;display:grid;place-items:center";
     d.body.append(img);
   }
-  function photoNode(url, name) {
-    const img = h("img", { src: url, alt: "Foto der Abgabe", class: "sub-photo", loading: "lazy" });
+  function photoNode(url, name, drawn) {
+    const what = drawn ? "Zeichnung" : "Foto";
+    const img = h("img", { src: url, alt: what + " der Abgabe", class: "sub-photo", loading: "lazy" });
     return h("div", { class: "answer" }, img, h("div", { class: "row", style: { marginTop: ".3rem" } },
-      h("button", { class: "btn small", type: "button", onclick: () => openImage(url, name) }, "Groß ansehen"),
-      h("a", { class: "btn small", href: url, download: name || "Foto.jpg" }, "Foto speichern")));
+      h("button", { class: "btn small", type: "button", onclick: () => openImage(url, name, what) }, "Groß ansehen"),
+      h("a", { class: "btn small", href: url, download: name || what + ".jpg" }, what + " speichern")));
   }
   function fbBlock(title, f, okLabel, missLabel) {
     const list = (arr) => h("ul", null, (Array.isArray(arr) ? arr : []).slice(0, 12).map((x) => h("li", { text: String(x).slice(0, 300) })));

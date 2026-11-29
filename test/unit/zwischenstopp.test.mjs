@@ -56,6 +56,10 @@ const BEFORE = { sek: "f2c21230cad34f85d878845ceaaf4452ed56590e00fa034835b44d706
 const withoutLinkRule = (p) => { assert.equal(p.split(" " + S.FB_LINK_RULE).length - 1, 1, "der Satz zu Links steht genau einmal im Prompt"); return p.replace(" " + S.FB_LINK_RULE, ""); };
 // Lückentext (29.11.2026): genau ein Satz zu den beiden Varianten (FB_GAP_PLAN in FEIBEITSBLATT_INFO, direkt vor dem Satz zu Links) – ohne ihn byte-gleich
 const withoutGapPlan = (p) => { assert.equal(p.split(" " + S.FB_GAP_PLAN).length - 1, 1, "der Satz zum Lückentext steht genau einmal im Prompt"); return p.replace(" " + S.FB_GAP_PLAN, ""); };
+// Zeichnung (29.11.2026): der Satz zur Antwortart „foto“ nennt jetzt auch die Zeichnung direkt im Feibeitsblatt (FB_IMAGE_PLAN) – mit dem früheren
+// Satz an seiner Stelle byte-gleich
+const IMAGE_BEFORE = " Für ein Lernprodukt (z. B. ein Plakat) kann eine Aufgabe die Antwortart „foto“ haben: Die Schüler:innen geben ein Foto ihres Produkts ab (nie an die KI, ohne „Auftrag an die KI“; höchstens 3 Foto-Aufgaben je Feibeitsblatt).";
+const withoutImagePlan = (p) => { assert.equal(p.split(" " + S.FB_IMAGE_PLAN).length - 1, 1, "der Satz zur Antwortart „foto“ steht genau einmal im Prompt"); return p.replace(" " + S.FB_IMAGE_PLAN, IMAGE_BEFORE); };
 // Nr. 21 (13.11.2026): beide Prompts bekommen genau einen letzten Speicherschritt (Zusammenfassung der Sitzung für die Lehrkraft) und den Zusatz für den
 // Rückfall ohne Connector – ohne beide bleiben sie byte-gleich
 // Nachtrag 39 (18.11.2026): genau ein Speicherschritt für den „Absatz für die Weitergabe“ direkt nach dem zur Zusammenfassung – ohne ihn byte-gleich
@@ -116,7 +120,7 @@ const withoutCards = (p) => {
 };
 test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
-  assert.equal(sha(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(P.claudeLessonPrompt(s), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))), BEFORE.sek);
+  assert.equal(sha(withoutImagePlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(P.claudeLessonPrompt(s), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false))))), BEFORE.sek);
   const sek6 = P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }), gs = G.claudeGsLessonPrompt(g), gs0 = G.claudeGsLessonPrompt({ ...g, unit: null, row: null, unitText: "" });
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_LINK_RULE) && !p.includes("[Linktext](https://…)"));
   for (const p of [gs, gs0]) assert.ok(!p.includes("„Fachbegriffe dieser Sitzung“") && !p.includes("`fachbegriffe`"), "Fachbegriffe nie in der Grundschule");

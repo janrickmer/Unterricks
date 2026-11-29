@@ -718,6 +718,16 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   wandelt per `fbGapParse` (= `gapParse` aus dem Block GAP des Feibeitsblatts, über `fbanalog.js` übernommen – `test/unit/fbgap.test.mjs` vergleicht
   beide) in `{parts, gaps}`; „Vorhandenes Feibeitsblatt“ als Entwurf macht daraus wieder die Klammer-Schreibweise. Das Notfall-Feibeitsblatt zeigt die
   Lücken als nummerierte Schreiblinien, mit Bausteinen darüber die Liste der Bausteine – nie die Lösungen ohne Vorgaben.
+* **Zeichnung (Wunsch der Lehrkraft vom 29.11.2026).** Im Feibeitsblatt bietet jede Foto-Aufgabe zwei Wege: ein Foto bzw. einen Screenshot
+  hochladen oder direkt auf einer weißen Fläche zeichnen (am Tablet mit Finger oder Stift, am Laptop mit der Maus; fünf Farben, dünn/dick,
+  Radierer, Rückgängig, Alles löschen; „Zeichnung speichern“ sperrt, „Zeichnung ändern“ gibt frei) – abgegeben wird genau ein Bild. Die Antwortart
+  bleibt `{type:"photo"}` (in `propose_feibeitsblatt` weiter `antwort: "foto"`); Anlegen, Entwurf und Notfall-Feibeitsblatt (Rahmen „Hier kannst du
+  zeichnen oder ein Foto einkleben.“) ändern sich nicht. Die planende KI kennt beide Wege: `FB_IMAGE_PLAN` (shared.js) ersetzt im Prompt „Stunde mit
+  Claude planen“ den bisherigen Satz zur Antwortart „foto“ (sonst byte-gleich – zwischenstopp.test setzt den alten Satz zum Vergleich ein),
+  `FB_IMAGE_HINT` steht in der Werkzeugbeschreibung (`antwort`) und im Selbstlern-Prompt; `FEIBEITSBLATT_INFO` bleibt unverändert. Der
+  Entwurfs-Editor heißt die Option „Foto oder Zeichnung (z. B. Lernprodukt, Schaubild)“. Eine gezeichnete Abgabe trägt im Feibeitsblatt
+  `answers[i].drawn = true` neben dem Bild; „Abgaben ansehen“ nennt sie dann „Zeichnung“ (Bild, „Zeichnung speichern“, Dateiname
+  `Zeichnung-…-Aufgabe-n.jpg`). Tests: `test/unit/fbdraw.test.mjs`.
 
 ## 4c. Escape-Room-Vorlage der Plattform (Ergänzung vom 10.11.2026)
 
