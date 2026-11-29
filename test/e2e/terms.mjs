@@ -67,7 +67,10 @@ export async function termsE2E({ tp, sp, BASE, T, SA, tool, ok, OUT, SHOT, lesso
   await sp.reload(); await sp.locator("#terms-s button.tcard-btn").first().waitFor({ timeout: 15000 });
   const sec = sp.locator("#terms-s");
   ok(await sp.evaluate(() => { const s = document.querySelector("#terms-s"), m = document.querySelector("main"); if (!s || !m) return false; const w = s.closest(".termsbox-wrap"), pr = w && w.nextElementSibling, last = m.lastElementChild;
-    return !!pr && pr.classList.contains("pollres-wrap") && !pr.querySelector(".pollresbox") && pr.nextElementSibling === last && last.classList.contains("unitsess-holder"); })
+    // dazwischen (Nachtrag 54) der – hier leere – Platz für Wortwolke und Textbündel
+    const cr = pr && pr.nextElementSibling;
+    return !!pr && pr.classList.contains("pollres-wrap") && !pr.querySelector(".pollresbox") && !!cr && cr.classList.contains("collectres-wrap") && !cr.querySelector("section")
+      && cr.nextElementSibling === last && last.classList.contains("unitsess-holder"); })
     && (await sec.locator("h2").textContent()) === "Fachbegriffe dieser Sitzung" && await sec.locator("button.tcard-btn").count() === 4,
     "Schüleransicht: Bereich „Fachbegriffe dieser Sitzung“ ganz unten mit vier Karteikarten (darunter der – hier leere – Platz für das Abstimmungsergebnis, Nachtrag 46, und ganz unten die bisherigen Sitzungen der Einheit, Nachtrag 50)");
   const btn = (i) => sec.locator("button.tcard-btn").nth(i);
