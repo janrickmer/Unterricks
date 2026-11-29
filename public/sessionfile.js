@@ -41,6 +41,9 @@ export function sheetToDraft(sheet) {
     let antwort = "text";
     if (a.type === "table" && Array.isArray(a.columns)) antwort = { tabelle: a.columns.slice(0, 8), zeilen: a.rows || 3, ...(Array.isArray(a.cells) && a.cells.length ? { vorgaben: a.cells } : {}) };
     else if (a.type === "photo") antwort = "foto";
+    else if (a.type === "gap" && Array.isArray(a.parts) && Array.isArray(a.gaps) && a.parts.length === a.gaps.length + 1)   // Lückentext: zurück in die Klammer-Schreibweise
+      antwort = { lueckentext: a.parts.map((p, k) => String(p || "") + (k < a.gaps.length ? "[" + [a.gaps[k] && a.gaps[k].a].concat((a.gaps[k] && a.gaps[k].alts) || []).filter(Boolean).join("|") + "]" : "")).join(""),
+        variante: a.mode === "bank" ? "bausteine" : "frei", ...(a.mode === "bank" && Array.isArray(a.extra) && a.extra.length ? { ablenker: a.extra } : {}) };
     else if (a.type === "map") notes.push("Aufgabe " + (i + 1) + " (Weltkarte) kommt als Textaufgabe – die Karte bitte im Feibeitsblatt selbst neu anlegen.");
     if (Array.isArray(t && t.images) && t.images.length) notes.push("Aufgabe " + (i + 1) + ": Bilder werden nicht übernommen.");
     if (Array.isArray(t && t.files) && t.files.length) notes.push("Aufgabe " + (i + 1) + ": PDF-Dateien werden nicht übernommen.");

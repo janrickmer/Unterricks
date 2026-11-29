@@ -1606,6 +1606,10 @@ export const laterLiveCounts = (live, date) => !!live && live.active === true &&
    Adressen Links des Feibeitsblatts (materialRuns in fbclient.js) – in Prompts und Werkzeugbeschreibungen für Claude dieser eine Satz */
 export const FB_LINK_HINT = "Links zu anderen Internetseiten immer als [Linktext](https://…) oder als vollständige Adresse (https://…) – sie werden im Feibeitsblatt anklickbar und öffnen sich in einem neuen Tab";
 export const FB_LINK_RULE = "Schreibe Links zu anderen Internetseiten in Aufgabenstellung und Material immer als [Linktext](https://…) oder als vollständige Adresse (https://…) – sie werden im Feibeitsblatt anklickbar und öffnen sich in einem neuen Tab.";
+// Lückentext (Wunsch der Lehrkraft vom 29.11.2026): in jedem Planungs-Prompt, der Feibeitsblätter kennt (über FEIBEITSBLATT_INFO)
+export const FB_GAP_PLAN = "Für Lückentexte gibt es zwei Varianten, die du mit der Lehrkraft nach der Schwierigkeit abwägst: mit Bausteinen (leichter: die " +
+  "Schüler:innen setzen vorgegebene Wörter ein) oder ohne Vorgaben (schwerer: sie finden die Wörter selbst – dann gelten auch Synonyme; hinterlege passende als " +
+  "weitere richtige Wörter, die KI erkennt darüber hinaus Wörter mit gleicher Bedeutung).";
 export const FEIBEITSBLATT_INFO = "Feibeitsblatt ist das digitale Arbeitsblatt-Werkzeug der Lehrkraft: Die Lehrkraft legt Aufgaben (Aufgabenstellung, optional Material) " +
   "und je Aufgabe einen „Auftrag an die KI“ an. Der Auftrag ist KEINE Musterlösung, sondern die Anweisung an die korrigierende KI, worauf sie beim Lesen der Schülerantwort " +
   "achten soll (z. B. erwartete Inhalte, Kriterien, typische Fehler, worauf es nicht ankommt) – damit ihre Rückmeldung den Schüler:innen zeigt, was an ihrer Antwort schon gut ist " +
@@ -1613,7 +1617,7 @@ export const FEIBEITSBLATT_INFO = "Feibeitsblatt ist das digitale Arbeitsblatt-W
   "(z. B. genügen in Jahrgang 7 und 8 einfache, richtige Aussagen in eigenen Worten – keine perfekt differenzierte Lösung); Unterricks ergänzt jeden Auftrag um einen Absatz " +
   "zur altersgemäßen Erwartung der Lerngruppe. Die Schüler:innen öffnen das Blatt mit einem Code, " +
   "schreiben ihre Antworten (Textfeld oder Tabelle), können einmal freiwillig KI-Feedback zu ihren Antworten erhalten, überarbeiten und geben verschlüsselt ab; " +
-  "die Lehrkraft sieht alle Abgaben. Ein Feibeitsblatt ersetzt ein klassisches Arbeitsblatt, besonders bei Schreib-, Analyse- und Urteilsaufgaben. " + FB_LINK_RULE;
+  "die Lehrkraft sieht alle Abgaben. Ein Feibeitsblatt ersetzt ein klassisches Arbeitsblatt, besonders bei Schreib-, Analyse- und Urteilsaufgaben. " + FB_GAP_PLAN + " " + FB_LINK_RULE;
 
 /* Gestaltungsregeln für Material, das Claude selbst gestaltet (HTML, Unterricks druckt es als PDF – Wunsch der Lehrkraft vom 11.11.2026):
    im Connector-Werkzeug add_material_pdf und in den Prompts „Stunde mit Claude planen“ und Krankheitsvertretung */
@@ -1720,7 +1724,7 @@ export function portalMessages(ctx, chatText) {
 export function feibeitsblattMessages(ctx, chatText, wish) {
   const system = "Du entwirfst ein Feibeitsblatt für den Unterricht. " + FEIBEITSBLATT_INFO + " " +
     "Antworte ausschließlich mit einem JSON-Objekt der Form {\"title\": \"…\", \"tasks\": [{\"text\": \"Aufgabenstellung\", \"material\": \"optionaler Materialtext oder leer\", " +
-    "\"ki_auftrag\": \"Auftrag an die KI für das Feedback\", \"antwort\": \"text\" oder {\"tabelle\": [\"Spalte 1\", \"Spalte 2\"], \"zeilen\": 3, \"vorgaben\": [[\"schon ausgefüllt\", \"\"]]}}]} (\"vorgaben\" optional: Zellen, die schon ausgefüllt sein sollen – je Zeile so viele Texte wie Spalten, \"\" = offene Zelle zum Ausfüllen; die Schüler:innen können Vorgaben nicht ändern, mindestens eine Zelle bleibt offen). " +
+    "\"ki_auftrag\": \"Auftrag an die KI für das Feedback\", \"antwort\": \"text\" oder {\"tabelle\": [\"Spalte 1\", \"Spalte 2\"], \"zeilen\": 3, \"vorgaben\": [[\"schon ausgefüllt\", \"\"]]} oder {\"lueckentext\": \"Text mit [Lösung] in eckigen Klammern\", \"variante\": \"bausteine\" oder \"frei\", \"ablenker\": [\"falsches Wort\"]}}]} (\"vorgaben\" optional: Zellen, die schon ausgefüllt sein sollen – je Zeile so viele Texte wie Spalten, \"\" = offene Zelle zum Ausfüllen; die Schüler:innen können Vorgaben nicht ändern, mindestens eine Zelle bleibt offen). " + FB_GAP_HINT + " " +
     "Regeln: 1–6 Aufgaben mit Operatoren passend zur Jahrgangsstufe; der „ki_auftrag“ ist keine Musterlösung, sondern ein Auftrag an die korrigierende KI: Er beschreibt konkret, " +
     "welche Inhalte, Kriterien und typischen Fehler sie beim Lesen der Antwort beachten soll (als Anweisung formuliert, z. B. „Achte darauf, ob …“), damit ihre Rückmeldung zeigt, " +
     "was schon gut ist und was verbessert werden sollte – ohne den Schüler:innen die Lösung vorzusagen. Die Erwartungen passen zur Jahrgangsstufe (siehe Sitzung): " +
@@ -2005,12 +2009,70 @@ export function fbPrefill(raw, nCols, rows) {
   if (rows === cells.length && cells.every((r) => r.every(Boolean))) { if (rows < FB_PREFILL.rows) rows++; else cells.pop(); }
   return { cells: cells.length ? cells : null, rows };
 }
+/* Lückentext (Feibeitsblatt answer {type:"gap"}, Wunsch der Lehrkraft vom 29.11.2026): Text mit den Lösungen in eckigen Klammern, weitere richtige
+   Wörter (Synonyme) mit „|“ – „Paris ist eine [Großstadt|Metropole].“ Zwei Varianten, die die planende KI mit der Lehrkraft nach der Schwierigkeit
+   abwägt: "bank" (mit Bausteinen: die Schüler:innen setzen vorgegebene Wörter ein, optional Ablenker) und "free" (ohne Vorgaben: sie finden die Wörter
+   selbst; Wörter mit gleicher Bedeutung gelten auch). fbGapParse = gapParse im Feibeitsblatt (Block GAP, in public/fbanalog.js übernommen – der Test
+   vergleicht beide); Grenzen wie dort. Im Entwurf: {type:"gap", mode:"bank"|"free"|"", text, extra?} – das Anlegen (fbclient.js) baut daraus
+   {parts, gaps}. */
+export const FB_GAP = { count: 40, text: 4000, word: 80, alts: 5, extra: 20 };
+const fbGapClean = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim()
+  .replace(/\[/g, "(").replace(/\]/g, ")").replace(/\|/g, "/").slice(0, n);
+export function fbGapParse(src, bank) {
+  const s = String(src == null ? "" : src).replace(/\r\n?/g, "\n"), parts = [], gaps = [];
+  let cur = "", i = 0, total = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "]") return { error: "Eine „]“ steht ohne „[“ davor – Lücken stehen in eckigen Klammern, z. B. [Paris]." };
+    if (c !== "[") { cur += c; i++; continue; }
+    const e = s.indexOf("]", i + 1), o = s.indexOf("[", i + 1), k = gaps.length + 1;
+    if (e < 0) return { error: `Lücke ${k} ist nicht geschlossen – zu jeder „[“ gehört eine „]“.` };
+    if (o >= 0 && o < e) return { error: `In Lücke ${k} steht eine weitere „[“ – Lücken lassen sich nicht ineinander schachteln.` };
+    const raw = s.slice(i + 1, e).split("|").map((w) => fbGapClean(w, 1000)), words = [];
+    for (const w of raw) if (w && !words.some((x) => x.toLowerCase() === w.toLowerCase())) words.push(w);
+    if (!words.length) return { error: `Lücke ${k} ist leer – schreiben Sie das richtige Wort in die Klammern, z. B. [Paris].` };
+    if (words.some((w) => w.length > FB_GAP.word)) return { error: `Lücke ${k}: Ein Wort ist zu lang (höchstens ${FB_GAP.word} Zeichen).` };
+    if (bank && words.length > 1) return { error: `Lücke ${k}: Mit Bausteinen gibt es je Lücke genau ein richtiges Wort – weitere Wörter mit „|“ nur ohne Vorgaben.` };
+    if (words.length - 1 > FB_GAP.alts) return { error: `Lücke ${k}: Höchstens ${FB_GAP.alts} weitere richtige Wörter.` };
+    parts.push(cur); total += cur.length + words.join("").length; cur = "";
+    gaps.push({ a: words[0], alts: words.slice(1) });
+    i = e + 1;
+  }
+  parts.push(cur); total += cur.length;
+  if (!gaps.length) return { error: "Der Lückentext braucht mindestens eine Lücke – setzen Sie das fehlende Wort in eckige Klammern, z. B. [Paris]." };
+  if (gaps.length > FB_GAP.count) return { error: `Der Lückentext hat zu viele Lücken (${gaps.length}, höchstens ${FB_GAP.count}).` };
+  if (total > FB_GAP.text) return { error: `Der Lückentext ist zu lang (höchstens ${FB_GAP.text.toLocaleString("de-DE")} Zeichen).` };
+  return { parts, gaps };
+}
+// Ablenker (Liste oder Text mit Komma/Semikolon/Zeilenumbruch) → bereinigte Liste ohne Doppelte, höchstens FB_GAP.extra
+export const fbGapExtras = (v) => {
+  const out = [];
+  for (const x of Array.isArray(v) ? v : String(v == null ? "" : v).split(/[,;\n]+/)) { const w = fbGapClean(x, FB_GAP.word); if (w && !out.includes(w)) out.push(w); }
+  return out.slice(0, FB_GAP.extra);
+};
+// Hinweis für die planende KI (Connector und „Feibeitsblatt mit KI entwerfen“)
+export const FB_GAP_HINT = "Lückentext: variante \"bausteine\" (leichter: die Schüler:innen setzen vorgegebene Wörter in die Lücken ein; optional falsche " +
+  "Bausteine als \"ablenker\") oder \"frei\" (schwerer: sie finden die Wörter selbst) – nach der Schwierigkeit, wie mit der Lehrkraft abgewogen. " +
+  "Schreib den Text mit der Lösung jeder Lücke in eckigen Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Bei \"frei\" gelten auch Synonyme und Wörter mit gleicher " +
+  "Bedeutung als richtig – hänge passende Synonyme mit „|“ an (z. B. [Großstadt|Metropole], höchstens 5); die korrigierende KI erkennt darüber hinaus weitere Wörter mit " +
+  "gleicher Bedeutung. Bei \"bausteine\" je Lücke genau ein Wort. Je Lücke ein Wort oder eine kurze Wortgruppe, höchstens 40 Lücken. Der ki_auftrag ist beim Lückentext " +
+  "optional (die KI bekommt die Lösungen automatisch), z. B. „Achte auf die Rechtschreibung.“ Die Schüler:innen sehen die Lösungen nicht; beurteilt wird über das KI-Feedback.";
 export function normalizeFbDraft(obj, opt = {}) {
   if (!obj || typeof obj !== "object") throw new Error("Der Entwurf ist leer.");
-  const tasks = (Array.isArray(obj.tasks) ? obj.tasks : Array.isArray(obj.aufgaben) ? obj.aufgaben : []).slice(0, 20).map((t) => {
+  const tasks = (Array.isArray(obj.tasks) ? obj.tasks : Array.isArray(obj.aufgaben) ? obj.aufgaben : []).slice(0, 20).map((t, i) => {
     const ans = t && (t.antwort || t.answer);
     let answer = { type: "text" };
     if (ans === "foto" || ans === "photo" || (ans && typeof ans === "object" && (ans.type === "photo" || ans.foto === true))) answer = { type: "photo" };
+    else if (ans && typeof ans === "object" && (typeof ans.lueckentext === "string" || ans.type === "gap")) {   // Lückentext (vom Konnektor „lueckentext“/„variante“/„ablenker“)
+      const v = ans.variante || ans.mode, mode = v === "bausteine" || v === "bank" ? "bank" : v === "frei" || v === "free" ? "free" : "";
+      const text = String(ans.lueckentext != null ? ans.lueckentext : ans.text || "").slice(0, FB_GAP.text + 2000), extra = mode === "bank" ? fbGapExtras(ans.ablenker || ans.extra) : [];
+      if (opt.fromAi) {   // die planende KI bekommt eine klare Meldung (die Lehrkraft darf im Editor auch Halbfertiges speichern)
+        if (!mode) throw new Error("Aufgabe " + (i + 1) + ": Beim Lückentext fehlt die variante („bausteine“ oder „frei“) – wäge sie mit der Lehrkraft ab.");
+        const r = fbGapParse(text, mode === "bank");
+        if (r.error) throw new Error("Aufgabe " + (i + 1) + ": Lückentext: " + r.error);
+      }
+      answer = { type: "gap", mode, text, ...(extra.length ? { extra } : {}) };
+    }
     else if (ans && typeof ans === "object") {
       const cols = (ans.tabelle || ans.columns || []).map((c) => String(c || "").slice(0, 60)).filter(Boolean).slice(0, 8);
       const rows = Math.min(30, Math.max(1, Number(ans.zeilen || ans.rows) || 3));
