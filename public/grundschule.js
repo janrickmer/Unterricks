@@ -6,7 +6,6 @@ import { render, go } from "./app.js";
 import { tapi, teacherBar, teacherFoot, markNav, printPending, cardsPendingRun } from "./teacher.js";
 import { fmtClockBerlin, berlinToday, schoolYearOf, gsCourseShort, normalizeGsCourse, GS_CLASS_LETTERS, GS_LIMITS, fmtDay, clockMinutes, minutesClock, addDays, lessonPast } from "./shared.js";
 import { WEEKDAYS, normalizeCourseSettings, claudeGymRevisionPrompt } from "./planning.js";
-import { homeTop } from "./hometop.js";
 import { weekdayRows, courseSettingsCard } from "./coursecard.js";
 import { baseLink, uploadBaseFile, editBase, basePdfButton } from "./bases.js";
 import { parentViewDom } from "./parents.js";
@@ -25,15 +24,13 @@ const sessions = (n) => n + (n === 1 ? " Sitzung" : " Sitzungen");
 export async function gsOverviewPage() {
   const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
   render(teacherBar("primary"), main, teacherFoot());
-  // derselbe obere Teil wie auf der Startseite „Gymnasium“ (hometop.js, Nachtrag 53): Druckaufträge (zugeklappt), Gegenstände, Wochenkalender (immer alle Termine
-  // beider Schulformen) und Podcast – in den 90 Minuten vor der ersten Stunde umgeordnet, eine laufende Sitzung ganz oben
-  const top = homeTop();
+  // Kalender, Druckaufträge, Gegenstände und Podcast stehen seit der eigenen Startseite (Wunsch der Lehrkraft vom 29.11.2026) nur noch dort – hier nur die Kurse
   printPending();
   cardsPendingRun();
   let courses, lessons;
   try {
     [courses, lessons] = await Promise.all([tapi("GET", "/api/teacher/gs/courses").then((r) => r.courses || []), tapi("GET", "/api/teacher/lessons?school=gs").then((r) => r.lessons || [])]);
-  } catch (e) { clear(main).append(pageHead({ fach: "gs", title: "Grundschule" }), top.el, h("p", { class: "err", role: "alert", text: e.message })); return; }
+  } catch (e) { clear(main).append(pageHead({ fach: "gs", title: "Grundschule" }), h("p", { class: "err", role: "alert", text: e.message })); return; }
   const byId = new Map(courses.map((c) => [c.id, c]));
   const recent = lessons.slice().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
   // Knopf „Neuen Kurs anlegen“ ganz oben (Wunsch der Lehrkraft vom 12.11.2026): sofort sichtbar, auch wenn der Wochenkalender darunter die
@@ -46,7 +43,7 @@ export async function gsOverviewPage() {
     if (first) first.focus({ preventScroll: true });
   } }, icon("plus"), "Neuen Kurs anlegen");
   clear(main).append(...nn(pageHead({ fach: "gs", title: "Grundschule", aside: add, sub: "Kurse der Jahrgänge 1–4: Unterrichtseinheiten, Sitzungen mit Verlaufsplan und Elternansicht." }),
-    top.el, gsCourseList(courses), form,
+    gsCourseList(courses), form,
     recent.length ? h("section", { class: "card gs-recent", "aria-labelledby": "gs-recent-h" }, h("h2", { id: "gs-recent-h", text: "Zuletzt bearbeitet" }), gsLessonList(recent, byId)) : null));
 }
 

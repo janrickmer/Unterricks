@@ -210,9 +210,11 @@ export function notfallBackfill(opt = {}) {
 /* Abmelden bzw. neu anmelden: ein laufendes Nachholen endet, beim nächsten Seitenaufruf beginnt es neu */
 function nfReset() { nfRun++; nfJob = null; Object.assign(NF, { state: "idle", failed: [], step: "", msg: "" }); }
 
+export const GYM_HOME = "#/lk/gymnasium";   // Fächer des Gymnasiums (bis zur eigenen Startseite lag das unter #/lk)
 export function teacherBar(active) {
   const link = (href, label, key) => h("a", { href, "aria-current": active === key ? "page" : null, dataset: { nav: key } }, label);
-  return topbar({ home: "#/lk" }, [link("#/lk", "Gymnasium", "lessons"), link("#/lk/grundschule", "Grundschule", "primary"), link("#/lk/grundlagen", "Planungsgrundlagen", "bases"),
+  // „Startseite“ (Wunsch der Lehrkraft vom 29.11.2026): eigene Seite mit Kalender, Druckaufträgen, Gegenständen und Podcast; „Gymnasium“ zeigt nur noch die Fächer
+  return topbar({ home: "#/lk" }, [link("#/lk", "Startseite", "home"), link(GYM_HOME, "Gymnasium", "lessons"), link("#/lk/grundschule", "Grundschule", "primary"), link("#/lk/grundlagen", "Planungsgrundlagen", "bases"),
     link("#/lk/einstellungen", "Einstellungen", "settings"), h("button", { type: "button", onclick: logout }, "Abmelden")]);
 }
 /* Fußzeile jeder Seite der Lehrkraft (Nachtrag 30): „Speicher: n % belegt“, aufklappbar mit Dateien und Datenbank (public/storagefoot.js) –
@@ -302,22 +304,35 @@ async function loginPage() {
 /* ---------- Übersicht: Fach → Klasse → Sitzungen ---------- */
 async function loadLessons() { return (await tapi("GET", "/api/teacher/lessons")).lessons; }
 
-async function subjectsPage() {
-  const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
-  render(teacherBar("lessons"), main, teacherFoot());
-  // ganz oben (hometop.js, Nachtrag 53): Druckaufträge (zugeklappt; nächster Arbeitstag und – Nachtrag 33 – heute bis zum Ende der jeweiligen Sitzung, beide
-  // Schulformen), darunter der rote Kasten „… einpacken“ (Nachtrag 28), der Wochenkalender und „Podcast für den kommenden Unterricht“ (Nachtrag 22); in den 90
-  // Minuten vor der ersten Stunde des Tages Podcast und Gegenstände zuerst; läuft gerade eine Sitzung, ganz oben der Vorschlag, sie zu öffnen. Alles lädt
-  // eigenständig (ein Fehler dort verhindert die Fächer nicht).
+/* ---------- Startseite #/lk (Wunsch der Lehrkraft vom 29.11.2026: Menüpunkt „Startseite“) ----------
+ * Ganz oben (hometop.js, Nachtrag 53): Druckaufträge (zugeklappt; nächster Arbeitstag und – Nachtrag 33 – heute bis zum Ende der jeweiligen Sitzung, beide
+ * Schulformen), darunter der rote Kasten „… einpacken“ (Nachtrag 28), der Wochenkalender und „Podcast für den kommenden Unterricht“ (Nachtrag 22); in den 90
+ * Minuten vor der ersten Stunde des Tages Podcast und Gegenstände zuerst; läuft gerade eine Sitzung, ganz oben der Vorschlag, sie zu öffnen. Alles lädt
+ * eigenständig. Darunter die Wege zu Gymnasium und Grundschule. Nach der Anmeldung landet die Lehrkraft hier. */
+async function startPage() {
+  const main = h("main", { "data-settle": "" });
+  render(teacherBar("home"), main, teacherFoot());
   const top = homeTop();
   resumeCleanup();
   printPending();
   cardsPendingRun();
+  main.append(pageHead({ title: "Startseite", sub: "Ihr Überblick über den Unterricht – darunter geht es zu Gymnasium und Grundschule." }),
+    top.el, h("h2", { class: "sr-only", text: "Bereiche" }),
+    h("div", { class: "tiles home-tiles" },
+      h("a", { class: "tile", href: GYM_HOME }, h("div", { class: "t", text: "Gymnasium" }), h("div", { class: "s", text: SUBJECTS.map((x) => x.name).join(" · ") })),
+      h("a", { class: "tile", href: "#/lk/grundschule", dataset: { fach: "gs" } }, h("div", { class: "t", text: "Grundschule" }), h("div", { class: "s", text: "Kurse der Jahrgänge 1–4" }))));
+}
+
+/* ---------- Gymnasium: Fächer #/lk/gymnasium ---------- */
+async function subjectsPage() {
+  const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
+  render(teacherBar("lessons"), main, teacherFoot());
+  printPending();
+  cardsPendingRun();
   const head = () => pageHead({ title: "Welches Fach unterrichten Sie?", sub: "Planung in Unterrichtseinheiten – jede Sitzung gehört zu einer Stunde ihrer Einheit." });
-  // auch wenn die Fächer nicht laden: die Druckaufträge (und der Wochenkalender) bleiben ganz oben – wie auf der Übersicht „Grundschule“
-  let all; try { all = await loadLessons(); } catch (e) { clear(main).append(head(), top.el, h("p", { class: "err", text: e.message })); return; }
+  let all; try { all = await loadLessons(); } catch (e) { clear(main).append(head(), h("p", { class: "err", text: e.message })); return; }
   clear(main).append(...nn(head(),
-    top.el, h("h2", { class: "sr-only", text: "Fächer" }),
+    h("h2", { class: "sr-only", text: "Fächer" }),
     h("div", { class: "tiles" }, SUBJECTS.map((s) => {
       const n = all.filter((l) => l.subject === s.id).length;
       return h("a", { class: "tile", href: "#/lk/f/" + s.id, dataset: { fach: s.id } }, h("div", { class: "t", text: s.name }), h("div", { class: "s", text: n ? n + " Sitzung" + (n === 1 ? "" : "en") : "Noch keine Sitzungen" }));
@@ -352,7 +367,7 @@ async function classesPage(subject) {
           h("span", { class: "course-members", text: "Sie wählen, welche Klassen im Kurs vertreten sind." })),
       loose.length ? h("p", { class: "small" }, "Ältere Sitzungen in einzelnen Klassen: ", loose.map(([c, m], i) => [i ? ", " : "", h("a", { href: "#/lk/f/" + subject + "/" + c }, classShort(c) + " (" + m + ")")])) : null];
   };
-  clear(main).append(pageHead({ fach: subject, crumbs: [["#/lk", "Fächer"], subjectName(subject)], title: "In welcher Klasse bzw. welchem Kurs unterrichten Sie " + subjectName(subject) + "?" }),
+  clear(main).append(pageHead({ fach: subject, crumbs: [[GYM_HOME, "Fächer"], subjectName(subject)], title: "In welcher Klasse bzw. welchem Kurs unterrichten Sie " + subjectName(subject) + "?" }),
     h("div", { class: "card" }, classGroupsFor(cfg).map((g) => h("div", { class: "class-group" }, h("h3", { text: g.label }),
       notes[g.key] ? h("p", { class: "hint", text: notes[g.key] }) : null,
       cfg.courseMode && COURSE_GRADES.includes(g.key) ? courseBlock(g) : classGrid(g)))),
@@ -459,7 +474,7 @@ async function lessonsPage(subject, klass) {
   if (loose.length) unitBox.append(h("section", { class: "card" }, h("h2", { text: "Sitzungen ohne Einheit" }), lessonList(loose, false)));
   const stopNote = h("div");
   const courseSub = isCourseClass(klass) ? (members.length ? "Klassen " + members.map(classShort).join(", ") : "Noch keine Klassen eingetragen") + " · " + gradeInfo(klass).text.split(",")[0] : null;
-  clear(main).append(...nn(pageHead({ fach: subject, crumbs: [["#/lk", "Fächer"], ["#/lk/f/" + subject, name], classShort(klass)], title: name + " · " + classShort(klass), sub: courseSub || gradeInfo(klass).text }),
+  clear(main).append(...nn(pageHead({ fach: subject, crumbs: [[GYM_HOME, "Fächer"], ["#/lk/f/" + subject, name], classShort(klass)], title: name + " · " + classShort(klass), sub: courseSub || gradeInfo(klass).text }),
     isCourseClass(klass) && !members.length ? h("div", { class: "notice warn", style: { marginBottom: ".8rem" } }, "Für diesen Kurs sind noch keine Klassen eingetragen – Schüler:innen können seine Sitzungen erst öffnen, wenn ihre Klasse dazugehört. ",
       h("a", { href: "#/lk/f/" + subject }, "Klassen wählen")) : null,
     (cfg.gradeNotes || {})[gk] ? h("div", { class: "notice", style: { marginBottom: ".8rem" } }, h("strong", { text: "Hinweis: " }), cfg.gradeNotes[gk]) : null,
@@ -901,7 +916,8 @@ export async function route(hash) {
   if (!T.token) return go("#/lehrkraft");
   notfallBackfill();   // Notfall-Feibeitsblätter bestehender Sitzungen (einmal je Seitenaufruf, im Hintergrund)
   let m;
-  if (hash === "#/lk" || hash === "#/lk/") return subjectsPage();
+  if (hash === "#/lk" || hash === "#/lk/") return startPage();
+  if (hash === GYM_HOME) return subjectsPage();
   if (hash === "#/lk/einstellungen") return settingsPage();
   if ((m = /^#\/lk\/f\/([a-z]+)$/.exec(hash))) return classesPage(m[1]);
   if ((m = /^#\/lk\/f\/([a-z]+)\/([A-Z0-9-]{2,5})$/.exec(hash))) return lessonsPage(m[1], m[2]);

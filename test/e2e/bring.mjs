@@ -69,10 +69,10 @@ export async function bringE2E({ tp, BASE, T, tool, ok, OUT, SHOT, gymL, gsL, ho
     await tp.emulateMedia({ colorScheme: "light" }); await tp.setViewportSize(vp0);
   };
   await shots("startseite", "#packnext");
+  // die Übersicht „Grundschule“ zeigt seit der eigenen Startseite (Wunsch der Lehrkraft vom 29.11.2026) nur die Kurse – die Gegenstände stehen auf der Startseite
   await tp.goto(BASE + "/#/lk/grundschule");
-  await pack.locator("button.pk-item").first().waitFor({ timeout: 15000 });
-  await pack.getByRole("button", { name: "Beutel · 2 Stunden" }).click();
-  await shots("startseite-grundschule", "#packnext");
+  await tp.locator("main h1", { hasText: "Grundschule" }).waitFor({ timeout: 15000 });
+  ok(await tp.locator("#packnext").count() === 0, "Übersicht Grundschule: nur die Kurse – die Gegenstände stehen auf der Startseite");
   await tp.goto(BASE + "/#/lk");
   await pack.locator("button.pk-item").first().waitFor({ timeout: 15000 });
   await tp.setViewportSize({ width: 1366, height: 900 });

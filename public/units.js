@@ -59,7 +59,7 @@ export async function unitPage(id) {
     main.append(...nn(gs
       ? pageHead({ fach: "gs", crumbs: [["#/lk/grundschule", "Grundschule"], [coursePage, gsc ? gsc.short : "Kurs"], u.title || "Neue Einheit"],
         title: u.title || "Neue Unterrichtseinheit", aside: badge, sub: gsc ? gsc.label + " · " + gsc.gradeText : "Grundschule" })
-      : pageHead({ fach: u.subject, crumbs: [["#/lk", "Fächer"], ["#/lk/f/" + u.subject, subjectName(u.subject)], ["#/lk/f/" + u.subject + "/" + u.klass, classShort(u.klass)], u.title || "Neue Einheit"],
+      : pageHead({ fach: u.subject, crumbs: [["#/lk/gymnasium", "Fächer"], ["#/lk/f/" + u.subject, subjectName(u.subject)], ["#/lk/f/" + u.subject + "/" + u.klass, classShort(u.klass)], u.title || "Neue Einheit"],
         title: u.title || "Neue Unterrichtseinheit", aside: badge,
         sub: subjectName(u.subject) + " · " + classShort(u.klass) + " · " + gradeInfo(u.klass).text }),
       // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ neu laden. Am Gymnasium gibt es den

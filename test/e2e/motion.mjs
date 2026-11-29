@@ -144,7 +144,8 @@ export async function motionE2E({ browser, BASE, tp, ok, OUT, SHOT }) {
   const mark = () => tp.evaluate(() => { for (const el of document.querySelectorAll("#app > main, #app > main header.pagehead")) el.dataset.alt = "1"; });
   const fresh = (re, more = "") => tp.waitForFunction(([re, more]) => new RegExp(re).test(location.hash) && !!document.querySelector("#app > main:not([data-alt])" + more + " > header.pagehead"), [re, more], { timeout: 10000, polling: 20 });
   const toOverview = async () => {   // schon dort (gleiche Adresse): nichts neu laden – es gäbe keinen Seitenwechsel, auf den sich warten ließe
-    if (await tp.evaluate(() => location.hash) !== "#/lk") { await mark(); await tp.evaluate(() => { location.hash = "#/lk"; }); await fresh("^#/lk$"); }
+    // die Fächer des Gymnasiums (seit der eigenen Startseite unter #/lk/gymnasium)
+    if (await tp.evaluate(() => location.hash) !== "#/lk/gymnasium") { await mark(); await tp.evaluate(() => { location.hash = "#/lk/gymnasium"; }); await fresh("^#/lk/gymnasium$"); }
     await tp.locator("#app > main:not([data-alt]) .tiles .tile").first().waitFor();
     await tp.waitForFunction(() => document.documentElement.hasAttribute("data-laid"), null, { timeout: 5000 }); };   // „Folie wechseln“ erst nach dem ersten Kopfband
   await toOverview();

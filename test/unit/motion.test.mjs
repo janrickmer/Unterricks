@@ -142,8 +142,8 @@ test("„Karten legen sich auf“: nur mit data-settle, erst wenn der Platzhalte
   for (const m of [a, b, c]) m.remove();
 });
 
-test("opt-in je Seite: data-settle auf den Übersichtsseiten, nie auf Sitzung, Live-Fenster, Präsentation, Beamer, Escape-Room oder Elternansicht", () => {
-  for (const [f, n] of [["teacher.js", 4], ["units.js", 1], ["bases.js", 3], ["grundschule.js", 2], ["app.js", 1]])
+test("opt-in je Seite: data-settle auf den Übersichtsseiten (seit dem 29.11.2026 auch die eigene Startseite), nie auf Sitzung, Live-Fenster, Präsentation, Beamer, Escape-Room oder Elternansicht", () => {
+  for (const [f, n] of [["teacher.js", 5], ["units.js", 1], ["bases.js", 3], ["grundschule.js", 2], ["app.js", 1]])
     assert.equal((src(f).match(/"data-settle": ""/g) || []).length, n, f);
   for (const f of ["session.js", "gssession.js", "presenter.js", "beamer.js", "escape.js", "parents.js", "inclass.js", "slideviewer.js", "selbstlernview.js"])
     assert.ok(!src(f).includes("data-settle"), f + " bleibt ruhig");

@@ -156,10 +156,10 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
     "zweite Woche: jeder Tag „Herbstferien – unterrichtsfrei (Grundschule und Gymnasium)“, ganz schraffiert, ohne Einträge");
   await shotWeek("kalender-beide-schulen");
   // derselbe Kalender auf der Startseite der Grundschule (Woche 1): Mittwoch frei fürs Gymnasium, die Stunden der Grundschule wie immer
-  await p.goto(BASE + "/#/lk/grundschule"); await p.locator(".weekcal .wk-ev").first().waitFor({ timeout: 20000 });
+  await p.goto(BASE + "/#/lk/gymnasium"); await p.goto(BASE + "/#/lk"); await p.locator(".weekcal .wk-ev").first().waitFor({ timeout: 20000 });   // Kalender nur noch auf der Startseite
   ok((await day(2).locator(".wk-free").textContent()) === "Pädagogischer Tag – unterrichtsfrei (Gymnasium)" && await day(1).locator(".wk-ev", { hasText: "Religion 2ab" }).count() === 1
     && await day(3).locator(".wk-ev", { hasText: "Religion 2ab" }).count() === 1 && await day(2).locator(".wk-ev.onfree", { hasText: "8A" }).count() === 1,
-    "Startseite Grundschule: derselbe Wochenkalender mit dem Band am Mittwoch, Grundschule Di/Do wie immer");
+    "Startseite (beide Schulformen): Wochenkalender mit dem Band am Mittwoch, Grundschule Di/Do wie immer");
   const print = (await T("GET", "/api/teacher/print-next")).data;
   ok(print.date !== D(7) && print.date !== D(8), "Druckaufträge: der nächste Arbeitstag überspringt unterrichtsfreie Tage (" + print.date + ")");
   // Feld „Druckaufträge“: ist der nominelle nächste Arbeitstag (Uhr des Servers) unterrichtsfrei, nennt die Zeile den Eintrag und die Schule
