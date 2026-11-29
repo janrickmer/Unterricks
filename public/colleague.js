@@ -94,8 +94,9 @@ export async function colleaguePage(token) {
   const sub = h("p", { class: "kl-sub", text: [d.subjectName, d.group].filter(Boolean).join(" · ") });
   const hello = h("p", { class: "small muted", text: "Geteilt für " + d.name + " – nur zum Ansehen und Herunterladen." });
   const body = d.scope === "unit"
-    ? [d.unit ? unitDom(d.unit) : null, h("h2", { class: "kl-h2", text: d.lessons.length ? "Sitzungen (" + d.lessons.length + ")" : "Noch keine Sitzungen" }),
-      ...d.lessons.map((l, i) => lessonDom(token, l, gs, { fold: true, n: i + 1, open: d.lessons.length === 1 }))]
+    // Wunsch der Lehrkraft vom 29.11.2026: oben die aufklappbaren Sitzungen, darunter die Angaben zur Einheit (Leupold-Schema, Stunden)
+    ? [h("h2", { class: "kl-h2", text: d.lessons.length ? "Sitzungen (" + d.lessons.length + ")" : "Noch keine Sitzungen" }),
+      ...d.lessons.map((l, i) => lessonDom(token, l, gs, { fold: true, n: i + 1, open: d.lessons.length === 1 })), d.unit ? unitDom(d.unit) : null]
     : d.lessons.map((l) => lessonDom(token, l, gs));
   // erste Seite nach dem Öffnen des Links: der Fokus bleibt am Anfang (wie in der Elternansicht)
   clear(main).append(h("header", { class: "page-head" }, h1, sub, hello), ...body.filter(Boolean));

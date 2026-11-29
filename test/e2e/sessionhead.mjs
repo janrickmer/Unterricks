@@ -148,6 +148,16 @@ export async function sessionHeadE2E({ browser, BASE, T, tStore, lessonId, lesso
   ok(lk.length === 1 && lk[0].name === "Herr Beispiel" && ((await T("GET", "/api/teacher/colleague-links?scope=unit&id=" + u.id)).data.links || []).length === 0,
     "… der Link gehört zur gewählten Einheit („Parteien (vergangen)“), nicht zur aktuellen");
   await gd.screenshot({ ...SHOT, path: join(OUT, "lerngruppe-link-dialog.png") });
+  // Ansicht der Kollegin für eine Einheit: oben die aufklappbaren Sitzungen, darunter die Angaben zur Einheit (Wunsch der Lehrkraft vom 29.11.2026)
+  const uUrl = await gd.locator(".kl-url").first().inputValue();
+  const uctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const up = await uctx.newPage(); watch(up, "Kollegin (Einheit)");
+  await up.goto(uUrl.replace("https://unterricks.janrickmer.de", BASE));
+  await up.locator("main.colleague section.kl-unit").waitFor({ timeout: 15000 });
+  const order = await up.evaluate(() => [...document.querySelector("main.colleague").children].map((x) => x.matches(".kl-h2") ? "sitzungen" : x.matches("details.kl-lesson") ? "sitzung" : x.matches("section.kl-unit") ? "einheit" : x.matches("header") ? "kopf" : "?"));
+  ok(JSON.stringify(order) === JSON.stringify(["kopf", "sitzungen", "sitzung", "sitzung", "einheit"]), "Kollegin, geteilte Einheit: oben die aufklappbaren Sitzungen, darunter die Angaben zur Einheit (" + order.join(", ") + ")");
+  await up.screenshot({ ...SHOT, path: join(OUT, "kollegium-einheit.png"), fullPage: true });
+  await uctx.close();
   await gd.locator("header").getByRole("button", { name: "Schließen" }).click();
   await ctx.close();
   for (const l of [...ls, ...ls0]) await T("DELETE", "/api/teacher/lessons/" + l.id);
