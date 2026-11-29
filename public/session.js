@@ -6,7 +6,7 @@ import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbF
 import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
-  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases } from "./shared.js";
+  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse } from "./shared.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -1141,15 +1141,46 @@ export async function sessionPage(id) {
         const solWarn = h("p", { class: "small warnc" + (looksLikeSolution(t.solution) ? "" : " hidden"), role: "status", text: "Das sieht nach einer Musterlösung aus. Formulieren Sie bitte einen Auftrag an die KI, z. B. „Achte darauf, ob die Antwort … enthält.“ – die KI soll beraten, nicht abgleichen." });
         const sol = h("textarea", { rows: "6", value: t.solution || "", oninput: (e) => { t.solution = e.target.value; solWarn.classList.toggle("hidden", !looksLikeSolution(t.solution)); } });
         const typ = h("select", { style: { width: "auto" } }, h("option", { value: "text", selected: t.answer.type === "text" ? true : null }, "Textfeld"), h("option", { value: "table", selected: t.answer.type === "table" ? true : null }, "Tabelle"),
-          h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto (z. B. eines Lernprodukts)"));
+          h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto (z. B. eines Lernprodukts)"),
+          h("option", { value: "gap", selected: t.answer.type === "gap" ? true : null }, "Lückentext"));
+        // Lückentext (Wunsch der Lehrkraft vom 29.11.2026): Variante je nach Schwierigkeit, Text mit [Lösung|Synonym], Ablenker nur mit Bausteinen
+        const gMode = h("select", { style: { width: "auto" }, "aria-label": "Variante des Lückentexts (Aufgabe " + (i + 1) + ")" },
+          h("option", { value: "", selected: !t.answer.mode ? true : null }, "– Variante wählen –"),
+          h("option", { value: "bank", selected: t.answer.mode === "bank" ? true : null }, "Mit Bausteinen (leichter)"),
+          h("option", { value: "free", selected: t.answer.mode === "free" ? true : null }, "Ohne Vorgaben – Synonyme gelten (schwerer)"));
+        const gText = h("textarea", { rows: "4", value: t.answer.type === "gap" ? t.answer.text || "" : "", "aria-label": "Text mit Lücken (Aufgabe " + (i + 1) + ")", placeholder: "z. B. Paris ist die [Hauptstadt] Frankreichs." });
+        const gExtra = h("input", { value: (t.answer.extra || []).join(", "), placeholder: "Ablenker (optional), durch Komma getrennt", "aria-label": "Ablenker (Aufgabe " + (i + 1) + ")" });
+        const gStat = h("p", { class: "small", role: "status" });
+        const gCheck = () => { if (!gText.value.trim()) { gStat.textContent = ""; return; } const r = fbGapParse(gText.value, gMode.value === "bank"); gStat.textContent = r.error || r.gaps.length + (r.gaps.length === 1 ? " Lücke erkannt." : " Lücken erkannt."); gStat.classList.toggle("warnc", !!r.error); };
+        const gapBox = h("div", { class: "field" + (t.answer.type === "gap" ? "" : " hidden") }, h("div", { class: "row" }, h("span", { class: "small", text: "Variante:" }), gMode), gText,
+          h("p", { class: "hint", text: "Setzen Sie jede Lösung in eckige Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Ohne Vorgaben weitere richtige Wörter mit „|“ anhängen: „[Großstadt|Metropole]“ – Wörter mit gleicher Bedeutung beurteilt die KI auch sonst als richtig. Höchstens " + FB_GAP.count + " Lücken. Der Auftrag an die KI ist beim Lückentext optional (die KI bekommt die Lösungen)." }),
+          gExtra, gStat);
         const cols = h("input", { value: (t.answer.columns || []).join(", "), placeholder: "Spalten, durch Komma getrennt" });
         const rows = h("input", { type: "number", min: "1", max: "30", value: t.answer.rows || 3, style: { maxWidth: "6rem" } });
         const tableBox = h("div", { class: "row" + (t.answer.type === "table" ? "" : " hidden") }, h("div", { class: "grow" }, cols), h("span", { class: "small", text: "Zeilen:" }), rows);
+        // Vorgaben der Tabelle (Wunsch der Lehrkraft vom 26.11.2026): je Zelle ein Feld; im Feibeitsblatt für die Schüler:innen gesperrt
+        const cells = (t.answer.cells || []).map((r) => (Array.isArray(r) ? r.slice() : []));   // bleibt beim Umschalten der Antwortart erhalten
+        const preBox = h("div", { class: "fbpre" });
+        const paintPre = () => {
+          clear(preBox);
+          if (typ.value !== "table" || !t.answer.columns || !t.answer.columns.length) return;
+          const c = t.answer.columns;
+          preBox.append(h("p", { class: "hint", text: "Vorgaben (optional): Was Sie hier in eine Zelle eintragen, steht schon in der Tabelle der Schüler:innen – sie können es nicht ändern und füllen nur die leeren Zellen aus." }),
+            h("div", { class: "fbpre-scroll" }, h("table", { class: "fbpre-table" }, h("thead", null, h("tr", null, ...c.map((x) => h("th", { scope: "col", text: x })))),
+              h("tbody", null, ...Array.from({ length: t.answer.rows }, (_, r) => h("tr", null, ...c.map((x, k) => h("td", null, h("input", { value: (cells[r] && cells[r][k]) || "", maxlength: String(FB_PREFILL.cell),
+                "aria-label": "Vorgabe für „" + x + "“, Zeile " + (r + 1) + " (Aufgabe " + (i + 1) + ")",
+                oninput: (e) => { while (cells.length <= r) cells.push([]); cells[r][k] = e.target.value; t.answer.cells = cells.slice(0, t.answer.rows); } })))))))));
+        };
         const solBox = h("div");
-        const syncAns = () => { t.answer = typ.value === "table" ? { type: "table", columns: cols.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8), rows: Math.min(30, Math.max(1, Number(rows.value) || 3)) } : { type: typ.value === "photo" ? "photo" : "text" };
-          tableBox.classList.toggle("hidden", typ.value !== "table"); solBox.classList.toggle("hidden", typ.value === "photo");
+        const syncAns = () => { t.answer = typ.value === "table" ? { type: "table", columns: cols.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8), rows: Math.min(30, Math.max(1, Number(rows.value) || 3)), cells: cells.slice(0, Math.min(30, Math.max(1, Number(rows.value) || 3))) }   // Vorgaben nur in den Zeilen der Tabelle
+            : typ.value === "gap" ? { type: "gap", mode: gMode.value, text: gText.value, ...(gMode.value === "bank" && gExtra.value.trim() ? { extra: gExtra.value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean).slice(0, FB_GAP.extra) } : {}) }
+            : { type: typ.value === "photo" ? "photo" : "text" };
+          tableBox.classList.toggle("hidden", typ.value !== "table"); gapBox.classList.toggle("hidden", typ.value !== "gap"); gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck();
+          solBox.classList.toggle("hidden", typ.value === "photo"); paintPre();
           if (typ.value === "photo" && data.tasks.filter((x) => x.answer && x.answer.type === "photo").length > PHOTO_TASKS_MAX) toast("Höchstens " + PHOTO_TASKS_MAX + " Foto-Aufgaben je Feibeitsblatt.", "err"); };
-        typ.onchange = syncAns; cols.oninput = syncAns; rows.oninput = syncAns;
+        typ.onchange = syncAns; cols.oninput = syncAns; rows.oninput = syncAns; gMode.onchange = syncAns; gText.oninput = syncAns; gExtra.oninput = syncAns;
+        gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck();
+        paintPre();
         tasksBox.append(h("div", { class: "task-edit" },
           h("div", { class: "row between" }, h("strong", { text: "Aufgabe " + (i + 1) }), h("div", { class: "row" },
             h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, onclick: () => { data.tasks.splice(i - 1, 0, data.tasks.splice(i, 1)[0]); paintTasks(); } }, icon("up")),
@@ -1161,7 +1192,7 @@ export async function sessionPage(id) {
             matLinks.box),
           mediaField(t, i),
           solBox,
-          h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox,
+          h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox, preBox, gapBox,
           h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (verkleinert, ohne Ortsdaten, verschlüsselt). Fotos gehen nie an die KI – deshalb gibt es hier keinen Auftrag an die KI." })));
         solBox.append(h("div", { class: "field" }, h("label", null, "Auftrag an die KI (Einstellung der KI-Rückmeldung)"), sol, solWarn,
           h("p", { class: "hint", text: "Keine Musterlösung, sondern ein Auftrag an die korrigierende KI: Worauf soll sie achten, wenn sie die Antwort liest? Erwartete Inhalte, Kriterien, typische Fehler, " +

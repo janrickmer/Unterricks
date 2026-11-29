@@ -3,7 +3,7 @@
 // und HKDF der Anmeldeschlüssel und der Schlüssel zum Öffnen des privaten RSA-Schlüssels abgeleitet. Abgaben werden hier entschlüsselt.
 // Schlüssel liegen im Arbeitsspeicher; auf Wunsch speichert Unterricks den Feibeitsblatt-Schlüssel Ende-zu-Ende verschlüsselt im
 // Benutzerkonto (fblink.js), dann verbindet connectMaster ohne erneute Eingabe.
-import { withAgeExpectation, fbTaskMedia } from "./shared.js";
+import { withAgeExpectation, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras } from "./shared.js";
 const subtle = crypto.subtle, te = new TextEncoder(), td = new TextDecoder();
 const b64 = (buf) => { const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s) => { const bin = atob(String(s)); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
@@ -102,7 +102,7 @@ export class FbClient {
   async createSheet(draft, opt = {}) {
     const photos = draft.tasks.filter((t) => t.answer && t.answer.type === "photo").length;
     if (photos > PHOTO_TASKS_MAX) throw new FbError("Höchstens " + PHOTO_TASKS_MAX + " Aufgaben mit der Antwortart „Foto“ je Feibeitsblatt.", 400, "too_many_photos");
-    const tasks = draft.tasks.map((t) => {
+    const tasks = draft.tasks.map((t, i) => {
       const photo = t.answer && t.answer.type === "photo";
       const task = { text: String(t.text || "").trim(), solution: photo ? "" : withAgeExpectation(t.solution, opt.klass) };
       const fmt = taskTextFmt(task.text);   // Aufgabenstellung mit Link oder fett: als textFmt (das Feibeitsblatt leitet den reinen Text daraus ab)
@@ -112,7 +112,17 @@ export class FbClient {
       const { videos } = fbTaskMedia(t);   // YouTube-Videos (Nachtrag 37) gehen mit dem Blatt; Bilder und PDF-Dateien lädt uploadMedia (fbmedia.js) danach hoch
       if (videos) task.videos = videos;
       if (photo) task.answer = { type: "photo" };
-      else if (t.answer && t.answer.type === "table" && Array.isArray(t.answer.columns) && t.answer.columns.length) task.answer = { type: "table", columns: t.answer.columns.slice(0, 8), rows: Math.min(30, Math.max(1, Number(t.answer.rows) || 3)) };
+      else if (t.answer && t.answer.type === "table" && Array.isArray(t.answer.columns) && t.answer.columns.length) {
+        const columns = t.answer.columns.slice(0, 8), pre = fbPrefill(t.answer.cells, columns.length, Math.min(30, Math.max(1, Number(t.answer.rows) || 3)));   // Vorgaben (für die Schüler:innen gesperrt)
+        task.answer = { type: "table", columns, rows: pre.rows, ...(pre.cells ? { cells: pre.cells } : {}) };
+      } else if (t.answer && t.answer.type === "gap") {   // Lückentext: Klammer-Schreibweise → Abschnitte und Lücken (wie der Blatt-Editor des Feibeitsblatts)
+        const mode = t.answer.mode;
+        if (mode !== "bank" && mode !== "free") throw new FbError("Aufgabe " + (i + 1) + ": Bitte wählen Sie beim Lückentext die Variante – mit Bausteinen oder ohne Vorgaben.", 400, "bad_gap");
+        const r = fbGapParse(t.answer.text, mode === "bank");
+        if (r.error) throw new FbError("Aufgabe " + (i + 1) + ": Lückentext: " + r.error, 400, "bad_gap");
+        const extra = mode === "bank" ? fbGapExtras(t.answer.extra) : [];
+        task.answer = { type: "gap", mode, parts: r.parts, gaps: r.gaps.map((g) => (g.alts.length ? { a: g.a, alts: g.alts } : { a: g.a })), ...(extra.length ? { extra } : {}) };
+      }
       return task;
     });
     const body = { title: String(draft.title || "").trim(), tasks };

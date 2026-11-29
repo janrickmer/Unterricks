@@ -696,6 +696,28 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   veröffentlichen). Kennt das Feibeitsblatt die Antwortart noch nicht, meldet Unterricks das beim Anlegen klar.
   Grenzen (laut Erweiterung): mit Fotos je Abgabe etwa 0,2–0,8 MB – die kostenlose D1-Datenbank des Feibeitsblatts (500 MB) und das
   Abgabe-Kontingent je Schulnetz (60 MB/Stunde) füllen sich schneller; auf echten Geräten (Kamera, HEIC) noch nicht erprobt.
+* **Tabellen-Vorgaben (Wunsch der Lehrkraft vom 26.11.2026).** Eine Tabellenaufgabe kann vorausgefüllte Zellen haben: Claude gibt sie in
+  `propose_feibeitsblatt` als `antwort.vorgaben` an (je Zeile so viele Texte wie Spalten, `""` = offene Zelle, je Zelle ≤ 200 und zusammen
+  ≤ 3000 Zeichen), die Lehrkraft trägt sie im Entwurf unter „Antwort als: Tabelle“ in ein Raster ein (`.fbpre-table`). Gespeichert als
+  `answer.cells` (`fbPrefill` in shared.js: bereinigt wie im Feibeitsblatt, leere Zeilen am Ende entfallen, `rows` wächst mit; sind alle
+  Zellen vorgegeben, kommt eine offene Zeile dazu, bei 30 Zeilen entfällt die Vorgabe der letzten), `createSheet` schickt sie als
+  `answer.cells` ans Feibeitsblatt; „Vorhandenes Feibeitsblatt“ als Entwurf übernimmt sie (`vorgaben`). Im Feibeitsblatt sind die Zellen für
+  die Schüler:innen gesperrt (grau, kursiv), die KI bekommt sie als Vorgabe markiert, auf dem Notfall-Feibeitsblatt (`fbanalog.js`, per
+  `scripts/fbanalog-sync.mjs` samt Block TABLEPRE übernommen) stehen sie kursiv in ihren Zellen. Ein älteres Feibeitsblatt ohne die
+  Erweiterung lässt `cells` unbeachtet (die Tabelle bleibt leer).
+* **Lückentext (Wunsch der Lehrkraft vom 29.11.2026).** Neue Antwortart im Feibeitsblatt (`answer {type:"gap", mode:"bank"|"free", parts, gaps:[{a,
+  alts?}], extra?}`): Claude gibt sie in `propose_feibeitsblatt` als `antwort: {lueckentext, variante: "bausteine"|"frei", ablenker?}` an – der Text mit
+  der Lösung jeder Lücke in eckigen Klammern, bei „frei“ Synonyme mit „|“ (`[Großstadt|Metropole]`). Die Variante wägt die planende KI mit der Lehrkraft
+  nach der Schwierigkeit ab (`FB_GAP_PLAN` in `FEIBEITSBLATT_INFO` – damit in jedem Planungs-Prompt, der Feibeitsblätter kennt, ein Satz mehr, sonst
+  byte-gleich (zwischenstopp.test) –; `FB_GAP_HINT` mit dem Format in der Werkzeugbeschreibung, die außerdem sagt, die Lehrkraft vor dem Anlegen zu fragen,
+  wenn sie die Variante noch nicht gewählt hat, und im Prompt „Feibeitsblatt mit KI entwerfen“): mit Bausteinen
+  leichter (vorgegebene Wörter einsetzen, optional Ablenker), ohne Vorgaben schwerer (Wörter selbst finden – Synonyme und Wörter mit gleicher Bedeutung
+  gelten, das beurteilt die KI im Feibeitsblatt). Ein `ki_auftrag` ist dabei optional (die KI bekommt die Lösungen). Im Entwurf `answer {type:"gap", mode,
+  text, extra?}` (`normalizeFbDraft`: von der KI geprüft – fehlende Variante oder falsche Klammern → Meldung an Claude –, von der Lehrkraft auch
+  halbfertig speicherbar); der Entwurfs-Editor hat dafür „Antwort als: Lückentext“ mit Variante (ohne Vorauswahl), Text und Ablenker. `createSheet`
+  wandelt per `fbGapParse` (= `gapParse` aus dem Block GAP des Feibeitsblatts, über `fbanalog.js` übernommen – `test/unit/fbgap.test.mjs` vergleicht
+  beide) in `{parts, gaps}`; „Vorhandenes Feibeitsblatt“ als Entwurf macht daraus wieder die Klammer-Schreibweise. Das Notfall-Feibeitsblatt zeigt die
+  Lücken als nummerierte Schreiblinien, mit Bausteinen darüber die Liste der Bausteine – nie die Lösungen ohne Vorgaben.
 
 ## 4c. Escape-Room-Vorlage der Plattform (Ergänzung vom 10.11.2026)
 
