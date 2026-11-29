@@ -2721,8 +2721,10 @@ async function main() {
       await tp.locator(".toast", { hasText: "Kurs gespeichert." }).waitFor({ timeout: 10000 });
       await tp.waitForFunction(() => !!document.activeElement && document.activeElement.classList.contains("gse-save"), null, { timeout: 10000 });
       ok((await T("GET", "/api/teacher/gs/courses/" + gsRelId)).data.course.description === "Wir lernen Geschichten aus der Bibel kennen.", "Kurs ändern: Beschreibung gespeichert, Fokus bleibt auf „Speichern“");
-      // g) Wochenkalender auf beiden Startseiten: Termine beider Schulformen, Klick öffnet den Grundschulkurs
-      for (const [hash, label] of [["#/lk", "Startseite Gymnasium"], ["#/lk/grundschule", "Grundschule"]]) {
+      // g) Wochenkalender auf der Startseite (seit dem 29.11.2026 nur dort, nicht mehr auf der Übersicht Grundschule): Termine beider Schulformen, Klick öffnet den Grundschulkurs
+      await tp.goto(BASE + "/#/lk/grundschule"); await tp.locator("main h1", { hasText: "Grundschule" }).waitFor({ timeout: 15000 });
+      ok(await tp.locator("main .weekcal").count() === 0, "Übersicht Grundschule: kein Wochenkalender (er steht auf der Startseite)");
+      for (const [hash, label] of [["#/lk", "Startseite"]]) {
         // der Wechsel #/lk → #/lk/grundschule lädt die Seite nicht neu: ohne das Entfernen fände waitFor noch den Kalender der vorigen Seite,
         // die danach ersetzt wird (Wettlauf, am 13.11.2026 einmal aufgetreten)
         await tp.evaluate(() => document.querySelectorAll(".weekcal").forEach((el) => el.remove()));
