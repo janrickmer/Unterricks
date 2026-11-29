@@ -55,9 +55,15 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 
 ## Bedienung in Kürze
 
-* **Schüler:innen:** Seite öffnen → Passwort „Feindt“ → Fach und Klasse → Sitzungscode. Danach merkt sich das Gerät die Sitzung.
-  Spätestens 90 Minuten nach der Passworteingabe wird abgemeldet; nach erneuter Eingabe von „Feindt“ geht es genau dort weiter
-  (freigeschaltete Sitzungen und im Browser Gespeichertes bleiben, ein laufender Escape-Room wird wiederhergestellt).
+* **Schüler:innen:** Seite öffnen → Sitzungscode eingeben → beim ersten Mal auf diesem Gerät Fach und Klasse wählen (danach merkt
+  sich das Gerät die Auswahl und jede geöffnete Sitzung). Ein Passwort gibt es nicht mehr, ebenso keine Abmeldung nach 90 Minuten
+  (Nachtrag 50). Jede Sitzung hat außerdem einen **Schüler-Link** (`https://unterricks.janrickmer.de/#/schueler/code/<CODE>` – im
+  Schulportal-Eintrag und als QR-Code auf der Codefolie der Präsentation): Er öffnet die Sitzung direkt, ohne Code und ohne Auswahl.
+  **Freigeschaltet wird eine Sitzung erst zu ihrem Beginn laut Kalender** (Datum und Uhrzeit der Sitzung); ohne eingetragenen Beginn
+  bleibt sie gesperrt. Vorher steht dort „Die Unterrichtssitzung, zu der dieser Link gehört, wurde noch nicht gestartet …“ mit dem
+  Beginn – die Seite öffnet sich zur Zeit von selbst. Ganz unten in der Sitzung klappt „Bisherige Unterrichtssitzungen zu diesem Thema
+  auf Unterricks“ die schon begonnenen Sitzungen derselben Einheit dieser Lerngruppe auf (Fragestellung groß, Datum und Länge klein,
+  die gerade geöffnete hervorgehoben).
   In Ev. Religion und Ethik wählen sie ebenfalls ihre eigene Klasse – die Plattform ordnet sie dem Kurs ihres Jahrgangs zu.
   Oben läuft die Live-Präsentation, darunter Material (Download, z. B. für GoodNotes) und Feibeitsblätter – Material mit eigener
   Materialfolie erscheint erst, wenn die Lehrkraft diese Folie live zeigt.
@@ -195,12 +201,10 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   die Planung der neuen Stunde bestätigt haben. Setzen Sie den Zwischenstopp, nachdem die nächste Sitzung schon geplant ist, öffnen Sie
   dort erneut „Stunde mit Claude planen“. „Für das Schulportal kopieren“ bei der
   Hausaufgabe liefert sie im Format der Lehrkraft: **Hausaufgabe zum 25. November 2026:** (Datum der nächsten Sitzung), eine
-  Leerzeile, je Zeile ein Stichpunkt und zuletzt „Unter https://unterricks.janrickmer.de kannst du diese Sitzung mit dem Code …
-  aufrufen … Das Passwort, das du am Anfang brauchst, um *Unterricks* zu öffnen, lautet *Feindt*.“ (im selben Stichpunkt; im
-  Schulportal kursiv als `~~Unterricks~~` und `~~Feindt~~`) – eingesetzt wird das Schülerpasswort aus den Einstellungen; lässt es
-  sich gerade nicht laden, kopiert Unterricks nichts (dieser Hinweis erscheint nur im Schulportal). Enthält das Passwort Zeichen, die
-  das Schulportal als Formatierung liest (z. B. `~~` oder einen Backtick), steht es als Quellcode statt kursiv bzw. fehlt der Satz –
-  die Meldung nach dem Kopieren sagt es. Der Prompt „Stunde mit Claude planen“ beginnt mit dem Chat-Namen,
+  Leerzeile, je Zeile ein Stichpunkt und darunter (Nachtrag 50) der Abschnitt „__Unterricks:__“ – „Damit du auch nach der
+  Unterrichtssitzung auf alle Inhalte und Materialien zugreifen kannst und Feibeitsblatt-Abgaben erledigen kannst, nutzen wir Unterricks.
+  Unter dem folgenden Link kannst du alles einsehen, was du zu dieser Unterrichtssitzung brauchst: <Sitzungslink>“ und „Alternativ lässt
+  sich auch der Sitzungscode ~~K7Q-M4X~~ auf unterricks.janrickmer.de eingeben.“ (dieser Abschnitt erscheint nur im Schulportal). Der Prompt „Stunde mit Claude planen“ beginnt mit dem Chat-Namen,
   z. B. „Jg. 8 - PoWi - Sitzung 1 - Das Bundesverfassungsgericht“ (Jahrgang bzw. „E-Phase“/„Q2 GK“, Fach, Stunde in der
   Einheit, Titel der Sitzung); den Namen vergibt claude.ai selbst – passt er nicht, im Dialog „Chat-Namen kopieren“ und in
   claude.ai über „Umbenennen“ einfügen.
@@ -524,7 +528,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   * Gelöscht werden alle Unterrichtseinheiten und Sitzungen mit allem, was dazugehört – in der Grundschule auch Verlaufspläne,
     Bildkarten und Elternlinks (die verteilten Links funktionieren danach nicht mehr).
   * Es bleiben: Zugang, Planungsgrundlagen (mit ihren PDF-Dateien), Fach-Einstellungen mit Kursen, Kurseinstellungen (Stundenplan und
-    Schülerzahl), die Grundschulkurse, die unterrichtsfreien Tage, KI, Connector, Feibeitsblatt-Verbindung, Schülerpasswort und Schülergeräte.
+    Schülerzahl), die Grundschulkurse, die unterrichtsfreien Tage, KI, Connector, Feibeitsblatt-Verbindung und Schülergeräte. Gelöscht
+    werden auch die Links für Kolleg:innen.
     Die Feibeitsblätter und ihre Abgaben bleiben im Feibeitsblatt. Die unterrichtsfreien Tage stehen zum Nachlesen in der Sicherung
     („Unterrichtsfreie Tage.txt“).
   * Zuerst fragt Unterricks Ihr Passwort ab (zwei Fehlversuche sperren wie bei der Anmeldung 30 Minuten). Dann bietet es eine
@@ -679,6 +684,40 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   nicht von selbst neu; fehlt dann ein Programmteil, erscheint der Hinweis „Unterricks wurde aktualisiert“ mit „Jetzt neu laden“. Der Knopf
   speichert vorher, was sich speichern lässt (im Escape-Room geht es danach an derselben Stelle weiter); gibt es noch ungespeicherte
   Änderungen, z. B. eine Zusammenfassung in Bearbeitung, lädt er nicht neu, sondern bittet Sie, erst zu speichern.
+
+## Nachträge vom 29.11.2026 (49–53)
+
+* **Vergangene Sitzungen grau (49):** In den Listen der Sitzungen einer Klasse bzw. eines Grundschulkurses und im Wochenkalender sind
+  vergangene Sitzungen grau statt farbig – weiter anklickbar. „Vergangen“ heißt: geplantes Ende erreicht (ohne Uhrzeit: Ende des Tages).
+* **Schülerzugang ohne Passwort, Schüler-Link, QR-Code (50):** siehe „Bedienung in Kürze“. Die Codefolie der Präsentation zeigt groß
+  einen QR-Code zum Schüler-Link der Sitzung und darunter klein den Sitzungscode als Ersatz. Die Einstellung „Schülerpasswort“ ist entfallen.
+* **Per Link mit Kolleg:in teilen (51):** neben „Alle Unterlagen dieser Sitzung“ (jede Sitzung) und neben dem ZIP-Knopf „Mit
+  Kolleg:innen teilen“ (jede Einheit). Der Dialog fragt nach dem Namen der Kollegin bzw. des Kollegen – jeder Link gehört zu genau einer
+  Person – und listet alle Links dieser Sitzung bzw. Einheit mit „Link kopieren“, „zuletzt geöffnet“ und „Deaktivieren“ (danach führt
+  der Link sofort ins Leere). Die Ansicht ist nur zum Lesen und Herunterladen: Schulportal-Eintrag bzw. Verlaufsplan, Zusammenfassung,
+  Kurzplan, Hausaufgabe, die Titel der Feibeitsblätter und die Dateien (Präsentation, Material für die Lehrkraft, Druckvorlagen,
+  Material für die Schüler:innen; Textmaterial als A4-PDF) – immer im aktuellen Stand, bei einer Einheit samt Leupold-Schema und allen
+  Sitzungen, auch solchen, die Sie später planen. Nie zu sehen: Ideen, Planungsverlauf (Chat), Sitzungs- und Feibeitsblatt-Codes
+  (im Text durch „(Code)“ ersetzt), Abgaben, Freischaltungen und Elternlinks.
+* **Fenster nach „Bis hier gezeigt“ (52):** In der Live-Präsentation öffnet „Bis hier gezeigt“ zusätzlich das Fenster „Verlaufsplan und
+  Hausaufgabe“: links der Verlaufsplan mit dem neuen Zwischenstopp, rechts „Hausaufgabe zur nächsten Sitzung“ zum Bearbeiten (wird
+  gespeichert wie auf der Sitzungsseite), darunter „Eintrag kopieren“ und „Für das Schulportal kopieren“.
+* **Neue Sitzungsseite (53):** oben „Ich bin jetzt im Unterricht“, daneben die **To-Do-Liste** (rot mit Stichpunkten, solange etwas offen
+  ist: Stunde noch nicht geplant, Feibeitsblatt-Entwurf von Claude noch nicht geprüft und angelegt, ein Feibeitsblatt aus einer früheren
+  Sitzung steht im Schulportal-Eintrag, ist mit dieser Sitzung aber noch nicht verknüpft, keine Präsentation hochgeladen; sonst grün „Die
+  Sitzung kann so gestartet werden“) und – nur wenn es welche gibt – rot die Gegenstände zum Mitbringen. Darunter links die Zusammenfassung,
+  rechts schmal der Sitzungscode mit dem kopierbaren Sitzungslink. Direkt unter der Zusammenfassung das Präsentationsfenster: geplant und
+  ohne Präsentation rot „Präsentation mit Claude erstellen“ mit dem Feld zum Hochladen; mit Präsentation „Präsentation für den Unterricht“
+  und darunter zugeklappt „Präsentation mit Claude erstellen“. Ist die Stunde geplant, heißt die gelbe Karte „Stunde mit Claude ändern“
+  und ist zugeklappt – ihr Prompt enthält die bisherige Planung und lässt Claude zuerst fragen, was umgeplant werden soll.
+  „Schulportal-Eintrag und Hausaufgabe“ ist ein Fenster: aufgeklappt, solange der Schulportal-Eintrag in seinem Stand noch nie kopiert
+  wurde, sonst zugeklappt. Unten zugeklappt Unterrichtseinheit, Fachbegriffe und „Backup: Planung mit kostenloser KI“, ganz unten „Sitzung
+  als Datei“ und „Alle Unterlagen dieser Sitzung“ (Gymnasium; die Grundschule bleibt wie bisher).
+* **Startseite (53):** „Druckaufträge für den nächsten Arbeitstag“ ist zugeklappt („Aufklappen (n Dateien)“), an seinem Platz und in
+  seiner Farbe. In den 90 Minuten vor der ersten Stunde eines Tages (in der Sie selbst unterrichten) ordnet sich die Startseite um:
+  oben der Podcast (nur wenn einer hochgeladen ist), darunter die Gegenstände, die zugeklappte Druckliste, dann Kalender und Rest. Läuft
+  laut Termin gerade eine Ihrer Sitzungen, steht ganz oben „Sie sind gerade im Unterricht“ mit „Diese Sitzung öffnen“. Beides gilt auch auf
+  der Übersicht „Grundschule“.
 
 ## Grundschule
 

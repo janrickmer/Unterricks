@@ -1,0 +1,97 @@
+// sessionhead.mjs – End-to-End-Prüfung der Nachträge 50, 51 und 53 (Wünsche der Lehrkraft vom 29.11.2026) im echten Browser:
+// Sitzungsseite mit echtem Zu- und Aufklappen (ohne die Testhilfe OPEN_FOLDS), To-Do-Liste, Sitzungslink, Schulportal-Fenster nach dem Kopieren zu;
+// Startseite mit zugeklappten Druckaufträgen; Freigabe-Link für eine Kollegin (anlegen, ansehen ohne Ideen und Codes, Datei herunterladen, deaktivieren);
+// bei den Schüler:innen „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“.
+import { join } from "node:path";
+
+export async function sessionHeadE2E({ browser, BASE, tStore, sp, lessonId, lesson0, ok, OUT, SHOT, watch }) {
+  const seed = (s) => { if (!sessionStorage.getItem("x")) { for (const [k, v] of Object.entries(JSON.parse(s))) localStorage.setItem(k, v); sessionStorage.setItem("x", "1"); } };
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 950 }, realFolds: true });
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  await ctx.addInitScript(seed, tStore);
+  const p = await ctx.newPage(); watch(p, "Lehrkraft (echtes Zuklappen)");
+
+  /* ---------- Sitzungsseite (Nachtrag 53) ---------- */
+  await p.goto(BASE + "/#/lk/s/" + lessonId);
+  await p.locator("#claudeplan").waitFor({ timeout: 15000 });
+  await p.waitForTimeout(800);
+  const st = await p.evaluate(() => {
+    const d = (id) => { const e = document.getElementById(id); return e ? e.open : null; };
+    const top = document.querySelector(".session-head");
+    return { plan: d("claudeplan"), planH: (document.querySelector("#claudeplan > summary h2") || {}).textContent, unit: d("unitfold"), terms: d("termsfold"), backup: d("backupfold"),
+      todo: !!top && !!top.querySelector("#inclass-bar") && !!top.querySelector("#todo"), link: (document.querySelector("#sesslink") || {}).value || "",
+      order: ["unitfold", "termsfold", "backupfold"].map((id) => { const e = document.getElementById(id); return e ? [...e.parentNode.children].indexOf(e) : -1; }),
+      codeTop: (() => { const c = document.querySelector(".codecard"), s = document.querySelector("#tsum"); return !!c && !!s && Math.abs(c.getBoundingClientRect().top - s.getBoundingClientRect().top) < 40; })() };
+  });
+  ok(st.plan === false && st.planH === "Stunde mit Claude ändern", "geplante Sitzung: „Stunde mit Claude ändern“ zugeklappt (" + st.planH + ")");
+  ok(st.unit === false && st.terms === false && st.backup === false && st.order[0] < st.order[1] && st.order[1] < st.order[2],
+    "Unterrichtseinheit, Fachbegriffe und Backup zugeklappt, in dieser Reihenfolge unten");
+  ok(st.todo && st.codeTop, "oben: „Ich bin jetzt im Unterricht“ mit To-Do-Liste; Zusammenfassung und Sitzungscode nebeneinander");
+  ok(st.link === "https://unterricks.janrickmer.de/#/schueler/code/" + lesson0.code, "Sitzungscode-Feld mit Sitzungslink (" + st.link + ")");
+  // Prompt „Stunde mit Claude ändern“: bisherige Planung, Claude fragt zuerst, was sich ändern soll
+  await p.locator("#claudeplan > summary").click();
+  await p.getByRole("button", { name: "Stunde mit Claude ändern" }).click();
+  const lm = p.locator(".modal", { hasText: "Welches Sprachmodell?" });
+  await lm.waitFor(); await lm.getByRole("button", { name: "Prompt kopieren" }).click();
+  const prompt = await p.evaluate(() => navigator.clipboard.readText());
+  await lm.locator("header").getByRole("button", { name: "Schließen" }).click();
+  ok(prompt.includes("## Bisherige Planung dieser Sitzung (Schulportal-Eintrag)") && prompt.includes("Frage mich dann zuerst, was genau an dieser Planung umgeplant werden soll"),
+    "Prompt „Stunde mit Claude ändern“ enthält die bisherige Planung und lässt Claude zuerst fragen, was umgeplant werden soll");
+  // Schulportal-Eintrag kopieren → beim nächsten Öffnen zugeklappt
+  if (!(await p.locator("#portalhw").evaluate((e) => e.open))) await p.locator("#portalhw > summary").click();
+  await p.locator("#portalhw").getByRole("button", { name: "Eintrag kopieren" }).click();
+  await p.locator(".toast", { hasText: "Eintrag kopiert" }).waitFor({ timeout: 10000 });
+  await p.waitForTimeout(800);
+  await p.reload(); await p.locator("#portalhw").waitFor({ timeout: 15000 }); await p.waitForTimeout(800);
+  ok(await p.locator("#portalhw").evaluate((e) => e.open) === false, "Schulportal-Eintrag schon kopiert: „Schulportal-Eintrag und Hausaufgabe“ zugeklappt");
+  await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-sitzung-neu.png"), fullPage: true });
+
+  /* ---------- Startseite: Druckaufträge zugeklappt (Nachtrag 53) ---------- */
+  await p.goto(BASE + "/#/lk"); await p.locator("#pn-toggle").waitFor({ timeout: 15000 });
+  ok(await p.locator("#pn-toggle").getAttribute("aria-expanded") === "false" && await p.locator("#pn-fold").isHidden(), "Startseite: Druckaufträge zugeklappt");
+  await p.locator("#pn-toggle").click();
+  ok(await p.locator("#pn-toggle").getAttribute("aria-expanded") === "true" && await p.locator("#pn-fold").isVisible(), "… „Aufklappen“ zeigt die Liste");
+
+  /* ---------- Freigabe-Link für eine Kollegin (Nachtrag 51) ---------- */
+  await p.goto(BASE + "/#/lk/s/" + lessonId); await p.locator("#lessondocs").waitFor({ timeout: 15000 });
+  await p.locator("#lessondocs").getByRole("button", { name: "Per Link mit Kolleg:in teilen" }).click();
+  const dlg = p.locator(".modal", { hasText: "Bisher erstellte Links" });
+  await dlg.waitFor();
+  await dlg.locator("#kl-name").fill("Frau Beispiel");
+  await dlg.locator("#kl-create").click();
+  await dlg.locator(".kl-who", { hasText: "Frau Beispiel" }).waitFor({ timeout: 10000 });
+  const klUrl = await dlg.locator(".kl-url").first().inputValue();
+  ok(/^https:\/\/unterricks\.janrickmer\.de\/#\/kollegium\/[A-Za-z0-9_-]{32}$/.test(klUrl) && (await p.evaluate(() => navigator.clipboard.readText())) === klUrl, "Link für „Frau Beispiel“ erstellt und kopiert");
+  await dlg.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-kollegium-dialog.png") });
+  await dlg.locator("header").getByRole("button", { name: "Schließen" }).click();
+  const kctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+  const kp = await kctx.newPage(); watch(kp, "Kollegin");
+  await kp.goto(klUrl.replace("https://unterricks.janrickmer.de", BASE));
+  await kp.locator("main.colleague h1").waitFor({ timeout: 15000 });
+  const kt = await kp.locator("main").textContent();
+  ok(kt.includes("Geteilt für Frau Beispiel") && kt.includes("Schulportal-Eintrag (Verlaufsplan)") && !kt.includes(lesson0.code) && !kt.includes(lesson0.code.slice(0, 3) + "-" + lesson0.code.slice(3))
+    && !kt.includes("Planungsverlauf") && !kt.includes("Ideen und Wünsche"), "Kollegin: Planung ohne Sitzungscode, Ideen und Planungsverlauf");
+  const dlBtn = kp.locator("button.kl-dl").first();
+  if (await dlBtn.count()) {
+    const [dl] = await Promise.all([kp.waitForEvent("download", { timeout: 15000 }), dlBtn.click()]);
+    ok(!!(await dl.suggestedFilename()), "Kollegin: Datei herunterladen (" + await dl.suggestedFilename() + ")");
+  } else ok(false, "Kollegin: keine Datei zum Herunterladen gefunden");
+  await kp.screenshot({ ...SHOT, path: join(OUT, "kollegium-ansicht.png"), fullPage: true });
+  // deaktivieren: der Link führt sofort ins Leere
+  await p.locator("#lessondocs").getByRole("button", { name: "Per Link mit Kolleg:in teilen" }).click();
+  await dlg.waitFor();
+  await dlg.getByRole("button", { name: "Link für Frau Beispiel deaktivieren" }).click();
+  await p.locator(".modal", { hasText: "Link deaktivieren?" }).getByRole("button", { name: "Deaktivieren" }).click();
+  await dlg.locator(".kl-links", { hasText: "Noch keine Links." }).waitFor({ timeout: 10000 });
+  await dlg.locator("header").getByRole("button", { name: "Schließen" }).click();
+  await kp.reload(); await kp.locator(".notice.err").waitFor({ timeout: 15000 });
+  ok((await kp.locator(".notice.err").textContent()).includes("ungültig oder wurde deaktiviert"), "deaktivierter Link: Hinweis statt Planung");
+  await kctx.close();
+  await ctx.close();
+
+  /* ---------- Schüler:innen: bisherige Sitzungen dieser Einheit (Nachtrag 50) ---------- */
+  await sp.goto(BASE + "/#/schueler/s/" + lessonId);
+  await sp.locator("details.unitsess").waitFor({ timeout: 15000 });
+  const us = await sp.evaluate(() => { const d = document.querySelector("details.unitsess"); return { open: d.open, n: d.querySelectorAll("li.us-item").length, cur: d.querySelectorAll("li.us-item.current").length, last: d === document.querySelector("main").lastElementChild || !!d.closest(".unitsess-holder") }; });
+  ok(!us.open && us.n >= 2 && us.cur === 1 && us.last, "Schüler:in: „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ zugeklappt, " + us.n + " Sitzungen, die aktuelle hervorgehoben");
+}

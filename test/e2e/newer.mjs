@@ -8,6 +8,7 @@
 // späteren Sitzung; in der jüngsten Sitzung kein Hinweis. Kurz vor Mitternacht übersprungen (die spätere Sitzung muss heute liegen). Frei erfundene Inhalte.
 // ctx = {browser, tp (Seite der Lehrkraft, angemeldet), BASE, T (Fetch mit Anmeldung), ok, OUT, SHOT, devices, watch}
 import { join } from "node:path";
+import { studentEnter } from "./student.mjs";
 
 export async function newerE2E({ browser, tp, BASE, T, ok, OUT, SHOT, devices, watch = () => {} }) {
   const { berlinToday, addDays, plannedStart, CODE_WHERE_TEXT, NEWER_TITLE, NEWER_TEXT, NEWER_BUTTON, NEWER_RECHECK_MS, NEWER_POLL_MS } = await import("../../public/shared.js");
@@ -31,16 +32,11 @@ export async function newerE2E({ browser, tp, BASE, T, ok, OUT, SHOT, devices, w
   await sctx.clock.install();
   const sp = await sctx.newPage(); watch(sp, "Schüler:in (aktuellste Sitzung)");
   await sp.goto(BASE + "/");
-  await sp.fill("#spw", "Feindt"); await sp.getByRole("button", { name: "Weiter" }).click();
-  await sp.waitForURL(/#\/schueler$/);
-  await sp.getByRole("button", { name: "Politik und Wirtschaft" }).click();
-  await sp.getByRole("button", { name: "10D", exact: true }).click();
-  await sp.getByRole("button", { name: "Speichern und weiter" }).click();
   await sp.locator("#code").waitFor();
   ok((await sp.locator("#code-h").textContent()) === CODE_WHERE_TEXT && (await sp.locator("#code").getAttribute("aria-describedby")) === "code-h",
     "Code-Eingabe: fester Text unter dem Feld („" + CODE_WHERE_TEXT + "“), mit dem Feld verbunden");
-  await sp.fill("#code", l1.code); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
-  await sp.waitForURL(/#\/schueler\/s\//);
+  // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+  ok(await studentEnter(sp, BASE, l1.code, { subject: "Politik und Wirtschaft", klass: "10D", goto: false }) === "open", "Sitzung über den Code geöffnet");
   await sp.locator(".live").waitFor({ timeout: 15000 });
   const stoken = await sp.evaluate(() => localStorage.getItem("u.stoken"));
   const SA = (method, path) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + stoken } }).then(async (x) => ({ status: x.status, data: await x.json().catch(() => null) }));

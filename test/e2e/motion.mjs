@@ -48,7 +48,7 @@ export async function motionE2E({ browser, BASE, tp, ok, OUT, SHOT }) {
   /* ---------- Startseite: Aufbau, Folge beim ersten Bild, lesbar von Anfang an ---------- */
   const sctx = await browser.newContext({ viewport: { width: 1366, height: 860 } });
   const sp = await sctx.newPage();
-  await sp.goto(BASE + "/"); await sp.locator("#spw").waitFor();
+  await sp.goto(BASE + "/"); await sp.locator("#code").waitFor();
   const early = await sp.evaluate(() => ({
     play: document.querySelector(".login-wrap").classList.contains("play"),
     anims: [...new Set(document.getAnimations().map((a) => a.animationName))].sort(),
@@ -59,26 +59,27 @@ export async function motionE2E({ browser, BASE, tp, ok, OUT, SHOT }) {
     "Startseite: beim ersten Bild legen sich die Folien auf (Folien, Stift, Abdeckblatt, Marker, Schritte, Karte) – " + early.anims.join(", "));
   ok(early.opac.every((o) => o === "1") && !early.foilInCard, "Startseite: Satz, Karte, Schritte und Schriftzug sind von Anfang an lesbar (keine Deckkraft-Animation), keine Folie in der Karte");
   ok(await sp.locator("h1", { hasText: "Unterricks" }).count() === 1 && (await sp.locator(".start-lead").textContent()) === LEAD
-    && JSON.stringify(await sp.locator(".start-steps li").allTextContents()) === JSON.stringify(["1Passwort", "2Fach und Klasse", "3Sitzungscode"])
-    && await sp.getByRole("heading", { name: "Anmelden" }).isVisible() && (await sp.locator("#spw-h").textContent()) === "Das Passwort bekommst du von deiner Lehrkraft."
-    && (await sp.locator("#spw").getAttribute("aria-describedby")) === "spw-h" && await sp.getByRole("button", { name: "Weiter" }).isVisible(),
-    "Startseite: Schriftzug als h1, Satz mit Markerstrich, drei Schritte, Karte „Anmelden“ mit Hinweis (am Feld) und „Weiter“");
-  ok(await sp.evaluate(() => document.activeElement && document.activeElement.id === "spw"), "Startseite: der Fokus steht trotz der Bewegung im Passwortfeld");
+    && JSON.stringify(await sp.locator(".start-steps li").allTextContents()) === JSON.stringify(["1Sitzungscode eingeben", "2Fach und Klasse wählen (nur beim ersten Mal)"])
+    && await sp.getByRole("heading", { name: "Sitzung öffnen" }).isVisible() && (await sp.locator("#code-h").textContent()) === "Den Sitzungscode hat deine Lehrkraft zu Beginn der Unterrichtsstunde gezeigt. Er steht auch im Schulportal im Feld „Hausaufgabe“."
+    && (await sp.locator("#code").getAttribute("aria-describedby")) === "code-h" && await sp.getByRole("button", { name: "Sitzung öffnen" }).isVisible(),
+    "Startseite (Nachtrag 50): Schriftzug als h1, Satz mit Markerstrich, zwei Schritte, Karte „Sitzung öffnen“ mit Hinweis (am Feld) und Knopf");
+  ok(await sp.evaluate(() => document.activeElement && document.activeElement.id === "code"), "Startseite: der Fokus steht trotz der Bewegung im Feld für den Sitzungscode");
   await sp.waitForFunction(() => document.documentElement.hasAttribute("data-laid") && !document.getAnimations().length, null, { timeout: 5000 });
   ok(true, "Startseite: nach rund 1,5 s ist alles still (data-laid gesetzt)");
   await sp.screenshot({ ...SHOT, path: join(OUT, "nr40-start-1366.png") });
-  // „Weiter“ ohne Passwort-Prüfung: nur die Folge selbst wird nicht wiederholt, wenn die Seite neu gezeichnet wird
-  await sp.evaluate(() => { location.hash = "#/schueler"; }); await sp.locator("#spw").waitFor();
+  // Seite ohne Neuladen erneut gezeichnet (über die Anmeldung der Lehrkräfte zurück): die Folge selbst wird nicht wiederholt
+  await sp.evaluate(() => { location.hash = "#/lehrkraft"; }); await sp.locator("#tu").waitFor();
+  await sp.evaluate(() => { location.hash = "#/"; }); await sp.locator("#code").waitFor();
   ok(!(await sp.locator(".login-wrap").getAttribute("class")).includes("play"), "Startseite erneut gezeichnet (ohne Neuladen): keine zweite Folge");
   /* ---------- reduzierte Bewegung: nichts bewegt sich, auch keine Pseudo-Elemente ---------- */
   const rctx = await browser.newContext({ viewport: { width: 1366, height: 860 }, reducedMotion: "reduce" });
   const rp = await rctx.newPage();
-  await rp.goto(BASE + "/"); await rp.locator("#spw").waitFor();
+  await rp.goto(BASE + "/"); await rp.locator("#code").waitFor();
   const calm = await rp.evaluate(() => ({ n: document.getAnimations().length, reveal: getComputedStyle(document.querySelector(".reveal"), "::after").animationName,
     hl: getComputedStyle(document.querySelector(".start-lead .hl"), "::before").animationName, card: getComputedStyle(document.querySelector(".login")).animationName }));
   ok(calm.n === 0 && calm.reveal === "none" && calm.hl === "none" && calm.card === "none", "reduzierte Bewegung: Startseite steht sofort still, auch Abdeckblatt und Marker (Pseudo-Elemente) – " + JSON.stringify(calm));
   /* ---------- alle Breiten: kein abgeschnittener, verdeckter oder überlappender Text ---------- */
-  for (const [label, hash, ready] of [["Startseite", "/", "#spw"], ["Anmeldung der Lehrkräfte", "/#/lehrkraft", "#tu"]]) {
+  for (const [label, hash, ready] of [["Startseite", "/", "#code"], ["Anmeldung der Lehrkräfte", "/#/lehrkraft", "#tu"]]) {
     await rp.goto(BASE + hash); await rp.locator(ready).waitFor();
     const bad = new Map();
     for (const hgt of [700, 1100]) for (let w = 320; w <= 2000; w += 20) {
@@ -93,19 +94,19 @@ export async function motionE2E({ browser, BASE, tp, ok, OUT, SHOT }) {
   }
   // der Schriftzug selbst: zwischen 900 und 1100px (zwei Spalten, schmal) mit Abstand zur Karte
   for (const w of [910, 960, 1000, 1070]) {
-    await rp.setViewportSize({ width: w, height: 800 }); await rp.goto(BASE + "/"); await rp.locator("#spw").waitFor();
+    await rp.setViewportSize({ width: w, height: 800 }); await rp.goto(BASE + "/"); await rp.locator("#code").waitFor();
     const gap = await rp.evaluate(() => { const rg = document.createRange(); rg.selectNodeContents(document.querySelector(".reveal")); return Math.round(document.querySelector(".login").getBoundingClientRect().left - rg.getBoundingClientRect().right); });
     ok(gap >= 16, "Startseite " + w + "px: zwischen Schriftzug und Karte " + gap + "px Abstand (mindestens 16)");
   }
   // große Textgröße (200 %, z. B. Bedienungshilfen im Browser): der Schriftzug folgt nur der Spalte und wird auch auf schmalen Bildschirmen nicht abgeschnitten
   for (const w of [320, 360, 400, 768]) {
-    await rp.setViewportSize({ width: w, height: 900 }); await rp.goto(BASE + "/"); await rp.locator("#spw").waitFor();
+    await rp.setViewportSize({ width: w, height: 900 }); await rp.goto(BASE + "/"); await rp.locator("#code").waitFor();
     await rp.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     const bad = await rp.evaluate(TEXT_CHECK);
     ok(!bad.length, "Startseite " + w + "px bei 200 % Textgröße: „Unterricks“ ganz zu sehen, kein abgeschnittener, verdeckter oder überlappender Text, kein seitliches Schieben" + (bad.length ? " – " + bad.join(" | ") : ""));
   }
   for (const [w, hgt, scheme] of [[820, 1180, "light"], [390, 844, "light"], [390, 844, "dark"], [1366, 860, "dark"]]) {
-    await rp.setViewportSize({ width: w, height: hgt }); await rp.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" }); await rp.goto(BASE + "/"); await rp.locator("#spw").waitFor();
+    await rp.setViewportSize({ width: w, height: hgt }); await rp.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" }); await rp.goto(BASE + "/"); await rp.locator("#code").waitFor();
     await rp.screenshot({ ...SHOT, path: join(OUT, "nr40-start-" + w + (scheme === "dark" ? "-dunkel" : "") + ".png") });
   }
   await rctx.close(); await sctx.close();

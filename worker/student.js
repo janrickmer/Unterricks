@@ -85,6 +85,9 @@ export async function routeStudentMe(c) {
 /* Noch nicht gestartet (Nachtrag 50): Sitzungsdaten gibt es erst, wenn die Sitzung laut Kalender beginnt – ohne Datum oder Beginn bleibt sie gesperrt.
    startsAt = geplanter Beginn (ms) oder null (kein Termin eingetragen) */
 export const NOT_STARTED_TEXT = "Die Unterrichtssitzung, zu der dieser Link gehört, wurde noch nicht gestartet. Du kannst die Sitzungsdaten deshalb noch nicht einsehen.";
+/* Hat die Sitzung begonnen? DEV_IGNORE_START_GATE=1 setzt nur der lokale E2E-Test (test/e2e/run.mjs: viele Sitzungen dort haben keinen Beginn) –
+   nie in wrangler.jsonc oder beim Ausrollen (test/unit/sessionhead.test.mjs prüft das); die Sperre selbst prüfen die Unit-Tests */
+const started = (c, date, time) => (c.env && c.env.DEV_IGNORE_START_GATE === "1") || lessonStarted(date, time, c.now);
 const pendingOut = (l) => ({ ok: true, state: "pending", startsAt: lessonStartAt(l.lesson_date, l.start_time), message: NOT_STARTED_TEXT });
 const unknownCode = () => new HttpError(404, "unknown_code", "Diesen Sitzungscode gibt es nicht. Bitte prüfe die Eingabe.");
 // Code → Sitzung am Gymnasium (Sitzungen der Grundschule haben keinen Schülerzugang: ihr Code gilt wie ein unbekannter, ohne Hinweis); falsche Codes zählen
@@ -126,7 +129,7 @@ export async function routeStudentJoin(c) {
   }
   if (!fits)
     throw new HttpError(403, "wrong_class", "Dieser Code gehört zu einer anderen Klasse oder einem anderen Fach. Prüfe deine Auswahl (" + classShort(s.klass) + ", " + subjectName(s.subject) + ").");
-  if (!lessonStarted(l.lesson_date, l.start_time, c.now)) return json(pendingOut(l));
+  if (!started(c, l.lesson_date, l.start_time)) return json(pendingOut(l));
   return grantAccess(c, s, l);
 }
 
@@ -136,7 +139,7 @@ export async function routeStudentOpen(c) {
   const s = await requireStudent(c);
   const body = await readJson(c.request, 10000);
   const l = await lessonByCode(c, s, body.code);
-  if (!lessonStarted(l.lesson_date, l.start_time, c.now)) return json(pendingOut(l));
+  if (!started(c, l.lesson_date, l.start_time)) return json(pendingOut(l));
   return grantAccess(c, s, l);
 }
 
@@ -156,7 +159,7 @@ export async function requireAccess(c, lessonId) {
         .bind(s.id, l.unit_id, l.subject, l.klass).first())) { a = { ...l, joined_at: c.now }; grant = true; }
   }
   if (!a) throw new HttpError(403, "no_access", "Für diese Sitzung bist du nicht freigeschaltet. Bitte gib den Sitzungscode ein.");
-  if (!lessonStarted(a.lesson_date, a.start_time, c.now)) throw new HttpError(403, "not_started", NOT_STARTED_TEXT, { startsAt: lessonStartAt(a.lesson_date, a.start_time) });
+  if (!started(c, a.lesson_date, a.start_time)) throw new HttpError(403, "not_started", NOT_STARTED_TEXT, { startsAt: lessonStartAt(a.lesson_date, a.start_time) });
   if (grant) await c.db.prepare("INSERT INTO student_access(device_id, lesson_id, joined_at) VALUES(?1, ?2, ?3) ON CONFLICT(device_id, lesson_id) DO NOTHING").bind(s.id, lessonId, c.now).run();
   return { student: s, lesson: a, joinedAt: a.joined_at };
 }
@@ -205,7 +208,7 @@ export async function routeStudentLesson(c, lessonId) {
   // Material mit eigener Materialfolie erst, wenn die Folie live gezeigt bzw. das Material freigegeben wurde (Nachtrag 44) – wartendes erscheint gar nicht
   // (kein Titel, kein Code, kein Link), sein Notfall-Feibeitsblatt auch nicht; revealAt vergleicht die Seite mit dem Stand des Durable Objects
   const gate = studentGate(lesson, (pres.results || [])[0] || null, files.results || [], sheets.results || [], c.now);
-  const unit = (unitRows ? unitRows.results || [] : []).filter((x) => x.id === lesson.id || lessonStarted(x.lesson_date, x.start_time, c.now))
+  const unit = (unitRows ? unitRows.results || [] : []).filter((x) => x.id === lesson.id || started(c, x.lesson_date, x.start_time))
     .map((x) => ({ id: x.id, title: x.title, date: x.lesson_date || null, durationMin: x.duration_min || null, current: x.id === lesson.id }));
   return json({ ok: true, lesson: lessonCard(lesson, joinedAt, c.now), ...(unit.length > 1 ? { unit } : {}),
     files: revealFilterFiles(files.results || [], gate).map((f) => ({ id: f.id, kind: f.kind, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, ...(f.kind === "text" ? { text: f.text || "" } : {}),

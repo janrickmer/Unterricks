@@ -147,3 +147,14 @@ test("Merker „Schulportal-Eintrag kopiert“: nur angemeldet, nur ein SHA-256-
   const g = await callAs(TOKEN)(c, L.routeLessonGet, "GET", "/api/teacher/lessons/" + l.id, undefined, l.id);
   assert.equal(g.data.lesson.portalCopied, hash);
 });
+
+test("Startsperre: der Schalter DEV_IGNORE_START_GATE gibt es nur im lokalen E2E-Test – nie in wrangler.jsonc, im Ausrollen oder im Code der Seite", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const root = new URL("../../", import.meta.url), read = (p) => readFileSync(new URL(p, root), "utf8");
+  assert.ok(!read("wrangler.jsonc").includes("DEV_IGNORE_START_GATE"));
+  for (const f of readdirSync(new URL(".github/workflows/", root))) assert.ok(!read(".github/workflows/" + f).includes("DEV_IGNORE_START_GATE"), f);
+  for (const f of readdirSync(new URL("public/", root)).filter((x) => x.endsWith(".js"))) assert.ok(!read("public/" + f).includes("DEV_IGNORE_START_GATE"), f);
+  const st = read("worker/student.js");
+  assert.ok(st.includes('c.env.DEV_IGNORE_START_GATE === "1"') && (st.match(/lessonStarted\(/g) || []).length === 1, "nur über started(): genau \"1\"");
+  assert.ok(read("test/e2e/run.mjs").includes('"DEV_IGNORE_START_GATE:1"'));
+});

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { phaseDeck } from "./phasestop.mjs";
+import { closeMarked } from "./student.mjs";
 
 const PORTAL = "**1) Einstieg**\n- Karikatur ~~Wer hat die Macht?~~\n\n**2) Partnerarbeit**\n- Feibeitsblatt ~~Gewaltenteilung~~\n\n**3) Sicherung**\n- Tafelbild\n\n" +
   "--> Nächste Stunde\n\n**4) Diskussion**\n- Ist das BVerfG zu mächtig?";
@@ -202,6 +203,7 @@ export async function inClassE2E({ browser, tp, BASE, T, token, ok, OUT, SHOT, g
   await p3.locator("#shown-sel").waitFor({ timeout: 15000 });
   await p2.locator(".presenter").getByRole("button", { name: /als letzte im Unterricht gezeigte Folie markieren/ }).click();
   await p2.locator(".presenter .markstate", { hasText: "Bis Folie 5 markiert · Zwischenstopp vor „4) Diskussion“" }).waitFor({ timeout: 30000 });
+  await closeMarked(p2);   // Nachtrag 52: Fenster „Verlaufsplan und Hausaufgabe“ schließen
   ok(await savedStop(A, "**4) Diskussion**"), "zweites Gerät: „Bis hier gezeigt“ (Folie 5) trägt den Zwischenstopp vor „4) Diskussion“ ein");
   const t0 = Date.now();
   await tp.locator("#ic-plan .stopfield").waitFor({ timeout: 30000 });
@@ -246,6 +248,7 @@ export async function inClassE2E({ browser, tp, BASE, T, token, ok, OUT, SHOT, g
   await tp.keyboard.press("ArrowLeft"); await tp.locator(".presenter .counter", { hasText: "4 / 8" }).waitFor({ timeout: 10000 });
   await tp.locator(".presenter").getByRole("button", { name: /als letzte im Unterricht gezeigte Folie markieren/ }).click();
   await tp.locator(".presenter .markstate", { hasText: "Bis Folie 4 markiert · Zwischenstopp vor „3) Sicherung“" }).waitFor({ timeout: 30000 });
+  await closeMarked(tp);   // Nachtrag 52: Fenster „Verlaufsplan und Hausaufgabe“ schließen
   ok(await savedStop(A, "**3) Sicherung**") && await tp.locator("#ic-plan .stopfield").count() === 1 && await vis("#ic-stop-next") && (await tp.locator("#ic-stop-next").textContent()).startsWith("Zwischenstopp gesetzt."),
     "„Bis hier gezeigt“ (Folie 4): Zwischenstopp vor „3) Sicherung“ – stand schon dort; auch in der kompakten Ansicht darunter mit dem Hinweis wie von Hand (Prüfbefund), gespeichert (Nachtrag 34)");
   await tp.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null)).catch(() => {});

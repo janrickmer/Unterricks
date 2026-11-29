@@ -7,6 +7,7 @@
 //        horizontalIssues, devices, watch}
 import { join } from "node:path";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { studentEnter } from "./student.mjs";
 
 const SHEET = { code: "GWT4KQ", title: "Gewaltenteilung" };
 const HEAD3 = ["Bearbeitet in Partnerarbeit die Aufgaben 1 bis 3.", "Feibeitsblatt: Gewaltenteilung"];
@@ -90,10 +91,8 @@ export async function revealE2E({ browser, tp, BASE, FB, T, token, tool, ok, OUT
   const sp = await sctx.newPage(); watch(sp, "Schüler:in (Nachtrag 44/45)");
   const bodies = [];
   sp.on("response", async (x) => { if (/\/api\/student\/lessons\/[a-f0-9]{16}$/.test(x.url())) try { bodies.push(await x.text()); } catch {} });
-  await sp.goto(BASE + "/"); await sp.fill("#spw", "Feindt"); await sp.getByRole("button", { name: "Weiter" }).click();
-  await sp.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await sp.getByRole("button", { name: "9C", exact: true }).click();
-  await sp.getByRole("button", { name: "Speichern und weiter" }).click();
-  await sp.fill("#code", A.code); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
+  // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+  await studentEnter(sp, BASE, A.code, { subject: "Politik und Wirtschaft", klass: "9C" });
   await sp.locator(".item", { hasText: "Arbeitsblatt Ablauf.pdf" }).waitFor({ timeout: 15000 });
   const stoken = await sp.evaluate(() => localStorage.getItem("u.stoken"));
   const SA = (path) => fetch(BASE + path, { method: "POST", headers: { Authorization: "Bearer " + stoken } }).then((x) => x.status);

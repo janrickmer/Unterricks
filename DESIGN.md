@@ -867,6 +867,27 @@ Zur Plattform gehört dagegen `.escbox`, auch wenn es am Anfang dieses Abschnitt
 
 **Die Ausnahme-bleibt-drinnen-Regel.** Nichts aus `.er-*` wandert in die Plattform: keine Seitenbalken, keine Überzeilen, keine Serifenschrift, keine Verläufe, keine Zeichen als Symbole, kein Ocker.
 
+### Kopf der Sitzungsseite (`.session-head`, `.session-top`, `.todo`, `.bring-top`, Nachtrag 53)
+Unter dem Kopfband eine Zeile: links „Ich bin jetzt im Unterricht“, daneben die **To-Do-Liste** als Karte – offen Rot (`--rot-t` Fläche, 2px `--rot`) mit Stichpunkten, erledigt Grün (`--gruen-t`, 2px `--gruen`) mit einem fetten Satz – und, nur wenn es Gegenstände gibt, rot „Mitbringen“ als Stichpunkte (Gegenstand fett, Zweck klein). Die Karten der Zeile sind kompakt (`padding .75rem 1rem`, `flex 1 1 15rem`), brechen am iPad hochkant und am Handy untereinander um. Darunter das Raster: links die Zusammenfassung (breit), rechts schmal der Sitzungscode mit dem Feld „Sitzungslink für Schüler:innen“ (einzeilig, schreibgeschützt, Mono) und den Knöpfen „Sitzungslink kopieren“, „Code kopieren“, „Für den Beamer zeigen“.
+
+### Aufklappbare Bereiche der Sitzungsseite (`details.card.fold`, Nachtrag 53)
+Gleiche Karte wie sonst, die Überschrift im `summary` (≥ 44px, ganze Zeile klickbar) mit dem Winkel wie bei `.nfdetails` (dreht sich beim Öffnen). Zugeklappt ist nur der Kopf zu sehen. Verwendet für „Stunde mit Claude ändern“ (gelbe Karte bleibt gelb), „Präsentation mit Claude erstellen“ (rot hervorgehoben `.urgent`, solange geplant und ohne Präsentation; sonst ruhig), „Schulportal-Eintrag und Hausaufgabe“ (die beiden Teile als Unterkarten `.subcard` ohne eigenen Rahmen), „Unterrichtseinheit“, „Fachbegriffe dieser Sitzung“ und „Backup: Planung mit kostenloser KI“. Die Seite öffnet oder schließt einen Bereich nur, wenn sich sein Zustand ändert – nie gegen die Lehrkraft.
+
+### Codefolie mit QR-Code (`.codeslide`, `public/codeslide.js`, Nachtrag 50)
+Groß in der Mitte ein weißes Feld mit dem QR-Code (Inline-SVG, schwarz auf weiß, Ruhezone, `shape-rendering: crispEdges`) und darunter fett „QR-Code scannen – er öffnet diese Sitzung direkt in Unterricks.“; darunter klein auf der Folienfarbe „Falls der Link nicht funktioniert: … den Sitzungscode **K7Q-M4X** eingeben.“ (Code in Mono). Größen in Container-Einheiten wie bisher.
+
+### Startseite der Lehrkraft (`.hometop`, `.nowlesson`, `public/hometop.js`, Nachtrag 53)
+„Sie sind gerade im Unterricht“: Karte in Blau (`--blau-t`, 2px `--blau`) mit Symbol, je laufender Sitzung eine Zeile (Uhrzeit · Fach · Klasse – Titel, fett) und ein Hauptknopf „Diese Sitzung öffnen“ (am Handy volle Breite). Die Druckaufträge behalten Orange; zugeklappt steht rechts im Kopf „Aufklappen (n Dateien)“ (ghost, ≥ 44px, Winkel dreht sich), „Alle Dateien herunterladen“ erst aufgeklappt. Die Reihenfolge wechselt in den 90 Minuten vor der ersten Stunde (Podcast, Gegenstände, Druckliste, Kalender) ohne Animation.
+
+### Freigabe-Link für Kolleg:innen (`.kl-*`, `public/colleaguelink.js`, `public/colleague.js`, Nachtrag 51)
+Dialog: Name (ein Feld mit Hinweis), Hauptknopf „Link erstellen und kopieren“, Statuszeile, darunter je Link eine Zeile auf `--surface-2` mit Name fett, „erstellt am …“ klein, dem Link in einem schreibgeschützten Feld und den Knöpfen „Link kopieren“ und „Deaktivieren“ (danger, Rückfrage). Ansicht der Kollegin: Kopfleiste wie die Elternansicht mit dem Schild „Für Kolleg:innen“, Überschrift, Fach · Lerngruppe fett, „Geteilt für …“ klein; je Sitzung eine Karte (bei einer Einheit aufklappbar mit Titel und Termin im Kopf) mit kleinen Zwischenüberschriften, Schulportal-Vorschau wie auf der Sitzungsseite und Dateien als Liste mit „Herunterladen“.
+
+### Schüler:innen: Code-Eingabe, Hinweis „noch nicht begonnen“, bisherige Sitzungen (Nachtrag 50)
+Startseite: dieselbe Folienbühne, die Karte heißt „Sitzung öffnen“ (Feld für den Code, Hinweis darunter, Hauptknopf); die Schritte lauten „Sitzungscode eingeben“ und „Fach und Klasse wählen (nur beim ersten Mal)“. Die Auswahl erscheint darunter als Karte „Wähle dein Fach und deine Klasse“ (Fokus auf die Überschrift). „Noch nicht begonnen“ (`.pending-box`): ruhige Karte mit grauer Kante links, Überschrift, Satz, Beginn fett, „Erneut prüfen“. Ganz unten in der Sitzung `details.card.unitsess`: Kopf „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ mit der Zahl klein, darin eine Liste – Fragestellung groß (700), Datum und Länge klein (`--muted`), die geöffnete Sitzung auf Fachtönung mit „Diese Sitzung“ statt eines Links.
+
+### Vergangene Sitzungen (`.item.past`, `.wk-ev.past`, Nachtrag 49)
+Grau statt Fachfarbe (Fläche `--surface-2`, Schrift `--muted`, Fachstreifen grau), weiterhin Links mit Fokusring; im Kalender graue Blöcke.
+
 ## Do's and Don'ts
 
 ### Do:

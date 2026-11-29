@@ -97,6 +97,6 @@ export async function colleaguePage(token) {
     ? [d.unit ? unitDom(d.unit) : null, h("h2", { class: "kl-h2", text: d.lessons.length ? "Sitzungen (" + d.lessons.length + ")" : "Noch keine Sitzungen" }),
       ...d.lessons.map((l, i) => lessonDom(token, l, gs, { fold: true, n: i + 1, open: d.lessons.length === 1 }))]
     : d.lessons.map((l) => lessonDom(token, l, gs));
+  // erste Seite nach dem Öffnen des Links: der Fokus bleibt am Anfang (wie in der Elternansicht)
   clear(main).append(h("header", { class: "page-head" }, h1, sub, hello), ...body.filter(Boolean));
-  h1.focus({ preventScroll: true });
 }

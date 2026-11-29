@@ -5,6 +5,7 @@
 // ctx = {tp (Seite der Lehrkraft, angemeldet), BASE, T (Fetch mit Anmeldung), ok, OUT, SHOT}
 import { join } from "node:path";
 import { PDFDocument, StandardFonts, rgb, setTextRenderingMode } from "pdf-lib";
+import { closeMarked } from "./student.mjs";
 
 const PORTAL = "**1) Einstieg**\n- Karikatur ~~Wer hat die Macht?~~\n\n**2) Partnerarbeit**\n- Feibeitsblatt ~~Gewaltenteilung~~\n\n**3) Sicherung**\n- Tafelbild\n\n" +
   "--> Nächste Stunde\n\n**4) Diskussion**\n- Ist das BVerfG zu mächtig?";
@@ -122,6 +123,7 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
   for (let i = 0; i < 6; i++) { await tp.keyboard.press("ArrowRight"); await tp.locator(".presenter .counter", { hasText: (i + 1) + " / 8" }).waitFor({ timeout: 10000 }); }
   await tp.locator(".presenter").getByRole("button", { name: /als letzte im Unterricht gezeigte Folie markieren/ }).click();
   await tp.locator(".presenter .markstate", { hasText: "Bis Folie 6 markiert · Zwischenstopp vor „4) Diskussion“" }).waitFor({ timeout: 30000 });
+  await closeMarked(tp);   // Nachtrag 52: Fenster „Verlaufsplan und Hausaufgabe“ schließen
   ok(stopBefore(await tp.inputValue("#portal")) === "**4) Diskussion**" && await savedStop(A, "**4) Diskussion**"),
     "„Bis hier gezeigt“ in der Präsentation (Folie 6, ohne Phase): die Seite darunter trägt den Zwischenstopp vor „4) Diskussion“ ein und speichert ihn – während die Präsentation offen ist");
   await tp.screenshot({ ...SHOT, path: join(OUT, "phasen-praesentation.png") });

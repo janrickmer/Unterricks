@@ -7,6 +7,7 @@
 // ctx = {browser, tp (Seite der Lehrkraft, angemeldet), BASE, T (Fetch mit Anmeldung), ok, OUT, SHOT, horizontalIssues, devices, watch}
 import { join } from "node:path";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { studentEnter } from "./student.mjs";
 
 const Q = "Soll das Wahlalter bei Bundestagswahlen auf 16 Jahre sinken?", OPTS = ["Ja", "Nein", "Ich bin unentschieden"];
 
@@ -83,10 +84,8 @@ export async function pollsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontal
   /* ---- zwei Schülergeräte (iPad und Handy) öffnen die Sitzung ---- */
   const join1 = async (ctx, who) => {
     const sp = await ctx.newPage(); watch(sp, who);
-    await sp.goto(BASE + "/"); await sp.fill("#spw", "Feindt"); await sp.getByRole("button", { name: "Weiter" }).click();
-    await sp.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await sp.getByRole("button", { name: "8C", exact: true }).click();
-    await sp.getByRole("button", { name: "Speichern und weiter" }).click();
-    await sp.fill("#code", A.code); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
+    // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+    await studentEnter(sp, BASE, A.code, { subject: "Politik und Wirtschaft", klass: "8C" });
     await sp.locator("section.live").waitFor({ timeout: 15000 });
     return sp;
   };

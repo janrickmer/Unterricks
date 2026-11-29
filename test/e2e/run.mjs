@@ -34,6 +34,8 @@ import { revealE2E } from "./reveal.mjs";
 import { pollsE2E } from "./polls.mjs";
 import { termsE2E } from "./terms.mjs";
 import { escapeFixture } from "./escape-fixture.mjs";
+import { studentEnter, OPEN_FOLDS, closeMarked } from "./student.mjs";
+import { sessionHeadE2E } from "./sessionhead.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require("playwright");
@@ -167,7 +169,7 @@ async function main() {
   for (let i = 0; i < 20; i++) { try { await fetch(BASE + "/api/health"); await sleep(1000); } catch { break; } }
   const persist = mkdtempSync(join(process.env.E2E_TMP || tmpdir(), "unterricks-e2e-"));
   const wd = spawn("npx", ["wrangler", "dev", "--local", "--port", String(PORT), "--persist-to", persist, "--var", "SETTINGS_SECRET:e2e-geheimnis-1234567890",
-    "--var", "DEV_ALLOW_HTTP_AI:1", "--var", "RENDER_MOCK_URL:http://127.0.0.1:" + PRINT_PORT + "/pdf", "--var", "RENDER_GAP_MS:0", "--var", "FEIBEITSBLATT_API:" + FB, "--var", "FEIBEITSBLATT_URL:" + FB + "/", "--var", "PAGES_ORIGINS:" + PAGES], { cwd: ROOT, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    "--var", "DEV_ALLOW_HTTP_AI:1", "--var", "DEV_IGNORE_START_GATE:1", "--var", "RENDER_MOCK_URL:http://127.0.0.1:" + PRINT_PORT + "/pdf", "--var", "RENDER_GAP_MS:0", "--var", "FEIBEITSBLATT_API:" + FB, "--var", "FEIBEITSBLATT_URL:" + FB + "/", "--var", "PAGES_ORIGINS:" + PAGES], { cwd: ROOT, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"], detached: true });
   const stopWrangler = () => { try { process.kill(-wd.pid, "SIGTERM"); } catch {} };
   process.on("exit", stopWrangler);
   let wlog = ""; wd.stdout.on("data", (d) => (wlog += d)); wd.stderr.on("data", (d) => (wlog += d));
@@ -179,7 +181,10 @@ async function main() {
   const YT_RE = /^https?:\/\/([a-z0-9-]+\.)*(youtube(-nocookie)?\.com|youtu\.be|google(apis|video|usercontent)?\.com|gstatic\.com|ytimg\.com|ggpht\.com|doubleclick\.net)(:\d+)?(\/|$)/i;
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (o) => {
-    const ctx = await newContext(o);
+    // Nachtrag 53: aufklappbare Bereiche der Sitzungsseite und die Druckaufträge sind im Test aufgeklappt (student.mjs, OPEN_FOLDS) – außer mit realFolds
+    const { realFolds, ...opts } = o || {};
+    const ctx = await newContext(opts);
+    if (!realFolds) await ctx.addInitScript(OPEN_FOLDS);
     await ctx.route(YT_RE, async (route) => {
       const rq = route.request(), u = rq.url();
       ytReqs.push({ url: u, headers: await rq.allHeaders().catch(() => ({})) });
@@ -200,9 +205,10 @@ async function main() {
     await tctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
     const tp = await tctx.newPage(); watch(tp, "Lehrkraft");
     await tp.goto(BASE + "/");
-    ok(await tp.locator("#spw").isVisible(), "Startseite zeigt nur die Passwortabfrage");
+    // Nachtrag 50: kein Schülerpasswort mehr – die Startseite fragt direkt nach dem Sitzungscode
+    ok(await tp.locator("#code").isVisible() && await tp.locator("#spw").count() === 0, "Startseite zeigt direkt die Eingabe des Sitzungscodes (kein Passwort)");
     ok(await tp.getByRole("link", { name: "Lehrkräfte" }).isVisible(), "kleiner Link „Lehrkräfte“ in der Fußleiste");
-    await tp.screenshot({ ...SHOT, path: join(OUT, "start-passwort.png") });
+    await tp.screenshot({ ...SHOT, path: join(OUT, "start-code.png") });
     await tp.getByRole("link", { name: "Lehrkräfte" }).click();
     await tp.locator("#tu").waitFor(); await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-einrichtung.png") });
     await tp.fill("#tu", "Feindt"); await tp.fill("#tp", T_PW); await tp.fill("#tp2", T_PW);
@@ -211,8 +217,9 @@ async function main() {
     await waitTeacherHome(tp, tLogin, "Einrichtung");
     ok(true, "eingerichtet und angemeldet");
     // Druckaufträge für den nächsten Arbeitstag (Anforderung 14): ganz oben über dem Wochenkalender – noch ohne Unterricht
-    const printTop = () => tp.evaluate(() => { const c = document.querySelector("main .printnext"), w = document.querySelector("main .weekcal");
-      return !!c && !!w && !!c.previousElementSibling && c.previousElementSibling.matches("header.pagehead") && !!(c.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING); });
+    // Nachtrag 53: oben der Startseiten-Kopf (hometop.js) – direkt nach der Überschrift, die Druckaufträge darin vor dem Wochenkalender
+    const printTop = () => tp.evaluate(() => { const c = document.querySelector("main .printnext"), w = document.querySelector("main .weekcal"), top = document.querySelector("main .hometop");
+      return !!c && !!w && !!top && top.contains(c) && !!top.previousElementSibling && top.previousElementSibling.matches("header.pagehead") && !!(c.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING); });
     await tp.locator(".printnext .pn-empty").waitFor({ timeout: 15000 });
     ok(await printTop() && await tp.locator(".printnext h2").textContent() === "Druckaufträge für den nächsten Arbeitstag"
       && await tp.locator(".printnext .pn-empty").textContent() === "In den nächsten Wochen ist kein Unterricht geplant." && await tp.locator(".printnext .pn-all").isHidden(),
@@ -463,16 +470,16 @@ async function main() {
       await mp.goto(BASE + "/#/lk/s/" + lessonId); await mp.locator(".claudeplan").waitFor(); await mp.waitForTimeout(800);
       await mp.screenshot({ ...SHOT, path: join(OUT, "mobil-lehrkraft-sitzung.png") }); await mp.close();
       const mctx = await browser.newContext({ ...devices["iPhone 13"] }); const mq = await mctx.newPage();
-      await mq.goto(BASE + "/"); await mq.locator("#spw").waitFor(); await mq.screenshot({ ...SHOT, path: join(OUT, "mobil-start.png") }); await mctx.close();
+      await mq.goto(BASE + "/"); await mq.locator("#code").waitFor(); await mq.screenshot({ ...SHOT, path: join(OUT, "mobil-start.png") }); await mctx.close();
     }
     await tp.getByRole("button", { name: "Für den Beamer zeigen" }).click();
     await tp.locator(".codeshow").waitFor();
-    await tp.waitForFunction(() => { const i = document.querySelector(".codeshow img.qr"); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).catch(() => {});
-    ok(await tp.locator(".codeshow img.qr").evaluate((i) => i.complete && i.naturalWidth > 0 && i.getAttribute("alt") === "QR-Code zu https://unterricks.janrickmer.de") && (await tp.locator(".codeshow figcaption").textContent()) === "unterricks.janrickmer.de",
-      "Beamer-Folie mit QR-Code zu https://unterricks.janrickmer.de");
+    ok(await tp.locator(".codeshow svg.qr").getAttribute("aria-label") === "QR-Code zum Schüler-Link dieser Sitzung" && (await tp.locator(".codeshow figcaption").textContent()) === "QR-Code scannen – er öffnet diese Sitzung direkt in Unterricks."
+      && (await tp.locator(".codeshow .cs-how .c").textContent()) === lesson0.code.slice(0, 3) + "-" + lesson0.code.slice(3),
+      "Beamer-Folie mit QR-Code zum Schüler-Link dieser Sitzung, der Sitzungscode klein darunter (Nachtrag 50)");
     await tp.waitForTimeout(300); await tp.screenshot({ ...SHOT, path: join(OUT, "beamer-code.png") });
     await tp.locator(".codeshow").getByRole("button", { name: "Schließen" }).click();
-    await tp.getByRole("button", { name: "Stunde mit Claude planen" }).click();
+    await tp.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).click();
     const lm = tp.locator(".modal", { hasText: "Welches Sprachmodell?" });
     await lm.waitFor();
     ok((await lm.textContent()).includes("Beim ersten Mal fragt claude.ai, ob der Connector verbunden werden"), "Hinweis: beim ersten Mal Connector verbinden und Zugriff erlauben");
@@ -483,9 +490,9 @@ async function main() {
     await lm.getByRole("button", { name: "Prompt kopieren" }).click();
     const lessonPrompt = await tp.evaluate(() => navigator.clipboard.readText());
     ok(lessonPrompt.startsWith("Chat-Name: " + chatName + "\n") && lessonPrompt.includes("Beginne deine erste Antwort mit der Zeile „Chat-Name: " + chatName + "“"), "Prompt beginnt mit dem Chat-Namen, Claude nennt ihn zuerst");
-    ok(lessonPrompt.split("\n")[2].startsWith("Du bist ein leistungsfähiger didaktischer Assistent") && ["Q2 GK", "Politik und Wirtschaft", "Gewaltenteilung und BVerfG", "laut Plattform 90 Minuten", "Karikatur und Partnerarbeit", "Ihre Nachricht war",
+    ok(lessonPrompt.split("\n")[2].startsWith("Du bist ein leistungsfähiger didaktischer Assistent") && ["Q2 GK", "Politik und Wirtschaft", "Gewaltenteilung und BVerfG", "## Bisherige Planung dieser Sitzung (Schulportal-Eintrag)", "Frage mich dann zuerst, was genau an dieser Planung umgeplant werden soll", "Karikatur und Partnerarbeit", "Ihre Nachricht war",
       "`get_lesson` mit der Sitzungs-ID " + lessonId, "`get_unit` mit der ID " + unitId, "Zentrale Lernaufgabe (Ziel der Einheit): Positionspapier", "`save_schulportal_entry`", "`update_lesson` mit `hausaufgabe`", "`update_unit_row`", "Speichere nur, was ich freigebe"].every((s) => lessonPrompt.includes(s)),
-      "Prompt: feste Rolle, Fach, Kurs, Thema, Dauer, Wünsche, bisheriger Stand, Einheit, Werkzeuge des Connectors");
+      "Prompt: feste Rolle, Fach, Kurs, Thema, Wünsche, bisheriger Stand, Einheit, Werkzeuge des Connectors – die Stunde ist schon geplant: „Stunde mit Claude ändern“ mit der bisherigen Planung (Nachtrag 53)");
     await lm.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
     r = await tool("update_lesson", { lesson_id: lessonId, hausaufgabe: "Lies M3 und notiere zwei Argumente (von Claude)." });
     ok(!r.isError, "Claude trägt die Hausaufgabe ein (update_lesson)");
@@ -510,10 +517,13 @@ async function main() {
     await tp.locator("#tsum-text p", { hasText: "verwechseln Bundesrat und Bundestag" }).waitFor({ timeout: 10000 });
     ok((await tp.locator("#tsum-text p").allTextContents()).length === 2 && (await tp.locator("#tsum-head").textContent()) === summaryHead(lnow) && (await tp.locator("#tsum-h").evaluate((e) => e.tagName)) === "H2"
       && (await tp.locator("#tsum-h").textContent()) === "Zusammenfassung der Sitzung für die Lehrkraft", "beim Zurückkehren: Karte „Zusammenfassung der Sitzung für die Lehrkraft“ mit Kopfzeile und zwei Absätzen");
-    // seit Nachtrag 35 steht zwischen Kopfband und Zusammenfassung nur der Knopf „Ich bin jetzt im Unterricht“ (#inclass-bar, dahinter der leere Platz #inclass)
-    ok(await tp.evaluate(() => { const t = document.querySelector("#tsum"), head = document.querySelector("main > header.pagehead"), bar = head && head.nextElementSibling;
-      return !!t && !!bar && bar.id === "inclass-bar" && bar.nextElementSibling.id === "inclass" && bar.nextElementSibling.nextElementSibling === t && [...document.querySelectorAll("main section.card")][0] === t && !!(t.compareDocumentPosition(document.querySelector(".claudeplan")) & Node.DOCUMENT_POSITION_FOLLOWING); }),
-      "die Karte steht ganz oben – direkt unter dem Kopfband (und dem Knopf „Ich bin jetzt im Unterricht“), vor allen anderen Karten");
+    // Nachtrag 53: unter dem Kopfband der Kopf der Sitzung (Knopf „Ich bin jetzt im Unterricht“, daneben To-Do-Liste und Gegenstände), dahinter der leere Platz
+    // #inclass und das Raster – darin oben links die Zusammenfassung, rechts der Sitzungscode
+    ok(await tp.evaluate(() => { const t = document.querySelector("#tsum"), head = document.querySelector("main > header.pagehead"), top = head && head.nextElementSibling;
+      const cards = [...document.querySelectorAll("main section.card")].filter((c) => !c.closest(".session-head"));
+      return !!t && !!top && top.classList.contains("session-head") && !!top.querySelector("#inclass-bar") && !!top.querySelector("#todo") && top.nextElementSibling.id === "inclass"
+        && cards[0] === t && !!(t.compareDocumentPosition(document.querySelector(".claudeplan")) & Node.DOCUMENT_POSITION_FOLLOWING); }),
+      "die Karte steht ganz oben – unter dem Kopf der Sitzung („Ich bin jetzt im Unterricht“, To-Do-Liste), vor allen anderen Karten");
     await tp.evaluate(() => window.scrollTo(0, 0)); await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-zusammenfassung.png") });
     // selbst bearbeiten
     await tp.locator("#tsum-edit-btn").click();
@@ -640,18 +650,21 @@ async function main() {
     await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-sitzung.png"), fullPage: true });
 
     /* ---------- Schüler:in am iPad ---------- */
-    step("Schüler:in: Passwort, Klasse/Fach, Sitzungscode");
+    step("Schüler:in: Sitzungscode direkt auf der Startseite, beim ersten Mal Fach und Klasse (Nachtrag 50, kein Passwort)");
     const sctx = await browser.newContext({ ...devices["iPad (gen 7)"] });
     await sctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
     const sp = await sctx.newPage(); watch(sp, "Schüler");
     await sp.goto(BASE + "/");
-    await sp.fill("#spw", "falsch"); await sp.getByRole("button", { name: "Weiter" }).click();
-    ok(await sp.locator(".err", { hasText: "falsch" }).waitFor({ timeout: 10000 }).then(() => true, () => false), "falsches Passwort wird abgelehnt");
-    await sp.fill("#spw", "Feindt"); await sp.getByRole("button", { name: "Weiter" }).click();
-    await sp.waitForURL(/#\/schueler$/);
-    await sp.locator(".tiles .tile").first().waitFor();
+    await sp.locator("#code").waitFor();
+    ok(await sp.locator("#spw").count() === 0, "kein Passwortfeld mehr");
+    // Nachtrag 44 (Teil 2): unter dem Feld immer, wo es den Code gibt (zu Beginn der Stunde gezeigt, im Schulportal im Feld „Hausaufgabe“)
+    ok((await sp.locator("#code-h").textContent()) === "Den Sitzungscode hat deine Lehrkraft zu Beginn der Unterrichtsstunde gezeigt. Er steht auch im Schulportal im Feld „Hausaufgabe“."
+      && (await sp.locator("#code").getAttribute("aria-describedby")) === "code-h", "Code-Eingabe: fester Text zum Sitzungscode (Beginn der Stunde, Schulportal), mit dem Feld verbunden");
+    await sp.screenshot({ ...SHOT, path: join(OUT, "schueler-start.png") });
+    await sp.fill("#code", lesson0.code.toLowerCase()); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
+    await sp.locator("#choose-h").waitFor({ timeout: 10000 });
     await sp.screenshot({ ...SHOT, path: join(OUT, "schueler-fachwahl.png") });
-    ok(await sp.getByRole("button", { name: "Politik und Wirtschaft" }).isVisible() && await sp.getByRole("button", { name: "Evangelische Religion" }).isVisible() && await sp.getByRole("button", { name: "Ethik" }).isVisible() && (await sp.locator(".tiles .tile").count()) === 3, "genau drei Fächer zur Auswahl");
+    ok(await sp.getByRole("button", { name: "Politik und Wirtschaft" }).isVisible() && await sp.getByRole("button", { name: "Evangelische Religion" }).isVisible() && await sp.getByRole("button", { name: "Ethik" }).isVisible() && (await sp.locator(".tiles .tile").count()) === 3, "beim ersten Code: genau drei Fächer zur Auswahl");
     await sp.getByRole("button", { name: "Politik und Wirtschaft" }).click();
     await sp.waitForFunction(() => document.querySelectorAll(".class-btn").length > 0 && ![...document.querySelectorAll(".class-btn")].some((b) => b.textContent === "7A"), null, { timeout: 10000 }).then(() => ok(true, "PoWi: Jahrgang 7 nicht wählbar"), () => ok(false, "PoWi: Jahrgang 7 nicht wählbar"));
     ok(await sp.getByRole("button", { name: "8H", exact: true }).count() === 1 && await sp.getByRole("button", { name: "EH", exact: true }).count() === 1 && await sp.getByRole("button", { name: "8I", exact: true }).count() === 0, "acht Klassen je Jahrgang (a–h), auch in der E-Phase");
@@ -659,17 +672,13 @@ async function main() {
     ok(await sp.getByRole("button", { name: "7A", exact: true }).count() === 1, "Ethik: Jahrgang 7 wählbar");
     await sp.getByRole("button", { name: "Q2 GK", exact: true }).click();
     await sp.getByRole("button", { name: "Speichern und weiter" }).click();
-    await sp.fill("#code", lesson0.code.toLowerCase()); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
     ok(await sp.locator(".err", { hasText: "anderen Klasse oder einem anderen Fach" }).waitFor({ timeout: 10000 }).then(() => true, () => false), "Code einer anderen Klasse/eines anderen Fachs öffnet nichts");
-    await sp.getByRole("button", { name: "Klasse/Fach ändern" }).click();
+    ok(await sp.locator("#choose-h").count() === 1, "… und die Auswahl erscheint gleich wieder");
     await sp.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await sp.getByRole("button", { name: "Q2 GK", exact: true }).click();
     await sp.getByRole("button", { name: "Speichern und weiter" }).click();
-    await sp.locator("#code").waitFor(); await sp.screenshot({ ...SHOT, path: join(OUT, "schueler-start.png") });
-    // Nachtrag 44 (Teil 2): unter dem Feld immer, wo es den Code gibt (zu Beginn der Stunde gezeigt, im Schulportal im Feld „Hausaufgabe“)
-    ok((await sp.locator("#code-h").textContent()) === "Den Sitzungscode hat deine Lehrkraft zu Beginn der Unterrichtsstunde gezeigt. Er steht auch im Schulportal im Feld „Hausaufgabe“."
-      && (await sp.locator("#code").getAttribute("aria-describedby")) === "code-h", "Code-Eingabe: fester Text zum Sitzungscode (Beginn der Stunde, Schulportal), mit dem Feld verbunden");
-    await sp.fill("#code", lesson0.code.slice(0, 3) + "-" + lesson0.code.slice(3)); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
     await sp.waitForURL(/#\/schueler\/s\//);
+    // das Gerät merkt sich Fach und Klasse: ein zweiter Code fragt nicht noch einmal
+    ok((await (await fetch(BASE + "/api/student/me", { headers: { Authorization: "Bearer " + await sp.evaluate(() => localStorage.getItem("u.stoken")) } })).json()).profile.klass === "Q2-GK", "Fach und Klasse gemerkt (Q2-GK)");
     ok(true, "Sitzungscode eingelöst");
     await sp.locator(".item", { hasText: "Arbeitsblatt BVerfG.pdf" }).waitFor({ timeout: 10000 }).catch(() => {});
     const sbody = await sp.locator("main").textContent();
@@ -689,7 +698,10 @@ async function main() {
     ok(dl.status === 200 && /attachment/.test(dl.headers.get("content-disposition")) && (await dl.arrayBuffer()).byteLength > 500, "Schüler-Material herunterladbar (Datei für GoodNotes)");
     ok((await SA("GET", "/api/teacher/lessons/" + lessonId)).status === 401, "Schüler-Zugang öffnet keine Lehrkraft-Schnittstelle");
     ok(!JSON.stringify((await SA("GET", "/api/student/lessons/" + lessonId)).data).includes("verwechseln Bundesrat"), "… auch nicht per Schnittstelle der Schüler:innen");
-    await sp.goto(BASE + "/");
+    // Nachtrag 50: die Startseite fragt immer nach dem Code – mit „Meine bisherigen Sitzungen“ zur Liste
+    await sp.goto(BASE + "/"); await sp.locator("#code").waitFor();
+    ok(await sp.getByRole("link", { name: "Meine bisherigen Sitzungen" }).count() === 1, "Startseite eines bekannten Geräts: Code-Eingabe und „Meine bisherigen Sitzungen“");
+    await sp.getByRole("link", { name: "Meine bisherigen Sitzungen" }).click();
     await sp.waitForURL(/#\/schueler$/);
     // die Liste lädt die Startseite erst nach /api/student/me – darauf warten (isVisible allein prüfte nur den Augenblick nach dem Wechsel der Adresse)
     ok(await sp.locator(".item", { hasText: "Das Bundesverfassungsgericht" }).waitFor({ timeout: 10000 }).then(() => true, () => false), "beim nächsten Besuch: Sitzung ohne erneuten Code in der Liste");
@@ -716,9 +728,12 @@ async function main() {
       "Vorschau: neben der Codefolie (groß) kleiner, aber lesbar die nächste Folie 1 (" + Math.round(geo.a) + " / " + Math.round(geo.b) + " px breit)");
     await sp.locator(".live .codeslide .c", { hasText: codeF }).waitFor({ timeout: 15000 });
     await sp.locator(".live .badge", { hasText: "Sitzungscode" }).waitFor({ timeout: 10000 });
-    await sp.waitForFunction(() => { const i = document.querySelector(".live .codeslide img.qr"); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).catch(() => {});
-    ok((await sp.locator(".live .codeslide .cs-line").textContent()) === lesson0.title && await sp.locator(".live .codeslide img.qr").evaluate((i) => i.complete && i.naturalWidth > 0)
-      && (await sp.locator(".live .codeslide figcaption").textContent()) === "unterricks.janrickmer.de", "… live auch auf dem iPad: Titel, Sitzungscode dieser Sitzung und QR-Code zu Unterricks");
+    // Nachtrag 50: der QR-Code (Inline-SVG) führt direkt zum Schüler-Link dieser Sitzung, der Code steht klein als Ersatz darunter
+    ok((await sp.locator(".live .codeslide .cs-line").textContent()) === lesson0.title && await sp.locator(".live .codeslide svg.qr path").count() === 1
+      && (await sp.locator(".live .codeslide svg.qr").getAttribute("aria-label")) === "QR-Code zum Schüler-Link dieser Sitzung"
+      && (await sp.locator(".live .codeslide figcaption").textContent()) === "QR-Code scannen – er öffnet diese Sitzung direkt in Unterricks."
+      && (await sp.locator(".live .codeslide .cs-how").textContent()).startsWith("Falls der Link nicht funktioniert: auf unterricks.janrickmer.de den Sitzungscode "),
+      "… live auch auf dem iPad: Titel, QR-Code zum Schüler-Link dieser Sitzung und – klein – der Sitzungscode");
     await sp.screenshot({ ...SHOT, path: join(OUT, "schueler-codefolie.png") });
     await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-codefolie.png") });
     await tp.keyboard.press("ArrowRight");
@@ -735,6 +750,16 @@ async function main() {
       "… auf Folie 2 zeigt die Vorschau die Platzhalterfolie 3 als Codefolie");
     await markB.click();
     await tp.locator(".presenter .markstate", { hasText: "Bis Folie 2 markiert" }).waitFor({ timeout: 20000 });
+    // Nachtrag 52: zusätzlich das Fenster „Verlaufsplan und Hausaufgabe“ – Verlaufsplan mit dem neuen Zwischenstopp, daneben die Hausaufgabe zum Bearbeiten, darunter das Kopieren
+    {
+      const md = tp.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"]');
+      await md.waitFor({ timeout: 10000 });
+      ok(await md.locator(".md-plan .portal-preview").count() === 1 && await md.locator("#md-hw").count() === 1 && (await md.locator("#md-hw").inputValue()) === (await tp.inputValue("#hw"))
+        && await md.getByRole("button", { name: "Für das Schulportal kopieren" }).count() === 1 && await md.getByRole("button", { name: "Eintrag kopieren" }).count() === 1,
+        "„Bis hier gezeigt“: Fenster mit Verlaufsplan, Hausaufgabe (bearbeitbar, aktueller Stand) und den Knöpfen zum Kopieren fürs Schulportal");
+      await md.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-bis-hier-gezeigt.png") });
+      await closeMarked(tp);
+    }
     const presF = (await T("GET", "/api/teacher/lessons/" + lessonId)).data.files.find((f) => f.area === "presentation");
     ok(presF.shownUntil === 2 && presF.cut === true, "Vollbild „Bis hier gezeigt“: Folie 2 als letzte gezeigte Folie markiert, gekürzte PDF gespeichert");
     await tp.locator(".presenter .small", { hasText: "1 Schüler:in verbunden" }).waitFor({ timeout: 10000 });
@@ -1212,10 +1237,8 @@ async function main() {
       const nsp = await nsctx.newPage(); watch(nsp, "Schüler:in (Notizen)");
       const liveBodies = []; nsp.on("response", async (x) => { if (/\/api\/student\//.test(x.url())) try { liveBodies.push(await x.text()); } catch {} });
       nsp.on("websocket", (ws) => ws.on("framereceived", (f) => liveBodies.push(String(f.payload))));
-      await nsp.goto(BASE + "/"); await nsp.fill("#spw", "Feindt"); await nsp.getByRole("button", { name: "Weiter" }).click();
-      await nsp.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await nsp.getByRole("button", { name: "Q2 GK", exact: true }).click();
-      await nsp.getByRole("button", { name: "Speichern und weiter" }).click();
-      await nsp.fill("#code", nl.code); await nsp.getByRole("button", { name: "Sitzung öffnen" }).click();
+      // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+      await studentEnter(nsp, BASE, nl.code, { subject: "Politik und Wirtschaft", klass: "Q2 GK" });
       await nsp.locator(".live .badge", { hasText: "Folie 3 / 3" }).waitFor({ timeout: 15000 });
       ok(!(await nsp.content()).includes("NOTIZGEHEIM") && !liveBodies.join("\n").includes("NOTIZGEHEIM") && !liveBodies.join("\n").includes("Willkür"), "Schülerin live: Folie 3 ohne Notizen (Seite, Antworten und Live-Nachrichten)");
       // Beamerfenster zu: Notizen weg; Beamergerät (zweites Gerät, z. B. Schul-iPad an Apple TV) verbunden: Notizen wieder da, das Gerät zeigt keine
@@ -1744,26 +1767,14 @@ async function main() {
     const hwCopy = await tp.evaluate(() => navigator.clipboard.readText());
     const code0 = lesson0.code.slice(0, 3) + "-" + lesson0.code.slice(3);
     const longDay = (iso) => Number(iso.slice(8, 10)) + ". " + ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"][Number(iso.slice(5, 7)) - 1] + " " + iso.slice(0, 4);
-    // Nachtrag 23: im selben letzten Stichpunkt der Satz mit dem eingestellten Schülerpasswort (Vorgabe „Feindt“), Unterricks und Passwort kursiv
-    const hwExpected = "**Hausaufgabe zum " + longDay(l2.date) + ":**\n\n- Lies **M2** und beantworte Aufgabe 3.\n- Unter https://unterricks.janrickmer.de kannst du diese Sitzung mit dem Code ~~" + code0 + "~~ aufrufen, um alle Materialien zu sehen und Abgaben eines Feibeitsblattes zu erledigen. Das Passwort, das du am Anfang brauchst, um ~~Unterricks~~ zu öffnen, lautet ~~Feindt~~.";
-    ok((await T("GET", "/api/teacher/student-settings")).data.password === "Feindt" && hwCopy === hwExpected,
-      "Hausaufgabe fürs Schulportal: fette Überschrift mit Datum, Stichpunkte, zuletzt der Weg zur Sitzung mit dem Code und das Schülerpasswort");
-    ok(await tp.locator(".homework .hint", { hasText: "lautet …“ mit dem Schülerpasswort aus den Einstellungen" }).count() === 1, "der Hinweis unter dem Knopf nennt den Satz mit dem Passwort");
-    {
-      // Schülerpasswort beim Öffnen nicht ladbar: nichts kopieren (nie ein fehlendes oder geratenes Passwort); der nächste Klick lädt es nach
-      const hp = await tctx.newPage(); watch(hp, "Lehrkraft (Passwort fehlt)");
-      await hp.route("**/api/teacher/student-settings", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: "nicht erreichbar" }) }));
-      await hp.goto(BASE + "/#/lk/s/" + lessonId); await hp.locator("#hw").waitFor();
-      await hp.evaluate(() => navigator.clipboard.writeText("vorher"));
-      await hp.locator(".homework").getByRole("button", { name: "Für das Schulportal kopieren" }).click();
-      await hp.locator(".toast.err", { hasText: "Das Schülerpasswort für den Hinweis ließ sich gerade nicht laden – es wurde nichts kopiert." }).waitFor({ timeout: 10000 });
-      ok(await hp.evaluate(() => navigator.clipboard.readText()) === "vorher", "Passwort nicht ladbar: nichts kopiert");
-      await hp.unroute("**/api/teacher/student-settings");
-      await hp.locator(".homework").getByRole("button", { name: "Für das Schulportal kopieren" }).click();
-      await hp.locator(".toast", { hasText: "Hausaufgabe kopiert – im Schulportal" }).waitFor({ timeout: 10000 });
-      ok(await hp.evaluate(() => navigator.clipboard.readText()) === hwExpected, "… beim nächsten Klick nachgeladen und mit Passwort kopiert");
-      await hp.close();
-    }
+    // Nachtrag 50: kein Schülerpasswort mehr – unter der Hausaufgabe der Abschnitt „Unterricks:“ mit dem Sitzungslink und – als Ersatz – dem Sitzungscode
+    const hwExpected = "**Hausaufgabe zum " + longDay(l2.date) + ":**\n\n- Lies **M2** und beantworte Aufgabe 3.\n\n__Unterricks:__\n" +
+      "Damit du auch nach der Unterrichtssitzung auf alle Inhalte und Materialien zugreifen kannst und Feibeitsblatt-Abgaben erledigen kannst, nutzen wir Unterricks. " +
+      "Unter dem folgenden Link kannst du alles einsehen, was du zu dieser Unterrichtssitzung brauchst: https://unterricks.janrickmer.de/#/schueler/code/" + lesson0.code + "\n" +
+      "Alternativ lässt sich auch der Sitzungscode ~~" + code0 + "~~ auf unterricks.janrickmer.de eingeben.";
+    ok(hwCopy === hwExpected, "Hausaufgabe fürs Schulportal: fette Überschrift mit Datum, Stichpunkte, darunter „Unterricks:“ mit Sitzungslink und Sitzungscode (ohne Passwort)");
+    ok((await fetch(BASE + "/api/teacher/student-settings", { headers: { Authorization: "Bearer " + token } })).status === 404, "die Einstellung „Schülerpasswort“ gibt es nicht mehr");
+    ok(await tp.locator(".homework .hint", { hasText: "den Abschnitt „Unterricks:“ mit dem Sitzungslink" }).count() === 1, "der Hinweis unter dem Knopf nennt den Abschnitt mit dem Sitzungslink");
     await sp.goto(BASE + "/#/schueler");
     await sp.locator(".item", { hasText: "Das Bundesverfassungsgericht" }).waitFor();
     ok(await sp.locator(".item", { hasText: "Das Bundesverfassungsgericht" }).locator(".badge", { hasText: "Hausaufgabe" }).count() === 1, "… und in ihrer Sitzungsliste");
@@ -1887,7 +1898,7 @@ async function main() {
       const open = await tp.locator("#prevstop-open").textContent(), state = await tp.locator("#prevstop-state").textContent();
       ok(open.startsWith("Nicht geschafft: 3) Partnerarbeit") && state === "Beim Planen mit Claude („Stunde mit Claude planen“) erklärt Claude, was offen geblieben ist, und fragt Sie, ob es in diese Stunde übernommen oder darauf verzichtet wird. Danach passt Claude die Unterrichtseinheit an.",
         "Karte: „" + open + "“ und was beim Planen mit Claude passiert");
-      await tp.getByRole("button", { name: "Stunde mit Claude planen" }).click();
+      await tp.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).click();
       const sm = tp.locator(".modal", { hasText: "Welches Sprachmodell?" });
       await sm.waitFor();
       await sm.getByRole("button", { name: "Prompt kopieren" }).click();
@@ -1935,11 +1946,11 @@ async function main() {
       ok(!r.isError, "Claude speichert den Schulportal-Eintrag dieser Sitzung (Connector)");
       await back();
       await tp.locator(".prevstop").waitFor({ state: "detached", timeout: 10000 });
-      ok(await tp.locator(".prevstop").count() === 0 && await tp.locator("section.claudeplan").isVisible() && (await psOf()).settled === true,
+      ok(await tp.locator(".prevstop").count() === 0 && await tp.locator(".claudeplan").isVisible() && (await psOf()).settled === true,
         "Nachtrag 26: beim Zurückkehren in den Tab (ohne Neuladen) ist die Karte nach Entscheidung + Speichern ganz weg");
-      ok(await tp.evaluate(() => { const a = document.activeElement; return !!a && a.tagName === "H2" && !!a.closest("section.claudeplan") && a.textContent.includes("Stunde mit Claude planen"); }),
+      ok(await tp.evaluate(() => { const a = document.activeElement; return !!a && a.tagName === "H2" && !!a.closest(".claudeplan") && a.textContent.includes("Stunde mit Claude planen"); }),
         "… „Ausblenden“ hatte den Fokus: er steht danach auf „Stunde mit Claude planen“ (nicht verloren)");
-      await tp.getByRole("button", { name: "Stunde mit Claude planen" }).click();
+      await tp.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).click();
       const sm3 = tp.locator(".modal", { hasText: "Welches Sprachmodell?" });
       await sm3.waitFor();
       await sm3.getByRole("button", { name: "Prompt kopieren" }).click();
@@ -1955,7 +1966,7 @@ async function main() {
       await back(); await tp.locator("#tsum-text p", { hasText: "dann die Diskussionsrunde." }).waitFor({ timeout: 10000 });
       const dec1 = await psOf();
       ok(await tp.locator(".prevstop").count() === 0 && dec1.settled === true && dec1.decision.at === dec0.at, "… die Karte bleibt weg (die Entscheidung behält ihren Zeitpunkt)");
-      await tp.reload(); await tp.locator("section.claudeplan").waitFor({ timeout: 10000 }); await sleep(300);
+      await tp.reload(); await tp.locator(".claudeplan").waitFor({ timeout: 10000 }); await sleep(300);
       ok(await tp.locator(".prevstop").count() === 0, "… auch nach dem Neuladen keine Karte");
       // die vorige Sitzung ändert sich: Zwischenstopp verschoben → die Entscheidung gilt nicht mehr → beim Zurückkehren ist die Karte wieder da
       const pv0 = (await T("GET", "/api/teacher/lessons/" + lessonId)).data.lesson;
@@ -2352,10 +2363,8 @@ async function main() {
     {
       const x6 = await browser.newContext({ viewport: { width: 820, height: 1180 } });
       const s6 = await x6.newPage(); watch(s6, "Selbstlern Jg. 6");
-      await s6.goto(BASE + "/"); await s6.fill("#spw", "Feindt"); await s6.getByRole("button", { name: "Weiter" }).click();
-      await s6.waitForURL(/#\/schueler$/); await s6.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await s6.getByRole("button", { name: "6A", exact: true }).click();
-      await s6.getByRole("button", { name: "Speichern und weiter" }).click();
-      await s6.fill("#code", l6.code); await s6.getByRole("button", { name: "Sitzung öffnen" }).click();
+      // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+      await studentEnter(s6, BASE, l6.code, { subject: "Politik und Wirtschaft", klass: "6A" });
       await s6.locator(".substitute.student").waitFor({ timeout: 15000 });
       const t6 = await s6.locator("main").textContent();
       ok(await s6.locator(".live").count() === 0 && t6.includes("Den Laufzettel und die Arbeitsblätter der Stationen bekommst du ausgedruckt.") && !t6.includes("unten unter „Material“") &&
@@ -2824,7 +2833,7 @@ async function main() {
         await tp.locator("#gs-prevstop").waitFor({ timeout: 15000 });
         ok(await tp.evaluate(() => { const s = document.querySelector(".gs-session > .stack"); return !!s && s.firstElementChild.id === "gsplan" && s.firstElementChild.nextElementSibling.id === "gs-prevstop"; })
           && (await tp.locator("#gs-prevstop-open").textContent()) === "Nicht geschafft: 4) Rätsel (10 Min., Partnerarbeit)", "nächste Grundschul-Sitzung: Karte direkt unter dem Verlaufsplan, „Nicht geschafft: 4) Rätsel …“");
-        await tp.getByRole("button", { name: "Stunde mit Claude planen" }).click();
+        await tp.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).click();
         const gm = tp.locator(".modal", { hasText: "Welches Sprachmodell?" });
         await gm.waitFor();
         await gm.getByRole("button", { name: "Prompt kopieren" }).click();
@@ -3683,12 +3692,8 @@ async function main() {
       const cspErr = []; pp.on("console", (m) => { if (m.type() === "error" && /Content Security Policy|CORS|Access-Control/i.test(m.text())) cspErr.push(m.text()); });
       const sockets = []; pp.on("websocket", (w) => sockets.push(w.url()));
       const apiCalls = []; pp.on("request", (r) => { if (r.url().includes("/api/")) apiCalls.push(r.url()); });
-      await pp.goto(PAGES + "/");
-      await pp.fill("#spw", "Feindt"); await pp.getByRole("button", { name: "Weiter" }).click();
-      await pp.waitForURL(/#\/schueler$/); await pp.locator(".tiles .tile").first().waitFor();
-      await pp.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await pp.getByRole("button", { name: "Q2 GK", exact: true }).click();
-      await pp.getByRole("button", { name: "Speichern und weiter" }).click();
-      await pp.fill("#code", lesson0.code); await pp.getByRole("button", { name: "Sitzung öffnen" }).click();
+      // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+      await studentEnter(pp, PAGES, lesson0.code, { subject: "Politik und Wirtschaft", klass: "Q2 GK" });
       await pp.waitForURL(/#\/schueler\/s\//); await pp.locator(".live").waitFor();
       await pp.waitForFunction(() => document.querySelector(".card h2") && [...document.querySelectorAll(".card h2")].some((x) => x.textContent === "Material"), null, { timeout: 15000 });
       ok(apiCalls.length > 0 && apiCalls.every((u) => u.startsWith(BASE + "/api/")), "Schüler:in auf Pages: alle Anfragen gehen an den Worker (" + apiCalls.length + ")");
@@ -3907,6 +3912,10 @@ async function main() {
     }
 
     /* ---------- Gespeicherte Feibeitsblatt-Verbindung auf weiteren Geräten ---------- */
+    step("Nachträge 50, 51, 53: Sitzungsseite mit echtem Zuklappen, Startseite, Freigabe-Link für eine Kollegin, bisherige Sitzungen bei den Schüler:innen");
+    await tp.goto(BASE + "/#/lk"); await tp.locator("main").first().waitFor();
+    await sessionHeadE2E({ browser, BASE, tStore: await tp.evaluate(() => JSON.stringify(localStorage)), sp, lessonId, lesson0, ok, OUT, SHOT, watch });
+
     step("Feibeitsblatt-Verbindung einmalig gespeichert: zweites Gerät, Gerät ohne Schlüssel, Passwortwechsel, löschen");
     {
       const d2 = await browser.newContext({ viewport: { width: 1280, height: 900 } }); const p2 = await d2.newPage(); watch(p2, "Lehrkraft Gerät 2");
@@ -3949,51 +3958,42 @@ async function main() {
       await d2.close();
     }
 
-    /* ---------- Schüler:innen: nach 90 Minuten abgemeldet ---------- */
-    step("Schüler:innen: nach spätestens 90 Minuten abgemeldet – nach dem Passwort weiter, wo sie waren");
+    /* ---------- Schüler:innen: kein Passwort, keine Abmeldung; Schüler-Link (Nachtrag 50) ---------- */
+    step("Schüler:innen: keine Abmeldung nach 90 Minuten mehr; der Schüler-Link öffnet die Sitzung direkt; vor dem Beginn ein Hinweis (Nachtrag 50)");
     {
       await sp.goto(BASE + "/#/schueler"); await sp.locator(".item").first().waitFor({ timeout: 15000 });
       const store0 = await sp.evaluate(() => JSON.stringify(localStorage)), tok0 = JSON.parse(store0)["u.stoken"];
-      // die Anmeldung von sp ist schon einige Minuten alt: erst erneuern (dasselbe Gerät), damit die 90 Minuten ab jetzt zählen
-      const relog = await (await fetch(BASE + "/api/student/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "Feindt", deviceId: JSON.parse(store0)["u.dev"], token: tok0 }) })).json();
-      ok(relog.ok && relog.token === tok0 && relog.authLeftMs === 90 * 60e3, "erneute Passworteingabe: dasselbe Gerät, Anmeldung wieder 90 Minuten");
       const ectx = await browser.newContext();
       await ectx.addInitScript((s) => { if (!sessionStorage.getItem("x")) { for (const [k, v] of Object.entries(JSON.parse(s))) localStorage.setItem(k, v); sessionStorage.setItem("x", "1"); } }, store0);
       const xp2 = await ectx.newPage(); watch(xp2, "Schüler:in nach 90 min");
       await xp2.clock.install();
       await xp2.goto(BASE + "/#/schueler/s/" + lessonId);
       await xp2.locator(".notfallbox, section.card h2", { hasText: /Material|Notfall/ }).first().waitFor({ timeout: 15000 });
-      await xp2.clock.fastForward("01:29:00");
-      ok(xp2.url().includes("#/schueler/s/" + lessonId) && await xp2.locator("#spw").count() === 0, "nach 89 Minuten noch angemeldet");
-      await xp2.clock.fastForward("00:02:00");
-      await xp2.locator("#spw").waitFor({ timeout: 10000 });
-      ok((await xp2.locator("#spw-note").textContent()).includes("nach 90 Minuten abgemeldet") && await xp2.evaluate(() => localStorage.getItem("u.stoken")) === tok0,
-        "nach 90 Minuten: Passwortabfrage mit Hinweis, das Gerät (Token) bleibt gespeichert");
-      await xp2.fill("#spw", "Feindt"); await xp2.getByRole("button", { name: "Weiter" }).click();
-      await xp2.waitForURL(/#\/schueler\/s\//, { timeout: 15000 });
-      await xp2.locator(".notfallbox, section.card h2", { hasText: /Material|Notfall/ }).first().waitFor({ timeout: 15000 });
-      ok(xp2.url().endsWith("#/schueler/s/" + lessonId) && await xp2.evaluate(() => localStorage.getItem("u.stoken")) === tok0, "nach dem Passwort zurück in derselben Sitzung – freigeschaltet bleibt freigeschaltet");
-      // Escape-Room: der Stand wird beim Abmelden im Browser gesichert und danach wiederhergestellt
-      await xp2.goto(BASE + "/#/schueler/escape/" + l3.id);
-      await xp2.locator(".er-title", { hasText: "Mission Gewaltenteilung" }).waitFor({ timeout: 10000 });
-      await xp2.fill("#er-fn", "Ben"); await xp2.fill("#er-ln", "Beispiel"); await xp2.fill("#er-bd", "01022010");
-      await xp2.getByRole("button", { name: "Weiter zum Auftrag" }).click();
-      await xp2.locator(".er-title", { hasText: "Willkommen" }).waitFor({ timeout: 10000 });
       await xp2.clock.fastForward("01:31:00");
-      await xp2.locator("#spw").waitFor({ timeout: 10000 });
-      ok(await xp2.evaluate((k) => !!localStorage.getItem(k), "u.esc." + l3.id), "Escape-Room-Stand beim Abmelden im Browser gesichert");
-      await xp2.fill("#spw", "Feindt"); await xp2.getByRole("button", { name: "Weiter" }).click();
-      const askBack = xp2.locator(".modal", { hasText: "Weiter im Escape-Room?" });
-      await askBack.waitFor({ timeout: 15000 });
-      ok((await askBack.textContent()).includes("Stand von Ben B."), "vor dem Wiederherstellen: Rückfrage, ob der Stand zu dieser Person gehört (geteilte iPads)");
-      await askBack.getByRole("button", { name: "Ja, weiter" }).click();
-      await xp2.locator(".er-title", { hasText: "Willkommen" }).waitFor({ timeout: 15000 });
-      ok(xp2.url().endsWith("#/schueler/escape/" + l3.id) && await xp2.locator(".toast", { hasText: "Weiter geht es, wo du warst" }).count() === 1
-        && !(await xp2.evaluate((k) => localStorage.getItem(k), "u.esc." + l3.id)), "Escape-Room: nach dem Passwort genau dort weiter (Stand wiederhergestellt, Sicherung gelöscht)");
-      // Server: eine abgelaufene Anmeldung lehnt er ab (unbekannte Geräte weiter mit „unauthorized“)
+      await sleep(500);
+      ok(xp2.url().endsWith("#/schueler/s/" + lessonId) && await xp2.locator("#spw").count() === 0 && await xp2.locator("#code").count() === 0 && await xp2.evaluate(() => localStorage.getItem("u.stoken")) === tok0,
+        "nach mehr als 90 Minuten: keine Abmeldung, dieselbe Sitzung, dasselbe Gerät");
+      await ectx.close();
+      // Schüler-Link (Schulportal, QR-Code): ein neues Gerät öffnet die Sitzung direkt – ohne Code-Eingabe und ohne Auswahl von Fach und Klasse
+      const lctx = await browser.newContext({ ...devices["iPad (gen 7)"] }); const lp = await lctx.newPage(); watch(lp, "Schüler-Link");
+      await lp.goto(BASE + "/#/schueler/code/" + lesson0.code.slice(0, 3) + "-" + lesson0.code.slice(3));
+      await lp.waitForURL(new RegExp("#/schueler/s/" + lessonId + "$"), { timeout: 15000 });
+      await lp.locator(".notfallbox, section.card h2", { hasText: /Material|Notfall/ }).first().waitFor({ timeout: 15000 });
+      ok(await lp.locator("#choose-h").count() === 0, "Schüler-Link: Sitzung direkt geöffnet (ohne Code und ohne Fach/Klasse)");
+      // vor dem Beginn: Hinweis statt Sitzung (die Antwort des Servers ist hier nachgestellt – im lokalen Test ist die Startsperre aus, worker/student.js)
+      const later = Date.now() + 2 * 3600e3;
+      await lp.route("**/api/student/open", (route) => route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify({ ok: true, state: "pending", startsAt: later, message: "Die Unterrichtssitzung, zu der dieser Link gehört, wurde noch nicht gestartet. Du kannst die Sitzungsdaten deshalb noch nicht einsehen." }) }));
+      await lp.goto(BASE + "/#/schueler/code/K7QM4X");
+      await lp.locator(".pending-box").waitFor({ timeout: 15000 });
+      const pend = await lp.locator(".pending-box").textContent();
+      ok(pend.includes("Diese Unterrichtssitzung hat noch nicht begonnen") && pend.includes("Die Unterrichtssitzung, zu der dieser Link gehört, wurde noch nicht gestartet. Du kannst die Sitzungsdaten deshalb noch nicht einsehen.")
+        && pend.includes("Sie beginnt laut Kalender am") && await lp.getByRole("button", { name: "Erneut prüfen" }).count() === 1, "Schüler-Link vor dem Beginn: Hinweis mit Beginn laut Kalender und „Erneut prüfen“");
+      await lp.screenshot({ ...SHOT, path: join(OUT, "schueler-link-noch-nicht.png") });
+      await lctx.close();
+      // Server: unbekannte Geräte weiter mit „unauthorized“
       const bad = await fetch(BASE + "/api/student/me", { headers: { Authorization: "Bearer gibt-es-nicht" } });
       ok(bad.status === 401 && (await bad.json()).code === "unauthorized", "unbekanntes Gerät: 401 unauthorized");
-      await ectx.close();
     }
 
     /* ---------- Sperren ---------- */
@@ -4017,9 +4017,10 @@ async function main() {
     await waitTeacherHome(tp, tLogin, "Anmeldung");
     ok(true, "eigenes, bekanntes Gerät bleibt nutzbar");
     const xctx = await browser.newContext(); const xp = await xctx.newPage(); watch(xp, "Schülergerät 2");
-    await xp.goto(BASE + "/");
-    for (let i = 0; i < 10; i++) { await xp.fill("#spw", "nein" + i); await xp.getByRole("button", { name: "Weiter" }).click(); await xp.locator(".err").waitFor(); await sleep(60); }
-    ok(await xp.locator(".err", { hasText: /warte/ }).isVisible(), "Schüler:innen: nach 10 Fehlversuchen 1 Minute gesperrt");
+    await xp.goto(BASE + "/"); await xp.locator("#code").waitFor();
+    // Nachtrag 50: statt des Passworts zählen falsche Sitzungscodes (15 in 10 Minuten → 5 Minuten Sperre für dieses Gerät)
+    for (let i = 0; i < 16; i++) { await xp.fill("#code", "ZZZZ" + "ABCDEFGHJKMNPQRS"[i] + "Z"); await xp.getByRole("button", { name: "Sitzung öffnen" }).click(); await xp.locator(".err").filter({ hasText: /./ }).waitFor(); await sleep(60); }
+    ok(await xp.locator(".err", { hasText: /warte/ }).waitFor({ timeout: 10000 }).then(() => true, () => false), "Schüler:innen: nach 15 falschen Sitzungscodes gesperrt (Gerät)");
 
     /* ---------- Mobil: nur senkrecht scrollen ---------- */
     step("Handy und iPad: alles ohne seitliches Schieben (nur senkrecht scrollen)");
@@ -4076,7 +4077,7 @@ async function main() {
         ["Selbstlern-Phase mit Escape-Room (Schüler:in)", "#/schueler/s/" + l3.id]];
       for (const dev of ["iPhone SE", "iPhone 13", "iPad (gen 7)"]) {
         await audit(dev, "Startseite", null, "#/");
-        await audit(dev, "Fach und Klasse wählen", null, "#/", async (p) => { await p.fill("#spw", "Feindt"); await p.getByRole("button", { name: "Weiter" }).click(); await p.locator(".tiles .tile").first().waitFor(); await p.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await p.locator(".class-btn").first().waitFor(); });
+        await audit(dev, "Fach und Klasse wählen", null, "#/", async (p) => { await p.locator("#code").waitFor(); await p.fill("#code", lesson0.code); await p.getByRole("button", { name: "Sitzung öffnen" }).click(); await p.locator(".tiles .tile").first().waitFor(); await p.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await p.locator(".class-btn").first().waitFor(); });
         await audit(dev, "Anmeldung Lehrkraft", null, "#/lehrkraft");
         for (const [label, hash] of T_PAGES) await audit(dev, label, tStore, hash);
         for (const [label, hash] of S_PAGES) await audit(dev, label, sStore, hash);
@@ -4107,7 +4108,7 @@ async function main() {
         for (const [label, hash] of P_PAGES) await audit(dev, label, null, hash, null, true);
       }
       for (const dev of ["iPhone SE", "iPhone 13"]) {
-        await audit(dev, "Dialog „Stunde mit Claude planen“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.getByRole("button", { name: "Stunde mit Claude planen" }).first().click(); await p.locator(".modal").waitFor(); });
+        await audit(dev, "Dialog „Stunde mit Claude planen“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).first().click(); await p.locator(".modal").waitFor(); });
         await audit(dev, "Dialog „Link hinzufügen“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.getByRole("button", { name: "Link hinzufügen" }).first().click(); await p.locator(".modal").waitFor(); });
         await audit(dev, "Beamer-Folie", tStore, "#/lk/s/" + lessonId, async (p) => { await p.getByRole("button", { name: "Für den Beamer zeigen" }).click(); await p.locator(".codeshow").waitFor(); });
         await audit(dev, "Einwilligung KI-Begriffshilfe", sStore, "#/schueler/s/" + lessonId, async (p) => {
@@ -4146,7 +4147,7 @@ async function main() {
       const tok = await tp.evaluate(() => localStorage.getItem("u.ttoken"));
       const TR = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, data: await r.json().catch(() => null) }));
       const before = (await TR("GET", "/api/teacher/reset")).data, basesN = ((await TR("GET", "/api/teacher/bases")).data.bases || []).length;
-      const subjBefore = JSON.stringify((await TR("GET", "/api/teacher/subjects")).data.subjects), spwBefore = (await TR("GET", "/api/teacher/student-settings")).data.password;
+      const subjBefore = JSON.stringify((await TR("GET", "/api/teacher/subjects")).data.subjects);
       ok(before.units > 2 && before.lessons > 5, "vorher: " + before.units + " Einheiten, " + before.lessons + " Sitzungen");
       await tp.goto(BASE + "/#/lk/einstellungen"); await tp.locator("#resetcard").waitFor({ timeout: 15000 });
       await tp.getByRole("button", { name: "Alle Unterrichtsinhalte löschen und Unterricks zurücksetzen" }).click();
@@ -4193,8 +4194,8 @@ async function main() {
       const slide = await fetch(new URL(src, BASE).href);
       ok(slide.status === 404 || slide.status === 410, "Folienbilder gelöscht (Link einer Folie: " + slide.status + ")");
       ok(((await TR("GET", "/api/teacher/bases")).data.bases || []).length === basesN && JSON.stringify((await TR("GET", "/api/teacher/subjects")).data.subjects) === subjBefore
-        && (await TR("GET", "/api/teacher/student-settings")).data.password === spwBefore && (await TR("GET", "/api/teacher/me")).status === 200,
-        "es bleiben: Zugang (weiter angemeldet), Planungsgrundlagen, Fach-Einstellungen mit Kursen, Schülerpasswort");
+        && (await TR("GET", "/api/teacher/me")).status === 200,
+        "es bleiben: Zugang (weiter angemeldet), Planungsgrundlagen, Fach-Einstellungen mit Kursen");
       const gsAfter = (await TR("GET", "/api/teacher/gs/courses")).data.courses || [];
       ok(gsAfter.length === 2 && gsAfter.every((k) => k.counts.units === 0 && k.counts.lessons === 0) && gsAfter.some((k) => k.settings && k.settings.classSize === 22),
         "Grundschulkurse und ihre Kurseinstellungen bleiben; ihre Einheiten und Sitzungen sind gelöscht");

@@ -7,6 +7,7 @@
 // ctx = {browser, tctx (Kontext der Lehrkraft), tp (Seite der Lehrkraft, angemeldet), BASE, T, ok, OUT, SHOT, devices, watch}
 import { join } from "node:path";
 import { PDFDocument, StandardFonts, rgb, setTextRenderingMode } from "pdf-lib";
+import { studentEnter } from "./student.mjs";
 
 export const VIDEO_OK = "Fk1u8VKrJGA", VIDEO_BLOCKED = "BLOCKEDvid1", VIDEO_NOEMBED = "NOEMBED0000";
 /* Attrappe des Players von youtube-nocookie.com (nur für Adressen mit enablejsapi=1): antwortet wie der echte (JSON-Text an die Seite) – erst nach 1,5 s
@@ -165,13 +166,8 @@ export async function videoSlidesE2E({ browser, tctx, tp, BASE, T, ok, OUT, SHOT
   const sFrames = [], sYt = [];
   sp.on("websocket", (ws) => ws.on("framereceived", (f) => sFrames.push(String(f.payload))));
   sp.on("request", (r) => { if (/youtube|youtu\.be|google/i.test(r.url())) sYt.push(r.url()); });
-  await sp.goto(BASE + "/");
-  await sp.fill("#spw", "Feindt"); await sp.getByRole("button", { name: "Weiter" }).click();
-  await sp.waitForURL(/#\/schueler$/);
-  await sp.getByRole("button", { name: "Politik und Wirtschaft" }).click();
-  await sp.getByRole("button", { name: "10G", exact: true }).click();
-  await sp.getByRole("button", { name: "Speichern und weiter" }).click();
-  await sp.fill("#code", lesson.code); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
+  // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+  await studentEnter(sp, BASE, lesson.code, { subject: "Politik und Wirtschaft", klass: "10G" });
   await sp.waitForURL(/#\/schueler\/s\//);
   await sp.locator(".live").waitFor({ timeout: 15000 });
 

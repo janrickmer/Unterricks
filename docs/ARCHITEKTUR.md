@@ -101,6 +101,11 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | Anonyme Umfrage in der Live-Präsentation (Nachtrag 46 vom 24.11.2026) | Wunsch der Lehrkraft: „Baue ein, dass eine Präsentation zu einer anonymen Umfrage aufrufen kann. Dazu stellt die Präsentationsfolie die Umfrage-Frage und die Single-Choice-Antwortoptionen zur Verfügung. Beim Erstellen der Präsentation soll das durch die Lehrkraft festgelegt werden. Die Teilnahme der Umfrage soll pro Gerät nur einmal möglich sein und auch nur während der Live-Präsentation in dem Moment, in dem die Präsentation die Folie dazu offen hat. Das Ergebnis soll für die Schüler bei Unterricks ganz unten unter einem neuen Bereich "Abstimmungsergebnis" aufklappbar in der Schüler-Ansicht dieser Sitzung ca. 2 Minuten nach der ersten Schülerantwort auf die Umfrage angezeigt werden.“ Rückfragen beantwortet: festgelegt **über Claude mit Kontrolle** (Umfragefolie mit unsichtbarer Zeile „Unterricks-Umfrage: Frage \| Antwort \| Antwort“, auf der Sitzungsseite prüfen, ändern oder von Hand ergänzen); **die Abstimmung endet**, sobald das Ergebnis erscheint (2 Minuten nach der ersten Antwort – niemand sieht das Ergebnis vor der eigenen Stimme); die Lehrkraft sieht **live** die Zahl der Antworten und die Verteilung, der Beamer nur die Zahl, bis sie **„Ergebnis am Beamer zeigen“** wählt. Gezählt wird im Durable Object der Sitzung (Zahlen je Antwort, getrennt davon Prüfwerte der Geräte); das beendete Ergebnis steht in D1. Siehe 4zs |
 | Fachbegriffe-Karteikarten am ganzen Gymnasium (Nachtrag 47 vom 25.11.2026) | Wunsch der Lehrkraft: „Bisher gibt es zu jeder Unterrichtssitzung in der Q-Phase in der Schüleransicht ganz unten die favorisierten Fachbegriff zu dieser Unterrichtssitzung für die Schüler zum Nachschauen und lernen. Genau so soll das nun auch in allen Unterrichtssitzungen am Gymnasium, egal in welchem Jahrgang ab Jg. 5 sein.“ Rückfragen beantwortet: **weiter 3 bis 8 Begriffe, die Sprache dem Jahrgang angepasst**; schon geplante Sitzungen bekommen ihre Begriffe **beim nächsten Planen** (kein Nachtragen von selbst). Siehe 4zt |
 | Nur eine Konzentrationsaufgabe je Sitzung (Nachtrag 48 vom 26.11.2026) | Frage der Lehrkraft: „Kann es sein, dass nun in der Planung zwei verschiedene Konzentrationsaufgaben immer generiert werden? Einmal die frühere Version und einmal die neuere? Ich will nur die neuere.“ Antwort auf die Rückfrage: **„Alte ersetzen“** – legt Claude ohne file_id eine neue an, tritt sie an die Stelle der vorhandenen. Siehe 4zu |
+| Vergangene Sitzungen grau (Nachtrag 49 vom 29.11.2026) | Wunsch der Lehrkraft: vergangene Sitzungen in der Sitzungsliste einer Klasse bzw. Einheit grau (weiter anklickbar), vergangene Termine im Kalender als graue Blöcke. „Vergangen“ = geplantes Ende erreicht, ohne Uhrzeit Ende des Tages, ohne Datum nie. Siehe 4zv |
+| Schülerzugang ohne Passwort, Schüler-Link, QR-Code, Schulportal-Text, bisherige Sitzungen (Nachtrag 50 vom 29.11.2026) | Wunsch der Lehrkraft: kein Passwort „Feindt“ mehr; Sitzungscode direkt eingeben, dann Fach und Klasse (Rückfrage: **„Beim ersten Mal, dann merken“**); je Sitzung ein Schüler-Link, freigeschaltet erst zum Beginn laut Kalender (Rückfrage: ohne Datum/Beginn **„Bleibt gesperrt“**); Codefolie mit QR-Code zum Schüler-Link, Code klein als Ersatz; neuer Unterricks-Text im Schulportal; „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“. Siehe 4zw |
+| Freigabe-Link für Kolleg:innen (Nachtrag 51 vom 29.11.2026) | Wunsch der Lehrkraft: neben den ZIP-Knöpfen jeder Sitzung und Einheit ein Link für genau eine Kollegin bzw. einen Kollegen (Name beim Anlegen), immer aktuell, je Person deaktivierbar, nur ansehen und Lehrkraft-Dateien herunterladen. Rückfrage: **„Ohne Ideen und Chat“** (auch ohne Codes und Abgaben). Gymnasium und Grundschule. Siehe 4zx |
+| Fenster nach „Bis hier gezeigt“ (Nachtrag 52 vom 29.11.2026) | Wunsch der Lehrkraft: zusätzlich ein Fenster mit dem Verlaufsplan samt neuem Zwischenstopp, daneben „Hausaufgabe zur nächsten Sitzung“ zum Bearbeiten, darunter das Kopieren fürs Schulportal. Siehe 4zy |
+| Sitzungsseite neu geordnet, To-Do-Liste, Startseite (Nachtrag 53 vom 29.11.2026) | Wunsch der Lehrkraft (wörtlich in 4zz): Zusammenfassung und Sitzungscode oben, Zuklappen nach Zustand, rotes Präsentationsfenster, To-Do-Liste und Gegenstände neben „Ich bin jetzt im Unterricht“, Druckaufträge zugeklappt, 90 Minuten vor der ersten Stunde Podcast/Gegenstände/Druckliste zuerst, laufende Sitzung ganz oben. Am Gymnasium; die Startseite in beiden Schulformen. Siehe 4zz |
 
 ## 2. Gesamtarchitektur
 
@@ -211,7 +216,8 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 
 ## 4. Abläufe und Abhängigkeiten
 
-1. **Anmeldung und dauerhafte Zuordnung der Schüler:innen.** Passwort „Feindt“ (Groß-/Kleinschreibung egal) → der Server vergibt ein
+1. **Anmeldung und dauerhafte Zuordnung der Schüler:innen.** *Seit Nachtrag 50 (29.11.2026) gibt es kein Passwort und keine Abmeldung nach
+   90 Minuten mehr – der aktuelle Ablauf steht in 4zw; der folgende Absatz beschreibt den Stand davor.* Passwort „Feindt“ (Groß-/Kleinschreibung egal) → der Server vergibt ein
    zufälliges Geräte-Token (im Browser gespeichert, auf dem Server nur als Hash). Klasse und Fach werden am Gerät gespeichert.
    Ein Sitzungscode wird nur angenommen, wenn er zu genau dieser Klasse und diesem Fach gehört. Danach steht die Freischaltung
    (mit dem Zeitpunkt des **ersten** Betretens) dauerhaft in `student_access`. Bei späteren Besuchen ist das Gerät angemeldet und
@@ -3570,8 +3576,8 @@ stattdessen der von Anthropic vorgesehene Weg in umgekehrter Richtung (Connector
 
 ## 9. Bewusst getroffene Annahmen (änderbar)
 
-* Schüler:innen bleiben nach der ersten Passworteingabe auf ihrem Gerät angemeldet (wie ihre Sitzungscodes).
-* Das Schülerpasswort ist in den Einstellungen änderbar (Vorgabe „Feindt“), Groß-/Kleinschreibung spielt keine Rolle.
+* Schüler:innen brauchen kein Passwort (seit Nachtrag 50); ihr Gerät bleibt über ein zufälliges Token zugeordnet, Fach und Klasse merkt es nach der
+  ersten Auswahl. Eine Sitzung öffnet sich erst ab ihrem Beginn laut Kalender (ohne Datum oder Beginn gar nicht).
 * Ohne eingetragenen Beginn bleiben Hausaufgabe, Präsentation und KI-Begriffshilfe für Schüler:innen verborgen (die Sitzung weist darauf hin).
 * Ohne Markierung der letzten gezeigten Folie bekommen Schüler:innen nach der Freigabe die ganze Präsentation.
 * Ein Sitzungscode gilt nur für die Klasse und das Fach der Sitzung.
@@ -3713,3 +3719,105 @@ wie bisher in der Sitzung.
 
 **Tests.** `test/unit/konzentration.test.mjs`: zweite ohne `file_id` → dieselbe Datei, neuer Inhalt, Anzahl der Lehrkraft bleibt, nur eine Datei; nach dem
 Hochladen durch die Lehrkraft (ohne Gestaltung) kommt eine zweite dazu, mit Warnung.
+
+## 4zv. Vergangene Sitzungen grau (Nachtrag 49)
+
+Wunsch der Lehrkraft (29.11.2026): Vergangene Sitzungen in der Übersicht der Sitzungen einer Klasse bzw. Einheit grau hinterlegt (weiter anklickbar), im
+Kalender vergangene Termine als graue Blöcke. `lessonPast(date, startTime, durationMin, now)` (`public/shared.js`): wahr ab dem geplanten Ende (Beginn +
+Dauer, Berliner Zeit); fehlt Beginn oder Dauer, ab dem Ende des Tages; ohne gültiges Datum nie. Genutzt in `lessonList` (Gymnasium), `gsLessonList`
+(Grundschule) und `weekcal.js` (`.wk-ev.past`); Screenreader hören „Vergangen:“ bzw. „, vergangen“. `GET /api/teacher/lessons` liefert dafür `startTime`
+für alle Sitzungen. Tests: `test/unit/past.test.mjs`.
+
+## 4zw. Schülerzugang ohne Passwort, Schüler-Link, QR-Code (Nachtrag 50)
+
+Wünsche der Lehrkraft (29.11.2026): Das Passwort „Feindt“ entfällt. Auf unterricks.janrickmer.de geben Schüler:innen direkt den Sitzungscode ein und wählen
+danach Fach und Klasse (Rückfrage beantwortet: **beim ersten Mal, dann merken**). Jede Sitzung hat einen Schüler-Link, der direkt in ihre Ansicht führt –
+freigeschaltet erst, wenn die Sitzung laut Kalender begonnen hat (ohne Datum oder Beginn **bleibt sie gesperrt**); vorher die Meldung „Die
+Unterrichtssitzung, zu der dieser Link gehört, wurde noch nicht gestartet. Du kannst die Sitzungsdaten deshalb noch nicht einsehen.“ Die Präsentation zeigt
+statt des großen Codes einen QR-Code zum Schüler-Link, den Code klein als Ersatz. Neuer Abschnitt im Schulportal-Eintrag (Wortlaut der Lehrkraft) und unten in
+der Schüleransicht „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“.
+
+**Geräte.** Die Seite legt still ein Gerät an (`POST /api/student/login` ohne Passwort: Token im Browser, auf dem Server nur der Hash; neue Geräte je IP
+begrenzt, `NEW_DEVICE_RULE`; ein vorhandenes Token wird wiederverwendet). `auth_until` bleibt leer – keine Abmeldung mehr; `requireStudent` lehnt nur
+unbekannte Tokens ab (401 `unauthorized`, der Browser legt dann ein neues Gerät an). Die Einstellung „Schülerpasswort“ (`/api/teacher/student-settings`)
+ist entfallen.
+
+**Code und Link.** `POST /api/student/join {code, klass?, subject?}`: falsche Codes zählen je Gerät und IP (`LOCKS.joinDevice`/`joinIp`); ohne gespeichertes
+Fach und Klasse 409 `need_profile` (die Seite zeigt die Auswahl, schickt dann `klass`/`subject` mit und das Gerät speichert sie); passt die Sitzung nicht,
+403 `wrong_class` (die Auswahl erscheint gleich wieder). `POST /api/student/open {code}` (Schüler-Link `#/schueler/code/<CODE>`, `sessionLink`) öffnet ohne
+Auswahl – wer den Link hat, darf die Sitzung sehen. Beide geben vor dem Beginn `{state: "pending", startsAt, message}` zurück (`lessonStarted`; die Seite
+zeigt einen Hinweis mit „Erneut prüfen“ und öffnet sich zur Zeit von selbst); jede Abfrage einer Sitzung prüft den Beginn erneut (403 `not_started`).
+Eine zweite Sitzung derselben Einheit, desselben Fachs und derselben Klasse wird über die Liste freigeschaltet, sobald sie begonnen hat.
+Nur der lokale E2E-Test setzt `DEV_IGNORE_START_GATE=1` (viele seiner Sitzungen haben keinen Beginn); ein Unit-Test stellt sicher, dass der Schalter nie in
+`wrangler.jsonc`, im Ausrollen oder im Code der Seite steht.
+
+**Codefolie.** `public/codeslide.js`: QR-Code als Inline-SVG (`public/qr.js`, aus `fbanalog.js` ausgelagert: Byte-Modus, Stufe M, Version 1–10) zum
+Schüler-Link, darunter „QR-Code scannen – er öffnet diese Sitzung direkt in Unterricks.“ und klein „Falls der Link nicht funktioniert: auf
+unterricks.janrickmer.de den Sitzungscode … eingeben.“ Der Präsentations-Prompt spricht von „QR-Code zum Schüler-Link der aktuellen Sitzung“.
+
+**Schulportal.** `homeworkForPortal(homework, code, dueDate)`: unter der Hausaufgabe der Abschnitt `__Unterricks:__` mit dem Wortlaut der Lehrkraft, dem
+Sitzungslink und dem Code (kursiv) – auch ohne Hausaufgabe.
+
+**Bisherige Sitzungen.** `GET /api/student/lessons/:id` liefert `unit: [{id, title, date, durationMin, current}]` – die schon begonnenen Sitzungen derselben
+Einheit in dieser Lerngruppe (ab zwei). `public/unitsessions.js` zeigt sie ganz unten zugeklappt: Fragestellung groß, Datum und Länge klein, die geöffnete
+farbig ohne Link. Tests: `studentauth`, `newer`, `selbstlern*`, `sessionhead` (Unit), E2E-Schritte „Schüler:in …“ und „Nachträge 50, 51, 53“.
+
+## 4zx. Freigabe-Link für Kolleg:innen (Nachtrag 51)
+
+Wunsch der Lehrkraft (29.11.2026): neben den ZIP-Knöpfen in jeder Sitzung und Einheit „die gesamte Planung per Link mit einer anderen Lehrkraft teilen“ –
+spätere Änderungen sichtbar, beim Link einer Einheit auch später geplante Sitzungen; beim Anlegen der Name der Person; je Person deaktivierbar; nur ansehen
+und Lehrkraft-Dateien herunterladen. Rückfrage: **ohne Ideen und Chat** (dazu ohne Codes und Abgaben).
+
+**Daten.** Tabelle `colleague_links(id, token_hash UNIQUE, sealed, scope 'lesson'|'unit', target, name, created_at, last_used)` + Index `(scope, target)`.
+Wie beim Elternlink: das Token (32 Zeichen) nur als SHA-256 (`kollegium|v1|…`) und mit `SETTINGS_SECRET` verschlüsselt (Link erneut kopieren); es steht nur im
+Hash der Adresse (`#/kollegium/<Token>`) und in POST-Rümpfen. Höchstens 30 Links je Sitzung bzw. Einheit (bedingter INSERT). Deaktivieren löscht die Zeile.
+Zurücksetzen löscht alle.
+
+**Routen** (`worker/colleagues.js`): Lehrkraft `GET/POST /api/teacher/colleague-links`, `DELETE /api/teacher/colleague-links/:id`; öffentlich
+`POST /api/kollegium/ansicht {token}` und `POST /api/kollegium/datei {token, fileId}` (Antworten `no-store`, `noindex`; ungültige Links zählen je IP wie bei den
+Eltern). Die Ansicht liest bei jedem Aufruf den aktuellen Stand: je Sitzung Titel, Termin, Schulportal-Eintrag bzw. Verlaufsplan **ohne Zwischenstopp und mit
+„(Code)“ statt Codes** (`hideCodes`), Hausaufgabe (ebenso), Zusammenfassung, Kurzplan, Titel der Feibeitsblätter und die Dateien außer Archiv und
+Notiz-Anhängen (fertige Dateien als signierter Link für 10 Minuten, Textmaterial als Text – der Browser macht eine A4-PDF –, Links als Adresse); bei einer
+Einheit dazu das Leupold-Schema (Thema, Planungsgrundlage, zentrale Lernaufgabe, Ausgangslage, Lernschritte, Stunden) und alle nicht ausgefallenen Sitzungen
+nach Datum. Nie: Ideen, Chat, Sitzungscode, Abgaben, Freischaltungen, Elternlink. `/datei` prüft, dass die Datei zu einer Sitzung des Links gehört.
+
+**Oberfläche.** `public/colleaguelink.js` (Knopf „Per Link mit Kolleg:in teilen“ in `lessondocs.js` und `sharecard.js`, Dialog mit Name, Liste, „Link
+kopieren“, „Deaktivieren“ mit Rückfrage), `public/colleague.js` (Ansicht, lädt keine Module der Lehrkraft). Tests: `test/unit/colleague.test.mjs`, E2E-Schritt
+„Nachträge 50, 51, 53“.
+
+## 4zy. Fenster nach „Bis hier gezeigt“ (Nachtrag 52)
+
+Wunsch der Lehrkraft (29.11.2026): Beim Klick auf „Bis hier gezeigt“ in der Live-Präsentation öffnet sich zusätzlich ein Fenster mit dem Verlaufsplan samt
+neuem Zwischenstopp, daneben ein bearbeitbares Textfeld „Hausaufgabe zur nächsten Sitzung“ mit der aktuellen Hausaufgabe, darunter der Knopf zum Kopieren
+fürs Schulportal. `markedDialog` in `public/session.js` (nach `setShown` aus dem Präsentationsmodus): Vorschau des Schulportal-Eintrags, „Eintrag kopieren“,
+Textfeld `#md-hw` (speichert wie das Feld der Sitzungsseite und gleicht es an), „Für das Schulportal kopieren“. Der Dialog liegt über der Präsentation (Esc
+bzw. „Schließen“ führt zurück).
+
+## 4zz. Sitzungsseite neu geordnet, To-Do-Liste, Startseite (Nachtrag 53)
+
+Wunsch der Lehrkraft (29.11.2026), zusammengefasst: Zusammenfassung (breit) und Sitzungscode (schmal, mit kopierbarem Sitzungslink) oben nebeneinander; ist
+die Stunde geplant, heißt die gelbe Karte „Stunde mit Claude ändern“, ist zugeklappt und ihr Prompt enthält die bisherige Planung mit der Bitte, zuerst zu
+fragen, was umgeplant werden soll; Unterrichtseinheit, Fachbegriffe und Backup zugeklappt weiter unten; Schulportal-Eintrag und Hausaufgabe in einem Fenster –
+aufgeklappt, solange der Schulportal-Eintrag in seinem Stand nie kopiert wurde; direkt unter der Zusammenfassung das Präsentationsfenster (geplant und ohne
+Präsentation rot „Präsentation mit Claude erstellen“ mit Hochladen, sonst „Präsentation für den Unterricht“ und darunter zugeklappt nicht rot); „Sitzung als
+Datei“ und „Alle Unterlagen dieser Sitzung“ ganz unten; neben „Ich bin jetzt im Unterricht“ die To-Do-Liste (rot mit Stichpunkten bzw. grün) und rot die
+Gegenstände (nur wenn es welche gibt). Startseite: Druckaufträge zugeklappt; 90 Minuten vor der ersten Stunde eines Tages Podcast (nur abspielbar),
+Gegenstände, zugeklappte Druckliste, dann Kalender; während einer Sitzung laut Termin ganz oben der Vorschlag, sie zu öffnen.
+
+**To-Do-Liste** (`public/todo.js`, reine Funktion): Stunde nicht geplant (kein Schulportal-Eintrag außer dem Zwischenstopp); Feibeitsblatt-Entwurf von Claude
+noch nicht geprüft und angelegt; ein Code im Schulportal-Eintrag, der weder der Sitzungscode noch ein mit dieser Sitzung verknüpftes Feibeitsblatt ist
+(**Annahme** zu „Feibeitsblatt muss erneut freigeschaltet werden, wenn es aus einer vergangenen Sitzung wiederverwendet wird“: freigeschaltet = mit dieser
+Sitzung verknüpft); keine Präsentation. Jg. 5/6 ohne Feibeitsblatt-Punkte; in einer Selbstlern-Phase bzw. laufenden Vertretung nur die Entwürfe.
+
+**Kopiert?** `lessons.portal_copied` = SHA-256 des kopierten Eintrags (ohne Zwischenstopp); `POST /api/teacher/lessons/:id/portal-copied {hash}` setzt ihn
+bei „Eintrag kopieren“ (Sitzungsseite und Fenster aus 4zy). Ändert sich der Eintrag, geht das Fenster wieder auf – nie von selbst zu, während die Lehrkraft
+arbeitet.
+
+**Startseite** (`public/hometop.js`, beide Startseiten): `printNextCards(load, {onData})` und `podcastCard(load, {onMode})` melden ihren Stand;
+`GET /api/teacher/print-next` liefert dazu `firstStart` (Beginn der ersten Stunde des Tages, in der die Lehrkraft unterrichtet – auch wenn sie schon vorbei ist;
+ohne Selbstlern-Phase und aktive Vertretung) und kennzeichnet aktive Vertretungen (`substitute`). `homeState(d, now)` bestimmt Fenster, laufende Sitzungen
+und die nächste Grenze; die Reihenfolge wird zu jeder Grenze, beim Zurückkehren in den Tab und nach jedem Neuladen neu gesetzt (ohne den Fokus zu verlieren).
+
+**Grenzen.** Die neue Anordnung gilt für die Sitzungsseite am Gymnasium; die Grundschule behält ihre Seite. Im E2E-Test sind die aufklappbaren Bereiche über
+eine Testhilfe aufgeklappt (`test/e2e/student.mjs`, `OPEN_FOLDS`); das echte Zuklappen prüft ein eigener Schritt ohne sie. Tests: `todo`, `sessionhead`,
+`hometop`, `printnext` (Unit), E2E-Schritt „Nachträge 50, 51, 53“.

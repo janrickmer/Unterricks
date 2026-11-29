@@ -21,6 +21,7 @@ import { join, extname } from "node:path";
 import { tmpdir } from "node:os";
 import { buildSite, VENDOR, BUILD_RE } from "../../scripts/build.mjs";
 import { PDFDocument } from "pdf-lib";
+import { studentEnter } from "./student.mjs";
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -78,7 +79,7 @@ export async function updateE2E({ browser, devices, ROOT, BASE, FB, PAGES, PAGES
     const c = await browser.newContext(opt.device ? { ...devices[opt.device], ...(opt.dark ? { colorScheme: "dark" } : {}) } : { viewport: { width: 1280, height: 860 }, ...(opt.dark ? { colorScheme: "dark" } : {}) });
     ctxs.push(c);
     const p = await c.newPage(); watch(p, "Update-" + (opt.who || "Lehrkraft"));
-    await p.goto(PAGES + "/#/"); await p.locator("#spw").waitFor({ timeout: 20000 });
+    await p.goto(PAGES + "/#/"); await p.locator("#code").waitFor({ timeout: 20000 });
     await seed(p, tStore); await mark(p);
     return p;
   };
@@ -145,7 +146,7 @@ export async function updateE2E({ browser, devices, ROOT, BASE, FB, PAGES, PAGES
       const c = await browser.newContext({ viewport: { width: 1280, height: 860 } }); ctxs.push(c);
       const p = await c.newPage(); watch(p, "Update-Pages-Zwischenspeicher");
       S.serve({ root: A.out });
-      await p.goto(PAGES + "/#/"); await p.locator("#spw").waitFor();
+      await p.goto(PAGES + "/#/"); await p.locator("#code").waitFor();
       await p.evaluate(() => { location.hash = "#/lehrkraft"; }); await p.locator("#tu").waitFor({ timeout: 20000 });
       S.serve({ root: B.out }); const at = S.st.log.length;
       const p2 = await c.newPage(); watch(p2, "Update-Pages-Zwischenspeicher-2");
@@ -153,7 +154,7 @@ export async function updateE2E({ browser, devices, ROOT, BASE, FB, PAGES, PAGES
       await p2.goto(PAGES + "/#/lehrkraft"); await p2.locator("#tu").waitFor({ timeout: 20000 });
       const cached = !S.st.log.slice(at).includes("/"), first = idsOf(await vMods(p2));
       await makeDue(p2);
-      await p2.evaluate(() => { location.hash = "#/"; }); await p2.locator("#spw").waitFor({ timeout: 20000 }); await sleep(800);
+      await p2.evaluate(() => { location.hash = "#/"; }); await p2.locator("#code").waitFor({ timeout: 20000 }); await sleep(800);
       const after = await vMods(p2), m = await metaBuild(p2);
       if (!(first.length === 1 && m === B.id)) console.log("    Zwischenspeicher:", cached, first.join(), m, idsOf(after).join());
       ok(first.length === 1 && m === B.id && after.includes("/v/" + B.id + "/app.js") && new URL(p2.url()).hash === "#/" && loads.n === (first[0] === B.id ? 1 : 2),
@@ -331,12 +332,8 @@ export async function updateE2E({ browser, devices, ROOT, BASE, FB, PAGES, PAGES
       const sp = await sc.newPage(); watch(sp, "Update-Escape-Room");
       const sl = loadCounter(sp);
       const asked = []; sp.on("dialog", (x) => { asked.push(x.type()); x.accept().catch(() => {}); });   // wie am iPad: Verlassen ohne Rückfrage
-      await sp.goto(PAGES + "/");
-      await sp.fill("#spw", "Feindt"); await sp.getByRole("button", { name: "Weiter" }).click();
-      await sp.waitForURL(/#\/schueler$/); await sp.locator(".tiles .tile").first().waitFor();
-      await sp.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await sp.getByRole("button", { name: "Q2 GK", exact: true }).click();
-      await sp.getByRole("button", { name: "Speichern und weiter" }).click();
-      await sp.fill("#code", escCode); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
+      // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+      await studentEnter(sp, PAGES, escCode, { subject: "Politik und Wirtschaft", klass: "Q2 GK" });
       await sp.waitForURL(/#\/schueler\/s\//);
       await sp.evaluate((h) => { location.hash = h; }, "#/schueler/escape/" + escLessonId);
       await sp.locator(".er-title", { hasText: "Mission Gewaltenteilung" }).waitFor({ timeout: 20000 });
@@ -369,12 +366,8 @@ export async function updateE2E({ browser, devices, ROOT, BASE, FB, PAGES, PAGES
       const sc = await browser.newContext({ ...devices["iPad (gen 7)"] }); ctxs.push(sc);
       const sp = await sc.newPage(); watch(sp, "Update-Schüler:in");
       const sl = loadCounter(sp);
-      await sp.goto(PAGES + "/");
-      await sp.fill("#spw", "Feindt"); await sp.getByRole("button", { name: "Weiter" }).click();
-      await sp.waitForURL(/#\/schueler$/); await sp.locator(".tiles .tile").first().waitFor();
-      await sp.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await sp.getByRole("button", { name: "Q2 GK", exact: true }).click();
-      await sp.getByRole("button", { name: "Speichern und weiter" }).click();
-      await sp.fill("#code", studentCode); await sp.getByRole("button", { name: "Sitzung öffnen" }).click();
+      // Nachtrag 50: Sitzungscode direkt, beim ersten Mal Fach und Klasse (kein Passwort)
+      await studentEnter(sp, PAGES, studentCode, { subject: "Politik und Wirtschaft", klass: "Q2 GK" });
       await sp.waitForURL(/#\/schueler\/s\//); await sp.locator(".live").waitFor();
       await mark(sp);
       await tp.getByRole("button", { name: "Ich bin im Unterricht und starte die Präsentation für alle." }).click();
@@ -438,7 +431,7 @@ export async function updateE2E({ browser, devices, ROOT, BASE, FB, PAGES, PAGES
       const c = await browser.newContext({ viewport: { width: 1280, height: 860 } });
       const p = await c.newPage(); watch(p, "Update-Worker");
       const loads = loadCounter(p);
-      await p.goto(W + "/#/"); await p.locator("#spw").waitFor({ timeout: 20000 }); await mark(p);
+      await p.goto(W + "/#/"); await p.locator("#code").waitFor({ timeout: 20000 }); await mark(p);
       // Prüfung S24: pdf.js ist schon geladen (z. B. eine Präsentation umgewandelt) – nach dem Deploy fehlt der Worker des alten Stands
       const pd = await PDFDocument.create(); pd.addPage([200, 200]); pd.addPage([200, 200]);
       const pdfBytes = Array.from(await pd.save());
