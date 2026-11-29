@@ -3,7 +3,7 @@ import { lazy } from "./update.js";
 import { h, clear, store, deviceId, api, apiUrl, toast, errToast, busy, modal, confirmDialog, copyText, fmtDate, fmtTime, topbar, nn, pageHead, setFach, icon, downloadBlob, fmtBytes, stateLine, logoMark, loginFoils, firstLay } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { SUBJECTS, subjectName, gradeInfo, isValidClass, isValidSubject, formatCode, fmtDay, classGroupsFor, classAllowed, classShort, gradeKey, isAnalogClass, ANALOG_RULE,
-  COURSE_GRADES, courseKey, isCourseClass, courseMembers, lessonPast } from "./shared.js";
+  COURSE_GRADES, courseKey, isCourseClass, courseMembers, lessonPast, berlinToday } from "./shared.js";
 import { missingFor } from "./bases-detect.js";
 import { portalPreview } from "./portalview.js";
 import { homeTop } from "./hometop.js";
@@ -439,17 +439,21 @@ async function lessonsPage(subject, klass) {
   const byDateAsc = (a, b) => (a.date === b.date ? a.createdAt - b.createdAt : (a.date || "\uffff") < (b.date || "\uffff") ? -1 : 1);
   const unitBox = h("div", { class: "stack" });
   if (!units.length) unitBox.append(h("p", { class: "muted", text: "Noch keine Unterrichtseinheit. Legen Sie rechts die erste an." }));
+  // Nachtrag 57: mehrere Einheiten aufklappbar – die aktuelle (heute laufend, sonst die nächste) offen, die übrigen zu; dazu „Per Link mit Kolleg:in teilen“
+  // mit der Frage, welche Einheit geteilt wird
+  const UG = await lazy(import("./unitgroup.js"));
+  const curId = UG.currentUnitId(units, list, berlinToday()), many = units.length > 1;
+  if (units.length) unitBox.append(h("div", { class: "row unitgroup-acts" }, UG.groupLinkButton({ units, lessons: list, currentId: curId })));
   for (const u of units) {
     const ls = list.filter((l) => l.unitId === u.id).sort(byDateAsc);
     const dates = ls.map((l) => l.date).filter(Boolean);
-    unitBox.append(h("section", { class: "card unit-card" },
-      h("div", { class: "section-title" }, h("h2", null, h("a", { href: "#/lk/u/" + u.id, text: u.title || "Unterrichtseinheit ohne Titel" })),
-        h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt" : "in Planung" }),
+    unitBox.append(UG.unitCard({ u, collapsible: many, open: u.id === curId, current: many && u.id === curId,
+      badges: [h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt" : "in Planung" }),
         // nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24): Hinweis zum Überarbeiten in der Einheit
-        u.revise && u.revise.open ? h("span", { class: "badge stop", text: "überarbeiten" }) : null),
-      h("p", { class: "small muted", text: [u.plan && u.plan.lernaufgabe ? "Lernaufgabe: " + u.plan.lernaufgabe.slice(0, 160) + (u.plan.lernaufgabe.length > 160 ? " …" : "") : "Lernaufgabe noch offen",
-        u.rows.length ? u.rows.length + " Stunden geplant" : null, dates.length ? fmtDay(dates[0]) + " – " + fmtDay(dates[dates.length - 1]) : null].filter(Boolean).join(" · ") }),
-      ls.length ? lessonList(ls, false) : h("p", { class: "small" }, u.status === "geplant" ? "Noch keine Sitzungen." : "Sitzungen entstehen, sobald die Einheit festgelegt ist. ", h("a", { href: "#/lk/u/" + u.id }, "Einheit öffnen"))));
+        u.revise && u.revise.open ? h("span", { class: "badge stop", text: "überarbeiten" }) : null].filter(Boolean),
+      meta: [u.plan && u.plan.lernaufgabe ? "Lernaufgabe: " + u.plan.lernaufgabe.slice(0, 160) + (u.plan.lernaufgabe.length > 160 ? " …" : "") : "Lernaufgabe noch offen",
+        u.rows.length ? u.rows.length + " Stunden geplant" : null, dates.length ? fmtDay(dates[0]) + " – " + fmtDay(dates[dates.length - 1]) : null].filter(Boolean).join(" · "),
+      body: [ls.length ? lessonList(ls, false) : h("p", { class: "small" }, u.status === "geplant" ? "Noch keine Sitzungen." : "Sitzungen entstehen, sobald die Einheit festgelegt ist. ", many ? null : h("a", { href: "#/lk/u/" + u.id }, "Einheit öffnen"))] }));
   }
   const loose = list.filter((l) => !l.unitId || !units.some((u) => u.id === l.unitId)).sort(byDateAsc);
   if (loose.length) unitBox.append(h("section", { class: "card" }, h("h2", { text: "Sitzungen ohne Einheit" }), lessonList(loose, false)));

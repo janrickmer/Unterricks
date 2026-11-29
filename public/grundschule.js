@@ -12,6 +12,7 @@ import { baseLink, uploadBaseFile, editBase, basePdfButton } from "./bases.js";
 import { parentViewDom } from "./parents.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeUnitRevisionPrompt } from "./gsplanning.js";
+import * as UG from "./unitgroup.js";
 
 const GS_GONE = "Diesen Grundschulkurs gibt es nicht (mehr).";
 const wdShort = (d) => ((WEEKDAYS.find((w) => w.d === d) || {}).n || "").slice(0, 2);
@@ -229,14 +230,16 @@ export async function gsCoursePage(id) {
     const byDateAsc = (a, b) => (a.date === b.date ? a.createdAt - b.createdAt : (a.date || "￿") < (b.date || "￿") ? -1 : 1);
     const unitBox = h("div", { class: "stack gs-units" });
     if (!units.length) unitBox.append(h("p", { class: "muted", text: "Noch keine Unterrichtseinheit. Legen Sie rechts die erste an." }));
+    // Nachtrag 57: mehrere Einheiten aufklappbar (die aktuelle offen) und „Per Link mit Kolleg:in teilen“ mit der Frage, welche Einheit – wie am Gymnasium
+    const curId = UG.currentUnitId(units, lessons, berlinToday()), many = units.length > 1;
+    if (units.length) unitBox.append(h("div", { class: "row unitgroup-acts" }, UG.groupLinkButton({ units, lessons, currentId: curId })));
     for (const u of units) {
       const ls = lessons.filter((l) => l.unitId === u.id).sort(byDateAsc), dates = ls.map((l) => l.date).filter(Boolean).sort();
-      unitBox.append(h("section", { class: "card unit-card" },
-        h("div", { class: "section-title" }, h("h2", null, h("a", { href: "#/lk/u/" + u.id, text: u.title || "Unterrichtseinheit ohne Titel" })),
-          h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt" : "in Planung" })),
-        h("p", { class: "small muted", text: [u.plan && u.plan.lernaufgabe ? "Lernaufgabe: " + u.plan.lernaufgabe.slice(0, 160) + (u.plan.lernaufgabe.length > 160 ? " …" : "") : "Lernaufgabe noch offen",
-          u.rows.length ? u.rows.length + " Stunden geplant" : null, dates.length ? fmtDay(dates[0]) + " – " + fmtDay(dates[dates.length - 1]) : null].filter(Boolean).join(" · ") }),
-        ls.length ? gsLessonList(ls) : h("p", { class: "small" }, u.status === "geplant" ? "Noch keine Sitzungen." : "Sitzungen entstehen, sobald die Einheit festgelegt ist. ", h("a", { href: "#/lk/u/" + u.id }, "Einheit öffnen"))));
+      unitBox.append(UG.unitCard({ u, collapsible: many, open: u.id === curId, current: many && u.id === curId,
+        badges: [h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt" : "in Planung" })],
+        meta: [u.plan && u.plan.lernaufgabe ? "Lernaufgabe: " + u.plan.lernaufgabe.slice(0, 160) + (u.plan.lernaufgabe.length > 160 ? " …" : "") : "Lernaufgabe noch offen",
+          u.rows.length ? u.rows.length + " Stunden geplant" : null, dates.length ? fmtDay(dates[0]) + " – " + fmtDay(dates[dates.length - 1]) : null].filter(Boolean).join(" · "),
+        body: [ls.length ? gsLessonList(ls) : h("p", { class: "small" }, u.status === "geplant" ? "Noch keine Sitzungen." : "Sitzungen entstehen, sobald die Einheit festgelegt ist. ", many ? null : h("a", { href: "#/lk/u/" + u.id }, "Einheit öffnen"))] }));
     }
     const loose = lessons.filter((l) => !l.unitId || !units.some((u) => u.id === l.unitId)).sort(byDateAsc);
     if (loose.length) unitBox.append(h("section", { class: "card" }, h("h2", { text: "Sitzungen ohne Einheit" }), gsLessonList(loose)));

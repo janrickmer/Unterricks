@@ -1,7 +1,7 @@
 // sessionhead.mjs – End-to-End-Prüfung der Nachträge 50, 51 und 53 (Wünsche der Lehrkraft vom 29.11.2026) im echten Browser:
 // Sitzungsseite mit echtem Zu- und Aufklappen (ohne die Testhilfe OPEN_FOLDS), To-Do-Liste, Sitzungslink, Schulportal-Fenster nach dem Kopieren zu;
 // Startseite mit zugeklappten Druckaufträgen; Freigabe-Link für eine Kollegin (anlegen, ansehen ohne Ideen und Codes, Datei herunterladen, deaktivieren);
-// bei den Schüler:innen „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“.
+// bei den Schüler:innen „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“; Seite der Lerngruppe mit zwei Einheiten (Nachtrag 57).
 import { join } from "node:path";
 import { studentEnter } from "./student.mjs";
 
@@ -88,7 +88,6 @@ export async function sessionHeadE2E({ browser, BASE, T, tStore, lessonId, lesso
   await kp.reload(); await kp.locator(".notice.err").waitFor({ timeout: 15000 });
   ok((await kp.locator(".notice.err").textContent()).includes("ungültig oder wurde deaktiviert"), "deaktivierter Link: Hinweis statt Planung");
   await kctx.close();
-  await ctx.close();
 
   /* ---------- Schüler:innen: bisherige Sitzungen dieser Einheit (Nachtrag 50) ---------- */
   // eigener Kurs PoWi 10F (danach gelöscht): zwei schon begonnene Sitzungen (vor 3 Stunden, vor 10 Minuten) und eine spätere (übermorgen) – die spätere steht nie
@@ -117,6 +116,40 @@ export async function sessionHeadE2E({ browser, BASE, T, tStore, lessonId, lesso
   const sv = await s2.evaluate(async (id) => { const t = localStorage.getItem("u.stoken"); const r = await fetch("/api/student/lessons/" + id, { headers: { Authorization: "Bearer " + t } }); return r.json(); }, lB.id);
   ok(!JSON.stringify(sv).includes(lC.id) && !JSON.stringify(sv).includes("SPAETERTITEL"), "… auch die Schnittstelle nennt die spätere Sitzung nicht");
   await sctx.close();
-  for (const l of ls) await T("DELETE", "/api/teacher/lessons/" + l.id);
-  ok((await T("DELETE", "/api/teacher/units/" + u.id)).status === 200, "Test-Kurs PoWi 10F wieder gelöscht");
+
+  /* ---------- Seite der Lerngruppe (Nachtrag 57): mehrere Einheiten aufklappbar, Link mit Auswahl der Einheit ---------- */
+  // eine zweite, schon vergangene Einheit in PoWi 10F (vor 30 und vor 23 Tagen)
+  const p1 = berlinAt(Date.now() - 30 * 864e5), p2 = berlinAt(Date.now() - 23 * 864e5);
+  const u0 = (await T("POST", "/api/teacher/units", { subject: "powi", klass: "10F", title: "Parteien (vergangen)", params: { start: p1.date, end: p2.date,
+    weekdays: [...new Set([p1.date, p2.date].map(wd))].map((day) => ({ day, minutes: 45, time: "10:00" })) } })).data.unit;
+  await T("PATCH", "/api/teacher/units/" + u0.id, { plan: { titel: "Parteien (vergangen)", lernaufgabe: "Parteiprogramm" }, rows: [
+    { stundenfrage: "Was wollen Parteien?", ablauf: ["Einstieg"], date: p1.date, time: "10:00", minutes: 45 },
+    { stundenfrage: "Wie finanzieren sie sich?", ablauf: ["Einstieg"], date: p2.date, time: "10:00", minutes: 45 }] });
+  const ls0 = (await T("POST", "/api/teacher/units/" + u0.id + "/sessions")).data.unit.lessons;
+  await p.goto(BASE + "/#/lk/f/powi/10F");
+  await p.locator("details.unit-card").nth(1).waitFor({ timeout: 15000 });
+  const cards = await p.evaluate(() => [...document.querySelectorAll("details.unit-card")].map((d) => ({ t: d.querySelector("summary h2").textContent, open: d.open, cur: d.classList.contains("current") })));
+  const curC = cards.find((c) => c.t === "Wahlen (bisherige Sitzungen)"), oldC = cards.find((c) => c.t === "Parteien (vergangen)");
+  ok(cards.length === 2 && curC && curC.open && curC.cur && oldC && !oldC.open, "Lerngruppe mit zwei Einheiten: die laufende aufgeklappt (mit „aktuell“), die vergangene zugeklappt (" + JSON.stringify(cards) + ")");
+  await p.locator("details.unit-card", { hasText: "Parteien (vergangen)" }).locator("summary").click();
+  ok(await p.locator("details.unit-card", { hasText: "Parteien (vergangen)" }).evaluate((d) => d.open) && await p.locator("details.unit-card", { hasText: "Parteien (vergangen)" }).locator(".item").count() === 2,
+    "… die vergangene lässt sich aufklappen (2 Sitzungen)");
+  await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ ...SHOT, path: join(OUT, "lerngruppe-einheiten.png"), fullPage: true });
+  await p.locator(".unitgroup-acts").getByRole("button", { name: "Per Link mit Kolleg:in teilen" }).click();
+  const gd = p.locator(".modal", { hasText: "Welche Unterrichtseinheit möchten Sie teilen?" });
+  await gd.waitFor();
+  const checked = await gd.locator('input[name="kl-unit"]:checked').evaluate((r) => r.parentNode.textContent);
+  ok(checked.startsWith("Wahlen (bisherige Sitzungen)") && checked.endsWith("– aktuell"), "Link auf der Seite der Lerngruppe: der Dialog fragt, welche Einheit – vorausgewählt die aktuelle (" + checked + ")");
+  await gd.getByRole("radio", { name: /^Parteien \(vergangen\)/ }).check();
+  await gd.locator("#kl-name").fill("Herr Beispiel");
+  await gd.locator("#kl-create").click();
+  await gd.locator(".kl-who", { hasText: "Herr Beispiel" }).waitFor({ timeout: 10000 });
+  const lk = (await T("GET", "/api/teacher/colleague-links?scope=unit&id=" + u0.id)).data.links || [];
+  ok(lk.length === 1 && lk[0].name === "Herr Beispiel" && ((await T("GET", "/api/teacher/colleague-links?scope=unit&id=" + u.id)).data.links || []).length === 0,
+    "… der Link gehört zur gewählten Einheit („Parteien (vergangen)“), nicht zur aktuellen");
+  await gd.screenshot({ ...SHOT, path: join(OUT, "lerngruppe-link-dialog.png") });
+  await gd.locator("header").getByRole("button", { name: "Schließen" }).click();
+  await ctx.close();
+  for (const l of [...ls, ...ls0]) await T("DELETE", "/api/teacher/lessons/" + l.id);
+  ok((await T("DELETE", "/api/teacher/units/" + u.id)).status === 200 && (await T("DELETE", "/api/teacher/units/" + u0.id)).status === 200, "Test-Kurs PoWi 10F wieder gelöscht");
 }

@@ -1,7 +1,7 @@
 // colleaguelink.js – Knopf „Per Link mit Kolleg:in teilen“ neben den ZIP-Knöpfen jeder Sitzung („Alle Unterlagen dieser Sitzung“) und jeder Unterrichtseinheit
 // („Mit Kolleg:innen teilen“) – Nachtrag 51, Wunsch der Lehrkraft vom 29.11.2026. Der Dialog fragt zuerst nach dem Namen der Kollegin bzw. des Kollegen
 // (jeder Link gehört zu genau einer Person), listet die Links dieser Sitzung bzw. Einheit mit „Link kopieren“ und „Deaktivieren“. Was der Link zeigt:
-// colleague.js (Server: worker/colleagues.js). Nur textContent/DOM-APIs.
+// colleague.js (Server: worker/colleagues.js). Auf der Seite einer Lerngruppe (Nachtrag 57) fragt der Dialog zuerst, welche Einheit geteilt wird. Nur textContent/DOM-APIs.
 import { h, clear, icon, modal, busy, copyText, confirmDialog, errToast } from "./ui.js";
 import { tapi } from "./teacher.js";
 import { fmtStampBerlin } from "./shared.js";
@@ -14,15 +14,16 @@ export const COLLEAGUE_WHAT = {
 export const COLLEAGUE_NEVER = "Nie zu sehen: Ihre Ideen, der Planungsverlauf, Sitzungs- und Feibeitsblatt-Codes und Abgaben. Jeder Link gehört zu genau einer Person; deaktivieren Sie ihn, führt er sofort ins Leere.";
 const NAME_MAX = 80;
 
-/* {scope: "lesson"|"unit", id, label (für das aria-label, z. B. „dieser Sitzung“)} → Knopf */
-export function colleagueLinkButton({ scope, id }) {
+/* {scope: "lesson"|"unit", id (Kennung bzw. Funktion), choices?} → Knopf. choices (Seite einer Lerngruppe, Nachtrag 57) = [{id, label}] der Einheiten: Der Dialog
+   fragt dann zuerst, welche geteilt wird (vorausgewählt id); Links und neue Links gelten für die gewählte Einheit. */
+export function colleagueLinkButton({ scope, id, choices = null }) {
   const btn = h("button", { class: "btn", type: "button", dataset: { k: "colleague-link" } }, icon("link"), COLLEAGUE_BUTTON);
-  btn.addEventListener("click", () => openDialog(scope, typeof id === "function" ? id() : id, btn));
+  btn.addEventListener("click", () => openDialog(scope, typeof id === "function" ? id() : id, btn, Array.isArray(choices) && choices.length ? choices : null));
   return btn;
 }
 
-function openDialog(scope, id, opener) {
-  let links = null, run = 0;
+function openDialog(scope, id0, opener, choices = null) {
+  let links = null, run = 0, id = id0;
   const list = h("div", { class: "kl-links" }, h("p", { class: "muted small", text: "Lade die Links …" }));
   const status = h("p", { class: "small kl-status", role: "status" });
   const name = h("input", { type: "text", id: "kl-name", maxlength: String(NAME_MAX), autocomplete: "off", "aria-describedby": "kl-name-h",
@@ -60,8 +61,9 @@ function openDialog(scope, id, opener) {
     if (!n) { say("Bitte geben Sie zuerst den Namen der Kollegin bzw. des Kollegen ein."); name.focus(); return; }
     await busy(create, async () => {
       try {
-        const r = await tapi("POST", "/api/teacher/colleague-links", { body: { scope, id, name: n } });
-        links = [...(links || []), r.link]; name.value = ""; paint(r.link.id);
+        const forId = id, r = await tapi("POST", "/api/teacher/colleague-links", { body: { scope, id: forId, name: n } });
+        name.value = "";
+        if (forId === id) { links = [...(links || []), r.link]; paint(r.link.id); }   // inzwischen eine andere Einheit gewählt: deren Liste bleibt
         await copyLink(r.link);
       } catch (e) { errToast(e); }
     }, "Erstelle …");
@@ -73,9 +75,13 @@ function openDialog(scope, id, opener) {
       catch (e) { errToast(e); }
     }, "Deaktiviere …");
   }
-  modal({ title: COLLEAGUE_BUTTON, wide: true, body: (el) => el.append(
-    h("p", { class: "small", text: COLLEAGUE_WHAT[scope] || "" }), h("p", { class: "small muted", text: COLLEAGUE_NEVER }),
-    form, status, h("h3", { class: "kl-h3", text: "Bisher erstellte Links" }), list),
+  // Seite einer Lerngruppe (Nachtrag 57): erst die Einheit wählen – die Liste darunter zeigt die Links dieser Einheit
+  const pick = choices ? h("fieldset", { class: "kl-pick" }, h("legend", { text: "Welche Unterrichtseinheit möchten Sie teilen?" }),
+    ...choices.map((c) => h("label", { class: "checkrow" }, h("input", { type: "radio", name: "kl-unit", value: c.id, checked: c.id === id ? true : null,
+      onchange: (e) => { if (!e.currentTarget.checked || id === c.id) return; id = c.id; links = null; clear(list).append(h("p", { class: "muted small", text: "Lade die Links …" })); say(""); load(); } }), h("span", { text: c.label })))) : null;
+  modal({ title: COLLEAGUE_BUTTON, wide: true, body: (el) => el.append(...[
+    pick, h("p", { class: "small", text: COLLEAGUE_WHAT[scope] || "" }), h("p", { class: "small muted", text: COLLEAGUE_NEVER }),
+    form, status, h("h3", { class: "kl-h3", text: "Bisher erstellte Links" + (choices ? " zu dieser Einheit" : "") }), list].filter(Boolean)),
   actions: [{ label: "Fertig" }], onClose: () => { run++; } });
   load();
 }
