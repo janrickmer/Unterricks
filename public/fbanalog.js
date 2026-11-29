@@ -1,4 +1,4 @@
-// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand vor dem Merge). Nicht von Hand ändern:
+// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand bcf5f27). Nicht von Hand ändern:
 // Änderungen gehören ins Feibeitsblatt, danach das Skript erneut ausführen.
 // Inhalt: das analoge Arbeitsblatt als PDF (makeAnalogPdf, ohne Bibliothek) mit allen Bausteinen – in Unterricks „Notfall-Feibeitsblatt“.
 /* eslint-disable */
