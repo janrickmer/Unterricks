@@ -144,6 +144,25 @@ export function lessonTimes(l) {
   const end = start + dur * 60e3;
   return { start, end, homeworkAt: end - HOMEWORK_BEFORE_END_MIN * 60e3, presentationAt: end + PRESENTATION_AFTER_END_MIN * 60e3, termsAt: end - TERMS_BEFORE_END_MIN * 60e3 };
 }
+/* Hat die Sitzung laut Kalender begonnen? (Nachtrag 50, Wunsch der Lehrkraft vom 29.11.2026: ein Schüler-Link schaltet die Sitzung erst zu ihrem Beginn frei.)
+   Ohne Datum oder Beginn nie – die Sitzung bleibt gesperrt, bis der Termin eingetragen ist. startAt = Beginn in ms (Berliner Zeit) oder null. */
+export const lessonStartAt = (date, startTime) => berlinTime(date, startTime);
+export const lessonStarted = (date, startTime, now = Date.now()) => { const t = lessonStartAt(date, startTime); return t !== null && now >= t; };
+/* Link zur Schüleransicht einer Sitzung (Schulportal, QR-Code in der Präsentation): der Sitzungscode steckt im Hash – GitHub Pages kennt keine Pfade */
+export const sessionLink = (code) => PUBLIC_URL + "/#/schueler/code/" + String(code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+/* SHA-256 eines Textes als Hex (Browser und Worker, crypto.subtle) – z. B. der zuletzt kopierte Stand des Schulportal-Eintrags (Nachtrag 53) */
+export async function sha256Text(text) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text == null ? "" : text)));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+/* Ist eine Sitzung bzw. ein Termin im Kalender vorbei? (Nachtrag 49, Wunsch der Lehrkraft vom 29.11.2026: vergangene Sitzungen erscheinen grau.)
+   Mit Datum, Beginn und Dauer: sobald das Ende erreicht ist; ohne Beginn oder Dauer: wenn der Tag vorbei ist (Datum vor heute, Berliner Zeit); ohne Datum nie. */
+export function lessonPast(date, startTime, durationMin, now = Date.now()) {
+  if (!isIsoDate(date)) return false;
+  const t = lessonTimes({ date, startTime, durationMin });
+  if (t) return now >= t.end;
+  return date < berlinToday(now);
+}
 /* KI-Begriffshilfe für Schüler:innen (während der Stunde): feste Regeln, Fach, Lerngruppe, Thema und – zur Orientierung – der Stundenverlauf */
 export const STUDENT_HELP_LIMITS = { question: 300, answer: 1200, history: 3 };
 /* Codes (Feibeitsblatt, Sitzung) aus einem Text entfernen – „AEH-4VY“ (wie codesInText, auch gesperrt) und ohne Bindestrich „AEH4VY“ → „(Code)“. Nachtrag 44
@@ -1018,26 +1037,28 @@ export function groupShort(k) {
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 /* „25. November 2026“ */
 export const fmtLongDay = (iso) => (isIsoDate(iso) ? Number(iso.slice(8, 10)) + ". " + MONTHS[Number(iso.slice(5, 7)) - 1] + " " + iso.slice(0, 4) : "");
-/* Hausaufgabe fürs Schulportal (Vorgabe der Lehrkraft):
+/* Hausaufgabe fürs Schulportal (Vorgabe der Lehrkraft; Hinweis auf Unterricks seit Nachtrag 50 vom 29.11.2026 mit dem Sitzungslink, ohne Passwort):
  *   **Hausaufgabe zum 25. November 2026:**
  *   (Leerzeile)
  *   - Stichpunkt 1
  *   - …
- *   - Unter https://unterricks.janrickmer.de kannst du diese Sitzung mit dem Code ~~ABC-123~~ aufrufen, … zu erledigen. Das Passwort, das du am
- *     Anfang brauchst, um ~~Unterricks~~ zu öffnen, lautet ~~Feindt~~.
- * Jede Zeile der Hausaufgabe wird ein Stichpunkt (vorhandene „- “/„* “ werden übernommen); der letzte Stichpunkt – nur im Schulportal,
- * nicht in Unterricks – nennt den Weg zu dieser Sitzung und (Nachtrag 23) das eingestellte Schülerpasswort (password; fehlt es oder lässt es
- * sich im Schulportal nicht Zeichen für Zeichen zeigen – portalVerbatim → null –, entfällt dieser Satz). Datum = nächste Sitzung
- * (Fälligkeit). Ohne Hausaufgabe nur dieser Hinweis. Schulportal-Zeichen: **…** = fett, „- “ = Aufzählung, ~~…~~ = kursiv (wie die Codes
- * in der Vorlage). */
-export const PORTAL_PW_LEAD = "Das Passwort, das du am Anfang brauchst, um ~~Unterricks~~ zu öffnen, lautet ";
-export function homeworkForPortal(homework, code, dueDate, password) {
+ *   (Leerzeile)
+ *   __Unterricks:__
+ *   Damit du auch nach der Unterrichtssitzung … brauchst: https://unterricks.janrickmer.de/#/schueler/code/ABC123
+ *   Alternativ lässt sich auch der Sitzungscode ~~ABC-123~~ auf unterricks.janrickmer.de eingeben.
+ * Jede Zeile der Hausaufgabe wird ein Stichpunkt (vorhandene „- “/„* “ werden übernommen); der Block „Unterricks“ – nur im Schulportal, nicht in Unterricks –
+ * nennt den Weg zu dieser Sitzung (Wortlaut der Lehrkraft). Datum = nächste Sitzung (Fälligkeit). Ohne Hausaufgabe nur dieser Block. Schulportal-Zeichen:
+ * **…** = fett, __…__ = unterstrichen, „- “ = Aufzählung, ~~…~~ = kursiv (wie die Codes in der Vorlage); Links mit https:// macht das Schulportal anklickbar. */
+export const PORTAL_UNTERRICKS_HEAD = "__Unterricks:__";
+export const portalUnterricksBlock = (code) => [PORTAL_UNTERRICKS_HEAD,
+  "Damit du auch nach der Unterrichtssitzung auf alle Inhalte und Materialien zugreifen kannst und Feibeitsblatt-Abgaben erledigen kannst, nutzen wir Unterricks. " +
+    "Unter dem folgenden Link kannst du alles einsehen, was du zu dieser Unterrichtssitzung brauchst: " + sessionLink(code),
+  "Alternativ lässt sich auch der Sitzungscode ~~" + formatCode(code) + "~~ auf " + PUBLIC_URL.replace(/^https:\/\//, "") + " eingeben."].join("\n");
+export function homeworkForPortal(homework, code, dueDate) {
   const items = String(homework == null ? "" : homework).replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/^\s*(?:[-*•–]\s+)?/, "").trim()).filter(Boolean);
-  const pw = portalVerbatim(password);
-  const hint = "Unter " + PUBLIC_URL + " kannst du diese Sitzung mit dem Code ~~" + formatCode(code) + "~~ aufrufen, um alle Materialien zu sehen und Abgaben eines Feibeitsblattes zu erledigen." +
-    (pw ? " " + PORTAL_PW_LEAD + pw.markup + "." : "");
-  if (!items.length) return "- " + hint;
-  return "**Hausaufgabe " + (isIsoDate(dueDate) ? "zum " + fmtLongDay(dueDate) : "zur nächsten Sitzung") + ":**\n\n" + [...items, hint].map((x) => "- " + x).join("\n");
+  const block = portalUnterricksBlock(code);
+  if (!items.length) return block;
+  return "**Hausaufgabe " + (isIsoDate(dueDate) ? "zum " + fmtLongDay(dueDate) : "zur nächsten Sitzung") + ":**\n\n" + items.map((x) => "- " + x).join("\n") + "\n\n" + block;
 }
 
 /* ---------- Schulportal Hessen: Formatierung (support.schulportal.hessen.de, Artikel 664) ----------
@@ -1774,10 +1795,10 @@ export function claudePresentationPrompt(ctx, portalText, messages) {
       (analog ? " (die Schüler:innen dieser Jahrgangsstufe haben im Unterricht keine iPads)" : " und gleichzeitig live und synchron auf den Geräten der Schüler:innen") + "; " +
       "sie führt die Lehrkraft und die Schülerinnen und Schüler Schritt für Schritt durch die gesamte Stunde. Stelle mir die PDF-Datei zum Herunterladen bereit " +
       "(Text als echter Text, nicht als Bild; Querformat, z. B. 33,867 × 19,05 cm). " +
-      "Sitzungscode und QR-Code zu Unterricks gehören nicht in die PDF: Unterricks zeigt beides selbst, immer mit dem Code der Sitzung, in der die Präsentation gerade läuft (siehe „Unterricks-Codefolie“).",
+      "Sitzungscode und QR-Code gehören nicht in die PDF: Unterricks zeigt beides selbst, immer mit dem Code der Sitzung, in der die Präsentation gerade läuft (siehe „Unterricks-Codefolie“).",
     "",
     "## Folie 1: gestaltete Titelfolie – ohne Sitzungscode und ohne QR-Code",
-    "Startet die Lehrkraft die Präsentation, zeigt Unterricks vor Folie 1 automatisch seine Codefolie mit dem Titel der Sitzung, dem Sitzungscode der aktuellen Sitzung und dem QR-Code zu Unterricks – " +
+    "Startet die Lehrkraft die Präsentation, zeigt Unterricks vor Folie 1 automatisch seine Codefolie mit dem Titel der Sitzung, dem QR-Code zum Schüler-Link der aktuellen Sitzung und – klein – ihrem Sitzungscode – " +
       where + (analog ? " (in dieser Jahrgangsstufe, damit die Schüler:innen die Sitzung zu Hause finden)" : "") + ". Lege dafür keine eigene Folie an. Folie 1 ist die gestaltete Titelfolie der Stunde:",
     "- das Thema bzw. die Leitfrage der Stunde groß, darunter klein das Fach (ohne Klasse und ohne Datum, siehe „Zeitlos gestalten“);",
     "- ein ruhiges, zum Thema passendes Gestaltungselement im Layout der übrigen Folien (z. B. ein Symbol, eine Illustration oder eine Farbfläche);",
@@ -1785,7 +1806,7 @@ export function claudePresentationPrompt(ctx, portalText, messages) {
     "",
     "## Sitzungscode noch einmal zeigen: Unterricks-Codefolie",
     "Der Sitzungscode ändert sich mit jeder Sitzung; die Codefolie von Unterricks gibt es in jeder Sitzung und zeigt immer deren Code. Schreibe den Sitzungscode deshalb auf keine Folie – " +
-      "auch nicht, wenn du ihn kennst (z. B. aus `get_lesson`) – und zeichne keinen QR-Code zu Unterricks. Wo die Schüler:innen den Sitzungscode noch einmal sehen sollen, setzt du eine " +
+      "auch nicht, wenn du ihn kennst (z. B. aus `get_lesson`) – und zeichne keinen QR-Code zu Unterricks oder zur Sitzung. Wo die Schüler:innen den Sitzungscode noch einmal sehen sollen, setzt du eine " +
       "Unterricks-Codefolie ein: Unterricks erkennt sie beim Hochladen und zeigt im Unterricht an ihrer Stelle – " + where + " – seine Codefolie mit dem Sitzungscode und dem QR-Code der aktuellen Sitzung. " +
       "Eine Unterricks-Codefolie enthält:",
     "- genau diese Zeile als echten Text – unverändert, ohne Anführungszeichen und in einer einzigen Zeile (kein Umbruch, keine Silbentrennung; klein am unteren Rand genügt, im Unterricht ist sie nicht zu sehen): " + CODE_SLIDE_LINE,
@@ -1829,7 +1850,7 @@ export function claudePresentationPrompt(ctx, portalText, messages) {
       "Termine nur bezogen auf den Unterricht: Die Hausaufgabe ist „bis zur nächsten Unterrichtssitzung“ zu erledigen, auch wenn im Stundenverlauf oder bei der Hausaufgabe ein Datum steht;",
     "- nicht die Klasse (z. B. „" + (classShort(ctx.klass) || "8c") + "“) und keine Namen von Schüler:innen oder Lehrkräften – wo eine Angabe nötig ist, nur die Lerngruppe allgemein („" + (groupShort(ctx.klass) || "Jg. 8") + "“);",
     "- Zeitgebundenes (z. B. wer gerade regiert, neueste Zahlen) nicht als „aktuell“ oder „derzeit“, sondern mit Jahreszahl und Quelle („Stand " + new Date().getFullYear() + ": …“); fachliche Jahreszahlen und Daten (z. B. historische Ereignisse) bleiben selbstverständlich;",
-    "- kein Sitzungscode und kein QR-Code zu Unterricks: Beides gehört zu einer einzigen Sitzung. Unterricks zeigt es selbst – vor Folie 1 und auf jeder Unterricks-Codefolie, immer mit dem Code der aktuellen Sitzung –, " +
+    "- kein Sitzungscode und kein QR-Code zur Sitzung: Beides gehört zu einer einzigen Sitzung. Unterricks zeigt es selbst – vor Folie 1 und auf jeder Unterricks-Codefolie, immer mit dem Code der aktuellen Sitzung –, " +
       "so passt die Präsentation unverändert in jede spätere Sitzung.",
     "",
     "## Phase jeder Folie: unsichtbar in der PDF",
@@ -1885,7 +1906,7 @@ export function claudePresentationPrompt(ctx, portalText, messages) {
     "- Jede Arbeitsphase bekommt eine Auftragsfolie: Arbeiten die Schüler:innen dabei mit Material, ist das die Materialfolie (siehe oben); sonst Arbeitsauftrag mit Operatoren, " +
       "Sozialform (Einzel-, Partner-, Gruppenarbeit, Plenum) als Symbol und Wort, Zeitvorgabe in Minuten und erwartetes Ergebnis.",
     "- Leitfragen, Diskussionsfragen und Impulse groß und gut lesbar; Feibeitsblätter und anderes Material nur mit ihrem Titel auf der Materialfolie; " + (ctx.videoSection ? "YouTube-Videos nur als Videofolie (siehe oben); andere " : "") + "Links, die nicht als Material in Unterricks stehen, " +
-      "als kurze Adresse (einen eigenen QR-Code dazu nur deutlich getrennt und mit seinem Ziel beschriftet – nie auf einer Unterricks-Codefolie –, damit ihn niemand mit dem QR-Code zu Unterricks verwechselt).",
+      "als kurze Adresse (einen eigenen QR-Code dazu nur deutlich getrennt und mit seinem Ziel beschriftet – nie auf einer Unterricks-Codefolie –, damit ihn niemand mit dem QR-Code zur Sitzung verwechselt).",
     "- Sicherungsfolien (Tafelbild/Ergebnis), die zunächst leer bzw. mit Lücken beginnen und auf einer Folgefolie die Musterlösung zeigen – keine Lösungen vor den Arbeitsphasen.",
     "- Gestaltung für den Beamer: hoher Kontrast, Schrift mindestens 24 pt (Fließtext) bzw. 36 pt (Überschriften), höchstens 6 Zeilen pro Folie (die Zeile „" + CODE_SLIDE_MARK + ": …“ zählt nicht mit und darf kleiner sein), " +
       "ruhiges einheitliches Layout; keine Animationen oder Übergänge (PDF) – was nacheinander erscheinen soll, kommt auf aufeinanderfolgende Folien.",

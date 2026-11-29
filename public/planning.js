@@ -686,6 +686,7 @@ export function claudeLessonPrompt(ctx) {
   const chat = (ctx.messages || []).filter((m) => (m.role === "user" || m.role === "assistant") && m.model !== "begruessung");
   const lastAnswers = chat.filter((m) => m.role === "assistant").slice(-2).map((m) => str(m.content).trim()).join("\n\n---\n\n");
   const ps = ctx.previousStop, stopOpt = { gs: false, unitId: ctx.unit && ctx.unit.id ? ctx.unit.id : null, unit: ctx.unit, now: ctx.now };
+  const replan = ctx.replan === true && str(ctx.portal).trim() !== "";
   // mit Zwischenstopp der vorigen Stunde: ein eigener Schritt direkt nach get_lesson – die folgenden rücken eine Nummer weiter (ohne bleibt alles gleich)
   const k = (n) => (ps && n >= 2 ? n + 1 : n) + ". ";
   const saves = [
@@ -714,6 +715,9 @@ export function claudeLessonPrompt(ctx) {
     "Sitzungs-ID: " + id,
     lessonContext(ctx, { materialText: false }),
     ps ? stopCarrySection(ps, stopOpt) : null,
+    // Nachtrag 53: „Stunde mit Claude ändern“ (die Sitzung ist schon geplant) – die bisherige Planung steht im Prompt, Claude fragt zuerst, was sich ändern soll
+    replan ? "\n## Bisherige Planung dieser Sitzung (Schulportal-Eintrag)\nDiese Sitzung ist schon geplant. So sieht ihr Schulportal-Eintrag gerade aus:\n<<<\n" + clip(str(ctx.portal).trim(), 12000) + "\n>>>" +
+      (str(ctx.teacherSummary).trim() ? "\nZusammenfassung der Sitzung für die Lehrkraft:\n<<<\n" + clip(str(ctx.teacherSummary).trim(), 4000) + "\n>>>" : "") : null,
     chat.length ? "\n## Bisheriger Planungsverlauf in der Plattform (Auszug; vollständig über `get_lesson`)" +
       (chat.some((m) => m.role === "user") ? "\nWünsche, die ich dort geäußert habe:\n" + teacherWishes(chat, 4000) : "") +
       (lastAnswers ? "\nLetzter Stand:\n<<<\n" + clip(lastAnswers, 12000) + "\n>>>" : "") : null,
@@ -737,6 +741,7 @@ export function claudeLessonPrompt(ctx) {
       (ctx.unit && ctx.unit.id ? " Die ganze Unterrichtseinheit (Leupold-Schema, alle Stunden) liefert `get_unit` mit der ID " + ctx.unit.id + "." : "") +
       " Brauchst du die Vorgaben im Wortlaut (Schulcurriculum, KCGO, Abiturerlass), liefert sie `get_planning_basis` mit der Sitzungs-ID.",
     ps ? stopCarryStep(ps, 2, stopOpt) : null,
+    replan ? k(2) + "Frage mich dann zuerst, was genau an dieser Planung umgeplant werden soll (was bleibt, was sich ändert und warum), und warte auf meine Antwort. Ändere nichts, was ich nicht nenne." :
     k(2) + "Frage mich dann nach der Dauer (" + (minutes ? "laut Plattform " + minutes + " Minuten – stimmt das?" : "in der Plattform noch nicht eingetragen") + ") und nach Ideen, Themen, Materialien oder didaktischen Wünschen. Warte auf meine Antwort.",
     k(3) + "Plane mit mir dialogisch, bis ich zufrieden bin.",
     k(4) + "Speichere nur, was ich freigebe, direkt in der Plattform:",

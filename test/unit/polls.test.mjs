@@ -420,7 +420,7 @@ test("Schüler:in: Stimme über den Server – der Prüfwert des Geräts ist ein
   assert.deepEqual((await svote(c, K2, 0)).code, "poll_not_open", "ohne laufende Präsentation");
   await room.webSocketMessage(t, JSON.stringify(start({ slide: 2 })));
   const first = CLOCK;
-  assert.deepEqual(await svote(c, K2, 0), { status: 200, data: { ok: true, authLeftMs: 3600e3 } });
+  assert.deepEqual(await svote(c, K2, 0), { status: 200, data: { ok: true } });
   const r2 = await svote(c, K2, 1);
   assert.equal(r2.status, 409); assert.equal(r2.code, "poll_voted"); assert.equal(r2.error, P.POLL_ERRORS.voted);
   assert.equal((await svote(c, K2, 1, TOKEN + "-2")).status, 200, "ein anderes Gerät");

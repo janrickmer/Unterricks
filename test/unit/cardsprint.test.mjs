@@ -582,7 +582,7 @@ test("Prüfung: „Druckaufträge für den nächsten Arbeitstag“ – Bildkarte
   Object.assign(PN.io, { blob: (b, n) => blobs.push([b, n]), fetch: async () => ({ ok: true, status: 200, arrayBuffer: async () => a5bytes.buffer.slice(a5bytes.byteOffset, a5bytes.byteOffset + a5bytes.byteLength) }) });
   const app = document.getElementById("app");
   for (const x of [...app.childNodes]) app.removeChild(x);
-  const card = PN.printNextCard();
+  const card = PN.printNextCards(undefined, { open: true }).card;
   app.append(card);
   try {
     await until(() => $$(".pn-row", card).length === 2, "zwei Zeilen");

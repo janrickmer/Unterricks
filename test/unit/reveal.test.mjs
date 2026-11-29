@@ -239,14 +239,14 @@ test("Schüleransicht: Material mit Materialfolie fehlt (samt Notfall-Feibeitsbl
   assert.deepEqual(d.files.map((f) => f.id), [F_M2, F_LINK, F_NF]);
 });
 
-test("Schüleransicht: nach der Freigabe der Präsentation ist alles da (bis zur letzten gezeigten Folie); ohne Beginn, in Jg. 5/6 und in der Selbstlern-Phase wie bisher", async () => {
+test("Schüleransicht: nach der Freigabe der Präsentation ist alles da (bis zur letzten gezeigten Folie); in Jg. 5/6 und in der Selbstlern-Phase wie bisher; ohne Beginn gesperrt", async () => {
   let c = await setup({ now: TIMES.presentationAt + 1 });
   assert.equal((await lessonData(c)).files.length, 3);
   c.db.raw.prepare("UPDATE files SET shown_until=4 WHERE id=?").run(PRES);
   assert.deepEqual((await lessonData(c)).files.map((f) => f.id), [F_LINK, F_NF], "Folie 5 (M2) liegt hinter der Markierung");
+  // ohne Beginn bleibt die Sitzung für Schüler:innen gesperrt (Nachtrag 50)
   c = await setup({ start: null });
-  let d = await lessonData(c);
-  assert.equal(d.files.length, 3); assert.equal(d.sheets.length, 1);
+  await assert.rejects(lessonData(c), (e) => e.status === 403 && e.code === "not_started");
   c = await setup({ klass: "6B" });
   assert.equal((await lessonData(c)).files.length, 3);
   c = await setup({ sub: "aktiv" });

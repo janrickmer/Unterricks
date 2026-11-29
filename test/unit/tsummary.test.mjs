@@ -377,7 +377,8 @@ test("Nie für Schüler:innen, Eltern, Beamer und Live: Startliste der Schüler:
   for (const dir of ["worker", "public"]) for (const f of readdirSync(new URL(dir + "/", root)).filter((x) => x.endsWith(".js")).sort())
     if (/teacher_summary|teacherSummary|zusammenfassung_lehrkraft|summaryCard/.test(readFileSync(new URL(dir + "/" + f, root), "utf8"))) uses.push(dir + "/" + f);
   assert.deepEqual(uses, ["worker/db.js", "worker/lessons.js", "worker/mcp.js", "worker/podcast.js", "worker/units.js",
-    "public/gsplanning.js", "public/gssession.js", "public/lessonzip.js", "public/session.js", "public/sessionfile.js", "public/sessionio.js", "public/shared.js", "public/sharelib.js", "public/tsummary.js"]);
+    // public/planning.js: Prompt „Stunde mit Claude ändern“ (Nachtrag 53) – nur für die Lehrkraft, mit der bisherigen Zusammenfassung
+    "public/gsplanning.js", "public/gssession.js", "public/lessonzip.js", "public/planning.js", "public/session.js", "public/sessionfile.js", "public/sessionio.js", "public/shared.js", "public/sharelib.js", "public/tsummary.js"]);
 });
 
 /* ---------- Oberfläche (public/tsummary.js) im Browser-Ersatz ---------- */

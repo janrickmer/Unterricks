@@ -168,7 +168,12 @@ function syncChildren(parent, list) {
    Abschnitte, Gruppen und Zeilen, die sich nicht geändert haben, dieselben Elemente; der Fokus bleibt, wo er war – verschwindet sein Eintrag, geht er an
    die Überschrift des Feldes (bzw. des Kastens). */
 export const printNextCard = (load) => printNextCards(load).card;
-export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next")) {
+/* Nachtrag 53 (Wunsch der Lehrkraft vom 29.11.2026): das Feld ist beim Aufbau der Seite zugeklappt – an seinem Platz und in seiner Farbe; „Aufklappen“ zeigt die
+   Liste (Zustand bleibt beim Neuladen der Daten). opts.onData(data) bekommt nach jedem Laden die Antwort des Servers (hometop.js: Reihenfolge der Startseite,
+   laufende Sitzung); opts.open = aufgeklappt beginnen (Unit-Tests) */
+export const PN_OPEN = "Aufklappen", PN_CLOSE = "Zuklappen";
+export const pnToggleText = (open, n) => (open ? PN_CLOSE : PN_OPEN + (n > 0 ? " (" + n + (n === 1 ? " Datei)" : " Dateien)") : ""));
+export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next"), opts = {}) {
   let data = null, run = 0, stopped = false, today = berlinToday(io.now()), busy = 0, due = false, timer = null, dueAt = null;
   const rq = printQueue(), rNotes = new Map(), rowEls = new Map(), groupEls = new Map(), dayEls = new Map();
   const heading = h("h2", { id: "pn-h", tabindex: "-1", text: PN_TITLE });
@@ -179,9 +184,20 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
   const HINT_ONE = "„Alle Dateien herunterladen“ lädt alle Dateien als eine ZIP-Datei herunter. Am iPad öffnen Sie sie in der App „Dateien“: Antippen entpackt sie in einen Ordner.";
   const HINT_TWO = "„Alle Dateien herunterladen“ lädt alle Dateien des jeweiligen Tages als eine ZIP-Datei herunter. Am iPad öffnen Sie sie in der App „Dateien“: Antippen entpackt sie in einen Ordner.";
   const allHint = h("p", { class: "hint pn-hint hidden", id: "pn-all-h", text: HINT_ONE });
-  const card = h("section", { class: "card printnext", "aria-labelledby": "pn-h", "aria-describedby": "pn-day" },
-    h("div", { class: "pn-head" }, h("div", { class: "pn-title" }, h("span", { class: "pn-ico", "aria-hidden": "true" }, icon("printer")), h("div", { class: "pn-tt" }, heading, day)), allBtn),
-    status, body, allHint);
+  let open = opts.open === true;
+  const toggleLabel = h("span", { class: "pn-tl", text: PN_OPEN });
+  const toggle = h("button", { class: "btn ghost pn-toggle", type: "button", id: "pn-toggle", "aria-expanded": String(open), "aria-controls": "pn-fold", "aria-describedby": "pn-h",
+    onclick: () => setOpen(!open) }, icon("chev"), toggleLabel);
+  const fold = h("div", { class: "pn-fold" + (open ? "" : " hidden"), id: "pn-fold" }, body, allHint);
+  const card = h("section", { class: "card printnext" + (open ? " pn-open" : ""), "aria-labelledby": "pn-h", "aria-describedby": "pn-day" },
+    h("div", { class: "pn-head" }, h("div", { class: "pn-title" }, h("span", { class: "pn-ico", "aria-hidden": "true" }, icon("printer")), h("div", { class: "pn-tt" }, heading, day)),
+      h("div", { class: "pn-btns" }, allBtn, toggle)),
+    status, fold);
+  function setOpen(v) {
+    open = !!v;
+    card.classList.toggle("pn-open", open); fold.classList.toggle("hidden", !open); toggle.setAttribute("aria-expanded", String(open));
+    paintAll();
+  }
   // Nachtrag 28: roter Kasten mit den Gegenständen zum Einpacken (aus denselben Daten)
   const packH = h("h2", { id: "pk-h", tabindex: "-1", text: BRING_BOX_TITLE });
   const packDay = h("p", { class: "pk-day", id: "pk-day" });
@@ -448,7 +464,9 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
   function paintAll() {
     const { two, days } = printDays(data || {});
     const nNext = (days.find((x) => x.key === "next") || { sessions: [] }).sessions.reduce((a, s) => a + s.files.length, 0), any = filesOf().length > 0;
-    allBtn.classList.toggle("hidden", two || !nNext);
+    allBtn.classList.toggle("hidden", two || !nNext || !open);   // zugeklappt nur „Aufklappen“ (mit der Zahl der Dateien)
+    const label = pnToggleText(open, data ? filesOf().length : 0);
+    if (toggleLabel.textContent !== label) toggleLabel.textContent = label;
     // data-day nur am Knopf und an der Statuszeile, die gerade für diesen Tag stehen (zwei Tage: die im Abschnitt)
     if (data && data.date && !two) { allBtn.dataset.day = data.date; status.dataset.day = data.date; } else { delete allBtn.dataset.day; delete status.dataset.day; }
     allHint.classList.toggle("hidden", !(two ? any : nNext));
@@ -517,6 +535,7 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
         todaySessions: Array.isArray(r.todaySessions) ? r.todaySessions : [] };
       plan(r);
       paint();
+      if (typeof opts.onData === "function") { try { opts.onData({ ...data, now: r.now, firstStart: Number.isFinite(r.firstStart) ? r.firstStart : null }); } catch (e) { console.warn(e); } }
     }
     catch (e) {
       if (mine !== run) return;
@@ -656,5 +675,5 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
   if (win) { win.addEventListener("focus", check); win.addEventListener("pageshow", check); win.addEventListener("online", check); }
   onLeave(() => { stopped = true; run++; off(); unlisten(); });
   reload();
-  return { card, pack };
+  return { card, pack, setOpen };
 }

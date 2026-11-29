@@ -120,10 +120,10 @@ test("Präsentations-Prompt: Folie 1 ist eine Titelfolie ohne Code – den Sitzu
   const p = claudePresentationPrompt({ ...ctx, code: "K7QM4X" }, "**1) Einstieg**", []);
   const first = p.slice(p.indexOf("## Folie 1: gestaltete Titelfolie"), p.indexOf("## Sitzungscode noch einmal zeigen"));
   assert.ok(p.indexOf("## Folie 1: gestaltete Titelfolie") > 0 && first.length > 100);
-  for (const t of ["zeigt Unterricks vor Folie 1 automatisch seine Codefolie", "dem Sitzungscode der aktuellen Sitzung und dem QR-Code zu Unterricks", "am Beamer und live auf den Geräten der Schüler:innen",
+  for (const t of ["zeigt Unterricks vor Folie 1 automatisch seine Codefolie", "dem QR-Code zum Schüler-Link der aktuellen Sitzung und – klein – ihrem Sitzungscode", "am Beamer und live auf den Geräten der Schüler:innen",
     "Lege dafür keine eigene Folie an", "das Thema bzw. die Leitfrage der Stunde groß, darunter klein das Fach (ohne Klasse und ohne Datum",
     "kein Sitzungscode, kein QR-Code, keine Adresse von Unterricks"]) assert.ok(first.includes(t), t);
-  assert.ok(p.includes("Sitzungscode und QR-Code zu Unterricks gehören nicht in die PDF"), "schon in der Einleitung");
+  assert.ok(p.includes("Sitzungscode und QR-Code gehören nicht in die PDF"), "schon in der Einleitung");
   assert.ok(p.includes("Folie 1 ist die Titelfolie (siehe oben; die Codefolie davor zeigt Unterricks), dann eine kurze Stundenübersicht (Agenda)"));
   // der Code der Sitzung steht nie im Prompt: derselbe Prompt in jeder Sitzung, keine QR-Muster mehr
   assert.ok(!p.includes("K7Q-M4X") && !p.includes("K7QM4X") && !p.includes("11111110111000011100001111111") && !p.includes("bitte bei der Lehrkraft erfragen"));
@@ -135,14 +135,14 @@ test("Präsentations-Prompt: Unterricks-Codefolie als Platzhalter (feste Zeile),
   const cs = p.slice(p.indexOf("## Sitzungscode noch einmal zeigen: Unterricks-Codefolie"), p.indexOf("## Materialfolien"));
   assert.equal(CODE_SLIDE_LINE, "Unterricks-Codefolie: Hier zeigt Unterricks den QR-Code und den Sitzungscode.");
   assert.ok(CODE_SLIDE_LINE.startsWith(CODE_SLIDE_MARK));
-  for (const t of ["Schreibe den Sitzungscode deshalb auf keine Folie – auch nicht, wenn du ihn kennst (z. B. aus `get_lesson`)", "zeichne keinen QR-Code zu Unterricks",
+  for (const t of ["Schreibe den Sitzungscode deshalb auf keine Folie – auch nicht, wenn du ihn kennst (z. B. aus `get_lesson`)", "zeichne keinen QR-Code zu Unterricks oder zur Sitzung",
     "Unterricks erkennt sie beim Hochladen und zeigt im Unterricht an ihrer Stelle – am Beamer und live auf den Geräten der Schüler:innen – seine Codefolie",
     "genau diese Zeile als echten Text – unverändert, ohne Anführungszeichen und in einer einzigen Zeile", ": " + CODE_SLIDE_LINE,
     "höchstens drei kurze Zeilen, die Unterricks wörtlich als Überschrift", "keine Fußzeile, keine Foliennummer, keinen Code und keinen QR-Code",
     "Vor Folie 1 brauchst du keine", "Jede Materialfolie mit Material aus Unterricks ist eine Unterricks-Codefolie"]) assert.ok(cs.includes(t), t);
   assert.ok(!/Platzhalter/.test(p), "„Platzhalter“ nur intern – im Prompt heißt sie Unterricks-Codefolie (Sicherungsfolien haben „Lücken“)");
   assert.ok(p.includes("mit Lücken beginnen") && p.includes("(die Zeile „Unterricks-Codefolie: …“ zählt nicht mit und darf kleiner sein)"));
-  assert.ok(p.includes("nie auf einer Unterricks-Codefolie –, damit ihn niemand mit dem QR-Code zu Unterricks verwechselt"));
+  assert.ok(p.includes("nie auf einer Unterricks-Codefolie –, damit ihn niemand mit dem QR-Code zur Sitzung verwechselt"));
 });
 
 test("Präsentations-Prompt: Materialfolien sind Unterricks-Codefolien mit Aufforderung und Titel des Materials", () => {
@@ -174,7 +174,7 @@ test("Präsentations-Prompt: zeitlos – keine Daten der Lerngruppe, keine Klass
   assert.ok(p.indexOf("## Materialfolien") < p.indexOf("## Zeitlos gestalten") && p.indexOf("## Zeitlos gestalten") < p.indexOf("## Rahmendaten"));
   for (const t of ["in ein paar Jahren noch passen, wenn eine andere Klasse dieses Jahrgangs das Thema lernt", "kein Datum, das sich auf diese Lerngruppe bezieht",
     "„bis zur nächsten Unterrichtssitzung“ zu erledigen, auch wenn im Stundenverlauf oder bei der Hausaufgabe ein Datum steht", "nicht die Klasse (z. B. „8C“)", "(„Jg. 8“)",
-    "nicht als „aktuell“ oder „derzeit“, sondern mit Jahreszahl und Quelle", "kein Sitzungscode und kein QR-Code zu Unterricks: Beides gehört zu einer einzigen Sitzung",
+    "nicht als „aktuell“ oder „derzeit“, sondern mit Jahreszahl und Quelle", "kein Sitzungscode und kein QR-Code zur Sitzung: Beides gehört zu einer einzigen Sitzung",
     "immer mit dem Code der aktuellen Sitzung –, so passt die Präsentation unverändert in jede spätere Sitzung"]) assert.ok(z.includes(t), t);
   assert.ok(!z.includes("Ausnahme"), "keine Ausnahme mehr für den Sitzungscode");
   assert.ok(!p.includes("12.11.2026") && !/^- Datum:/m.test(p), "das Datum der Stunde steht nicht im Prompt");
@@ -263,56 +263,30 @@ test("Kurse in Ev. Religion und Ethik: ein Kurs je Jahrgang (5–10, E-Phase) mi
   assert.deepEqual(subjectConfig({ ethik: { courses: { "8": ["8H", "8G", "8I", "7H"], E: ["EH", "EI"] } } }, "ethik").courses, { "8": ["8G", "8H"], E: ["EH"] });
 });
 
-test("Hausaufgabe fürs Schulportal: fette Überschrift mit Datum, Stichpunkte, zuletzt der Weg zur Sitzung (Code kursiv)", () => {
-  const line = "- Unter https://unterricks.janrickmer.de kannst du diese Sitzung mit dem Code ~~K45-7A4~~ aufrufen, um alle Materialien zu sehen und Abgaben eines Feibeitsblattes zu erledigen.";
+test("Hausaufgabe fürs Schulportal (Nachtrag 50): fette Überschrift mit Datum, Stichpunkte, darunter der Block „Unterricks:“ mit Sitzungslink und Code (kursiv) – kein Passwort", () => {
+  const block = "__Unterricks:__\nDamit du auch nach der Unterrichtssitzung auf alle Inhalte und Materialien zugreifen kannst und Feibeitsblatt-Abgaben erledigen kannst, nutzen wir Unterricks. " +
+    "Unter dem folgenden Link kannst du alles einsehen, was du zu dieser Unterrichtssitzung brauchst: https://unterricks.janrickmer.de/#/schueler/code/K457A4\n" +
+    "Alternativ lässt sich auch der Sitzungscode ~~K45-7A4~~ auf unterricks.janrickmer.de eingeben.";
   assert.equal(PUBLIC_URL, "https://unterricks.janrickmer.de");
   assert.equal(fmtLongDay("2026-11-25"), "25. November 2026"); assert.equal(fmtLongDay("2027-03-01"), "1. März 2027"); assert.equal(fmtLongDay("kein Datum"), "");
   assert.equal(homeworkForPortal("Lies **M2** und beantworte Aufgabe 3.", "K457A4", "2026-11-25"),
-    "**Hausaufgabe zum 25. November 2026:**\n\n- Lies **M2** und beantworte Aufgabe 3.\n" + line);
+    "**Hausaufgabe zum 25. November 2026:**\n\n- Lies **M2** und beantworte Aufgabe 3.\n\n" + block);
   assert.equal(homeworkForPortal("- Aufgabe 1\n* Aufgabe 2\n\n  Aufgabe 3  \n--alt--", "K457A4", "2026-11-25"),
-    "**Hausaufgabe zum 25. November 2026:**\n\n- Aufgabe 1\n- Aufgabe 2\n- Aufgabe 3\n- --alt--\n" + line, "jede Zeile ein Stichpunkt; Durchgestrichenes bleibt");
-  assert.equal(homeworkForPortal("Lies M2", "K457A4", null), "**Hausaufgabe zur nächsten Sitzung:**\n\n- Lies M2\n" + line, "ohne spätere Sitzung kein Datum");
-  assert.equal(homeworkForPortal("", "K457A4", "2026-11-25"), line, "ohne Hausaufgabe nur der Hinweis");
-  assert.equal(homeworkForPortal(null, "K457A4"), line);
+    "**Hausaufgabe zum 25. November 2026:**\n\n- Aufgabe 1\n- Aufgabe 2\n- Aufgabe 3\n- --alt--\n\n" + block, "jede Zeile ein Stichpunkt; Durchgestrichenes bleibt");
+  assert.equal(homeworkForPortal("Lies M2", "K457A4", null), "**Hausaufgabe zur nächsten Sitzung:**\n\n- Lies M2\n\n" + block, "ohne spätere Sitzung kein Datum");
+  assert.equal(homeworkForPortal("", "K457A4", "2026-11-25"), block, "ohne Hausaufgabe nur der Block");
+  assert.equal(homeworkForPortal(null, "K457A4"), block);
+  assert.equal(homeworkForPortal("", "K457A4", null, "Feindt"), block, "ein (altes) Passwort wird nicht mehr genannt");
+  assert.ok(!homeworkForPortal("Lies M2.", "K457A4", null).includes("Passwort"));
   const parsed = parsePortalMarkup(homeworkForPortal("Lies M2.", "K457A4", "2026-11-25"));
   assert.ok(parsed[0].type === "p" && parsed[0].runs.every((r) => r.b) && parsed[1].type === "blank", "Überschrift fett, dann eine Leerzeile");
-  // im Schulportal: ein Aufzählungspunkt mit anklickbarer Adresse und kursivem Code (nicht durchgestrichen)
-  const li = parsed[3];
-  assert.equal(li.type, "li");
-  assert.ok(li.runs.some((r) => r.href === "https://unterricks.janrickmer.de") && li.runs.some((r) => r.text === "K45-7A4" && r.i && !r.s));
+  // im Schulportal: „Unterricks:“ unterstrichen, anklickbarer Sitzungslink, kursiver Code (nicht durchgestrichen)
+  const head = parsed.find((l) => l.runs && l.runs.some((r) => r.text === "Unterricks:"));
+  assert.ok(head && head.runs.find((r) => r.text === "Unterricks:").u, "unterstrichen");
+  const runs = parsed.flatMap((l) => l.runs || []);
+  assert.ok(runs.some((r) => r.href === "https://unterricks.janrickmer.de/#/schueler/code/K457A4"), "Link anklickbar samt Hash");
+  assert.ok(runs.some((r) => r.text === "K45-7A4" && r.i && !r.s));
   assert.equal(groupShort("8B"), "Jg. 8"); assert.equal(groupShort("8-K"), "Jg. 8"); assert.equal(groupShort("EA"), "E-Phase"); assert.equal(groupShort("Q2-GK"), "Q2 GK"); assert.equal(groupShort("x"), "");
-});
-
-test("Hausaufgabe fürs Schulportal (Nachtrag 23): im selben letzten Stichpunkt der Satz mit dem eingestellten Schülerpasswort, Unterricks und Passwort kursiv", () => {
-  const line = "- Unter https://unterricks.janrickmer.de kannst du diese Sitzung mit dem Code ~~K45-7A4~~ aufrufen, um alle Materialien zu sehen und Abgaben eines Feibeitsblattes zu erledigen.";
-  const pwSentence = (pw) => " Das Passwort, das du am Anfang brauchst, um ~~Unterricks~~ zu öffnen, lautet ~~" + pw + "~~.";
-  assert.equal(homeworkForPortal("Lies M2.", "K457A4", "2026-11-25", "Feindt"),
-    "**Hausaufgabe zum 25. November 2026:**\n\n- Lies M2.\n" + line + pwSentence("Feindt"), "Wortlaut der Lehrkraft, der bisherige Satz bleibt unverändert davor");
-  assert.equal(homeworkForPortal("", "K457A4", "2026-11-25", "Feindt"), line + pwSentence("Feindt"), "auch ohne Hausaufgabe (nur der Hinweis)");
-  assert.equal(homeworkForPortal("Lies M2.", "K457A4", null, "Sonne 2026"), "**Hausaufgabe zur nächsten Sitzung:**\n\n- Lies M2.\n" + line + pwSentence("Sonne 2026"), "das jeweils eingestellte Passwort");
-  for (const nothing of [undefined, null, "", "   ", 42, "a\nb"]) assert.equal(homeworkForPortal("", "K457A4", null, nothing), line, "ohne (brauchbares) Passwort kein Satz – nie ein geratenes");
-  // im Schulportal: ein Stichpunkt, „Unterricks“ und das Passwort kursiv, der Punkt danach nicht
-  const runs = parsePortalMarkup(homeworkForPortal("", "K457A4", null, "Feindt"))[0].runs;
-  assert.equal(parsePortalMarkup(homeworkForPortal("", "K457A4", null, "Feindt")).length, 1);
-  assert.ok(runs.some((r) => r.text === "Unterricks" && r.i) && runs.some((r) => r.text === "Feindt" && r.i && !r.s));
-  assert.equal(runs[runs.length - 1].text, "."); assert.ok(!runs[runs.length - 1].i);
-});
-
-test("Schulportal: Passwort mit Formatierungszeichen erscheint Zeichen für Zeichen – kursiv, sonst Quellcode, sonst ohne Zeichen, sonst ohne Satz", async () => {
-  const { portalVerbatim } = await import("../../public/shared.js");
-  assert.deepEqual(portalVerbatim("Feindt"), { markup: "~~Feindt~~", style: "i" });
-  for (const pw of ["Fe-in*dt", "a~b", "~a", "x_y", "a^b", "Fe`indt", "Mut & Tat", "**", "--"]) assert.equal(portalVerbatim(pw).style, "i", pw + " bleibt kursiv");
-  for (const pw of ["Fe~~indt", "a~", "Fe**in**dt", "Fe__in__dt", "Fe--in--dt", "a_(1)", "a^(2)b", "a_1 b", "https://x.de"]) assert.deepEqual(portalVerbatim(pw), { markup: "`" + pw + "`", style: "code" }, pw + " als Quellcode");
-  assert.deepEqual(portalVerbatim("a~~b`c"), { markup: "a~~b`c", style: "plain" });
-  assert.equal(portalVerbatim("a`b~~c~~`"), null, "keine Form zeigt es unverändert");
-  for (const bad of [undefined, null, "", "  ", 7, "a\nb"]) assert.equal(portalVerbatim(bad), null);
-  // im echten Hinweis: was im Schulportal sichtbar wird, ist genau das Passwort
-  const visible = (t) => parsePortalMarkup(t).flatMap((l) => l.runs).map((r) => r.text).join("");
-  for (const pw of ["Feindt", "Fe~~indt", "a~", "Fe**in**dt", "Fe--in--dt", "a_(1)", "Fe`indt", "a~~b`c", "https://x.de", "a`b~~c~~`"]) {
-    const out = homeworkForPortal("", "K457A4", null, pw), v = visible(out);
-    if (portalVerbatim(pw)) assert.ok(v.endsWith(" lautet " + pw + "."), pw + " → " + v);
-    else assert.ok(!out.includes("Das Passwort"), pw + ": lieber kein Satz als ein falsches Passwort");
-  }
 });
 
 test("Beamer-Folie: QR-Code-Datei passt zur Adresse von Unterricks (sonst node scripts/qr-unterricks.mjs)", async () => {

@@ -51,8 +51,6 @@ const ROUTES = [
   ["GET", "/api/teacher/fb-link", A.routeFbLinkGet],
   ["PUT", "/api/teacher/fb-link", A.routeFbLinkPut],
   ["DELETE", "/api/teacher/fb-link", A.routeFbLinkDelete],
-  ["GET", "/api/teacher/student-settings", A.routeStudentSettingsGet],
-  ["PUT", "/api/teacher/student-settings", A.routeStudentSettingsPut],
   // Lehrkraft: KI und Connector
   ["GET", "/api/teacher/ai", AI.routeAiGet],
   ["PUT", "/api/teacher/ai", AI.routeAiPut],
@@ -120,6 +118,7 @@ const ROUTES = [
   ["GET", "/api/teacher/lessons/" + ID, L.routeLessonGet],
   ["GET", "/api/teacher/lessons/" + ID + "/stamp", L.routeLessonStamp],   // Stand der Sitzung (Ansicht für den Unterricht, Nachtrag 35)
   ["PATCH", "/api/teacher/lessons/" + ID, L.routeLessonPatch],
+  ["POST", "/api/teacher/lessons/" + ID + "/portal-copied", L.routeLessonPortalCopied],
   ["DELETE", "/api/teacher/lessons/" + ID, L.routeLessonDelete],
   ["PUT", "/api/teacher/lessons/" + ID + "/portal", L.routePortalPut],
   ["PUT", "/api/teacher/lessons/" + ID + "/card-prints", L.routeCardPrints],   // Druckangaben für Bildkarten anderer Sitzungen (Nachtrag 31b)
@@ -196,6 +195,7 @@ const ROUTES = [
   ["GET", "/api/student/me", S.routeStudentMe],
   ["PUT", "/api/student/profile", A.routeStudentProfile],
   ["POST", "/api/student/join", S.routeStudentJoin],
+  ["POST", "/api/student/open", S.routeStudentOpen],
   ["GET", "/api/student/lessons/" + ID, S.routeStudentLesson],
   ["POST", "/api/student/files/" + ID + "/link", S.routeStudentFileLink],
   ["POST", "/api/student/lessons/" + ID + "/presentation-link", S.routeStudentPresentationLink],

@@ -54,8 +54,11 @@ async function setup({ klass = "8B", stations } = {}) {
       { titel: "Heft", typ: "aufgabe", anleitung: "Schreibe drei Sätze.", minuten: 5 }] });
   assert.ok(!r.isError, r.text);
   c.db.raw.prepare("INSERT INTO student_devices(id, token_hash, klass, subject, created_at, last_seen, auth_until) VALUES(?, ?, ?, 'powi', ?, ?, ?)").run(DEV, await sha256Hex(STOKEN), klass, c.now, c.now, c.now + 30 * 86400e3);
-  assert.equal((await scall(c, ST.routeStudentJoin, "POST", { code: l.code })).status, 200);
+  // Nachtrag 50: freigeschaltet und lesbar erst ab dem Beginn laut Kalender – davor bleibt die Uhr der Tests eine Stunde vor dem Beginn
+  c.now = START;
+  assert.equal((await scall(c, ST.routeStudentJoin, "POST", { code: l.code })).data.state, "open");
   const sv = (await scall(c, ST.routeStudentLesson, "GET", undefined, l.id)).data;
+  c.now = START - 3600e3;
   return { c, l, seen, sv, bot: sv.selbstlern && sv.selbstlern.stationen.find((x) => x.typ === "erklaer_chatbot") };
 }
 const explain = (c, l, body) => scall(c, ST.routeStudentExplain, "POST", { consent: true, ...body }, l.id);
@@ -102,7 +105,7 @@ test("Schülerdaten: Erklär-Chatbot und Begriffshilfe von Beginn bis zur nächs
   assert.deepEqual([sv.explain.start, sv.explain.end, sv.explain.untilNext], [START, Date.parse("2026-11-19T08:45:00Z"), true]);
   assert.ok(Array.isArray(sv.explain.providers) && sv.explain.providers.length >= 1, "die Dienste stehen im Einwilligungstext");
   assert.equal(sv.aiHelp.start, START); assert.equal(sv.aiHelp.end, Date.parse("2026-11-19T08:45:00Z")); assert.equal(sv.aiHelp.selbstlern, true);
-  assert.ok(sv.changesAt.includes(START) && sv.changesAt.includes(Date.parse("2026-11-19T08:45:00Z") + 1000));
+  assert.ok(sv.changesAt.includes(Date.parse("2026-11-19T08:45:00Z") + 1000));
   assert.equal(sv.presentation, null);
   assert.equal(sv.homework.dueDate, "2026-11-19");
   assert.ok(!JSON.stringify(sv).includes("GEHEIMER-KERNPUNKT") && !JSON.stringify(sv).includes("Bundespräsident regiert"), "Kernpunkte und Fehlvorstellungen nie im Browser");
@@ -119,8 +122,9 @@ test("Schülerdaten: Erklär-Chatbot und Begriffshilfe von Beginn bis zur nächs
 
 test("Erklär-Chatbot: Einwilligung, Station und Zeitraum geprüft; System-Prompt nur aus gespeicherten Daten; nie Text des Browsers als Anweisung", async () => {
   const { c, l, seen, bot } = await setup();
-  assert.equal((await explain(c, l, { station: bot.id, message: "Die Gewaltenteilung teilt die Macht." })).data.code, "not_now", "vor dem Beginn der Sitzung");
-  assert.ok((await explain(c, l, { station: bot.id, message: "x x" })).data.error.startsWith("Den Erklär-Chatbot kannst du ab dem Beginn der Sitzung nutzen (Di., 17.11.2026, 08:00 Uhr)"));
+  // vor dem Beginn der Sitzung ist sie gesperrt (Nachtrag 50) – auch für den Erklär-Chatbot
+  const pre = await explain(c, l, { station: bot.id, message: "Die Gewaltenteilung teilt die Macht." });
+  assert.deepEqual([pre.status, pre.data.code], [403, "not_started"], "vor dem Beginn der Sitzung");
   c.now = START + 10 * 60e3;
   assert.equal((await scall(c, ST.routeStudentExplain, "POST", { station: bot.id, message: "Hallo du" }, l.id)).status, 400, "ohne Einwilligung");
   assert.equal((await explain(c, l, { station: "00000000", message: "Hallo du" })).status, 404, "unbekannte Station");

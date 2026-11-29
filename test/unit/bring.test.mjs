@@ -285,7 +285,7 @@ async function startPage(data) {
   globalThis.__tapi = async (method, path) => { if (method + " " + path === "GET /api/teacher/print-next") { if (data instanceof Error) throw data; return data; } throw new ApiError("nicht nachgebildet", 404, {}); };
   const app = document.getElementById("app");
   while (app.firstChild) app.firstChild.remove();
-  const { card, pack } = PN.printNextCards();
+  const { card, pack } = PN.printNextCards(undefined, { open: true });
   app.append(card, pack);
   await D.sleep(5);
   return { card, pack };

@@ -100,7 +100,8 @@ async function base() {
   const l1 = await lesson(c, "powi", "8B", "Gewaltenteilung", "2026-11-17", "08:00", 45);
   const l2 = await lesson(c, "powi", "8B", "Spätere GEHEIM-TITEL", "2026-11-19", "09:45", 45);
   await device(c, "8B");
-  assert.equal((await scall(c, ST.routeStudentJoin, "POST", { code: l1.code })).status, 200);
+  // freigeschaltet wird erst ab dem Beginn laut Kalender (Nachtrag 50)
+  assert.equal((await scall({ ...c, now: L1_START }, ST.routeStudentJoin, "POST", { code: l1.code })).data.state, "open");
   return { c, l1, l2 };
 }
 
@@ -153,7 +154,8 @@ test("Route: nur derselbe Kurs (Fach + Klasse bzw. Kurs, GK/LK getrennt), nur sp
   const noTime = await lesson(c, "powi", "8B", "Ohne Uhrzeit", "2026-11-20", null);
   await lesson(c, "powi", "8B", "Am 20. mit Uhrzeit", "2026-11-20", "10:00");
   grant(c, noTime);
-  assert.equal((await view(c, noTime, at("2026-11-20T12:00:00Z"))).newer, false);
+  // … ohne Beginn bleibt sie für Schüler:innen gesperrt (Nachtrag 50) – kein Hinweis, keine Daten
+  assert.equal((await view(c, noTime, at("2026-11-20T12:00:00Z"))).code, "not_started");
   // Q-Phase: GK und LK getrennt
   const gk = await lesson(c, "powi", "Q2-GK", "Grundkurs", "2026-11-17", "08:00");
   await lesson(c, "powi", "Q2-LK", "Leistungskurs", "2026-11-18", "08:00");
@@ -269,7 +271,8 @@ test("Route: newerSoon – in der halben Stunde vor dem Beginn der späteren Sit
   assert.equal((await view(c, l1, L2_START - 5 * 60e3)).newerSoon, true);
   // die jüngste Sitzung: nie
   grant(c, l2);
-  assert.equal((await view(c, l2, L2_START - 5 * 60e3)).newerSoon, false);
+  assert.equal((await view(c, l2, L2_START + 60e3)).newerSoon, false);
+  assert.equal((await view(c, l2, L2_START - 5 * 60e3)).code, "not_started", "vor ihrem Beginn ist sie gesperrt (Nachtrag 50)");
   // nichts über die spätere Sitzung außer Zeitpunkten in changesAt
   const txt = JSON.stringify(await view(lc, l1, L2_START - 5 * 60e3));
   for (const x of [l2.id, l2.code, "Spätere GEHEIM-TITEL", "2026-11-19", "09:45"]) assert.ok(!txt.includes(x), "nichts über die spätere Sitzung: " + x);
@@ -292,7 +295,7 @@ test("Route: Selbstlern-Phase – der Hinweis gilt dort genauso (spätere Sitzun
   assert.ok(sv.selbstlern && sv.newer === true && sv.homework && sv.homework.dueDate === "2026-11-19");
 });
 
-test("ältere Daten ohne Datum der geöffneten Sitzung: kein Hinweis, kein Fehler", async () => {
+test("ältere Daten ohne Datum der geöffneten Sitzung: gesperrt (Nachtrag 50: ohne Termin keine Sitzungsdaten), kein Hinweis auf spätere Sitzungen", async () => {
   const c = fakeCtx({ SETTINGS_SECRET: "nur-test-geheimnis-1234" });
   c.now = L1_START;
   const l1 = await lesson(c, "powi", "8B", "Mit Datum", "2026-11-17", "08:00");
@@ -300,7 +303,7 @@ test("ältere Daten ohne Datum der geöffneten Sitzung: kein Hinweis, kein Fehle
   await lesson(c, "powi", "8B", "Später", "2026-11-18", "08:00");
   await device(c, "8B"); grant(c, l1);
   const sv = await view(c, l1, L1_START + 3 * 86400e3);
-  assert.equal(sv.newer, false);
+  assert.equal(sv.code, "not_started"); assert.equal(sv.newer, undefined);
 });
 
 /* ---------- Hinweis im DOM (public/newernote.js) ---------- */
@@ -424,12 +427,14 @@ test("app.js: Hinweis direkt unter dem Kopfband (vor Vertretung, Live-Fenster un
   assert.ok(/async function studentRoom\(lessonId\) \{\n  dropCodeFocus\(\);/.test(app));
   // der Satz der Live-Abfrage und die Nachricht des WebSockets bleiben unverändert (timerpoll.test.mjs) – keine neue Nachrichtenart
   assert.ok(!/t: "newer"|t === "newer"/.test(app));
+  // Nachtrag 50: die Code-Eingabe ist ein eigener Baustein (codeEntry) – auf der Startseite und unter „Meine Sitzungen“
+  const entry = app.slice(app.indexOf("function codeEntry("), app.indexOf("/* ---------- Startseite: direkt der Sitzungscode"));
+  assert.ok(entry.includes('"aria-describedby": "code-h"') && entry.includes('h("p", { class: "hint", id: "code-h", text: CODE_WHERE_TEXT })'), "fester Text unter dem Feld, mit dem Feld verbunden");
   const home = app.slice(app.indexOf("async function studentHome("), app.indexOf("/* ---------- Sitzungsraum der Schüler:innen"));
-  assert.ok(home.includes('"aria-describedby": "code-h"') && home.includes('h("p", { class: "hint", id: "code-h", text: CODE_WHERE_TEXT })'), "fester Text unter dem Feld, mit dem Feld verbunden");
-  // der Wunsch „Fokus in die Code-Eingabe“ gilt bis zum nächsten Zeichnen des Formulars (auch über Anmeldung bzw. Wahl von Fach und Klasse hinweg)
+  // der Wunsch „Fokus in die Code-Eingabe“ gilt bis zum nächsten Zeichnen des Formulars (auch über die Wahl von Fach und Klasse hinweg)
   const iWant = home.indexOf("const focusCode = takeCodeFocus();");
   assert.ok(!app.includes("codeFocusWanted"), "kein Merker mehr nur im Arbeitsspeicher von app.js");
-  assert.ok(iWant > home.indexOf("chooser(profile,") && iWant < home.indexOf('const code = h("input", { id: "code"'), "erst, wenn das Formular gezeichnet wird");
-  assert.ok(home.includes("if (!lessons.length || focusCode) setTimeout(() => code.focus(), 50);"));
-  assert.ok(home.includes('h("label", { for: "code" }, "Sitzungscode deiner Lehrkraft")') && home.includes('"Sitzung öffnen"'), "Feld, Beschriftung und Knopf wie bisher");
+  assert.ok(iWant > home.indexOf("chooser(profile,") && iWant < home.indexOf("codeEntry({ focus: !lessons.length || focusCode })"), "erst, wenn das Formular gezeichnet wird");
+  assert.ok(home.includes("codeEntry({ focus: !lessons.length || focusCode })") && entry.includes("if (focus) setTimeout(() => code.focus(), 50);"));
+  assert.ok(entry.includes('h("label", { for: "code" }, "Sitzungscode deiner Lehrkraft")') && entry.includes('"Sitzung öffnen"'), "Feld, Beschriftung und Knopf wie bisher");
 });

@@ -1023,8 +1023,8 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   return { end };
 }
 
-/* Sitzungscode groß für den Beamer – dieselbe Codefolie wie in der Präsentation (codeslide.js), mit QR-Code zu Unterricks
-   (public/qr-unterricks.svg, erzeugt von scripts/qr-unterricks.mjs) */
+/* Codefolie groß für den Beamer – dieselbe wie in der Präsentation (codeslide.js), mit QR-Code zum Schüler-Link der Sitzung (Nachtrag 50)
+   und – klein – dem Sitzungscode */
 export function showCode(code, title) {
   const shut = h("button", { class: "btn cs-close", type: "button", onclick: () => close() }, "Schließen");
   const root = h("div", { class: "codeshow", role: "dialog", "aria-modal": "true", "aria-label": "Sitzungscode" }, codeSlideDom({ code, title }), shut);

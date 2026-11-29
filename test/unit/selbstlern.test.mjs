@@ -140,7 +140,9 @@ const callAs = (tok) => async (c, fn, method, path, body, ...args) => {
   try { const res = await fn({ ...c, request: req, ip: "1.2.3.4", waitUntil: () => {} }, ...args); return { status: res.status, data: await res.json() }; }
   catch (e) { return { status: e.status || 500, data: { error: e.message, code: e.code, ...(e.extra || {}) } }; }
 };
-const call = callAs(TOKEN), scall = callAs(STOKEN);
+// Schüler:innen sehen eine Sitzung erst ab ihrem Beginn laut Kalender (Nachtrag 50): ihre Aufrufe laufen frühestens zum Beginn der Sitzung (Di 17.11., 8:00 Uhr)
+const SSTART = Date.parse("2026-11-17T07:00:00Z");
+const call = callAs(TOKEN), scall = (c, ...a) => callAs(STOKEN)({ ...c, now: Math.max(c.now, SSTART) }, ...a);
 async function mcp(c, method, params) {
   const req = new Request("https://unterricks.test/mcp/geheim", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
   return (await (await routeMcp({ ...c, request: req, ip: "1.2.3.4", waitUntil: () => {} }, "geheim")).json()).result;

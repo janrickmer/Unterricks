@@ -284,7 +284,7 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 3
   :root:not([data-theme="light"]) .lfoil-b { background: var(--violett); }
 }
 .login { position: relative; width: 100%; max-width: 440px; }
-.login.card { box-shadow: var(--shadow-lift); }
+.login.card, .login .code-card { box-shadow: var(--shadow-lift); }
 .login .logo { display: flex; align-items: center; gap: .75rem; justify-content: center; margin-bottom: 1.3rem; }
 .login .logo .umark { width: 64px; height: 64px; }
 .login .logo span { font-size: 2.1rem; font-weight: 800; color: var(--text); letter-spacing: -.02em; }
@@ -390,6 +390,11 @@ a.item:hover { border-color: color-mix(in srgb, var(--fach-text) 55%, var(--line
 .card .item { border: 0; border-radius: 0; background: transparent; padding: .75rem .4rem; }
 .card .list > .item + .item, .card .list > * + .item { border-top: 1px solid var(--line); }
 .card a.item:hover { background: var(--fach-t); }
+/* vergangene Sitzungen in den Listen einer Klasse bzw. eines Kurses (Nachtrag 49): ausgegraut, aber voll bedienbar */
+.item.past, a.item.past:hover, .card a.item.past:hover { --fach-t: var(--surface-2); --fach-text: var(--muted); }
+.item.past .name { color: var(--muted); font-weight: 600; }
+.item.past .ftag, .item.past .ftag[data-fach] { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-ui); }
+.item.past .badge { filter: grayscale(1); }
 .card .sub { border: 0; border-radius: 0; padding: .9rem 0; background: transparent; }
 .card .sub + .sub { margin-top: 0; border-top: 1px solid var(--line); }
 .card .list > .card { box-shadow: none; border: 0; border-radius: 10px; background: var(--paper); margin: 0 0 .65rem; }
@@ -775,25 +780,19 @@ main.narrow .homework { background: var(--gelb-t); border-color: color-mix(in sr
 .codeslide .cs-head { display: grid; gap: .8cqh; max-width: 92cqw; min-width: 0; }
 .codeslide .cs-line { font-size: max(.8rem, 4.2cqh); font-weight: 600; opacity: .88; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .codeslide.cs-task .cs-line { font-size: max(.85rem, 5.6cqh); font-weight: 800; opacity: 1; line-height: 1.15; }
-.codeslide .cs-grid { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 6cqw; min-width: 0; }
-.codeslide .c { font-family: var(--mono); font-weight: 800; font-size: min(11cqw, 24cqh); letter-spacing: .1em; line-height: 1; white-space: nowrap; }
-.codeslide .qrbox { margin: 0; flex: none; background: #fff; color: #13213b; border-radius: min(18px, 2.4cqmin); padding: 1.6cqmin; display: grid; gap: .8cqmin; justify-items: center; box-shadow: 0 10px 30px rgba(10, 16, 30, .25); }
-.codeslide .qr { width: min(26cqw, 44cqh); height: auto; display: block; image-rendering: pixelated; }
-.codeslide.cs-task .qr { width: min(22cqw, 34cqh); }
-.codeslide .qrbox figcaption { font-weight: 800; font-size: max(.6rem, 2.4cqh); letter-spacing: .01em; white-space: nowrap; }
-.codeslide .cs-how { margin: 0; max-width: 90cqw; font-size: max(.7rem, 2.8cqh); opacity: .88; }
-@container (max-height: 260px) { .codeslide .cs-how { display: none; } .codeslide .cs-in { gap: 2.5cqh; } .codeslide .qr, .codeslide.cs-task .qr { width: min(22cqw, 36cqh); } }
-@container (max-width: 440px) {   /* schmale Kästchen (Handy): Code, Abstand und Bildunterschrift schrumpfen mit der Breite */
-  .codeslide .c { font-size: min(9cqw, 24cqh); }
-  .codeslide .cs-grid { gap: 3cqw; }
-  .codeslide .qrbox figcaption { font-size: min(2.4cqh, 2.6cqw); }
-}
-@container (max-aspect-ratio: 1 / 1) {   /* hochkant (Handy): Code über dem QR-Code */
-  .codeslide .cs-grid { flex-direction: column; gap: 3cqh; }
-  .codeslide .c { font-size: min(14cqw, 9cqh); }
-  .codeslide .qr, .codeslide.cs-task .qr { width: min(52cqw, 30cqh); }
+/* Nachtrag 50: der QR-Code zum Schüler-Link steht groß in der Mitte; der Sitzungscode nur klein darunter (Ersatz, falls der Link nicht geht) */
+.codeslide .qrbox { margin: 0; flex: none; background: #fff; color: #13213b; border-radius: min(18px, 2.4cqmin); padding: 1.6cqmin; display: grid; gap: .8cqmin; justify-items: center; box-shadow: 0 10px 30px rgba(10, 16, 30, .25); max-width: 90cqw; }
+.codeslide .qr { width: min(40cqw, 52cqh); height: auto; display: block; }
+.codeslide.cs-task .qr { width: min(34cqw, 42cqh); }
+.codeslide .qrbox figcaption { font-weight: 800; font-size: max(.6rem, 2.6cqh); letter-spacing: .01em; text-align: center; max-width: 60cqw; }
+.codeslide .cs-how { margin: 0; max-width: 90cqw; font-size: max(.65rem, 2.3cqh); opacity: .9; }
+.codeslide .cs-how .c { font-family: var(--mono); font-weight: 800; letter-spacing: .08em; white-space: nowrap; }
+@container (max-height: 260px) { .codeslide .cs-in { gap: 2.5cqh; } .codeslide .qr, .codeslide.cs-task .qr { width: min(30cqw, 46cqh); } .codeslide .qrbox figcaption { display: none; } }
+@container (max-aspect-ratio: 1 / 1) {
+  .codeslide .qr, .codeslide.cs-task .qr { width: min(64cqw, 36cqh); }
   .codeslide .cs-line { font-size: max(.85rem, 2.6cqh); } .codeslide.cs-task .cs-line { font-size: max(.9rem, 3.2cqh); }
-  .codeslide .cs-how { font-size: max(.75rem, 2cqh); }
+  .codeslide .qrbox figcaption { font-size: max(.7rem, 2cqh); }
+  .codeslide .cs-how { font-size: max(.7rem, 1.9cqh); }
 }
 .live > .codeslide { border-radius: inherit; }
 .live.has-timer > .codeslide { border-top-left-radius: 0; border-top-right-radius: 0; }   /* unter dem Timer-Band: oben eckig, keine dunklen Ecken */
@@ -1426,6 +1425,10 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .wk-free + .wk-free { margin-top: .2rem; }
 .wk-day.free-all .wk-track { border-color: var(--frei-k); }
 .wk-ev.onfree { border-style: dashed; }
+/* vergangene Termine (Nachtrag 49): graue statt farbiger Blöcke – Text bleibt gut lesbar (--muted auf --surface-2), der Block bleibt anklickbar */
+.wk-ev.past, .wk-ev.past[data-fach] { --ec: var(--line-ui); --et: var(--surface-2); color: var(--muted); border-color: var(--line); }
+.wk-ev.past .wk-exam, .wk-ev.past .wk-who strong { color: var(--muted); }
+.wk-ev.past .ftag, .wk-ev.past .ftag[data-fach] { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-ui); }
 .wk-onfree { display: inline-block; align-self: flex-start; font-size: .7rem; font-weight: 800; padding: .05rem .4rem; border-radius: 6px; border: 1px solid var(--frei-k); background: var(--frei-t); color: var(--text); }
 .wk-empty { margin: .2rem 0 0; }
 .wk-hint { margin-top: .6rem; }
@@ -1499,6 +1502,24 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .pn-dh { margin: 0; font-size: 1.14rem; min-width: 0; flex: 1 1 14rem; }
 .pn-dayg .pn-group:first-of-type { margin-top: .5rem; }
 @media (max-width: 560px) { .pn-all { width: 100%; } .pn-ico { width: 42px; height: 42px; } .pn-ico .ico { width: 24px; height: 24px; } }
+/* Nachtrag 53: zugeklappt beim Aufbau der Seite – „Aufklappen (n Dateien)“ rechts im Kopf (≥ 44 px), der Pfeil dreht sich; „Alle Dateien herunterladen“ erst
+   aufgeklappt */
+.pn-btns { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.pn-toggle { min-height: 44px; }
+.pn-toggle .ico { transition: transform .2s var(--ease); }
+.card.printnext.pn-open .pn-toggle .ico { transform: rotate(180deg); }
+.card.printnext:not(.pn-open) .pn-status:empty + .pn-fold { margin: 0; }
+@media (max-width: 560px) { .pn-btns { width: 100%; } .pn-btns > .btn { flex: 1 1 auto; } }
+/* Startseiten-Kopf (hometop.js): „Sie sind gerade im Unterricht“ ganz oben – blaue Kante wie ein Hinweis, der Knopf öffnet genau diese Sitzung */
+.card.nowlesson { background: var(--blau-t); border: 2px solid var(--blau); }
+.nl-head { display: flex; align-items: center; gap: .75rem; }
+.nl-head h2 { margin: 0; }
+.nl-ico { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--blau); color: #fff; }
+.nl-ico .ico { width: 22px; height: 22px; }
+.nl-list { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .6rem; }
+.nl-item { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; }
+.nl-line { margin: 0; font-weight: 700; min-width: 0; flex: 1 1 16rem; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .nl-open { width: 100%; } }
 
 /* ---------- Für den nächsten Arbeitstag einpacken (printnext.js, Nachtrag 28: direkt unter den Druckaufträgen auf beiden Startseiten) ----------
    Rot ist die Kennfarbe genau dieses Kastens (Wunsch der Lehrkraft: „in einem roten Kasten“) – Fläche --rot-t, 2px-Kante, Taschen-Schild und Stichpunkte
@@ -1951,3 +1972,70 @@ details.box.ic-planmore > summary { min-height: 44px; }
 .polleditbox .pollstatus { display: grid; gap: .4rem; padding: .65rem .8rem .75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .polleditbox .pollstatus p { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 40rem) { .polleditbox .pollrow { grid-template-columns: 1fr; } }
+
+/* ---------- Nachtrag 50: Schülerzugang ohne Passwort ---------- */
+/* noch nicht begonnen: ruhiger Kasten mit dem Beginn laut Kalender */
+.pending-box { border-left: 6px solid var(--line-ui); }
+.pending-box h2 { margin-top: 0; }
+.pending-box .pend-when { margin: .4rem 0 .8rem; }
+/* Startseite: die Code-Karte steht rechts neben dem Schriftzug (wie früher das Passwort); die Auswahl von Fach und Klasse darunter */
+.login .code-entry { width: 100%; }
+.code-entry .choose-card .class-grid { gap: .4rem; }
+.start-mine { margin: 1rem 0 0; }
+/* „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ (aufklappbar, ganz unten) – die geöffnete Sitzung farbig hervorgehoben */
+.unitsess > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .8rem; list-style-position: outside; }
+.unitsess > summary h2 { display: inline; margin: 0; font-size: 1.1rem; }
+.unitsess .us-list { list-style: none; margin: .8rem 0 0; padding: 0; display: grid; gap: .45rem; }
+.unitsess .us-link { display: grid; gap: .15rem; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; min-height: 44px; }
+.unitsess a.us-link:hover { border-color: color-mix(in srgb, var(--fach-text) 55%, var(--line)); background: var(--fach-t); }
+.unitsess .us-q { font-weight: 800; font-size: 1.05rem; overflow-wrap: anywhere; }
+.unitsess .us-meta { font-size: .88rem; color: var(--muted); }
+.unitsess .current .us-link { background: var(--fach-t); border: 2px solid var(--fach); }
+.unitsess .us-here { justify-self: start; margin-top: .2rem; font-size: .78rem; font-weight: 800; padding: .1rem .5rem; border-radius: 999px; background: var(--fach); color: #fff; }
+
+/* Nachtrag 52: Fenster nach „Bis hier gezeigt“ – links der Verlaufsplan (Schulportal-Eintrag mit Zwischenstopp), rechts die Hausaufgabe; schmal untereinander */
+.markdlg .md-head { margin: 0 0 .8rem; }
+.markdlg .md-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem 1.4rem; align-items: start; }
+.markdlg .md-plan .portal-preview { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: .6rem .8rem; background: var(--surface); }
+.markdlg h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.markdlg .md-hw-l { display: block; font-weight: 800; margin-bottom: .4rem; }
+.markdlg .md-hw textarea { width: 100%; min-height: 9rem; }
+.markdlg .row { margin-top: .6rem; }
+.markdlg .md-copy:empty, .markdlg .md-state:empty { display: none; }
+@media (max-width: 760px) { .markdlg .md-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Nachtrag 53: übersichtlichere Sitzungsseite ---------- */
+/* oben: „Ich bin jetzt im Unterricht“, daneben To-Do-Liste und (nur mit Einträgen) die Gegenstände */
+.session-head { display: flex; flex-wrap: wrap; align-items: stretch; gap: .8rem 1rem; margin: 0 0 1.15rem; }
+.session-head > .inclass-bar { margin: 0; align-self: center; }
+.session-top { display: flex; flex-wrap: wrap; gap: .8rem; flex: 1 1 26rem; min-width: 0; }
+.session-top > .card { margin: 0; flex: 1 1 15rem; min-width: 0; padding: .75rem 1rem; }
+.session-top h2 { margin: 0 0 .35rem; font-size: 1rem; display: flex; align-items: center; gap: .4rem; }
+.todo.todo-open { background: var(--rot-t); border: 2px solid var(--rot); }
+.todo.todo-done { background: var(--gruen-t); border: 2px solid var(--gruen); }
+.todo .todo-list { margin: 0; padding-left: 1.2rem; display: grid; gap: .25rem; }
+.todo .todo-ok { margin: 0; font-weight: 700; }
+.bring-top { background: var(--rot-t); border: 2px solid var(--rot); }
+.bring-top .bring-top-list { margin: 0; padding-left: 1.2rem; }
+/* aufklappbare Fenster (details): die Überschrift ist der Knopf zum Auf- und Zuklappen */
+.card.fold > summary.fold-sum { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .6rem; min-height: 44px; margin: -.2rem 0; }
+.card.fold > summary.fold-sum::-webkit-details-marker { display: none; }
+.card.fold > summary.fold-sum::before { content: ""; flex: none; width: .55rem; height: .55rem; border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s var(--ease); margin-right: .2rem; }
+.card.fold[open] > summary.fold-sum::before { transform: rotate(45deg); }
+.card.fold > summary.fold-sum h2 { margin: 0; }
+.card.fold > summary.fold-sum .section-title { margin: 0; flex: 1 1 auto; }
+.card.fold[open] > summary.fold-sum { margin-bottom: .7rem; }
+.fold-body { min-width: 0; }
+/* Schulportal-Eintrag und Hausaufgabe in einem Fenster: zwei Abschnitte ohne eigene Karte */
+.portalhw { display: grid; gap: 1.2rem; }
+.portalhw > .subcard { border: 0; box-shadow: none; padding: 0; background: transparent; }
+.portalhw > .subcard + .subcard { border-top: 1px solid var(--line); padding-top: 1rem; }
+/* Präsentation: ohne Präsentation (bei geplanter Sitzung) rot, mit dem Hochladefeld darin */
+.card.prescreate.urgent { background: var(--rot-t); border: 2px solid var(--rot); }
+.pres-upload-slot:empty { display: none; }
+.pres-upload-slot { margin-top: 1rem; }
+.pres-upload-slot > .card.embedded { border: 0; box-shadow: none; padding: 0; background: transparent; margin: 0; }
+.pres-upload-slot > .card.embedded > .section-title h2 { font-size: 1rem; }
+.pres-block:empty { display: none; }
+/* Sitzungscode schmal, mit Sitzungslink */
+.codecard .sesslink input { width: 100%; font-size: .85rem; font-family: var(--mono); }

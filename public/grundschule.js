@@ -4,11 +4,9 @@
 import { h, clear, nn, pageHead, toast, errToast, busy, confirmDialog, icon, stateLine, setFach } from "./ui.js";
 import { render, go } from "./app.js";
 import { tapi, teacherBar, teacherFoot, markNav, printPending, cardsPendingRun } from "./teacher.js";
-import { fmtClockBerlin, berlinToday, schoolYearOf, gsCourseShort, normalizeGsCourse, GS_CLASS_LETTERS, GS_LIMITS, fmtDay, clockMinutes, minutesClock, addDays } from "./shared.js";
+import { fmtClockBerlin, berlinToday, schoolYearOf, gsCourseShort, normalizeGsCourse, GS_CLASS_LETTERS, GS_LIMITS, fmtDay, clockMinutes, minutesClock, addDays, lessonPast } from "./shared.js";
 import { WEEKDAYS, normalizeCourseSettings, claudeGymRevisionPrompt } from "./planning.js";
-import { weekCard } from "./weekcal.js";
-import { printNextCards } from "./printnext.js";
-import { podcastCard } from "./podcast.js";
+import { homeTop } from "./hometop.js";
 import { weekdayRows, courseSettingsCard } from "./coursecard.js";
 import { baseLink, uploadBaseFile, editBase, basePdfButton } from "./bases.js";
 import { parentViewDom } from "./parents.js";
@@ -26,18 +24,15 @@ const sessions = (n) => n + (n === 1 ? " Sitzung" : " Sitzungen");
 export async function gsOverviewPage() {
   const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
   render(teacherBar("primary"), main, teacherFoot());
-  // derselbe Wochenkalender wie auf der Startseite: immer alle Termine beider Schulformen (lädt eigenständig)
-  const week = weekCard(() => tapi("GET", "/api/teacher/schedule"));
-  // ganz oben das Feld „Druckaufträge“ (nächster Arbeitstag, dazu heute bis zum Ende der jeweiligen Sitzung) – dasselbe wie auf der Startseite „Gymnasium“ (beide Schulformen)
-  const { card: prints, pack } = printNextCards();   // direkt darunter der rote Kasten „Für den nächsten Arbeitstag einpacken“ (Nachtrag 28)
-  // direkt unter dem Wochenkalender: derselbe Podcast wie auf der Startseite „Gymnasium“ (Nachtrag 22, beide Schulformen)
-  const podcast = podcastCard();
+  // derselbe obere Teil wie auf der Startseite „Gymnasium“ (hometop.js, Nachtrag 53): Druckaufträge (zugeklappt), Gegenstände, Wochenkalender (immer alle Termine
+  // beider Schulformen) und Podcast – in den 90 Minuten vor der ersten Stunde umgeordnet, eine laufende Sitzung ganz oben
+  const top = homeTop();
   printPending();
   cardsPendingRun();
   let courses, lessons;
   try {
     [courses, lessons] = await Promise.all([tapi("GET", "/api/teacher/gs/courses").then((r) => r.courses || []), tapi("GET", "/api/teacher/lessons?school=gs").then((r) => r.lessons || [])]);
-  } catch (e) { clear(main).append(pageHead({ fach: "gs", title: "Grundschule" }), prints, pack, week, podcast, h("p", { class: "err", role: "alert", text: e.message })); return; }
+  } catch (e) { clear(main).append(pageHead({ fach: "gs", title: "Grundschule" }), top.el, h("p", { class: "err", role: "alert", text: e.message })); return; }
   const byId = new Map(courses.map((c) => [c.id, c]));
   const recent = lessons.slice().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
   // Knopf „Neuen Kurs anlegen“ ganz oben (Wunsch der Lehrkraft vom 12.11.2026): sofort sichtbar, auch wenn der Wochenkalender darunter die
@@ -50,7 +45,7 @@ export async function gsOverviewPage() {
     if (first) first.focus({ preventScroll: true });
   } }, icon("plus"), "Neuen Kurs anlegen");
   clear(main).append(...nn(pageHead({ fach: "gs", title: "Grundschule", aside: add, sub: "Kurse der Jahrgänge 1–4: Unterrichtseinheiten, Sitzungen mit Verlaufsplan und Elternansicht." }),
-    prints, pack, week, podcast, gsCourseList(courses), form,
+    top.el, gsCourseList(courses), form,
     recent.length ? h("section", { class: "card gs-recent", "aria-labelledby": "gs-recent-h" }, h("h2", { id: "gs-recent-h", text: "Zuletzt bearbeitet" }), gsLessonList(recent, byId)) : null));
 }
 
@@ -79,9 +74,13 @@ function gsCourseList(courses) {
 export function gsLessonList(lessons, byId = null) {
   const list = h("div", { class: "list" });
   if (!lessons.length) list.append(h("p", { class: "muted", text: "Noch keine Sitzungen." }));
+  const now = Date.now();
   for (const l of lessons) {
     const k = byId ? byId.get(l.klass) : null;
-    list.append(h("a", { class: "item", href: "#/lk/s/" + l.id },
+    // vergangene Sitzungen (Nachtrag 49): grau, aber weiter anklickbar
+    const past = lessonPast(l.date, l.startTime, l.durationMin, now);
+    list.append(h("a", { class: "item" + (past ? " past" : ""), href: "#/lk/s/" + l.id },
+      past ? h("span", { class: "sr-only", text: "Vergangen: " }) : null,
       h("div", { class: "main" }, h("div", { class: "name", text: l.title }),
         h("div", { class: "meta", text: [k ? gsCourseShort(k) : null, l.date ? fmtDay(l.date) + (l.startTime ? ", " + l.startTime : "") : "ohne Termin", l.durationMin ? l.durationMin + " min" : null].filter(Boolean).join(" · ") })),
       h("div", { class: "row" },

@@ -1,18 +1,19 @@
-// auth.js – Anmeldung der Lehrkraft (Benutzername + Passwort, PBKDF2 im Browser) und der Schüler:innen (gemeinsames Passwort).
+// auth.js – Anmeldung der Lehrkraft (Benutzername + Passwort, PBKDF2 im Browser) und Geräte der Schüler:innen (seit Nachtrag 50 ohne Passwort: ein Gerät
+// legt sich selbst an; zugreifen kann es nur auf Sitzungen, deren Code oder Link es kennt).
 // Sperren laut Vorgabe: Lehrkraft 2 Fehlversuche → 30 min je Gerät (eigene, bekannte Geräte bleiben nutzbar; unbekannte Geräte
-// zusammen höchstens 20 Fehlversuche/Stunde), Schüler:innen 10 Fehlversuche → 1 min je Gerät.
+// zusammen höchstens 20 Fehlversuche/Stunde); falsche Sitzungscodes der Schüler:innen siehe student.js (LOCKS.joinDevice/joinIp).
 import {
   HttpError, bad, json, readJson, sha256Hex, timingSafeEqual, hmac, randomToken, randomId, unb64u, isDeviceId,
-  cleanLine, clientIp, LOCKS, lockedFor, registerFail, clearFails, lockedError, fmtWait, requireSecret,
+  cleanLine, clientIp, LOCKS, lockedFor, registerFail, clearFails, lockedError, fmtWait, requireSecret, hitLimit,
 } from "./lib.js";
 import { getSetting, setSetting, setSettingStmt } from "./db.js";
-import { isValidClass, isValidSubject, classAllowed, subjectName, classShort, STUDENT_LOGIN_MIN } from "../public/shared.js";
+import { isValidClass, isValidSubject, classAllowed, subjectName, classShort } from "../public/shared.js";
 import { loadSubjectConfigs } from "./bases.js";
 
 export const TOKEN_TTL = 30 * 86400e3;
 const ITER = 600000;
-export const DEFAULT_STUDENT_PASSWORD = "Feindt";
-export const STUDENT_LOGIN_MS = STUDENT_LOGIN_MIN * 60e3;
+// neue Schülergeräte je IP und Stunde (Schulnetz: viele teilen eine Adresse) – schützt nur die Datenbank vor Massenanlage
+export const NEW_DEVICE_RULE = { max: 600, windowMs: 3600e3 };
 
 const isAuthKey = (s) => typeof s === "string" && /^[A-Za-z0-9_-]{43}$/.test(s);
 const isSalt = (s) => typeof s === "string" && /^[A-Za-z0-9_-]{22,88}$/.test(s);
@@ -200,87 +201,48 @@ export async function routeFbLinkDelete(c) {
   return json({ ok: true });
 }
 
-/* ---------- Schüler:innen ---------- */
-export async function studentPassword(db) {
-  const s = await getSetting(db, "student");
-  return (s && typeof s.password === "string" && s.password) || DEFAULT_STUDENT_PASSWORD;
-}
-
+/* ---------- Schüler:innen (Nachtrag 50: ohne Passwort) ---------- */
+/* Gerät anlegen bzw. weiterverwenden: kein Passwort mehr (Wunsch der Lehrkraft vom 29.11.2026) – wer die Seite öffnet, bekommt ein Gerät; Zugriff auf eine
+   Sitzung gibt erst ihr Code bzw. ihr Link (student.js). Ältere, noch geöffnete Seiten schicken weiter ein Passwort mit; es wird ignoriert. */
 export async function routeStudentLogin(c) {
   const body = await readJson(c.request, 20000);
   if (!isDeviceId(body.deviceId)) throw bad("Ungültige Gerätekennung. Bitte die Seite neu laden.");
-  const devKey = "s:dev:" + (await sha256Hex("sdev|" + body.deviceId)), ipKey = "s:ip:" + (await sha256Hex("sip|" + c.ip));
-  let ms = await lockedFor(c.db, devKey, c.now);
-  if (ms) throw lockedError(ms, "Zu viele falsche Versuche. Bitte warte " + fmtWait(ms) + ".");
-  ms = await lockedFor(c.db, ipKey, c.now);
-  if (ms) throw lockedError(ms, "Gerade gab es sehr viele falsche Versuche. Bitte warte " + fmtWait(ms) + ".");
-  const pw = await studentPassword(c.db);
-  const given = String(body.password || "").trim();
-  // Groß-/Kleinschreibung egal (Tablet-Tastaturen schreiben das erste Zeichen oft groß bzw. klein)
-  if (!given || !timingSafeEqual(given.toLowerCase(), pw.toLowerCase())) {
-    const r = await registerFail(c.db, devKey, LOCKS.studentDevice, c.now);
-    await registerFail(c.db, ipKey, LOCKS.studentIp, c.now);
-    if (r.locked) throw lockedError(r.lockMs, "Das Passwort ist falsch. Nach zehn falschen Versuchen musst du jetzt eine Minute warten.");
-    throw new HttpError(401, "wrong_password", "Das Passwort ist leider falsch. Versuch es noch einmal.", { left: r.left });
-  }
-  await clearFails(c.db, devKey);
-  // vorhandenes Gerät weiterverwenden (Freischaltungen, Fach und Klasse bleiben) – die Anmeldung gilt wieder STUDENT_LOGIN_MIN Minuten
-  const until = c.now + STUDENT_LOGIN_MS;
   const old = typeof body.token === "string" && body.token.length <= 100 ? await studentByToken(c.db, body.token) : null;
   if (old) {
-    await c.db.prepare("UPDATE student_devices SET auth_until=?2, last_seen=?3 WHERE id=?1").bind(old.id, until, c.now).run();
-    return json({ ok: true, token: body.token, profile: { klass: old.klass, subject: old.subject }, authLeftMs: STUDENT_LOGIN_MS });
+    await c.db.prepare("UPDATE student_devices SET last_seen=?2 WHERE id=?1").bind(old.id, c.now).run();
+    return json({ ok: true, token: body.token, profile: { klass: old.klass, subject: old.subject } });
   }
+  await hitLimit(c.db, "s:new:" + (await sha256Hex("snew|" + c.ip)), NEW_DEVICE_RULE, c.now, (ms) => "Gerade haben sich sehr viele Geräte angemeldet. Bitte versuche es in " + fmtWait(ms) + " noch einmal.");
   const token = randomToken(32), id = randomId(8);
-  await c.db.prepare("INSERT INTO student_devices(id, token_hash, created_at, last_seen, auth_until) VALUES(?1, ?2, ?3, ?3, ?4)").bind(id, await sha256Hex(token), c.now, until).run();
-  return json({ ok: true, token, profile: { klass: null, subject: null }, authLeftMs: STUDENT_LOGIN_MS });
+  await c.db.prepare("INSERT INTO student_devices(id, token_hash, created_at, last_seen, auth_until) VALUES(?1, ?2, ?3, ?3, NULL)").bind(id, await sha256Hex(token), c.now).run();
+  return json({ ok: true, token, profile: { klass: null, subject: null } });
 }
 
 async function studentByToken(db, token) {
-  return db.prepare("SELECT id, klass, subject, last_seen, auth_until FROM student_devices WHERE token_hash=?1").bind(await sha256Hex(token)).first();
+  return db.prepare("SELECT id, klass, subject, last_seen FROM student_devices WHERE token_hash=?1").bind(await sha256Hex(token)).first();
 }
 
-/* Schüler:in angemeldet? Unbekanntes Gerät → 401 unauthorized (neu anmelden). Anmeldung abgelaufen (spätestens STUDENT_LOGIN_MIN Minuten
-   nach der Passworteingabe) → 403 session_expired: das Gerät bleibt, nur das Passwort ist erneut nötig. Bewusst nicht 401 – ältere, noch
-   geöffnete Seiten löschten bei 401 den Token, und mit ihm Freischaltungen, Fach und Klasse. Geräte von vor dieser Regel (ohne Frist)
-   bekommen beim ersten Kontakt die 90 Minuten (sonst wären beim Ausrollen alle auf einmal abgemeldet). */
+/* Gerät bekannt? Unbekanntes Gerät → 401 unauthorized (die Seite legt sich still ein neues an). Eine Frist gibt es nicht mehr. */
 export async function requireStudent(c) {
   const tok = bearer(c.request);
   const s = tok && tok.length <= 100 ? await studentByToken(c.db, tok) : null;
-  if (!s) throw new HttpError(401, "unauthorized", "Bitte gib zuerst das Passwort ein.");
-  if (s.auth_until === null || s.auth_until === undefined) {
-    s.auth_until = c.now + STUDENT_LOGIN_MS;
-    await c.db.prepare("UPDATE student_devices SET auth_until=?2 WHERE id=?1 AND auth_until IS NULL").bind(s.id, s.auth_until).run();
-  }
-  if (!Number.isFinite(s.auth_until) || c.now >= s.auth_until)
-    throw new HttpError(403, "session_expired", "Du wurdest nach " + STUDENT_LOGIN_MIN + " Minuten abgemeldet. Bitte gib das Passwort erneut ein – danach geht es weiter, wo du warst.");
+  if (!s) throw new HttpError(401, "unauthorized", "Dieses Gerät ist der Seite nicht bekannt. Bitte lade die Seite neu.");
   if (c.now - s.last_seen > 6 * 3600e3) c.waitUntil(c.db.prepare("UPDATE student_devices SET last_seen=?2 WHERE id=?1").bind(s.id, c.now).run());
   c.student = s;
-  c.authLeftMs = s.auth_until - c.now;
   return s;
 }
 
+/* Fach und Klasse des Geräts prüfen und speichern (Auswahl nach dem Sitzungscode, Nachtrag 50) → {klass, subject} */
+export async function saveProfile(c, s, klass, subject) {
+  if (!isValidClass(klass)) throw bad("Bitte wähle eine gültige Klasse.");
+  if (!isValidSubject(subject)) throw bad("Bitte wähle eines der drei Fächer.");
+  const cfg = (await loadSubjectConfigs(c.db))[subject];
+  if (!classAllowed(cfg, klass)) throw bad(subjectName(subject) + " gibt es in " + classShort(klass) + " nicht. Bitte prüfe deine Auswahl.");
+  await c.db.prepare("UPDATE student_devices SET klass=?2, subject=?3 WHERE id=?1").bind(s.id, klass, subject).run();
+  return { klass, subject };
+}
 export async function routeStudentProfile(c) {
   const s = await requireStudent(c);
   const body = await readJson(c.request, 10000);
-  if (!isValidClass(body.klass)) throw bad("Bitte wähle eine gültige Klasse.");
-  if (!isValidSubject(body.subject)) throw bad("Bitte wähle eines der drei Fächer.");
-  const cfg = (await loadSubjectConfigs(c.db))[body.subject];
-  if (!classAllowed(cfg, body.klass)) throw bad(subjectName(body.subject) + " gibt es in " + classShort(body.klass) + " nicht. Bitte prüfe deine Auswahl.");
-  await c.db.prepare("UPDATE student_devices SET klass=?2, subject=?3 WHERE id=?1").bind(s.id, body.klass, body.subject).run();
-  return json({ ok: true, profile: { klass: body.klass, subject: body.subject } });
-}
-
-/* ---------- Einstellungen zum Schülerzugang (Lehrkraft) ---------- */
-export async function routeStudentSettingsGet(c) {
-  await requireTeacher(c);
-  return json({ ok: true, password: await studentPassword(c.db) });
-}
-export async function routeStudentSettingsPut(c) {
-  await requireTeacher(c);
-  const body = await readJson(c.request, 10000);
-  const pw = cleanLine(body.password, 60);
-  if (pw.length < 4) throw bad("Das Schülerpasswort muss mindestens 4 Zeichen lang sein.");
-  await setSetting(c.db, "student", { password: pw });
-  return json({ ok: true, password: pw });
+  return json({ ok: true, profile: await saveProfile(c, s, body.klass, body.subject) });
 }

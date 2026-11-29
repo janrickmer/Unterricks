@@ -384,7 +384,7 @@ test("„Druckaufträge …“: je Sitzung das Paket (vom Server: packs) oben, d
     fetch: async (u) => { const k = String(u).split("/").pop(), u8 = bytes[k]; return { ok: true, status: 200, arrayBuffer: async () => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) }; } });
   const app = document.getElementById("app");
   while (app.firstChild) app.firstChild.remove();
-  const card = PN.printNextCard();
+  const card = PN.printNextCards(undefined, { open: true }).card;
   app.append(card);
   try {
     await until(() => $$(".pn-pack", card).length === 2, "zwei Pakete");
@@ -440,7 +440,7 @@ test("Prüfbefund „Druckaufträge …“: Gründe beim Paket-Download wie in d
     fetch: async (u) => { const k = String(u).split("/").pop(), u8 = bytes[k]; return { ok: true, status: 200, arrayBuffer: async () => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) }; } });
   const app = document.getElementById("app");
   while (app.firstChild) app.firstChild.remove();
-  const card = PN.printNextCard();
+  const card = PN.printNextCards(undefined, { open: true }).card;
   app.append(card);
   const saveOrig = lib.PDFDocument.prototype.save;
   try {

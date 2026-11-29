@@ -49,7 +49,7 @@ async function page(routes, wait = 5) {
     fetch: async (u) => ({ ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("%PDF-1.7 " + u).buffer }) });
   const app = document.getElementById("app");
   while (app.firstChild) app.firstChild.remove();
-  const card = PN.printNextCard();
+  const card = PN.printNextCards(undefined, { open: true }).card;
   app.append(card);
   await D.sleep(wait);
   return card;
@@ -435,7 +435,7 @@ test("Nachtrag 33 – live: scheitert das Neuladen im Hintergrund (kein Netz nac
     return server(clock);
   };
   const app = document.getElementById("app"); while (app.firstChild) app.firstChild.remove();
-  const { card, pack } = PN.printNextCards();
+  const { card, pack } = PN.printNextCards(undefined, { open: true });
   app.append(card, pack); await D.sleep(5);
   const tueBtn = $$(".pn-dayg", card)[1].querySelector(".pn-row button");
   tueBtn.focus();
@@ -468,7 +468,7 @@ test("Nachtrag 33 – live: scheitert das Neuladen im Hintergrund (kein Netz nac
   globalThis.__leave();
   offline = true;
   while (app.firstChild) app.firstChild.remove();
-  const c2 = PN.printNextCard(); app.append(c2); await D.sleep(10);
+  const c2 = PN.printNextCards(undefined, { open: true }).card; app.append(c2); await D.sleep(10);
   assert.equal($$(".pn-err", c2).length, 1, "erstes Laden ohne Netz: Fehlermeldung");
   assert.ok(button(c2, "Erneut versuchen"));
   // nach dem Verlassen der Seite hört auch „online“ nicht mehr zu
@@ -506,7 +506,7 @@ test("Nachtrag 33 – roter Kasten: Gegenstände für heute (noch laufende Sitzu
   clock = M0; timers = [];
   globalThis.__tapi = async (m, p) => { if (m + " " + p === "GET /api/teacher/print-next") return server(clock); throw new ApiError("nicht nachgebildet", 404, {}); };
   const app = document.getElementById("app"); while (app.firstChild) app.firstChild.remove();
-  const { card, pack } = PN.printNextCards();
+  const { card, pack } = PN.printNextCards(undefined, { open: true });
   app.append(card, pack); await D.sleep(5);
   assert.equal($("#pk-h", pack).textContent, "Für heute und den nächsten Arbeitstag einpacken");
   assert.equal($("#pk-day", pack).textContent, "Heute bis zum Ende der jeweiligen Sitzung, dazu für morgen, Dienstag, 17.11.2026");
@@ -559,7 +559,7 @@ test("Nachtrag 33 – das Feld hängt erst nach dem Laden im Dokument (wie auf d
   Object.assign(PN.io, { url: (u, n) => rec.urls.push([u, n]), blob: (b, n) => rec.blobs.push([b, n]), fetch: async (u) => ({ ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("%PDF-1.7 " + u).buffer }) });
   const app = document.getElementById("app");
   app.replaceChildren();
-  const { card, pack } = PN.printNextCards();
+  const { card, pack } = PN.printNextCards(undefined, { open: true });
   await D.sleep(10);   // geladen und aufgebaut, aber noch nicht eingehängt
   D.fire(window, "pageshow"); D.fire(document, "visibilitychange");
   app.append(card, pack);

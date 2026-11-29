@@ -226,10 +226,10 @@ test("Schüler:innen: erst ab 2 Minuten vor dem Ende (Server), danach dauerhaft;
   assert.ok(sv0.changesAt.includes(TERMS_AT) && sv0.terms === null && !JSON.stringify(sv0).includes("TERMGEHEIM"), "Sek I: vorher nichts, aber der Zeitpunkt");
   c.now = TERMS_AT;
   assert.deepEqual((await view(sek.id, STOKEN + "9")).terms, secret, "Sek I: ab 2 Minuten vor dem Ende");
-  // ohne Beginn: nie, auch kein Zeitpunkt
+  // ohne Beginn: nie – die Sitzung ist dann für Schüler:innen ganz gesperrt (Nachtrag 50)
   await call(c, L.routeLessonPatch, "PATCH", "/x", { startTime: null }, q.id);
   v = await view(q.id);
-  assert.equal(v.terms, null);
+  assert.equal(v.code, "not_started");
   assert.ok(!JSON.stringify(v).includes("TERMGEHEIM"));
   await call(c, L.routeLessonPatch, "PATCH", "/x", { startTime: "10:00" }, q.id);
   // Selbstlern-Phase: dieselbe Zeit (die Begriffe gehören zur Sitzung)
@@ -509,9 +509,9 @@ test("Karte der Lehrkraft: inzwischen von Claude geändert (409) → Rückfrage,
   assert.equal(m.q(".save-state").textContent, "Aktualisiert");
 });
 
-test("Sitzungsseite (Quelltext): Karte am Gymnasium ab Jg. 5 nach der Hausaufgabe, folgt Datum und Beginn, übernimmt Änderungen von außen, fragt vor „Alle Unterlagen“ nach; Dialog „Sitzung aus Datei laden“", () => {
+test("Sitzungsseite (Quelltext): Karte am Gymnasium ab Jg. 5 zugeklappt über dem Backup (Nachtrag 53), folgt Datum und Beginn, übernimmt Änderungen von außen, fragt vor „Alle Unterlagen“ nach; Dialog „Sitzung aus Datei laden“", () => {
   const s = src("public/session.js");
-  for (const x of ["const terms = hasTermCards(L().klass) ? termsCard({ id, L }) : null;", "if (terms) onTimes.push(terms.paintWhen);", "portalCard, hwCard, terms ? terms.el : null, presPromptCard,",
+  for (const x of ["const terms = hasTermCards(L().klass) ? termsCard({ id, L }) : null;", "if (terms) onTimes.push(terms.paintWhen);", "const termsFold = terms ? fold(\"Fachbegriffe dieser Sitzung\", terms.el, { id: \"termsfold\", hideHead: true }) : null;", "unitFold, termsFold, chatFold),",
     "if (terms) terms.update(r.lesson);", 'terms && terms.dirty() ? "den Fachbegriffen dieser Sitzung" : ""', "termsImportLine(plan, L())"]) assert.ok(s.includes(x), x);
   assert.equal(TE.termsImportLine({ lesson: { terms: [] }, termsDropped: 0 }, { klass: "gs12345678" }), null);
   assert.equal(TE.termsImportLine({ lesson: { terms: [] }, termsDropped: 2 }, { klass: "gs12345678" }).textContent, "Die 2 Fachbegriffe aus der Datei werden nicht übernommen – Karteikarten gibt es nur in Sitzungen am Gymnasium.");
@@ -584,6 +584,6 @@ test("Schüleransicht (Quelltext): Karteikarten ganz unten (Selbstlern-Phase üb
   const app = src("public/app.js");
   assert.ok(app.includes("const termsView = termCards();\n  termsView.update(d.terms);"));
   assert.ok(app.includes("termsView.update(r.terms);"), "beim Neuladen der Daten (Zeitpunkte aus changesAt, auch beim Zurückkehren in den Tab, wenn einer vorbei ist)");
-  assert.ok(app.includes("  main.append(termsView.el);\n  // Abstimmungsergebnis (Nachtrag 46): ganz unten – nach den Fachbegriffen\n  main.append(pollRes.el);\n  // Selbstlern-Phase: die KI-Begriffshilfe ganz unten (Wortlaut der Lehrkraft)\n  if (selbst) main.append(kiBox);\n}"), "ganz unten (darunter nur das Abstimmungsergebnis), in der Selbstlern-Phase vor der KI-Begriffshilfe");
+  assert.ok(app.includes("  main.append(termsView.el);\n  // Abstimmungsergebnis (Nachtrag 46): ganz unten – nach den Fachbegriffen\n  main.append(pollRes.el);\n  // Selbstlern-Phase: die KI-Begriffshilfe ganz unten (Wortlaut der Lehrkraft)\n  if (selbst) main.append(kiBox);\n  // Nachtrag 50: ganz unten die bisherigen Sitzungen der Einheit (aufklappbar)\n  main.append(unitBox.el);\n}"), "ganz unten (darunter nur das Abstimmungsergebnis und die bisherigen Sitzungen der Einheit), in der Selbstlern-Phase vor der KI-Begriffshilfe");
   assert.ok(!/\.innerHTML\b/.test(src("public/termcards.js")) && !/\.innerHTML\b/.test(src("public/termsedit.js")), "nur textContent");
 });

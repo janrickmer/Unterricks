@@ -327,7 +327,8 @@ test("Selbstlern-Phase: Zusammenfassung, archivierte Links und ursprüngliche Fe
 
 test("Karte ganz unten (session.js, gssession.js): nach „Sitzung als Datei“, auch in „Ich bin jetzt im Unterricht“ ausgeblendet; der Ordner lädt erst beim Klick", () => {
   const s = src("session.js"), g = src("gssession.js");
-  assert.ok(s.includes("main.append(...inClass.els, tsum.el, grid, ioCard, docsCard);") && s.includes("full: () => [tsum.el, grid, ioCard, docsCard]"));
+  // Nachtrag 53: die Zusammenfassung steht im Raster (links oben), über ihm To-Do-Liste und Gegenstände neben „Ich bin jetzt im Unterricht“
+  assert.ok(s.includes('main.append(h("div", { class: "session-head" }, icBar, topRow), icSlot, grid, ioCard, docsCard);') && s.includes("full: () => [topRow, grid, ioCard, docsCard]"));
   assert.ok(g.includes("main.append(...inClass.els, tsum.el, grid, docsCard);") && g.includes("full: () => [tsum.el, grid, docsCard]"));
   assert.ok(s.includes("await flushPortal(); return { portal: portalTA ? portalTA.value : L().portal || \"\", homework: hwTA.value || \"\" }"), "ungespeicherte Felder zuerst (abgewartet)");
   assert.ok(g.includes("await flushPlan(); hwF.flush(); return { portal: ta.value, homework: hwTA.value || \"\" }"));

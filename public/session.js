@@ -3,10 +3,10 @@ import { lazy } from "./update.js";
 import { h, clear, toast, errToast, busy, modal, confirmDialog, copyText, fmtBytes, fmtDate, fmtTime, fileIcon, downloadBlob, upload, api, apiUrl, nn, icon, pageHead, setFach, stateLine } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbForget, askTeacherPassword, notfallBackfill } from "./teacher.js";
-import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, insertStop, removeStops, hasStop, isStopLine,
-  fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL,
+import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, insertStop, removeStops, hasStop, isStopLine, sha256Text,
+  fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
-  withAgeExpectation, looksLikeSolution, isGsLesson, portalVerbatim, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases } from "./shared.js";
+  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases } from "./shared.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -24,6 +24,8 @@ import { termsCard, termsImportLine } from "./termsedit.js";
 import { freeDateMessage } from "./freedays.js";
 import { inClassToggle } from "./inclassbar.js";
 import { lessonDocsCard } from "./lessondocs.js";
+import { isPlannedText } from "./sharelib.js";
+import { todoItems, TODO_TITLE, TODO_DONE } from "./todo.js";
 import { videoSlidesOf, videoAt, videoName, lessonVideos, videoPromptSection } from "./videoslides.js";
 import { videosPanel } from "./videopanel.js";
 import { pollsPanel } from "./pollpanel.js";
@@ -45,6 +47,7 @@ export async function sessionPage(id) {
   const st = { lesson: d.lesson, messages: d.messages, files: d.files, sheets: d.sheets, drafts: d.drafts, slides: null, unit: d.unit, sub: d.substitute };
   const L = () => st.lesson;
   const analog = isAnalogClass(d.lesson.klass);
+  let markPortalCopied = async () => {};   // Nachtrag 53: Schulportal-Eintrag kopiert (der Stand geht an den Server) – gesetzt beim Aufbau der Seite
   let portalTA = null;
   let packSync = null;   // Nachtrag 42: Sitzungspakete der Druckliste neu ordnen, wenn sich der Schulportal-Eintrag ändert (gesetzt, sobald die Druckliste steht)
   const row = () => (st.unit && L().unitRow ? (st.unit.rows || []).find((r) => r.uid === L().unitRow) || null : null);
@@ -330,6 +333,7 @@ export async function sessionPage(id) {
       h("div", { class: "row between" }, portalState, h("div", { class: "row" }, stopBtn, unstopBtn,
         h("button", { class: "btn", type: "button", onclick: async () => {
           const ok = await copyText(portalForCopy(portalTA.value));
+          if (ok) markPortalCopied(portalTA.value);
           toast(ok ? "Eintrag kopiert" + (hasStop(portalTA.value) ? " (ohne Zwischenstopp)" : "") + " – im Schulportal einfügen." : "Bitte manuell kopieren.", ok ? "ok" : "err");
         } }, "Eintrag kopieren"),
         h("button", { class: "btn", type: "button", onclick: (e) => generatePortal(e.currentTarget) }, "Mit KI neu erstellen"))),
@@ -400,26 +404,44 @@ export async function sessionPage(id) {
   hwTA.addEventListener("input", () => { stateLine(hwState, "…"); clearTimeout(hwT); hwT = setTimeout(saveHw, 900); });
   hwTA.addEventListener("blur", () => { if (hwTA.value !== (L().homework || "")) saveHw(); });
   paintDue(); onTimes.push(paintDue);
-  // Schülerpasswort für den Satz im Hinweis fürs Schulportal (Nachtrag 23): beim Öffnen der Seite und bei jeder Rückkehr zu ihr (onVis –
-  // in einem anderen Tab geändert) geladen. Fehlt es beim Kopieren (Laden gescheitert), wird es einmal nachgeladen; gelingt auch das nicht,
-  // wird nichts kopiert – nie ein geratenes oder fehlendes Passwort ins Schulportal. Die Vorgabe „Feindt“ liefert der Server selbst.
-  let studentPw = null;
-  const loadStudentPw = () => tapi("GET", "/api/teacher/student-settings")
-    .then((r) => (studentPw = r && typeof r.password === "string" && r.password.trim() ? r.password : studentPw)).catch(() => studentPw);
-  loadStudentPw();
-  async function copyHomework() {
-    let pw = studentPw;
-    const late = !pw;
-    if (late) pw = await loadStudentPw();
-    if (!pw) return toast("Das Schülerpasswort für den Hinweis ließ sich gerade nicht laden – es wurde nichts kopiert. Bitte versuchen Sie es gleich noch einmal.", "err", 8000);
-    const v = portalVerbatim(pw);
-    // nach dem Nachladen kann der Browser (v. a. Safari) das Kopieren ablehnen, weil der Klick zu lange her ist – dann genügt ein zweiter Klick
-    if (!(await copyText(homeworkForPortal(hwTA.value, L().code, hwDueDate(), pw))))
-      return late ? toast("Kopieren nicht möglich – bitte tippen Sie noch einmal auf „Für das Schulportal kopieren“.", "err", 6000) : toast("Bitte manuell kopieren.", "ok", 6000);
-    toast((hwTA.value.trim() ? "Hausaufgabe kopiert" : "Keine Hausaufgabe eingetragen – nur der Hinweis auf die Sitzung kopiert") + " – im Schulportal in das Feld „Hausaufgabe“ einfügen." +
-      (!v ? " Das Schülerpasswort enthält Zeichen, die das Schulportal als Formatierung liest (z. B. ~~ oder `) – deshalb fehlt der Satz mit dem Passwort. Bitte ergänzen Sie ihn im Schulportal selbst oder ändern Sie das Passwort in den Einstellungen."
-        : v.style !== "i" ? " Das Schülerpasswort steht " + (v.style === "code" ? "als Quellcode" : "ohne Formatierung") + " statt kursiv, weil das Schulportal Zeichen darin sonst als Formatierung läse." : ""),
-      v ? "ok" : "err", v && v.style === "i" ? 6000 : 12000);
+  // Hinweis fürs Schulportal (Nachtrag 50): Hausaufgabe, darunter der Block „Unterricks“ mit Sitzungslink und Sitzungscode – ohne Passwort
+  async function copyHomework(quiet = false) {
+    const ok = await copyText(homeworkForPortal(hwTA.value, L().code, hwDueDate()));
+    const msg = !ok ? "Bitte manuell kopieren." : (hwTA.value.trim() ? "Hausaufgabe kopiert" : "Keine Hausaufgabe eingetragen – nur der Hinweis auf die Sitzung kopiert") + " – im Schulportal in das Feld „Hausaufgabe“ einfügen.";
+    if (quiet !== true) toast(msg, "ok", 6000);
+    return { ok, msg };
+  }
+  /* Nachtrag 52 (Wunsch der Lehrkraft vom 29.11.2026): nach „Bis hier gezeigt“ in der laufenden Präsentation öffnet sich bei der Lehrkraft ein Fenster – links der
+     Verlaufsplan (Schulportal-Eintrag) samt eben eingetragenem Zwischenstopp, rechts die Hausaufgabe zur nächsten Sitzung (änderbar, gespeichert wie das Feld auf der
+     Sitzungsseite), darunter die Knöpfe zum Kopieren fürs Schulportal. Über der Präsentation (auch im Vollbild); Schüler:innen und Beamer sehen es nie. */
+  function markedDialog(n, pages, sy) {
+    const ta = h("textarea", { id: "md-hw", rows: "7", value: hwTA.value, placeholder: "z. B. Lies M2 und beantworte Aufgabe 3 schriftlich." });
+    const state = h("p", { class: "small md-state", role: "status" }), copyState = h("p", { class: "small md-copy", role: "status" });
+    let t = null;
+    const push = async () => {
+      clearTimeout(t); t = null;
+      if (ta.value === hwTA.value && ta.value === (L().homework || "")) return;
+      hwTA.value = ta.value; await saveHw();
+      state.textContent = hwState.textContent || "Gespeichert";
+    };
+    ta.addEventListener("input", () => { state.textContent = "…"; clearTimeout(t); t = setTimeout(push, 900); });
+    ta.addEventListener("blur", () => { if (t) push(); });
+    const plan = portalTA ? portalTA.value : L().portal || "";
+    const head = n >= pages ? "Letzte Folie gezeigt – alle Folien freigegeben" : "Bis Folie " + n + " gezeigt";
+    modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { if (t) push(); },
+      body: h("div", { class: "markdlg" },
+        h("p", { class: "md-head" }, h("strong", { text: head }), sy && sy.text ? " – " + sy.text : ""),
+        h("div", { class: "md-cols" },
+          h("section", { class: "md-plan", "aria-labelledby": "md-plan-h" }, h("h3", { id: "md-plan-h", text: "Verlaufsplan (Schulportal-Eintrag)" }),
+            plan.trim() ? portalPreview(plan) : h("p", { class: "muted", text: "Noch kein Schulportal-Eintrag." }),
+            h("div", { class: "row" }, h("button", { class: "btn small", type: "button", onclick: async () => {
+              const ok = await copyText(portalForCopy(portalTA ? portalTA.value : plan));
+              if (ok) markPortalCopied(portalTA ? portalTA.value : plan);
+              copyState.textContent = ok ? "Eintrag kopiert" + (hasStop(portalTA ? portalTA.value : plan) ? " (ohne Zwischenstopp)" : "") + " – im Schulportal einfügen." : "Bitte manuell kopieren.";
+            } }, "Eintrag kopieren"))),
+          h("section", { class: "md-hw" }, h("label", { for: "md-hw", class: "md-hw-l" }, "Hausaufgabe zur nächsten Sitzung"), ta, state,
+            h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: async () => { await push(); const r = await copyHomework(true); copyState.textContent = r.msg; } }, "Für das Schulportal kopieren")))),
+        copyState) });
   }
   function paintHwTexts() {
     const sl = selbstNow();
@@ -427,7 +449,7 @@ export async function sessionPage(id) {
     hwLabel.textContent = sl ? "Hausaufgabe (Selbstlern-Phase: für Schüler:innen von Anfang an sichtbar)" : "Hausaufgabe (für Schüler:innen sichtbar ab " + HOMEWORK_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung)";
     hwHint.textContent = (sl ? "In der Selbstlern-Phase sehen die Schüler:innen sie von Anfang an unter dem Ablaufplan und in ihrer Sitzungsliste. "
       : "Schüler:innen sehen sie ab " + HOMEWORK_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung direkt unter der Live-Präsentation und in ihrer Sitzungsliste. ") + "Schulportal-Zeichen (**fett**, ~~kursiv~~) sind erlaubt. " +
-      "Beim Kopieren für das Schulportal setzt Unterricks die fette Überschrift „Hausaufgabe zum …:“ (Datum der nächsten Sitzung" + (sl ? " mit Ihnen" : "") + ") davor, macht aus jeder Zeile einen Stichpunkt und ergänzt als letzten Stichpunkt „Unter " + PUBLIC_URL + " kannst du diese Sitzung mit dem Code " + formatCode(L().code) + " aufrufen … Das Passwort, das du am Anfang brauchst, um Unterricks zu öffnen, lautet …“ mit dem Schülerpasswort aus den Einstellungen – in Unterricks sehen die Schüler:innen diesen Hinweis nicht.";
+      "Beim Kopieren für das Schulportal setzt Unterricks die fette Überschrift „Hausaufgabe zum …:“ (Datum der nächsten Sitzung" + (sl ? " mit Ihnen" : "") + ") davor, macht aus jeder Zeile einen Stichpunkt und ergänzt darunter den Abschnitt „Unterricks:“ mit dem Sitzungslink und – als Ersatz – dem Sitzungscode " + formatCode(L().code) + " – in Unterricks sehen die Schüler:innen diesen Hinweis nicht.";
   }
   paintHwTexts();
   const hwCard = h("section", { class: "card homework" }, h("div", { class: "section-title" }, hwHead, hwState),
@@ -438,9 +460,11 @@ export async function sessionPage(id) {
   const terms = hasTermCards(L().klass) ? termsCard({ id, L }) : null;
   if (terms) onTimes.push(terms.paintWhen);
 
-  const presPromptCard = h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "Präsentation mit Claude erstellen" })),
+  // Nachtrag 53: aufklappbar – ohne Präsentation offen (geplante Sitzung: rot) und mit dem Hochladefeld darin, mit Präsentation zugeklappt unter „Präsentation für den Unterricht“
+  const presUploadSlot = h("div", { class: "pres-upload-slot" });
+  const presPromptCard = h("details", { class: "card fold prescreate", id: "prescreate" }, h("summary", { class: "fold-sum" }, h("h2", { text: "Präsentation mit Claude erstellen" })),
     h("p", { class: "small", text: "Erzeugt einen ausführlichen Prompt für Claude (claude.ai), der eine vollständige Präsentation für diese Stunde direkt als PDF anfordert – zum Hochladen hier in Unterricks, auf Grundlage des aktuellen Schulportal-Eintrags, der Materialien und Ihrer Planung. Die Präsentation wird zeitlos (ohne Datum, Klasse und Sitzungscode), damit sie in einer späteren Klasse desselben Jahrgangs wieder passt; Folie 1 ist eine Titelfolie. Den Sitzungscode und den QR-Code zu Unterricks zeigt Unterricks beim Start selbst vor Folie 1 – immer den der aktuellen Sitzung. Auf jede Folie schreibt Claude unsichtbar ihre Phase im Schulportal-Eintrag – daraus trägt Unterricks den Zwischenstopp ein, wenn Sie die letzte gezeigte Folie markieren. " + (analog ? "Folien, auf denen die Schüler:innen mit Material arbeiten, zeigen nur die Aufforderung und den Titel des Materials (in Jahrgang 5/6 auf Papier)." : "Folien, auf denen die Schüler:innen mit Material aus Unterricks arbeiten, setzt Claude als Platzhalterfolien („Unterricks-Codefolie“) mit der Aufforderung und dem Titel des Materials – dort zeigt Unterricks live dieselbe Codefolie mit dieser Überschrift (Material auf Papier: nur Aufforderung und Titel).") }),
-    presPromptBtn, presPromptOut);
+    presPromptBtn, presPromptOut, presUploadSlot);
 
   /* ======================= Materialien (materialbox.js) ======================= */
   /* Material erscheint mit seiner Materialfolie (Nachtrag 44, Teil 1): an Material mit eigener Materialfolie ein kleiner Hinweis – wartet noch (ab welcher Folie)
@@ -673,11 +697,12 @@ export async function sessionPage(id) {
       const running = liveState && liveState.active && liveState.fileId === p.id;
       await startPresenter({ lessonId: id, file: p, token: T.token, slides: st.slides, startSlide: running ? liveState.slide : 0, code: L().code, title: L().title,
         onEnd: () => { const lost = !document.activeElement || document.activeElement === document.body; refreshLive(); paintPres();
-          if (lost) { const b = focusAfter ? focusAfter() : presCard.querySelector("button.onair.big"); if (b) b.focus({ preventScroll: true }); } }, shownUntil: shownOf(p), onMark: (n, onStep) => setShown(n >= p.pages ? null : n, onStep) });
+          if (lost) { const b = focusAfter ? focusAfter() : presCard.querySelector("button.onair.big"); if (b) b.focus({ preventScroll: true }); } }, shownUntil: shownOf(p), onMark: async (n, onStep) => { const sy = await setShown(n >= p.pages ? null : n, onStep); markedDialog(n, p.pages, sy); return sy; } });
     } catch (e) { errToast(e); }
   }
   async function paintPres() { await paintPresCard(); icEmit("files"); }
-  async function paintPresCard() {
+  async function paintPresCard() { await paintPresCardInner(); layoutPres(); }
+  async function paintPresCardInner() {
     const p = st.files.find((f) => f.area === "presentation");
     presPainted = presSig(st.files);
     clear(presCard).append(h("div", { class: "section-title" }, h("h2", { text: "Präsentation für den Unterricht" })));
@@ -1334,12 +1359,18 @@ export async function sessionPage(id) {
   if (!analog && !fb.connected) { const run = notfallRun; fbAutoConnect(T.fbLink.state === "error" || T.fbLink.state === "saved").then(() => { if (run === notfallRun) afterConnect(); }); }
 
   /* ======================= Seitenleiste ======================= */
-  const codeCard = h("section", { class: "card" }, h("h2", { text: "Sitzungscode" }),
+  // Sitzungscode und – seit Nachtrag 50 – der Schüler-Link: er öffnet die Sitzung direkt (ab ihrem Beginn laut Kalender); der Code ist nur noch der Ersatz
+  const link = sessionLink(L().code);
+  const codeCard = h("section", { class: "card codecard" }, h("h2", { text: "Sitzungscode" }),
     h("div", { class: "code-box" }, h("div", { class: "code-big", text: formatCode(L().code) }), h("div", { class: "small muted", text: L().studentCount + " Gerät" + (L().studentCount === 1 ? "" : "e") + " freigeschaltet" })),
+    h("div", { class: "field sesslink" }, h("label", { for: "sesslink" }, "Sitzungslink für Schüler:innen"),
+      h("input", { id: "sesslink", value: link, readonly: true, onfocus: (e) => e.target.select() })),
     h("div", { class: "row", style: { marginTop: ".6rem" } },
-      h("button", { class: "btn small", type: "button", onclick: async () => toast((await copyText(formatCode(L().code))) ? "Code kopiert." : "Kopieren nicht möglich.", "ok") }, "Kopieren"),
+      h("button", { class: "btn small primary", type: "button", onclick: async () => toast((await copyText(link)) ? "Sitzungslink kopiert." : "Kopieren nicht möglich.", "ok") }, "Sitzungslink kopieren"),
+      h("button", { class: "btn small", type: "button", onclick: async () => toast((await copyText(formatCode(L().code))) ? "Code kopiert." : "Kopieren nicht möglich.", "ok") }, "Code kopieren"),
       h("button", { class: "btn small", type: "button", onclick: async () => (await lazy(import("./presenter.js"))).showCode(formatCode(L().code), L().title) }, "Für den Beamer zeigen")),
-    h("p", { class: "hint", text: "Der Code öffnet nur diese Sitzung – und nur für Schüler:innen, die " + (isCourseClass(L().klass)
+    h("p", { class: "hint", text: "Der Link öffnet diese Sitzung direkt – erst ab ihrem Beginn laut Kalender (vorher steht dort, dass sie noch nicht begonnen hat). Der Code ist der Ersatz: " +
+      "Auf " + PUBLIC_URL.replace(/^https:\/\//, "") + " eingegeben, öffnet er die Sitzung nur für Schüler:innen, die " + (isCourseClass(L().klass)
       ? (courseMembers(cfg && cfg[L().subject], L().klass).length ? "eine der Klassen " + courseMembers(cfg[L().subject], L().klass).map(classShort).join(", ") : "eine Klasse dieses Kurses (noch keine eingetragen)")
       : classShort(L().klass)) + " und " + subjectName(L().subject) + " gewählt haben." }));
 
@@ -1421,21 +1452,26 @@ export async function sessionPage(id) {
     } }, "Sitzung löschen"));
 
   /* ======================= Hauptweg: Stunde mit Claude planen (claude.ai, Connector) ======================= */
+  // Nachtrag 53: ist die Sitzung schon geplant, heißt es „Stunde mit Claude ändern“ (zugeklappt) – der Prompt enthält die bisherige Planung und lässt Claude zuerst fragen, was sich ändern soll
+  const plannedNow = () => isPlannedText(portalTA ? portalTA.value : L().portal || "");
+  const planTitle = () => (plannedNow() ? "Stunde mit Claude ändern" : "Stunde mit Claude planen");
   const planWithClaude = () => {
     flushPortal();
-    claudeHandoff({ title: "Stunde mit Claude planen",
+    const replan = plannedNow();
+    claudeHandoff({ title: planTitle(),
       intro: "Claude liest über den Connector diese Sitzung (" + (st.unit ? "Einheit und Stundenfrage, " : "") + "Materialien, Schulportal-Eintrag, bei Bedarf die Planungsgrundlagen), fragt nach Dauer und Wünschen und plant mit Ihnen im Dialog. " +
         "Gespeichert wird nur, was Sie freigeben: Schulportal-Eintrag, Hausaufgabe, Materialien" + (analog ? "" : ", Feibeitsblatt-Entwurf") + (st.unit ? " und – nach Ihrer Zustimmung – eine geänderte Stundenfrage in der Einheit." : ".") +
         " Dazu schreibt Claude jedes Mal die „" + TEACHER_SUMMARY_TITLE + "“ (ganz oben auf dieser Seite).",
       after: "Wenn Claude gespeichert hat, kommen Sie hierher zurück: Die Seite übernimmt Schulportal-Eintrag, Hausaufgabe, Materialien, Entwürfe und die Zusammenfassung beim Zurückkehren automatisch.",
       chatName: () => lessonChatName(ctx()),
-      prompt: () => claudeLessonPrompt({ ...ctx(), messages: st.messages, previousStop: d.previousStop }) });
+      prompt: () => claudeLessonPrompt({ ...ctx(), messages: st.messages, previousStop: d.previousStop, replan, teacherSummary: L().teacherSummary || "" }) });
   };
-  const planCard = h("section", { class: "card claudeplan" },
-    h("div", { class: "section-title" }, h("h2", { text: "Stunde mit Claude planen" }), h("span", { class: "badge ok", text: "Hauptweg" })),
-    h("p", { class: "small", text: "Claude (Ihr Pro-Abo in claude.ai) plant diese Stunde mit Ihnen im Dialog und speichert die Ergebnisse über den Connector direkt in dieser Sitzung." }),
-    h("button", { class: "btn primary big", type: "button", onclick: planWithClaude }, "Stunde mit Claude planen"),
-    h("p", { class: "hint" }, "Ist Ihr Claude-Kontingent gerade erschöpft, planen Sie unten im ", h("a", { href: "#backupchat", onclick: (e) => { e.preventDefault(); chatCard.scrollIntoView({ behavior: "smooth", block: "start" }); } }, "Backup mit kostenloser KI"), " weiter."),
+  const planH = h("h2"), planBtn = h("button", { class: "btn primary big", type: "button", onclick: planWithClaude }), planLead = h("p", { class: "small" });
+  const planCard = h("details", { class: "card claudeplan fold", id: "claudeplan" },
+    h("summary", { class: "fold-sum" }, h("div", { class: "section-title" }, planH, h("span", { class: "badge ok", text: "Hauptweg" }))),
+    planLead,
+    planBtn,
+    h("p", { class: "hint" }, "Ist Ihr Claude-Kontingent gerade erschöpft, planen Sie unten im ", h("a", { href: "#backupchat", onclick: (e) => { e.preventDefault(); chatFold.open = true; chatFold.scrollIntoView({ behavior: "smooth", block: "start" }); } }, "Backup mit kostenloser KI"), " weiter."),
     h("details", { class: "box small" }, h("summary", null, "Sitzungs-ID für Claude"),
       h("p", null, "Claude findet die Sitzung auch selbst (list_lessons). Falls Sie die ID in einem bestehenden Chat nennen möchten:"),
       h("div", { class: "row" }, h("code", { class: "mono", text: id }), h("button", { class: "btn small", type: "button", onclick: async () => toast((await copyText(id)) ? "ID kopiert." : "Kopieren nicht möglich.", "ok") }, "Kopieren"))));
@@ -1537,8 +1573,84 @@ export async function sessionPage(id) {
 
   // Gegenstände zum Mitbringen (Nachtrag 28): kompakte Karte unter den Sitzungsdaten
   const bring = bringCard({ id, L, absent: () => (st.sub && (st.sub.status === "selbstlern" || st.sub.status === "aktiv") ? st.sub.status : null) });
+
+  /* ======================= Nachtrag 53 (Wunsch der Lehrkraft vom 29.11.2026): übersichtlichere Sitzungsseite ======================= *
+   * Oben neben „Ich bin jetzt im Unterricht“ die To-Do-Liste (rot mit Stichpunkten bzw. grün „kann so gestartet werden“) und – nur wenn etwas mitzubringen ist – rot
+   * die Gegenstände. Darunter links die Zusammenfassung (breit) und direkt darunter das Fenster für die Präsentation, rechts schmal der Sitzungscode mit dem
+   * Sitzungslink. „Stunde mit Claude planen“ heißt bei einer geplanten Sitzung „Stunde mit Claude ändern“ und ist zugeklappt; Schulportal-Eintrag und Hausaufgabe
+   * stehen in einem aufklappbaren Fenster (offen, solange der aktuelle Eintrag noch nie kopiert wurde); weiter unten zugeklappt Unterrichtseinheit, Fachbegriffe
+   * und Backup; ganz unten „Sitzung als Datei“ und „Alle Unterlagen dieser Sitzung“. */
+  const fold = (title, body, { open = false, id: fid = null, hideHead = false } = {}) => {
+    body.classList.remove("card"); body.classList.add("fold-body");
+    if (hideHead) { const hh = body.querySelector(":scope > .section-title h2, :scope > h2"); if (hh) hh.classList.add("sr-only"); }
+    const dEl = h("details", { class: "card fold", ...(fid ? { id: fid } : {}) }, h("summary", { class: "fold-sum" }, h("h2", { text: title })), body);
+    dEl.open = open;
+    return dEl;
+  };
+  const unitFold = fold("Unterrichtseinheit", unitCard, { id: "unitfold" });
+  const termsFold = terms ? fold("Fachbegriffe dieser Sitzung", terms.el, { id: "termsfold", hideHead: true }) : null;
+  const chatFold = fold("Backup: Planung mit kostenloser KI", chatCard, { id: "backupfold", hideHead: true });
+  portalCard.classList.add("subcard"); hwCard.classList.add("subcard");
+  const portalHw = fold("Schulportal-Eintrag und Hausaufgabe", h("div", { class: "portalhw" }, portalCard, hwCard), { id: "portalhw", open: true });
+  // Schulportal-Eintrag schon (in diesem Stand) kopiert? Dann zugeklappt; ändert er sich danach, geht das Fenster wieder auf (nie von selbst zu)
+  let portalHwSeen = null;
+  const paintPortalHw = async () => {
+    const text = portalForCopy(portalTA ? portalTA.value : L().portal || "");
+    const copied = !!text.trim() && !!L().portalCopied && L().portalCopied === (await sha256Text(text));
+    if (portalHwSeen === null) portalHw.open = !copied;
+    else if (!copied && portalHwSeen) portalHw.open = true;
+    portalHwSeen = copied;
+  };
+  markPortalCopied = async (text) => {
+    try { const hash = await sha256Text(portalForCopy(text)); const r = await tapi("POST", "/api/teacher/lessons/" + id + "/portal-copied", { body: { hash } }); L().portalCopied = r.portalCopied; portalHwSeen = true; } catch {}
+  };
+  // Stunde mit Claude planen bzw. ändern (Titel, Knopf, Text); geplant → zugeklappt (nur beim Wechsel, nie gegen die Lehrkraft)
+  let planSeen = null;
+  const paintPlanCard = () => {
+    const pl = plannedNow();
+    planH.textContent = planTitle(); planBtn.textContent = planTitle();
+    planLead.textContent = pl ? "Diese Stunde ist schon geplant. Claude bekommt die bisherige Planung und fragt Sie zuerst, was genau umgeplant werden soll – gespeichert wird wieder nur, was Sie freigeben."
+      : "Claude (Ihr Pro-Abo in claude.ai) plant diese Stunde mit Ihnen im Dialog und speichert die Ergebnisse über den Connector direkt in dieser Sitzung.";
+    if (planSeen !== pl) planCard.open = !pl;
+    planSeen = pl;
+  };
+  // Präsentation: ohne Präsentation das (bei geplanter Sitzung rote) Fenster „Präsentation mit Claude erstellen“ mit dem Hochladefeld, sonst „Präsentation für den Unterricht“
+  // und darunter das Fenster zugeklappt
+  const presBlock = h("div", { class: "pres-block stack" });
+  let presSeen = null;
+  function layoutPres() {
+    const has = st.files.some((f) => f.area === "presentation"), pl = plannedNow();
+    presPromptCard.classList.toggle("urgent", !has && pl);
+    presCard.classList.toggle("embedded", !has);
+    if (!has) { if (presCard.parentNode !== presUploadSlot) presUploadSlot.append(presCard); if (presPromptCard.parentNode !== presBlock || presBlock.firstChild !== presPromptCard) presBlock.prepend(presPromptCard); }
+    else { if (presCard.parentNode !== presBlock || presBlock.firstChild !== presCard) presBlock.prepend(presCard); if (presPromptCard.parentNode !== presBlock) presBlock.append(presPromptCard); else presBlock.append(presPromptCard); }
+    if (presSeen !== has) presPromptCard.open = !has;
+    presSeen = has;
+  }
+  // To-Do-Liste: was vor dem Beginn der Stunde noch zu erledigen ist
+  const todoList = h("ul", { class: "todo-list" }), todoState = h("p", { class: "todo-ok" });
+  const todoBox = h("section", { class: "card todo", id: "todo", "aria-labelledby": "todo-h", "aria-live": "polite" }, h("h2", { id: "todo-h", text: TODO_TITLE }), todoList, todoState);
+  const paintTodo = () => {
+    const items = todoItems({ portal: portalTA ? portalTA.value : L().portal || "", files: st.files, drafts: st.drafts, sheets: st.sheets, code: L().code, sub: st.sub, analog });
+    todoBox.classList.toggle("todo-open", items.length > 0); todoBox.classList.toggle("todo-done", !items.length);
+    clear(todoList).append(...items.map((t) => h("li", { text: t })));
+    todoList.hidden = !items.length;
+    todoState.textContent = items.length ? "" : TODO_DONE; todoState.hidden = !!items.length;
+  };
+  // Gegenstände (rot), nur wenn etwas mitzubringen ist – die Karte zum Bearbeiten bleibt rechts
+  const bringTop = h("section", { class: "card bring-top", id: "bring-top", "aria-labelledby": "bring-top-h" });
+  const paintBringTop = () => {
+    const xs = Array.isArray(L().bring) ? L().bring : [];
+    bringTop.hidden = !xs.length;
+    clear(bringTop).append(h("h2", { id: "bring-top-h" }, icon("bag"), h("span", { text: "Mitbringen" })),
+      h("ul", { class: "bring-top-list" }, xs.map((x) => h("li", null, h("strong", { text: x.item || x.t || "" }), x.note || x.n ? h("span", { class: "small", text: " – " + (x.note || x.n) }) : null))));
+  };
+  try { new MutationObserver(() => paintBringTop()).observe(bring.el, { childList: true, subtree: true }); } catch {}
+  icOn.plan.add(() => { paintPlanCard(); paintTodo(); paintPortalHw(); layoutPres(); });
+  icOn.files.add(() => { paintTodo(); });
+  const topRow = h("div", { class: "session-top" }, todoBox, bringTop);
   const grid = h("div", { class: "session-grid" },
-    h("div", { class: "stack" }, sub.main, prevEl, planCard, unitCard, chatCard, portalCard, hwCard, terms ? terms.el : null, presPromptCard, filesCard, presCard, fbCard, printCard),
+    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, portalHw, filesCard, fbCard, printCard, unitFold, termsFold, chatFold),
     h("aside", { class: "side" }, codeCard, metaCard, bring.el, sub.side));
   /* ======================= „Ich bin jetzt im Unterricht“ (Nachtrag 35): ganz oben, vor der Zusammenfassung ======================= */
   // kompakte Ansicht (inclass.js, erst bei Bedarf geladen) mit den Wegen dieser Seite; nicht in einer Selbstlern-Phase oder laufenden Vertretung (die
@@ -1556,9 +1668,12 @@ export async function sessionPage(id) {
     startLive: (focusAfter) => startLive(focusAfter),
     // Stand des Servers vergleichen (…/stamp) und bei einer Änderung die Sitzung neu laden (refreshLesson)
     checkStamp: async () => { const s = await tapi("GET", "/api/teacher/lessons/" + id + "/stamp"); if (s.stamp !== lessonStamp) await refreshLesson(); } };
-  const inClass = inClassToggle({ id, full: () => [tsum.el, grid, ioCard, docsCard], allowed: () => !(st.sub && (st.sub.status === "selbstlern" || st.sub.status === "aktiv")),
+  const inClass = inClassToggle({ id, full: () => [topRow, grid, ioCard, docsCard], allowed: () => !(st.sub && (st.sub.status === "selbstlern" || st.sub.status === "aktiv")),
     mount: async () => (await lazy(import("./inclass.js"))).inClassView(icApi) });
-  main.append(...inClass.els, tsum.el, grid, ioCard, docsCard);
+  // oben: „Ich bin jetzt im Unterricht“ mit To-Do-Liste und Gegenständen daneben
+  const [icBar, icSlot] = inClass.els;
+  main.append(h("div", { class: "session-head" }, icBar, topRow), icSlot, grid, ioCard, docsCard);
+  paintPlanCard(); paintTodo(); paintBringTop(); layoutPres(); paintPortalHw();
   inClass.restore();
 
   // Hinweis zum Überarbeiten der Einheit nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24) – derselbe Kasten wie auf der Einheitsseite
@@ -1647,7 +1762,7 @@ export async function sessionPage(id) {
       }
     } catch {}
   }
-  const onVis = () => { if (document.visibilityState !== "visible") return; loadStudentPw(); refreshLesson(); };
+  const onVis = () => { if (document.visibilityState !== "visible") return; refreshLesson(); };
   document.addEventListener("visibilitychange", onVis);
   const beforeUnload = (e) => { if (portal.dirty) { flushPortal(); e.preventDefault(); e.returnValue = ""; } else if (notesDirtyNow()) { e.preventDefault(); e.returnValue = ""; } };
   window.addEventListener("beforeunload", beforeUnload);

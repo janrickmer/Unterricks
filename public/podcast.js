@@ -83,7 +83,9 @@ export function askDay(todayPlan, nextPlan, now = io.now()) {
 
 /* Das Feld unter dem Wochenkalender. load() → Promise mit der Antwort von GET /api/teacher/podcast. Nach dem Aufbau der Seite anlegen (meldet sich
    mit onLeave ab). */
-export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast")) {
+/* opts.onMode(mode) (Nachtrag 53, hometop.js): nach jedem Zustandswechsel – "players" = mindestens ein hochgeladener Podcast für heute oder später ist
+   abspielbar; "button", "prep" sonst */
+export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), opts = {}) {
   const root = h("section", { class: "podcast loading", "aria-label": "Podcast für den kommenden Unterricht", "aria-busy": "true" });
   let run = 0, stopped = false, today = berlinToday(io.now()), podcasts = [], mode = "loading", cleanups = [], listErr = "";
   // Zustandswechsel: was in dieser Form lief (Audio, Hochladen, Zuhörer an der Seite), endet; war der Fokus im Feld, geht er an focusEl des neuen Zustands
@@ -93,6 +95,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast")) {
     clear(root); root.className = cls; root.removeAttribute("aria-busy");
     const focusEl = build();
     if (had && focusEl && root.isConnected && (!document.activeElement || document.activeElement === document.body)) focusEl.focus();
+    if (typeof opts.onMode === "function") { try { opts.onMode(mode); } catch (e) { console.warn(e); } }
   }
   const paintIdle = () => (podcasts.length ? showPlayers() : showButton());
   // Statuszeile erst einblenden, dann füllen – sonst sagt ein Screenreader die Meldung nicht an

@@ -1,6 +1,6 @@
 // app.js – Einstieg: Router und Schüleransicht. Die Lehrkräfteansicht wird erst bei Bedarf geladen (teacher.js).
 import { h, $, clear, store, deviceId, api, apiUrl, wsUrl, ApiError, toast, errToast, busy, copyText, fmtBytes, fmtDate, fmtClock, fileIcon, downloadUrl, downloadBlob, topbar, icon, setFach, pageHead, modal, openLayer, settleIn, bandShown, logoMark, loginFoils, firstLay } from "./ui.js";
-import { SUBJECTS, CLASS_GROUPS, STUDENT_LOGIN_MIN, subjectName, formatCode, normalizeCode, fmtDay, classShort, isAnalogClass, webUrlLabel, fmtClockBerlin, fmtDayBerlin } from "./shared.js";
+import { SUBJECTS, CLASS_GROUPS, subjectName, formatCode, normalizeCode, fmtDay, classShort, isAnalogClass, webUrlLabel, fmtClockBerlin, fmtDayBerlin } from "./shared.js";
 import { paintPortalPreview } from "./portalview.js";
 import { codeSlideDom } from "./codeslide.js";
 import { timerBand } from "./timerband.js";
@@ -14,6 +14,8 @@ import { fbAgainItem } from "./fbagain.js";
 import { revealWatch, latestOnly } from "./reveal.js";
 // Nachtrag 44 (Teil 2): Hinweis „nicht die aktuellste Sitzung“ und Text zur Code-Eingabe
 import { newerNote, wantCodeFocus, takeCodeFocus, dropCodeFocus } from "./newernote.js";
+// Nachtrag 50: bisherige Sitzungen derselben Einheit (aufklappbar, ganz unten)
+import { unitSessionsBox } from "./unitsessions.js";
 import { CODE_WHERE_TEXT, NEWER_RECHECK_MS } from "./shared.js";
 
 // Nie in fremden Seiten eingebettet anzeigen: Auf GitHub Pages fehlen die Schutz-Header (frame-ancestors gilt nicht als <meta>)
@@ -28,113 +30,150 @@ export const go = (hash) => { if (location.hash === hash) route(); else location
 
 const S = { get token() { return store.get("u.stoken"); }, set token(v) { if (v) store.set("u.stoken", v); else store.del("u.stoken"); } };
 
-/* ---------- Anmeldung der Schüler:innen: höchstens STUDENT_LOGIN_MIN (90) Minuten (Wunsch der Lehrkraft vom 10.11.2026) ----------
- * Danach fragt die Seite wieder nach dem Passwort. Das Gerät bleibt dasselbe (der Token bleibt gespeichert): freigeschaltete Sitzungen,
- * Fach und Klasse und alles im Browser Gespeicherte bleiben; nach der Anmeldung geht es auf der vorigen Seite weiter. Der Server prüft
- * die Frist bei jeder Anfrage (401 session_expired); hier zählt zusätzlich ein Zeitgeber mit – auch nach dem Ruhezustand des iPads. */
-const AUTH_KEY = "u.sauth", BACK_KEY = "u.sback";
-let authTimer = null, expiredNote = "";
+/* ---------- Gerät der Schüler:innen (Nachtrag 50, Wunsch der Lehrkraft vom 29.11.2026: kein Passwort mehr) ----------
+ * Wer die Seite öffnet, bekommt still ein Gerät (Token im Browser). Zugriff auf eine Sitzung gibt erst ihr Sitzungscode bzw. ihr Schüler-Link – und erst ab
+ * ihrem Beginn laut Kalender. Eine Abmeldung nach 90 Minuten gibt es nicht mehr. */
 const beforeExpire = new Set();
-/* Seiten mit ungespeichertem Stand (Escape-Room) sichern ihn, bevor abgemeldet wird */
+/* Seiten mit ungespeichertem Stand (Escape-Room) sichern ihn vor einem Neuladen (der Name stammt aus der Zeit mit Abmeldung) */
 export function onStudentExpire(fn) { beforeExpire.add(fn); onLeave(() => beforeExpire.delete(fn)); }
-// „Jetzt neu laden“ nach einem Update (update.js): dieselben Sicherungen wie vor der Abmeldung – im Escape-Room geht es nach dem Neuladen dort weiter
+// „Jetzt neu laden“ nach einem Update (update.js): im Escape-Room geht es nach dem Neuladen dort weiter
 beforeReload(() => { for (const fn of [...beforeExpire]) { try { fn(); } catch {} } });
-const onStudentPage = () => /^#\/schueler(\/|$)/.test(location.hash);
-function armAuth(leftMs) {
-  if (Number.isFinite(leftMs)) store.set(AUTH_KEY, String(Date.now() + Math.max(0, leftMs)));
-  clearTimeout(authTimer);
-  const until = Number(store.get(AUTH_KEY)) || 0;
-  if (until && S.token) authTimer = setTimeout(checkAuth, Math.min(Math.max(0, until - Date.now()) + 300, 2 ** 31 - 1));
-}
-function checkAuth() {
-  const until = Number(store.get(AUTH_KEY)) || 0;
-  if (!S.token || !until) return;
-  if (Date.now() >= until) { if (onStudentPage()) expireStudent(); }
-  else armAuth();
-}
-function expireStudent(note) {
-  for (const fn of [...beforeExpire]) { try { fn(); } catch {} }
-  if (onStudentPage()) store.set(BACK_KEY, location.hash);
-  // abgelaufen vermerken (statt löschen): andere offene Tabs melden sich so beim nächsten Prüfen ebenfalls ab
-  store.set(AUTH_KEY, "1"); clearTimeout(authTimer);
-  expiredNote = note || "Du wurdest nach " + STUDENT_LOGIN_MIN + " Minuten abgemeldet. Gib das Passwort erneut ein – danach geht es dort weiter, wo du warst.";
-  if (location.hash !== "#/" && location.hash !== "") go("#/");
-}
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAuth(); });
-window.addEventListener("pageshow", checkAuth);
-// anderer Tab: abgemeldet bzw. neu angemeldet → hier sofort prüfen bzw. den Zeitgeber neu stellen
-window.addEventListener("storage", (e) => { if (e.key === AUTH_KEY) { armAuth(); checkAuth(); } });
-/* Restzeit der Anmeldung aus einer Antwort des Servers übernehmen (z. B. vom Escape-Room, der api() direkt nutzt) */
-export const studentAuthLeft = (ms) => { if (Number.isFinite(ms)) armAuth(ms); };
-/* abgelehnte Anmeldung: abgelaufen → nur das Passwort erneut (Token bleibt); unbekanntes Gerät → neu anmelden. true = erledigt */
+/* für ältere Teile (Escape-Room): es gibt keine Frist mehr */
+export const studentAuthLeft = () => {};
+/* Gerät unbekannt (401, z. B. nach dem Zurücksetzen von Unterricks): Token vergessen, zur Startseite. true = erledigt */
 export function studentAuthFailed(e) {
-  if (e && e.code === "session_expired") { expireStudent(e.message); return true; }
   if (!e || e.status !== 401) return false;
-  S.token = null; store.del(AUTH_KEY); go("#/");
+  S.token = null; go("#/");
   return true;
 }
+// Gerät sicherstellen: ohne Token (erster Besuch) legt die Seite eines an – ohne Passwort
+async function ensureDevice() {
+  if (S.token) return S.token;
+  const r = await api("POST", "/api/student/login", { body: { deviceId: deviceId() } });
+  S.token = r.token;
+  return r.token;
+}
+// Anfrage als Schüler:in; ist das Gerät dem Server unbekannt, legt die Seite ein neues an und fragt einmal neu
 const sapi = async (method, path, o = {}) => {
-  try { const r = await api(method, path, { ...o, token: S.token }); if (r && Number.isFinite(r.authLeftMs)) armAuth(r.authLeftMs); return r; }
-  catch (e) { if (e && e.code === "session_expired") expireStudent(e.message); throw e; }
+  await ensureDevice();
+  try { return await api(method, path, { ...o, token: S.token }); }
+  catch (e) {
+    if (!e || e.status !== 401) throw e;
+    S.token = null; await ensureDevice();
+    return api(method, path, { ...o, token: S.token });
+  }
 };
 const footer = (beamer = false) => h("footer", { class: "footer" }, h("a", { href: "#/lehrkraft" }, "Lehrkräfte"),
-  // nur auf der Startseite (Passwort): ein Gerät am Beamer (z. B. Schul-iPad an Apple TV) für die Präsentation (Nachtrag 15)
+  // nur auf der Startseite: ein Gerät am Beamer (z. B. Schul-iPad an Apple TV) für die Präsentation (Nachtrag 15)
   beamer ? [h("span", { class: "footsep", "aria-hidden": "true", text: "·" }), h("a", { href: "#/beamer", class: "footbeamer" }, "Dieses Gerät als Beamer verwenden")] : null);
 
-/* ---------- Startseite: nur die Passwortabfrage ---------- */
-const backHash = () => { const b = store.get(BACK_KEY) || ""; store.del(BACK_KEY); return onStudentHash(b) ? b : "#/schueler"; };
-const onStudentHash = (x) => /^#\/schueler(\/[a-z]+\/[a-f0-9]{16})?$/.test(String(x || ""));
-async function studentStart() {
-  // gerade nach 90 Minuten abgemeldet (Zeitgeber): immer das Passwort – nicht über /me überspringen (die Uhren von Gerät und Server weichen ab)
-  if (S.token && !expiredNote) {
-    // noch angemeldet? (ohne sapi: eine abgelaufene Anmeldung führte sonst wieder hierher)
-    try { const r = await api("GET", "/api/student/me", { token: S.token }); armAuth(r.authLeftMs); return go(backHash()); }
-    catch (e) {
-      if (e.code === "session_expired") { if (!expiredNote) expiredNote = e.message; }   // Token bleibt: nach dem Passwort weiter wie bisher
-      else if (e.status === 401) S.token = null;
-      else if (e.status === 0) { /* offline: trotzdem Passwortseite */ }
-    }
-  }
-  const note = expiredNote;   // bleibt bis zur erfolgreichen Anmeldung (die Startseite kann zweimal gezeichnet werden)
-  const pw = h("input", { type: "password", id: "spw", autocomplete: "current-password", autocapitalize: "off", spellcheck: "false", required: true });
+/* ---------- Noch nicht gestartet (Nachtrag 50) ----------
+ * Kasten mit dem Text des Servers und – wenn eingetragen – dem Beginn laut Kalender. Zum Beginn fragt die Seite selbst noch einmal (retry), ebenso nach
+ * dem Aufwachen des Geräts; „Erneut prüfen“ geht jederzeit. */
+export const NOT_STARTED_HEAD = "Diese Unterrichtssitzung hat noch nicht begonnen";
+function pendingBox({ message, startsAt }, recheck) {
+  const when = Number.isFinite(startsAt) ? h("p", { class: "pend-when" }, "Sie beginnt laut Kalender am ", h("strong", { text: fmtDayBerlin(startsAt) + " um " + fmtClockBerlin(startsAt) + " Uhr" }),
+    ". Dann öffnet sich die Sitzung hier von selbst.") : h("p", { class: "pend-when", text: "Für diese Sitzung ist noch kein Termin eingetragen – sie öffnet sich, sobald deine Lehrkraft ihn einträgt und die Sitzung beginnt." });
+  const again = h("button", { class: "btn", type: "button", onclick: () => recheck() }, "Erneut prüfen");
+  const box = h("section", { class: "card pending-box", role: "status", "aria-labelledby": "pend-h" },
+    h("h2", { id: "pend-h", text: NOT_STARTED_HEAD }), h("p", { text: message || "Die Unterrichtssitzung, zu der dieser Link gehört, wurde noch nicht gestartet. Du kannst die Sitzungsdaten deshalb noch nicht einsehen." }),
+    when, h("div", { class: "row" }, again));
+  // zum Beginn (spätestens alle 5 Minuten, frühestens nach 5 Sekunden) und beim Aufwachen erneut prüfen
+  let t = null;
+  const arm = () => { clearTimeout(t); const due = Number.isFinite(startsAt) ? Math.max(5000, startsAt - Date.now() + 1500) : 300000; t = setTimeout(() => { if (box.isConnected) recheck(); }, Math.min(due, 300000)); };
+  const onVis = () => { if (!box.isConnected) { document.removeEventListener("visibilitychange", onVis); return; } if (document.visibilityState === "visible" && Number.isFinite(startsAt) && Date.now() >= startsAt) recheck(); };
+  document.addEventListener("visibilitychange", onVis);
+  onLeave(() => { clearTimeout(t); document.removeEventListener("visibilitychange", onVis); });
+  arm();
+  return box;
+}
+
+/* ---------- Sitzungscode eingeben (Startseite und „Meine Sitzungen“) ----------
+ * Erst der Code; kennt das Gerät Fach und Klasse noch nicht (bzw. passen sie nicht), danach die Auswahl – gespeichert für die nächsten Codes. Ist die Sitzung
+ * noch nicht gestartet, steht hier der Kasten „noch nicht begonnen“. → Element */
+function codeEntry({ focus = false } = {}) {
+  const wrap = h("div", { class: "stack code-entry" });
+  const code = h("input", { id: "code", inputmode: "text", autocapitalize: "characters", autocomplete: "off", spellcheck: "false", placeholder: "z. B. K7Q-M4X", maxlength: "9", class: "codein", "aria-describedby": "code-h" });
   const msg = h("p", { class: "err", role: "alert" });
-  const btn = h("button", { class: "btn primary big", type: "submit" }, "Weiter", icon("arrow"));
+  const btn = h("button", { class: "btn primary big", type: "submit" }, "Sitzung öffnen", icon("arrow"));
+  const extra = h("div");   // Auswahl von Fach und Klasse bzw. „noch nicht begonnen“
   let lockTimer = null;
+  onLeave(() => clearInterval(lockTimer));
   const lock = (sec) => {
     clearInterval(lockTimer); btn.disabled = true;
     const end = Date.now() + sec * 1000;
-    const tick = () => { const s = Math.ceil((end - Date.now()) / 1000); if (s <= 0) { clearInterval(lockTimer); btn.disabled = false; msg.textContent = ""; return; } msg.textContent = "Zu viele falsche Versuche. Bitte warte noch " + s + " Sekunden."; };
+    const tick = () => { const left = Math.ceil((end - Date.now()) / 1000); if (left <= 0) { clearInterval(lockTimer); btn.disabled = false; msg.textContent = ""; return; } msg.textContent = "Zu viele falsche Codes. Bitte warte noch " + left + " Sekunden."; };
     tick(); lockTimer = setInterval(tick, 500);
   };
-  onLeave(() => clearInterval(lockTimer));
-  const form = h("form", { class: "card login stack", onsubmit: async (e) => {
-    e.preventDefault(); msg.textContent = "";
+  const showChooser = (c, note) => {
+    clear(extra).append(h("div", { class: "card choose-card" }, h("h2", { id: "choose-h", text: "Wähle dein Fach und deine Klasse" }),
+      h("p", { class: "small", text: note || "Das fragt die Seite nur beim ersten Mal – danach merkt sich dieses Gerät deine Auswahl." }),
+      chooser({}, () => { clear(extra); join(c); })));
+    const f = extra.querySelector("#choose-h"); if (f) { f.tabIndex = -1; f.focus({ preventScroll: false }); }
+  };
+  async function join(c) {
+    msg.textContent = "";
     await busy(btn, async () => {
       try {
-        const r = await api("POST", "/api/student/login", { body: { password: pw.value, deviceId: deviceId(), token: S.token || undefined } });
-        S.token = r.token; expiredNote = ""; armAuth(r.authLeftMs); go(backHash());
+        const r = await sapi("POST", "/api/student/join", { body: { code: c } });
+        if (r.state === "open" && r.lesson) { go("#/schueler/s/" + r.lesson.id); return; }
+        clear(extra).append(pendingBox(r, () => join(c)));
       } catch (err) {
-        if (err.status === 429 && err.data.retryAfter) lock(err.data.retryAfter);
+        if (err.code === "need_profile") showChooser(c);
+        else if (err.code === "wrong_class") { msg.textContent = err.message; showChooser(c, "Passt deine Auswahl nicht? Wähle hier Fach und Klasse neu – danach öffnet sich die Sitzung."); }
+        else if (err.status === 429 && err.data && err.data.retryAfter) lock(err.data.retryAfter);
         else msg.textContent = err.message;
-        pw.select();
       }
     }, "Prüfe …");
-  } },
-  h("h2", { text: "Anmelden" }),
-  note ? h("p", { class: "notice", role: "status", id: "spw-note", text: note }) : null,
-  h("div", { class: "field" }, h("label", { for: "spw" }, "Passwort"), pw, h("p", { class: "hint", id: "spw-h", text: "Das Passwort bekommst du von deiner Lehrkraft." })), msg, btn);
-  pw.setAttribute("aria-describedby", (note ? "spw-note " : "") + "spw-h");
-  // Startseite (Nachtrag 40): Schriftzug, ein Satz und die drei Schritte neben der Anmeldekarte; beim ersten Bild nach dem Laden legen sich die Folien auf,
+  }
+  const form = h("form", { class: "card code-card", onsubmit: (e) => {
+    e.preventDefault(); msg.textContent = ""; clear(extra);
+    const c = normalizeCode(code.value);
+    if (c.length !== 6) { msg.textContent = "Ein Sitzungscode hat 6 Zeichen."; code.focus(); return; }
+    join(c);
+  } }, h("h2", { text: "Sitzung öffnen" }), h("div", { class: "field" }, h("label", { for: "code" }, "Sitzungscode deiner Lehrkraft"), code,
+    // immer (Nachtrag 44, Teil 2): wo es den Code gibt – gezeigt zu Beginn der Stunde, im Schulportal im Feld „Hausaufgabe“
+    h("p", { class: "hint", id: "code-h", text: CODE_WHERE_TEXT })), msg, btn,
+    h("p", { class: "hint", text: "Einmal geöffnete Sitzungen merkt sich dieses Gerät – du findest sie unter „Meine Sitzungen“." }));
+  wrap.append(form, extra);
+  if (focus) setTimeout(() => code.focus(), 50);
+  return wrap;
+}
+
+/* ---------- Startseite: direkt der Sitzungscode (Nachtrag 50) ---------- */
+async function studentStart() {
+  const entry = codeEntry({ focus: true });
+  const mine = S.token ? h("p", { class: "start-mine" }, h("a", { class: "btn ghost", href: "#/schueler" }, "Meine bisherigen Sitzungen")) : null;
+  // Startseite (Nachtrag 40): Schriftzug, ein Satz und die Schritte neben der Karte; beim ersten Bild nach dem Laden legen sich die Folien auf,
   // der Folienstift schreibt das Logo, das Abdeckblatt gibt den Schriftzug frei, der Marker unterstreicht, zuletzt legt sich die Karte hin
   const hero = h("div", { class: "start-hero" },
     h("div", { class: "start-text" },
       h("h1", { class: "wordmark" }, logoMark(), h("span", { class: "reveal", text: "Unterricks" })),
       h("p", { class: "start-lead" }, "Präsentation, Material und Hausaufgabe deiner Stunde – ", h("span", { class: "hl", text: "an einem Ort" }), "."),
-      h("ol", { class: "start-steps", "aria-label": "So geht es weiter" }, ["Passwort", "Fach und Klasse", "Sitzungscode"].map((t, i) =>
-        h("li", { style: "--i:" + i }, h("span", { class: "n", "aria-hidden": "true", text: String(i + 1) }), t)))),
-    form);
+      h("ol", { class: "start-steps", "aria-label": "So geht es weiter" }, ["Sitzungscode eingeben", "Fach und Klasse wählen (nur beim ersten Mal)"].map((t, i) =>
+        h("li", { style: "--i:" + i }, h("span", { class: "n", "aria-hidden": "true", text: String(i + 1) }), t))),
+      mine),
+    h("div", { class: "login stack" }, entry));
   render(h("div", { class: "login-wrap start" + (firstLay() ? " play" : "") }, ...loginFoils("a", "b", "c"), hero), footer(true));
-  setTimeout(() => pw.focus(), 50);
+}
+
+/* ---------- Schüler-Link (Nachtrag 50): #/schueler/code/<CODE> öffnet die Sitzung direkt – ab ihrem Beginn laut Kalender ---------- */
+async function studentLink(rawCode) {
+  const main = h("main", { class: "narrow" }, h("div", { class: "skeleton", text: "Öffne die Sitzung …" }));
+  render(studentBar(), main, footer());
+  const c = normalizeCode(rawCode);
+  const open = async () => {
+    try {
+      const r = await sapi("POST", "/api/student/open", { body: { code: c } });
+      if (r.state === "open" && r.lesson) { location.replace("#/schueler/s/" + r.lesson.id); return; }
+      clear(main).append(pageHead({ title: "Unterrichtssitzung" }), pendingBox(r, open));
+    } catch (e) {
+      clear(main).append(h("div", { class: "card" }, h("p", { class: "err", role: "alert", text: e.message }),
+        h("p", { class: "small", text: e.code === "unknown_code" ? "Prüfe den Link – oder gib den Sitzungscode auf der Startseite ein." : "Versuche es gleich noch einmal." }),
+        h("div", { class: "row" }, h("a", { class: "btn", href: "#/" }, "Zur Startseite"), e.code === "unknown_code" ? null : h("button", { class: "btn", type: "button", onclick: () => open() }, "Erneut versuchen"))));
+    }
+  };
+  open();
 }
 
 /* ---------- Schüler: Klasse/Fach, Sitzungscode, freigeschaltete Sitzungen ---------- */
@@ -165,53 +204,37 @@ function chooser(profile, onSave) {
     try { const r = await sapi("PUT", "/api/student/profile", { body: { klass, subject } }); onSave(r.profile); } catch (e) { errToast(e); }
   }));
   return h("div", { class: "stack" },
-    h("section", { class: "choose" }, h("h2", { text: "1. Dein Fach" }), subjWrap),
-    h("div", { class: "card" }, h("h2", { text: "2. Deine Klasse bzw. dein Kurs" }), classWrap),
+    h("section", { class: "choose" }, h("h3", { text: "1. Dein Fach" }), subjWrap),
+    h("div", null, h("h3", { text: "2. Deine Klasse bzw. dein Kurs" }), classWrap),
     h("div", { class: "row end" }, save));
 }
 
 async function studentHome() {
-  if (!S.token) return go("#/");
   let me;
   try { me = await sapi("GET", "/api/student/me"); }
-  catch (e) { if (studentAuthFailed(e)) return; render(studentBar(), h("main", { class: "narrow" }, h("p", { class: "err", text: e.message }))); return; }
+  catch (e) { render(studentBar(), h("main", { class: "narrow" }, h("p", { class: "err", text: e.message }))); return; }
   const main = h("main", { class: "narrow", "data-settle": "" });
   render(studentBar(), main, footer());
   const show = (profile, forceChoose) => {
     clear(main);
-    if (forceChoose || !profile.klass || !profile.subject) {
-      main.append(pageHead({ title: "Wähle dein Fach und deine Klasse", sub: "Danach siehst du nur die Sitzungen deines Kurses." }), chooser(profile, (p) => { me.profile = p; show(p); }));
+    if (forceChoose) {
+      main.append(pageHead({ title: "Wähle dein Fach und deine Klasse", sub: "Damit prüft die Seite, ob ein Sitzungscode zu deinem Kurs gehört." }), chooser(profile, (p) => { me.profile = p; show(p); }));
       return;
     }
     // „Aktuellste Sitzung laden“ (Nachtrag 44, Teil 2): die Eingabe des Sitzungscodes bekommt danach den Fokus – auch mit schon freigeschalteten Sitzungen
     // (der Wunsch übersteht ein Neuladen beim Seitenwechsel und gilt bis zum nächsten Zeichnen des Formulars, siehe newernote.js)
     const focusCode = takeCodeFocus();
-    const code = h("input", { id: "code", inputmode: "text", autocapitalize: "characters", autocomplete: "off", spellcheck: "false", placeholder: "z. B. K7Q-M4X", maxlength: "9", class: "codein", "aria-describedby": "code-h" });
-    const msg = h("p", { class: "err", role: "alert" });
-    const btn = h("button", { class: "btn primary", type: "submit" }, "Sitzung öffnen");
-    const form = h("form", { class: "card", onsubmit: async (e) => {
-      e.preventDefault(); msg.textContent = "";
-      const c = normalizeCode(code.value);
-      if (c.length !== 6) { msg.textContent = "Ein Sitzungscode hat 6 Zeichen."; return; }
-      await busy(btn, async () => {
-        try { const r = await sapi("POST", "/api/student/join", { body: { code: c } }); go("#/schueler/s/" + r.lesson.id); }
-        catch (err) { msg.textContent = err.message; }
-      }, "Prüfe …");
-    } }, h("h2", { text: "Neue Sitzung freischalten" }), h("div", { class: "field" }, h("label", { for: "code" }, "Sitzungscode deiner Lehrkraft"), code,
-      // immer (Nachtrag 44, Teil 2): wo es den Code gibt – gezeigt zu Beginn der Stunde, im Schulportal im Feld „Hausaufgabe“
-      h("p", { class: "hint", id: "code-h", text: CODE_WHERE_TEXT })), msg, btn,
-      h("p", { class: "hint", text: "Einmal eingegebene Codes merkt sich dieses Gerät – beim nächsten Mal findest du die Sitzung unten in der Liste." }));
     const list = h("div", { class: "list" });
     const lessons = me.lessons || [];
-    if (!lessons.length) list.append(h("p", { class: "muted", text: "Noch keine Sitzung freigeschaltet." }));
+    if (!lessons.length) list.append(h("p", { class: "muted", text: "Noch keine Sitzung geöffnet." }));
     for (const l of lessons) list.append(h("a", { class: "item", href: "#/schueler/s/" + l.id },
       h("div", { class: "main" }, h("div", { class: "name", text: l.title }), h("div", { class: "meta", text: l.subjectName + " · " + classShort(l.klass) + (l.date ? " · " + fmtDay(l.date) : "") })),
       l.hasHomework ? h("span", { class: "badge hw", text: "Hausaufgabe" }) : null, h("span", { class: "btn small" }, "Öffnen")));
+    const has = profile.subject && profile.klass;
     main.append(
-      pageHead({ fach: profile.subject, title: "Hallo!", chips: [{ text: subjectName(profile.subject), strong: true }, classShort(profile.klass)],
-        aside: h("button", { class: "btn small", type: "button", onclick: () => show(profile, true) }, "Klasse/Fach ändern") }),
-      form, h("div", { class: "card" }, h("h2", { text: "Deine Sitzungen" }), list));
-    if (!lessons.length || focusCode) setTimeout(() => code.focus(), 50);
+      pageHead({ fach: has ? profile.subject : null, title: "Hallo!", chips: has ? [{ text: subjectName(profile.subject), strong: true }, classShort(profile.klass)] : [],
+        aside: h("button", { class: "btn small", type: "button", onclick: () => show(profile, true) }, has ? "Klasse/Fach ändern" : "Klasse/Fach wählen") }),
+      codeEntry({ focus: !lessons.length || focusCode }), h("div", { class: "card" }, h("h2", { text: "Deine Sitzungen" }), list));
   };
   show(me.profile || {});
 }
@@ -219,13 +242,14 @@ async function studentHome() {
 /* ---------- Sitzungsraum der Schüler:innen ---------- */
 async function studentRoom(lessonId) {
   dropCodeFocus();   // zurück in eine Sitzung, bevor das Formular für den Code gezeichnet war: der Wunsch „Fokus dorthin“ gilt nicht mehr (Nachtrag 44)
-  if (!S.token) return go("#/");
   const main = h("main", { class: "narrow" }, h("div", { class: "skeleton", text: "Lade die Sitzung …" }));
   render(studentBar(), main, footer());
   let d;
   try { d = await sapi("GET", "/api/student/lessons/" + lessonId); }
   catch (e) {
     if (studentAuthFailed(e)) return;
+    // Nachtrag 50: noch nicht begonnen (laut Kalender) – Kasten mit dem Beginn, die Seite öffnet sich dann von selbst
+    if (e.code === "not_started") { clear(main).append(pageHead({ crumbs: [["#/schueler", "Meine Sitzungen"], "Unterrichtssitzung"], title: "Unterrichtssitzung" }), pendingBox({ message: e.message, startsAt: e.data.startsAt }, () => route())); return; }
     clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), h("a", { class: "btn", href: "#/schueler" }, "Zur Übersicht")));
     return;
   }
@@ -298,6 +322,9 @@ async function studentRoom(lessonId) {
   let pollBadgeSync = () => {};   // Hinweis im Live-Fenster (startLive)
   const pollVote = studentPoll({ vote: (k, choice) => sapi("POST", "/api/student/lessons/" + lessonId + "/poll", { body: { k, choice } }), onVoted: () => pollBadgeSync() });
   const pollRes = pollResults();
+  // Nachtrag 50: „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ – ganz unten, aufklappbar
+  const unitBox = unitSessionsBox();
+  unitBox.update(d.unit);
   pollRes.update(d.polls);
   // KI-Begriffshilfe unter der Live-Präsentation: nur während der Stunde, nur nach Einwilligung; Fragen und Antworten nur im Arbeitsspeicher.
   // Selbstlern-Phase: ganz unten, ab dem Beginn der Sitzung bis zur nächsten Stunde mit der Lehrkraft; dieselbe Einwilligung gilt für den Erklär-Chatbot
@@ -543,6 +570,7 @@ async function studentRoom(lessonId) {
       if (kind(r) !== kind(d)) { if (location.hash === "#/schueler/s/" + lessonId) route(); return; }
       loadedAt = Date.now(); newerBox.set(r.newer); soon = r.newerSoon === true;   // Nachtrag 44 (Teil 2)
       termsView.update(r.terms);   // Fachbegriffe (Nachtrag 44): erscheinen 2 Minuten vor dem Ende – dieselben bleiben stehen
+      unitBox.update(r.unit);   // Nachtrag 50: eine weitere Sitzung der Einheit hat begonnen
       pollRes.update(r.polls); pw.seen(Math.max(pollWant, (r.now || 0) - POLL_SKEW_MS));   // Abstimmungsergebnis (Nachtrag 46): der beim Absenden gewünschte Stand ist jetzt da
       pres = r.presentation; renderPres(); paintHomework(r.homework); aiHelp = r.aiHelp; paintKi(); if (slv) slv.update(r); pending.splice(0, pending.length, ...(r.changesAt || [])); plan();
       // Material (Nachtrag 44): neu Freigegebenes erscheint ohne Neuladen der Seite (unveränderte Zeilen bleiben stehen – samt Fokus und aufgeklapptem Text)
@@ -647,6 +675,8 @@ async function studentRoom(lessonId) {
   main.append(pollRes.el);
   // Selbstlern-Phase: die KI-Begriffshilfe ganz unten (Wortlaut der Lehrkraft)
   if (selbst) main.append(kiBox);
+  // Nachtrag 50: ganz unten die bisherigen Sitzungen der Einheit (aufklappbar)
+  main.append(unitBox.el);
 }
 /* Zeile einer Datei im Material (auch für die Stationen der Selbstlern-Phase): Link öffnen, Text lesen bzw. als PDF, Datei herunterladen */
 function materialRow(f, d) {
@@ -695,6 +725,8 @@ const ROUTES = [
   [/^#?\/?$/, () => studentStart()],
   [/^#\/schueler$/, () => studentHome()],
   [/^#\/schueler\/s\/([a-f0-9]{16})$/, (m) => studentRoom(m[1])],
+  // Schüler-Link (Nachtrag 50): Sitzungscode im Hash – Groß-/Kleinschreibung und Bindestrich egal
+  [/^#\/schueler\/code\/([A-Za-z0-9-]{6,9})$/, (m) => studentLink(m[1])],
   [/^#\/schueler\/escape\/([a-f0-9]{16})$/, (m) => lazy(import("./escape.js")).then((x) => x.escapePage(m[1])).catch(failed("Der Escape-Room"))],
   // Elternansicht (Grundschule): geheimer Link der Lehrkraft, ohne Anmeldung; lädt keine Module der Lehrkraft
   [/^#\/eltern\/([A-Za-z0-9_-]{32})(?:\/(s|pdf)\/([a-f0-9]{16})(?:\/([a-f0-9]{16}))?)?$/, (m) => lazy(import("./parents.js")).then((p) => p.parentsPage(m[1], m[2] || null, m[3] || null, m[4] || null)).catch(failed("Die Elternansicht"))],
@@ -724,7 +756,7 @@ function dispatch() {
 }
 window.addEventListener("hashchange", route);
 installUpdateChecks();
-checkAuth();   // gespeicherte Frist der Anmeldung (auch nach dem Neuladen)
+try { store.del("u.sauth"); store.del("u.sback"); } catch {}   // Reste der früheren Abmeldung nach 90 Minuten (Nachtrag 50)
 // beim Abmelden gesicherte Escape-Room-Stände (mit Namen) nicht länger als einen Tag auf dem Gerät lassen
 try { for (const k of Object.keys(localStorage)) if (k.startsWith("u.esc.")) { let at = 0; try { at = Number(JSON.parse(localStorage.getItem(k)).at); } catch {} if (!(Date.now() - at < 24 * 3600e3)) localStorage.removeItem(k); } } catch {}
 // abgehakte Stationen einer Selbstlern-Phase (nur Kennungen der Stationen, nichts Persönliches) nach 60 Tagen entfernen

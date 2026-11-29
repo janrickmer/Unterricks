@@ -2,7 +2,7 @@
 // Material „nur für die Lehrkraft“ wird hier nie ausgeliefert: jede Abfrage filtert ausdrücklich auf area = 'student'.
 import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, LOCKS, lockedFor, registerFail, lockedError, fmtWait, cleanLine, cleanText, hmac, hmacOk } from "./lib.js";
 import { callTask, taskProviders, TASKS } from "./ai.js";
-import { requireStudent } from "./auth.js";
+import { requireStudent, saveProfile } from "./auth.js";
 import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLimit } from "./files.js";
 import { nextLessonDate, nextTeacherLesson, sheetsAgainStmt } from "./lessons.js";
 import { getSubstitute, studentSubstitute } from "./substitute.js";
@@ -10,7 +10,7 @@ import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, e
 import { liveTicket, liveState, stub } from "./live.js";
 import { pollResultsForStudents, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
 import { normalizeCode, isValidCode, subjectName, classShort, isCourseClass, courseMembers, cleanWebUrl, lessonTimes, fmtClockBerlin, fmtDayBerlin, studentHelpPrompt, STUDENT_HELP_LIMITS, GS_SUBJECT, STUDENT_SLIDE_BLOCK,
-  isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards } from "../public/shared.js";
+  isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards, lessonStartAt, lessonStarted } from "../public/shared.js";
 import { termsRead } from "../public/terms.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { videoSlidesData, videoSlidesOf, videoAt, videoWatchUrl, videoClipText } from "../public/videoslides.js";
@@ -30,7 +30,7 @@ const termsShown = (l, now) => {
   const xs = termsRead(l.terms).items;
   return xs.length ? xs.map((x) => ({ term: x.term, definition: x.definition })) : null;
 };
-const LESSON_COLS = "l.id, l.subject, l.klass, l.title, l.lesson_date, l.start_time, l.duration_min, l.homework, l.student_ai, (SELECT s.status FROM substitutes s WHERE s.lesson_id=l.id) AS sub_status";
+const LESSON_COLS = "l.id, l.subject, l.klass, l.unit_id, l.title, l.lesson_date, l.start_time, l.duration_min, l.homework, l.student_ai, (SELECT s.status FROM substitutes s WHERE s.lesson_id=l.id) AS sub_status";
 // Material der Selbstlern-Phase (source 'selbstlern') sehen Schüler:innen nur, solange die Sitzung eine Selbstlern-Phase ist (vorher legt Claude es an, „Wiederherstellen“ löscht es)
 const SELBSTLERN_FILE_OK = "(source IS NOT 'selbstlern' OR EXISTS (SELECT 1 FROM substitutes s WHERE s.lesson_id=files.lesson_id AND s.status='selbstlern'))";
 /* Selbstlern-Phase mit iPads (Nachtrag 29 Teil B, ab Jahrgang 7): eigene Schüleransicht ohne Live-Fenster und ohne die Präsentation der ursprünglichen
@@ -79,28 +79,46 @@ export async function routeStudentMe(c) {
   const s = await requireStudent(c);
   const r = await c.db.prepare("SELECT " + LESSON_COLS + ", a.joined_at FROM student_access a JOIN lessons l ON l.id = a.lesson_id " +
     "WHERE a.device_id=?1 ORDER BY COALESCE(l.lesson_date, '') DESC, a.joined_at DESC LIMIT 500").bind(s.id).all();
-  return json({ ok: true, profile: { klass: s.klass, subject: s.subject }, lessons: (r.results || []).map((x) => lessonCard(x, x.joined_at, c.now)), authLeftMs: c.authLeftMs });
+  return json({ ok: true, profile: { klass: s.klass, subject: s.subject }, lessons: (r.results || []).map((x) => lessonCard(x, x.joined_at, c.now)) });
 }
 
-export async function routeStudentJoin(c) {
-  const s = await requireStudent(c);
-  const body = await readJson(c.request, 10000);
-  if (!s.klass || !s.subject) throw bad("Bitte wähle zuerst deine Klasse und dein Fach.");
+/* Noch nicht gestartet (Nachtrag 50): Sitzungsdaten gibt es erst, wenn die Sitzung laut Kalender beginnt – ohne Datum oder Beginn bleibt sie gesperrt.
+   startsAt = geplanter Beginn (ms) oder null (kein Termin eingetragen) */
+export const NOT_STARTED_TEXT = "Die Unterrichtssitzung, zu der dieser Link gehört, wurde noch nicht gestartet. Du kannst die Sitzungsdaten deshalb noch nicht einsehen.";
+const pendingOut = (l) => ({ ok: true, state: "pending", startsAt: lessonStartAt(l.lesson_date, l.start_time), message: NOT_STARTED_TEXT });
+const unknownCode = () => new HttpError(404, "unknown_code", "Diesen Sitzungscode gibt es nicht. Bitte prüfe die Eingabe.");
+// Code → Sitzung am Gymnasium (Sitzungen der Grundschule haben keinen Schülerzugang: ihr Code gilt wie ein unbekannter, ohne Hinweis); falsche Codes zählen
+async function lessonByCode(c, s, rawCode) {
   const devKey = "j:dev:" + s.id, ipKey = "j:ip:" + (await sha256Hex("jip|" + c.ip));
   let ms = await lockedFor(c.db, devKey, c.now);
   if (ms) throw lockedError(ms, "Zu viele falsche Codes. Bitte warte " + fmtWait(ms) + ".");
   ms = await lockedFor(c.db, ipKey, c.now);
   if (ms) throw lockedError(ms, "Gerade wurden sehr viele falsche Codes eingegeben. Bitte warte " + fmtWait(ms) + ".");
-  const code = normalizeCode(body.code);
+  const code = normalizeCode(rawCode);
   const l = isValidCode(code) ? await c.db.prepare("SELECT " + LESSON_COLS + " FROM lessons l WHERE l.code=?1").bind(code).first() : null;
-  // Sitzungen der Grundschule haben keinen Schülerzugang: ihr Code gilt wie ein unbekannter (kein Hinweis auf eine andere Klasse)
   if (!l || l.subject === GS_SUBJECT) {
     await registerFail(c.db, devKey, LOCKS.joinDevice, c.now);
     await registerFail(c.db, ipKey, LOCKS.joinIp, c.now);
-    throw new HttpError(404, "unknown_code", "Diesen Sitzungscode gibt es nicht. Bitte prüfe die Eingabe.");
+    throw unknownCode();
   }
-  // Ein Code öffnet nur seine eigene Sitzung – und nur, wenn Klasse und Fach passen. Kurse (Ev. Religion, Ethik): die eigene Klasse
-  // muss zu den Klassen gehören, die die Lehrkraft für den Kurs des Jahrgangs eingetragen hat.
+  return l;
+}
+async function grantAccess(c, s, l) {
+  await c.db.prepare("INSERT INTO student_access(device_id, lesson_id, joined_at) VALUES(?1, ?2, ?3) ON CONFLICT(device_id, lesson_id) DO NOTHING").bind(s.id, l.id, c.now).run();
+  const a = await c.db.prepare("SELECT joined_at FROM student_access WHERE device_id=?1 AND lesson_id=?2").bind(s.id, l.id).first();
+  return json({ ok: true, state: "open", lesson: lessonCard(l, a.joined_at, c.now) });
+}
+
+/* Sitzungscode eingeben (Startseite): erst der Code, danach Fach und Klasse (Nachtrag 50). Hat das Gerät noch keine Angabe und kommt keine mit
+   (body.klass, body.subject), antwortet 409 need_profile – nur bei einem gültigen Code. Ein Code öffnet nur seine eigene Sitzung, und nur, wenn Klasse und
+   Fach passen. Kurse (Ev. Religion, Ethik): die eigene Klasse muss zu den Klassen gehören, die die Lehrkraft für den Kurs des Jahrgangs eingetragen hat.
+   Eine noch nicht begonnene Sitzung → state "pending" (nichts freigeschaltet). */
+export async function routeStudentJoin(c) {
+  let s = await requireStudent(c);
+  const body = await readJson(c.request, 10000);
+  const l = await lessonByCode(c, s, body.code);
+  if (body.klass !== undefined || body.subject !== undefined) s = { ...s, ...(await saveProfile(c, s, body.klass, body.subject)) };
+  if (!s.klass || !s.subject) throw new HttpError(409, "need_profile", "Bitte wähle noch dein Fach und deine Klasse.");
   let fits = l.subject === s.subject && l.klass === s.klass;
   if (!fits && l.subject === s.subject && isCourseClass(l.klass)) {
     fits = courseMembers((await loadSubjectConfigs(c.db))[l.subject], l.klass).includes(s.klass);
@@ -108,18 +126,38 @@ export async function routeStudentJoin(c) {
   }
   if (!fits)
     throw new HttpError(403, "wrong_class", "Dieser Code gehört zu einer anderen Klasse oder einem anderen Fach. Prüfe deine Auswahl (" + classShort(s.klass) + ", " + subjectName(s.subject) + ").");
-  await c.db.prepare("INSERT INTO student_access(device_id, lesson_id, joined_at) VALUES(?1, ?2, ?3) ON CONFLICT(device_id, lesson_id) DO NOTHING").bind(s.id, l.id, c.now).run();
-  const a = await c.db.prepare("SELECT joined_at FROM student_access WHERE device_id=?1 AND lesson_id=?2").bind(s.id, l.id).first();
-  return json({ ok: true, lesson: lessonCard(l, a.joined_at, c.now) });
+  if (!lessonStarted(l.lesson_date, l.start_time, c.now)) return json(pendingOut(l));
+  return grantAccess(c, s, l);
+}
+
+/* Schüler-Link (Nachtrag 50): der Link der Sitzung führt direkt in ihre Ansicht – ohne Auswahl von Fach und Klasse (wer den Link hat, darf die Sitzung sehen),
+   aber erst ab ihrem Beginn laut Kalender. Falsche Codes zählen wie bei der Eingabe. */
+export async function routeStudentOpen(c) {
+  const s = await requireStudent(c);
+  const body = await readJson(c.request, 10000);
+  const l = await lessonByCode(c, s, body.code);
+  if (!lessonStarted(l.lesson_date, l.start_time, c.now)) return json(pendingOut(l));
+  return grantAccess(c, s, l);
 }
 
 export async function requireAccess(c, lessonId) {
   const s = await requireStudent(c);
   if (!isId(lessonId)) throw new HttpError(404, "not_found", "Diese Sitzung gibt es nicht.");
   // l.terms (Fachbegriffe, Nachtrag 44 Teil 3) und l.reveals: gezeigte Materialfolien und Freigaben von Hand (Nachtrag 44) – nur für studentGate, nie in einer Antwort
-  const a = await c.db.prepare("SELECT a.joined_at, " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 AND a.lesson_id=?2")
+  let a = await c.db.prepare("SELECT a.joined_at, " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 AND a.lesson_id=?2")
     .bind(s.id, lessonId).first();
+  let grant = false;
+  if (!a) {
+    // Nachtrag 50 („Bisherige Unterrichtssitzungen zu diesem Thema“): wer eine Sitzung einer Einheit geöffnet hat, darf die schon begonnenen Sitzungen derselben
+    // Einheit in derselben Lerngruppe (Fach und Klasse bzw. Kurs) ebenfalls öffnen
+    const l = await c.db.prepare("SELECT " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
+    if (l && l.subject !== GS_SUBJECT && l.unit_id &&
+      (await c.db.prepare("SELECT 1 AS x FROM student_access a JOIN lessons o ON o.id = a.lesson_id WHERE a.device_id=?1 AND o.unit_id=?2 AND o.subject=?3 AND o.klass=?4 LIMIT 1")
+        .bind(s.id, l.unit_id, l.subject, l.klass).first())) { a = { ...l, joined_at: c.now }; grant = true; }
+  }
   if (!a) throw new HttpError(403, "no_access", "Für diese Sitzung bist du nicht freigeschaltet. Bitte gib den Sitzungscode ein.");
+  if (!lessonStarted(a.lesson_date, a.start_time, c.now)) throw new HttpError(403, "not_started", NOT_STARTED_TEXT, { startsAt: lessonStartAt(a.lesson_date, a.start_time) });
+  if (grant) await c.db.prepare("INSERT INTO student_access(device_id, lesson_id, joined_at) VALUES(?1, ?2, ?3) ON CONFLICT(device_id, lesson_id) DO NOTHING").bind(s.id, lessonId, c.now).run();
   return { student: s, lesson: a, joinedAt: a.joined_at };
 }
 
@@ -135,12 +173,16 @@ export function studentGate(lesson, pres, files, sheets, now) {
 }
 export async function routeStudentLesson(c, lessonId) {
   const { lesson, joinedAt } = await requireAccess(c, lessonId);
-  const [files, sheets, pres, later] = await c.db.batch([
+  const stmts = ([
     c.db.prepare("SELECT id, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, source, fb_code, area, created_at FROM files WHERE lesson_id=?1 AND area='student' AND status='ready' AND " + SELBSTLERN_FILE_OK + " ORDER BY created_at").bind(lessonId),
     sheetsAgainStmt(c.db, lesson),
     c.db.prepare("SELECT id, name, pages, shown_until, cut_size, code_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(lessonId),
     laterLessonStmt(c.db, lesson),
   ]);
+  // Nachtrag 50: die schon begonnenen Sitzungen derselben Einheit in dieser Lerngruppe („Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“)
+  if (lesson.unit_id) stmts.push(c.db.prepare("SELECT id, title, lesson_date, start_time, duration_min FROM lessons WHERE unit_id=?1 AND subject=?2 AND klass=?3 AND cancelled=0 " +
+    "ORDER BY COALESCE(lesson_date, ''), COALESCE(start_time, ''), created_at LIMIT 200").bind(lesson.unit_id, lesson.subject, lesson.klass));
+  const [files, sheets, pres, later, unitRows] = await c.db.batch(stmts);
   const newer = await laterLessonInfo(c, (later.results || [])[0] || null);
   const sd = selbstDigital(lesson), selbst = lesson.sub_status === SELBSTLERN;
   // Selbstlern-Phase (auch Jg. 5/6): keine Präsentation der ursprünglichen Planung – sie ist mit ihr archiviert, die Stationen ersetzen den Unterricht
@@ -163,7 +205,9 @@ export async function routeStudentLesson(c, lessonId) {
   // Material mit eigener Materialfolie erst, wenn die Folie live gezeigt bzw. das Material freigegeben wurde (Nachtrag 44) – wartendes erscheint gar nicht
   // (kein Titel, kein Code, kein Link), sein Notfall-Feibeitsblatt auch nicht; revealAt vergleicht die Seite mit dem Stand des Durable Objects
   const gate = studentGate(lesson, (pres.results || [])[0] || null, files.results || [], sheets.results || [], c.now);
-  return json({ ok: true, authLeftMs: c.authLeftMs, lesson: lessonCard(lesson, joinedAt, c.now),
+  const unit = (unitRows ? unitRows.results || [] : []).filter((x) => x.id === lesson.id || lessonStarted(x.lesson_date, x.start_time, c.now))
+    .map((x) => ({ id: x.id, title: x.title, date: x.lesson_date || null, durationMin: x.duration_min || null, current: x.id === lesson.id }));
+  return json({ ok: true, lesson: lessonCard(lesson, joinedAt, c.now), ...(unit.length > 1 ? { unit } : {}),
     files: revealFilterFiles(files.results || [], gate).map((f) => ({ id: f.id, kind: f.kind, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, ...(f.kind === "text" ? { text: f.text || "" } : {}),
       ...(f.kind === "link" ? { url: cleanWebUrl(f.text) || "" } : {}), ...(f.source === "notfall" ? { notfall: true } : {}) })),
     // Escape-Finale nur über den Tunnel; again = aus einer früheren Sitzung des Kurses wieder gebraucht (Nachtrag 45: mit dem Zwischenstand weiterarbeiten)
@@ -262,7 +306,7 @@ export async function routeStudentPresentationSlides(c, lessonId) {
     slides.push({ n: r.n, w: r.w || null, h: r.h || null, url: await studentSlideUrl(secret, f.id, r.n, exp, c.now),
       ...(v ? { video: { url: videoWatchUrl(v), title: v.title || "", clip: videoClipText(v) } } : {}) });
   }
-  return json({ ok: true, authLeftMs: c.authLeftMs, total, from, to: last, exp, slides });
+  return json({ ok: true, total, from, to: last, exp, slides });
 }
 
 /* KI-Begriffshilfe (Wunsch der Lehrkraft vom 10.11.2026): nur mit Einwilligung, nur während der Stunde, nur Fachbegriffe und Unterrichtsinhalt.
@@ -365,7 +409,7 @@ export async function routeStudentPollVote(c, lessonId) {
   try { d = await (await stub(c.env, lessonId).fetch("https://live/poll-vote?lid=" + lessonId, { method: "POST", body: JSON.stringify({ k: body.k, choice: body.choice, voter }) })).json(); } catch {}
   if (!d) throw new HttpError(503, "poll_failed", "Deine Stimme konnte gerade nicht gezählt werden. Bitte versuch es gleich noch einmal.");
   if (!d.ok) throw new HttpError(409, "poll_" + d.code, POLL_ERRORS[d.code] || POLL_ERRORS.not_open);
-  return json({ ok: true, authLeftMs: c.authLeftMs });
+  return json({ ok: true });
 }
 export async function routeStudentLiveState(c, lessonId) {
   await requireAccess(c, lessonId);

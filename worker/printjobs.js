@@ -100,6 +100,16 @@ export function todayOpen(rows, today, now) {
   }
   return { keep, refreshAt };
 }
+/* Beginn (ms) der frühesten Sitzung von heute mit Uhrzeit, in der die Lehrkraft da ist; null ohne solche Sitzung */
+export function firstStartOf(rows, today) {
+  let first = null;
+  for (const l of rows || []) {
+    if (l.lesson_date !== today || l.sub === "aktiv" || l.sub === "selbstlern") continue;
+    const t = berlinTime(l.lesson_date, l.start_time);
+    if (t !== null && (first === null || t < first)) first = t;
+  }
+  return first;
+}
 export async function routePrintNext(c) {
   await requireTeacher(c);
   const today = berlinToday(c.now);
@@ -135,11 +145,14 @@ export async function routePrintNext(c) {
       subtitle: isGs ? (course ? course.label : "Grundschule") : subjectName(l.subject) + " · " + classShort(l.klass),
       printCourse: pc,
       ...(course ? { course: { id: course.id, short: course.short, label: course.label } } : {}), files, ...(packs.length ? { packs } : {}), ...(bring.length ? { bring } : {}),
-      ...(l.sub === "selbstlern" ? { selbstlern: true } : {}) };
+      ...(l.sub === "selbstlern" ? { selbstlern: true } : {}), ...(l.sub === "aktiv" ? { substitute: true } : {}) };
   };
   const rows = ls.results || [];
   const sessions = date ? rows.filter((l) => l.lesson_date === date).map(out).sort(sessionOrder) : [];
   const { keep, refreshAt } = todayOpen(rows, today, c.now);
   const todaySessions = keep.map(({ l, end }) => ({ ...out(l), endsAt: end })).sort(sessionOrder);
-  return json({ ok: true, today, candidate, date: date || null, sessions, ...(skipped.length ? { freeDays: skipped } : {}), now: c.now, refreshAt, todaySessions });
+  // Nachtrag 53: Beginn der ersten Stunde des Tages, in der die Lehrkraft selbst unterrichtet (ohne Selbstlern-Phase und aktive Vertretung) – auch wenn sie
+  // schon vorbei ist; in den 90 Minuten davor ordnet die Startseite um (hometop.js)
+  const firstStart = firstStartOf(rows, today);
+  return json({ ok: true, today, candidate, date: date || null, sessions, ...(skipped.length ? { freeDays: skipped } : {}), now: c.now, refreshAt, todaySessions, firstStart });
 }

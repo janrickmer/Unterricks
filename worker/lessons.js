@@ -29,7 +29,7 @@ export const LIMITS = { title: 200, topic: 500, ideas: 20000, homework: 10000, p
 export const lessonOut = (r, extra = {}) => ({
   id: r.id, subject: r.subject, klass: r.klass, title: r.title, topic: r.topic, durationMin: r.duration_min ?? null, date: r.lesson_date || null, startTime: r.start_time || null, studentAi: r.student_ai === undefined || r.student_ai === null ? true : !!r.student_ai,
   ideas: r.ideas, homework: r.homework || "", code: r.code, unitId: r.unit_id || null, unitRow: r.unit_row || null, portal: r.portal, portalVersion: r.portal_version, portalUpdatedAt: r.portal_updated_at ?? null, portalSource: r.portal_source || null,
-  createdAt: r.created_at, updatedAt: r.updated_at,
+  createdAt: r.created_at, updatedAt: r.updated_at, portalCopied: r.portal_copied || null,
   // Zusammenfassung der Sitzung für die Lehrkraft (Nachtrag 21) – nur in Routen der Lehrkraft (lessonOut gibt es nur dort)
   teacherSummary: r.teacher_summary || "", teacherSummaryAt: r.teacher_summary_at ?? null, teacherSummaryPlan: r.teacher_summary_plan || null,
   // Absatz für die Weitergabe an Kolleg:innen (Nachtrag 39; nur Lehrkraft): was passiert, zentrale Kompetenz, Ziel
@@ -301,8 +301,8 @@ export async function routeLessonsList(c) {
   const r = await c.db.prepare(q).bind(...args).all();
   return json({ ok: true, lessons: (r.results || []).map((x) => ({ id: x.id, subject: x.subject, klass: x.klass, title: x.title, topic: x.topic, date: x.lesson_date, durationMin: x.duration_min,
     code: x.code, unitId: x.unit_id || null, substitute: x.sub_status || null, createdAt: x.created_at, updatedAt: x.updated_at, hasPortal: !!x.has_portal,
-    hasStop: !!x.has_stop, hasHomework: !!x.has_homework, studentCount: x.students || 0,
-    ...(x.subject === GS_SUBJECT ? { startTime: x.start_time || null, cancelled: !!x.cancelled, hasParentLink: !!x.has_link, hasSummary: !!x.has_summary } : {}) })) });
+    hasStop: !!x.has_stop, hasHomework: !!x.has_homework, studentCount: x.students || 0, startTime: x.start_time || null,
+    ...(x.subject === GS_SUBJECT ? { cancelled: !!x.cancelled, hasParentLink: !!x.has_link, hasSummary: !!x.has_summary } : {}) })) });
 }
 
 // Sitzungen entstehen aus einer Unterrichtseinheit („Erst wenn die Einheit geplant ist, kann die Stundenplanung beginnen“)
@@ -609,6 +609,18 @@ export async function routeLessonPatch(c, id) {
   const body = await readJson(c.request, 100000);
   const r = await updateLesson(c.db, id, body, c.now);
   return json({ ok: true, lesson: lessonOut(r.lesson, { nextDate: await nextLessonDate(c.db, r.lesson) }) });
+}
+
+/* Schulportal-Eintrag in die Zwischenablage kopiert (Nachtrag 53): der Stand (SHA-256 hex des kopierten Textes, vom Browser) – danach ist das Fenster
+   „Schulportal-Eintrag und Hausaufgabe“ zugeklappt, bis sich der Eintrag ändert */
+export async function routeLessonPortalCopied(c, id) {
+  await requireTeacher(c);
+  await getLesson(c.db, id);
+  const body = await readJson(c.request, 2000);
+  const hash = typeof body.hash === "string" && /^[a-f0-9]{64}$/.test(body.hash) ? body.hash : null;
+  if (!hash) throw bad("Ungültiger Stand.");
+  await c.db.prepare("UPDATE lessons SET portal_copied=?2 WHERE id=?1").bind(id, hash).run();
+  return json({ ok: true, portalCopied: hash });
 }
 
 export async function routeLessonDelete(c, id) {

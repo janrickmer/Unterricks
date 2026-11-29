@@ -4,7 +4,7 @@
 // (Einstellungen, Nachtrag 24) stehen als schraffiertes Band oben am Tag („Herbstferien – unterrichtsfrei (Gymnasium)“); ist der Tag für beide
 // Schulen frei, ist der ganze Tag schraffiert. Sitzungen, die trotzdem an einem solchen Tag liegen, erscheinen mit dieser Markierung.
 import { h, clear, icon } from "./ui.js";
-import { addDays, berlinToday, isoWeek, minutesClock } from "./shared.js";
+import { addDays, berlinToday, isoWeek, minutesClock, lessonPast } from "./shared.js";
 import { weekSchedule, assignLanes, calendarWeek, weekRangeText, dayMonthText } from "./planning.js";
 
 const MIN_SPAN = 40;   // Mindesthöhe eines Eintrags im Raster in Minuten (54 px bei --ppm 1.35px)
@@ -12,7 +12,7 @@ const setVars = (el, vars) => { for (const [k, v] of Object.entries(vars)) el.st
 
 /* load() → Promise mit der Antwort von GET /api/teacher/schedule ({units, freeDays, freeLessons}; ein Array = nur die Einheiten); today = Datum an
    der Schule (für Tests fest einstellbar, sonst jedes Mal neu – ein Tab, der übers Wochenende offen bleibt, zeigt danach die richtige Woche) */
-export function weekCard(load, { today: fixed = null } = {}) {
+export function weekCard(load, { today: fixed = null, now: fixedNow = null } = {}) {
   let today = fixed || berlinToday(), home = calendarWeek(today), monday = home, units = null, extra = {};
   const refresh = () => { const t = fixed || berlinToday(); if (t === today) return false; const wasHome = monday === home; today = t; home = calendarWeek(t); if (wasHome) monday = home; return true; };
   const range = h("p", { class: "wk-range", id: "wk-range", "aria-live": "polite" });
@@ -34,7 +34,7 @@ export function weekCard(load, { today: fixed = null } = {}) {
     back.setAttribute("aria-disabled", String(monday === home));
     back.setAttribute("aria-label", monday === home ? "Heute – diese Woche wird schon gezeigt" : "Zur Woche von heute");
     if (units) {
-      clear(body); body.classList.remove("skeleton"); body.append(...weekBody(weekSchedule(units, monday, extra), today));
+      clear(body); body.classList.remove("skeleton"); body.append(...weekBody(weekSchedule(units, monday, extra), today, fixedNow != null ? fixedNow : Date.now()));
       if (swap) { body.classList.remove("wk-swap"); void body.offsetWidth; body.classList.add("wk-swap"); }
     }
   }
@@ -65,7 +65,7 @@ function fitBands(grid) {
   (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(fit);
   if (typeof ResizeObserver === "function") { let w = 0; const ro = new ResizeObserver((es) => { if (!grid.isConnected) { ro.disconnect(); return; } const nw = Math.round(es[0].contentRect.width); if (nw !== w) { w = nw; fit(); } }); ro.observe(grid); }
 }
-function weekBody(w, today) {
+function weekBody(w, today, now = Date.now()) {
   const all = w.days.flatMap((d) => [...d.timed, ...d.untimed]), anyFree = w.days.some((d) => d.free.length);
   if (!all.length && !w.days.some((d) => d.off.length) && !anyFree)
     return [h("p", { class: "muted wk-empty", text: "In dieser Woche ist kein Unterricht eingetragen. Den Stundenplan übernehmen neue Unterrichtseinheiten aus den Kurseinstellungen; ändern lässt er sich in jeder Einheit unter „1. Rahmendaten der Einheit“." })];
@@ -88,12 +88,12 @@ function weekBody(w, today) {
     // unterrichtsfrei (Einstellungen): Band mit Text – an Tagen ohne Eintrag leer (nur im Raster, damit die Zeitachse passt)
     if (anyFree) li.append(d.free.length ? h("div", { class: "wk-fband" }, d.free.map((f) => h("p", { class: "wk-free", dataset: { scope: f.scope }, text: freeBandText(f) })))
       : h("div", { class: "wk-fband empty", "aria-hidden": "true" }));
-    if (urows) li.append(h("ul", { class: "wk-untimed", "aria-label": "ohne Uhrzeit" }, d.untimed.map((e) => h("li", null, entry(e, d)))));
+    if (urows) li.append(h("ul", { class: "wk-untimed", "aria-label": "ohne Uhrzeit" }, d.untimed.map((e) => h("li", null, entry(e, d, now)))));
     if (timed.length) {
       const track = h("ul", { class: "wk-track", "aria-label": "mit Uhrzeit" });
       for (let m = from + 60; m < to; m += 60) track.append(setVars(h("li", { class: "wk-hl", "aria-hidden": "true" }), { "--m": m - from }));
       assignLanes(d.timed, MIN_SPAN);
-      for (const e of d.timed) track.append(setVars(h("li", { class: "wk-slot" }, entry(e, d)), { "--m": e.start - from, "--dur": Math.max(e.end - e.start, MIN_SPAN), "--lane": e.lane, "--lanes": e.lanes }));
+      for (const e of d.timed) track.append(setVars(h("li", { class: "wk-slot" }, entry(e, d, now)), { "--m": e.start - from, "--dur": Math.max(e.end - e.start, MIN_SPAN), "--lane": e.lane, "--lanes": e.lanes }));
       li.append(track);
     }
     if (d.off.length) li.append(h("p", { class: "wk-off", text: "Entfällt: " + d.off.map((o) => o.subjectShort + " " + o.label + (o.reason ? " (" + o.reason + ")" : "")).join(", ") }));
@@ -110,14 +110,16 @@ function weekBody(w, today) {
 
 // Im Raster: short = zu niedrig für die Titelzeile (entfällt dort), lane = Spur geteilt mit einer Überschneidung (die Zeitzeile entfällt, die Lage
 // am Raster zeigt die Zeit; Fach und Klasse dürfen umbrechen). Uhrzeit, Klausur und Titel stehen immer im Linktext (sr-only) und im Tooltip.
-function entry(e, d) {
+function entry(e, d, now = Date.now()) {
+  // vergangene Termine (Nachtrag 49, Wunsch der Lehrkraft vom 29.11.2026): grauer statt farbiger Block – weiter anklickbar
+  const past = lessonPast(e.date, e.time, e.minutes, now);
   const exam = e.kind === "klausur", short = !e.time || e.minutes < 56, lane = (e.lanes || 1) > 1, free = e.onFree ? "liegt auf einem unterrichtsfreien Tag (" + e.onFree + ")" : "";
   const when = e.time ? e.time + "–" + e.endTime : "ohne Uhrzeit, " + e.minutes + " Minuten";
   // Grundschule (Kennzeichnung „Grundschule“ vor allem anderen, auch im Tooltip und für Screenreader)
   const gs = e.gs ? "Grundschule, " : "";
-  return h("a", { class: "wk-ev" + (exam ? " exam" : "") + (short ? " short" : "") + (lane ? " lane" : "") + (free ? " onfree" : ""), href: e.href, dataset: { fach: e.subject },
+  return h("a", { class: "wk-ev" + (past ? " past" : "") + (exam ? " exam" : "") + (short ? " short" : "") + (lane ? " lane" : "") + (free ? " onfree" : ""), href: e.href, dataset: { fach: e.subject },
     title: gs + (e.time ? e.time + "–" + e.endTime + " " : "") + (e.gs ? "" : e.subjectShort + " ") + e.label + (exam ? " – Klausur" : "") + (e.title ? " – " + e.title : "") + (free ? " – " + free : "") },
-    h("span", { class: "sr-only", text: gs + d.name + ", " + dayMonthText(d.date) + ", " + when + (exam ? ", Klausur" : "") + (free ? ", Sitzung " + free : "") + ": " }),
+    h("span", { class: "sr-only", text: gs + d.name + ", " + dayMonthText(d.date) + ", " + when + (exam ? ", Klausur" : "") + (free ? ", Sitzung " + free : "") + (past ? ", vergangen" : "") + ": " }),
     h("span", { class: "wk-time", "aria-hidden": "true" }, exam ? h("span", { class: "wk-exam", text: "Klausur" }) : null, exam ? " · " : null, e.time ? e.time + "–" + e.endTime : "ohne Uhrzeit · " + e.minutes + " Min."),
     h("span", { class: "wk-who" }, h("span", { class: "ftag", dataset: { fach: e.subject }, text: e.subjectShort }), h("strong", { text: e.label }), exam ? h("span", { class: "wk-exam wk-exam-l", "aria-hidden": "true", text: "Klausur" }) : null),
     e.title ? h("span", { class: "wk-t", text: e.title }) : null,

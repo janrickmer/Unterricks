@@ -159,6 +159,9 @@ export const COLUMNS = [
   // Durable Object 2 Minuten nach der ersten Antwort (worker/live.js); nur Zahlen je Antwort, nie Geräte. Laufzeitstand – nicht in Sitzungsdatei, Sicherung
   // und Einheitsdatei; gelöscht mit der Sitzung bzw. mit der Präsentation, zu der die Umfrage gehört. NULL = keine
   ["lessons", "polls", "TEXT"],
+  // Zuletzt in die Zwischenablage kopierter Stand des Schulportal-Eintrags (Nachtrag 53): SHA-256 (hex) des kopierten Textes – das Fenster „Schulportal-Eintrag
+  // und Hausaufgabe“ ist aufgeklappt, solange der aktuelle Stand noch nie kopiert wurde. Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei. NULL = nie
+  ["lessons", "portal_copied", "TEXT"],
 ];
 
 // Indizes über nachträglich ergänzte Spalten (nach den Spalten angelegt; ein Fehler – z. B. alte Doppelungen – hält den Betrieb nicht auf)

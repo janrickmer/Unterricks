@@ -392,7 +392,7 @@ async function escapeOf(db, lessonId, s) {
 function escapeOut(c, l, e, preview) {
   // Vorbelegung der Klasse im Escape-Room: bei Schüler:innen ihre eigene Klasse (bei Kursen über mehrere Klassen nicht die Kurskennung)
   return json({ ok: true, room: e.room, sheetCode: preview ? "" : e.sheet || "", preview, subject: l.subject, klass: !preview && c.student && c.student.klass ? c.student.klass : l.klass,
-    feibeitsblattUrl: c.env.FEIBEITSBLATT_URL || "https://feibeitsblatt.janrickmer.de/", authLeftMs: preview ? undefined : c.authLeftMs });
+    feibeitsblattUrl: c.env.FEIBEITSBLATT_URL || "https://feibeitsblatt.janrickmer.de/" });
 }
 export async function routeStudentEscape(c, lessonId) {
   const { lesson } = await requireAccess(c, lessonId);

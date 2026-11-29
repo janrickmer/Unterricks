@@ -3,7 +3,7 @@
 // Schulportal-Einträge, Drucklisten, Feibeitsblatt-Verknüpfungen und -Entwürfe, Vertretungen, Freischaltungen der Schüler:innen) – und die
 // Podcasts für den kommenden Unterricht (Nachtrag 22).
 // Es bleiben: Zugang und Geräte der Lehrkraft, Planungsgrundlagen, Fach-Einstellungen mit Kursen, KI, Connector, Feibeitsblatt-Verbindung,
-// Schülerpasswort und Schülergeräte; die Feibeitsblätter selbst bleiben im Feibeitsblatt (Entscheidung der Lehrkraft vom 11.11.2026). Die
+// Schülergeräte; die Feibeitsblätter selbst bleiben im Feibeitsblatt (Entscheidung der Lehrkraft vom 11.11.2026). Die
 // unterrichtsfreien Tage (Nachtrag 24) gehören zu den Einstellungen: Sie bleiben und stehen zum Nachlesen in der Sicherung.
 // Ablauf: D1 in EINEM Batch (danach ist alles weg, für Unterricks sofort konsistent); die Dateien in R2 (Präfix l/<Sitzung>/) und der
 // Live-Zustand je Sitzung folgen in Runden über die Warteschlange reset_queue – der Browser ruft /reset/cleanup, bis nichts mehr offen ist

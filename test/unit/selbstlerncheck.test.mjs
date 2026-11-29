@@ -29,7 +29,8 @@ const callAs = (tok) => async (c, fn, method, body, ...args) => {
   try { const res = await fn({ ...c, request: req, ip: "1.2.3.4", waitUntil: () => {} }, ...args); return { status: res.status, data: await res.json() }; }
   catch (e) { return { status: e.status || 500, data: { error: e.message, code: e.code } }; }
 };
-const call = callAs(TOKEN), scall = callAs(STOKEN);
+// Schüler:innen sehen eine Sitzung erst ab ihrem Beginn laut Kalender (Nachtrag 50): ihre Aufrufe laufen frühestens zum Beginn (START)
+const call = callAs(TOKEN), scall = (c, ...a) => callAs(STOKEN)({ ...c, now: Math.max(c.now, START) }, ...a);
 async function tool(c, name, args) {
   const req = new Request("https://unterricks.test/mcp/geheim", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
   const r = (await (await routeMcp({ ...c, request: req, ip: "1.2.3.4", waitUntil: () => {} }, "geheim")).json()).result;
@@ -147,7 +148,7 @@ test("Wiederherstellen: Schulportal-Eintrag mit „zuletzt von …“ wie vorher
 
 test("Oberfläche: Sitzungsseite und Schüleransicht passen sich der Selbstlern-Phase an (Quelltext)", () => {
   const ses = readFileSync(new URL("../../public/session.js", import.meta.url), "utf8");
-  for (const s of ["const selbstNow = () => !!st.sub && st.sub.status === \"selbstlern\";", "homeworkForPortal(hwTA.value, L().code, hwDueDate(), pw)", "clear(hwWhen).append(SELBSTLERN_HW_WHEN);",
+  for (const s of ["const selbstNow = () => !!st.sub && st.sub.status === \"selbstlern\";", "homeworkForPortal(hwTA.value, L().code, hwDueDate())", "clear(hwWhen).append(SELBSTLERN_HW_WHEN);",
     "if (selbstNow()) { clear(timesLine).append(h(\"span\", { text: selbstlernTimesText(analog) })); return; }", "aiLabel.textContent = sl ? SELBSTLERN_AI_LABEL", "sub.paint(); tsum.paintNote(); paintFb(); paintTimes();"])
     assert.ok(ses.includes(s), s);
   assert.equal(SL.SELBSTLERN_HW_WHEN, "Selbstlern-Phase: Schüler:innen sehen die Hausaufgabe von Anfang an (nicht erst kurz vor dem Ende der Sitzung).");

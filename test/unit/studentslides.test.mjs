@@ -39,11 +39,12 @@ const slides = async (c, body) => (await routeStudentPresentationSlides(post(c, 
 const fetchSlide = (c, url) => { const u = new URL("https://x" + url), m = /^\/api\/slide\/([a-f0-9]{16})\/(\d+)$/.exec(u.pathname); return routeSlide({ ...c, request: new Request(u) }, m[1], m[2]); };
 const rejects = (p, status, code) => assert.rejects(p, (e) => e.status === status && (!code || e.code === code));
 
-test("vor der Freigabe (5 Minuten nach dem Ende) und ohne Beginn: 403 not_yet", async () => {
+test("vor der Freigabe (5 Minuten nach dem Ende): 403 not_yet; ohne Beginn: 403 not_started", async () => {
   const c = await setup();
   await rejects(routeStudentPresentationSlides(post({ ...c, now: T.presentationAt - 1 }, { from: 1, to: 10 }), LESSON), 403, "not_yet");
+  // ohne Beginn ist die ganze Sitzung gesperrt (Nachtrag 50)
   c.db.raw.prepare("UPDATE lessons SET start_time=NULL").run();
-  await rejects(routeStudentPresentationSlides(post(c, { from: 1 }), LESSON), 403, "not_yet");
+  await rejects(routeStudentPresentationSlides(post(c, { from: 1 }), LESSON), 403, "not_started");
 });
 
 test("nach der Freigabe: nur Folie 1 bis zur markierten letzten gezeigten Folie, höchstens ein Block je Anfrage", async () => {
@@ -101,12 +102,13 @@ test("ohne Freischaltung 403, ohne Präsentation 404, ältere Präsentation ohne
   assert.equal(r.total, 5); assert.deepEqual(r.slides, []);
 });
 
-test("ohne Anmeldung 401, abgelaufene Anmeldung 403; aus einer anderen Sitzung nichts – weder Links noch Folienbilder", async () => {
+test("ohne Gerät 401, keine Frist mehr; aus einer anderen Sitzung nichts – weder Links noch Folienbilder", async () => {
   const c = await setup({ pages: 12, shownUntil: 7 });
   const req = (headers, lesson = LESSON) => ({ ...c, request: new Request("https://x/api/student/lessons/" + lesson + "/presentation-slides", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ from: 1, to: 7 }) }) });
   await rejects(routeStudentPresentationSlides(req({}), LESSON), 401, "unauthorized");
   await rejects(routeStudentPresentationSlides(req({ Authorization: "Bearer falsch" }), LESSON), 401, "unauthorized");
-  await rejects(routeStudentPresentationSlides({ ...req({ Authorization: "Bearer " + TOKEN }), now: c.now + 2 * 3600e3 }, LESSON), 403, "session_expired");
+  // keine Abmeldung nach 90 Minuten mehr (Nachtrag 50: ohne Passwort) – zwei Stunden später geht es weiter
+  assert.equal((await (await routeStudentPresentationSlides({ ...req({ Authorization: "Bearer " + TOKEN }), now: c.now + 2 * 3600e3 }, LESSON)).json()).ok, true);
   // zweite Sitzung mit eigener Präsentation, für die dieses Gerät nicht freigeschaltet ist
   const L2 = "bbbbbbbbbbbbbbbb", F2 = "fedcba9876543210", db = c.db.raw;
   db.prepare("INSERT INTO lessons(id, subject, klass, title, duration_min, lesson_date, start_time, code, created_at, updated_at) VALUES(?, 'powi', 'Q2G', 'Andere', 90, ?, ?, 'P3RT7Z', ?, ?)").run(L2, DATE, START, c.now, c.now);

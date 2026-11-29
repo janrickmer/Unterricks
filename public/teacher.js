@@ -3,12 +3,10 @@ import { lazy } from "./update.js";
 import { h, clear, store, deviceId, api, apiUrl, toast, errToast, busy, modal, confirmDialog, copyText, fmtDate, fmtTime, topbar, nn, pageHead, setFach, icon, downloadBlob, fmtBytes, stateLine, logoMark, loginFoils, firstLay } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { SUBJECTS, subjectName, gradeInfo, isValidClass, isValidSubject, formatCode, fmtDay, classGroupsFor, classAllowed, classShort, gradeKey, isAnalogClass, ANALOG_RULE,
-  COURSE_GRADES, courseKey, isCourseClass, courseMembers } from "./shared.js";
+  COURSE_GRADES, courseKey, isCourseClass, courseMembers, lessonPast } from "./shared.js";
 import { missingFor } from "./bases-detect.js";
 import { portalPreview } from "./portalview.js";
-import { weekCard } from "./weekcal.js";
-import { printNextCards } from "./printnext.js";
-import { podcastCard } from "./podcast.js";
+import { homeTop } from "./hometop.js";
 import { freeDaysCard } from "./freedays.js";
 import { FbClient } from "./fbclient.js";
 import { storageFoot, resetStorageMemo } from "./storagefoot.js";
@@ -307,20 +305,19 @@ async function loadLessons() { return (await tapi("GET", "/api/teacher/lessons")
 async function subjectsPage() {
   const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
   render(teacherBar("lessons"), main, teacherFoot());
-  // Wochenkalender ganz oben: lädt eigenständig (ein Fehler dort verhindert die Fächer nicht)
-  const week = weekCard(() => tapi("GET", "/api/teacher/schedule"));
-  // darüber das Feld „Druckaufträge“ (nächster Arbeitstag und – Nachtrag 33 – heute bis zum Ende der jeweiligen Sitzung; beide Schulformen; lädt ebenso eigenständig)
-  const { card: prints, pack } = printNextCards();   // direkt darunter der rote Kasten „Für den nächsten Arbeitstag einpacken“ (Nachtrag 28)
-  // direkt unter dem Wochenkalender: „Podcast für den kommenden Unterricht entwickeln“ bzw. der Player (Nachtrag 22, beide Schulformen)
-  const podcast = podcastCard();
+  // ganz oben (hometop.js, Nachtrag 53): Druckaufträge (zugeklappt; nächster Arbeitstag und – Nachtrag 33 – heute bis zum Ende der jeweiligen Sitzung, beide
+  // Schulformen), darunter der rote Kasten „… einpacken“ (Nachtrag 28), der Wochenkalender und „Podcast für den kommenden Unterricht“ (Nachtrag 22); in den 90
+  // Minuten vor der ersten Stunde des Tages Podcast und Gegenstände zuerst; läuft gerade eine Sitzung, ganz oben der Vorschlag, sie zu öffnen. Alles lädt
+  // eigenständig (ein Fehler dort verhindert die Fächer nicht).
+  const top = homeTop();
   resumeCleanup();
   printPending();
   cardsPendingRun();
   const head = () => pageHead({ title: "Welches Fach unterrichten Sie?", sub: "Planung in Unterrichtseinheiten – jede Sitzung gehört zu einer Stunde ihrer Einheit." });
   // auch wenn die Fächer nicht laden: die Druckaufträge (und der Wochenkalender) bleiben ganz oben – wie auf der Übersicht „Grundschule“
-  let all; try { all = await loadLessons(); } catch (e) { clear(main).append(head(), prints, pack, week, podcast, h("p", { class: "err", text: e.message })); return; }
+  let all; try { all = await loadLessons(); } catch (e) { clear(main).append(head(), top.el, h("p", { class: "err", text: e.message })); return; }
   clear(main).append(...nn(head(),
-    prints, pack, week, podcast, h("h2", { class: "sr-only", text: "Fächer" }),
+    top.el, h("h2", { class: "sr-only", text: "Fächer" }),
     h("div", { class: "tiles" }, SUBJECTS.map((s) => {
       const n = all.filter((l) => l.subject === s.id).length;
       return h("a", { class: "tile", href: "#/lk/f/" + s.id, dataset: { fach: s.id } }, h("div", { class: "t", text: s.name }), h("div", { class: "s", text: n ? n + " Sitzung" + (n === 1 ? "" : "en") : "Noch keine Sitzungen" }));
@@ -387,13 +384,19 @@ function editCourse(subject, g, current, after) {
 function lessonList(lessons, showContext) {
   const list = h("div", { class: "list" });
   if (!lessons.length) list.append(h("p", { class: "muted", text: "Noch keine Sitzungen." }));
-  for (const l of lessons) list.append(h("a", { class: "item", href: "#/lk/s/" + l.id },
+  const now = Date.now();
+  for (const l of lessons) {
+    // vergangene Sitzungen (Nachtrag 49): grau, aber weiter anklickbar
+    const past = lessonPast(l.date, l.startTime, l.durationMin, now);
+    list.append(h("a", { class: "item" + (past ? " past" : ""), href: "#/lk/s/" + l.id },
+    past ? h("span", { class: "sr-only", text: "Vergangen: " }) : null,
     showContext ? h("span", { class: "ftag", dataset: { fach: l.subject }, text: (SUBJECTS.find((s) => s.id === l.subject) || {}).short || "" }) : null,
     h("div", { class: "main" }, h("div", { class: "name", text: l.title }),
       h("div", { class: "meta", text: [showContext ? subjectName(l.subject) + " · " + classShort(l.klass) : null, l.date ? fmtDay(l.date) : "ohne Termin", showContext ? l.topic || null : null, l.durationMin ? l.durationMin + " min" : null].filter(Boolean).join(" · ") })),
     h("div", { class: "row" }, l.substitute === "selbstlern" ? h("span", { class: "badge ink", text: "Selbstlern-Phase" }) : l.substitute === "aktiv" ? h("span", { class: "badge ink", text: "Vertretung aktiv" }) : l.substitute === "vorschlag" ? h("span", { class: "badge", text: "Vertretungsvorschlag" }) : null,
       l.hasStop ? h("span", { class: "badge stop" }, icon("pause"), "Zwischenstopp") : null, l.hasHomework ? h("span", { class: "badge", text: "Hausaufgabe" }) : null,
       l.hasPortal ? h("span", { class: "badge ok" }, icon("check"), "Schulportal") : null, h("span", { class: "badge", text: l.studentCount + " SuS" }), h("span", { class: "badge mono", text: formatCode(l.code) }))));
+  }
   return list;
 }
 
@@ -479,11 +482,11 @@ async function lessonsPage(subject, klass) {
 async function settingsPage() {
   const main = h("main", { class: "narrow", "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
   render(teacherBar("settings"), main, teacherFoot());
-  let ai, mcp, me, sp;
-  try { [ai, mcp, me, sp] = await Promise.all([tapi("GET", "/api/teacher/ai"), tapi("GET", "/api/teacher/mcp"), tapi("GET", "/api/teacher/me"), tapi("GET", "/api/teacher/student-settings"), config()]); }
+  let ai, mcp, me;
+  try { [ai, mcp, me] = await Promise.all([tapi("GET", "/api/teacher/ai"), tapi("GET", "/api/teacher/mcp"), tapi("GET", "/api/teacher/me"), config()]); }
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Einstellungen" }));
-  main.append(freeDaysCard(), aiSection(ai), connectorSection(mcp), studentSection(sp), accountSection(me), fbSection(), resetSection());
+  main.append(freeDaysCard(), aiSection(ai), connectorSection(mcp), accountSection(me), fbSection(), resetSection());
 }
 
 /* ---------- Unterricks zurücksetzen (Einstellungen, ganz unten) ----------
@@ -493,7 +496,7 @@ export const RESET_LABEL = "Alle Unterrichtsinhalte löschen und Unterricks zur�
 const DELETED_TEXT = "Gelöscht werden alle Unterrichtseinheiten und Unterrichtssitzungen mit allem, was dazugehört: Rahmendaten, Leupold-Schema und Ablauf, Planung der Sitzungen, " +
   "Materialien, Präsentationen, Planungsverläufe, Schulportal-Einträge, Hausaufgaben, Drucklisten, Verknüpfungen und Entwürfe von Feibeitsblättern, Vertretungspläne, die Freischaltungen der Schüler:innen sowie in der Grundschule Verlaufspläne, Bildkarten und Elternlinks. Auch die Podcasts für den kommenden Unterricht werden gelöscht.";
 const KEPT_TEXT = "Es bleiben: Ihr Zugang und Ihr Passwort, die Planungsgrundlagen (mit ihren PDF-Dateien), die Fach-Einstellungen mit den Kursen, die Kurseinstellungen (Stundenplan und Schülerzahl), die Grundschulkurse, die unterrichtsfreien Tage, die KI-Einstellungen, der Claude-Connector, die Feibeitsblatt-Verbindung, " +
-  "das Schülerpasswort und die angemeldeten Schülergeräte. Die Feibeitsblätter selbst und die Abgaben darin bleiben im Feibeitsblatt.";
+  "die angemeldeten Schülergeräte. Die Feibeitsblätter selbst und die Abgaben darin bleiben im Feibeitsblatt.";
 function resetSection() {
   const status = h("p", { class: "small", role: "status" });
   const btn = h("button", { class: "btn danger", type: "button", onclick: () => startReset(btn, status) }, RESET_LABEL);
@@ -770,14 +773,6 @@ function connectorSection(mcp) {
   };
   paint(mcp);
   return box;
-}
-
-function studentSection(sp) {
-  const pw = h("input", { id: "spwset", value: sp.password, autocomplete: "off" });
-  return h("section", { class: "card" }, h("h2", { text: "Schülerzugang" }),
-    h("div", { class: "field" }, h("label", { for: "spwset" }, "Gemeinsames Passwort der Schüler:innen"), pw, h("p", { class: "hint", text: "Vorgabe: „Feindt“. Groß-/Kleinschreibung spielt keine Rolle. Nach zehn Fehlversuchen wird ein Gerät für eine Minute gesperrt. " +
-      "Das Passwort steht auch im Hinweis, den „Für das Schulportal kopieren“ bei der Hausaufgabe anhängt – Hausaufgaben, die schon im Schulportal stehen, nennen weiter das bisherige Passwort." })),
-    h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => { try { await tapi("PUT", "/api/teacher/student-settings", { body: { password: pw.value } }); toast("Gespeichert.", "ok"); } catch (err) { errToast(err); } }) }, "Speichern"));
 }
 
 function accountSection(me) {
