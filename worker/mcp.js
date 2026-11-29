@@ -20,7 +20,7 @@ import { shortImages } from "./render.js";
 import { ESCAPE_FORMAT_HINT, PART_TYPES } from "../public/escape-data.js";
 import { SUBJECTS, ALL_CLASSES, subjectName, gradeInfo, formatCode, normalizeCode, isValidCode, lessonContext, chatTranscript, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, SYSTEM_PROMPT_ROLE, FEIBEITSBLATT_INFO, FB_LINK_HINT, classShort, fmtDay, materialDesignText, printFileName, printCourse, GS_SUBJECT,
   STOP_LINE, hasStop, planRefs, pdfRef, PLAN_REF_RE, NOTES_FILE, NOTE_DO_LABEL, TEACHER_SUMMARY_TITLE, TEACHER_SUMMARY_MAX, teacherSummaryRules, summaryHead, summaryOutdated, fmtStampBerlin, addDays, berlinToday, cardPrintsOf, refCardsOf, FB_MEDIA, portalPhases,
-  hasTermCards, lessonTimes, fmtClockBerlin, fmtDayBerlin, TERMS_BEFORE_END_MIN } from "../public/shared.js";
+  hasTermCards, lessonTimes, fmtClockBerlin, fmtDayBerlin, TERMS_BEFORE_END_MIN, isAnalogClass } from "../public/shared.js";
 import { gsLessonContext, GS_MATERIAL_RULES, CARD_DESIGN_RULES, VERLAUFSPLAN_EXAMPLE, VERLAUFSPLAN_RULES, CONC_TITLE, CONC_PRINT, CONC_PAGES_MAX, isConcName, concTitleOf, concSaveArgs, concSection, concMissingText, concUnplannedText,
   storyInPlan, cardsMissingText, CARD_PRINT_TEXT, printSettingsText } from "../public/gsplanning.js";
 import { saveCardSet, setCardTexts } from "./cards.js";
@@ -28,6 +28,7 @@ import { parentFiles, refCounts } from "./parents.js";
 import { BRING_LIMITS, bringSection, bringRead } from "../public/bring.js";
 import { videoSlidesData, videoSlidesOf, videoWatchUrl, videoClipText, VIDEO_MARK } from "../public/videoslides.js";
 import { pollSlidesData, pollSlidesOf, pollResultsData, pollPercents, pollMarkLine, votesText, POLL_MARK } from "../public/polls.js";
+import { collectSlidesData, collectSlidesOf, withoutPollSlides, collectResultsData, collectMarkLine, unitText, COLLECT_MARK, COLLECT_NAME } from "../public/collects.js";
 import { SHARE_LIMITS, SHARE_RULES, SHARE_TEXT_TITLE, cleanShareText, shareTextOf, shareTextStore, shareTextComplete, shareSessions, competenceSource } from "../public/sharelib.js";
 import { TEACHER_PLAN_TITLE, TEACHER_PLAN_LIMITS, teacherPlanRules, teacherPlanFromArgs, teacherPlanOf, teacherPlanFits, phaseList } from "../public/teacherplan.js";
 import { TERMS_LIMITS, TERMS_TITLE, TERMS_ONLY_GYM, validateTerms, termsRead, termsSection } from "../public/terms.js";
@@ -449,7 +450,7 @@ async function lessonDump(db, l, now = Date.now()) {
   }
   parts.push(...(await designedSection(db, l.id, (a) => (a === "student" ? "für Schüler:innen" : a === "teacher" ? "nur Lehrkraft" : "zum Ausdrucken"))));
   // Notizen der Lehrkraft zur Präsentation (Nachtrag 20): nur kurz (Zahl), nur in diesem Werkzeug der Lehrkraft
-  const pn = await db.prepare("SELECT pages, CASE WHEN json_valid(notes) THEN json_array_length(notes, '$.slides') ELSE 0 END AS n, video_slides, poll_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(l.id).first();
+  const pn = await db.prepare("SELECT pages, CASE WHEN json_valid(notes) THEN json_array_length(notes, '$.slides') ELSE 0 END AS n, video_slides, poll_slides, collect_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(l.id).first();
   if (pn && pn.n > 0) parts.push("", "## Notizen der Lehrkraft zur Präsentation", "Zu " + pn.n + " von " + pn.pages + " Folien gibt es Notizen (nur für die Lehrkraft: in ihrer Präsentationsansicht und in der „Präsentation mit Anmerkungen“ unter „Material nur für die Lehrkraft“). " +
     "Neue Notizen gehören als Dateianhang " + NOTES_FILE + " in eine neue PDF der Präsentation – je Folie zuerst die Anweisung „" + NOTE_DO_LABEL + " …“ an die Lehrkraft (siehe Präsentations-Prompt).");
   // Videofolien der Präsentation (Nachtrag 38): dort spielt Unterricks im Unterricht das YouTube-Video eingebettet ab
@@ -467,6 +468,9 @@ async function lessonDump(db, l, now = Date.now()) {
   const pr = pollResultsData(l.polls);
   if (pr.length) parts.push("", "## Abstimmungsergebnisse dieser Sitzung (anonym, nur Zahlen)",
     ...pr.map((x) => { const pc = pollPercents(x.counts); return "- „" + x.q + "“ (" + votesText(x.total) + "): " + x.options.map((o, i) => o + " " + x.counts[i] + " (" + pc[i] + " %)").join(" · "); }));
+  // Wortwolken- und Textbündelfolien (Nachtrag 54): dort sammelt Unterricks live anonym Begriffe bzw. kurze Texte; dazu die Ergebnisse beendeter Sammlungen. Nicht in
+  // Jg. 5/6 (ohne iPads): dort sammelt die Präsentation nicht, auch wenn die PDF die unsichtbare Zeile trägt (presenter.js, collects: false)
+  parts.push(...collectLessonLines(pn && !isAnalogClass(l.klass) ? withoutPollSlides(collectSlidesOf({ collects: collectSlidesData(pn.collect_slides, pn.pages) }), pp) : [], collectResultsData(l.collects)));
   // Selbstlern-Phase (Nachtrag 29): Stationen, Hausaufgabe, Archiv – bzw. eine ältere Vertretung; dazu alle übrigen Dateien mit file_id (Stationen, Hinweis zum Löschen)
   parts.push(...(await otherFilesSection(db, l.id)));
   parts.push(...(await earlierSheetsSection(db, l)));
@@ -486,6 +490,30 @@ async function lessonDump(db, l, now = Date.now()) {
   return parts.join("\n");
 }
 
+/* Nachtrag 54: Abschnitte zu Wortwolke und Textbündel in get_lesson – die Sammelfolien der Präsentation (Folie, Art, Fragestellung, Höchstzahl) und die Ergebnisse
+   beendeter Sammlungen (nur die Einträge, die die Lehrkraft nicht ausgeblendet hat; Wortwolke „Begriff (Zahl)“, Textbündel höchstens 40 Texte). Ohne beides: nichts */
+const COLLECT_TEXTS_SHOWN = 40;
+export function collectLessonLines(slides, results) {
+  const out = [];
+  if (slides.length) out.push("", "## Wortwolken- und Textbündelfolien der Präsentation",
+    "Auf diesen Folien sammelt Unterricks im Unterricht anonym Begriffe (Wortwolke) bzw. kurze Texte (Textbündel) der Schüler:innen – nur solange die Folie live gezeigt wird, " +
+      "je Gerät höchstens die angegebene Zahl; mit der nächsten Folie endet die Sammlung, danach sehen die Schüler:innen sie in Unterricks ganz unten in ihrer Sitzung:",
+    ...slides.map((v) => "- Folie " + v.n + ": " + COLLECT_NAME[v.kind] + " – „" + v.q + "“ (höchstens " + unitText(v.kind, v.max) + " je Schüler:in)"),
+    "Eine neue PDF der Präsentation braucht auf jeder dieser Folien wieder die unsichtbare Zeile „" + COLLECT_MARK.cloud + ": <Fragestellung> | <Höchstzahl>“ bzw. „" + COLLECT_MARK.texts +
+      ": <Fragestellung> | <Höchstzahl>“, z. B. " + collectMarkLine(slides[0]) + " (Aufbau wie im Präsentations-Prompt). Fragestellung und Höchstzahl legt die Lehrkraft fest – erfinde keine.");
+  const res = results.map((x) => ({ ...x, items: x.items.filter((y) => !y.hidden) })).filter((x) => x.items.length);
+  if (res.length) out.push("", "## Ergebnisse der Wortwolken und Textbündel dieser Sitzung (anonym)",
+    ...res.map((x) => {
+      if (x.kind === "cloud") {
+        const ys = x.items.slice().sort((a, b) => b.c - a.c || a.t.localeCompare(b.t, "de"));
+        return "- " + COLLECT_NAME.cloud + " „" + x.q + "“ (" + unitText("cloud", ys.reduce((a, y) => a + y.c, 0)) + "): " + ys.map((y) => y.t + " (" + y.c + ")").join(" · ");
+      }
+      const ys = x.items.slice(0, COLLECT_TEXTS_SHOWN);
+      return "- " + COLLECT_NAME.texts + " „" + x.q + "“ (" + unitText("texts", x.items.length) + "): " + ys.map((y) => "„" + y.t.replace(/\s*\n\s*/g, " / ") + "“").join(" · ") +
+        (x.items.length > ys.length ? " … und " + (x.items.length - ys.length) + " weitere" : "");
+    }));
+  return out;
+}
 /* Abschnitt „Gestaltete Materialien“ von get_lesson (Gymnasium und Grundschule; areaText = Bezeichnung des Bereichs) */
 async function designedSection(db, lessonId, areaText) {
   // Bildkarten (Grundschule) stehen in einem eigenen Abschnitt (ändern mit add_picture_cards)

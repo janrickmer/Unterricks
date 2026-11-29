@@ -1973,6 +1973,143 @@ details.box.ic-planmore > summary { min-height: 44px; }
 .polleditbox .pollstatus p { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 40rem) { .polleditbox .pollrow { grid-template-columns: 1fr; } }
 
+/* ---------- Wortwolke und Textbündel in der Live-Präsentation (Nachtrag 54) ----------
+   Wortwolke (cloudDom): Schriftgröße je Begriff aus --s (gleich häufig = gleich groß); die Zahl steht für Screenreader als Text dabei, die Farbe unterscheidet nur
+   Nachbarn (nie die einzige Information). Palette je Untergrund: hell auf --surface mindestens 5,3 : 1, dunkel mindestens 7 : 1, am Beamer (immer dunkel) mindestens 7 : 1. */
+.cloud { --cw0: var(--blau); --cw1: var(--violett); --cw2: var(--kupfer); --cw3: var(--gruen); --cw4: var(--marke);
+  list-style: none; margin: 0; padding: .3rem 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; align-content: center; gap: .1em .55em; line-height: 1.1; min-width: 0; }
+.cloud .cloud-w { font-size: calc(var(--s, 1) * 1em); font-weight: 800; color: var(--cw0); overflow-wrap: anywhere; min-width: 0; max-width: 100%; text-align: center; }
+.cloud .cw-1 { color: var(--cw1); } .cloud .cw-2 { color: var(--cw2); } .cloud .cw-3 { color: var(--cw3); } .cloud .cw-4 { color: var(--cw4); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cloud { --cw0: #8db0ff; --cw1: #bfa6ff; --cw2: #ffa766; --cw3: #6fdca6; --cw4: #e8edf6; } }
+/* Textbündel (textsDom): Karten, Zeilenumbrüche der Texte bleiben */
+.textcards { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); min-width: 0; }
+.textcard { white-space: pre-line; overflow-wrap: anywhere; min-width: 0; padding: .65rem .8rem; line-height: 1.42; background: var(--surface-2); border: 1px solid var(--line); border-left: 4px solid var(--fach, var(--blau)); border-radius: 10px; }
+/* Schüler:innen: Eingabe direkt unter der Live-Präsentation (nach dem Umfragefeld) */
+.collectbox-wrap .collectbox { margin: 1rem 0; border-color: color-mix(in srgb, var(--fach, var(--blau)) 55%, var(--line)); background: var(--fach-t, var(--blau-t)); }
+.collectbox h2 { font-size: 1.1rem; margin-bottom: .35rem; }
+.collectbox .collect-q { font-size: 1.12rem; font-weight: 800; line-height: 1.35; margin: 0 0 .4rem; overflow-wrap: anywhere; }
+.collectbox .hint { margin: 0 0 .7rem; }
+.collectbox .collect-form { display: grid; gap: .35rem; margin: 0 0 .5rem; min-width: 0; }
+.collectbox .collect-form[hidden] { display: none; }
+.collectbox .collect-label { font-weight: 700; }
+.collectbox .collect-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; min-width: 0; }
+.collectbox .collect-row > input { flex: 1 1 12rem; min-width: 0; min-height: 48px; background: var(--surface); }
+.collectbox .collect-row > textarea { flex: 1 1 100%; width: 100%; min-width: 0; min-height: 5.5rem; background: var(--surface); }
+.collectbox .collect-row > .btn { flex: none; min-height: 48px; }
+.collectbox .collect-count { margin: 0; font-variant-numeric: tabular-nums; }
+.collectbox .collect-form .err { margin: 0; }
+.collectbox .collect-state { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.collectbox .collect-state:focus { outline: none; }
+.collectbox .collect-minebox { margin-top: .7rem; }
+.collectbox .collect-minebox[hidden] { display: none; }
+.collectbox .collect-mine-h { font-size: .95rem; margin: 0 0 .35rem; }
+.collectbox .collect-mine { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.collectbox .cloudmine { display: flex; flex-wrap: wrap; gap: .35rem; }
+.collectbox .mine-term { max-width: 100%; overflow-wrap: anywhere; padding: .2rem .65rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--line-ui); font-weight: 700; }
+.collectbox .textmine { display: grid; gap: .35rem; }
+.collectbox .mine-text { white-space: pre-line; overflow-wrap: anywhere; padding: .45rem .7rem; border-radius: 8px; background: var(--surface); border-left: 3px solid var(--fach, var(--blau)); }
+/* Hinweis im Live-Fenster, solange gesammelt wird und dieses Gerät noch etwas schicken kann (wie der Hinweis zur Umfrage) */
+.live .status:has(.collectbadge) { right: .65rem; flex-wrap: wrap; }
+.live .status .collectbadge { background: var(--gelb); color: #13213b; white-space: normal; text-align: left; }
+/* Schüler:innen: ganz unten „Wortwolke“ (sichtbar) und „Textbündel“ (aufklappbar) – nach dem Abstimmungsergebnis */
+.collectres-wrap .collectresbox { margin-top: 1.15rem; }
+.collectresbox h2 { font-size: 1.1rem; }
+.collectresbox .hint { margin-bottom: .5rem; }
+.collectresbox .cr-cloud { border-top: 1px solid var(--line); padding: .7rem 0 .5rem; min-width: 0; }
+.collectresbox .cr-cloud:first-of-type { border-top: 0; padding-top: .2rem; }
+.collectresbox .cr-cloud .cr-q { margin: 0; font-size: 1.02rem; overflow-wrap: anywhere; }
+.collectresbox .cr-cloud .cr-n { margin: .1rem 0 .3rem; }
+.collectresbox .cr-cloud .cloud { font-size: clamp(.8rem, 3.4vw, 1.15rem); padding: .4rem 0 .2rem; }   /* am Handy kleiner: lange Begriffe brechen sonst mitten im Wort */
+.collectres { border-top: 1px solid var(--line); }
+.collectres > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .6rem; min-height: 48px; padding: .35rem 0; font-weight: 700; }
+.collectres > summary::-webkit-details-marker { display: none; }
+.collectres > summary::before { content: ""; width: .55em; height: .55em; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .2s var(--ease); flex: none; }
+.collectres[open] > summary::before { transform: rotate(45deg); }
+.collectres .cr-q { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+.collectres .cr-n { flex: none; font-weight: 600; }
+.collectres .cr-body { padding: .2rem 0 .9rem; }
+/* Lehrkraft: Präsentationsansicht – Feld unter der aktuellen Folie (wie das Feld der Umfrage); hell auf dunkel, Kanten 3 : 1 */
+.presenter .collectpane { display: none; }
+.presenter.with-collect .curcol { grid-template-rows: minmax(0, 1fr) auto; gap: clamp(.4rem, 1vw, .8rem); }
+.presenter.with-collect.with-notes .curcol { grid-template-rows: minmax(0, 1fr) auto minmax(0, 22%); }
+.presenter.with-collect .collectpane { display: grid; gap: .4rem; justify-self: center; width: min(100%, 62rem); max-height: 46vh; overflow: auto; overscroll-behavior: contain; padding: .55rem .9rem .65rem;
+  background: #141c2e; color: #f1f4fa; border: 1px solid #33415c; border-radius: 12px; min-width: 0; }
+.presenter.idle .collectpane { opacity: 1; }
+.presenter .collectpane .pv-head > .ico { color: #8db0ff; }
+.presenter .cp-count { font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+.presenter .cp-state { margin-left: auto; font-weight: 700; color: #c9d3e4; }
+.presenter .cp-state.open { color: #6fdca6; } .presenter .cp-state.locked { color: #ffd43b; }
+.presenter .cp-q { margin: 0; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.presenter .collectpane .btn { --ring: #fff; background: #1d2840; color: #fff; border-color: #6b7a96; min-height: 44px; white-space: normal; text-align: left; }
+.presenter .collectpane .btn[hidden] { display: none; }
+.presenter .collectpane .btn:hover { background: #26324d; }
+.presenter .collectpane .btn.on, .presenter .collectpane .btn[aria-expanded="true"] { background: #2b4a8f; border-color: #8fb0f0; }   /* gezeigt bzw. gesperrt (Klasse „on“) */
+.presenter .cp-listbox { max-height: min(30vh, 18rem); overflow: auto; overscroll-behavior: contain; border-radius: 8px; background: #0f1626; border: 1px solid #2a3654; padding: 0 .65rem; min-width: 0; }
+.presenter .cp-listbox[hidden] { display: none; }
+.presenter .cp-items { list-style: none; margin: 0; padding: 0; }
+.presenter .cp-item { display: flex; align-items: center; gap: .4rem .8rem; padding: .3rem 0; border-top: 1px solid #2a3654; min-width: 0; }
+.presenter .cp-item:first-child { border-top: 0; }
+.presenter .cp-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; line-height: 1.35; }
+.presenter .cp-c { margin-left: .45rem; color: #ffd43b; font-weight: 800; font-variant-numeric: tabular-nums; }
+.presenter .cp-off { margin-left: .5rem; font-size: .76rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: .05rem .45rem; border-radius: 999px; border: 1px solid #9fb0cc; color: #c9d3e4; white-space: nowrap; }
+.presenter .cp-off[hidden] { display: none; }
+/* ausgeblendet: durchgestrichen, blasser und mit dem Wort „ausgeblendet“ – nicht nur durch Farbe */
+.presenter .cp-item.hidden-item .cp-t { text-decoration: line-through; text-decoration-thickness: 2px; color: #9fb0cc; }
+.presenter .cp-item.hidden-item .cp-c { color: #9fb0cc; }
+.presenter .cp-item.masked .cp-t { text-decoration: none; font-style: italic; }   /* nur ein Bildschirm: Platzhalter statt des ausgeblendeten Texts */
+.presenter .cp-item .btn { flex: none; }
+.presenter .cp-empty { margin: .45rem 0; color: #9fb0cc; }
+.presenter .cp-empty[hidden] { display: none; }
+/* Beamer (Beamerfenster, Beamergerät) und Präsentationsansicht bei nur einem Bildschirm: ohne Freigabe die Zahl der Einträge unten über der Folie,
+   nach „Am Beamer zeigen“ Fragestellung und Einträge groß über der Folie. Größen nach der Fläche (Container-Einheiten: in der Präsentationsansicht die
+   Folienzelle, am Beamer – ohne Container – der Bildschirm); --many verkleinert bei vielen Einträgen, --fit (collectview.js) bis nichts mehr übersteht. */
+.bm-collect { position: absolute; left: 0; right: 0; bottom: clamp(.8rem, 3cqh, 2.2rem); display: grid; justify-items: center; pointer-events: none; z-index: 2; padding: 0 1rem; }
+.bm-collect[hidden] { display: none; }
+.bm-collect .bcl-badge { margin: 0; padding: .45em 1.1em; border-radius: 999px; background: #13213b; color: #fff; border: 2px solid #8db0ff; font-size: clamp(1rem, 2.6cqw, 2.2rem);
+  font-variant-numeric: tabular-nums; box-shadow: 0 6px 22px rgba(0, 0, 0, .45); max-width: 100%; overflow-wrap: anywhere; text-align: center; }
+.bm-collect.shown { inset: 0; bottom: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: rgba(8, 12, 22, .82); padding: clamp(.5rem, 3.5cqh, 3rem) clamp(.5rem, 4cqw, 4rem); overflow: hidden; }
+.beamer.has-timer > .bm-collect.shown { grid-area: 2 / 1; }   /* unter dem Band des Timers: er bleibt zu sehen */
+.bm-collect .bcl-card { --fit: 1; --many: 1; width: min(100%, 96rem); max-height: 100%; overflow: hidden; display: grid; align-content: start; gap: clamp(.4rem, 2cqh, 1.6rem); min-width: 0;
+  padding: clamp(.7rem, 2.6cqmin, 2.4rem); border-radius: clamp(12px, 2cqmin, 22px); background: #13213b; color: #fff; border: 2px solid #46557a; box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
+  font-size: calc(clamp(.7rem, 2.4cqmin, 2.4rem) * var(--fit)); animation: bcl-in .3s var(--ease); }
+.bm-collect .bcl-q { margin: 0; font-size: 1.5em; font-weight: 800; line-height: 1.22; overflow-wrap: anywhere; }
+.bm-collect .bcl-body { min-width: 0; }
+.bm-collect .bcl-n { margin: 0; color: #c9d3e4; font-size: .82em; font-variant-numeric: tabular-nums; }
+.bm-collect .cloud { --cw0: #ffd43b; --cw1: #8db0ff; --cw2: #ffa766; --cw3: #6fdca6; --cw4: #e3d4ff; font-size: calc(1.15em * var(--many)); gap: .12em .6em; padding: .2em 0; }
+.bm-collect .textcards { font-size: calc(1em * var(--many)); gap: .55em; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr)); }
+.bm-collect .textcard { background: #1d2a48; color: #fff; border-color: #46557a; border-left-color: #ffd43b; padding: .55em .75em; line-height: 1.32; }
+.bm-collect .cloud-empty, .bm-collect .textcards-empty { color: #c9d3e4; font-size: 1em; margin: 0; }
+@keyframes bcl-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bm-collect .bcl-card { animation: none; } .collectres > summary::before { transition: none; } }
+/* Lehrkraft: Sitzungsseite – „Wortwolken- und Textbündelfolien“ in der Präsentationskarte (public/collectpanel.js) */
+.badge.collect { background: var(--blau-t); color: var(--blau); border: 1px solid color-mix(in srgb, var(--blau) 35%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .badge.collect { color: #8db0ff; } }
+.collecteditbox { margin-bottom: .7rem; }
+.collectrows { display: grid; gap: .6rem; min-width: 0; }
+.collectrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .45rem .75rem; align-items: start; margin: 0; padding: .6rem .8rem .75rem;
+  border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.collectrow legend { font-weight: 700; padding: 0 .3rem; }
+.collectrow .field { margin: 0; min-width: 0; }
+.collectrow .col-q { grid-column: 1 / -1; }
+.collectrow .col-max input, .collectrow .col-max select { width: 100%; max-width: 9rem; }
+.collectrow .hint { margin: .25rem 0 0; }
+.collectrow > .btn { justify-self: start; }
+.collectstatus-list { display: grid; gap: .7rem; min-width: 0; }
+.collectstatus { display: grid; gap: .4rem; padding: .65rem .8rem .75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); min-width: 0; }
+.collectstatus p { margin: 0; overflow-wrap: anywhere; }
+.collectstatus .cs-head { margin: 0; overflow-wrap: anywhere; }
+.collectstatus .cs-items { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; max-height: 24rem; overflow: auto; overscroll-behavior: contain; min-width: 0; }
+.collectstatus .cs-item { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .3rem .8rem; padding: .3rem .55rem; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--surface); overflow-wrap: anywhere; white-space: pre-line; min-width: 0; }
+.collectstatus .cs-item > :not(.btn) { min-width: 0; }
+/* ausgeblendet: durchgestrichen und blass – die Durchstreichung nur am Text (.cs-t): am li gesetzt, ginge sie an alle Flex-Kinder weiter, auch an den Knopf
+   „Einblenden“ (eine weitergegebene Dekoration lässt sich dort nicht aufheben) – er wirkte dann gesperrt */
+.collectstatus .cs-item.hidden-item { color: var(--muted); background: transparent; border-style: dashed; }
+.collectstatus .cs-item.hidden-item .cs-t { text-decoration: line-through; text-decoration-thickness: 2px; }
+.collectstatus .cs-item .btn { flex: none; }
+.collecteditbox .cs-title { font-size: 1rem; margin: .6rem 0 0; }   /* wie „Stand in dieser Sitzung“ im Umfrage-Feld (.ps-title) */
+.collecteditbox .btn.small { min-height: 44px; }   /* am iPad: jede Fläche mindestens 44 px (Ausblenden je Eintrag) */
+
 /* ---------- Nachtrag 50: Schülerzugang ohne Passwort ---------- */
 /* noch nicht begonnen: ruhiger Kasten mit dem Beginn laut Kalender */
 .pending-box { border-left: 6px solid var(--line-ui); }

@@ -1,6 +1,6 @@
 // student.js – Schüleransicht: Sitzungscode einlösen (dauerhaft je Gerät), freigeschaltete Sitzungen, Material, Präsentation nach 90 Minuten.
 // Material „nur für die Lehrkraft“ wird hier nie ausgeliefert: jede Abfrage filtert ausdrücklich auf area = 'student'.
-import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, LOCKS, lockedFor, registerFail, lockedError, fmtWait, cleanLine, cleanText, hmac, hmacOk } from "./lib.js";
+import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, LOCKS, lockedFor, registerFail, lockedError, fmtWait, cleanLine, cleanText, hmac, hmacOk, randomId } from "./lib.js";
 import { callTask, taskProviders, TASKS } from "./ai.js";
 import { requireStudent, saveProfile } from "./auth.js";
 import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLimit } from "./files.js";
@@ -9,6 +9,7 @@ import { getSubstitute, studentSubstitute } from "./substitute.js";
 import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE } from "../public/selbstlern.js";
 import { liveTicket, liveState, stub } from "./live.js";
 import { pollResultsForStudents, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
+import { collectResultsForStudents, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
 import { normalizeCode, isValidCode, subjectName, classShort, isCourseClass, courseMembers, cleanWebUrl, lessonTimes, fmtClockBerlin, fmtDayBerlin, studentHelpPrompt, STUDENT_HELP_LIMITS, GS_SUBJECT, STUDENT_SLIDE_BLOCK,
   isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards, lessonStartAt, lessonStarted } from "../public/shared.js";
 import { termsRead } from "../public/terms.js";
@@ -146,14 +147,15 @@ export async function routeStudentOpen(c) {
 export async function requireAccess(c, lessonId) {
   const s = await requireStudent(c);
   if (!isId(lessonId)) throw new HttpError(404, "not_found", "Diese Sitzung gibt es nicht.");
-  // l.terms (Fachbegriffe, Nachtrag 44 Teil 3) und l.reveals: gezeigte Materialfolien und Freigaben von Hand (Nachtrag 44) – nur für studentGate, nie in einer Antwort
-  let a = await c.db.prepare("SELECT a.joined_at, " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 AND a.lesson_id=?2")
+  // l.terms (Fachbegriffe, Nachtrag 44 Teil 3) und l.reveals: gezeigte Materialfolien und Freigaben von Hand (Nachtrag 44) – nur für studentGate, nie in einer Antwort;
+  // l.polls und l.collects: Ergebnisse beendeter Umfragen bzw. Wortwolken und Textbündel (Nachtrag 46/54) – nur über die Aufbereitung für die Schüler:innen
+  let a = await c.db.prepare("SELECT a.joined_at, l.collects, " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 AND a.lesson_id=?2")
     .bind(s.id, lessonId).first();
   let grant = false;
   if (!a) {
     // Nachtrag 50 („Bisherige Unterrichtssitzungen zu diesem Thema“): wer eine Sitzung einer Einheit geöffnet hat, darf die schon begonnenen Sitzungen derselben
     // Einheit in derselben Lerngruppe (Fach und Klasse bzw. Kurs) ebenfalls öffnen
-    const l = await c.db.prepare("SELECT " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
+    const l = await c.db.prepare("SELECT l.collects, " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
     if (l && l.subject !== GS_SUBJECT && l.unit_id &&
       (await c.db.prepare("SELECT 1 AS x FROM student_access a JOIN lessons o ON o.id = a.lesson_id WHERE a.device_id=?1 AND o.unit_id=?2 AND o.subject=?3 AND o.klass=?4 LIMIT 1")
         .bind(s.id, l.unit_id, l.subject, l.klass).first())) { a = { ...l, joined_at: c.now }; grant = true; }
@@ -239,6 +241,9 @@ export async function routeStudentLesson(c, lessonId) {
     // Abstimmungsergebnis (Nachtrag 46): Ergebnisse beendeter Umfragen dieser Sitzung – nur Frage, Antworten und Zahlen je Antwort. Ob eine eben beendete
     // Umfrage schon enthalten ist, erkennt die Seite an now (Zeitpunkt dieser Antwort) gegenüber pollAt des Durable Objects
     polls: selbst ? [] : pollResultsForStudents(lesson.polls),
+    // Wortwolke und Textbündel (Nachtrag 54): Ergebnisse beendeter Sammlungen – nur Art, Fragestellung und die Einträge, die die Lehrkraft nicht ausgeblendet hat
+    // (nie, wer was geschickt hat); ob eine eben beendete schon enthalten ist, erkennt die Seite an now gegenüber collectAt des Durable Objects
+    collects: selbst ? [] : collectResultsForStudents(lesson.collects),
     feibeitsblattUrl: c.env.FEIBEITSBLATT_URL || "https://feibeitsblatt.janrickmer.de/",
     now: c.now });
 }
@@ -414,6 +419,23 @@ export async function routeStudentPollVote(c, lessonId) {
   if (!d) throw new HttpError(503, "poll_failed", "Deine Stimme konnte gerade nicht gezählt werden. Bitte versuch es gleich noch einmal.");
   if (!d.ok) throw new HttpError(409, "poll_" + d.code, POLL_ERRORS[d.code] || POLL_ERRORS.not_open);
   return json({ ok: true });
+}
+/* Wortwolke bzw. Textbündel (Nachtrag 54): einen Begriff bzw. kurzen Text schicken. Das Durable Object nimmt ihn nur an, solange die Live-Präsentation genau diese
+   Sammelfolie zeigt, und je Gerät höchstens so viele, wie die Lehrkraft festgelegt hat: voter ist ein Prüfwert (HMAC) aus Sitzung, Sammlung und Gerät – das Objekt
+   zählt je Prüfwert nur, wie viele Einträge kamen (getrennt von den Einträgen) und kennt das Gerät selbst nie. Welcher Eintrag von welchem Gerät kam, wird nirgends
+   festgehalten. id = Kennung eines Kurztexts (zum Ausblenden durch die Lehrkraft), vom Server erzeugt. */
+export async function routeStudentCollect(c, lessonId) {
+  const { student } = await requireAccess(c, lessonId);
+  const body = await readJson(c.request, 20000);
+  if (typeof body.k !== "string" || !COLLECT_KEY_RE.test(body.k)) throw new HttpError(400, "collect_not_open", COLLECT_ERRORS.not_open);
+  if (typeof body.text !== "string") throw new HttpError(400, "collect_empty", COLLECT_ERRORS.empty);
+  if (body.text.length > 2000) throw new HttpError(400, "collect_too_long", COLLECT_ERRORS.too_long);
+  const voter = await hmac(requireSecret(c.env), "collect|" + lessonId + "|" + body.k + "|" + student.id);
+  let d = null;
+  try { d = await (await stub(c.env, lessonId).fetch("https://live/collect-add?lid=" + lessonId, { method: "POST", body: JSON.stringify({ k: body.k, text: body.text, voter, id: randomId(4) }) })).json(); } catch {}
+  if (!d || typeof d !== "object") throw new HttpError(503, "collect_failed", "Dein Eintrag konnte gerade nicht gesendet werden. Bitte versuch es gleich noch einmal.");
+  if (!d.ok) { const code = typeof d.code === "string" && Object.hasOwn(COLLECT_ERRORS, d.code) ? d.code : "not_open"; throw new HttpError(409, "collect_" + code, collectErrorText(code, d.kind === "texts" ? "texts" : "cloud")); }
+  return json({ ok: true, used: d.used, max: d.max });
 }
 export async function routeStudentLiveState(c, lessonId) {
   await requireAccess(c, lessonId);

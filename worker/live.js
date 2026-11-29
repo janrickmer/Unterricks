@@ -19,14 +19,23 @@
 // Objekt (Speicher „polls“ = Einträge je Umfrage, „pv:<Kennung>“ = Prüfwerte der Geräte, die schon abgestimmt haben – getrennt von den Antworten): /poll-vote
 // nimmt eine Stimme nur an, solange genau diese Folie gezeigt wird, je Gerät einmal. 2 Minuten nach der ersten Antwort beendet der Wecker (alarm) die Umfrage,
 // schreibt das Ergebnis nach D1 (lessons.polls) und schickt allen den Stand mit pollAt – die Schüler:innen-Seiten laden dann ihr Ergebnis.
+// Wortwolke und Textbündel (Nachtrag 54, public/collects.js): Zeigt die Präsentation eine Sammelfolie, bekommen alle collect (Fragestellung, Höchstzahl je Gerät,
+// offen/gesperrt/beendet; Schüler:innen nie Einträge, der Beamer die sichtbaren Einträge nur nach „Am Beamer zeigen“, die Lehrkraft alle samt ausgeblendeten). Gesammelt
+// wird hier im Objekt (Speicher „collects“ = Einträge je Sammlung, „cv:<Kennung>“ = je Prüfwert eines Geräts nur die Zahl seiner Einträge – getrennt von den Einträgen,
+// „collectr“ = wann die Lehrkraft eine Sammlung zuletzt gelöscht hat): Die Sammlung beginnt, sobald ihre Folie aktuell wird, und endet mit der nächsten Folie (auch
+// rückwärts), mit „Präsentation für alle beenden“ bzw. 15 Minuten nach dem Ende der letzten Verbindung der Lehrkraft; beendet bleibt sie beendet, bis die Lehrkraft
+// sie wieder öffnet. Dann schreibt das Objekt das Ergebnis nach D1 (lessons.collects) und schickt allen den Stand mit collectAt (wie pollAt). Ein Wecker (alarm) für
+// Umfragen und Sammlungen – ein Durable Object hat nur einen.
 import { DurableObject } from "cloudflare:workers";
 import { HttpError, json, requireSecret, signLink, checkLink, isId, readJson, bad } from "./lib.js";
-import { LIVE_IDLE as IDLE, liveReduce, liveView, liveNext, liveTimer, liveVideo, livePoll } from "./livestate.js";
+import { LIVE_IDLE as IDLE, liveReduce, liveView, liveNext, liveTimer, liveVideo, livePoll, liveCollect, collectSlideOf } from "./livestate.js";
 import { cleanPollEntry, newPoll, pollVote, pollMessage, pollClosed, pollClosesAt, pollResultOf, pollResultsPut, pollResultsDrop, pollFileOf, POLL_KEY_RE, POLL_LIMITS } from "../public/polls.js";
+import { cleanCollectEntry, newCollect, collectAdd, collectEnd, collectReopen, collectLock, collectHide, collectMessage, collectOpen, collectEnded, collectResultOf, collectResultsPut,
+  collectResultsDrop, collectResultsData, collectFileOf, COLLECT_KEY_RE, COLLECT_LIMITS, COLLECT_IDLE_MS } from "../public/collects.js";
 import { cleanVideoReport } from "../public/videoslides.js";
 import { REVEAL_SEEN_SQL, REVEAL_LIMITS, revealKeyOf } from "../public/reveal.js";
 import { requireTeacher } from "./auth.js";
-import { getLesson } from "./lessons.js";
+import { getLesson, updateCollectResults } from "./lessons.js";
 import { slideUrl } from "./files.js";
 
 const SLIDE_TTL = 3 * 3600e3;
@@ -55,6 +64,14 @@ export class LiveRoom extends DurableObject {
     const spec = livePoll(st);
     if (spec) out.poll = pollMessage(role, spec, (await this.polls())[spec.k] || null, st.pollShown === spec.n, Date.now(), ((await this.ctx.storage.get("pollr")) || {})[spec.k] || 0);
     if (st.pollAt > 0) out.pollAt = st.pollAt;
+    // Wortwolke bzw. Textbündel der aktuellen Folie (Nachtrag 54): je Rolle (collectMessage – Schüler:innen nie Einträge) – und für alle der Zeitpunkt, zu dem
+    // zuletzt eine Sammlung beendet, ihr Ergebnis geändert oder gelöscht wurde (die Schüler:innen-Seiten laden dann ihre Daten neu)
+    const cs = liveCollect(st);
+    if (cs) {
+      const r = ((await this.ctx.storage.get("collectr")) || {})[cs.k] || 0, devices = role === "teacher" ? Object.keys((await this.ctx.storage.get("cv:" + cs.k)) || {}).length : 0;
+      out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices);
+    }
+    if (st.collectAt > 0) out.collectAt = st.collectAt;
     if (role === "teacher") { out.fileId = st.fileId; out.students = this.ctx.getWebSockets("student").length; out.beamers = this.ctx.getWebSockets("beamer").filter((ws) => !gone.includes(ws)).length; }
     if (role === "beamer") { const k = liveNext(st); if (k) out.next = await slideUrl(requireSecret(this.env), st.fileId, k, SLIDE_TTL); }   // vorladen
     return out;
@@ -91,8 +108,10 @@ export class LiveRoom extends DurableObject {
     for (const k of Object.keys(raw)) { const e = cleanPollEntry(raw[k]); if (e) out[e.k] = e; }
     return out;
   }
-  // Wecker auf das früheste Ende einer laufenden Umfrage (bzw. auf einen neuen Versuch, das Ergebnis zu speichern)
-  async armAlarm(polls, now, retryAt = null) {
+  // Wecker auf das früheste Ende einer laufenden Umfrage (bzw. auf einen neuen Versuch, das Ergebnis zu speichern). Ein Wecker für Umfragen und Sammlungen
+  // (Nachtrag 54 – setAlarm ersetzt den vorigen): dazu Sammlungen, deren Ergebnis noch nach D1 muss, und – ohne verbundene Lehrkraft (gone = gerade geschlossene
+  // Verbindungen) – das Ende noch offener Sammlungen COLLECT_IDLE_MS nach dem Ende der letzten Verbindung der Lehrkraft
+  async armAlarm(polls, now, retryAt = null, gone = []) {
     // überfällige (beendet, Ergebnis noch nicht gespeichert): gleich bzw. zum neuen Versuch (retryAt) – laufende: zu ihrem Ende
     let at = null;
     for (const p of Object.values(polls)) {
@@ -102,6 +121,8 @@ export class LiveRoom extends DurableObject {
       const cand = c > now ? c : retryAt !== null ? retryAt : now + 50;
       if (at === null || cand < at) at = cand;
     }
+    const cand = await this.collectAlarmAt(now, gone);
+    if (cand !== null && (at === null || cand < at)) at = cand;
     if (at === null) return;
     try { await this.ctx.storage.setAlarm(Math.max(at, now + 50)); } catch {}
   }
@@ -129,10 +150,11 @@ export class LiveRoom extends DurableObject {
     await this.ctx.storage.put({ polls: fresh, state: st });
     await this.broadcast(st);
     const all = saved.length === due.length;
+    this.pollRetryAt = all ? 0 : now + 20000;   // (für den gemeinsamen Wecker, Nachtrag 54: die Sammlungen stellen ihn sonst gleich wieder auf „sofort“)
     await this.armAlarm(fresh, now, all ? null : now + 20000);
     return all;
   }
-  async alarm() { await this.settlePolls(); }
+  async alarm() { await this.settlePolls(); await this.settleCollects(); }
   // Einträge entfernen: eine Umfrage (k), alle einer Präsentation (fileId) bzw. alle (all) – samt den Prüfwerten der Geräte
   async dropPolls({ k = null, fileId = null, all = false }) {
     const raw = (await this.ctx.storage.get("polls")) || {}, gone = Object.keys(raw).filter((x) => all || x === k || (fileId !== null && pollFileOf(x) === fileId));
@@ -141,6 +163,163 @@ export class LiveRoom extends DurableObject {
     await this.ctx.storage.put("polls", raw);
     await this.ctx.storage.delete(gone.map((x) => "pv:" + x));
     return true;
+  }
+  /* ---------- Wortwolke und Textbündel (Nachtrag 54) ---------- */
+  async collects() {
+    const raw = (await this.ctx.storage.get("collects")) || {}, out = {};
+    for (const k of Object.keys(raw)) { const e = cleanCollectEntry(raw[k]); if (e) out[e.k] = e; }
+    return out;
+  }
+  // wann der Wecker für die Sammlungen klingeln muss (null = nie): ein noch nicht gespeichertes Ergebnis gleich bzw. zum neuen Versuch nach einem Fehler von D1;
+  // eine offene Sammlung ohne verbundene Lehrkraft COLLECT_IDLE_MS nach dem Ende ihrer letzten Verbindung (tgone)
+  async collectAlarmAt(now, gone = []) {
+    const list = Object.values(await this.collects());
+    if (!list.length) return null;
+    let at = null;
+    const take = (t) => { if (at === null || t < at) at = t; };
+    if (list.some((e) => collectEnded(e) && !e.saved)) take(this.collectRetryAt > now ? this.collectRetryAt : now + 50);
+    if (list.some((e) => !collectEnded(e)) && !this.ctx.getWebSockets("teacher").filter((t) => !gone.includes(t)).length)
+      take(Math.max(now + 50, ((await this.ctx.storage.get("tgone")) || 0) + COLLECT_IDLE_MS));
+    return at;
+  }
+  // ein noch ausstehender neuer Versuch, ein Umfrage-Ergebnis zu speichern (settlePolls) – sonst null
+  pollRetry(now) { return this.pollRetryAt > now ? this.pollRetryAt : null; }
+  // Was D1 für die Sammlungen schreibt (Abschließen, Löschen), läuft nacheinander – während einer D1-Anfrage können weitere Nachrichten ankommen
+  collectQueue(fn) { const run = (this.cq || Promise.resolve()).then(fn, fn); this.cq = run.catch(() => {}); return run; }
+  // sehr viele Einträge (alte Präsentationen): die ältesten gespeicherten fallen weg (nie die Sammlung keep) – verändert all, → die entfernten Kennungen
+  trimCollects(all, keep = null) {
+    const old = Object.values(all).filter((x) => x.saved && collectEnded(x) && x.k !== keep).sort((a, b) => a.openedAt - b.openedAt || a.endedAt - b.endedAt);
+    const drop = old.slice(0, Math.max(0, Object.keys(all).length - COLLECT_LIMITS.results)).map((x) => x.k);
+    for (const x of drop) delete all[x];
+    return drop;
+  }
+  async putCollects(all, drop = []) {
+    await this.ctx.storage.put("collects", all);
+    if (drop.length) await this.ctx.storage.delete(drop.map((x) => "cv:" + x));
+  }
+  /* Noch offene Sammlungen beenden (außer keep) – verändert all. Eine Sammlung ohne einen einzigen Eintrag hinterlässt dabei nichts: Sie beginnt beim nächsten
+     Zeigen der Folie neu (sonst stünde sie nach einem Probelauf zu Hause oder nach einem versehentlichen Weiterblättern im Unterricht als „beendet“ da – ohne
+     Ergebnis, das sich zeigen ließe). → {changed, ended (eine mit Einträgen endete: ihr Ergebnis muss nach D1), gone (entfernte Kennungen)} */
+  endCollects(all, now, keep = null) {
+    let changed = false, ended = false;
+    const gone = [];
+    for (const e of Object.values(all)) {
+      if (e.k === keep || collectEnded(e)) continue;
+      if (!e.total) { delete all[e.k]; gone.push(e.k); changed = true; }
+      else if (collectEnd(e, now)) changed = ended = true;
+    }
+    return { changed, ended, gone };
+  }
+  /* Beginn und Ende beim Folienwechsel (start, goto): before/after = collectSlideOf vor bzw. nach der Nachricht der Lehrkraft. Dieselbe Sammlung (resume, dieselbe
+     Folie, „Sitzungscode zeigen“) bleibt, wie sie ist. Die bisherige endet – ebenso jede andere noch offene (z. B. aus einer früheren Verbindung der Lehrkraft); die
+     neue beginnt, wenn es sie noch nicht gibt – eine schon beendete bleibt beendet (Rückfrage 2: erst „Wieder öffnen“ sammelt weiter).
+     → true = eine Sammlung wurde beendet (ihr Ergebnis muss nach D1) */
+  async collectStep(before, after, lid, now) {
+    const kb = before ? before.k : null, ka = after ? after.k : null;
+    if (kb === ka) return false;
+    const all = await this.collects(), r = this.endCollects(all, now, ka);
+    let changed = r.changed;
+    if (after && !all[ka]) { all[ka] = newCollect(ka, after, lid, now); changed = true; }
+    if (!changed) return false;
+    await this.putCollects(all, [...r.gone, ...this.trimCollects(all, ka)]);
+    return r.ended;
+  }
+  // alle noch offenen Sammlungen beenden („Präsentation für alle beenden“) → true = eine mit Einträgen wurde beendet
+  async endOpenCollects(now) {
+    const all = await this.collects(), r = this.endCollects(all, now);
+    if (r.changed) await this.putCollects(all, r.gone);
+    return r.ended;
+  }
+  // Ergebnis einer Sammlung in D1 eintragen (lessons.collects): nur, wenn sich die Spalte seit dem Lesen nicht geändert hat (die Lehrkraft kann gleichzeitig ein
+  // Ergebnis löschen) – sonst noch einmal mit dem frischen Stand (updateCollectResults). → true = eingetragen bzw. nichts einzutragen (Sitzung gelöscht)
+  async writeCollectResult(e, now) {
+    return !!(await updateCollectResults(this.env.DB, e.lid, (raw) => collectResultsPut(raw, collectResultOf(e, now))));
+  }
+  /* Beendete Sammlungen abschließen: Ergebnis nach D1 – danach bekommen alle den Stand mit collectAt (die Schüler:innen-Seiten laden ihre Daten neu). Ohne
+     verbundene Lehrkraft enden noch offene Sammlungen COLLECT_IDLE_MS nach dem Ende ihrer letzten Verbindung. Während der D1-Anfragen können weitere Nachrichten
+     ankommen (Einträge, Ausblenden, Wieder öffnen): der Speicher wird deshalb danach frisch gelesen, und gespeichert gilt nur, was sich seitdem nicht geändert hat
+     (seq). Scheitert D1, bleibt die Sammlung beendet (der Stand geht trotzdem an alle) und der Wecker versucht es in 20 s erneut. → true = alles gespeichert */
+  settleCollects() { return this.collectQueue(() => this.settleCollectsNow()); }
+  async settleCollectsNow() {
+    const now = Date.now(), all0 = await this.collects();
+    let ended = false;
+    if (!this.ctx.getWebSockets("teacher").length && now - ((await this.ctx.storage.get("tgone")) || 0) >= COLLECT_IDLE_MS) {
+      const r = this.endCollects(all0, now);
+      if (r.changed) await this.putCollects(all0, r.gone);
+      ended = r.ended;
+    }
+    const due = Object.values(all0).filter((e) => collectEnded(e) && !e.saved);
+    if (!due.length && !ended) return true;
+    const saved = [];
+    for (const e of due) {
+      let ok = !this.env || !this.env.DB || !isId(e.lid);   // ohne Datenbank bzw. Sitzung: nichts zu speichern
+      if (!ok) try { ok = await this.writeCollectResult(e, now); } catch {}
+      if (ok) saved.push(e);
+    }
+    const fresh = await this.collects();
+    let n = 0;
+    for (const e of saved) if (fresh[e.k] && fresh[e.k].seq === e.seq && collectEnded(fresh[e.k])) { fresh[e.k].saved = true; n++; }
+    const st = await this.state();
+    if (n) st.collectAt = Math.max(now, (st.collectAt || 0) + 1);
+    this.collectRetryAt = saved.length === due.length ? 0 : now + 20000;
+    await this.ctx.storage.put("collects", fresh);
+    if (n) await this.ctx.storage.put("state", st);
+    await this.broadcast(st);
+    await this.armAlarm(await this.polls(), now, this.pollRetry(now));
+    return saved.length === due.length;
+  }
+  // Einträge entfernen: eine Sammlung (k), alle einer Präsentation (fileId) bzw. alle (all) – samt den Zahlen der Geräte. → die entfernten Einträge
+  async dropCollects({ k = null, fileId = null, all = false }) {
+    const raw = (await this.ctx.storage.get("collects")) || {}, gone = Object.keys(raw).filter((x) => all || x === k || (fileId !== null && collectFileOf(x) === fileId));
+    if (!gone.length) return [];
+    const out = gone.map((x) => cleanCollectEntry(raw[x])).filter(Boolean);
+    for (const x of gone) delete raw[x];
+    await this.ctx.storage.put("collects", raw);
+    await this.ctx.storage.delete(gone.map((x) => "cv:" + x));
+    return out;
+  }
+  // gelöschte Sammlungen auch aus D1 (falls ein Abschließen dazwischenkam, das sie gerade noch eingetragen hatte) – je Sitzung bedingt geschrieben
+  // (updateCollectResults: sonst überschriebe das Löschen ein Ergebnis, das gleichzeitig eingetragen wird), Fehler still
+  async dropCollectResults(entries, { k = null, fileId = null }) {
+    if (!this.env || !this.env.DB) return;
+    for (const lid of [...new Set(entries.map((e) => e.lid).filter(isId))]) {
+      try { await updateCollectResults(this.env.DB, lid, (raw) => collectResultsDrop(raw, { k, fileId })); } catch {}
+    }
+  }
+  /* Aus- bzw. Einblenden in einer wieder geöffneten Sammlung (Prüfbefund): Ihr früheres Ergebnis steht noch in D1 und damit ganz unten bei den Schüler:innen – dort
+     das Merkmal des einen Eintrags nachziehen (neue, noch nicht veröffentlichte Einträge kommen erst mit dem nächsten Ende dazu). Geändert → collectAt rückt vor und
+     alle bekommen den Stand (die Schüler:innen-Seiten laden neu); sonst nur Lehrkraft und Beamer. Scheitert D1, gilt das Merkmal dort spätestens mit dem nächsten Ende. */
+  async hideInResult(e, item, on) {
+    let w = false;
+    if (this.env && this.env.DB && isId(e.lid)) { try { w = (await updateCollectResults(this.env.DB, e.lid, (raw) => resultHide(raw, e.k, e.kind, item, on))) === "written"; } catch {} }
+    const st = await this.state();
+    if (w) { st.collectAt = Math.max(Date.now(), (st.collectAt || 0) + 1); await this.ctx.storage.put("state", st); }
+    await this.broadcast(st, { students: w });
+  }
+  // „Eingabe sperren“, „Wieder öffnen“ (nur die Sammlung der aktuellen Folie) und „Ausblenden“ (auch beendete) der Lehrkraft. → {ok, changed}
+  async collectCommand(m, lid, now) {
+    if (m.op === "hide") {
+      if (typeof m.k !== "string" || !COLLECT_KEY_RE.test(m.k) || typeof m.item !== "string" || m.item.length > 200 || typeof m.on !== "boolean") return { ok: false, changed: false };
+      const all = await this.collects(), e = all[m.k];
+      if (!e || !collectHide(e, m.item, m.on)) return { ok: !!e, changed: false };
+      await this.ctx.storage.put("collects", all);
+      // beendet: das Ergebnis in D1 neu schreiben (dann bekommen alle den Stand mit collectAt); wieder geöffnet (saved: ihr früheres Ergebnis steht noch in D1): dort
+      // nur dieses Merkmal nachziehen; sonst nur Lehrkraft und Beamer (Schüler:innen sehen live keine Einträge)
+      if (collectEnded(e)) await this.settleCollects();
+      else if (e.saved) await this.collectQueue(() => this.hideInResult(e, m.item, m.on));
+      else await this.broadcast(await this.state(), { students: false });
+      return { ok: true, changed: true };
+    }
+    if (m.op !== "lock" && m.op !== "reopen") return { ok: false, changed: false };
+    const st = await this.state(), spec = liveCollect(st);
+    if (!spec) return { ok: false, changed: false };
+    const all = await this.collects(), e = all[spec.k] || newCollect(spec.k, spec, lid, now);
+    if (!(m.op === "lock" ? collectLock(e, m.on) : collectReopen(e))) return { ok: true, changed: false };
+    if (isId(lid) && !e.lid) e.lid = lid;
+    all[spec.k] = e;
+    await this.putCollects(all, this.trimCollects(all, spec.k));
+    await this.broadcast(st);
+    return { ok: true, changed: true };
   }
   async beamerGen() { return (await this.ctx.storage.get("bgen")) || 0; }
   // „Beamer trennen“ (und beim Löschen der Sitzung): neue Generation – alle Beamer-Schlüssel dieser Sitzung gelten nicht mehr
@@ -234,14 +413,89 @@ export class LiveRoom extends DurableObject {
       await this.broadcast(st);
       return Response.json({ ok: true });
     }
+    /* Wortwolke bzw. Textbündel (Nachtrag 54): ein Eintrag (worker/student.js routeStudentCollect) – nur für die Sammlung der gerade gezeigten Folie, je Gerät
+       höchstens so viele, wie die Lehrkraft festgelegt hat (voter = Prüfwert aus Gerät und Sammlung; gespeichert wird je Prüfwert nur die Zahl seiner Einträge,
+       getrennt von den Einträgen – welcher Eintrag von welchem Gerät kam, nie). Zwischen Lesen und Schreiben stehen nur Speicherzugriffe. Danach bekommen Lehrkraft
+       und Beamer den neuen Stand (die Schüler:innen nicht – Einträge und Zahlen bekommen sie nie). */
+    if (url.pathname === "/collect-add" && request.method === "POST") {
+      let b = null; try { b = await request.json(); } catch {}
+      const now = Date.now(), st = await this.state(), spec = liveCollect(st), lid = url.searchParams.get("lid");
+      const k = b && typeof b.k === "string" ? b.k : "", voter = b && typeof b.voter === "string" && b.voter.length >= 20 && b.voter.length <= 100 ? b.voter : "";
+      if (!spec || spec.k !== k || !voter) return Response.json({ ok: false, code: "not_open", kind: spec && spec.k === k ? spec.kind : null });
+      // nur während der Live-Präsentation: eine Lehrkraft ist verbunden (bzw. erst seit höchstens 90 s weg) – wie bei der Umfrage
+      if (!this.ctx.getWebSockets("teacher").length && !(now - ((await this.ctx.storage.get("tgone")) || 0) < TEACHER_GRACE_MS)) return Response.json({ ok: false, code: "not_open", kind: spec.kind });
+      const all = await this.collects(), e = all[k] || newCollect(k, spec, isId(lid) ? lid : null, now);
+      const devices = (await this.ctx.storage.get("cv:" + k)) || {};
+      const r = collectAdd(e, devices, voter, b.text, b.id);
+      if (r.error) return Response.json({ ok: false, code: r.error, kind: e.kind });
+      if (isId(lid)) e.lid = lid;
+      all[k] = e;
+      const drop = this.trimCollects(all, k);
+      await this.ctx.storage.put({ collects: all, ["cv:" + k]: byVoter(devices) });   // nach Prüfwert geordnet – nie in der Reihenfolge des Eingangs (byVoter)
+      if (drop.length) await this.ctx.storage.delete(drop.map((x) => "cv:" + x));
+      await this.broadcast(st, { students: false });
+      return Response.json({ ok: true, used: r.used, max: e.max, kind: e.kind });
+    }
+    // Stand aller Sammlungen dieser Sitzung für die Lehrkraft (Sitzungsseite): alle Einträge samt ausgeblendeten; fällige werden dabei abgeschlossen
+    if (url.pathname === "/collects") {
+      await this.settleCollects();
+      const st = await this.state(), cur = liveCollect(st), list = [];
+      for (const e of Object.values(await this.collects()).sort((a, b) => a.n - b.n || a.openedAt - b.openedAt)) {
+        const devices = Object.keys((await this.ctx.storage.get("cv:" + e.k)) || {}).length, m = collectMessage("teacher", e, e, false, 0, devices);
+        list.push({ k: e.k, n: e.n, kind: e.kind, q: e.q, max: e.max, total: e.total, visible: m.total, devices, open: collectOpen(e), locked: m.locked, ended: collectEnded(e),
+          openedAt: e.openedAt || null, endedAt: e.endedAt || null, items: m.items });
+      }
+      return Response.json({ collects: list, current: cur ? cur.k : null, fileId: st.active ? st.fileId : null });
+    }
+    // einen Eintrag aus- bzw. einblenden (Sitzungsseite der Lehrkraft) – wie {t:"collect", op:"hide"} aus der Präsentationsansicht
+    if (url.pathname === "/collect-hide" && request.method === "POST") {
+      let b = null; try { b = await request.json(); } catch {}
+      const r = await this.collectCommand({ ...(b && typeof b === "object" ? b : {}), op: "hide" }, null, Date.now());
+      return Response.json(r, { status: r.ok ? 200 : 400 });
+    }
+    // „Ergebnis löschen“ (Lehrkraft): Eintrag und Zahlen der Geräte weg; alle bekommen den Stand (die Schüler:innen-Seiten laden ihre Daten neu und vergessen ihre
+    // Einträge). Zeigt die Präsentation gerade diese Folie, beginnt die Sammlung neu
+    if (url.pathname === "/collect-reset" && request.method === "POST") {
+      const k = url.searchParams.get("k") || "", lid = url.searchParams.get("lid");
+      if (!COLLECT_KEY_RE.test(k)) return Response.json({ ok: false }, { status: 400 });
+      await this.collectQueue(async () => {
+        const gone = await this.dropCollects({ k });
+        await this.dropCollectResults(gone, { k });
+        const st = await this.state(), now = Date.now();
+        // gemerkt, wann diese Sammlung gelöscht wurde: die Seiten der Schüler:innen vergessen damit ihre Einträge (höchstens 50 Einträge)
+        const cr = (await this.ctx.storage.get("collectr")) || {};
+        cr[k] = now;
+        const keys = Object.keys(cr).sort((a, b) => cr[a] - cr[b]);
+        for (const x of keys.slice(0, Math.max(0, keys.length - 50))) delete cr[x];
+        await this.ctx.storage.put("collectr", cr);
+        const cur = collectSlideOf(st);
+        // (nur, wenn während der D1-Anfrage nicht schon ein neuer Eintrag die Sammlung neu angelegt hat)
+        if (cur && cur.k === k) { const all = await this.collects(); if (!all[k]) { all[k] = newCollect(k, cur, isId(lid) ? lid : null, now); await this.putCollects(all, this.trimCollects(all, k)); } }
+        st.collectAt = Math.max(now, (st.collectAt || 0) + 1);
+        if (st.collectShown !== null && cur && cur.k === k) st.collectShown = null;
+        await this.ctx.storage.put("state", st);
+        await this.broadcast(st);
+      });
+      return Response.json({ ok: true });
+    }
     if (url.pathname === "/reset" && request.method === "POST") {
       // pollAt bleibt wie revealAt; Umfragen einer gelöschten bzw. ersetzten Präsentation (pollsFile) und einer gelöschten Sitzung (beamers=1) verschwinden
       const pf = url.searchParams.get("pollsFile"), wipe = url.searchParams.get("beamers") === "1";
       const dropped = wipe ? await this.dropPolls({ all: true }) : isId(pf) ? await this.dropPolls({ fileId: pf }) : false;
+      // Sammlungen (Nachtrag 54) ebenso – die übrigen noch offenen enden („Präsentation für alle beenden“) und ihr Ergebnis kommt nach D1
+      let droppedC = false, endedC = false;
+      await this.collectQueue(async () => {
+        const gone = wipe ? await this.dropCollects({ all: true }) : isId(pf) ? await this.dropCollects({ fileId: pf }) : [];
+        if (gone.length && !wipe) await this.dropCollectResults(gone, { fileId: pf });   // eine gelöschte Sitzung (wipe) hat keine Zeile mehr
+        droppedC = gone.length > 0;
+        endedC = await this.endOpenCollects(Date.now());
+      });
       const old = await this.state(), now = Date.now();
-      const st = { ...IDLE, v: (old.v || 0) + 1, updatedAt: now, revealAt: old.revealAt || 0, pollAt: dropped ? Math.max(now, (old.pollAt || 0) + 1) : old.pollAt || 0 };   // revealAt bleibt (Nachtrag 44)
+      const st = { ...IDLE, v: (old.v || 0) + 1, updatedAt: now, revealAt: old.revealAt || 0, pollAt: dropped ? Math.max(now, (old.pollAt || 0) + 1) : old.pollAt || 0,   // revealAt bleibt (Nachtrag 44)
+        collectAt: droppedC ? Math.max(now, (old.collectAt || 0) + 1) : old.collectAt || 0 };
       await this.ctx.storage.put("state", st);
       await this.broadcast(st);
+      if (endedC) await this.settleCollects();
       if (url.searchParams.get("beamers") === "1") await this.resetBeamers();   // Sitzung gelöscht: auch die Beamer trennen
       return Response.json({ ok: true });
     }
@@ -261,10 +515,16 @@ export class LiveRoom extends DurableObject {
     }
     // „Ergebnis am Beamer zeigen“ (Nachtrag 46) erst nach dem Ende der Abstimmung – sonst sähe die Klasse das Ergebnis, während noch abgestimmt wird
     if (m.t === "poll" && m.on === true) { const spec = livePoll(st), p = spec ? (await this.polls())[spec.k] : null; if (!p || !pollClosed(p, now)) return; }
+    // Wortwolke bzw. Textbündel (Nachtrag 54): sperren, wieder öffnen und ausblenden ändern den Eintrag im Objekt, nicht den Zustand (nur „Am Beamer zeigen“ geht über liveReduce)
+    if (m.t === "collect" && m.op !== "show") { await this.collectCommand(m, teacherLid(ws), now); return; }
+    const before = m.t === "start" || m.t === "goto" ? collectSlideOf(st) : null;   // vor liveReduce (verändert st)
     if (!liveReduce(st, m, now)) return;
     await this.ctx.storage.put("state", st);
-    await this.broadcast(st, { students: m.t !== "video" && m.t !== "poll" });   // Video und „Ergebnis am Beamer zeigen“: nur Lehrkraft und Beamer
+    // Beginn und Ende der Sammlungen: mit dem Folienwechsel bzw. „Präsentation für alle beenden“ – nicht mit „Sitzungscode zeigen“ (das pausiert nur)
+    const ended = m.t === "stop" ? await this.endOpenCollects(now) : m.t === "start" || m.t === "goto" ? await this.collectStep(before, collectSlideOf(st), teacherLid(ws), now) : false;
+    await this.broadcast(st, { students: m.t !== "video" && m.t !== "poll" && m.t !== "collect" });   // Video und „Ergebnis am Beamer zeigen“: nur Lehrkraft und Beamer
     if (m.t === "start" || m.t === "goto" || m.t === "code") await this.markReveal(ws, st);   // erst die Folie, dann (falls neu) der Vermerk
+    if (ended) await this.settleCollects();   // dann das Ergebnis nach D1 (danach bekommen alle den Stand mit collectAt)
   }
   /* Nachtrag 44, Teil 1: Zeigt die aktuelle Folie eine Codefolie mit Überschrift (Materialfolie), ihre Überschrift in D1 vermerken (lessons.reveals.seen) – nur
      mit der Kennung aus dem Anhang der Verbindung der Lehrkraft (routeLiveSocket). War sie neu, bekommen alle den Stand noch einmal mit revealAt (frisch gelesen:
@@ -302,8 +562,8 @@ export class LiveRoom extends DurableObject {
     const tags = this.ctx.getTags(ws), counted = !tags.includes("teacher");   // Schüler:innen und Beamer
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code, reason); } catch {}
     if (counted) this.countToTeachers([ws]);
-    // die letzte Verbindung einer Lehrkraft endet: Zeitpunkt merken (Umfrage, /poll-vote)
-    else if (!this.ctx.getWebSockets("teacher").some((t) => t !== ws)) { try { await this.ctx.storage.put("tgone", Date.now()); } catch {} }
+    // die letzte Verbindung einer Lehrkraft endet: Zeitpunkt merken (Umfrage, /poll-vote) – eine noch offene Sammlung endet COLLECT_IDLE_MS danach (Nachtrag 54)
+    else if (!this.ctx.getWebSockets("teacher").some((t) => t !== ws)) await this.teacherGone(ws);
     // der erste Beamer ist weg, während ein Video läuft (Nachtrag 38): der nächste gibt jetzt den Ton – er erfährt es mit dem Stand
     if (tags.includes("beamer") && this.ctx.getWebSockets("beamer").some((b) => b !== ws)) {
       const st = await this.state();
@@ -311,8 +571,16 @@ export class LiveRoom extends DurableObject {
     }
   }
   async webSocketError(ws) {
-    if (this.ctx.getTags(ws).includes("teacher") && !this.ctx.getWebSockets("teacher").some((t) => t !== ws)) { try { await this.ctx.storage.put("tgone", Date.now()); } catch {} }
+    if (this.ctx.getTags(ws).includes("teacher") && !this.ctx.getWebSockets("teacher").some((t) => t !== ws)) await this.teacherGone(ws);
     try { ws.close(1011, "Fehler"); } catch {}
+  }
+  // die letzte Verbindung einer Lehrkraft (ws) ist zu: Zeitpunkt merken; gibt es eine offene Sammlung, den Wecker auf ihr Ende stellen (der Wecker prüft dann, ob
+  // inzwischen wieder eine Lehrkraft verbunden ist)
+  async teacherGone(ws) {
+    try {
+      await this.ctx.storage.put("tgone", Date.now());
+      if (Object.values(await this.collects()).some((e) => !collectEnded(e))) await this.armAlarm(await this.polls(), Date.now(), this.pollRetry(Date.now()), [ws]);
+    } catch {}
   }
 }
 
@@ -321,6 +589,23 @@ export const TEACHER_GRACE_MS = 90e3;
 function beamerExpired(ws, now) {
   let a = null; try { a = ws.deserializeAttachment(); } catch {}
   return !!a && Number.isFinite(a.exp) && a.exp <= now;
+}
+// Zahl der Einträge je Gerät (Speicher „cv:<Kennung>“, Nachtrag 54) nach dem Prüfwert geordnet (Prüfbefund zur Anonymität): In der Reihenfolge des Eingangs gehörte
+// der i-te Prüfwert zum Gerät, das den i-ten neuen Eintrag schickte – die Einträge stehen ebenfalls in der Reihenfolge des Eingangs (beim Textbündel mit Höchstzahl 1
+// eine Eins-zu-eins-Zuordnung). Die Prüfwerte sind HMACs: ihre Ordnung sagt nichts über den Eingang
+export const byVoter = (d) => Object.fromEntries(Object.keys(d).sort().map((x) => [x, d[x]]));
+/* das schon veröffentlichte Ergebnis einer wieder geöffneten Sammlung (lessons.collects): nur das Merkmal „ausgeblendet“ des einen Eintrags ändern (Wortwolke:
+   Schlüssel des Begriffs, Textbündel: Kennung des Texts). → JSON-Text bzw. undefined (nichts zu ändern: kein Ergebnis, Eintrag nicht darin, schon so) */
+export function resultHide(raw, k, kind, item, on) {
+  const list = collectResultsData(raw), r = list.find((x) => x.k === k), it = r ? r.items.find((y) => (kind === "cloud" ? y.key === item : y.id === item)) : null;
+  if (!it || !!it.hidden === on) return undefined;
+  if (on) it.hidden = true; else delete it.hidden;
+  return JSON.stringify({ v: 1, list });
+}
+// die Sitzung aus dem Anhang der Verbindung der Lehrkraft (routeLiveSocket) – für das Ergebnis einer Sammlung in D1 (Nachtrag 54)
+function teacherLid(ws) {
+  let a = null; try { a = ws.deserializeAttachment(); } catch {}
+  return a && isId(a.lid) ? a.lid : null;
 }
 
 export const stub = (env, lessonId) => env.LIVE.get(env.LIVE.idFromName(lessonId));
@@ -374,6 +659,39 @@ export async function routeTeacherPollReset(c, lessonId) {
   if (typeof body.k !== "string" || !POLL_KEY_RE.test(body.k)) throw bad("Diese Umfrage gibt es nicht.");
   await c.db.prepare("UPDATE lessons SET polls=?2 WHERE id=?1").bind(lessonId, pollResultsDrop(l.polls, { k: body.k })).run();
   await stub(c.env, lessonId).fetch("https://live/poll-reset?k=" + encodeURIComponent(body.k), { method: "POST" });
+  return json({ ok: true });
+}
+/* Wortwolke und Textbündel (Nachtrag 54): Stand aller Sammlungen der Sitzung für die Sitzungsseite der Lehrkraft (offen / gesperrt / beendet, alle Einträge samt
+   ausgeblendeten, Zahl der Geräte) – fällige werden dabei abgeschlossen */
+export async function routeTeacherCollects(c, lessonId) {
+  await requireTeacher(c);
+  await getLesson(c.db, lessonId);
+  const r = await stub(c.env, lessonId).fetch("https://live/collects");
+  return json({ ok: true, ...(await r.json()), now: c.now });
+}
+/* einen Eintrag aus- bzw. wieder einblenden (item = Schlüssel des Begriffs bzw. Kennung des Texts): ausgeblendete erscheinen weder am Beamer noch bei den Schüler:innen;
+   nach dem Ende schreibt das Durable Object das Ergebnis in D1 neu */
+export async function routeTeacherCollectHide(c, lessonId) {
+  await requireTeacher(c);
+  await getLesson(c.db, lessonId);
+  const body = await readJson(c.request, 2000);
+  if (typeof body.k !== "string" || !COLLECT_KEY_RE.test(body.k)) throw bad("Diese Wortwolke bzw. dieses Textbündel gibt es nicht.");
+  if (typeof body.item !== "string" || !body.item || body.item.length > 200 || typeof body.on !== "boolean") throw bad("Diesen Eintrag gibt es nicht.");
+  const r = await stub(c.env, lessonId).fetch("https://live/collect-hide", { method: "POST", body: JSON.stringify({ k: body.k, item: body.item, on: body.on }) });
+  if (!r.ok) throw new HttpError(404, "not_found", "Diese Wortwolke bzw. dieses Textbündel gibt es nicht (mehr).");
+  return json({ ok: true });
+}
+/* „Ergebnis löschen“: Einträge, Zahlen der Geräte und Ergebnis dieser Sammlung verschwinden (z. B. nach einem Probelauf zu Hause) – zeigt die Präsentation die Folie
+   gerade, beginnt sie neu; sonst, sobald die Folie wieder live gezeigt wird. Erst D1, dann das Durable Object (seine Nachricht lässt die Schüler:innen-Seiten neu laden) */
+export async function routeTeacherCollectReset(c, lessonId) {
+  await requireTeacher(c);
+  await getLesson(c.db, lessonId);
+  const body = await readJson(c.request, 2000);
+  if (typeof body.k !== "string" || !COLLECT_KEY_RE.test(body.k)) throw bad("Diese Wortwolke bzw. dieses Textbündel gibt es nicht.");
+  // bedingt geschrieben (updateCollectResults): schließt das Durable Object gleichzeitig eine andere Sammlung ab, bliebe ihr Ergebnis sonst nicht stehen
+  if (!(await updateCollectResults(c.db, lessonId, (raw) => collectResultsDrop(raw, { k: body.k }))))
+    throw new HttpError(503, "busy", "Das Ergebnis konnte gerade nicht gelöscht werden. Bitte versuchen Sie es gleich noch einmal.");
+  await stub(c.env, lessonId).fetch("https://live/collect-reset?k=" + encodeURIComponent(body.k) + "&lid=" + lessonId, { method: "POST" });
   return json({ ok: true });
 }
 export async function routeTeacherLiveStop(c, lessonId) {

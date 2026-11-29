@@ -164,6 +164,14 @@ export const COLUMNS = [
   // Durable Object 2 Minuten nach der ersten Antwort (worker/live.js); nur Zahlen je Antwort, nie Geräte. Laufzeitstand – nicht in Sitzungsdatei, Sicherung
   // und Einheitsdatei; gelöscht mit der Sitzung bzw. mit der Präsentation, zu der die Umfrage gehört. NULL = keine
   ["lessons", "polls", "TEXT"],
+  // Wortwolken- und Textbündelfolien einer Präsentation (Nachtrag 54): {v:1, pdf, hand} als JSON (collectSlidesData in public/collects.js) – je Eintrag {n, kind, q, max}
+  // (Folie, „cloud“ bzw. „texts“, Fragestellung, Höchstzahl je Gerät 1–10); pdf = aus der unsichtbaren Zeile „Unterricks-Wortwolke: …“ bzw. „Unterricks-Textbündel: …“
+  // erkannt, hand = von der Lehrkraft festgelegt (gilt vor pdf, [] = bewusst keine). NULL = keine
+  ["files", "collect_slides", "TEXT"],
+  // Ergebnisse beendeter Wortwolken und Textbündel dieser Sitzung (Nachtrag 54): {v:1, list:[{k, n, kind, q, max, total, at, items}]} als JSON (public/collects.js) –
+  // schreibt das Durable Object, sobald eine Sammlung endet bzw. die Lehrkraft danach einen Eintrag aus- oder einblendet (worker/live.js); nur die Einträge, nie Geräte.
+  // Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei; gelöscht mit der Sitzung bzw. mit der Präsentation, zu der die Sammlung gehört. NULL = keine
+  ["lessons", "collects", "TEXT"],
   // Zuletzt in die Zwischenablage kopierter Stand des Schulportal-Eintrags (Nachtrag 53): SHA-256 (hex) des kopierten Textes – das Fenster „Schulportal-Eintrag
   // und Hausaufgabe“ ist aufgeklappt, solange der aktuelle Stand noch nie kopiert wurde. Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei. NULL = nie
   ["lessons", "portal_copied", "TEXT"],

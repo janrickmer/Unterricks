@@ -19,6 +19,7 @@ import { validateBring, cleanBring, bringStore, bringRead, BRING_REV_SQL } from 
 import { selbstlernHomeworkNow } from "../public/selbstlern.js";
 import { videoSlidesData } from "../public/videoslides.js";
 import { pollSlidesData } from "../public/polls.js";
+import { collectSlidesData } from "../public/collects.js";
 import { cleanShareText, shareTextOf, shareTextStore } from "../public/sharelib.js";
 import { teacherPlanOf, teacherPlanStore, cleanTeacherPlanPhases, teacherPlanFromBody, TEACHER_PLAN_LIMITS } from "../public/teacherplan.js";
 import { revealsOf, revealLast, REVEAL_REF_SQL, REVEAL_REF_RE, REVEAL_LIMITS, REVEAL_ABSENT, materialGate, revealEndRefs } from "../public/reveal.js";
@@ -73,9 +74,27 @@ export const slidePhasesOf = (f) => slidePhasesData(f.slide_phases, f.pages || 0
 export const videoSlidesFileOf = (f) => videoSlidesData(f.video_slides, f.pages || 0);
 /* Umfragefolien (Nachtrag 46): {pdf, hand} – nur für die Lehrkraft (fileOut, …/slides); die Schüler:innen bekommen die Umfrage live über das Durable Object */
 export const pollSlidesFileOf = (f) => pollSlidesData(f.poll_slides, f.pages || 0);
+/* Wortwolken- und Textbündelfolien (Nachtrag 54): {pdf, hand} – nur für die Lehrkraft (fileOut, …/slides); die Schüler:innen bekommen die Sammlung live über das Durable Object */
+export const collectSlidesFileOf = (f) => collectSlidesData(f.collect_slides, f.pages || 0);
+/* Ergebnisse der Wortwolken und Textbündel einer Sitzung ändern (Nachtrag 54, lessons.collects) – für alle, die dorthin schreiben: das Durable Object (Ende,
+   Ausblenden, Löschen), „Ergebnis löschen“ und das Löschen bzw. Ersetzen einer Präsentation. next(raw) → neuer JSON-Text (null = keine mehr) bzw. undefined (nichts
+   zu ändern). Geschrieben wird nur, wenn sich die Spalte seit dem Lesen nicht geändert hat (sonst überschriebe ein Weg das Ergebnis, das ein anderer gerade
+   eingetragen hat – das Objekt schriebe es nie wieder) – sonst noch einmal mit dem frischen Stand, höchstens dreimal.
+   → "written" | "same" (nichts zu ändern, auch: Sitzung gelöscht) | false (dreimal überholt) */
+export async function updateCollectResults(db, lessonId, next) {
+  for (let i = 0; i < 3; i++) {
+    const row = await db.prepare("SELECT collects FROM lessons WHERE id=?1").bind(lessonId).first();
+    if (!row) return "same";
+    const old = row.collects ?? null, v = next(old);
+    if (v === undefined || v === old) return "same";
+    const r = await db.prepare("UPDATE lessons SET collects=?2 WHERE id=?1 AND collects IS ?3").bind(lessonId, v, old).run();
+    if (r && r.meta && r.meta.changes) return "written";
+  }
+  return false;
+}
 /* Spalten einer Dateiliste ohne Claudes Gestaltung (html bis 1,5 MB je Material – nur '' als Kennzeichen „gestaltet“) */
 export const FILE_COLS = "id, lesson_id, area, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, pages, status, source, created_at, updated_at, " +
-  "fb_code, fb_sig, shown_until, cut_size, code_slides, slide_phases, video_slides, poll_slides, print_copies, print_duplex, print_color, html_at, pdf_at, render_error, CASE WHEN html IS NULL THEN NULL ELSE '' END AS html, " +
+  "fb_code, fb_sig, shown_until, cut_size, code_slides, slide_phases, video_slides, poll_slides, collect_slides, print_copies, print_duplex, print_color, html_at, pdf_at, render_error, CASE WHEN html IS NULL THEN NULL ELSE '' END AS html, " +
   "CASE WHEN html IS NOT NULL THEN substr(text, 1, 6000) END AS design_text, cards, card_pages, card_img_at, " +
   // Notizen der Präsentation (Nachtrag 20): nur Zahl und Stand – den Text selbst liefert GET …/notes bzw. …/slides
   "CASE WHEN json_valid(notes) THEN json_array_length(notes, '$.slides') ELSE 0 END AS notes_n, CASE WHEN json_valid(notes) THEN json_extract(notes, '$.rev') END AS notes_rev, clean_size, notes_of, " + PRINT_COURSE_COL;
@@ -102,7 +121,7 @@ const cardsOut = (f) => { const d = cardData(f), v = cardVersion(f);
   return { texts: d.texts, share: d.share, rev: d.rev, pages: f.card_pages || 0, current: f.card_img_at != null && f.card_img_at === v && (f.card_pages || 0) > 0, version: v }; };
 export const fileOut = (f, withText = true) => ({
   id: f.id, area: f.area, kind: f.kind, name: f.name, mime: f.mime, size: f.size, pages: f.pages ?? null, status: f.status, source: f.source || null,
-  fbCode: f.fb_code || null, fbSig: f.fb_sig || null, ...(f.area === "presentation" ? { shownUntil: f.shown_until ?? null, cut: !!f.cut_size, codeSlides: codeSlidesOf(f), phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f),
+  fbCode: f.fb_code || null, fbSig: f.fb_sig || null, ...(f.area === "presentation" ? { shownUntil: f.shown_until ?? null, cut: !!f.cut_size, codeSlides: codeSlidesOf(f), phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f), collects: collectSlidesFileOf(f),
     // Notizen (nur Zahl und Stand) und die Fassung ohne Notizen für Schüler:innen (cleanNeeded: die hochgeladene PDF trägt Anhänge/Notizen)
     ...(() => { const ni = notesInfo(f); return { notes: ni.n, notesRev: ni.rev, cleanNeeded: f.clean_size != null, cleanReady: f.clean_size > 0 }; })() } : {}),
   ...(f.notes_of ? { notesOf: f.notes_of } : {}),

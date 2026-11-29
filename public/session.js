@@ -30,6 +30,8 @@ import { videoSlidesOf, videoAt, videoName, lessonVideos, videoPromptSection } f
 import { videosPanel } from "./videopanel.js";
 import { pollsPanel } from "./pollpanel.js";
 import { pollSlidesOf, pollSlideAt, pollPromptSection } from "./polls.js";
+import { collectsPanel, collectUploadNote } from "./collectpanel.js";
+import { collectSlidesOf, collectSlideAt, withoutPollSlides, collectPromptSection, COLLECT_NAME } from "./collects.js";
 import { teacherGate, revealStateKey } from "./reveal.js";
 import { revealBadge } from "./revealui.js";
 
@@ -366,8 +368,9 @@ export async function sessionPage(id) {
     const text = portalTA.value;
     // Videofolien (Nachtrag 38): YouTube-Videos aus genau diesem Stand des Schulportal-Eintrags (mit Phase) und den Links der Sitzung
     // Umfragefolien (Nachtrag 46): der Abschnitt steht immer im Prompt (außer in Jg. 5/6 ohne iPads) – eine Umfrage legt die Lehrkraft im Stundenverlauf oder im Chat fest
+    // Wortwolken- und Textbündelfolien (Nachtrag 54): ebenso (außer in Jg. 5/6) – Fragestellung und Höchstzahl je Schüler:in legt die Lehrkraft fest
     const c = ctx(), prompt = claudePresentationPrompt({ ...c, videoSection: videoPromptSection(lessonVideos(text, c.materials), { analog: isAnalogClass(c.klass) }),
-      pollSection: pollPromptSection({ analog: isAnalogClass(c.klass) }) }, text, st.messages);
+      pollSection: pollPromptSection({ analog: isAnalogClass(c.klass) }), collectSection: collectPromptSection({ analog: isAnalogClass(c.klass) }) }, text, st.messages);
     const ok = await copyText(prompt);
     flushPortal();
     clear(presPromptOut).append(h("details", { class: "box", open: ok ? null : true }, h("summary", null, ok ? [icon("check"), "Prompt kopiert – in claude.ai einfügen (anzeigen)"] : "Bitte den Prompt manuell kopieren"),
@@ -515,7 +518,7 @@ export async function sessionPage(id) {
   const presRel = h("p", { class: "small presrel" });
   const curPres = () => st.files.find((f) => f.area === "presentation" && f.status === "ready") || null;
   // was die Präsentationskarte zeigt (Datei, Markierung, Phasen, Notizen, Codefolien) – ändert es sich von außen, wird sie neu gezeichnet (doRefresh)
-  const presSig = (fs) => { const p = fs.find((f) => f.area === "presentation"); return p ? JSON.stringify([p.id, p.status, p.name, p.pages, p.shownUntil, p.phases, p.cleanNeeded, p.cleanReady, p.notes, p.notesRev, p.codeSlides, p.videos, p.polls]) : ""; };
+  const presSig = (fs) => { const p = fs.find((f) => f.area === "presentation"); return p ? JSON.stringify([p.id, p.status, p.name, p.pages, p.shownUntil, p.phases, p.cleanNeeded, p.cleanReady, p.notes, p.notesRev, p.codeSlides, p.videos, p.polls, p.collects]) : ""; };
   let presPainted = null, lessonStamp = d.stamp || null;
   const shownOf = (p) => (p && p.shownUntil && p.shownUntil < p.pages ? p.shownUntil : null);
   function paintPresRel() {
@@ -614,7 +617,7 @@ export async function sessionPage(id) {
   /* ---- „Phasen der Folien“ (Nachtrag 34): Rückfall für Präsentationen ohne die unsichtbare Zeile „Unterricks-Phase: n“ (ältere, eigene PowerPoint-Exporte)
    * und zum Korrigieren – je Phase des Schulportal-Eintrags „beginnt bei Folie …“, vorbelegt aus den Phasen der PDF; gespeichert an der Präsentation (hand,
    * gilt vor der PDF). Baut sich nur beim Aufklappen neu (nie unter dem Fokus); Speichern ändert nur Status und Übersicht. ---- */
-  const phaseUi = { open: false }, videoUi = { open: false }, pollUi = { open: false };
+  const phaseUi = { open: false }, videoUi = { open: false }, pollUi = { open: false }, collectUi = { open: false };
   function phasesPanel(p, onSaved) {
     const sum = h("summary"), body = h("div", { class: "stack phasebody" });
     const box = h("details", { class: "box phasebox", id: "phases" }, sum, body);
@@ -695,7 +698,8 @@ export async function sessionPage(id) {
     try {
       const { startPresenter } = await lazy(import("./presenter.js"));
       const running = liveState && liveState.active && liveState.fileId === p.id;
-      await startPresenter({ lessonId: id, file: p, token: T.token, slides: st.slides, startSlide: running ? liveState.slide : 0, code: L().code, title: L().title,
+      // collects: in Jg. 5/6 (ohne iPads) keine Wortwolken und Textbündel (Nachtrag 54) – dort fehlen Feld und Plaketten, die Lehrkraft könnte sie nicht abschalten
+      await startPresenter({ lessonId: id, file: p, token: T.token, slides: st.slides, startSlide: running ? liveState.slide : 0, code: L().code, title: L().title, collects: !analog,
         onEnd: () => { const lost = !document.activeElement || document.activeElement === document.body; refreshLive(); paintPres();
           if (lost) { const b = focusAfter ? focusAfter() : presCard.querySelector("button.onair.big"); if (b) b.focus({ preventScroll: true }); } }, shownUntil: shownOf(p), onMark: async (n, onStep) => { const sy = await setShown(n >= p.pages ? null : n, onStep); markedDialog(n, p.pages, sy); return sy; } });
     } catch (e) { errToast(e); }
@@ -746,9 +750,12 @@ export async function sessionPage(id) {
     const phases = slidePhasesOf(p);   // Phase je Folie (Nachtrag 34)
     const vidOn = (n) => (holders.has(n) ? null : videoAt(videoSlidesOf(p), n));   // Videofolie (Nachtrag 38) – eine Codefolie zeigt live den Code
     const pollOn = (n) => (holders.has(n) ? null : pollSlideAt(pollSlidesOf(p), n));   // Umfragefolie (Nachtrag 46)
+    // Wortwolken- bzw. Textbündelfolie (Nachtrag 54): nicht in Jg. 5/6 (ohne iPads), nicht auf Codefolien; steht auf der Folie auch eine Umfrage, gilt die Umfrage
+    const collectOn = (n) => (analog || holders.has(n) ? null : collectSlideAt(withoutPollSlides(collectSlidesOf(p), pollSlidesOf(p)), n));
+    const collectLabel = (c) => (c.kind === "texts" ? " – Textbündelfolie: live schicken die Schüler:innen hier kurze Texte („" : " – Wortwolkenfolie: live schicken die Schüler:innen hier Begriffe („") + c.q + "“)";
     const thumbLabel = (n, ph) => "Folie " + n + (ph && ph[n - 1] ? " (Phase " + ph[n - 1] + ")" : "") + (holders.has(n) ? " – Codefolie: live zeigt Unterricks hier den Sitzungscode" : "") +
       (vidOn(n) ? " – Videofolie: live spielt Unterricks hier das Video „" + videoName(vidOn(n)) + "“ ab" : "") +
-      (pollOn(n) ? " – Umfragefolie: live stimmen die Schüler:innen hier anonym ab („" + pollOn(n).q + "“)" : "") +
+      (pollOn(n) ? " – Umfragefolie: live stimmen die Schüler:innen hier anonym ab („" + pollOn(n).q + "“)" : "") + (collectOn(n) ? collectLabel(collectOn(n)) : "") +
       (shown === n ? " – letzte gezeigte Folie" : !!shown && n > shown ? " – für Schüler:innen nicht freigegeben" : "") + ". Kontextmenü: als letzte gezeigte Folie markieren";
     const thumbs = h("div", { class: "thumbs", role: "list", "aria-label": "Folien der Präsentation" }, st.slides ? st.slides.urls.map((u, i) => {
       const n = i + 1, after = !!shown && n > shown;
@@ -758,6 +765,7 @@ export async function sessionPage(id) {
         onkeydown: (e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); slideMenu(r.left + 8, r.bottom - 8, n); } } },
         h("img", { src: apiUrl(u), alt: "", loading: "lazy" }), h("figcaption", null, String(n), holders.has(n) ? h("span", { class: "badge", text: "Code" }) : null,
           vidOn(n) ? h("span", { class: "badge video", text: "Video" }) : null, pollOn(n) ? h("span", { class: "badge poll", text: "Umfrage" }) : null,
+          collectOn(n) ? h("span", { class: "badge collect", text: COLLECT_NAME[collectOn(n).kind] }) : null,
           shown === n ? h("span", { class: "badge ink", text: "bis hier" }) : null));
     }) : null);
     const shownSel = h("select", { id: "shown-sel", "aria-describedby": "shown-hint" }, h("option", { value: "" }, "Keine Markierung – nach der Freigabe alle Folien"),
@@ -797,6 +805,17 @@ export async function sessionPage(id) {
         else if (!vidOn(k) && had) had.remove();
       }
     } });
+    // Plakette „Wortwolke“/„Textbündel“ der Vorschaubilder an Ort und Stelle angleichen (Nachtrag 54) – nach dem Speichern der Sammel- und der Umfragefolien
+    // (eine Umfrage auf derselben Folie gilt vor der Sammlung)
+    const paintCollectBadges = () => {
+      for (const fig of thumbs ? thumbs.querySelectorAll("figure.thumb") : []) {
+        const k = Number(fig.dataset.n), cap = fig.querySelector("figcaption"), had = cap && cap.querySelector(".badge.collect"), c = collectOn(k);
+        fig.setAttribute("aria-label", thumbLabel(k, slidePhasesOf(p)));
+        if (c && had) had.textContent = COLLECT_NAME[c.kind];
+        else if (c && cap) { const after = cap.querySelector(".badge.ink"); cap.insertBefore(h("span", { class: "badge collect", text: COLLECT_NAME[c.kind] }), after); }
+        else if (!c && had) had.remove();
+      }
+    };
     // „Umfragefolien“ (Nachtrag 46): gespeichert → Vorschaubilder (Name und Kennzeichen) an Ort und Stelle angleichen
     const pollsBox = pollsPanel({ p, lessonId: id, ui: pollUi, request: (m, path, o) => tapi(m, path, o), onSaved: (file) => {
       if (st.slides) st.slides.polls = file.polls;
@@ -807,6 +826,14 @@ export async function sessionPage(id) {
         if (pollOn(k) && !had && cap) { const after = cap.querySelector(".badge.ink"); cap.insertBefore(h("span", { class: "badge poll", text: "Umfrage" }), after); }
         else if (!pollOn(k) && had) had.remove();
       }
+      paintCollectBadges();
+      if (collectsBox && collectsBox._sync) collectsBox._sync();   // Warnungen „dort gilt die Umfrage“ im Feld der Sammelfolien
+    } });
+    // „Wortwolken- und Textbündelfolien“ (Nachtrag 54): wie das Umfrage-Feld – nicht in Jg. 5/6 (dort gibt es im Unterricht keine iPads)
+    const collectsBox = analog ? null : collectsPanel({ p, lessonId: id, ui: collectUi, request: (m, path, o) => tapi(m, path, o), onSaved: (file) => {
+      if (st.slides) st.slides.collects = file.collects;
+      presPainted = presSig(st.files);
+      paintCollectBadges();
     } });
     paintPresRel();
     const liveLine = h("div", { class: "small" });
@@ -827,7 +854,7 @@ export async function sessionPage(id) {
             if (!(await confirmDialog("Präsentation löschen", p.notes ? NOTES_DELETE_TEXT : "Präsentation und Folienbilder löschen? Eine laufende Live-Anzeige endet.", "Löschen", true))) return;
             try { await tapi("DELETE", "/api/teacher/files/" + p.id); st.files = st.files.filter((x) => x !== p); st.slides = null; swapAnnotated(p.id, null); paintPres(); } catch (e) { errToast(e); }
           } }, icon("trash")))),
-      ...nn(thumbs, cleanBox, shownBox, phasesBox, videosBox, pollsBox, presRel, notesBox, startBtn, liveLine),
+      ...nn(thumbs, cleanBox, shownBox, phasesBox, videosBox, pollsBox, collectsBox, presRel, notesBox, startBtn, liveLine),
       h("p", { class: "hint", text: "Startet das Vollbild hier und zeigt dieselbe Folie oben in der Schüleransicht aller freigeschalteten Schüler:innen. Beim Start erscheint zuerst die Codefolie mit dem Sitzungscode und dem QR-Code dieser Sitzung; läuft die Präsentation schon, geht es an der laufenden Stelle weiter. „Sitzungscode zeigen“ (Taste C) blendet die Codefolie jederzeit wieder ein. Weiter mit →, Leertaste, Bildtaste (Presenter) oder Tippen; Schüler:innen können nicht selbst blättern. Selbst öffnen können sie die Präsentation erst " + PRESENTATION_AFTER_END_MIN + " Minuten nach dem Ende der Sitzung – bei markierter letzter Folie nur bis dorthin." }),
       h("details", { class: "box" }, h("summary", null, "Andere Präsentation hochladen"), p.notes ? h("p", { class: "hint", text: NOTES_REPLACE_HINT }) : null, zone));
   }
@@ -845,7 +872,7 @@ export async function sessionPage(id) {
     }, "Öffne …");
   }
   // moreSheetCodes: Feibeitsblätter der Sitzung, aus der eine Sitzungsdatei stammt; notes: Notizen aus der Sitzungsdatei (sonst aus der PDF)
-  async function uploadPres(file, moreSheetCodes = [], notes, phases, videos, polls) {
+  async function uploadPres(file, moreSheetCodes = [], notes, phases, videos, polls, collects) {
     if (!file) return;
     if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { toast("Bitte eine PDF-Datei wählen.", "err"); return; }
     pendingPdf = file;
@@ -858,7 +885,7 @@ export async function sessionPage(id) {
       st.files = st.files.filter((f) => f.area !== "presentation" && !oldPres.includes(f.notesOf)); st.files.push(r.file); st.slides = null; stopSync = null; paintFiles();
       const { rasterizeAndUpload } = await lazy(import("./presenter.js"));
       const out = await rasterizeAndUpload(pendingPdf, r.file.id, T.token, (i, n) => { label.textContent = "Erzeuge Folie " + i + " von " + n + " …"; bar.style.width = (30 + Math.round((i / n) * 70)) + "%"; },
-        { code: L().code, exclude: [...st.sheets.map((s) => s.code), ...moreSheetCodes], notes, phases, videos, polls });
+        { code: L().code, exclude: [...st.sheets.map((s) => s.code), ...moreSheetCodes], notes, phases, videos, polls, collects });
       Object.assign(r.file, out.file);
       if (out.annotated && out.annotated.file) swapAnnotated(r.file.id, out.annotated.file, out.annotated.removed || []);
       const sw = out.swapped;   // stiller Rückfall: ältere Präsentation mit dem Code einer früheren Sitzung auf den Folien
@@ -877,7 +904,9 @@ export async function sessionPage(id) {
           : "den Folien " + out.videos.map((v) => v.n).join(", ") + " spielt Unterricks im Unterricht die Videos") + " eingebettet ab (siehe „Videofolien“)." : "") +
         // Umfragefolien (Nachtrag 46)
         (out.polls && out.polls.length ? " Auf " + (out.polls.length === 1 ? "Folie " + out.polls[0].n : "den Folien " + out.polls.map((v) => v.n).join(", ")) +
-          " stimmen die Schüler:innen im Unterricht anonym ab (siehe „Umfragefolien“)." : "");
+          " stimmen die Schüler:innen im Unterricht anonym ab (siehe „Umfragefolien“)." : "") +
+        // Wortwolken- und Textbündelfolien (Nachtrag 54): nur die geltenden (eine Umfrage auf derselben Folie gilt vor), nicht in Jg. 5/6
+        collectUploadNote(analog ? [] : withoutPollSlides(out.collects, out.polls));
       const extra = (out.notesBad ? " " + NOTES_UNREADABLE : "") + (out.annotated && out.annotated.error ? " Die Anmerkungs-PDF ließ sich nicht erstellen (" + out.annotated.error + ") – speichern Sie die Notizen in der Präsentationskarte erneut." : "") +
         (out.clean && !out.clean.ok ? " Die Fassung ohne Notizen für Schüler:innen ließ sich nicht erzeugen (" + out.clean.error + ") – siehe Hinweis in der Präsentationskarte." : "");
       const bad = (sw && sw.missed.length) || !!extra;

@@ -8,12 +8,16 @@ import { cleanLine, isId } from "./lib.js";
 import { isValidCode, cleanCodeSlides, nextSlideOf, TIMER_MAX_MIN, TIMER_TOTAL_MAX_MIN, TIMER_ADDS } from "../public/shared.js";
 import { cleanVideoSpec, clampPos } from "../public/videoslides.js";
 import { cleanPollSlides, pollKey } from "../public/polls.js";
+import { cleanCollectSlides, collectKey } from "../public/collects.js";
 
 // revealAt (Nachtrag 44) = zuletzt Material freigegeben (Materialfolie live gezeigt bzw. von Hand, ms) – bleibt wie v über „stop“ und „Präsentation für alle beenden“
 // pollSlides (Nachtrag 46) = Umfragefolien der laufenden Präsentation [{n, q, options}] (schickt die Lehrkraft beim Start, wie codeSlides), pollShown = Folie,
 // deren Ergebnis gerade am Beamer steht („Ergebnis am Beamer zeigen“; endet mit jedem Folienwechsel), pollAt = zuletzt wurde eine Umfrage beendet (ms; bleibt wie revealAt)
+// collectSlides (Nachtrag 54) = Wortwolken- und Textbündelfolien der laufenden Präsentation [{n, kind, q, max}] (schickt die Lehrkraft beim Start), collectShown = Folie,
+// deren Einträge gerade am Beamer stehen („Am Beamer zeigen“; endet mit jedem Folienwechsel), collectAt = zuletzt wurde eine Sammlung beendet, ihr Ergebnis geändert
+// oder gelöscht (ms; bleibt wie pollAt)
 export const LIVE_IDLE = { active: false, fileId: null, pages: 0, slide: 1, startedAt: null, updatedAt: null, v: 0, code: null, title: "", codeSlides: [], codeShown: false, timer: null, video: null, vrev: 0, revealAt: 0,
-  pollSlides: [], pollShown: null, pollAt: 0 };
+  pollSlides: [], pollShown: null, pollAt: 0, collectSlides: [], collectShown: null, collectAt: 0 };
 
 /* Nachricht der Lehrkraft auf den Zustand anwenden (verändert st). true = geändert (v zählt hoch, alle bekommen den neuen Stand). */
 export function liveReduce(st, m, now) {
@@ -31,18 +35,22 @@ export function liveReduce(st, m, now) {
       codeSlides: code ? cleanCodeSlides(m.codeSlides, m.pages) : [], codeShown, video: samePres && st.video && st.video.n === slide && !codeShown ? st.video : null,
       // Umfragefolien (Nachtrag 46): fehlen sie in der Nachricht (ältere, gecachte Seite der Lehrkraft), bleiben die der laufenden Präsentation
       pollSlides: m.pollSlides === undefined && samePres ? st.pollSlides || [] : cleanPollSlides(m.pollSlides, m.pages),
-      pollShown: samePres && st.pollShown === slide && !codeShown ? st.pollShown : null });
+      pollShown: samePres && st.pollShown === slide && !codeShown ? st.pollShown : null,
+      // Wortwolken- und Textbündelfolien (Nachtrag 54): ebenso – und „Am Beamer zeigen“ bleibt nur bei derselben Präsentation auf derselben Folie
+      collectSlides: m.collectSlides === undefined && samePres ? st.collectSlides || [] : cleanCollectSlides(m.collectSlides, m.pages),
+      collectShown: samePres && st.collectShown === slide && !codeShown ? st.collectShown : null });
   } else if (m.t === "goto" && st.active && Number.isInteger(m.slide)) {
     st.slide = Math.min(Math.max(st.code ? 0 : 1, m.slide), st.pages);
     st.codeShown = false; st.video = null;   // eine andere Folie: das Video endet
     if (st.pollShown !== st.slide) st.pollShown = null;   // … und das Ergebnis einer Umfrage steht nicht mehr am Beamer
+    if (st.collectShown !== st.slide) st.collectShown = null;   // … ebenso die Einträge einer Wortwolke bzw. eines Textbündels (Nachtrag 54)
   } else if (m.t === "code" && st.active && st.code) {   // „Sitzungscode zeigen“ über der aktuellen Folie
     const on = m.on === true && st.slide >= 1;
     if (on === !!st.codeShown) return false;
     st.codeShown = on;
-    if (on) { st.video = null; st.pollShown = null; }
+    if (on) { st.video = null; st.pollShown = null; st.collectShown = null; }
   } else if (m.t === "stop") {
-    Object.assign(st, { ...LIVE_IDLE, v: st.v, vrev: st.vrev || 0, revealAt: st.revealAt || 0, pollAt: st.pollAt || 0 });   // v, vrev und revealAt bleiben monoton (die Schüler:innen-Seite überspringt bekannte Stände); der Timer endet mit
+    Object.assign(st, { ...LIVE_IDLE, v: st.v, vrev: st.vrev || 0, revealAt: st.revealAt || 0, pollAt: st.pollAt || 0, collectAt: st.collectAt || 0 });   // v, vrev und revealAt bleiben monoton (die Schüler:innen-Seite überspringt bekannte Stände); der Timer endet mit
   } else if (m.t === "timer") {
     // v und updatedAt bleiben: v ist der Stand der Folie – die Seiten gleichen den Timer vor der Prüfung von v ab, das Folienbild lädt nicht neu
     return st.active ? timerReduce(st, m, now) : false;
@@ -50,6 +58,8 @@ export function liveReduce(st, m, now) {
     return videoReduce(st, m, now);   // wie der Timer: v bleibt (das Folienbild ändert sich nicht)
   } else if (m.t === "poll") {
     return pollReduce(st, m);   // ebenso: v bleibt
+  } else if (m.t === "collect") {
+    return collectReduce(st, m);   // ebenso (Nachtrag 54): nur „Am Beamer zeigen“ – sperren, wieder öffnen und ausblenden ändern den Eintrag im Durable Object
   } else return false;
   st.v = (st.v || 0) + 1; st.updatedAt = now;
   return true;
@@ -157,5 +167,36 @@ export function pollReduce(st, m) {
   if (m.on && !cur) return false;
   if ((st.pollShown ?? null) === want) return false;
   st.pollShown = want;
+  return true;
+}
+
+/* ---------- Wortwolke und Textbündel (Nachtrag 54 der Lehrkraft vom 29.11.2026) ----------
+   Die Sammelfolie der aktuellen Folie für Beginn und Ende der Sammlung – auch unter „Sitzungscode zeigen“ (das pausiert nur, es beendet nicht). Nie auf einer
+   Platzhalterfolie (Codefolie) und nie, wenn dieselbe Folie eine Umfrage trägt (eine Folie ist entweder Umfrage- oder Sammelfolie: die Umfrage gilt).
+   → {k (Kennung: Datei und Folie), n, kind, q, max} oder null. Gesammelt wird im Durable Object (worker/live.js), nicht in diesem Zustand. */
+export function collectSlideOf(st) {
+  if (!st || !st.active || !st.fileId || !(st.slide >= 1)) return null;
+  const c = (Array.isArray(st.collectSlides) ? st.collectSlides : []).find((x) => x && x.n === st.slide);
+  if (!c) return null;
+  if (isValidCode(st.code) && (Array.isArray(st.codeSlides) ? st.codeSlides : []).some((x) => x && x.n === st.slide)) return null;
+  if ((Array.isArray(st.pollSlides) ? st.pollSlides : []).some((p) => p && p.n === st.slide)) return null;
+  return { k: collectKey(st.fileId, c.n), n: c.n, kind: c.kind, q: c.q, max: c.max };
+}
+/* Die Sammlung, die gerade live gezeigt wird (wie livePoll: laufende Präsentation, echte Folie, keine Codefolie, nicht unter „Sitzungscode zeigen“) – nur dann
+   nimmt das Durable Object Einträge an, und nur dann bekommen alle collect. → wie collectSlideOf oder null */
+export function liveCollect(st) {
+  const c = collectSlideOf(st);
+  if (!c || liveView(st).code) return null;
+  const p = livePoll(st);
+  return p && p.n === c.n ? null : c;
+}
+/* {t:"collect", op:"show", on} der Lehrkraft: die Einträge der Sammlung der aktuellen Folie am Beamer zeigen bzw. wieder verstecken – jederzeit (auch während
+   gesammelt wird: die Wolke wächst live). Ungültig bzw. unverändert → false. */
+export function collectReduce(st, m) {
+  if (m.op !== "show" || typeof m.on !== "boolean") return false;
+  const cur = liveCollect(st), want = m.on && cur ? cur.n : null;
+  if (m.on && !cur) return false;
+  if ((st.collectShown ?? null) === want) return false;
+  st.collectShown = want;
   return true;
 }

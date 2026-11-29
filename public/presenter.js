@@ -7,6 +7,9 @@ import { isValidCode, formatCode, slideTextLines, slideCodeBoxes, slideSessionCo
 import { codeSlideDom } from "./codeslide.js";
 import { pollMarkOf, cleanPollSlides, pollSlidesOf, pollSlideAt, cleanPollState, pollKey, votesText, fmtLeft } from "./polls.js";
 import { pollBars } from "./pollview.js";
+import { collectMarkOf, cleanCollectSlides, collectSlidesOf, collectSlideAt, withoutPollSlides, cleanCollectState, collectKey, visibleItems, unitText, termKey,
+  COLLECT_NAME, COLLECT_LIMITS, CLOUD_TITLE, TEXTS_TITLE } from "./collects.js";
+import { beamerCollect } from "./collectview.js";
 import { timerBand } from "./timerband.js";
 import { videoMarkOf, cleanVideoSlides, videoSlidesOf, videoAt, videoName, videoClipText, videoWatchUrl, videoPosNow, clampPos, cleanVideoReport, ytErrorText, fmtClock, YT_STATE } from "./videoslides.js";
 import { ytPlayer } from "./ytplayer.js";
@@ -98,6 +101,9 @@ export async function pdfPageCount(file) {
    Sitzungsdatei) als videosHand. Ergebnis zusätzlich videos = die geltenden Videofolien.
    Umfragefolien (Nachtrag 46): je Folie mit der unsichtbaren Zeile „Unterricks-Umfrage: Frage | Antwort | Antwort“ (pollMarkOf) {n, q, options} als polls,
    opt.polls (aus einer Sitzungsdatei) als pollsHand. Ergebnis zusätzlich polls = die geltenden Umfragefolien.
+   Wortwolken- und Textbündelfolien (Nachtrag 54): je Folie mit der unsichtbaren Zeile „Unterricks-Wortwolke: Frage | 3“ bzw. „Unterricks-Textbündel: Frage | 1“
+   (collectMarkOf) {n, kind, q, max} als collects – eine Folie mit Umfrage-Zeile ist nur Umfragefolie –, opt.collects (aus einer Sitzungsdatei) als collectsHand.
+   Ergebnis zusätzlich collects = die geltenden Sammelfolien.
    Trägt die PDF Anhänge oder Notiz-Anmerkungen, bekommen Schüler:innen nur eine bereinigte Fassung (…/clean); die Folienbilder entstehen dann aus
    ihr. Mit Notizen entsteht danach die Anmerkungs-PDF (nur Lehrkraft). Ergebnis zusätzlich notes (Zahl), clean {needed, ok, error}, annotated
    {file, removed} | {error}. */
@@ -139,7 +145,7 @@ async function rasterize(file, fileId, token, onProgress, opt) {
   }
   const notes = cards ? [] : cleanSlideNotes(opt.notes !== undefined && opt.notes !== null ? opt.notes : scan.raw, n);
   const side = cards ? 1600 : 1920;
-  const thumbs = [], marks = new Array(n).fill(null), videos = [], polls = [];
+  const thumbs = [], marks = new Array(n).fill(null), videos = [], polls = [], collects = [];
   for (let i = 1; i <= n; i++) {
     const page = await doc.getPage(i);
     const v1 = page.getViewport({ scale: 1 });
@@ -159,6 +165,10 @@ async function rasterize(file, fileId, token, onProgress, opt) {
       if (vid) videos.push({ n: i, ...vid });
       const pol = pollMarkOf(lines, items);   // Umfragefolie (Nachtrag 46): unsichtbare Zeile „Unterricks-Umfrage: …“
       if (pol) polls.push({ n: i, ...pol });
+      else {   // Wortwolke bzw. Textbündel (Nachtrag 54): unsichtbare Zeile „Unterricks-Wortwolke: …“ – steht beides auf der Folie, gilt die Umfrage
+        const col = collectMarkOf(lines, items);
+        if (col) collects.push({ n: i, ...col });
+      }
       const head = codeSlideLines(lines, canvas.height);
       if (head) { placeholder = true; codeSlides.push({ n: i, lines: head }); }
     } catch {}
@@ -201,7 +211,10 @@ async function rasterize(file, fileId, token, onProgress, opt) {
   const vids = cleanVideoSlides(videos, n), videosHand = Array.isArray(opt.videos) ? cleanVideoSlides(opt.videos, n) : null;
   // Umfragefolien (Nachtrag 46): aus der PDF; opt.polls = von der Lehrkraft festgelegt (Sitzungsdatei bzw. Sicherung; [] = bewusst keine)
   const pls = cleanPollSlides(polls, n), pollsHand = Array.isArray(opt.polls) ? cleanPollSlides(opt.polls, n) : null;
-  const ready = await api("POST", "/api/teacher/files/" + fileId + "/ready", { token, body: { pages: n, codeSlides: sent, notes, clean: !!scan.needsClean, phases, phasesHand, videos: vids, videosHand, polls: pls, pollsHand } });
+  // Wortwolken- und Textbündelfolien (Nachtrag 54): aus der PDF; opt.collects = von der Lehrkraft festgelegt (Sitzungsdatei bzw. Sicherung; [] = bewusst keine)
+  const cols = cleanCollectSlides(collects, n), collectsHand = Array.isArray(opt.collects) ? cleanCollectSlides(opt.collects, n) : null;
+  const ready = await api("POST", "/api/teacher/files/" + fileId + "/ready", { token, body: { pages: n, codeSlides: sent, notes, clean: !!scan.needsClean, phases, phasesHand, videos: vids, videosHand, polls: pls, pollsHand,
+    collects: cols, collectsHand } });
   // Anmerkungs-PDF (nur Lehrkraft): ein Fehler hier lässt die Präsentation nutzbar
   let annotated = null;
   const rev = ready.file && ready.file.notesRev;
@@ -214,6 +227,7 @@ async function rasterize(file, fileId, token, onProgress, opt) {
   return { pages: n, thumbs, file: ready.file, codeSlides: (ready.file && ready.file.codeSlides) || sent, notes: notes.length, notesBad, clean: cleanState, annotated, phases: phases ? phases.filter((v) => v !== null).length : 0,
     videos: videoSlidesOf(ready.file || { videos: { pdf: vids, hand: videosHand } }),
     polls: pollSlidesOf(ready.file && ready.file.polls ? ready.file : { polls: { pdf: pls, hand: pollsHand } }),
+    collects: collectSlidesOf(ready.file && ready.file.collects ? ready.file : { collects: { pdf: cols.length ? cols : null, hand: collectsHand } }),
     swapped: swappedOn.length || missedOn.length ? { from: oldCode, to: want, slides: swappedOn, missed: missedOn } : null };
 }
 
@@ -291,7 +305,7 @@ export const NOTES_NONE = "Keine Notizen zu dieser Folie.";
 export const NOTES_CODE_HEAD = "Codefolie vor Folie 1", NOTES_CODE_DO_HEAD = "Codefolie vor Folie 1 – Anweisung aus Folie 1";
 // ein Stichpunkt der Notizen; der erste „Lehrkraft: …“ (Anweisung an die Lehrkraft, Nachtrag 42) hervorgehoben – das Wort fett, Text unverändert
 export const noteItem = (t, i) => { const d = i === 0 ? noteDoSplit(t) : null; return d ? h("li", { class: "pn-do" }, h("strong", { text: d.label }), d.rest) : h("li", { text: t }); };
-export async function startPresenter({ lessonId, file, token, startSlide = 0, onEnd, slides, onMark, shownUntil = null, code = "", title = "" }) {
+export async function startPresenter({ lessonId, file, token, startSlide = 0, onEnd, slides, onMark, shownUntil = null, code = "", title = "", collects = true }) {
   const s = slides || (await fetchSlides(file.id, token));
   const urls = (s.urls || []).map(apiUrl), n = s.pages, pages = n;
   const withCode = isValidCode(code), first = withCode ? 0 : 1;
@@ -476,6 +490,160 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (tick && !plTick) plTick = setInterval(() => { const q = pollNow(), l = pollLeftNow(q); if (!q || l === null) return; if (l <= 0) { live.hello(); return; } plLeft.textContent = "noch " + fmtLeft(l); }, 500);
     else if (!tick && plTick) { clearInterval(plTick); plTick = null; }
   }
+  /* ---------- Wortwolken- und Textbündelfolien (Nachtrag 54): Schüler:innen schicken an der Stelle der Folie Begriffe bzw. kurze Texte ----------
+     Gesammelt wird im Durable Object, der Stand kommt mit jeder Nachricht (cl = {k, n, kind, q, max, open, locked, ended, total, all, devices, shown, items} – items
+     samt ausgeblendeten, zum Prüfen). Hier unter der Folie: Fragestellung, Zahl der Einträge und Geräte, „Am Beamer zeigen“, „Eingabe sperren“, nach dem Ende
+     „Wieder öffnen“ und die Prüfliste mit „Ausblenden“ je Eintrag. Die Einträge selbst stehen hier nur, wenn das Beamerbild getrennt läuft (wie die Notizen), wenn
+     sie gerade gezeigt werden oder nach bewusstem Aufklappen – ein gespiegeltes iPad zeigte sie sonst der Klasse, bevor die Lehrkraft sie geprüft hat. Bei nur einem
+     Bildschirm erscheinen gezeigte Einträge groß über der Folie (dort sieht sie die Klasse). Eine Folie mit Umfrage ist nur Umfragefolie (withoutPollSlides).
+     collects = false (Jg. 5/6, ohne iPads – session.js): keine Sammlung, auch wenn die PDF die unsichtbare Zeile trägt (z. B. aus einer Sitzung eines höheren Jahrgangs
+     übernommen) – die Sitzungsseite zeigt dort weder das Feld noch die Plaketten, die Lehrkraft könnte sie nicht abschalten (Prüfbefund). */
+  const collectSlides = collects === false ? [] : withoutPollSlides(collectSlidesOf(s && s.collects ? s : file), pollSlides).filter((x) => !(withCode && holders.has(x.n)));
+  const collectOf = (k) => (k >= 1 && !(withCode && holders.has(k)) ? collectSlideAt(collectSlides, k) : null);
+  let cl = null, cPeek = false, cPeekK = "", cRows = new Map(), cRowsK = "", cListKey = "";
+  const cpTitle = h("p", { class: "pv-title" }), cpCount = h("span", { class: "cp-count" }), cpState = h("span", { class: "cp-state" });
+  const cpQ = h("p", { class: "cp-q" }), cpMsg = h("p", { class: "pv-msg", role: "status" });
+  const cpBtn = (label, cls, fn, attrs = {}) => h("button", { class: "btn small " + cls, type: "button", ...attrs, onclick: () => fn() }, label);
+  const cpShow = cpBtn("Am Beamer zeigen", "cp-show", () => {
+    const c = collectNow(); if (!c) return;
+    const on = !c.shown;
+    live.send({ t: "collect", op: "show", on }); cl = { ...c, shown: on }; cPaint(); sendCollectWin();
+  });
+  const cpLock = cpBtn("Eingabe sperren", "cp-lock", () => {
+    const c = collectNow(); if (!c || c.ended) return;
+    const on = !c.locked;
+    live.send({ t: "collect", op: "lock", on }); cl = { ...c, locked: on, open: !on }; cPaint(); sendCollectWin();
+  });
+  const cpReopen = cpBtn("Wieder öffnen", "cp-reopen", () => {
+    const c = collectNow(); if (!c || !c.ended) return;
+    live.send({ t: "collect", op: "reopen" }); cl = { ...c, ended: false, locked: false, open: true }; cPaint(); sendCollectWin();
+  }, { hidden: true });
+  const CP_PEEK = "Einträge hier prüfen (auch für die Klasse sichtbar, wenn dieser Bildschirm gespiegelt wird)";
+  const cpPeek = cpBtn(CP_PEEK, "cp-peek", () => { cPeek = !cPeek; cPaint(); }, { "aria-expanded": "false", "aria-controls": "cp-list" });
+  const cpList = h("ul", { class: "cp-items", id: "cp-list", role: "list" }), cpEmpty = h("p", { class: "cp-empty" });
+  const cpListBox = h("div", { class: "cp-listbox", hidden: true }, cpList, cpEmpty);
+  const collectPane = h("section", { class: "collectpane", "aria-label": "Wortwolke dieser Folie" },
+    h("div", { class: "pv-head" }, icon("edit"), cpTitle, cpCount, cpState), cpQ, h("div", { class: "pv-ctl" }, cpShow, cpLock, cpReopen, cpPeek), cpListBox, cpMsg);
+  curCol.insertBefore(collectPane, notesBox);
+  // nur ein Bildschirm (gespiegelt): gezeigte Einträge groß über der aktuellen Folie – wie am Beamer
+  const cStage = beamerCollect();
+  stage.append(cStage.el);
+  const collectNow = () => {
+    const sp = !peek ? collectOf(cur) : null;
+    return sp ? (cl && cl.n === cur ? cl : { k: collectKey(file.id, cur), n: cur, kind: sp.kind, q: sp.q, max: sp.max, open: true, locked: false, ended: false, total: 0, all: 0, devices: 0, shown: false, items: [] }) : null;
+  };
+  const cIdOf = (c, x) => (c.kind === "cloud" ? x.key || termKey(x.t) : x.id || "");
+  // sichtbare Einträge zählen (nach einem Ausblenden hier sofort, nicht erst mit der Antwort des Servers)
+  const cVisible = (c) => (c.items.length ? c.items.filter((x) => !x.hidden).reduce((a, x) => a + (c.kind === "cloud" ? x.c || 0 : 1), 0) : c.total || 0);
+  // was das Beamerfenster (bzw. die Fläche über der Folie) bekommt: Zahl der sichtbaren Einträge, die Einträge selbst nur bei „Am Beamer zeigen“ – nie ausgeblendete
+  const collectWire = () => {
+    const c = collectNow();
+    if (!c) return null;
+    return { k: c.k, n: c.n, kind: c.kind, q: c.q, max: c.max, open: c.open, locked: c.locked, ended: c.ended, total: cVisible(c), shown: !!c.shown,
+      ...(c.shown ? { items: visibleItems({ kind: c.kind, items: c.items }, c.kind === "cloud" ? COLLECT_LIMITS.beamerTerms : COLLECT_LIMITS.beamerTexts) } : {}) };
+  };
+  function sendCollectWin() { if (bc && beamers.size) try { bc.postMessage({ t: "collect", id: pid, at: claimAt, slide: peek ? null : cur, collect: collectWire() }); } catch {} }
+  function setCollect(raw) {
+    const c = raw ? cleanCollectState(raw) : null;
+    cl = c && c.n === cur && !peek && collectOf(cur) ? { total: 0, all: 0, devices: 0, shown: false, items: [], ...c } : null;
+    cPaint(); sendCollectWin();
+  }
+  // einen Eintrag aus- bzw. einblenden (Prüfliste)
+  function cHide(id, on) {
+    const c = collectNow();
+    if (!c) return;
+    const items = c.items.map((x) => (cIdOf(c, x) === id ? { ...x, hidden: on } : x));
+    live.send({ t: "collect", op: "hide", k: c.k, item: id, on }); cl = { ...c, items }; cPaint(); sendCollectWin();
+  }
+  // eine Zeile der Prüfliste (bleibt je Eintrag stehen – der Fokus auf ihrem Knopf geht beim Neuordnen nicht verloren). mask = nur ein Bildschirm (gespiegelt): ein
+  // ausgeblendeter Eintrag steht ohne seinen Text da – die Klasse sieht diese Liste mit (Prüfbefund: „Ausblenden“ nähme ihn sonst nur aus der Fläche über der Folie)
+  function cRow(id) {
+    const t = h("span", { class: "cp-t" }), n = h("span", { class: "cp-c", "aria-hidden": "true" }), nSr = h("span", { class: "sr-only" }), off = h("span", { class: "cp-off", text: "ausgeblendet" });
+    const btn = h("button", { class: "btn small cp-hide", type: "button", onclick: () => { const c = collectNow(), x = c && c.items.find((y) => cIdOf(c, y) === id); if (x) cHide(id, !x.hidden); } });
+    const li = h("li", { class: "cp-item" }, h("span", { class: "cp-text" }, t, n, nSr, off), btn);
+    return {
+      li,
+      update(x, kind, mask = false) {
+        const m = mask && !!x.hidden, tt = m ? (kind === "cloud" ? "ausgeblendeter Begriff" : "ausgeblendeter Text") : x.t;
+        if (t.textContent !== tt) t.textContent = tt;
+        li.classList.toggle("masked", m);
+        const cn = kind === "cloud" ? x.c + "×" : "", cs = kind === "cloud" ? " (" + x.c + "-mal)" : "";
+        if (n.textContent !== cn) n.textContent = cn;
+        if (nSr.textContent !== cs) nSr.textContent = cs;
+        li.classList.toggle("hidden-item", !!x.hidden); off.hidden = !x.hidden || m;   // verdeckt sagt es schon der Platzhalter
+        const label = x.hidden ? "Einblenden" : "Ausblenden", short = [...x.t].length > 50 ? [...x.t].slice(0, 49).join("") + "…" : x.t;
+        if (btn.textContent !== label) btn.textContent = label;
+        btn.setAttribute("aria-label", label + (m ? ": " + tt : ": „" + short + "“"));
+      },
+    };
+  }
+  // mask = nur ein Bildschirm: ausgeblendete Einträge ohne ihren Text (cRow)
+  function cPaintList(c, vis, mask) {
+    cpListBox.hidden = !vis;
+    if (!vis) return;
+    if (c.k !== cRowsK) { cRowsK = c.k; cRows = new Map(); cpList.replaceChildren(); cListKey = ""; }
+    // Wortwolke nach Häufigkeit, Textbündel die neuesten oben
+    const items = c.kind === "cloud" ? c.items.slice().sort((a, b) => b.c - a.c || a.t.localeCompare(b.t, "de")) : c.items.slice().reverse();
+    const key = JSON.stringify([c.k, !!mask, items]);
+    cpEmpty.textContent = c.kind === "cloud" ? "Noch keine Begriffe." : "Noch keine Texte.";
+    cpEmpty.hidden = items.length > 0;
+    if (key === cListKey) return;
+    cListKey = key;
+    const a = document.activeElement, keep = a && cpList.contains(a) ? a : null;
+    const next = new Map(), lis = [];
+    for (const x of items) {
+      const id = cIdOf(c, x);
+      if (!id || next.has(id)) continue;
+      const r = cRows.get(id) || cRow(id);
+      r.update(x, c.kind, mask); next.set(id, r); lis.push(r.li);
+    }
+    // nur einfügen bzw. entfernen, was sich geändert hat
+    let ref = cpList.firstChild;
+    for (const li of lis) { if (li === ref) { ref = ref.nextSibling; continue; } cpList.insertBefore(li, ref); }
+    while (ref) { const nx = ref.nextSibling; ref.remove(); ref = nx; }
+    cRows = next;
+    if (keep && keep.isConnected && document.activeElement !== keep) { try { keep.focus({ preventScroll: true }); } catch {} }
+  }
+  function cPaint() {
+    const c = collectNow(), a = document.activeElement, had = !!a && collectPane.contains(a);
+    root.classList.toggle("with-collect", !!c);
+    const sep = separate();
+    cStage.set(c && c.shown && !sep ? collectWire() : null);
+    if (!c) { cListKey = ""; cPeek = false; cPeekK = ""; return; }   // Folie verlassen: die aufgeklappte Liste schließt (zurückgeblättert nur nach erneutem Aufklappen)
+    if (c.k !== cPeekK) { cPeekK = c.k; cPeek = false; }
+    const cloud = c.kind === "cloud", name = COLLECT_NAME[c.kind];
+    collectPane.setAttribute("aria-label", name + " dieser Folie");
+    cpTitle.textContent = name;
+    cpQ.textContent = c.q;
+    const all = Number.isInteger(c.all) ? c.all : c.total || 0, dev = Number.isInteger(c.devices) ? c.devices : null, off = c.items.filter((x) => x.hidden).length;
+    cpCount.textContent = !all ? "noch keine Einträge" : unitText(c.kind, all) + (dev ? " von " + (dev === 1 ? "1 Gerät" : dev + " Geräten") : "") + (off ? " · " + off + " ausgeblendet" : "");
+    cpState.textContent = c.ended ? "beendet" : c.locked ? "Eingabe gesperrt" : "sammelt";
+    cpState.className = "cp-state " + (c.ended ? "ended" : c.locked ? "locked" : "open");
+    cpShow.textContent = c.shown ? (sep ? "Am Beamer ausblenden" : "Einträge ausblenden") : sep ? "Am Beamer zeigen" : "Einträge zeigen";
+    // die Beschriftung nennt, was der Knopf tut – deshalb kein aria-pressed (Screenreader: „Am Beamer ausblenden, gedrückt“ wäre doppeldeutig); sichtbar hervorgehoben per „on“
+    cpShow.classList.toggle("on", !!c.shown);
+    cpLock.hidden = c.ended;
+    cpLock.textContent = c.locked ? "Eingabe wieder erlauben" : "Eingabe sperren";
+    cpLock.classList.toggle("on", !!c.locked);
+    cpReopen.hidden = !c.ended;
+    cpPeek.hidden = sep || !!c.shown;
+    cpPeek.textContent = cPeek ? "Liste der Einträge zuklappen" : CP_PEEK;
+    cpPeek.setAttribute("aria-expanded", String(cPeek));
+    const vis = sep || !!c.shown || cPeek;
+    cPaintList(c, vis, !sep);
+    const what = cloud ? "Begriffe" : "Texte", title = cloud ? CLOUD_TITLE : TEXTS_TITLE;
+    const msg = c.ended ? (cloud ? "Die Wortwolke ist beendet" : "Das Textbündel ist beendet") + " – die Schüler:innen sehen " + (cloud ? "sie" : "die Texte") + " jetzt ganz unten in ihrer Sitzung unter „" + title +
+        "“, ohne ausgeblendete Einträge. Mit „Wieder öffnen“ sammeln Sie weiter."
+      : c.locked ? "Die Eingabe ist gesperrt – die Schüler:innen können gerade keine " + what + " schicken."
+      : "Die Schüler:innen schicken jetzt auf ihren Geräten " + (cloud ? "Begriffe" : "kurze Texte") + " – je Gerät höchstens " + unitText(c.kind, c.max) + ", nur solange diese Folie zu sehen ist. " +
+        "Mit der nächsten Folie endet " + (cloud ? "die Wortwolke" : "das Textbündel") + ".";
+    const more = c.shown ? (vis && c.items.length ? " „Ausblenden“ nimmt einen Eintrag " + (sep ? "vom Beamer und aus dem Ergebnis der Schüler:innen." : "aus der Anzeige und aus dem Ergebnis der Schüler:innen – in dieser Liste steht er dann ohne seinen Text.") : "")
+      : sep ? " Am Beamer erscheinen die Einträge erst, wenn Sie sie zeigen." : cPeek ? "" : " Die Einträge stehen hier erst, wenn Sie sie zeigen oder die Liste aufklappen – dieser Bildschirm ist für die Klasse mit zu sehen.";
+    const m = msg + more;
+    if (cpMsg.textContent !== m) cpMsg.textContent = m;   // Statuszeile: nur Änderungen ansagen
+    // lag der Fokus auf einem Knopf, der jetzt verborgen ist (z. B. „Wieder öffnen“ nach dem Öffnen): auf den nächsten passenden Knopf im Feld
+    if (had && (!a.isConnected || !a.getClientRects().length || a.hidden)) { const f = [cpLock, cpReopen, cpShow].find((b) => !b.hidden); if (f) { try { f.focus({ preventScroll: true }); } catch {} } }
+  }
   const vTarget = () => (beamersN > 0 ? "device" : [...beamers].some((b) => beamVis.get(b) === true) ? "window" : beamers.size && !oneScreen() ? "window" : "here");
   // mehrere Beamerfenster: Ton und Rückmeldung nur vom ersten (die übrigen spielen stumm mit – sonst liefe das Video doppelt hörbar)
   const vLead = () => (beamers.size ? beamers.values().next().value : null);
@@ -526,7 +694,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (!vLocal) {
       const n0 = vs.n, id0 = vs.id;
       vLocal = ytPlayer(vs, { label: videoName(vs), autoplay: vs.playing, onChange: (x) => { if (!vs || vs.n !== n0 || vs.id !== id0) return; vRep = { ...x, n: n0, id: id0, rev: vs.rev, at: performance.now() }; vAnchor(); vPaint(); } });
-      stage.replaceChildren(vLocal.el, tb.el);
+      stage.replaceChildren(vLocal.el, tb.el, cStage.el);
     }
     vLocal.set({ playing: vs.playing, pos: videoPosNow(vs, Date.now()), at: performance.now(), rev: vs.rev });
   }
@@ -569,6 +737,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   }
   function vPaint() {
     pPaint();   // die Umfrage dieser Folie (Nachtrag 46) folgt denselben Anlässen: Folie, Beamer verbunden bzw. getrennt
+    cPaint();   // ebenso Wortwolke und Textbündel (Nachtrag 54)
     const v = !peek ? videoOf(cur) : null;
     root.classList.toggle("with-video", !!v);
     if (!v) { clearInterval(vTick); vTick = null; return; }
@@ -711,11 +880,14 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
       tb.set(m.active ? m.timer : null); sendTimer();   // Timer: jede Nachricht gleicht die Restzeit neu ab (Uhr des Servers)
       // Umfrage der aktuellen Folie (Nachtrag 46): Zahlen und Restzeit vom Server – nur, wenn er dieselbe Folie dieser Präsentation meint
       if (adopted || moved || !m.active) setPoll(m.active && m.fileId === file.id && m.slide === cur ? m.poll : null);
+      // ebenso Wortwolke bzw. Textbündel der aktuellen Folie (Nachtrag 54)
+      if (adopted || moved || !m.active) setCollect(m.active && m.fileId === file.id && m.slide === cur ? m.collect : null);
       if (!adopted && !moved && m.active && m.fileId === file.id && Number.isInteger(m.slide)) {
         adopted = true;
         const k = Math.min(Math.max(first, m.slide), n), pk = withCode && k >= 1 && m.codeShown === true;
         if (k !== cur || pk !== peek) { cur = k; peek = pk; paint(); }
         setPoll(m.slide === cur ? m.poll : null);
+        setCollect(m.slide === cur ? m.collect : null);
         // läuft am Beamergerät gerade das Video dieser Folie (Präsentation wieder geöffnet): weiter steuern
         const mv = m.video && !pk && m.video.n === cur && videoOf(cur) ? m.video : null;
         if (mv && !vs && Number.isInteger(mv.rev)) { vs = { n: mv.n, ...vSpec(mv), target: "device", playing: mv.playing === true, pos: Number(mv.pos) || 0, at: Date.now(), rev: mv.rev, anchored: mv.rev }; vRev = Math.max(vRev, mv.rev); vStarted = cur; vSentAt = performance.now(); vPaint(); }
@@ -855,7 +1027,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const viewOf = (k, asCode) => (withCode && (asCode || k === 0 || holders.has(k))
     ? { kind: "code", code, title, lines: asCode || k === 0 ? [] : holders.get(k) || [] } : { kind: "img", src: urls[k - 1] });
   function put(box, v, im) {
-    const keep = box === stage ? [tb.el] : [];   // das Band des Timers bleibt über der aktuellen Folie
+    const keep = box === stage ? [tb.el, cStage.el] : [];   // das Band des Timers bleibt über der aktuellen Folie (ebenso die Fläche für Wortwolke und Textbündel)
     if (v.kind === "code") { box.replaceChildren(codeSlideDom(v), ...keep); return; }
     if (im.getAttribute("src") !== v.src) im.src = v.src;
     if (box.firstChild !== im || box.childNodes.length !== 1 + keep.length) box.replaceChildren(im, ...keep);
@@ -863,7 +1035,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   function paint() {
     const cv = viewOf(cur, peek), nx = nextSlideOf({ cur, n, peek, holders, withCode }), nv = nx.end ? null : viewOf(nx.k, false);
     // Video hier in der Präsentation (Nachtrag 38): der Player bleibt eingehängt (ein umgehängtes iframe lädt neu)
-    if (vLocal && vs && vs.n === cur && !peek) { if (stage.firstChild !== vLocal.el) stage.replaceChildren(vLocal.el, tb.el); }
+    if (vLocal && vs && vs.n === cur && !peek) { if (stage.firstChild !== vLocal.el) stage.replaceChildren(vLocal.el, tb.el, cStage.el); }
     else put(stage, cv, img);
     counter.textContent = cur === 0 || peek ? "Sitzungscode" : cur + " / " + n;
     if (showNext) {
@@ -877,14 +1049,14 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   }
   function goto(k) {
     if (peek) { setPeek(false); return; }   // erst zurück von der eingeblendeten Codefolie
-    k = Math.min(Math.max(first, k), n); if (k === cur) return; moved = true; vEnd({ paintNow: false }); vStarted = null; vNote = ""; pl = null; cur = k; paint(); live.send({ t: "goto", slide: cur });
+    k = Math.min(Math.max(first, k), n); if (k === cur) return; moved = true; vEnd({ paintNow: false }); vStarted = null; vNote = ""; pl = null; cl = null; cur = k; paint(); live.send({ t: "goto", slide: cur });
   }
   /* ---------- Beamerfenster (beamer.js): bekommt nur die aktuelle Folie, schickt Tasten zurück ---------- */
   function sendShow(cv = viewOf(cur, peek), nv) {
     if (!bc || !beamers.size) return;
     if (nv === undefined) { const nx = nextSlideOf({ cur, n, peek, holders, withCode }); nv = nx.end ? null : viewOf(nx.k, false); }
     const view = cv.kind === "img" ? { kind: "img", src: cv.src, next: nv && nv.kind === "img" ? nv.src : null } : { kind: "code", code: cv.code, title: cv.title, lines: cv.lines };
-    try { bc.postMessage({ t: "show", id: pid, at: claimAt, fach: document.documentElement.dataset.fach || null, view, timer: tb.snapshot(), slide: peek ? null : cur, lead: vLead(), video: vs && vs.target === "window" ? vWire() : null, poll: pollWire() }); } catch {}
+    try { bc.postMessage({ t: "show", id: pid, at: claimAt, fach: document.documentElement.dataset.fach || null, view, timer: tb.snapshot(), slide: peek ? null : cur, lead: vLead(), video: vs && vs.target === "window" ? vWire() : null, poll: pollWire(), collect: collectWire() }); } catch {}
   }
   const claim = () => { try { bc.postMessage({ t: "claim", id: pid, at: claimAt }); } catch {} };
   function paintBeam() {
@@ -931,12 +1103,12 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   // (sonst stünden die Notizen am iPad beim Wechsel zurück zu diesem Tab kurz auf dem gespiegelten Bildschirm, bevor das Beamerfenster „verdeckt“ meldet)
   const onVis = () => {
     for (const b of beamVis.keys()) beamVis.set(b, false);
-    paintNotes(); pPaint();   // auch die Verteilung einer Umfrage (Nachtrag 46) folgt: ohne sichtbares Beamerfenster steht sie hier nicht
+    paintNotes(); pPaint(); cPaint();   // auch die Verteilung einer Umfrage (Nachtrag 46) und die Einträge einer Wortwolke (Nachtrag 54) folgen: ohne sichtbares Beamerfenster stehen sie hier nicht
     if (document.visibilityState === "visible") { live.hello(); if (bc && beamers.size) try { bc.postMessage({ t: "who" }); } catch {} }
   };
   // Beamer als erweiterten Bildschirm eingerichtet bzw. wieder gespiegelt (Chrome, Edge): auch der Hinweis zum Beamerfenster in der Leiste folgt –
   // sonst stünde dort weiter „nur ein Bildschirm erkannt“, während schon die Notizen erscheinen
-  const onScreen = () => { if (beamers.size || beamOne) { beamOne = oneScreen(); paintBeam(); } paintNotes(); pPaint(); };
+  const onScreen = () => { if (beamers.size || beamOne) { beamOne = oneScreen(); paintBeam(); } paintNotes(); pPaint(); cPaint(); };
   const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
   function toggleFs() {
     if (isFs()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
@@ -1018,7 +1190,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   toggleFs();
   live.connect();
   // resume: läuft diese Präsentation schon, bleibt sie an der laufenden Stelle (neu gestartet beginnt sie mit der Codefolie)
-  live.send({ t: "start", fileId: file.id, pages: n, slide: cur, resume: true, pollSlides, ...(withCode ? { code, title, codeSlides: [...holders].map(([k, lines]) => ({ n: k, lines })) } : {}) });
+  live.send({ t: "start", fileId: file.id, pages: n, slide: cur, resume: true, pollSlides, collectSlides, ...(withCode ? { code, title, codeSlides: [...holders].map(([k, lines]) => ({ n: k, lines })) } : {}) });
   if (bc) claim();   // ein schon offenes Beamerfenster übernimmt diese Präsentation
   return { end };
 }

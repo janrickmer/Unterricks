@@ -9,6 +9,9 @@ import { slideViewer } from "./slideviewer.js";
 import { termCards } from "./termcards.js";
 import { studentPoll, pollResults } from "./pollview.js";
 import { POLL_STUDENT } from "./polls.js";
+// Nachtrag 54: Wortwolke und Textbündel – Eingabe unter der Live-Präsentation, Ergebnisse ganz unten
+import { studentCollect, collectResults } from "./collectview.js";
+import { COLLECT_STUDENT } from "./collects.js";
 import { lazy, isModuleError, pageFailed, navCheckDue, navBlockers, beforeRoute, waitPage, holdReload, beforeReload, installUpdateChecks } from "./update.js";
 import { fbAgainItem } from "./fbagain.js";
 import { revealWatch, latestOnly } from "./reveal.js";
@@ -322,10 +325,17 @@ async function studentRoom(lessonId) {
   let pollBadgeSync = () => {};   // Hinweis im Live-Fenster (startLive)
   const pollVote = studentPoll({ vote: (k, choice) => sapi("POST", "/api/student/lessons/" + lessonId + "/poll", { body: { k, choice } }), onVoted: () => pollBadgeSync() });
   const pollRes = pollResults();
+  // Wortwolke und Textbündel (Nachtrag 54): Begriffe bzw. kurze Texte schicken direkt unter der Live-Präsentation (nach dem Umfragefeld) – nur solange die Lehrkraft
+  // die Folie dazu zeigt; die Einträge selbst sehen die Schüler:innen live nie (sie stehen am Beamer). Nach dem Ende stehen die sichtbaren Einträge ganz unten
+  // unter „Wortwolke“ bzw. „Textbündel“ (aus den Daten der Sitzung, nach dem Abstimmungsergebnis)
+  let collectBadgeSync = () => {};   // Hinweis im Live-Fenster (startLive)
+  const collectIn = studentCollect({ send: (k, text) => sapi("POST", "/api/student/lessons/" + lessonId + "/collect", { body: { k, text } }), onChange: () => collectBadgeSync() });
+  const collectRes = collectResults();
   // Nachtrag 50: „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ – ganz unten, aufklappbar
   const unitBox = unitSessionsBox();
   unitBox.update(d.unit);
   pollRes.update(d.polls);
+  collectRes.update(d.collects);
   // KI-Begriffshilfe unter der Live-Präsentation: nur während der Stunde, nur nach Einwilligung; Fragen und Antworten nur im Arbeitsspeicher.
   // Selbstlern-Phase: ganz unten, ab dem Beginn der Sitzung bis zur nächsten Stunde mit der Lehrkraft; dieselbe Einwilligung gilt für den Erklär-Chatbot
   // Selbstlern-Phase: eigene Einwilligung (ihr Text nennt beide Chatbots) – eine Einwilligung aus der normalen Sitzung (nur Begriffshilfe) gilt dort nicht
@@ -461,6 +471,7 @@ async function studentRoom(lessonId) {
       live.classList.remove("max"); if (liveLayer) { liveLayer.release(false); liveLayer = null; }
     });
     main.append(live, pollVote.el, presRow, kiBox, hwBox);
+    pollVote.el.after(collectIn.el);   // Wortwolke bzw. Textbündel (Nachtrag 54): direkt nach dem Umfragefeld
     let lastV = -1, seq = 0, codeEl = null;
     const dropCode = () => { if (codeEl) { codeEl.remove(); codeEl = null; } };
     function showState(st) {
@@ -470,6 +481,10 @@ async function studentRoom(lessonId) {
       // Umfrage (Nachtrag 46): ändert v ebenfalls nicht (offen → beendet); eine eben beendete Umfrage → das Ergebnis bald laden
       pollVote.set(st.active ? st.poll : null); pw.want(st.pollAt);
       pollBadgeSync();
+      // Wortwolke bzw. Textbündel (Nachtrag 54): ebenso – eine eben beendete (bzw. nach dem Ende geänderte oder gelöschte) Sammlung → die Ergebnisse bald laden
+      // (derselbe Mechanismus wie beim Abstimmungsergebnis: ein Neuladen holt beides)
+      collectIn.set(st.active ? st.collect : null); pw.want(st.collectAt);
+      collectBadgeSync();
       if (st.v !== undefined && st.v === lastV && st.active) return;
       lastV = st.v;
       const my = ++seq;   // ein spät geladenes Folienbild überschreibt nie einen neueren Stand
@@ -494,11 +509,20 @@ async function studentRoom(lessonId) {
       } else {
         img.remove(); dropCode(); if (!ph.isConnected) live.prepend(ph);
       }
-      pollBadgeSync();   // die Statuszeile wurde neu aufgebaut
+      pollBadgeSync(); collectBadgeSync();   // die Statuszeile wurde neu aufgebaut
     }
     // Umfrage offen und von diesem Gerät noch nicht abgestimmt: Hinweis in der Statuszeile – im vergrößerten Live-Fenster ist das Feld darunter nicht zu sehen
     const pollBadge = h("span", { class: "badge pollbadge", text: POLL_STUDENT.badge });
     pollBadgeSync = () => { if (pollVote.open && !live.classList.contains("idle")) { if (pollBadge.parentNode !== status) status.append(pollBadge); } else pollBadge.remove(); };
+    // Wortwolke bzw. Textbündel offen und von diesem Gerät noch nicht alles geschickt (Nachtrag 54): ebenso ein Hinweis in der Statuszeile
+    const collectBadge = h("span", { class: "badge collectbadge" });
+    collectBadgeSync = () => {
+      const kind = collectIn.kind;
+      if (collectIn.open && kind && !live.classList.contains("idle")) {
+        if (collectBadge.textContent !== COLLECT_STUDENT[kind].badge) collectBadge.textContent = COLLECT_STUDENT[kind].badge;
+        if (collectBadge.parentNode !== status) status.append(collectBadge);
+      } else collectBadge.remove();
+    };
     // WebSocket mit Wiederverbindung; ersatzweise alle 2 s abfragen
     let ws = null, closed = false, fails = 0, pollT = null, pingT = null, reT = null, got = 0;
     // brachte der WebSocket während der Abfrage eine Nachricht, ist ihre Antwort überholt (sonst höbe sie z. B. eine eben gesetzte Pause des Timers wieder auf)
@@ -572,6 +596,7 @@ async function studentRoom(lessonId) {
       termsView.update(r.terms);   // Fachbegriffe (Nachtrag 44): erscheinen 2 Minuten vor dem Ende – dieselben bleiben stehen
       unitBox.update(r.unit);   // Nachtrag 50: eine weitere Sitzung der Einheit hat begonnen
       pollRes.update(r.polls); pw.seen(Math.max(pollWant, (r.now || 0) - POLL_SKEW_MS));   // Abstimmungsergebnis (Nachtrag 46): der beim Absenden gewünschte Stand ist jetzt da
+      collectRes.update(r.collects);   // Wortwolke und Textbündel (Nachtrag 54): derselbe Stand (collectAt rückt wie pollAt vor)
       pres = r.presentation; renderPres(); paintHomework(r.homework); aiHelp = r.aiHelp; paintKi(); if (slv) slv.update(r); pending.splice(0, pending.length, ...(r.changesAt || [])); plan();
       // Material (Nachtrag 44): neu Freigegebenes erscheint ohne Neuladen der Seite (unveränderte Zeilen bleiben stehen – samt Fokus und aufgeklapptem Text)
       rw.seen(r.revealAt);
@@ -673,6 +698,8 @@ async function studentRoom(lessonId) {
   main.append(termsView.el);
   // Abstimmungsergebnis (Nachtrag 46): ganz unten – nach den Fachbegriffen
   main.append(pollRes.el);
+  // Wortwolke und Textbündel (Nachtrag 54): nach dem Abstimmungsergebnis, vor den bisherigen Sitzungen der Einheit
+  main.append(collectRes.el);
   // Selbstlern-Phase: die KI-Begriffshilfe ganz unten (Wortlaut der Lehrkraft)
   if (selbst) main.append(kiBox);
   // Nachtrag 50: ganz unten die bisherigen Sitzungen der Einheit (aufklappbar)

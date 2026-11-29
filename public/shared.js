@@ -1703,6 +1703,14 @@ export const UNIT_RULE = UNIT_RULE_BASE + " Schlägst du eine geänderte Stunden
   "```einheit\n{\"stundenfrage\": \"…\", \"ablauf\": [\"…\", \"…\"], \"begruendung\": \"…\"}\n```";
 
 
+/* Nachtrag 54 (Wunsch der Lehrkraft vom 29.11.2026: „Die Lehrkraft soll beim Planen der Unterrichtssitzung gefragt werden, wie viele Begriffe ein Schüler maximal
+   abschicken darf“): dieselbe Vorgabe wie collectPlanningRule (public/collects.js, Prompt „Stunde mit Claude planen“) für den Chat der Plattform (kostenlose KI) –
+   hier in der dritten Person und mit dem Stundenverlauf im Chat statt des Schulportal-Eintrags. Die Zahlen sind die von COLLECT_LIMITS (shared.js importiert
+   nichts – ein Unit-Test vergleicht sie). */
+export const COLLECT_CHAT_RULE = "Unterricks kann in der Live-Präsentation eine Wortwolke (die Schüler:innen schicken auf ihren Geräten einzeln Begriffe zu einer Fragestellung) " +
+  "oder ein Textbündel (kurze Texte mit höchstens 300 Zeichen) sammeln. Schlägst du eine davon vor oder wünscht die Lehrkraft sie, frage sie, wie viele Begriffe bzw. Texte jede:r Schüler:in " +
+  "höchstens abschicken darf (1 bis 10), und nenne Fragestellung und Höchstzahl im Stundenverlauf, z. B. „Wortwolke: Was fällt euch zum Begriff Demokratie ein? (höchstens 3 Begriffe je Schüler:in)“.";
+
 /* System-Prompt des Chatbots: feste Rolle + Werkzeug-Hinweise + Sitzungskontext */
 export function planningSystemPrompt(ctx) {
   return SYSTEM_PROMPT_ROLE + "\n\n" +
@@ -1714,6 +1722,8 @@ export function planningSystemPrompt(ctx) {
     "- Schlage bewusst auch vor, statt eines klassischen Arbeitsblatts ein Feibeitsblatt zu erstellen, wenn es didaktisch passt. " + FEIBEITSBLATT_INFO + " " +
     "Stimmt die Lehrkraft zu, entwirf die Aufgaben samt „Auftrag an die KI“; die Lehrkraft kann daraus in der Plattform mit „Feibeitsblatt-Entwurf aus dem Chat“ einen Entwurf erzeugen, prüfen und anlegen.\n") +
     (ctx.unitText ? "- " + UNIT_RULE + "\n" : "") +
+    // Nachtrag 54: Wortwolke bzw. Textbündel in der Live-Präsentation – auch hier nach der Höchstzahl je Schüler:in fragen (nicht in Jg. 5/6, nicht in der Grundschule)
+    (!isAnalogClass(ctx.klass) && ctx.subject !== GS_SUBJECT ? "- " + COLLECT_CHAT_RULE + "\n" : "") +
     "- Erfinde keine Quellen, Links oder Videos; kennzeichne Vorschläge, die die Lehrkraft prüfen sollte.\n\n" +
     "Aktuelle Unterrichtssitzung (automatisch übermittelt):\n" + lessonContext(ctx, { materialText: true, materialMax: 1500 });
 }
@@ -1844,6 +1854,8 @@ export function claudePresentationPrompt(ctx, portalText, messages) {
     ctx.videoSection ? ctx.videoSection + "\n" : "",
     // Umfragefolien (Nachtrag 46): Abschnitt aus public/polls.js (pollPromptSection) – nicht in Jg. 5/6 (ohne iPads)
     ctx.pollSection ? ctx.pollSection + "\n" : "",
+    // Wortwolken- und Textbündelfolien (Nachtrag 54): Abschnitt aus public/collects.js (collectPromptSection) – ebenso nicht in Jg. 5/6 (ohne iPads)
+    ctx.collectSection ? ctx.collectSection + "\n" : "",
     "## Zeitlos gestalten",
     "Ziel ist eine zeitlose Präsentation: Sie soll auch in ein paar Jahren noch passen, wenn eine andere Klasse dieses Jahrgangs das Thema lernt. Deshalb steht auf den Folien:",
     "- kein Datum, das sich auf diese Lerngruppe bezieht – kein Datum der Stunde, keine Abgabe- oder Prüfungstermine, keine Wochentage („bis Donnerstag“), kein Schuljahr oder Halbjahr mit Jahreszahl; " +

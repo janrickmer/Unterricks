@@ -158,6 +158,7 @@ const ROUTES = [
   ["PUT", "/api/teacher/files/" + ID + "/phases", F.routePhasesPut],
   ["PUT", "/api/teacher/files/" + ID + "/videos", F.routeVideosPut],
   ["PUT", "/api/teacher/files/" + ID + "/polls", F.routePollsPut],
+  ["PUT", "/api/teacher/files/" + ID + "/collects", F.routeCollectsPut],   // Wortwolken- und Textbündelfolien (Nachtrag 54)
   // Notizen der Lehrkraft zu den Folien (Nachtrag 20): Fassung ohne Notizen für Schüler:innen, Notizen, Anmerkungs-PDF – nur angemeldet
   ["PUT", "/api/teacher/files/" + ID + "/clean", F.routeCleanPut],
   ["GET", "/api/teacher/files/" + ID + "/notes", F.routeNotesGet],
@@ -190,6 +191,10 @@ const ROUTES = [
   ["POST", "/api/teacher/lessons/" + ID + "/live/stop", LV.routeTeacherLiveStop],
   ["GET", "/api/teacher/lessons/" + ID + "/polls", LV.routeTeacherPolls],
   ["POST", "/api/teacher/lessons/" + ID + "/polls/reset", LV.routeTeacherPollReset],
+  // Wortwolke und Textbündel (Nachtrag 54): Stand aller Sammlungen, einen Eintrag aus- bzw. einblenden, Ergebnis löschen
+  ["GET", "/api/teacher/lessons/" + ID + "/collects", LV.routeTeacherCollects],
+  ["POST", "/api/teacher/lessons/" + ID + "/collects/hide", LV.routeTeacherCollectHide],
+  ["POST", "/api/teacher/lessons/" + ID + "/collects/reset", LV.routeTeacherCollectReset],
   // Beamer über ein zweites Gerät (Nachtrag 15): koppeln und trennen (Lehrkraft), Beamer-Code und Live-Verbindung des Geräts (öffentlich)
   ["POST", "/api/teacher/lessons/" + ID + "/beamer", BM.routeTeacherBeamerPair],
   ["POST", "/api/teacher/lessons/" + ID + "/beamer/disconnect", BM.routeTeacherBeamerDisconnect],
@@ -212,6 +217,7 @@ const ROUTES = [
   ["POST", "/api/student/lessons/" + ID + "/live-ticket", S.routeStudentLiveTicket],
   ["GET", "/api/student/lessons/" + ID + "/live", S.routeStudentLiveState],
   ["POST", "/api/student/lessons/" + ID + "/poll", S.routeStudentPollVote],
+  ["POST", "/api/student/lessons/" + ID + "/collect", S.routeStudentCollect],   // Wortwolke bzw. Textbündel (Nachtrag 54)
   // Ausliefern über signierte Links und Live-Verbindung
   ["GET", "/api/dl/" + ID, F.routeDownload],
   ["GET", "/api/base/" + ID, B.routeBaseFile],

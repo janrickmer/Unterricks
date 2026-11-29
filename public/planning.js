@@ -7,6 +7,7 @@ import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
 import { termsSaveStep } from "./terms.js";
+import { collectPlanningRule } from "./collects.js";
 export { UNIT_RULE } from "./shared.js";
 
 export const WEEKDAYS = [{ d: 1, n: "Montag" }, { d: 2, n: "Dienstag" }, { d: 3, n: "Mittwoch" }, { d: 4, n: "Donnerstag" }, { d: 5, n: "Freitag" }];
@@ -729,6 +730,9 @@ export function claudeLessonPrompt(ctx) {
     analog ? "- " + ANALOG_RULE
       : "- Schlage bewusst auch vor, statt eines klassischen Arbeitsblatts ein Feibeitsblatt zu erstellen, wenn es didaktisch passt. " + FEIBEITSBLATT_INFO +
         " Für ein Lernprodukt (z. B. ein Plakat) kann eine Aufgabe die Antwortart „foto“ haben: Die Schüler:innen geben ein Foto ihres Produkts ab (nie an die KI, ohne „Auftrag an die KI“; höchstens 3 Foto-Aufgaben je Feibeitsblatt).",
+    // Nachtrag 54: Wortwolke bzw. Textbündel in der Live-Präsentation – Claude fragt beim Planen, wie viele Begriffe bzw. Texte jede:r Schüler:in höchstens
+    // abschicken darf (Wunsch der Lehrkraft); nicht in Jg. 5/6 (ohne iPads; collectPlanningRule liefert dann null)
+    collectPlanningRule({ analog }),
     "- Erfinde keine Quellen, Links oder Videos; kennzeichne Vorschläge, die ich prüfen sollte.",
     "",
     "## Gestaltungsregeln für Materialien (add_material_pdf)",

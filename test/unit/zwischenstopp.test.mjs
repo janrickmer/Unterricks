@@ -15,6 +15,7 @@ const B = await import("../../public/bring.js");
 const SH = await import("../../public/sharelib.js");
 const TP = await import("../../public/teacherplan.js");
 const TM = await import("../../public/terms.js");
+const CO = await import("../../public/collects.js");
 const { fakeCtx } = await import("./fake-d1.mjs");
 const GS = await import("../../worker/gs.js");
 const U = await import("../../worker/units.js");
@@ -112,11 +113,20 @@ const withoutCards = (p) => {
     "Regel direkt nach den Methoden, Schritt vor dem Verlaufsplan");
   return p.replace(rule, "").replace(step, OLD_CARDS_STEP).replace(method, "Sitzkreis, Erzählung (gern mit Bildkarten), Bodenbild");
 };
-test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
+// Nachtrag 54 (29.11.2026): am Gymnasium ab Jg. 7 genau eine Vorgabe zu Wortwolke und Textbündel unter „Feste Vorgaben“ (direkt vor „- Erfinde keine Quellen …“) –
+// ohne sie byte-gleich; Jg. 5/6 (ohne iPads) und die Grundschule bekommen sie nie
+const withoutCollect = (p) => {
+  const rule = "\n" + CO.collectPlanningRule();
+  assert.equal(p.split(rule).length - 1, 1, "die Vorgabe zu Wortwolke und Textbündel steht genau einmal im Prompt");
+  assert.ok(p.includes(rule + "\n- Erfinde keine Quellen, Links oder Videos;"), "direkt vor „- Erfinde keine Quellen …“");
+  return p.replace(rule, "");
+};
+test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern und die Vorgabe zu Wortwolke und Textbündel; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
-  assert.equal(sha(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(P.claudeLessonPrompt(s), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false))), BEFORE.sek);
+  assert.equal(sha(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutCollect(P.claudeLessonPrompt(s)), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false))), BEFORE.sek);
   const sek6 = P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }), gs = G.claudeGsLessonPrompt(g), gs0 = G.claudeGsLessonPrompt({ ...g, unit: null, row: null, unitText: "" });
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_LINK_RULE) && !p.includes("[Linktext](https://…)"));
+  for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(CO.collectPlanningRule()) && !p.includes("Wortwolke"), "Wortwolke und Textbündel nie in Jg. 5/6 und in der Grundschule");
   for (const p of [gs, gs0]) assert.ok(!p.includes("„Fachbegriffe dieser Sitzung“") && !p.includes("`fachbegriffe`"), "Fachbegriffe nie in der Grundschule");
   assert.ok(sek6.includes(TM.termsSaveStep("6B")) && TM.termsSaveStep("6B").includes("Jahrgang 6: Definitionen in einfachen, kurzen Sätzen"), "Jg. 6: Fachbegriffe in einfacher Sprache (Nachtrag 47)");
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("Konzentrationsaufgabe"), "Gymnasium (auch Jg. 5/6) ohne Konzentrationsaufgabe");
