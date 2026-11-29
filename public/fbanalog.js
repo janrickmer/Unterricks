@@ -1,4 +1,4 @@
-// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand 742ea2f vom 26.11.2026). Nicht von Hand ändern:
+// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand vor dem Merge). Nicht von Hand ändern:
 // Änderungen gehören ins Feibeitsblatt, danach das Skript erneut ausführen.
 // Inhalt: das analoge Arbeitsblatt als PDF (makeAnalogPdf, ohne Bibliothek) mit allen Bausteinen – in Unterricks „Notfall-Feibeitsblatt“.
 /* eslint-disable */
@@ -217,9 +217,110 @@ function tableFill(pre, data, nRows, nCols) {
 const preOwn = (pre, grid) => grid.some((r, ri) => r.some((c, k) => !preLocked(pre, ri, k) && preCell(c)));
 /* TABLEPRE:END */
 
+/* GAP:BEGIN – Antwortart Lückentext, reine Funktionen ohne Abhängigkeiten (test/unit/gap.test.mjs liest diesen Block)
+ * Gespeichert (Server, Lehrkraft-Ansicht, Sicherung): {type:"gap", mode:"bank"|"free", parts:[Text vor, zwischen und nach den Lücken],
+ * gaps:[{a: Lösung, alts: weitere richtige Wörter (nur "free")}], extra: Ablenker (nur "bank")}; Schüler:innen bekommen nur parts und –
+ * mit Bausteinen – bank (alle Lösungen und Ablenker, alphabetisch). Im Blatt-Editor (und in Unterricks) schreibt die Lehrkraft den Text
+ * mit Lücken in eckigen Klammern: „Die Hauptstadt ist [Paris|Lutetia].“ – „|“ trennt weitere richtige Wörter. Textform der Antwort
+ * (Zwischenstand, Erstversuch, Abgabe, KI-Anfrage): je gefüllter Lücke eine Zeile „Lücke n: Wort“, leere Lücken fehlen, alles leer = "".
+ * Beurteilt wird nur über das KI-Feedback (ohne Vorgaben gelten Wörter mit gleicher Bedeutung, Entscheidung der Lehrkraft vom 29.11.2026). */
+const GAP_LIMITS = { count: 40, text: 4000, word: 80, alts: 5, extra: 20 };   // = LIMITS.gapCount, gapText, gapWord, gapAlts, gapExtra im Worker
+// ein Wort (Lösung, Synonym, Ablenker, Eintrag der Schüler:innen): einzeilig, ohne „[“, „]“ und „|“ (Zeichen der Lücken-Schreibweise)
+const gapClean = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim()
+  .replace(/\[/g, "(").replace(/\]/g, ")").replace(/\|/g, "/").slice(0, n);
+// Text mit Lücken in eckigen Klammern → {parts, gaps:[{a, alts}]} | {error}; bank: mit Bausteinen (dann kein „|“)
+function gapParse(src, bank) {
+  const s = String(src == null ? "" : src).replace(/\r\n?/g, "\n"), parts = [], gaps = [];
+  let cur = "", i = 0, total = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "]") return { error: "Eine „]“ steht ohne „[“ davor – Lücken stehen in eckigen Klammern, z. B. [Paris]." };
+    if (c !== "[") { cur += c; i++; continue; }
+    const e = s.indexOf("]", i + 1), o = s.indexOf("[", i + 1), k = gaps.length + 1;
+    if (e < 0) return { error: `Lücke ${k} ist nicht geschlossen – zu jeder „[“ gehört eine „]“.` };
+    if (o >= 0 && o < e) return { error: `In Lücke ${k} steht eine weitere „[“ – Lücken lassen sich nicht ineinander schachteln.` };
+    const raw = s.slice(i + 1, e).split("|").map((w) => gapClean(w, 1000)), words = [];
+    for (const w of raw) if (w && !words.some((x) => x.toLowerCase() === w.toLowerCase())) words.push(w);
+    if (!words.length) return { error: `Lücke ${k} ist leer – schreiben Sie das richtige Wort in die Klammern, z. B. [Paris].` };
+    if (words.some((w) => w.length > GAP_LIMITS.word)) return { error: `Lücke ${k}: Ein Wort ist zu lang (höchstens ${GAP_LIMITS.word} Zeichen).` };
+    if (bank && words.length > 1) return { error: `Lücke ${k}: Mit Bausteinen gibt es je Lücke genau ein richtiges Wort – weitere Wörter mit „|“ nur ohne Vorgaben.` };
+    if (words.length - 1 > GAP_LIMITS.alts) return { error: `Lücke ${k}: Höchstens ${GAP_LIMITS.alts} weitere richtige Wörter.` };
+    parts.push(cur); total += cur.length + words.join("").length; cur = "";
+    gaps.push({ a: words[0], alts: words.slice(1) });
+    i = e + 1;
+  }
+  parts.push(cur); total += cur.length;
+  if (!gaps.length) return { error: "Der Lückentext braucht mindestens eine Lücke – setzen Sie das fehlende Wort in eckige Klammern, z. B. [Paris]." };
+  if (gaps.length > GAP_LIMITS.count) return { error: `Der Lückentext hat zu viele Lücken (${gaps.length}, höchstens ${GAP_LIMITS.count}).` };
+  if (total > GAP_LIMITS.text) return { error: `Der Lückentext ist zu lang (höchstens ${GAP_LIMITS.text.toLocaleString("de-DE")} Zeichen).` };
+  return { parts, gaps };
+}
+// gespeicherte Form → Schreibweise des Blatt-Editors
+const gapSource = (spec) => spec.parts.map((p, k) => p + (k < spec.gaps.length ? "[" + [spec.gaps[k].a].concat(spec.gaps[k].alts || []).join("|") + "]" : "")).join("");
+// Ablenker aus dem Eingabefeld (durch Komma, Semikolon oder Zeilenumbruch getrennt) → Liste | {error}
+function gapExtras(src) {
+  const out = [];
+  for (const x of String(src == null ? "" : src).split(/[,;\n]+/)) { const w = gapClean(x, 1000); if (w && !out.includes(w)) out.push(w); }
+  if (out.some((w) => w.length > GAP_LIMITS.word)) return { error: `Ein Ablenker ist zu lang (höchstens ${GAP_LIMITS.word} Zeichen).` };
+  if (out.length > GAP_LIMITS.extra) return { error: `Höchstens ${GAP_LIMITS.extra} Ablenker.` };
+  return out;
+}
+// Daten vom Server bzw. aus einer Sicherung prüfen und kappen; full = Lehrkraft (mit Lösungen), sonst Schüler:innen (Bausteine)
+function cleanGap(a, full) {
+  if (!a || typeof a !== "object" || !Array.isArray(a.parts)) return null;
+  const mode = a.mode === "bank" ? "bank" : "free", n = a.parts.length - 1;
+  if (n < 1 || n > GAP_LIMITS.count) return null;
+  const parts = a.parts.map((p) => String(p == null ? "" : p).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, " ").slice(0, GAP_LIMITS.text));
+  const o = { type: "gap", mode, parts };
+  if (full) {
+    if (!Array.isArray(a.gaps) || a.gaps.length !== n) return null;
+    o.gaps = a.gaps.map((g) => ({ a: gapClean(g && g.a, GAP_LIMITS.word),
+      alts: mode === "free" && g && Array.isArray(g.alts) ? g.alts.slice(0, GAP_LIMITS.alts).map((x) => gapClean(x, GAP_LIMITS.word)).filter(Boolean) : [] }));
+    if (o.gaps.some((g) => !g.a)) return null;
+    o.extra = mode === "bank" && Array.isArray(a.extra) ? a.extra.slice(0, GAP_LIMITS.extra).map((x) => gapClean(x, GAP_LIMITS.word)).filter(Boolean) : [];
+  } else if (mode === "bank") o.bank = (Array.isArray(a.bank) ? a.bank : []).slice(0, GAP_LIMITS.count + GAP_LIMITS.extra).map((x) => gapClean(x, GAP_LIMITS.word)).filter(Boolean);
+  return o;
+}
+// Einträge je Lücke ↔ Textform „Lücke n: Wort“
+const GAP_LINE_RE = /^Lücke (\d{1,2}): (.*)$/;
+const gapText = (vals) => vals.map((v, k) => { const w = gapClean(v, GAP_LIMITS.word); return w ? "Lücke " + (k + 1) + ": " + w : ""; }).filter(Boolean).join("\n");
+function gapVals(text, n) {
+  const out = Array.from({ length: n }, () => "");
+  for (const l of String(text == null ? "" : text).split("\n")) {
+    const m = GAP_LINE_RE.exec(l), k = m ? Number(m[1]) - 1 : -1;
+    if (k >= 0 && k < n) out[k] = gapClean(m[2], GAP_LIMITS.word);
+  }
+  return out;
+}
+// lesbar (PDF-Dateien, Lehrkraft): der Text mit den Einträgen in eckigen Klammern, leere Lücken „[___]“
+const gapFilled = (parts, text) => { const v = gapVals(text, parts.length - 1); return parts.map((p, k) => p + (k < v.length ? "[" + (v[k] || "___") + "]" : "")).join(""); };
+// Einträge → Index des Bausteins je Lücke (jeder Baustein höchstens einmal; erst genau, dann ohne Groß-/Kleinschreibung), -1 = leer
+function gapPlace(bank, vals) {
+  const used = new Set();
+  return vals.map((v) => {
+    if (!v) return -1;
+    let j = bank.findIndex((b, x) => !used.has(x) && b === v);
+    if (j < 0) j = bank.findIndex((b, x) => !used.has(x) && b.toLowerCase() === v.toLowerCase());
+    if (j >= 0) used.add(j);
+    return j;
+  });
+}
+const GAP_HINT_FREE = "Schreibe in jede Lücke das passende Wort. Ein Wort mit gleicher Bedeutung zählt auch.";
+const GAP_HINT_BANK = "Tippe einen Baustein an und dann die Lücke, in die er gehört – oder ziehe ihn hinein. Tippst du eine gefüllte Lücke an, kommt ihr Baustein zurück. Jeder Baustein passt nur in eine Lücke; vielleicht bleiben welche übrig.";
+const GAP_BUILDER_HINT = "Schreiben Sie den Text und setzen Sie jedes Wort, das zur Lücke werden soll, in eckige Klammern: „Die Hauptstadt von Frankreich ist [Paris].“ " +
+  "Ohne Vorgaben können Sie weitere richtige Wörter mit „|“ anhängen: „[Großstadt|Metropole]“ – Wörter mit gleicher Bedeutung beurteilt die KI auch sonst als richtig. " +
+  `Höchstens ${GAP_LIMITS.count} Lücken. Die Lösungen bekommt die KI automatisch; die Schüler:innen sehen sie nicht.`;
+// Texte der Lückentexte je Aufgabe (null = andere Antwortart) – für die PDF-Dateien (gapFilled)
+const gapPartsOf = (specs) => (Array.isArray(specs) ? specs : []).map((a) => (a && a.type === "gap" && Array.isArray(a.parts) ? a.parts.map(String) : null));
+// eine Antwort lesbar: beim Lückentext der Text mit den Einträgen, sonst unverändert
+const gapReadable = (parts, text) => (Array.isArray(parts) && parts.length > 1 && String(text || "").trim() ? gapFilled(parts, text) : String(text || ""));
+const GAP_MODE_TEXT = { bank: "mit Bausteinen", free: "ohne Vorgaben (Wörter mit gleicher Bedeutung gelten auch)" };
+/* GAP:END */
+
 function cleanAnswer(a, full, imageRe) {   // imageRe: Kennung eines Kartenbildes (Server: 16 Hex, Sicherung: Ref „<exportId>-<k>“)
   if (!a || typeof a !== "object") return { type: "text" };
   if (a.type === "photo") return { type: "photo" };
+  if (a.type === "gap") return cleanGap(a, full) || { type: "text" };   // Lückentext (Block GAP)
   if (a.type === "table") {
     const columns = (Array.isArray(a.columns) ? a.columns : []).slice(0, ANS_LIMITS.columns).map((c) => oneLine(c, ANS_LIMITS.columnName).replace(/\|/g, "/")).filter(Boolean);
     if (!columns.length) return { type: "text" };
@@ -579,7 +680,7 @@ async function makeAnalogPdf(o) {
     let firstRow = 0;
     for (const [k, sh] of thumbs.entries()) { const [dw, dh] = sizeOf(sh, Math.min(TW, 220), 190); if (k && thumbs.slice(0, k).reduce((x, s2) => x + sizeOf(s2, Math.min(TW, 220), 190)[0] + 10, 0) + dw > TW) break; firstRow = Math.max(firstRow, dh); }
     const firstBlock = thumbs.length ? 10 + firstRow : figs.length ? 10 + sizeOf(figs[0], TW, 330)[1] : mat.length ? 12 + 13 + 14.5
-      : vids.length ? 12 + vids[0].need : files.length ? 10 + 13.5 : spec.type === "table" ? 10 + tableHead(spec).hh + ANALOG_ROW_PT : spec.type === "map" ? 10 + TW * WORLD_MAP.h / WORLD_MAP.w : spec.type === "photo" ? 10 + ANALOG_PHOTO_PT : 6 + 3 * ANALOG_LINE_PT + 4;
+      : vids.length ? 12 + vids[0].need : files.length ? 10 + 13.5 : spec.type === "table" ? 10 + tableHead(spec).hh + ANALOG_ROW_PT : spec.type === "map" ? 10 + TW * WORLD_MAP.h / WORLD_MAP.w : spec.type === "photo" ? 10 + ANALOG_PHOTO_PT : spec.type === "gap" ? 8 + 2 * 22 : 6 + 3 * ANALOG_LINE_PT + 4;
     const est = 20 + parasH(paras, 11, 15.2, TW) + firstBlock;
     y += 18;
     if (y + est > MAXY && TOP + est <= MAXY) newPage();
@@ -630,6 +731,7 @@ async function makeAnalogPdf(o) {
     if (spec.type === "table") analogTable(spec);
     else if (spec.type === "map") analogMap(spec, t);
     else if (spec.type === "photo") analogPhoto();
+    else if (spec.type === "gap") analogGap(spec);
     else {
       y += 6;
       if (!fits(3 * ANALOG_LINE_PT + 4)) newPage();   // mindestens 3 Linien auf dieser Seite, die übrigen dürfen weitergehen
@@ -699,6 +801,21 @@ async function makeAnalogPdf(o) {
       y += rh; bottoms.push(y);
     }
     grid();
+  }
+  // Lückentext: der Text mit nummerierten Schreiblinien an den Lücken; mit Bausteinen darüber alle Bausteine (alphabetisch, wie digital) –
+  // nie die Zuordnung, ohne Vorgaben nie die Lösungen
+  function analogGap(spec) {
+    const N = spec.parts.length - 1, run = (t, b) => ({ t, b: !!b, i: false, u: false, h: "" });
+    if (spec.mode === "bank") {
+      const words = spec.gaps.map((g) => g.a).concat(spec.extra || []).sort((x, z) => x.localeCompare(z, "de"));
+      y += 8;
+      if (!fits(15)) newPage();
+      flow([[run("Bausteine: ", true), run(words.join("  ·  "))]], 10.5, { lh: 14.5, color: "0.15 0.15 0.15" });
+    }
+    y += 8;
+    if (!fits(2 * 22)) newPage();
+    const txt = spec.parts.map((p, k) => p + (k < N ? " (" + (k + 1) + ") ________________ " : "")).join("");
+    flow(txt.split("\n").map((l) => [run(l)]), 11.5, { lh: 22, color: "0.08 0.08 0.08" });
   }
   // Foto: auf Papier ein Rahmen über die volle Breite – digital nehmen die Schüler:innen ein Foto auf
   function analogPhoto() {
@@ -1166,4 +1283,4 @@ const WORLD_MAP = { w: 1000, h: 520, aliases: {"104":["Birma"],"112":["Weißruss
 ] };
 /* WORLDMAP:END */
 
-export { makeAnalogPdf, pdfJpeg, analogPdfName, cleanImages, cleanAnswer, cleanVideos, checkUrlOf, fmtCode, normCode, qrMatrix, WORLD_MAP };
+export { makeAnalogPdf, pdfJpeg, analogPdfName, cleanImages, cleanAnswer, cleanVideos, checkUrlOf, fmtCode, normCode, qrMatrix, WORLD_MAP, gapParse, gapExtras, GAP_LIMITS };
