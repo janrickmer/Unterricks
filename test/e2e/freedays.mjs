@@ -166,7 +166,8 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
   const cand = nextWorkday(berlinToday()), dmy = (iso) => iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4);
   const bt = (await T("POST", "/api/teacher/free-days", { label: "Brückentag", from: cand, to: cand, scope: "both", shift: false })).data.freeDay;
   const pn = (await T("GET", "/api/teacher/print-next")).data;
-  await p.goto(BASE + "/#/lk"); await p.locator("#pn-day", { hasText: "unterrichtsfrei" }).waitFor({ timeout: 20000 });
+  // die Seite steht schon auf der Startseite (derselbe Hash lädt nicht neu): neu laden, damit sie den Brückentag kennt
+  await p.goto(BASE + "/#/lk"); await p.reload(); await p.locator("#pn-day", { hasText: "unterrichtsfrei" }).waitFor({ timeout: 20000 });
   const pnDay = await p.locator("#pn-day").textContent();
   ok(pn.candidate === cand && pn.date === M && JSON.stringify(pn.freeDays) === JSON.stringify([{ from: cand, to: cand, label: "Brückentag", scope: "both" }])
     && pnDay.includes(dmy(cand)) && pnDay.includes(" ist laut Stundenplan kein Unterricht (darin unterrichtsfrei: Brückentag, beide Schulen) – deshalb die Druckaufträge für ") && pnDay.endsWith(dmy(M) + "."),
