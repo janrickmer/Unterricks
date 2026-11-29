@@ -197,7 +197,10 @@ export async function pollsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontal
   await s1.locator(".pollresbox details.pollres").waitFor({ timeout: 20000 });
   ok(took >= 115 && took <= 150, "das Ergebnis erscheint etwa 2 Minuten nach der ersten Antwort (gemessen: " + took + " s)");
   ok(await s1.evaluate(() => window.__same === 2) && (await s1.locator(".pollresbox h2").textContent()) === "Abstimmungsergebnis"
-    && await s1.evaluate(() => { const m = document.querySelector("main"), b = document.querySelector(".pollres-wrap"); return !!b && m.lastElementChild === b; })
+    && await s1.evaluate(() => { const m = document.querySelector("main"), b = document.querySelector(".pollres-wrap");
+      // danach stehen nur noch Wortwolke/Textbündel (Nachtrag 54) und „Bisherige Unterrichtssitzungen“ (Nachtrag 50, letzter Bereich)
+      const after = []; for (let x = b && b.nextElementSibling; x; x = x.nextElementSibling) after.push(x);
+      return !!b && b.parentNode === m && after.every((x) => x.matches(".unitsess-holder") || /collect/.test(x.className)) && (!after.length || after[after.length - 1].matches(".unitsess-holder")); })
     && !(await s1.locator("details.pollres").evaluate((d) => d.open)) && (await s1.locator("details.pollres summary .pr-q").textContent()) === Q
     && (await s1.locator("details.pollres summary .pr-n").textContent()) === "2 Antworten",
     "Schüler:in: ganz unten der Bereich „Abstimmungsergebnis“ – ohne Neuladen –, zugeklappt mit Frage und „2 Antworten“");
