@@ -1610,6 +1610,14 @@ export const FB_LINK_RULE = "Schreibe Links zu anderen Internetseiten in Aufgabe
 export const FB_GAP_PLAN = "Für Lückentexte gibt es zwei Varianten, die du mit der Lehrkraft nach der Schwierigkeit abwägst: mit Bausteinen (leichter: die " +
   "Schüler:innen setzen vorgegebene Wörter ein) oder ohne Vorgaben (schwerer: sie finden die Wörter selbst – dann gelten auch Synonyme; hinterlege passende als " +
   "weitere richtige Wörter, die KI erkennt darüber hinaus Wörter mit gleicher Bedeutung).";
+// Zeichnung (Wunsch der Lehrkraft vom 29.11.2026): die Antwortart „foto“ nimmt im Feibeitsblatt genau ein Bild – ein Foto bzw. einen Screenshot
+// oder eine Zeichnung, die die Schüler:innen direkt im Feibeitsblatt auf einer weißen Fläche anfertigen (Prompt „Stunde mit Claude planen“)
+export const FB_IMAGE_PLAN = "Für ein Lernprodukt (z. B. ein Plakat) oder eine bildliche Antwort (z. B. ein Schaubild) kann eine Aufgabe die Antwortart „foto“ haben: " +
+  "Die Schüler:innen geben genau ein Bild ab – ein Foto bzw. einen Screenshot oder eine Zeichnung, die sie direkt im Feibeitsblatt auf einer weißen Fläche anfertigen " +
+  "(am Tablet mit dem Finger oder einem Stift, am Laptop mit der Maus; fünf Farben). Das Bild geht nie an die KI (ohne „Auftrag an die KI“); höchstens 3 Foto-Aufgaben je Feibeitsblatt.";
+// dasselbe kurz (Selbstlern-Phase, Werkzeugbeschreibung von propose_feibeitsblatt)
+export const FB_IMAGE_HINT = "„foto“ = genau ein Bild: ein Foto bzw. Screenshot (z. B. eines Lernprodukts) oder eine Zeichnung (z. B. ein Schaubild), die die Schüler:innen " +
+  "direkt im Feibeitsblatt anfertigen; nie an die KI, ohne Auftrag an die KI, höchstens 3 je Blatt";
 export const FEIBEITSBLATT_INFO = "Feibeitsblatt ist das digitale Arbeitsblatt-Werkzeug der Lehrkraft: Die Lehrkraft legt Aufgaben (Aufgabenstellung, optional Material) " +
   "und je Aufgabe einen „Auftrag an die KI“ an. Der Auftrag ist KEINE Musterlösung, sondern die Anweisung an die korrigierende KI, worauf sie beim Lesen der Schülerantwort " +
   "achten soll (z. B. erwartete Inhalte, Kriterien, typische Fehler, worauf es nicht ankommt) – damit ihre Rückmeldung den Schüler:innen zeigt, was an ihrer Antwort schon gut ist " +
