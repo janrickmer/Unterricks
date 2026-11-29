@@ -1606,14 +1606,18 @@ export const laterLiveCounts = (live, date) => !!live && live.active === true &&
    Adressen Links des Feibeitsblatts (materialRuns in fbclient.js) – in Prompts und Werkzeugbeschreibungen für Claude dieser eine Satz */
 export const FB_LINK_HINT = "Links zu anderen Internetseiten immer als [Linktext](https://…) oder als vollständige Adresse (https://…) – sie werden im Feibeitsblatt anklickbar und öffnen sich in einem neuen Tab";
 export const FB_LINK_RULE = "Schreibe Links zu anderen Internetseiten in Aufgabenstellung und Material immer als [Linktext](https://…) oder als vollständige Adresse (https://…) – sie werden im Feibeitsblatt anklickbar und öffnen sich in einem neuen Tab.";
+// Lückentext (Wunsch der Lehrkraft vom 29.11.2026): in jedem Planungs-Prompt, der Feibeitsblätter kennt (über FEIBEITSBLATT_INFO)
+export const FB_GAP_PLAN = "Für Lückentexte gibt es zwei Varianten, die du mit der Lehrkraft nach der Schwierigkeit abwägst: mit Bausteinen (leichter: die " +
+  "Schüler:innen setzen vorgegebene Wörter ein) oder ohne Vorgaben (schwerer: sie finden die Wörter selbst – dann gelten auch Synonyme; hinterlege passende als " +
+  "weitere richtige Wörter, die KI erkennt darüber hinaus Wörter mit gleicher Bedeutung).";
 export const FEIBEITSBLATT_INFO = "Feibeitsblatt ist das digitale Arbeitsblatt-Werkzeug der Lehrkraft: Die Lehrkraft legt Aufgaben (Aufgabenstellung, optional Material) " +
   "und je Aufgabe einen „Auftrag an die KI“ an. Der Auftrag ist KEINE Musterlösung, sondern die Anweisung an die korrigierende KI, worauf sie beim Lesen der Schülerantwort " +
   "achten soll (z. B. erwartete Inhalte, Kriterien, typische Fehler, worauf es nicht ankommt) – damit ihre Rückmeldung den Schüler:innen zeigt, was an ihrer Antwort schon gut ist " +
   "und was sie noch verbessern können. Formuliere ihn als Anweisung („Achte darauf, ob …“, „Weise darauf hin, wenn …“) und miss die Erwartungen an der Jahrgangsstufe " +
   "(z. B. genügen in Jahrgang 7 und 8 einfache, richtige Aussagen in eigenen Worten – keine perfekt differenzierte Lösung); Unterricks ergänzt jeden Auftrag um einen Absatz " +
   "zur altersgemäßen Erwartung der Lerngruppe. Die Schüler:innen öffnen das Blatt mit einem Code, " +
-  "schreiben ihre Antworten (Textfeld, Tabelle oder Lückentext), können einmal freiwillig KI-Feedback zu ihren Antworten erhalten, überarbeiten und geben verschlüsselt ab; " +
-  "die Lehrkraft sieht alle Abgaben. Ein Feibeitsblatt ersetzt ein klassisches Arbeitsblatt, besonders bei Schreib-, Analyse- und Urteilsaufgaben. " + FB_LINK_RULE;
+  "schreiben ihre Antworten (Textfeld oder Tabelle), können einmal freiwillig KI-Feedback zu ihren Antworten erhalten, überarbeiten und geben verschlüsselt ab; " +
+  "die Lehrkraft sieht alle Abgaben. Ein Feibeitsblatt ersetzt ein klassisches Arbeitsblatt, besonders bei Schreib-, Analyse- und Urteilsaufgaben. " + FB_GAP_PLAN + " " + FB_LINK_RULE;
 
 /* Gestaltungsregeln für Material, das Claude selbst gestaltet (HTML, Unterricks druckt es als PDF – Wunsch der Lehrkraft vom 11.11.2026):
    im Connector-Werkzeug add_material_pdf und in den Prompts „Stunde mit Claude planen“ und Krankheitsvertretung */
@@ -2047,8 +2051,8 @@ export const fbGapExtras = (v) => {
   return out.slice(0, FB_GAP.extra);
 };
 // Hinweis für die planende KI (Connector und „Feibeitsblatt mit KI entwerfen“)
-export const FB_GAP_HINT = "Lückentext: Wäge die Variante mit der Lehrkraft nach der Schwierigkeit ab und frag sie, wenn sie es nicht gesagt hat – \"bausteine\" (leichter: " +
-  "die Schüler:innen setzen vorgegebene Wörter in die Lücken ein; optional falsche Bausteine als \"ablenker\") oder \"frei\" (schwerer: sie finden die Wörter selbst). " +
+export const FB_GAP_HINT = "Lückentext: variante \"bausteine\" (leichter: die Schüler:innen setzen vorgegebene Wörter in die Lücken ein; optional falsche " +
+  "Bausteine als \"ablenker\") oder \"frei\" (schwerer: sie finden die Wörter selbst) – nach der Schwierigkeit, wie mit der Lehrkraft abgewogen. " +
   "Schreib den Text mit der Lösung jeder Lücke in eckigen Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Bei \"frei\" gelten auch Synonyme und Wörter mit gleicher " +
   "Bedeutung als richtig – hänge passende Synonyme mit „|“ an (z. B. [Großstadt|Metropole], höchstens 5); die korrigierende KI erkennt darüber hinaus weitere Wörter mit " +
   "gleicher Bedeutung. Bei \"bausteine\" je Lücke genau ein Wort. Je Lücke ein Wort oder eine kurze Wortgruppe, höchstens 40 Lücken. Der ki_auftrag ist beim Lückentext " +

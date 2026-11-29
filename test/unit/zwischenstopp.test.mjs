@@ -54,6 +54,8 @@ const BEFORE = { sek: "f2c21230cad34f85d878845ceaaf4452ed56590e00fa034835b44d706
 // Nr. 17 (13.11.2026): der Gymnasium-Prompt bekommt genau einen Satz zu Links in Feibeitsblättern (FB_LINK_RULE in FEIBEITSBLATT_INFO) – ohne ihn
 // bleibt er byte-gleich; Jg. 5/6 (keine Feibeitsblätter) und die Grundschule bleiben ganz unverändert
 const withoutLinkRule = (p) => { assert.equal(p.split(" " + S.FB_LINK_RULE).length - 1, 1, "der Satz zu Links steht genau einmal im Prompt"); return p.replace(" " + S.FB_LINK_RULE, ""); };
+// Lückentext (29.11.2026): genau ein Satz zu den beiden Varianten (FB_GAP_PLAN in FEIBEITSBLATT_INFO, direkt vor dem Satz zu Links) – ohne ihn byte-gleich
+const withoutGapPlan = (p) => { assert.equal(p.split(" " + S.FB_GAP_PLAN).length - 1, 1, "der Satz zum Lückentext steht genau einmal im Prompt"); return p.replace(" " + S.FB_GAP_PLAN, ""); };
 // Nr. 21 (13.11.2026): beide Prompts bekommen genau einen letzten Speicherschritt (Zusammenfassung der Sitzung für die Lehrkraft) und den Zusatz für den
 // Rückfall ohne Connector – ohne beide bleiben sie byte-gleich
 // Nachtrag 39 (18.11.2026): genau ein Speicherschritt für den „Absatz für die Weitergabe“ direkt nach dem zur Zusammenfassung – ohne ihn byte-gleich
@@ -114,7 +116,7 @@ const withoutCards = (p) => {
 };
 test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
-  assert.equal(sha(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(P.claudeLessonPrompt(s), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false))), BEFORE.sek);
+  assert.equal(sha(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(P.claudeLessonPrompt(s), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))), BEFORE.sek);
   const sek6 = P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }), gs = G.claudeGsLessonPrompt(g), gs0 = G.claudeGsLessonPrompt({ ...g, unit: null, row: null, unitText: "" });
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_LINK_RULE) && !p.includes("[Linktext](https://…)"));
   for (const p of [gs, gs0]) assert.ok(!p.includes("„Fachbegriffe dieser Sitzung“") && !p.includes("`fachbegriffe`"), "Fachbegriffe nie in der Grundschule");

@@ -2,7 +2,7 @@
 // public/fbanalog.js übernommen), Normalisierung des Entwurfs, Anlegen und Notfall-Feibeitsblatt
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fbGapParse, fbGapExtras, FB_GAP, FB_GAP_HINT, normalizeFbDraft } from "../../public/shared.js";
+import { fbGapParse, fbGapExtras, FB_GAP, FB_GAP_HINT, FB_GAP_PLAN, FEIBEITSBLATT_INFO, normalizeFbDraft } from "../../public/shared.js";
 import { gapParse, gapExtras, GAP_LIMITS, makeAnalogPdf } from "../../public/fbanalog.js";
 import { FbClient } from "../../public/fbclient.js";
 
@@ -26,8 +26,10 @@ test("Lückentext: Entwurf vom Konnektor – Variante Pflicht, Schreibweise gepr
   assert.throws(() => normalizeFbDraft({ titel: "T", aufgaben: [{ text: "x", antwort: { lueckentext: "[a|b]", variante: "bausteine" } }] }, { fromAi: true }), /Mit Bausteinen gibt es je Lücke genau ein richtiges Wort/);
   // gespeicherter Entwurf aus dem Editor (kein fromAi): halbfertig erlaubt
   assert.deepEqual(normalizeFbDraft({ title: "T", tasks: [{ text: "x", answer: { type: "gap", mode: "", text: "noch ohne Lücke" } }] }).tasks[0].answer, { type: "gap", mode: "", text: "noch ohne Lücke" });
-  assert.match(FB_GAP_HINT, /Wäge die Variante mit der Lehrkraft nach der Schwierigkeit ab/);
+  assert.match(FB_GAP_HINT, /nach der Schwierigkeit, wie mit der Lehrkraft abgewogen/);
   assert.match(FB_GAP_HINT, /Synonyme/);
+  // die Abwägung steht in jedem Planungs-Prompt, der Feibeitsblätter kennt
+  assert.ok(FEIBEITSBLATT_INFO.includes(FB_GAP_PLAN) && /mit der Lehrkraft nach der Schwierigkeit abwägst/.test(FB_GAP_PLAN) && /Synonyme/.test(FB_GAP_PLAN));
 });
 
 test("Lückentext: createSheet schickt {type:\"gap\", mode, parts, gaps, extra?} ans Feibeitsblatt; ohne Variante oder mit Fehler in der Schreibweise eine Meldung", async () => {

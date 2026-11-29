@@ -702,7 +702,9 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 * **Lückentext (Wunsch der Lehrkraft vom 29.11.2026).** Neue Antwortart im Feibeitsblatt (`answer {type:"gap", mode:"bank"|"free", parts, gaps:[{a,
   alts?}], extra?}`): Claude gibt sie in `propose_feibeitsblatt` als `antwort: {lueckentext, variante: "bausteine"|"frei", ablenker?}` an – der Text mit
   der Lösung jeder Lücke in eckigen Klammern, bei „frei“ Synonyme mit „|“ (`[Großstadt|Metropole]`). Die Variante wägt die planende KI mit der Lehrkraft
-  nach der Schwierigkeit ab (`FB_GAP_HINT` in shared.js – in der Werkzeugbeschreibung und im Prompt „Feibeitsblatt mit KI entwerfen“): mit Bausteinen
+  nach der Schwierigkeit ab (`FB_GAP_PLAN` in `FEIBEITSBLATT_INFO` – damit in jedem Planungs-Prompt, der Feibeitsblätter kennt, ein Satz mehr, sonst
+  byte-gleich (zwischenstopp.test) –; `FB_GAP_HINT` mit dem Format in der Werkzeugbeschreibung, die außerdem sagt, die Lehrkraft vor dem Anlegen zu fragen,
+  wenn sie die Variante noch nicht gewählt hat, und im Prompt „Feibeitsblatt mit KI entwerfen“): mit Bausteinen
   leichter (vorgegebene Wörter einsetzen, optional Ablenker), ohne Vorgaben schwerer (Wörter selbst finden – Synonyme und Wörter mit gleicher Bedeutung
   gelten, das beurteilt die KI im Feibeitsblatt). Ein `ki_auftrag` ist dabei optional (die KI bekommt die Lösungen). Im Entwurf `answer {type:"gap", mode,
   text, extra?}` (`normalizeFbDraft`: von der KI geprüft – fehlende Variante oder falsche Klammern → Meldung an Claude –, von der Lehrkraft auch
