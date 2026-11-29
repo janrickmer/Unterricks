@@ -155,6 +155,8 @@ test("Startsperre: der Schalter DEV_IGNORE_START_GATE gibt es nur im lokalen E2E
   for (const f of readdirSync(new URL(".github/workflows/", root))) assert.ok(!read(".github/workflows/" + f).includes("DEV_IGNORE_START_GATE"), f);
   for (const f of readdirSync(new URL("public/", root)).filter((x) => x.endsWith(".js"))) assert.ok(!read("public/" + f).includes("DEV_IGNORE_START_GATE"), f);
   const st = read("worker/student.js");
-  assert.ok(st.includes('c.env.DEV_IGNORE_START_GATE === "1"') && (st.match(/lessonStarted\(/g) || []).length === 1, "nur über started(): genau \"1\"");
+  assert.ok(st.includes('c.env.DEV_IGNORE_START_GATE === "1"') && (st.match(/lessonStarted\(/g) || []).length === 2, "nur über started(): genau \"1\"");
+  // die Liste „Bisherige Unterrichtssitzungen“ nimmt immer den echten Beginn (sonst nennte sie mit dem Schalter spätere Sitzungen samt Titel und Kennung)
+  assert.ok(/const unit = [^\n]*lessonStarted\(x\.lesson_date, x\.start_time, c\.now\)/.test(st), "Liste der Einheit ohne Schalter");
   assert.ok(read("test/e2e/run.mjs").includes('"DEV_IGNORE_START_GATE:1"'));
 });

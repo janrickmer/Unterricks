@@ -3,8 +3,9 @@
 // Startseite mit zugeklappten Druckaufträgen; Freigabe-Link für eine Kollegin (anlegen, ansehen ohne Ideen und Codes, Datei herunterladen, deaktivieren);
 // bei den Schüler:innen „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“.
 import { join } from "node:path";
+import { studentEnter } from "./student.mjs";
 
-export async function sessionHeadE2E({ browser, BASE, tStore, sp, lessonId, lesson0, ok, OUT, SHOT, watch }) {
+export async function sessionHeadE2E({ browser, BASE, T, tStore, lessonId, lesson0, ok, OUT, SHOT, watch }) {
   const seed = (s) => { if (!sessionStorage.getItem("x")) { for (const [k, v] of Object.entries(JSON.parse(s))) localStorage.setItem(k, v); sessionStorage.setItem("x", "1"); } };
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 950 }, realFolds: true });
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
@@ -90,8 +91,32 @@ export async function sessionHeadE2E({ browser, BASE, tStore, sp, lessonId, less
   await ctx.close();
 
   /* ---------- Schüler:innen: bisherige Sitzungen dieser Einheit (Nachtrag 50) ---------- */
-  await sp.goto(BASE + "/#/schueler/s/" + lessonId);
-  await sp.locator("details.unitsess").waitFor({ timeout: 15000 });
-  const us = await sp.evaluate(() => { const d = document.querySelector("details.unitsess"); return { open: d.open, n: d.querySelectorAll("li.us-item").length, cur: d.querySelectorAll("li.us-item.current").length, last: d === document.querySelector("main").lastElementChild || !!d.closest(".unitsess-holder") }; });
-  ok(!us.open && us.n >= 2 && us.cur === 1 && us.last, "Schüler:in: „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ zugeklappt, " + us.n + " Sitzungen, die aktuelle hervorgehoben");
+  // eigener Kurs PoWi 10F (danach gelöscht): zwei schon begonnene Sitzungen (vor 3 Stunden, vor 10 Minuten) und eine spätere (übermorgen) – die spätere steht nie
+  // in der Liste, auch nicht mit dem Testschalter DEV_IGNORE_START_GATE (der öffnet nur den Zugang); frisches iPad, Code direkt
+  const berlinAt = (ms) => { const q = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return { date: q.year + "-" + q.month + "-" + q.day, time: q.hour + ":" + q.minute }; };
+  const a = berlinAt(Date.now() - 3 * 3600e3), b = berlinAt(Date.now() - 10 * 60e3), c3 = berlinAt(Date.now() + 2 * 864e5);
+  const wd = (d) => new Date(d + "T12:00:00Z").getUTCDay();
+  const u = (await T("POST", "/api/teacher/units", { subject: "powi", klass: "10F", title: "Wahlen (bisherige Sitzungen)", params: { start: a.date, end: c3.date,
+    weekdays: [...new Set([a.date, b.date, c3.date].map(wd))].map((day) => ({ day, minutes: 45, time: "10:00" })) } })).data.unit;
+  await T("PATCH", "/api/teacher/units/" + u.id, { plan: { titel: "Wahlen (bisherige Sitzungen)", lernaufgabe: "Wahlplakat" }, rows: [
+    { stundenfrage: "Wer darf wählen?", ablauf: ["Einstieg"], date: a.date, time: a.time, minutes: 45 },
+    { stundenfrage: "Wie wird gezählt?", ablauf: ["Einstieg"], date: b.date, time: b.time, minutes: 45 },
+    { stundenfrage: "Spätere Sitzung SPAETERTITEL", ablauf: ["Einstieg"], date: c3.date, time: "10:00", minutes: 45 }] });
+  const ls = (await T("POST", "/api/teacher/units/" + u.id + "/sessions")).data.unit.lessons;
+  const full = []; for (const l of ls) full.push((await T("GET", "/api/teacher/lessons/" + l.id)).data.lesson);
+  const cB = full.find((l) => l.date === b.date && l.startTime === b.time), lB = cB, lC = full.find((l) => l.date === c3.date);
+  ok(ls.length === 3 && !!cB && !!lC, "Test-Kurs PoWi 10F: Sitzungen um " + a.time + " und " + b.time + " Uhr (begonnen) und am " + c3.date + " (später)");
+  const sctx = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+  const s2 = await sctx.newPage(); watch(s2, "Schüler:in (bisherige Sitzungen)");
+  ok(await studentEnter(s2, BASE, cB.code, { subject: "Politik und Wirtschaft", klass: "10F" }) === "open", "Schüler:in: Sitzung über den Code geöffnet (PoWi 10F)");
+  await s2.locator("details.unitsess").waitFor({ timeout: 15000 });
+  const us = await s2.evaluate(() => { const d = document.querySelector("details.unitsess"), m = document.querySelector("main"); return { open: d.open, n: d.querySelectorAll("li.us-item").length,
+    cur: d.querySelectorAll("li.us-item.current").length, last: m.lastElementChild === d.closest(".unitsess-holder"), text: d.textContent }; });
+  ok(!us.open && us.n === 2 && us.cur === 1 && us.last && !us.text.includes("SPAETERTITEL"),
+    "Schüler:in: „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ ganz unten, zugeklappt, die beiden begonnenen Sitzungen (die aktuelle hervorgehoben), nie die spätere");
+  const sv = await s2.evaluate(async (id) => { const t = localStorage.getItem("u.stoken"); const r = await fetch("/api/student/lessons/" + id, { headers: { Authorization: "Bearer " + t } }); return r.json(); }, lB.id);
+  ok(!JSON.stringify(sv).includes(lC.id) && !JSON.stringify(sv).includes("SPAETERTITEL"), "… auch die Schnittstelle nennt die spätere Sitzung nicht");
+  await sctx.close();
+  for (const l of ls) await T("DELETE", "/api/teacher/lessons/" + l.id);
+  ok((await T("DELETE", "/api/teacher/units/" + u.id)).status === 200, "Test-Kurs PoWi 10F wieder gelöscht");
 }

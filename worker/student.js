@@ -208,7 +208,8 @@ export async function routeStudentLesson(c, lessonId) {
   // Material mit eigener Materialfolie erst, wenn die Folie live gezeigt bzw. das Material freigegeben wurde (Nachtrag 44) – wartendes erscheint gar nicht
   // (kein Titel, kein Code, kein Link), sein Notfall-Feibeitsblatt auch nicht; revealAt vergleicht die Seite mit dem Stand des Durable Objects
   const gate = studentGate(lesson, (pres.results || [])[0] || null, files.results || [], sheets.results || [], c.now);
-  const unit = (unitRows ? unitRows.results || [] : []).filter((x) => x.id === lesson.id || started(c, x.lesson_date, x.start_time))
+  // (immer nach dem echten Beginn – der Testschalter DEV_IGNORE_START_GATE öffnet nur den Zugang, nie die Liste: sonst nennte sie spätere Sitzungen)
+  const unit = (unitRows ? unitRows.results || [] : []).filter((x) => x.id === lesson.id || lessonStarted(x.lesson_date, x.start_time, c.now))
     .map((x) => ({ id: x.id, title: x.title, date: x.lesson_date || null, durationMin: x.duration_min || null, current: x.id === lesson.id }));
   return json({ ok: true, lesson: lessonCard(lesson, joinedAt, c.now), ...(unit.length > 1 ? { unit } : {}),
     files: revealFilterFiles(files.results || [], gate).map((f) => ({ id: f.id, kind: f.kind, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, ...(f.kind === "text" ? { text: f.text || "" } : {}),

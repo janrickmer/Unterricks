@@ -75,8 +75,8 @@ export async function inClassE2E({ browser, tp, BASE, T, token, ok, OUT, SHOT, g
   const go = tp.getByRole("button", { name: INCLASS_LABEL, exact: true });
   await go.waitFor({ timeout: 15000 });
   ok(await tp.evaluate(() => { const h = document.querySelector("main > header.pagehead"), bar = document.querySelector("#inclass-bar"), t = document.querySelector("#tsum");
-    return !!h && h.nextElementSibling === bar && !!t && !!(bar.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING) && bar.querySelector("#inclass-go").textContent === "Ich bin jetzt im Unterricht"; }),
-    "Knopf „" + INCLASS_LABEL + "“ ganz oben – direkt unter dem Kopfband, vor der Zusammenfassung der Sitzung für die Lehrkraft");
+    return !!h && !!bar && h.nextElementSibling === bar.parentNode && bar.parentNode.classList.contains("session-head") && bar.parentNode.firstElementChild === bar && !!t && !!(bar.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING) && bar.querySelector("#inclass-go").textContent === "Ich bin jetzt im Unterricht"; }),
+    "Knopf „" + INCLASS_LABEL + "“ ganz oben – direkt unter dem Kopfband (neben der To-Do-Liste, Nachtrag 53), vor der Zusammenfassung der Sitzung für die Lehrkraft");
   // Tastatur: Fokus auf den Knopf, Enter → kompakte Ansicht; der Fokus steht auf „Vollständige Ansicht“
   await go.focus(); await tp.keyboard.press("Enter");
   const view = tp.locator("#inclass .inclass-view");

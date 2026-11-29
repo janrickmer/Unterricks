@@ -83,7 +83,10 @@ export async function revealE2E({ browser, tp, BASE, FB, T, token, tool, ok, OUT
     "Lehrkraft (vollständige Sitzung): an Feibeitsblatt und „M2 Karikatur“ steht, ab welcher Folie die Schüler:innen sie sehen – am Arbeitsblatt ohne Materialfolie nichts");
   ok(await m2Row.getByRole("button", { name: "„M2 Karikatur.pdf“ jetzt für Schüler:innen freigeben" }).count() === 1 && (await m2Row.locator(".reveal-go").boundingBox()).height >= 44,
     "… dazu „Jetzt freigeben“ (≥ 44 px)");
-  await fbRow.screenshot({ ...SHOT, path: join(OUT, "nr44-lehrkraft-wartet.png") });
+  // die Liste der Feibeitsblätter zeichnet sich neu, während das Notfall-Feibeitsblatt im Browser entsteht – das Bildschirmfoto notfalls erneut versuchen
+  for (let i = 0; ; i++) {
+    try { await fbRow.screenshot({ ...SHOT, path: join(OUT, "nr44-lehrkraft-wartet.png"), timeout: 5000 }); break; } catch (e) { if (i >= 5) throw e; await tp.waitForTimeout(500); }
+  }
 
   /* ---- Schüler:in (iPad): sieht nur das Arbeitsblatt – auch die Schnittstelle liefert nichts Wartendes ---- */
   const sctx = await browser.newContext({ ...devices["iPad (gen 7)"] });

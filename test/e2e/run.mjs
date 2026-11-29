@@ -1948,8 +1948,8 @@ async function main() {
       await tp.locator(".prevstop").waitFor({ state: "detached", timeout: 10000 });
       ok(await tp.locator(".prevstop").count() === 0 && await tp.locator(".claudeplan").isVisible() && (await psOf()).settled === true,
         "Nachtrag 26: beim Zurückkehren in den Tab (ohne Neuladen) ist die Karte nach Entscheidung + Speichern ganz weg");
-      ok(await tp.evaluate(() => { const a = document.activeElement; return !!a && a.tagName === "H2" && !!a.closest(".claudeplan") && a.textContent.includes("Stunde mit Claude planen"); }),
-        "… „Ausblenden“ hatte den Fokus: er steht danach auf „Stunde mit Claude planen“ (nicht verloren)");
+      ok(await tp.evaluate(() => { const a = document.activeElement; return !!a && a.tagName === "H2" && !!a.closest(".claudeplan") && /Stunde mit Claude (planen|ändern)/.test(a.textContent); }),
+        "… „Ausblenden“ hatte den Fokus: er steht danach auf „Stunde mit Claude planen“ bzw. – geplant – „ändern“ (nicht verloren)");
       await tp.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).click();
       const sm3 = tp.locator(".modal", { hasText: "Welches Sprachmodell?" });
       await sm3.waitFor();
@@ -2109,10 +2109,10 @@ async function main() {
     await sp.locator(".slv-plan").waitFor({ timeout: 15000 });
     const sTxt = await sp.locator("main").textContent();
     const slOrder = await sp.evaluate(() => [...document.querySelectorAll("main > *")].map((x) => x.matches(".pagehead") ? "kopf" : x.matches(".slv-intro") ? "erklaerung" : x.matches(".slv-plan") ? "ablauf"
-      : x.querySelector(".homework") ? "hausaufgabe" : x.querySelector(".kihelp") ? "begriffshilfe" : x.matches(".card") ? "karte:" + (x.querySelector("h2") || {}).textContent : x.textContent ? "?" : "").filter(Boolean));
+      : x.querySelector(".homework") ? "hausaufgabe" : x.querySelector(".kihelp") ? "begriffshilfe" : x.matches(".unitsess-holder") ? "bisherige" : x.matches(".card") ? "karte:" + (x.querySelector("h2") || {}).textContent : x.textContent ? "?" : "").filter(Boolean));
     // dazwischen dürfen „Weiteres Material“ und die Notfall-Feibeitsblätter stehen (das Notfall-Feibeitsblatt des Stationsblatts entsteht im Browser der Lehrkraft)
-    ok(JSON.stringify(slOrder.filter((x) => !/^karte:(Weiteres Material|Notfall-Feibeitsblätter)/.test(x))) === JSON.stringify(["kopf", "erklaerung", "ablauf", "hausaufgabe", "begriffshilfe"]),
-      "Schüleransicht: oben die Erklärung, dann der Ablaufplan, die Hausaufgabe, ganz unten die KI-Begriffshilfe (" + slOrder.join(", ") + ")");
+    ok(JSON.stringify(slOrder.filter((x) => !/^karte:(Weiteres Material|Notfall-Feibeitsblätter)/.test(x))) === JSON.stringify(["kopf", "erklaerung", "ablauf", "hausaufgabe", "begriffshilfe", "bisherige"]),
+      "Schüleransicht: oben die Erklärung, dann der Ablaufplan, die Hausaufgabe, die KI-Begriffshilfe, ganz unten die bisherigen Sitzungen der Einheit (Nachtrag 50) (" + slOrder.join(", ") + ")");
     ok(sTxt.includes("Heute: Selbstlern-Unterricht") && sTxt.includes("Deine Lehrkraft kann zu dieser Sitzung nicht da sein. Deshalb gibt es heute einen Selbstlern-Unterricht") && sTxt.includes("Am Ende kannst du erklären"),
       "Erklärung ganz oben (du-Form) samt Satz von Claude");
     ok(JSON.stringify(await sp.locator("ol.slv-stations > li h3").allTextContents()) === JSON.stringify(["Station 1: Präsentation durchklicken", "Station 2: Erklärvideo", "Station 3: Feibeitsblatt", "Station 4: Dem Chatbot erklären"]),
@@ -3914,7 +3914,7 @@ async function main() {
     /* ---------- Gespeicherte Feibeitsblatt-Verbindung auf weiteren Geräten ---------- */
     step("Nachträge 50, 51, 53: Sitzungsseite mit echtem Zuklappen, Startseite, Freigabe-Link für eine Kollegin, bisherige Sitzungen bei den Schüler:innen");
     await tp.goto(BASE + "/#/lk"); await tp.locator("main").first().waitFor();
-    await sessionHeadE2E({ browser, BASE, tStore: await tp.evaluate(() => JSON.stringify(localStorage)), sp, lessonId, lesson0, ok, OUT, SHOT, watch });
+    await sessionHeadE2E({ browser, BASE, T, tStore: await tp.evaluate(() => JSON.stringify(localStorage)), lessonId, lesson0, ok, OUT, SHOT, watch });
 
     step("Feibeitsblatt-Verbindung einmalig gespeichert: zweites Gerät, Gerät ohne Schlüssel, Passwortwechsel, löschen");
     {

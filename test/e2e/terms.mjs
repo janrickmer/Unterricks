@@ -1,5 +1,5 @@
 // terms.mjs – End-to-End-Prüfung „Fachbegriffe dieser Sitzung“ (Nachtrag 44, Teil 3; nur Oberstufe): Claude legt über den Connector (lokaler Worker) vier
-// Begriffe für die Hauptsitzung (Q2-GK) an (update_lesson fachbegriffe) → get_lesson; Karte auf der Sitzungsseite der Lehrkraft (nach der Hausaufgabe), dort
+// Begriffe für die Hauptsitzung (Q2-GK) an (update_lesson fachbegriffe) → get_lesson; Karte auf der Sitzungsseite der Lehrkraft (im Fenster zwischen Unterrichtseinheit und Backup, Nachtrag 53), dort
 // bearbeitet; Schüleransicht: vor 2 Minuten vor dem Ende nichts (auch nicht per Schnittstelle), danach ganz unten die Karteikarten – Umdrehen mit Maus und
 // Tastatur, 3D-Drehung nur ohne „Bewegung reduzieren“, hell und dunkel, am Handy ohne seitliches Schieben; mit [] gelöscht → kein Bereich mehr. Zum Schluss steht
 // die Schülerseite wieder auf „Meine Sitzungen“ (wie vor diesem Schritt).
@@ -33,10 +33,12 @@ export async function termsE2E({ tp, sp, BASE, T, SA, tool, ok, OUT, SHOT, lesso
   await card.waitFor({ timeout: 15000 });
   await tp.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await card.locator(".terms-item dt").first().waitFor({ timeout: 15000 });
-  ok(await tp.evaluate(() => { const hw = document.querySelector("section.card.homework"), t = document.querySelector("#terms"); return !!hw && !!t && hw.nextElementSibling === t; })
+  // Nachtrag 53: die Karte steht im aufklappbaren Fenster „Fachbegriffe dieser Sitzung“ weiter unten – nach „Unterrichtseinheit“, vor dem Backup
+  ok(await tp.evaluate(() => { const f = document.querySelector("details#termsfold"), t = document.querySelector("#terms"), u = document.querySelector("details#unitfold"), b = document.querySelector("details#backupfold");
+    return !!f && !!t && f.contains(t) && !!u && !!b && u.nextElementSibling === f && f.nextElementSibling === b; })
     && JSON.stringify(await card.locator(".terms-item dt").allTextContents()) === JSON.stringify(TERMS.map((x) => x.begriff)) && (await card.locator("#terms-h").textContent()) === "Fachbegriffe dieser Sitzung"
     && (await card.locator("#terms-when").textContent()).startsWith("Schüler:innen sehen die Karteikarten ab "),
-    "Sitzungsseite: Karte „Fachbegriffe dieser Sitzung“ direkt nach der Hausaufgabe, vier Begriffe, Zeitpunkt für die Schüler:innen");
+    "Sitzungsseite: Fenster „Fachbegriffe dieser Sitzung“ zwischen Unterrichtseinheit und Backup, vier Begriffe, Zeitpunkt für die Schüler:innen");
   await card.locator("#terms-edit").click();
   ok(await tp.evaluate(() => document.activeElement && document.activeElement.classList.contains("terms-t")) && await card.locator(".terms-row").count() === 4, "„Bearbeiten“: je Begriff zwei Felder, Fokus im ersten");
   const def2 = "Das Bundesverfassungsgericht prüft auf Antrag, ob ein Gesetz mit dem Grundgesetz vereinbar ist.";
@@ -64,9 +66,10 @@ export async function termsE2E({ tp, sp, BASE, T, SA, tool, ok, OUT, SHOT, lesso
   ok(Array.isArray(sv.terms) && sv.terms.length === 4 && sv.terms[1].definition === def2, "ab 2 Minuten vor dem Ende: die Schnittstelle liefert die Begriffe");
   await sp.reload(); await sp.locator("#terms-s button.tcard-btn").first().waitFor({ timeout: 15000 });
   const sec = sp.locator("#terms-s");
-  ok(await sp.evaluate(() => { const s = document.querySelector("#terms-s"), m = document.querySelector("main"); if (!s || !m) return false; const w = s.closest(".termsbox-wrap"), last = m.lastElementChild; return !!w && w.nextElementSibling === last && last.classList.contains("pollres-wrap") && !last.querySelector(".pollresbox"); })
+  ok(await sp.evaluate(() => { const s = document.querySelector("#terms-s"), m = document.querySelector("main"); if (!s || !m) return false; const w = s.closest(".termsbox-wrap"), pr = w && w.nextElementSibling, last = m.lastElementChild;
+    return !!pr && pr.classList.contains("pollres-wrap") && !pr.querySelector(".pollresbox") && pr.nextElementSibling === last && last.classList.contains("unitsess-holder"); })
     && (await sec.locator("h2").textContent()) === "Fachbegriffe dieser Sitzung" && await sec.locator("button.tcard-btn").count() === 4,
-    "Schüleransicht: Bereich „Fachbegriffe dieser Sitzung“ ganz unten mit vier Karteikarten (darunter nur der – hier leere – Platz für das Abstimmungsergebnis, Nachtrag 46)");
+    "Schüleransicht: Bereich „Fachbegriffe dieser Sitzung“ ganz unten mit vier Karteikarten (darunter der – hier leere – Platz für das Abstimmungsergebnis, Nachtrag 46, und ganz unten die bisherigen Sitzungen der Einheit, Nachtrag 50)");
   const btn = (i) => sec.locator("button.tcard-btn").nth(i);
   const geo = await sec.evaluate((el) => [...el.querySelectorAll("li.tcard")].map((li) => li.getBoundingClientRect().height));
   ok(geo.every((hgt) => hgt >= 44) && await btn(0).getAttribute("aria-expanded") === "false" && (await btn(0).textContent()) === "Gewaltenteilung"
