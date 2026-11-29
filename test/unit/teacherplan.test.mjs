@@ -413,8 +413,9 @@ test("Nie für Schüler:innen, Eltern, Beamer oder Vertretung: Code einlösen, S
   const root = new URL("../../", import.meta.url), uses = [];
   for (const dir of ["worker", "public"]) for (const f of readdirSync(new URL(dir + "/", root)).filter((x) => x.endsWith(".js")).sort())
     if (/teacher_plan|teacherPlan|kurzplan_lehrkraft/.test(readFileSync(new URL(dir + "/" + f, root), "utf8"))) uses.push(dir + "/" + f);
-  assert.deepEqual(uses, ["worker/db.js", "worker/lessons.js", "worker/mcp.js", "worker/units.js",
-    "public/gsplanning.js", "public/gssession.js", "public/inclass.js", "public/inclasslib.js", "public/planning.js", "public/session.js", "public/sessionfile.js", "public/sessionio.js", "public/teacherplan.js"]);
+  // worker/colleagues.js + public/colleague.js: Freigabe-Link für Kolleg:innen (Nachtrag 51) – eine Lehrkraft liest den Kurzplan mit
+  assert.deepEqual(uses, ["worker/colleagues.js", "worker/db.js", "worker/lessons.js", "worker/mcp.js", "worker/units.js",
+    "public/colleague.js", "public/gsplanning.js", "public/gssession.js", "public/inclass.js", "public/inclasslib.js", "public/planning.js", "public/session.js", "public/sessionfile.js", "public/sessionio.js", "public/teacherplan.js"]);
 });
 
 test("Sitzungsdatei und Sicherung: der Kurzplan kommt mit (veraltet bleibt veraltet), ohne Kurzplan in der Datei wird ein bisheriger gelöscht", async () => {

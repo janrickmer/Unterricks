@@ -7,6 +7,7 @@ import { onLeave } from "./app.js";
 import { tapi } from "./teacher.js";
 import { claudeHandoff } from "./claude.js";
 import { SHARE_BUTTON, SHARE_PARTS, SHARE_LIMITS, SHARE_TEXT_TITLE, shareSessions, shareTextComplete, claudeSharePrompt, competenceSource } from "./sharelib.js";
+import { colleagueLinkButton } from "./colleaguelink.js";
 
 const list = (ns) => ns.map((n) => "Sitzung " + n).join(", ");
 const same = (a, b) => SHARE_PARTS.every(([k]) => String((a && a[k]) || "").trim() === String((b && b[k]) || "").trim());
@@ -108,7 +109,8 @@ export function shareCard(ctx) {
       h("p", { class: "small" + (missingText.length || open.length || !sessions.length ? " warnc" : ""), text: status }),
       planned.length ? h("div", { class: "row" }, claudeBtn, h("span", { class: "hint", text: "Claude schreibt die Absätze; Sie prüfen sie hier." })) : null,
       planned.length ? editor(planned, src, wasOpen) : null,
-      h("div", { class: "row sharego" }, shareBtn),
+      // Nachtrag 51: daneben der Freigabe-Link der ganzen Einheit (auch später geplante Sitzungen erscheinen darin)
+      h("div", { class: "row sharego" }, shareBtn, colleagueLinkButton({ scope: "unit", id: () => ctx.getUnit().id })),
       h("p", { class: "hint", id: "unitshare-hint", text: gs
         ? "Der Ordner entsteht auf diesem Gerät aus dem gespeicherten Stand. Verweise im Verlaufsplan nennen den Namen der Datei im Ordner."
         : "Der Ordner entsteht auf diesem Gerät aus dem gespeicherten Stand – bei vielen Präsentationen kann das eine Minute dauern. Codefolien ohne Material fallen weg; auf Materialfolien wird die Zeile mit dem Unterricks-Code überdeckt. " +

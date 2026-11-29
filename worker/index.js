@@ -17,6 +17,7 @@ import * as CS from "./courses.js";
 import * as GS from "./gs.js";
 import * as CA from "./cards.js";
 import * as PA from "./parents.js";
+import * as KL from "./colleagues.js";
 import * as PJ from "./printjobs.js";
 import * as BM from "./beamer.js";
 import * as PC from "./podcast.js";
@@ -173,6 +174,12 @@ const ROUTES = [
   ["POST", "/api/teacher/lessons/" + ID + "/parent-link", PA.routeTeacherParentLink],
   ["GET", "/api/teacher/lessons/" + ID + "/parents", PA.routeTeacherParentPreview],
   ["GET", "/api/teacher/lessons/" + ID + "/parents/previous", PA.routeTeacherParentPrevious],
+  // Freigabe-Links für Kolleg:innen (Nachtrag 51): Lehrkraft legt an, listet, deaktiviert; die Ansicht ist öffentlich (Token im POST-Rumpf)
+  ["GET", "/api/teacher/colleague-links", KL.routeColleagueLinks],
+  ["POST", "/api/teacher/colleague-links", KL.routeColleagueLinkCreate],
+  ["DELETE", "/api/teacher/colleague-links/" + ID, KL.routeColleagueLinkDelete],
+  ["POST", "/api/kollegium/ansicht", KL.routeColleagueView],
+  ["POST", "/api/kollegium/datei", KL.routeColleagueFile],
   ["POST", "/api/eltern/sitzung", PA.routeParentLesson],
   ["POST", "/api/eltern/verlauf", PA.routeParentPrevious],
   ["POST", "/api/eltern/datei", PA.routeParentFile],
@@ -294,7 +301,7 @@ export default {
         const cors = corsHeaders(request, env);
         if (request.method === "OPTIONS") return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
         // Elternansicht: alle Antworten (auch Fehler) nie zwischenspeichern und nie in Suchmaschinen
-        const robots = path.startsWith("/api/eltern/") ? (res) => withHeaders(res, PA.PARENT_HEADERS) : (res) => res;
+        const robots = path.startsWith("/api/eltern/") || path.startsWith("/api/kollegium/") ? (res) => withHeaders(res, PA.PARENT_HEADERS) : (res) => res;
         try { return withCors(robots(await handleApi(request, env, ctx, path)), cors); }
         catch (e) { return withCors(robots(errorResponse(e)), cors); }
       }

@@ -98,6 +98,8 @@ export async function routeReset(c) {
     db.prepare("DELETE FROM units"),
     // Podcasts für den kommenden Unterricht (Nachtrag 22) entstehen aus den Sitzungen und gehen mit ihnen
     db.prepare("DELETE FROM podcasts RETURNING r2_key"),
+    // Freigabe-Links für Kolleg:innen (Nachtrag 51) zeigen auf Sitzungen und Einheiten – mit ihnen weg
+    db.prepare("DELETE FROM colleague_links"),
   ]);
   const n = (i) => ((res[i].results && res[i].results[0]) || {}).n || 0;
   const pods = (res[10].results || []).map((x) => x.r2_key);

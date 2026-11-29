@@ -2,6 +2,7 @@
 // selbst (lessonzip.js mit pdf-lib, PDF.js und PowerPoint) wird erst beim Klick geladen.
 import { lazy } from "./update.js";
 import { h, busy, modal, confirmDialog, downloadBlob, errToast, toast, fmtBytes, icon, stateLine } from "./ui.js";
+import { colleagueLinkButton } from "./colleaguelink.js";
 
 export const LESSON_DOCS = {
   title: "Alle Unterlagen dieser Sitzung",
@@ -56,6 +57,7 @@ export function lessonDocsCard({ gs = false, st, before, dirty = () => [], box, 
   return h("section", { class: "card lessondocs", id: "lessondocs" },
     h("div", { class: "section-title" }, h("h2", { text: LESSON_DOCS.title }), state),
     h("p", { class: "small", text: gs ? LESSON_DOCS.gs : LESSON_DOCS.gym }),
-    h("div", { class: "row" }, btn),
+    // Nachtrag 51: daneben der Freigabe-Link für eine Kollegin bzw. einen Kollegen (nur lesen, immer aktuell)
+    h("div", { class: "row" }, btn, colleagueLinkButton({ scope: "lesson", id: () => st.lesson.id })),
     gs ? null : h("p", { class: "hint", text: LESSON_DOCS.hint }));
 }

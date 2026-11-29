@@ -60,6 +60,11 @@ export const SCHEMA = [
   // podcast/<id> (außerhalb der Sitzungen – nicht in Sicherung und Sitzungsdateien); delete_after = Beginn des zweiten Tages nach dem Unterrichtstag
   // (Berliner Zeit) – ab dann gelöscht (worker/podcast.js, cleanupPodcasts). Wenige Zeilen, deshalb ohne Index.
   "CREATE TABLE IF NOT EXISTS podcasts (id TEXT PRIMARY KEY, day TEXT NOT NULL, r2_key TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL, delete_after INTEGER NOT NULL)",
+  // Freigabe-Links für Kolleg:innen (Nachtrag 51, worker/colleagues.js): je Zeile ein Link für eine Person (name) zu einer Sitzung oder Einheit (scope, target);
+  // token_hash zum Nachschlagen (eindeutig), sealed = mit SETTINGS_SECRET verschlüsseltes Token (Link erneut kopieren). Deaktivieren löscht die Zeile.
+  "CREATE TABLE IF NOT EXISTS colleague_links (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, sealed TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL, " +
+    "name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used INTEGER)",
+  "CREATE INDEX IF NOT EXISTS idx_colleague_links_target ON colleague_links(scope, target)",
   // Unterrichtsfreie Tage (Einstellungen, Nachtrag 24): Zeitraum (Kalendertage in Berlin, JJJJ-MM-TT), Bezeichnung und Schule (gs = Grundschule, gym =
   // Gymnasium, both = beide). Höchstens 200 Zeilen (worker/freedays.js) – jede Abfrage liest alle, deshalb ohne Index (spart beim Anlegen des Schemas
   // eine Anweisung). An diesen Tagen hat die Schule keine Termine (params.schoolBreaks beim Rechnen, nie in units.params gespeichert).

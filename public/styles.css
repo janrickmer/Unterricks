@@ -2039,3 +2039,28 @@ details.box.ic-planmore > summary { min-height: 44px; }
 .pres-block:empty { display: none; }
 /* Sitzungscode schmal, mit Sitzungslink */
 .codecard .sesslink input { width: 100%; font-size: .85rem; font-family: var(--mono); }
+
+/* ---------- Freigabe-Links für Kolleg:innen (Nachtrag 51): Dialog der Lehrkraft (colleaguelink.js) und Ansicht nur zum Lesen (colleague.js) ---------- */
+.kl-form { margin: .8rem 0 .2rem; }
+.kl-status:empty { margin: 0; }
+.kl-h3 { margin: 1rem 0 .4rem; font-size: 1.02rem; }
+.kl-linklist { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.kl-link { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-2); }
+.kl-link .main { display: grid; gap: .2rem; min-width: 0; flex: 1 1 18rem; }
+.kl-url { width: 100%; font: inherit; font-size: .86rem; padding: .35rem .5rem; border: 1px solid var(--line-ui); border-radius: 8px; background: var(--surface); color: var(--text); }
+.kl-link .acts { display: flex; gap: .4rem; flex-wrap: wrap; }
+main.colleague { max-width: 60rem; margin-inline: auto; }
+.colleague .kl-sub { margin: .2rem 0; font-weight: 700; }
+.colleague .kl-when { margin: 0 0 .6rem; color: var(--muted); font-weight: 600; }
+.colleague .kl-sec + .kl-sec { margin-top: 1rem; }
+.colleague .kl-sec h4 { margin: 0 0 .35rem; font-size: 1rem; }
+.colleague .kl-h2 { margin: 1.4rem 0 .6rem; }
+.colleague details.kl-lesson > summary { display: flex; align-items: baseline; justify-content: space-between; gap: .3rem 1rem; flex-wrap: wrap; cursor: pointer; min-height: 44px; }
+.colleague details.kl-lesson > summary h3 { margin: 0; font-size: 1.08rem; }
+.colleague details.kl-lesson[open] > summary { margin-bottom: .6rem; }
+.colleague .kl-fgroup + .kl-fgroup { margin-top: .6rem; }
+.colleague .kl-fgroup h4 { font-size: .92rem; color: var(--muted); margin: 0 0 .2rem; }
+.colleague .kl-kurz { margin: 0; padding-left: 1.3rem; }
+.colleague .kl-kurz p { margin: 0; }
+.colleague .kl-stunden { padding-left: 1.3rem; }
+@media (max-width: 560px) { .kl-link .acts, .kl-link .acts .btn { width: 100%; } }

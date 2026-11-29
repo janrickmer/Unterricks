@@ -729,6 +729,8 @@ const ROUTES = [
   [/^#\/schueler\/code\/([A-Za-z0-9-]{6,9})$/, (m) => studentLink(m[1])],
   [/^#\/schueler\/escape\/([a-f0-9]{16})$/, (m) => lazy(import("./escape.js")).then((x) => x.escapePage(m[1])).catch(failed("Der Escape-Room"))],
   // Elternansicht (Grundschule): geheimer Link der Lehrkraft, ohne Anmeldung; lädt keine Module der Lehrkraft
+  // Freigabe-Link für Kolleg:innen (Nachtrag 51): nur lesen, ohne Anmeldung
+  [/^#\/kollegium\/([A-Za-z0-9_-]{32})$/, (m) => lazy(import("./colleague.js")).then((p) => p.colleaguePage(m[1])).catch(failed("Die geteilte Planung"))],
   [/^#\/eltern\/([A-Za-z0-9_-]{32})(?:\/(s|pdf)\/([a-f0-9]{16})(?:\/([a-f0-9]{16}))?)?$/, (m) => lazy(import("./parents.js")).then((p) => p.parentsPage(m[1], m[2] || null, m[3] || null, m[4] || null)).catch(failed("Die Elternansicht"))],
   [/^#\/eltern(?:\/.*)?$/, () => lazy(import("./parents.js")).then((p) => p.parentsPage("", null, null, null)).catch((e) => (isModuleError(e) ? pageFailed(e, render) : go("#/")))],   // beschädigter Link: Meldung des Servers
   [/^#\/beamer$/, () => lazy(import("./beamer.js")).then((b) => b.beamerPage()).catch(failed("Das Beamerfenster"))],
