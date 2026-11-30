@@ -471,7 +471,7 @@ test("Connector: save_unterrichtsablauf speichert (Antwort mit Zahlen und Hinwei
   assert.ok(!r.isError && r.text.endsWith(" Vorlesen ohne Bildkarte: Schritt 1."), r.text);
   const before = storedRaw(c, l.id);
   for (const [args, msg] of [
-    [{ schritte: "Phase 1: Lied" }, "schritte: schritte ist eine Liste [{art, phase, stichpunkt, text, bildkarte, datei}] ([] löscht den Ablauf)."],
+    [{ schritte: "Phase 1: Lied" }, "schritte ist eine Liste [{art, phase, stichpunkt, text, bildkarte, datei}] ([] löscht den Ablauf)."],
     [{ schritte: [{ art: "tun", phase: 1, text: "x".repeat(201) }] }, "schritte: Schritt 1: text ist zu lang (201 Zeichen, höchstens 200) – ein Schritt ist ein kurzer Stichpunkt; bitte kürzen oder auf zwei Schritte verteilen."],
     [{ schritte: [{ art: "tun", phase: 6, text: "x" }] }, "Der „Ablauf Schritt für Schritt“ passt nicht zum gespeicherten Verlaufsplan – nichts gespeichert. Schritt 1: Phase 6 gibt es im Verlaufsplan nicht (dort: 1, 2, 3, 4). " +
       "(phase = Nummer der Phase, stichpunkt = der wievielte Stichpunkt dieser Phase ab 1 – Leerzeilen und „⏸ Zwischenstopp“ zählen nicht.)"],

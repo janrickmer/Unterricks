@@ -5,7 +5,7 @@
 import { parsePlanMarkup, portalPhases, isStopLine } from "./shared.js";
 import { isNextLine, lineHasContent, phaseList } from "./teacherplan.js";
 import { isConcName } from "./gsplanning.js";
-import { gsStepsOf, gsStepsFits, gsStepAnchor, gsStepsRedesigned } from "./gssteps.js";
+import { gsStepsOf, gsStepsFits, gsStepAnchor, gsStepsRedesigned, gsPhaseBlocks } from "./gssteps.js";
 import { store } from "./ui.js";
 
 /* ---------- Texte ---------- */
@@ -47,7 +47,8 @@ export const phaseShort = (label) => String(label || "").replace(/\s*\([^()]*\)\
  * Jede Inhaltszeile des Verlaufsplans ist ein Schritt; Überschriften mit Inhalt geben nur den Namen der Phase, eine Überschrift ohne Inhalt („**1) TOP 10**“) ist
  * ein eigener Schritt, „--> Nächste Stunde“ ebenso; Zwischenstopp- und Leerzeilen zählen nicht. Kennung „a:“ + Zahl der Zeilen davor ohne Zwischenstopp – sie
  * bleibt, wenn ein Zwischenstopp eingefügt, verschoben oder entfernt wird.
- * → [{id, src: "auto", kind: "do" | "read" | "handout" | "head" | "next", line, n, phase, afterStop, key, runs, text, file, lead, cards, more}]
+ * → [{id, src: "auto", kind: "do" | "read" | "handout" | "head" | "next", line, n, phase, afterStop, key, lk, runs, text, file, lead, cards, more}]
+ *   key = Wortlaut des Schritts (hier die Zeile im Plan), lk = die Zeile im Plan, an der er steht (Wiederfinden der Stelle nach einer Planänderung)
  *   runs: Läufe der Zeile (mit den gelben Verweisen), text: Vorlesetext (read) bzw. „„Name“ austeilen“ (handout ohne weiteren Text), file: Vorlesetext bzw.
  *   Blatt, cards: Kennungen der Bildkartensätze (Leiste nummerierter Miniaturen; beim Vorlesen alle des Phasenblocks), more: „Vorlesetext öffnen“ zeigen */
 export function deriveGsSteps(text, { fileOf = () => null } = {}) {
@@ -74,7 +75,7 @@ export function deriveGsSteps(text, { fileOf = () => null } = {}) {
     const k = ord;
     if (ln.type !== "stop") ord++;
     if (ln.type === "stop" || ln.type === "blank") return;
-    const base = { id: "a:" + k, src: "auto", line: i, afterStop: stopIdx >= 0 && i > stopIdx, key: raw[i].trim(), runs: ln.runs, text: null, file: null, lead: null, cards: [], more: false };
+    const base = { id: "a:" + k, src: "auto", line: i, afterStop: stopIdx >= 0 && i > stopIdx, key: raw[i].trim(), lk: raw[i].trim(), runs: ln.runs, text: null, file: null, lead: null, cards: [], more: false };
     const h = heads.get(i);
     if (h) {
       phase = h.n; label = h.label;
@@ -123,19 +124,20 @@ export function gsStepsFor(text, stored, { fileOf = () => null } = {}) {
   if (!fit.fits) return { mode: "auto", why: fit.why === "none" ? "none" : "changed", steps: auto, autoPhases: [] };
   const re = redesigned(s, fileOf);
   if (re) return { mode: "auto", why: re, steps: auto, autoPhases: [] };
-  const lines = parsePlanMarkup(t), stopIdx = lines.findIndex((ln) => ln.type === "stop");
+  const lines = parsePlanMarkup(t), raw = splitLines(t), stopIdx = lines.findIndex((ln) => ln.type === "stop");
   const heads = portalPhases(t), firstHead = new Map();
   for (const x of heads) if (!firstHead.has(x.n)) firstHead.set(x.n, x);
   const byN = new Map();
   s.steps.forEach((x, idx) => { if (!byN.has(x.n)) byN.set(x.n, []); byN.get(x.n).push({ x, idx }); });
-  // Schritte von Claude in der Reihenfolge des Plans: an der ersten Phase mit dieser Nummer statt ihrer automatischen Schritte
-  const claudeOf = (n) => byN.get(n).map(({ x, idx }) => {
+  // Schritte von Claude in der Reihenfolge des Plans: an der ersten Phase mit dieser Nummer statt ihrer automatischen Schritte; first = erster Schritt der Phase
+  // (endet die Stunde dort, kommt der Zwischenstopp vor die Überschrift – stepStopLine)
+  const claudeOf = (n) => byN.get(n).map(({ x, idx }, j) => {
     const h = firstHead.get(n), at = gsStepAnchor(t, x.n, x.p || 0);
     const line = at !== null && at !== undefined ? at : h ? h.line : null;
     const f = x.file ? fileOf(x.file) : null;
     const lead = x.k === "read" ? STEP_LEAD.read : x.k === "handout" ? (f && f.area !== "student" && !isConcName(f.name) ? STEP_LEAD.material : STEP_LEAD.handout) : null;
-    return { id: "c:" + idx, src: "claude", kind: x.k, line, n: x.n, p: x.p || 0, phase: h ? h.label : "", afterStop: stopIdx >= 0 && line !== null && line > stopIdx,
-      key: "c|" + x.n + "|" + (x.p || 0) + "|" + x.t, runs: null, text: x.t, file: x.file || null, card: x.card ? { f: x.card.f, i: x.card.i } : null, lead, cards: [], more: false };
+    return { id: "c:" + idx, src: "claude", kind: x.k, line, n: x.n, p: x.p || 0, first: j === 0, phase: h ? h.label : "", afterStop: stopIdx >= 0 && line !== null && line > stopIdx,
+      key: "c|" + x.n + "|" + (x.p || 0) + "|" + x.t, lk: line !== null ? (raw[line] || "").trim() : "", runs: null, text: x.t, file: x.file || null, card: x.card ? { f: x.card.f, i: x.card.i } : null, lead, cards: [], more: false };
   });
   const out = [], used = new Set();
   const headLineOf = (st) => { let best = null; for (const x of heads) if (x.line <= st.line) best = x; return best; };
@@ -159,24 +161,29 @@ function redesigned(s, fileOf) {
 
 /* ---------- Zwischenstopp („Unterricht hier beenden“) ----------
  * Zeile, vor die der Zwischenstopp kommt: automatischer Schritt → die Zeile mit derselben Zahl von Zeilen davor ohne Zwischenstopp; Schritt von Claude → seine
- * Stelle (gsStepAnchor), sonst die Überschrift seiner Phase; sonst null */
+ * Stelle (gsStepAnchor), sonst die Überschrift seiner Phase; sonst null. Ist es der erste Schritt einer Phase (automatisch: ihre erste Inhaltszeile; Claude:
+ * sein erster Schritt dieser Phase), kommt der Zwischenstopp vor die Überschrift – von der Phase ist dann nichts geschafft, und die nächste Sitzung beginnt mit
+ * ihrem Namen (Gegenprüfung; wie stopForShown, Regel der Lehrkraft vom 16.11.2026: „vor diese Phase“). */
 export function stepStopLine(text, step) {
   if (!step) return null;
   if (step.src === "auto") {
     const k = Number(String(step.id).slice(2));
-    let ord = 0;
+    let ord = 0, at = null;
     const ls = splitLines(text);
     for (let i = 0; i < ls.length; i++) {
       if (isStopLine(ls[i])) continue;
-      if (ord === k) return i;
+      if (ord === k) { at = i; break; }
       ord++;
     }
-    return null;
+    if (at === null) return null;
+    const b = gsPhaseBlocks(text).find((x) => x.lines[0] === at);
+    return b ? b.head : at;
   }
+  const head = gsStepAnchor(text, step.n, 0);
+  if (step.first && head !== null && head !== undefined) return head;
   const at = gsStepAnchor(text, step.n, step.p || 0);
   if (at !== null && at !== undefined) return at;
-  const h = portalPhases(text).find((x) => x.n === step.n);
-  return h ? h.line : null;
+  return head !== null && head !== undefined ? head : null;
 }
 /* Rückfrage vor „Unterricht hier beenden“: plain = Klartext der Zeile des Zwischenstopps, phase = Name der Phase (null, wenn die Zeile selbst die Überschrift ist),
    first = erster Schritt, span = [von, bis] (1-basiert), wenn mehrere Schritte auf dieser Zeile liegen */
@@ -234,9 +241,9 @@ export function stepLiveText(steps, i, fileOf = () => null) {
 }
 
 /* ---------- Stelle auf dem Gerät ----------
- * localStorage "u.ablauf.<Sitzung>" = {v:1, sig, id, i, open, at}: sig = Kennzeichen der Schritte (Kennungen und Texte), id = Kennung des Schritts, i = Stelle
- * (steps.length = Ende), open = der Ablauf war offen (beim Öffnen der Ansicht wieder öffnen, höchstens 3 Stunden), at = Zeitpunkt. Gilt 12 Stunden; beim Schreiben
- * fallen gemerkte Stellen anderer Sitzungen weg, die älter als 2 Tage sind. */
+ * localStorage "u.ablauf.<Sitzung>" = {v:1, sig, id, key, lk, i, open, at}: sig = Kennzeichen der Schritte (Kennungen und Texte), id = Kennung des Schritts,
+ * key = sein Wortlaut, lk = die Zeile im Plan, an der er steht, i = Stelle (steps.length = Ende), open = der Ablauf war offen (beim Öffnen der Ansicht wieder öffnen,
+ * höchstens 3 Stunden), at = Zeitpunkt. Gilt 12 Stunden; beim Schreiben fallen gemerkte Stellen anderer Sitzungen weg, die älter als 2 Tage sind. */
 export const STEP_POS_PREFIX = "u.ablauf.";
 export const STEP_POS_TTL = 12 * 3600e3, STEP_OPEN_TTL = 3 * 3600e3, STEP_POS_KEEP = 2 * 86400e3;
 export const stepsSig = (steps) => "s1:" + fnv((steps || []).map((s) => s.id + "\u0001" + s.key).join("\u0002"));
@@ -250,11 +257,13 @@ export function readStepPos(lessonId, now = Date.now(), storage = stepPosStorage
   try { o = JSON.parse(storage.get(STEP_POS_PREFIX + lessonId) || "null"); } catch {}
   if (!o || typeof o !== "object" || o.v !== 1 || !Number.isInteger(o.i) || o.i < 0 || !Number.isFinite(o.at)) return null;
   if (now - o.at > STEP_POS_TTL || o.at > now + 60e3) return null;
-  return { v: 1, sig: typeof o.sig === "string" ? o.sig : "", id: typeof o.id === "string" ? o.id : null, i: o.i, open: o.open === true && now - o.at <= STEP_OPEN_TTL, at: o.at };
+  const str = (v) => (typeof v === "string" && v ? v.slice(0, 2000) : null);
+  return { v: 1, sig: typeof o.sig === "string" ? o.sig : "", id: str(o.id), key: str(o.key), lk: str(o.lk), i: o.i, open: o.open === true && now - o.at <= STEP_OPEN_TTL, at: o.at };
 }
+/* Bezug auf die Stelle i in steps (zum Wiederfinden in anderen Schritten – restoreStepIndex) */
+export const stepRef = (steps, i) => { const st = steps[i]; return { sig: stepsSig(steps), id: st ? st.id : null, key: st ? st.key || null : null, lk: st ? st.lk || null : null, i }; };
 export function writeStepPos(lessonId, steps, i, open, now = Date.now(), storage = stepPosStorage) {
-  const st = steps[i];
-  try { storage.set(STEP_POS_PREFIX + lessonId, JSON.stringify({ v: 1, sig: stepsSig(steps), id: st ? st.id : null, i, open: !!open, at: now })); } catch {}
+  try { storage.set(STEP_POS_PREFIX + lessonId, JSON.stringify({ v: 1, ...stepRef(steps, i), open: !!open, at: now })); } catch {}
   try {
     for (const k of storage.keys()) {
       if (!k || !k.startsWith(STEP_POS_PREFIX) || k === STEP_POS_PREFIX + lessonId) continue;
@@ -265,12 +274,15 @@ export function writeStepPos(lessonId, steps, i, open, now = Date.now(), storage
   } catch {}
 }
 export const dropStepPos = (lessonId, storage = stepPosStorage) => { try { storage.del(STEP_POS_PREFIX + lessonId); } catch {} };
-/* gemerkte Stelle → Index in steps (0 … steps.length): gleiche Schritte → dieselbe Stelle; sonst der Schritt mit derselben Kennung; sonst begrenzt */
+/* gemerkte Stelle (bzw. stepRef) → Index in steps (0 … steps.length): gleiche Schritte → dieselbe Stelle; sonst der Schritt mit demselben Wortlaut (bei mehreren
+   der nächste zur alten Stelle – eine Zeile darüber eingefügt oder gelöscht), sonst mit derselben Kennung (dieselbe Zeile, z. B. ein Tippfehler korrigiert), sonst
+   ein Schritt an derselben Zeile des Plans (Ablauf von Claude ↔ automatisch), sonst begrenzt; ohne Schritt (Ende) wieder das Ende (Gegenprüfung) */
 export function restoreStepIndex(pos, steps) {
   const n = steps.length;
   if (!pos) return 0;
   const clamp = Math.max(0, Math.min(n, pos.i));
   if (pos.sig === stepsSig(steps)) return clamp;
-  if (pos.id) { const k = steps.findIndex((s) => s.id === pos.id); if (k >= 0) return k; }
-  return pos.id === null ? n : clamp;   // ohne Kennung: die Stelle war das Ende
+  const near = (hit) => { let best = -1; steps.forEach((s, k) => { if (hit(s) && (best < 0 || Math.abs(k - pos.i) < Math.abs(best - pos.i))) best = k; }); return best; };
+  for (const k of [pos.key ? near((s) => s.key === pos.key) : -1, pos.id ? steps.findIndex((s) => s.id === pos.id) : -1, pos.lk ? near((s) => s.lk === pos.lk) : -1]) if (k >= 0) return k;
+  return !pos.id && !pos.key ? n : clamp;   // ohne Schritt: die Stelle war das Ende
 }

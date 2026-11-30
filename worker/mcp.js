@@ -1269,7 +1269,8 @@ async function callTool(c, name, a) {
       if (l0.subject !== GS_SUBJECT) return toolError("Nur für Sitzungen der Grundschule.");
       if (l0.cancelled) return toolError(NO_PLANNING);
       let steps;
-      try { steps = gsStepsFromArgs(a.schritte); } catch (e) { return toolError("schritte: " + e.message); }
+      // „schritte: Schritt 7: …“; die Meldung „schritte ist eine Liste …“ nennt das Feld schon selbst (Gegenprüfung: sonst doppelt)
+      try { steps = gsStepsFromArgs(a.schritte); } catch (e) { return toolError((/^schritte\b/.test(e.message) ? "" : "schritte: ") + e.message); }
       const r = await updateLesson(c.db, l0.id, { gsSteps: steps }, c.now);
       return toolText(gsStepsSavedText(r.lesson, r.gsStepsWarnings || []), gsStepsResult(r.lesson));
     }

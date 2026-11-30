@@ -6,11 +6,11 @@
 // bzw. automatisch aus dem Verlaufsplan). Der Bildschirm bleibt wach, solange die Ebene offen ist; die Zurück-Taste (Android) bzw. das Zurückwischen (iOS) minimiert.
 import { h, clear, icon, toast, modal, openLayer } from "./ui.js";
 import { parsePlanMarkup, portalPhases, hasStop } from "./shared.js";
-import { gsStepsFor, stepStopLine, stepEndText, stepLinePlain, stepCounter, stepLiveText, writeStepPos, STEPS_DIALOG_LABEL, STEPS_MIN_LABEL, STEPS_END_LABEL,
+import { gsStepsFor, stepStopLine, stepEndText, stepLinePlain, stepCounter, stepLiveText, writeStepPos, stepRef, restoreStepIndex, STEPS_DIALOG_LABEL, STEPS_MIN_LABEL, STEPS_END_LABEL,
   STEPS_AFTER_STOP, STEPS_DONE_TEXT, STEPS_END_ALL, STEPS_PLAN_CHANGED } from "./stepperlib.js";
 
 export const STEP_TEXTS = {
-  back: "zurück", next: "weiter", loading: "Vorschau wird geladen …", pending: "Bildkarten werden noch gedruckt", noPreview: "Keine Vorschau – ",
+  back: "zurück", next: "weiter", loading: "Vorschau wird geladen …", pending: "Bildkarten werden noch gedruckt", noPreview: "Keine Vorschau.",
   endTitle: "Unterricht hier beenden?", keepOn: "Weiter unterrichten", endDone: "Unterricht beendet – alle Schritte geschafft.", readOpen: "Vorlesetext öffnen",
   cardsOf: (name) => (/^bildkarten\b/i.test(name) ? "„" + name + "“" : "Bildkarten „" + name + "“"),
 };
@@ -18,8 +18,30 @@ const fileName = (f) => String((f && f.name) || "PDF").replace(/\.pdf$/i, "");
 const openHref = (id) => "#/lk/datei/" + id;
 // Aufforderungen an die Lehrkraft stehen im Verlaufsplan unterstrichen – hier ist jeder Schritt eine (wie im Kurzplan der kompakten Ansicht ohne Unterstreichung)
 const plainRuns = (runs) => runs.map((r) => { const { u, ...rest } = r; return rest; });
-// Popstate unseres eigenen history.back() (Minimieren per Knopf) – gilt nicht als Zurück-Taste
-let swallowPops = 0;
+// „Bildkarten werden noch gedruckt“: so oft sieht die Ansicht nach, ob sie inzwischen fertig sind (ein Objekt – Unit-Tests verkürzen es)
+export const STEP_TIMING = { pendingMs: 20000 };
+
+/* Verlauf des Browsers (Zurück-Taste unter Android, Zurückwischen unter iOS): Solange der Ablauf offen ist, liegt oben ein eigener Eintrag
+   {unterricksStepper: <Sitzung>} (gleiche Adresse – der Router hört nur auf hashchange). Zurück entfernt ihn und minimiert; schließt der Ablauf selbst (Knopf,
+   Escape, „Unterricht hier beenden“), nimmt er ihn mit history.back() weg – dessen popstate fängt genau ein einmaliger Zuhörer ab (Befund der Gegenprüfung: ein
+   Zähler über alle Abläufe blieb stehen, weil der Zuhörer des Ablaufs schon entfernt war, und schluckte danach die echte Zurück-Taste). Öffnet ein Ablauf, während
+   dieses history.back() noch läuft, legt er seinen Eintrag erst danach an. */
+const HIST = { backing: false, after: null };
+const histOf = () => (typeof history !== "undefined" && history && typeof history.pushState === "function" && typeof window !== "undefined" ? history : null);
+function histBack(hist) {
+  HIST.backing = true;
+  let t = null;
+  const done = (e) => {
+    clearTimeout(t); window.removeEventListener("popstate", done);
+    HIST.backing = false;
+    if (e) e.stopImmediatePropagation();   // nicht an einen gerade neu geöffneten Ablauf
+    const f = HIST.after; HIST.after = null;
+    if (f) f();
+  };
+  window.addEventListener("popstate", done, { once: true });
+  t = setTimeout(() => done(null), 1500);   // kam kein popstate (z. B. Seite schon verlassen): nichts mehr abfangen
+  try { hist.back(); } catch { done(null); }
+}
 
 /* api wie inClassView (Grundschule): id, planText(), gsSteps(), fileOf(id), planRuns(runs), insertStop(Zeile), dropStop(), stopDialog();
    steps = gsStepsFor(…).steps, start = Stelle (steps.length = Ende), thumbs = thumbLoader (pdfthumb.js), onMinimize(i) und onEnd(i) nach dem Schließen,
@@ -36,7 +58,7 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
   const badge = h("span", { class: "badge st-after hidden", id: "st-after", text: STEPS_AFTER_STOP });
   const fill = h("i");
   const bar = h("div", { class: "st-bar", "aria-hidden": "true" }, fill);
-  const body = h("div", { class: "st-body", id: "st-body", tabindex: "-1", "aria-labelledby": "st-count" });
+  const body = h("div", { class: "st-body", id: "st-body", role: "group", tabindex: "-1", "aria-labelledby": "st-count" });
   const endBtn = h("button", { class: "btn st-end", type: "button", id: "st-end" }, icon("pause"), STEPS_END_LABEL);
   const prevBtn = h("button", { class: "btn big st-prev", type: "button", id: "st-prev" }, icon("left"), STEP_TEXTS.back);
   const nextBtn = h("button", { class: "btn primary big st-next", type: "button", id: "st-next" }, STEP_TEXTS.next, icon("right"));
@@ -50,21 +72,25 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
 
   /* ---------- Miniaturen ---------- */
   // Platzhalter mit festem Seitenverhältnis, danach das Bild; ohne Vorschau ein Link zum Öffnen der PDF
-  function thumbFig({ cls = "", alt, ratio, load, file, caption }) {
+  // link: ohne Vorschau einen Knopf „„Name“ öffnen“ zeigen (nicht, wo daneben schon einer steht bzw. in der Leiste je Karte)
+  function thumbFig({ cls = "", alt, ratio, load, file, caption, link = true }) {
     const ph = h("div", { class: "st-ph", style: { aspectRatio: ratio } }, h("span", { class: "st-phtext", text: STEP_TEXTS.loading }));
     const fig = h("figure", { class: "st-thumb" + (cls ? " " + cls : "") }, ph, caption || null);
     const run = paintRun;
     const fail = () => {
       if (run !== paintRun) return;
-      const f = file ? fileOf(file) : null;
-      ph.replaceWith(h("p", { class: "st-nopv" }, STEP_TEXTS.noPreview,
-        file ? h("a", { href: openHref(file), target: "_blank", rel: "noopener" }, "„" + fileName(f) + "“ öffnen", h("span", { class: "sr-only", text: " (PDF, öffnet in neuem Tab)" })) : "keine Datei"));
+      ph.replaceWith(h("div", { class: "st-nopv" }, h("p", { text: STEP_TEXTS.noPreview }), link && file ? openLink(file, "„" + fileName(fileOf(file)) + "“ öffnen") : null));
     };
     let retried = false;
     // pic = {url, w, h} (Kartenbild bzw. gerenderte Seite, schon über apiUrl bzw. als blob:) oder {pending: true}
     const show = (pic) => {
       if (run !== paintRun || !ph.isConnected) return;
-      if (!pic || pic.pending) { clear(ph).append(h("span", { class: "st-phtext", text: STEP_TEXTS.pending })); return; }
+      if (!pic || pic.pending) {
+        if (ph.textContent !== STEP_TEXTS.pending) clear(ph).append(h("span", { class: "st-phtext", text: STEP_TEXTS.pending }));
+        // noch nicht gedruckt: nach einer Weile wieder nachsehen, solange der Platzhalter zu sehen ist (Gegenprüfung: sonst blieb er für immer)
+        setTimeout(() => { if (run === paintRun && ph.isConnected && open) Promise.resolve().then(() => load(false)).then(show, fail); }, STEP_TIMING.pendingMs);
+        return;
+      }
       if (pic.w && pic.h) ph.style.aspectRatio = pic.w + " / " + pic.h;
       const img = h("img", { alt, src: pic.url, decoding: "async" });
       // abgelaufene Signatur der Kartenbilder o. Ä.: einmal neu holen
@@ -96,10 +122,10 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
     const run = paintRun;
     const fillStrip = (n) => {
       if (run !== paintRun) return;
-      if (!n) { ul.replaceWith(h("p", { class: "st-nopv" }, STEP_TEXTS.noPreview, h("a", { href: openHref(fid), target: "_blank", rel: "noopener" }, "„" + name + "“ öffnen", h("span", { class: "sr-only", text: " (PDF, öffnet in neuem Tab)" })))); return; }
+      if (!n) { ul.replaceWith(h("div", { class: "st-nopv" }, h("p", { text: STEP_TEXTS.noPreview }), openLink(fid, "„" + name + "“ öffnen"))); return; }
       for (let k = 1; k <= Math.min(n, 40); k++) {
         ul.append(h("li", null, thumbFig({ cls: "st-mini", alt: "Bildkarte " + k + " von " + n + ": " + name, ratio: cardRatio(f), file: fid,
-          caption: h("figcaption", { class: "st-num", "aria-hidden": "true", text: String(k) }), load: (fresh) => thumbs.card(f || fid, k, { fresh }) })));
+          caption: h("figcaption", { class: "st-num", "aria-hidden": "true", text: String(k) }), load: (fresh) => thumbs.card(f || fid, k, { fresh }), link: false })));
       }
     };
     const known = cardCountOf(f);
@@ -111,7 +137,7 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
   function sheetFig(fid, what) {
     const f = fileOf(fid), name = fileName(f);
     return h("div", { class: "st-sheet" },
-      thumbFig({ cls: "st-page", alt: what + " „" + name + "“, Seite 1", ratio: "210 / 297", file: fid,
+      thumbFig({ cls: "st-page", alt: what + " „" + name + "“, Seite 1", ratio: "210 / 297", file: fid, link: false,
         load: () => (thumbs && f ? thumbs.page(f, 1) : Promise.reject(new Error("ohne Vorschau"))) }),
       openLink(fid, "„" + name + "“ öffnen"));
   }
@@ -142,6 +168,8 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
         media.length ? h("div", { class: "st-media" }, media) : null);
     }
     if (st.card) media.push(cardFig(st.card, false));
+    // „tun“ von Claude mit datei (Gegenprüfung: gssteps.js erlaubt sie, gezeigt wurde sie nicht) – das Material zum Öffnen
+    if (st.file && st.src === "claude") media.push(openLink(st.file, "„" + fileName(fileOf(st.file)) + "“ öffnen"));
     for (const c of st.cards || []) media.push(cardStrip(c));
     return h("div", { class: "st-c k-" + st.kind + (media.length ? " has-media" : "") }, h("p", { class: "st-text" + (st.kind === "head" ? " st-head" : st.kind === "next" ? " st-nextline" : "") }, textNodes(st)),
       media.length ? h("div", { class: "st-media" }, media) : null);
@@ -187,12 +215,18 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
   const unwake = () => { const l = lock; lock = null; if (l) { try { l.release(); } catch {} } };
   const onVis = () => { if (document.visibilityState === "visible") wake(); };
 
-  /* ---------- Zurück-Taste (Android) bzw. Zurückwischen (iOS): minimieren ---------- */
-  const hist = typeof history !== "undefined" && history && typeof history.pushState === "function" ? history : null;
-  const token = "s" + now().toString(36) + Math.random().toString(36).slice(2, 8);
-  let pushed = false;
-  if (hist) { try { hist.pushState({ unterricksStepper: token }, ""); pushed = true; } catch {} }
-  const onPop = () => { if (swallowPops > 0) { swallowPops--; return; } if (open) { pushed = false; minimize(); } };
+  /* ---------- Zurück-Taste (Android) bzw. Zurückwischen (iOS): minimieren (HIST oben) ---------- */
+  const hist = histOf();
+  const ours = () => { try { return !!(hist && hist.state && hist.state.unterricksStepper === api.id); } catch { return false; } };
+  // eigener Eintrag oben im Verlauf – nicht noch einmal, wenn er schon oben liegt (z. B. nach dem Neuladen bei offenem Ablauf)
+  const ensureEntry = () => { if (open && hist && !ours()) { try { hist.pushState({ unterricksStepper: api.id }, ""); } catch {} } };
+  let askClose = null;   // offene Rückfrage „Unterricht hier beenden?“
+  const onPop = () => {
+    if (!open || ours()) return;
+    // Zurück bei offener Rückfrage: nur die Rückfrage schließen (wie „Weiter unterrichten“), der Ablauf bleibt offen und bekommt wieder seinen Eintrag
+    if (askClose) { ensureEntry(); askClose(); return; }
+    minimize();
+  };
 
   /* ---------- Öffnen und Schließen ---------- */
   function teardown() {
@@ -200,9 +234,10 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
     open = false; paintRun++;
     unwake();
     document.removeEventListener("visibilitychange", onVis);
-    if (typeof window !== "undefined") window.removeEventListener("popstate", onPop);
-    // unser Eintrag im Verlauf liegt noch oben: entfernen (das folgende popstate gilt nicht als Zurück-Taste)
-    if (pushed && hist) { pushed = false; try { if (hist.state && hist.state.unterricksStepper === token) { swallowPops++; hist.back(); } } catch {} }
+    if (hist) window.removeEventListener("popstate", onPop);
+    if (HIST.after === ensureEntry) HIST.after = null;
+    // unser Eintrag liegt noch oben (Knopf, Escape, „Unterricht hier beenden“): wegnehmen – sein popstate fängt histBack ab
+    if (ours()) histBack(hist);
     layer.release(false);
     el.remove();
     document.documentElement.classList.remove("st-open");
@@ -213,8 +248,9 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
   /* ---------- „Unterricht hier beenden“ ---------- */
   const ask = (title, text, ok) => new Promise((resolve) => {
     let done = false;
-    modal({ title, body: h("p", { text }), onClose: () => { if (!done) resolve(false); },
+    const m = modal({ title, body: h("p", { text }), onClose: () => { askClose = null; if (!done) resolve(false); },
       actions: [{ label: STEP_TEXTS.keepOn, onClick: () => { done = true; resolve(false); } }, { label: ok, class: "danger", onClick: () => { done = true; resolve(true); } }] });
+    askClose = m.close;
   });
   const lineAt = (text, line) => parsePlanMarkup(text)[line] || null;
   // Stelle im aktuellen Verlaufsplan: die Schritte neu berechnen, den gezeigten Schritt (Kennung und Wortlaut) wiederfinden → {line, fresh, k} | null
@@ -247,7 +283,8 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
       if (!at) { finish(() => { toast(STEPS_PLAN_CHANGED, "err", 7000); api.stopDialog(); }); return; }
       const st = at.fresh[at.k], ln = lineAt(text, at.line);
       const isHead = portalPhases(text).some((x) => x.line === at.line);   // vor der Überschrift selbst: die Phase nicht noch einmal nennen
-      const same = at.fresh.map((x, k) => ({ x, k })).filter(({ x }) => stepStopLine(text, x) === at.line);
+      // mehrere Schritte an derselben Zeile des Plans (z. B. ein Vorlesetext je Bildkarte): die Zeile gilt ganz als nicht geschafft
+      const same = at.fresh.map((x, k) => ({ x, k })).filter(({ x }) => x.line !== null && x.line === st.line);
       const span = same.length > 1 ? [same[0].k + 1, same[same.length - 1].k + 1] : null;
       const msg = stepEndText({ plain: stepLinePlain(ln.runs, fileOf), phase: isHead ? null : st.phase || null, first: i === 0, span });
       if (!(await ask(STEP_TEXTS.endTitle, msg, STEPS_END_LABEL)) || !open) return;
@@ -277,7 +314,10 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
   document.documentElement.classList.add("st-open");
   document.body.append(el);
   const layer = openLayer(el, { onEscape: () => minimize() });
-  if (typeof window !== "undefined") window.addEventListener("popstate", onPop);
+  if (hist) {
+    window.addEventListener("popstate", onPop);
+    if (HIST.backing) HIST.after = ensureEntry; else ensureEntry();
+  }
   document.addEventListener("visibilitychange", onVis);
   paint();
   save(true);
@@ -287,13 +327,12 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
   return {
     el,
     index: () => i,
-    // neue Schritte (Verlaufsplan bzw. Ablauf geändert): dieselbe Stelle über die Kennung des Schritts, sonst begrenzt – ohne Ansage und ohne Fokuswechsel
+    // neue Schritte (Verlaufsplan bzw. Ablauf geändert): derselbe Schritt (Wortlaut, Kennung, Zeile im Plan), sonst begrenzt – ohne Ansage und ohne Fokuswechsel
     update(next) {
       if (!open) return;
-      const cur = list[i], wasEnd = i >= list.length;
+      const ref = stepRef(list, i);
       list = next || [];
-      const k = cur ? list.findIndex((x) => x.id === cur.id) : -1;
-      i = wasEnd ? list.length : k >= 0 ? k : Math.max(0, Math.min(list.length, i));
+      i = restoreStepIndex(ref, list);
       paint();
     },
     // ohne Rückmeldung schließen (Ansicht verlassen) – die Stelle bleibt, „offen“ gilt weiter

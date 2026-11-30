@@ -90,7 +90,10 @@ test("deriveGsSteps: Zwischenstopp- und Leerzeilen zählen nicht, die Kennungen 
     assert.deepEqual(ids(st), ids(base), "Zwischenstopp vor Zeile " + at);
     const k = st.findIndex((x) => x.afterStop);
     assert.ok(k >= 0 && st.slice(k).every((x) => x.afterStop) && st.slice(0, k).every((x) => !x.afterStop), "afterStop ab dem Zwischenstopp");
-    assert.equal(SL.stepStopLine(t, st[k]), S.insertStop(t, st[k].line).line + 1, "die Zeile des Schritts im neuen Text");
+    // die Zeile des Schritts im neuen Text – beim ersten Stichpunkt einer Phase ihre Überschrift
+    const heads = S.portalPhases(t).map((x) => x.line), first = st[k].n !== null && heads.includes(st[k].line - 1 - (t.split("\n")[st[k].line - 1] === S.STOP_LINE ? 1 : 0));
+    const want = st[k].kind === "head" ? st[k].line : first ? S.portalPhases(t).filter((x) => x.line < st[k].line).pop().line : st[k].line;
+    assert.equal(SL.stepStopLine(t, st[k]), want, "die Zeile des Schritts im neuen Text (Zwischenstopp vor Zeile " + at + ")");
     // verschoben und wieder entfernt
     assert.deepEqual(ids(SL.deriveGsSteps(S.insertStop(t, 12).text, { fileOf })), ids(base));
     assert.deepEqual(ids(SL.deriveGsSteps(S.removeStops(t), { fileOf })), ids(base));
@@ -102,18 +105,42 @@ test("deriveGsSteps: Zwischenstopp- und Leerzeilen zählen nicht, die Kennungen 
 
 test("stepStopLine: automatische Schritte über die Zahl der Zeilen ohne Zwischenstopp; Schritte von Claude über ihre Stelle (gsStepAnchor), sonst die Überschrift", () => {
   const st = SL.deriveGsSteps(PLAN, { fileOf });
-  for (const x of st) assert.equal(SL.stepStopLine(PLAN, x), x.line, x.id);
+  // erster Stichpunkt einer Phase → vor ihre Überschrift (Zeilen 4, 7 und 12 sind die ersten ihrer Phasen); Text vor Phase 1, „-->“ und spätere Stichpunkte: die Zeile selbst
+  assert.deepEqual(st.map((x) => [x.id, SL.stepStopLine(PLAN, x)]), [["a:0", 0], ["a:1", 1], ["a:4", 3], ["a:5", 5], ["a:7", 6], ["a:8", 8], ["a:9", 9], ["a:10", 10], ["a:12", 11]]);
   const withStop = S.insertStop(PLAN, 3).text;   // Zwischenstopp vor Phase 2 – alle späteren Zeilen rücken eins weiter
-  assert.equal(SL.stepStopLine(withStop, st[2]), 5);
+  assert.equal(SL.stepStopLine(withStop, st[3]), 6);
+  assert.equal(SL.stepStopLine(withStop, st[2]), 4, "erster Stichpunkt: vor die (verschobene) Überschrift");
   assert.equal(SL.stepStopLine(withStop, st[0]), 0);
+  // ein Zwischenstopp zwischen Überschrift und erstem Stichpunkt: der erste Stichpunkt bleibt der erste – der Zwischenstopp rückt vor die Überschrift
+  const between = S.insertStop(PLAN, 4).text;
+  assert.equal(SL.stepStopLine(between, st[2]), 3);
+  assert.deepEqual(S.insertStop(between, 3).text.split("\n").slice(2, 6), ["", S.STOP_LINE, "**2) Erzählung (15 Min., Sitzkreis)**", "- __Lehrkraft liest [[pdf:" + FV + "|Vorlesetext]] vor.__"]);
   assert.equal(SL.stepStopLine("kurz", st[8]), null, "die Zeile gibt es nicht mehr");
-  const c = (n, p) => ({ id: "c:0", src: "claude", n, p });
+  const c = (n, p, first = false) => ({ id: "c:0", src: "claude", n, p, first });
   assert.equal(SL.stepStopLine(PLAN, c(2, 0)), 3);
   assert.equal(SL.stepStopLine(PLAN, c(2, 2)), 5);
+  assert.equal(SL.stepStopLine(PLAN, c(2, 1)), 4);
+  assert.equal(SL.stepStopLine(PLAN, c(2, 1, true)), 3, "erster Schritt von Claude in der Phase (stichpunkt ≥ 1): vor die Überschrift");
+  assert.equal(SL.stepStopLine(PLAN, c(2, 2, true)), 3);
   assert.equal(SL.stepStopLine(withStop, c(2, 2)), 6);
   assert.equal(SL.stepStopLine(PLAN, c(2, 7)), 3, "Stichpunkt gibt es nicht (mehr): die Überschrift");
   assert.equal(SL.stepStopLine(PLAN, c(9, 1)), null);
   assert.equal(SL.stepStopLine(PLAN, null), null);
+});
+
+test("Zwischenstopp beim ersten Schritt einer Phase: die Überschrift gilt nicht als geschafft, die nächste Sitzung beginnt mit ihrem Namen (Gegenprüfung)", () => {
+  const P1 = "**1) Ankommen (5 Min.)**\n- Kerze anzünden\n- Lied\n\n**2) Erzählung (15 Min.)**\n- Geschichte erzählen\n- Gespräch";
+  const parts = (t, step) => S.stopParts(S.insertStop(t, SL.stepStopLine(t, step)).text);
+  const a = SL.deriveGsSteps(P1, { fileOf });
+  assert.deepEqual(parts(P1, a[0]), { done: "", open: P1 });
+  assert.deepEqual(parts(P1, a[2]), { done: "**1) Ankommen (5 Min.)**\n- Kerze anzünden\n- Lied", open: "**2) Erzählung (15 Min.)**\n- Geschichte erzählen\n- Gespräch" });
+  assert.equal(parts(P1, a[3]).open, "- Gespräch");
+  const C1 = [{ k: "do", n: 1, p: 1, t: "Kerze anzünden." }, { k: "do", n: 1, p: 2, t: "Lied." }, { k: "do", n: 2, p: 1, t: "Geschichte." }, { k: "do", n: 2, p: 2, t: "Gespräch." }];
+  const r = SL.gsStepsFor(P1, { steps: C1, plan: S.planFingerprint(P1), at: 1 }, { fileOf });
+  assert.deepEqual(r.steps.map((x) => [x.id, x.first]), [["c:0", true], ["c:1", false], ["c:2", true], ["c:3", false]]);
+  assert.deepEqual(parts(P1, r.steps[0]), { done: "", open: P1 });
+  assert.equal(parts(P1, r.steps[2]).open, "**2) Erzählung (15 Min.)**\n- Geschichte erzählen\n- Gespräch");
+  assert.equal(parts(P1, r.steps[1]).open.split("\n")[0], "- Lied");
 });
 
 /* ---------- Ablauf von Claude ---------- */
@@ -223,7 +250,8 @@ test("Stelle: schreiben und lesen (12 Stunden, „offen“ 3 Stunden), wiederfin
   const mem = memStorage({ "u.ablauf.1111111111111111": JSON.stringify({ v: 1, i: 2, at: T0 - 3 * 86400e3 }), "u.ablauf.2222222222222222": JSON.stringify({ v: 1, i: 2, at: T0 - 86400e3 }),
     "u.anders": "bleibt", "u.ablauf.3333333333333333": "kaputt" });
   SL.writeStepPos(L, st, 4, true, T0, mem);
-  assert.deepEqual(JSON.parse(mem.get("u.ablauf." + L)), { v: 1, sig: SL.stepsSig(st), id: "c:2", i: 4, open: true, at: T0 });
+  assert.deepEqual(JSON.parse(mem.get("u.ablauf." + L)), { v: 1, sig: SL.stepsSig(st), id: "c:2", key: "c|2|1|Josef war sein Liebling.\n\nEr bekam einen bunten Mantel.",
+    lk: "- __Lehrkraft liest [[pdf:" + FV + "|Vorlesetext]] vor.__", i: 4, open: true, at: T0 });
   assert.deepEqual([...mem.m.keys()].sort(), ["u.ablauf." + L, "u.ablauf.2222222222222222", "u.anders"], "älter als 2 Tage bzw. unlesbar: entfernt");
   let p = SL.readStepPos(L, T0 + 3600e3, mem);
   assert.deepEqual([p.i, p.id, p.open], [4, "c:2", true]);
@@ -248,6 +276,29 @@ test("Stelle: schreiben und lesen (12 Stunden, „offen“ 3 Stunden), wiederfin
   // ohne localStorage (Node): Arbeitsspeicher über store aus ui.js
   SL.writeStepPos("4444444444444444", st, 2, false, T0);
   assert.equal(SL.readStepPos("4444444444444444", T0).i, 2);
+});
+
+test("Stelle nach einer Planänderung: erst derselbe Wortlaut, dann dieselbe Kennung, dann dieselbe Zeile im Plan (Ablauf von Claude ↔ automatisch) – Gegenprüfung", () => {
+  const P = "**1) Ankommen**\n- Kerze anzünden\n- Lied\n\n**2) Erzählung**\n- Geschichte erzählen\n- Gespräch\n- Bild malen";
+  const a = SL.deriveGsSteps(P, { fileOf }), mem = memStorage(), T0 = 1_800_000_000_000;
+  SL.writeStepPos("x", a, a.findIndex((x) => x.key === "- Gespräch"), false, T0, mem);
+  const back = (P2) => { const b = SL.deriveGsSteps(P2, { fileOf }), k = SL.restoreStepIndex(SL.readStepPos("x", T0, mem), b); return b[k] ? b[k].key : "Ende"; };
+  assert.equal(back(P.replace("- Lied", "- Lied\n- Namen sagen")), "- Gespräch", "Zeile darüber eingefügt");
+  assert.equal(back(P.replace("\n- Lied", "")), "- Gespräch", "Zeile darüber gelöscht");
+  assert.equal(back(P.replace("- Gespräch", "- Gespräch über Josef")), "- Gespräch über Josef", "Tippfehler in derselben Zeile");
+  assert.equal(back(P.replace("- Gespräch", "- Gespräch\n- Kerze anzünden").replace("- Kerze anzünden\n- Lied", "- Lied")), "- Gespräch");
+  // gleicher Wortlaut zweimal: der zur alten Stelle nächste
+  const dup = "**1) A**\n- Lied\n- Spiel\n- Gebet\n- Lied\n- Ende";
+  const d = SL.deriveGsSteps(dup, { fileOf });
+  SL.writeStepPos("y", d, 3, false, T0, mem);
+  const d2 = SL.deriveGsSteps("**1) A**\n- Neu\n" + dup.slice(9), { fileOf });
+  assert.equal(SL.restoreStepIndex(SL.readStepPos("y", T0, mem), d2), 4);
+  // Ablauf von Claude → automatisch (Verlaufsplan danach geändert): derselbe Stichpunkt; zurück zu Claude: sein erster Schritt an dieser Zeile
+  const r = SL.gsStepsFor(PLAN, stored(), { fileOf }), changed = PLAN + "\n- Segen", auto = SL.gsStepsFor(changed, stored(), { fileOf });
+  assert.equal(auto.mode, "auto");
+  for (const [k, want] of [[3, "a:4"], [4, "a:4"], [5, "a:5"], [6, "a:7"], [0, "a:0"]]) assert.equal(auto.steps[SL.restoreStepIndex(SL.stepRef(r.steps, k), auto.steps)].id, want, r.steps[k].id);
+  assert.equal(r.steps[SL.restoreStepIndex(SL.stepRef(SL.deriveGsSteps(PLAN, { fileOf }), 3), r.steps)].id, "c:3", "automatisch „Bildkarten … in die Mitte legen“ → Claude an derselben Zeile");
+  assert.equal(SL.restoreStepIndex(SL.stepRef(r.steps, r.steps.length), auto.steps), auto.steps.length, "das Ende bleibt das Ende");
 });
 
 test("Anker und Phasenblöcke kommen aus gssteps.js (eine Quelle für Server und Browser)", () => {

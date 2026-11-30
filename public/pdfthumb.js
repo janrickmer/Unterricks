@@ -17,6 +17,7 @@ export const thumbIo = { loadPdfjs, fetch: (u, o) => fetch(u, o) };
 
 export const THUMB_WIDTH = 480;   // Breite der gerenderten Seite in Pixeln (angezeigt höchstens 260 px breit – scharf auch auf dem Handy)
 const CARD_INFO_MS = 11 * 3600e3;   // die Signatur der Kartenbilder gilt 12 Stunden – danach neu holen
+const CARD_WAIT_MS = 15000;   // noch nicht gedruckt bzw. ohne fertige Kartenbilder: höchstens so lange gilt die Antwort (Gegenprüfung: sonst blieb der Platzhalter)
 const MAX_DOCS = 2;
 // Stand einer PDF: neu gedruckt → neuer Schlüssel (alte Bilder gelten nicht mehr)
 const versionOf = (f) => (f && ((f.design && f.design.pdfAt) || f.pdfAt || f.createdAt)) || 0;
@@ -24,7 +25,7 @@ const versionOf = (f) => (f && ((f.design && f.design.pdfAt) || f.pdfAt || f.cre
 /* tapi(method, path, o) wie in teacher.js, apiUrl aus ui.js. → {page(file, n, width), card(file | id, nr, {fresh}), cardCount(file | id), prefetch(list), destroy()}
    page → {url, w, h}; card → {url, w, h, pages} bzw. {pending: true, pages} (noch nicht gedruckt) – Fehler als abgelehnte Promise (die Ansicht zeigt dann den Link) */
 export function thumbLoader(opts) {
-  const { tapi, apiUrl } = opts, load = opts.loadPdfjs || (() => thumbIo.loadPdfjs()), fetchFn = opts.fetchFn || ((u, o) => thumbIo.fetch(u, o));
+  const { tapi, apiUrl } = opts, load = opts.loadPdfjs || (() => thumbIo.loadPdfjs()), fetchFn = opts.fetchFn || ((u, o) => thumbIo.fetch(u, o)), now = opts.now || (() => Date.now());
   const pages = new Map(), infos = new Map(), docs = new Map(), urls = [];
   let chain = Promise.resolve(), dead = false;
   const gone = () => new Error("Die Vorschau wird nicht mehr gebraucht.");
@@ -72,14 +73,14 @@ export function thumbLoader(opts) {
     pages.set(key, p);
     return p;
   }
-  // Kartenbilder eines Satzes (signiert, je Satz eine Abfrage)
+  // Kartenbilder eines Satzes (signiert, je Satz eine Abfrage); sind sie noch nicht fertig, gilt die Antwort nur kurz (gedrosselt neu fragen)
   function cardInfo(id, fresh) {
     const c = infos.get(id);
-    if (c && !fresh && Date.now() - c.at < CARD_INFO_MS) return c.p;
+    if (c && !fresh && now() - c.at < c.ttl) return c.p;
     const p = tapi("GET", "/api/teacher/files/" + id + "/cards");
-    const e = { p, at: Date.now() };
+    const e = { p, at: now(), ttl: CARD_WAIT_MS };
     infos.set(id, e);
-    p.catch(() => { if (infos.get(id) === e) infos.delete(id); });
+    p.then((info) => { if (info && info.current && Number(info.pages) > 0 && info.img) e.ttl = CARD_INFO_MS; }, () => { if (infos.get(id) === e) infos.delete(id); });
     return p;
   }
   const knownCount = (f) => (f && typeof f === "object" ? Number((f.cards && f.cards.pages) || f.cardPages) || 0 : 0);

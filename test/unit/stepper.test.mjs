@@ -22,7 +22,7 @@ const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 async function until(cond, what) { for (let i = 0; i < 1500; i++) { if (cond()) return; await D.sleep(2); } assert.fail("nicht eingetreten: " + what); }
 const noErrors = () => assert.equal((globalThis.__domErrors || []).length, 0, (globalThis.__domErrors || []).map((e) => e && e.stack).join("\n"));
-// kein PDF.js in Node: eine Seite lässt sich nicht rendern → „Keine Vorschau – … öffnen“
+// kein PDF.js in Node: eine Seite lässt sich nicht rendern → „Keine Vorschau.“ (der Knopf „„…“ öffnen“ steht ohnehin daneben)
 PT.thumbIo.loadPdfjs = async () => { throw new Error("kein PDF.js im Test"); };
 PT.thumbIo.fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
 
@@ -83,7 +83,7 @@ test("Ablauf: Dialog über der Seite, Fokus in der Mitte, Zähler, aria-disabled
   assert.ok(document.documentElement.classList.contains("st-open"));
   assert.ok($("#app").hasAttribute("inert"), "die Seite darunter ist inert");
   assert.equal(document.activeElement, $("#st-body"));
-  assert.deepEqual([$("#st-body").getAttribute("tabindex"), $("#st-body").getAttribute("aria-labelledby")], ["-1", "st-count"]);
+  assert.deepEqual([$("#st-body").getAttribute("role"), $("#st-body").getAttribute("tabindex"), $("#st-body").getAttribute("aria-labelledby")], ["group", "-1", "st-count"]);
   assert.deepEqual([$("#st-count").textContent, $("#st-phase").textContent, $("#st-body").textContent], ["Schritt 1 von 6", "1) Ankommen im Sitzkreis (5 Min.)", "Kerze anzünden und das Begrüßungslied anstimmen."]);
   assert.equal($("#st-live").getAttribute("role"), "status");
   assert.equal($("#st-live").textContent, "", "beim Öffnen liest der Screenreader den Zähler über den Fokus – keine doppelte Ansage");
@@ -170,8 +170,9 @@ test("Ablauf: automatisch – Vorlesetext am Stück mit der Leiste der Bildkarte
   assert.deepEqual($$("#stepper .st-read p").map((p) => p.textContent), ["Jakob hatte zwölf Söhne.", "Josef war sein Liebling."]);
   D.press("ArrowRight"); D.press("ArrowRight");
   await until(() => !!$("#stepper .st-nopv"), "ohne Vorschau");
-  assert.equal($("#stepper .st-nopv").textContent, "Keine Vorschau – „Arbeitsblatt Josef“ öffnen (PDF, öffnet in neuem Tab)");
-  assert.equal($("#stepper .st-nopv a").getAttribute("href"), "#/lk/datei/" + FA);
+  // Gegenprüfung: ohne Vorschau nur ein Hinweis – der Knopf „„…“ öffnen“ (≥ 44 px) steht genau einmal da, nicht noch ein kleiner Link im Text
+  assert.equal($("#stepper .st-nopv").textContent, "Keine Vorschau.");
+  assert.deepEqual($$("#stepper a").map((a) => [a.getAttribute("href"), a.className, a.firstChild.textContent]), [["#/lk/datei/" + FA, "btn st-open", "„Arbeitsblatt Josef“ öffnen"]]);
   assert.equal($("#stepper .st-text").textContent, "„Arbeitsblatt Josef“ austeilen");
   v.close();
   // „--> Nächste Stunde“ als eigener Schritt mit Erklärung
@@ -219,7 +220,8 @@ test("Ablauf: erster Schritt; Plan inzwischen geändert → Zeile wählen; Endbi
   let v = ST.stepperView({ api, steps: SL.gsStepsFor(PLAN, null, { fileOf }).steps, start: 0, thumbs: fakeThumbs(), onEnd: (i) => calls.push(["end", i]) });
   D.userClick($("#st-end"));
   await until(() => !!$(".modal-back"), "Rückfrage");
-  assert.equal($(".modal .body p").textContent, "Der Zwischenstopp kommt im Verlaufsplan vor „Begrüßungslied“ in der Phase „1) Ankommen im Sitzkreis“. Dieser Schritt und alles danach gelten als " +
+  // erster Stichpunkt der Phase: der Zwischenstopp kommt vor ihre Überschrift (Gegenprüfung)
+  assert.equal($(".modal .body p").textContent, "Der Zwischenstopp kommt im Verlaufsplan vor „1) Ankommen im Sitzkreis (5 Min.)“. Dieser Schritt und alles danach gelten als " +
     "nicht geschafft – in der nächsten Stunde geht es hier weiter. Eltern sehen nur das Material bis dorthin. Es wurde noch nichts geschafft – der ganze Verlaufsplan bleibt offen.");
   D.press("Escape");
   await D.sleep(5);
@@ -249,6 +251,147 @@ test("Ablauf: erster Schritt; Plan inzwischen geändert → Zeile wählen; Endbi
   await until(() => calls.length === 1, "geschlossen");
   assert.ok(!$(".modal-back") && !$("#stepper"));
   assert.deepEqual(calls, [["end", steps.length]]);
+  noErrors();
+});
+
+/* ---------- Befunde der Gegenprüfung ---------- */
+// Attrappe der history-API (die DOM-Nachbildung hat keine): Einträge mit state; back() löst popstate wie im Browser erst etwas später aus
+function fakeHistory(state0 = null) {
+  return { entries: [{ state: state0 }], idx: 0, pushes: 0,
+    get state() { return this.entries[this.idx].state; }, get length() { return this.entries.length; },
+    pushState(state) { this.entries.splice(this.idx + 1); this.entries.push({ state }); this.idx++; this.pushes++; },
+    back() { if (this.idx === 0) return; setTimeout(() => { this.idx--; window.dispatchEvent(new D.Event("popstate")); }, 3); } };
+}
+const withHistory = async (h, fn) => { globalThis.history = h; try { await fn(); } finally { delete globalThis.history; } };
+
+test("Zurück-Taste: minimiert – auch nach einem Minimieren per Knopf, Escape oder „Unterricht hier beenden“ und beim schnellen Wiederöffnen; ein eigener Eintrag", async () => {
+  reset();
+  const H = fakeHistory();
+  await withHistory(H, async () => {
+    const { api, calls } = fakeApi(PLAN);
+    const steps = SL.gsStepsFor(PLAN, null, { fileOf }).steps;
+    const open = () => ST.stepperView({ api, steps, start: 0, thumbs: fakeThumbs(), onMinimize: (i) => calls.push(["min", i]), onEnd: (i) => calls.push(["end", i]) });
+    const back = async () => { H.back(); await D.sleep(15); };
+    open();
+    assert.deepEqual([H.length, H.state], [2, { unterricksStepper: api.id }]);
+    await back();
+    assert.ok(!$("#stepper"), "Zurück-Taste minimiert");
+    assert.deepEqual([calls.splice(0), H.idx], [[["min", 0]], 0]);
+    // per Knopf minimiert: der eigene Eintrag geht weg, dessen popstate zählt nicht als Zurück-Taste …
+    open();
+    D.userClick($("#st-min"));
+    await D.sleep(15);
+    assert.deepEqual([calls.splice(0), H.idx], [[["min", 0]], 0]);
+    // … und die nächste echte Zurück-Taste minimiert wieder (Befund: sie wurde geschluckt, der Ablauf blieb offen, die zweite verließ die Seite)
+    open();
+    await back();
+    assert.ok(!$("#stepper"), "nach dem Minimieren per Knopf: Zurück-Taste minimiert");
+    assert.deepEqual(calls.splice(0), [["min", 0]]);
+    // Escape, dann sofort wieder öffnen (das popstate des Zurücknehmens kommt erst danach): der neue Ablauf bleibt offen und hat seinen Eintrag
+    open();
+    D.press("Escape");
+    open();
+    await D.sleep(15);
+    assert.ok($("#stepper"), "das späte popstate schließt den neuen Ablauf nicht");
+    assert.deepEqual([H.state, H.idx], [{ unterricksStepper: api.id }, 1]);
+    await back();
+    assert.ok(!$("#stepper"));
+    assert.deepEqual(calls.splice(0), [["min", 0], ["min", 0]]);
+    // „Unterricht hier beenden“: danach minimiert die Zurück-Taste den nächsten Ablauf ebenso
+    open();
+    D.userClick($("#st-next"));
+    D.userClick($("#st-end"));
+    await until(() => !!$(".modal-back"), "Rückfrage");
+    D.userClick($$(".modal footer button")[1]);
+    await D.sleep(15);
+    assert.deepEqual([calls.splice(0), H.idx], [[["end", 1], ["stop", 3]], 0], "erster Stichpunkt von Phase 2: vor ihre Überschrift");
+    open();
+    await back();
+    assert.ok(!$("#stepper"));
+    assert.deepEqual(calls.splice(0), [["min", 0]]);
+    assert.equal(H.pushes, 7, "je Öffnen genau ein Eintrag (7-mal geöffnet)");
+  });
+  noErrors();
+});
+
+test("Zurück-Taste bei offener Rückfrage schließt nur die Rückfrage (der Ablauf behält seinen Eintrag); nach dem Neuladen kein zweiter Eintrag", async () => {
+  reset();
+  let H = fakeHistory();
+  await withHistory(H, async () => {
+    const { api, calls } = fakeApi(PLAN);
+    const steps = SL.gsStepsFor(PLAN, null, { fileOf }).steps;
+    ST.stepperView({ api, steps, start: 2, thumbs: fakeThumbs(), onMinimize: (i) => calls.push(["min", i]), onEnd: (i) => calls.push(["end", i]) });
+    D.userClick($("#st-end"));
+    await until(() => !!$(".modal-back"), "Rückfrage");
+    H.back(); await D.sleep(15);
+    assert.ok(!$(".modal-back") && $("#stepper"), "nur die Rückfrage ist zu");
+    assert.deepEqual([calls.length, H.state], [0, { unterricksStepper: api.id }]);
+    H.back(); await D.sleep(15);
+    assert.ok(!$("#stepper"));
+    assert.deepEqual(calls, [["min", 2]]);
+  });
+  // Neuladen bei offenem Ablauf: oben liegt schon unser Eintrag – kein weiterer (history.length wächst nicht)
+  H = fakeHistory({ unterricksStepper: "0123456789abcdef" });
+  await withHistory(H, async () => {
+    const { api, calls } = fakeApi(PLAN);
+    ST.stepperView({ api, steps: SL.gsStepsFor(PLAN, null, { fileOf }).steps, start: 0, thumbs: fakeThumbs(), onMinimize: (i) => calls.push(["min", i]) });
+    assert.deepEqual([H.pushes, H.length], [0, 1]);
+    // ein Eintrag einer anderen Sitzung zählt nicht
+    H.entries[0].state = { unterricksStepper: "ffffffffffffffff" };
+    D.press("Escape");
+    assert.deepEqual(calls, [["min", 0]]);
+  });
+  noErrors();
+});
+
+test("„Bildkarten werden noch gedruckt“: die Ansicht sieht nach einer Weile wieder nach; pdfthumb fragt nicht fertige Kartenbilder gedrosselt neu (Gegenprüfung)", async () => {
+  reset();
+  // pdfthumb: die Antwort „noch nicht gedruckt“ gilt nur kurz, fertige Kartenbilder 11 Stunden
+  let t = 0, ready = false, asked = 0;
+  const tl = PT.thumbLoader({ tapi: async () => { asked++; return ready ? CARDS_GET : { img: null, pages: 0, current: false, status: "processing", version: 4, pdfPages: 3 }; },
+    apiUrl: (u) => u, now: () => t });
+  assert.deepEqual(await tl.card({ id: FC, design: { htmlAt: 9, pdfAt: 4 }, status: "processing" }, 1), { pending: true, pages: 3 });
+  ready = true; t += 5000;
+  assert.equal((await tl.card({ id: FC, status: "processing", design: { htmlAt: 9, pdfAt: 4 } }, 1)).pending, true, "gedrosselt: innerhalb weniger Sekunden keine neue Abfrage");
+  assert.equal(asked, 1);
+  t += 11000;
+  const c = await tl.card(FC, 1);
+  assert.deepEqual([c.url, asked], ["/api/card/" + FC + "/1?e=1&s=x", 2]);
+  t += 3600e3;
+  await tl.card(FC, 2);
+  assert.equal(asked, 2, "fertige Kartenbilder: keine neue Abfrage");
+  tl.destroy();
+  // Ansicht: der Platzhalter verschwindet von selbst, sobald die Bildkarten gedruckt sind
+  const old = ST.STEP_TIMING.pendingMs;
+  ST.STEP_TIMING.pendingMs = 10;
+  try {
+    const g = { steps: CLAUDE, plan: S.planFingerprint(PLAN), at: 10 };
+    const { api } = fakeApi(PLAN, g);
+    let printed = false;
+    const th = fakeThumbs();
+    th.card = async (f, i) => (printed ? { url: "blob:karte" + i, w: 400, h: 300, pages: 3 } : { pending: true, pages: 3 });
+    const v = ST.stepperView({ api, steps: SL.gsStepsFor(PLAN, g, { fileOf }).steps, start: 1, thumbs: th });
+    await until(() => ($("#stepper .st-card .st-ph") || {}).textContent === "Bildkarten werden noch gedruckt", "Platzhalter");
+    printed = true;
+    await until(() => !!$("#stepper .st-card img"), "Kartenbild nach dem Drucken");
+    assert.equal($("#stepper .st-card img").getAttribute("src"), "blob:karte1");
+    v.close();
+  } finally { ST.STEP_TIMING.pendingMs = old; }
+  noErrors();
+});
+
+test("„tun“ von Claude mit datei: das Material steht als Knopf „„…“ öffnen“ darunter (Gegenprüfung)", async () => {
+  reset();
+  const steps = [{ k: "do", n: 3, p: 1, t: "Arbeitsblatt bereitlegen und Aufgabe 1 erklären.", file: FA }, { k: "do", n: 4, p: 1, t: "Lied." }];
+  const g = { steps, plan: S.planFingerprint(PLAN), at: 10 };
+  const { api } = fakeApi(PLAN, g);
+  const all = SL.gsStepsFor(PLAN, g, { fileOf }).steps, k = all.findIndex((x) => x.id === "c:0");
+  const v = ST.stepperView({ api, steps: all, start: k, thumbs: fakeThumbs() });
+  assert.deepEqual([$("#stepper .st-text").textContent, $$("#stepper a").map((a) => [a.getAttribute("href"), a.className, a.firstChild.textContent])],
+    ["Arbeitsblatt bereitlegen und Aufgabe 1 erklären.", [["#/lk/datei/" + FA, "btn st-open", "„Arbeitsblatt Josef“ öffnen"]]]);
+  D.press("ArrowRight");
+  assert.equal($$("#stepper a").length, 0, "ohne datei kein Knopf");
+  v.close();
   noErrors();
 });
 
@@ -328,10 +471,10 @@ test("Sitzungsseite: „Unterricht starten“ zuerst, Schritte von Claude, minim
   served = { ...served, portal: served.portal + "\n- Segen", portalVersion: ++version };
   D.fire(document, "visibilitychange");
   await until(() => $("#ic-go-info").textContent.includes("automatisch"), "neu berechnet");
-  assert.equal($("#ic-go-info").textContent, "Weiter bei Schritt 3 von 6 in „2) Erzählung“. 6 Schritte – automatisch aus dem Verlaufsplan (jede Zeile ein Schritt) – der Ablauf von Claude passt " +
+  assert.equal($("#ic-go-info").textContent, "Weiter bei Schritt 2 von 6 in „2) Erzählung“. 6 Schritte – automatisch aus dem Verlaufsplan (jede Zeile ein Schritt) – der Ablauf von Claude passt " +
     "nicht mehr zum geänderten Verlaufsplan.");
-  // der gezeigte Schritt von Claude („c:2“) fehlt jetzt: dieselbe Stelle, begrenzt – jetzt die automatische Zeile „Bildkarten … in die Mitte legen“
-  assert.deepEqual([$("#st-count").textContent, $("#st-body .st-text").textContent], ["Schritt 3 von 6", "Bildkarten Bildkarten Josef.pdf (PDF, öffnet in neuem Tab) in die Mitte legen"]);
+  // der gezeigte Schritt von Claude („c:2“, Bildkarte 2 beim Vorlesen) fehlt jetzt: derselbe Stichpunkt des Plans – das Vorlesen am Stück (Gegenprüfung: nicht nur nach der Nummer)
+  assert.deepEqual([$("#st-count").textContent, $("#st-body .st-lead").textContent], ["Schritt 2 von 6", "Lehrkraft liest vor:"]);
   assert.ok($("#stepper"), "der Ablauf bleibt offen");
   D.userClick($("#st-min"));
   D.userClick($("#inclass-back"));
