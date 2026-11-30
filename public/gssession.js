@@ -530,6 +530,8 @@ export async function gsSessionPage(id, d) {
     planText: () => ta.value, paintPlan: (b) => paintPlanPreview(b, ta.value, { fileOf, onPending }), planState,
     // Kurzplan für die Lehrkraft (Nachtrag 42) und die Läufe des Plans mit gelben PDF-Verweisen (automatisch gekürzt: Aufforderungen samt Verweisen)
     teacherPlan: () => L().teacherPlan || null, planRuns: (runs) => planRunsNodes(runs, { fileOf, onPending }),
+    // „Unterricht starten“ (Nachtrag 61): Ablauf Schritt für Schritt von Claude (lesson.gsSteps | null), PDFs der Verweise, Zwischenstopp vor einer Zeile
+    gsSteps: () => L().gsSteps || null, fileOf, insertStop: (line) => stopAt(line),
     stopMenu, stopDialog, dropStop, stopNext: () => stopNext, openActs: box.openActs, refCards: () => box.refEntries(), packs: () => box.packs(), packActs: box.packActs, badge: fileBadge, homework: hwField, homeworkWrap: true };
   /* ======================= Alle Unterlagen dieser Sitzung (Nachtrag 41): ganz unten – ZIP-Ordner zum Lesen, Ausdrucken und Mitnehmen ======================= */
   const docsCard = lessonDocsCard({ gs: true, st, box, course, before: async () => { await flushPlan(); hwF.flush(); return { portal: ta.value, homework: hwTA.value || "" }; },
@@ -574,6 +576,8 @@ export async function gsSessionPage(id, d) {
     bring.update(r.lesson);  // Gegenstände zum Mitbringen (Nachtrag 28) – nie in ein offenes Formular
     // Kurzplan für die Lehrkraft (Nachtrag 42, z. B. von Claude mit update_lesson): die kompakte Ansicht zeichnet ihren Verlaufsplan neu
     if (JSON.stringify(r.lesson.teacherPlan || null) !== JSON.stringify(L().teacherPlan || null)) { L().teacherPlan = r.lesson.teacherPlan || null; icEmit("plan"); }
+    // Ablauf Schritt für Schritt (Nachtrag 61, von Claude mit save_unterrichtsablauf): „Unterricht starten“ zählt die Schritte neu, ein offener Ablauf folgt
+    if (JSON.stringify(r.lesson.gsSteps || null) !== JSON.stringify(L().gsSteps || null)) { L().gsSteps = r.lesson.gsSteps || null; icEmit("plan"); }
     if (r.lesson.portalVersion !== plan.version && !plan.dirty && !busyField(ta)) {
       plan.version = r.lesson.portalVersion; ta.value = r.lesson.portal || "";
       Object.assign(L(), { portal: r.lesson.portal, portalVersion: r.lesson.portalVersion, portalUpdatedAt: r.lesson.portalUpdatedAt, portalSource: r.lesson.portalSource });

@@ -7,12 +7,16 @@
 // bei den Schüler:innen – WebSocket mit Wiederverbindung, ersatzweise höchstens alle 3 s abfragen; nur solange die Ansicht offen und der Tab sichtbar ist).
 // Nachtrag 42 (Teil 2): Der Verlaufsplan steht hier kompakt – je Phase die Überschrift und darunter, was die Lehrkraft tut (Kurzplan von Claude bzw.
 // automatisch gekürzt, compactPlan in inclasslib.js); der vollständige Verlaufsplan ist darunter aufklappbar.
-import { h, clear, nn, toast, errToast, busy, modal, copyText, fmtBytes, fileIcon, downloadUrl, icon, wsUrl, stateLine, openLayerCount } from "./ui.js";
+// Nachtrag 61 (Grundschule): ganz oben der grüne Knopf „Unterricht starten“ – die Stunde Schritt für Schritt am Smartphone (public/stepper.js, erst beim Klick
+// geladen); darunter, wie viele Schritte es sind, woher sie kommen (Ablauf von Claude bzw. automatisch aus dem Verlaufsplan) und wo es weitergeht.
+import { h, clear, nn, toast, errToast, busy, modal, copyText, fmtBytes, fileIcon, downloadUrl, icon, wsUrl, apiUrl, stateLine, openLayerCount } from "./ui.js";
 import { T, tapi } from "./teacher.js";
 import { formatCode, hasStop, parsePortalMarkup, webUrlLabel, packMetaText, PACK_TITLE } from "./shared.js";
 import { paintPortalPreview, runsNodes, stopField } from "./portalview.js";
 import { ARROW_NAME, LIVE_POLL_MS, STAMP_POLL_MS, PRINT_TAG, materialColumns, materialKey, liveArrow, arrowText, liveSlideText, compactPlan, compactLabel, FULL_PLAN_LABEL, COMPACT_CONT,
   COMPACT_PARTIAL, COMPACT_REFS } from "./inclasslib.js";
+import { gsStepsFor, stepsInfo, readStepPos, restoreStepIndex, STEPS_START_LABEL, STEPS_RESTART_LABEL, STEPS_NO_PLAN } from "./stepperlib.js";
+import { lazy } from "./update.js";
 
 const SCROLL_QUIET_MS = 12000;   // so lange nach dem letzten Tippen, Klicken oder Scrollen der Lehrkraft rollt die Seite nie von selbst zur Phase
 
@@ -136,11 +140,52 @@ function stopLineDialog(text, preselect, onPick) {
    (Gymnasium), dropStop(), stopNext() (Hinweis nach dem Setzen), openActs(f, druck), badge?(f) (Grundschule: „Eltern sehen sie“), homework (Element),
    homeworkWrap (Grundschule: nur das Feld – die Karte baut diese Ansicht), Gymnasium: pres(), annotated(p), startLive(fokusDanach).
    Nachtrag 42: teacherPlan() (Kurzplan der Sitzung, lessonOut.teacherPlan | null), planRuns(runs) (Läufe des Plans → Knoten; Grundschule mit gelben
-   PDF-Verweisen). → {el, destroy()} */
+   PDF-Verweisen). Nachtrag 61 (Grundschule): gsSteps() (Ablauf Schritt für Schritt, lesson.gsSteps | null), fileOf(id) (PDF zu einem Verweis), insertStop(Zeile).
+   → {el, destroy()} */
 export function inClassView(api) {
   const gym = api.kind === "gym";
   const offs = [], gives = [];
   const el = h("div", { class: "inclass-view" + (gym ? "" : " ic-gs") });
+
+  /* ======================= 0. „Unterricht starten“ (nur Grundschule, Nachtrag 61) ======================= */
+  // ein div, keine section: die Karten der Ansicht bleiben Präsentation/Verlaufsplan, Material, Hausaufgabe
+  let stepper = null, thumbs = null, opening = false, dead = false;
+  const goBtn = gym ? null : h("button", { class: "btn go big", type: "button", id: "ic-steps-start", "aria-describedby": "ic-go-info" }, icon("play"), STEPS_START_LABEL);
+  const goInfo = gym ? null : h("p", { class: "small ic-go-info", id: "ic-go-info" });
+  const restartBtn = gym ? null : h("button", { class: "btn ghost hidden", type: "button", id: "ic-go-restart" }, STEPS_RESTART_LABEL);
+  const goBox = gym ? null : h("div", { class: "ic-go", id: "ic-go" }, goBtn, h("div", { class: "ic-go-more" }, goInfo, restartBtn));
+  const stepsNow = () => gsStepsFor(api.planText(), api.gsSteps ? api.gsSteps() : null, { fileOf: api.fileOf || (() => null) });
+  let goState = null;   // {r, at}: Schritte und gemerkte Stelle beim letzten Zeichnen
+  function paintGo() {
+    if (gym) return;
+    const r = stepsNow(), pos = readStepPos(api.id), at = pos ? restoreStepIndex(pos, r.steps) : 0;
+    goState = { r, at };
+    const empty = r.mode === "empty";
+    goInfo.textContent = stepsInfo(r, pos && at > 0 ? { i: at } : null);
+    goBtn.setAttribute("aria-disabled", empty ? "true" : "false");
+    restartBtn.classList.toggle("hidden", empty || at <= 0);
+    if (stepper) stepper.update(r.steps);
+  }
+  // nach dem Minimieren bzw. „Unterricht hier beenden“: zurück zur kompakten Ansicht, oben, Fokus auf dem grünen Knopf
+  const stepperClosed = () => { stepper = null; paintGo(); window.scrollTo(0, 0); goBtn.focus({ preventScroll: true }); };
+  async function openStepper(fromStart) {
+    if (gym || stepper || opening || dead) return;
+    paintGo();
+    if (goState.r.mode === "empty") { toast(STEPS_NO_PLAN); return; }
+    opening = true;
+    try {
+      const [S, P] = await Promise.all([lazy(import("./stepper.js")), lazy(import("./pdfthumb.js"))]);
+      if (dead || stepper) return;
+      const r = stepsNow(), pos = readStepPos(api.id);
+      if (!thumbs) thumbs = P.thumbLoader({ tapi, apiUrl });
+      stepper = S.stepperView({ api, steps: r.steps, start: fromStart || !pos ? 0 : restoreStepIndex(pos, r.steps), thumbs, onMinimize: stepperClosed, onEnd: stepperClosed });
+    } catch (e) { errToast(e); }
+    finally { opening = false; }
+  }
+  if (!gym) {
+    goBtn.addEventListener("click", () => { if (goBtn.getAttribute("aria-disabled") === "true") { toast(STEPS_NO_PLAN); return; } openStepper(false); });
+    restartBtn.addEventListener("click", () => openStepper(true));
+  }
 
   /* ======================= 1. Präsentation (nur Gymnasium) ======================= */
   let live = null, startBtn = null;
@@ -362,9 +407,11 @@ export function inClassView(api) {
   const hwSlot = h("div", { class: "ic-hwslot" });
   if (!api.homeworkWrap) gives.push(borrow(hwCard, hwSlot)); else hwSlot.append(hwCard);
 
-  el.append(...nn(presCard, planCard, matCard, hwSlot));
-  paintPres(); paintPlan(); mirrorState(); paintMaterial();
-  offs.push(api.on("plan", () => { paintPlan(); paintMaterial(); }), api.on("files", () => { paintPres(); paintMaterial(); paintArrow(false); }));
+  el.append(...nn(goBox, presCard, planCard, matCard, hwSlot));
+  paintGo(); paintPres(); paintPlan(); mirrorState(); paintMaterial();
+  offs.push(api.on("plan", () => { paintGo(); paintPlan(); paintMaterial(); }), api.on("files", () => { paintPres(); paintMaterial(); paintArrow(false); }));
+  // war der Ablauf offen (gemerkt, höchstens 3 Stunden – z. B. Seite neu geladen): wieder öffnen, sobald die Ansicht steht
+  if (!gym) { const pos = readStepPos(api.id); if (pos && pos.open && goState && goState.r.mode !== "empty") setTimeout(() => { if (!dead) openStepper(false); }, 0); }
 
   /* ---- Live-Verbindung und Stand der Sitzung: nur solange diese Ansicht offen und der Tab sichtbar ist ---- */
   let feed = null, onVis = null, onFocus = null;
@@ -388,6 +435,9 @@ export function inClassView(api) {
   return {
     el,
     destroy() {
+      dead = true;
+      if (stepper) { stepper.close(); stepper = null; }
+      if (thumbs) { thumbs.destroy(); thumbs = null; }
       if (feed) feed.stop();
       if (watch) watch.stop();
       if (onFocus) window.removeEventListener("focus", onFocus);

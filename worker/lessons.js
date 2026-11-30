@@ -12,6 +12,7 @@ import {
   isValidClass, isValidSubject, isValidCode, normalizeCode, greetingText, planningSystemPrompt, portalMessages, feibeitsblattMessages,
   chatTranscript, extractJsonObject, validatePortalData, renderPortalEntry, normalizeFbDraft, isIsoDate, hasStop, gradeKey, isClockTime, printFileName, printCourse, GS_SUBJECT,
   planRefs, replacePlanRefs, parentOpensAt, stopParts, planFingerprint, PLAN_FINGERPRINT_STALE, TEACHER_SUMMARY_MAX, savedSinceDecision, lessonTimes, isAnalogClass, hasTermCards,
+  portalPhases,
 } from "../public/shared.js";
 import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf } from "../public/planning.js";
 import { loadFreeDays, assertNotFree } from "./freedays.js";
@@ -22,6 +23,8 @@ import { pollSlidesData } from "../public/polls.js";
 import { collectSlidesData } from "../public/collects.js";
 import { cleanShareText, shareTextOf, shareTextStore } from "../public/sharelib.js";
 import { teacherPlanOf, teacherPlanStore, cleanTeacherPlanPhases, teacherPlanFromBody, TEACHER_PLAN_LIMITS } from "../public/teacherplan.js";
+import { gsStepsFromBody, gsStepsStore, gsStepsOf, gsStepsAnchorErrors, GS_STEPS_TITLE } from "../public/gssteps.js";
+import { checkGsStepFiles } from "./gssteps.js";
 import { revealsOf, revealLast, REVEAL_REF_SQL, REVEAL_REF_RE, REVEAL_LIMITS, REVEAL_ABSENT, materialGate, revealEndRefs } from "../public/reveal.js";
 import { validateTerms, cleanTerms, termsStore, termsRead, TERMS_REV_SQL, TERMS_ONLY_GYM } from "../public/terms.js";
 import { schoolMismatchText } from "../public/unitfile.js";
@@ -223,6 +226,13 @@ function lessonFields(body, partial) {
     if (raw.length > TEACHER_PLAN_LIMITS.phases) throw bad("Der Kurzplan für die Lehrkraft hat zu viele Phasen (höchstens " + TEACHER_PLAN_LIMITS.phases + ").");
     try { f.teacher_plan = teacherPlanFromBody(raw); } catch (e) { throw bad("Der Kurzplan für die Lehrkraft ist ungültig: " + e.message); }
   }
+  // „Ablauf Schritt für Schritt“ (Nachtrag 61, Grundschule): [{k, n, p, t, card?, file?}] (der Connector prüft save_unterrichtsablauf vorher genauso); [] bzw. null =
+  // löschen. Streng wie im Connector – Ungültiges → 400, nie still gekürzt. Ob es eine Sitzung der Grundschule ist, die Anker im Verlaufsplan, die Dateien und die
+  // Speicherform (Fingerabdruck des Verlaufsplans, Zeitpunkt) prüft bzw. setzt updateLesson
+  if (partial && body.gsSteps !== undefined) {
+    if (body.gsSteps !== null && !Array.isArray(body.gsSteps)) throw bad("Der „" + GS_STEPS_TITLE + "“ ist eine Liste [{k, n, p, t, card, file}] ([] bzw. null löscht ihn).");
+    try { f.gs_steps = gsStepsFromBody(body.gsSteps || []); } catch (e) { throw bad("Der „" + GS_STEPS_TITLE + "“ ist ungültig: " + e.message); }
+  }
   // Gegenstände zum Mitbringen (Nachtrag 28): die ganze Liste [{item, note}] – geprüft wie im Browser (bring.js), Fehler als Meldung statt still zu kürzen
   if (partial && body.bring !== undefined) {
     try { f.bring = bringStore(validateBring(body.bring)); } catch (e) { throw bad(e.message); }
@@ -382,7 +392,9 @@ export async function routeLessonGet(c, id) {
   // Selbstlern-Phase (Nachtrag 29, nur Gymnasium): nächste Sitzung mit der Lehrkraft – für den Prompt und die Fälligkeit der Hausaufgabe
   const teacherNext = l.subject !== GS_SUBJECT ? { teacherNextDate: await nextTeacherLessonDate(c.db, l) } : {};
   // … deren aktueller Termin auch im Standardtext der Hausaufgabe (wie bei den Schüler:innen; ein eigener Text bleibt)
-  const lo = lessonOut(l, { studentCount: (students.results[0] || {}).n || 0, nextDate, freeDay: fday ? { from: fday.from, to: fday.to, label: fday.label, scope: fday.scope } : null });
+  // „Ablauf Schritt für Schritt“ (Nachtrag 61, Grundschule): nur hier – nicht in lessonOut (Antworten von PATCH und update_lesson blieben sonst aufgebläht)
+  const lo = lessonOut(l, { studentCount: (students.results[0] || {}).n || 0, nextDate, freeDay: fday ? { from: fday.from, to: fday.to, label: fday.label, scope: fday.scope } : null,
+    ...(l.subject === GS_SUBJECT ? { gsSteps: gsStepsOf(l.gs_steps) } : {}) });
   if (sub && sub.status === "selbstlern" && lo.homework) lo.homework = selbstlernHomeworkNow(lo.homework, teacherNext.teacherNextDate);
   const fr = files.results || [];
   return json({ ok: true, lesson: lo, stamp: lessonStamp(l, fr.length, Math.max(0, ...fr.map((f) => f.updated_at || 0)), (sheets.results || []).length, sub),
@@ -546,6 +558,8 @@ export async function updateLesson(db, id, body, now) {
   if (f.title !== undefined && !f.title) throw bad("Der Titel darf nicht leer sein.");
   const old = await getLesson(db, id);
   if ((f.parent_summary !== undefined || f.parent_note !== undefined) && old.subject !== GS_SUBJECT) throw bad("Nur bei Sitzungen der Grundschule.");
+  // „Ablauf Schritt für Schritt“ (Nachtrag 61): nur in der Grundschule (ein Ausfall-Eintrag lehnt ihn unten ab wie jedes andere Feld)
+  if (f.gs_steps !== undefined && old.subject !== GS_SUBJECT) throw bad("Den „" + GS_STEPS_TITLE + "“ gibt es nur bei Sitzungen der Grundschule.");
   // Fachbegriffe dieser Sitzung (Nachtrag 44/47): nur am Gymnasium (Jahrgang 5 bis Q4) – in der Grundschule nie gespeichert
   if (f.terms !== undefined && !hasTermCards(old.klass)) throw bad(TERMS_ONLY_GYM);
   // Ausfall-Eintrag (Krankmeldung, Grundschule): nur der Hinweis für die Eltern lässt sich ändern
@@ -555,6 +569,24 @@ export async function updateLesson(db, id, body, now) {
   if (f.share_text !== undefined) f.share_text = shareTextStore(f.share_text, now);   // mit Zeitpunkt (Stand in der Karte der Einheit)
   // Kurzplan für die Lehrkraft (Nachtrag 42): mit Zeitpunkt und Fingerabdruck der Planung – passt er nicht mehr, kürzt „Ich bin jetzt im Unterricht“ selbst
   if (f.teacher_plan !== undefined) f.teacher_plan = teacherPlanStore(f.teacher_plan, planFingerprint(old.portal), now);
+  // „Ablauf Schritt für Schritt“ (Nachtrag 61): die Schritte verweisen auf Phasen und Stichpunkte des gespeicherten Verlaufsplans – passen die Anker nicht oder
+  // verweist ein Schritt auf eine Datei, die es im Kurs nicht gibt, wird nichts gespeichert (400 mit allen Meldungen); sonst mit Fingerabdruck des Verlaufsplans und
+  // Zeitpunkt. Hinweise (vorlesen ohne Bildkarte, …) gibt updateLesson als gsStepsWarnings zurück (Antwort von save_unterrichtsablauf)
+  let gsStepsWarnings = null;
+  if (f.gs_steps !== undefined) {
+    const steps = f.gs_steps;
+    gsStepsWarnings = [];
+    if (steps.length) {
+      if (!portalPhases(old.portal).length) throw bad("Der Verlaufsplan hat noch keine nummerierten Phasen („**1) …**“) – nichts gespeichert. Speichere zuerst den Verlaufsplan.");
+      const errs = gsStepsAnchorErrors(steps, old.portal);
+      if (errs.length) throw bad("Der „" + GS_STEPS_TITLE + "“ passt nicht zum gespeicherten Verlaufsplan – nichts gespeichert. " + errs.join(" ") +
+        " (phase = Nummer der Phase, stichpunkt = der wievielte Stichpunkt dieser Phase ab 1 – Leerzeilen und „⏸ Zwischenstopp“ zählen nicht.)");
+      const chk = await checkGsStepFiles(db, old, steps);
+      if (chk.errors.length) throw bad("Der „" + GS_STEPS_TITLE + "“ verweist auf Dateien, die es so nicht gibt – nichts gespeichert. " + chk.errors.join(" "));
+      gsStepsWarnings = chk.warnings;
+    }
+    f.gs_steps = gsStepsStore(steps, planFingerprint(old.portal), now);
+  }
   // Zusammenfassung für die Lehrkraft (Nachtrag 21): mit Zeitpunkt und Fingerabdruck der Planung (Hinweis, wenn die Planung danach geändert wird).
   // teacherSummaryBase (Sitzungsseite): Stand, auf dem die Bearbeitung beruht – hat inzwischen jemand anderes (z. B. Claude) gespeichert, meldet der
   // Server 409 statt still zu überschreiben (wie beim Schulportal-Eintrag); ohne Base (Connector, „Meine Fassung speichern“) wird gespeichert
@@ -621,7 +653,7 @@ export async function updateLesson(db, id, body, now) {
       await db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1").bind(u.id, JSON.stringify(rows), now).run();
     } catch {}
   }
-  return { lesson: await getLesson(db, id) };
+  return { lesson: await getLesson(db, id), ...(gsStepsWarnings ? { gsStepsWarnings } : {}) };
 }
 export async function routeLessonPatch(c, id) {
   await requireTeacher(c);
@@ -709,6 +741,9 @@ export async function routeLessonImport(c, id) {
   // Planung); sein Fingerabdruck gehört zum Eintrag aus der Datei – passte er schon beim Herunterladen nicht mehr (teacherPlanOutdated), bleibt er unpassend
   if (les.teacherPlan !== undefined) f.teacher_plan = teacherPlanStore(cleanTeacherPlanPhases(les.teacherPlan), les.teacherPlanOutdated === true ? PLAN_FINGERPRINT_STALE
     : planFingerprint(typeof les.portal === "string" ? cleanText(les.portal, LIMITS.portal) : l.portal), c.now);
+  // „Ablauf Schritt für Schritt“ (Nachtrag 61): reist nicht mit der Datei und beschriebe die alte Planung (seine Verweise zeigen auf Dateien der alten Sitzung) –
+  // gelöscht; bis Claude ihn neu schreibt, zeigt Unterricks jede Zeile des Verlaufsplans als eigenen Schritt
+  if (gs) f.gs_steps = null;
   // Grundschule: Inhalt der Unterrichtsstunde und Hinweis der Lehrkraft für die Eltern (wie PATCH; Datumsangaben hat der Browser angepasst)
   if (gs && typeof les.parentSummary === "string") f.parent_summary = cleanText(les.parentSummary, LIMITS.parentSummary).trim();
   if (gs && typeof les.parentNote === "string") f.parent_note = cleanText(les.parentNote, LIMITS.parentNote).trim();

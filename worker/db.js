@@ -150,6 +150,12 @@ export const COLUMNS = [
   // (public/teacherplan.js) – je Phase des Verlaufsplans 1–3 Anweisungen, plan = Fingerabdruck der Planung beim Speichern (passt er nicht mehr, kürzt
   // „Ich bin jetzt im Unterricht“ selbst). NULL = keiner
   ["lessons", "teacher_plan", "TEXT"],
+  // „Ablauf Schritt für Schritt“ (Nachtrag 61, nur Grundschule und nur Lehrkraft; schreibt Claude mit save_unterrichtsablauf): {v:1, plan, at, steps:[{k, n, p, t,
+  // card?, file?}]} als JSON (public/gssteps.js) – die Stunde als Folge kurzer Schritte für „Unterricht starten“ in „Ich bin jetzt im Unterricht“; je Schritt
+  // Art (do | read | handout), Anker im Verlaufsplan (Phase n, ihre p-te Inhaltszeile, 0 = Überschrift), Text, Bildkarte {f, i} und Datei; plan = Fingerabdruck des
+  // Verlaufsplans beim Speichern (passt er nicht mehr, zeigt Unterricks jede Zeile des Verlaufsplans als eigenen Schritt). NULL = keiner. Nicht in Sitzungsdatei,
+  // Sicherung und Einheitsdatei
+  ["lessons", "gs_steps", "TEXT"],
   // Material erscheint live mit seiner Materialfolie (Nachtrag 44, Teil 1): {v:1, seen:[{k, at}], refs:[{r, at}]} als JSON (public/reveal.js) – seen = Überschriften
   // der Codefolien, die live gezeigt wurden (schreibt das Durable Object, worker/live.js), refs = von der Lehrkraft freigegebenes Material („f:<Datei>“,
   // „s:<Code>“). Nur wachsend, nie zurückgesetzt; gelöscht mit der Sitzung. Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei. NULL = nichts

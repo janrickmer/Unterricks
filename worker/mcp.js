@@ -32,6 +32,8 @@ import { pollSlidesData, pollSlidesOf, pollResultsData, pollPercents, pollMarkLi
 import { collectSlidesData, collectSlidesOf, withoutPollSlides, collectResultsData, collectMarkLine, unitText, COLLECT_MARK, COLLECT_NAME } from "../public/collects.js";
 import { SHARE_LIMITS, SHARE_RULES, SHARE_TEXT_TITLE, cleanShareText, shareTextOf, shareTextStore, shareTextComplete, shareSessions, competenceSource } from "../public/sharelib.js";
 import { TEACHER_PLAN_TITLE, TEACHER_PLAN_LIMITS, teacherPlanRules, teacherPlanFromArgs, teacherPlanOf, teacherPlanFits, phaseList } from "../public/teacherplan.js";
+import { GS_STEPS_TITLE, GS_STEPS_TOOL, GS_STEPS_LIMITS, GS_STEP_ART, gsStepsRules, gsStepsFromArgs, gsStepsOf, gsStepFileIds } from "../public/gssteps.js";
+import { gsStepsSection, gsStepsReminder, gsStepsSavedText, gsStepsResult } from "./gssteps.js";
 import { TERMS_LIMITS, TERMS_TITLE, TERMS_ONLY_GYM, validateTerms, termsRead, termsSection } from "../public/terms.js";
 
 const MODERN = "2026-07-28";
@@ -162,8 +164,23 @@ const TOOLS = [
       "Lege das Material vorher an (add_material_pdf, Bildkarten mit add_picture_cards) und nimm seine file_id aus der Antwort oder aus get_lesson. " +
       "Eine Zeile „" + STOP_LINE + "“ setzt nur die Lehrkraft (bis dorthin wurde die Stunde geschafft): Eltern sehen nur das Material bis zum Zwischenstopp. Eine vorhandene Zeile „" + STOP_LINE + "“ lässt du unverändert an ihrer Stelle; setze selbst keine. " +
       "Übergib base_version aus get_lesson, damit keine neuere Änderung der Lehrkraft überschrieben wird. " +
-      "Zu jeder Sitzung gehört die „" + CONC_TITLE + "“ (nur auf der Druckliste der Lehrkraft, siehe get_lesson): nenne sie in der ersten Plenumsphase als eigenen Stichpunkt. " + SUMMARY_AFTER_SAVE + " Beispiel:\n" + VERLAUFSPLAN_EXAMPLE,
+      "Zu jeder Sitzung gehört die „" + CONC_TITLE + "“ (nur auf der Druckliste der Lehrkraft, siehe get_lesson): nenne sie in der ersten Plenumsphase als eigenen Stichpunkt. " + SUMMARY_AFTER_SAVE + " Zuletzt den „" + GS_STEPS_TITLE + "“ (" + GS_STEPS_TOOL + ")." + " Beispiel:\n" + VERLAUFSPLAN_EXAMPLE,
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG, text: { type: "string", maxLength: 30000 }, base_version: { type: "integer", minimum: 0 } }, required: ["lesson_id", "text"], additionalProperties: false } },
+  // Nachtrag 61: „Ablauf Schritt für Schritt“ (Grundschule) – „Unterricht starten“ in „Ich bin jetzt im Unterricht“ (public/gssteps.js, worker/gssteps.js)
+  { name: GS_STEPS_TOOL, title: "Ablauf Schritt für Schritt speichern (Grundschule)", annotations: { ...wr, destructiveHint: true },
+    description: "Nur für Sitzungen der Grundschule: speichert den „" + GS_STEPS_TITLE + "“ – die Stunde als Folge kurzer Schritte für die Lehrkraft. Im Unterricht öffnet sie in „Ich bin jetzt im Unterricht“ am Smartphone " +
+      "„Unterricht starten“ und geht mit „weiter“ und „zurück“ von Schritt zu Schritt; „Unterricht hier beenden“ setzt den Zwischenstopp im Verlaufsplan vor die Stelle des gezeigten Schritts. " +
+      "Speichere ihn als Letztes, nachdem der Verlaufsplan gespeichert ist – die Schritte verweisen auf seine Phasen und Stichpunkte. " + gsStepsRules() + " Ersetzt den bisherigen Ablauf; [] löscht ihn. " +
+      "Ändern sich danach der Verlaufsplan oder der Vorlesetext bzw. die Bildkarten, zeigt Unterricks jede Zeile des Verlaufsplans als eigenen Schritt, bis du den Ablauf neu schreibst. Nie für Eltern oder Kinder sichtbar.",
+    inputSchema: { type: "object", properties: { lesson_id: ID_ARG, schritte: { type: "array", maxItems: GS_STEPS_LIMITS.steps, description: "die ganze Stunde der Reihe nach ([] löscht den Ablauf)",
+      items: { type: "object", properties: { art: { type: "string", enum: Object.keys(GS_STEP_ART) },
+        phase: { type: "integer", minimum: 1, maximum: 99, description: "Nummer der Phase im Verlaufsplan („**3) …**“ → 3)" },
+        stichpunkt: { type: "integer", minimum: 1, maximum: GS_STEPS_LIMITS.point, description: "der wievielte Stichpunkt dieser Phase (ab 1; Leerzeilen und „⏸ Zwischenstopp“ zählen nicht) – weglassen = die Überschrift der Phase" },
+        text: { type: "string", maxLength: GS_STEPS_LIMITS.read, description: "tun und austeilen: höchstens " + GS_STEPS_LIMITS.chars + " Zeichen in einer Zeile; vorlesen: ein Abschnitt des Vorlesetexts im Wortlaut, höchstens " + GS_STEPS_LIMITS.read + " Zeichen" },
+        bildkarte: { type: "object", properties: { file_id: { type: "string", pattern: "^[a-f0-9]{16}$" }, nr: { type: "integer", minimum: 1, maximum: GS_STEPS_LIMITS.cardNr } }, required: ["file_id", "nr"], additionalProperties: false,
+          description: "die Bildkarte, die die Lehrkraft dabei hinlegt (Bildkartensatz und Nummer der Karte)" },
+        datei: { type: "string", pattern: "^[a-f0-9]{16}$", description: "vorlesen: der Vorlesetext; austeilen: das Material (Pflicht)" } },
+        required: ["art", "phase", "text"], additionalProperties: false } } }, required: ["lesson_id", "schritte"], additionalProperties: false } },
   { name: "add_material_pdf", title: "Material gestalten (PDF)", annotations: wr,
     description: "Legt ein von dir gestaltetes Material als PDF-Datei in der Sitzung ab: Arbeitsblätter, Texte und Quellen, Schaubilder, Tafelbilder, Kärtchen, Erwartungshorizonte – alles, was Schüler:innen oder die Lehrkraft als Datei bekommen. " +
       "Du gestaltest es als HTML-Seite; Unterricks druckt sie unverändert mit Chromium als A4-PDF und legt die PDF ab. bereich: \"schueler\" (für die Schüler:innen, sichtbar sobald die PDF gedruckt ist; sie laden sie z. B. in GoodNotes), " +
@@ -586,13 +603,15 @@ async function gsLessonDump(c, l) {
   const ctx = await lessonCtx(db, l);
   const prev = await previousLesson(db, l);
   const refs = planRefs(l.portal).all.slice(0, 200);
+  // Nachtrag 61: Dateien des „Ablaufs Schritt für Schritt“ (Namen und Gestaltung im Abschnitt) – in derselben Abfrage wie die Verweise
+  const stepIds = l.cancelled ? [] : gsStepFileIds((gsStepsOf(l.gs_steps) || {}).steps).slice(0, 160);
   // Zwischenstopp der vorigen Sitzung (Anforderung 13): ihr Material nach dem Zwischenstopp steht in der Liste der vorigen Sitzung – oder, aus noch früheren
   // Sitzungen übernommen, über ihre Verweise in derselben Abfrage
   const ps = l.cancelled ? null : await prevStopInfo(db, l, prev, ctx.unit);
   const openRefs = ps ? planRefs(ps.open).all.slice(0, 100) : [];
   // was Eltern sehen: genau die Prüfung der Elternansicht (parentFiles) – ein Ausfall-Eintrag zeigt nie Material
   const [msgs, otherRes, pf] = await Promise.all([chatMessages(db, l.id, 40),
-    prev || refs.length ? db.prepare(GS_OTHER_FILES).bind(l.klass, l.id, prev ? prev.id : "", JSON.stringify([...refs, ...openRefs])).all() : null,
+    prev || refs.length || stepIds.length ? db.prepare(GS_OTHER_FILES).bind(l.klass, l.id, prev ? prev.id : "", JSON.stringify([...refs, ...openRefs, ...stepIds])).all() : null,
     l.cancelled ? null : parentFiles(c, l)]);
   const own = ctx.files.filter((f) => f.kind === "file" && f.mime === "application/pdf");
   const others = (otherRes && otherRes.results) || [];
@@ -613,6 +632,7 @@ async function gsLessonDump(c, l) {
     ...(ps ? stopLessonLines({ ...ps, openFiles: openFilesOf(ps, [...ctx.files, ...others]) }, { gs: true, unitId: ctx.unit ? ctx.unit.id : null, unit: ctx.unit, now: c.now }) : []),
     ...(l.cancelled ? [] : summarySection(l, ctx.course)),
     ...(l.cancelled ? [] : teacherPlanSection(l)),
+    ...(l.cancelled ? [] : gsStepsSection(l, [...ctx.files, ...others])),   // Nachtrag 61: „Ablauf Schritt für Schritt“
     ...(l.cancelled ? [] : shareSection(l)),
     ...(l.cancelled ? [] : bringSection(bringRead(l.bring).items)),
     "", "## Inhalt der Unterrichtsstunde (für die Eltern)", l.parent_summary || (l.cancelled ? "(Ausfall-Eintrag – keiner)" : "(noch leer – formuliere ihn mit update_lesson und inhalt_eltern)"),
@@ -1239,8 +1259,19 @@ async function callTool(c, name, a) {
       if (reused.length) t.push(reused.every((x) => x.how === reused[0].how)
         ? "Wiederverwendete Bildkarten " + reused.map((x) => "„" + x.name + "“").join(", ") + " stehen auch auf der Druckliste dieser Sitzung (" + reused[0].how + ")."
         : "Wiederverwendete Bildkarten stehen auch auf der Druckliste dieser Sitzung: " + reused.map((x) => "„" + x.name + "“ (" + x.how + ")").join(", ") + ".");
-      return toolText(t.join(" ") + concText + (story ? cardsMissingText(story) : "") + (await teacherPlanReminder(c.db, l, p.text)) + (await summaryReminder(c.db, l, p.text)),
+      return toolText(t.join(" ") + concText + (story ? cardsMissingText(story) : "") + (await teacherPlanReminder(c.db, l, p.text)) + gsStepsReminder(l, p.text) + (await summaryReminder(c.db, l, p.text)),
         { version: p.version, unknown_refs: unknown, invalid_refs: invalid, later_refs: later, konzentrationsaufgabe: conc.length > 0, ...(story ? { bildkarten_fehlen: true } : {}) });
+    }
+    // Nachtrag 61: „Ablauf Schritt für Schritt“ (Grundschule) – streng geprüft (gsStepsFromArgs), dann Anker im gespeicherten Verlaufsplan und Dateien (updateLesson);
+    // jeder Fehler speichert nichts
+    case GS_STEPS_TOOL: {
+      const l0 = await getLesson(c.db, a.lesson_id);
+      if (l0.subject !== GS_SUBJECT) return toolError("Nur für Sitzungen der Grundschule.");
+      if (l0.cancelled) return toolError(NO_PLANNING);
+      let steps;
+      try { steps = gsStepsFromArgs(a.schritte); } catch (e) { return toolError("schritte: " + e.message); }
+      const r = await updateLesson(c.db, l0.id, { gsSteps: steps }, c.now);
+      return toolText(gsStepsSavedText(r.lesson, r.gsStepsWarnings || []), gsStepsResult(r.lesson));
     }
     case "add_text_material": {
       const lx = await getLesson(c.db, a.lesson_id);

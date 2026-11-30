@@ -14,6 +14,7 @@ const F = await import("./stop-fixtures.mjs");
 const B = await import("../../public/bring.js");
 const SH = await import("../../public/sharelib.js");
 const TP = await import("../../public/teacherplan.js");
+const GST = await import("../../public/gssteps.js");
 const TM = await import("../../public/terms.js");
 const CO = await import("../../public/collects.js");
 const { fakeCtx } = await import("./fake-d1.mjs");
@@ -74,6 +75,13 @@ const withoutTeacherPlan = (p, gs, subject, klass) => {
   const step = "\n" + TP.teacherPlanSaveStep(gs);
   assert.equal(p.split(step).length - 1, 1, "der Schritt zum Kurzplan für die Lehrkraft steht genau einmal im Prompt");
   assert.ok(p.includes(SH.shareSaveStep(subject, klass) + step), "direkt nach dem Schritt zum Absatz für die Weitergabe");
+  return p.replace(step, "");
+};
+// Nachtrag 61 (30.11.2026): Grundschule – genau ein Speicherschritt „Ablauf Schritt für Schritt“ direkt nach dem zum Kurzplan – ohne ihn byte-gleich
+const withoutGsSteps = (p) => {
+  const step = "\n" + GST.gsStepsSaveStep();
+  assert.equal(p.split(step).length - 1, 1, "der Schritt zum Ablauf Schritt für Schritt steht genau einmal im Prompt");
+  assert.ok(p.includes(TP.teacherPlanSaveStep(true) + step), "direkt nach dem Schritt zum Kurzplan für die Lehrkraft");
   return p.replace(step, "");
 };
 // Nachtrag 44, Teil 3 (23.11.2026) und 47 (25.11.2026): am Gymnasium (Jg. 5 bis Q4) genau ein Speicherschritt „Fachbegriffe dieser Sitzung“ (Sprache nach dem
@@ -148,9 +156,10 @@ test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("Konzentrationsaufgabe"), "Gymnasium (auch Jg. 5/6) ohne Konzentrationsaufgabe");
   assert.ok(P.claudeLessonPrompt(s).includes(OLD_BASES) && !P.claudeLessonPrompt(s).includes("Kerncurriculum Sekundarstufe I"), "Oberstufe: Satz zu den Planungsgrundlagen unverändert");
   assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(sek6, "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
-  assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(gs, true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs);
-  assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(gs0, true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs0);
+  assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs);
+  assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs0), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs0);
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes(G.CARDS_ALWAYS) && !p.includes("add_picture_cards"), "Gymnasium ohne Bildkarten");
+  for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("save_unterrichtsablauf") && !p.includes(GST.GS_STEPS_TITLE), "Gymnasium ohne Ablauf Schritt für Schritt");
 });
 
 const PREV = { id: "abcdefabcdefabcd", title: "Was ist Macht?", date: "2026-11-10", portal: "**1) Einstieg**\n- Karikatur\n" + STOP + "\n**2) Partnerarbeit**\n- ~~M1~~ lesen", portalVersion: 4,

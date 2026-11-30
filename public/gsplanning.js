@@ -5,6 +5,7 @@ import { lessonSlots, paramsText, freeSlots, normalizeParams, stopCarrySection, 
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep, TEACHER_PLAN_TITLE } from "./teacherplan.js";
+import { gsStepsSaveStep, GS_STEPS_TITLE, GS_STEPS_TOOL } from "./gssteps.js";
 
 export const GS_RULE = "In der Grundschule arbeiten die Kinder nicht digital: Plane ausschließlich analoges Material (ausdruckbare Arbeitsblätter, Bildkarten, Tafel- und Bodenbilder) – keine Feibeitsblätter, keine Escape-Rooms, keine Online-Aufgaben, keine Präsentation zum Mitverfolgen.";
 
@@ -406,6 +407,7 @@ export function claudeGsLessonPrompt(ctx) {
     summarySaveStep(true),
     shareSaveStep("gs", "gs"),   // Nachtrag 39: Absatz für die Weitergabe an Kolleg:innen
     teacherPlanSaveStep(true),   // Nachtrag 42: Kurzplan für die Lehrkraft („Ich bin jetzt im Unterricht“)
+    gsStepsSaveStep(),   // Nachtrag 61: „Ablauf Schritt für Schritt“ („Unterricht starten“ in „Ich bin jetzt im Unterricht“)
     k(5) + "Sage mir zum Schluss kurz, was du gespeichert hast.",
     "",
     "Vorlage für den Verlaufsplan (so sieht er aus; <file_id> durch die Kennungen deiner Dateien ersetzen):",
@@ -464,6 +466,8 @@ export function claudeUnitRevisionPrompt(ctx) {
     "5. Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_verlaufsplan`, `update_lesson` mit `inhalt_eltern` und – für mich – `zusammenfassung_lehrkraft`, die „Zusammenfassung der Sitzung für die Lehrkraft“, sowie `weitergabe`, den „Absatz für die Weitergabe“)." + CONC_REVISION + CARDS_REVISION,
     // Nachtrag 42: eigene Zeile direkt nach Schritt 5 (Schritt 5 selbst bleibt wörtlich, wie er war)
     "   Ändert sich dabei der Verlaufsplan einer Sitzung, schreibe auch ihren „" + TEACHER_PLAN_TITLE + "“ neu (`update_lesson` mit `kurzplan_lehrkraft`: je Phase 1–3 kurze Anweisungen, was ich tue).",
+    // Nachtrag 61: eigene Zeile direkt danach
+    "   Ändert sich dabei der Verlaufsplan einer Sitzung, schreibe danach auch ihren „" + GS_STEPS_TITLE + "“ neu (`" + GS_STEPS_TOOL + "`).",
     "",
     "Nenne nie Namen von Kindern.",
     "",

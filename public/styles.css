@@ -30,6 +30,8 @@
   --frei-t: #edf0f5; --frei-s: #dce2ec; --frei-k: #7d8aa2;
   /* Ansicht „Ich bin jetzt im Unterricht“ (Nachtrag 35): grüner Pfeil der aktuellen Phase; „jetzt“ darauf 5,4 : 1, der Pfeil auf --surface 5,4 : 1 */
   --pfeil: #14794a; --pfeil-ink: #fff;
+  /* „Unterricht starten“ (Nachtrag 61, Wunsch der Lehrkraft: grüner Knopf): Schrift darauf 5,4 : 1 (dunkel > 10 : 1) */
+  --start: var(--gruen); --start-ink: #fff;
   /* Fach der Seite (ohne Fach: Marke) */
   --fach: var(--marke); --fach-t: var(--marke-t); --fach-text: var(--marke);
   /* Zustände als Text */
@@ -61,6 +63,7 @@
     --orange: #ff9a45; --orange-t: #37230f; --orange-ink: #13213b;
     --frei-t: #182033; --frei-s: #232d44; --frei-k: #7987a3;
     --pfeil: #5fd39a; --pfeil-ink: #0b111e;
+    --start: #5fd39a; --start-ink: #0b111e;
     --fach-text: #c9d3e6; --ok: #5fd39a; --warn: var(--text); --err: #ff8a80;
     --foil: color-mix(in srgb, var(--fach) 30%, #c8d0de); --foil-op: .72;
     --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 10px 24px -12px rgba(0, 0, 0, .65);
@@ -1892,6 +1895,87 @@ details.box.ic-planmore > summary { min-height: 44px; }
 }
 @media (max-width: 560px) { .portal-preview.ic-arrowed { padding-right: 5.1rem; } .portal-preview.ic-arrowed .covered { margin-right: -5.1rem; padding-right: 5.1rem; } .phasearrow { padding: 0 .55rem 0 1rem; } }
 
+/* ---------- „Unterricht starten“ (Nachtrag 61, public/inclass.js, public/stepper.js): die Stunde der Grundschule Schritt für Schritt am Smartphone ----------
+ * Der grüne Knopf ist eine ausdrückliche Ausnahme von der Signal-Regel (Wunsch der Lehrkraft). Die Ebene liegt über der kompakten Ansicht (z-index 70: über dem
+ * Live-Fenster im Vollbild, unter Dialogen und Meldungen): oben Minimieren, Phase, Zähler und Fortschritt, in der Mitte genau eine Sache (scrollt nur senkrecht),
+ * unten „Unterricht hier beenden“ und „zurück“ links, „weiter“ rechts. Hochformat zuerst; im flachen Querformat steht die Mitte zweispaltig, alle Knöpfe unten in einer Zeile. */
+.ic-go { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; max-width: 720px; }
+.btn.go { background: var(--start); border-color: var(--start); color: var(--start-ink); }
+.btn.go:hover { background: color-mix(in srgb, var(--start) 86%, #000); border-color: color-mix(in srgb, var(--start) 86%, #000); }
+.ic-go .btn.go { width: 100%; min-height: 60px; font-size: 1.22rem; font-weight: 800; }
+.ic-go .btn.go svg.ico { width: 1.2em; height: 1.2em; }
+.ic-go-more { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .9rem; }
+.ic-go-info { margin: 0; color: var(--muted); max-width: 75ch; flex: 1 1 18rem; }
+@media (forced-colors: active) { .btn.go { border: 2px solid ButtonText; } }
+html.st-open { overflow: hidden; }
+.stepper { position: fixed; inset: 0; z-index: 70; display: grid; grid-template-columns: minmax(0, 1fr); height: 100vh; height: 100dvh; background: var(--ground); color: var(--text); overscroll-behavior: contain; }
+.st-wrap { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 760px; min-height: 0; height: 100%; margin: 0 auto;
+  padding: max(.5rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(.6rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
+.st-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
+.btn.st-min { justify-content: flex-start; text-align: left; white-space: normal; font-size: .95rem; font-weight: 700; padding-inline: .55rem; margin-inline: -.55rem; width: calc(100% + 1.1rem); }
+.st-min svg.ico { flex: none; }
+.st-phase { margin: .15rem 0 0; font-weight: 800; font-size: 1.08rem; line-height: 1.3; overflow-wrap: break-word; }
+.st-countrow { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
+.st-count { margin: 0; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.badge.st-after { background: var(--rot-t); color: var(--err); }   /* Rot = Zwischenstopp */
+.st-bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.st-bar > i { display: block; height: 100%; width: 0; background: var(--fach-text); border-radius: inherit; }
+.st-body { min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 1.1rem .15rem 1.25rem; outline: none; }
+.st-body:focus-visible { outline: 3px solid var(--fach-text); outline-offset: -3px; border-radius: 6px; }
+.st-c { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; align-content: start; }
+.st-text { margin: 0; font-size: clamp(1.25rem, 1.05rem + 1.4vw, 1.6rem); font-weight: 700; line-height: 1.4; overflow-wrap: break-word; max-width: 38ch; }
+.st-text.st-head { font-weight: 800; }
+.st-text.st-donetext { font-weight: 800; }
+.st-lead { margin: 0; font-weight: 800; font-size: 1.12rem; }
+.st-read { font-size: clamp(1.12rem, 1rem + .9vw, 1.35rem); line-height: 1.6; max-width: 62ch; overflow-wrap: break-word; }
+.st-read p { margin: 0 0 .85em; } .st-read p:last-child { margin-bottom: 0; }
+.st-media { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; justify-items: start; }
+.st-thumb { margin: 0; min-width: 0; }
+.st-ph { display: grid; place-items: center; width: 100%; overflow: hidden; background: var(--surface); border: 1px solid var(--line-ui); border-radius: 10px; box-shadow: var(--shadow); }
+.st-ph img { display: block; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.st-phtext { padding: .5rem; color: var(--muted); font-size: .9rem; text-align: center; }
+.st-card { display: grid; grid-template-columns: 44% minmax(0, 1fr); gap: .85rem; align-items: center; width: 100%; }
+.st-cardcap { font-weight: 800; font-size: 1.12rem; line-height: 1.3; }
+.st-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; justify-items: start; width: 100%; }
+.btn.st-open { justify-content: flex-start; text-align: left; white-space: normal; max-width: 100%; }
+.st-page { width: min(62%, 260px); }
+.st-stripbox { width: 100%; }
+.st-striph { margin: 0 0 .4rem; font-size: .95rem; font-weight: 700; color: var(--muted); }
+.st-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: .5rem; }
+.st-mini { position: relative; }
+.st-mini .st-ph { box-shadow: none; border-radius: 8px; }
+.st-num { position: absolute; left: .3rem; top: .3rem; min-width: 1.6em; padding: .08rem .4rem; border-radius: 999px; background: var(--ink); color: #fff; font-size: .82rem; font-weight: 800; text-align: center; line-height: 1.3; }
+.st-nopv { margin: 0; }
+.st-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; padding-top: .65rem; border-top: 1px solid var(--line); }
+.btn.st-end { width: 100%; color: var(--err); border-color: var(--err); }
+.btn.st-end:hover { background: var(--rot-t); }
+.st-nav { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .55rem; }
+.st-nav .btn { min-height: 56px; font-size: 1.15rem; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .st-num { background: #e8edf6; color: #13213b; } }
+@media (prefers-reduced-motion: no-preference) { .stepper { animation: st-ein .16s ease-out both; } @keyframes st-ein { from { opacity: 0; } } }
+/* flaches Querformat (Handy quer): die Mitte zweispaltig (Text | Bild), oben Phase und Minimieren nebeneinander, unten alle Knöpfe in einer Zeile */
+@media (orientation: landscape) and (max-height: 520px) {
+  .st-wrap { max-width: 1100px; padding-top: max(.3rem, env(safe-area-inset-top)); padding-bottom: max(.35rem, env(safe-area-inset-bottom)); }
+  .st-top { grid-template-columns: minmax(0, 1fr) minmax(0, 19rem); align-items: center; gap: .15rem .9rem; padding-bottom: .4rem; }
+  .btn.st-min { grid-column: 2; grid-row: 1; width: auto; margin: 0; font-size: .86rem; padding-block: .3rem; }
+  .st-where { grid-column: 1; grid-row: 1; }
+  .st-bar { grid-column: 1 / -1; }
+  .st-phase { font-size: 1rem; }
+  .st-body { padding-block: .7rem .8rem; }
+  .st-c.has-media { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-areas: "lead media" "text media"; grid-template-rows: auto 1fr; column-gap: 1.25rem; }
+  .st-c.has-media > .st-lead { grid-area: lead; } .st-c.has-media > .st-text, .st-c.has-media > .st-read { grid-area: text; } .st-c.has-media > .st-media { grid-area: media; }
+  .st-c.has-media:not(:has(> .st-lead)) { grid-template-areas: "text media"; grid-template-rows: auto; }
+  /* Bildkarte und Blatt so klein, dass Bild und Beschriftung bzw. „… öffnen“ zwischen Kopf und Knöpfen Platz haben */
+  .st-card { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
+  .st-card > .st-ph { width: min(100%, 16rem); }
+  .st-sheet { grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr); align-items: end; column-gap: .8rem; }
+  .st-page { width: 100%; }
+  .st-foot { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: stretch; padding-top: .4rem; }
+  .st-nav .btn, .btn.st-end { min-height: 48px; }
+}
+@media (min-width: 720px) and (min-height: 521px) { .st-wrap { padding-top: max(1rem, env(safe-area-inset-top)); } }
+@media (forced-colors: active) { .st-bar > i { background: Highlight; } .st-num { forced-color-adjust: none; background: Canvas; color: CanvasText; border: 1px solid CanvasText; } }
+
 /* Mit Kolleg:innen teilen (Nachtrag 39): Karte ganz unten auf der Seite einer Unterrichtseinheit */
 .sharecard .sharetexts { margin-top: .5rem; }
 .sharecard .sharetexts > summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; gap: .55rem; list-style: none; border-radius: var(--radius-s); }
@@ -2184,6 +2268,8 @@ details.box.ic-planmore > summary { min-height: 44px; }
 .portalhw > .subcard + .subcard { border-top: 1px solid var(--line); padding-top: 1rem; }
 /* Präsentation: ohne Präsentation (bei geplanter Sitzung) rot, mit dem Hochladefeld darin */
 .card.prescreate.urgent { background: var(--rot-t); border: 2px solid var(--rot); }
+/* „claude.ai öffnen“ klein neben „Prompt für die Präsentation kopieren“ – als Ziel trotzdem ≥ 44 px hoch (iPad) */
+.prescopy .claude-open { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .3rem; font-weight: 600; }
 .pres-upload-slot:empty { display: none; }
 .pres-upload-slot { margin-top: 1rem; }
 .pres-upload-slot > .card.embedded { border: 0; box-shadow: none; padding: 0; background: transparent; margin: 0; }

@@ -375,7 +375,7 @@ export async function sessionPage(id) {
     flushPortal();
     clear(presPromptOut).append(h("details", { class: "box", open: ok ? null : true }, h("summary", null, ok ? [icon("check"), "Prompt kopiert – in claude.ai einfügen (anzeigen)"] : "Bitte den Prompt manuell kopieren"),
       h("textarea", { rows: "10", readonly: true, value: prompt, class: "mono", style: { fontSize: ".82rem", marginTop: ".5rem" } }),
-      h("p", { class: "hint" }, "Grundlage ist genau dieser Stand des Schulportal-Eintrags. ", h("a", { href: "https://claude.ai/new", target: "_blank", rel: "noopener" }, "claude.ai öffnen"))));
+      h("p", { class: "hint", text: "Grundlage ist genau dieser Stand des Schulportal-Eintrags." })));
     toast(ok ? "Präsentations-Prompt in die Zwischenablage kopiert." : "Kopieren nicht möglich – bitte manuell kopieren.", ok ? "ok" : "err");
   });
   const portalCard = h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "Schulportal-Eintrag" }), genPortalBtn), portalBody);
@@ -467,7 +467,9 @@ export async function sessionPage(id) {
   const presUploadSlot = h("div", { class: "pres-upload-slot" });
   const presPromptCard = h("details", { class: "card fold prescreate", id: "prescreate" }, h("summary", { class: "fold-sum" }, h("h2", { text: "Präsentation mit Claude erstellen" })),
     h("p", { class: "small", text: "Erzeugt einen ausführlichen Prompt für Claude (claude.ai), der eine vollständige Präsentation für diese Stunde direkt als PDF anfordert – zum Hochladen hier in Unterricks, auf Grundlage des aktuellen Schulportal-Eintrags, der Materialien und Ihrer Planung. Die Präsentation wird zeitlos (ohne Datum, Klasse und Sitzungscode), damit sie in einer späteren Klasse desselben Jahrgangs wieder passt; Folie 1 ist eine Titelfolie. Den Sitzungscode und den QR-Code zu Unterricks zeigt Unterricks beim Start selbst vor Folie 1 – immer den der aktuellen Sitzung. Auf jede Folie schreibt Claude unsichtbar ihre Phase im Schulportal-Eintrag – daraus trägt Unterricks den Zwischenstopp ein, wenn Sie die letzte gezeigte Folie markieren. " + (analog ? "Folien, auf denen die Schüler:innen mit Material arbeiten, zeigen nur die Aufforderung und den Titel des Materials (in Jahrgang 5/6 auf Papier)." : "Folien, auf denen die Schüler:innen mit Material aus Unterricks arbeiten, setzt Claude als Platzhalterfolien („Unterricks-Codefolie“) mit der Aufforderung und dem Titel des Materials – dort zeigt Unterricks live dieselbe Codefolie mit dieser Überschrift (Material auf Papier: nur Aufforderung und Titel).") }),
-    presPromptBtn, presPromptOut, presUploadSlot);
+    // Wunsch der Lehrkraft vom 30.11.2026: neben dem Kopier-Knopf klein „claude.ai öffnen“ (neuer Tab) – Prompt kopieren und gleich einfügen
+    h("div", { class: "row prescopy" }, presPromptBtn, h("a", { class: "small claude-open", href: "https://claude.ai/new", target: "_blank", rel: "noopener" },
+      "claude.ai öffnen", h("span", { class: "sr-only", text: " (öffnet in neuem Tab)" }))), presPromptOut, presUploadSlot);
 
   /* ======================= Materialien (materialbox.js) ======================= */
   /* Material erscheint mit seiner Materialfolie (Nachtrag 44, Teil 1): an Material mit eigener Materialfolie ein kleiner Hinweis – wartet noch (ab welcher Folie)
