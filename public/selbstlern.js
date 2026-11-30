@@ -4,7 +4,7 @@
 // YouTube-Links (parseYouTube – dieselben Regeln wie im Feibeitsblatt, test/unit/selbstlern.test.mjs vergleicht mit dessen Block VIDEO), Text der
 // Hausaufgabe, Prompt für Claude (Gymnasium ab Jg. 7 und Jg. 5/6 analog) und der System-Prompt des Erklär-Chatbots (explainBotPrompt – gebaut auf dem
 // Worker aus gespeicherten Daten, nie aus dem Browser).
-import { subjectName, gradeInfo, classShort, isAnalogClass, fmtDay, formatCode, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, materialDesignText, isValidCode, normalizeCode,
+import { subjectName, gradeInfo, classShort, isAnalogClass, fmtDay, formatCode, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_HINT, materialDesignText, isValidCode, normalizeCode,
   groupShort, subjectShort, TEACHER_SUMMARY_TITLE, lessonTimes, berlinTime, isClockTime } from "./shared.js";
 import { ESCAPE_FORMAT_HINT } from "./escape-data.js";
 import { isSek1Class } from "./bases-detect.js";
@@ -258,7 +258,7 @@ export function claudeSelbstlernPrompt(ctx) {
     "- Selbst durchklickbare, erklärende Präsentation (`praesentation`): Folien, die ohne Lehrkraft verständlich sind – kurze Erklärtexte, Beispiele, Schaubilder, Merksätze und Kontrollfragen mit der Lösung auf der nächsten Folie. " +
       "Gestalte sie als HTML-Seite im Querformat (eine Seite = eine Folie, @page { size: A4 landscape }) und lege sie mit `add_material_pdf` an (bereich \"schueler\", selbstlern: true); in der Station steht ihre `file_id`.",
     "- Feibeitsblatt (`feibeitsblatt`): " + FEIBEITSBLATT_INFO + " Lege den Entwurf mit `propose_feibeitsblatt` an – ich lege das Blatt in Unterricks an; in der Station verweist du mit `entwurf_id` auf den Entwurf " +
-      "(oder mit `feibeitsblatt_code`, wenn ich dir einen Code nenne – erfinde keinen). Für ein Lernprodukt (z. B. ein Plakat) kann eine Aufgabe die Antwortart „foto“ haben (höchstens 3 je Blatt, ohne Auftrag an die KI).",
+      "(oder mit `feibeitsblatt_code`, wenn ich dir einen Code nenne – erfinde keinen). Für ein Lernprodukt (z. B. ein Plakat) oder eine bildliche Antwort (z. B. ein Schaubild) kann eine Aufgabe die Antwortart „foto“ haben (" + FB_IMAGE_HINT + ").",
     "- Einem KI-Chatbot etwas erklären (`erklaer_chatbot`): " + BOT_TEXT,
     "- YouTube-Video (`video`): " + VIDEO_TEXT,
     "- Escape-Room (`escape_room`, höchstens einer): nach der Vorlage der Plattform mit Feibeitsblatt-Finale; den vollständigen Inhalt lieferst du im Feld `escape_room` der Station. " + ESCAPE_FORMAT_HINT.replace(/\n/g, " ") +

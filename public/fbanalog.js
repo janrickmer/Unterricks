@@ -1,4 +1,4 @@
-// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand 742004d vom 10.11.2026). Nicht von Hand ändern:
+// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand 1885cfb). Nicht von Hand ändern:
 // Änderungen gehören ins Feibeitsblatt, danach das Skript erneut ausführen.
 // Inhalt: das analoge Arbeitsblatt als PDF (makeAnalogPdf, ohne Bibliothek) mit allen Bausteinen – in Unterricks „Notfall-Feibeitsblatt“.
 /* eslint-disable */
@@ -143,12 +143,189 @@ const ITEM_ID_RE = /^[a-z0-9-]{1,40}$/, COUNTRY_ID_RE = /^\d{3}$/, CHECK_RE = /^
 
 const oneLine = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 
+/* TABLEPRE:BEGIN – Vorgaben der Lehrkraft in Tabellen (Wunsch der Lehrkraft vom 26.11.2026), reine Funktionen ohne Abhängigkeiten
+ * (test/unit/tablepre.test.mjs liest diesen Block). spec.cells = je Zeile so viele Texte wie Spalten, "" = offene Zelle; vorgegebene
+ * Zellen sind für die Schüler:innen gesperrt. Die Textform der Antwort bleibt wie bei jeder Tabelle (erste Zeile Überschriften, dann
+ * je nicht leerer Zeile „Zelle | Zelle“, vorgegebene Zellen stehen darin) – leere Zeilen entfallen, deshalb ordnet tablePlace die
+ * Zeilen der Textform beim Wiederherstellen den Zeilen der Vorlage zu. Ohne eigenen Eintrag ist die Antwort "" (wie eine leere
+ * Tabelle: leere Aufgaben, „Schreibe zuerst eine Antwort …“, x von n bearbeitet). */
+const PRE_LIMITS = { cell: 200, total: 3000, rows: 30 };
+const PRE_NOTE_STUDENT = "Grau hinterlegte Zellen hat deine Lehrkraft schon ausgefüllt – trage deine Antworten in die leeren Zellen ein.";
+const PRE_BUILDER_HINT = "Vorgaben (optional): Was Sie hier in eine Zelle eintragen, steht schon in der Tabelle der Schüler:innen – sie können es nicht ändern und füllen nur die leeren Zellen aus.";
+const PRE_NOTE_TEACHER = "Grau und kursiv: Vorgaben aus Ihrer Tabelle – die Schüler:innen konnten sie nicht ändern.";   // = LIMITS.tableCell, tablePrefill, tableRows im Worker
+const preCell = (s) => String(s == null ? "" : s).normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\|/g, "/").replace(/\s+/g, " ").trim();
+// Fremde Daten (Server, Sicherung, Unterricks) → Zeilen aus nCols Texten (gekappt) oder null, wenn nichts vorgegeben ist
+function cleanPrefill(raw, nCols) {
+  if (!Array.isArray(raw) || !nCols) return null;
+  let total = 0;
+  const rows = raw.slice(0, PRE_LIMITS.rows).map((r) => Array.from({ length: nCols }, (_, k) => {
+    let t = Array.isArray(r) && typeof r[k] === "string" ? preCell(r[k]).slice(0, PRE_LIMITS.cell) : "";
+    if (total + t.length > PRE_LIMITS.total) t = "";
+    total += t.length;
+    return t;
+  }));
+  while (rows.length && !rows[rows.length - 1].some(Boolean)) rows.pop();
+  return rows.length ? rows : null;
+}
+// Eingaben im Blatt-Editor → {cells | null, err} mit denselben Grenzen wie der Server; rows = Zeilen der Tabelle
+function prefillCheck(grid, nCols, rows) {
+  const g = (Array.isArray(grid) ? grid : []).slice(0, rows).map((r) => Array.from({ length: nCols }, (_, k) => preCell(Array.isArray(r) ? r[k] : "")));
+  const long = g.findIndex((r) => r.some((c) => c.length > PRE_LIMITS.cell));
+  if (long >= 0) return { cells: null, err: `Eine Vorgabe in Zeile ${long + 1} der Tabelle ist zu lang (höchstens ${PRE_LIMITS.cell} Zeichen).` };
+  if (g.reduce((n, r) => n + r.reduce((m, c) => m + c.length, 0), 0) > PRE_LIMITS.total) return { cells: null, err: `Die Vorgaben der Tabelle sind zusammen zu lang (höchstens ${PRE_LIMITS.total.toLocaleString("de-DE")} Zeichen).` };
+  while (g.length && !g[g.length - 1].some(Boolean)) g.pop();
+  if (!g.length) return { cells: null, err: "" };
+  if (g.length >= rows && g.every((r) => r.every(Boolean))) return { cells: null, err: "In der Tabelle muss mindestens eine Zelle zum Ausfüllen leer bleiben." };
+  return { cells: g, err: "" };
+}
+const preHas = (pre, r) => !!(pre && Array.isArray(pre[r]) && pre[r].some(Boolean));
+const preLocked = (pre, r, k) => !!(pre && Array.isArray(pre[r]) && pre[r][k]);
+/* Zeilen der Textform (data = je Zeile die Zellen, ohne Kopf) → Zeile der Vorlage je Datenzeile. Zeilen mit Vorgaben stehen immer in der
+   Textform (sie sind nie leer); gesucht wird je Vorgabe-Zeile die passende Datenzeile, die spätestmögliche, für die die freien Zeilen
+   davor reichen (eine Zeile ohne Vorgaben, in die jemand zufällig denselben Text geschrieben hat, wird so nicht verwechselt). Die übrigen
+   Datenzeilen füllen die Zeilen ohne Vorgaben in ihrer Reihenfolge; was nicht passt, kommt ans Ende. */
+function tablePlace(pre, data) {
+  const out = data.map(() => -1);
+  if (!pre || !pre.length) return data.map((_, d) => d);
+  const P = pre.length, match = (r, d) => pre[r].every((v, k) => !v || String((d && d[k]) || "") === v);
+  const free = (a, b) => { const f = []; for (let r = a; r < b; r++) if (!preHas(pre, r)) f.push(r); return f; };
+  let j = 0, prevR = -1;
+  const place = (from, to, slots) => { for (let d = from; d < to; d++) if (slots.length) out[d] = slots.shift(); };
+  for (let r = 0; r < P; r++) {
+    if (!preHas(pre, r)) continue;
+    const slots = free(prevR + 1, r);
+    let hit = -1;
+    for (let d = Math.min(data.length - 1, j + slots.length); d >= j; d--) if (match(r, data[d])) { hit = d; break; }
+    for (let d = j + slots.length + 1; hit < 0 && d < data.length; d++) if (match(r, data[d])) hit = d;   // mehr Zeilen als Platz: die nächste passende
+    if (hit < 0) continue;
+    place(j, hit, slots); out[hit] = r; j = hit + 1; prevR = r;
+  }
+  let next = Math.max(P, prevR + 1);
+  const tail = free(prevR + 1, P);
+  for (let d = j; d < data.length; d++) out[d] = tail.length ? tail.shift() : next++;
+  let end = Math.max(P, ...out.map((x) => x + 1));
+  return out.map((x) => (x < 0 ? end++ : x));
+}
+// Textform-Zeilen → Zellwerte je Zeile der Vorlage (vorgegebene Zellen immer mit ihrer Vorgabe), mindestens nRows Zeilen, höchstens 30
+function tableFill(pre, data, nRows, nCols) {
+  const at = tablePlace(pre, data), len = Math.min(PRE_LIMITS.rows, Math.max(nRows, pre ? pre.length : 0, ...at.map((x) => x + 1)));
+  const grid = Array.from({ length: len }, (_, r) => Array.from({ length: nCols }, (_, k) => (preLocked(pre, r, k) ? pre[r][k] : "")));
+  data.forEach((d, i) => { const r = at[i]; if (r < len) for (let k = 0; k < nCols; k++) if (!preLocked(pre, r, k)) grid[r][k] = String((d && d[k]) || ""); });
+  return grid;
+}
+// Hat die Schülerin bzw. der Schüler selbst etwas eingetragen (eine offene Zelle nicht leer)?
+const preOwn = (pre, grid) => grid.some((r, ri) => r.some((c, k) => !preLocked(pre, ri, k) && preCell(c)));
+/* TABLEPRE:END */
+
+/* GAP:BEGIN – Antwortart Lückentext, reine Funktionen ohne Abhängigkeiten (test/unit/gap.test.mjs liest diesen Block)
+ * Gespeichert (Server, Lehrkraft-Ansicht, Sicherung): {type:"gap", mode:"bank"|"free", parts:[Text vor, zwischen und nach den Lücken],
+ * gaps:[{a: Lösung, alts: weitere richtige Wörter (nur "free")}], extra: Ablenker (nur "bank")}; Schüler:innen bekommen nur parts und –
+ * mit Bausteinen – bank (alle Lösungen und Ablenker, alphabetisch). Im Blatt-Editor (und in Unterricks) schreibt die Lehrkraft den Text
+ * mit Lücken in eckigen Klammern: „Die Hauptstadt ist [Paris|Lutetia].“ – „|“ trennt weitere richtige Wörter. Textform der Antwort
+ * (Zwischenstand, Erstversuch, Abgabe, KI-Anfrage): je gefüllter Lücke eine Zeile „Lücke n: Wort“, leere Lücken fehlen, alles leer = "".
+ * Beurteilt wird nur über das KI-Feedback (ohne Vorgaben gelten Wörter mit gleicher Bedeutung, Entscheidung der Lehrkraft vom 29.11.2026). */
+const GAP_LIMITS = { count: 40, text: 4000, word: 80, alts: 5, extra: 20 };   // = LIMITS.gapCount, gapText, gapWord, gapAlts, gapExtra im Worker
+// ein Wort (Lösung, Synonym, Ablenker, Eintrag der Schüler:innen): einzeilig, ohne „[“, „]“ und „|“ (Zeichen der Lücken-Schreibweise)
+const gapClean = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim()
+  .replace(/\[/g, "(").replace(/\]/g, ")").replace(/\|/g, "/").slice(0, n);
+// Text mit Lücken in eckigen Klammern → {parts, gaps:[{a, alts}]} | {error}; bank: mit Bausteinen (dann kein „|“)
+function gapParse(src, bank) {
+  const s = String(src == null ? "" : src).replace(/\r\n?/g, "\n"), parts = [], gaps = [];
+  let cur = "", i = 0, total = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "]") return { error: "Eine „]“ steht ohne „[“ davor – Lücken stehen in eckigen Klammern, z. B. [Paris]." };
+    if (c !== "[") { cur += c; i++; continue; }
+    const e = s.indexOf("]", i + 1), o = s.indexOf("[", i + 1), k = gaps.length + 1;
+    if (e < 0) return { error: `Lücke ${k} ist nicht geschlossen – zu jeder „[“ gehört eine „]“.` };
+    if (o >= 0 && o < e) return { error: `In Lücke ${k} steht eine weitere „[“ – Lücken lassen sich nicht ineinander schachteln.` };
+    const raw = s.slice(i + 1, e).split("|").map((w) => gapClean(w, 1000)), words = [];
+    for (const w of raw) if (w && !words.some((x) => x.toLowerCase() === w.toLowerCase())) words.push(w);
+    if (!words.length) return { error: `Lücke ${k} ist leer – schreiben Sie das richtige Wort in die Klammern, z. B. [Paris].` };
+    if (words.some((w) => w.length > GAP_LIMITS.word)) return { error: `Lücke ${k}: Ein Wort ist zu lang (höchstens ${GAP_LIMITS.word} Zeichen).` };
+    if (bank && words.length > 1) return { error: `Lücke ${k}: Mit Bausteinen gibt es je Lücke genau ein richtiges Wort – weitere Wörter mit „|“ nur ohne Vorgaben.` };
+    if (words.length - 1 > GAP_LIMITS.alts) return { error: `Lücke ${k}: Höchstens ${GAP_LIMITS.alts} weitere richtige Wörter.` };
+    parts.push(cur); total += cur.length + words.join("").length; cur = "";
+    gaps.push({ a: words[0], alts: words.slice(1) });
+    i = e + 1;
+  }
+  parts.push(cur); total += cur.length;
+  if (!gaps.length) return { error: "Der Lückentext braucht mindestens eine Lücke – setzen Sie das fehlende Wort in eckige Klammern, z. B. [Paris]." };
+  if (gaps.length > GAP_LIMITS.count) return { error: `Der Lückentext hat zu viele Lücken (${gaps.length}, höchstens ${GAP_LIMITS.count}).` };
+  if (total > GAP_LIMITS.text) return { error: `Der Lückentext ist zu lang (höchstens ${GAP_LIMITS.text.toLocaleString("de-DE")} Zeichen).` };
+  return { parts, gaps };
+}
+// gespeicherte Form → Schreibweise des Blatt-Editors
+const gapSource = (spec) => spec.parts.map((p, k) => p + (k < spec.gaps.length ? "[" + [spec.gaps[k].a].concat(spec.gaps[k].alts || []).join("|") + "]" : "")).join("");
+// Ablenker aus dem Eingabefeld (durch Komma, Semikolon oder Zeilenumbruch getrennt) → Liste | {error}
+function gapExtras(src) {
+  const out = [];
+  for (const x of String(src == null ? "" : src).split(/[,;\n]+/)) { const w = gapClean(x, 1000); if (w && !out.includes(w)) out.push(w); }
+  if (out.some((w) => w.length > GAP_LIMITS.word)) return { error: `Ein Ablenker ist zu lang (höchstens ${GAP_LIMITS.word} Zeichen).` };
+  if (out.length > GAP_LIMITS.extra) return { error: `Höchstens ${GAP_LIMITS.extra} Ablenker.` };
+  return out;
+}
+// Daten vom Server bzw. aus einer Sicherung prüfen und kappen; full = Lehrkraft (mit Lösungen), sonst Schüler:innen (Bausteine)
+function cleanGap(a, full) {
+  if (!a || typeof a !== "object" || !Array.isArray(a.parts)) return null;
+  const mode = a.mode === "bank" ? "bank" : "free", n = a.parts.length - 1;
+  if (n < 1 || n > GAP_LIMITS.count) return null;
+  const parts = a.parts.map((p) => String(p == null ? "" : p).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, " ").slice(0, GAP_LIMITS.text));
+  const o = { type: "gap", mode, parts };
+  if (full) {
+    if (!Array.isArray(a.gaps) || a.gaps.length !== n) return null;
+    o.gaps = a.gaps.map((g) => ({ a: gapClean(g && g.a, GAP_LIMITS.word),
+      alts: mode === "free" && g && Array.isArray(g.alts) ? g.alts.slice(0, GAP_LIMITS.alts).map((x) => gapClean(x, GAP_LIMITS.word)).filter(Boolean) : [] }));
+    if (o.gaps.some((g) => !g.a)) return null;
+    o.extra = mode === "bank" && Array.isArray(a.extra) ? a.extra.slice(0, GAP_LIMITS.extra).map((x) => gapClean(x, GAP_LIMITS.word)).filter(Boolean) : [];
+  } else if (mode === "bank") o.bank = (Array.isArray(a.bank) ? a.bank : []).slice(0, GAP_LIMITS.count + GAP_LIMITS.extra).map((x) => gapClean(x, GAP_LIMITS.word)).filter(Boolean);
+  return o;
+}
+// Einträge je Lücke ↔ Textform „Lücke n: Wort“
+const GAP_LINE_RE = /^Lücke (\d{1,2}): (.*)$/;
+const gapText = (vals) => vals.map((v, k) => { const w = gapClean(v, GAP_LIMITS.word); return w ? "Lücke " + (k + 1) + ": " + w : ""; }).filter(Boolean).join("\n");
+function gapVals(text, n) {
+  const out = Array.from({ length: n }, () => "");
+  for (const l of String(text == null ? "" : text).split("\n")) {
+    const m = GAP_LINE_RE.exec(l), k = m ? Number(m[1]) - 1 : -1;
+    if (k >= 0 && k < n) out[k] = gapClean(m[2], GAP_LIMITS.word);
+  }
+  return out;
+}
+// lesbar (PDF-Dateien, Lehrkraft): der Text mit den Einträgen in eckigen Klammern, leere Lücken „[___]“
+const gapFilled = (parts, text) => { const v = gapVals(text, parts.length - 1); return parts.map((p, k) => p + (k < v.length ? "[" + (v[k] || "___") + "]" : "")).join(""); };
+// Einträge → Index des Bausteins je Lücke (jeder Baustein höchstens einmal; erst genau, dann ohne Groß-/Kleinschreibung), -1 = leer
+function gapPlace(bank, vals) {
+  const used = new Set();
+  return vals.map((v) => {
+    if (!v) return -1;
+    let j = bank.findIndex((b, x) => !used.has(x) && b === v);
+    if (j < 0) j = bank.findIndex((b, x) => !used.has(x) && b.toLowerCase() === v.toLowerCase());
+    if (j >= 0) used.add(j);
+    return j;
+  });
+}
+const GAP_HINT_FREE = "Schreibe in jede Lücke das passende Wort. Ein Wort mit gleicher Bedeutung zählt auch.";
+const GAP_HINT_BANK = "Tippe einen Baustein an und dann die Lücke, in die er gehört – oder ziehe ihn hinein. Tippst du eine gefüllte Lücke an, kommt ihr Baustein zurück. Jeder Baustein passt nur in eine Lücke; vielleicht bleiben welche übrig.";
+const GAP_BUILDER_HINT = "Schreiben Sie den Text und setzen Sie jedes Wort, das zur Lücke werden soll, in eckige Klammern: „Die Hauptstadt von Frankreich ist [Paris].“ " +
+  "Ohne Vorgaben können Sie weitere richtige Wörter mit „|“ anhängen: „[Großstadt|Metropole]“ – Wörter mit gleicher Bedeutung beurteilt die KI auch sonst als richtig. " +
+  `Höchstens ${GAP_LIMITS.count} Lücken. Die Lösungen bekommt die KI automatisch; die Schüler:innen sehen sie nicht.`;
+// Texte der Lückentexte je Aufgabe (null = andere Antwortart) – für die PDF-Dateien (gapFilled)
+const gapPartsOf = (specs) => (Array.isArray(specs) ? specs : []).map((a) => (a && a.type === "gap" && Array.isArray(a.parts) ? a.parts.map(String) : null));
+// eine Antwort lesbar: beim Lückentext der Text mit den Einträgen, sonst unverändert
+const gapReadable = (parts, text) => (Array.isArray(parts) && parts.length > 1 && String(text || "").trim() ? gapFilled(parts, text) : String(text || ""));
+const GAP_MODE_TEXT = { bank: "mit Bausteinen", free: "ohne Vorgaben (Wörter mit gleicher Bedeutung gelten auch)" };
+/* GAP:END */
+
 function cleanAnswer(a, full, imageRe) {   // imageRe: Kennung eines Kartenbildes (Server: 16 Hex, Sicherung: Ref „<exportId>-<k>“)
   if (!a || typeof a !== "object") return { type: "text" };
   if (a.type === "photo") return { type: "photo" };
+  if (a.type === "gap") return cleanGap(a, full) || { type: "text" };   // Lückentext (Block GAP)
   if (a.type === "table") {
     const columns = (Array.isArray(a.columns) ? a.columns : []).slice(0, ANS_LIMITS.columns).map((c) => oneLine(c, ANS_LIMITS.columnName).replace(/\|/g, "/")).filter(Boolean);
-    return columns.length ? { type: "table", columns, rows: Math.max(1, Math.min(ANS_LIMITS.rows, Number.isInteger(a.rows) ? a.rows : 1)) } : { type: "text" };
+    if (!columns.length) return { type: "text" };
+    const rows = Math.max(1, Math.min(ANS_LIMITS.rows, Number.isInteger(a.rows) ? a.rows : 1)), cells = cleanPrefill(a.cells, columns.length);   // Vorgaben (Block TABLEPRE)
+    return cells ? { type: "table", columns, rows: Math.max(rows, cells.length), cells } : { type: "table", columns, rows };
   }
   if (a.type !== "map") return { type: "text" };
   const ids = new Set(), items = [];
@@ -503,7 +680,7 @@ async function makeAnalogPdf(o) {
     let firstRow = 0;
     for (const [k, sh] of thumbs.entries()) { const [dw, dh] = sizeOf(sh, Math.min(TW, 220), 190); if (k && thumbs.slice(0, k).reduce((x, s2) => x + sizeOf(s2, Math.min(TW, 220), 190)[0] + 10, 0) + dw > TW) break; firstRow = Math.max(firstRow, dh); }
     const firstBlock = thumbs.length ? 10 + firstRow : figs.length ? 10 + sizeOf(figs[0], TW, 330)[1] : mat.length ? 12 + 13 + 14.5
-      : vids.length ? 12 + vids[0].need : files.length ? 10 + 13.5 : spec.type === "table" ? 10 + tableHead(spec).hh + ANALOG_ROW_PT : spec.type === "map" ? 10 + TW * WORLD_MAP.h / WORLD_MAP.w : spec.type === "photo" ? 10 + ANALOG_PHOTO_PT : 6 + 3 * ANALOG_LINE_PT + 4;
+      : vids.length ? 12 + vids[0].need : files.length ? 10 + 13.5 : spec.type === "table" ? 10 + tableHead(spec).hh + ANALOG_ROW_PT : spec.type === "map" ? 10 + TW * WORLD_MAP.h / WORLD_MAP.w : spec.type === "photo" ? 10 + ANALOG_PHOTO_PT : spec.type === "gap" ? 8 + 2 * 22 : 6 + 3 * ANALOG_LINE_PT + 4;
     const est = 20 + parasH(paras, 11, 15.2, TW) + firstBlock;
     y += 18;
     if (y + est > MAXY && TOP + est <= MAXY) newPage();
@@ -554,6 +731,7 @@ async function makeAnalogPdf(o) {
     if (spec.type === "table") analogTable(spec);
     else if (spec.type === "map") analogMap(spec, t);
     else if (spec.type === "photo") analogPhoto();
+    else if (spec.type === "gap") analogGap(spec);
     else {
       y += 6;
       if (!fits(3 * ANALOG_LINE_PT + 4)) newPage();   // mindestens 3 Linien auf dieser Seite, die übrigen dürfen weitergehen
@@ -614,11 +792,30 @@ async function makeAnalogPdf(o) {
     };
     head();
     for (let r = 0; r < spec.rows; r++) {
-      if (y + ANALOG_ROW_PT > MAXY) { grid(); newPage(); top = y; head(); }
-      hline(ML, ML + TW, y + ANALOG_LINE_PT, "0.8", 0.4);   // helle Hilfslinie zwischen den beiden Schreibzeilen
-      y += ANALOG_ROW_PT; bottoms.push(y);
+      // Vorgaben der Lehrkraft (Block TABLEPRE): kursiv in ihrer Zelle, die Zeile so hoch wie nötig; offene Zellen bleiben leer
+      const wrapped = preHas(spec.cells, r) ? cols.map((_, k) => (preLocked(spec.cells, r, k) ? pdfWrap(pdfPlain(spec.cells[r][k]), 10, false, cw - 2 * pad) : [])) : null;
+      const rh = wrapped ? Math.max(ANALOG_ROW_PT, Math.max(...wrapped.map((l) => l.length)) * 12.5 + 12) : ANALOG_ROW_PT;
+      if (y + rh > MAXY) { grid(); newPage(); top = y; head(); }
+      if (wrapped) wrapped.forEach((ls, k) => ls.forEach((l, j) => text(ML + k * cw + pad, y + 15 + j * 12.5, l, 10, { i: true }, "0.2 0.2 0.2")));
+      else hline(ML, ML + TW, y + ANALOG_LINE_PT, "0.8", 0.4);   // helle Hilfslinie zwischen den beiden Schreibzeilen
+      y += rh; bottoms.push(y);
     }
     grid();
+  }
+  // Lückentext: der Text mit nummerierten Schreiblinien an den Lücken; mit Bausteinen darüber alle Bausteine (alphabetisch, wie digital) –
+  // nie die Zuordnung, ohne Vorgaben nie die Lösungen
+  function analogGap(spec) {
+    const N = spec.parts.length - 1, run = (t, b) => ({ t, b: !!b, i: false, u: false, h: "" });
+    if (spec.mode === "bank") {
+      const words = spec.gaps.map((g) => g.a).concat(spec.extra || []).sort((x, z) => x.localeCompare(z, "de"));
+      y += 8;
+      if (!fits(15)) newPage();
+      flow([[run("Bausteine: ", true), run(words.join("  ·  "))]], 10.5, { lh: 14.5, color: "0.15 0.15 0.15" });
+    }
+    y += 8;
+    if (!fits(2 * 22)) newPage();
+    const txt = spec.parts.map((p, k) => p + (k < N ? " (" + (k + 1) + ") ________________ " : "")).join("");
+    flow(txt.split("\n").map((l) => [run(l)]), 11.5, { lh: 22, color: "0.08 0.08 0.08" });
   }
   // Foto: auf Papier ein Rahmen über die volle Breite – digital nehmen die Schüler:innen ein Foto auf
   function analogPhoto() {
@@ -738,9 +935,9 @@ async function makeAnalogPdf(o) {
   return out;
 }
 
-const analogPdfName = (code, title) => {   // „Feibeitsblatt-Arbeitsblatt-K7Q-M4X-Titel.pdf“ – Titel nur ASCII wie bei der Sicherung
-  const t = pdfAscii(title || "").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 60).trim().replace(/^\.+/, "");
-  return `Feibeitsblatt-Arbeitsblatt-${fmtCode(code)}${t ? "-" + t : ""}.pdf`;
+const analogPdfName = (code, title) => {   // „Notfall-Feibeitsblatt-Titel-K7Q-M4X.pdf“ (ohne Titel „Notfall-Feibeitsblatt-K7Q-M4X.pdf“) – Titel nur ASCII wie bei der Sicherung
+  const t = pdfAscii(title || "").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 60).trim().replace(/^\.+/, "").replace(/[\s-]+$/, "");   // kein „--“ vor dem Code
+  return `Notfall-Feibeitsblatt-${t ? t + "-" : ""}${fmtCode(code)}.pdf`;
 };
 
 import { qrMatrix } from "./qr.js";   // QR-Code (ausgelagert nach public/qr.js, Nachtrag 50)
@@ -928,4 +1125,4 @@ const WORLD_MAP = { w: 1000, h: 520, aliases: {"104":["Birma"],"112":["Weißruss
 ] };
 /* WORLDMAP:END */
 
-export { makeAnalogPdf, pdfJpeg, analogPdfName, cleanImages, cleanAnswer, cleanVideos, checkUrlOf, fmtCode, normCode, qrMatrix, WORLD_MAP };
+export { makeAnalogPdf, pdfJpeg, analogPdfName, cleanImages, cleanAnswer, cleanVideos, checkUrlOf, fmtCode, normCode, qrMatrix, WORLD_MAP, gapParse, gapExtras, GAP_LIMITS };

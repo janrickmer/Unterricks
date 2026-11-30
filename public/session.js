@@ -6,7 +6,7 @@ import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbF
 import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
-  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases } from "./shared.js";
+  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse } from "./shared.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -1170,15 +1170,46 @@ export async function sessionPage(id) {
         const solWarn = h("p", { class: "small warnc" + (looksLikeSolution(t.solution) ? "" : " hidden"), role: "status", text: "Das sieht nach einer Musterlösung aus. Formulieren Sie bitte einen Auftrag an die KI, z. B. „Achte darauf, ob die Antwort … enthält.“ – die KI soll beraten, nicht abgleichen." });
         const sol = h("textarea", { rows: "6", value: t.solution || "", oninput: (e) => { t.solution = e.target.value; solWarn.classList.toggle("hidden", !looksLikeSolution(t.solution)); } });
         const typ = h("select", { style: { width: "auto" } }, h("option", { value: "text", selected: t.answer.type === "text" ? true : null }, "Textfeld"), h("option", { value: "table", selected: t.answer.type === "table" ? true : null }, "Tabelle"),
-          h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto (z. B. eines Lernprodukts)"));
+          h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto oder Zeichnung (z. B. Lernprodukt, Schaubild)"),
+          h("option", { value: "gap", selected: t.answer.type === "gap" ? true : null }, "Lückentext"));
+        // Lückentext (Wunsch der Lehrkraft vom 29.11.2026): Variante je nach Schwierigkeit, Text mit [Lösung|Synonym], Ablenker nur mit Bausteinen
+        const gMode = h("select", { style: { width: "auto" }, "aria-label": "Variante des Lückentexts (Aufgabe " + (i + 1) + ")" },
+          h("option", { value: "", selected: !t.answer.mode ? true : null }, "– Variante wählen –"),
+          h("option", { value: "bank", selected: t.answer.mode === "bank" ? true : null }, "Mit Bausteinen (leichter)"),
+          h("option", { value: "free", selected: t.answer.mode === "free" ? true : null }, "Ohne Vorgaben – Synonyme gelten (schwerer)"));
+        const gText = h("textarea", { rows: "4", value: t.answer.type === "gap" ? t.answer.text || "" : "", "aria-label": "Text mit Lücken (Aufgabe " + (i + 1) + ")", placeholder: "z. B. Paris ist die [Hauptstadt] Frankreichs." });
+        const gExtra = h("input", { value: (t.answer.extra || []).join(", "), placeholder: "Ablenker (optional), durch Komma getrennt", "aria-label": "Ablenker (Aufgabe " + (i + 1) + ")" });
+        const gStat = h("p", { class: "small", role: "status" });
+        const gCheck = () => { if (!gText.value.trim()) { gStat.textContent = ""; return; } const r = fbGapParse(gText.value, gMode.value === "bank"); gStat.textContent = r.error || r.gaps.length + (r.gaps.length === 1 ? " Lücke erkannt." : " Lücken erkannt."); gStat.classList.toggle("warnc", !!r.error); };
+        const gapBox = h("div", { class: "field" + (t.answer.type === "gap" ? "" : " hidden") }, h("div", { class: "row" }, h("span", { class: "small", text: "Variante:" }), gMode), gText,
+          h("p", { class: "hint", text: "Setzen Sie jede Lösung in eckige Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Ohne Vorgaben weitere richtige Wörter mit „|“ anhängen: „[Großstadt|Metropole]“ – Wörter mit gleicher Bedeutung beurteilt die KI auch sonst als richtig. Höchstens " + FB_GAP.count + " Lücken. Der Auftrag an die KI ist beim Lückentext optional (die KI bekommt die Lösungen)." }),
+          gExtra, gStat);
         const cols = h("input", { value: (t.answer.columns || []).join(", "), placeholder: "Spalten, durch Komma getrennt" });
         const rows = h("input", { type: "number", min: "1", max: "30", value: t.answer.rows || 3, style: { maxWidth: "6rem" } });
         const tableBox = h("div", { class: "row" + (t.answer.type === "table" ? "" : " hidden") }, h("div", { class: "grow" }, cols), h("span", { class: "small", text: "Zeilen:" }), rows);
+        // Vorgaben der Tabelle (Wunsch der Lehrkraft vom 26.11.2026): je Zelle ein Feld; im Feibeitsblatt für die Schüler:innen gesperrt
+        const cells = (t.answer.cells || []).map((r) => (Array.isArray(r) ? r.slice() : []));   // bleibt beim Umschalten der Antwortart erhalten
+        const preBox = h("div", { class: "fbpre" });
+        const paintPre = () => {
+          clear(preBox);
+          if (typ.value !== "table" || !t.answer.columns || !t.answer.columns.length) return;
+          const c = t.answer.columns;
+          preBox.append(h("p", { class: "hint", text: "Vorgaben (optional): Was Sie hier in eine Zelle eintragen, steht schon in der Tabelle der Schüler:innen – sie können es nicht ändern und füllen nur die leeren Zellen aus." }),
+            h("div", { class: "fbpre-scroll" }, h("table", { class: "fbpre-table" }, h("thead", null, h("tr", null, ...c.map((x) => h("th", { scope: "col", text: x })))),
+              h("tbody", null, ...Array.from({ length: t.answer.rows }, (_, r) => h("tr", null, ...c.map((x, k) => h("td", null, h("input", { value: (cells[r] && cells[r][k]) || "", maxlength: String(FB_PREFILL.cell),
+                "aria-label": "Vorgabe für „" + x + "“, Zeile " + (r + 1) + " (Aufgabe " + (i + 1) + ")",
+                oninput: (e) => { while (cells.length <= r) cells.push([]); cells[r][k] = e.target.value; t.answer.cells = cells.slice(0, t.answer.rows); } })))))))));
+        };
         const solBox = h("div");
-        const syncAns = () => { t.answer = typ.value === "table" ? { type: "table", columns: cols.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8), rows: Math.min(30, Math.max(1, Number(rows.value) || 3)) } : { type: typ.value === "photo" ? "photo" : "text" };
-          tableBox.classList.toggle("hidden", typ.value !== "table"); solBox.classList.toggle("hidden", typ.value === "photo");
+        const syncAns = () => { t.answer = typ.value === "table" ? { type: "table", columns: cols.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8), rows: Math.min(30, Math.max(1, Number(rows.value) || 3)), cells: cells.slice(0, Math.min(30, Math.max(1, Number(rows.value) || 3))) }   // Vorgaben nur in den Zeilen der Tabelle
+            : typ.value === "gap" ? { type: "gap", mode: gMode.value, text: gText.value, ...(gMode.value === "bank" && gExtra.value.trim() ? { extra: gExtra.value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean).slice(0, FB_GAP.extra) } : {}) }
+            : { type: typ.value === "photo" ? "photo" : "text" };
+          tableBox.classList.toggle("hidden", typ.value !== "table"); gapBox.classList.toggle("hidden", typ.value !== "gap"); gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck();
+          solBox.classList.toggle("hidden", typ.value === "photo"); paintPre();
           if (typ.value === "photo" && data.tasks.filter((x) => x.answer && x.answer.type === "photo").length > PHOTO_TASKS_MAX) toast("Höchstens " + PHOTO_TASKS_MAX + " Foto-Aufgaben je Feibeitsblatt.", "err"); };
-        typ.onchange = syncAns; cols.oninput = syncAns; rows.oninput = syncAns;
+        typ.onchange = syncAns; cols.oninput = syncAns; rows.oninput = syncAns; gMode.onchange = syncAns; gText.oninput = syncAns; gExtra.oninput = syncAns;
+        gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck();
+        paintPre();
         tasksBox.append(h("div", { class: "task-edit" },
           h("div", { class: "row between" }, h("strong", { text: "Aufgabe " + (i + 1) }), h("div", { class: "row" },
             h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, onclick: () => { data.tasks.splice(i - 1, 0, data.tasks.splice(i, 1)[0]); paintTasks(); } }, icon("up")),
@@ -1190,8 +1221,8 @@ export async function sessionPage(id) {
             matLinks.box),
           mediaField(t, i),
           solBox,
-          h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox,
-          h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (verkleinert, ohne Ortsdaten, verschlüsselt). Fotos gehen nie an die KI – deshalb gibt es hier keinen Auftrag an die KI." })));
+          h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox, preBox, gapBox,
+          h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto oder Zeichnung: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (auch einen Screenshot) – oder sie zeichnen direkt im Feibeitsblatt auf einer weißen Fläche (z. B. ein Schaubild; am Tablet mit Finger oder Stift, am Laptop mit der Maus). Abgegeben wird genau ein Bild (verkleinert, ohne Ortsdaten, verschlüsselt). Es geht nie an die KI – deshalb gibt es hier keinen Auftrag an die KI." })));
         solBox.append(h("div", { class: "field" }, h("label", null, "Auftrag an die KI (Einstellung der KI-Rückmeldung)"), sol, solWarn,
           h("p", { class: "hint", text: "Keine Musterlösung, sondern ein Auftrag an die korrigierende KI: Worauf soll sie achten, wenn sie die Antwort liest? Erwartete Inhalte, Kriterien, typische Fehler, " +
             "worauf es nicht ankommt – ihre Rückmeldung zeigt den Schüler:innen, was schon gut ist und was sie verbessern können (vor der Abgabe verrät sie die Lösung nicht). " +
@@ -1328,8 +1359,8 @@ export async function sessionPage(id) {
             const fin = (a && (a.final != null ? a.final : a.first)) || "";
             const fbk = (p.feedback || [])[i], fin2 = s.final && s.final.results ? s.final.results[i] : null;
             box.append(h("details", { open: rows.length <= 6 ? true : null }, h("summary", null, "Aufgabe " + (i + 1) + ": " + String(t.text || "").slice(0, 90)),
-              photoOf(a) ? photoNode(photoOf(a), "Foto-" + sheet.code + "-" + (p.person && p.person.klasse ? p.person.klasse + "-" : "") + personLabel(p.person).replace(/[^\wÄÖÜäöüß-]+/g, "-").slice(0, 40) + "-Aufgabe-" + (i + 1) + ".jpg")
-                : t.answer && t.answer.type === "photo" ? h("div", { class: "answer muted", text: s.stage === "final" ? "(kein Foto abgegeben)" : "(Foto – erst in der Abgabe sichtbar)" })
+              photoOf(a) ? photoNode(photoOf(a), (drawnOf(a) ? "Zeichnung-" : "Foto-") + sheet.code + "-" + (p.person && p.person.klasse ? p.person.klasse + "-" : "") + personLabel(p.person).replace(/[^\wÄÖÜäöüß-]+/g, "-").slice(0, 40) + "-Aufgabe-" + (i + 1) + ".jpg", drawnOf(a))
+                : t.answer && t.answer.type === "photo" ? h("div", { class: "answer muted", text: s.stage === "final" ? "(kein Bild abgegeben)" : "(Foto bzw. Zeichnung – erst in der Abgabe sichtbar)" })
                 : h("div", { class: "answer", text: typeof fin === "string" ? fin || "(leer)" : JSON.stringify(fin) }),
               a && a.first && a.final && a.first !== a.final ? h("details", { class: "small" }, h("summary", null, "Erste Fassung (vor dem KI-Feedback)"), h("div", { class: "answer", text: a.first })) : null,
               fbk ? fbBlock("KI-Feedback vor der Abgabe", fbk, "Gelingt schon", "Tipps") : null,
@@ -1360,22 +1391,25 @@ export async function sessionPage(id) {
   // Foto-Antwort: das Feibeitsblatt legt das Bild nur in der Abgabe (stage "final") als answers[i].photo ab (JPEG, data:-URL);
   // final ist dann „[Foto]“. Fremde Daten → nur nach Prüfung als Bildquelle verwenden.
   const photoOf = (a) => (a && typeof a === "object" ? cleanPhoto(a.photo) : null);
+  // direkt im Feibeitsblatt gezeichnet (Zeichenfläche der Foto-Aufgabe): answers[i].drawn = true neben dem Bild
+  const drawnOf = (a) => !!photoOf(a) && a.drawn === true;
   // eine data:-Adresse öffnen Browser nicht im neuen Tab (Chrome blockiert sie): das Bild in ein leeres Fenster setzen
-  function openImage(url, name) {
+  function openImage(url, name, what = "Foto") {
     const w = window.open("about:blank", "_blank");
-    if (!w) { toast("Das Fenster wurde blockiert – bitte Pop-ups für Unterricks erlauben oder „Foto speichern“ nutzen.", "err"); return; }
+    if (!w) { toast("Das Fenster wurde blockiert – bitte Pop-ups für Unterricks erlauben oder „" + what + " speichern“ nutzen.", "err"); return; }
     try { w.opener = null; } catch {}
     const d = w.document, img = d.createElement("img");
-    d.title = name || "Foto"; img.src = url; img.alt = "Foto der Abgabe";
+    d.title = name || what; img.src = url; img.alt = what + " der Abgabe";
     img.style.cssText = "max-width:100%;max-height:100vh;height:auto;display:block;margin:auto";
     d.body.style.cssText = "margin:0;background:#111;min-height:100vh;display:grid;place-items:center";
     d.body.append(img);
   }
-  function photoNode(url, name) {
-    const img = h("img", { src: url, alt: "Foto der Abgabe", class: "sub-photo", loading: "lazy" });
+  function photoNode(url, name, drawn) {
+    const what = drawn ? "Zeichnung" : "Foto";
+    const img = h("img", { src: url, alt: what + " der Abgabe", class: "sub-photo", loading: "lazy" });
     return h("div", { class: "answer" }, img, h("div", { class: "row", style: { marginTop: ".3rem" } },
-      h("button", { class: "btn small", type: "button", onclick: () => openImage(url, name) }, "Groß ansehen"),
-      h("a", { class: "btn small", href: url, download: name || "Foto.jpg" }, "Foto speichern")));
+      h("button", { class: "btn small", type: "button", onclick: () => openImage(url, name, what) }, "Groß ansehen"),
+      h("a", { class: "btn small", href: url, download: name || what + ".jpg" }, what + " speichern")));
   }
   function fbBlock(title, f, okLabel, missLabel) {
     const list = (arr) => h("ul", null, (Array.isArray(arr) ? arr : []).slice(0, 12).map((x) => h("li", { text: String(x).slice(0, 300) })));
