@@ -2807,7 +2807,8 @@ async function main() {
       const q = await dlReq, res = q ? await fetch(q.url()) : null;
       ok(res && res.status === 200 && res.headers.get("content-type") === "application/pdf" && /^inline/.test(res.headers.get("content-disposition") || ""), "Klick auf den PDF-Namen: neuer Tab mit der PDF (signierter Link, inline)");
       await np.close().catch(() => {});
-      ok(await tp.locator("#backupchat, #portal, #fbcard, .code-big, .presrel, .sessionio").count() === 0 && !(await tp.locator("#app main").textContent()).includes("Sitzungscode")
+      // Nachtrag 55: die Karte „Sitzung als Datei“ der Grundschule (#gs-io.sessionio) gehört jetzt dazu – die des Gymnasiums nicht
+      ok(await tp.locator("#backupchat, #portal, #fbcard, .code-big, .presrel, .sessionio:not(#gs-io)").count() === 0 && !(await tp.locator("#app main").textContent()).includes("Sitzungscode")
         && !(await tp.locator("#app main").textContent()).includes("Schulportal"), "keine Live-Präsentation, kein Chat, kein Schulportal-Eintrag, kein Sitzungscode, kein Feibeitsblatt");
       // c) Material: Hinweis, was Eltern sehen; Druckliste mit den Blättern der Kinder
       const mat = tp.locator("#gs-material");
@@ -3476,6 +3477,10 @@ async function main() {
       /* ---------- Nachtrag 46: anonyme Umfrage in der Live-Präsentation ---------- */
       step("Anonyme Umfrage in der Präsentation (Nachtrag 46): Umfragefolie erkannt und auf der Sitzungsseite geprüft; abstimmen nur bei offener Folie und je Gerät einmal; Lehrkraft live, „Ergebnis am Beamer zeigen“; nach etwa 2 Minuten „Abstimmungsergebnis“ bei den Schüler:innen ohne Neuladen; Ergebnis löschen und neu öffnen");
       await pollsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontalIssues, devices, watch });
+
+      /* ---------- Nachtrag 54: Wortwolke und Textbündel in der Live-Präsentation ---------- */
+      step("Wortwolke und Textbündel in der Präsentation (Nachtrag 54): beide Folien erkannt, Höchstzahl auf der Sitzungsseite geändert; Begriffe und Kurztexte einzeln je Gerät bis zur Höchstzahl, gleiche Begriffe zählen zusammen; am Beamer zeigen (häufigere größer), Eintrag ausblenden, Eingabe sperren; mit der nächsten Folie beendet – ganz unten bei den Schüler:innen ohne Neuladen; zurückgeblättert bleibt sie beendet, „Wieder öffnen“; Stand, Ausblenden und „Ergebnis löschen“ auf der Sitzungsseite");
+      await (await import("./collects.mjs")).collectsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontalIssues, devices, watch });
     }
 
     /* ---------- Podcast für den kommenden Unterricht (Nachtrag 22) ---------- */
@@ -4151,6 +4156,18 @@ async function main() {
       await fetch(BASE + "/api/teacher/lessons/" + lessonId, { method: "PATCH", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ date: now.date, startTime: now.time }) });
       await dialogsE2E({ browser, devices, BASE, tStore, sStore, lessonId, ok, OUT, watch, shots: process.env.DIALOG_SHOTS ? join(OUT, "dialoge") : null });
     }
+
+    /* ---------- Nachtrag 55: Bisheriges Schuljahr sichern und löschen; Grundschul-Einheiten und -Sitzungen wieder laden – eigene Testdaten, danach gelöscht ---------- */
+    step("Bisheriges Schuljahr sichern und löschen (Nachtrag 55): Karte über „Zurücksetzen“, Schuljahr wählen (Vorauswahl), Passwort, ZIP-Datei mit „Lies mich.txt“, Ordner zum Wiederladen und zum Teilen (auch Grundschule), Stand-Schutz, nur dieses Schuljahr gelöscht; Grundschul-Einheit und -Sitzung aus der Sicherung wieder geladen (PDF-Verweise neu, ohne Zwischenstopp), andere Schulform abgelehnt");
+    try {
+      const d1 = (sql) => execFileSync("npx", ["wrangler", "d1", "execute", "unterricks-db", "--local", "--persist-to", persist, "--command", sql], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
+      await (await import("./yearbackup.mjs")).yearBackupE2E({ tp, BASE, T_PW, ok, OUT, SHOT, d1 });
+    } catch (e) { ok(false, "Schritt „Bisheriges Schuljahr sichern und löschen“ abgebrochen: " + (e && e.stack ? e.stack.split("\n").slice(0, 4).join(" | ") : e)); }
+
+    /* ---------- Nachtrag 56: Planungsgrundlage „Kerncurriculum Sekundarstufe I“ – eigene Dokumente und Sitzungen, danach gelöscht ---------- */
+    step("Planungsgrundlage „Kerncurriculum Sekundarstufe I“ (Nachtrag 56): hochladen, Abschnitte je Doppeljahrgang erkannt und korrigiert, „fehlt“ nur bei fehlendem Doppeljahrgang, Planungsgrundlagen, Connector und Prompt in Jahrgang 8 (nicht in der Oberstufe), wieder gelöscht");
+    try { await (await import("./kcsek1.mjs")).kcSek1E2E({ tp, BASE, tool, ok, OUT, SHOT }); }
+    catch (e) { ok(false, "Schritt „Kerncurriculum Sekundarstufe I“ abgebrochen: " + (e && e.stack ? e.stack.split("\n").slice(0, 4).join(" | ") : e)); }
 
     /* ---------- Zurücksetzen (ganz am Ende: löscht alle Unterrichtsinhalte) ---------- */
     step("Einstellungen: „Alle Unterrichtsinhalte löschen und Unterricks zurücksetzen“ – Passwort, Sicherung (Fach / Einheit / Sitzungen), Löschen");
