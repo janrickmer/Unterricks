@@ -832,6 +832,27 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   „neu“ wie bei jedem Material direkt am Titel. Auf Ihrer Sitzungsseite und in den Texten für Claude (Connector, Zwischenstopp) stehen
   beide Wege.
 
+## Nachtrag vom 30.11.2026 (60)
+
+* **Konzentrationsaufgabe in Jahrgang 4 anders aufgebaut (60):** In Kursen des Jahrgangs 4 besteht nur noch die **erste Seite** aus
+  Ausmalbildern (zwei – das dritte Ausmalbild entfällt). Die **zweite Seite** hat oben die „normalen“ Konzentrationsaufgaben für alle Kinder, die
+  das Blatt bekommen: zwei oder drei **Rätsel**, etwas leichter (etwa wie Jahrgang 3) – neben Lückentext, Ankreuzaufgabe und Suchsel auch
+  **Zuordnen mit Linien**, ein **kleines Kreuzworträtsel** oder ein **Silbenrätsel**; Claude wählt passend zur Stunde und wechselt von Stunde zu
+  Stunde ab. Die **untere Hälfte** gehört wie bisher zur **roten Karte** (Lückentext mit 5–6 Sätzen, 4–5 Aussagen zum Ankreuzen, Suchsel 9 × 9
+  mit 6–8 Wörtern, die Karte im Seitenrand mit dem Satz „Diese Aufgaben sind nur Pflicht, wenn du eine rote Karte bekommen hast.“). Jahrgang 1–3
+  bleiben unverändert. Wie beim Aufbau vom 23.11.2026 gilt das nur für neu geplante bzw. überarbeitete Konzentrationsaufgaben.
+  * **Damit es sicher auf zwei Seiten passt** (nach einer Prüfung überarbeitet): Die Vorgaben für Claude legen Schrift (13 pt), Zeilen- und
+    Kästchenmaße, Abstände und die **Länge** jedes Satzes, jeder Aussage und jedes Begriffs fest (z. B. unten höchstens 26 Zeichen je Satz ohne die
+    Lücke). Oben gibt es nur zwei Aufteilungen: **zwei Rätsel nebeneinander** oder **drei** – Lückentext, Ankreuzaufgabe und Zuordnen, das dritte
+    davon klein (3 Paare bzw. 3 Aussagen) über die ganze Breite darunter. Das Kreuzworträtsel hat immer die Form mit **Lösungswort** (Wörter
+    untereinander), jede Aufgabe genau eine kurze Arbeitsanweisung mit Symbol als Überschrift. Mit den größten erlaubten Mengen braucht die zweite
+    Seite so 263 von 272 mm, und nichts ragt über den Rand (gedruckt wie bei Unterricks). Ist eine Konzentrationsaufgabe trotzdem zu voll, rutscht
+    der Teil mit der roten Karte geschlossen auf eine dritte Seite, und Unterricks meldet es beim Ablegen.
+  * **Ergänzungen von Claude** (so von Ihnen nicht gesagt): die Überschriftzeile über den Rätseln (z. B. „Rätsel zu <Thema>“), die gestrichelte
+    Linie über dem Teil der roten Karte, dass mindestens eines der Rätsel oben Zuordnen, Kreuzworträtsel oder Silbenrätsel ist (damit oben nicht
+    dieselben Arten wie unten stehen) und dass sich oben und unten keine Sätze, Aussagen oder gesuchten Wörter wiederholen; aus Platzgründen außerdem
+    die beiden festen Aufteilungen oben und das Kreuzworträtsel nur mit Lösungswort.
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,
@@ -902,15 +923,22 @@ Gegenstände, Wochenkalender und Podcast beider Schulformen stehen seit Nachtrag
   hat jede Sitzung dort ihre eigene Zeile mit ihrem eigenen Namen.
 * **Konzentrationsaufgabe:** Zu jeder Sitzung, die Sie mit Claude planen („Stunde mit Claude planen“, auch wenn Claude beim Überarbeiten
   einer Einheit eine Sitzung neu plant), gestaltet Claude zusammen mit dem übrigen Material die **„Konzentrationsaufgabe“** – für Kinder, die
-  ihre Aufmerksamkeit in Plenumsphasen nur bündeln können, wenn sie den Sitzkreis verlassen und beim Zuhören etwas ausmalen. Aufbau:
-  höchstens **zwei A4-Seiten**; die erste Seite und die **obere Hälfte der zweiten** sind **Ausmalbilder** zum Inhalt der Stunde in ihrer
+  ihre Aufmerksamkeit in Plenumsphasen nur bündeln können, wenn sie den Sitzkreis verlassen und beim Zuhören etwas ausmalen. Aufbau
+  (Jahrgang 1–3; Jahrgang 4 siehe unten): höchstens **zwei A4-Seiten**; die erste Seite und die **obere Hälfte der zweiten** sind **Ausmalbilder** zum Inhalt der Stunde in ihrer
   Reihenfolge (z. B. Bilder zur Geschichte, die Sie erzählen). Die **untere Hälfte der zweiten Seite** hat einen **Lückentext**, eine
   **Ankreuzaufgabe** und ein **Suchsel** zum Inhalt der Stunde, im Schwierigkeitsgrad passend zum Jahrgang des Kurses (Jahrgang 1: zwei, drei
-  kurze Sätze in Großbuchstaben mit Bildern im Wörterkasten, Suchsel 6 × 6 nur waagerecht; bis Jahrgang 4: fünf, sechs Sätze, ein Wort zu viel im
-  Wörterkasten, Suchsel 9 × 9 waagerecht und senkrecht; die gesuchten Wörter stehen immer darunter). Brauchen die Aufgaben mehr als die halbe
+  kurze Sätze in Großbuchstaben mit Bildern im Wörterkasten, Suchsel 6 × 6 nur waagerecht; bis Jahrgang 3: vier, fünf Sätze, ein Wort zu viel im
+  Wörterkasten, Suchsel 8 × 8 waagerecht und senkrecht; die gesuchten Wörter stehen immer darunter). Brauchen die Aufgaben mehr als die halbe
   Seite (meist ab Jahrgang 2, damit man in die Lücken gut schreiben kann), wird das Ausmalbild oben auf der zweiten Seite kleiner. Daneben im Seitenrand das Symbol einer
   **roten Karte** mit dem Satz „Diese Aufgaben sind nur Pflicht, wenn du eine rote Karte bekommen hast.“ (seit dem 23.11.2026; schon fertige
-  Konzentrationsaufgaben bleiben, wie sie sind, bis Claude sie überarbeitet). Claude stellt sie Ihnen mit dem übrigen Material vor; nach Ihrer Freigabe steht sie **nur** auf
+  Konzentrationsaufgaben bleiben, wie sie sind, bis Claude sie überarbeitet). **Jahrgang 4 (seit dem 30.11.2026, Nachtrag 60):** Nur die erste Seite
+  besteht aus Ausmalbildern (zwei; das dritte Ausmalbild entfällt). Auf der zweiten Seite stehen oben – für alle Kinder, die die Konzentrationsaufgabe
+  bekommen – zwei oder drei etwas leichtere Rätsel (etwa auf dem Niveau von Jahrgang 3: Zuordnen mit Linien, ein kleines Kreuzworträtsel, ein
+  Silbenrätsel, ein Lückentext, eine Ankreuzaufgabe oder ein Suchsel – Claude wählt passend zur Stunde und wechselt ab), unten, durch eine
+  gestrichelte Linie getrennt, wie bisher die Aufgaben zur roten Karte (Lückentext mit fünf, sechs Sätzen und einem Wort zu viel, Ankreuzaufgabe,
+  Suchsel 9 × 9 auf dem Niveau von Jahrgang 4). Schrift, Abstände und die Länge der Sätze sind dafür fest vorgegeben, sodass beides auch mit den
+  größten Mengen auf die zweite Seite passt (siehe Nachtrag 60).
+  Claude stellt sie Ihnen mit dem übrigen Material vor; nach Ihrer Freigabe steht sie **nur** auf
   Ihrer Druckliste „Von der Lehrkraft auszudrucken“ als **„5x - sw - beidseitig - <Kurs> - Konzentrationsaufgabe – <Thema>.pdf“** (z. B. „5x - sw - beidseitig - Reli2 - Konzentrationsaufgabe – Schöpfung.pdf“) und damit auch in den
   Druckaufträgen für den nächsten Arbeitstag – nie in der Elternansicht und nie für die Kinder (als Bildkarten, die Eltern sehen, nimmt
   Unterricks sie gar nicht erst an). Anzahl und Druckart ändern Sie dort wie bei

@@ -92,7 +92,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | Sitzungspaket (Nachtrag 42, Teil 1, vom 23.11.2026) | Wunsch der Lehrkraft: „Wenn zu einer Unterrichtssitzung mehrere dieser Dateien so vorliegen, dass sie alle gleichhäufig und mit der gleichen Farbeinstellung und mit der gleichen Papiereinstellung (beidseitig oder einseitig) gedruckt werden sollen, fasst du diese Dateien für die Druckansicht zusammen und benennst sie weiterhin nach dem bekannten Muster … und nutzt anstelle des Namens dieses Materials einfach den Titel "Sitzungspaket" … Innerhalb der Datei "Sitzungspaket" sollen die Materialien in der Reihenfolge sortiert sein, wie sie laut Verlaufsplan gebraucht werden.“ Rückfragen beantwortet: **„Überall beim Drucken“** (Druckliste samt ZIP, „Druckaufträge …“ beider Startseiten samt ZIP je Tag, „Ich bin jetzt im Unterricht“, Ordner „Zum Ausdrucken“ von Nachtrag 41); Name nach dem **bisherigen Muster** (`printFileName`: „1x - farbig - einseitig - Reli2 - Sitzungspaket.pdf“ – das Beispiel der Lehrkraft vertauscht nur „einseitig“ und „farbig“); die einzelnen Dateien stehen **klein darunter**, damit sie ihre Druckeinstellungen ändern kann; beidseitig beginnt **jedes Material auf einem neuen Blatt**. Siehe 4zl (samt den Befunden der Gegenprüfung) |
 | Kurzplan für die Lehrkraft (Nachtrag 42, Teil 2, vom 23.11.2026) | Wunsch der Lehrkraft: „Wenn ich auf "Ich bin jetzt im Unterricht" klicke, ist der angezeigte Verlaufsplan teilsweise noch zu lang. … Mein Vorschlag ist, dass nur in dieser Ansicht der Verlaufsplan kompakter gehalten wird. Dort soll deutlich stehen, was die Lehrkraft zu tun hat (bspw. "Lehrkraft liest Erzähltext xy bis Nr. 3 vor und legt dabei Bildkarten hin" oder "Lehrkraft erklärt kurz, was Martin Luther am Ablasshandel kritisiert hat").“ Rückfrage beantwortet: **Claude schreibt ihn beim Planen** (je Sitzung gespeichert), angezeigt **nur** in „Ich bin jetzt im Unterricht“, der vollständige Verlaufsplan aufklappbar; ältere Sitzungen ohne Kurzplan werden **automatisch gekürzt** (Phasen + die unterstrichenen Aufforderungen an die Lehrkraft `__…__`). Gymnasium und Grundschule. Siehe 4zm |
 | Anweisungen an die Lehrkraft in den Foliennotizen (Nachtrag 42 vom 23.11.2026, Teil 3) | Wunsch der Lehrkraft: „Wenn zu einer Sitzung eine Präsentation erstellt wird, sollen (ähnlich wie bei Schritt 2 dieser Chatnachricht) eindeutige Anweisungen an die Lehrkraft formuliert und in den Folienanmerkungen angezeigt werden. Diese Anmerkungen dürfen niemals für Schüler sichtbar sein.“ Rückfrage beantwortet: **zu jeder Folie** eine klare Anweisung an die Lehrkraft in den Notizen („Lehrkraft: …“), danach die Hintergründe; nie für Schüler:innen sichtbar. Umsetzung ohne neues Format: der erste Stichpunkt jeder Folie beginnt mit „Lehrkraft:“; Präsentationsansicht, Anmerkungs-PDF und PowerPoint-Notizen heben ihn hervor; an der Codefolie vor Folie 1 steht schon die Anweisung aus Folie 1 (Gegenprüfung). Siehe 4zn |
-| Konzentrationsaufgabe mit Lückentext, Ankreuzaufgabe und Suchsel (Nachtrag 43 vom 23.11.2026) | Wunsch der Lehrkraft: Seite 1 und die obere Hälfte von Seite 2 weiterhin zum Ausmalen, auf der unteren Hälfte von Seite 2 ein Lückentext, eine Ankreuzaufgabe und ein Suchsel, „dem Alter des jeweiligen Jahrgangs dieser Lerngruppe bzgl. des Schwierigkeitsgrades angemessen“. Rückfragen beantwortet: die rote Karte kommt in den Seitenrand neben diese Aufgaben, darunter, dass der Abschnitt nur für Kinder mit roter Karte Pflicht ist; Stufen je Jahrgang wie von Claude vorgeschlagen; nur neue bzw. überarbeitete Konzentrationsaufgaben; passen die Aufgaben nicht in die halbe Seite, wird das Ausmalbild oben auf Seite 2 kleiner. Siehe 4zk |
+| Konzentrationsaufgabe mit Lückentext, Ankreuzaufgabe und Suchsel (Nachtrag 43 vom 23.11.2026) | Wunsch der Lehrkraft: Seite 1 und die obere Hälfte von Seite 2 weiterhin zum Ausmalen, auf der unteren Hälfte von Seite 2 ein Lückentext, eine Ankreuzaufgabe und ein Suchsel, „dem Alter des jeweiligen Jahrgangs dieser Lerngruppe bzgl. des Schwierigkeitsgrades angemessen“. Rückfragen beantwortet: die rote Karte kommt in den Seitenrand neben diese Aufgaben, darunter, dass der Abschnitt nur für Kinder mit roter Karte Pflicht ist; Stufen je Jahrgang wie von Claude vorgeschlagen; nur neue bzw. überarbeitete Konzentrationsaufgaben; passen die Aufgaben nicht in die halbe Seite, wird das Ausmalbild oben auf Seite 2 kleiner. Seit Nachtrag 60 (30.11.2026) gilt dieser Aufbau nur für Jahrgang 1–3; Jahrgang 4: Seite 1 zwei Ausmalbilder, Seite 2 oben leichtere Rätsel für alle, unten die Aufgaben zur roten Karte. Siehe 4zk, 4zzg |
 | Material erscheint live mit seiner Materialfolie (Nachtrag 44, Teil 1, vom 23.11.2026) | Wunsch der Lehrkraft: Material, mit dem die Schüler:innen arbeiten sollen, erscheint in ihrer Ansicht erst, wenn die Live-Präsentation die Folie erreicht, auf der sie dazu aufgefordert werden – ohne Neuladen. Rückfragen beantwortet: Material ohne eigene Materialfolie und Sitzungen ohne Live-Präsentation wie bisher; einmal freigegeben bleibt es sichtbar, auch nach der Stunde; auch Feibeitsblätter (das Notfall-Feibeitsblatt folgt seinem Blatt). Wird die Folie nie live gezeigt, spätestens mit der Präsentation nach der Stunde (Entscheidung Claude); dazu „Jetzt freigeben“ für die Lehrkraft. Siehe 4zo |
 | Hinweis „nicht die aktuellste Sitzung“ und Text zur Code-Eingabe (Nachtrag 44, Teil 2, vom 23.11.2026) | Wunsch der Lehrkraft: „Wenn in einem Kurs ein Schüler eine Unterrichtssitzung (bspw. Sitzung Nr. 1 der Einheit) geöffnet hat, aber gerade live eine spätere Sitzung veranstaltet wird oder bereits veranstaltet wurde, soll in dieser alten Sitzung ganz oben in einem roten Hinweis-Feld der Hinweis stehen, dass dies nicht die aktuellste Sitzung ist. Mit einem Klick auf einen Button "Aktuellste Sitzung laden" kommt man zu der Eingabe des Sitzungscodes. Bei der Eingabe des Sitzungscodes soll von nun an immer stehen, dass dieser Sitzungscode zu Beginn der Unterrichtsstunde gezeigt wurde und auch im Hausaufgabenfeld des Schulportals steht.“ Rückfrage beantwortet: „aktuellste Sitzung“ = eine **spätere Sitzung desselben Kurses, sobald sie laut Plan beginnt** (Datum + Startzeit) **oder früher, wenn sie schon live gezeigt wird**. Selbst entschieden (Claude): ohne Startzeit ab 0:00 Uhr ihres Tages; live zählt nur an ihrem eigenen Tag und nur, wenn die Präsentation an diesem Tag gestartet bzw. weitergeschaltet wurde (eine Vorschau an einem früheren Tag, auch mit „Schließen“ offen gelassen, nicht – Gegenprüfung); Selbstlern-Phasen und Vertretungen zählen wie jede Sitzung; nur Gymnasium (die Grundschule hat keine Schüleransicht). Siehe 4zp (samt den Befunden der Gegenprüfung) |
 | Fachbegriffe dieser Sitzung – Karteikarten in der Oberstufe (Nachtrag 44, Teil 3, vom 23.11.2026) | Wunsch der Lehrkraft: „Nur bei Kursen in der Oberstufe (E-Phase, Q1-Q4) soll ca. 2 Minuten vor Ende jeder Unterrichtssitzung in der Schüleransicht von Unterricks zu jeder Sitzung unten ein Bereich auftauchen "Fachbegriffe dieser Sitzung". Dort sollen drei bis maximal acht Karteikarten dargestellt werden, auf denen die Fachbegriffe stehen, die zu dieser Unterrichtssitzung passen. Wenn man auf die Karteikarte klickt, dreht sich die Karte und auf dessen Rückseite wird die Definition dieses Fachbegriffs gezeigt.“ Rückfragen beantwortet: **Claude schreibt sie beim Planen** (3–8 Begriffe mit kurzer Definition, je Sitzung gespeichert), die Lehrkraft ändert sie auf der Sitzungsseite; ältere Sitzungen ohne Begriffe zeigen den Bereich nicht; die Karteikarten bleiben **dauerhaft sichtbar** ab etwa 2 Minuten vor dem Ende (Zeitprüfung auf dem Server wie bei der Hausaufgabe). Siehe 4zr |
@@ -1319,8 +1319,8 @@ Sitzkreis verlassen und während des Zuhörens etwas ausmalen. […] Baue desweg
 Grundschul-Unterrichtssitzung im Material für diese Kinder die sogenannte ‚Konzentrationsaufgabe‘ miterstellen lässt.“ – höchstens zwei
 A4-Seiten, zuerst mindestens zwei Ausmalbilder zum Unterrichtsinhalt, dann die rote Karte, danach eine weitere altersgerechte Aufgabe; nur
 für die Lehrkraft unter den Dateien zum Ausdrucken, **5x**; auf Rückfrage **beidseitig**, Bereich **druck**. **Seit Nachtrag 43 gilt ein neuer
-Aufbau** (Lückentext, Ankreuzaufgabe und Suchsel auf der unteren Hälfte von Seite 2, rote Karte im Seitenrand) – siehe 4zk; die Angaben zu
-`CONC_RULES` unten beschreiben den Stand von Nachtrag 27.
+Aufbau** (Lückentext, Ankreuzaufgabe und Suchsel auf der unteren Hälfte von Seite 2, rote Karte im Seitenrand) – siehe 4zk, **für Jahrgang 4
+seit Nachtrag 60 ein eigener** (4zzg); die Angaben zu `CONC_RULES` unten beschreiben den Stand von Nachtrag 27.
 
 - **Bausteine** (`public/gsplanning.js`, gemeinsam für Browser und Worker): `CONC_TITLE`, `CONC_PRINT` (5, beidseitig, schwarz-weiß),
   `CONC_PAGES_MAX` (2), `CONC_WHY` (Zweck im Wortlaut der Lehrkraft), `CONC_RULES` (Aufbau: zwei A4-Seiten als feste Blöcke mit
@@ -2520,6 +2520,10 @@ Ausdrucken“; Grundschule „Auch Grundschule“ – kompakt mit Verlaufsplan u
 
 ## 4zk. Konzentrationsaufgabe: Lückentext, Ankreuzaufgabe und Suchsel (Nachtrag 43 vom 23.11.2026)
 
+**Seit Nachtrag 60 (30.11.2026) gilt dieser Aufbau nur noch für Jahrgang 1–3** (Wortlaut unverändert); Jahrgang 4 hat einen eigenen – Seite 1 nur
+zwei Ausmalbilder, Seite 2 oben leichtere Rätsel für alle, unten die Aufgaben zur roten Karte (4zzg). Ohne bekannten Jahrgang nennt `concRules(null)`
+beide Aufbauten.
+
 * **Wunsch:** „Hier soll die erste Seite und die obere Hälfte der zweiten Seite weiterhin etwas zum Ausmalen sein. Auf der zweiten Hälfte der
   zweiten Seite soll aber ein Lückentext sein, den der Schüler ausfüllen soll und eine Ankreuzaufgabe und ein Suchsel, was der Schüler erledigen
   soll. Dies soll dem Alter des jeweiligen Jahrgangs dieser Lerngruppe bzgl. des Schwierigkeitsgrades angemessen sein.“ Rückfragen beantwortet:
@@ -2547,7 +2551,9 @@ Ausdrucken“; Grundschule „Auch Grundschule“ – kompakt mit Verlaufsplan u
   - Immer: Suchsel in Großbuchstaben, nie diagonal oder rückwärts, die gesuchten Wörter darunter. (Die Zahl der Aussagen für Jahrgang 2–4 hat
     Claude ergänzt – der Vorschlag nannte sie nur für Jahrgang 1.)
   Mit dem Jahrgang des Kurses (`course.grade`, 1–4) steht nur seine Stufe im Text, sonst alle vier (Claude liest den Jahrgang dann unter
-  „Lerngruppe“). Die rote Karte: schmale Randspalte (etwa 24 mm) links neben den drei Aufgaben, Inline-SVG wie bisher (abgerundet, rot, dicker
+  „Lerngruppe“) – seit Nachtrag 60 ohne Jahrgang die Stufen 1–3 in diesem Punkt (mit dem Verweis „Für Jahrgang 4 gelten die Punkte, die mit
+  „Jahrgang 4:“ beginnen.“), die Stufe von Jahrgang 4 in dessen eigenen Punkten mit diesem Vorsatz (4zzg). Die rote Karte: schmale Randspalte
+  (etwa 24 mm) links neben den drei Aufgaben, Inline-SVG wie bisher (abgerundet, rot, dicker
   schwarzer Rand, `role="img"`, `aria-label="Rote Karte"`, kein Emoji), darunter klein `CONC_RED_NOTE`.
 * **Wo es gilt:** Prompt „Stunde mit Claude planen“ der Grundschule (`concPromptSection(course.grade)`) und `get_lesson` (`concSection(…, grade)`):
   fehlt sie, der Aufbau mit der Stufe des Kurses; gibt es eine von Claude gestaltete, steht unter „Ändert sich der Inhalt der Stunde, passe sie an“
@@ -4150,3 +4156,112 @@ kopieren** – Unterricks kopiert den Code und öffnet das Feibeitsblatt (neuer 
   Gruppen, Satz, Code groß in Mono, kein „Von vorn beginnen“; bei 820 px (iPad hochkant) und 1180 px (quer) nebeneinander und gleich breit, bei 390 px
   untereinander und ohne seitliches Schieben; dunkel Kontrast der Texte in beiden Kästen ≥ 4,5 : 1; zweiter Weg: Code in der Zwischenablage, neuer Tab
   `FB + "/"` ohne Marke und ohne `window.opener`, Meldung, Fokus auf dem Knopf. Bildschirmfotos `nr45-schueler-wieder-gebraucht-{820,1180,390}[-dunkel].png`.
+
+## 4zzg. Konzentrationsaufgabe Jahrgang 4 (Nachtrag 60)
+
+Wunsch der Lehrkraft (30.11.2026), wörtlich: „Hinterlege grundsätzlich bei Jahrgang 4, dass die Konzentrationsaufgaben anders aufgebaut sein sollen. Nur
+die erste Seite besteht aus Ausmalbildern. Auf der zweiten Seite sollen viel mehr von der Art Aufgaben sein, die auch in der roten Karte zu finden sind. Die
+obere Hälfte dieser Aufgabe gehört noch zu den normalen Konzentrationsaufgaben und die untere Hälfte gehört zu der roten Karte. Dafür entfällt das dritte
+Ausmalbild.“ Rückfragen: (1) oben **auch weitere Rätselarten** – zusätzlich zu Lückentext, Ankreuzaufgabe und Suchsel ähnliche Formen wie Zuordnen (Linien
+ziehen), ein kleines Kreuzworträtsel oder ein Silbenrätsel; Claude wählt passend zur Stunde und wechselt ab. (2) **Oben etwas leichter** (etwa auf dem Niveau
+von Jahrgang 3 als Einstieg), unten bei der roten Karte Jahrgang 4 wie bisher (`CONC_LEVELS[4]`). Nur Jahrgang 4; Jahrgang 1–3 bleiben exakt wie bisher (4zk).
+Wie bei Nachtrag 43 gilt der neue Aufbau nur für neu geplante bzw. überarbeitete Konzentrationsaufgaben (`concSection`: „Gestaltest du sie dabei neu, gilt
+der aktuelle Aufbau (sonst bleibt sie, wie sie ist)“).
+
+* **Messung, erste Fassung** (Chromium wie `worker/render.js`: `page.pdf` A4, `preferCSSPageSize`, `BASE_CSS` und die eingebettete Unterricks-Schrift;
+  drei Beispielblätter und ein zu volles, geprüft mit `pdftotext -bbox`): Seite 2 hat 272 mm, die Überschriftzeile 12,3 mm; der Block der roten Karte
+  mit den Mengen von Jahrgang 4 und **einzeiligen** Sätzen und Aussagen 122,7 mm (5 Sätze/4 Aussagen/6 Wörter) bis 140,7 mm (6/5/8); mit umbrechenden
+  Sätzen 159–177 mm (daher die rund 140 mm aus Nachtrag 43). Ein zu volles Blatt (viertes Rätsel) ergab drei Seiten mit dem **ganzen** Block der roten
+  Karte auf Seite 3; ohne `break-inside: avoid` blieb die gestrichelte Linie allein auf Seite 2 stehen. Fallen: ein Zuordnen-Raster mit `max-content`
+  ragte in der schmalen Spalte ins Nachbarrätsel, ohne dass sich die Seitenzahl änderte.
+* **Prüfbefund zur ersten Fassung** (zwei Prüfer, beide nachgemessen): Wer sich wörtlich an den Text hielt, konnte **drei Seiten** bekommen – offene
+  Angaben (Titel **und** Anweisungszeile je Aufgabe, Abstände, Zeilen von Aussagen, „lang genug für das Wort“, Zeichenzahlen mit „etwa“) und Mengen am
+  oberen Ende ergaben bis 277–293 mm statt 272; „nur dann bleibt dieser Teil bei der unteren Hälfte“ stimmte am oberen Ende nicht (145–152 mm, über
+  die Hälfte). Das dritte Rätsel war mit „Zuordnen mit 3 Paaren oder 3–4 Aussagen“ angegeben, die Stufe verlangte oben aber 4–5 Paare bzw. 4 Aussagen
+  (Widerspruch). Waagerecht: Zuordnen in einer Spalte mit „1–2 Wörtern je Seite“ (`fit-content(40%) 28mm minmax(0, 1fr)`) ragte hinaus („Zachäus
+  stieg“ ↔ „Maulbeerbaum“ 8,4 mm) – **ein Element, das über den Satzspiegel ragt, verkleinert in Chromium die ganze Seite** (nachgemessen: ein 200 mm
+  breites Element auf 186 mm Satzspiegel → alles auf 93 %, 13 pt werden etwa 12 pt), und das Wort wird trotzdem abgeschnitten; das Kreuzworträtsel
+  hatte keine Breitengrenze (15 Kästchen = 112,5 mm, gestaucht auf 5,9 mm je Kästchen); im Silbenrätsel reichte ein Strich von 32 mm nicht für Wörter
+  mit drei Silben, und lange Hinweise brachen um. Die Spalte ist (186 − 8) / 2 = 89 mm breit, nicht 85.
+* **Zweite Fassung (behoben):** Der Text legt alles fest, was die Höhe oder Breite bestimmt, und nennt nur noch Grenzen („höchstens“) statt „etwa“:
+  - **Maße** (`CONC4_SIZES`): Schrift 13 pt mit `line-height: 1.4`; Überschriftzeile 15 pt, `line-height: 1.2`, `margin: 0 0 3mm`; **genau eine
+    Anweisungszeile** je Rätsel und Aufgabe (Symbol 5 mm + Satz, 13 pt fett, höchstens 28 Zeichen, über dem Suchsel unten 18, `margin: 0 0 2mm`), kein
+    zusätzlicher Titel; Wörter- und Silbenkasten 1 px Rahmen, `padding: 1mm 2mm`, `margin: 0 0 2mm`, die Wörter als Raster mit gleich breiten Spalten
+    (unten 4, oben 3 – so höchstens zwei Zeilen; mit 4 Spalten oben war die Zelle für „Menschen“ zu schmal); von Zeile zu Zeile genau 9 mm im
+    Lückentext und Silbenrätsel, von Aussage zu Aussage genau 9 mm (`min-height`, damit ein Umbruch die Zeile vergrößert statt zu überdecken), unten
+    4 mm zwischen Lückentext und Ankreuzaufgabe, Suchsel 6,5 mm unten / 7 mm oben, sonst keine Bilder, Texte oder Abstände.
+  - **Aufteilung oben** (`CONC4_TOP`): Raster mit zwei Spalten von je 89 mm, „nichts darf über den Rand seiner Spalte ragen (sonst verkleinert der Druck
+    das ganze Blatt)“; nur **zwei Aufteilungen** – zwei Rätsel nebeneinander, oder drei: oben zwei aus Lückentext, Ankreuzaufgabe und Zuordnen, darunter
+    über beide Spalten ein Zuordnen oder eine Ankreuzaufgabe; Kreuzworträtsel, Silbenrätsel und Suchsel stehen immer in einer Spalte. Seite 2 beginnt
+    ohne Kopf (Überschrift und Kopf nur auf Seite 1, `CONC4_PICTURES`).
+  - **Mengen** (`CONC4_LEVEL`): bei zwei Rätseln wie bisher (Zuordnen 4–5 Paare, Kreuzworträtsel 4–5 Wörter, Silbenrätsel 4–5 Wörter, Lückentext 4
+    Sätze, 4 Aussagen, Suchsel 8 × 8 mit 5–6 Wörtern); **bei drei Rätseln** die beiden nebeneinander mit 4 und das dritte mit 3 Paaren bzw. 3 Aussagen
+    – Aufteilung und Stufe sagen jetzt dasselbe (`CONC4_TOP` nennt keine Mengen mehr, nur „Mengen siehe „Schwierigkeit““).
+  - **Rätselarten** (`CONC4_TOP_DESIGN`): Zuordnen `minmax(0, 1fr) 28mm minmax(0, 1fr)`, von Paar zu Paar 11 mm (`grid-auto-rows: minmax(11mm, auto)`),
+    Punkte 3,5 mm mit 1,5 mm Abstand, nie `max-content`/`fit-content`, je Begriff in einer Spalte höchstens 9 Zeichen (bleiben 25,5 mm Text), über
+    beide Spalten 28; Kreuzworträtsel **nur mit Lösungswort** (Wörter waagerecht untereinander), Kästchen genau 7,5 mm (`td { width: 7.5mm; height:
+    7.5mm; padding: 0 }`), Nummer 9 pt, **höchstens 11 Kästchen nebeneinander** (82,5 mm), Hinweise darunter je höchstens 30 Zeichen; Silbenrätsel mit
+    Silben in Großbuchstaben, je Wort Hinweis (höchstens 16 Zeichen) und Strich von **44 mm** (4 mm je Buchstabe, Wörter bis 11 Buchstaben) in einem
+    Raster `minmax(0, 1fr) 44mm`; Lückentext oben höchstens 24 Zeichen je Satz ohne die Lücke, Aussagen 32.
+  - **Teil der roten Karte** (`CONC4_BOTTOM`): Raster `24mm minmax(0, 1fr) 59mm` (59 statt 58,5: das 9 × 9-Gitter ist mit Rahmen 58,75 mm breit),
+    `column-gap: 5mm`, gestrichelte Linie mit 4 mm Abstand; jede Lücke ein Strich von 28 mm, Lückenwörter bis 8 Buchstaben, Sätze höchstens 26 Zeichen
+    ohne die Lücke, Aussagen höchstens 34; Schluss jetzt „So braucht dieser Teil auch mit den größten Mengen höchstens etwa 146 mm; für die Rätsel oben
+    samt Überschriftzeile bleiben dann gut 120 mm.“
+  - Die **Zeichengrenzen** rechnen mit 2,5 mm je Zeichen (Atkinson 13 pt): echte, eher breite Sätze (viele m, w, M, W) messen 2,06–2,45 mm je Zeichen
+    (z. B. „Am Morgen kam vom Himmel Manna.“ 2,45), Begriffe aus einem Wort bis 2,9 (deshalb dort 9 Zeichen in 25,5 mm).
+* **Nachweis der zweiten Fassung** (Chromium wie `worker/render.js`: `cleanDesignHtml` → `pdfRequest` mit `fontCss` → `page.pdf` mit `format`,
+  `printBackground`, `preferCSSPageSize`; geprüft mit `scrollWidth` jeder Spalte, jedes Rätsels und jeder Zelle, umbrochenen Zeilen und `pdftotext -bbox`
+  – Text auf Seite 2 zwischen 11,9 und 197,7 mm, also im Satzspiegel und unverkleinert): Blätter streng nach dem Text, jede Menge und jede Zeichenzahl
+  am oberen Ende – **drei Rätsel** (Lückentext 4 + Ankreuzaufgabe 4, darunter Zuordnen mit 3 Paaren zu je 28 Zeichen; unten 6 Sätze, 5 Aussagen, 8
+  Wörter): oben 117,5 + unten 145,7 = **263,2 von 272 mm, 2 Seiten**; dasselbe mit den breitesten echten Sätzen (Mose, 2,45 mm je Zeichen): 263,2 mm,
+  nichts umbrochen; die andere Anordnung (Zuordnen 4 + Lückentext 4, darunter 3 Aussagen) 257,2 mm; **Kreuzworträtsel** mit 5 Wörtern, 11 Kästchen
+  breit (82,8 mm, Kästchen 7,5 mm) neben **Zuordnen** mit 5 Paaren zu je 9 Zeichen in der rechten Spalte: 246,7 mm; Silbenrätsel mit 5 Wörtern (bis 11
+  Buchstaben) neben Suchsel 8 × 8: 234,6 mm – jeweils 2 Seiten, nichts ragt über Spalte oder Zelle. Mit der Ersatzschrift DejaVu (nur, wenn die
+  Unterricks-Schrift fehlt) bleiben die Blätter mit gewöhnlichen Sätzen bei 2 Seiten; die breitesten Sätze brechen dann um, der Block der roten Karte
+  rutscht auf Seite 3 (die Meldung beim Ablegen greift), waagerecht ragt auch dann nichts hinaus. Eine Belastungsprobe nur aus m/w-Wörtern
+  („Mammutbau“, 2,8–3 mm je Zeichen) liegt außerhalb dessen, was die Zeichengrenzen abdecken (3 Seiten).
+* **Bausteine** (`public/gsplanning.js`, kommentiert „Nachtrag 60“): `concRules(grade)` verzweigt nach dem Jahrgang – Jahrgang 1–3 `concRules43` (der
+  bisherige Text, unverändert; gemeinsam mit Jahrgang 4 nur `CONC_HEAD_RULE` und `concRedRule(where)`, beide byte-gleich zum bisherigen Wortlaut), Jahrgang 4
+  `concRules60` mit neun Punkten in dieser Reihenfolge: `CONC4_PAGES` (zwei A4-Seiten; Seite 1 `height: 272mm; overflow: hidden; break-after: page`;
+  Seite 2 `min-height: 272mm` als Flex-Spalte ohne `overflow: hidden`, oben die Rätsel `flex: 1 0 auto`, darunter der Block der roten Karte `flex: none;
+  break-inside: avoid` – zu voll → er rutscht ganz auf Seite 3 und `add_material_pdf` meldet „mehr als zwei Seiten“), die Überschrift wie bisher,
+  `CONC4_PICTURES` (Seite 1: zwei Ausmalbilder untereinander, „Ein drittes Ausmalbild gibt es nicht – auf Seite 2 steht keines. Überschrift und Kopf stehen
+  nur auf Seite 1.“), `CONC4_TOP` (obere Hälfte für alle Kinder, die das Blatt bekommen: Überschriftzeile, zwei oder drei Rätsel verschiedener Art,
+  etwas leichter – Zuordnen mit Linien, kleines Kreuzworträtsel, Silbenrätsel, Lückentext, Ankreuzaufgabe oder Suchsel; passend zur Stunde, von Stunde zu
+  Stunde abwechselnd; mindestens eines Zuordnen, Kreuzworträtsel oder Silbenrätsel; oben und unten keine Sätze, Aussagen oder Suchwörter doppelt;
+  Raster und die zwei Aufteilungen, siehe oben), `CONC4_TOP_DESIGN` (Rätselarten, siehe oben), `CONC4_BOTTOM` (untere Hälfte = Aufgaben zur roten Karte
+  hinter der gestrichelten Linie: Lückentext, Ankreuzaufgabe, Suchsel wie seit Nachtrag 43 mit festem Raster und Zeichengrenzen), `CONC4_SIZES` (Maße,
+  siehe oben – abweichend von den Gestaltungsregeln wie seit Nachtrag 43), die Stufe `concLevelRule(4)` = „Schwierigkeit für diese Lerngruppe
+  (Jahrgang 4): “ + `CONC4_LEVEL` (oben etwa wie Jahrgang 3, bei drei Rätseln weniger; unten `CONC_LEVELS[4]`) + der Satz zum Suchsel, `CONC4_RED` (die
+  rote Karte wie bisher, „neben den drei Aufgaben der unteren Hälfte von Seite 2“).
+  **Ohne bekannten Jahrgang** (`concRules(null)` = `CONC_RULES`, z. B. ältere Daten): zuerst `CONC_GRADE_SPLIT` („Für die Jahrgänge 1–3 gelten die Punkte
+  ohne Vorsatz; für Jahrgang 4 gelten stattdessen nur die Punkte, die mit „Jahrgang 4:“ beginnen …“), dann die sechs Punkte für Jahrgang 1–3 (die Stufe
+  nennt jetzt nur Jahrgang 1–3 und verweist für Jahrgang 4 auf dessen Punkte), dann die neun Punkte für Jahrgang 4 mit dem Vorsatz `CONC4_PREFIX`
+  („Jahrgang 4: “; die Stufe dort „Schwierigkeit: …“).
+  **Ergänzungen von Claude** (von der Lehrkraft so nicht gesagt): die **Überschriftzeile** über den Rätseln („Rätsel zu <Thema der Stunde>“), die
+  **gestrichelte Linie** über dem Teil der roten Karte, „mindestens eines davon Zuordnen, Kreuzworträtsel oder Silbenrätsel“ (oben sollen nicht dieselben
+  Arten wie unten stehen) und „**keine Wiederholungen oben/unten**“ (keine Sätze, Aussagen oder Suchwörter doppelt); aus Platzgründen (Prüfbefund) außerdem
+  die beiden festen Aufteilungen oben, das Kreuzworträtsel nur mit Lösungswort und die Zeichengrenzen.
+* **Wo es gilt:** wie seit Nachtrag 43 über dieselben Bausteine – Prompt „Stunde mit Claude planen“ der Grundschule (`concPromptSection(course.grade)`) und
+  `get_lesson` (`concSection(…, course.grade)`: fehlt, überarbeiten, Text-Rückfall). `worker/mcp.js` bleibt unverändert (die Werkzeugbeschreibungen
+  verweisen für den Aufbau auf `get_lesson`; die Server-Anweisungen werden nicht länger). Druck, Ablage (5x, beidseitig, sw, nur Druckliste), Elternansicht
+  und die Meldung „mehr als zwei Seiten“: unverändert.
+* **Tests:** Unit `konzentration.test.mjs` – Jahrgang 1–3 per SHA-256 über `concRules(1–3)` gegen den Stand vor Nachtrag 60 (erzeugt mit
+  `git show HEAD:public/gsplanning.js`; zusätzlich einmalig von Hand die ganzen Prompts und `concSection` für Jahrgang 1–3 verglichen: byte-gleich);
+  Jahrgang 4 mit allen Pflichtangaben, Reihenfolge, ohne den bisherigen Aufbau; **Prüfbefund:** Mengen des dritten Rätsels nur in der Stufe und dort
+  passend zur Aufteilung, keine der offenen Angaben der ersten Fassung mehr („höchstens 85 mm“, „1–2 Wörter je Seite“, `fit-content(40%)`, „etwa 32 mm“,
+  „etwa 30/38 Zeichen“, „Kreuzworträtsel mit Kreuzungen“ …), jede Zeichengrenze genau einmal, genau eine Anweisungszeile; eine **Platzrechnung** mit den
+  Maßen des Texts (unten 145,7 mm, oben bei drei Rätseln 117,5 mm – gleich der Messung; mindestens 8 mm Reserve); das Beispielblatt `CONC_HTML_4` nutzt
+  die CSS-Angaben des Texts wörtlich und liegt am oberen Ende (größte Aufteilung, größte Mengen, jede Zeichengrenze genau erreicht). Ohne Jahrgang beide
+  Aufbauten; Prompt mit Jahrgang 4 (außerhalb des Abschnitts gleich wie mit Jahrgang 2); `concSection` und `get_lesson` über den Connector in einem Kurs des
+  Jahrgangs 4 („Reli4“) – fehlt und überarbeiten; ein Kurs des Jahrgangs 3 bleibt beim bisherigen. `zwischenstopp.test.mjs` und `cardsprint.test.mjs`
+  unverändert (sie bauen den Abschnitt mit denselben Bausteinen). E2E: `test/e2e/konzentration.mjs` `CONC_HTML_4` (Jahrgang 4, „Gott erschafft die Welt“,
+  wörtlich nach dem Regeltext am oberen Ende: Seite 1 zwei Ausmalbilder; Seite 2 oben Lückentext mit 4 Sätzen und Ankreuzaufgabe mit 4 Aussagen, darunter
+  über beide Spalten Zuordnen mit 3 Paaren; unten Lückentext mit 6 Sätzen und einem Wort zu viel, 5 Aussagen, Suchsel 9 × 9 mit 8 Wörtern, rote Karte im
+  Rand; gedruckt wie die Attrappe 263,2 von 272 mm, `CONC4_PARTS` für den Unit-Test); in `run.mjs` am Ende des Schritts „Konzentrationsaufgabe“ ein eigener
+  Kurs Religion 4a mit einer Sitzung am nächsten Arbeitstag: `get_lesson` nennt den neuen Aufbau, `add_material_pdf` mit `CONC_HTML_4` → genau zwei Seiten
+  („5x - sw - beidseitig - Reli4 - …“), der Prompt „Stunde mit Claude planen“ (im Browser kopiert) enthält `concRules(4)` und nichts vom bisherigen;
+  danach Sitzung, Einheit und Kurs wieder gelöscht (vor dem Schritt „Gegenstände“, der die Druckaufträge desselben Tages liest). Ob etwas waagerecht
+  hinausragt, zeigt die Seitenzahl nicht (Chromium verkleinert dann die Seite) – das prüfen nur die Messungen oben, nicht die E2E-Tests.
+* **Nicht prüfbar hier:** ob Claude in claude.ai die Rätsel lösbar baut (Kreuzworträtsel, Suchsel) und die Mengen einhält – Unterricks meldet nur die
+  Seitenzahl (eine dritte Seite heißt: zu voll).

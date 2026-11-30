@@ -2,7 +2,10 @@
 // verlassen und beim Zuhören ausmalen. Prompt „Stunde mit Claude planen“ (Grundschule) und Überarbeitung der Einheit, get_lesson (gibt es sie schon?),
 // add_material_pdf (immer nur Druckliste: 5x, beidseitig, schwarz-weiß; mehr als zwei Seiten → Hinweis), save_verlaufsplan (Erinnerung), nie in der
 // Elternansicht. Gymnasium bleibt unverändert; die MCP-Anweisungen werden nicht länger.
+// Nachtrag 60 (30.11.2026): Jahrgang 4 hat einen eigenen Aufbau (Seite 1 zwei Ausmalbilder, Seite 2 oben leichtere Rätsel für alle, unten die Aufgaben zur
+// roten Karte); Jahrgang 1–3 bleiben byte-gleich (Prüfsumme vom Stand vor Nachtrag 60), ohne Jahrgang stehen beide Aufbauten im Text.
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 register("data:text/javascript," + encodeURIComponent('export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript,export class DurableObject {}", shortCircuit: true } : n(s, c); }'));
@@ -35,7 +38,7 @@ test("Name und Titel: erkennt die Konzentrationsaufgabe (auch Varianten), Titel 
   assert.equal(G.CONC_PAGES_MAX, 2);
 });
 
-test("Regeln (Nachtrag 43): zwei A4-Seiten, Seite 1 und obere Hälfte von Seite 2 Ausmalbilder, untere Hälfte Lückentext, Ankreuzaufgabe und Suchsel nach Jahrgang, rote Karte im Seitenrand mit Pflicht-Satz", () => {
+test("Regeln (Nachtrag 43, seit Nachtrag 60 nur Jahrgang 1–3): zwei A4-Seiten, Seite 1 und obere Hälfte von Seite 2 Ausmalbilder, untere Hälfte Lückentext, Ankreuzaufgabe und Suchsel nach Jahrgang, rote Karte im Seitenrand mit Pflicht-Satz", () => {
   const r = G.CONC_RULES.join("\n");
   for (const s of ["Höchstens zwei DIN-A4-Seiten", "@page { size: A4; margin: 12mm }", "Seite 1 ein Block mit height: 272mm, overflow: hidden und break-after: page",
     "Seite 2 ein Block mit min-height: 272mm, display: flex und flex-direction: column, ohne overflow: hidden – oben das Ausmalbild (flex: 1; min-height: 70mm), darunter die Aufgaben (flex: none).",
@@ -52,17 +55,19 @@ test("Regeln (Nachtrag 43): zwei A4-Seiten, Seite 1 und obere Hälfte von Seite 
   // Reihenfolge: Seiten, Ausmalbilder, untere Hälfte, Schwierigkeit, rote Karte
   const at = (x) => r.indexOf(x);
   assert.ok(at("Höchstens zwei") < at("Ausmalbilder") && at("Ausmalbilder") < at("Der untere Teil") && at("Der untere Teil") < at("Schwierigkeit") && at("Schwierigkeit") < at("Die rote Karte steht"));
-  // Schwierigkeit: ohne Jahrgang alle vier Stufen, mit Jahrgang nur seine (wie mit der Lehrkraft vereinbart)
+  // Schwierigkeit: ohne Jahrgang alle vier Stufen (Jahrgang 4 seit Nachtrag 60 in seinen eigenen Punkten), mit Jahrgang nur seine (wie mit der Lehrkraft vereinbart)
   const lv = { 1: ["2–3 kurzen Sätzen in Großbuchstaben", "jedes mit einem kleinen Bild", "Ankreuzaufgabe mit 2–3 kurzen Aussagen", "Suchsel 6 × 6 mit 3–4 kurzen Wörtern, nur waagerecht"],
     2: ["Lückentext mit 3–4 Sätzen", "Suchsel 7 × 7 mit 4–5 Wörtern, waagerecht und senkrecht"], 3: ["Lückentext mit 4–5 Sätzen, im Wörterkasten steht ein Wort zu viel", "Suchsel 8 × 8 mit 5–6 Wörtern"],
     4: ["Lückentext mit 5–6 Sätzen, im Wörterkasten steht ein Wort zu viel", "Suchsel 9 × 9 mit 6–8 Wörtern"] };
   for (const g of [1, 2, 3, 4]) {
     const one = G.concRules(g).join("\n");
-    assert.ok(one.includes("Schwierigkeit für diese Lerngruppe (Jahrgang " + g + "): " + G.CONC_LEVELS[g] + "."), "Jahrgang " + g);
+    // Jahrgang 4 seit Nachtrag 60: unten bei der roten Karte dieselbe Stufe, oben leichter (eigener Test unten)
+    assert.ok(one.includes(g === 4 ? "unten bei der roten Karte: " + G.CONC_LEVELS[4] + "." : "Schwierigkeit für diese Lerngruppe (Jahrgang " + g + "): " + G.CONC_LEVELS[g] + "."), "Jahrgang " + g);
     for (const x of lv[g]) { assert.ok(one.includes(x) && r.includes("Jahrgang " + g + ": ") && r.includes(x), g + ": " + x); }
     for (const o of [1, 2, 3, 4].filter((x) => x !== g)) assert.ok(!one.includes(G.CONC_LEVELS[o]), "Jahrgang " + g + " ohne Stufe " + o);
     assert.ok(one.includes("die gesuchten Wörter stehen immer unter dem Suchsel") && one.includes("nie diagonal oder rückwärts"));
-    assert.deepEqual(G.concRules(g).filter((x) => !x.startsWith("Schwierigkeit")), G.CONC_RULES.filter((x) => !x.startsWith("Schwierigkeit")), "nur die Stufe unterscheidet sich");
+    // Jahrgang 1–3: nur die Stufe unterscheidet sich – untereinander und gegenüber dem Teil für Jahrgang 1–3 im Text ohne Jahrgang (Punkte 2–7)
+    if (g < 4) assert.deepEqual(G.concRules(g).filter((x) => !x.startsWith("Schwierigkeit")), G.CONC_RULES.slice(1, 7).filter((x) => !x.startsWith("Schwierigkeit")), "nur die Stufe unterscheidet sich");
   }
   assert.ok(r.includes("Schwierigkeit nach dem Jahrgang der Lerngruppe (siehe „Lerngruppe“): Jahrgang 1: "));
   for (const bad of [null, undefined, 0, 5, 2.5, "x", ""]) assert.deepEqual(G.concRules(bad), G.CONC_RULES, String(bad));
@@ -71,6 +76,174 @@ test("Regeln (Nachtrag 43): zwei A4-Seiten, Seite 1 und obere Hälfte von Seite 
   assert.ok(G.CONC_WHY.startsWith("In jeder Klasse gibt es Kinder, die ihre Aufmerksamkeit nur bündeln können, wenn sie in Plenumsphasen den Sitzkreis verlassen und während des Zuhörens etwas ausmalen."));
   assert.ok(G.concSaveArgs("Josef").includes("`bereich` \"druck\", `anzahl` 5, `beidseitig` true, `farbe` false") && G.concSaveArgs("Josef").includes("hier z. B. „Konzentrationsaufgabe – Josef“") && !G.concSaveArgs("").includes("hier z. B."));
   assert.ok(G.concWhere(true).includes("meiner Druckliste („5x - sw - beidseitig - <Kurs> - Konzentrationsaufgabe – ….pdf“), nie bei Eltern oder Kindern.") && G.concWhere().includes("der Druckliste der Lehrkraft"));
+});
+
+/* ---------- Nachtrag 60 (30.11.2026): Jahrgang 4 – Seite 1 nur Ausmalbilder, Seite 2 oben leichtere Rätsel für alle, unten die Aufgaben zur roten Karte ---------- */
+// Prüfsumme der Regeln für Jahrgang 1–3 (JSON von concRules(1), concRules(2), concRules(3)), erzeugt mit dem Stand vor Nachtrag 60 (git show HEAD:public/gsplanning.js)
+const RULES_1_TO_3_SHA = "1dbc082d4c7f06e257ee70e4848f739f5cff78a12e35a5b4c257a63a1db93202";
+const OLD_ONLY = ["Seite 1 ganz und der obere Teil von Seite 2", "oben das Ausmalbild (flex: 1; min-height: 70mm)", "mindestens zwei Ausmalbilder", "wird das Ausmalbild oben entsprechend kleiner", "Jahrgang 1/2"];
+
+test("Nachtrag 60: Jahrgang 1–3 byte-gleich zum Stand vor Nachtrag 60 (Prüfsumme), ohne Vorsatz „Jahrgang 4:“ und ohne den neuen Aufbau", () => {
+  assert.equal(createHash("sha256").update(JSON.stringify([1, 2, 3].map((g) => G.concRules(g)))).digest("hex"), RULES_1_TO_3_SHA, "concRules(1–3) unverändert");
+  for (const g of [1, 2, 3]) {
+    const one = G.concRules(g), t = one.join("\n");
+    assert.equal(one.length, 6, "sechs Punkte wie seit Nachtrag 43");
+    assert.equal(G.concLevelRule(g), one[4]);
+    assert.deepEqual(G.concRules(String(g)), one, "Jahrgang als Text");
+    for (const x of [G.CONC4_PAGES, G.CONC4_PICTURES, G.CONC4_TOP, G.CONC4_TOP_DESIGN, G.CONC4_BOTTOM, G.CONC4_SIZES, G.CONC4_LEVEL, G.CONC4_RED, G.CONC_GRADE_SPLIT, "Rätsel", "Kreuzworträtsel"]) assert.ok(!t.includes(x), g + ": " + x.slice(0, 40));
+    assert.ok(!one.some((r) => r.startsWith(G.CONC4_PREFIX)));
+    assert.ok(t.includes("Seite 1 ganz und der obere Teil von Seite 2: mindestens zwei Ausmalbilder") && t.includes("oben das Ausmalbild (flex: 1; min-height: 70mm)"), "bisheriger Aufbau");
+  }
+});
+
+test("Nachtrag 60: Jahrgang 4 – eigener Aufbau mit allen Pflichtangaben (Seiten, zwei Ausmalbilder, Rätsel oben, rote Karte unten, Maße, Stufe), in dieser Reihenfolge", () => {
+  const r4 = G.concRules(4), t = r4.join("\n");
+  assert.deepEqual(r4, [G.CONC4_PAGES, G.concRules(2)[1], G.CONC4_PICTURES, G.CONC4_TOP, G.CONC4_TOP_DESIGN, G.CONC4_BOTTOM, G.CONC4_SIZES, G.concLevelRule(4), G.CONC4_RED]);
+  assert.deepEqual(G.concRules("4"), r4, "Jahrgang als Text aus der Datenbank");
+  // Seitenaufbau: Seite 1 fest, Seite 2 als Flex-Spalte ohne Abschneiden; der Block der roten Karte bleibt beisammen und rutscht notfalls ganz auf Seite 3
+  for (const s of ["Höchstens zwei DIN-A4-Seiten im PDF (hochkant): @page { size: A4; margin: 12mm }", "Seite 1 ein Block mit height: 272mm, overflow: hidden und break-after: page",
+    "Seite 2 ein Block mit min-height: 272mm, display: flex und flex-direction: column, ohne overflow: hidden – oben die Rätsel (flex: 1 0 auto), darunter der Block mit den Aufgaben zur roten Karte (flex: none; break-inside: avoid).",
+    "Ist Seite 2 zu voll, rutscht dieser Block als Ganzes auf eine dritte Seite, Unterricks meldet das beim Ablegen, und du kürzt."]) assert.ok(G.CONC4_PAGES.includes(s), s);
+  // Überschrift und Kopf wie bisher
+  assert.equal(r4[1], "Überschrift „Konzentrationsaufgabe – <Thema der Stunde>“, Kopf nur „Name:“ und „Datum:“.");
+  // Seite 1: nur Ausmalbilder (zwei), das dritte entfällt
+  for (const s of ["Seite 1: zwei Ausmalbilder untereinander, die den aktuellen Unterrichtsinhalt zeigen, in der Reihenfolge der Stunde", "Bilder zur Geschichte, die die Lehrkraft erzählt",
+    "kräftigen schwarzen Konturen", "keine grauen oder farbigen Füllungen", "ohne Text verständlich", "Ein drittes Ausmalbild gibt es nicht – auf Seite 2 steht keines.",
+    "Überschrift und Kopf stehen nur auf Seite 1."]) assert.ok(G.CONC4_PICTURES.includes(s), s);
+  // Seite 2 oben: normale Konzentrationsaufgaben für alle, mehrere Rätselarten, Claude wählt und wechselt ab, leichter, anders als unten; Raster und nur zwei Aufteilungen (Prüfbefund: Platz)
+  for (const s of ["Seite 2, obere Hälfte – die Konzentrationsaufgaben für alle Kinder, die dieses Blatt bekommen (nicht nur mit roter Karte)", "Seite 2 beginnt ohne Kopf mit einer Überschriftzeile",
+    "„Rätsel zu <Thema der Stunde>“; eine Zeile, höchstens 40 Zeichen", "zwei oder drei Rätsel verschiedener Art zum Inhalt dieser Stunde, etwas leichter als die Aufgaben unten", "Zuordnen mit Linien",
+    "ein kleines Kreuzworträtsel", "ein Silbenrätsel", "ein Lückentext", "eine Ankreuzaufgabe", "ein Suchsel", "Wähle die Arten passend zur Stunde und wechsle von Stunde zu Stunde ab",
+    "mindestens eines ist Zuordnen, Kreuzworträtsel oder Silbenrätsel", "Oben und unten wiederholen sich keine Sätze, Aussagen oder gesuchten Wörter.",
+    "zwei gleich breiten Spalten von je 89 mm (display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5mm 8mm; align-items: start)", "break-inside: avoid",
+    "nichts darf über den Rand seiner Spalte ragen (sonst verkleinert der Druck das ganze Blatt)", "entweder zwei Rätsel nebeneinander, je eines in einer Spalte, oder drei",
+    "oben nebeneinander zwei aus Lückentext, Ankreuzaufgabe und Zuordnen, darunter über beide Spalten (grid-column: 1 / -1) das dritte, ein Zuordnen oder eine Ankreuzaufgabe",
+    "Kreuzworträtsel, Silbenrätsel und Suchsel stehen also immer in einer Spalte neben einem zweiten Rätsel; mehr als drei Rätsel gibt es nicht."]) assert.ok(G.CONC4_TOP.includes(s), s);
+  for (const s of ["Zuordnen – links und rechts je ein Begriff in normaler Groß- und Kleinschreibung", "(3,5 mm, 1,5 mm Abstand zum Begriff)", "die rechte Seite gemischt, von Paar zu Paar 11 mm",
+    "grid-template-columns: minmax(0, 1fr) 28mm minmax(0, 1fr); grid-auto-rows: minmax(11mm, auto); align-items: center", "nie max-content oder fit-content",
+    "in einer Spalte je Begriff höchstens 9 Zeichen", "über beide Spalten höchstens 28 Zeichen", "Kreuzworträtsel – nur in dieser Form: die Wörter waagerecht untereinander", "ein Lösungswort",
+    "td { width: 7.5mm; height: 7.5mm; padding: 0 }", "die Nummer 9 pt", "höchstens 11 Kästchen nebeneinander", "je Hinweis eine Zeile mit höchstens 30 Zeichen",
+    "Silbenrätsel – die Silben aller Wörter gemischt in Großbuchstaben in einem Kasten", "Hinweis von höchstens 16 Zeichen und einem Strich von 44 mm", "grid-template-columns: minmax(0, 1fr) 44mm",
+    "Wörter mit höchstens 11 Buchstaben", "Lückentext, Ankreuzaufgabe und Suchsel wie unten, nur kürzer: jeder Satz höchstens 24 Zeichen ohne die Lücke, jede Aussage höchstens 32 Zeichen, das Suchsel 8 × 8 mit Kästchen von 7 mm."])
+    assert.ok(G.CONC4_TOP_DESIGN.includes(s), s);
+  // Seite 2 unten: die Aufgaben zur roten Karte wie bisher, mit festem Raster und einzeiligen Sätzen und Aussagen; die rote Karte im Seitenrand daneben mit dem Pflicht-Satz
+  for (const s of ["Seite 2, untere Hälfte – die Aufgaben zur roten Karte, durch eine gestrichelte Linie von den Rätseln oben getrennt", "einen Lückentext zum Ausfüllen (Wörterkasten, jede Lücke ein Strich von 28 mm, Lückenwörter mit höchstens 8 Buchstaben)",
+    "eine Ankreuzaufgabe (eine Zeile je Aussage, Kästchen als gezeichnete Rahmen, kein Sonderzeichen)", "ein Suchsel (Buchstabengitter mit sichtbaren Linien, nur Wörter aus dieser Stunde)",
+    "display: grid; grid-template-columns: 24mm minmax(0, 1fr) 59mm; column-gap: 5mm; margin-top: 4mm; border-top: 1.5pt dashed #000; padding-top: 4mm",
+    "links die rote Karte, in der Mitte der Lückentext und darunter die Ankreuzaufgabe, rechts das Suchsel", "höchstens 26 Zeichen ohne die Lücke", "jede Aussage ebenso (höchstens 34 Zeichen)",
+    "So braucht dieser Teil auch mit den größten Mengen höchstens etwa 146 mm; für die Rätsel oben samt Überschriftzeile bleiben dann gut 120 mm."]) assert.ok(G.CONC4_BOTTOM.includes(s), s);
+  for (const s of ["abweichend von den Gestaltungsregeln für Materialien und den Grundschul-Regeln (Schriftgröße, Lineatur, Überschriften, Abstände) genau dies, sonst reicht der Platz nicht: Schrift 13 pt mit line-height: 1.4",
+    "die Überschriftzeile 15 pt mit line-height: 1.2 und margin: 0 0 3mm", "jedes Rätsel und jede Aufgabe beginnt mit genau einer Anweisungszeile als Überschrift",
+    "13 pt fett, höchstens 28 Zeichen (über dem Suchsel unten höchstens 18), margin: 0 0 2mm –, ohne zusätzlichen Titel, Nummer oder Erklärtext",
+    "Wörter- und Silbenkasten mit 1 px Rahmen, padding: 1mm 2mm und margin: 0 0 2mm", "unten grid-template-columns: repeat(4, minmax(0, 1fr)), oben repeat(3, minmax(0, 1fr))",
+    "im Lückentext und im Silbenrätsel von Zeile zu Zeile genau 9 mm (margin: 0; line-height: 9mm) ohne Hilfslinien", "von Aussage zu Aussage genau 9 mm (margin: 0; min-height: 9mm; Kästchen 5 mm, 3 mm Abstand zum Text)",
+    "unten zwischen Lückentext und Ankreuzaufgabe 4 mm", "Suchsel-Kästchen 6,5 mm unten (9 × 9) und 7 mm oben, die gesuchten Wörter darunter mit 2 mm Abstand",
+    "außer der roten Karte und den Symbolen keine Bilder und sonst keine weiteren Texte, Rahmen oder Abstände."]) assert.ok(G.CONC4_SIZES.includes(s), s);
+  // Stufe: oben etwa Jahrgang 3 (eigene Mengen, nicht CONC_LEVELS[3]), unten CONC_LEVELS[4] wie bisher
+  assert.equal(G.concLevelRule(4), "Schwierigkeit für diese Lerngruppe (Jahrgang 4): " + G.CONC4_LEVEL + ". Im Suchsel nur Großbuchstaben, die Wörter nie diagonal oder rückwärts; die gesuchten Wörter stehen immer unter dem Suchsel.");
+  for (const s of ["oben etwas leichter, etwa wie Jahrgang 3 – bei zwei Rätseln: Zuordnen mit 4–5 Paaren", "Kreuzworträtsel mit 4–5 Wörtern", "Silbenrätsel mit 4–5 Wörtern aus zwei oder drei Silben",
+    "Lückentext mit 4 Sätzen (im Wörterkasten ein Wort zu viel)", "Ankreuzaufgabe mit 4 Aussagen", "Suchsel 8 × 8 mit 5–6 Wörtern",
+    "bei drei Rätseln die beiden nebeneinander mit 4 Sätzen, 4 Aussagen bzw. 4 Paaren und das dritte darunter mit 3 Paaren bzw. 3 Aussagen", "unten bei der roten Karte: " + G.CONC_LEVELS[4]]) assert.ok(G.CONC4_LEVEL.includes(s), s);
+  for (const o of [1, 2, 3]) assert.ok(!t.includes(G.CONC_LEVELS[o]), "ohne Stufe " + o);
+  assert.equal(G.CONC4_RED, G.concRules(2)[5].replace("neben diesen drei Aufgaben", "neben den drei Aufgaben der unteren Hälfte von Seite 2"), "rote Karte wie bisher, nur der Ort");
+  assert.ok(G.CONC4_RED.endsWith("direkt darunter klein der Satz „" + G.CONC_RED_NOTE + "“") && G.CONC4_RED.includes("aria-label=\"Rote Karte\" – kein Emoji"));
+  // nicht mehr: Ausmalbild auf Seite 2, Bild kleiner, Angaben für Jahrgang 1/2; kein Vorsatz „Jahrgang 4:“ (der steht nur ohne Jahrgang)
+  for (const x of OLD_ONLY) assert.ok(!t.includes(x), x);
+  assert.ok(!r4.some((r) => r.startsWith(G.CONC4_PREFIX)) && !t.includes(G.CONC_GRADE_SPLIT));
+  const at = (x) => t.indexOf(x);
+  assert.ok(at("Höchstens zwei") < at("Seite 1: zwei Ausmalbilder") && at("Seite 1: zwei Ausmalbilder") < at("Seite 2, obere Hälfte") && at("Seite 2, obere Hälfte") < at("Gestaltung der Rätsel oben")
+    && at("Gestaltung der Rätsel oben") < at("Seite 2, untere Hälfte") && at("Seite 2, untere Hälfte") < at("Für alle Rätsel und Aufgaben auf Seite 2") && at("Für alle Rätsel und Aufgaben auf Seite 2") < at("Schwierigkeit für diese Lerngruppe (Jahrgang 4)")
+    && at("Schwierigkeit für diese Lerngruppe (Jahrgang 4)") < at("Die rote Karte steht"), "Reihenfolge");
+});
+
+/* Prüfbefund zu Nachtrag 60 (Platz): Wer sich wörtlich an den Regeltext hält, bekommt auch mit den größten erlaubten Mengen genau zwei Seiten, und nichts ragt über
+   seine Spalte (gedruckt in Chromium wie worker/render.js, ARCHITEKTUR 4zzg). Hier: keine widersprüchlichen oder offenen Angaben mehr, die Platzrechnung mit den
+   Maßen des Regeltexts und das Beispielblatt der E2E-Tests (CONC_HTML_4, oberes Ende) nach genau diesen Maßen. */
+test("Nachtrag 60, Prüfbefund: Mengen des dritten Rätsels passen zur Stufe, keine offenen Höhen oder Breiten mehr, jede Aufgabe genau eine Anweisungszeile", () => {
+  const t = G.concRules(4).join("\n");
+  // drittes Rätsel: Aufteilung (CONC4_TOP) und Mengen (Stufe) sagen dasselbe – nur Zuordnen oder Ankreuzaufgabe, mit 3 Paaren bzw. 3 Aussagen
+  assert.ok(G.CONC4_TOP.includes("das dritte, ein Zuordnen oder eine Ankreuzaufgabe (Mengen siehe „Schwierigkeit“)") && !/\d\s*(Paaren|Aussagen)/.test(G.CONC4_TOP), "Mengen nur in der Stufe");
+  assert.ok(G.CONC4_LEVEL.includes("das dritte darunter mit 3 Paaren bzw. 3 Aussagen") && G.CONC4_LEVEL.includes("bei drei Rätseln die beiden nebeneinander mit 4 Sätzen, 4 Aussagen bzw. 4 Paaren"));
+  // nicht mehr: offene oder zu großzügige Angaben der ersten Fassung (ragten hinaus bzw. führten zu einer dritten Seite)
+  for (const x of ["höchstens 85 mm", "1–2 Wörter je Seite", "fit-content(40%)", "(etwa 32 mm)", "nur dann bleibt dieser Teil bei der unteren Hälfte", "je höchstens etwa 65 mm hoch", "3–4 Aussagen",
+    "Kreuzworträtsel mit Kreuzungen", "etwa 30 Zeichen", "etwa 38 Zeichen", "mit kleiner Nummer", "lang genug für das Wort", "mindestens 11 mm", "Kästchen im Kreuzworträtsel 7–7,5 mm"]) assert.ok(!t.includes(x), x);
+  // jede Zeichengrenze steht genau einmal da (an der Stelle, an der sie gilt)
+  for (const x of ["höchstens 40 Zeichen", "höchstens 28 Zeichen (über dem Suchsel unten höchstens 18)", "je Begriff höchstens 9 Zeichen", "über beide Spalten höchstens 28 Zeichen", "höchstens 11 Kästchen nebeneinander",
+    "höchstens 30 Zeichen", "höchstens 16 Zeichen", "jeder Satz höchstens 24 Zeichen ohne die Lücke", "jede Aussage höchstens 32 Zeichen", "höchstens 26 Zeichen ohne die Lücke", "höchstens 34 Zeichen",
+    "Lückenwörter mit höchstens 8 Buchstaben", "Wörter mit höchstens 11 Buchstaben"]) assert.equal(t.split(x).length - 1, 1, x);
+  assert.ok(t.includes("genau einer Anweisungszeile als Überschrift") && t.includes("ohne zusätzlichen Titel, Nummer oder Erklärtext"));
+});
+
+test("Nachtrag 60, Prüfbefund: Platzrechnung mit den Maßen des Regeltexts – größte Mengen ergeben höchstens etwa 264 von 272 mm auf Seite 2 (gemessen 263,2 mm)", () => {
+  const t = G.concRules(4).join("\n");
+  // jedes Maß der Rechnung steht so im Regeltext (ändert sich eines, muss neu gemessen werden – ARCHITEKTUR 4zzg)
+  for (const x of ["Schrift 13 pt mit line-height: 1.4", "15 pt mit line-height: 1.2 und margin: 0 0 3mm", "13 pt fett, höchstens 28 Zeichen", "margin: 0 0 2mm", "padding: 1mm 2mm und margin: 0 0 2mm",
+    "unten grid-template-columns: repeat(4, minmax(0, 1fr)), oben repeat(3, minmax(0, 1fr))", "von Zeile zu Zeile genau 9 mm", "von Aussage zu Aussage genau 9 mm", "von Paar zu Paar 11 mm",
+    "unten zwischen Lückentext und Ankreuzaufgabe 4 mm", "gap: 5mm 8mm", "margin-top: 4mm; border-top: 1.5pt dashed #000; padding-top: 4mm", "Kästchen genau 7,5 × 7,5 mm",
+    "Suchsel-Kästchen 6,5 mm unten (9 × 9) und 7 mm oben", "Lückentext mit 5–6 Sätzen", "Ankreuzaufgabe mit 4–5 Aussagen", "Suchsel 9 × 9 mit 6–8 Wörtern"]) assert.ok(t.includes(x), x);
+  const pt = 25.4 / 72, LINE = 13 * pt * 1.4, ANW = LINE + 2, PX = 25.4 / 96;
+  const BOX2 = 2 * LINE + 2 + 2 * PX + 2;                         // Wörterkasten mit zwei Zeilen (7 Wörter in 4 Spalten, 5 Wörter in 3 Spalten)
+  const H2 = 15 * pt * 1.2 + 3;                                    // Überschriftzeile
+  const bottom = 4 + 1.5 * pt + 4 + (ANW + BOX2 + 6 * 9 + 4 + ANW + 5 * 9);   // Linie + Lückentext (6 Sätze) + Ankreuzaufgabe (5 Aussagen); Suchsel-Spalte und Karte sind kürzer
+  const suchselCol = ANW * 2 + 9 * 6.5 + 2 + 4 * LINE;             // auch mit zweizeiliger Anweisung und vier Zeilen gesuchter Wörter kürzer als die Mitte
+  assert.ok(suchselCol < bottom - 8.5, "Suchsel-Spalte bestimmt die Höhe nicht");
+  const lt4 = ANW + BOX2 + 4 * 9, ak4 = ANW + 4 * 9, zu4 = ANW + 4 * 11, zu3 = ANW + 3 * 11, ak3 = ANW + 3 * 9;
+  const top3 = H2 + Math.max(lt4, ak4, zu4) + 5 + Math.max(zu3, ak3);
+  const kw5 = ANW + 5 * 7.5 + 2 + 7.5 + 2 + 5 * LINE + 2.5, sil5 = ANW + (3 * LINE + 2 + 2 * PX + 2) + 5 * 9, su8 = ANW + 8 * 7 + 2 + 3 * LINE, zu5 = ANW + 5 * 11;
+  const top2 = H2 + Math.max(kw5, sil5, su8, zu5, lt4, ak4);
+  assert.ok(Math.abs(bottom - 145.7) < 0.5 && Math.abs(top3 - 117.5) < 0.5, "Rechnung = Messung (unten 145,7 mm, oben 117,5 mm): " + bottom.toFixed(1) + " / " + top3.toFixed(1));
+  assert.ok(top3 + bottom <= 272 - 8, "drei Rätsel: " + (top3 + bottom).toFixed(1) + " mm");
+  assert.ok(top2 + bottom <= 272 - 20, "zwei Rätsel: " + (top2 + bottom).toFixed(1) + " mm");
+  assert.ok(bottom <= 146 && 272 - bottom >= 120, "Angabe im Regeltext: unten höchstens etwa 146 mm, oben gut 120 mm");
+});
+
+test("Nachtrag 60, Prüfbefund: Beispielblatt der E2E-Tests (CONC_HTML_4) wörtlich nach dem Regeltext und am oberen Ende (größte Aufteilung, größte Mengen, Zeichengrenzen)", async () => {
+  const { CONC_HTML_4, CONC4_PARTS: P, CONC4_WORDS } = await import("../e2e/konzentration.mjs");
+  const t = G.concRules(4).join("\n"), n = (x) => [...x].length;
+  for (const css of ["@page { size: A4; margin: 12mm }", "height: 272mm", "overflow: hidden", "break-after: page", "min-height: 272mm", "flex: 1 0 auto", "line-height: 1.4", "line-height: 1.2", "margin: 0 0 3mm",
+    "display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5mm 8mm; align-items: start", "break-inside: avoid", "grid-column: 1 / -1", "margin: 0 0 2mm", "padding: 1mm 2mm",
+    "column-gap: 2mm", "repeat(4, minmax(0, 1fr))", "repeat(3, minmax(0, 1fr))", "margin: 0; line-height: 9mm", "margin: 0; min-height: 9mm", "grid-template-columns: minmax(0, 1fr) 28mm minmax(0, 1fr)",
+    "grid-auto-rows: minmax(11mm, auto); align-items: center", "flex: none", "display: grid; grid-template-columns: 24mm minmax(0, 1fr) 59mm; column-gap: 5mm; margin-top: 4mm; border-top: 1.5pt dashed #000; padding-top: 4mm"])
+    assert.ok(t.includes(css) && CONC_HTML_4.includes(css), css);
+  // größte Aufteilung oben: Lückentext (4 Sätze) und Ankreuzaufgabe (4 Aussagen) nebeneinander, darunter über beide Spalten Zuordnen (3 Paare); unten 6 Sätze + 1 Wort zu viel, 5 Aussagen, 8 Wörter
+  assert.deepEqual([P.topGaps.length, P.topCheck.length, P.pairs.length, P.gaps.length, P.check.length, CONC4_WORDS.length], [4, 4, 3, 6, 5, 8]);
+  assert.ok(CONC_HTML_4.includes('<div class="raetsel breit">') && (CONC_HTML_4.match(/class="raetsel/g) || []).length === 6 && !/<img|Kreuzworträtsel/.test(CONC_HTML_4));
+  // jede Zeichengrenze genau erreicht (Anweisungen 28, über dem Suchsel 18; Sätze 24/26 ohne Lücke; Aussagen 32/34; Begriffe über beide Spalten 28; Lückenwörter bis 8 Buchstaben)
+  for (const [a, , b] of P.topGaps) assert.equal(n(a + b), 24, a);
+  for (const [a, , b] of P.gaps) assert.equal(n(a + b), 26, a);
+  for (const x of P.topCheck) assert.equal(n(x), 32, x);
+  for (const x of P.check) assert.equal(n(x), 34, x);
+  for (const x of P.pairs.flat()) assert.equal(n(x), 28, x);
+  for (const w of [...P.topGaps, ...P.gaps].map((g) => g[1]).concat(P.topExtra, P.extra)) assert.ok(n(w) <= 8, w);
+  assert.equal(n(P.extra), 8);
+  assert.deepEqual(P.instr.map(n), [28, 28, 28, 28, 28, 18]);
+  for (const w of CONC4_WORDS) assert.ok(/^[A-ZÄÖÜ]{3,9}$/.test(w) && CONC_HTML_4.includes(w), w);
+  // oben und unten keine gleichen Lückenwörter oder gesuchten Wörter (Ergänzung von Claude im Regeltext)
+  const up = new Set(P.topGaps.map((g) => g[1].toUpperCase())), down = [...P.gaps.map((g) => g[1].toUpperCase()), ...CONC4_WORDS];
+  assert.ok(down.every((w) => !up.has(w)));
+});
+
+test("Nachtrag 60: ohne Jahrgang beide Aufbauten – zuerst der Hinweis, dann Jahrgang 1–3 wie bisher (Stufen 1–3), dann Jahrgang 4 mit dem Vorsatz „Jahrgang 4:“", () => {
+  const r = G.CONC_RULES;
+  assert.deepEqual(G.concRules(null), r);
+  assert.equal(r[0], G.CONC_GRADE_SPLIT);
+  assert.ok(G.CONC_GRADE_SPLIT.includes("Für die Jahrgänge 1–3 gelten die Punkte ohne Vorsatz; für Jahrgang 4 gelten stattdessen nur die Punkte, die mit „Jahrgang 4:“ beginnen"), G.CONC_GRADE_SPLIT);
+  // Jahrgang 1–3: die sechs Punkte von Nachtrag 43, die Stufe mit allen drei Jahrgängen und dem Verweis auf Jahrgang 4
+  assert.deepEqual(r.slice(1, 7).filter((x) => !x.startsWith("Schwierigkeit")), G.concRules(2).filter((x) => !x.startsWith("Schwierigkeit")));
+  assert.equal(r[5], G.concLevelRule(null));
+  assert.ok(r[5].startsWith("Schwierigkeit nach dem Jahrgang der Lerngruppe (siehe „Lerngruppe“): " + [1, 2, 3].map((n) => "Jahrgang " + n + ": " + G.CONC_LEVELS[n]).join(". ") + ". Für Jahrgang 4 gelten die Punkte, die mit „Jahrgang 4:“ beginnen."), r[5]);
+  assert.ok(!r[5].includes(G.CONC_LEVELS[4]), "die Stufe für Jahrgang 4 steht in seinen eigenen Punkten");
+  // Jahrgang 4: dieselben Punkte wie mit Jahrgang 4, je mit dem Vorsatz (die Stufe ohne „für diese Lerngruppe“)
+  assert.equal(G.CONC4_PREFIX, "Jahrgang 4: ");
+  assert.deepEqual(r.slice(7), G.concRules(4).map((x) => G.CONC4_PREFIX + x.replace("Schwierigkeit für diese Lerngruppe (Jahrgang 4): ", "Schwierigkeit: ")));
+  assert.ok(r.slice(1, 7).every((x) => !x.startsWith(G.CONC4_PREFIX)) && r.slice(7).every((x) => x.startsWith(G.CONC4_PREFIX)));
+  assert.ok(r.includes("Jahrgang 4: Schwierigkeit: " + G.CONC4_LEVEL + ". Im Suchsel nur Großbuchstaben, die Wörter nie diagonal oder rückwärts; die gesuchten Wörter stehen immer unter dem Suchsel."));
+  // beide Aufbauten erkennbar
+  const t = r.join("\n");
+  assert.ok(t.includes("Seite 1 ganz und der obere Teil von Seite 2: mindestens zwei Ausmalbilder") && t.includes("Jahrgang 4: Seite 1: zwei Ausmalbilder untereinander")
+    && t.includes("Jahrgang 4: Seite 2, obere Hälfte – die Konzentrationsaufgaben für alle Kinder") && t.includes("Jahrgang 4: Die rote Karte steht im Seitenrand neben den drei Aufgaben der unteren Hälfte von Seite 2"));
+  // Prompt ohne Jahrgang: Abschnitt mit allen Punkten (Bausteine wie im Prompt)
+  assert.ok(G.concPromptSection().endsWith(r.map((x) => "- " + x).join("\n")));
 });
 
 test("Prompt „Stunde mit Claude planen“ (Grundschule): eigener Abschnitt mit Zweck und Regeln, Speicherschritt (druck, 5, beidseitig, sw) vor dem Verlaufsplan, im Verlaufsplan genannt", () => {
@@ -92,6 +265,16 @@ test("Prompt „Stunde mit Claude planen“ (Grundschule): eigener Abschnitt mit
   const p2 = G.claudeGsLessonPrompt({ ...g, course: { ...g.course, grade: 2 } });
   assert.ok(p2.includes(G.concPromptSection(2)) && p2.includes("- Schwierigkeit für diese Lerngruppe (Jahrgang 2): " + G.CONC_LEVELS[2] + ".") && !p2.includes(G.CONC_LEVELS[3]) && !p2.includes("Schwierigkeit nach dem Jahrgang"));
   assert.ok(p.includes("- Schwierigkeit nach dem Jahrgang der Lerngruppe (siehe „Lerngruppe“): Jahrgang 1: "), "ohne Jahrgang: alle Stufen");
+  // Nachtrag 60: Jahrgang 4 – der neue Aufbau (alle Punkte), nichts vom bisherigen, kein Vorsatz; ohne Jahrgang beide (Hinweis vorn)
+  const p4 = G.claudeGsLessonPrompt({ ...g, course: { ...g.course, grade: 4 } });
+  const sec4 = p4.slice(p4.indexOf("## Konzentrationsaufgabe (gehört zu jeder Sitzung)"), p4.indexOf("## Vorgehen"));
+  assert.ok(p4.includes(G.concPromptSection(4)) && G.concRules(4).every((r) => sec4.includes("\n- " + r + "\n") || sec4.endsWith("\n- " + r)), "alle Punkte für Jahrgang 4 im Abschnitt");
+  for (const x of [...OLD_ONLY, G.CONC_GRADE_SPLIT, "- " + G.CONC4_PREFIX, "Schwierigkeit nach dem Jahrgang", G.CONC_LEVELS[3]]) assert.ok(!sec4.includes(x), x);
+  for (const x of ["- Seite 1: zwei Ausmalbilder untereinander", "- Seite 2, obere Hälfte – die Konzentrationsaufgaben für alle Kinder", "- Seite 2, untere Hälfte – die Aufgaben zur roten Karte",
+    "- Schwierigkeit für diese Lerngruppe (Jahrgang 4): oben etwas leichter, etwa wie Jahrgang 3", "unten bei der roten Karte: " + G.CONC_LEVELS[4], G.CONC_RED_NOTE]) assert.ok(sec4.includes(x), x);
+  // außerhalb des Abschnitts ist der Prompt für Jahrgang 4 derselbe wie für Jahrgang 2 (nur Abschnitt und Lerngruppe hängen am Jahrgang)
+  assert.equal(p4.replace(G.concPromptSection(4), ""), p2.replace(G.concPromptSection(2), ""));
+  assert.ok(p.includes("\n- " + G.CONC_GRADE_SPLIT + "\n") && p.includes("\n- Jahrgang 4: Seite 1: zwei Ausmalbilder untereinander"), "ohne Jahrgang: beide Aufbauten");
   // mit Zwischenstopp der vorigen Stunde: Abschnitt und Schritt bleiben (genau einmal)
   const ps = G.claudeGsLessonPrompt({ ...g, previousStop: { title: "Vorige", date: "2026-11-10", portal: "**1) A**\n" + S.STOP_LINE + "\n**2) B**" } });
   assert.equal(ps.split("## Konzentrationsaufgabe").length - 1, 1); assert.equal(ps.split("Die Konzentrationsaufgabe speicherst du").length - 1, 1);
@@ -122,6 +305,10 @@ test("get_lesson-Abschnitt: fehlt → Zweck, Ablage und Aufbau; vorhanden → Dr
   const t3 = G.concSection([f], "Josef", S.printFileName, 3).join("\n");
   assert.ok(t3.includes("- Schwierigkeit für diese Lerngruppe (Jahrgang 3): ") && !t3.includes(G.CONC_LEVELS[1]), "Jahrgang des Kurses");
   assert.ok(G.concSection([], "Josef", S.printFileName, 1).join("\n").includes("Aufbau:\n" + G.concRules(1).map((r) => "- " + r).join("\n")), "fehlt: Aufbau mit der Stufe des Jahrgangs");
+  // Nachtrag 60: Jahrgang 4 – fehlt, überarbeitet und Text-Rückfall bekommen den neuen Aufbau; eine fertige im alten Aufbau bleibt, bis Claude sie neu gestaltet
+  assert.ok(G.concSection([], "Josef", S.printFileName, 4).join("\n").endsWith("Aufbau:\n" + G.concRules(4).map((r) => "- " + r).join("\n")), "fehlt: Aufbau für Jahrgang 4");
+  assert.ok(G.concSection([f], "Josef", S.printFileName, 4).join("\n").endsWith("Gestaltest du sie dabei neu, gilt der aktuelle Aufbau (sonst bleibt sie, wie sie ist):\n" + G.concRules(4).map((r) => "- " + r).join("\n")), "überarbeitet: Aufbau für Jahrgang 4");
+  assert.ok(G.concSection([{ ...f, kind: "text", designed: 0 }], "Josef", S.printFileName, "4").join("\n").endsWith("Aufbau, wenn du sie mit add_material_pdf neu gestaltest:\n" + G.concRules(4).map((r) => "- " + r).join("\n")), "Text-Rückfall: Aufbau für Jahrgang 4");
   t = G.concSection([{ ...f, pages: 3 }, { ...f, id: "c".repeat(16), area: "student", designed: 0, status: "pending", pages: null }, { ...f, id: "d".repeat(16), area: "archive" }], "Josef", S.printFileName).join("\n");
   assert.ok(t.includes("  Achtung: 3 Seiten – höchstens 2 A4-Seiten; kürze sie (add_material_pdf mit file_id " + f.id + ")."), t);
   assert.ok(t.includes("Achtung: liegt nicht auf der Druckliste, sondern beim Material für die Kinder – Eltern sehen sie nach der Stunde; sie gehört nur auf die Druckliste – sag es der Lehrkraft; wartet auf den Druck"), t);
@@ -135,12 +322,12 @@ test("get_lesson-Abschnitt: fehlt → Zweck, Ablage und Aufbau; vorhanden → Dr
 const TOKEN = "lehrkraft-token-123";
 const PDF = (pages) => new TextEncoder().encode("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count " + pages + " /Kids [] >> endobj\n%%EOF");
 let printerPages = 2;
-async function setup() {
+async function setup(grade = 2) {
   const c = fakeCtx({ RENDER_MOCK_URL: "http://127.0.0.1:9/pdf", RENDER_GAP_MS: "0", PARENT_SECRET: "x" });
   await c.db.prepare("INSERT INTO teacher_tokens(token_hash, device_hash, created_at, expires_at, last_used) VALUES(?1, 'd', ?2, ?3, ?2)").bind(await sha256Hex(TOKEN), c.now, c.now + 3600e3).run();
   await setSetting(c.db, "mcp", { hash: await sha256Hex("mcp|geheim"), createdAt: 1 });
   const req = new Request("https://unterricks.test/x", { method: "POST", headers: { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json" },
-    body: JSON.stringify({ grade: 2, classes: ["a", "b"], religion: true, weekdays: [{ day: 2, minutes: 45, time: "08:00" }], classSize: 22 }) });
+    body: JSON.stringify({ grade, classes: ["a", "b"], religion: true, weekdays: [{ day: 2, minutes: 45, time: "08:00" }], classSize: 22 }) });
   const k = (await (await GS.routeGsCourseCreate({ ...c, request: req, ip: "1.2.3.4", waitUntil: () => {} })).json()).course;
   const day = new Date(c.now - 3 * 864e5).toISOString().slice(0, 10);   // vorbei: Eltern sähen das Material
   const l = await L.createLesson(c.db, { subject: "gs", klass: k.id, title: "Josef in Ägypten", date: day, startTime: "08:00", durationMin: 45 }, c.now);
@@ -219,7 +406,7 @@ test("get_lesson, save_verlaufsplan und Elternansicht: fehlt → Erinnerung; vor
   const { c, k, l, mcp } = await setup();
   printerPages = 2;
   let t = (await mcp("get_lesson", { lesson_id: l.id })).content[0].text;
-  assert.ok(t.includes("\n## Konzentrationsaufgabe (gehört zu jeder Sitzung der Grundschule; nur für die Lehrkraft)\nFehlt noch. ") && t.includes(G.concSaveArgs("Josef in Ägypten")) && t.includes("- " + G.CONC_RULES[0]), t);
+  assert.ok(t.includes("\n## Konzentrationsaufgabe (gehört zu jeder Sitzung der Grundschule; nur für die Lehrkraft)\nFehlt noch. ") && t.includes(G.concSaveArgs("Josef in Ägypten")) && t.includes("- " + G.concRules(2)[0]), t);
   assert.ok(t.includes("Aufbau:\n" + G.concRules(2).map((r) => "- " + r).join("\n")), "Nachtrag 43: Stufe des Kurses (Jahrgang 2)");
   const ab = (await mcp("add_material_pdf", { lesson_id: l.id, bereich: "schueler", titel: "Arbeitsblatt Josef", html: "<h1>AB</h1>", anzahl: 22 })).structuredContent.file_id;
   // Verlaufsplan ohne Konzentrationsaufgabe: Erinnerung (vor der an die Zusammenfassung)
@@ -254,6 +441,27 @@ test("get_lesson, save_verlaufsplan und Elternansicht: fehlt → Erinnerung; vor
   // Ausfall-Eintrag: kein Abschnitt
   await c.db.prepare("UPDATE lessons SET cancelled=1 WHERE id=?1").bind(l.id).run();
   assert.ok(!(await mcp("get_lesson", { lesson_id: l.id })).content[0].text.includes("## Konzentrationsaufgabe"));
+});
+
+test("Nachtrag 60: get_lesson in einem Kurs des Jahrgangs 4 – fehlt bzw. überarbeiten: der neue Aufbau (nichts vom bisherigen); Ablage wie bisher (Reli4, 5x, beidseitig, sw)", async () => {
+  const { l, mcp } = await setup(4);
+  printerPages = 2;
+  const sec = (t) => t.slice(t.indexOf("\n## Konzentrationsaufgabe (gehört zu jeder Sitzung der Grundschule; nur für die Lehrkraft)"));
+  let t = (await mcp("get_lesson", { lesson_id: l.id })).content[0].text;
+  assert.ok(t.includes("Jahrgang 4 (Klassen 4a, 4b)"), "Kurs des Jahrgangs 4");
+  assert.ok(sec(t).includes("Fehlt noch. ") && sec(t).includes("Aufbau:\n" + G.concRules(4).map((r) => "- " + r).join("\n")), sec(t));
+  for (const x of [...OLD_ONLY, G.CONC_GRADE_SPLIT, "- " + G.CONC4_PREFIX, "Schwierigkeit nach dem Jahrgang"]) assert.ok(!sec(t).includes(x), x);
+  const r = await mcp("add_material_pdf", { lesson_id: l.id, bereich: "druck", titel: "Konzentrationsaufgabe – Josef in Ägypten", html: "<h1>x</h1>", anzahl: 5, beidseitig: true, farbe: false });
+  const id = r.structuredContent.file_id;
+  assert.ok(!r.isError && r.content[0].text.includes("als „5x - sw - beidseitig - Reli4 - Konzentrationsaufgabe – Josef in Ägypten.pdf“ – nie für Eltern oder Kinder") && r.structuredContent.zu_lang === false, r.content[0].text);
+  t = (await mcp("get_lesson", { lesson_id: l.id })).content[0].text;
+  assert.ok(sec(t).includes("- file_id " + id + ": „Konzentrationsaufgabe – Josef in Ägypten.pdf“ (auf der Druckliste als „5x - sw - beidseitig - Reli4 - Konzentrationsaufgabe – Josef in Ägypten.pdf“; 2 Seiten) → [[pdf:" + id + "]]")
+    && sec(t).includes("Gestaltest du sie dabei neu, gilt der aktuelle Aufbau (sonst bleibt sie, wie sie ist):\n" + G.concRules(4).map((x) => "- " + x).join("\n")) && !sec(t).includes("Fehlt noch"), sec(t));
+  for (const x of OLD_ONLY) assert.ok(!sec(t).includes(x), x);
+  // ein Kurs des Jahrgangs 3 bleibt beim bisherigen Aufbau
+  const { l: l3, mcp: mcp3 } = await setup(3);
+  const t3 = sec((await mcp3("get_lesson", { lesson_id: l3.id })).content[0].text);
+  assert.ok(t3.includes("Aufbau:\n" + G.concRules(3).map((x) => "- " + x).join("\n")) && !t3.includes(G.CONC4_TOP) && !t3.includes("Rätsel"), t3);
 });
 
 test("Werkzeuge und Anweisungen: Beschreibungen von add_material_pdf und save_verlaufsplan nennen sie; die MCP-Anweisungen werden nicht länger (gekürzte Clients)", async () => {

@@ -16,7 +16,7 @@ import { horizontalIssues, strayTexts } from "./mobile-audit.mjs";
 import { freeDaysE2E } from "./freedays.mjs";
 import { dialogsE2E } from "./dialogs.mjs";
 import { updateE2E } from "./update.mjs";
-import { CONC_HTML, CONC_HTML_LONG } from "./konzentration.mjs";
+import { CONC_HTML, CONC_HTML_LONG, CONC_HTML_4 } from "./konzentration.mjs";
 import { bringE2E } from "./bring.mjs";
 import { cardsPrintE2E } from "./cardsprint.mjs";
 import { printNamesE2E } from "./printnames.mjs";
@@ -3445,6 +3445,47 @@ async function main() {
       const cdoc = await PDFDocument.load(cbuf), csz = cdoc.getPage(0).getSize();
       ok(cdoc.getPageCount() === 2 && Math.abs(csz.width - 595.3) < 2 && Math.abs(csz.height - 841.9) < 2 && (cdl.suggestedFilename() === CONC_NAME || cdl.suggestedFilename() === "download"),
         "Druckaufträge: „" + CONC_NAME + "“ herunterladen – 2 A4-Seiten (" + cdl.suggestedFilename() + ")");
+      // Nachtrag 60: Jahrgang 4 hat einen eigenen Aufbau – eigener Kurs (Religion 4a) mit einer Sitzung am nächsten Arbeitstag, danach wieder gelöscht (vor den Gegenständen,
+      // die die Druckaufträge dieses Tages lesen): get_lesson und der Prompt „Stunde mit Claude planen“ nennen den neuen Aufbau (concRules(4)), nichts vom bisherigen;
+      // das Beispielblatt CONC_HTML_4 (Seite 1 zwei Ausmalbilder, Seite 2 oben Rätsel, unten die Aufgaben zur roten Karte – wörtlich nach dem Regeltext mit den größten
+      // erlaubten Mengen, Prüfbefund) druckt die Attrappe auf genau zwei Seiten
+      {
+        const { concRules, CONC4_PREFIX } = await import("../../public/gsplanning.js");
+        const OLD43 = "Seite 1 ganz und der obere Teil von Seite 2", rules4 = concRules(4).map((x) => "- " + x).join("\n");
+        // nur der Abschnitt „## Konzentrationsaufgabe …“ (bis zur nächsten Überschrift)
+        const concPart = (t) => { const a = t.indexOf("## Konzentrationsaufgabe"), b = a < 0 ? -1 : t.indexOf("\n## ", a + 3); return a < 0 ? "" : b < 0 ? t.slice(a) : t.slice(a, b); };
+        const k4 = (await T("POST", "/api/teacher/gs/courses", { grade: 4, classes: ["a"], religion: true, weekdays: [{ day: wd, minutes: 45, time: "11:40" }], classSize: 20 })).data.course;
+        const l4 = await oneLesson("gs", k4.id, "11:40", "Gott erschafft die Welt");
+        const u4 = (await T("GET", "/api/teacher/lessons/" + l4)).data.lesson.unitId;
+        const g4 = concPart((await tool("get_lesson", { lesson_id: l4 })).content[0].text);
+        ok(g4.includes("Fehlt noch. ") && g4.includes("Aufbau:\n" + rules4) && !g4.includes(OLD43) && !g4.includes("- " + CONC4_PREFIX),
+          "Nachtrag 60 – get_lesson (Religion 4a): Konzentrationsaufgabe fehlt, Aufbau für Jahrgang 4 (Seite 1 zwei Ausmalbilder, Seite 2 oben Rätsel, unten rote Karte)");
+        const CONC4_NAME = "5x - sw - beidseitig - Reli4 - Konzentrationsaufgabe – Gott erschafft die Welt.pdf";
+        const r4 = await tool("add_material_pdf", { lesson_id: l4, bereich: "druck", titel: "Konzentrationsaufgabe – Gott erschafft die Welt", html: CONC_HTML_4, anzahl: 5, beidseitig: true, farbe: false });
+        ok(!r4.isError && r4.structuredContent.pages === 2 && r4.structuredContent.konzentrationsaufgabe === true && r4.structuredContent.zu_lang === false
+          && r4.content[0].text.includes("als „" + CONC4_NAME + "“ – nie für Eltern oder Kinder"),
+          "Nachtrag 60 – Beispielblatt Jahrgang 4 am oberen Ende (Seite 1 zwei Ausmalbilder; Seite 2 oben Lückentext und Ankreuzaufgabe, darunter Zuordnen über beide Spalten; unten 6 Sätze, 5 Aussagen und Suchsel 9 × 9 mit 8 Wörtern, rote Karte): 2 Seiten – "
+          + (r4.content ? r4.content[0].text.slice(0, 120) : ""));
+        // Prompt „Stunde mit Claude planen“ dieser Sitzung – baut der Browser mit dem Jahrgang des Kurses
+        await tp.goto(BASE + "/#/lk/s/" + l4);
+        await tp.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).click();
+        const gm4 = tp.locator(".modal", { hasText: "Welches Sprachmodell?" });
+        await gm4.waitFor();
+        await gm4.getByRole("button", { name: "Prompt kopieren" }).click();
+        let gp4 = "";
+        for (let i = 0; i < 40 && !gp4.includes("(Jahrgang 4)"); i++) { if (i) await tp.waitForTimeout(250); gp4 = await tp.evaluate(() => navigator.clipboard.readText()); }
+        await gm4.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
+        const sec4 = concPart(gp4);
+        ok(gp4.includes("\n## Konzentrationsaufgabe (gehört zu jeder Sitzung)\n") && sec4.includes(rules4) && gp4.indexOf("## Konzentrationsaufgabe") < gp4.indexOf("## Vorgehen")
+          && sec4.includes("\n- Schwierigkeit für diese Lerngruppe (Jahrgang 4): oben etwas leichter, etwa wie Jahrgang 3") && !sec4.includes(OLD43) && !sec4.includes("- " + CONC4_PREFIX),
+          "Nachtrag 60 – Prompt (Grundschule, Religion 4a): Konzentrationsaufgabe im neuen Aufbau für Jahrgang 4 (oben leichtere Rätsel, unten rote Karte), nichts vom bisherigen");
+        // aufräumen: erst die Seite verlassen, dann Sitzung, Einheit und Kurs löschen
+        await tp.goto(BASE + "/#/lk");
+        await T("DELETE", "/api/teacher/lessons/" + l4);
+        await T("DELETE", "/api/teacher/units/" + u4);
+        ok((await T("DELETE", "/api/teacher/gs/courses/" + k4.id)).status === 200 && !((await T("GET", "/api/teacher/gs/courses")).data.courses || []).some((x) => x.id === k4.id),
+          "Nachtrag 60 – Test-Kurs Religion 4a samt Sitzung und Einheit wieder gelöscht");
+      }
 
       /* ---------- Nachtrag 28: Gegenstände zum Einpacken – roter Kasten unter den Druckaufträgen, Connector und Sitzungsseite ---------- */
       step("Für den nächsten Arbeitstag einpacken: Claude trägt Gegenstände ein (Gymnasium und Grundschule), roter Kasten unter den Druckaufträgen, Aufklappen, von Hand ändern, leer → kein Kasten");

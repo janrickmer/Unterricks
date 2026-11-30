@@ -127,7 +127,8 @@ export const CONC_WHY = "In jeder Klasse gibt es Kinder, die ihre Aufmerksamkeit
 /* Nachtrag 43 (23.11.2026): Seite 1 und die obere Hälfte von Seite 2 zum Ausmalen; die untere Hälfte von Seite 2 hat Lückentext, Ankreuzaufgabe und Suchsel
  * – Schwierigkeit nach dem Jahrgang (CONC_LEVELS, Vorschlag von Claude, von der Lehrkraft übernommen) – und die rote Karte im Seitenrand daneben mit
  * dem Satz CONC_RED_NOTE. Brauchen die Aufgaben mehr als die halbe Seite, wird das Ausmalbild oben kleiner (Entscheidung der Lehrkraft nach der Messung:
- * mit beschreibbaren Zeilen passen die Mengen ab Jahrgang 2 nicht in 128 mm). Gilt für neu geplante bzw. überarbeitete Konzentrationsaufgaben. */
+ * mit beschreibbaren Zeilen passen die Mengen ab Jahrgang 2 nicht in 128 mm). Gilt für neu geplante bzw. überarbeitete Konzentrationsaufgaben.
+ * Seit Nachtrag 60 (30.11.2026) gilt dieser Aufbau nur noch für Jahrgang 1–3 (Wortlaut unverändert); Jahrgang 4 hat einen eigenen (CONC4_*, unten). */
 export const CONC_RED_NOTE = "Diese Aufgaben sind nur Pflicht, wenn du eine rote Karte bekommen hast.";
 export const CONC_LEVELS = {
   1: "Lückentext mit 2–3 kurzen Sätzen in Großbuchstaben, die Lückenwörter stehen im Wörterkasten, jedes mit einem kleinen Bild; Ankreuzaufgabe mit 2–3 kurzen Aussagen; " +
@@ -137,19 +138,94 @@ export const CONC_LEVELS = {
   4: "Lückentext mit 5–6 Sätzen, im Wörterkasten steht ein Wort zu viel; Ankreuzaufgabe mit 4–5 Aussagen; Suchsel 9 × 9 mit 6–8 Wörtern, waagerecht und senkrecht",
 };
 const concGrade = (g) => { const n = Number(g); return Number.isInteger(n) && n >= 1 && n <= 4 ? n : null; };
-// Schwierigkeit: mit Jahrgang (Kurs) nur seine Stufe, sonst alle vier – Claude liest den Jahrgang dann unter „Lerngruppe“
+const CONC_SUCHSEL_RULE = " Im Suchsel nur Großbuchstaben, die Wörter nie diagonal oder rückwärts; die gesuchten Wörter stehen immer unter dem Suchsel.";
+// gemeinsame Bausteine beider Aufbauten (Wortlaut wie seit Nachtrag 43)
+const CONC_HEAD_RULE = "Überschrift „Konzentrationsaufgabe – <Thema der Stunde>“, Kopf nur „Name:“ und „Datum:“.";
+const concRedRule = (where) => "Die rote Karte steht im Seitenrand neben " + where + " (eine schmale Randspalte von etwa 24 mm links von ihnen): Inline-SVG einer hochkanten Karte mit abgerundeten Ecken, " +
+  "rot gefüllt mit dickem schwarzem Rand (auch schwarz-weiß gedruckt als Karte erkennbar), mit role=\"img\" und aria-label=\"Rote Karte\" – kein Emoji; direkt darunter klein der Satz " +
+  "„" + CONC_RED_NOTE + "“";
+
+/* Nachtrag 60 (30.11.2026, Wunsch der Lehrkraft): „Hinterlege grundsätzlich bei Jahrgang 4, dass die Konzentrationsaufgaben anders aufgebaut sein sollen. Nur die erste
+ * Seite besteht aus Ausmalbildern. Auf der zweiten Seite sollen viel mehr von der Art Aufgaben sein, die auch in der roten Karte zu finden sind. Die obere Hälfte dieser
+ * Aufgabe gehört noch zu den normalen Konzentrationsaufgaben und die untere Hälfte gehört zu der roten Karte. Dafür entfällt das dritte Ausmalbild.“ Rückfragen: oben auch
+ * weitere Rätselarten (Zuordnen, kleines Kreuzworträtsel, Silbenrätsel …; Claude wählt passend zur Stunde und wechselt ab), oben etwas leichter (etwa Jahrgang 3),
+ * unten bei der roten Karte CONC_LEVELS[4] wie bisher. Nur Jahrgang 4; gilt für neu geplante bzw. überarbeitete.
+ * Prüfung (zweite Fassung): Mengen, Zeichenzahlen, Maße und CSS sind so festgelegt, dass ein Blatt, das sich wörtlich daran hält, auch mit den größten erlaubten
+ * Mengen auf genau zwei Seiten passt und nichts über seine Spalte ragt (in Chromium wie worker/render.js gedruckt, siehe ARCHITEKTUR 4zzg): Seite 2 hat 272 mm,
+ * der Block der roten Karte braucht höchstens etwa 146 mm, die Rätsel oben samt Überschriftzeile höchstens etwa 118 mm. Ergänzungen von Claude (von der Lehrkraft
+ * so nicht gesagt): die Überschriftzeile über den Rätseln, die gestrichelte Linie, „mindestens eines ist Zuordnen, Kreuzworträtsel oder Silbenrätsel“ und
+ * „keine Wiederholungen oben/unten“; aus Platzgründen nur zwei Aufteilungen oben und das Kreuzworträtsel nur mit Lösungswort. */
+// Seitenaufbau: Seite 2 als Flex-Spalte; der Block der roten Karte bleibt beisammen (break-inside: avoid) – ist Seite 2 zu voll, rutscht er ganz auf Seite 3 (Messung: ohne avoid bliebe die Linie allein stehen)
+export const CONC4_PAGES = "Höchstens zwei DIN-A4-Seiten im PDF (hochkant): @page { size: A4; margin: 12mm }; Seite 1 ein Block mit height: 272mm, overflow: hidden und break-after: page; " +
+  "Seite 2 ein Block mit min-height: 272mm, display: flex und flex-direction: column, ohne overflow: hidden – oben die Rätsel (flex: 1 0 auto), darunter der Block mit den Aufgaben zur roten Karte " +
+  "(flex: none; break-inside: avoid). So wird nichts abgeschnitten: Ist Seite 2 zu voll, rutscht dieser Block als Ganzes auf eine dritte Seite, Unterricks meldet das beim Ablegen, und du kürzt.";
+// Seite 1: nur Ausmalbilder (zwei) – das dritte entfällt; Überschrift und Kopf nur hier
+export const CONC4_PICTURES = "Seite 1: zwei Ausmalbilder untereinander, die den aktuellen Unterrichtsinhalt zeigen, in der Reihenfolge der Stunde (z. B. Bilder zur Geschichte, die die Lehrkraft erzählt): " +
+  "Inline-SVG mit kräftigen schwarzen Konturen und großen weißen Flächen zum Ausmalen, keine grauen oder farbigen Füllungen, kindgerecht und ohne Text verständlich. " +
+  "Ein drittes Ausmalbild gibt es nicht – auf Seite 2 steht keines. Überschrift und Kopf stehen nur auf Seite 1.";
+// Seite 2 oben: die „normalen“ Konzentrationsaufgaben – mehrere Rätselarten, Claude wählt und wechselt ab; nur zwei Aufteilungen (beide gemessen: passen auch mit den größten Mengen)
+export const CONC4_TOP = "Seite 2, obere Hälfte – die Konzentrationsaufgaben für alle Kinder, die dieses Blatt bekommen (nicht nur mit roter Karte): Seite 2 beginnt ohne Kopf mit einer " +
+  "Überschriftzeile (z. B. „Rätsel zu <Thema der Stunde>“; eine Zeile, höchstens 40 Zeichen), darunter zwei oder drei Rätsel verschiedener Art zum Inhalt dieser Stunde, etwas leichter " +
+  "als die Aufgaben unten – zur Auswahl: Zuordnen mit Linien, ein kleines Kreuzworträtsel, ein Silbenrätsel, ein Lückentext, eine Ankreuzaufgabe oder ein Suchsel. Wähle die Arten passend " +
+  "zur Stunde und wechsle von Stunde zu Stunde ab; mindestens eines ist Zuordnen, Kreuzworträtsel oder Silbenrätsel. Oben und unten wiederholen sich keine Sätze, Aussagen oder " +
+  "gesuchten Wörter. Anordnung: ein Raster mit zwei gleich breiten Spalten von je 89 mm (display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5mm 8mm; " +
+  "align-items: start), jedes Rätsel mit break-inside: avoid; nichts darf über den Rand seiner Spalte ragen (sonst verkleinert der Druck das ganze Blatt). Nur zwei Aufteilungen " +
+  "passen sicher: entweder zwei Rätsel nebeneinander, je eines in einer Spalte, oder drei – oben nebeneinander zwei aus Lückentext, Ankreuzaufgabe und Zuordnen, darunter über " +
+  "beide Spalten (grid-column: 1 / -1) das dritte, ein Zuordnen oder eine Ankreuzaufgabe (Mengen siehe „Schwierigkeit“). Kreuzworträtsel, Silbenrätsel und Suchsel stehen also " +
+  "immer in einer Spalte neben einem zweiten Rätsel; mehr als drei Rätsel gibt es nicht.";
+// Gestaltung der Rätselarten oben (Maße und Zeichenzahlen aus der Messung: in einer Spalte von 89 mm ragt dann nichts hinaus; Zuordnen nie mit max-content oder fit-content)
+export const CONC4_TOP_DESIGN = "Gestaltung der Rätsel oben: Zuordnen – links und rechts je ein Begriff in normaler Groß- und Kleinschreibung, an der Innenseite je ein schwarzer Punkt " +
+  "(3,5 mm, 1,5 mm Abstand zum Begriff), die rechte Seite gemischt, von Paar zu Paar 11 mm; als Raster mit drei Spalten (grid-template-columns: minmax(0, 1fr) 28mm minmax(0, 1fr); " +
+  "grid-auto-rows: minmax(11mm, auto); align-items: center), die linke Spalte rechtsbündig – nie max-content oder fit-content; in einer Spalte je Begriff höchstens 9 Zeichen (z. B. „Arche“, „zu zweit“, " +
+  "„Ölzweig“), über beide Spalten höchstens 28 Zeichen. Kreuzworträtsel – nur in dieser Form: die Wörter waagerecht untereinander, die dick umrandeten Kästchen einer Spalte " +
+  "ergeben ein Lösungswort; Kästchen genau 7,5 × 7,5 mm (td { width: 7.5mm; height: 7.5mm; padding: 0 }), die Nummer 9 pt oben links im ersten Kästchen jedes Worts; " +
+  "höchstens 11 Kästchen nebeneinander, vom am weitesten links beginnenden bis zum am weitesten rechts endenden Wort gezählt; darunter mit 2 mm Abstand „Lösungswort:“ mit " +
+  "Kästchen von 7,5 mm, darunter mit 2 mm Abstand die nummerierten Hinweise (ol mit margin: 0), je Hinweis eine Zeile mit höchstens 30 Zeichen. Silbenrätsel – die Silben " +
+  "aller Wörter gemischt in Großbuchstaben in einem Kasten, darunter je Wort eine Zeile mit einem Hinweis von höchstens 16 Zeichen und einem Strich von 44 mm zum Schreiben " +
+  "(display: grid; grid-template-columns: minmax(0, 1fr) 44mm); Wörter mit höchstens 11 Buchstaben. Lückentext, Ankreuzaufgabe und Suchsel wie unten, nur kürzer: jeder Satz " +
+  "höchstens 24 Zeichen ohne die Lücke, jede Aussage höchstens 32 Zeichen, das Suchsel 8 × 8 mit Kästchen von 7 mm.";
+// Seite 2 unten: die Aufgaben zur roten Karte wie seit Nachtrag 43 – mit festen Maßen und einzeiligen Sätzen und Aussagen höchstens etwa 146 mm
+export const CONC4_BOTTOM = "Seite 2, untere Hälfte – die Aufgaben zur roten Karte, durch eine gestrichelte Linie von den Rätseln oben getrennt: drei kurze Aufgaben zum Inhalt dieser Stunde, " +
+  "die die Kinder selbst erledigen: einen Lückentext zum Ausfüllen (Wörterkasten, jede Lücke ein Strich von 28 mm, Lückenwörter mit höchstens 8 Buchstaben), eine Ankreuzaufgabe " +
+  "(eine Zeile je Aussage, Kästchen als gezeichnete Rahmen, kein Sonderzeichen) und ein Suchsel (Buchstabengitter mit sichtbaren Linien, nur Wörter aus dieser Stunde). Anordnung: " +
+  "ein Raster mit drei Spalten (display: grid; grid-template-columns: 24mm minmax(0, 1fr) 59mm; column-gap: 5mm; margin-top: 4mm; border-top: 1.5pt dashed #000; padding-top: 4mm) – " +
+  "links die rote Karte, in der Mitte der Lückentext und darunter die Ankreuzaufgabe, rechts das Suchsel. Jeder Satz des Lückentexts passt in eine Zeile (höchstens 26 Zeichen " +
+  "ohne die Lücke), jede Aussage ebenso (höchstens 34 Zeichen). So braucht dieser Teil auch mit den größten Mengen höchstens etwa 146 mm; für die Rätsel oben samt " +
+  "Überschriftzeile bleiben dann gut 120 mm.";
+// Schrift, Abstände und Maße auf Seite 2 (abweichend von den Gestaltungsregeln wie seit Nachtrag 43) – genau so, sonst stimmt die Rechnung oben nicht
+export const CONC4_SIZES = "Für alle Rätsel und Aufgaben auf Seite 2 gilt abweichend von den Gestaltungsregeln für Materialien und den Grundschul-Regeln (Schriftgröße, Lineatur, Überschriften, " +
+  "Abstände) genau dies, sonst reicht der Platz nicht: Schrift 13 pt mit line-height: 1.4; die Überschriftzeile 15 pt mit line-height: 1.2 und margin: 0 0 3mm; jedes Rätsel und jede " +
+  "Aufgabe beginnt mit genau einer Anweisungszeile als Überschrift – Symbol (Stift bzw. Auge, 5 mm) und ein kurzer Satz, 13 pt fett, höchstens 28 Zeichen (über dem Suchsel unten " +
+  "höchstens 18), margin: 0 0 2mm –, ohne zusätzlichen Titel, Nummer oder Erklärtext; Wörter- und Silbenkasten mit 1 px Rahmen, padding: 1mm 2mm und margin: 0 0 2mm, im " +
+  "Wörterkasten die Wörter als Raster mit gleich breiten Spalten (display: grid; column-gap: 2mm; unten grid-template-columns: repeat(4, minmax(0, 1fr)), oben " +
+  "repeat(3, minmax(0, 1fr))), die Silben mit 4 mm Abstand; im " +
+  "Lückentext und im Silbenrätsel von Zeile zu Zeile genau 9 mm (margin: 0; line-height: 9mm) ohne Hilfslinien; jede Aussage der Ankreuzaufgabe eine Zeile, von Aussage zu Aussage " +
+  "genau 9 mm (margin: 0; min-height: 9mm; Kästchen 5 mm, 3 mm Abstand zum Text); unten zwischen Lückentext und Ankreuzaufgabe 4 mm; Suchsel-Kästchen 6,5 mm unten (9 × 9) und 7 mm oben, die gesuchten Wörter darunter mit " +
+  "2 mm Abstand; außer der roten Karte und den Symbolen keine Bilder und sonst keine weiteren Texte, Rahmen oder Abstände.";
+// Schwierigkeit: oben etwa Jahrgang 3 (Mengen nach der Messung; bei drei Rätseln weniger – so passt es), unten CONC_LEVELS[4]
+export const CONC4_LEVEL = "oben etwas leichter, etwa wie Jahrgang 3 – bei zwei Rätseln: Zuordnen mit 4–5 Paaren, Kreuzworträtsel mit 4–5 Wörtern, Silbenrätsel mit 4–5 Wörtern aus " +
+  "zwei oder drei Silben, Lückentext mit 4 Sätzen (im Wörterkasten ein Wort zu viel), Ankreuzaufgabe mit 4 Aussagen, Suchsel 8 × 8 mit 5–6 Wörtern, waagerecht und senkrecht; " +
+  "bei drei Rätseln die beiden nebeneinander mit 4 Sätzen, 4 Aussagen bzw. 4 Paaren und das dritte darunter mit 3 Paaren bzw. 3 Aussagen; unten bei der roten Karte: " + CONC_LEVELS[4];
+export const CONC4_RED = concRedRule("den drei Aufgaben der unteren Hälfte von Seite 2");
+// ohne bekannten Jahrgang: zuerst dieser Satz, dann der Aufbau für Jahrgang 1–3 (unverändert), dann der für Jahrgang 4 mit dem Vorsatz CONC4_PREFIX
+export const CONC4_PREFIX = "Jahrgang 4: ";
+export const CONC_GRADE_SPLIT = "Der Aufbau hängt vom Jahrgang der Lerngruppe ab (siehe „Lerngruppe“): Für die Jahrgänge 1–3 gelten die Punkte ohne Vorsatz; für Jahrgang 4 gelten " +
+  "stattdessen nur die Punkte, die mit „" + CONC4_PREFIX.trim() + "“ beginnen (Seite 1 zum Ausmalen, Seite 2 oben Rätsel für alle, unten die Aufgaben zur roten Karte).";
+
+// Schwierigkeit: mit Jahrgang (Kurs) nur seine Stufe, sonst die Stufen 1–3 (Jahrgang 4 in seinen eigenen Punkten) – Claude liest den Jahrgang dann unter „Lerngruppe“
 export const concLevelRule = (grade) => {
   const g = concGrade(grade);
+  if (g === 4) return "Schwierigkeit für diese Lerngruppe (Jahrgang 4): " + CONC4_LEVEL + "." + CONC_SUCHSEL_RULE;
   return (g ? "Schwierigkeit für diese Lerngruppe (Jahrgang " + g + "): " + CONC_LEVELS[g] + "."
-    : "Schwierigkeit nach dem Jahrgang der Lerngruppe (siehe „Lerngruppe“): " + [1, 2, 3, 4].map((n) => "Jahrgang " + n + ": " + CONC_LEVELS[n]).join(". ") + ".") +
-    " Im Suchsel nur Großbuchstaben, die Wörter nie diagonal oder rückwärts; die gesuchten Wörter stehen immer unter dem Suchsel.";
+    : "Schwierigkeit nach dem Jahrgang der Lerngruppe (siehe „Lerngruppe“): " + [1, 2, 3].map((n) => "Jahrgang " + n + ": " + CONC_LEVELS[n]).join(". ") + ". " +
+      "Für Jahrgang 4 gelten die Punkte, die mit „" + CONC4_PREFIX.trim() + "“ beginnen.") + CONC_SUCHSEL_RULE;
 };
-// Aufbau (Prompt, get_lesson); grade = Jahrgang des Kurses (1–4) oder unbekannt
-export const concRules = (grade) => [
+// Aufbau seit Nachtrag 43 (Jahrgang 1–3; ohne Jahrgang mit den Stufen 1–3) – Wortlaut unverändert
+const concRules43 = (grade) => [
   "Höchstens zwei DIN-A4-Seiten im PDF (hochkant): @page { size: A4; margin: 12mm }; Seite 1 ein Block mit height: 272mm, overflow: hidden und break-after: page; " +
     "Seite 2 ein Block mit min-height: 272mm, display: flex und flex-direction: column, ohne overflow: hidden – oben das Ausmalbild (flex: 1; min-height: 70mm), darunter die Aufgaben (flex: none). " +
     "So wird nichts abgeschnitten: Ist Seite 2 zu voll, entsteht eine dritte Seite, Unterricks meldet das beim Ablegen, und du kürzt.",
-  "Überschrift „Konzentrationsaufgabe – <Thema der Stunde>“, Kopf nur „Name:“ und „Datum:“.",
+  CONC_HEAD_RULE,
   "Seite 1 ganz und der obere Teil von Seite 2: mindestens zwei Ausmalbilder, die den aktuellen Unterrichtsinhalt zeigen, in der Reihenfolge der Stunde (z. B. Bilder zur Geschichte, die die Lehrkraft erzählt): " +
     "Inline-SVG mit kräftigen schwarzen Konturen und großen weißen Flächen zum Ausmalen, keine grauen oder farbigen Füllungen, kindgerecht und ohne Text verständlich.",
   "Der untere Teil von Seite 2 hat drei kurze Aufgaben zum Inhalt dieser Stunde, die die Kinder selbst erledigen: einen Lückentext zum Ausfüllen " +
@@ -159,11 +235,19 @@ export const concRules = (grade) => [
     "(Jahrgang 1/2: etwa 11–12 mm) ohne Hilfslinien, Suchsel-Kästchen 6,5–7 mm (Jahrgang 1/2: 8–9 mm). Platz: Die Aufgaben nehmen etwa die untere Hälfte von Seite 2 ein; " +
     "brauchen sie mehr (meist ab Jahrgang 2), wird das Ausmalbild oben entsprechend kleiner (so von der Lehrkraft gewünscht) – die Zahl der Sätze, Aussagen und Wörter bleibt.",
   concLevelRule(grade),
-  "Die rote Karte steht im Seitenrand neben diesen drei Aufgaben (eine schmale Randspalte von etwa 24 mm links von ihnen): Inline-SVG einer hochkanten Karte mit abgerundeten Ecken, " +
-    "rot gefüllt mit dickem schwarzem Rand (auch schwarz-weiß gedruckt als Karte erkennbar), mit role=\"img\" und aria-label=\"Rote Karte\" – kein Emoji; direkt darunter klein der Satz " +
-    "„" + CONC_RED_NOTE + "“",
+  concRedRule("diesen drei Aufgaben"),
 ];
-// ohne Jahrgang (alle vier Stufen) – wie bisher als Liste
+// Aufbau für Jahrgang 4 (Nachtrag 60); levelRule = die Zeile zur Schwierigkeit (ohne Jahrgang ohne „für diese Lerngruppe“)
+const concRules60 = (levelRule) => [CONC4_PAGES, CONC_HEAD_RULE, CONC4_PICTURES, CONC4_TOP, CONC4_TOP_DESIGN, CONC4_BOTTOM, CONC4_SIZES, levelRule, CONC4_RED];
+// Aufbau (Prompt, get_lesson); grade = Jahrgang des Kurses (1–4) oder unbekannt – Jahrgang 1–3 wie seit Nachtrag 43, Jahrgang 4 seit Nachtrag 60 eigener Aufbau,
+// ohne Jahrgang beide (CONC_GRADE_SPLIT, die Punkte für 1–3, dann die für Jahrgang 4 mit „Jahrgang 4:“ davor)
+export const concRules = (grade) => {
+  const g = concGrade(grade);
+  if (g === 4) return concRules60(concLevelRule(4));
+  if (g) return concRules43(g);
+  return [CONC_GRADE_SPLIT, ...concRules43(null), ...concRules60("Schwierigkeit: " + CONC4_LEVEL + "." + CONC_SUCHSEL_RULE).map((r) => CONC4_PREFIX + r)];
+};
+// ohne Jahrgang (beide Aufbauten) – als Liste
 export const CONC_RULES = concRules(null);
 // Speicherangaben (Prompt, get_lesson): Bereich, Anzahl, Druckart und Titel
 export const concSaveArgs = (topic) => "`add_material_pdf` (`bereich` \"druck\", `anzahl` " + CONC_PRINT.copies + ", `beidseitig` true, `farbe` false, `titel` „" + CONC_TITLE + " – <Thema der Stunde>“" +
