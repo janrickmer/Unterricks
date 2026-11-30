@@ -60,7 +60,7 @@ const CARDS_GET = { img: { base: "/api/card/" + FC + "/", q: "?e=1&s=x" }, w: 40
 function fakeApi(text = PLAN, gsSteps = null) {
   const calls = [];
   const api = { id: "0123456789abcdef", text, planText: () => api.text, gsSteps: () => gsSteps, fileOf, planRuns: null,
-    insertStop: (l) => calls.push(["stop", l]), dropStop: () => calls.push(["drop"]), stopDialog: () => calls.push(["dialog"]) };
+    insertStop: (l, note) => calls.push(note ? ["stop", l, note] : ["stop", l]), dropStop: () => calls.push(["drop"]), stopDialog: () => calls.push(["dialog"]) };
   return { api, calls };
 }
 const fakeThumbs = () => {
@@ -183,7 +183,7 @@ test("Ablauf: automatisch – Vorlesetext am Stück mit der Leiste der Bildkarte
   noErrors();
 });
 
-test("Ablauf: update() behält die Stelle über die Kennung; „Unterricht hier beenden“ fragt nach und setzt den Zwischenstopp vor die Zeile des Schritts", async () => {
+test("Ablauf: update() behält die Stelle; „Unterricht hier beenden“ mitten in der Geschichte: Zwischenstopp vor die Phase mit dem Vermerk „weiter bei Bildkarte 3“ (Nachtrag 61)", async () => {
   reset();
   const g = { steps: CLAUDE, plan: S.planFingerprint(PLAN), at: 10 };
   const { api, calls } = fakeApi(PLAN, g);
@@ -196,9 +196,9 @@ test("Ablauf: update() behält die Stelle über die Kennung; „Unterricht hier 
   await until(() => !!$(".modal-back"), "Rückfrage");
   const dlg = $(".modal");
   assert.equal($("h2", dlg).textContent, "Unterricht hier beenden?");
-  assert.equal($(".body p", dlg).textContent, "Der Zwischenstopp kommt im Verlaufsplan vor „Lehrkraft liest Vorlesetext Josef vor.“ in der Phase „2) Erzählung“. " +
-    "Dieser Schritt und alles danach gelten als nicht geschafft – in der nächsten Stunde geht es hier weiter. Eltern sehen nur das Material bis dorthin. " +
-    "Diese Zeile umfasst die Schritte 2 bis 4 – sie gilt ganz als nicht geschafft.");
+  // die Vorlesezeile ist die erste Inhaltszeile der Phase: vor ihre Überschrift; Bildkarte 3 ist nicht der erste Vorlese-Schritt der Zeile → Vermerk
+  assert.equal($(".body p", dlg).textContent, "Der Zwischenstopp kommt im Verlaufsplan vor „2) Erzählung (15 Min., Sitzkreis)“ – mit dem Vermerk „weiter bei Bildkarte 3“: " +
+    "In der nächsten Stunde geht es mit Bildkarte 3 weiter. Dieser Schritt und alles danach gelten als nicht geschafft. Eltern sehen nur das Material bis dorthin.");
   assert.deepEqual($$("footer button", dlg).map((b) => [b.textContent, b.className]), [["Weiter unterrichten", "btn "], ["Unterricht hier beenden", "btn danger"]]);
   // „Weiter unterrichten“: nichts geschieht, der Ablauf bleibt offen
   D.userClick($$("footer button", dlg)[0]);
@@ -208,9 +208,21 @@ test("Ablauf: update() behält die Stelle über die Kennung; „Unterricht hier 
   await until(() => !!$(".modal-back"), "Rückfrage 2");
   D.userClick($$(".modal footer button")[1]);
   await until(() => calls.length === 2, "eingetragen");
-  assert.deepEqual(calls, [["end", 3], ["stop", 4]], "Ablauf geschlossen, dann der Zwischenstopp vor Zeile 4 (der bisherige wird verschoben)");
+  assert.deepEqual(calls.splice(0), [["end", 3], ["stop", 3, "weiter bei Bildkarte 3"]], "Ablauf geschlossen, dann der Zwischenstopp mit Vermerk vor Zeile 3 (der bisherige wird verschoben)");
   assert.ok(!$("#stepper"));
   assert.deepEqual([SL.readStepPos(api.id).i, SL.readStepPos(api.id).open], [3, false]);
+  // der erste Vorlese-Schritt der Zeile (Bildkarte 1): ohne Vermerk – die Geschichte beginnt ohnehin von vorn; die ganze Zeile gilt als nicht geschafft
+  ST.stepperView({ api, steps: SL.gsStepsFor(api.text, g, { fileOf }).steps, start: 1, thumbs: fakeThumbs(), onEnd: (i) => calls.push(["end", i]) });
+  D.userClick($("#st-end"));
+  await until(() => !!$(".modal-back"), "Rückfrage 3");
+  assert.equal($(".modal .body p").textContent, "Der Zwischenstopp kommt im Verlaufsplan vor „2) Erzählung (15 Min., Sitzkreis)“. Dieser Schritt und alles danach gelten als nicht geschafft – " +
+    "in der nächsten Stunde geht es hier weiter. Eltern sehen nur das Material bis dorthin. Diese Zeile umfasst die Schritte 2 bis 4 – sie gilt ganz als nicht geschafft.");
+  D.userClick($$(".modal footer button")[1]);
+  await until(() => calls.length === 2, "eingetragen 2");
+  assert.deepEqual(calls.splice(0), [["end", 1], ["stop", 3]]);
+  // automatische Schritte (der Vorlesetext am Stück): nie ein Vermerk
+  const auto = SL.gsStepsFor(PLAN, null, { fileOf }).steps;
+  assert.deepEqual(auto.map((x, k) => SL.stepStopNote(auto, k)), auto.map(() => ""));
   noErrors();
 });
 
@@ -449,17 +461,22 @@ test("Sitzungsseite: „Unterricht starten“ zuerst, Schritte von Claude, minim
   D.userClick(go);
   await until(() => !!$("#stepper"), "wieder geöffnet");
   assert.equal($("#st-count").textContent, "Schritt 3 von 6");
-  // Unterricht hier beenden (mitten im Vorlesen): Zwischenstopp vor die Zeile der Aufforderung
+  // Unterricht hier beenden (mitten im Vorlesen, Bildkarte 2): Zwischenstopp vor die Phase (die Vorlesezeile ist ihre erste Inhaltszeile) mit dem Vermerk (Nachtrag 61)
   D.userClick($("#st-end"));
   await until(() => !!$(".modal-back"), "Rückfrage");
+  assert.ok($(".modal .body p").textContent.includes(" – mit dem Vermerk „weiter bei Bildkarte 2“: In der nächsten Stunde geht es mit Bildkarte 2 weiter."));
   D.userClick($$(".modal footer button")[1]);
   await until(() => puts.length === 1, "PUT …/portal");
   const lines = puts[0].split("\n");
-  assert.deepEqual([lines[4], lines[5]], [S.STOP_LINE, "- __Lehrkraft liest [[pdf:" + FV + "|Vorlesetext]] vor.__"], "der Zwischenstopp direkt vor der Ankerzeile");
+  assert.deepEqual([lines[3], lines[4], lines[5]], ["⏸ Zwischenstopp – weiter bei Bildkarte 2", "**2) Erzählung (15 Min., Sitzkreis)**", "- __Lehrkraft liest [[pdf:" + FV + "|Vorlesetext]] vor.__"],
+    "der Zwischenstopp mit Vermerk direkt vor der Phase");
+  assert.deepEqual([S.stopParts(puts[0]).note, S.stopParts(puts[0]).done.includes("Erzählung"), S.stopParts(puts[0]).open.split("\n")[0]],
+    ["weiter bei Bildkarte 2", false, "**2) Erzählung (15 Min., Sitzkreis)**"], "Vermerk; die ganze Phase gilt als offen");
   assert.ok(!$("#stepper"));
   assert.equal(document.activeElement, go);
   assert.ok([...document.querySelectorAll("#toasts .toast")].some((t) => t.textContent === "Zwischenstopp eingetragen – Eltern sehen nur das Material bis dorthin."));
-  assert.ok($("#ic-plan .stopfield"), "der Zwischenstopp steht im kompakten Verlaufsplan");
+  assert.equal($("#ic-plan .stopfield").textContent, "Zwischenstopp – bis hierher geschafft, weiter bei Bildkarte 2", "der Zwischenstopp mit Vermerk im kompakten Verlaufsplan");
+  assert.equal($("#ic-plan-full .stopfield").textContent, "Zwischenstopp – bis hierher geschafft, weiter bei Bildkarte 2", "… und im vollständigen");
   // der Zwischenstopp ändert die Schritte nicht: weiter an derselben Stelle
   assert.equal($("#ic-go-info").textContent, "Weiter bei Schritt 3 von 6 in „2) Erzählung“. 6 Schritte – Ablauf von Claude.");
   // „Von vorn beginnen“

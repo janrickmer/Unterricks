@@ -119,7 +119,7 @@ test("stepStopLine: automatische Schritte über die Zahl der Zeilen ohne Zwische
   const c = (n, p, first = false) => ({ id: "c:0", src: "claude", n, p, first });
   assert.equal(SL.stepStopLine(PLAN, c(2, 0)), 3);
   assert.equal(SL.stepStopLine(PLAN, c(2, 2)), 5);
-  assert.equal(SL.stepStopLine(PLAN, c(2, 1)), 4);
+  assert.equal(SL.stepStopLine(PLAN, c(2, 1)), 3, "die Zeile ist die erste Inhaltszeile der Phase: vor die Überschrift (auch wenn es nicht der erste Schritt ist)");
   assert.equal(SL.stepStopLine(PLAN, c(2, 1, true)), 3, "erster Schritt von Claude in der Phase (stichpunkt ≥ 1): vor die Überschrift");
   assert.equal(SL.stepStopLine(PLAN, c(2, 2, true)), 3);
   assert.equal(SL.stepStopLine(withStop, c(2, 2)), 6);

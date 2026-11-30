@@ -161,9 +161,9 @@ function redesigned(s, fileOf) {
 
 /* ---------- Zwischenstopp („Unterricht hier beenden“) ----------
  * Zeile, vor die der Zwischenstopp kommt: automatischer Schritt → die Zeile mit derselben Zahl von Zeilen davor ohne Zwischenstopp; Schritt von Claude → seine
- * Stelle (gsStepAnchor), sonst die Überschrift seiner Phase; sonst null. Ist es der erste Schritt einer Phase (automatisch: ihre erste Inhaltszeile; Claude:
- * sein erster Schritt dieser Phase), kommt der Zwischenstopp vor die Überschrift – von der Phase ist dann nichts geschafft, und die nächste Sitzung beginnt mit
- * ihrem Namen (Gegenprüfung; wie stopForShown, Regel der Lehrkraft vom 16.11.2026: „vor diese Phase“). */
+ * Stelle (gsStepAnchor), sonst die Überschrift seiner Phase; sonst null. Ist es der erste Schritt einer Phase (automatisch und Claude: die Zeile ist ihre erste
+ * Inhaltszeile; Claude außerdem: sein erster Schritt dieser Phase), kommt der Zwischenstopp vor die Überschrift – von der Phase ist dann nichts geschafft, und die
+ * nächste Sitzung beginnt mit ihrem Namen (Gegenprüfung; wie stopForShown, Regel der Lehrkraft vom 16.11.2026: „vor diese Phase“). */
 export function stepStopLine(text, step) {
   if (!step) return null;
   if (step.src === "auto") {
@@ -179,17 +179,33 @@ export function stepStopLine(text, step) {
     const b = gsPhaseBlocks(text).find((x) => x.lines[0] === at);
     return b ? b.head : at;
   }
-  const head = gsStepAnchor(text, step.n, 0);
-  if (step.first && head !== null && head !== undefined) return head;
+  const b = gsPhaseBlocks(text).find((x) => x.n === step.n);
+  if (!b) return null;
   const at = gsStepAnchor(text, step.n, step.p || 0);
-  if (at !== null && at !== undefined) return at;
-  return head !== null && head !== undefined ? head : null;
+  return step.first || at === null || at === undefined || at === b.lines[0] ? b.head : at;
+}
+/* Vermerk am Zwischenstopp (Nachtrag 61, Entscheidung der Lehrkraft vom 30.11.2026): endet die Stunde mitten in einer Geschichte – bei einem Vorlese-Schritt von
+   Claude mit Bildkarte, der nicht der erste Vorlese-Schritt seiner Zeile ist –, sagt die Stopp-Zeile, wo es weitergeht: „weiter bei Bildkarte 4“. Beim ersten
+   beginnt die Geschichte ohnehin von vorn, automatische Schritte (der Vorlesetext am Stück) bekommen keinen Vermerk. steps = aktuelle Schritte, k = Stelle → "" | Vermerk */
+export const stepNoteCard = (i) => "weiter bei Bildkarte " + i;
+export function stepStopNote(steps, k) {
+  const st = steps[k];
+  if (!st || st.src !== "claude" || st.kind !== "read" || !st.card || st.line === null) return "";
+  const first = steps.findIndex((x) => x.src === "claude" && x.kind === "read" && x.line === st.line);
+  return first >= 0 && first < k ? stepNoteCard(st.card.i) : "";
 }
 /* Rückfrage vor „Unterricht hier beenden“: plain = Klartext der Zeile des Zwischenstopps, phase = Name der Phase (null, wenn die Zeile selbst die Überschrift ist),
-   first = erster Schritt, span = [von, bis] (1-basiert), wenn mehrere Schritte auf dieser Zeile liegen */
-export function stepEndText({ plain, phase, first, span }) {
+   first = erster Schritt, span = [von, bis] (1-basiert), wenn mehrere Schritte auf dieser Zeile liegen, note = Vermerk (stepStopNote) – mit ihm statt des Satzes
+   zu span, wo es weitergeht */
+export function stepEndText({ plain, phase, first, span, note }) {
   const p = String(plain || "").replace(/\s+/g, " ").trim(), short = p.length > 90 ? p.slice(0, 88).replace(/\s+\S*$/, "") + " …" : p;
-  return "Der Zwischenstopp kommt im Verlaufsplan vor „" + short + "“" + (phase ? " in der Phase „" + phaseShort(phase) + "“" : "") + ". Dieser Schritt und alles danach gelten als nicht geschafft – " +
+  const where = "Der Zwischenstopp kommt im Verlaufsplan vor „" + short + "“" + (phase ? " in der Phase „" + phaseShort(phase) + "“" : "");
+  if (note) {
+    const m = /Bildkarte (\d+)/.exec(note);
+    return where + " – mit dem Vermerk „" + note + "“" + (m ? ": In der nächsten Stunde geht es mit Bildkarte " + m[1] + " weiter." : ".") +
+      " Dieser Schritt und alles danach gelten als nicht geschafft. Eltern sehen nur das Material bis dorthin.";
+  }
+  return where + ". Dieser Schritt und alles danach gelten als nicht geschafft – " +
     "in der nächsten Stunde geht es hier weiter. Eltern sehen nur das Material bis dorthin." +
     (first ? " Es wurde noch nichts geschafft – der ganze Verlaufsplan bleibt offen." : "") +
     (span && span[1] > span[0] ? " Diese Zeile umfasst die Schritte " + span[0] + " bis " + span[1] + " – sie gilt ganz als nicht geschafft." : "");

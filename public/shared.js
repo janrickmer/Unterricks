@@ -1157,20 +1157,39 @@ export function validatePortalData(obj) {
 
 /* ---------- Zwischenstopp (nur intern): markiert, bis wohin eine Stunde tatsächlich gekommen ist ----------
  * Eigene Zeile „⏸ Zwischenstopp“ VOR dem ersten Punkt, der nicht mehr geschafft wurde. Beim Kopieren ins Schulportal und im
- * Präsentations-Prompt wird sie entfernt. Je Eintrag höchstens ein Zwischenstopp (Einfügen verschiebt ihn). */
+ * Präsentations-Prompt wird sie entfernt. Je Eintrag höchstens ein Zwischenstopp (Einfügen verschiebt ihn).
+ * Nachtrag 61 (Entscheidung der Lehrkraft vom 30.11.2026): Die Zeile kann einen Vermerk tragen, wo es weitergeht – „⏸ Zwischenstopp – weiter bei Bildkarte 4“
+ * (endet die Stunde mitten in einer Geschichte, geht es in der nächsten Stunde dort weiter statt mit der ganzen Vorlesezeile von vorn). Er gehört zur Stopp-Zeile:
+ * isStopLine, removeStops, planFingerprint und stopParts behandeln die Zeile mit Vermerk wie ohne; stopNoteOf liest ihn. */
 export const STOP_LINE = "⏸ Zwischenstopp";
 const STOP_RE = /^\s*⏸\s*Zwischenstopp\b.*$/;
 export const isStopLine = (l) => STOP_RE.test(String(l));
 export const hasStop = (text) => String(text == null ? "" : text).split("\n").some(isStopLine);
 const splitLines = (text) => String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n");
-/* vor Zeile lineIndex (0-basiert, bezogen auf den bisherigen Text) einfügen → {text, line: Index der Stopp-Zeile} */
-export function insertStop(text, lineIndex) {
-  const out = [];
+export const STOP_NOTE_MAX = 80;
+// Vermerk: eine Zeile ohne die Zeichen des Verlaufsplans bzw. Schulportals und ohne Verweise, höchstens STOP_NOTE_MAX Zeichen ("" = keiner)
+export const cleanStopNote = (note, max = STOP_NOTE_MAX) => String(note == null ? "" : note).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")
+  .replace(/\*\*|~~|__|--|`|\[\[|\]\]/g, "").replace(/\s+/g, " ").trim().slice(0, max).trim();
+/* Vermerk der ersten Stopp-Zeile (Text oder eine einzelne Zeile) – „⏸ Zwischenstopp – weiter bei Bildkarte 4“ → „weiter bei Bildkarte 4“; ohne Vermerk "" */
+export function stopNoteOf(text) {
+  const l = splitLines(text).find(isStopLine);
+  if (!l) return "";
+  return cleanStopNote(l.replace(/^\s*⏸\s*Zwischenstopp\b\s*[–—:-]?\s*/, ""), 200);
+}
+/* vor Zeile lineIndex (0-basiert, bezogen auf den bisherigen Text) einfügen → {text, line: Index der Stopp-Zeile}; note = Vermerk (Nachtrag 61) – ohne ihn
+   byte-gleich wie bisher */
+export function insertStop(text, lineIndex, note) {
+  const out = [], n = cleanStopNote(note);
   let target = null;
   splitLines(text).forEach((l, i) => { if (i === lineIndex) target = out.length; if (!isStopLine(l)) out.push(l); });
   if (target === null) target = out.length;
-  out.splice(target, 0, STOP_LINE);
+  out.splice(target, 0, n ? STOP_LINE + " – " + n : STOP_LINE);
   return { text: out.join("\n"), line: target };
+}
+/* Satz zum Vermerk für Claude (Prompt „Stunde mit Claude planen“, get_lesson): „weiter bei Bildkarte 4“ sagt, bis wohin die Geschichte vorgelesen wurde */
+export function stopNoteText(note) {
+  const n = cleanStopNote(note, 200), m = /^weiter bei Bildkarte (\d{1,2})$/i.exec(n);
+  return "Vermerk am Zwischenstopp: „" + n + "“" + (m ? " – die Geschichte wurde bis vor Bildkarte " + m[1] + " vorgelesen; setze dort fort." : ".");
 }
 export const removeStops = (text) => splitLines(text).filter((l) => !isStopLine(l)).join("\n").replace(/\n{3,}/g, "\n\n").replace(/\s+$/, "");
 /* Entscheidung der Lehrkraft (mit Claude) zum offenen Teil der vorigen Sitzung (lessons.stop_decision, Anforderung 13) */
@@ -1182,11 +1201,14 @@ export const stopDecidedOn = (d) => fmtDay(berlinToday(Number(d && d.at) || 0));
    nur die Planung – Schulportal-Eintrag bzw. Verlaufsplan, prevStopInfo in worker/lessons.js) */
 export const savedSinceDecision = (d, ...times) => !!d && times.reduce((m, t) => Math.max(m, Number(t) || 0), 0) >= (Number(d.at) || 0);
 /* Teile um den (ersten) Zwischenstopp: done = Text davor (geschafft), open = Text danach (nicht geschafft) – ohne die Stopp-Zeile, getrimmt.
-   Ohne Zwischenstopp: alles gilt als geschafft. Weitere Stopp-Zeilen (von Hand eingetippt) fallen weg. */
+   Ohne Zwischenstopp: alles gilt als geschafft. Weitere Stopp-Zeilen (von Hand eingetippt) fallen weg. note = Vermerk der Stopp-Zeile (Nachtrag 61; nur, wenn
+   es einen gibt) */
 export function stopParts(text) {
   const lines = splitLines(text), k = lines.findIndex(isStopLine);
   const join = (a) => a.filter((l) => !isStopLine(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  return k < 0 ? { done: join(lines), open: "" } : { done: join(lines.slice(0, k)), open: join(lines.slice(k + 1)) };
+  if (k < 0) return { done: join(lines), open: "" };
+  const note = stopNoteOf(lines[k]);
+  return { done: join(lines.slice(0, k)), open: join(lines.slice(k + 1)), ...(note ? { note } : {}) };
 }
 /* Text für das Schulportal (ohne interne Markierungen) */
 export const portalForCopy = (text) => removeStops(text);
@@ -1251,11 +1273,13 @@ export function stopForShown(portalText, slidePhases, n, prevAuto = null, { keep
   return { text: ins.text, line: ins.line, phase: target.n, label: target.label };
 }
 
-/* Schulportal-Markup für die Vorschau zerlegen: Zeilen → {type: "li"|"p"|"blank"|"stop", runs: [{text, b, i, u, s, code, sup, sub, href}]} */
+/* Schulportal-Markup für die Vorschau zerlegen: Zeilen → {type: "li"|"p"|"blank"|"stop", runs: [{text, b, i, u, s, code, sup, sub, href}]};
+   eine Stopp-Zeile mit Vermerk trägt ihn als note (Nachtrag 61) */
+const stopEntry = (line) => { const note = stopNoteOf(line); return note ? { type: "stop", runs: [], note } : { type: "stop", runs: [] }; };
 export function parsePortalMarkup(text) {
   const lines = String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n");
   return lines.map((line) => {
-    if (isStopLine(line)) return { type: "stop", runs: [] };
+    if (isStopLine(line)) return stopEntry(line);
     if (!line.trim()) return { type: "blank", runs: [] };
     const li = /^- /.test(line);
     return { type: li ? "li" : "p", runs: parseRuns(li ? line.slice(2) : line) };
@@ -1355,7 +1379,7 @@ const REF_MARK = "";   // Platzhalter für einen Verweis (Zeichen aus dem pri
 export function parsePlanMarkup(text) {
   const lines = String(text == null ? "" : text).replace(/\r\n?/g, "\n").split(REF_MARK).join("").split("\n");
   return lines.map((line) => {
-    if (isStopLine(line)) return { type: "stop", runs: [] };
+    if (isStopLine(line)) return stopEntry(line);
     if (!line.trim()) return { type: "blank", runs: [] };
     const ids = [];
     const marked = line.replace(PLAN_REF_RE, (m, id) => { ids.push(id); return REF_MARK; });

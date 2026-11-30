@@ -6,7 +6,7 @@
 // bzw. automatisch aus dem Verlaufsplan). Der Bildschirm bleibt wach, solange die Ebene offen ist; die Zurück-Taste (Android) bzw. das Zurückwischen (iOS) minimiert.
 import { h, clear, icon, toast, modal, openLayer } from "./ui.js";
 import { parsePlanMarkup, portalPhases, hasStop } from "./shared.js";
-import { gsStepsFor, stepStopLine, stepEndText, stepLinePlain, stepCounter, stepLiveText, writeStepPos, stepRef, restoreStepIndex, STEPS_DIALOG_LABEL, STEPS_MIN_LABEL, STEPS_END_LABEL,
+import { gsStepsFor, stepStopLine, stepStopNote, stepEndText, stepLinePlain, stepCounter, stepLiveText, writeStepPos, stepRef, restoreStepIndex, STEPS_DIALOG_LABEL, STEPS_MIN_LABEL, STEPS_END_LABEL,
   STEPS_AFTER_STOP, STEPS_DONE_TEXT, STEPS_END_ALL, STEPS_PLAN_CHANGED } from "./stepperlib.js";
 
 export const STEP_TEXTS = {
@@ -286,12 +286,15 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
       // mehrere Schritte an derselben Zeile des Plans (z. B. ein Vorlesetext je Bildkarte): die Zeile gilt ganz als nicht geschafft
       const same = at.fresh.map((x, k) => ({ x, k })).filter(({ x }) => x.line !== null && x.line === st.line);
       const span = same.length > 1 ? [same[0].k + 1, same[same.length - 1].k + 1] : null;
-      const msg = stepEndText({ plain: stepLinePlain(ln.runs, fileOf), phase: isHead ? null : st.phase || null, first: i === 0, span });
+      // mitten in einer Geschichte (Nachtrag 61): Vermerk „weiter bei Bildkarte 4“ an der Stopp-Zeile
+      const note = stepStopNote(at.fresh, at.k);
+      const msg = stepEndText({ plain: stepLinePlain(ln.runs, fileOf), phase: isHead ? null : st.phase || null, first: i === 0, span, note });
       if (!(await ask(STEP_TEXTS.endTitle, msg, STEPS_END_LABEL)) || !open) return;
       // inzwischen geändert (z. B. von einem anderen Gerät)? Dann die Stelle neu bestimmen
       const now2 = api.planText(), at2 = now2 === text ? at : locate(now2);
       if (!at2) { finish(() => { toast(STEPS_PLAN_CHANGED, "err", 7000); api.stopDialog(); }); return; }
-      finish(() => api.insertStop(at2.line));
+      const note2 = at2 === at ? note : stepStopNote(at2.fresh, at2.k);
+      finish(() => api.insertStop(at2.line, note2 || undefined));
     } finally { ending = false; }
   }
 

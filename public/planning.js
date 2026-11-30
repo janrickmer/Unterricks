@@ -2,7 +2,7 @@
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
 import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
-  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, stopParts, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards } from "./shared.js";
+  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
@@ -522,9 +522,10 @@ export function unitContext(unit, rowUid) {
  * now}. Dieselben Regeln stehen im Prompt „Stunde mit Claude planen“ (Ich-Form der Lehrkraft), in get_lesson und im Backup-Chat. */
 export { STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn };
 export const stopDecisionOf = (ps) => (ps && ps.decision && STOP_CHOICE_TEXT[ps.decision.choice] ? ps.decision : null);
+// note = Vermerk der Stopp-Zeile (Nachtrag 61, z. B. „weiter bei Bildkarte 4“; vom Server bzw. aus dem Eintrag) – "" ohne
 function stopPartsOf(ps) {
-  if (typeof ps.done === "string" || typeof ps.open === "string") return { done: str(ps.done).trim(), open: str(ps.open).trim() };
-  return stopParts(ps.portal);
+  if (typeof ps.done === "string" || typeof ps.open === "string") return { done: str(ps.done).trim(), open: str(ps.open).trim(), note: typeof ps.note === "string" ? cleanStopNote(ps.note, 200) : stopNoteOf(ps.portal) };
+  return { note: "", ...stopParts(ps.portal) };
 }
 // neues Ende bei einer Verlängerung um eine Stunde: der nächste Termin laut Stundenplan nach dem bisherigen Ende (oder null)
 const nextEndOf = (opt) => { const s = opt.unit && opt.unit.params ? slotsAfterEnd(opt.unit.params, 1, opt.now || Date.now())[0] : null; return s ? s.date : null; };
@@ -543,6 +544,7 @@ function stopFacts(ps, opt) {
     rowWhich(r, gs) + ": geplante Stundenfrage „" + str(r.stundenfrage) + "“" + ((r.ablauf || []).length ? "; geplanter grober Ablauf: " + r.ablauf.join("; ") : "") + ".");
   out.push("Geschafft (bis zum Zwischenstopp):\n<<<\n" + (p.done ? clip(p.done, 3000) : "(nichts – der Zwischenstopp steht am Anfang)") + "\n>>>");
   out.push("Nicht geschafft (nach dem Zwischenstopp):\n<<<\n" + (p.open ? clip(p.open, 4000) : "(nichts – der Zwischenstopp steht am Ende)") + "\n>>>");
+  if (p.note) out.push(stopNoteText(p.note));   // Nachtrag 61: „weiter bei Bildkarte 4“ – ohne Vermerk byte-gleich wie bisher
   if (gs) out.push((ps.openFiles || []).length ? "Material nach dem Zwischenstopp (schon angelegt – verweise es mit seiner file_id weiter): " + ps.openFiles.map((f) => "„" + str(f.name) + "“ (file_id " + f.id + ")").join(", ") + "."
     : "Material aus dem offenen Teil verweist du weiter mit seiner file_id.");
   out.push(d ? "Stand: Ich habe am " + stopDecidedOn(d) + " entschieden: " + STOP_CHOICE_TEXT[d.choice] + (ps.settled ? " " + STOP_SETTLED_ICH : "")
@@ -559,6 +561,7 @@ function stopFactLines(ps, opt) {
   else out.push("Die vorige Sitzung gehört zu keiner Zeile einer Unterrichtseinheit.");
   out.push("Geschafft (bis zum Zwischenstopp):", "<<<", p.done ? clip(p.done, 6000) : "(nichts – der Zwischenstopp steht am Anfang)", ">>>",
     "Nicht geschafft (nach dem Zwischenstopp):", "<<<", p.open ? clip(p.open, 6000) : "(nichts – der Zwischenstopp steht am Ende)", ">>>");
+  if (p.note) out.push(stopNoteText(p.note));   // Nachtrag 61
   if (gs) out.push("Material nach dem Zwischenstopp:", ...((ps.openFiles || []).length ? ps.openFiles.map((f) => "- file_id " + f.id + ": „" + str(f.name) + "“ → [[pdf:" + f.id + "]]") : ["(keines)"]));
   out.push("Entscheidung der Lehrkraft: " + (d ? "entschieden am " + stopDecidedOn(d) + ": " + (d.choice === "uebernehmen" ? "übernehmen" : "verzichten") + " – " + STOP_CHOICE_TEXT[d.choice] +
     (ps.settled ? " " + STOP_SETTLED_LK : "") : "noch nicht entschieden"));

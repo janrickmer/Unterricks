@@ -16,8 +16,10 @@ export function runsNodes(runs) {
   });
 }
 
-export const stopField = () => h("div", { class: "stopfield", role: "note" }, h("span", { class: "stopicon" }, icon("pause")),
-  h("span", null, h("strong", { text: "Zwischenstopp" }), " – bis hierher geschafft, ab hier weiterarbeiten"));
+/* Reiter am Zwischenstopp; note = Vermerk der Stopp-Zeile (Nachtrag 61, z. B. „weiter bei Bildkarte 4“) statt „ab hier weiterarbeiten“ */
+export const STOP_FIELD_TEXT = " – bis hierher geschafft, ab hier weiterarbeiten";
+export const stopField = (note) => h("div", { class: "stopfield", role: "note" }, h("span", { class: "stopicon" }, icon("pause")),
+  h("span", null, h("strong", { text: "Zwischenstopp" }), note ? " – bis hierher geschafft, " : STOP_FIELD_TEXT, note ? h("span", { class: "stopnote", text: note }) : null));
 
 /* Vorschau in box schreiben; jede Zeile trägt data-line (Index im Text) für das Kontextmenü.
  * Ab dem Zwischenstopp liegt ein „Abdeckblatt“ auf dem Rest: noch nicht aufgedeckt, aber lesbar. */
@@ -32,7 +34,7 @@ export function paintPortalPreview(box, text) {
     }
     ul = null;
     if (ln.type === "stop") {
-      box.append(h("div", { dataset: { line: String(i) } }, stopField()));
+      box.append(h("div", { dataset: { line: String(i) } }, stopField(ln.note)));
       target = h("div", { class: "covered", "aria-label": "Noch nicht aufgedeckt (nach dem Zwischenstopp)" });
       box.append(target);
     } else target.append(ln.type === "blank" ? h("div", { class: "pl", dataset: { line: String(i) } }) : h("p", { class: "pl", dataset: { line: String(i) } }, runsNodes(ln.runs)));
@@ -83,7 +85,7 @@ export function paintPlanPreview(box, text, opt = {}) {
     }
     ul = null;
     if (ln.type === "stop") {
-      box.append(h("div", { dataset: { line: String(i) } }, stopField()));
+      box.append(h("div", { dataset: { line: String(i) } }, stopField(ln.note)));
       target = h("div", { class: "covered", "aria-label": "Noch nicht geschafft (nach dem Zwischenstopp)" });
       box.append(target);
     } else target.append(ln.type === "blank" ? h("div", { class: "pl", dataset: { line: String(i) } }) : h("p", { class: "pl", dataset: { line: String(i) } }, nodes(ln.runs)));

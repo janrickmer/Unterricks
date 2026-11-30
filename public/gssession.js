@@ -220,9 +220,10 @@ export async function gsSessionPage(id, d) {
   const stopNext = h("p", { class: "hint stopnext hidden", id: "gs-stop-next" });
   let stopJustSet = false;
   const paintStopNext = () => { if (!hasStop(ta.value)) stopJustSet = false; stopNext.classList.toggle("hidden", !stopJustSet); };
-  const stopAt = (line) => {
+  // note = Vermerk der Stopp-Zeile (Nachtrag 61: „Unterricht hier beenden“ mitten im Vorlesen – „weiter bei Bildkarte 4“)
+  const stopAt = (line, note) => {
     stopJustSet = true; clear(stopNext).append(...stopNextHint(d.nextLesson));
-    setPlanText(insertStop(ta.value, line).text); flushPlan(); toast("Zwischenstopp eingetragen – Eltern sehen nur das Material bis dorthin.", "ok");
+    setPlanText(insertStop(ta.value, line, note).text); flushPlan(); toast("Zwischenstopp eingetragen – Eltern sehen nur das Material bis dorthin.", "ok");
   };
   const dropStop = () => { setPlanText(removeStops(ta.value)); flushPlan(); toast("Zwischenstopp entfernt.", "ok"); };
   const linePlain = (ln) => ln.runs.map((r) => (r.file !== undefined ? (fileOf(r.file) || { name: "PDF" }).name : r.text)).join("").trim();
@@ -531,7 +532,7 @@ export async function gsSessionPage(id, d) {
     // Kurzplan für die Lehrkraft (Nachtrag 42) und die Läufe des Plans mit gelben PDF-Verweisen (automatisch gekürzt: Aufforderungen samt Verweisen)
     teacherPlan: () => L().teacherPlan || null, planRuns: (runs) => planRunsNodes(runs, { fileOf, onPending }),
     // „Unterricht starten“ (Nachtrag 61): Ablauf Schritt für Schritt von Claude (lesson.gsSteps | null), PDFs der Verweise, Zwischenstopp vor einer Zeile
-    gsSteps: () => L().gsSteps || null, fileOf, insertStop: (line) => stopAt(line),
+    gsSteps: () => L().gsSteps || null, fileOf, insertStop: (line, note) => stopAt(line, note),
     stopMenu, stopDialog, dropStop, stopNext: () => stopNext, openActs: box.openActs, refCards: () => box.refEntries(), packs: () => box.packs(), packActs: box.packActs, badge: fileBadge, homework: hwField, homeworkWrap: true };
   /* ======================= Alle Unterlagen dieser Sitzung (Nachtrag 41): ganz unten – ZIP-Ordner zum Lesen, Ausdrucken und Mitnehmen ======================= */
   const docsCard = lessonDocsCard({ gs: true, st, box, course, before: async () => { await flushPlan(); hwF.flush(); return { portal: ta.value, homework: hwTA.value || "" }; },

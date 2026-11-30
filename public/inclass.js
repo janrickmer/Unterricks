@@ -11,7 +11,7 @@
 // geladen); darunter, wie viele Schritte es sind, woher sie kommen (Ablauf von Claude bzw. automatisch aus dem Verlaufsplan) und wo es weitergeht.
 import { h, clear, nn, toast, errToast, busy, modal, copyText, fmtBytes, fileIcon, downloadUrl, icon, wsUrl, apiUrl, stateLine, openLayerCount } from "./ui.js";
 import { T, tapi } from "./teacher.js";
-import { formatCode, hasStop, parsePortalMarkup, webUrlLabel, packMetaText, PACK_TITLE } from "./shared.js";
+import { formatCode, hasStop, stopNoteOf, parsePortalMarkup, webUrlLabel, packMetaText, PACK_TITLE } from "./shared.js";
 import { paintPortalPreview, runsNodes, stopField } from "./portalview.js";
 import { ARROW_NAME, LIVE_POLL_MS, STAMP_POLL_MS, PRINT_TAG, materialColumns, materialKey, liveArrow, arrowText, liveSlideText, compactPlan, compactLabel, FULL_PLAN_LABEL, COMPACT_CONT,
   COMPACT_PARTIAL, COMPACT_REFS } from "./inclasslib.js";
@@ -271,9 +271,11 @@ export function inClassView(api) {
   function paintCompact(box, cp) {
     clear(box);
     let target = box;
+    const planLines = String(api.planText() || "").replace(/\r\n?/g, "\n").split("\n");
     for (const it of cp.items) {
       if (it.type === "stop") {
-        box.append(h("div", { class: "icp-stop", dataset: { line: String(it.line) } }, stopField()));
+        // mit dem Vermerk der Stopp-Zeile (Nachtrag 61, z. B. „weiter bei Bildkarte 4“)
+        box.append(h("div", { class: "icp-stop", dataset: { line: String(it.line) } }, stopField(stopNoteOf(planLines[it.line] || ""))));
         target = h("div", { class: "covered", "aria-label": gym ? "Noch nicht aufgedeckt (nach dem Zwischenstopp)" : "Noch nicht geschafft (nach dem Zwischenstopp)" });
         box.append(target);
       } else if (it.type === "next") target.append(h("p", { class: "pl icp-next", dataset: { line: String(it.line) } }, runsOf(it.runs)));

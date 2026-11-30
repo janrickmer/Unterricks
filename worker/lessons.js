@@ -516,7 +516,7 @@ export const stopSettled = (l, d) => !!d && d.at != null && savedSinceDecision(d
    die Sitzungsseite zeigt dann keine Karte mehr, Claude fragt ohnehin nicht erneut. */
 export async function prevStopInfo(db, l, prev, unit) {
   if (!prev || !hasStop(prev.portal)) return null;
-  const { done, open } = stopParts(prev.portal), d = stopDecision(l, prev);
+  const { done, open, note } = stopParts(prev.portal), d = stopDecision(l, prev);
   const same = !!prev.unit_id && !!unit && unit.id === prev.unit_id;
   let u = same ? unit : null, row = null;
   if (prev.unit_id && prev.unit_row && !u) { try { u = unitOut(await getUnit(db, prev.unit_id)); } catch {} }
@@ -524,7 +524,8 @@ export async function prevStopInfo(db, l, prev, unit) {
     const rows = u.rows || [], i = rows.findIndex((r) => r && r.uid === prev.unit_row);
     if (i >= 0) row = { uid: rows[i].uid, n: i + 1, total: rows.length, stundenfrage: rows[i].stundenfrage || "", ablauf: Array.isArray(rows[i].ablauf) ? rows[i].ablauf : [] };
   }
-  return { id: prev.id, title: prev.title, date: prev.lesson_date, portal: prev.portal, portalVersion: prev.portal_version, done, open,
+  // note: Vermerk der Stopp-Zeile (Nachtrag 61, „weiter bei Bildkarte 4“) – nur, wenn es einen gibt
+  return { id: prev.id, title: prev.title, date: prev.lesson_date, portal: prev.portal, portalVersion: prev.portal_version, done, open, ...(note ? { note } : {}),
     unitId: prev.unit_id || null, unitRow: same ? prev.unit_row || null : null, sameUnit: same, unitTitle: !same && u ? u.title || (u.plan && u.plan.titel) || "" : null, row, decision: d, settled: stopSettled(l, d) };
 }
 // Grundschule: PDFs, auf die der offene Teil verweist (aus einer Liste mit {id, name}) – in der Reihenfolge des Verlaufsplans
