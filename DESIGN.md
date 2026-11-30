@@ -41,6 +41,8 @@ colors:
   frei-k: "#7d8aa2"
   # Grüner Pfeil der Ansicht „Ich bin jetzt im Unterricht“ (Nachtrag 35): aktuelle Phase laut Live-Präsentation
   pfeil: "#14794a"
+  # Grüner Knopf „Unterricht starten“ (Nachtrag 61, Wunsch der Lehrkraft – Ausnahme von der Signal-Regel)
+  start: "#14794a"
   # Projektionsfläche des Live-Fensters (in beiden Modi gleich)
   stage: "#0b111e"
   stage-text: "#cfd8e6"
@@ -73,6 +75,7 @@ colors:
   frei-s-dark: "#232d44"
   frei-k-dark: "#7987a3"
   pfeil-dark: "#5fd39a"
+  start-dark: "#5fd39a"
   fach-text-dark: "#c9d3e6"
   blau-text-dark: "#8db0ff"
   violett-text-dark: "#bfa6ff"
@@ -436,6 +439,7 @@ Die Markerfolie – der Hauptweg und, ganz dünn aufgetragen, Aufgaben und Ziele
 Die Signale – jede Farbe hat genau einen Auftrag.
 - **Signalrot** (`--rot`, #c8281e): Zwischenstopp (Reiter, Kante des Abdeckblatts, Abzeichen), Live (Abzeichen „LIVE“, Knopf „Präsentation für alle beenden“) und Fehler (`--err`: Fehlertexte, Fehlerhinweise, Fehler-Toasts und Knöpfe für endgültige Aktionen; auch der Speicher in der Fußzeile der Lehrkraft ab 95 % – gleich scheitert das Hochladen). Als volle Fläche (`.alarm`) nur für ausdrücklich gewünschte rote Hinweise: Notfall-Feibeitsblätter, „Das ist nicht die aktuellste Sitzung“ (Nachtrag 44) und der Hinweis der Lehrkraft in der Elternansicht. Die tiefe Stufe `rot-tief` (#a81f17) trägt den Hover des Live-Knopfs und den Fehler-Toast, die Tönung `--rot-t` (#fbe9e7) Hinweise und Abzeichen.
 - **Erledigt-Grün** (`--gruen`, #14794a) als `--ok`: gespeichert, verbunden, festgelegt, aktiv – in Zustandszeilen mit Häkchen. Die tiefe Stufe `gruen-tief` (#116a40) trägt Erfolgs-Toasts und das Erledigt-Abzeichen im Kopfband, die Tönung `--gruen-t` (#e3f2ea) Hinweise und Abzeichen.
+- **Start-Grün** (`--start` = `--gruen` #14794a mit weißer Schrift 5,4 : 1; dunkel #5fd39a mit #0b111e, > 10 : 1 – wie `--pfeil`; Nachtrag 61): ausschließlich der Knopf „Unterricht starten“ in „Ich bin jetzt im Unterricht“ der Grundschule – ausdrücklicher Wunsch der Lehrkraft („ein Button "Unterricht starten" in grüner Farbe“). Eine Ausnahme von der Signal-Regel nur für diesen einen Knopf, wie das Orange der Druckaufträge; Grün heißt sonst weiter erledigt bzw. gespeichert, einen anderen grünen Knopf gibt es nicht.
 - **Druckauftrags-Orange** (`--orange`, #e05d00, mit `--orange-t` #fff0dc; dunkel #ff9a45 und #37230f, dort das Drucker-Symbol in #13213b): ausschließlich das Feld „Druckaufträge für den nächsten Arbeitstag“ auf den beiden Startseiten – ausdrücklicher Wunsch der Lehrkraft („ein orangenes Feld mit einem Drucker als Symbol“). Kennfarbe dieses einen Feldes, keine Warnfarbe; Schrift darauf immer `--text`/`--muted`.
 - **Einpack-Rot** (Nachtrag 28, nur der Kasten „Für den nächsten Arbeitstag einpacken“ direkt unter den Druckaufträgen): Fläche `--rot-t`, 2px-Kante, Taschen-Schild und Stichpunkte in `--err` (hell #c8281e mit weißem Symbol 5,6 : 1, dunkel #ff8a80 mit Tinte #13213b 7,0 : 1); Schrift immer `--text`/`--muted` (13,7 : 1 bzw. 13,1 : 1). Ausdrücklicher Wunsch der Lehrkraft („in einem roten Kasten“) – eine Ausnahme von der Signal-Regel nur für diesen Kasten, wie das Orange der Druckaufträge; die Karte „Mitbringen“ der Sitzungsseite bleibt neutral.
 - **Timer-Farben** (`--timer-*`, nur das Band des Timers in der Live-Präsentation und der Knopf „Timer“, Nachtrag 16): läuft #13213b mit weißer Schrift und gelbem Balken (`--gelb`), **letzte Minute** #ff9a45 mit Schrift #13213b (7,6 : 1; Wunsch der Lehrkraft „letzte Minute orange“ – derselbe Ton wie das dunkle Druckauftrags-Orange, aber ein eigener Auftrag), **abgelaufen** Signalrot #c8281e mit weißer Schrift (5,6 : 1), pausiert #2b3550 mit #e8edf6 und grauem Balken (#9fb0cc). Das Band liegt immer auf der Projektionsfläche (dunkel) und ist deshalb hell wie dunkel gleich.
@@ -463,7 +467,7 @@ Leuchtfläche und Tinte.
 
 **Die Markerfolien-Regel.** Volles Gelb (#ffd43b) ist die Markerfolie des Hauptwegs – „Stunde mit Claude planen“, „Einheit mit Claude planen“ – und sonst nichts. Für Aufgaben und Ziele gibt es nur die dünne Markerfolie `--gelb-t`.
 
-**Die Signal-Regel.** Rot heißt Zwischenstopp, Live oder Fehler – und als Fläche ein ausdrücklich gewünschter roter Hinweis (Notfall-Feibeitsblätter, „Das ist nicht die aktuellste Sitzung“, Hinweis der Lehrkraft für Eltern); Grün heißt erledigt bzw. gespeichert. Keine der beiden Farben schmückt. Eine Warnfarbe gibt es nicht: Ocker wurde bewusst entfernt, Warnungen stehen in Tinte mit Warnsymbol.
+**Die Signal-Regel.** Rot heißt Zwischenstopp, Live oder Fehler – und als Fläche ein ausdrücklich gewünschter roter Hinweis (Notfall-Feibeitsblätter, „Das ist nicht die aktuellste Sitzung“, Hinweis der Lehrkraft für Eltern); Grün heißt erledigt bzw. gespeichert – einzige Ausnahme auf Wunsch der Lehrkraft der Knopf „Unterricht starten“ (Nachtrag 61). Keine der beiden Farben schmückt. Eine Warnfarbe gibt es nicht: Ocker wurde bewusst entfernt, Warnungen stehen in Tinte mit Warnsymbol.
 
 ## Typography
 
@@ -560,7 +564,7 @@ Bewegung erzählt, was mit Folien auf dem Overhead-Projektor passiert – sie ze
 - **„Aufdecken“:** das Abdeckblatt am Zwischenstopp (.45s) – unverändert.
 - **„Karteikarte umdrehen“** (Nachtrag 44, Karteikarten „Fachbegriffe dieser Sitzung“ der Schüler:innen): nur auf Tippen, Klick, Enter oder Leertaste dreht sich die Karte um die Y-Achse (`rotateY(180deg)`, `perspective` 1000px, `backface-visibility: hidden`, .4s `var(--ease)`, nur `transform`) – eine Folie, die man umdreht; das Erscheinen des Bereichs 2 Minuten vor dem Ende bewegt sich nicht. Ohne Bewegung (auch „Bewegung reduzieren“) gibt es keine 3D-Transformation: die Seite wechselt sofort (`visibility`). Die Karte der Lehrkraft auf der Sitzungsseite dreht sich nie.
 - **Rückmeldung:** Knöpfe geben beim Drücken 1px nach; Kacheln heben sich nur mit Maus (`@media (hover: hover) and (pointer: fine)` – auf dem iPad bliebe der Zustand nach dem Tippen stehen); Meldungen gleiten von unten herein (.22s, nicht im Präsentationsmodus); der Hintergrund eines Dialogs dunkelt kurz ab (.18s), der Dialog legt sich auf (.32s).
-- **Nie in Bewegung:** Präsentationsmodus, Beamerfenster und Beamergerät, Codefolie, Live-Fenster der Schüler:innen, Timer, Folienfenster, „Ich bin jetzt im Unterricht“, Sitzungsseiten und Escape-Room – dort zählen Ruhe, gleichzeitige Folienwechsel und Lesbarkeit aus der letzten Reihe.
+- **Nie in Bewegung:** Präsentationsmodus, Beamerfenster und Beamergerät, Codefolie, Live-Fenster der Schüler:innen, Timer, Folienfenster, „Ich bin jetzt im Unterricht“, Sitzungsseiten und Escape-Room – dort zählen Ruhe, gleichzeitige Folienwechsel und Lesbarkeit aus der letzten Reihe. **Bewusste Ausnahme** (Nachtrag 61, Entscheidung beim Umsetzen): die Ebene „Unterricht starten“ blendet beim Öffnen kurz ein (.16s `ease-out`, nur Deckkraft, nur bei `prefers-reduced-motion: no-preference`) – sie legt sich als Folie über die ganze Seite, und das kurze Einblenden zeigt diesen Wechsel; Schrittwechsel, Minimieren und Schließen bleiben ohne Bewegung.
 - **Blinken:** höchstens dreimal (der LIVE-Punkt pulsiert dreimal, dann ruhig; der abgelaufene Timer ebenso) – WCAG 2.2.2.
 - **Reduzierte Bewegung** (`prefers-reduced-motion: reduce`, am iPad „Bewegung reduzieren“): alles steht sofort an seinem Platz – auch Pseudo-Elemente (`*, *::before, *::after`).
 
@@ -586,6 +590,7 @@ Tastbar und ruhig: eine flache Folie mit Bedienkante, die beim Drücken 1px nach
 - **Ghost (`.ghost`):** ohne Fläche und Kante für Nebenaktionen („Ausblenden“, „Klassen ändern“, Pfeile); Hover `--surface-2`.
 - **Gefahr (`.danger`):** Schrift `--err`, Hover `--rot-t` mit Kante `color-mix(in srgb, var(--rot) 55%, var(--line-ui))` – für endgültige Aktionen (Löschen, Widerrufen), meist hinter einem Bestätigungsdialog.
 - **Live (`.onair`):** `--rot` mit weißer Schrift, Hover `rot-tief` – nur „Präsentation für alle beenden“.
+- **Start (`.go`, Nachtrag 61):** `--start` mit `--start-ink` (hell weiß, dunkel #0b111e), Hover `color-mix(in srgb, var(--start) 86%, #000)`, in erzwungenen Farben 2px-Rand – nur „Unterricht starten“ (Ausnahme von der Signal-Regel auf Wunsch der Lehrkraft).
 - **Größen:** `.small` 36px, .35rem .7rem, .92rem; `.big` 54px, .85rem 1.4rem, 1.1rem, Radius 12px; `.iconbtn` mindestens 36px breit, nur Symbol mit `aria-label`.
 - **Zustände:** gesperrt mit Deckkraft .5 und `cursor: not-allowed`; beschäftigt (`busy()`) mit Drehkreis `.spin` (1em, 2px-Ring, .8s linear) und kurzem Text wie „Prüfe …“.
 - **Fokus:** `outline: 3px solid var(--ring, var(--fach-text))`, Abstand 2px, Radius 6px; im Band und am Beamer ist `--ring` weiß, auf der Markerfolie #13213b.
@@ -660,8 +665,15 @@ Der Kopf jeder Seite: Fach, Kurs und Stand auf einen Blick.
 
 - **Sitzungspaket** (Nachtrag 42): in der Spalte „Nur für die Lehrkraft“ vor den übrigen Druckdateien ein Eintrag `li.ic-pack` wie die anderen (Dateisymbol, Paketname in 700, Abzeichen „zum Ausdrucken“ mit Drucker-Symbol und „Sitzungspaket“, „Sitzungspaket · n Materialien …“ in `--muted`, „Herunterladen“ als Primärknopf), darunter über die volle Breite des Eintrags seine Dateien (`ul.ic-members`, um 1.2rem eingerückt, 2px-Linie `--line-ui` links; `li.ic-member` mit enger Zeile .5rem, Name .92rem/600, Dateisymbol 32px und ihren gewohnten Knöpfen).
 
+### „Unterricht starten“ – Schritt für Schritt (`.ic-go`, `.btn.go`, `.stepper`, `.st-*`, `public/inclass.js`, `public/stepper.js`, Nachtrag 61)
+- **Knopf:** in „Ich bin jetzt im Unterricht“ der Grundschule über den Karten in `div.ic-go` (höchstens 720px breit): `.btn.go.big` über die volle Breite, 60px hoch, 800/1.22rem, Play-Symbol 1.2em, in Start-Grün (siehe Farben – **ausdrückliche Ausnahme von der Signal-Regel auf Wunsch der Lehrkraft**). Darunter `.ic-go-info` in `--muted` (höchstens 75ch: wie viele Schritte, woher, „Weiter bei Schritt …“) und, mit gemerkter Stelle, daneben „Von vorn beginnen“ als Geisterknopf.
+- **Ebene** (`div.stepper`, Hochformat zuerst): fest über der ganzen Seite (z-index 70 – unter Dialogen und Meldungen), `100dvh` mit sicheren Rändern, auf `--ground` (dunkel die Projektorfläche #0b111e), Inhalt höchstens 760px breit und zentriert. **Oben** der Geisterknopf „Präsentation minimieren und an dieser Stelle später wieder aufrufen“ (ganze Zeile, Pfeil nach unten, 700/.95rem, bricht um), die Phase 800/1.08rem, „Schritt 7 von 23“ 700 in `--muted` mit Tabellenziffern, das Abzeichen „nach dem Zwischenstopp“ (`--rot-t` mit `--err` – Rot heißt Zwischenstopp) und ein Fortschrittsbalken (6px, `--fach-text` auf `--surface-2`, nur Zierde – `aria-hidden`), darunter eine Haarlinie. **Mitte** (rollt nur senkrecht) genau eine Sache: Stichpunkt `clamp(1.25rem, 1.05rem + 1.4vw, 1.6rem)`/700, höchstens 38ch; „Lehrkraft liest vor:“ bzw. „Austeilen:“ 800/1.12rem; der Vorlesetext `clamp(1.12rem, 1rem + .9vw, 1.35rem)`/1.6, höchstens 62ch, Absätze mit .85em Abstand; die Bildkarte als Miniatur (44 % breit, weiß hinterlegt, Rand `--line-ui`, Radius 10px, Schatten) mit „Bildkarte 3 von 8 jetzt hinlegen“ 800/1.12rem daneben; das Arbeitsblatt `min(62%, 260px)` im Format 210/297, darunter „„Name“ öffnen“ als Knopf; alle Karten eines Satzes als umbrechendes Raster `repeat(auto-fill, minmax(76px, 1fr))` mit Nummern-Pillen (Tinte mit weißer Schrift, dunkel #e8edf6 mit #13213b) – nie seitlich schieben. Platzhalter mit festem Seitenverhältnis („Vorschau wird geladen …“ in `--muted`). **Unten** „Unterricht hier beenden“ über die volle Breite (Schrift und Rand `--err`, Hover `--rot-t`, Pause-Symbol – eine endgültige Aktion mit Rückfrage), darunter „zurück“ (Standard, Pfeil links) und „weiter“ (primär, Pfeil rechts) je halb so breit, 56px, 1.15rem. An den Enden `aria-disabled` (blass, bleibt fokussierbar).
+- **Querformat** (Handy quer, höchstens 520px hoch): Phase und Minimieren nebeneinander, die Mitte zweispaltig (Text | Bild, Karte höchstens 16rem, Blatt 9.5rem), unten alle drei Knöpfe in einer Zeile (1 : 2), 48px.
+- **Bewegung:** nur das kurze Einblenden beim Öffnen (siehe „Bewegung“ – bewusste Ausnahme von „Nie in Bewegung“); in erzwungenen Farben Balken in `Highlight`, Nummern mit Rand.
+- **„claude.ai öffnen“** (Sitzungsseite am Gymnasium, „Präsentation mit Claude erstellen“): klein (`.small`, 600) als Link rechts neben „Prompt für die Präsentation kopieren“ in derselben Zeile (`.row.prescopy`), als Ziel trotzdem 44px hoch; öffnet einen neuen Tab (sr-only „(öffnet in neuem Tab)“).
+
 ### Abdeckblatt am Zwischenstopp (`stopField()`, `.covered`)
-- **Reiter (`.stopfield`):** `--rot`, weiß, 700 in .9rem, Innenabstand .32rem .75rem, nur oben gerundet (8px), Pause-Symbol und „**Zwischenstopp** – bis hierher geschafft, ab hier weiterarbeiten“; er sitzt auf der Kante des Blatts.
+- **Reiter (`.stopfield`):** `--rot`, weiß, 700 in .9rem, Innenabstand .32rem .75rem, nur oben gerundet (8px), Pause-Symbol und „**Zwischenstopp** – bis hierher geschafft, ab hier weiterarbeiten“; er sitzt auf der Kante des Blatts. Mit Vermerk der Stopp-Zeile (Nachtrag 61, „⏸ Zwischenstopp – weiter bei Bildkarte 4“ von „Unterricht starten“): „**Zwischenstopp** – bis hierher geschafft, weiter bei Bildkarte 4“ – der Vermerk (`span.stopnote`, gleiche Schrift) steht statt „ab hier weiterarbeiten“.
 - **Blatt (`.covered`):** `--paper` mit Schrift `--muted`, Oberkante 3px `--rot`, Schatten nach oben, über die volle Breite der Vorschau (`margin: 0 -1rem -.85rem`). Der Inhalt bleibt lesbar, aber sichtbar gedimmt; `aria-label` „Noch nicht aufgedeckt (nach dem Zwischenstopp)“.
 - **„Aufdecken“:** `aufdecken`, .45s mit `--ease` aus `translateY(-10px)` bei jedem Neuzeichnen – das Blatt gleitet, wenn der Zwischenstopp verschoben wird.
 - **Einsatz:** überall, wo `paintPortalPreview()` einen Schulportal-Eintrag zeichnet – in der Vorschau der Sitzung und im Hinweis auf den vorigen Zwischenstopp.
@@ -930,7 +942,7 @@ Grau statt Fachfarbe (Fläche `--surface-2`, Schrift `--muted`, Fachstreifen gra
 
 ### Don't:
 - **Don't:** Volles Gelb außerhalb der Hauptweg-Karte – kein gelber Knopf, Zähler oder Chip (der Folienstift im Folien-U und der Markerstrich der Startseite sind Schrift, keine Bedienelemente). (Seit dem 10.11.2026 ist auch der Präsentations-Knopf neutral und der Zähler an den Klassenknöpfen in der Fachfarbe.)
-- **Don't:** Rot für etwas anderes als Zwischenstopp, Live und Fehler (Ausnahme: die ausdrücklich gewünschten roten Hinweise `.alarm`); Grün für etwas, das nicht erledigt oder gespeichert ist.
+- **Don't:** Rot für etwas anderes als Zwischenstopp, Live und Fehler (Ausnahme: die ausdrücklich gewünschten roten Hinweise `.alarm`); Grün für etwas, das nicht erledigt oder gespeichert ist (einzige Ausnahme auf Wunsch der Lehrkraft: der Knopf „Unterricht starten“, Nachtrag 61).
 - **Don't:** Eine Warnfarbe einführen – kein Ocker, kein Orange. (Einzige Ausnahme, auf Wunsch der Lehrkraft: Orange als Kennfarbe des Feldes „Druckaufträge für den nächsten Arbeitstag“ – nie als Warnung und nirgends sonst.)
 - **Don't:** Graue Lernplattform-Karten mit einem einzigen Blau – jede Seite trägt ihr Fach bzw. die Marke flächig im Kopfband.
 - **Don't:** Ein Fach nur durch Farbe kennzeichnen.

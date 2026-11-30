@@ -216,7 +216,7 @@ test("Ablauf: update() behält die Stelle; „Unterricht hier beenden“ mitten 
   D.userClick($("#st-end"));
   await until(() => !!$(".modal-back"), "Rückfrage 3");
   assert.equal($(".modal .body p").textContent, "Der Zwischenstopp kommt im Verlaufsplan vor „2) Erzählung (15 Min., Sitzkreis)“. Dieser Schritt und alles danach gelten als nicht geschafft – " +
-    "in der nächsten Stunde geht es hier weiter. Eltern sehen nur das Material bis dorthin. Diese Zeile umfasst die Schritte 2 bis 4 – sie gilt ganz als nicht geschafft.");
+    "in der nächsten Stunde geht es hier weiter. Eltern sehen nur das Material bis dorthin. Die Zeile mit diesem Schritt umfasst die Schritte 2 bis 4 – sie gilt ganz als nicht geschafft.");
   D.userClick($$(".modal footer button")[1]);
   await until(() => calls.length === 2, "eingetragen 2");
   assert.deepEqual(calls.splice(0), [["end", 1], ["stop", 3]]);
@@ -532,6 +532,37 @@ test("Sitzungsseite: ohne Verlaufsplan ist „Unterricht starten“ gesperrt (ar
   globalThis.__leave();
   assert.ok(!$("#stepper") && !document.documentElement.classList.contains("st-open"));
   assert.equal(SL.readStepPos(LID).i, 2);
+  noErrors();
+});
+
+test("Ablauf ohne Auslöser wieder geöffnet (Neuladen): nach „Unterricht hier beenden“ steht der Fokus auf „Unterricht starten“, nicht auf body (E2E-Befund)", async () => {
+  if (globalThis.__leave) globalThis.__leave();
+  reset();
+  resetPrintQueue();
+  SL.dropStepPos(LID);
+  let version = 1;
+  const puts = [];
+  const base = { id: LID, subject: "gs", klass: "gs1", title: "Josef", topic: "Josef", date: "2026-11-24", startTime: "08:00", durationMin: 45, ideas: "", homework: "", portal: PLAN, portalVersion: 1,
+    portalUpdatedAt: 1, portalSource: "claude", parentSummary: "", parentNote: "", createdAt: 1, unitId: null, unitRow: null, cancelled: false, teacherPlan: null, gsSteps: null };
+  globalThis.__tapi = async (method, path, o = {}) => {
+    if (/parent-link$/.test(path)) return { token: "tokA" };
+    if (method === "PUT" && path === "/api/teacher/lessons/" + LID + "/portal") { puts.push(o.body.text); version++; return { portal: { text: o.body.text, version, updatedAt: 1000 + version, source: "lehrkraft" } }; }
+    throw new ApiError("nicht nachgebildet: " + method + " " + path, 404, { code: "not_found" });
+  };
+  const course = { gs: { short: "Reli 2a", label: "Religion · Jahrgang 2 (Klasse 2a)", subjectName: "Religion", religion: true, grade: 2, classes: ["a"], gradeText: "Jahrgangsstufe 2" }, classSize: 22 };
+  SL.writeStepPos(LID, SL.gsStepsFor(PLAN, null, { fileOf }).steps, 2, true);
+  await GSS.gsSessionPage(LID, { lesson: { ...base }, course, messages: [], refFiles: [], files: FILES, unit: null, courseCards: [], cardPrints: {} });
+  await D.sleep(5);
+  D.userClick($("#inclass-go"));
+  await until(() => !!$("#stepper"), "von selbst wieder geöffnet");
+  D.userClick($("#st-end"));
+  await until(() => !!$(".modal-back"), "Rückfrage");
+  D.userClick($$(".modal footer button")[1]);
+  await until(() => puts.length === 1 && !$("#stepper"), "beendet");
+  await D.sleep(40);
+  assert.ok(!$(".modal-back") && !$("#app").hasAttribute("inert"));
+  assert.equal(document.activeElement, $("#ic-steps-start"), "Fokus auf dem grünen Knopf");
+  D.userClick($("#inclass-back"));
   noErrors();
 });
 

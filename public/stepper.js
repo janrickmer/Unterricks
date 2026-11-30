@@ -246,10 +246,12 @@ export function stepperView({ api, steps, start = 0, thumbs, onMinimize, onEnd, 
   function minimize() { if (!open || ending) return; save(false); if (teardown() && onMinimize) onMinimize(i); }
 
   /* ---------- „Unterricht hier beenden“ ---------- */
+  // erst aufgelöst, wenn die Rückfrage ganz geschlossen ist (onClose): sonst liefe finish() noch unter ihrer Ebene – die Seite wäre inert und der Fokus fiele
+  // nach „Unterricht hier beenden“ auf body statt auf „Unterricht starten“ (E2E, Ablauf nach dem Neuladen ohne Auslöser geöffnet)
   const ask = (title, text, ok) => new Promise((resolve) => {
-    let done = false;
-    const m = modal({ title, body: h("p", { text }), onClose: () => { askClose = null; if (!done) resolve(false); },
-      actions: [{ label: STEP_TEXTS.keepOn, onClick: () => { done = true; resolve(false); } }, { label: ok, class: "danger", onClick: () => { done = true; resolve(true); } }] });
+    let yes = false;
+    const m = modal({ title, body: h("p", { text }), onClose: () => { askClose = null; resolve(yes); },
+      actions: [{ label: STEP_TEXTS.keepOn, onClick: () => { yes = false; } }, { label: ok, class: "danger", onClick: () => { yes = true; } }] });
     askClose = m.close;
   });
   const lineAt = (text, line) => parsePlanMarkup(text)[line] || null;

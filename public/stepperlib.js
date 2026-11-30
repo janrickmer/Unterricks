@@ -208,7 +208,7 @@ export function stepEndText({ plain, phase, first, span, note }) {
   return where + ". Dieser Schritt und alles danach gelten als nicht geschafft – " +
     "in der nächsten Stunde geht es hier weiter. Eltern sehen nur das Material bis dorthin." +
     (first ? " Es wurde noch nichts geschafft – der ganze Verlaufsplan bleibt offen." : "") +
-    (span && span[1] > span[0] ? " Diese Zeile umfasst die Schritte " + span[0] + " bis " + span[1] + " – sie gilt ganz als nicht geschafft." : "");
+    (span && span[1] > span[0] ? " Die Zeile mit diesem Schritt umfasst die Schritte " + span[0] + " bis " + span[1] + " – sie gilt ganz als nicht geschafft." : "");
 }
 export const STEPS_END_ALL = "Alles geschafft – der Zwischenstopp wird entfernt.";
 export const STEPS_PLAN_CHANGED = "Der Verlaufsplan wurde inzwischen geändert – bitte wählen Sie die Zeile.";

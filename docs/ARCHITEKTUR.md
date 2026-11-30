@@ -180,6 +180,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/teacher.js`, `public/session.js` | Lehrkräfteansicht (Fach → Klasse/Kurs → Einheiten), Sitzungsansicht |
 | | `public/materialbox.js` | Materialkasten einer Sitzung (Material für Schüler:innen und Lehrkräfte, Druckliste) – aus `session.js` ausgelagert |
 | | `public/inclassbar.js`, `public/inclass.js`, `public/inclasslib.js` | „Ich bin jetzt im Unterricht“ (Nachtrag 35): Knopf ganz oben und Umschalten (fest geladen, klein); kompakte Ansicht beider Schulformen mit Präsentation, Verlaufsplan samt grünem Pfeil, Material in zwei Spalten, Hausaufgabe (bei Bedarf über `lazy()` geladen); reine Helfer (Phase der Live-Folie, Spalten, seit Nachtrag 42 der kompakte Verlaufsplan `compactPlan`), siehe 4ze und 4zm |
+| | `public/gssteps.js`, `worker/gssteps.js`, `public/stepperlib.js`, `public/stepper.js`, `public/pdfthumb.js` | „Unterricht starten“ (Nachtrag 61, Grundschule): „Ablauf Schritt für Schritt“ von Claude – Prüfung, Speicherform, Anker im Verlaufsplan, ob er noch passt, Texte für Werkzeug und Prompt (gemeinsam für Browser und Worker); Dateiprüfung, `get_lesson`-Abschnitt und Antworten im Worker; automatische Schritte, Zeile des Zwischenstopps, Stelle auf dem Gerät; die Vollbild-Ansicht Schritt für Schritt; Miniaturen (Kartenbilder, erste Seite per PDF.js), siehe 4zzh |
 | | `public/teacherplan.js` | „Kurzplan für die Lehrkraft“ (Nachtrag 42): Prüfung, Speicherform, ob er noch zur Planung passt, Regeln und Speicherschritt der Prompts – gemeinsam für Browser und Worker, siehe 4zm |
 | | `public/terms.js`, `public/termsedit.js`, `public/termcards.js` | „Fachbegriffe dieser Sitzung“ (Nachtrag 44, Teil 3, nur Oberstufe): Prüfung (3–8, Längen, Doppelte), Speicherform mit Stand, Bausteine für Prompt und `get_lesson` (gemeinsam für Browser und Worker); Karte der Sitzungsseite; Karteikarten der Schüler:innen (Umdrehen per Knopf, 3D nur ohne reduzierte Bewegung), siehe 4zr |
 | | `public/polls.js`, `public/pollview.js`, `public/pollpanel.js` | Anonyme Umfrage in der Live-Präsentation (Nachtrag 46): Umfragefolie erkennen und prüfen, Regeln der Abstimmung (je Gerät einmal, Ende 2 Minuten nach der ersten Antwort), was jede Rolle bekommt, Speicherform der Ergebnisse, Abschnitt des Präsentations-Prompts (gemeinsam für Browser und Worker); Abstimmen und „Abstimmungsergebnis“ der Schüler:innen, Balken, Anzeige am Beamer; Feld „Umfragefolien“ der Sitzungsseite mit dem Stand der Umfragen, siehe 4zs |
@@ -250,7 +251,8 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
    kann eine neuere nie still überschreiben (409 → Auswahl im Dialog) – auch nicht durch Claude über den Connector.
 5. **Präsentations-Prompt.** Der Knopf ist erst aktiv, wenn das Textfeld einen Eintrag enthält. Der Prompt wird beim Klick
    **aus dem aktuellen Inhalt des Textfelds** gebaut (einschließlich gerade getippter, noch nicht gespeicherter Änderungen),
-   in die Zwischenablage kopiert und dieser Stand sofort gespeichert. Eine ältere Fassung kann so nicht hineingeraten.
+   in die Zwischenablage kopiert und dieser Stand sofort gespeichert. Eine ältere Fassung kann so nicht hineingeraten. Neben dem Knopf steht
+   klein der Link „claude.ai öffnen“ (`https://claude.ai/new`, neuer Tab; Nachtrag 61, 4zzh).
    Claude soll die Präsentation **nur als PDF** liefern (16:9, eine Seite je Folie, Text als Text) – keine PowerPoint-Datei; die PDF
    wird in Unterricks hochgeladen. **Sitzungscode und QR-Code stehen nicht in der PDF** (Wunsch der Lehrkraft vom 11.11.2026): Der Prompt
    enthält den Code gar nicht (er ist in jeder Sitzung gleich); Claude soll ihn auch dann nicht auf Folien schreiben, wenn es ihn aus
@@ -404,7 +406,8 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   Markierung in ihrer Sitzungsliste. Sie geht außerdem in den KI-Kontext, den Connector und den Präsentations-Prompt (letzte Folie).
 * **Zwischenstopp.** Rechtsklick auf eine Zeile des Verlaufsplans – im Textfeld oder in der Vorschau – → „⏸ Zwischenstopp
   einfügen“. Die Plattform setzt eine eigene Zeile `⏸ Zwischenstopp` **vor** die angeklickte Zeile (ab hier offen); in der Vorschau
-  erscheint sie als kleines Feld. Je Eintrag gibt es höchstens einen Zwischenstopp (erneutes Einfügen verschiebt ihn); entfernen per
+  erscheint sie als kleines Feld. Seit Nachtrag 61 kann die Zeile einen Vermerk tragen, wo es weitergeht („⏸ Zwischenstopp – weiter bei
+  Bildkarte 4“, gesetzt von „Unterricht starten“ in der Grundschule, 4zzh) – sie zählt überall wie ohne Vermerk. Je Eintrag gibt es höchstens einen Zwischenstopp (erneutes Einfügen verschiebt ihn); entfernen per
   Rechtsklick auf das Feld oder Knopf. Auf dem iPad (kein Rechtsklick): Zeile in der Vorschau antippen oder Knopf „Zwischenstopp
   einfügen“ (vor der Zeile mit der Schreibmarke). Umschalt + Rechtsklick öffnet weiterhin das normale Menü des Browsers.
   Der Zwischenstopp ist **intern**: „Eintrag kopieren“ und der Präsentations-Prompt lassen ihn weg. Wer den Text von Hand im
@@ -539,7 +542,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   Ansicht wird ein Verweis zum gelb markierten, unterstrichenen Namen der PDF (Link `#/lk/datei/<id>` in einem neuen Tab, signierter Link
   inline; „wird gedruckt …“, solange Claudes Gestaltung noch nicht gedruckt ist, „PDF nicht gefunden“ bei einer fremden oder gelöschten
   Datei). Verweise gelten nur auf PDFs des eigenen Kurses (`refFiles`). Der Zwischenstopp ist dieselbe Zeile „⏸ Zwischenstopp“ wie im
-  Schulportal-Eintrag: per Dialog „Wo haben Sie aufgehört?“, Rechtsklick oder Antippen. Weitere Felder nur in der Grundschule
+  Schulportal-Eintrag (seit Nachtrag 61 gegebenenfalls mit Vermerk „– weiter bei Bildkarte 4“, 4zzh): per Dialog „Wo haben Sie aufgehört?“, Rechtsklick oder Antippen. Weitere Felder nur in der Grundschule
   (`parentSummary`, `parentNote`; am Gymnasium 400 „Nur bei Sitzungen der Grundschule.“). PDFs für die Kinder können eine Druckanzahl
   tragen („Auch ausdrucken (22×)“, `print_copies` an der Schülerdatei) und stehen dann auf der Druckliste. Claude: `get_lesson` im
   Grundschul-Aufbau (Kurs, Kinder, Verlaufsplan, Elternfelder, PDFs des Kurses mit `file_id`, Bildkarten, Ausfälle – kein Sitzungscode),
@@ -4265,3 +4268,207 @@ der aktuelle Aufbau (sonst bleibt sie, wie sie ist)“).
   hinausragt, zeigt die Seitenzahl nicht (Chromium verkleinert dann die Seite) – das prüfen nur die Messungen oben, nicht die E2E-Tests.
 * **Nicht prüfbar hier:** ob Claude in claude.ai die Rätsel lösbar baut (Kreuzworträtsel, Suchsel) und die Mengen einhält – Unterricks meldet nur die
   Seitenzahl (eine dritte Seite heißt: zu voll).
+
+## 4zzh. „Unterricht starten“ – Schritt für Schritt durch die Stunde (Nachtrag 61)
+
+Wunsch der Lehrkraft (30.11.2026), wörtlich: „Während der Unterrichtssitzungen in der Grundschule schaut die Lehrkraft über die mobile Ansicht an einem
+Smartphone auf Unterricks in ihren Plan. Ich möchte, dass nach dem Klick auf "Ich bin jetzt im Unterricht" ein Button "Unterricht starten" in grüner Farbe zur
+Verfügung steht. Die Lehrkraft kriegt dort in einem kurzen Stichpunkt angezeigt, was sie sagen oder machen soll. Links gibt es einen Button "zurück" und rechts
+gibt es den Button "weiter", um im Sitzungsverlauf entlang zu gehen. Wenn ein Text zu einer Geschichte vorgelesen werden soll, wird dieser hier anstelle des
+Stichpunktes angezeigt mit der Aufforderung "Lehrkraft liest vor:" während die Bildkarte, die die Lehrkraft währendessen hinlegen soll der Lehrkraft in
+Miniaturansicht angezeigt wird. Wenn die Lehrkraft ein Arbeitsblatt austeilen soll, wird das Arbeitsblatt in Miniaturansicht angezeigt. Plane das so, dass die
+Lehrkraft meistens das Gerät im Hochformat nutzt. Es soll jederzeit einen Button geben mit dem Text "Unterricht hier beenden" - wenn dieser geklickt wird, wird
+ein Zwischenstopp an diese Stelle des Verlaufsplans eingebaut. Außerdem soll es den Button geben "Präsentation minimieren und an dieser Stelle später wieder
+aufrufen". Dann kommt die Lehrkraft zurück zur kompakten Ansicht der Unterrichtssitzung, wenn die Lehrkraft aber wieder auf den grünen Button klickt, kommt sie
+zu dieser Stelle der Anzeige zurück, bei der sie war.“ Antworten auf die Rückfragen: (1) **Claude schreibt beim Planen zusätzlich einen „Ablauf Schritt für
+Schritt“** (kurze Stichpunkte, mit Verweisen auf Bildkarten und Arbeitsblätter); Sitzungen ohne ihn (oder mit veraltetem) bekommen die Schritte automatisch aus den
+Zeilen des Verlaufsplans. (2) **Vorlesen:** der ausführliche Vorlesetext, aufgeteilt auf die Bildkarten – je Schritt der Abschnitt zu einer Karte plus diese
+Karte als Miniatur; die Aufteilung macht Claude beim Planen. (3) **„Unterricht hier beenden“ setzt den Zwischenstopp vor den gerade angezeigten Schritt** (er
+gilt als nicht gemacht; die nächste Sitzung beginnt mit ihm). Dazu, ebenfalls am 30.11.2026: neben „Prompt für die Präsentation kopieren“ klein der Link
+„claude.ai öffnen“ (Ende dieses Abschnitts).
+
+Vorbild ist der Kurzplan für die Lehrkraft (Nachtrag 42, 4zm): eine eigene Liste je Sitzung, nur über den Connector geschrieben, mit dem Fingerabdruck des
+Verlaufsplans; angezeigt nur in „Ich bin jetzt im Unterricht“ (4ze); der Zwischenstopp entsteht über denselben Weg wie von Hand (4a, 4zd).
+
+* **D1** (`worker/db.js`, additiv im ALTER-Batch von `lessons`): `lessons.gs_steps` (TEXT, NULL = keiner) = JSON `{v:1, plan, at, steps:[{k, n, p, t,
+  card?: {f, i}, file?}]}` – `k` = `do` | `read` | `handout` (Connector: „tun“, „vorlesen“, „austeilen“, `GS_STEP_ART`), `n` = Nummer der Phase (1–99 wie
+  `portalPhases`), `p` = die wievielte Inhaltszeile dieser Phase (ab 1; 0 = die Überschrift), `t` = Text, `card` = Bildkarte (Bildkartensatz `f`, Karte `i`
+  1–40), `file` = Vorlesetext bzw. ausgeteiltes Material; `plan` = `planFingerprint` des Verlaufsplans beim Speichern, `at` = Zeitpunkt. Grenzen
+  `GS_STEPS_LIMITS` = 80 Schritte, „tun“/„austeilen“ je 200 Zeichen in einer Zeile, ein Abschnitt zum Vorlesen 1500 Zeichen mit Absätzen (höchstens eine
+  Leerzeile), zusammen 40 000 Zeichen, Stichpunkt höchstens 50. Eine Sitzung nur mit Ablauf ist nicht „leer“ (`EMPTY_LESSON` in `worker/units.js`:
+  `gs_steps IS NULL`). **Nicht** in Sitzungsdatei, Sicherung und Einheitsdatei: Beim Laden einer Sitzungsdatei der Grundschule setzt `routeLessonImport`
+  `gs_steps = NULL` (die Verweise zeigten auf Dateien der alten Sitzung) – danach gelten die automatischen Schritte.
+* **Regeln** (`public/gssteps.js`, rein, für Browser und Worker): `gsStepsFromArgs` (Connector, deutsche Schlüssel `art, phase, stichpunkt, text, bildkarte:
+  {file_id, nr}, datei`) und `gsStepsFromBody` (PATCH, interne Schlüssel) prüfen gleich **streng** wie der Kurzplan – unbekanntes Feld, Art, Phase, Stichpunkt,
+  leerer Text, zu lang, die Zeichen des Verlaufsplans (`**`, `~~`, `__`) bzw. ein Verweis `[[pdf:…]]` im Text, Bildkarte kein Objekt `{file_id, nr}`, Bildkarte
+  beim Austeilen, „austeilen“ ohne `datei` → Fehler „Schritt 7: …“, nie still gekürzt. `cleanGsSteps` liest gespeicherte bzw. fremde Daten tolerant (ein
+  „austeilen“ ohne Datei wird „tun“). `gsStepsStore`/`gsStepsOf` (Speicherform), `gsStepFileIds`.
+  **Anker statt Zeilennummern:** `gsPhaseBlocks(text)` → je Überschrift „**n) …**“ ein Block bis zur nächsten Überschrift bzw. bis „--> Nächste Stunde“ mit den
+  Zeilen, die Inhalt haben (`lineHasContent`, `isNextLine` aus `teacherplan.js`) – Zwischenstopp- und Leerzeilen zählen nicht, ein Zwischenstopp verschiebt also
+  keinen Anker; `gsStepAnchor(text, n, p)` → Zeile (Index wie `insertStop`) der ersten Phase mit dieser Nummer; `gsStepsAnchorErrors` (Phase fehlt, Stichpunkt zu
+  groß, ein Anker springt zurück); `gsStepsFits(stored, text)` → `{fits, why: null | "none" | "changed" | "anchors", uncovered}` (anderer Fingerabdruck →
+  „changed“; `uncovered` = Phasen mit Inhalt ohne Schritte); `gsStepsRedesigned(stored, htmlAtOf)` → Vorlesetexte (`datei` eines Schritts „vorlesen“) und
+  Bildkartensätze, deren Gestaltung (`html_at`) jünger ist als der Ablauf.
+* **Speichern** (`lessonFields`/`updateLesson` in `worker/lessons.js`): `PATCH …/lessons/:id {gsSteps: [{k, n, p, t, card, file}]}` (streng; `[]` bzw. `null`
+  löscht) – nur in der Grundschule (sonst 400), nicht bei einem Ausfall-Eintrag; mit Schritten braucht der gespeicherte Verlaufsplan nummerierte Phasen („Speichere
+  zuerst den Verlaufsplan.“), die Anker müssen passen und `checkGsStepFiles` (`worker/gssteps.js`, **eine** Abfrage wie in `save_verlaufsplan`: PDFs aus Sitzungen
+  dieses Kurses, `f.id IN json_each(?)`) darf keinen Fehler finden – sonst 400 mit allen Meldungen, nichts gespeichert. Fehler: Datei ist keine PDF des Kurses,
+  `bildkarte.file_id` ist kein Bildkartensatz, Karte `nr` größer als die Seiten der PDF bzw. die Zahl der Kartenbilder. Hinweise (gespeichert, an Claude):
+  „Vorlesen ohne Bildkarte: Schritt …“, „Austeilen von Material nur für die Lehrkraft“, „Nicht im Verlaufsplan genannt: …“. `updateLesson` setzt Fingerabdruck
+  (`planFingerprint(old.portal)`) und Zeitpunkt und gibt die Hinweise als `gsStepsWarnings` zurück. Die Sitzungsseite schickt die Liste nie (kein Bearbeiten im
+  Browser). Gelesen wird sie **nur** im Detail-GET der Lehrkraft (`routeLessonGet`: `lesson.gsSteps = {steps, plan, at} | null`, nur Grundschule) – nicht in
+  `lessonOut` (sonst trügen die Antworten von PATCH und `update_lesson` sie mit), nie in Schüler-, Eltern-, Beamer-, Live-, Vertretungs- oder Kolleg:innen-Routen.
+* **Connector** (`worker/mcp.js`; `INSTRUCTIONS` byte-gleich): neues Werkzeug **`save_unterrichtsablauf`** direkt nach `save_verlaufsplan` („Ablauf Schritt für
+  Schritt speichern (Grundschule)“, `destructiveHint`; Schema `lesson_id`, `schritte` höchstens 80 mit `art` (Enum), `phase` 1–99, `stichpunkt` 1–50, `text` ≤ 1500,
+  `bildkarte {file_id, nr}`, `datei`; Pflicht `art, phase, text`). Beschreibung: was die Lehrkraft damit tut, „Speichere ihn als Letztes, nachdem der Verlaufsplan
+  gespeichert ist“, `gsStepsRules()` (je Schritt genau eine Sache; „vorlesen“ = ein Abschnitt des Vorlesetexts im Wortlaut je Bildkarte samt `datei`; „austeilen“ mit
+  `datei`; `phase`/`stichpunkt` = Stelle für den Zwischenstopp; schlichter Text; nie Namen von Kindern), `[]` löscht, nach Änderungen gelten die automatischen
+  Schritte. Handler: keine Grundschule → „Nur für Sitzungen der Grundschule.“, Ausfall → `NO_PLANNING`, `gsStepsFromArgs` (Fehler „schritte: …“), `updateLesson` (Fehler
+  als Werkzeugfehler – nichts gespeichert). Antwort `gsStepsSavedText`: „Ablauf Schritt für Schritt gespeichert: 9 Schritte (4 tun, 4 vorlesen, 1 austeilen) – die
+  Lehrkraft geht ihn in „Ich bin jetzt im Unterricht“ mit „Unterricht starten“ durch; „Unterricht hier beenden“ setzt den Zwischenstopp vor die Stelle des gezeigten
+  Schritts.“ + „Ohne Schritte: Phase 4 – …“ + die Hinweise; `[]` → „… gelöscht – Unterricks zeigt jede Zeile des Verlaufsplans als eigenen Schritt.“;
+  `structuredContent {schritte, ohne_schritte}`. **`get_lesson`** (Grundschule, nach dem Kurzplan): Abschnitt „## Ablauf Schritt für Schritt (zeigt Unterricks nur in
+  „Ich bin jetzt im Unterricht“ → „Unterricht starten“)“ – ohne Liste „(noch keiner – schreibe ihn mit save_unterrichtsablauf, nachdem der Verlaufsplan gespeichert
+  ist; …)“, sonst je Schritt eine Zeile („- Schritt 3 (Phase 2, Stichpunkt 1) vorlesen mit Bildkarte 1 aus „….pdf“, Vorlesetext „….pdf“: „…““, Abschnitte nach etwa 100
+  Zeichen gekürzt), „(Stand: …)“ und gegebenenfalls „Achtung: Der Verlaufsplan wurde danach geändert – …“, „Achtung: Der Ablauf passt nicht zu den Phasen …“,
+  „Achtung: Der Vorlesetext „…“ wurde danach neu gestaltet – …“. Namen und Gestaltung der Dateien anderer Sitzungen kommen aus derselben Abfrage wie die Verweise
+  (`GS_OTHER_FILES` mit den Kennungen des Ablaufs). **`save_verlaufsplan`**: Beschreibung + „ Zuletzt den „Ablauf Schritt für Schritt“ (save_unterrichtsablauf).“;
+  die Antwort erinnert (`gsStepsReminder`) **nur**, wenn es einen Ablauf gibt, der zum neuen Text nicht mehr passt: „ Der „Ablauf Schritt für Schritt“ passt nicht
+  mehr zum neuen Verlaufsplan – schreibe ihn zum Schluss mit save_unterrichtsablauf neu.“ (sonst byte-gleich wie bisher).
+* **Prompts** (`public/gsplanning.js`): „Stunde mit Claude planen“ (Grundschule) bekommt direkt nach dem Schritt zum Kurzplan genau einmal `gsStepsSaveStep()`
+  („Zuletzt den „Ablauf Schritt für Schritt“ → `save_unterrichtsablauf`, nachdem der Verlaufsplan gespeichert ist: …“ – Aufteilung des Vorlesetexts je Bildkarte,
+  `phase`/`stichpunkt`, „Ändern wir später den Verlaufsplan oder den Vorlesetext, schreibe auch den Ablauf neu.“); „Einheit mit Claude überarbeiten“ eine eigene
+  Zeile nach der zum Kurzplan. Gymnasium unverändert (`zwischenstopp.test.mjs`: Stripper `withoutGsSteps` in der SHA-Kette der Grundschule).
+* **Automatische Schritte** (`public/stepperlib.js`, `deriveGsSteps(text, {fileOf})`): jede Inhaltszeile des Verlaufsplans ist ein Schritt; eine Überschrift mit
+  Inhalt gibt nur den Namen der Phase, eine **ohne** Inhalt (z. B. „**1) TOP 10**“) ist ein eigener Schritt, „--> Nächste Stunde“ ebenso („… – ab hier ist für die
+  nächste Stunde geplant.“); Text vor der ersten Phase heißt „Vor der ersten Phase“; Zwischenstopp- und Leerzeilen zählen nicht. Kennung `a:` + Zahl der Zeilen davor
+  ohne Zwischenstopp – sie bleibt, wenn ein Zwischenstopp eingefügt, verschoben oder entfernt wird; `afterStop` = nach dem Zwischenstopp. Arten: **Vorlesen**, wenn die
+  Zeile eine Aufforderung an die Lehrkraft ist (alle Läufe mit Inhalt unterstrichen), auf eine PDF der Lehrkraft verweist, die keine Bildkarten ist, und „liest … vor“,
+  „vorlesen“, „vorgelesen“ oder „trägt … vor“ enthält – dann „Lehrkraft liest vor:“ und der **ganze** Text der Gestaltung (`design.text`, höchstens 6000 Zeichen; so
+  lang bzw. ohne Text – hochgeladene PDF – zusätzlich „Vorlesetext öffnen“ bzw. die Miniatur der ersten Seite), darunter **alle Bildkartensätze dieser Phase** als
+  Leiste nummerierter Miniaturen (keine automatische Aufteilung); **Austeilen**, wenn die Zeile auf eine PDF der Kinder bzw. der Druckliste verweist – „Austeilen:“
+  (Material der Kinder, Konzentrationsaufgabe) bzw. „Material:“, die Zeile selbst oder, wenn sie nur aus dem Verweis besteht, „„Name“ austeilen“, dazu die Miniatur
+  der ersten Seite; sonst **tun** (die Zeile mit ihren gelben Verweisen, ohne Unterstreichung; genannte Bildkartensätze als Leiste).
+  **Mischen** (`gsStepsFor(text, stored, {fileOf})` → `{mode: "claude" | "auto" | "empty", why, steps, autoPhases}`): leerer Plan → „empty“; kein Ablauf, Plan danach
+  geändert bzw. Anker passen nicht, Vorlesetext oder Bildkarten danach neu gestaltet (`design.htmlAt > at`) → „auto“ mit Grund („none“, „changed“, „text“,
+  „cards“); sonst je Phasenblock in der Reihenfolge des Plans die Schritte von Claude (Kennung `c:` + Index, Stelle = `gsStepAnchor`), Phasen ohne Schritte von Claude
+  automatisch (`autoPhases`).
+* **Kompakte Ansicht** (`public/inclass.js`, nur Grundschule): als erstes Element `div.ic-go#ic-go` (bewusst kein `section` – die Karten bleiben Verlaufsplan,
+  Material, Hausaufgabe) mit `button.btn.go.big#ic-steps-start` (Play-Symbol, „Unterricht starten“, volle Breite bis 720 px, `aria-describedby="ic-go-info"`) und
+  `p.small#ic-go-info` (`stepsInfo`): „23 Schritte – Ablauf von Claude.“ (fehlen Phasen: „Phase 4 automatisch aus dem Verlaufsplan … – dazu hat Claude nichts
+  geschrieben.“) bzw. „23 Schritte – automatisch aus dem Verlaufsplan (jede Zeile ein Schritt). Einen Ablauf mit dem Vorlesetext je Bildkarte schreibt Claude beim
+  Planen.“ bzw. „… – der Ablauf von Claude passt nicht mehr zum geänderten Verlaufsplan.“ (`text`/`cards`: „… zum geänderten Vorlesetext.“ / „… zu den geänderten
+  Bildkarten.“); mit gemerkter Stelle davor „Weiter bei Schritt 7 von 23 in „2) Erzählung“. “ bzw. „Zuletzt am Ende des Ablaufs. “ und dazu
+  `button.btn.ghost#ic-go-restart` „Von vorn beginnen“. Ohne Verlaufsplan „Noch kein Verlaufsplan – erst danach gibt es Schritte.“ (Knopf `aria-disabled`, Klick →
+  Meldung). Neu berechnet bei `api.on("plan")` – auch, wenn `onVis` in `public/gssession.js` einen neuen `gsSteps` bzw. Verlaufsplan holt (Claude hat gespeichert).
+  `public/stepper.js` und `public/pdfthumb.js` lädt erst der Klick (`lazy(import(…))`). War der Ablauf offen (gemerkt, höchstens 3 Stunden – z. B. nach dem
+  Neuladen), öffnet er sich, sobald die Ansicht steht. `destroy()` schließt ihn (die Stelle bleibt „offen“) und gibt die Miniaturen frei. `gssession.js` reicht dafür
+  `gsSteps()`, `fileOf` und `insertStop(Zeile)` (= `stopAt`) in die Schnittstelle der Ansicht.
+* **Ablauf Schritt für Schritt** (`public/stepper.js`, `stepperView({api, steps, start, thumbs, onMinimize, onEnd})` → `{el, update(steps), close(), index()}`): eine
+  Ebene `div.stepper#stepper` über der kompakten Ansicht (`role="dialog"`, `aria-modal`, Name „Unterricht – Schritt für Schritt“, `openLayer` mit Esc = minimieren,
+  z-index 70 – über dem Live-Fenster im Vollbild, unter Dialogen; `html.st-open` sperrt das Rollen der Seite). Raster `auto / minmax(0, 1fr) / auto` über
+  `100dvh` mit `safe-area-inset-*`: **oben** `#st-min` „Präsentation minimieren und an dieser Stelle später wieder aufrufen“ (Geisterknopf über die Breite),
+  `#st-phase` (Phase, z. B. „2) Erzählung (15 Min., Sitzkreis)“; bei einer Überschrift ohne Inhalt verborgen – sie steht groß in der Mitte), `#st-count` „Schritt 7 von
+  23“, Abzeichen `#st-after` „nach dem Zwischenstopp“, Fortschrittsbalken (`aria-hidden`); **Mitte** `#st-body` (rollt nur senkrecht, `role="group"`, `tabindex="-1"`,
+  benannt vom Zähler): „tun“ groß (`clamp(1.25rem, …, 1.6rem)`, 700); „vorlesen“ „Lehrkraft liest vor:“ (800), die Bildkarte (`figure.st-card`: Miniatur 44 % breit, daneben
+  „Bildkarte 3 von 8 jetzt hinlegen“) und der Abschnitt mit seinen Absätzen (`.st-read`, höchstens 62ch); „austeilen“ „Austeilen:“, Text und die erste Seite
+  (`.st-page`, `min(62%, 260px)`, 210/297) mit `a.st-open` „„Name“ öffnen“ (neuer Tab, `#/lk/datei/<id>`); Leisten `ul.st-strip` brechen um (nie seitlich
+  schieben); **unten** `#st-end` „Unterricht hier beenden“ (volle Breite, rote Kontur), darunter `#st-prev` „zurück“ links und `#st-next` „weiter“ rechts (je
+  halbe Breite, 56 px, „weiter“ primär). An den Enden `aria-disabled` statt `disabled` (der Fokus bleibt); nach „weiter“/„zurück“ bleibt der Fokus auf dem Knopf, die
+  Mitte rollt nach oben, `p.sr-only#st-live` (`role="status"`) sagt „Schritt 7 von 23 · 2) Erzählung · Lehrkraft liest vor: …“ (höchstens 120 Zeichen); beim
+  Öffnen Fokus auf `#st-body`. Tasten ohne Umschalt-/Strg-/Alt-/Befehlstaste: Pfeil rechts/Bild ab weiter, Pfeil links/Bild auf zurück, Pos1/Ende; keine
+  Wischgesten. Nach dem letzten Schritt: „Ende – alle 23 Schritte geschafft“, „Geschafft – das war der letzte Schritt.“, „weiter“ gesperrt. **Querformat**
+  (`orientation: landscape` und höchstens 520 px hoch): Minimieren oben rechts neben der Phase, die Mitte zweispaltig (Text | Bild), alle drei Knöpfe unten in
+  einer Zeile; ab 720 px Breite höchstens 760 px breit, zentriert. **Bildschirm wach:** `navigator.wakeLock.request("screen")`, solange die Ebene offen und die Seite
+  sichtbar ist (bei `visibilitychange` erneut), per Feature-Erkennung, scheitert still. **Zurück-Taste** (Android) bzw. Zurückwischen (iOS): solange die Ebene
+  offen ist, liegt oben ein eigener Eintrag `{unterricksStepper: <Sitzung>}` mit derselben Adresse (nicht doppelt, z. B. nach dem Neuladen; der Router hört nur auf
+  `hashchange`); ein `popstate` bei offener Ebene minimiert – bei offener Rückfrage schließt es nur die Rückfrage. Schließt die Ebene selbst (Knopf, Esc, „Unterricht
+  hier beenden“), nimmt `history.back()` den Eintrag weg; dessen `popstate` fängt ein einmaliger Zuhörer ab (`histBack`, Befund der Gegenprüfung: ein Zähler über
+  alle Abläufe schluckte sonst später die echte Zurück-Taste). **Minimieren** (Knopf, Esc, Zurück): Stelle speichern („nicht offen“), Ebene schließen, kompakte Ansicht oben, Fokus auf
+  „Unterricht starten“. `update(steps)` (Plan oder Ablauf bei offener Ebene geändert): derselbe Schritt wie beim Wiederherstellen der Stelle (siehe unten), ohne Ansage
+  und ohne Fokuswechsel. Ein Schritt „tun“ von Claude mit `datei` zeigt „„Name“ öffnen“.
+* **Zwischenstopp** („Unterricht hier beenden“, `endHere`): die Schritte werden aus dem aktuellen Text (`api.planText()`) neu berechnet und der gezeigte über
+  Kennung und Wortlaut wiedergefunden; `stepStopLine` → automatischer Schritt: die Zeile mit derselben Zahl von Zeilen davor ohne Zwischenstopp; Schritt von Claude:
+  `gsStepAnchor`, sonst die Überschrift seiner Phase. **Erster Schritt einer Phase** (automatisch und Claude: die Zeile des Schritts ist die erste Inhaltszeile seiner Phase – das
+  gilt dann auch für spätere Schritte von Claude an dieser Zeile; Claude außerdem: sein erster Schritt dieser Phase): der Zwischenstopp kommt vor die
+  **Überschrift** – von der Phase ist dann nichts geschafft (wie „Vor diese Phase“ beim Zwischenstopp aus der Präsentation, 4zd; Befund der Gegenprüfung). Rückfrage „Unterricht hier beenden?“ (`stepEndText`): „Der Zwischenstopp kommt im Verlaufsplan vor „<Zeile,
+  gekürzt>“ in der Phase „2) Erzählung“ (vor einer Überschrift ohne den Zusatz zur Phase). Dieser Schritt und alles danach gelten als nicht geschafft – in der nächsten Stunde geht es hier weiter. Eltern sehen nur das
+  Material bis dorthin.“ + beim ersten Schritt „Es wurde noch nichts geschafft – der ganze Verlaufsplan bleibt offen.“ + wenn mehrere Schritte an derselben Zeile des Plans stehen
+  (z. B. ein Abschnitt des Vorlesetexts je Bildkarte) „Die Zeile mit diesem Schritt umfasst die Schritte 3 bis 6 – sie gilt ganz als nicht geschafft.“ (die Vorlesezeile – auch, wenn der Zwischenstopp vor der Überschrift steht); **mitten in einer Geschichte** (Vermerk, siehe unten) stattdessen „… – mit dem Vermerk „weiter bei Bildkarte 3“: In der nächsten
+  Stunde geht es mit Bildkarte 3 weiter. Dieser Schritt und alles danach gelten als nicht geschafft. Eltern sehen nur das Material bis dorthin.“; Knöpfe „Weiter
+  unterrichten“ / „Unterricht hier beenden“ (danger). Danach: Stelle speichern, Ebene schließen, **dann** `api.insertStop(Zeile, Vermerk)` – derselbe Weg wie „Zwischenstopp eintragen …“ (`stopAt`: Speichern mit Versionsprüfung, 409-Dialog,
+  Meldung „Zwischenstopp eingetragen …“, Elternregeln), so erscheinen Dialoge auf der kompakten Ansicht und nicht hinter der Ebene; ein vorhandener Zwischenstopp
+  wird verschoben. Hat sich der Plan während der Rückfrage geändert, wird die Stelle neu bestimmt; gibt es sie nicht mehr: „Der Verlaufsplan wurde inzwischen
+  geändert – bitte wählen Sie die Zeile.“ und der Dialog „Wo haben Sie aufgehört?“. **Auf dem Endbildschirm**: mit Zwischenstopp „Alles geschafft – der Zwischenstopp
+  wird entfernt.“ → `dropStop()`; ohne nur schließen („Unterricht beendet – alle Schritte geschafft.“).
+* **Vermerk am Zwischenstopp** (Entscheidung der Lehrkraft vom 30.11.2026 – die frühere Grenze „endet die Stunde mitten in der Geschichte, gilt die ganze
+  Vorlesezeile als offen, in der nächsten Stunde beginnt die Geschichte von vorn“ ist damit entschärft): Die Stopp-Zeile kann sagen, wo es weitergeht –
+  „⏸ Zwischenstopp – weiter bei Bildkarte 4“. „Unterricht hier beenden“ auf einem Vorlese-Schritt von Claude mit Bildkarte, der **nicht der erste**
+  Vorlese-Schritt seiner Zeile ist, setzt den Zwischenstopp mit dem Vermerk „weiter bei Bildkarte <nr>“ (`stepStopNote`, `stepNoteCard` in
+  `public/stepperlib.js`); der erste Vorlese-Schritt (die Geschichte beginnt ohnehin von vorn) und automatische Schritte (der Vorlesetext am Stück) setzen ihn
+  ohne Vermerk. Hat sich der Plan während der Rückfrage geändert, wird auch der Vermerk neu bestimmt. **Speicherform** (`public/shared.js`): `insertStop(text,
+  line, note)` – Vermerk einzeilig, ohne die Zeichen des Verlaufsplans bzw. Schulportals und ohne Verweise, höchstens 80 Zeichen (`cleanStopNote`,
+  `STOP_NOTE_MAX`); ohne Vermerk byte-gleich wie bisher. `isStopLine`, `hasStop`, `removeStops`, `planFingerprint` (der Ablauf von Claude bleibt gültig),
+  `portalForCopy`, `planRefs` und `sharelib` (`planWithoutStop`, `isPlannedText`) behandeln die Zeile wie ohne Vermerk; `stopNoteOf` liest ihn, `stopParts`
+  und `parsePlanMarkup`/`parsePortalMarkup` liefern ihn als `note`. **Anzeige** (`public/portalview.js`, `public/inclass.js`): der Reiter lautet
+  „**Zwischenstopp** – bis hierher geschafft, weiter bei Bildkarte 4“ (der Vermerk als `span.stopnote` statt „ab hier weiterarbeiten“) – im Verlaufsplan der
+  Sitzungsseite, in der kompakten Ansicht und im Schulportal-Eintrag. **Weitergabe:** `prevStopInfo` (`worker/lessons.js`) liefert `note`; der Prompt „Stunde
+  mit Claude planen“ (`stopCarrySection`) und `get_lesson` der nächsten Sitzung (`stopLessonLines`) nennen nach dem nicht geschafften Teil „Vermerk am
+  Zwischenstopp: „weiter bei Bildkarte 4“ – die Geschichte wurde bis vor Bildkarte 4 vorgelesen; setze dort fort.“ (`stopNoteText`); `get_lesson` nennt den
+  Vermerk auch beim Zwischenstopp der Sitzung selbst. Ohne Vermerk bleiben alle Texte byte-gleich; beim Kopieren ins Schulportal und in der Elternansicht
+  entfällt die Zeile wie bisher. Tests: Unit `stopnote.test.mjs`.
+* **Miniaturen** (`public/pdfthumb.js`, `thumbLoader({tapi, apiUrl})` → `{page, card, cardCount, prefetch, destroy}`; keine Änderung am Server, die CSP erlaubt
+  `blob:`-Bilder und den Worker von PDF.js): **Bildkarten** über die vorhandenen Kartenbilder (`GET /api/teacher/files/:id/cards` je Satz zwischengespeichert –
+  mit fertigen Kartenbildern 11 Stunden, die Signatur gilt 12; sonst nur 15 s, `CARD_WAIT_MS`; Bild `apiUrl(img.base + nr + img.q)`, bei einem Ladefehler einmal neu holen); passen die Kartenbilder nicht zur PDF, zeigt sie –
+  solange die neu gestaltete PDF noch gedruckt wird – den Platzhalter „Bildkarten werden noch gedruckt“ (die Ansicht sieht alle 20 s wieder nach,
+  `STEP_PENDING_MS`), sonst die Seite der PDF selbst. **Arbeitsblätter und Vorlesetexte**: erste Seite mit PDF.js (Lader wie
+  `presenter.js`, erst bei Bedarf; signierter Link über `POST …/files/:id/link`, `credentials: "omit"`), 480 px breit, weiß hinterlegt, JPEG als Blob-URL;
+  Schlüssel Kennung + Stand der PDF + Seite + Breite; nie zwei Seiten gleichzeitig, höchstens zwei offene PDFs; vorgeladen werden der aktuelle und die zwei
+  nächsten Schritte; `destroy()` gibt alle Blob-URLs frei. Platzhalter mit festem Seitenverhältnis („Vorschau wird geladen …“), ohne Vorschau „Keine Vorschau.“ und der Knopf
+  „„Name“ öffnen“ (nicht je Karte der Leiste und nicht doppelt neben dem Arbeitsblatt); Alt-Texte „Bildkarte 3 von 8: <Satz>“ bzw. „Arbeitsblatt „<Name>“, Seite 1“.
+* **Stelle auf dem Gerät** (`stepperlib.js`; `localStorage` über `store` aus `ui.js`, ohne `localStorage` im Arbeitsspeicher): Schlüssel `u.ablauf.<Sitzung>` =
+  `{v:1, sig, id, key, lk, i, open, at}` (`stepRef`) – `sig` = FNV-1a über Kennungen und Wortlaut der Schritte, `id` = Kennung des Schritts, `key` = sein Wortlaut,
+  `lk` = die Zeile im Plan, an der er steht, `i` = Stelle (`steps.length` = Ende), `open` = der Ablauf war offen. Gilt 12 Stunden, „offen“ 3 Stunden; geschrieben bei jedem Schrittwechsel, beim Öffnen, Minimieren und bei „Unterricht hier beenden“;
+  dabei fallen gemerkte Stellen anderer Sitzungen weg, die älter als 2 Tage sind. Wiederherstellen (`restoreStepIndex`, auch für `update`): gleiches `sig` → dieselbe Stelle,
+  sonst der Schritt mit demselben Wortlaut (bei mehreren der nächste zur alten Stelle – eine Zeile darüber eingefügt oder gelöscht), sonst mit derselben Kennung,
+  sonst ein Schritt an derselben Zeile des Plans (Ablauf von Claude ↔ automatisch, z. B. gemerkt beim automatischen Schritt „Arbeitsblatt“ → Schritt „austeilen“
+  von Claude), sonst begrenzt; war die Stelle das Ende, wieder das Ende (Befunde der Gegenprüfung). Nichts davon geht an den Server.
+* **Gestaltung** (`public/styles.css`, Block nach „Ich bin jetzt im Unterricht“; DESIGN.md): `--start` = `--gruen` (#14794a, weiße Schrift 5,4 : 1), dunkel #5fd39a mit
+  #0b111e (wie `--pfeil`); `.btn.go` mit Hover `color-mix(… 86 %, #000)`, in erzwungenen Farben mit Rand – eine **ausdrückliche Ausnahme von der Signal-Regel** auf
+  Wunsch der Lehrkraft. Die Ebene blendet ohne „Bewegung reduzieren“ in 160 ms ein (`@keyframes st-ein`, nur Deckkraft) – bewusste Ausnahme von „Nie in Bewegung“.
+* **„claude.ai öffnen“** (`public/session.js`, Gymnasium): der Knopf „Prompt für die Präsentation kopieren“ steht mit `a.small.claude-open` „claude.ai öffnen“
+  (`https://claude.ai/new`, `target="_blank"`, `rel="noopener"`, sr-only „ (öffnet in neuem Tab)“, als Ziel 44 px hoch) in `div.row.prescopy`; der Satz unter dem
+  kopierten Prompt hat den Link nicht mehr („Grundlage ist genau dieser Stand des Schulportal-Eintrags.“).
+* **Grenzen und offene Punkte** (der Lehrkraft genannt): (1) Eine Vorlesezeile im Verlaufsplan lässt sich nicht teilen – endet die Stunde bei Karte 4 von 8, kommt
+  der Zwischenstopp vor die ganze Zeile (für Verlaufsplan und Eltern gilt sie ganz als offen); seit der Entscheidung der Lehrkraft vom 30.11.2026 trägt er den
+  Vermerk „weiter bei Bildkarte 4“, und Claude setzt in der nächsten Stunde dort fort (siehe oben). Ohne Ablauf von Claude (automatisch: der Vorlesetext am Stück)
+  gibt es keinen Vermerk. (2) Strenger Fingerabdruck: jede Änderung am Verlaufsplan (außer dem
+  Zwischenstopp) schaltet bis zum Neuschreiben auf die automatischen Schritte. (3) PDF.js (etwa 1–1,5 MB) lädt erst bei Bedarf; die erste Seite kann am Handy 1–2 s
+  dauern. (4) Zusätze, die die Lehrkraft nicht verlangt hat (leicht zu entfernen): Rückfrage vor „Unterricht hier beenden“, „Von vorn beginnen“, Bildschirm wach
+  halten, Zurück-Taste minimiert. (5) Die Liste reist nicht mit „Sitzung als Datei“ bzw. der Sicherung. (6) Die Stelle gilt nur auf dem Gerät – ein zweites Gerät
+  beginnt bei Schritt 1.
+* **Tests:** Unit `gssteps.test.mjs` (strenges Prüfen samt Grenzen und Zeichen, Speicherform, Phasenblöcke und Anker mit Leer-, Stopp- und „-->“-Zeilen,
+  Ankerfehler, `gsStepsFits`/`gsStepsRedesigned`, Texte für Claude, PATCH nur Grundschule mit Fingerabdruck, Dateiprüfung mit einer Abfrage, `get_lesson`,
+  Erinnerung, Antwort, Import löscht, `EMPTY_LESSON`, nie für Eltern oder Kolleg:innen, Connector samt Schema und `INSTRUCTIONS`, Prompts), `stepperlib.test.mjs`
+  (Ableitung, Vorlesen- und Austeilen-Erkennung, stabile Kennungen, Mischen, veraltet, `stepStopLine`, Texte der kompakten Ansicht, Live-Text, Rückfrage, Stelle),
+  `stepper.test.mjs` (Ebene in `fake-dom`: Dialog, Fokus, Zähler, `aria-disabled`, Tasten, Vorlesen mit Karte, Austeilen mit Miniatur, Ende, `update()`, „Unterricht
+  hier beenden“ → PUT mit „⏸ Zwischenstopp“ direkt vor der Zeile, Endbildschirm, Sitzungsseite mit Minimieren/Fortsetzen, Miniaturen mit Attrappen),
+  `zwischenstopp.test.mjs` (`withoutGsSteps`). E2E `test/e2e/gssteps.mjs` (Schritt nach „Ich bin jetzt im Unterricht“ in `run.mjs`; eigene Einheit mit zwei Sitzungen 47
+  und 40 Tage zurück im Kurs Sachunterricht 3c, danach gelöscht): Vorlesetext und vier Bildkarten von „Claude“ (Connector), Arbeitsblatt der Kinder, Verlaufsplan mit Vorlesezeile; Prompt
+  „Stunde mit Claude planen“ mit genau einem Speicherschritt nach dem Kurzplan; am **iPhone 13** (390 × 844): `div#ic-go` zuerst, grüner Knopf (#14794a, ≥ 44 px,
+  volle Breite), automatisch 6 Schritte (Text der Info-Zeile wörtlich), Dialog-Rolle, Fokus, Einblenden nur ohne „Bewegung reduzieren“, Zurück-Taste minimiert,
+  „weiter“ mit Ansage, Vorlesen am Stück mit Leiste aller 4 Kartenbilder (`naturalWidth > 0`), Austeilen mit der ersten Seite als Blob-Bild, Minimieren mit „Weiter bei
+  Schritt 5 von 6 …“ und gemerkter Stelle; Connector: `tools/list` (Reihenfolge, Schema, Satz in `save_verlaufsplan`), `get_lesson` ohne Ablauf, vier Fehlerfälle
+  ohne Speichern (Phase fehlt, Karte 9 von 4, austeilen ohne `datei`, Gymnasium), Erfolg mit wörtlicher Antwort, `lesson.gsSteps`, `get_lesson`-Zeilen, nicht in
+  PATCH und Elternansicht, keine Erinnerung bei unverändertem Plan; die kompakte Ansicht übernimmt den Ablauf beim Zurückkehren in den Tab, die gemerkte Stelle findet sich an derselben Zeile des Plans wieder („Weiter bei
+  Schritt 8 von 9 in „3) Arbeitsblatt“.“); „Von vorn beginnen“,
+  „zurück“ (Fokus bleibt), Vorlesen mit Bildkarte 1 (Bild geladen, zwei Absätze), dort die Rückfrage (erster Vorlese-Schritt, zugleich erster Schritt der
+  Phase: Zwischenstopp vor der Überschrift ohne Vermerk, „Die Zeile mit diesem Schritt umfasst die Schritte 3 bis 6 …“ wörtlich) und die Zurück-Taste, die nur die Rückfrage schließt, Pfeiltasten, Hochformat und Querformat 844 × 390 ohne seitliches Schieben (Lage der
+  Knöpfe), dunkel, Austeilen (Claude), Minimieren und an derselben Stelle wieder öffnen, Neuladen öffnet an derselben Stelle, „Unterricht hier beenden“ bei Bildkarte 3
+  (Rückfrage mit dem Vermerk wörtlich; „Weiter unterrichten“ ändert nichts; danach „⏸ Zwischenstopp – weiter bei Bildkarte 3“ direkt vor „2) Erzählung …“ – die
+  Vorlesezeile ist die erste der Phase –, sonst unverändert; Reiter „Zwischenstopp – bis hierher geschafft, weiter bei Bildkarte 3“ mit `span.stopnote` in der
+  kompakten Ansicht; `get_lesson` nennt den Vermerk bei dieser Sitzung und bei der nächsten Sitzung der Einheit (eine Woche später) samt offenem Teil, ebenso
+  der Prompt „Stunde mit Claude planen“ der nächsten Sitzung; der Ablauf gilt weiter; Fokus auf „Unterricht starten“), Abzeichen „nach dem Zwischenstopp“, Endbildschirm entfernt den Zwischenstopp, geänderter Plan → Erinnerung in `save_verlaufsplan`, Info-Zeile „… passt
+  nicht mehr zum geänderten Verlaufsplan.“ und „Achtung“ in `get_lesson`, Esc minimiert, grüner Knopf dunkel (#5fd39a/#0b111e), `[]` löscht. Bildschirmfotos
+  `unterricht-starten-{kompakt,automatisch-austeilen,vorlesen,austeilen,minimiert,ende}-390[-dunkel].png` und `…-quer-844.png`. In `run.mjs` (Schritt
+  „Schulportal-Eintrag erstellen …“): der Link „claude.ai öffnen“ neben dem Knopf (Adresse, neuer Tab, `rel`, ≥ 44 px, nur dort).

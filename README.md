@@ -84,7 +84,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   (Rahmendaten → „Einheit mit Claude planen“ → Leupold-Schema und Tabelle prüfen → „Einheit festlegen und Sitzungen anlegen“) →
   Sitzung öffnen → **„Stunde mit Claude planen“** (Prompt kopieren, in claude.ai mit dem Connector einfügen; Claude speichert
   Schulportal-Eintrag, Hausaufgabe, Materialien und Feibeitsblatt-Entwurf auf Wunsch direkt in der Sitzung – beim Zurückkehren
-  erscheinen sie) → Schulportal-Eintrag prüfen und kopieren → „Prompt für die Präsentation kopieren“ → in claude.ai einfügen →
+  erscheinen sie) → Schulportal-Eintrag prüfen und kopieren → „Prompt für die Präsentation kopieren“ (daneben steht klein der Link
+  **„claude.ai öffnen“**, der claude.ai in einem neuen Tab öffnet – Prompt kopieren und gleich dort einfügen, Nachtrag 61) → in claude.ai einfügen →
   die von Claude erzeugte **PDF** hochladen (Claude liefert nur die PDF, keine PowerPoint-Datei; die Präsentation ist zeitlos –
   ohne Datum, Klasse und Sitzungscode, Hausaufgabe „bis zur nächsten Unterrichtssitzung“ –, damit sie in ein paar Jahren in einer
   anderen Klasse desselben Jahrgangs wieder passt; Folie 1 ist eine gestaltete Titelfolie) → im Unterricht „Ich bin im Unterricht und
@@ -853,6 +854,52 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
     dieselben Arten wie unten stehen) und dass sich oben und unten keine Sätze, Aussagen oder gesuchten Wörter wiederholen; aus Platzgründen außerdem
     die beiden festen Aufteilungen oben und das Kreuzworträtsel nur mit Lösungswort.
 
+## Nachtrag vom 30.11.2026 (61)
+
+* **„Unterricht starten“ – die Stunde Schritt für Schritt am Smartphone (Grundschule):** In „Ich bin jetzt im Unterricht“ steht ganz oben
+  der grüne Knopf **„Unterricht starten“**, darunter eine Zeile, wie viele Schritte es sind und woher sie kommen. Er öffnet eine Ansicht über
+  den ganzen Bildschirm, gedacht fürs Handy im **Hochformat** (quer geht auch): oben die Phase und „Schritt 7 von 23“, in der Mitte groß
+  **genau eine Sache** – ein kurzer Stichpunkt, was Sie sagen oder tun –, unten **„zurück“** links und **„weiter“** rechts.
+  * **Vorlesen:** Statt des Stichpunkts steht **„Lehrkraft liest vor:“** mit dem Text zum Vorlesen; daneben klein die **Bildkarte**, die Sie
+    dabei hinlegen („Bildkarte 3 von 8 jetzt hinlegen“).
+  * **Austeilen:** „Austeilen:“ mit einer kleinen Ansicht der ersten Seite des **Arbeitsblatts** und „„…“ öffnen“ (neuer Tab). Die kleinen
+    Ansichten lädt Unterricks erst beim Öffnen – beim ersten Mal kann das ein, zwei Sekunden dauern.
+  * **Wer schreibt die Schritte?** **Claude** – beim Planen („Stunde mit Claude planen“) als Letztes, nachdem der Verlaufsplan gespeichert ist,
+    der **„Ablauf Schritt für Schritt“**: die ganze Stunde als Folge kurzer Schritte; den Vorlesetext teilt Claude dabei so auf, dass jeder
+    Abschnitt zu genau einer Bildkarte gehört. Ohne diesen Ablauf (z. B. bei älteren Sitzungen) oder wenn er nicht mehr passt (Verlaufsplan,
+    Vorlesetext oder Bildkarten danach geändert), macht Unterricks die Schritte **automatisch**: jede Zeile des Verlaufsplans ist ein Schritt,
+    ein Vorlesetext steht dann am Stück da, darunter alle Bildkarten dieser Phase als kleine nummerierte Leiste. Die Zeile unter dem grünen
+    Knopf sagt, was gilt – „23 Schritte – Ablauf von Claude.“ bzw. „… automatisch aus dem Verlaufsplan (jede Zeile ein Schritt).“, bei einem
+    veralteten Ablauf mit dem Grund. Ein Zwischenstopp macht den Ablauf nicht ungültig. Ändern Sie mit Claude später den Verlaufsplan, schreibt
+    Claude den Ablauf neu (Unterricks erinnert Claude daran).
+  * **„Unterricht hier beenden“** (immer zu sehen, rote Umrandung): Nach einer Rückfrage kommt der **Zwischenstopp** in den Verlaufsplan, und
+    zwar **vor** die Stelle des gerade gezeigten Schritts – dieser Schritt und alles danach gelten als nicht geschafft, die nächste Stunde
+    beginnt dort (Eltern sehen wie bisher nur das Material bis zum Zwischenstopp). Ist es der erste Schritt einer Phase, kommt der Zwischenstopp vor
+    ihre Überschrift – von dieser Phase ist dann nichts geschafft. Steht schon einer im Verlaufsplan, wird er verschoben.
+    Nach dem letzten Schritt („Geschafft – das war der letzte Schritt.“) entfernt der Knopf einen vorhandenen Zwischenstopp – alles ist geschafft.
+  * **Mitten in einer Geschichte** (Vorlesen mit Bildkarten): Der Zwischenstopp steht immer vor einer **ganzen Zeile** des Verlaufsplans, und die
+    Vorlesezeile („Lehrkraft liest … vor.“) ist **eine** Zeile, auch wenn sie im Ablauf mehrere Schritte (Abschnitte) hat – für den Verlaufsplan und
+    die Eltern gilt sie deshalb **ganz als offen**. Endet die Stunde mitten in der Geschichte (z. B. bei Bildkarte 4 von 8), setzt „Unterricht hier
+    beenden“ den Zwischenstopp mit dem **Vermerk „weiter bei Bildkarte 4“** (Ihre Entscheidung vom 30.11.2026) („⏸ Zwischenstopp – weiter bei Bildkarte 4“; die Rückfrage sagt
+    „In der nächsten Stunde geht es mit Bildkarte 4 weiter.“) – beim Planen der nächsten Stunde knüpft Claude genau dort an, statt die Geschichte
+    von vorn zu lesen. Beim **ersten** Abschnitt der Geschichte gibt es keinen Vermerk (sie beginnt dann ohnehin von vorn; die Rückfrage sagt „Die Zeile
+    mit diesem Schritt umfasst die Schritte 3 bis 6 – sie gilt ganz als nicht geschafft.“). Ist die Vorlesezeile die erste Zeile ihrer Phase, steht der
+    Zwischenstopp vor der Überschrift der Phase. Am Verlaufsplan zeigt der rote Reiter dann „Zwischenstopp – bis hierher geschafft, weiter bei
+    Bildkarte 4“; beim Kopieren und in der Elternansicht entfällt die Zeile wie jeder Zwischenstopp. Der Vermerk entsteht nur hier – automatische
+    Schritte (der Vorlesetext am Stück) setzen den Zwischenstopp ohne Vermerk.
+  * **„Präsentation minimieren und an dieser Stelle später wieder aufrufen“** (oben): zurück zur kompakten Ansicht; dort steht „Weiter bei
+    Schritt 7 von 23 …“, und der grüne Knopf führt genau dorthin zurück („Von vorn beginnen“ fängt neu an). Die Stelle merkt sich **dieses
+    Gerät** (12 Stunden) – auch nach dem Neuladen; war der Ablauf offen, öffnet er sich gleich wieder. Ändert sich der Ablauf inzwischen (z. B. Claude
+    schreibt ihn neu), sucht Unterricks denselben Schritt bzw. dieselbe Zeile des Verlaufsplans. Auf dem Server wird dabei nichts
+    gespeichert, ein anderes Gerät beginnt deshalb bei Schritt 1. Die Zurück-Taste (Android), das Zurückwischen (iPhone) und Esc minimieren ebenso.
+  * Solange der Ablauf offen ist, bleibt der Bildschirm an (wo der Browser das erlaubt). Mit einer Tastatur blättern auch die Pfeiltasten.
+  * **Nur für Sie:** Der Ablauf erscheint nie bei Eltern, Kindern oder Kolleg:innen. Er reist nicht mit „Sitzung als Datei“ und der Sicherung mit –
+    nach dem Laden gelten die automatischen Schritte, bis Claude ihn neu schreibt.
+  * **Ergänzungen von Claude** (so nicht von Ihnen gewünscht, leicht zu entfernen): die Rückfrage vor „Unterricht hier beenden“, „Von vorn
+    beginnen“, der Bildschirm bleibt an, die Zurück-Taste minimiert.
+* **„claude.ai öffnen“ (61):** In „Präsentation mit Claude erstellen“ steht neben „Prompt für die Präsentation kopieren“ klein der Link
+  „claude.ai öffnen“ (neuer Tab) – den kopierten Prompt fügen Sie dort gleich ein.
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,
@@ -890,7 +937,8 @@ Gegenstände, Wochenkalender und Podcast beider Schulformen stehen seit Nachtrag
   „Zwischenstopp eintragen …“, Rechtsklick oder Antippen einer Phase bzw. Zeile) –, dem **Material** als Tabelle – links „Für die
   Kinder sichtbar“ (mit dem Hinweis, ob Eltern es sehen), rechts „Nur für die Lehrkraft“ samt allem, was Sie ausdrucken (Arbeitsblätter mit
   „Auch ausdrucken“, Konzentrationsaufgabe, Bildkarten – markiert **„zum Ausdrucken“**) – und der **Hausaufgabe** (dasselbe Feld). Ohne Präsentation
-  und ohne Pfeil. „Vollständige Ansicht“ führt zurück.
+  und ohne Pfeil. „Vollständige Ansicht“ führt zurück. Seit Nachtrag 61 steht ganz oben der grüne Knopf **„Unterricht starten“** – die Stunde
+  Schritt für Schritt am Smartphone (siehe Nachtrag 61).
 * **Bildkarten:** Claude gestaltet sie beim Planen selbst (eine Karte je Seite, mit einem gekürzten Erzähltext je Karte zum
   Nacherzählen), oder Sie laden eine PDF hoch (eine Seite = eine Karte). Die Erzähltexte prüfen und ändern Sie unter jeder Karte.
   Hochgeladene Bildkarten sehen Eltern erst, wenn Sie „Eltern dürfen diese Bildkarten sehen“ ankreuzen – Bildkarten von Verlagen dürfen

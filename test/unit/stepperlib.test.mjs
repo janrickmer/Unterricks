@@ -236,7 +236,7 @@ test("stepEndText: Zwischenstopp vor der Zeile (gekürzt), Phase, erster Schritt
     "nicht geschafft – in der nächsten Stunde geht es hier weiter. Eltern sehen nur das Material bis dorthin.");
   const t = SL.stepEndText({ plain: "x ".repeat(80), phase: null, first: true, span: [5, 10] });
   assert.ok(t.startsWith("Der Zwischenstopp kommt im Verlaufsplan vor „x x x") && t.includes(" …“. Dieser Schritt"));
-  assert.ok(t.endsWith(" Es wurde noch nichts geschafft – der ganze Verlaufsplan bleibt offen. Diese Zeile umfasst die Schritte 5 bis 10 – sie gilt ganz als nicht geschafft."));
+  assert.ok(t.endsWith(" Es wurde noch nichts geschafft – der ganze Verlaufsplan bleibt offen. Die Zeile mit diesem Schritt umfasst die Schritte 5 bis 10 – sie gilt ganz als nicht geschafft."));
   assert.ok(!SL.stepEndText({ plain: "a", span: [3, 3] }).includes("umfasst"));
 });
 

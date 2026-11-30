@@ -30,6 +30,7 @@ import { shareE2E, shareE2Epart2 } from "./share.mjs";
 import { motionE2E } from "./motion.mjs";
 import { lessonZipE2E } from "./lessonzip.mjs";
 import { inClassE2E } from "./inclass.mjs";
+import { gsStepsE2E } from "./gssteps.mjs";
 import { revealE2E } from "./reveal.mjs";
 import { pollsE2E } from "./polls.mjs";
 import { termsE2E } from "./terms.mjs";
@@ -452,6 +453,14 @@ async function main() {
     await tp.locator("#portal").evaluate((el) => { el.value += "\n- Noch nicht gespeichert"; el.dispatchEvent(new Event("input")); });
     await tp.getByRole("button", { name: "Prompt für die Präsentation kopieren" }).click();
     const presPrompt = await tp.evaluate(() => navigator.clipboard.readText());
+    { // Nachtrag 61 (Wunsch der Lehrkraft vom 30.11.2026): daneben klein „claude.ai öffnen“ (neuer Tab) – Prompt kopieren und gleich einfügen
+      const row = tp.locator("#prescreate .prescopy"), co = row.locator("a.claude-open");
+      const pb = await row.getByRole("button", { name: "Prompt für die Präsentation kopieren" }).boundingBox(), lb = await co.boundingBox();
+      ok(await co.count() === 1 && await co.getAttribute("href") === "https://claude.ai/new" && await co.getAttribute("target") === "_blank" && await co.getAttribute("rel") === "noopener"
+        && (await co.evaluate((a) => a.firstChild.textContent)) === "claude.ai öffnen" && (await co.locator(".sr-only").textContent()) === " (öffnet in neuem Tab)"
+        && await tp.locator('#prescreate a[href="https://claude.ai/new"]').count() === 1 && !!pb && !!lb && lb.x >= pb.x + pb.width - 1 && Math.abs((lb.y + lb.height / 2) - (pb.y + pb.height / 2)) < 12 && lb.height >= 44,
+        "neben „Prompt für die Präsentation kopieren“ klein der Link „claude.ai öffnen“ (https://claude.ai/new, neuer Tab, rel noopener, ≥ 44 px hoch) – nur noch dort");
+    }
     ok(presPrompt.includes("Manuell ergänzt: Hausaufgabe S. 12") && presPrompt.includes("Noch nicht gespeichert"), "Präsentations-Prompt nutzt exakt den aktuellen Textfeld-Inhalt");
     ok(presPrompt.includes("direkt als **PDF-Datei**") && !presPrompt.includes(".pptx") && presPrompt.includes("Politik und Wirtschaft") && presPrompt.includes("90 Minuten"), "Prompt fordert nur die PDF (keine PowerPoint) mit allen Rahmendaten an");
     ok(presPrompt.includes("## Folie 1: gestaltete Titelfolie – ohne Sitzungscode und ohne QR-Code") && presPrompt.includes("zeigt Unterricks vor Folie 1 automatisch seine Codefolie")
@@ -3510,6 +3519,10 @@ async function main() {
       step("Ich bin jetzt im Unterricht (Nachtrag 35): Knopf ganz oben, kompakte Ansicht (Präsentation, Verlaufsplan mit grünem Pfeil zur Phase der Live-Präsentation, Material in zwei Spalten, Hausaufgabe), zweites Gerät steuert, Rückfall ohne WebSocket, Zwischenstopp von Hand und aus der Präsentation, Neuladen, Tastatur, iPad, Grundschule");
       const sachIc = (await T("GET", "/api/teacher/gs/courses")).data.courses.find((c) => c.subjectName === "Sachunterricht" && c.grade === 3);
       await inClassE2E({ browser, tp, BASE, T, token, ok, OUT, SHOT, gsCourse: sachIc && sachIc.id, horizontalIssues, devices, watch });
+
+      /* ---------- Nachtrag 61: „Unterricht starten“ – die Stunde der Grundschule Schritt für Schritt am Smartphone ---------- */
+      step("Unterricht starten (Nachtrag 61): iPhone 13 – grüner Knopf in „Ich bin jetzt im Unterricht“, Schritte automatisch aus dem Verlaufsplan bzw. als „Ablauf Schritt für Schritt“ von Claude (save_unterrichtsablauf, Fehler speichern nichts, get_lesson, Erinnerung in save_verlaufsplan), weiter/zurück, Vorlesen mit Bildkarte, Austeilen mit Miniatur, Minimieren, Neuladen, „Unterricht hier beenden“ mitten im Vorlesen, Endbildschirm, veraltete Liste, Hoch- und Querformat, dunkel");
+      await gsStepsE2E({ browser, tp, BASE, T, token, tool, rpc, ok, OUT, SHOT, gsCourse: sachIc && sachIc.id, gymLesson: gymL, horizontalIssues, devices, watch });
 
       /* ---------- Nachtrag 44 (Teil 1) und 45: Material erscheint mit seiner Materialfolie; Feibeitsblatt aus einer früheren Sitzung mit dem Zwischenstand ---------- */
       step("Material erscheint live mit seiner Materialfolie (Nachtrag 44): Schüler:in sieht es erst ab der Folie bzw. nach „Jetzt freigeben“ – ohne Neuladen, auch nicht über die Schnittstelle; Notfall-Feibeitsblatt folgt; Hinweise der Lehrkraft. Nachtrag 45: Claude verknüpft das Blatt mit der nächsten Sitzung, „wieder gebraucht“, Übergabe der Zwischenstand-PDF an das Feibeitsblatt (Attrappe), Rückfall. Nachtrag 59: zwei Wege – ohne Zwischenstand „Code kopieren und Feibeitsblatt öffnen“");
