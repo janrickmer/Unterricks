@@ -1044,8 +1044,9 @@ export async function sessionPage(id) {
     if (!st.sheets.length) sheetList.append(h("p", { class: "muted small", text: "Noch kein Feibeitsblatt in dieser Sitzung." }));
     for (const s of st.sheets) sheetList.append(h("div", { class: "item" }, h("div", { class: "ficon fb", "aria-hidden": "true", text: "FB" }),
       h("div", { class: "main" }, h("div", { class: "name", text: s.title }), notfallLine(s), h("div", { class: "meta" }, "Code ", h("strong", { class: "mono", text: formatCode(s.code) }), s.kind === "escape" ? " · Finale des Escape-Rooms (Schüler:innen gelangen über den Tunnel dorthin)" : " · für Schüler:innen sichtbar"),
-        // Nachtrag 45: auch mit einer früheren Sitzung des Kurses verknüpft – die Schüler:innen arbeiten mit ihrem Zwischenstand weiter
-        s.again && s.kind !== "escape" ? h("div", { class: "meta fbagain-t" }, h("span", { class: "badge again", text: "Wieder gebraucht" }), " auch mit einer früheren Sitzung dieses Kurses verknüpft – die Schüler:innen öffnen es mit ihrer Zwischenstand-PDF oder beginnen von vorn") : null,
+        // Nachtrag 45: auch mit einer früheren Sitzung des Kurses verknüpft – die Schüler:innen arbeiten mit ihrem Zwischenstand weiter; Nachtrag 59: wer noch
+        // keinen hat (z. B. gefehlt hat) oder von vorn beginnen möchte, öffnet es mit dem Code
+        s.again && s.kind !== "escape" ? h("div", { class: "meta fbagain-t" }, h("span", { class: "badge again", text: "Wieder gebraucht" }), " auch mit einer früheren Sitzung dieses Kurses verknüpft – die Schüler:innen arbeiten mit ihrer Zwischenstand-PDF weiter oder öffnen es ohne Zwischenstand mit dem Code (z. B. wer gefehlt hat)") : null,
         s.kind === "escape" ? null : (() => { const slot = h("div", { class: "reveal-slot" }); revealSlots.set(s.code, slot); return slot; })()),
       h("div", { class: "acts" }, h("button", { class: "btn small primary", type: "button", disabled: fb.connected ? null : true, title: fb.connected ? "" : "Erst verbinden", onclick: () => showSubmissions(s) }, "Abgaben ansehen"),
         h("button", { class: "btn small", type: "button", onclick: async () => toast((await copyText(formatCode(s.code))) ? "Code kopiert." : "Kopieren nicht möglich.", "ok") }, "Code kopieren"),

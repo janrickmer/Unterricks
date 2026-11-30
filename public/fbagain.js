@@ -1,6 +1,8 @@
 // fbagain.js – Feibeitsblatt aus einer früheren Sitzung wieder gebraucht (Nachtrag 45 der Lehrkraft vom 23.11.2026): In der Schüleransicht steht ein
 // Feibeitsblatt, das auch mit einer früheren Sitzung desselben Kurses verknüpft ist (Server: again, worker/lessons.js SHEETS_AGAIN_SQL), unter „Material“
-// mit einem Feld für die Zwischenstand-PDF, dem Knopf „Im Feibeitsblatt weiterarbeiten“, klein dem Code und dem kleinen Knopf „Von vorn beginnen“.
+// mit zwei gleichwertigen Wegen (Nachtrag 59 vom 30.11.2026): „Ich habe einen Zwischenstand“ – Feld für die Zwischenstand-PDF und der Knopf „Im Feibeitsblatt
+// weiterarbeiten“ – und „Ich habe noch keinen Zwischenstand“ – groß der Code und „Code kopieren und Feibeitsblatt öffnen“ (z. B. wer in der früheren Sitzung
+// gefehlt hat oder von vorn beginnen möchte; ersetzt den kleinen Knopf „Von vorn beginnen“).
 // Übergabe der PDF nach dem Protokoll v1 (mit Feibeitsblatt abgestimmt, Repository janrickmer/Feibeitsblatt): nur von Tab zu Tab auf demselben Gerät per
 // postMessage, nie über einen Server – Unterricks hält die Datei nur im Arbeitsspeicher, bis sie übergeben ist bzw. die Seite verlassen wird.
 //   1. Datei wählen (≤ 5 MB wie PDF_MAX_BYTES im Feibeitsblatt, beginnt mit „%PDF-“) → erst dann der Knopf (das Öffnen eines Tabs muss direkt im Klick passieren)
@@ -22,13 +24,17 @@ export const FB_AGAIN = {
 export const AGAIN_TEXT = {
   badge: "Wieder gebraucht",
   meta: "Feibeitsblatt aus einer früheren Sitzung",
-  intro: "Dieses Feibeitsblatt kennst du schon aus einer früheren Sitzung. Mach mit deinem Zwischenstand weiter: Wähle die Zwischenstand-PDF aus, die du im Feibeitsblatt gespeichert hast.",
+  // Nachtrag 59: der Satz leitet beide Wege ein – er behauptet nicht, dass jede:r das Blatt schon kennt (wer gefehlt hat, kennt es nicht)
+  intro: "Dieses Feibeitsblatt gab es schon in einer früheren Sitzung. Wähle einen der beiden Wege:",
+  haveH: "Ich habe einen Zwischenstand",
+  haveText: "Wähle die Zwischenstand-PDF aus, die du im Feibeitsblatt gespeichert hast – damit arbeitest du dort weiter.",
   pick: "Zwischenstand-PDF auswählen",
   repick: "Andere Datei wählen",
   go: "Im Feibeitsblatt weiterarbeiten",
-  restart: "Von vorn beginnen",
-  restartHint: " – Code kopieren und Feibeitsblatt ohne Zwischenstand öffnen",
+  newH: "Ich habe noch keinen Zwischenstand",
+  newText: "Zum Beispiel, weil du gefehlt hast – oder wenn du von vorn beginnen möchtest. Öffne das Feibeitsblatt mit diesem Code:",
   code: "Feibeitsblatt-Code ",
+  open: "Code kopieren und Feibeitsblatt öffnen",   // wie bei jedem anderen Feibeitsblatt (app.js sheetItem)
   tooBig: "Diese Datei ist größer als 5 MB – das ist keine Zwischenstand-PDF. Wähle die PDF-Datei, die du im Feibeitsblatt gespeichert hast.",
   notPdf: "Das ist keine PDF-Datei. Wähle die Zwischenstand-PDF, die du im Feibeitsblatt gespeichert hast.",
   unreadable: "Die Datei ließ sich nicht lesen. Versuch es noch einmal.",
@@ -80,8 +86,12 @@ export function fbHandover({ url, name, buf, win = window, onStatus = () => {}, 
   return { stop, sent: () => sent };
 }
 
-/* Zeile des wieder gebrauchten Feibeitsblatts in der Schüleransicht (statt „Code kopieren und Feibeitsblatt öffnen“). s = {code, title}, url = Adresse des
-   Feibeitsblatts, leave(fn) = beim Verlassen der Seite (Übergabe beenden, Datei vergessen). → Element (class item fbagain) */
+/* Zeile des wieder gebrauchten Feibeitsblatts in der Schüleransicht (statt der üblichen Feibeitsblatt-Zeile in app.js sheetItem). s = {code, title}, url = Adresse des
+   Feibeitsblatts, leave(fn) = beim Verlassen der Seite (Übergabe beenden, Datei vergessen). → Element (class item fbagain)
+   Nachtrag 59: gemeinsamer Kopf (Titel, „Wieder gebraucht“, ein Satz für beide Wege), darunter zwei gleichwertige Kästen – nebeneinander, sobald die Zeile Platz
+   hat (styles.css), sonst untereinander. Jeder Kasten ist eine Gruppe mit Namen (role="group", aria-labelledby). Bewusst ohne Überschriften: Die Zeile steht
+   unter h2 „Material“ und in einer Station (h3) der Selbstlern-Phase, ihr Titel ist wie bei jeder Materialzeile keine Überschrift – Überschriften in den Kästen
+   stünden je nach Umgebung auf einer anderen Ebene und ohne den Titel des Blatts davor. */
 export function fbAgainItem(s, url, { leave = () => {}, win = window } = {}) {
   const uid = "fba-" + s.code, code = formatCode(s.code);
   let file = null, run = null;   // file = {name, size, buf}: nur im Arbeitsspeicher
@@ -93,7 +103,7 @@ export function fbAgainItem(s, url, { leave = () => {}, win = window } = {}) {
   // tabindex -1: verschwindet „Im Feibeitsblatt weiterarbeiten“ mit dem Fokus darauf (übergeben), bekommt die Statuszeile darunter den Fokus
   const status = h("p", { class: "fba-status", role: "status", "aria-live": "polite", id: uid + "-s", tabindex: "-1" });
   const go = h("button", { class: "btn primary fba-go", type: "button", hidden: true, "aria-describedby": uid + "-s" }, icon("arrow"), AGAIN_TEXT.go);
-  input.setAttribute("aria-describedby", uid + "-i " + uid + "-e");
+  input.setAttribute("aria-describedby", uid + "-hp " + uid + "-e");
   const say = (state) => {
     status.textContent = AGAIN_TEXT[state] || "";
     status.classList.toggle("ok", state === "ok");
@@ -138,19 +148,33 @@ export function fbAgainItem(s, url, { leave = () => {}, win = window } = {}) {
     } });
   });
   leave(forget);
-  const restart = h("button", { class: "btn ghost small fba-restart", type: "button", onclick: async () => {
-    // wie „Code kopieren und Feibeitsblatt öffnen“: Code in die Zwischenablage, das Feibeitsblatt in einem neuen Tab (dort den Code einsetzen). Der Tab geht
-    // direkt im Klick auf (iPad-Safari blockiert ihn nach einem await) – das Kopieren beginnt davor und wird danach abgewartet
+  // zweiter Weg (Nachtrag 59, statt „Von vorn beginnen“): wie „Code kopieren und Feibeitsblatt öffnen“ jedes anderen Feibeitsblatts – Code in die Zwischenablage,
+  // das Feibeitsblatt in einem neuen Tab (noopener; dort den Code einsetzen). Der Tab geht direkt im Klick auf (iPad-Safari blockiert ihn nach einem await) – das
+  // Kopieren beginnt davor und wird danach abgewartet. Nimmt der Rückfall des Kopierens (Textfeld auswählen) dem Knopf den Fokus, bekommt er ihn zurück.
+  const open = h("button", { class: "btn fba-open", type: "button", "aria-describedby": uid + "-c", onclick: async () => {
     const copied = copyText(code);
     win.open(url, "_blank", "noopener");
     const ok = await copied;
+    if (open.isConnected && (!document.activeElement || document.activeElement === document.body)) open.focus();
     toast(ok ? "Code " + code + " kopiert – füge ihn im Feibeitsblatt ein." : "Bitte den Code " + code + " im Feibeitsblatt eintippen.", "ok", 6000);
-  } }, AGAIN_TEXT.restart, h("span", { class: "sr-only", text: AGAIN_TEXT.restartHint }));
+  } }, icon("copy"), AGAIN_TEXT.open);
+  const have = h("div", { class: "fba-way fba-have", role: "group", "aria-labelledby": uid + "-hh" },
+    h("p", { class: "fba-wayh", id: uid + "-hh", text: AGAIN_TEXT.haveH }),
+    h("p", { class: "fba-waytext", id: uid + "-hp", text: AGAIN_TEXT.haveText }),
+    pick, chosen, err, go, status);
+  const fresh = h("div", { class: "fba-way fba-new", role: "group", "aria-labelledby": uid + "-nh" },
+    h("p", { class: "fba-wayh", id: uid + "-nh", text: AGAIN_TEXT.newH }),
+    h("p", { class: "fba-waytext", id: uid + "-np", text: AGAIN_TEXT.newText }),
+    h("p", { class: "fba-code", id: uid + "-c" }, h("span", { class: "fba-codelbl", text: AGAIN_TEXT.code }), h("span", { class: "mono fba-codeval", text: code })),
+    open);
+  // „.main“ trägt nur Titel und Meta-Zeile, Einleitung und Kästen stehen dahinter in „.fba-body“ (Befund der Gegenprüfung zu Nachtrag 59): app.js fill()
+  // hängt bei neu erschienenem Material „neu“ ans Ende von „.main“ (Nachtrag 44) – so steht es wie bei jeder Zeile unter der Meta-Zeile am Titel und wird
+  // dort auch vorgelesen, nicht unter dem Kasten „Ich habe noch keinen Zwischenstand“
   return h("div", { class: "item fbagain", role: "group", "aria-labelledby": uid + "-t" }, h("div", { class: "ficon fb", "aria-hidden": "true", text: "FB" }),
-    h("div", { class: "main" },
-      h("div", { class: "name", id: uid + "-t", text: s.title }),
-      h("div", { class: "meta" }, h("span", { class: "badge again", text: AGAIN_TEXT.badge }), " " + AGAIN_TEXT.meta),
+    h("div", { class: "fba-body" },
+      h("div", { class: "main" },
+        h("div", { class: "name", id: uid + "-t", text: s.title }),
+        h("div", { class: "meta" }, h("span", { class: "badge again", text: AGAIN_TEXT.badge }), " " + AGAIN_TEXT.meta)),
       h("p", { class: "fba-intro", id: uid + "-i", text: AGAIN_TEXT.intro }),
-      pick, chosen, err, go, status,
-      h("div", { class: "fba-foot" }, h("span", { class: "fba-code" }, AGAIN_TEXT.code, h("span", { class: "mono", text: code })), restart)));
+      h("div", { class: "fba-ways" }, have, fresh)));
 }

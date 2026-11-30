@@ -721,15 +721,28 @@ Der Kopf jeder Seite: Fach, Kurs und Stand auf einen Blick.
   gezeigt“ (bzw. „– von Ihnen freigegeben“). Ohne Materialfolie keine Zeile. Nach „Jetzt freigeben“ liegt der Fokus auf der neuen Zeile (per Skript
   fokussierbar, nicht in der Tab-Reihenfolge; mit der Tastatur der übliche 3px-Fokusrahmen `:focus-visible`).
 
-### Feibeitsblatt aus einer früheren Sitzung (`.item.fbagain`, `.fba-*`, `public/fbagain.js`, Nachtrag 45)
-- Eine Zeile der Liste „Material“ wie jedes Feibeitsblatt (FB-Symbol oben ausgerichtet), mit dem Abzeichen „Wieder gebraucht“ (`--gelb-t` wie `.badge.hw`) und
-  einem Satz in du-Form. Darunter das **Feld für die Zwischenstand-PDF** (`label.fba-pick`): gestrichelte 2px-Kante `--line-ui`, Fläche `--surface-2`, Radius
-  `--radius-s`, mindestens 54px hoch, Upload-Symbol und „Zwischenstand-PDF auswählen“ in 700; das Dateifeld liegt unsichtbar darüber (Tastatur: Tab, Enter bzw.
-  Leertaste), Fokus als 3px-Rahmen `--focus` um das Feld, Ziehen und Ablegen färbt es in `--fach-t`. Mit gewählter Datei durchgezogene Kante, „Andere Datei
-  wählen“ und darunter Haken (`--ok`), Dateiname und Größe; Fehler in `.err` (du-Form).
-- Erst dann der Primärknopf „Im Feibeitsblatt weiterarbeiten“ (Pfeil, 44px); darunter die Statuszeile (`role="status"`, 600; Erfolg in `--ok`). Verschwindet
-  der Knopf mit dem Fokus darauf (übergeben), bekommt die Statuszeile den Fokus (Fokusrahmen wie überall). Ganz unten klein
-  (.85rem, `--muted`) „Feibeitsblatt-Code GWT-4KQ“ (Code in Mono 800 und `--text`) und der kleine Knopf „Von vorn beginnen“ (`btn ghost small`, aber ≥ 44px).
+### Feibeitsblatt aus einer früheren Sitzung (`.item.fbagain`, `.fba-*`, `public/fbagain.js`, Nachtrag 45; zwei Wege seit Nachtrag 59)
+- Eine Zeile der Liste „Material“ wie jedes Feibeitsblatt (FB-Symbol oben ausgerichtet). **Gemeinsamer Kopf:** Titel, das Abzeichen „Wieder gebraucht“
+  (`--gelb-t` wie `.badge.hw`) und ein Satz, der beide Wege einleitet („Dieses Feibeitsblatt gab es schon in einer früheren Sitzung. Wähle einen der beiden
+  Wege:“ – er behauptet nicht, dass jede:r das Blatt kennt). Erscheint das Blatt erst mit seiner Materialfolie, steht „neu“ (Nachtrag 44) wie bei jeder
+  Zeile direkt unter der Meta-Zeile am Titel – nicht unter den Kästen (`.main` trägt nur Titel und Meta-Zeile, Satz und Kästen stehen in `.fba-body`).
+- **Zwei gleichwertige Kästen** (`.fba-ways` > `.fba-way`): Fläche `--surface`, Haarlinie `--line`, Radius `--radius-s`, Innenabstand .85rem/.95rem, Abstand
+  .75rem – ruhig wie die Zeilen ringsum, keine eigene Farbe, keiner hervorgehoben. Nebeneinander und gleich breit, sobald die Zeile selbst Platz hat
+  (`repeat(auto-fit, minmax(min(100%, 16.5rem), 1fr))` – gemessen an der Breite der Zeile, nicht am Bildschirm; iPad hochkant und quer nebeneinander), sonst
+  untereinander (Handy). Oben im Kasten sein Name in 800 (1rem, `--text`), darunter ein Satz in `--muted` (.92rem). Jeder Kasten ist eine Gruppe mit diesem
+  Namen (`role="group"`, `aria-labelledby`) – bewusst ohne Überschrift, denn die Zeile steht unter h2 „Material“ und in einer Station (h3) der
+  Selbstlern-Phase, und ihr Titel ist wie bei jeder Materialzeile keine Überschrift.
+- **„Ich habe einen Zwischenstand“:** das **Feld für die Zwischenstand-PDF** (`label.fba-pick`): gestrichelte 2px-Kante `--line-ui`, Fläche `--surface-2`,
+  Radius `--radius-s`, mindestens 54px hoch, Upload-Symbol und „Zwischenstand-PDF auswählen“ in 700; das Dateifeld liegt unsichtbar darüber (Tastatur: Tab,
+  Enter bzw. Leertaste), Fokus als 3px-Rahmen `--focus` um das Feld, Ziehen und Ablegen färbt es in `--fach-t`. Mit gewählter Datei durchgezogene Kante,
+  „Andere Datei wählen“ und darunter Haken (`--ok`), Dateiname und Größe; Fehler in `.err` (du-Form). Erst dann der Primärknopf „Im Feibeitsblatt
+  weiterarbeiten“ (Pfeil, 44px, volle Breite des Kastens); darunter die Statuszeile (`role="status"`, 600; Erfolg in `--ok`). Verschwindet der Knopf mit dem
+  Fokus darauf (übergeben), bekommt die Statuszeile den Fokus (Fokusrahmen wie überall).
+- **„Ich habe noch keinen Zwischenstand“** (statt des früheren kleinen Knopfs „Von vorn beginnen“): der Satz nennt, wer diesen Weg nimmt („Zum Beispiel,
+  weil du gefehlt hast – oder wenn du von vorn beginnen möchtest. Öffne das Feibeitsblatt mit diesem Code:“), darunter klein „Feibeitsblatt-Code“ (.85rem,
+  700, `--muted`) und **groß der Code** in Mono 800 (1.65rem, Laufweite .08em, `--text` – wie die Code-Anzeige der normalen Feibeitsblatt-Zeile, nur groß), dann der Knopf
+  „Code kopieren und Feibeitsblatt öffnen“ (Kopier-Symbol, `btn` ohne Füllung, 44px, volle Breite des Kastens – gleich gewichtet wie das Feld nebenan; lange
+  Knopftexte brechen um). Der neue Tab geht direkt im Klick auf, danach die Meldung wie bei jedem Feibeitsblatt; der Fokus bleibt auf dem Knopf.
 - **Lehrkraft:** in „Feibeitsblätter dieser Sitzung“ unter dem Code das Abzeichen „Wieder gebraucht“ mit dem Satz „auch mit einer früheren Sitzung dieses
   Kurses verknüpft – …“ in der Schrift der Zeile.
 

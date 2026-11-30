@@ -1018,11 +1018,19 @@ body:has(> .presenter) #toasts { top: 1rem; bottom: auto; }   /* im Präsentatio
 .item.fresh { border-color: color-mix(in srgb, var(--fach) 55%, var(--line)); box-shadow: inset 4px 0 0 var(--fach); }
 .item .badge.neu { margin-top: .3rem; background: var(--fach-t); color: var(--fach-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fach) 28%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .item.fresh { animation: aufdecken .45s var(--ease) both; } }
-/* Feibeitsblatt aus einer früheren Sitzung (Nachtrag 45): Feld für die Zwischenstand-PDF (≥ 54 px, auch zum Ablegen), „Im Feibeitsblatt weiterarbeiten“,
-   darunter klein der Code und „Von vorn beginnen“ (klein, aber ≥ 44 px hoch) */
+/* Feibeitsblatt aus einer früheren Sitzung (Nachtrag 45): Feld für die Zwischenstand-PDF (≥ 54 px, auch zum Ablegen), „Im Feibeitsblatt weiterarbeiten“.
+   Nachtrag 59: zwei gleichwertige Kästen – „Ich habe einen Zwischenstand“ und „Ich habe noch keinen Zwischenstand“ (groß der Code in Mono, „Code kopieren und
+   Feibeitsblatt öffnen“). Nebeneinander und gleich breit, sobald die Zeile Platz hat – gemessen an ihrer eigenen Breite (auto-fit), nicht am Bildschirm: Die
+   Zeile steht in einer Materialliste bzw. in einer Station der Selbstlern-Phase; sonst untereinander. Ruhig wie die Zeilen ringsum: Fläche --surface,
+   Haarlinie --line, Radius --radius-s, keine eigene Farbe; nur Tokens (hell und dunkel) */
 .item.fbagain { align-items: flex-start; }
+.item.fbagain > .fba-body { flex: 1 1 auto; min-width: 0; }   /* wie .item .main: Titel und Meta-Zeile (.main, dort steht auch „neu“), Einleitung, Kästen */
 .badge.again { background: var(--gelb-t); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gelb-kante) 60%, transparent); }
 .fba-intro { margin: .5rem 0 .65rem; font-size: .95rem; }
+.fba-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16.5rem), 1fr)); gap: .75rem; }
+.fba-way { display: flex; flex-direction: column; min-width: 0; padding: .85rem .95rem .95rem; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface); }
+.fba-wayh { margin: 0 0 .25rem; font-weight: 800; font-size: 1rem; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+.fba-waytext { margin: 0 0 .7rem; font-size: .92rem; color: var(--muted); }
 .fba-pick { position: relative; display: flex; align-items: center; justify-content: center; gap: .55rem; min-height: 54px; padding: .7rem 1rem; border: 2px dashed var(--line-ui);
   border-radius: var(--radius-s); background: var(--surface-2); font-weight: 700; text-align: center; cursor: pointer; overflow-wrap: anywhere;
   transition: border-color .15s var(--ease), background-color .15s var(--ease); }
@@ -1035,12 +1043,13 @@ body:has(> .presenter) #toasts { top: 1rem; bottom: auto; }   /* im Präsentatio
 .fba-chosen:empty, .fba-err:empty, .fba-status:empty { margin: 0; }
 .fba-chosen .ico { width: 1.15em; height: 1.15em; flex: none; stroke: var(--ok); }
 .fba-err { margin: .45rem 0 0; }
-.fba-go { margin-top: .65rem; max-width: 100%; white-space: normal; } .fba-go[hidden] { display: none; }
+.fba-way .btn { width: 100%; max-width: 100%; white-space: normal; text-align: center; }   /* lange Knopftexte brechen um, statt die Zeile zu verbreitern */
+.fba-go { margin-top: .65rem; } .fba-go[hidden] { display: none; }
 .fba-status { margin: .5rem 0 0; font-weight: 600; }
 .fba-status.ok { color: var(--ok); }
-.fba-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .9rem; margin-top: .55rem; font-size: .85rem; color: var(--muted); }
-.fba-code .mono { font-weight: 800; letter-spacing: .06em; color: var(--text); }
-.fba-foot .btn.fba-restart { min-height: 44px; font-size: .85rem; }   /* stärker als .btn.small (36 px): Zielgröße auf dem iPad mindestens 44 px */
+.fba-code { margin: 0 0 .7rem; }
+.fba-codelbl { display: block; font-size: .85rem; font-weight: 700; color: var(--muted); }
+.fba-codeval { display: block; font-weight: 800; font-size: 1.65rem; line-height: 1.2; letter-spacing: .08em; color: var(--text); }   /* wie der Code der Feibeitsblatt-Zeile, nur groß */
 /* Lehrkraft – Material mit eigener Materialfolie (Nachtrag 44): wartet noch (gelb hinterlegt, mit „Jetzt freigeben“ ≥ 44 px) bzw. sichtbar seit … (ruhig);
    Feibeitsblatt aus einer früheren Sitzung (Nachtrag 45): „Wieder gebraucht“ in der Liste der Feibeitsblätter */
 .reveal-note { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin-top: .3rem; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }

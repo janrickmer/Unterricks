@@ -587,11 +587,14 @@ export function stopRules(ps, opt = {}) {
       w("ich plane", "die Lehrkraft plant") + " sie dort mit „Stunde mit Claude planen“ neu."
     : "Übernehmen: Plane den offenen Teil in diese Stunde ein (diese Sitzung gehört zu keiner Unterrichtseinheit – es rückt nichts nach).");
   // Nachtrag 45 (nur Gymnasium): ein Feibeitsblatt aus dem offenen Teil wieder brauchen – verknüpft, sehen es die Schüler:innen als „wieder gebraucht“
+  // (Nachtrag 59: mit zwei Wegen – mit Zwischenstand-PDF weiterarbeiten oder ohne Zwischenstand mit dem Code öffnen)
   if (want("uebernehmen") && !gs) out.push(save
     ? "Feibeitsblatt im offenen Teil: Arbeiten die Schüler:innen dabei mit einem Feibeitsblatt der vorigen Stunde weiter, verknüpfe es mit `link_feibeitsblatt` mit dieser Sitzung " +
-      "(den Code nennt `get_lesson` unter „Feibeitsblätter früherer Sitzungen dieses Kurses“) – die Schüler:innen sehen es dann unter „Material“ als „wieder gebraucht“ und arbeiten mit ihrer Zwischenstand-PDF weiter."
+      "(den Code nennt `get_lesson` unter „Feibeitsblätter früherer Sitzungen dieses Kurses“) – die Schüler:innen sehen es dann unter „Material“ als „wieder gebraucht“ und arbeiten mit ihrer Zwischenstand-PDF weiter; " +
+      "wer noch keinen Zwischenstand hat (z. B. gefehlt hat), öffnet es dort mit dem Code."
     : "Feibeitsblatt im offenen Teil: Arbeiten die Schüler:innen dabei mit einem Feibeitsblatt der vorigen Stunde weiter, weise " + w("mich", "die Lehrkraft") + " darauf hin, es in dieser Sitzung unter " +
-      "„Vorhandenes Feibeitsblatt verknüpfen“ zu verknüpfen – die Schüler:innen sehen es dann unter „Material“ als „wieder gebraucht“ und arbeiten mit ihrer Zwischenstand-PDF weiter.");
+      "„Vorhandenes Feibeitsblatt verknüpfen“ zu verknüpfen – die Schüler:innen sehen es dann unter „Material“ als „wieder gebraucht“ und arbeiten mit ihrer Zwischenstand-PDF weiter; " +
+      "wer noch keinen Zwischenstand hat (z. B. gefehlt hat), öffnet es dort mit dem Code.");
   if (want("verzichten")) out.push("Verzichten: Plane die Stunde ohne den offenen Teil.");
   const adj = [];
   if (want("uebernehmen") && unitId) adj.push(!save

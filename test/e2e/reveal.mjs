@@ -1,6 +1,7 @@
 // reveal.mjs – End-to-End-Prüfung von Nachtrag 44 (Teil 1) und Nachtrag 45: Material erscheint live mit seiner Materialfolie (Schüler:in am iPad, Lehrkraft
 // am Laptop und an einem zweiten Gerät, ohne Neuladen der Schülerseite) und ein Feibeitsblatt aus einer früheren Sitzung „wieder gebraucht“ – mit der Übergabe
 // der Zwischenstand-PDF an eine Attrappe des Feibeitsblatts (context.route, Protokoll v1 aus public/fbagain.js) und dem Rückfall für ein älteres Feibeitsblatt.
+// Nachtrag 59: zwei gleichwertige Wege – „Ich habe einen Zwischenstand“ (Übergabe) und „Ich habe noch keinen Zwischenstand“ (Code kopieren, Feibeitsblatt öffnen).
 // Eigener Kurs PoWi 9C mit zwei Sitzungen weit in der Zukunft (Beginn 10:00, 45 Minuten – die Freigabe nach der Stunde greift während der Prüfung nicht;
 // danach gelöscht, berührt weder Druckaufträge noch Kalender oder Podcast der übrigen Prüfungen). Frei erfundene Inhalte.
 // ctx = {browser, tp (Seite der Lehrkraft, angemeldet), BASE, FB (Adresse des Feibeitsblatts), T (Fetch mit Anmeldung), token, tool (Connector), ok, OUT, SHOT,
@@ -196,18 +197,45 @@ export async function revealE2E({ browser, tp, BASE, FB, T, token, tool, ok, OUT
   const again = rp.locator(".item.fbagain", { hasText: SHEET.title });
   await again.waitFor({ timeout: 15000 });
   const input = again.locator("input.fba-file"), go = again.getByRole("button", { name: "Im Feibeitsblatt weiterarbeiten" }), status = again.locator(".fba-status");
-  const seen = { badge: await again.locator(".badge.again").textContent(), pick: (await again.locator(".fba-pick").textContent()).trim(), code: await again.locator(".fba-code").textContent(),
-    go: await go.isVisible(), restart: await again.getByRole("button", { name: /^Von vorn beginnen/ }).count(), pickH: (await again.locator(".fba-pick").boundingBox()).height,
-    restartH: (await again.locator(".fba-restart").boundingBox()).height, codePx: parseFloat(await again.locator(".fba-code").evaluate((e) => getComputedStyle(e).fontSize)),
+  // Nachtrag 59: zwei Kästen als Gruppen mit Namen; der zweite mit groß dem Code und „Code kopieren und Feibeitsblatt öffnen“
+  const have = again.getByRole("group", { name: "Ich habe einen Zwischenstand", exact: true }), neu = again.getByRole("group", { name: "Ich habe noch keinen Zwischenstand", exact: true });
+  const openBtn = neu.getByRole("button", { name: "Code kopieren und Feibeitsblatt öffnen", exact: true });
+  const seen = { badge: await again.locator(".badge.again").textContent(), intro: await again.locator(".fba-intro").textContent(), groups: [await have.count(), await neu.count()],
+    pick: (await have.locator(".fba-pick").textContent()).trim(), code: await neu.locator(".fba-code").textContent(), open: await openBtn.count(),
+    go: await go.isVisible(), restart: await again.getByRole("button", { name: /Von vorn beginnen/ }).count(), pickH: (await have.locator(".fba-pick").boundingBox()).height,
+    openH: (await openBtn.boundingBox()).height, codePx: parseFloat(await neu.locator(".fba-codeval").evaluate((e) => getComputedStyle(e).fontSize)),
+    codeMono: await neu.locator(".fba-codeval").evaluate((e) => getComputedStyle(e).fontFamily.includes("Atkinson Mono")),
     namePx: parseFloat(await again.locator(".name").first().evaluate((e) => getComputedStyle(e).fontSize)) };
-  ok(seen.badge === "Wieder gebraucht" && seen.pick === "Zwischenstand-PDF auswählen" && seen.code === "Feibeitsblatt-Code GWT-4KQ" && !seen.go && seen.restart === 1 && seen.pickH >= 54
-    && seen.restartH >= 44 && seen.codePx < seen.namePx,
-    "Schüler:in (Sitzung B): „Wieder gebraucht“, ein klares Feld für die Zwischenstand-PDF, darunter klein der Code und der kleine Knopf „Von vorn beginnen“ – noch kein „Im Feibeitsblatt weiterarbeiten“ (" + JSON.stringify(seen) + ")");
-  for (const [w, hh] of [[820, 1180], [390, 844]]) for (const dark of [false, true]) {
+  ok(seen.badge === "Wieder gebraucht" && seen.intro === "Dieses Feibeitsblatt gab es schon in einer früheren Sitzung. Wähle einen der beiden Wege:"
+    && JSON.stringify(seen.groups) === "[1,1]" && seen.pick === "Zwischenstand-PDF auswählen" && seen.code === "Feibeitsblatt-Code GWT-4KQ" && seen.open === 1 && !seen.go && seen.restart === 0
+    && seen.pickH >= 54 && seen.openH >= 44 && seen.codePx >= seen.namePx * 1.4 && seen.codeMono,
+    "Schüler:in (Sitzung B): „Wieder gebraucht“, ein Satz für beide Wege, zwei Kästen (Gruppen „Ich habe einen Zwischenstand“ mit dem Feld für die Zwischenstand-PDF und „Ich habe noch keinen Zwischenstand“ mit groß dem Code in Mono und „Code kopieren und Feibeitsblatt öffnen“, ≥ 44 px) – kein „Von vorn beginnen“, noch kein „Im Feibeitsblatt weiterarbeiten“ (" + JSON.stringify(seen) + ")");
+  // Lage der Kästen (gemessen an der Breite der Zeile): iPad hochkant und quer nebeneinander und gleich breit, Handy untereinander; dunkel lesbar (Kontrast ≥ 4,5 : 1)
+  const contrastIn = (root) => {
+    const rgb = (c) => (String(c).match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+    const lum = (c) => { const [r, g, b] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    return [...root.querySelectorAll(".fba-way")].flatMap((box) => [".fba-wayh", ".fba-waytext", ".fba-pick", ".fba-codelbl", ".fba-codeval", ".fba-open"].map((sel) => box.querySelector(sel)).filter(Boolean).map((e) => {
+      const own = getComputedStyle(e).backgroundColor, bg = own === "rgba(0, 0, 0, 0)" || own === "transparent" ? getComputedStyle(box).backgroundColor : own;
+      return { el: e.className, r: Math.round(ratio(getComputedStyle(e).color, bg) * 10) / 10 };
+    }));
+  };
+  for (const [w, hh] of [[820, 1180], [1180, 820], [390, 844]]) for (const dark of [false, true]) {
     await rp.setViewportSize({ width: w, height: hh }); await rp.emulateMedia({ colorScheme: dark ? "dark" : "light" }); await sleep(150);
     await again.scrollIntoViewIfNeeded();
     await again.screenshot({ ...SHOT, path: join(OUT, "nr45-schueler-wieder-gebraucht-" + w + (dark ? "-dunkel" : "") + ".png") });
+    if (!dark) {
+      const [a, b] = [await have.boundingBox(), await neu.boundingBox()];
+      if (w >= 820) ok(Math.abs(a.y - b.y) < 1 && b.x >= a.x + a.width && Math.abs(a.width - b.width) <= 1 && a.width >= 250,
+        "„Wieder gebraucht“ bei " + w + " px (iPad " + (w < hh ? "hochkant" : "quer") + "): beide Kästen nebeneinander und gleich breit (" + JSON.stringify([a, b].map((x) => [Math.round(x.x), Math.round(x.y), Math.round(x.width)])) + ")");
+      else ok(b.y >= a.y + a.height && Math.abs(a.x - b.x) < 1 && Math.abs(a.width - b.width) <= 1,
+        "„Wieder gebraucht“ bei " + w + " px: die Kästen untereinander (" + JSON.stringify([a, b].map((x) => [Math.round(x.x), Math.round(x.y), Math.round(x.width)])) + ")");
+    }
     if (!dark && w === 390) { const hi = (await horizontalIssues(rp)).issues; ok(!hi.length, "„Wieder gebraucht“ bei 390 px: ohne seitliches Schieben" + (hi.length ? " – " + JSON.stringify(hi).slice(0, 200) : "")); }
+    if (dark && w !== 1180) {
+      const look = await again.evaluate(contrastIn);
+      ok(look.length >= 6 && look.every((x) => x.r >= 4.5), "„Wieder gebraucht“ bei " + w + " px im dunklen Design lesbar: Kontrast der Texte in beiden Kästen ≥ 4,5 : 1 (" + JSON.stringify(look) + ")");
+    }
   }
   await rp.emulateMedia({ colorScheme: "light" }); await rp.setViewportSize(devices["iPad (gen 7)"].viewport);
   // Tastatur: das Dateifeld ist erreichbar, das Feld zeigt den Fokus
@@ -240,10 +268,16 @@ export async function revealE2E({ browser, tp, BASE, FB, T, token, tool, ok, OUT
   await status.filter({ hasText: "Tippe im Feibeitsblatt auf „Zwischenstand-PDF hochladen“ und wähle deine PDF-Datei." }).waitFor({ timeout: 20000 });
   ok(Date.now() - t0 >= 9000 && (await old.locator("#st").textContent()) === "Startseite", "älteres Feibeitsblatt (keine Bereitschaft): nach 10 s die Anleitung zum eigenen Hochladen");
   await old.close();
-  // Von vorn beginnen: Code in die Zwischenablage, Feibeitsblatt in neuem Tab (ohne Zwischenstand)
-  const [fresh] = await Promise.all([rctx.waitForEvent("page", { timeout: 15000 }), again.getByRole("button", { name: /^Von vorn beginnen/ }).click()]);
+  // Nachtrag 59 – zweiter Weg „Ich habe noch keinen Zwischenstand“ (statt „Von vorn beginnen“): Code in die Zwischenablage, Feibeitsblatt in neuem Tab ohne Übergabe
+  // (noopener: kein window.opener), Meldung wie bei jedem Feibeitsblatt; der Fokus bleibt auf dem Knopf
+  await rp.evaluate(() => navigator.clipboard.writeText("").catch(() => {}));
+  await rp.evaluate(() => document.querySelectorAll(".toast").forEach((t) => t.remove()));
+  const [fresh] = await Promise.all([rctx.waitForEvent("page", { timeout: 15000 }), openBtn.click()]);
   await fresh.waitForLoadState();
-  ok(fresh.url() === FB + "/" && (await rp.evaluate(() => navigator.clipboard.readText())) === "GWT-4KQ", "„Von vorn beginnen“: Code GWT-4KQ in der Zwischenablage, Feibeitsblatt in neuem Tab (ohne Übergabe)");
+  await rp.locator(".toast", { hasText: "Code GWT-4KQ kopiert – füge ihn im Feibeitsblatt ein." }).waitFor({ timeout: 5000 });
+  ok(fresh.url() === FB + "/" && (await rp.evaluate(() => navigator.clipboard.readText())) === "GWT-4KQ" && (await fresh.locator("#st").textContent()) === "Startseite"
+    && await fresh.evaluate(() => window.opener === null) && await rp.evaluate(() => !!document.activeElement && document.activeElement.classList.contains("fba-open")),
+    "zweiter Weg „Code kopieren und Feibeitsblatt öffnen“: Code GWT-4KQ in der Zwischenablage, Feibeitsblatt in neuem Tab (" + FB + "/, ohne Marke und ohne window.opener – keine Übergabe), Meldung „Code GWT-4KQ kopiert – füge ihn im Feibeitsblatt ein.“, der Fokus bleibt auf dem Knopf");
   await fresh.close();
   // die frühere Sitzung zeigt das Blatt wie bisher (nicht „wieder gebraucht“)
   await rp.goto(BASE + "/#/schueler/s/" + A.id);

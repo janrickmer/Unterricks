@@ -3471,7 +3471,7 @@ async function main() {
       await inClassE2E({ browser, tp, BASE, T, token, ok, OUT, SHOT, gsCourse: sachIc && sachIc.id, horizontalIssues, devices, watch });
 
       /* ---------- Nachtrag 44 (Teil 1) und 45: Material erscheint mit seiner Materialfolie; Feibeitsblatt aus einer früheren Sitzung mit dem Zwischenstand ---------- */
-      step("Material erscheint live mit seiner Materialfolie (Nachtrag 44): Schüler:in sieht es erst ab der Folie bzw. nach „Jetzt freigeben“ – ohne Neuladen, auch nicht über die Schnittstelle; Notfall-Feibeitsblatt folgt; Hinweise der Lehrkraft. Nachtrag 45: Claude verknüpft das Blatt mit der nächsten Sitzung, „wieder gebraucht“, Übergabe der Zwischenstand-PDF an das Feibeitsblatt (Attrappe), Rückfall, „Von vorn beginnen“");
+      step("Material erscheint live mit seiner Materialfolie (Nachtrag 44): Schüler:in sieht es erst ab der Folie bzw. nach „Jetzt freigeben“ – ohne Neuladen, auch nicht über die Schnittstelle; Notfall-Feibeitsblatt folgt; Hinweise der Lehrkraft. Nachtrag 45: Claude verknüpft das Blatt mit der nächsten Sitzung, „wieder gebraucht“, Übergabe der Zwischenstand-PDF an das Feibeitsblatt (Attrappe), Rückfall. Nachtrag 59: zwei Wege – ohne Zwischenstand „Code kopieren und Feibeitsblatt öffnen“");
       await revealE2E({ browser, tp, BASE, FB, T, token, tool, ok, OUT, SHOT, horizontalIssues, devices, watch });
 
       /* ---------- Nachtrag 46: anonyme Umfrage in der Live-Präsentation ---------- */

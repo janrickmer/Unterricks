@@ -255,7 +255,8 @@ const TOOLS = [
     description: "Verknüpft ein schon angelegtes Feibeitsblatt (Code, z. B. AEH-4VY) mit einer Sitzung – wie „Vorhandenes Feibeitsblatt verknüpfen“ der Lehrkraft in der Sitzung. " +
       "Nimm es, wenn eine Stunde mit einem Feibeitsblatt einer früheren Sitzung weiterarbeitet – vor allem nach einem Zwischenstopp, wenn die nächste Stunde den offenen Teil " +
       "mit demselben Blatt übernimmt. Ist das Blatt auch mit einer früheren Sitzung desselben Kurses verknüpft, sehen die Schüler:innen es in dieser Sitzung unter „Material“ als " +
-      "„wieder gebraucht“: Sie öffnen es dort mit ihrer gespeicherten Zwischenstand-PDF und arbeiten weiter (oder beginnen von vorn). Den Code nimmst du aus get_lesson " +
+      "„wieder gebraucht“: Wer einen Zwischenstand hat, öffnet es dort mit der gespeicherten Zwischenstand-PDF und arbeitet weiter; wer noch keinen hat (z. B. gefehlt hat) " +
+      "oder von vorn beginnen möchte, öffnet es mit dem Code. Den Code nimmst du aus get_lesson " +
       "(Abschnitt „Feibeitsblätter früherer Sitzungen dieses Kurses“ bzw. die Sitzung, aus der es stammt) oder von der Lehrkraft – nie erfinden. Ein neues Feibeitsblatt " +
       "entwirfst du stattdessen mit propose_feibeitsblatt. Nur am Gymnasium (nicht für das Finale eines Escape-Rooms) und erst, wenn die Lehrkraft der Planung zugestimmt hat. " +
       "Schon verknüpft: nur der Titel ändert sich. Das Notfall-Feibeitsblatt legt Unterricks wie sonst an, sobald die Lehrkraft die Sitzung öffnet.",
@@ -559,7 +560,8 @@ async function earlierSheetsSection(db, l) {
   if (!list.length) return [];
   return ["", "## Feibeitsblätter früherer Sitzungen dieses Kurses (wieder brauchen: link_feibeitsblatt mit dem Code)",
     ...list.map((x) => "- „" + x.title + "“ (Code " + formatCode(x.code) + ") aus „" + x.lesson_title + "“ vom " + fmtDay(x.lesson_date) + (x.here ? " – schon mit dieser Sitzung verknüpft (die Schüler:innen sehen es als „wieder gebraucht“)" : "")),
-    "Arbeitet diese Stunde mit einem davon weiter (z. B. nach einem Zwischenstopp), verknüpfe es mit link_feibeitsblatt: Die Schüler:innen öffnen es dann mit ihrer Zwischenstand-PDF und arbeiten weiter."];
+    "Arbeitet diese Stunde mit einem davon weiter (z. B. nach einem Zwischenstopp), verknüpfe es mit link_feibeitsblatt: Die Schüler:innen öffnen es dann mit ihrer Zwischenstand-PDF und arbeiten weiter; " +
+      "wer noch keinen Zwischenstand hat (z. B. gefehlt hat), öffnet es mit dem Code."];
 }
 
 /* get_lesson einer Grundschul-Sitzung: Kurs statt Klasse, Verlaufsplan statt Schulportal-Eintrag, Inhalt und Hinweis für die Eltern, die PDF-Dateien
@@ -1274,7 +1276,7 @@ async function callTool(c, name, a) {
       const sheet = await linkSheet(c.db, l.id, code, titel || known.title, c.now);
       const again = ((await sheetsAgainStmt(c.db, l).all()).results || []).some((x) => x.code === code && x.again);
       return toolText("Feibeitsblatt „" + sheet.title + "“ (Code " + formatCode(code) + ") ist mit der Sitzung verknüpft." +
-        (again ? " Es ist auch mit einer früheren Sitzung dieses Kurses verknüpft: Die Schüler:innen sehen es unter „Material“ als „wieder gebraucht“ und können mit ihrer Zwischenstand-PDF darin weiterarbeiten oder von vorn beginnen."
+        (again ? " Es ist auch mit einer früheren Sitzung dieses Kurses verknüpft: Die Schüler:innen sehen es unter „Material“ als „wieder gebraucht“ und können mit ihrer Zwischenstand-PDF darin weiterarbeiten oder es ohne Zwischenstand (z. B. wer gefehlt hat) mit dem Code öffnen."
           : " Mit einer früheren Sitzung dieses Kurses ist es nicht verknüpft – die Schüler:innen sehen es wie jedes Feibeitsblatt unter „Material“.") +
         " Steht in der Präsentation eine Materialfolie mit seinem Titel, erscheint es bei den Schüler:innen erst, wenn diese Folie live gezeigt wird. Das Notfall-Feibeitsblatt legt Unterricks an, sobald die Lehrkraft die Sitzung öffnet.",
         { code, title: sheet.title, again });

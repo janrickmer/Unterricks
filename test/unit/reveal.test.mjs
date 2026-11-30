@@ -480,9 +480,12 @@ test("Connector link_feibeitsblatt: verknüpft ein vorhandenes Blatt (Titel aus 
   db.prepare("INSERT INTO fb_sheets(lesson_id, code, title, created_at, kind) VALUES(?, 'ESC4PE', 'Finale', 1, 'escape')").run(LESSON);
   const tools = (await mcp(c, null)).tools, t = tools.find((x) => x.name === "link_feibeitsblatt");
   assert.ok(t && t.description.includes("Zwischenstopp") && t.description.includes("„wieder gebraucht“") && t.description.includes("nie erfinden") && t.inputSchema.required.join() === "lesson_id,code");
+  // Nachtrag 59: beide Wege – mit Zwischenstand-PDF weiterarbeiten oder ohne Zwischenstand mit dem Code öffnen
+  assert.ok(t.description.includes("Wer einen Zwischenstand hat, öffnet es dort mit der gespeicherten Zwischenstand-PDF und arbeitet weiter; wer noch keinen hat (z. B. gefehlt hat) oder von vorn beginnen möchte, öffnet es mit dem Code."));
   // get_lesson der späteren Sitzung nennt das Blatt der früheren
   let tx = (await mcp(c, "get_lesson", { lesson_id: "bbbbbbbbbbbbbbbb" })).content[0].text;
   assert.ok(tx.includes("## Feibeitsblätter früherer Sitzungen dieses Kurses (wieder brauchen: link_feibeitsblatt mit dem Code)") && tx.includes("- „Die wehrhafte Demokratie“ (Code WHD-4KT) aus „Wehrhafte Demokratie“ vom Di, 24.11.2026") && !tx.includes("ESC-4PE"), tx.slice(tx.indexOf("## Feibeitsblätter früherer")));
+  assert.ok(tx.includes("Die Schüler:innen öffnen es dann mit ihrer Zwischenstand-PDF und arbeiten weiter; wer noch keinen Zwischenstand hat (z. B. gefehlt hat), öffnet es mit dem Code."));
   let r = await mcp(c, "link_feibeitsblatt", { lesson_id: "cccccccccccccccc", code: "WHD-4KT" });
   assert.ok(r.isError && r.content[0].text.includes("Grundschule"));
   r = await mcp(c, "link_feibeitsblatt", { lesson_id: "bbbbbbbbbbbbbbbb", code: "WH" });
@@ -493,6 +496,7 @@ test("Connector link_feibeitsblatt: verknüpft ein vorhandenes Blatt (Titel aus 
   assert.ok(r.isError && r.content[0].text.includes("Finale eines Escape-Rooms"));
   r = await mcp(c, "link_feibeitsblatt", { lesson_id: "bbbbbbbbbbbbbbbb", code: "whd-4kt" });
   assert.ok(!r.isError && r.content[0].text.startsWith("Feibeitsblatt „Die wehrhafte Demokratie“ (Code WHD-4KT) ist mit der Sitzung verknüpft. Es ist auch mit einer früheren Sitzung dieses Kurses verknüpft"), r.content[0].text);
+  assert.ok(r.content[0].text.includes("und können mit ihrer Zwischenstand-PDF darin weiterarbeiten oder es ohne Zwischenstand (z. B. wer gefehlt hat) mit dem Code öffnen.") && !r.content[0].text.includes("von vorn beginnen"), r.content[0].text);
   assert.deepEqual(r.structuredContent, { code: "WHD4KT", title: "Die wehrhafte Demokratie", again: true });
   assert.deepEqual(db.prepare("SELECT code, title, kind FROM fb_sheets WHERE lesson_id='bbbbbbbbbbbbbbbb'").all().map((x) => ({ ...x })), [{ code: "WHD4KT", title: "Die wehrhafte Demokratie", kind: "" }]);
   tx = (await mcp(c, "get_lesson", { lesson_id: "bbbbbbbbbbbbbbbb" })).content[0].text;
@@ -513,6 +517,8 @@ test("Prompts: Materialfolie erscheint erst live (nicht Jg. 5/6); Zwischenstopp 
   assert.ok(ich.includes("Feibeitsblatt im offenen Teil: Arbeiten die Schüler:innen dabei mit einem Feibeitsblatt der vorigen Stunde weiter, verknüpfe es mit `link_feibeitsblatt` mit dieser Sitzung"));
   assert.ok(lk.includes("`link_feibeitsblatt`") && lk.includes("„wieder gebraucht“"));
   assert.ok(chat.includes("weise die Lehrkraft darauf hin, es in dieser Sitzung unter „Vorhandenes Feibeitsblatt verknüpfen“ zu verknüpfen") && !chat.includes("link_feibeitsblatt"));
+  // Nachtrag 59: auch wer noch keinen Zwischenstand hat, kommt hinein (mit dem Code)
+  for (const x of [ich, lk, chat]) assert.ok(x.includes("und arbeiten mit ihrer Zwischenstand-PDF weiter; wer noch keinen Zwischenstand hat (z. B. gefehlt hat), öffnet es dort mit dem Code."));
   assert.ok(!P.stopRules(prev, { gs: true }).join("\n").includes("Feibeitsblatt im offenen Teil"), "Grundschule: keine Feibeitsblätter");
   assert.ok(!P.stopRules({ ...prev, decision: { choice: "verzichten", at: 1 } }, {}).join("\n").includes("Feibeitsblatt im offenen Teil"), "verzichtet: nichts wieder gebraucht");
 });
@@ -523,6 +529,9 @@ test("Schüler:innen-Seite: revealAt vor der Prüfung von v, Neuladen der Daten 
   const i = app.indexOf("rw.want(st.revealAt);");
   assert.ok(i > 0 && i < app.indexOf("if (st.v !== undefined && st.v === lastV && st.active) return;"), "vor der Prüfung von v (dasselbe v)");
   assert.ok(app.includes("const rw = revealWatch({ seen: d.revealAt, reload: () => refresh() });") && app.includes("paintMats(r);") && app.includes("if (s.again) return fbAgainItem(s, url, { leave: onLeave });"));
+  // Nachtrag 59: die Sitzungsseite der Lehrkraft nennt beide Wege der Schüler:innen
+  const ses = readFileSync(new URL("../../public/session.js", import.meta.url), "utf8");
+  assert.ok(ses.includes('" auch mit einer früheren Sitzung dieses Kurses verknüpft – die Schüler:innen arbeiten mit ihrer Zwischenstand-PDF weiter oder öffnen es ohne Zwischenstand mit dem Code (z. B. wer gefehlt hat)"') && !ses.includes("oder beginnen von vorn"));
   assert.ok(app.includes('"Neues Material: "') && app.includes('"aria-live": "polite", id: "mat-live"'));
   // Befunde der Gegenprüfung: nur eine geglückte Antwort rückt den Stand vor, danach weitere Versuche; Antworten in der Reihenfolge der Anfragen; sichtbar → nachholen
   const r = app.slice(app.indexOf("const refresh = async () => {"), app.indexOf("let chT = null;"));

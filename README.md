@@ -602,10 +602,12 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Schüler:innen ihn von dort.
 * **Feibeitsblatt aus einer früheren Sitzung (Nachtrag 45):** Ist ein Feibeitsblatt mit dieser Sitzung und mit einer früheren Sitzung
   desselben Kurses verknüpft („Vorhandenes Feibeitsblatt verknüpfen“ oder Claude mit `link_feibeitsblatt`, z. B. nach einem
-  Zwischenstopp), steht es bei den Schüler:innen als **„Wieder gebraucht“**: ein Feld für ihre Zwischenstand-PDF, dann „Im Feibeitsblatt
-  weiterarbeiten“ – Feibeitsblatt öffnet sich in einem neuen Tab mit ihrem Zwischenstand (die PDF geht nur von Tab zu Tab, nie über
-  einen Server). Kann das Feibeitsblatt die Übergabe noch nicht, sagt Unterricks nach 10 Sekunden, wie man die PDF dort selbst
-  hochlädt. Darunter klein der Code und „Von vorn beginnen“ (Code kopieren und Feibeitsblatt öffnen wie bisher). Vor dem ersten Einsatz
+  Zwischenstopp), steht es bei den Schüler:innen als **„Wieder gebraucht“** mit zwei gleichwertigen Wegen (seit Nachtrag 59, siehe unten):
+  **„Ich habe einen Zwischenstand“** – ein Feld für ihre Zwischenstand-PDF, dann „Im Feibeitsblatt weiterarbeiten“: Feibeitsblatt öffnet
+  sich in einem neuen Tab mit ihrem Zwischenstand (die PDF geht nur von Tab zu Tab, nie über einen Server). Kann das Feibeitsblatt die
+  Übergabe noch nicht, sagt Unterricks nach 10 Sekunden, wie man die PDF dort selbst hochlädt. **„Ich habe noch keinen Zwischenstand“** –
+  groß der Code und „Code kopieren und Feibeitsblatt öffnen“ wie bei jedem Feibeitsblatt (z. B. wer gefehlt hat oder von vorn beginnen
+  möchte; ersetzt den früheren kleinen Knopf „Von vorn beginnen“). Vor dem ersten Einsatz
   einmal auf einem echten iPad ausprobieren: Safari kann den Unterricks-Tab im Hintergrund anhalten – dann käme die PDF erst an, wenn
   man kurz zu Unterricks zurückwechselt.
 * **Anonyme Umfrage in der Präsentation (Nachtrag 46):** Eine Folie der Präsentation kann eine Umfrage sein – mit einer Frage und zwei
@@ -816,6 +818,19 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 * **Startseite (58):** Menüpunkt **„Startseite“** ganz vorn; nach der Anmeldung landen Sie dort. Sie zeigt für beide Schulformen „Sie sind
   gerade im Unterricht“, die Druckaufträge, die Gegenstände zum Mitbringen, den Wochenkalender und den Podcast, darunter zwei Kacheln
   „Gymnasium“ und „Grundschule“. Der Menüpunkt „Gymnasium“ zeigt nur noch die Fächer, „Grundschule“ nur noch die Kurse.
+
+## Nachtrag vom 30.11.2026 (59)
+
+* **Wieder gebrauchtes Feibeitsblatt – zwei Wege (59):** Ist ein Feibeitsblatt mit dieser und einer früheren Sitzung desselben Kurses
+  verknüpft (Nachtrag 45), sehen die Schüler:innen unter „Material“ zwei gleichwertige Kästen – auf dem iPad nebeneinander, am Handy
+  untereinander. **„Ich habe einen Zwischenstand“:** Zwischenstand-PDF wählen und „Im Feibeitsblatt weiterarbeiten“ wie bisher.
+  **„Ich habe noch keinen Zwischenstand“** – etwa, wer in der früheren Sitzung gefehlt hat oder von vorn beginnen möchte: groß der
+  Feibeitsblatt-Code und der Knopf „Code kopieren und Feibeitsblatt öffnen“ (kopiert den Code und öffnet das Feibeitsblatt in einem neuen
+  Tab, dort den Code einfügen – wie bei jedem Feibeitsblatt; am Feibeitsblatt selbst ändert sich nichts). Der kleine Knopf „Von vorn
+  beginnen“ ist entfallen. Der einleitende Satz lautet jetzt „Dieses Feibeitsblatt gab es schon in einer früheren Sitzung. Wähle einen der
+  beiden Wege:“ – er behauptet nicht mehr, dass jede:r das Blatt schon kennt. Erscheint das Blatt erst mit seiner Materialfolie, steht
+  „neu“ wie bei jedem Material direkt am Titel. Auf Ihrer Sitzungsseite und in den Texten für Claude (Connector, Zwischenstopp) stehen
+  beide Wege.
 
 ## Grundschule
 

@@ -728,7 +728,8 @@ function materialRow(f, d) {
   return row;
 }
 /* Zeile eines Feibeitsblatts: Code kopieren und Feibeitsblatt öffnen (auch für die Stationen der Selbstlern-Phase). Aus einer früheren Sitzung des Kurses
-   wieder gebraucht (again, Nachtrag 45): mit dem Zwischenstand weiterarbeiten – PDF wählen, „Im Feibeitsblatt weiterarbeiten“, klein „Von vorn beginnen“ */
+   wieder gebraucht (again, Nachtrag 45): zwei gleichwertige Wege (Nachtrag 59) – „Ich habe einen Zwischenstand“ (PDF wählen, „Im Feibeitsblatt
+   weiterarbeiten“) und „Ich habe noch keinen Zwischenstand“ (groß der Code, „Code kopieren und Feibeitsblatt öffnen“) */
 function sheetItem(s, url) {
   if (s.again) return fbAgainItem(s, url, { leave: onLeave });
   return h("div", { class: "item" }, h("div", { class: "ficon fb", "aria-hidden": "true", text: "FB" }),
