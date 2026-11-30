@@ -894,6 +894,9 @@ Jede Einheit als aufklappbare Karte wie die Bereiche der Sitzungsseite; im Kopf 
 ### Startseite und Bereiche (`.home-tiles`, Nachtrag 58)
 Die Startseite trägt oben die Bausteine aus „Startseite der Lehrkraft“ (siehe oben), darunter zwei Kacheln wie die Fachkacheln (`.tile`): „Gymnasium“ (Unterzeile: die Fächer) und „Grundschule“ (Fachfarbe der Grundschule, „Kurse der Jahrgänge 1–4“).
 
+### Bisheriges Schuljahr sichern und löschen (`.card.dangerzone.yearcard`, `.yb-years`, `.yb-year`, `public/yearbackup.js`, Nachtrag 55)
+Einstellungen, Karte direkt über „Unterricks zurücksetzen“ und gestaltet wie sie (`.card.dangerzone`: Rand in Rot gemischt, roter Streifen links, Überschrift in `--err`, Knopf `btn danger`); die beiden Ordner der ZIP-Datei als kurze Liste `.yb-dirs` mit fettem Ordnernamen, der lange Knopftext bricht am Handy um statt überzustehen, darunter die Statuszeile `.yb-status`. Dialoge: Schuljahr als `fieldset.yb-years` (Legende fett) mit Optionsfeldern als ganze Zeilen (`label.checkrow.yb-year`, ≥ 44px, Rahmen `--line-ui`, Hover `--surface-2`; gewählt auf Fachtönung `--fach-t` mit Kante `--fach-text`; ohne Wahl Kanten in `--err` und die Meldung `.yb-err` darunter); Passwort wie beim Zurücksetzen; Fortschritt `.progress`; letzte Bestätigung mit „Sicherung erneut herunterladen“ (`btn small`), Kästchen (`.checkrow`) und „Jetzt endgültig löschen“ (danger).
+
 ### Vergangene Sitzungen (`.item.past`, `.wk-ev.past`, Nachtrag 49)
 Grau statt Fachfarbe (Fläche `--surface-2`, Schrift `--muted`, Fachstreifen grau), weiterhin Links mit Fokusring; im Kalender graue Blöcke.
 

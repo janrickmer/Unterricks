@@ -121,6 +121,16 @@ const withoutCollect = (p) => {
   assert.ok(p.includes(rule + "\n- Erfinde keine Quellen, Links oder Videos;"), "direkt vor „- Erfinde keine Quellen …“");
   return p.replace(rule, "");
 };
+// Nachtrag 56 (29.11.2026): in den Jahrgängen 5–10 nennt der Satz zu get_planning_basis „Schulcurriculum und Kerncurriculum Sekundarstufe I“ statt
+// „Schulcurriculum, KCGO, Abiturerlass“ – zurückgetauscht byte-gleich; in der Oberstufe bleibt er, wie er war
+const OLD_BASES = "(Schulcurriculum, KCGO, Abiturerlass)";
+const withoutKcSek1 = (p) => {
+  const now = "(" + P.basisKindsText("6B") + ")";
+  assert.equal(now, "(Schulcurriculum und Kerncurriculum Sekundarstufe I)");
+  assert.equal(p.split(now).length - 1, 1, "die Planungsgrundlagen der Jahrgänge 5–10 stehen genau einmal im Prompt");
+  assert.ok(!p.includes(OLD_BASES));
+  return p.replace(now, OLD_BASES);
+};
 test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern und die Vorgabe zu Wortwolke und Textbündel; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
   assert.equal(sha(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutCollect(P.claudeLessonPrompt(s)), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false))), BEFORE.sek);
@@ -130,7 +140,8 @@ test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium
   for (const p of [gs, gs0]) assert.ok(!p.includes("„Fachbegriffe dieser Sitzung“") && !p.includes("`fachbegriffe`"), "Fachbegriffe nie in der Grundschule");
   assert.ok(sek6.includes(TM.termsSaveStep("6B")) && TM.termsSaveStep("6B").includes("Jahrgang 6: Definitionen in einfachen, kurzen Sätzen"), "Jg. 6: Fachbegriffe in einfacher Sprache (Nachtrag 47)");
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("Konzentrationsaufgabe"), "Gymnasium (auch Jg. 5/6) ohne Konzentrationsaufgabe");
-  assert.equal(sha(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(sek6, "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true)), BEFORE.sek6);
+  assert.ok(P.claudeLessonPrompt(s).includes(OLD_BASES) && !P.claudeLessonPrompt(s).includes("Kerncurriculum Sekundarstufe I"), "Oberstufe: Satz zu den Planungsgrundlagen unverändert");
+  assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(sek6, "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(gs, true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs);
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(gs0, true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs0);
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes(G.CARDS_ALWAYS) && !p.includes("add_picture_cards"), "Gymnasium ohne Bildkarten");

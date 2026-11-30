@@ -13,6 +13,9 @@ import { baseLink } from "./bases.js";
 import { reviseBox } from "./grundschule.js";
 import { shareCard } from "./sharecard.js";
 
+// was eine gesicherte Sitzung der Grundschule mitbringt (Nachtrag 55; Texte im Dialog „Einheit aus Datei laden?“ und in „Einheit festlegen und Sitzungen anlegen“)
+const GS_CONTENT = "Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung, PDFs, Bildkarten samt Erzähltexten, Druckliste";
+
 /* ---------- Leupold-Schema (links Ausgangslage, Mitte Lernschritte, rechts Lernaufgabe) ---------- */
 export function leupoldView(unit, highlight) {
   const plan = unit.plan || {}, steps = plan.schritte || [];
@@ -44,8 +47,8 @@ export async function unitPage(id) {
   let pend = null, filling = false;
   const pendFor = (uid) => !!(pend && pend.rows && pend.rows[uid]);
   const pendOpen = () => (pend ? u.lessons.filter((l) => pendFor(l.row)) : []);
-  // Grundschule: „Einheit als Datei“ gibt es dort (noch) nicht – also auch keine gesicherten Sitzungen, die auf ihre Übernahme warten (R14, F13/F27)
-  if (!gs) lazy(import("./backup.js")).then((B) => B.loadPending(id)).then((p) => { if (p && Object.keys(p.rows || {}).length) { pend = p; paint(); } }).catch(() => {});
+  // Grundschule (Nachtrag 55): „Einheit als Datei“ gibt es dort jetzt auch – mit gesicherten Sitzungen, die auf ihre Übernahme warten
+  lazy(import("./backup.js")).then((B) => B.loadPending(id)).then((p) => { if (p && Object.keys(p.rows || {}).length) { pend = p; paint(); } }).catch(() => {});
   const unitInput = h("input", { type: "file", class: "hidden", accept: ".zip,.json,application/zip,application/json", "aria-label": "Gesicherte Unterrichtseinheit (ZIP- oder JSON-Datei) auswählen" });
   unitInput.addEventListener("change", () => { const f = unitInput.files[0]; unitInput.value = ""; if (f) importUnit(f); });
   const markDirty = () => { dirty = true; saveState.textContent = "Ungespeicherte Änderungen"; };
@@ -65,7 +68,7 @@ export async function unitPage(id) {
       // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ neu laden. Am Gymnasium gibt es den
       // Hinweis nur nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24)
       reviseBox(u, { onChange: (nu) => { if (nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows)) { u = nu; if (!dirty) { rows = u.rows.map((x) => ({ ...x })); plan = JSON.parse(JSON.stringify(u.plan || {})); } paint(); } else { share.keep(); unitPage(id); } } }),
-      paramsCard(), basisCard(), claudeCard(), schemaCard(), tableCard(), finishCard(), gs ? null : ioCard(), share.el));
+      paramsCard(), basisCard(), claudeCard(), schemaCard(), tableCard(), finishCard(), ioCard(), share.el));
     share.refresh();
   };
 
@@ -178,8 +181,8 @@ export async function unitPage(id) {
     return h("section", { class: "card claudeplan" }, h("div", { class: "section-title" }, h("h2", { text: "3. Planung mit Claude" }), h("span", { class: "badge", text: "Hauptweg" })),
       h("p", { class: "small", text: "Die Planung der Einheit übernimmt Claude mit Ihrem Pro-Abo in claude.ai. Claude liest die Planungsgrundlagen über den Connector, stimmt Planungsgrundlage und Lernaufgabe mit Ihnen ab und speichert Leupold-Schema und Ablauf direkt hier." }),
       ls.length ? null : h("p", { class: "warnc small", text: "Bitte zuerst die Rahmendaten eintragen und Termine berechnen." }), btn,
-      // Grundschule: Laden einer gesicherten Einheit ist dort (noch) nicht vorgesehen – wie die Karte „Einheit als Datei“ (R14, F13/F27)
-      u.lessons.length || gs ? null : h("p", { class: "small" }, "Schon einmal geplant? ", h("button", { class: "btn small", type: "button", onclick: () => unitInput.click() }, icon("up"), "Gesicherte Einheit laden"),
+      // auch in der Grundschule (Nachtrag 55) – dort nur Einheiten der Grundschule
+      u.lessons.length ? null : h("p", { class: "small" }, "Schon einmal geplant? ", h("button", { class: "btn small", type: "button", onclick: () => unitInput.click() }, icon("up"), "Gesicherte Einheit laden"),
         " – Leupold-Schema, Ablauf und Sitzungen aus einer Datei übernehmen (siehe „Einheit als Datei“ unten)."),
       u.source === "claude" ? h("p", { class: "ok small", text: "Zuletzt von Claude gespeichert: " + fmtTime(u.updatedAt) }) : null);
   }
@@ -280,7 +283,7 @@ export async function unitPage(id) {
     const fromFile = rows.filter((r) => !u.lessons.some((l) => l.row === r.uid) && pendFor(r.uid)).length;
     return h("section", { class: "card" }, h("h2", { text: "6. Einheit festlegen und Sitzungen anlegen" }),
       h("p", { class: "small", text: open ? "Legt für " + open + " Stunde(n) eine Sitzung mit Datum und Dauer an. Erst danach beginnt die Planung der einzelnen Stunden; die Stundenfrage wird zum Titel der Sitzung." +
-        (fromFile ? " " + fromFile + " davon bekommen gleich ihren Inhalt aus der geladenen Datei (Materialien, Präsentation, Planungsverlauf, Hausaufgabe – Datumsangaben angepasst)." : "") : "Zu allen Stunden gibt es eine Sitzung." }),
+        (fromFile ? " " + fromFile + " davon bekommen gleich ihren Inhalt aus der geladenen Datei (" + (gs ? GS_CONTENT : "Materialien, Präsentation, Planungsverlauf, Hausaufgabe") + " – Datumsangaben angepasst)." : "") : "Zu allen Stunden gibt es eine Sitzung." }),
       h("div", { class: "row" },
         h("button", { class: "btn primary", type: "button", disabled: open && !filling ? null : true, onclick: (e) => busy(e.currentTarget, async () => {
           if (dirty) await save(false);
@@ -305,17 +308,20 @@ export async function unitPage(id) {
         } }, "Einheit löschen")));
   }
 
-  /* 7) Einheit als Datei: herunterladen (Einheit + Sitzungen) und in eine Einheit ohne Sitzungen laden */
+  /* 7) Einheit als Datei: herunterladen (Einheit + Sitzungen) und in eine Einheit ohne Sitzungen laden – auch in der Grundschule (Nachtrag 55; nur Einheiten der Grundschule) */
   function ioCard() {
     const state = h("span", { class: "save-state", role: "status" }), locked = u.lessons.length > 0;
     const dl = h("button", { class: "btn", type: "button", onclick: (e) => busy(e.currentTarget, () => exportUnit(state), "Stelle die Datei zusammen …") }, icon("download"), "Einheit als Datei herunterladen");
     const ld = h("button", { class: "btn", type: "button", disabled: locked || filling ? true : null, "aria-describedby": "uio-hint", onclick: () => unitInput.click() }, icon("up"), "Einheit aus Datei laden");
     return h("section", { class: "card sessionio unitio", id: "unitio" }, h("div", { class: "section-title" }, h("h2", { text: "Einheit als Datei" }), state),
-      h("p", { class: "small", text: "Eine Datei mit der ganzen Einheit: Leupold-Schema und Ablauf und – je Sitzung ein Ordner, chronologisch nummeriert – die Sitzungsdateien mit Planung, Schulportal-Eintrag, Hausaufgabe, Zusammenfassung für die Lehrkraft, Gegenständen zum Mitbringen, Planungsverlauf, Materialien, Präsentation, Druckliste und Feibeitsblättern (als Entwürfe). So lässt sich eine Einheit in einer anderen Lerngruppe oder im nächsten Schuljahr wiederverwenden und leicht abändern." }),
+      h("p", { class: "small", text: gs
+        ? "Eine Datei mit der ganzen Einheit: Leupold-Schema und Ablauf und – je Sitzung ein Ordner, chronologisch nummeriert – die Sitzungsdateien mit Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung und Kurzplan für die Lehrkraft, Gegenständen zum Mitbringen, PDFs, Bildkarten samt Erzähltexten und Druckliste. So lässt sich eine Einheit in einem anderen Kurs oder im nächsten Schuljahr wiederverwenden und leicht abändern."
+        : "Eine Datei mit der ganzen Einheit: Leupold-Schema und Ablauf und – je Sitzung ein Ordner, chronologisch nummeriert – die Sitzungsdateien mit Planung, Schulportal-Eintrag, Hausaufgabe, Zusammenfassung für die Lehrkraft, Gegenständen zum Mitbringen, Planungsverlauf, Materialien, Präsentation, Druckliste und Feibeitsblättern (als Entwürfe). So lässt sich eine Einheit in einer anderen Lerngruppe oder im nächsten Schuljahr wiederverwenden und leicht abändern." }),
       h("div", { class: "row" }, dl, ld, unitInput),
       h("p", { class: "hint", id: "uio-hint", text: locked
-        ? "Laden geht nur in eine Einheit, zu der es noch keine Sitzungen gibt – legen Sie dafür auf der Seite der Klasse eine neue Einheit an („Neue Unterrichtseinheit planen“)."
-        : "Beim Laden bleiben die Rahmendaten dieser Einheit, die Termine verteilt Unterricks neu. Die gesicherten Sitzungen warten auf diesem Gerät, bis Sie „Einheit festlegen und Sitzungen anlegen“ wählen – dann bekommt jede Sitzung ihren Inhalt, mit angepassten Datumsangaben. Geladen werden kann auch nur die Einheitsdatei (.json) aus einer Sicherung." }));
+        ? "Laden geht nur in eine Einheit, zu der es noch keine Sitzungen gibt – legen Sie dafür " + (gs ? "auf der Seite des Kurses eine neue Einheit an („Neue Unterrichtseinheit planen“)." : "auf der Seite der Klasse eine neue Einheit an („Neue Unterrichtseinheit planen“).")
+        : "Beim Laden bleiben die Rahmendaten dieser Einheit, die Termine verteilt Unterricks neu. Die gesicherten Sitzungen warten auf diesem Gerät, bis Sie „Einheit festlegen und Sitzungen anlegen“ wählen – dann bekommt jede Sitzung ihren Inhalt, mit angepassten Datumsangaben. Geladen werden kann auch nur die Einheitsdatei (.json) aus einer Sicherung." +
+          (gs ? " Laden lassen sich hier nur Einheiten der Grundschule; der Zwischenstopp einer gehaltenen Stunde kommt nicht mit." : "") }));
   }
   async function exportUnit(state) {
     if (dirty) {
@@ -332,23 +338,26 @@ export async function unitPage(id) {
     } catch (e) { stateLine(state, ""); errToast(e); }
   }
   async function importUnit(file) {
-    if (gs) return;
     if (u.lessons.length) { toast("Zu dieser Einheit gibt es schon Sitzungen – bitte eine neue Einheit anlegen und die Datei dort laden.", "err"); return; }
     let B, r;
-    try { B = await lazy(import("./backup.js")); r = await B.readUnitFile(file); } catch (e) { errToast(e); return; }
+    // eine Einheit der anderen Schulform lehnt readUnitFile mit einer klaren Meldung ab (Nachtrag 55)
+    try { B = await lazy(import("./backup.js")); r = await B.readUnitFile(file, { subject: u.subject }); } catch (e) { errToast(e); return; }
     const x = r.unit, n = x.rows.length, withS = r.sessions.filter(Boolean).length, ls = lessonSlots(computeSlots(u.params));
     const had = rows.length || (plan.lernaufgabe || "").trim() || (plan.schritte || []).length;
-    const warn = [x.source.subject && x.source.subject !== u.subject ? "Die Einheit stammt aus " + subjectName(x.source.subject) + ", diese Einheit gehört zu " + subjectName(u.subject) + "." : null,
+    // Lerngruppe der Datei und dieser Einheit: Klasse am Gymnasium, Kurzname des Kurses in der Grundschule
+    const srcGroup = gs ? x.source.course || "" : x.source.klass ? classShort(x.source.klass) : "", ownGroup = gs ? (gsc ? gsc.short : "Kurs") : classShort(u.klass);
+    const warn = [!gs && x.source.subject && x.source.subject !== u.subject ? "Die Einheit stammt aus " + subjectName(x.source.subject) + ", diese Einheit gehört zu " + subjectName(u.subject) + "." : null,
       r.missing ? r.missing + " Sitzungsdatei" + (r.missing === 1 ? " fehlt" : "en fehlen") + " in der ZIP-Datei – diese Sitzungen bleiben leer." : null,
       !ls.length ? "Für diese Einheit gibt es noch keine Termine: Tragen Sie danach die Rahmendaten ein und wählen Sie „Termine neu verteilen“." : ls.length < n ? "Es gibt nur " + ls.length + " Termine für " + n + " Stunden – die übrigen Stunden bekommen noch kein Datum." : null].filter(Boolean);
     const ok = await new Promise((resolve) => {
       let done = false;
       modal({ title: "Einheit aus Datei laden?", wide: true, onClose: () => { if (!done) resolve(false); }, body: (el) => el.append(
-        h("p", null, "Aus „", h("strong", { text: file.name }), "“: Einheit „" + (x.title || "ohne Titel") + "“" + (x.source.klass ? " (" + classShort(x.source.klass) + ")" : "") + " mit " + n + " Stunde" + (n === 1 ? "" : "n") + "."),
+        h("p", null, "Aus „", h("strong", { text: file.name }), "“: Einheit „" + (x.title || "ohne Titel") + "“" + (srcGroup ? " (" + srcGroup + ")" : "") + " mit " + n + " Stunde" + (n === 1 ? "" : "n") + "."),
         h("ul", { class: "small" },
           h("li", { text: "Titel, Leupold-Schema und Ablauf ersetzen den bisherigen Stand dieser Einheit" + (had ? " – Ihr bisheriger Plan geht dabei verloren." : ".") }),
-          h("li", { text: "Die Rahmendaten dieser Einheit bleiben (" + classShort(u.klass) + "); Unterricks verteilt die Termine neu" + (ls.length ? " (" + ls.length + " Termine verfügbar)." : ".") }),
-          h("li", { text: withS ? withS + " gesicherte Sitzung" + (withS === 1 ? "" : "en") + ": Ihren Inhalt (Planung, Materialien, Präsentation, Planungsverlauf, Hausaufgabe, Feibeitsblatt-Entwürfe) bekommen die Sitzungen beim „Einheit festlegen und Sitzungen anlegen“, Datumsangaben angepasst. Bis dahin liegen die Inhalte nur auf diesem Gerät."
+          h("li", { text: "Die Rahmendaten dieser Einheit bleiben (" + ownGroup + "); Unterricks verteilt die Termine neu" + (ls.length ? " (" + ls.length + " Termine verfügbar)." : ".") }),
+          h("li", { text: withS ? withS + " gesicherte Sitzung" + (withS === 1 ? "" : "en") + ": Ihren Inhalt (" + (gs ? GS_CONTENT : "Planung, Materialien, Präsentation, Planungsverlauf, Hausaufgabe, Feibeitsblatt-Entwürfe") + ") bekommen die Sitzungen beim „Einheit festlegen und Sitzungen anlegen“, Datumsangaben angepasst." +
+              (gs ? " Der Zwischenstopp einer gehaltenen Stunde kommt nicht mit; die PDF-Verweise im Verlaufsplan zeigen danach auf die neuen Dateien." : "") + " Bis dahin liegen die Inhalte nur auf diesem Gerät."
             : r.fromZip ? "Die Datei enthält keine Sitzungen – nur die Planung der Einheit." : "Nur die Einheitsdatei: die Sitzungen lassen sich später einzeln mit „Sitzung aus Datei laden“ übernehmen." })),
         ...warn.map((w) => h("div", { class: "notice warn", text: w }))),
         actions: [{ label: "Abbrechen", onClick: () => { done = true; resolve(false); } }, { label: "Übernehmen", class: "primary", onClick: () => { done = true; resolve(true); } }] });
@@ -388,7 +397,7 @@ export async function unitPage(id) {
     try {
       const B = await lazy(import("./backup.js"));
       let k = 0;
-      report = await B.applyPending(id, todo, pend, { onStep: (m) => { status.textContent = m; const n = Number((/^Sitzung (\d+) von/.exec(m) || [])[1]); if (n && n !== k) { k = n; bar.style.width = Math.round(((n - 1) / todo.length) * 100) + "%"; } } });
+      report = await B.applyPending(id, todo.map((l) => ({ id: l.id, row: l.row, date: l.date || null, title: l.title })), pend, { onStep: (m) => { status.textContent = m; const n = Number((/^Sitzung (\d+) von/.exec(m) || [])[1]); if (n && n !== k) { k = n; bar.style.width = Math.round(((n - 1) / todo.length) * 100) + "%"; } } });
       pend = await B.loadPending(id);
     } catch (e) { errToast(e); }
     finally { window.removeEventListener("beforeunload", guard); filling = false; dlg.close(); }
@@ -397,7 +406,10 @@ export async function unitPage(id) {
     if (!report) return;
     const list = (title, xs) => (xs.length ? [h("h3", { text: title }), h("ul", { class: "small" }, xs.slice(0, 30).map((x) => h("li", { text: x })))] : []);
     modal({ title: "Sitzungen gefüllt", wide: true, body: (el) => el.append(
-      h("p", { class: "small", text: report.done + " von " + todo.length + " Sitzungen haben ihren gesicherten Inhalt bekommen." + (report.drafts ? " " + report.drafts + " Feibeitsblatt-Entwürfe – mit „Feibeitsblatt jetzt anlegen“ bekommt jedes Blatt in seiner Sitzung einen neuen Code für diese Lerngruppe." : "") }),
+      h("p", { class: "small", text: report.done + " von " + todo.length + " Sitzungen haben ihren gesicherten Inhalt bekommen." + (report.drafts ? " " + report.drafts + " Feibeitsblatt-Entwürfe – mit „Feibeitsblatt jetzt anlegen“ bekommt jedes Blatt in seiner Sitzung einen neuen Code für diese Lerngruppe." : "") +
+        // Grundschule (Nachtrag 55): Kartenbilder und noch nicht gedruckte Gestaltungen entstehen erst danach; der Zwischenstopp bleibt in der alten Stunde
+        (report.gs ? " Die Bilder der Bildkarten erstellt Unterricks beim nächsten Öffnen der Sitzungen bzw. der Startseite; gestaltetes Material ohne gedruckte PDF druckt es dabei nach." +
+          (report.stops ? " Den Zwischenstopp der gehaltenen Stunde" + (report.stops === 1 ? "" : "n") + " hat Unterricks nicht übernommen." : "") : "") }),
       ...list("Nicht übernommen", report.failed), ...list("Angepasste Datumsangaben", report.replaced), ...list("Bitte prüfen: weitere Datumsangaben", report.unknown),
       ...list("Dateien, die fehlen", report.missing), ...list("Hinweise", report.notes)),
       actions: [{ label: "Fertig", class: "primary" }] });

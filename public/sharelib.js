@@ -8,7 +8,8 @@ export const SHARE_AUTHOR = "Jan-Rickmer Feindt";
 export const SHARE_COPYRIGHT = "Copyright " + SHARE_AUTHOR;   // Fußzeile jeder Folie der geteilten Präsentation (Wortlaut der Lehrkraft)
 export const SHARE_BUTTON = "Unterrichtseinheit mit KollegInnen teilen";   // Beschriftung wie gewünscht (Tippfehler „Untereichtseinheit“ berichtigt)
 export const SHARE_TEXT_TITLE = "Absatz für die Weitergabe";
-// Teile eines Absatzes: was in der Sitzung passiert, die zentrale Kompetenz (KCGO bzw. hinterlegte Planungsgrundlage) und das Ziel der Sitzung
+// Teile eines Absatzes: was in der Sitzung passiert, die zentrale Kompetenz (KCGO, in Jg. 5–10 vorrangig das Kerncurriculum Sekundarstufe I, sonst die
+// hinterlegte Planungsgrundlage) und das Ziel der Sitzung
 export const SHARE_LIMITS = { passiert: 900, kompetenz: 500, ziel: 400 };
 export const SHARE_PARTS = [["passiert", "Was passiert"], ["kompetenz", "Zentrale Kompetenz"], ["ziel", "Ziel der Sitzung"]];
 
@@ -161,15 +162,16 @@ export const SHARE_DOCS = {
   pptx: (n) => "Präsentation - Sitzung " + n + ".pptx",   // PowerPoint-Fassung (Folienbilder, Notizen der Lehrkraft in den Notizen der Folie)
 };
 
-/* ---------- Kompetenz: KCGO (Oberstufe), sonst die hinterlegte Planungsgrundlage ---------- */
+/* ---------- Kompetenz: KCGO (Oberstufe), in den Jahrgängen 5–10 vorrangig das Kerncurriculum Sekundarstufe I (Nachtrag 56), sonst die hinterlegte
+   Planungsgrundlage ---------- */
 export function competenceSource(subject, klass) {
   // basis: Nominativ („Für die Kompetenz gilt …“), from: Dativ („… aus …“)
   if (subject === GS_SUBJECT || isGsCourseId(klass)) return { label: "Zentrale Kompetenz", basis: "das hinterlegte Curriculum der Grundschule (Kerncurriculum für Hessen bzw. das Curriculum des Kurses)",
     from: "dem hinterlegten Curriculum der Grundschule", kcgo: false };
   const g = gradeInfo(klass), hj = g.halfYear === "E" ? "die Einführungsphase" : "das Kurshalbjahr " + g.halfYear;
   if (g.halfYear) return { label: "Zentrale Kompetenz (KCGO)", basis: "das KCGO (Kerncurriculum gymnasiale Oberstufe) für " + hj, from: "dem KCGO für " + hj, kcgo: true };
-  return { label: "Zentrale Kompetenz", basis: "die hinterlegte Planungsgrundlage (Schulcurriculum bzw. Kerncurriculum für die Sekundarstufe I) – ein KCGO gibt es in dieser Jahrgangsstufe nicht",
-    from: "der hinterlegten Planungsgrundlage (Schulcurriculum bzw. Kerncurriculum für die Sekundarstufe I)", kcgo: false };
+  return { label: "Zentrale Kompetenz", basis: "vorrangig das Kerncurriculum Sekundarstufe I, sonst das Schulcurriculum bzw. die hinterlegte Planungsgrundlage – ein KCGO gibt es in dieser Jahrgangsstufe nicht",
+    from: "dem Kerncurriculum Sekundarstufe I, sonst dem Schulcurriculum bzw. der hinterlegten Planungsgrundlage", kcgo: false };
 }
 
 /* ---------- Texte der Begleitdokumente (Blöcke für sharepdf.js: {t: "title"|"h"|"p"|"li"|"muted", text?|runs?}) ---------- */
@@ -226,8 +228,8 @@ export { STOP_LINE };
 const kidsOf = (gs) => (gs === "beide" ? ["Schüler:innen bzw. Kinder", "Schüler:innen bzw. Kindern"] : gs ? ["Kinder", "Kindern"] : ["Schüler:innen", "Schüler:innen"]);
 export const shareRules = (src = null, gs = false) => "Je Sitzung drei Teile, sachlich und für eine Kollegin bzw. einen Kollegen geschrieben, die bzw. der nicht an der Planung beteiligt war: " +
   "passiert = in zwei bis drei Sätzen, was in der Sitzung passiert (Einstieg, Arbeitsphase mit Material und Sozialform, Sicherung); kompetenz = die zentrale Kompetenz der Sitzung, möglichst " +
-  "im Wortlaut der Planungsgrundlage mit dem Kompetenzbereich (" + (src ? "aus " + src.from : gs === "beide" ? "in der Oberstufe aus dem KCGO, sonst aus der hinterlegten Planungsgrundlage bzw. dem Curriculum der Grundschule"
-    : "in der Oberstufe aus dem KCGO, sonst aus der hinterlegten Planungsgrundlage") + ") – nie eine erfundene; ziel = in einem Satz, was die " +
+  "im Wortlaut der Planungsgrundlage mit dem Kompetenzbereich (" + (src ? "aus " + src.from : "in der Oberstufe aus dem KCGO, in den Jahrgängen 5–10 vorrangig aus dem Kerncurriculum Sekundarstufe I, " +
+    (gs === "beide" ? "sonst aus der hinterlegten Planungsgrundlage bzw. dem Curriculum der Grundschule" : "sonst aus der hinterlegten Planungsgrundlage")) + ") – nie eine erfundene; ziel = in einem Satz, was die " +
   "Lerngruppe am Ende der Sitzung kann („Die " + kidsOf(gs)[0] + " …“). Ohne Namen von " + kidsOf(gs)[1] + ", ohne Codes, ohne Hinweise auf Unterricks; kein Markdown, " +
   (gs === "beide" ? "keine Schulportal-Zeichen bzw. Zeichen des Verlaufsplans, keine Verweise [[pdf:…]]." : gs ? "keine Zeichen des Verlaufsplans, keine Verweise [[pdf:…]]." : "keine Schulportal-Zeichen.");
 export const SHARE_RULES = shareRules(null, "beide");

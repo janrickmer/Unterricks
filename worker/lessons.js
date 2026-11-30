@@ -11,7 +11,7 @@ import { gsCourseStmt, gsCourseOut } from "./gs.js";
 import {
   isValidClass, isValidSubject, isValidCode, normalizeCode, greetingText, planningSystemPrompt, portalMessages, feibeitsblattMessages,
   chatTranscript, extractJsonObject, validatePortalData, renderPortalEntry, normalizeFbDraft, isIsoDate, hasStop, gradeKey, isClockTime, printFileName, printCourse, GS_SUBJECT,
-  planRefs, parentOpensAt, stopParts, planFingerprint, PLAN_FINGERPRINT_STALE, TEACHER_SUMMARY_MAX, savedSinceDecision, lessonTimes, isAnalogClass, hasTermCards,
+  planRefs, replacePlanRefs, parentOpensAt, stopParts, planFingerprint, PLAN_FINGERPRINT_STALE, TEACHER_SUMMARY_MAX, savedSinceDecision, lessonTimes, isAnalogClass, hasTermCards,
 } from "../public/shared.js";
 import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf } from "../public/planning.js";
 import { loadFreeDays, assertNotFree } from "./freedays.js";
@@ -24,6 +24,7 @@ import { cleanShareText, shareTextOf, shareTextStore } from "../public/sharelib.
 import { teacherPlanOf, teacherPlanStore, cleanTeacherPlanPhases, teacherPlanFromBody, TEACHER_PLAN_LIMITS } from "../public/teacherplan.js";
 import { revealsOf, revealLast, REVEAL_REF_SQL, REVEAL_REF_RE, REVEAL_LIMITS, REVEAL_ABSENT, materialGate, revealEndRefs } from "../public/reveal.js";
 import { validateTerms, cleanTerms, termsStore, termsRead, TERMS_REV_SQL, TERMS_ONLY_GYM } from "../public/terms.js";
+import { schoolMismatchText } from "../public/unitfile.js";
 
 export const LIMITS = { title: 200, topic: 500, ideas: 20000, homework: 10000, portal: 30000, message: 30000, answer: 100000, textMaterial: 200000, parentSummary: 800, parentNote: 2000, teacherSummary: TEACHER_SUMMARY_MAX };
 
@@ -669,14 +670,19 @@ export async function routeLessonDelete(c, id) {
 /* ---------- Sitzung aus einer Datei übernehmen (public/sessionfile.js) ----------
  * Der Browser hat die Datei gelesen und die Datumsangaben in den Texten schon an diese Sitzung angepasst. Hier: Titel, Thema, Ideen,
  * Hausaufgabe, Zusammenfassung für die Lehrkraft, Schulportal-Eintrag und Planungsverlauf ersetzen; Textmaterial, Links, Druckvorlagen (Text) und Feibeitsblatt-Entwürfe
- * kommen dazu. Datum, Beginn, Dauer, Klasse und Code dieser Sitzung bleiben. Dateien lädt der Browser danach einzeln hoch. */
+ * kommen dazu. Datum, Beginn, Dauer, Klasse und Code dieser Sitzung bleiben. Dateien lädt der Browser danach einzeln hoch.
+ * Grundschule (Nachtrag 55, Wunsch der Lehrkraft vom 29.11.2026): ebenso – dazu Inhalt und Hinweis für die Eltern; der Verlaufsplan steht im Schulportal-Eintrag
+ * (die PDF-Verweise schreibt der Browser nach dem Hochladen der Dateien auf die neuen Kennungen um). Feibeitsblatt-Entwürfe gibt es dort nicht, einen
+ * Ausfall-Eintrag füllt keine Datei. from = Schulform der Datei ("gs" | "gym"): eine Sitzung der Grundschule nur in die Grundschule und umgekehrt (ältere
+ * Seiten schicken das Feld nicht – am Gymnasium prüft dann nur der Browser, in die Grundschule lädt ohne from nichts). */
 export async function routeLessonImport(c, id) {
   await requireTeacher(c);
-  const l = await getLesson(c.db, id);
-  // Grundschule: Sitzungen und Einheiten lassen sich dort (noch) nicht aus einer Datei laden – Planungschat, Feibeitsblatt-Entwürfe und Schulportal
-  // gibt es in der Grundschule nicht (R14, Abschlussprüfung F13)
-  if (l.subject === GS_SUBJECT) throw bad("In der Grundschule lassen sich Sitzungen (noch) nicht aus einer Datei laden.");
+  const l = await getLesson(c.db, id), gs = l.subject === GS_SUBJECT;
+  if (gs && l.cancelled) throw bad("Ein Ausfall-Eintrag lässt sich nicht aus einer Datei füllen.");
   const body = await readJson(c.request, 4_000_000);
+  if ((body.from === "gs" || body.from === "gym") && (body.from === "gs") !== gs) throw new HttpError(400, "school_mismatch", schoolMismatchText(body.from === "gs", "Sitzung"));
+  // in die Grundschule nur mit ausdrücklicher Herkunft – das Laden dort ist neu, jede Seite, die es kann, schickt from mit
+  if (gs && body.from !== "gs") throw new HttpError(400, "school_mismatch", "Eine Sitzung der Grundschule lässt sich nur mit einer Sitzungsdatei der Grundschule füllen – bitte die Seite neu laden und die Datei erneut wählen.");
   const les = isObj(body.lesson) ? body.lesson : {}, f = {};
   if (cleanLine(les.title, LIMITS.title)) f.title = cleanLine(les.title, LIMITS.title);
   if (typeof les.topic === "string") f.topic = cleanLine(les.topic, LIMITS.topic);
@@ -703,6 +709,9 @@ export async function routeLessonImport(c, id) {
   // Planung); sein Fingerabdruck gehört zum Eintrag aus der Datei – passte er schon beim Herunterladen nicht mehr (teacherPlanOutdated), bleibt er unpassend
   if (les.teacherPlan !== undefined) f.teacher_plan = teacherPlanStore(cleanTeacherPlanPhases(les.teacherPlan), les.teacherPlanOutdated === true ? PLAN_FINGERPRINT_STALE
     : planFingerprint(typeof les.portal === "string" ? cleanText(les.portal, LIMITS.portal) : l.portal), c.now);
+  // Grundschule: Inhalt der Unterrichtsstunde und Hinweis der Lehrkraft für die Eltern (wie PATCH; Datumsangaben hat der Browser angepasst)
+  if (gs && typeof les.parentSummary === "string") f.parent_summary = cleanText(les.parentSummary, LIMITS.parentSummary).trim();
+  if (gs && typeof les.parentNote === "string") f.parent_note = cleanText(les.parentNote, LIMITS.parentNote).trim();
   const keys = Object.keys(f), stmts = [];
   if (keys.length) stmts.push(c.db.prepare("UPDATE lessons SET " + keys.map(setCol).join(", ") +
     ", updated_at=?" + (keys.length + 2) + " WHERE id=?1").bind(id, ...keys.map((k) => f[k]), c.now));
@@ -712,7 +721,8 @@ export async function routeLessonImport(c, id) {
   stmts.push(c.db.prepare("DELETE FROM chat WHERE lesson_id=?1").bind(id));
   if (chat.length) stmts.push(c.db.prepare("INSERT INTO chat(lesson_id, role, content, model, mode, created_at) SELECT ?1, json_extract(value,'$.r'), json_extract(value,'$.c'), json_extract(value,'$.m'), json_extract(value,'$.o'), ?2 FROM json_each(?3)")
     .bind(id, c.now, JSON.stringify(chat)));
-  else stmts.push(c.db.prepare("INSERT INTO chat(lesson_id, role, content, model, created_at) VALUES(?1, 'assistant', ?2, 'begruessung', ?3)").bind(id, greetingText({ subject: l.subject, klass: l.klass, durationMin: l.duration_min }), c.now));
+  // Grundschule: dort gibt es keine Begrüßung im Planungsverlauf (wie beim Anlegen)
+  else if (!gs) stmts.push(c.db.prepare("INSERT INTO chat(lesson_id, role, content, model, created_at) VALUES(?1, 'assistant', ?2, 'begruessung', ?3)").bind(id, greetingText({ subject: l.subject, klass: l.klass, durationMin: l.duration_min }), c.now));
   const area = (a) => (a === "teacher" ? "teacher" : "student"), list = (x, n) => (Array.isArray(x) ? x : []).slice(0, n);
   const texts = list(body.texts, 60).map((t) => ({ a: area(t && t.area), n: cleanLine(t && t.title, 200) || "Material", t: cleanText(t && t.text, LIMITS.textMaterial).trim() })).filter((t) => t.t)
     .map((t) => ({ ...t, s: new TextEncoder().encode(t.t).length }));
@@ -721,8 +731,8 @@ export async function routeLessonImport(c, id) {
     .filter((t) => t.t).map((t) => ({ ...t, s: new TextEncoder().encode(t.t).length }));
   const drafts = [];
   // Bilder und PDF-Dateien eines Entwurfs (Nachtrag 37) verweisen auf Dateien der alten Sitzung – eine Sitzungsdatei trägt keine Dateien, deshalb entfallen
-  // sie hier (sonst hieße es im Entwurf „Die Datei gibt es in dieser Sitzung nicht mehr“); YouTube-Videos bleiben
-  for (const d of list(body.drafts, 20)) { try { const nd = normalizeFbDraft(d); for (const t of nd.tasks) { delete t.images; delete t.files; } drafts.push({ d: JSON.stringify(nd) }); } catch {} }
+  // sie hier (sonst hieße es im Entwurf „Die Datei gibt es in dieser Sitzung nicht mehr“); YouTube-Videos bleiben. Grundschule: keine Feibeitsblätter
+  for (const d of gs ? [] : list(body.drafts, 20)) { try { const nd = normalizeFbDraft(d); for (const t of nd.tasks) { delete t.images; delete t.files; } drafts.push({ d: JSON.stringify(nd) }); } catch {} }
   const ins = "INSERT INTO files(id, lesson_id, area, kind, name, mime, size, text, status, source, print_copies, print_duplex, print_color, created_at, updated_at) ";
   if (texts.length) stmts.push(c.db.prepare(ins + "SELECT lower(hex(randomblob(8))), ?1, json_extract(value,'$.a'), 'text', json_extract(value,'$.n'), 'text/markdown', json_extract(value,'$.s'), json_extract(value,'$.t'), 'ready', 'uebernommen', NULL, NULL, NULL, ?2, ?2 FROM json_each(?3)")
     .bind(id, c.now, JSON.stringify(texts)));
@@ -748,13 +758,15 @@ export async function savePortal(db, id, text, baseVersion, source, now, plan = 
     ? db.prepare(set + "WHERE id=?1 AND cancelled=0 RETURNING portal_version").bind(id, t, now, source)
     : db.prepare(set + "WHERE id=?1 AND portal_version=?5 AND cancelled=0 RETURNING portal_version").bind(id, t, now, source, Number(baseVersion));
   const r = await q.first();
-  if (!r) {
-    const cur = await db.prepare("SELECT portal, portal_version, portal_updated_at, portal_source, cancelled FROM lessons WHERE id=?1").bind(id).first();
-    if (!cur) throw new HttpError(404, "not_found", "Diese Sitzung gibt es nicht (mehr).");
-    if (cur.cancelled) throw bad("Ein Ausfall-Eintrag hat keinen Verlaufsplan.");
-    throw new HttpError(409, "portal_conflict", "Der Schulportal-Eintrag wurde inzwischen an anderer Stelle geändert.", { current: { text: cur.portal, version: cur.portal_version, updatedAt: cur.portal_updated_at, source: cur.portal_source } });
-  }
+  if (!r) throw await portalFailed(db, id);
   return { text: t, version: r.portal_version, updatedAt: now, source };
+}
+// warum das Speichern nichts geändert hat: Sitzung weg, Ausfall-Eintrag oder inzwischen anderswo geändert (409 mit dem aktuellen Stand)
+async function portalFailed(db, id) {
+  const cur = await db.prepare("SELECT portal, portal_version, portal_updated_at, portal_source, cancelled FROM lessons WHERE id=?1").bind(id).first();
+  if (!cur) return new HttpError(404, "not_found", "Diese Sitzung gibt es nicht (mehr).");
+  if (cur.cancelled) return bad("Ein Ausfall-Eintrag hat keinen Verlaufsplan.");
+  return new HttpError(409, "portal_conflict", "Der Schulportal-Eintrag wurde inzwischen an anderer Stelle geändert.", { current: { text: cur.portal, version: cur.portal_version, updatedAt: cur.portal_updated_at, source: cur.portal_source } });
 }
 export async function routePortalPut(c, id) {
   await requireTeacher(c);
@@ -763,6 +775,29 @@ export async function routePortalPut(c, id) {
   const base = body.force ? null : body.baseVersion;
   if (!body.force && !Number.isInteger(base)) throw bad("Version fehlt.");
   return json({ ok: true, portal: await savePortal(c.db, id, body.text, base, "lehrkraft", c.now, true) });
+}
+/* PUT /api/teacher/lessons/:id/portal-refs {ids: {bisherige: neue Kennung}, drop: {Kennung: Name}} – nur die PDF-Verweise des Verlaufsplans umschreiben
+   (Nachtrag 55: nach dem Laden einer Sitzung der Grundschule aus einer Datei zeigen sie auf die neu hochgeladenen Dateien, Verweise auf PDFs, die es hier nicht
+   gibt, werden zu ihrem Namen). Der Server ersetzt im gespeicherten Text nur diese Kennungen (replacePlanRefs, wie der Browser) – das ist keine Planung dieser
+   Sitzung (Nachtrag 26: plan_saved_at bleibt, wie beim Laden selbst), und Zusammenfassung und Kurzplan, die zum Verlaufsplan passten, passen danach weiter:
+   ihr Fingerabdruck folgt dem neuen Text, aber nur, wo er der des bisherigen war (PLAN_FINGERPRINT_STALE und ein schon unpassender bleiben). */
+export async function routePortalRefs(c, id) {
+  await requireTeacher(c);
+  const body = await readJson(c.request, 200000);
+  const fid = (v) => typeof v === "string" && /^[a-f0-9]{16}$/.test(v), ids = {}, drop = {};
+  for (const [k, v] of Object.entries(isObj(body.ids) ? body.ids : {}).slice(0, 1000)) if (fid(k) && fid(v)) ids[k] = v;
+  for (const [k, v] of Object.entries(isObj(body.drop) ? body.drop : {}).slice(0, 1000)) if (fid(k) && !ids[k]) drop[k] = cleanLine(v, 200);
+  const cur = await c.db.prepare("SELECT portal, portal_version, portal_updated_at, portal_source, cancelled FROM lessons WHERE id=?1").bind(id).first();
+  if (!cur) throw new HttpError(404, "not_found", "Diese Sitzung gibt es nicht (mehr).");
+  if (cur.cancelled) throw bad("Ein Ausfall-Eintrag hat keinen Verlaufsplan.");
+  const old = cur.portal || "", text = cleanText(replacePlanRefs(old, ids, drop), LIMITS.portal);
+  if (text === old) return json({ ok: true, portal: { text, version: cur.portal_version, updatedAt: cur.portal_updated_at ?? null, source: cur.portal_source || null } });
+  const r = await c.db.prepare("UPDATE lessons SET portal=?2, portal_version=portal_version+1, portal_updated_at=?3, updated_at=?3, " +
+    "teacher_summary_plan=CASE WHEN teacher_summary_plan=?5 THEN ?6 ELSE teacher_summary_plan END, " +
+    "teacher_plan=CASE WHEN json_valid(teacher_plan) AND json_extract(teacher_plan,'$.plan')=?5 THEN json_set(teacher_plan,'$.plan',?6) ELSE teacher_plan END " +
+    "WHERE id=?1 AND portal_version=?4 AND cancelled=0 RETURNING portal_version").bind(id, text, c.now, cur.portal_version, planFingerprint(old), planFingerprint(text)).first();
+  if (!r) throw await portalFailed(c.db, id);
+  return json({ ok: true, portal: { text, version: r.portal_version, updatedAt: c.now, source: cur.portal_source || null } });
 }
 export async function routePortalGenerate(c, id) {
   await requireTeacher(c);

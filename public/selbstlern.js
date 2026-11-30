@@ -7,6 +7,7 @@
 import { subjectName, gradeInfo, classShort, isAnalogClass, fmtDay, formatCode, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, materialDesignText, isValidCode, normalizeCode,
   groupShort, subjectShort, TEACHER_SUMMARY_TITLE, lessonTimes, berlinTime, isClockTime } from "./shared.js";
 import { ESCAPE_FORMAT_HINT } from "./escape-data.js";
+import { isSek1Class } from "./bases-detect.js";
 
 export const SELBSTLERN = "selbstlern";   // Stand der Sitzung in substitutes.status (neben den älteren Vertretungen „vorschlag“ und „aktiv“)
 // Knopf in der Sitzung (Wortlaut der Lehrkraft; sie tippte einen Bindestrich – Unterricks setzt wie überall den Gedankenstrich)
@@ -234,6 +235,9 @@ export function selbstlernChatName(ctx) {
   const title = str(L.title).replace(/\s+/g, " ").trim().slice(0, 80);
   return [groupShort(ctx && ctx.klass), subjectShort(ctx && ctx.subject), i >= 0 ? "Sitzung " + (i + 1) : null, "Selbstlern-Phase", title || null].filter(Boolean).join(" - ");
 }
+// Planungsgrundlagen im Wortlaut (Nachtrag 56, Prüfung): in den Jahrgängen 5–10 das Schulcurriculum und das Kerncurriculum Sekundarstufe I (ein KCGO gibt es
+// dort nicht), in der Oberstufe wie bisher Schulcurriculum und KCGO – wie basisKindsText in planning.js („Stunde mit Claude planen“)
+export const selbstlernBasisText = (klass) => (isSek1Class(klass) ? "Schulcurriculum und Kerncurriculum Sekundarstufe I" : "Schulcurriculum, KCGO");
 export function claudeSelbstlernPrompt(ctx) {
   const L = ctx.lesson || {}, id = ctx.lessonId, analog = isAnalogClass(ctx.klass), minutes = L.durationMin || (ctx.row && ctx.row.minutes) || 45;
   const code = ctx.code ? formatCode(ctx.code) : "", n = Number.isInteger(ctx.classSize) ? ctx.classSize : null, chatName = selbstlernChatName(ctx);
@@ -305,7 +309,7 @@ export function claudeSelbstlernPrompt(ctx) {
     "## Vorgehen",
     "0. Dieser Chat soll „" + chatName + "“ heißen. Beginne deine erste Antwort mit der Zeile „Chat-Name: " + chatName + "“ (umbenennen kann ich den Chat in claude.ai nur selbst).",
     "1. Rufe zuerst mit dem Connector „Unterricks“ `get_lesson` mit der Sitzungs-ID " + id + " auf: Dort stehen Thema, Stundenfrage bzw. Stundenziel, der geplante Inhalt (Schulportal-Eintrag, Planungsverlauf, Zusammenfassung), alle vorhandenen Materialien und die Zeile der Unterrichtseinheit." +
-      (ctx.unit && ctx.unit.id ? " Die ganze Einheit liefert `get_unit` mit der ID " + ctx.unit.id + "." : "") + " Vorgaben im Wortlaut (Schulcurriculum, KCGO) liefert `get_planning_basis`.",
+      (ctx.unit && ctx.unit.id ? " Die ganze Einheit liefert `get_unit` mit der ID " + ctx.unit.id + "." : "") + " Vorgaben im Wortlaut (" + selbstlernBasisText(ctx.klass) + ") liefert `get_planning_basis`.",
     "2. Nenne mir kurz die Lerninhalte und das Stundenziel der geplanten Sitzung (Stundenfrage, Kompetenz). Sie bleiben in der Selbstlern-Phase erhalten." + stopLine,
     "3. Entwickle mindestens drei verschiedene Ideen für eine Selbstlern-Sitzung, die vollständig ohne Lehrkraft funktioniert. Jede Idee " + (analog ? "besteht aus analogen Stationen" : "kombiniert die Methoden oben zu Stationen") +
       " in sinnvoller Reihenfolge – mit Minuten je Station, wie die Schüler:innen das Stundenziel erreichen und woran sie merken, dass sie es erreicht haben. Stelle mir die Ideen mit Vor- und Nachteilen vor und nenne deine Empfehlung. Warte auf meine Wahl.",

@@ -123,7 +123,10 @@ test("Kompetenz: KCGO nur in der Oberstufe (E-Phase und Q-Phase), sonst die hint
   assert.ok(q.basis.startsWith("das KCGO (Kerncurriculum gymnasiale Oberstufe) für das Kurshalbjahr Q2"));
   assert.deepEqual([e.kcgo, e.from], [true, "dem KCGO für die Einführungsphase"]);
   assert.deepEqual([s1.kcgo, s1.label], [false, "Zentrale Kompetenz"]);
-  assert.ok(s1.basis.includes("ein KCGO gibt es in dieser Jahrgangsstufe nicht") && s1.from.startsWith("der hinterlegten Planungsgrundlage"));
+  // Nachtrag 56: in Jg. 5–10 vorrangig aus dem Kerncurriculum Sekundarstufe I, sonst aus dem Schulcurriculum bzw. der hinterlegten Planungsgrundlage
+  assert.ok(s1.basis.startsWith("vorrangig das Kerncurriculum Sekundarstufe I, sonst das Schulcurriculum") && s1.basis.includes("ein KCGO gibt es in dieser Jahrgangsstufe nicht"));
+  assert.equal(s1.from, "dem Kerncurriculum Sekundarstufe I, sonst dem Schulcurriculum bzw. der hinterlegten Planungsgrundlage");
+  assert.deepEqual(SH.competenceSource("ethik", "7-K"), s1, "Kurs eines Jahrgangs 5–10 ebenso");
   assert.deepEqual([gs.kcgo, gs.from], [false, "dem hinterlegten Curriculum der Grundschule"]);
   assert.deepEqual(SH.competenceSource("evrel", "gs12345678"), gs, "Kurse der Grundschule erkennt es auch an der Kennung");
 });

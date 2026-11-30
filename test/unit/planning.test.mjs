@@ -144,7 +144,7 @@ test("Schulcurriculum und E-Phasen-Curriculum: Seiten je Jahrgang", () => {
   const b = { kind: "schulcurriculum", pages: 6, sections: s, scope: [] };
   assert.deepEqual(wantedSections(b, "8C").map((w) => w.n + w.part), ["4" + "8", "5" + "8", "1allgemein"]);
   assert.deepEqual(wantedSections(b, "10A"), []);
-  assert.deepEqual(missingFor([b], "ethik", "Ethik", "10A"), ["Schulcurriculum Ethik für Jahrgang 10"]);
+  assert.deepEqual(missingFor([b], "ethik", "Ethik", "10A"), ["Schulcurriculum Ethik für Jahrgang 10", "Kerncurriculum Sekundarstufe I Ethik"], "Nachtrag 56: in Jg. 5–10 auch das Kerncurriculum Sek I");
   assert.deepEqual(detectCurriculum(["Klasse 6\nThema", "weiter"]), { 6: [1, 2] });
   assert.deepEqual(detectECurriculum(["Vorwort", "E1.1 Soziale Ungleichheit", "E2.1 Markt"]), { alle: [1], E1: [2], E2: [3] });
   assert.deepEqual(missingFor([], "powi", "Politik und Wirtschaft", "EB"), ["KCGO Politik und Wirtschaft", "schulinternes E-Phasen-Curriculum"]);
@@ -279,7 +279,7 @@ test("Schulcurriculum Grundschule (Ev. Religion Jg. 1–4): Jahrgänge erkennen,
   assert.equal(gsReligionCourseIn(null, "1", "2026/27"), false);
   assert.equal(gsReligionCourseIn([{ religion: true, grade: 1, schoolYear: "2027/28" }], "1", "2026/27"), true, "Kurs fürs nächste Schuljahr schon angelegt");
   // das Gymnasium bleibt, wie es war: ein Grundschul-Curriculum ersetzt kein Schulcurriculum der Sek I
-  assert.deepEqual(missingFor([b], "evrel", "Evangelische Religion", "5A"), ["Schulcurriculum Evangelische Religion für Jahrgang 5"]);
+  assert.deepEqual(missingFor([b], "evrel", "Evangelische Religion", "5A"), ["Schulcurriculum Evangelische Religion für Jahrgang 5", "Kerncurriculum Sekundarstufe I Evangelische Religion"]);
 });
 
 /* ---------- Grundschule: Wochenkalender beider Schulformen, Prompt der Einheit ---------- */

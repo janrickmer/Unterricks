@@ -182,7 +182,9 @@ export async function motionE2E({ browser, BASE, tp, ok, OUT, SHOT }) {
     ok(!quiet.settle && quiet.foils.length > 0 && quiet.foils.every((n) => n === "none") && !quiet.anims.length, "Sitzungsseite: das Kopfband bleibt ruhig, auch wenn sich das Fach ändert – " + JSON.stringify(quiet));
     await toOverview();
   }
-  // erst, wenn der Wochenkalender geladen ist (vorher blättert der Knopf ins Leere – wie run.mjs, Wochenkalender)
+  // erst, wenn der Wochenkalender geladen ist (vorher blättert der Knopf ins Leere – wie run.mjs, Wochenkalender); seit der eigenen Startseite
+  // (Nachtrag 58) steht er nur noch dort (#/lk), nicht mehr bei den Fächern des Gymnasiums
+  await mark(); await tp.evaluate(() => { location.hash = "#/lk"; }); await fresh("^#/lk$");
   await tp.locator("#app > main:not([data-alt]) .weekcal .wk-body:not(.skeleton)").waitFor({ timeout: 15000 });
   await tp.locator(".weekcal").getByRole("button", { name: "Nächste Woche" }).click();
   ok(await tp.locator(".wk-body.wk-swap").count() === 1, "Wochenkalender: die geblätterte Woche blendet ein");

@@ -22,6 +22,7 @@ import * as PJ from "./printjobs.js";
 import * as BM from "./beamer.js";
 import * as PC from "./podcast.js";
 import * as FD from "./freedays.js";
+import * as SY from "./schoolyear.js";
 
 export { LiveRoom } from "./live.js";
 
@@ -29,6 +30,7 @@ const DEFAULT_FB_API = "https://feibeitsblatt.feindt.workers.dev";
 const DEFAULT_FB_URL = "https://feibeitsblatt.janrickmer.de/";
 const ID = "([a-f0-9]{16})";
 const GSID = "(gs[a-f0-9]{8})";
+const YEAR = "(\\d{4}(?:-|/|%2[Ff])\\d{2})";   // Schuljahr in der Adresse: „2026-27“ (Nachtrag 55; auch „2026/27“ bzw. kodiert)
 
 const ROUTES = [
   ["GET", "/api/health", async () => json({ ok: true, service: "unterricks" }), { noDb: true }],
@@ -48,6 +50,10 @@ const ROUTES = [
   ["POST", "/api/teacher/reset", R.routeReset],
   ["POST", "/api/teacher/reset/cleanup", R.routeResetCleanup],
   ["GET", "/api/teacher/backup", R.routeBackupIndex],
+  // Bisheriges Schuljahr sichern und löschen (Nachtrag 55): Schuljahre mit Einträgen, Übersicht für die Sicherung eines Schuljahres, Löschen
+  ["GET", "/api/teacher/schoolyears", SY.routeSchoolYears],
+  ["GET", "/api/teacher/schoolyears/" + YEAR + "/index", SY.routeSchoolYearIndex],
+  ["POST", "/api/teacher/schoolyears/" + YEAR + "/delete", SY.routeSchoolYearDelete],
   ["POST", "/api/teacher/devices/forget", A.routeTeacherForgetDevices],
   ["GET", "/api/teacher/fb-link", A.routeFbLinkGet],
   ["PUT", "/api/teacher/fb-link", A.routeFbLinkPut],
@@ -122,6 +128,7 @@ const ROUTES = [
   ["POST", "/api/teacher/lessons/" + ID + "/portal-copied", L.routeLessonPortalCopied],
   ["DELETE", "/api/teacher/lessons/" + ID, L.routeLessonDelete],
   ["PUT", "/api/teacher/lessons/" + ID + "/portal", L.routePortalPut],
+  ["PUT", "/api/teacher/lessons/" + ID + "/portal-refs", L.routePortalRefs],   // nur die PDF-Verweise umschreiben (Laden einer Sitzung der Grundschule, Nachtrag 55)
   ["PUT", "/api/teacher/lessons/" + ID + "/card-prints", L.routeCardPrints],   // Druckangaben für Bildkarten anderer Sitzungen (Nachtrag 31b)
   ["POST", "/api/teacher/lessons/" + ID + "/portal/generate", L.routePortalGenerate],
   ["POST", "/api/teacher/lessons/" + ID + "/chat", L.routeChatPost],

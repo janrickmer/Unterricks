@@ -8,6 +8,8 @@
 // Ablauf: D1 in EINEM Batch (danach ist alles weg, für Unterricks sofort konsistent); die Dateien in R2 (Präfix l/<Sitzung>/) und der
 // Live-Zustand je Sitzung folgen in Runden über die Warteschlange reset_queue – der Browser ruft /reset/cleanup, bis nichts mehr offen ist
 // (Grenzen des Free-Plans: wenige Aufrufe je Anfrage). Neue Sitzungen sind nie betroffen: gelöscht wird nur unter den gemerkten Kennungen.
+// „Bisheriges Schuljahr sichern und löschen“ (Nachtrag 55, worker/schoolyear.js) nutzt dieselbe Warteschlange, die Aufräumrunden, afterDelete
+// und die Bausteine der Übersicht für die Sicherung.
 import { HttpError, json, readJson, isId } from "./lib.js";
 import { requireTeacher, checkTeacherPassword } from "./auth.js";
 import { gsCourseOut } from "./gs.js";
@@ -102,12 +104,18 @@ export async function routeReset(c) {
     db.prepare("DELETE FROM colleague_links"),
   ]);
   const n = (i) => ((res[i].results && res[i].results[0]) || {}).n || 0;
-  const pods = (res[10].results || []).map((x) => x.r2_key);
-  // bleibt eine Datei liegen, löscht sie das Aufräumen (cleanupPodcasts mit sweep)
-  if (pods.length) { try { await c.env.FILES.delete(pods); } catch {} }
+  const pending = await afterDelete(c, (res[10].results || []).map((x) => x.r2_key), 16);
+  return json({ ok: true, deleted: { units: n(0), lessons: n(1) }, pending });
+}
+
+/* Nach dem großen Löschen (Zurücksetzen, Schuljahr löschen – Nachtrag 55): Audiodateien der gelöschten Podcasts aus R2 und eine erste
+   Aufräumrunde. Beides darf scheitern – gelöscht ist schon (bleibt eine Podcast-Datei liegen, löscht sie cleanupPodcasts mit sweep; den Rest
+   der Warteschlange räumt der Browser über /reset/cleanup ab). → Zahl der noch offenen Sitzungen (unbekannt: 1, der Browser fragt weiter) */
+export async function afterDelete(c, podKeys, budget) {
+  if (podKeys.length) { try { await c.env.FILES.delete(podKeys); } catch {} }
   let pending = null;
-  try { pending = await cleanupRound(c, 16); } catch { try { pending = await pendingCount(db); } catch {} }
-  return json({ ok: true, deleted: { units: n(0), lessons: n(1) }, pending: pending ?? 1 });
+  try { pending = await cleanupRound(c, budget); } catch { try { pending = await pendingCount(c.db); } catch {} }
+  return pending ?? 1;
 }
 
 /* POST /api/teacher/reset/cleanup – nächste Aufräumrunde (der Browser ruft, bis pending 0 ist; ohne Passwort: es wird nur Gemerktes gelöscht) */
@@ -122,16 +130,29 @@ export async function routeBackupIndex(c) {
   await requireTeacher(c);
   const mark = await contentMark(c.db);
   const [u, l, n, g, f] = await c.db.batch([
-    c.db.prepare("SELECT id, subject, klass, title, status, params, created_at, updated_at FROM units ORDER BY subject, klass, created_at LIMIT 5000"),
-    c.db.prepare("SELECT id, subject, klass, title, lesson_date, start_time, duration_min, unit_id, unit_row, code, created_at FROM lessons ORDER BY COALESCE(lesson_date,''), created_at LIMIT 20000"),
+    c.db.prepare("SELECT " + UNIT_INDEX_COLS + " FROM units ORDER BY " + UNIT_INDEX_ORDER + " LIMIT 5000"),
+    c.db.prepare("SELECT " + LESSON_INDEX_COLS + " FROM lessons ORDER BY " + LESSON_INDEX_ORDER + " LIMIT 20000"),
     c.db.prepare("SELECT (SELECT COUNT(*) FROM units) AS u, (SELECT COUNT(*) FROM lessons) AS l"),
-    c.db.prepare("SELECT * FROM gs_courses"),   // Namen der Grundschulkurse für die Ordner („Grundschule/Religion 2ab - …“)
+    gsCoursesStmt(c.db),   // Namen der Grundschulkurse für die Ordner („Grundschule/Religion 2ab - …“)
     freeDaysStmt(c.db),   // unterrichtsfreie Tage (Einstellungen) – zum Nachlesen in der Sicherung
   ]);
-  const lessons = (l.results || []).map((x) => ({ id: x.id, subject: x.subject, klass: x.klass, title: x.title, date: x.lesson_date || null, time: x.start_time || null,
-    durationMin: x.duration_min ?? null, unitId: x.unit_id || null, unitRow: x.unit_row || null, code: x.code, createdAt: x.created_at }));
-  const units = (u.results || []).map((x) => { let params = {}; try { params = JSON.parse(x.params || "{}"); } catch {} return { id: x.id, subject: x.subject, klass: x.klass, title: x.title, status: x.status, params, createdAt: x.created_at }; });
   const t = (n.results && n.results[0]) || {};
-  const gsCourses = (g.results || []).map((x) => { const o = gsCourseOut(x); return { id: o.id, short: o.short, label: o.label }; });
-  return json({ ok: true, units, lessons, totals: { units: t.u || 0, lessons: t.l || 0 }, mark, gsCourses, freeDays: freeDaysOf(f) });
+  return json({ ok: true, units: (u.results || []).map(unitIndexOut), lessons: (l.results || []).map(lessonIndexOut), totals: { units: t.u || 0, lessons: t.l || 0 }, mark,
+    gsCourses: gsCoursesOf(g), freeDays: freeDaysOf(f) });
 }
+
+/* Bausteine der Übersicht für die Sicherung – gemeinsam mit der Sicherung eines Schuljahres (worker/schoolyear.js, Nachtrag 55): Spalten,
+   Reihenfolge und Form je Einheit bzw. Sitzung, Kurzname und Bezeichnung der Grundschulkurse */
+export const UNIT_INDEX_COLS = "id, subject, klass, title, status, params, created_at, updated_at";
+export const UNIT_INDEX_ORDER = "subject, klass, created_at";
+export const LESSON_INDEX_COLS = "id, subject, klass, title, lesson_date, start_time, duration_min, unit_id, unit_row, code, created_at";
+export const LESSON_INDEX_ORDER = "COALESCE(lesson_date,''), created_at";
+export function unitIndexOut(x) {
+  let params = {};
+  try { params = JSON.parse(x.params || "{}"); } catch {}
+  return { id: x.id, subject: x.subject, klass: x.klass, title: x.title, status: x.status, params, createdAt: x.created_at };
+}
+export const lessonIndexOut = (x) => ({ id: x.id, subject: x.subject, klass: x.klass, title: x.title, date: x.lesson_date || null, time: x.start_time || null,
+  durationMin: x.duration_min ?? null, unitId: x.unit_id || null, unitRow: x.unit_row || null, code: x.code, createdAt: x.created_at });
+export const gsCoursesStmt = (db) => db.prepare("SELECT * FROM gs_courses");
+export const gsCoursesOf = (res) => ((res && res.results) || []).map((x) => { const o = gsCourseOut(x); return { id: o.id, short: o.short, label: o.label }; });

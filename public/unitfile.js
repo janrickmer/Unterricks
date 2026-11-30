@@ -43,6 +43,20 @@ export function sessionFolderName(n, { date, title }, width = 2) {
 export const backupFileName = (iso) => "Unterricks-Sicherung - " + (isIsoDate(iso) ? iso : "ohne Datum") + ".zip";
 export const subjectFolderName = (id) => (id === GS_SUBJECT ? "Grundschule" : clean(subjectName(id)) || "Fach");
 export const subjectOrder = (id) => { const i = SUBJECTS.findIndex((s) => s.id === id); return i < 0 ? (id === GS_SUBJECT ? 50 : 99) : i; };
+/* Schulform (Nachtrag 55): Einheiten und Sitzungen der Grundschule lassen sich nur in die Grundschule laden, die des Gymnasiums nur ans Gymnasium – eine Grundschul-
+   Sitzung hat keinen Schulportal-Eintrag, keine Präsentation und keine Feibeitsblätter, eine des Gymnasiums keinen Verlaufsplan mit PDF-Verweisen, keine Bildkarten
+   und keine Elternansicht. Dieselbe Meldung im Browser (backup.js, sessionio.js) und im Worker (POST …/lessons/:id/import). fromGs = die Datei stammt aus der
+   Grundschule; what = „Einheit“ oder „Sitzung“ */
+export function schoolMismatchText(fromGs, what = "Sitzung") {
+  const w = what === "Einheit" ? "Einheit" : "Sitzung";
+  return fromGs
+    ? "Diese " + w + " stammt aus der Grundschule – sie lässt sich nur in eine " + w + " der Grundschule laden, nicht in eine " + w + " des Gymnasiums." +
+      (w === "Einheit" ? " Legen Sie dafür im passenden Kurs der Grundschule eine neue Einheit an." : "")
+    : "Diese " + w + " stammt aus dem Gymnasium – sie lässt sich nur in eine " + w + " des Gymnasiums laden, nicht in eine " + w + " der Grundschule." +
+      (w === "Einheit" ? " Legen Sie dafür auf der Seite der Klasse eine neue Einheit an." : "");
+}
+/* Schulform zweier Fächer passt nicht? (unbekannte Herkunft – z. B. eine Einheitsdatei ohne Fach – passt immer) */
+export const schoolMismatch = (fromSubject, toSubject) => !!fromSubject && !!toSubject && (fromSubject === GS_SUBJECT) !== (toSubject === GS_SUBJECT);
 
 /* Sitzungen chronologisch: Datum (ohne Datum zuletzt), dann Lage der Zeile in der Einheit, dann Anlage */
 export function chronoLessons(lessons, rows = []) {
@@ -59,9 +73,11 @@ export function chronoLessons(lessons, rows = []) {
 /* Inhalt der Einheitsdatei: sessionPath = Map Zeilen-uid → Pfad der Sitzungsdatei (relativ zur Einheitsdatei) */
 export function unitFileData(unit, sessionPath = new Map(), now = Date.now()) {
   const plan = normalizePlan(unit.plan || {});
+  // Grundschule (Nachtrag 55): dazu der Kurzname des Kurses („Religion 2ab“, nur zur Anzeige beim Laden – die Kennung des Kurses sagt der Lehrkraft nichts)
+  const gsShort = unit.subject === GS_SUBJECT && unit.course && unit.course.gs ? clean(unit.course.gs.short).slice(0, 60) : "";
   return { kind: UNIT_FILE.kind, v: UNIT_FILE.v, exportedAt: now,
     // Rahmendaten der Einheit – ohne die unterrichtsfreien Tage der Schule (Einstellungen, nie Teil der Einheit)
-    source: { subject: unit.subject, klass: unit.klass, title: unit.title || "", status: unit.status || "", params: storeParams(unit.params || {}) },
+    source: { subject: unit.subject, klass: unit.klass, title: unit.title || "", status: unit.status || "", params: storeParams(unit.params || {}), ...(gsShort ? { course: gsShort } : {}) },
     unit: { title: unit.title || plan.titel || "", plan,
       rows: (unit.rows || []).map((r) => ({ stundenfrage: r.stundenfrage || "", ablauf: r.ablauf || [], schritt: r.schritt ?? null, date: r.date || null, minutes: r.minutes || null,
         time: r.time || null, session: sessionPath.get(r.uid) || null })) } };
@@ -82,7 +98,10 @@ export function cleanUnitFile(raw) {
     const p = r && typeof r.session === "string" && r.session.length <= 400 && /\.zip$/i.test(r.session) ? zipPath(r.session.normalize("NFC")) : null;
     sessions.push(p && p !== "Datei" ? p : null);
   }
-  return { source: { subject: isValidSubject(src.subject) ? src.subject : null, klass: isValidClass(src.klass) ? src.klass : null, title: clean(src.title).slice(0, 200) },
+  // Grundschule (Nachtrag 55): Fach „gs“, als Klasse die Kennung des Kurses und sein Kurzname (course) – zur Anzeige und zum Prüfen der Schulform
+  const gs = src.subject === GS_SUBJECT;
+  return { source: { subject: isValidSubject(src.subject) || gs ? src.subject : null, klass: gs ? (isGsCourseId(src.klass) ? src.klass : null) : isValidClass(src.klass) ? src.klass : null,
+    title: clean(src.title).slice(0, 200), ...(gs ? { course: clean(src.course).slice(0, 60) } : {}) },
     title: clean(u.title).slice(0, 200) || plan.titel, plan, rows, sessions };
 }
 

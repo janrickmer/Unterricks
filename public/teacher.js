@@ -337,7 +337,7 @@ async function subjectsPage() {
       const n = all.filter((l) => l.subject === s.id).length;
       return h("a", { class: "tile", href: "#/lk/f/" + s.id, dataset: { fach: s.id } }, h("div", { class: "t", text: s.name }), h("div", { class: "s", text: n ? n + " Sitzung" + (n === 1 ? "" : "en") : "Noch keine Sitzungen" }));
     })),
-    h("p", { class: "hint", style: { marginTop: ".8rem" } }, "Die Unterrichtsplanung beginnt mit der Unterrichtseinheit; Grundlage sind die ", h("a", { href: "#/lk/grundlagen" }, "Planungsgrundlagen"), " (Schulcurriculum, KCGO, Abiturerlass) – bitte einmal je Fach hochladen."),
+    h("p", { class: "hint", style: { marginTop: ".8rem" } }, "Die Unterrichtsplanung beginnt mit der Unterrichtseinheit; Grundlage sind die ", h("a", { href: "#/lk/grundlagen" }, "Planungsgrundlagen"), " (Schulcurriculum, Kerncurriculum Sekundarstufe I, KCGO, Abiturerlass) – bitte einmal je Fach hochladen."),
     all.length ? h("div", { class: "card", style: { marginTop: "1.2rem" } }, h("h2", { text: "Zuletzt bearbeitet" }), lessonList(all.slice().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6), true)) : null));
 }
 
@@ -501,17 +501,21 @@ async function lessonsPage(subject, klass) {
 async function settingsPage() {
   const main = h("main", { class: "narrow", "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
   render(teacherBar("settings"), main, teacherFoot());
-  let ai, mcp, me;
-  try { [ai, mcp, me] = await Promise.all([tapi("GET", "/api/teacher/ai"), tapi("GET", "/api/teacher/mcp"), tapi("GET", "/api/teacher/me"), config()]); }
+  let ai, mcp, me, Y;
+  // „Bisheriges Schuljahr sichern und löschen“ (Nachtrag 55, public/yearbackup.js): Karte und Ablauf; lässt sich das Modul nicht laden (neuer Stand),
+  // zeigt lazy() den Hinweis zum Neuladen – die übrigen Einstellungen bleiben bedienbar
+  try { [ai, mcp, me, , Y] = await Promise.all([tapi("GET", "/api/teacher/ai"), tapi("GET", "/api/teacher/mcp"), tapi("GET", "/api/teacher/me"), config(),
+    lazy(import("./yearbackup.js")).catch(() => null)]); }
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Einstellungen" }));
-  main.append(freeDaysCard(), aiSection(ai), connectorSection(mcp), accountSection(me), fbSection(), resetSection());
+  main.append(...nn(freeDaysCard(), aiSection(ai), connectorSection(mcp), accountSection(me), fbSection(), Y ? Y.yearCard() : null, resetSection()));
 }
 
 /* ---------- Unterricks zurücksetzen (Einstellungen, ganz unten) ----------
  * Erst das Passwort (geprüft vom Server, Sperren wie bei der Anmeldung), dann das Angebot einer Sicherung (ZIP: Fach / Einheit / Sitzungen,
  * backup.js), eine letzte Bestätigung und das Löschen (worker/reset.js: Datenbank in einem Schritt, Dateien in Runden). */
 export const RESET_LABEL = "Alle Unterrichtsinhalte löschen und Unterricks zurücksetzen";
+const ALL_DELETED = "Alle Unterrichtsinhalte sind gelöscht.";   // nur nach dem Zurücksetzen selbst (finishCleanup)
 const DELETED_TEXT = "Gelöscht werden alle Unterrichtseinheiten und Unterrichtssitzungen mit allem, was dazugehört: Rahmendaten, Leupold-Schema und Ablauf, Planung der Sitzungen, " +
   "Materialien, Präsentationen, Planungsverläufe, Schulportal-Einträge, Hausaufgaben, Drucklisten, Verknüpfungen und Entwürfe von Feibeitsblättern, Vertretungspläne, die Freischaltungen der Schüler:innen sowie in der Grundschule Verlaufspläne, Bildkarten und Elternlinks. Auch die Podcasts für den kommenden Unterricht und die Links für Kolleg:innen werden gelöscht.";
 const KEPT_TEXT = "Es bleiben: Ihr Zugang und Ihr Passwort, die Planungsgrundlagen (mit ihren PDF-Dateien), die Fach-Einstellungen mit den Kursen, die Kurseinstellungen (Stundenplan und Schülerzahl), die Grundschulkurse, die unterrichtsfreien Tage, die KI-Einstellungen, der Claude-Connector, die Feibeitsblatt-Verbindung, " +
@@ -630,8 +634,8 @@ async function startReset(btn, status) {
     }
     store.del("u.nfFails");
     try { const B = await lazy(import("./backup.js")); await B.clearAllPending(); } catch {}
-    if (r.pending) await finishCleanup(status, r.pending);
-    else stateLine(status, "Alle Unterrichtsinhalte sind gelöscht.", "ok");
+    if (r.pending) await finishCleanup(status, r.pending, ALL_DELETED);
+    else stateLine(status, ALL_DELETED, "ok");
     toast("Unterricks wurde zurückgesetzt: " + r.deleted.units + " Einheiten und " + r.deleted.lessons + " Sitzungen gelöscht.", "ok", 9000);
   }, "Lösche …");
 }
@@ -672,8 +676,10 @@ function resumeCleanup() {
     for (let i = 0; i < 400 && pending > 0; i++) pending = (await tapi("POST", "/api/teacher/reset/cleanup")).pending;
   }).catch(() => {});
 }
-/* restliche Dateien gelöschter Sitzungen löschen (in Runden) */
-async function finishCleanup(status, pending) {
+/* restliche Dateien gelöschter Sitzungen löschen (in Runden). done = Abschluss in der Statuszeile: „Alle Unterrichtsinhalte …“ nur direkt nach dem
+   Zurücksetzen – setzt die Seite ein unterbrochenes Aufräumen fort, kann es auch von „Bisheriges Schuljahr sichern und löschen“ stammen (Nachtrag 55;
+   die übrigen Schuljahre sind dann noch da) */
+async function finishCleanup(status, pending, done = "Die Dateien der gelöschten Sitzungen sind gelöscht.") {
   const total = pending;
   for (let i = 0; i < 400 && pending > 0; i++) {
     stateLine(status, "Lösche die Dateien der gelöschten Sitzungen … (" + (total - pending) + " von " + total + ")");
@@ -681,7 +687,7 @@ async function finishCleanup(status, pending) {
     catch (e) { stateLine(status, "Die Dateien ließen sich noch nicht alle löschen (" + e.message + ") – beim nächsten Öffnen der Einstellungen geht es weiter.", "err"); return; }
   }
   if (pending > 0) stateLine(status, "Es sind noch Dateien zu löschen – beim nächsten Öffnen der Einstellungen geht es weiter.", "err");
-  else stateLine(status, "Alle Unterrichtsinhalte sind gelöscht.", "ok");
+  else stateLine(status, done, "ok");
 }
 
 function providerOptions(providers, selected) {

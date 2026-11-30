@@ -1,4 +1,4 @@
-// bases.js – Fach-Einstellungen und Planungsgrundlagen (Schulcurriculum, KCGO, E-Phasen-Curriculum, Abiturerlass je Q-Kurs, Sonstiges).
+// bases.js – Fach-Einstellungen und Planungsgrundlagen (Schulcurriculum, Kerncurriculum Sekundarstufe I, KCGO, E-Phasen-Curriculum, Abiturerlass je Q-Kurs, Sonstiges).
 // Der Text je Seite wird im Browser der Lehrkraft aus der PDF gezogen (PDF.js) und hier gespeichert; die Abschnitte (Kurshalbjahre,
 // Jahrgänge, Fachteil des Erlasses) erkennt ebenfalls der Browser (public/bases-detect.js), die Lehrkraft kann sie korrigieren.
 import { HttpError, bad, json, readJson, randomId, cleanText, cleanLine, isId, isObj, requireSecret, signLink, checkLink, contentDisposition } from "./lib.js";
@@ -8,7 +8,7 @@ import { checkStorage, uploadLength, MAX_FILE } from "./files.js";
 import { getSetting, setSetting } from "./db.js";
 import { requireTeacher } from "./auth.js";
 import { SUBJECTS, isValidSubject, subjectName, subjectConfig, isValidClass, gradeKey, Q_COURSES, GRADE_KEYS, COURSE_GRADES, courseKey, courseMembersClean, isCourseSubject, classShort, isGsCourseId, GS_SUBJECT } from "../public/shared.js";
-import { BASE_KINDS, wantedSections, missingFor as missingForLabel } from "../public/bases-detect.js";
+import { BASE_KINDS, KC_SEK1, SEK1_GRADES, wantedSections, missingFor as missingForLabel } from "../public/bases-detect.js";
 
 export const KINDS = Object.fromEntries(Object.entries(BASE_KINDS).map(([k, v]) => [k, v.label]));
 const MAX_PAGES = 600, MAX_PAGE_CHARS = 20000, MAX_BASIS_CHARS = 180000;
@@ -79,7 +79,8 @@ export const basePdfKey = (id) => "b/" + id + ".pdf";
 const GS_GRADES = ["1", "2", "3", "4"];
 function cleanScope(kind, raw) {
   const arr = Array.isArray(raw) ? raw.map(String) : [];
-  const allowed = kind === "abiturerlass" ? Q_COURSES : kind === "gs-curriculum" ? GS_GRADES : [...GRADE_KEYS, ...Q_COURSES];
+  // das Kerncurriculum Sekundarstufe I (Nachtrag 56) gilt nur für die Jahrgänge 5–10
+  const allowed = kind === "abiturerlass" ? Q_COURSES : kind === "gs-curriculum" ? GS_GRADES : kind === KC_SEK1 ? SEK1_GRADES : [...GRADE_KEYS, ...Q_COURSES];
   return [...new Set(arr.filter((x) => allowed.includes(x)))];
 }
 function cleanSections(raw, pages) {
@@ -223,6 +224,8 @@ export async function planningBasis(db, subject, klass, maxChars = MAX_BASIS_CHA
     const want = wantedSections(b, klass);
     if (want.length) docs.push({ base: b, want });
   }
+  // das Kerncurriculum Sekundarstufe I ergänzt das Schulcurriculum: es steht danach (sortiert wäre es nach der Art davor)
+  docs.sort((a, b) => (a.base.kind === KC_SEK1) - (b.base.kind === KC_SEK1));
   const { truncated, text } = await basisText(db, docs, maxChars);
   return {
     rules: cfg.rules || "", gradeNote: (cfg.gradeNotes || {})[gradeKey(klass)] || "", complete: cfg.complete,
@@ -232,9 +235,11 @@ export async function planningBasis(db, subject, klass, maxChars = MAX_BASIS_CHA
 }
 /* Text der Planungsgrundlagen aus den gewünschten Seiten (docs: [{base, want:[{n, part}]}]) – gemeinsam für Gymnasium und Grundschule */
 export async function basisText(db, docs, maxChars = MAX_BASIS_CHARS) {
-  // Vorrang: Erlass > Kurshalbjahr/Jahrgang > Regeln > Grundlagen/Standards
-  const prio = (part) => (part === "fach" ? 0 : /^(E1|E2|Q[1-4]|\d+|alle)$/.test(part) ? 1 : part === "regeln" ? 2 : 3);
-  const pageReqs = docs.flatMap((d) => d.want.map((w) => ({ id: d.base.id, n: w.n, part: w.part, prio: prio(w.part) })));
+  // Vorrang: Erlass > Kurshalbjahr/Jahrgang > Regeln > Grundlagen/Standards > Kerncurriculum Sekundarstufe I (Nachtrag 56: erst der Jahrgang, dann die
+  // allgemeinen Teile) – das oft lange Kerncurriculum verdrängt beim Kürzen nie das Schulcurriculum
+  const prio = (part, kind) => (kind === KC_SEK1 ? (/^(\d+|alle)$/.test(part) ? 4 : 5)
+    : part === "fach" ? 0 : /^(E1|E2|Q[1-4]|\d+|alle)$/.test(part) ? 1 : part === "regeln" ? 2 : 3);
+  const pageReqs = docs.flatMap((d) => d.want.map((w) => ({ id: d.base.id, n: w.n, part: w.part, prio: prio(w.part, d.base.kind) })));
   // eine Abfrage je Dokument (Free-Plan: höchstens 50 Abfragen je Aufruf)
   const texts = new Map();
   if (docs.length) {

@@ -104,6 +104,29 @@ test("ZipBlob: Ordner, eindeutige Namen (Dateien und Ordner), wieder lesbar; ZIP
   }
 });
 
+test("ZipBlob.addBlob (Nachtrag 55): Prüfsumme in Stücken, der Blob selbst als Teil (keine Kopie) – dieselbe ZIP-Datei wie mit add; crc32 fortgesetzt", async () => {
+  const { crc32 } = await import("../../public/zip.js");
+  const zlib = await import("node:zlib");
+  const data = new Uint8Array(100003).map((_, i) => (i * 7919 + (i >> 5)) & 0xff), te = new TextEncoder();
+  assert.equal(crc32(data.subarray(40000), crc32(data.subarray(0, 40000))), zlib.crc32(data), "fortgesetzte Prüfsumme = Prüfsumme des Ganzen");
+  assert.equal(crc32(new Uint8Array(0), crc32(data)), crc32(data));
+  const when = new Date(2026, 10, 29, 12, 0, 0), a = new ZipBlob({ when }), b = new ZipBlob({ when });
+  a.add("1 - Wieder in Unterricks laden/Politik und Wirtschaft/8B - Wahlen.zip", data); a.add("Leer.txt", new Uint8Array(0)); a.add("Lies mich.txt", te.encode("Hallo"));
+  const blob = new Blob([data]);
+  let reads = 0;
+  const counted = { size: blob.size, slice: (x, y) => { const s = blob.slice(x, y); return { arrayBuffer: () => { reads++; return s.arrayBuffer(); } }; } };
+  assert.equal(await b.addBlob("1 - Wieder in Unterricks laden/Politik und Wirtschaft/8B - Wahlen.zip", counted, 30000), "1 - Wieder in Unterricks laden/Politik und Wirtschaft/8B - Wahlen.zip");
+  assert.equal(reads, 4, "in Stücken zu 30 000 Bytes gelesen");
+  assert.equal(b.parts[2], counted, "der Blob selbst ist Teil der ZIP-Datei");
+  assert.equal(await b.addBlob("Leer.txt", new Blob([])), "Leer.txt");
+  b.add("Lies mich.txt", te.encode("Hallo"));
+  b.parts[2] = blob;   // die Attrappe oben ist kein echter Blob – zum Zusammensetzen der echte
+  const [x, y] = await Promise.all([a.finish(), b.finish()].map(async (z) => new Uint8Array(await z.arrayBuffer())));
+  assert.deepEqual(y, x, "byte-gleich");
+  const back = await readZip(y);
+  assert.deepEqual([back.length, back[0].data.length, zlib.crc32(back[0].data)], [3, data.length, zlib.crc32(data)]);
+});
+
 test("ZIP lesen: Namen ohne UTF-8-Kennzeichen in Codepage 437 (Windows „ZIP-komprimierter Ordner“), immer NFC", async () => {
   const z = makeZip([{ name: "Wählen.txt", data: new Uint8Array([1]) }, { name: "Prüfung/ä.zip", data: new Uint8Array([2]) }]);
   // wie Windows: Bit 11 löschen und die Namen in CP437 schreiben (ä = 0x84, ü = 0x81) – gleiche Länge, also an Ort und Stelle

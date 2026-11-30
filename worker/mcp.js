@@ -10,6 +10,7 @@ import { getLesson, lessonCtx, chatMessages, updateLesson, savePortal, insertDra
 import { getUnit, unitFull, applyPlan, updateRow, updateRows, extendUnit, ROWS_MAX, EXTEND_MAX, shareLessons } from "./units.js";
 import { loadFreeDays } from "./freedays.js";
 import { planningBasis } from "./bases.js";
+import { isSek1Class } from "../public/bases-detect.js";
 import { gsCourseMap, gsCourseOut, getGsCourse, planningBasisGs } from "./gs.js";
 import { getSubstitute, saveSelbstlern, selbstlernReply, selbstlernLines, selbstlernBeforeLines, OLD_TOOL_TEXT, isAbsent, GS_NO_SELBSTLERN } from "./substitute.js";
 import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, selbstlernHomeworkNow, parseYouTube } from "../public/selbstlern.js";
@@ -264,7 +265,7 @@ const TOOLS = [
       "Dazu die unterrichtsfreien Tage der Schule aus den Einstellungen (Ferien, Pädagogischer Tag …) im Zeitraum und kurz danach – an ihnen gibt es keine Termine, die verfügbaren Termine lassen sie schon aus.",
     inputSchema: { type: "object", properties: { unit_id: UNIT_ID }, required: ["unit_id"], additionalProperties: false } },
   { name: "get_planning_basis", title: "Planungsgrundlagen lesen", annotations: ro,
-    description: "Liefert die für Fach und Klasse/Kurs einer Einheit (oder einer Sitzung) geltenden Planungsgrundlagen im Wortlaut: Schulcurriculum (Sek I), KCGO (Regeln, Kurshalbjahr, didaktische Grundlagen), schulinternes E-Phasen-Curriculum, Fachteil des Abiturerlasses des Kurses, dazu die Planungsregeln der Lehrkraft und fehlende Dokumente.",
+    description: "Liefert die für Fach und Klasse/Kurs einer Einheit (oder einer Sitzung) geltenden Planungsgrundlagen im Wortlaut: Schulcurriculum (Sek I), Kerncurriculum Sekundarstufe I (Jahrgänge 5–10: Seiten des Jahrgangs bzw. Doppeljahrgangs und die allgemeinen Teile wie Kompetenzen, Bildungsstandards, Inhaltsfelder), KCGO (Regeln, Kurshalbjahr, didaktische Grundlagen), schulinternes E-Phasen-Curriculum, Fachteil des Abiturerlasses des Kurses, dazu die Planungsregeln der Lehrkraft und fehlende Dokumente.",
     inputSchema: { type: "object", properties: { unit_id: UNIT_ID, lesson_id: ID_ARG, max_zeichen: { type: "integer", minimum: 10000, maximum: 400000 } }, additionalProperties: false } },
   { name: "save_unit_plan", title: "Plan der Unterrichtseinheit speichern", annotations: { ...wr, destructiveHint: true },
     description: "Speichert den mit der Lehrkraft abgestimmten Plan einer Einheit: Planungsgrundlage (gewählt + Begründung, optional Alternative), zentrale Lernaufgabe, Ausgangslage, Lernschritte des Leupold-Schemas (je Titel + Tätigkeitsbeschreibung mit Operatoren) und die Stunden in zeitlicher Reihenfolge (Stundenfrage, grober Ablauf in Stichpunkten, Nummer des Lernschritts ab 0). Termine verteilt die Plattform automatisch. Erst aufrufen, wenn die Lehrkraft zugestimmt hat. " +
@@ -479,7 +480,8 @@ async function lessonDump(db, l, now = Date.now()) {
       db.prepare("SELECT id, status, sheet_code FROM fb_drafts WHERE lesson_id=?1").bind(l.id)]) : [{ results: [] }, { results: [] }];
     parts.push(...selbstlernLines(sub, fr.results || [], dr.results || [], [], slNext));
   }
-  if (l.unit_id) parts.push("", "Unterrichtseinheit: " + l.unit_id + " (Details mit get_unit; Planungsgrundlagen mit get_planning_basis)");
+  // Jahrgänge 5–10 (Nachtrag 56): die Planungsgrundlagen dort sind Schulcurriculum und Kerncurriculum Sekundarstufe I – sonst bleibt die Zeile wie bisher
+  if (l.unit_id) parts.push("", "Unterrichtseinheit: " + l.unit_id + " (Details mit get_unit; Planungsgrundlagen" + (isSek1Class(l.klass) ? " – Schulcurriculum und Kerncurriculum Sekundarstufe I –" : "") + " mit get_planning_basis)");
   // unterrichtsfreie Tage (Nachtrag 24): verschoben, ohne Termin bzw. trotzdem an einem solchen Tag – ohne all das bleibt get_lesson wie bisher
   const rv = ctx.unit && ctx.unit.revise, moved = rv ? rv.items.filter((x) => x.kind === "free") : [];
   if (moved.length) parts.push("Wegen unterrichtsfreier Tage verschoben (" + moved.map((x) => x.label).join("; ") + "): die Stunden sind auf die nächsten freien Termine gerückt." +
@@ -839,6 +841,8 @@ async function callTool(c, name, a) {
       if (u.subject === GS_SUBJECT) return toolText([gsUnitText(u, c.now), ...shareL].join("\n"), { unit_id: u.id, version: u.version });
       const lines = ["# Unterrichtseinheit " + u.id + " (" + subjectName(u.subject) + ", " + classShort(u.klass) + " – " + gradeInfo(u.klass).text + ", Status: " + u.status + ", Version " + u.version + ")",
         "Titel: " + (u.title || "(offen)"), ...(u.course && Number.isInteger(u.course.classSize) ? ["Schülerzahl laut Kurseinstellungen: " + u.course.classSize] : []), paramsText(u.params), "Verfügbare Sitzungen: " + lessonSlots(u.slots).length, ...lessonSlots(u.slots).map((x, i) => "  " + (i + 1) + ". " + fmtDay(x.date) + " (" + x.minutes + " min)"),
+        // Jahrgänge 5–10 (Nachtrag 56): welche Planungsgrundlagen dort gelten – in der Oberstufe bleibt get_unit, wie es war
+        ...(isSek1Class(u.klass) ? ["Planungsgrundlagen (Schulcurriculum und Kerncurriculum Sekundarstufe I) liefert get_planning_basis mit der unit_id."] : []),
         "", "## Plan", JSON.stringify(u.plan, null, 1), "", "## Ablauf (Zeilen)", ...u.rows.map((r, i) => (i + 1) + ". " + (r.date ? fmtDay(r.date) + ": " : "") + r.stundenfrage + (r.schritt != null ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + "\n   - " + r.ablauf.join("\n   - ")),
         // ohne Termin nur nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24) – sonst hat am Gymnasium jede Sitzung ein Datum
         "", "## Sitzungen", ...(u.lessons.length ? u.lessons.map((l) => "- " + l.id + " " + (l.date ? fmtDay(l.date) : "[ohne Termin]") + ": " + l.title) : ["(noch keine)"]),

@@ -3,7 +3,8 @@
 // Einordnung in die Einheit, „Stunde mit Claude planen“, der Materialkasten (für die Kinder / nur für Sie) mit dem Hinweis, was Eltern sehen,
 // die Druckliste, „Inhalt der Unterrichtsstunde“ und „Hausaufgabe“, ganz unten die Elternansicht (Sitzungslink, Ausprobieren, Hinweis der
 // Lehrkraft). Keine Live-Präsentation, kein Schulportal-Eintrag, kein Sitzungscode, keine Feibeitsblätter, kein Planungschat.
-import { h, clear, nn, toast, errToast, modal, confirmDialog, copyText, fmtTime, icon, pageHead, stateLine } from "./ui.js";
+// Ganz unten im Raster „Sitzung als Datei“ (Nachtrag 55): herunterladen und eine gesicherte Grundschul-Sitzung in diese Sitzung laden (sessionio.js).
+import { h, clear, nn, toast, errToast, modal, confirmDialog, copyText, fmtTime, icon, pageHead, stateLine, busy, downloadBlob } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot, markNav } from "./teacher.js";
 import { fmtDay, insertStop, removeStops, hasStop, isStopLine, parsePlanMarkup, parentMaterial, parentOpensAt, pdfRef, lessonTimes, fmtClockBerlin, TEACHER_SUMMARY_TITLE, CARD_PRINT, printCourse, GS_SUBJECT } from "./shared.js";
@@ -39,7 +40,8 @@ function autoSave(id, L, el, key, lessonKey, stateEl, onSaved) {
   };
   el.addEventListener("input", () => { stateLine(stateEl, "…"); clearTimeout(t); t = setTimeout(save, 900); });
   el.addEventListener("blur", () => { if (el.value !== (L()[lessonKey] || "")) save(); });
-  return { dirty: () => !!t || el.value !== (L()[lessonKey] || ""), flush: () => { if (t) save(); } };
+  // flush: ein wartendes Speichern sofort – abwartbar (Sitzung aus Datei laden: sonst überschriebe es danach die geladenen Texte)
+  return { dirty: () => !!t || el.value !== (L()[lessonKey] || ""), flush: () => (t ? save() : Promise.resolve()) };
 }
 /* Karte „Elternansicht“ (Sitzung und Ausfall-Eintrag): Sitzungslink kopieren, Elternansicht ausprobieren, Hinweis der Lehrkraft, Link erneuern.
    Der Link wird beim Aufbau schon geholt, damit das Kopieren im Klick selbst geschieht (Safari erlaubt die Zwischenablage nur dort) – und beim
@@ -517,8 +519,10 @@ export async function gsSessionPage(id, d) {
   tsum = summaryCard({ id, L, course, planText: () => ta.value });
   // Gegenstände zum Mitbringen (Nachtrag 28): kompakte Karte unter den Sitzungsdaten
   const bring = bringCard({ id, L, course });
+  /* ======================= Sitzung als Datei (Nachtrag 55): herunterladen und eine gesicherte Grundschul-Sitzung hierher laden ======================= */
+  const ioCard = gsIoCard({ id, st, L, ta, hwTA, sumTA, noteTA, flushAll: async () => { await flushPlan(); if (metaT) await saveMeta(); await Promise.all([sumF.flush(), hwF.flush(), noteF.flush()]); } });
   const grid = h("div", { class: "session-grid gs-session" },
-    h("div", { class: "stack gs-stack" }, planCard, prevEl, draftCard, unitCard, claudeCard, cardsBox.el, box.filesCard, box.printCard, contentCard, parentsCard),
+    h("div", { class: "stack gs-stack" }, planCard, prevEl, draftCard, unitCard, claudeCard, cardsBox.el, box.filesCard, box.printCard, contentCard, parentsCard, ioCard),
     h("aside", { class: "side" }, metaCard, bring.el, sickCard));
   /* ======================= „Ich bin jetzt im Unterricht“ (Nachtrag 35): ganz oben, vor der Zusammenfassung ======================= */
   // kompakt: Verlaufsplan (mit Zwischenstopp, PDF-Verweise anklickbar), Material samt Druckdateien und Bildkarten, Hausaufgabe – ohne Präsentation und Pfeil
@@ -600,6 +604,80 @@ export async function gsSessionPage(id, d) {
     sumF.flush(); hwF.flush(); noteF.flush(); if (metaT) saveMeta();
     document.querySelectorAll(".ctxmenu").forEach((m) => m.remove());
   });
+}
+
+/* ---------- Sitzung als Datei (Nachtrag 55, Wunsch der Lehrkraft vom 29.11.2026) ----------
+ * Herunterladen: dieselbe Sitzungsdatei wie in der Sicherung (Verlaufsplan mit PDF-Verweisen, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung,
+ * Kurzplan, Gegenstände, PDFs, Bildkarten samt Erzähltexten und Druckangaben, Druckliste) – mit dem Stand der Felder dieser Seite.
+ * Laden: nur eine Sitzung der Grundschule (eine des Gymnasiums lehnt planSessionImport mit einer klaren Meldung ab); Datum, Beginn und Dauer bleiben, die
+ * PDF-Verweise zeigen danach auf die neuen Dateien, der Zwischenstopp kommt nicht mit. Danach baut sich die Seite neu auf und nennt, was angepasst wurde. */
+function gsIoCard({ id, st, L, ta, hwTA, sumTA, noteTA, flushAll }) {
+  const ioState = h("span", { class: "save-state", role: "status" });
+  let loading = false;
+  const exportBtn = h("button", { class: "btn", type: "button", id: "gs-io-dl", onclick: (e) => busy(e.currentTarget, async () => {
+    try {
+      const IO = await lazy(import("./sessionio.js"));
+      // der Stand dieser Seite (auch noch nicht gespeicherte Eingaben) – wie „Sitzung als Datei“ am Gymnasium
+      const detail = { ...st, lesson: { ...L(), parentSummary: sumTA.value, parentNote: noteTA.value } };
+      const r = await IO.buildSessionZip(detail, { onStep: (m) => stateLine(ioState, m), homework: hwTA.value || "", portal: ta.value });
+      downloadBlob(new Blob([r.bytes], { type: "application/zip" }), r.name);
+      stateLine(ioState, "Heruntergeladen: " + r.name, "ok");
+      if (r.notes.length) toast(r.notes.join(" "), "", 9000);
+    } catch (err) { stateLine(ioState, ""); errToast(err); }
+  }, "Stelle die Datei zusammen …") }, icon("download"), "Sitzung als Datei herunterladen");
+  const importInput = h("input", { type: "file", class: "hidden", accept: ".zip,application/zip", "aria-label": "Unterrickssitzung (ZIP-Datei) auswählen" });
+  // während des Ladens gesperrt per aria-disabled (der Knopf behält den Fokus)
+  const importBtn = h("button", { class: "btn", type: "button", id: "gs-io-load", "aria-describedby": "gs-io-hint", onclick: () => { if (!loading) importInput.click(); } }, icon("up"), "Sitzung aus Datei laden");
+  importInput.addEventListener("change", async () => {
+    const file = importInput.files[0]; importInput.value = ""; if (!file || loading) return;
+    loading = true; importBtn.setAttribute("aria-disabled", "true");
+    try {
+      const r = await gsImportSession(id, L, file, (m) => stateLine(ioState, m), flushAll);
+      if (!r) { stateLine(ioState, ""); return; }
+      await (await lazy(import("./session.js"))).sessionPage(id);   // die Seite neu aufbauen (Dateien, Verlaufsplan, Felder)
+      const list = (title, xs) => (xs.length ? [h("h3", { text: title }), h("ul", { class: "small" }, xs.slice(0, 20).map((x) => h("li", { text: x })))] : []);
+      modal({ title: "Sitzung übernommen", wide: true, body: (el) => el.append(
+        h("p", { class: "small", text: "Die Inhalte stehen jetzt in dieser Sitzung." + (r.cards ? " Die Bilder der Bildkarten erstellt Unterricks gleich neu." : "") }),
+        ...list("Angepasste Datumsangaben", r.replaced.map(([a, b]) => a + " → " + b)), ...list("Bitte prüfen: weitere Datumsangaben", r.unknown),
+        ...list("Hinweise", r.notes), ...list("Nicht übernommen", r.missing)),
+        actions: [{ label: "Fertig", class: "primary" }] });
+    } catch (err) { stateLine(ioState, ""); errToast(err); }
+    finally { loading = false; importBtn.removeAttribute("aria-disabled"); }
+  });
+  return h("section", { class: "card sessionio", id: "gs-io", "aria-labelledby": "gs-io-h" }, h("div", { class: "section-title" }, h("h2", { id: "gs-io-h", text: "Sitzung als Datei" }), ioState),
+    h("p", { class: "small", text: "Eine Datei mit allem, was Unterricks für diese Sitzung braucht: Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung und Kurzplan für Sie, Gegenstände zum Mitbringen, PDFs, Bildkarten samt Erzähltexten und Druckliste. So lässt sich eine schon gehaltene Stunde in einem anderen Kurs erneut durchführen oder leicht abändern." }),
+    h("div", { class: "row" }, exportBtn, importBtn, importInput),
+    h("p", { class: "hint", id: "gs-io-hint", text: "Laden lassen sich nur Sitzungen der Grundschule. Datum, Beginn und Dauer bleiben die dieser Sitzung; Datumsangaben in den Texten passt Unterricks an, die PDF-Verweise im Verlaufsplan zeigen danach auf die neuen Dateien. Der Zwischenstopp einer gehaltenen Stunde kommt nicht mit." }));
+}
+/* Datei lesen, im Dialog bestätigen lassen, übernehmen → Bericht oder null (abgebrochen) */
+async function gsImportSession(id, L, file, onStep, flushAll) {
+  const IO = await lazy(import("./sessionio.js"));
+  const { data, byPath } = await IO.readSessionZip(new Uint8Array(await file.arrayBuffer()));
+  const src = data.source, plan = IO.planSessionImport(data, L());   // lehnt eine Sitzung des Gymnasiums und einen Ausfall-Eintrag mit einer klaren Meldung ab
+  const n = (xs, one, many) => (xs.length ? xs.length + " " + (xs.length === 1 ? one : many) : "");
+  const pdfs = plan.bins.filter((f) => !f.cards && f.area !== "print"), prints = [...plan.prints, ...plan.bins.filter((f) => f.area === "print")], cards = plan.bins.filter((f) => f.cards);
+  const adds = [n([...plan.texts, ...plan.links, ...pdfs], "Material", "Materialien"), n(cards, "Satz Bildkarten", "Sätze Bildkarten"), n(prints, "Druckvorlage", "Druckvorlagen")].filter(Boolean);
+  const cur = { date: L().date ? fmtDay(L().date) : "ohne Datum", time: L().startTime ? L().startTime + " Uhr" : "ohne Beginn", dur: L().durationMin ? L().durationMin + " Minuten" : "ohne Dauer" };
+  const warn = [src.durationMin && L().durationMin && src.durationMin !== L().durationMin ? "Die Datei wurde für " + src.durationMin + " Minuten geplant, diese Sitzung dauert " + L().durationMin + " Minuten." : null].filter(Boolean);
+  const ok = await new Promise((resolve) => {
+    let done = false;
+    modal({ title: "Sitzung aus Datei laden?", wide: true, onClose: () => { if (!done) resolve(false); }, body: (el) => el.append(
+      h("p", null, "Aus „", h("strong", { text: file.name }), "“: " + (src.title || "Sitzung") + (src.sessionNo ? " – Stunde " + src.sessionNo : "") + (src.unitTitle ? " der Einheit „" + src.unitTitle + "“" : "") +
+        (src.date ? " (" + fmtDay(src.date) + ")" : "") + "."),
+      h("ul", { class: "small" },
+        h("li", { text: "Titel, Thema, Ideen und Wünsche, Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung und Kurzplan für Sie und der Stundenentwurf von Claude ersetzen den bisherigen Stand dieser Sitzung." }),
+        h("li", { text: adds.length ? "Dazu kommen: " + adds.join(", ") + "." : "Die Datei enthält keine Materialien." }),
+        h("li", { text: "Datum, Beginn und Dauer bleiben die dieser Sitzung (" + cur.date + ", " + cur.time + ", " + cur.dur + ")." +
+          (plan.pairs.length ? " Datumsangaben in den Texten werden angepasst: " + plan.pairs.map(([a, b]) => fmtDay(a) + " → " + fmtDay(b)).join(", ") + "." : "") }),
+        plan.lesson.bring.length ? h("li", { text: "Gegenstände zum Mitbringen (" + plan.lesson.bring.map((x) => x.item).join(", ") + ") ersetzen die Liste dieser Sitzung." }) : null,
+        h("li", { text: "Die PDF-Verweise im Verlaufsplan zeigen danach auf die neuen Dateien." + (plan.stopDropped ? " Der Zwischenstopp der gehaltenen Stunde kommt nicht mit." : "") })),
+      ...warn.map((w) => h("div", { class: "notice warn", text: w }))),
+      actions: [{ label: "Abbrechen", onClick: () => { done = true; resolve(false); } }, { label: "Übernehmen", class: "primary", onClick: () => { done = true; resolve(true); } }] });
+  });
+  if (!ok) return null;
+  await flushAll();   // wartende Eingaben dieser Seite zuerst – sonst überschrieben sie danach die geladenen Texte
+  const { missing } = await IO.applySessionImport(id, plan, data, byPath, { onStep, target: L() });
+  return { replaced: plan.replaced, unknown: plan.unknown, missing, notes: data.notes, cards: cards.length };
 }
 
 /* ---------- Krankmeldung: Vorschau, dann ausführen (POST /api/teacher/lessons/<id>/cancel) ---------- */

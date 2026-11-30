@@ -3,9 +3,10 @@
 // (auch „deflate“, falls die Datei von einem anderen Programm neu gepackt wurde).
 const te = new TextEncoder(), td = new TextDecoder();
 let CRC = null;
-export function crc32(u8) {
+// prev = Prüfsumme der Bytes davor (fortgesetzt über Stücke einer großen Datei: crc32(b, crc32(a)) = crc32(a + b))
+export function crc32(u8, prev = 0) {
   if (!CRC) { CRC = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0; } }
-  let c = 0xffffffff;
+  let c = (prev ^ 0xffffffff) >>> 0;
   for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
@@ -66,14 +67,25 @@ export class ZipBlob {
   }
   /* data: Uint8Array; gibt den tatsächlichen Namen zurück (bei Doppelungen „ (2)“) */
   add(name, data) {
-    const u8 = data instanceof Uint8Array ? data : new Uint8Array(data), size = u8.length;
+    const u8 = data instanceof Uint8Array ? data : new Uint8Array(data);
+    return this.entry(name, u8.length, crc32(u8), new Blob([u8]));
+  }
+  /* blob: eine fertige Datei als Blob (z. B. eine Einheitsdatei in der Sicherung eines Schuljahres, Nachtrag 55), ohne sie ganz in den Arbeitsspeicher
+     zu laden: die Prüfsumme in Stücken (chunk Bytes, mit await dazwischen – die Seite bleibt bedienbar), der Blob selbst wird Teil der ZIP-Datei (keine
+     Kopie). Auf dem iPad lägen sonst große Einheiten mit vielen Präsentationen kurzzeitig doppelt im Speicher. → der tatsächliche Name wie add */
+  async addBlob(name, blob, chunk = 8 << 20) {
+    let crc = 0;
+    for (let at = 0; at < blob.size; at += chunk) crc = crc32(new Uint8Array(await blob.slice(at, at + chunk).arrayBuffer()), crc);
+    return this.entry(name, blob.size, crc, blob);
+  }
+  entry(name, size, crc, body) {
     if (size >= 0xffffffff) throw new Error("„" + name + "“ ist zu groß für die ZIP-Datei (über 4 GB).");
-    const path = this.unique(name), nm = te.encode(path), crc = crc32(u8), when = this.when;
+    const path = this.unique(name), nm = te.encode(path), when = this.when;
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true); local.setUint16(8, 0, true);
     local.setUint16(10, dosTime(when), true); local.setUint16(12, dosDate(when), true); local.setUint32(14, crc, true);
     local.setUint32(18, size, true); local.setUint32(22, size, true); local.setUint16(26, nm.length, true); local.setUint16(28, 0, true);
-    this.parts.push(new Uint8Array(local.buffer), nm, new Blob([u8]));
+    this.parts.push(new Uint8Array(local.buffer), nm, body);
     const big = this.offset >= this.limit, extra = big ? 12 : 0;
     const cd = new DataView(new ArrayBuffer(46 + nm.length + extra));
     cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, big ? 45 : 20, true); cd.setUint16(6, big ? 45 : 20, true); cd.setUint16(8, 0x0800, true); cd.setUint16(10, 0, true);

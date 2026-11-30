@@ -8,6 +8,7 @@ import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
 import { termsSaveStep } from "./terms.js";
 import { collectPlanningRule } from "./collects.js";
+import { isSek1Class } from "./bases-detect.js";
 export { UNIT_RULE } from "./shared.js";
 
 export const WEEKDAYS = [{ d: 1, n: "Montag" }, { d: 2, n: "Dienstag" }, { d: 3, n: "Mittwoch" }, { d: 4, n: "Donnerstag" }, { d: 5, n: "Freitag" }];
@@ -681,6 +682,9 @@ export function lessonChatName(ctx) {
   return [groupShort(ctx && ctx.klass), subjectShort(ctx && ctx.subject), i >= 0 ? "Sitzung " + (i + 1) : null, title || null].filter(Boolean).join(" - ");
 }
 
+/* Planungsgrundlagen, die der Prompt einer Stunde nennt (Nachtrag 56): in den Jahrgängen 5–10 Schulcurriculum und Kerncurriculum Sekundarstufe I,
+ * sonst wie bisher */
+export const basisKindsText = (klass) => (isSek1Class(klass) ? "Schulcurriculum und Kerncurriculum Sekundarstufe I" : "Schulcurriculum, KCGO, Abiturerlass");
 export function claudeLessonPrompt(ctx) {
   const L = ctx.lesson || {}, analog = isAnalogClass(ctx.klass), unit = !!ctx.unitText, id = ctx.lessonId, chatName = lessonChatName(ctx);
   const minutes = L.durationMin || (ctx.row && ctx.row.minutes) || null;
@@ -743,7 +747,7 @@ export function claudeLessonPrompt(ctx) {
     "0. Dieser Chat soll „" + chatName + "“ heißen. Beginne deine erste Antwort mit der Zeile „Chat-Name: " + chatName + "“ (umbenennen kann ich den Chat in claude.ai nur selbst).",
     "1. Rufe zuerst mit dem Connector „Unterricks“ `get_lesson` mit der Sitzungs-ID " + id + " auf: Dort stehen die aktuellen Daten, alle Materialien im Wortlaut, der bisherige Planungsverlauf und der Schulportal-Eintrag mit seiner Version." +
       (ctx.unit && ctx.unit.id ? " Die ganze Unterrichtseinheit (Leupold-Schema, alle Stunden) liefert `get_unit` mit der ID " + ctx.unit.id + "." : "") +
-      " Brauchst du die Vorgaben im Wortlaut (Schulcurriculum, KCGO, Abiturerlass), liefert sie `get_planning_basis` mit der Sitzungs-ID.",
+      " Brauchst du die Vorgaben im Wortlaut (" + basisKindsText(ctx.klass) + "), liefert sie `get_planning_basis` mit der Sitzungs-ID.",
     ps ? stopCarryStep(ps, 2, stopOpt) : null,
     replan ? k(2) + "Frage mich dann zuerst, was genau an dieser Planung umgeplant werden soll (was bleibt, was sich ändert und warum), und warte auf meine Antwort. Ändere nichts, was ich nicht nenne." :
     k(2) + "Frage mich dann nach der Dauer (" + (minutes ? "laut Plattform " + minutes + " Minuten – stimmt das?" : "in der Plattform noch nicht eingetragen") + ") und nach Ideen, Themen, Materialien oder didaktischen Wünschen. Warte auf meine Antwort.",

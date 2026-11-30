@@ -203,6 +203,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/printpack.js` | Sitzungspaket (Nachtrag 42): Dateien gleicher Druckangaben im Browser zu einer PDF zusammenfügen (pdf-lib, erst bei Bedarf), Hinweise; die Gruppierung selbst `printPacks` in `public/shared.js`, siehe 4zl |
 | | `public/unitfile.js`, `public/backup.js` | Einheit als Datei (Format, Ordnernamen, chronologische Ordnung) und große Sicherung; gesicherte Sitzungen bis zum Anlegen in IndexedDB |
 | | `worker/reset.js` | Zurücksetzen (Passwort, ein Batch für D1, Dateien in Runden über `reset_queue`) und Übersicht für die Sicherung |
+| | `worker/schoolyear.js`, `public/yearbackup.js` | „Bisheriges Schuljahr sichern und löschen“ (Nachtrag 55): Zuordnung zu Schuljahren, Übersicht und Löschen nur eines Schuljahres; Karte, Dialoge und ZIP-Datei mit zwei Ordnern, siehe 4zzd |
 | | `public/notfall.js`, `public/fbanalog.js` | Notfall-Feibeitsblatt: Blatt, Checkliste und Bilder laden; das analoge Arbeitsblatt (aus dem Feibeitsblatt übernommen per `scripts/fbanalog-sync.mjs`) |
 | | `public/presenter.js` | PDF → Folienbilder (Codefolien erkennen), Präsentationsmodus mit Codefolie und Vorschau der nächsten Folie, Beamer-Code |
 | | `public/beamer.js` | Beamerfenster (`#/beamer`): nur die aktuelle Folie – verbunden mit dem Präsentationsfenster per `BroadcastChannel` oder, als Beamergerät, über den Server (Beamer-Code) |
@@ -526,9 +527,9 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   nach „Fach, Klassen und Beschreibung“ zusätzlich den Kopf (und die Planungsgrundlagen nur, wenn sich Fach oder Jahrgang geändert haben):
   ungespeicherte Eingaben in „Kurseinstellungen“ und „Thema der neuen Einheit“ bleiben stehen. Der Fokus geht nur dann an den Knopf zurück, wenn er
   mit dem alten Aufbau verloren ging (auch unter *Planungsgrundlagen* eines Fachs). „Kurs anlegen“ wechselt nach dem Hochladen der Planungsgrundlage
-  nur dann zur Kursseite, wenn das Formular noch zu sehen ist (sonst nur die Meldung). Einheiten der Grundschule bieten kein „Gesicherte Einheit
-  laden“ (die Karte „Einheit als Datei“ fehlt dort ohnehin), und `POST /api/teacher/lessons/<id>/import` lehnt Grundschul-Sitzungen ab (kein
-  Planungschat, keine Feibeitsblatt-Entwürfe). „Einheit löschen“ gibt es auch, wenn an der Einheit nur noch Ausfall-Einträge hängen – sie gehen
+  nur dann zur Kursseite, wenn das Formular noch zu sehen ist (sonst nur die Meldung). Bis Nachtrag 55 boten Einheiten der Grundschule kein
+  „Gesicherte Einheit laden“, und `POST /api/teacher/lessons/<id>/import` lehnte Grundschul-Sitzungen ab; seitdem geht beides, nur innerhalb derselben
+  Schulform (siehe 4zzd, „Grundschule laden“). Planungschat und Feibeitsblatt-Entwürfe gibt es dort weiterhin nicht. „Einheit löschen“ gibt es auch, wenn an der Einheit nur noch Ausfall-Einträge hängen – sie gehen
   mit (die Rückfrage nennt sie und dass ihre Elternlinks danach nicht mehr gelten).
 
 * **Grundschule: Sitzung und Verlaufsplan (Ergänzung vom 12.11.2026).** Eine Grundschul-Sitzung öffnet ihre eigene Seite (`gssession.js`;
@@ -646,7 +647,8 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   KCGO, Abiturerlass und G9) gehen in jeden Planungs-Prompt.
 * **Jahrgänge 5 und 6 (keine iPads).** Die KI plant dort nur analoges, ausdruckbares Material (PDF); die Sitzungsansicht bietet
   kein Feibeitsblatt an, Vertretungen ohne digitale Formate. Der Sitzungscode funktioniert trotzdem (z. B. für Materialdownload).
-* **Planungsgrundlagen.** Die Lehrkraft lädt je Fach die Vorgaben als PDF hoch: Schulcurriculum (Sek I), KCGO, schulinternes
+* **Planungsgrundlagen.** Die Lehrkraft lädt je Fach die Vorgaben als PDF hoch: Schulcurriculum (Sek I), Kerncurriculum Sekundarstufe I
+  (Jahrgänge 5–10, Art `kc-sek1`, seit Nachtrag 56 – siehe 4zze), KCGO, schulinternes
   E-Phasen-Curriculum, Abiturerlass (je Abiturjahrgang, den Q-Kursen zugeordnet), Sonstiges; bei Ev. Religion außerdem das
   Schulcurriculum der Grundschule (Jahrgänge 1–4, Art `gs-curriculum`; Abschnitte „Jahrgang 2“, „Jahrgangsstufe 3/4“ → 3 und 4, „Klasse 1“,
   „(2_1)“; es gilt nie für Klassen des Gymnasiums – Status-Tabelle „Grundschule (Jahrgänge 1–4)“). Ihr Browser liest den Text Seite für
@@ -2318,8 +2320,9 @@ Ausdrucken“; Grundschule „Auch Grundschule“ – kompakt mit Verlaufsplan u
   mit; beim Laden ersetzt er den bisherigen wie die übrige Planung (eine Datei ohne Absatz löscht ihn). Die Karte speichert mit Stand-Schutz; bei einem
   Konflikt zeigt ein Dialog beide Fassungen („Gespeicherte Fassung übernehmen“ / „Meine Fassung speichern“); ungespeicherte Absätze schützt `beforeunload`. Die Prompts „Stunde mit
   Claude planen“ (Gymnasium und Grundschule) haben direkt nach dem Schritt zur Zusammenfassung den Schritt `shareSaveStep` (Absatz gleich mit).
-* **Kompetenz** (`competenceSource`): Oberstufe (E-Phase, Q-Phase) „Zentrale Kompetenz (KCGO)“ aus dem KCGO des Kurshalbjahres; Sekundarstufe I aus der
-  hinterlegten Planungsgrundlage (ein KCGO gibt es dort nicht); Grundschule aus dem hinterlegten Curriculum. Claude soll möglichst im Wortlaut
+* **Kompetenz** (`competenceSource`): Oberstufe (E-Phase, Q-Phase) „Zentrale Kompetenz (KCGO)“ aus dem KCGO des Kurshalbjahres; Sekundarstufe I (Jg. 5–10)
+  seit Nachtrag 56 vorrangig aus dem Kerncurriculum Sekundarstufe I, sonst aus dem Schulcurriculum bzw. der hinterlegten Planungsgrundlage (ein KCGO gibt
+  es dort nicht; siehe 4zze); Grundschule aus dem hinterlegten Curriculum. Claude soll möglichst im Wortlaut
   zitieren, nie erfinden (fehlt die Grundlage: „(ohne Vorlage formuliert)“).
 * **ZIP-Ordner** (public/share.js, im Browser; pdf-lib/PDF.js erst beim Klick): `<Einheit> - zum Teilen.zip` mit
   `Leupold-Schema - <Titel>.pdf` (sharepdf.js: Schema im Querformat wie in Unterricks, passt es nicht, als Fließtext; danach „Die Sitzungen der Einheit“
@@ -2437,8 +2440,8 @@ Ausdrucken“; Grundschule „Auch Grundschule“ – kompakt mit Verlaufsplan u
   auch die Codefolien); die Druckvorlagen unter ihrem Druck-Namen; kein Planungsverlauf (Chat) und keine Sitzungsdatei im Ordner.
 * **Karte** (public/lessondocs.js, leicht; der Ordner selbst – public/lessonzip.js mit pdf-lib, PDF.js und PowerPoint – wird erst beim Klick geladen):
   „Alle Unterlagen dieser Sitzung“ mit einem Satz, was im Ordner ist, und dem Knopf **„Alle Unterlagen herunterladen (ZIP)“** (`#lessondocs-btn`).
-  Gymnasium: letzte Karte der Seite, direkt unter „Sitzung als Datei“, mit dem Hinweis, wofür jene da ist; Grundschule: letzte Karte (dort gibt es keine
-  Sitzungsdatei). In „Ich bin jetzt im Unterricht“ ausgeblendet (`full()`). Vorher werden ungespeicherte Felder gesichert und genommen, wie sie dastehen
+  Gymnasium: letzte Karte der Seite, direkt unter „Sitzung als Datei“, mit dem Hinweis, wofür jene da ist; Grundschule: letzte Karte, ohne den Hinweis (seit
+  Nachtrag 55 steht „Sitzung als Datei“ dort direkt davor). In „Ich bin jetzt im Unterricht“ ausgeblendet (`full()`). Vorher werden ungespeicherte Felder gesichert und genommen, wie sie dastehen
   (Gymnasium `await flushPortal()` – ein Konflikt wird erst im Dialog geklärt – und die Hausaufgabe aus dem Feld, Grundschule `await flushPlan()` und
   `hwF.flush()`); sind Notizen zu den Folien, die Zusammenfassung oder die Gegenstände zum Mitbringen noch ungespeichert, fragt „Ungespeicherte
   Änderungen“ vorher nach (der Ordner hat den gespeicherten Stand). Während des Packens fragt `beforeunload` nach; ist die Seite danach eine andere,
@@ -3271,6 +3274,8 @@ unverändert für den nächsten Arbeitstag.
   Datum der ursprünglichen Sitzung und das ihrer nächsten Sitzung durch die der neuen (Schreibweisen 25.11.2026, 25.11., 2026-11-25,
   25. November, mit Wochentag); andere Datumsangaben bleiben und werden zum Prüfen genannt. Feibeitsblätter kommen als Entwürfe – mit
   „Feibeitsblatt jetzt anlegen“ bekommt jedes einen neuen Code für die neue Lerngruppe.
+* **Grundschule** (seit Nachtrag 55): Karte „Sitzung als Datei“ ganz unten im Raster der Grundschul-Sitzung; geladen wird nur innerhalb derselben
+  Schulform, siehe 4zzd, „Grundschule laden“.
 
 ## 4l. Zurücksetzen, Sicherung und Einheit als Datei (Ergänzung vom 11.11.2026)
 
@@ -3330,9 +3335,12 @@ unverändert für den nächsten Arbeitstag.
     Elternlinks enden mit ihren Sitzungen (`parent_hash` gibt es nicht mehr → 404). In der Sicherung liegen die Kurse unter
     „Grundschule/<Kurs> - <Einheit>/“; die Sitzungsdatei trägt zusätzlich `lesson.parentSummary`/`parentNote`, je Bildkarten-Datei
     `cards: {texts, share}` und bei einem Ausfall-Eintrag `source.cancelled` (eigener Ordner „… - Unterricht ausgefallen“); den Elternlink
-    nie. „Lies mich.txt“ erklärt das nur, wenn die Sicherung Grundschul-Inhalte enthält. Laden lassen sich Grundschul-Einheiten und
-    -Sitzungen bisher nicht (die Knöpfe „Einheit als Datei“, „Gesicherte Einheit laden“ und „Sitzung als Datei“ fehlen in der Grundschule;
-    `POST /api/teacher/lessons/<id>/import` lehnt Grundschul-Sitzungen ab).
+    nie. „Lies mich.txt“ erklärt das nur, wenn die Sicherung Grundschul-Inhalte enthält. Bis Nachtrag 55 ließen sich Grundschul-Einheiten
+    und -Sitzungen nicht laden; seitdem gibt es „Einheit als Datei“, „Gesicherte Einheit laden“ und „Sitzung als Datei“ auch in der
+    Grundschule – nur innerhalb derselben Schulform (`schoolMismatch`), siehe 4zzd, „Grundschule laden“.
+* **Nur ein Schuljahr** sichern und löschen (Nachtrag 55, `worker/schoolyear.js`, `public/yearbackup.js`): dieselben Bausteine – Passwort,
+  Sicherung vor dem Löschen, Stand `mark`, ein Batch, `reset_queue` und Aufräumrunden über `POST /api/teacher/reset/cleanup` –, aber nur über
+  die Einheiten und Sitzungen eines Schuljahres; siehe 4zzd.
 
 ## 4m. Material von Claude gestaltet, vom Server gedruckt (Ergänzung vom 11.11.2026)
 
@@ -3882,3 +3890,179 @@ Unterricht“, Druckaufträge, Gegenstände, Wochenkalender und Podcast beider S
 „Gymnasium“ und der Übersicht „Grundschule“), darunter die Kacheln „Gymnasium“ (mit den Fächern) und „Grundschule“ (Kurse der Jahrgänge 1–4). Die Fächerseite
 liegt jetzt unter `#/lk/gymnasium` (`GYM_HOME`, Brotkrumen und Rücklinks zeigen dorthin), die Übersicht „Grundschule“ zeigt nur noch Kurse und „Zuletzt
 bearbeitet“. Nach der Anmeldung landet die Lehrkraft auf der Startseite. Menü: Startseite · Gymnasium · Grundschule · Planungsgrundlagen · Einstellungen.
+
+## 4zzd. Bisheriges Schuljahr sichern und löschen (Nachtrag 55)
+
+Wunsch der Lehrkraft (29.11.2026): In den Einstellungen ein Knopf „Bisheriges Schuljahr sichern und löschen“ – alle entwickelten Unterrichtseinheiten samt
+der bisher geplanten Sitzungen in einem großen ZIP-Ordner mit sinnvollen Unterordnern: ein Ordner mit den Dateien, die sich in Unterricks wieder laden lassen,
+und einer mit den Dateien, die beim Teilen einer Einheit mit einer anderen Lehrkraft entstehen. Rückfragen: **gelöscht werden nur Einheiten und Sitzungen**
+(mit allem, was an ihnen hängt); **das Schuljahr wählt die Lehrkraft im Dialog** (vorausgewählt das zuletzt begonnene mit Einträgen, am 29.11.2026 also
+2026/27; spätere Planungen bleiben); **die Grundschule wird mit gesichert und gelöscht – und Grundschul-Einheiten samt Sitzungen sollen wieder hochladbar
+werden** (Teil „Grundschule laden“ unten).
+
+* **Zuordnung** (`assignYears` in `worker/schoolyear.js`, rein; Schuljahr = 1. August bis 31. Juli, `schoolYearOf` in `public/shared.js`): Eine Einheit gehört
+  zum Schuljahr ihrer ersten Sitzung mit gültigem Termin (auch ein Ausfall-Eintrag der Grundschule ist ein Termin), ohne solche Sitzung zu dem von
+  `params.start`; ihre Sitzungen gehen mit ihr, auch wenn einzelne ins nächste Schuljahr fallen. Sitzungen ohne (noch vorhandene) Einheit gehören zum
+  Schuljahr ihres Termins. Ganz ohne Termin gehören Einheiten und Sitzungen zu keinem Schuljahr (sie bleiben; die Übersicht nennt ihre Zahl). Gelesen
+  werden dafür alle Einheiten und Sitzungen ohne LIMIT – eine fehlende erste Sitzung ordnete eine Einheit sonst falsch zu.
+* **Routen** (`worker/index.js`; das Schuljahr steht in der Adresse als „2026-27“, auch „2026/27“ bzw. „2026%2F27“; ein ungültiges wie „2025-27“ → 404):
+  * `GET /api/teacher/schoolyears` → `{today, current, suggested, years: [{label: "2026/27", key: "2026-27", from, to, units, lessons, later}], undated:
+    {units, lessons}}` – nur Schuljahre mit Einträgen, das älteste zuerst; `suggested` = das zuletzt begonnene mit Einträgen (sonst `null`); `later` = wie
+    viele Sitzungen nach dem 31. Juli liegen (Einheiten, die ins nächste Schuljahr reichen – Hinweis im Dialog).
+  * `GET /api/teacher/schoolyears/<key>/index` → wie `GET /api/teacher/backup` (gleiche Form und Reihenfolge je Eintrag; die Bausteine `UNIT_INDEX_COLS`,
+    `LESSON_INDEX_COLS`, `unitIndexOut`, `lessonIndexOut`, `gsCoursesStmt` stehen dafür in `reset.js`), aber nur dieses Schuljahr: `{year, units, lessons,
+    totals, mark, gsCourses, freeDays}`. `mark` = `y<key>.<Prüfwert über die sortierten Kennungen>.<Zahlen>` – Anzahl und letzte Änderung von Einheiten und
+    Sitzungen, `portal_updated_at`, Dateien (ohne Notfall-Feibeitsblätter), Planungsverlauf, `fb_sheets`, `fb_drafts` und Vertretungen, nur über die
+    Kennungen dieses Schuljahres. Änderungen außerhalb ändern ihn nicht; eine neue Sitzung im Schuljahr oder eine, die hinein- bzw. hinausverschoben wird,
+    schon.
+  * `POST /api/teacher/schoolyears/<key>/delete {authKey, mark}` → Passwort (`checkTeacherPassword`, Sperren wie bei der Anmeldung), ohne `mark` 400; die
+    Auswahl wird neu gebildet und ihr Stand verglichen (sonst 409 `changed` „… Es wurde nichts gelöscht – bitte die Sicherung neu erstellen.“). Dann löscht
+    **ein Batch** nur unter den Kennungen, die der Server selbst gebildet hat (`json_each`, nie Kennungen vom Browser): Zählung, `reset_queue`, `slides`,
+    `files`, `fb_sheets`, `fb_drafts`, `substitutes`, `colleague_links` (scope `unit` bzw. `lesson`), `podcasts` (`RETURNING r2_key`), `lessons`, `units`.
+    Ein Podcast gilt für den ganzen Unterrichtstag aller Lerngruppen: Er geht nur, wenn an seinem Tag danach keine nicht ausgefallene Sitzung mehr liegt
+    (die Anweisung steht vor dem Löschen der Sitzungen und schließt die Kennungen des Schuljahres aus). Danach `afterDelete` (aus `reset.js`: Podcast-Dateien
+    in R2, erste Aufräumrunde mit 12 statt 16 Aufrufen – diese Anfrage braucht vorher mehr D1-Anweisungen, höchstens 50 je Aufruf) → `{year, deleted:
+    {units, lessons}, pending}`. Planungsverlauf (`chat`), Freischaltungen (`student_access`), R2-Dateien und Live-Zustand räumt `cleanupRound` ab wie beim
+    Zurücksetzen (4l); weitere Runden über das bestehende `POST /api/teacher/reset/cleanup`.
+  * Kommt während des Löschens eine neue Sitzung zu einer gelöschten Einheit dazu, wird sie nicht mitgelöscht: Sie bleibt als Sitzung ohne Einheit
+    (nichts Ungesichertes geht verloren).
+* **Es bleiben:** alles außerhalb des Schuljahres und alles ohne Termin, Konto, Kurse und Kurseinstellungen (auch `gs_courses`), Planungsgrundlagen,
+  unterrichtsfreie Tage, `settings` (KI, Connector, Feibeitsblatt-Verbindung); die Feibeitsblätter selbst bleiben im Feibeitsblatt.
+* **Browser** (`public/yearbackup.js`; `teacher.js` lädt es mit der Seite und hängt nur `yearCard()` in `settingsPage` direkt vor `resetSection()` – Karte
+  und Ablauf stehen in eigener Datei, weil `fake-dom.mjs` `teacher.js` durch eine Attrappe ersetzt; `backup.js`, `share.js` und `sessionio.js` erst beim
+  Erstellen der Sicherung):
+  * Karte `section.card.dangerzone.yearcard#yearcard` mit der Regel, den beiden Ordnern, was gelöscht wird und was bleibt; Knopf `#yb-start`.
+  * Ablauf `startYearBackup`: `askYear` (Optionsfelder „2025/26 – 8 Einheiten, 64 Sitzungen“, „(laufendes Schuljahr)“ bzw. „(beginnt am …)“, vorausgewählt
+    `defaultYear`, der Fokus steht darauf, Enter wirkt wie „Weiter“; die Zahl ohne Termin als Hinweis; ohne Schuljahre mit Einträgen nur eine Statusmeldung)
+    → `askYearPassword` (me → salt → `deriveLogin` → `POST /api/teacher/verify-password`; liefert den `authKey`) → `runYearBackup` (Fortschritt
+    `role="progressbar"`, Abbrechen über Knopf, Esc, Schließen und beim Verlassen der Seite, währenddessen `beforeunload`; danach `downloadBlob`) →
+    `confirmYearDelete` („Sicherung erneut herunterladen“, Listen „fehlen in der Sicherung“ und „Hinweise“, Warnung bei laufendem Schuljahr und bei `later`,
+    Kästchen) → `deleteYear` (409 `changed` → Meldung des Servers; reißt die Verbindung ab, prüft es über die Liste der Schuljahre, ob doch gelöscht wurde;
+    `dropPending` je gelöschter Einheit; Aufräumrunden mit Fortschritt). Der Knopf ist dabei `aria-disabled` statt `disabled` und behält den Fokus; am
+    Ende geht der Fokus zurück auf ihn, falls er unterwegs auf die Seite fiel.
+  * **ZIP-Datei** (`buildYearZip`, `ZipBlob`): `Unterricks - Schuljahr 2026-27 - Sicherung - <JJJJ-MM-TT>.zip` mit
+    * `Lies mich.txt` (`yearReadme`: Aufbau, wie man wieder lädt, ein Grundschul-Teil nur mit Grundschul-Inhalten, was nicht in der Sicherung ist – Ergebnisse
+      von Umfragen, Wortwolken und Textbündeln, Freischaltungen, Podcasts, Links für Kolleg:innen, Elternlinks –, fehlende Dateien, Hinweise),
+    * `1 - Wieder in Unterricks laden/<Fach bzw. Grundschule>/<Klasse bzw. Kurs - Titel>.zip` – je Einheit `buildUnitZip(…, {full: true})` (wie „Einheit als
+      Datei herunterladen“, dazu das Archiv vertretener Sitzungen) – und für Sitzungen ohne Einheit `…/<Klasse> - Sitzungen ohne Einheit/Unterrickssitzung -
+      <JJJJ-MM-TT> - <Titel>.zip` (`buildSessionZip`, `full: true`; ISO-Datum, damit die Dateien nach dem Datum sortiert stehen),
+    * `2 - Zum Teilen mit Kolleg-innen/<Fach bzw. Grundschule>/Unterrichtseinheit - … - zum Teilen.zip` – je Einheit `buildShareZip`, mit dem Namen der Datei
+      zum Teilen und auf 40 Zeichen gekürztem Titel (Pfadlänge unter Windows); „Kolleg-innen“ ohne Doppelpunkt, den Windows in Ordnernamen nicht anlegt.
+    Ordnernamen wie in `backup.js`/`unitfile.js` (`subjectFolderName`, `unitFolderName`, `looseFolderName`, Kurzname des Grundschulkurses aus `gsCourses`),
+    eindeutig über `zip.unique`. Einheits- und Teilen-Dateien kommen als Blob in die ZIP-Datei (`ZipBlob.addBlob`: Prüfsumme in Stücken, keine Kopie) –
+    eine Einheit mit vielen Präsentationen läge sonst ganz im Arbeitsspeicher (iPad).
+  * Fehler: Eine Einheitsdatei, die sich nicht erstellen lässt, bricht die Sicherung ab (sonst fehlte eine Einheit, die danach gelöscht würde); scheitert nur
+    die Datei zum Teilen, steht das in `Lies mich.txt` (die Einheit liegt vollständig in Ordner 1).
+  * Ein unterbrochenes Aufräumen setzt das nächste Öffnen der Einstellungen fort (`resetSection` → `finishCleanup`); es endet dann neutral „Die Dateien der
+    gelöschten Sitzungen sind gelöscht.“ – „Alle Unterrichtsinhalte sind gelöscht.“ meldet nur das Zurücksetzen selbst.
+* **Grundschule laden** (Teil von Nachtrag 55; bis dahin fehlten „Einheit als Datei“, „Gesicherte Einheit laden“ und „Sitzung als Datei“ in der Grundschule,
+  und `POST /api/teacher/lessons/<id>/import` lehnte Grundschul-Sitzungen ab):
+  * **Schulform** (`unitfile.js`: `schoolMismatch`, `schoolMismatchText` – dieselbe Meldung in Browser und Worker): eine Datei der Grundschule nur in eine
+    Einheit bzw. Sitzung der Grundschule, eine des Gymnasiums nur ans Gymnasium (`readUnitFile(file, target)`, `planSessionImport`). Die Einheitsdatei kennt
+    Fach `gs` mit der Kennung des Kurses als Klasse und seinem Kurznamen (`source.course`, nur zur Anzeige beim Laden).
+  * **Sitzungsdatei** (`sessionio.js`): nur in der Grundschule trägt jede Datei in `sitzung.json` ihre bisherige Kennung (`ref`), dazu ein Block `gs` mit den
+    Namen aller verwiesenen PDFs (`refNames`, auch aus anderen Sitzungen) und den Druckangaben wiederverwendeter Bildkarten (`cardPrints`, Nachtrag 31b); am
+    Gymnasium bleibt die Datei unverändert. `readSessionZip` liest diese Felder selbst nach (geprüft wie in `cleanSessionFile`, das sie nicht kennt).
+  * **Planen und Übernehmen:** `planSessionImport` lehnt eine Datei der anderen Schulform und einen Ausfall-Eintrag ab, nimmt Inhalt und Hinweis für die Eltern
+    mit angepassten Datumsangaben mit und lässt den Zwischenstopp weg (`stopDropped`). `applySessionImport` schickt `from` (`"gs"` | `"gym"`) an
+    `routeLessonImport` (`worker/lessons.js`): Grundschul-Sitzungen bekommen dazu `parent_summary`/`parent_note`, keine Feibeitsblatt-Entwürfe; ein
+    Ausfall-Eintrag lässt sich nicht füllen; passt `from` nicht zur Zielsitzung → 400 `school_mismatch`, in die Grundschule nur mit `from: "gs"` (ältere
+    Seiten schicken das Feld nicht). PDFs der Kinder bekommen „Auch ausdrucken“ wieder. Bildkarten (`uploadCards`, `worker/cards.js`): die gedruckte PDF
+    mit Freigabe und Druckangaben aus der Datei (Quelle „übernommen“), danach die Erzähltexte; gestaltete Karten bekommen ihre Gestaltung, ohne neu zu
+    drucken; gestaltete ohne gedruckte PDF werden als Gestaltung angelegt. Kartenbilder und noch nicht gedruckte Gestaltungen entstehen beim nächsten Öffnen
+    der Sitzung bzw. der Startseite.
+  * **PDF-Verweise:** `gsFinishRefs` schreibt `[[pdf:<bisherige Kennung>]]` auf die neuen Kennungen um (`rewriteRefs`): Kennungen, die es für die Zielsitzung
+    gibt (eigene Dateien, PDFs anderer Sitzungen des Kurses, Bildkarten des Kurses), bleiben; nicht zuzuordnende werden zum kursiven Namen (`~~Name~~`, der
+    Bericht nennt sie). Gespeichert wird über `PUT /api/teacher/lessons/:id/portal-refs {ids, drop}` (`routePortalRefs`): Der Server ersetzt im gespeicherten
+    Text nur diese Kennungen (`replacePlanRefs`, wie der Browser). Das ist keine Planung dieser Sitzung – `plan_saved_at` bleibt (Nachtrag 26) –, und der
+    Fingerabdruck von Zusammenfassung und Kurzplan folgt dem neuen Text, aber nur, wo er der des bisherigen war (`PLAN_FINGERPRINT_STALE` und ein schon
+    unpassender bleiben); so gelten beide nach dem Laden nicht als „danach geändert“. Bei 409 einmal mit dem neuen Stand. Danach setzt `gsFinishRefs` die
+    Druckangaben wiederverwendeter Bildkarten (`PUT …/card-prints`).
+  * **Einheit laden** (`backup.js`, `applyPending`): Sitzungen in Datumsreihenfolge, eine gemeinsame Zuordnung bisheriger zu neuen Kennungen für die ganze
+    Einheit und ein zweiter Durchgang für Verweise auf Dateien späterer Sitzungen (`defer`/`keepOpen`). `units.js` zeigt „Einheit als Datei“ und
+    „Gesicherte Einheit laden“ in der Grundschule mit eigenen Texten (`GS_CONTENT`); der Bericht nach „Einheit festlegen und Sitzungen anlegen“ nennt
+    Bildkarten und einen nicht übernommenen Zwischenstopp. `gssession.js` hat ganz unten im Raster die Karte „Sitzung als Datei“ (`gsIoCard`, `#gs-io`:
+    herunterladen mit dem aktuellen Stand der Felder, laden mit Rückfrage, danach Neuaufbau der Seite und Bericht; der Knopf ist beim Laden `aria-disabled`).
+  * Nicht mit: der Zwischenstopp, Ausfall-Einträge (die Termine verteilt Unterricks neu) und Elternlinks. `GS_README` in `backup.js` sagt, dass sich die
+    Dateien wieder laden lassen.
+
+**Grenzen.** Nicht im echten Browser geprüft (keine E2E-Läufe vereinbart). Ein Podcast-Tag einer Einheit, die über die Schuljahresgrenze reicht, verliert
+seinen Podcast nur, wenn an ihm keine Sitzung bleibt. Tests: `schoolyear` (zwei Schuljahre, Einheit über die Grenze, Grenze 31.07./01.08., Sitzungen ohne
+Einheit, ohne Termin und mit gelöschter Einheit, Grundschule mit Ausfall-Eintrag, Freigabe-Links, Podcasts samt R2, Stand, ≤ 50 D1-Anweisungen, Abbild
+aller Tabellen außerhalb des Schuljahres), `yearbackup` (Namen, „Lies mich.txt“, ZIP-Aufbau, Abbrechen, Ablauf mit Fokus, 409, Speicher), `gsreload`
+(Rundweg Grundschul-Einheit → Datei → neue Einheit, Sitzung in einen anderen Kurs, Schulform-Mischung, Gymnasium unverändert, `portal-refs`), angepasst
+`gspages` und `gssession` (Unit).
+
+## 4zze. Kerncurriculum Sekundarstufe I als Planungsgrundlage (Nachtrag 56)
+
+Wunsch der Lehrkraft (29.11.2026): „Bitte baue mit ein, dass als Planungsgrundlage auch das "Kerncurriculum - Sekundarstufe 1" hochgeladen werden kann.“
+Rückfrage: **als fehlend melden**, solange es für ein Fach nicht hochgeladen ist (wie das Schulcurriculum), für die Jahrgänge 5–10 des Fachs.
+
+* **Art** `kc-sek1` (`KC_SEK1` in `public/bases-detect.js`, „Kerncurriculum Sekundarstufe I“; in der Auswahl beim Hochladen direkt nach dem
+  Schulcurriculum). Server (`worker/bases.js`): zugelassen über `KINDS` (aus `BASE_KINDS`), Geltungsbereich nur „5“ bis „10“ (`cleanScope`); für einen
+  Grundschulkurs lehnt die bestehende Regel die Art ab (dort nur Curriculum oder Sonstiges).
+* **Abschnitte** (`detectKcSek1`): Eine Überschrift „Jahrgangsstufen 5/6“ (auch „5 und 6“, „5–6“, „Doppeljahrgangsstufe 7/8“) gilt für beide Jahrgänge,
+  „Jahrgangsstufe 9“ bzw. „Klasse 9“ für einen. Nennt der Kopf einer Seite mehr als zwei Jahrgänge (Übersicht, „Jahrgangsstufen 5–10“, „4 – 9/10“) oder
+  stellt er einen Jahrgang der Grundschule neben einen der Sekundarstufe I (Synopse: „Bildungsstandards am Ende der Jahrgangsstufe 4“ | „… 9/10 (ÜSekII)“),
+  gehört sie zu den allgemeinen Teilen. „Am Ende der Jahrgangsstufe 6“ zählt zu 5/6, „… 8“ zu 7/8, das Ende der Sekundarstufe I zu 9/10 – „… 10“, „… 9/10“,
+  „9 bzw. 10“, „9 (G8) bzw. 10 (G9)“, „9 (ÜSekII)“, „am Ende der Sekundarstufe I“ (`SEK1_LAST`); nur die Bildungsstandards am Ende der Sekundarstufe I (in
+  einer Überschrift) gelten in jeder dieser Formen für alle Jahrgänge. Eine nummerierte Kapitelüberschrift eines allgemeinen Teils („3.2 Bildungsstandards“,
+  „8 Synopsen“) beendet den Abschnitt eines Jahrgangs; nennt sie selbst einen (Doppel-)Jahrgang („4.1 Lernzeitbezogene Kompetenzerwartungen am Ende der
+  Jahrgangsstufe 6“, „6 … am Ende der Jahrgangsstufe 9/10 (für den Übergang in die Sekundarstufe II)“), beginnt sie dessen Abschnitt. Steht eine nummerierte
+  Überschrift auf der Seite (auch eines Teils ohne bekannten Namen, „1 Konzept – Struktur – Perspektiven“), zählen für Jahrgänge nur überschriftartige und
+  kurze Zeilen (Tabellenköpfe, höchstens 60 Zeichen ohne Satzzeichen am Ende) – ein Jahrgang im Fließtext macht den Teil nicht zur Seite eines Jahrgangs; ein
+  „Ende …“ im Fließtext zählt nie (auch nicht in einer umbrochenen Zeile „am Ende der Jahrgangsstufe 8 über …“). Überschriftartig sind höchstens 100 Zeichen,
+  bei einem „Ende … N“ gezählt bis zum Beginn der Jahrgangszahl („9 (G8) bzw. 10 (G9)“ ist 15 Zeichen länger als „9/10“); ist die Zeile länger, folgt hinter
+  „Ende … N“ nichts mehr oder nur noch eine Klammer bis zum Zeilenende, auch eine nicht geschlossene („… 9/10 (für den Übergang in die“, 112 Zeichen) – „… 8
+  (vgl. Kapitel 2) werden in den folgenden Tabellen …“ ist Fließtext; ebenso endet eine Zeile, die mit „(am) Ende …“ beginnt. „Jahrgangsstufen 9 (G8) bzw.
+  10 (G9)“ und „Klasse 9 (G8) bzw. 10 (G9)“ gelten als Aufzählung (9 und 10; die 8 aus „(G8)“ zählt nicht). Seiten ohne Angabe gehören zum vorigen
+  Abschnitt, Inhaltsverzeichnisse zu keinem. Allgemeine Teile: `kompetenzen` („Kompetenzen/Bildungsstandards“), `inhaltsfelder` (auch „Inhaltliche Konzepte“
+  und „Schwerpunktsetzungen in den Inhaltsfeldern“), sonst `allgemein` (Bildungsbeitrag, Einführung, Übersichten, Synopsen). Im Zweifel bekommt ein Jahrgang
+  lieber eine Seite zu viel als zu wenig.
+* **Kopfzeilen** (`kcBody`, Gegenprüfung an echten Kerncurricula): Jede Seite der hessischen Kerncurricula beginnt mit 4–7 Zeilen („E T H I K“, „K A P IT E L
+  7 . 1“, „Hessisches Kultusministerium“ bzw. „HMKB“, „Kerncurriculum Hessen“, „Sekundarstufe I – Gymnasium“ – im Layout 2026 auf jeder zweiten Seite mit dem
+  gesperrten Fachnamen in einer Zeile –, Seitenzahl); ohne sie fiel z. B. „7.1 … am Ende der Jahrgangsstufe 6“ aus den ersten 8 Zeilen. Vor dem Erkennen
+  entfallen deshalb in den ersten 10 und letzten 3 Zeilen gesperrte Zeilen, die Seitenzahl (je Seite die erste allein stehende Zahl, deren Abstand zur Nummer
+  der PDF-Seite auf mindestens 40 % der Seiten vorkommt – auch bei vorangestellten Seiten – oder auf mindestens 15 %, wenn dabei eine Zahl über 12 steht: Hat
+  die Lehrkraft Seiten aus der PDF gelöscht, gibt es mehrere Abstände, und hinter der Lücke blieb sonst die Seitenzahl stehen; Kapitelnummern in eigener Zeile
+  auf aufeinanderfolgenden Seiten haben ebenfalls einen gemeinsamen Abstand, sind aber höchstens 12 und bleiben, solange er auf weniger als 40 % der Seiten
+  vorkommt) und Zeilen, die oben bzw. unten auf mindestens 30 % der
+  Seiten stehen – nie eine Zeile mit einem Jahrgang oder einer Kapitelnummer und nie ein Spaltenkopf einer Synopse: eine Zeile mit dem Namen eines allgemeinen
+  Teils („Bildungsstandards“, „Bildungsstandards Hauptschulabschluss (HSA)“), die auf mindestens der Hälfte ihrer Seiten höchstens 5 Zeilen neben einer
+  Jahrgangsangabe steht (in einem kurzen Ausschnitt mit den Synopsen 8.2 stünde sie auf mehr als 30 % der Seiten, und die Synopse fiele an 9/10;
+  „Bildungsstandards und Inhaltsfelder“ als Kopfzeile jeder Seite entfällt weiter, solange sie auf weniger als der Hälfte ihrer Seiten neben einer
+  Jahrgangsangabe steht). Dann werden Fortsetzungszeilen verbunden (an eine schon über 200 Zeichen lange Zeile nichts mehr – sonst wüchse die Laufzeit
+  quadratisch): eine Kapitelnummer in eigener
+  Zeile mit ihrer Überschrift („6“ | „Lernzeitbezogene …“, Layout 2011; nur Kapitel 1–12, sodass eine stehen gebliebene Seitenzahl wie „22“ | „Inhaltsfelder“
+  keine Kapitelüberschrift wird), ein umbrochenes „… am Ende der“ | „Jahrgangsstufe 9/10“, eine Jahrgangszahl am Anfang der nächsten Zeile („… am Ende der
+  Jahrgangsstufe“ | „6“ – vor der Regel zur Kapitelnummer), die zweite Hälfte von „9 (G8) bzw. 10 (G9)“ („… 9 (G8)“ | „bzw. 10 (G9)“, „… 9“ | „(G8) bzw.
+  10 (G9)“) und „und …“/„sowie …“ hinter einer kurzen nummerierten Überschrift („6 Lernzeitbezogene Kompetenzerwartungen“ | „und Inhaltsfelder am Ende der
+  Jahrgangsstufe 9/10 …“). Gegenprobe an den echten Seitentexten: alle Seiten richtig – auch mit 1–3 gelöschten Seiten (561 Läufe), in Ausschnitten von
+  Kapitelanfang bis Kapitelende (289) und mit versetzten, fehlenden oder unten stehenden Seitenzahlen.
+* **Welche Seiten gelten** (`wantedSections`): nur in den Jahrgängen 5–10 (auch Kurse wie 8-K; nie E/Q – dort gilt das KCGO –, nie die Grundschule), je Klasse
+  die Seiten ihres Jahrgangs bzw. Doppeljahrgangs und die allgemeinen Teile; ohne erkannte Abschnitte das ganze Dokument. **Fehlt** (`missingFor`): in den
+  Jahrgängen 5–10 zusätzlich „Kerncurriculum Sekundarstufe I <Fach>“, solange keins mit Seiten für diesen Jahrgang vorliegt; die Status-Tabelle und die
+  Übersicht zeigen es über `missingFor`. `isSek1Class(klass)` sagt, ob eine Klasse bzw. ein Kurs dazugehört.
+* **Oberfläche** (`public/bases.js`): Abschnittseditor mit Jg. 5–10, „Kompetenzen/Bildungsstandards“, „Inhaltsfelder“ und „Allgemein“; Geltungsbereich Jg.
+  5–10 mit eigenem Hinweis; leer gilt es für alle Jahrgänge 5–10; erkennt die Plattform keine Abschnitte je Jahrgang, sagt ein Hinweis beim Hochladen, dass
+  das Kerncurriculum für alle Jahrgänge 5–10 gilt (Doppeljahrgänge dann bei beiden Jahrgängen eintragen); die Dokumentliste zeigt den Geltungsbereich als
+  „für Jg. 7, Jg. 8“; Übersicht und Warnkarte nennen die neue Art.
+* **Planungsbasis** (`planningBasis` in `worker/bases.js`, `get_planning_basis`): in den Jahrgängen 5–10 mit dem Kerncurriculum, und zwar nach dem
+  Schulcurriculum. Beim Kürzen auf die Höchstlänge (`basisText`) nimmt es seine Seiten zuletzt auf – erst die des Jahrgangs, dann die allgemeinen Teile;
+  wird gekürzt, fallen also zuerst seine allgemeinen Teile weg, und das oft lange Kerncurriculum verdrängt nie das Schulcurriculum.
+* **Claude:** die Werkzeugbeschreibung von `get_planning_basis` nennt es; `get_lesson` (Gymnasium, Jg. 5–10) schreibt „Planungsgrundlagen – Schulcurriculum
+  und Kerncurriculum Sekundarstufe I – mit get_planning_basis“, `get_unit` (nur Jg. 5–10) eine eigene Zeile vor „## Plan“; in der Oberstufe bleiben beide
+  Ausgaben byte-gleich. Die Server-Anweisungen (`INSTRUCTIONS` in `worker/mcp.js`) bleiben unverändert (Tests prüfen Hash und Länge wegen gekürzter
+  Clients). „Stunde mit Claude planen“ nennt in Jg. 5–10 „(Schulcurriculum und Kerncurriculum Sekundarstufe I)“ (`basisKindsText` in `planning.js`), der
+  Prompt der Selbstlern-Phase ebenso (`selbstlernBasisText`), sonst wie bisher. Absätze für Kolleg:innen (`competenceSource`, `shareRules` in
+  `sharelib.js`): in Jg. 5–10 „vorrangig das Kerncurriculum Sekundarstufe I, sonst das Schulcurriculum bzw. die hinterlegte Planungsgrundlage“; das Feld
+  heißt weiter „Zentrale Kompetenz“. Die Grundschul-Prompts (`gsplanning.js`) bleiben unverändert.
+
+**Grenzen.** Geprüft ist die Erkennung an den echten Kerncurricula Sek I des Gymnasiums für Ethik, Politik und Wirtschaft (2021), Ev. und Kath. Religion
+(2026) und Biologie (2021), Seitentexte wie in der App gezogen (pdf.js + `pageText`): alle Seiten so zugeordnet wie im Inhaltsverzeichnis (Kap. 6 → 9/10,
+7.1 → 5/6, 7.2 → 7/8, übrige Kapitel allgemein), auch mit versetzten oder fehlenden Seitenzahlen; in Politik und Wirtschaft (Kap. 7 entfällt) bekommen
+5–8 nur die allgemeinen Teile – „fehlt“ meldet die Übersicht dort nicht. `bases.test.mjs` bildet beide Layouts mit wörtlichen Überschriften und Kopfzeilen
+nach (`KC_ETHIK`, `KC_KATH`); andere Fächer oder Schulformen können anders aufgebaut sein – die Lehrkraft kann jede Seitenangabe korrigieren. Die Standardregeln für Politik und Wirtschaft („Klassen 5–10: Grundlage ist das
+Schulcurriculum des Fachs“, `public/shared.js`) sind unverändert. Tests: `bases` (Erkennen, Seiten je Klasse, „fehlt“ in Jg. 5–10 gegen E/Q und Grundschule,
+Server, Kürzen, Connector, Prompts), `basesui` (Statustabelle, Auswahl beim Hochladen, Geltungsbereich, Übersicht, erkannte Abschnitte und Hinweis),
+angepasst `planning`, `share`, `zwischenstopp` (Unit).

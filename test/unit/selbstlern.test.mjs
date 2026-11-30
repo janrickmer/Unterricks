@@ -62,6 +62,21 @@ test("Prompt Jahrgang 5/6: analoge Stationen (Laufzettel, Arbeitsblätter, Lösu
   for (const s of ["(`erklaer_chatbot`)", "(`video`)", "(`praesentation`)", "`propose_feibeitsblatt`", "~~K7Q-M4X~~", "KI-Begriffshilfe"]) assert.ok(!p.includes(s), s);
 });
 
+// Prüfung zu Nachtrag 56: in den Jahrgängen 5–10 nennt der Prompt das Kerncurriculum Sekundarstufe I statt des KCGO (wie „Stunde mit Claude planen“);
+// in der Oberstufe bleibt der Satz, wie er war
+test("Prompt: Planungsgrundlagen im Wortlaut – Jg. 5–10 Schulcurriculum und Kerncurriculum Sekundarstufe I, Oberstufe Schulcurriculum und KCGO", () => {
+  for (const klass of ["8B", "6B", "10-K", "5A"]) {
+    const p = SL.claudeSelbstlernPrompt({ ...SEK, klass });
+    assert.ok(p.includes(" Vorgaben im Wortlaut (Schulcurriculum und Kerncurriculum Sekundarstufe I) liefert `get_planning_basis`."), klass);
+    assert.ok(!p.includes("KCGO"), klass + ": kein KCGO in der Sekundarstufe I");
+  }
+  for (const klass of ["EA", "E-K", "Q2-GK", "Q4-LK"]) {
+    const p = SL.claudeSelbstlernPrompt({ ...SEK, klass });
+    assert.ok(p.includes(" Vorgaben im Wortlaut (Schulcurriculum, KCGO) liefert `get_planning_basis`."), klass);
+    assert.ok(!p.includes("Kerncurriculum Sekundarstufe I"), klass);
+  }
+});
+
 /* ---------- YouTube: dieselben Regeln wie im Feibeitsblatt (Block VIDEO in public/fbanalog.js) ---------- */
 test("YouTube: parseYouTube wie im Feibeitsblatt – Hosts exakt, Kennung, Startzeit, Einbettungscode, Playlist; nur Kennung und Start", () => {
   const src = readFileSync(new URL("../../public/fbanalog.js", import.meta.url), "utf8");

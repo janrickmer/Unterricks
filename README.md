@@ -74,8 +74,9 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Beginn, beim Aufwachen des Geräts und – startet die Lehrkraft die Präsentation früher – in der halben Stunde vor dem Beginn
   spätestens nach einer Minute, solange die Seite offen ist. Eine Präsentation, die die Lehrkraft an einem früheren Tag nur angesehen
   und mit „Schließen“ offen gelassen hat, zählt nicht.
-* **Lehrkraft:** Einmalig unter **Planungsgrundlagen** je Fach Schulcurriculum, KCGO, E-Phasen-Curriculum und Abiturerlass
-  (je Q-Kurs; bei Ev. Religion auch das Schulcurriculum der Grundschule, Jahrgänge 1–4) als PDF hochladen und die Fach-Einstellungen
+* **Lehrkraft:** Einmalig unter **Planungsgrundlagen** je Fach Schulcurriculum, Kerncurriculum Sekundarstufe I (Jahrgänge 5–10),
+  KCGO, E-Phasen-Curriculum und Abiturerlass (je Q-Kurs; bei Ev. Religion auch das Schulcurriculum der Grundschule, Jahrgänge 1–4) als
+  PDF hochladen und die Fach-Einstellungen
   prüfen. Jede Planungsgrundlage lässt sich aus der Planung heraus in einem neuen Tab öffnen (Original-PDF; ältere ohne PDF als Text,
   bis Sie mit „Original-PDF hinzufügen“ dieselbe Datei nachreichen). Dann: Fach → Klasse/Kurs → **Kurseinstellungen** (wann der Kurs
   stattfindet und wie viele Schüler:innen dazugehören – neue Einheiten übernehmen den Stundenplan, Claude nimmt die Schülerzahl als Zahl
@@ -459,7 +460,10 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   auszudrucken“** – nur PDF, alles A4 (andere Formate rechnet Unterricks um), Name wie „28x - sw - beidseitig - PoWi8 - Arbeitsblatt.pdf“
   (siehe **Dateinamen der Druckliste**), einzeln oder alle als ZIP; Claude gestaltet Druckvorlagen über den Connector selbst (mit Anzahl, beidseitig und Farbe). Darunter **„Sitzung als Datei herunterladen“** und
   **„Sitzung aus Datei laden“**, um eine gehaltene Sitzung in einer anderen Lerngruppe erneut durchzuführen (Datum, Beginn und Dauer
-  bleiben, Datumsangaben in den Texten werden angepasst, Feibeitsblätter kommen als Entwürfe). Ganz unten (Gymnasium und Grundschule):
+  bleiben, Datumsangaben in den Texten werden angepasst, Feibeitsblätter kommen als Entwürfe). Seit Nachtrag 55 geht das auch in der
+  Grundschule (Karte „Sitzung als Datei“ ganz unten im Raster der Sitzung) – geladen wird nur innerhalb derselben Schulform: eine Sitzung
+  der Grundschule nur in eine Sitzung der Grundschule, eine des Gymnasiums nur ans Gymnasium; sonst lehnt Unterricks die Datei mit einer
+  Meldung ab. Ganz unten (Gymnasium und Grundschule):
   **„Alle Unterlagen herunterladen (ZIP)“** – ein Ordner mit Verlaufsplan (PDF), am Gymnasium der Präsentation als PDF und PowerPoint (Ihre Notizen in
   der Referentenansicht) samt Notizen zu den Folien, den Druckvorlagen unter ihrem Druck-Namen und allem übrigen Material, nach Schüler:innen und
   Lehrkraft getrennt; was fehlt (z. B. noch nicht gedruckt), nennt ein Hinweis.
@@ -495,18 +499,23 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   nennt die Dateien, die Sie dann über ihre eigenen Zeilen darunter herunterladen. Die Dokumenteigenschaften der Paket-PDF (Betreff) nennen,
   welche Datei auf welchen Seiten steht. Das Paket wird nicht gespeichert – es entsteht jedes Mal neu aus den Druckangaben, die Namen der
   einzelnen Dateien bleiben, wie sie sind.
-* **Einheit als Datei:** Auf der Planungsseite einer Einheit, Karte **„Einheit als Datei“**, gibt es zwei Knöpfe.
+* **Einheit als Datei:** Auf der Planungsseite einer Einheit, Karte **„Einheit als Datei“**, gibt es zwei Knöpfe – am Gymnasium und
+  seit Nachtrag 55 auch in der Grundschule.
   * **„Einheit als Datei herunterladen“** erzeugt eine ZIP-Datei. Darin liegt die Einheitsdatei mit Rahmendaten, Leupold-Schema und
     Ablauf. Dazu kommt je Sitzung ein Ordner, chronologisch nummeriert („01 - 12.11.2026 - …“), mit der Sitzungsdatei.
   * **„Einheit aus Datei laden“** geht nur in eine Einheit, zu der es noch keine Sitzungen gibt (auch über „Gesicherte Einheit laden“ in
     „Planung mit Claude“). Titel, Leupold-Schema und Ablauf kommen aus der Datei. Die Rahmendaten bleiben, die Termine werden neu
     verteilt. Die gesicherten Sitzungen warten auf diesem Gerät. Bei „Einheit festlegen und Sitzungen anlegen“ bekommt jede Sitzung
     ihren Inhalt (Materialien, Präsentation, Planungsverlauf, Hausaufgabe, Feibeitsblatt-Entwürfe), mit angepassten Datumsangaben.
+  * Geladen wird nur innerhalb derselben Schulform: eine Einheit der Grundschule nur in eine Einheit der Grundschule, eine des Gymnasiums
+    nur ans Gymnasium – sonst lehnt Unterricks die Datei mit einer Meldung ab. Was eine Grundschul-Sitzung mitbringt, steht unter
+    „Nachträge vom 29.11.2026 (54–58)“, Punkt „Grundschule: Einheiten und Sitzungen wieder laden (55)“.
   * Geladen werden kann auch nur die Einheitsdatei (.json) aus einer Sicherung. Dann kommt nur die Planung.
 * **Mit Kolleg:innen teilen:** Ganz unten auf der Seite jeder Einheit (Gymnasium und Grundschule) erzeugt **„Unterrichtseinheit mit KollegInnen
   teilen“** einen ZIP-Ordner zum Weitergeben:
   * **„Leupold-Schema - <Titel>.pdf“** – das Schema, darunter zu jeder Sitzung ein kurzer Absatz: was passiert, die zentrale Kompetenz (in der
-    Oberstufe aus dem KCGO, sonst aus der hinterlegten Planungsgrundlage bzw. dem Curriculum der Grundschule) und das Ziel der Sitzung. Die Absätze
+    Oberstufe aus dem KCGO, in den Jahrgängen 5–10 vorrangig aus dem Kerncurriculum Sekundarstufe I, sonst aus dem Schulcurriculum bzw. der
+    hinterlegten Planungsgrundlage, in der Grundschule aus dem Curriculum der Grundschule) und das Ziel der Sitzung. Die Absätze
     schreibt Claude: **„Absätze mit Claude schreiben“** kopiert den Prompt; Claude liest Einheit, Planungsgrundlagen und Sitzungen über den Connector,
     zeigt Ihnen die Absätze und speichert sie nach Ihrer Zustimmung. Unter **„Absätze prüfen und bearbeiten“** ändern Sie sie. Beim Planen einer
     Stunde mit Claude entsteht der Absatz künftig gleich mit.
@@ -524,6 +533,7 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
     Ordner“ nach dem Herunterladen auf.
   * **„Fehlende Sitzungen.pdf“**, wenn noch nicht alle Stunden geplant sind: die noch nicht geplanten Stunden mit Stundenfrage und grobem Ablauf.
 * **Unterricks zurücksetzen** (Einstellungen, ganz unten): **„Alle Unterrichtsinhalte löschen und Unterricks zurücksetzen“**.
+  Nur ein Schuljahr sichern und löschen: Karte direkt darüber, siehe „Nachträge vom 29.11.2026 (54–58)“, Punkt „Bisheriges Schuljahr sichern und löschen (55)“.
   * Gelöscht werden alle Unterrichtseinheiten und Sitzungen mit allem, was dazugehört – in der Grundschule auch Verlaufspläne,
     Bildkarten und Elternlinks (die verteilten Links funktionieren danach nicht mehr).
   * Es bleiben: Zugang, Planungsgrundlagen (mit ihren PDF-Dateien), Fach-Einstellungen mit Kursen, Kurseinstellungen (Stundenplan und
@@ -537,7 +547,9 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   * Vertretene Sitzungen bringen ihre ursprüngliche Planung mit (in der Sitzungsdatei unter „archive“ und im Ordner „archiv/“).
   * Die Grundschule liegt im Ordner „Grundschule/<Kurs> - <Einheit>/…“. Ihre Sitzungsdateien enthalten Verlaufsplan, Inhalt und
     Hinweis für die Eltern, Material und Bildkarten mit Erzähltexten; ein ausgefallener Termin steht als eigener Ordner
-    „… - Unterricht ausgefallen“. Wieder in die Grundschule laden lassen sie sich bisher nicht („Lies mich.txt“ sagt es).
+    „… - Unterricht ausgefallen“. Seit Nachtrag 55 lassen sie sich wieder in die Grundschule laden – nur dort (die des Gymnasiums nur ans
+    Gymnasium); die PDF-Verweise im Verlaufsplan zeigen danach auf die neuen PDFs, der Zwischenstopp und die Ausfall-Einträge kommen nicht
+    mit („Lies mich.txt“ sagt es).
   * Gelöscht wird erst nach einer letzten Bestätigung mit Kästchen. Dort lässt sich die Sicherung auch erneut herunterladen. Hat sich
     seit der Sicherung etwas geändert (z. B. über Claude), löscht Unterricks nichts und bittet, neu zu sichern.
 * **KI-Begriffshilfe:** Während der Stunde können Schüler:innen unter der Live-Präsentation Fachbegriffe kurz und einfach erklären
@@ -734,6 +746,66 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   einzigen Eintrag hinterlässt kein Ergebnis und beginnt beim nächsten Zeigen von vorn. Der Server speichert nicht, wer welchen Eintrag
   geschickt hat. Claude kennzeichnet diese Folien laut Präsentations-Prompt mit einer unsichtbaren Zeile in der PDF
   („Unterricks-Wortwolke: Frage | 3“ bzw. „Unterricks-Textbündel: Frage | 1“).
+* **Bisheriges Schuljahr sichern und löschen (55):** Einstellungen, Karte direkt über „Unterricks zurücksetzen“, Knopf **„Bisheriges
+  Schuljahr sichern und löschen“**. Ein Schuljahr reicht vom 1. August bis zum 31. Juli. Eine Einheit gehört zum Schuljahr ihrer ersten
+  Sitzung mit Termin (hat sie keine, zum Beginn in ihren Rahmendaten); ihre Sitzungen gehen mit ihr, auch wenn einzelne ins nächste
+  Schuljahr fallen. Sitzungen ohne Einheit gehören zum Schuljahr ihres Termins; Einheiten und Sitzungen ganz ohne Termin gehören zu keinem
+  Schuljahr und bleiben. Der Ablauf:
+  1. **Schuljahr wählen:** Die Liste nennt jedes Schuljahr mit Einträgen samt Zahlen („2025/26 – 8 Einheiten, 64 Sitzungen“, das laufende
+     mit „(laufendes Schuljahr)“); vorausgewählt ist das zuletzt begonnene Schuljahr mit Einträgen. Die Zahl der Einträge ohne Termin steht
+     als Hinweis darunter.
+  2. **Passwort bestätigen** (Sperren wie bei der Anmeldung).
+  3. **Sicherung erstellen und herunterladen** – mit Fortschritt, jederzeit abbrechbar (auch mit Esc oder beim Verlassen der Seite); bis
+     dahin wird nichts gelöscht. Die ZIP-Datei **„Unterricks - Schuljahr 2026-27 - Sicherung - <Datum>.zip“** enthält „Lies mich.txt“
+     (Aufbau, wie man wieder lädt, was fehlt) und zwei Ordner, je Fach bzw. „Grundschule“ unterteilt:
+     * **„1 - Wieder in Unterricks laden“**: je Einheit die Datei von „Einheit als Datei herunterladen“ (z. B. „8B - Wahlen.zip“),
+       dazu die ursprüngliche Planung vertretener Sitzungen, und für Sitzungen ohne Einheit je Lerngruppe ein Ordner „… - Sitzungen ohne
+       Einheit“ mit je einer Sitzungsdatei. Wieder laden (die ZIP-Dateien dafür nicht entpacken): eine neue Einheit anlegen und „Einheit aus
+       Datei laden“ wählen bzw. in einer Sitzung „Sitzung aus Datei laden“ – auch in der Grundschule.
+     * **„2 - Zum Teilen mit Kolleg-innen“**: je Einheit genau die Datei von „Unterrichtseinheit mit KollegInnen teilen“. Fehlen Absätze
+       oder sind Stunden noch nicht geplant, steht das in „Lies mich.txt“.
+  4. **Erst danach „Jetzt löschen?“** mit den Zahlen, „Sicherung erneut herunterladen“, den Dateien, die in der Sicherung fehlen, einem
+     Hinweis, wenn das Schuljahr noch läuft, und einem Kästchen. Hat sich seit der Sicherung an den Einheiten oder Sitzungen dieses
+     Schuljahres etwas geändert (z. B. über Claude), löscht Unterricks nichts und bittet, die Sicherung neu zu erstellen. Die Dateien der
+     gelöschten Sitzungen verschwinden danach in Runden; wird das unterbrochen, geht es beim nächsten Öffnen der Einstellungen weiter.
+
+  Gelöscht werden nur die Einheiten und Sitzungen dieses Schuljahres mit allem, was an ihnen hängt: Materialien, Präsentationen,
+  Planungsverläufe, Schulportal-Einträge bzw. Verlaufspläne, Hausaufgaben, Drucklisten, Verknüpfungen und Entwürfe von Feibeitsblättern,
+  Vertretungen, Ergebnisse von Umfragen, Wortwolken und Textbündeln, die Freischaltungen der Schüler:innen, die Links für Kolleg:innen zu
+  diesen Einheiten und Sitzungen, in der Grundschule auch Bildkarten und Elternlinks. Ein Podcast geht nur mit, wenn an seinem Tag danach
+  keine Sitzung mehr liegt (er gilt für den ganzen Unterrichtstag). Es bleiben: Zugang, Kurse mit Stundenplänen (auch die Grundschulkurse),
+  Planungsgrundlagen, unterrichtsfreie Tage, KI-, Connector- und Feibeitsblatt-Einstellungen, die Einheiten und Sitzungen anderer
+  Schuljahre und alles ganz ohne Termin; die Feibeitsblätter selbst bleiben im Feibeitsblatt.
+* **Grundschule: Einheiten und Sitzungen wieder laden (55):** „Einheit als Datei“ (Planungsseite der Einheit) und „Gesicherte Einheit
+  laden“ (in „Planung mit Claude“, solange die Einheit keine Sitzungen hat) gibt es jetzt auch in der Grundschule, auf der Sitzungsseite
+  der Grundschule ganz unten im Raster die Karte **„Sitzung als Datei“** („Sitzung als Datei herunterladen“ mit dem aktuellen Stand der
+  Felder, „Sitzung aus Datei laden“ mit Rückfrage). Geladen wird nur innerhalb derselben Schulform (eine Datei der Grundschule nur in die
+  Grundschule, eine des Gymnasiums nur ans Gymnasium – sonst eine klare Meldung). Beim Laden einer einzelnen Sitzung bleiben ihr Datum,
+  Beginn und Dauer; beim Laden einer Einheit bleiben ihre Rahmendaten, die Termine verteilt Unterricks neu, und bei „Einheit festlegen und
+  Sitzungen anlegen“ bekommt jede Sitzung ihren Inhalt. Mit kommen jeweils Verlaufsplan, Inhalt
+  und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung und Kurzplan, Gegenstände zum Mitbringen, die PDFs je Bereich (samt „Auch
+  ausdrucken“), die Bildkarten mit Erzähltexten, Freigabe für die Eltern und Druckangaben und die Druckliste – Datumsangaben angepasst.
+  Die PDF-Verweise im Verlaufsplan zeigen danach auf die neuen Dateien; ein Verweis auf eine PDF, die es im Kurs nicht gibt, wird zu ihrem
+  Namen (der Bericht nennt ihn). Das Umschreiben zählt nicht als neue Planung: Zusammenfassung und Kurzplan aus der Datei gelten weiter als
+  passend. Nicht mit kommen der Zwischenstopp einer gehaltenen Stunde und die Ausfall-Einträge; ein Ausfall-Eintrag lässt sich auch nicht
+  aus einer Datei füllen. Die Bilder der Bildkarten erstellt Unterricks beim nächsten Öffnen der Sitzung bzw. der Startseite.
+* **Kerncurriculum Sekundarstufe I als Planungsgrundlage (56):** Unter *Planungsgrundlagen → Fach* gibt es beim Hochladen die Art
+  **„Kerncurriculum Sekundarstufe I“** (direkt nach dem Schulcurriculum; optional nur für einzelne Jahrgänge 5–10). Unterricks erkennt
+  Abschnitte je Doppeljahrgang („Jahrgangsstufen 7/8“ gilt für 7 und 8) bzw. je Jahrgang – „am Ende der Jahrgangsstufe 6“ zählt zu 5/6,
+  „… 8“ zu 7/8, „… 9/10“ bzw. „… 10“ (das Ende der Sekundarstufe I, auch „9 bzw. 10“, „9 (G8) bzw. 10 (G9)“ – auch über zwei Zeilen
+  umbrochen) zu 9/10 – und die allgemeinen Teile (Kompetenzen und Bildungsstandards, auch die am Ende der Sekundarstufe I in jeder dieser
+  Formen, Inhaltsfelder samt „Inhaltlichen Konzepten“ und „Schwerpunktsetzungen“, Einführung, Synopsen u. Ä.), die für alle Jahrgänge 5–10
+  gelten. Geprüft an den hessischen Kerncurricula Sek I des Gymnasiums (Ethik, Politik und Wirtschaft, Ev. und Kath. Religion, Biologie):
+  Die Kopfzeilen der Seiten (Fachname, Ministerium, Seitenzahl) stören nicht – auch nicht, wenn Seiten aus der PDF gelöscht wurden oder nur
+  ein Ausschnitt (z. B. nur die Synopsen) hochgeladen wird –, umbrochene Überschriften werden zusammengesetzt,
+  Kap. 6 („… am Ende der Jahrgangsstufe 9/10“) gilt für 9 und 10, 7.1 für 5 und 6, 7.2 für 7 und 8, die Synopsen (Kap. 8) für alle; wo
+  Kap. 7 entfällt (Politik und Wirtschaft), gelten in 5–8 die allgemeinen Teile. Findet es keine Jahrgänge, sagt ein Hinweis, dass das ganze
+  Dokument für alle Jahrgänge 5–10 gilt; jede Seitenangabe lässt sich korrigieren. Die Übersicht meldet es in den Jahrgängen 5–10 jedes
+  Fachs (auch in Kursen wie 8-K) als fehlend („Kerncurriculum Sekundarstufe I <Fach>“), solange keins mit Seiten für diesen Jahrgang
+  vorliegt – nie in der E- und Q-Phase (dort gilt das KCGO) und nie in der Grundschule. Claude bekommt es dort über `get_planning_basis`
+  mit (nach dem Schulcurriculum; wird der Text zu lang, entfallen zuerst seine allgemeinen Teile, dann seine Jahrgangsseiten – nie das
+  Schulcurriculum). `get_lesson`, `get_unit`, „Stunde mit Claude planen“ und der Prompt der Selbstlern-Phase nennen es in den Jahrgängen
+  5–10; die Absätze für Kolleg:innen nehmen die zentrale Kompetenz dort vorrangig daraus.
 * **Lerngruppe mit mehreren Einheiten (57):** Hat eine Klasse (Gymnasium) bzw. ein Kurs (Grundschule) mehr als eine Unterrichtseinheit,
   steht jede aufklappbar da: die aktuelle aufgeklappt und mit „aktuell“ gekennzeichnet, alle anderen zugeklappt. Aktuell ist die Einheit,
   in deren Zeitraum heute liegt (überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als
@@ -770,7 +842,8 @@ Gegenstände, Wochenkalender und Podcast beider Schulformen stehen seit Nachtrag
   aus dem offenen Teil verweist Claude weiter); ist entschieden und danach der Verlaufsplan dieser Sitzung gespeichert, verschwindet der Hinweis. Darunter der Stundenentwurf, die Einordnung in die Einheit, „Stunde mit Claude
   planen“, die **Bildkarten**, der **Materialkasten** (PDFs für die Kinder – mit „Auch ausdrucken (22×)“ zusätzlich auf der Druckliste
   – und Material nur für Sie; jede Datei sagt, ob Eltern sie sehen), die Druckliste (samt Bildkarten), **„Inhalt und Hausaufgabe (für die Eltern)“**
-  (Claude formuliert den Inhalt in 2–3 Sätzen, Sie können ihn ändern), die Karte **„Elternansicht“** und ganz unten **„Alle Unterlagen dieser
+  (Claude formuliert den Inhalt in 2–3 Sätzen, Sie können ihn ändern), die Karte **„Elternansicht“**, die Karte **„Sitzung als Datei“**
+  (seit Nachtrag 55: herunterladen und eine gesicherte Grundschul-Sitzung hierher laden, siehe „Grundschule: Einheiten und Sitzungen wieder laden (55)“) und ganz unten **„Alle Unterlagen dieser
   Sitzung“** (ZIP-Ordner mit Verlaufsplan, Material für die Kinder und für Sie, Druckvorlagen unter ihrem Druck-Namen und Verweisen auf andere
   Sitzungen). Kein
   Schulportal-Eintrag, keine Präsentation, kein Sitzungscode.

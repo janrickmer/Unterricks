@@ -7,7 +7,7 @@ import { h, clear, toast, errToast, busy, modal, confirmDialog, fmtTime, fmtByte
 import { render, go } from "./app.js";
 import { T, tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { SUBJECTS, subjectName, isValidSubject, CLASS_GROUPS, Q_COURSES, classShort, schoolYearOf, berlinToday } from "./shared.js";
-import { BASE_KINDS, detectSections, parseRanges, formatRanges, sectionLabel, pageText, wantedSections, missingFor, wantedGsSections, missingForGs, gsReligionCourseIn, baseKindLabel } from "./bases-detect.js";
+import { BASE_KINDS, KC_SEK1, SEK1_GRADES, detectSections, parseRanges, formatRanges, sectionLabel, pageText, wantedSections, missingFor, wantedGsSections, missingForGs, gsReligionCourseIn, baseKindLabel } from "./bases-detect.js";
 
 let pdfjsP = null;
 function pdfjs() {
@@ -90,6 +90,7 @@ const SECTION_KEYS = {
   kcgo: ["grundlagen", "standards", "regeln", "E1", "E2", "Q1", "Q2", "Q3", "Q4"],
   abiturerlass: ["fach"],
   schulcurriculum: ["5", "6", "7", "8", "9", "10", "allgemein"],
+  [KC_SEK1]: [...SEK1_GRADES, "kompetenzen", "inhaltsfelder", "allgemein"],   // Kerncurriculum Sekundarstufe I (Nachtrag 56)
   "e-curriculum": ["E1", "E2", "alle"],
   "gs-curriculum": ["1", "2", "3", "4", "allgemein"],
   sonstiges: [],
@@ -102,11 +103,12 @@ function scopePickerFor(kind, current, grades = []) {
   const sel = new Set(current || []);
   const opts = kind === "abiturerlass" ? Q_COURSES.map((k) => [k, classShort(k)])
     : kind === "gs-curriculum" ? ["1", "2", "3", "4"].map((g) => [g, "Jg. " + g])
-    : kind === "schulcurriculum" ? ["5", "6", "7", "8", "9", "10"].map((g) => [g, "Jg. " + g])
+    : kind === "schulcurriculum" || kind === KC_SEK1 ? SEK1_GRADES.map((g) => [g, "Jg. " + g])
     : kind === "sonstiges" ? [...grades.filter((g) => g !== "Q").map((g) => [g, g === "E" ? "E-Phase" : "Jg. " + g]), ...(grades.includes("Q") ? Q_COURSES.map((k) => [k, classShort(k)]) : [])] : [];
   const box = h("div", { class: "row" }, opts.map(([v, l]) => h("label", { class: "chk" }, h("input", { type: "checkbox", value: v, checked: sel.has(v) ? true : null, onchange: (e) => { if (e.target.checked) sel.add(v); else sel.delete(v); } }), l)));
   const hint = kind === "abiturerlass" ? "Für welche Kurse gilt dieser Erlass? (Ein Erlass gilt für einen Abiturjahrgang – z. B. Q1/Q2 des einen und Q3/Q4 des anderen Jahrgangs.)"
     : kind === "schulcurriculum" ? "Optional: nur für diese Jahrgänge verwenden (leer = nach den erkannten Abschnitten)."
+    : kind === KC_SEK1 ? "Optional: nur für diese Jahrgänge verwenden (leer = alle Jahrgänge 5–10 nach den erkannten Abschnitten)."
     : kind === "gs-curriculum" ? "Optional: nur für diese Jahrgänge (leer = nach den erkannten Abschnitten)."
     : kind === "sonstiges" ? "Für welche Jahrgänge bzw. Kurse gilt diese Vorgabe?" : "";
   return { el: opts.length ? h("div", { class: "field" }, h("label", null, "Gilt für"), box, hint ? h("p", { class: "hint", text: hint }) : null) : null, value: () => [...sel] };
@@ -117,7 +119,8 @@ function sectionsEditorFor(kind, sections, pages) {
   const box = h("div", { class: "stack" });
   const paintS = () => {
     clear(box);
-    if (!cur.length) box.append(h("p", { class: "muted small", text: kind === "sonstiges" ? "Das ganze Dokument wird verwendet." : "Keine Abschnitte erkannt – ohne Abschnitte verwendet die Plattform das ganze Dokument." }));
+    if (!cur.length) box.append(h("p", { class: "muted small", text: kind === "sonstiges" ? "Das ganze Dokument wird verwendet."
+      : kind === KC_SEK1 ? "Keine Abschnitte erkannt – ohne Abschnitte gilt das ganze Dokument für alle Jahrgänge 5–10." : "Keine Abschnitte erkannt – ohne Abschnitte verwendet die Plattform das ganze Dokument." }));
     cur.forEach((x, i) => box.append(h("div", { class: "row" }, h("span", { class: "small", style: { minWidth: "12rem" }, text: sectionLabel(x.k) }),
       h("input", { value: x.s, style: { maxWidth: "14rem" }, "aria-label": "Seiten für " + sectionLabel(x.k), placeholder: "z. B. 12–24, 31", oninput: (e) => { x.s = e.target.value; } }),
       h("button", { class: "btn small ghost", type: "button", "aria-label": "Abschnitt entfernen", onclick: () => { cur.splice(i, 1); paintS(); } }, icon("x")))));
@@ -153,7 +156,7 @@ export async function basesOverview() {
   try { [bases, cfgs] = await Promise.all([tapi("GET", "/api/teacher/bases").then((r) => r.bases), tapi("GET", "/api/teacher/subjects").then((r) => r.subjects)]); }
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Planungsgrundlagen" }),
-    h("p", { class: "small", text: "Die KI plant Unterrichtseinheiten auf Grundlage dieser Vorgaben: in den Jahrgängen 5–10 das Schulcurriculum, in der E-Phase das KCGO (und für Politik und Wirtschaft das schulinterne E-Phasen-Curriculum), in Q1–Q4 das KCGO und den Abiturerlass des Kurses. Laden Sie die Dokumente einmal je Fach hoch; für jeden neuen Abiturjahrgang kommt der aktuelle Abiturerlass dazu." }),
+    h("p", { class: "small", text: "Die KI plant Unterrichtseinheiten auf Grundlage dieser Vorgaben: in den Jahrgängen 5–10 das Schulcurriculum und das Kerncurriculum Sekundarstufe I, in der E-Phase das KCGO (und für Politik und Wirtschaft das schulinterne E-Phasen-Curriculum), in Q1–Q4 das KCGO und den Abiturerlass des Kurses. Laden Sie die Dokumente einmal je Fach hoch; für jeden neuen Abiturjahrgang kommt der aktuelle Abiturerlass dazu." }),
     h("p", { class: "small", text: "Grundschule: Das Schulcurriculum Ev. Religion (Grundschule) laden Sie bei „Evangelische Religion“ hoch; Planungsgrundlagen anderer Grundschulfächer beim jeweiligen Kurs (Menü „Grundschule“)." }),
     h("div", { class: "tiles" }, SUBJECTS.map((s) => {
       const mine = bases.filter((b) => b.subject === s.id), cfg = cfgs[s.id];
@@ -226,7 +229,7 @@ export async function basesPage(subject) {
     const head = () => h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, ["Jahrgang / Kurs", "Verwendete Grundlagen", "Status"].map((t) => h("th", { text: t, role: "columnheader" }))));
     return h("section", { class: "card" }, h("h2", { text: "Was liegt je Jahrgang bzw. Kurs vor?" }),
       otherSubject && !cfg.complete ? h("div", { class: "notice warn", style: { marginBottom: ".7rem" } },
-        "Für " + name + " kennt die Plattform die Vorgaben Ihrer Schule nicht. Bitte laden Sie alle Dokumente hoch, die für die Planung nötig sind (Schulcurriculum, KCGO, Abiturerlass, ggf. Fachkonferenzbeschlüsse), und bestätigen Sie unten in den Fach-Einstellungen, dass sie vollständig sind – die Vollständigkeit liegt bei Ihnen.") : null,
+        "Für " + name + " kennt die Plattform die Vorgaben Ihrer Schule nicht. Bitte laden Sie alle Dokumente hoch, die für die Planung nötig sind (Schulcurriculum, Kerncurriculum Sekundarstufe I, KCGO, Abiturerlass, ggf. Fachkonferenzbeschlüsse), und bestätigen Sie unten in den Fach-Einstellungen, dass sie vollständig sind – die Vollständigkeit liegt bei Ihnen.") : null,
       h("div", { class: "table-wrap" }, h("table", { class: "unit-table", role: "table" }, head(), tbody)),
       h("p", { class: "hint", text: "Angezeigt werden nur die Jahrgänge, in denen " + name + " laut Fach-Einstellungen unterrichtet wird. Q-Kurse: Grundkurs (GK) und Leistungskurs (LK) je Kurshalbjahr." }),
       subject === "evrel" ? gsStatus(head) : null);
@@ -251,7 +254,7 @@ export async function basesPage(subject) {
     if (!bases.length) list.append(h("p", { class: "muted small", text: "Noch keine Dokumente." }));
     for (const b of bases) {
       const secs = Object.entries(b.sections || {}).map(([k, v]) => sectionLabel(k) + ": S. " + formatRanges(v)).join(" · ");
-      const scopeText = b.scope.length ? "für " + b.scope.map((x) => (b.kind === "gs-curriculum" ? "Jg. " + x : classShort(x))).join(", ") : null;
+      const scopeText = b.scope.length ? "für " + b.scope.map((x) => (b.kind === "gs-curriculum" || b.kind === KC_SEK1 ? "Jg. " + x : classShort(x))).join(", ") : null;
       list.append(h("div", { class: "item", dataset: { base: b.id } }, h("div", { class: "ficon pdf", "aria-hidden": "true", text: "PDF" }),
         h("div", { class: "main" }, h("div", { class: "name" }, baseLink({ id: b.id, title: b.title })),
           h("div", { class: "meta", text: [b.kindLabel, b.pages + " Seiten", scopeText, b.fileName, "hochgeladen " + fmtTime(b.createdAt), b.pdf ? "Original-PDF gespeichert" : "nur Text gespeichert"].filter(Boolean).join(" · ") }),
@@ -296,6 +299,8 @@ export async function basesPage(subject) {
       const det = detectSections(kind, name, texts);
       secs = sectionsEditor(kind, det, texts.length);
       if (kind === "abiturerlass" && !det.fach) detail.append(h("div", { class: "notice warn" }, "Den Fachteil „" + name + "“ hat die Plattform nicht gefunden. Bitte tragen Sie die Seiten des Fachteils ein (sonst wird der ganze Erlass verwendet). Tipp: den Erlass möglichst vollständig als eine Datei hochladen."));
+      // Kerncurriculum Sekundarstufe I (Nachtrag 56): ohne Abschnitte je Jahrgang gilt es mit allen erkannten Teilen für jeden Jahrgang 5–10
+      if (kind === KC_SEK1 && !SEK1_GRADES.some((g) => det[g])) detail.append(h("div", { class: "notice" }, "Abschnitte je Jahrgang hat die Plattform nicht gefunden – das Kerncurriculum gilt deshalb für alle Jahrgänge 5–10. Gibt es Abschnitte je Doppeljahrgang (z. B. „Jahrgangsstufen 7/8“), tragen Sie die Seiten bei beiden Jahrgängen ein (z. B. bei „Jahrgang 7“ und „Jahrgang 8“)."));
       detail.append(h("div", { class: "field" }, h("label", null, "Erkannte Abschnitte (Seitenangaben, korrigierbar)"), secs.el));
     };
     kindSel.addEventListener("change", () => { kind = kindSel.value; paintKind(); });

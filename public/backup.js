@@ -4,12 +4,14 @@
 //   neu verteilt; die gesicherten Sitzungen warten auf diesem Gerät (IndexedDB) und füllen beim „Einheit festlegen und Sitzungen anlegen“
 //   die neuen Sitzungen (Datumsangaben angepasst).
 //   Große Sicherung: Fach / Einheit / Sitzungen – dieselben Einheitsordner; Sitzungen ohne Einheit je Klasse in einem eigenen Ordner.
+//   Grundschule (Nachtrag 55): Einheiten der Grundschule lassen sich ebenso laden – nur in eine Einheit der Grundschule (und die des Gymnasiums nur ans Gymnasium);
+//   die PDF-Verweise der Verlaufspläne zeigen danach auf die neu hochgeladenen Dateien, auch über Sitzungen hinweg (applyPending: eine Zuordnung für die Einheit).
 import { T, tapi, fbAutoConnect } from "./teacher.js";
 import { readZip, ZipBlob } from "./zip.js";
 import { berlinToday, GS_SUBJECT } from "./shared.js";
 import { cleanFreeDays, freeRangeText, FREE_DAY_SCOPES } from "./planning.js";
 import * as UF from "./unitfile.js";
-import { buildSessionZip, readSessionZip, planSessionImport, applySessionImport, retry } from "./sessionio.js";
+import { buildSessionZip, readSessionZip, planSessionImport, applySessionImport, gsFinishRefs, retry } from "./sessionio.js";
 
 const te = new TextEncoder();
 export class Cancelled extends Error { constructor() { super("Abgebrochen."); this.cancelled = true; } }
@@ -43,11 +45,12 @@ async function addUnit(zip, prefix, unit, lessons, { fb, onStep = () => {}, canc
   return { sessions: list.length, notes, missing };
 }
 
-/* Einheit als Datei: unit = unitFull (mit lessons) → {blob, name, sessions, notes, missing} */
-export async function buildUnitZip(unit, { onStep, cancelled } = {}) {
+/* Einheit als Datei: unit = unitFull (mit lessons) → {blob, name, sessions, notes, missing}. full: wie in der großen Sicherung (Schuljahres-Sicherung, Nachtrag 55) –
+   mit dem Archiv vertretener Sitzungen; eine Datei, die sich nicht laden lässt, steht dann in missing, statt abzubrechen */
+export async function buildUnitZip(unit, { onStep, cancelled, full = false } = {}) {
   const zip = new ZipBlob(), fb = await fbReady();
   const gsShort = unit.course && unit.course.gs ? unit.course.gs.short : null;
-  const r = await addUnit(zip, "", unit, unitLessons(unit), { fb, onStep, cancelled, full: false, gsShort });
+  const r = await addUnit(zip, "", unit, unitLessons(unit), { fb, onStep, cancelled, full: !!full, gsShort });
   return { blob: zip.finish(), name: UF.unitBaseName(unit, 80, gsShort) + ".zip", ...r };
 }
 
@@ -87,8 +90,9 @@ export function clearAllPending() {
 
 /* ---------- Einheit aus Datei lesen ---------- */
 /* file = ZIP (Einheit als Datei, gepackter Einheitsordner der großen Sicherung) oder JSON (Einheitsdatei) →
-   {unit (cleanUnitFile), sessions: [Uint8Array | null je Zeile], missing: Anzahl fehlender Sitzungsdateien} */
-export async function readUnitFile(file) {
+   {unit (cleanUnitFile), sessions: [Uint8Array | null je Zeile], missing: Anzahl fehlender Sitzungsdateien}.
+   target = die geöffnete Einheit ({subject}): eine Einheit der anderen Schulform lehnt das Lesen gleich ab (Nachtrag 55) */
+export async function readUnitFile(file, target = null) {
   if (file.size > 1.5e9) throw new Error("Diese Datei ist zu groß für eine Unterrichtseinheit. Ist es eine ganze Sicherung? Dann bitte den Ordner der gewünschten Einheit als ZIP-Datei packen oder ihre Einheitsdatei (.json) wählen.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   let raw, entries = null, base = "";
@@ -102,15 +106,21 @@ export async function readUnitFile(file) {
     try { raw = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error("In dieser Datei steckt keine Unterrichtseinheit aus Unterricks."); }
   }
   const unit = UF.cleanUnitFile(raw), byName = new Map((entries || []).map((e) => [e.name, e.data])), names = [...byName.keys()];
+  if (target && UF.schoolMismatch(unit.source.subject, target.subject)) throw new Error(UF.schoolMismatchText(unit.source.subject === GS_SUBJECT, "Einheit"));
   let missing = 0;
   const sessions = unit.sessions.map((p) => { if (!p) return null; const k = UF.findSessionEntry(names, base, p), b = k ? byName.get(k) : null; if (!b) missing++; return b || null; });
   return { unit, sessions, missing, fromZip: !!entries };
 }
 
-/* Gesicherte Inhalte in Sitzungen übernehmen: lessons = [{id, row}] der Einheit, rec = loadPending(…) → Bericht */
+/* Gesicherte Inhalte in Sitzungen übernehmen: lessons = [{id, row, date?}] der Einheit, rec = loadPending(…) → Bericht.
+   Chronologisch (Datum, sonst Reihenfolge der Liste): die Verlaufspläne der Grundschule verweisen auf PDFs früherer Sitzungen (vorige Sitzung, wiederverwendete
+   Bildkarten) – ids ordnet die bisherigen Kennungen aller schon übernommenen Dateien den neuen zu; was erst eine spätere Sitzung mitbringt, ordnet ein zweiter
+   Durchgang am Ende zu (sonst steht dort der Name der PDF). */
 export async function applyPending(unitId, lessons, rec, { onStep = () => {} } = {}) {
-  const todo = lessons.filter((l) => rec && rec.rows && rec.rows[l.row]);
-  const report = { done: 0, failed: [], replaced: [], unknown: [], missing: [], notes: [], drafts: 0 };
+  const todo = lessons.map((l, i) => ({ l, i })).filter(({ l }) => rec && rec.rows && rec.rows[l.row])
+    .sort((a, b) => String(a.l.date || "￿").localeCompare(String(b.l.date || "￿")) || a.i - b.i).map((x) => x.l);
+  const report = { done: 0, failed: [], replaced: [], unknown: [], missing: [], notes: [], drafts: 0, gs: false, stops: 0 };
+  const ids = new Map(), later = [];
   let k = 0;
   for (const l of todo) {
     k++;
@@ -120,13 +130,22 @@ export async function applyPending(unitId, lessons, rec, { onStep = () => {} } =
       const blob = rec.rows[l.row], { data, byPath } = await readSessionZip(new Uint8Array(await blob.arrayBuffer()));
       const target = (await tapi("GET", "/api/teacher/lessons/" + l.id)).lesson;
       const plan = planSessionImport(data, target);
-      const r = await applySessionImport(l.id, plan, data, byPath, { target, onStep: (m) => onStep(label + ": " + m) });
+      const r = await applySessionImport(l.id, plan, data, byPath, { target, ids, defer: true, onStep: (m) => onStep(label + ": " + m) });
       const tag = "„" + (target.title || "Sitzung") + "“: ";
       report.replaced.push(...plan.replaced.map(([a, b]) => tag + a + " → " + b)); report.unknown.push(...plan.unknown.map((x) => tag + x));
       report.missing.push(...r.missing.map((x) => tag + x)); report.notes.push(...data.notes.map((x) => tag + x)); report.drafts += data.drafts.length;
+      if (plan.gs) { report.gs = true; if (plan.stopDropped) report.stops++; }
+      if (r.pending) later.push({ id: l.id, data, tag, done: r.done });
       report.done++;
       await dropPending(unitId, [l.row]);
     } catch (e) { report.failed.push("„" + (l.title || "Sitzung") + "“: " + e.message); }
+  }
+  // zweiter Durchgang (Grundschule): Verweise auf PDFs, die erst eine spätere Sitzung mitgebracht hat – was es dann noch nicht gibt, steht als Name im Verlaufsplan
+  for (const x of later) {
+    const missing = [];
+    try { await gsFinishRefs(x.id, x.data, ids, { missing, skip: x.done, onStep }); }
+    catch (e) { missing.push("Verlaufsplan: die PDF-Verweise ließen sich nicht anpassen (" + e.message + ")"); }
+    report.missing.push(...missing.map((m) => x.tag + m));
   }
   return report;
 }
@@ -168,8 +187,11 @@ const GS_README = (example) => [
   "- Ein Termin, an dem der Unterricht wegen einer Krankmeldung ausfiel, steht als eigener Sitzungsordner „… - Unterricht ausgefallen“",
   "  (in sitzung.json „source.cancelled“); die verschobenen Stunden liegen an ihrem neuen Termin.",
   "- Nicht in der Sicherung: die Elternlinks. Nach dem Zurücksetzen gelten die verteilten Links nicht mehr.",
-  "- Einheiten und Sitzungen der Grundschule lassen sich bisher nicht wieder in die Grundschule laden – die Dateien dienen zum",
-  "  Nachlesen und zum Wiederverwenden der Inhalte (z. B. mit Claude).",
+  "- Einheiten und Sitzungen der Grundschule lassen sich wieder laden – wie oben beschrieben, aber nur in eine Einheit bzw. Sitzung",
+  "  der Grundschule (die des Gymnasiums nur ans Gymnasium). Mit dabei: Verlaufsplan (die PDF-Verweise zeigen danach auf die neuen",
+  "  Dateien), Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung und Kurzplan, Gegenstände zum Mitbringen, die PDFs",
+  "  und die Bildkarten samt Erzähltexten und Druckangaben, die Druckliste. Nicht mit: der Zwischenstopp und die Ausfall-Einträge",
+  "  (die Termine verteilt Unterricks neu).",
   "",
 ];
 

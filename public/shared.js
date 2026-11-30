@@ -1338,6 +1338,18 @@ export function parentOpensAt(l) {
    „|Name“ dahinter wird geduldet und nicht verwendet – angezeigt wird immer der aktuelle Dateiname) */
 export const PLAN_REF_RE = /\[\[pdf:([a-f0-9]{16})(?:\|[^\]\n]{0,200})?\]\]/g;
 export const pdfRef = (id) => "[[pdf:" + id + "]]";
+/* PDF-Verweise eines Verlaufsplans ersetzen (Nachtrag 55, Laden einer Sitzung der Grundschule): ids = {bisherige: neue Kennung}, drop = {Kennung: Name der PDF}
+   (die PDF gibt es in der Zielsitzung nicht – aus dem Verweis wird ihr Name, kursiv und ohne „.pdf“, ohne Namen „(PDF fehlt)“); alle übrigen Verweise bleiben.
+   Dieselbe Funktion im Browser (rewriteRefs, public/sessionio.js) und im Server (PUT …/portal-refs) – der Server ersetzt so nur Kennungen. */
+export const planRefName = (name) => String(name || "").replace(/\.pdf$/i, "").replace(/~+/g, "~").replace(/[\[\]\s]+/g, " ").trim();
+export function replacePlanRefs(text, ids, drop = {}) {
+  return String(text == null ? "" : text).replace(PLAN_REF_RE, (m, id) => {
+    if (Object.hasOwn(ids, id)) return pdfRef(ids[id]);
+    if (!Object.hasOwn(drop, id)) return m;
+    const n = planRefName(drop[id]);
+    return n ? "~~" + n + "~~" : "(PDF fehlt)";
+  });
+}
 const REF_MARK = "";   // Platzhalter für einen Verweis (Zeichen aus dem privaten Bereich, wird vorher aus dem Text entfernt)
 /* wie parsePortalMarkup; ein Verweis wird zu einem eigenen Lauf {text: "", file: id, b, i, u, s} (mit der Formatierung an seiner Stelle) */
 export function parsePlanMarkup(text) {

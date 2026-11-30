@@ -218,14 +218,14 @@ const gsUnit = (extra = {}) => ({ id: UID, subject: "gs", klass: GSID, title: "W
   course: { gs: courseOf(), classSize: 22 }, slots: [], lessons: [], ...extra });
 const unitRoutes = (u) => [[/^GET \/api\/teacher\/units\/u1u1/, () => ({ unit: u() })], [/^GET \/api\/teacher\/basis\?/, () => ({ missing: [], docs: [] })]];
 
-test("F13/F27 + F16: Einheitsseite der Grundschule – kein „Gesicherte Einheit laden“; „Einheit löschen“ auch, wenn nur noch Ausfall-Einträge daran hängen", async () => {
-  // a) Grundschule ohne Sitzungen: kein Laden aus einer Datei (die Karte „Einheit als Datei“ fehlt dort)
+test("F13/F27 + F16 (Nachtrag 55): Einheitsseite der Grundschule – „Gesicherte Einheit laden“ mit der Karte „Einheit als Datei“; „Einheit löschen“ auch, wenn nur noch Ausfall-Einträge daran hängen", async () => {
+  // a) Grundschule ohne Sitzungen: Laden aus einer Datei wie am Gymnasium (Nachtrag 55) – der Verweis zeigt auf die Karte „Einheit als Datei“
   fresh();
   server(unitRoutes(() => gsUnit({ status: "entwurf" })));
   await UN.unitPage(UID);
   await D.sleep(5);
-  assert.ok(!button($("main"), "Gesicherte Einheit laden"), "Grundschule: kein „Gesicherte Einheit laden“");
-  assert.ok(!$("main").textContent.includes("Einheit als Datei"), "kein Verweis auf eine Karte, die es nicht gibt");
+  assert.ok(button($("main"), "Gesicherte Einheit laden"), "Grundschule: „Gesicherte Einheit laden“");
+  assert.ok($("main").textContent.includes("(siehe „Einheit als Datei“ unten)") && button($("main"), "Einheit aus Datei laden"), "die Karte, auf die der Verweis zeigt");
   assert.ok(button($("main"), "Löschen") || button($("main"), "Einheit löschen"), "ohne Sitzungen: löschen");
   // b) Gymnasium ohne Sitzungen: unverändert
   fresh();
