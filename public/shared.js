@@ -1799,7 +1799,7 @@ export function portalMessages(ctx, chatText) {
 export function feibeitsblattMessages(ctx, chatText, wish) {
   const system = "Du entwirfst ein Feibeitsblatt für den Unterricht. " + FEIBEITSBLATT_INFO + " " +
     "Antworte ausschließlich mit einem JSON-Objekt der Form {\"title\": \"…\", \"tasks\": [{\"text\": \"Aufgabenstellung\", \"material\": \"optionaler Materialtext oder leer\", " +
-    "\"ki_auftrag\": \"Auftrag an die KI für das Feedback\", \"antwort\": \"text\" oder {\"tabelle\": [\"Spalte 1\", \"Spalte 2\"], \"zeilen\": 3, \"vorgaben\": [[\"schon ausgefüllt\", \"\"]]} oder {\"lueckentext\": \"Text mit [Lösung] in eckigen Klammern\", \"variante\": \"bausteine\" oder \"frei\", \"ablenker\": [\"falsches Wort\"]}, \"textfelder_davor\": [{\"titel\": \"…\", \"text\": \"…\", \"farbe\": \"blau\"}]}], \"textfelder_ende\": [{\"titel\": \"…\", \"text\": \"…\"}]} (\"vorgaben\" optional: Zellen, die schon ausgefüllt sein sollen – je Zeile so viele Texte wie Spalten, \"\" = offene Zelle zum Ausfüllen; die Schüler:innen können Vorgaben nicht ändern, mindestens eine Zelle bleibt offen). " + FB_GAP_HINT + " " + FB_BOX_HINT + " " +
+    "\"ki_auftrag\": \"Auftrag an die KI für das Feedback\", \"antwort\": \"text\" oder {\"tabelle\": [\"Spalte 1\", \"Spalte 2\"], \"zeilen\": 3, \"vorgaben\": [[\"schon ausgefüllt\", \"\"]]} oder {\"lueckentext\": \"Text mit [Lösung] in eckigen Klammern\", \"variante\": \"bausteine\" oder \"frei\", \"ablenker\": [\"falsches Wort\"]}, \"infokaesten_davor\": [{\"titel\": \"…\", \"text\": \"…\", \"farbe\": \"blau\"}]}], \"infokaesten_ende\": [{\"titel\": \"…\", \"text\": \"…\"}]} (\"vorgaben\" optional: Zellen, die schon ausgefüllt sein sollen – je Zeile so viele Texte wie Spalten, \"\" = offene Zelle zum Ausfüllen; die Schüler:innen können Vorgaben nicht ändern, mindestens eine Zelle bleibt offen). " + FB_GAP_HINT + " " + FB_BOX_HINT + " " +
     "Regeln: 1–6 Aufgaben mit Operatoren passend zur Jahrgangsstufe; der „ki_auftrag“ ist keine Musterlösung, sondern ein Auftrag an die korrigierende KI: Er beschreibt konkret, " +
     "welche Inhalte, Kriterien und typischen Fehler sie beim Lesen der Antwort beachten soll (als Anweisung formuliert, z. B. „Achte darauf, ob …“), damit ihre Rückmeldung zeigt, " +
     "was schon gut ist und was verbessert werden sollte – ohne den Schüler:innen die Lösung vorzusagen. Die Erwartungen passen zur Jahrgangsstufe (siehe Sitzung): " +
@@ -2134,24 +2134,25 @@ export const FB_GAP_HINT = "Lückentext: variante \"bausteine\" (leichter: die S
   "Bedeutung als richtig – hänge passende Synonyme mit „|“ an (z. B. [Großstadt|Metropole], höchstens 5); die korrigierende KI erkennt darüber hinaus weitere Wörter mit " +
   "gleicher Bedeutung. Bei \"bausteine\" je Lücke genau ein Wort. Je Lücke ein Wort oder eine kurze Wortgruppe, höchstens 40 Lücken. Der ki_auftrag ist beim Lückentext " +
   "optional (die KI bekommt die Lösungen automatisch), z. B. „Achte auf die Rechtschreibung.“ Die Schüler:innen sehen die Lösungen nicht; beurteilt wird über das KI-Feedback.";
-/* Textfelder vor und hinter Aufgaben (Feibeitsblatt before/after, Wunsch der Lehrkraft vom 01.12.2026): Texte der Lehrkraft zwischen den Aufgaben –
+/* Infokästen vor und hinter Aufgaben (Feibeitsblatt before/after, Wunsch der Lehrkraft vom 01.12.2026): Texte der Lehrkraft zwischen den Aufgaben –
    Einleitung, Hinweise zu einem Teil des Blattes, Überleitung, Schlusswort –, keine Aufgaben. Im Entwurf je Aufgabe before: [{title, text, color}]
    (vor dieser Aufgabe) und auf Blattebene after (nach der letzten); text wie das Material (**fett**, Links), color "" (dieselbe Fläche wie die
-   Aufgaben) oder red/orange/yellow/green/blue. Vom Konnektor: textfelder_davor / textfelder_ende mit titel, text und farbe (rot, orange, gelb, gruen,
-   blau). Grenzen wie im Feibeitsblatt: Titel 120, Text 4000 Zeichen, höchstens 20 je Blatt. Das Anlegen (fbclient.js) baut daraus die Läufe. */
+   Aufgaben) oder red/orange/yellow/green/blue. Vom Konnektor: infokaesten_davor / infokaesten_ende mit titel, text und farbe (rot, orange, gelb, gruen,
+   blau); die ersten Namen textfelder_davor / textfelder_ende (bis zur Umbenennung am selben Tag) gelten weiter. Grenzen wie im Feibeitsblatt: Titel 120,
+   Text 4000 Zeichen, höchstens 20 je Blatt. Das Anlegen (fbclient.js) baut daraus die Läufe. */
 export const FB_BOX = { perSheet: 20, title: 120, text: 4000 };
 export const FB_BOX_COLORS = [["red", "rot", "Rot"], ["orange", "orange", "Orange"], ["yellow", "gelb", "Gelb"], ["green", "gruen", "Grün"], ["blue", "blau", "Blau"]];
 export const fbBoxColor = (c) => { const v = String(c == null ? "" : c).trim().toLowerCase().replace(/ü/g, "ue"); const hit = FB_BOX_COLORS.find(([en, de]) => v === en || v === de); return hit ? hit[0] : ""; };
-// ein Textfeld (Entwurf, Konnektor oder gespeichert) → {title, text, color} | null (ohne Titel und Text); where: Stelle für Meldungen an die planende KI
+// ein Infokasten (Entwurf, Konnektor oder gespeichert) → {title, text, color} | null (ohne Titel und Text); where: Stelle für Meldungen an die planende KI
 export function fbBox(raw, opt = {}, where = "") {
   if (!raw || typeof raw !== "object") return null;
   const t0 = raw.titel != null ? raw.titel : raw.title, x0 = raw.text != null ? raw.text : raw.body;
   const title = fbLine(t0, FB_BOX.title + 1), text = String(typeof x0 === "string" ? x0 : "").replace(/\r\n?/g, "\n").trim();
   if (opt.fromAi) {
-    if (title.length > FB_BOX.title) throw new Error("Textfeld " + where + ": Der Titel ist zu lang (höchstens " + FB_BOX.title + " Zeichen).");
-    if (text.length > FB_BOX.text) throw new Error("Textfeld " + where + ": Der Text ist zu lang (höchstens " + FB_BOX.text + " Zeichen).");
+    if (title.length > FB_BOX.title) throw new Error("Infokasten " + where + ": Der Titel ist zu lang (höchstens " + FB_BOX.title + " Zeichen).");
+    if (text.length > FB_BOX.text) throw new Error("Infokasten " + where + ": Der Text ist zu lang (höchstens " + FB_BOX.text + " Zeichen).");
     const f = raw.farbe != null ? raw.farbe : raw.color;
-    if (f != null && f !== "" && !fbBoxColor(f)) throw new Error("Textfeld " + where + ": Die Farbe ist ungültig – erlaubt sind rot, orange, gelb, gruen und blau (ohne farbe: wie die Aufgaben).");
+    if (f != null && f !== "" && !fbBoxColor(f)) throw new Error("Infokasten " + where + ": Die Farbe ist ungültig – erlaubt sind rot, orange, gelb, gruen und blau (ohne farbe: wie die Aufgaben).");
   }
   if (!title && !text) return null;
   return { title: title.slice(0, FB_BOX.title), text: text.slice(0, FB_BOX.text + 2000), color: fbBoxColor(raw.farbe != null ? raw.farbe : raw.color) };
@@ -2159,9 +2160,9 @@ export function fbBox(raw, opt = {}, where = "") {
 export const fbBoxes = (list, opt = {}, where = "") => (Array.isArray(list) ? list : []).slice(0, FB_BOX.perSheet + 1).map((b) => fbBox(b, opt, where)).filter(Boolean);
 export const fbBoxCount = (d) => ((d && d.tasks) || []).reduce((n, t) => n + ((t.before || []).length), 0) + ((d && d.after) || []).length;
 // Hinweis für die planende KI (Konnektor und „Feibeitsblatt mit KI entwerfen“)
-export const FB_BOX_HINT = "Textfelder (optional) stehen zwischen den Aufgaben und sind keine Aufgaben – z. B. eine kurze Einleitung, eine Überschrift für einen Teil " +
-  "des Blattes (titel), ein Hinweis zum Vorgehen oder ein Schlusswort: textfelder_davor an einer Aufgabe (vor ihr) bzw. textfelder_ende (nach der letzten Aufgabe), " +
-  "je Textfeld titel (groß und fett, optional, höchstens 120 Zeichen) und/oder text (kleiner, **fett** und Links wie im Material, höchstens 4000 Zeichen) und farbe " +
+export const FB_BOX_HINT = "Infokästen (optional) stehen zwischen den Aufgaben und sind keine Aufgaben – z. B. eine kurze Einleitung, eine Überschrift für einen Teil " +
+  "des Blattes (titel), ein Hinweis zum Vorgehen oder ein Schlusswort: infokaesten_davor an einer Aufgabe (vor ihr) bzw. infokaesten_ende (nach der letzten Aufgabe), " +
+  "je Infokasten titel (groß und fett, optional, höchstens 120 Zeichen) und/oder text (kleiner, **fett** und Links wie im Material, höchstens 4000 Zeichen) und farbe " +
   "(optional: rot, orange, gelb, gruen oder blau als zarter Hintergrund – ohne farbe dieselbe Fläche wie die Aufgaben); höchstens 20 je Blatt. Sparsam einsetzen; " +
   "die korrigierende KI liest sie als Zusammenhang mit – also nichts hineinschreiben, was geheim bleiben muss.";
 export function normalizeFbDraft(obj, opt = {}) {
@@ -2192,10 +2193,10 @@ export function normalizeFbDraft(obj, opt = {}) {
       solution: answer.type === "photo" ? "" : ((r) => (opt.fromAi ? kiAuftragText(r) : String(r)).slice(0, KI_AUFTRAG_MAX))((t && (t.ki_auftrag || t.solution || t.auftrag)) || ""),   // Fotos ohne KI-Feedback
       answer,
       ...fbTaskMedia(t),   // Bilder, PDF-Dateien, YouTube-Videos (Nachtrag 37)
-      before: fbBoxes(t && (t.textfelder_davor || t.before), opt, "vor Aufgabe " + (i + 1)),   // Textfelder vor dieser Aufgabe (unten zusammengefasst)
+      before: fbBoxes(t && (t.infokaesten_davor || t.textfelder_davor || t.before), opt, "vor Aufgabe " + (i + 1)),   // Infokästen vor dieser Aufgabe (textfelder_davor: erster Name, 01.12.2026) (unten zusammengefasst)
     };
   });
-  // Textfelder einer weggefallenen (leeren) Aufgabe gehören vor die nächste, nach der letzten ans Ende; höchstens FB_BOX.perSheet je Blatt
+  // Infokästen einer weggefallenen (leeren) Aufgabe gehören vor die nächste, nach der letzten ans Ende; höchstens FB_BOX.perSheet je Blatt
   const tasks = [];
   let carry = [];
   for (const t of all) {
@@ -2206,9 +2207,9 @@ export function normalizeFbDraft(obj, opt = {}) {
     if (b.length) t.before = b;
     tasks.push(t);
   }
-  let after = carry.concat(fbBoxes(obj.textfelder_ende || obj.after, opt, "nach der letzten Aufgabe"));
+  let after = carry.concat(fbBoxes(obj.infokaesten_ende || obj.textfelder_ende || obj.after, opt, "nach der letzten Aufgabe"));
   const boxN = tasks.reduce((n, t) => n + (t.before ? t.before.length : 0), 0) + after.length;
-  if (opt.fromAi && boxN > FB_BOX.perSheet) throw new Error("Höchstens " + FB_BOX.perSheet + " Textfelder je Feibeitsblatt.");
+  if (opt.fromAi && boxN > FB_BOX.perSheet) throw new Error("Höchstens " + FB_BOX.perSheet + " Infokästen je Feibeitsblatt.");
   let left = FB_BOX.perSheet;
   for (const t of tasks) if (t.before) { t.before = t.before.slice(0, Math.max(0, left)); left -= t.before.length; if (!t.before.length) delete t.before; }
   after = after.slice(0, Math.max(0, left));

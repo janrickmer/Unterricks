@@ -97,7 +97,7 @@ const ESCAPE_ROOM = { type: "object", description: "Escape-Room nach der Vorlage
     feibeitsblatt: { type: "object", description: "Finale im Feibeitsblatt", properties: { titel: T(""), aufgaben: { type: "array", minItems: 1, maxItems: 10, items: { type: "object", properties: { text: T(""), ki_auftrag: T("Auftrag an die korrigierende KI (keine Musterlösung): worauf sie bei der Rückmeldung achten soll, altersgemäß") }, required: ["text"] } } }, required: ["titel", "aufgaben"] } },
   required: ["name", "loesungswort", "rahmen", "stationen", "finale", "feibeitsblatt"] };
 
-// Textfeld eines Feibeitsblatt-Entwurfs (Wunsch der Lehrkraft vom 01.12.2026; Prüfung in normalizeFbDraft, Grenzen wie im Feibeitsblatt)
+// Infokasten eines Feibeitsblatt-Entwurfs (Wunsch der Lehrkraft vom 01.12.2026; Prüfung in normalizeFbDraft, Grenzen wie im Feibeitsblatt)
 const FB_BOX_SCHEMA = { type: "object", properties: {
   titel: { type: "string", maxLength: FB_BOX.title, description: "optional: Titel (groß und fett)" },
   text: { type: "string", maxLength: FB_BOX.text, description: "optional: Text (kleiner; **fett** möglich). " + FB_LINK_HINT + "." },
@@ -254,7 +254,7 @@ const TOOLS = [
       "dort sehen sie alle Schüler:innen mit dem Code – nie Lösungen, Vorlesetexte oder anderes, das nur die Lehrkraft haben soll. Videos nur von YouTube (videos, im Feibeitsblatt eingebettet, erst nach einem Klick geladen); " +
       "Videos anderer Seiten und weitere Internetseiten setzt du als Link ins Material. " + FB_BOX_HINT,
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG, titel: { type: "string", maxLength: 120 },
-      textfelder_ende: { type: "array", maxItems: FB_BOX.perSheet, description: "optional: Textfelder nach der letzten Aufgabe (z. B. ein Schlusswort)", items: FB_BOX_SCHEMA },
+      infokaesten_ende: { type: "array", maxItems: FB_BOX.perSheet, description: "optional: Infokästen nach der letzten Aufgabe (z. B. ein Schlusswort)", items: FB_BOX_SCHEMA },
       aufgaben: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: {
         text: { type: "string", description: "Aufgabenstellung. " + FB_LINK_HINT + ".", maxLength: 4000 }, material: { type: "string", description: "optionaler Materialtext (**fett** möglich). " + FB_LINK_HINT + ".", maxLength: 8000 },
         ki_auftrag: { type: "string", description: "Auftrag an die korrigierende KI – KEINE Musterlösung: worauf sie beim Lesen der Schülerantwort achten soll (erwartete Inhalte, Kriterien, typische Fehler; als Anweisung, z. B. „Achte darauf, ob …“), damit ihre Rückmeldung zeigt, was schon gut ist und was verbessert werden sollte. Erwartungen passend zur Jahrgangsstufe (Unterricks ergänzt beim Anlegen einen Satz zur altersgemäßen Erwartung). Pflicht bei Text- und Tabellenaufgaben (ohne Auftrag kein KI-Feedback); beim Lückentext optional (die KI bekommt die Lösungen); bei Foto-Aufgaben weglassen.", maxLength: 8000 },
@@ -273,7 +273,7 @@ const TOOLS = [
         videos: { type: "array", maxItems: FB_MEDIA.videosPerTask, description: "YouTube-Videos zur Aufgabe (eingebettet unter dem Material)",
           items: { type: "object", properties: { url: { type: "string", maxLength: 2000, description: "Link zum YouTube-Video (watch, youtu.be, shorts, embed; Startzeit mit t=…)" },
             titel: { type: "string", maxLength: FB_MEDIA.videoTitle, description: "optionaler Titel, den die Schüler:innen über dem Video sehen" } }, required: ["url"], additionalProperties: false } },
-        textfelder_davor: { type: "array", maxItems: FB_BOX.perSheet, description: "optional: Textfelder vor dieser Aufgabe (z. B. Einleitung oder Überschrift eines Teils)", items: FB_BOX_SCHEMA } },
+        infokaesten_davor: { type: "array", maxItems: FB_BOX.perSheet, description: "optional: Infokästen vor dieser Aufgabe (z. B. Einleitung oder Überschrift eines Teils)", items: FB_BOX_SCHEMA } },
         required: ["text"] } } }, required: ["lesson_id", "titel", "aufgaben"], additionalProperties: false } },
   // Nachtrag 45: ein schon angelegtes Feibeitsblatt (auch einer früheren Sitzung) mit einer Sitzung verknüpfen – dieselbe Logik wie „Vorhandenes Feibeitsblatt
   // verknüpfen“ der Lehrkraft (linkSheet in worker/lessons.js)
@@ -1329,7 +1329,7 @@ async function callTool(c, name, a) {
       // Bilder, PDF-Dateien und YouTube-Videos (Nachtrag 37): geprüft gegen die Dateien dieser Sitzung, bevor etwas gespeichert wird
       const media = await fbDraftMedia(c.db, l, Array.isArray(a.aufgaben) ? a.aufgaben : []);
       if (media.error) return toolError(media.error);
-      const d = await insertDraft(c.db, a.lesson_id, { title: a.titel, tasks: media.tasks, textfelder_ende: a.textfelder_ende }, "claude", c.now);   // Textfelder vor Aufgaben stehen an den Aufgaben
+      const d = await insertDraft(c.db, a.lesson_id, { title: a.titel, tasks: media.tasks, infokaesten_ende: a.infokaesten_ende }, "claude", c.now);   // Infokästen vor Aufgaben stehen an den Aufgaben
       // die Kennung steht im Text (nicht nur in structuredContent): eine Station der Selbstlern-Phase verweist mit entwurf_id darauf (Prüfbefund)
       return toolText("Entwurf gespeichert (" + d.data.tasks.length + (d.data.tasks.length === 1 ? " Aufgabe" : " Aufgaben") + ", entwurf_id " + d.id + "). Die Lehrkraft prüft ihn in der Plattform unter „Feibeitsblatt“ und legt das Blatt dort an." +
         media.notes.map((x) => " " + x).join(""), { draft_id: d.id });

@@ -52,8 +52,8 @@ export function sheetToDraft(sheet) {
     const fmt = runsText(t && t.textFmt);   // formatierte Aufgabenstellung: mit fett und Links (t.text hat keine Adressen)
     // YouTube-Videos (Nachtrag 37) sind nur Kennungen – sie kommen mit; Bilder und PDF-Dateien liegen im Feibeitsblatt, nicht in Unterricks
     return { text: fmt.trim() ? fmt : String((t && t.text) || ""), material: runsText(t && t.material), ki_auftrag: String((t && t.solution) || ""), antwort, videos: t && t.videos,
-      before: boxesIn(t && t.before) };   // Textfelder vor der Aufgabe (Wunsch der Lehrkraft vom 01.12.2026): Text wieder mit **fett** und Links
-  });   // leere Aufgaben fallen in normalizeFbDraft weg – ihre Textfelder rücken vor die nächste
+      before: boxesIn(t && t.before) };   // Infokästen vor der Aufgabe (Wunsch der Lehrkraft vom 01.12.2026): Text wieder mit **fett** und Links
+  });   // leere Aufgaben fallen in normalizeFbDraft weg – ihre Infokästen rücken vor die nächste
   const all = Array.isArray(sheet && sheet.tasks) ? sheet.tasks.slice(0, 20) : [], last = all[all.length - 1];
   return { draft: tasks.some((t) => t.text.trim()) ? normalizeFbDraft({ title: (sheet && sheet.title) || "Feibeitsblatt", tasks, after: boxesIn(last && last.after) }) : null, notes };
 }

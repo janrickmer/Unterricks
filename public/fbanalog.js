@@ -1,4 +1,4 @@
-// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand 0f07bca). Nicht von Hand ändern:
+// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand f77790e). Nicht von Hand ändern:
 // Änderungen gehören ins Feibeitsblatt, danach das Skript erneut ausführen.
 // Inhalt: das analoge Arbeitsblatt als PDF (makeAnalogPdf, ohne Bibliothek) mit allen Bausteinen – in Unterricks „Notfall-Feibeitsblatt“.
 /* eslint-disable */
@@ -131,12 +131,12 @@ function fmtVideoStart(sec) {
 }
 /* VIDEO:END */
 
-/* BOX:BEGIN – Textfelder vor und hinter Aufgaben (Wunsch der Lehrkraft vom 01.12.2026), reine Funktionen ohne Abhängigkeiten
- * (test/unit/boxui.test.mjs liest diesen Block). Ein Textfeld ist ein Hinweis bzw. Text der Lehrkraft zwischen den Aufgaben – kein
+/* BOX:BEGIN – Infokästen vor und hinter Aufgaben (Wunsch der Lehrkraft vom 01.12.2026), reine Funktionen ohne Abhängigkeiten
+ * (test/unit/boxui.test.mjs liest diesen Block). Ein Infokasten ist ein Hinweis bzw. Text der Lehrkraft zwischen den Aufgaben – kein
  * Antwortfeld, keine Nummer: {title, body, color} – title = Überschrift (groß und fett), body = Text als Absätze aus Läufen wie das Material
  * (kleiner, nicht fett; fett/kursiv/unterstrichen und Links), color = "" (dieselbe Fläche wie die Aufgaben) oder eine der zarten Farben.
  * Der Server liefert sie je Aufgabe als before (vor der Aufgabe) und – nur bei der letzten – after (nach ihr); im Browser stehen sie als
- * Lücken: gaps[k] = Textfelder vor Aufgabe k+1, gaps[n] = nach der letzten Aufgabe. cleanMat = cleanMaterial (fremde Daten prüfen). */
+ * Lücken: gaps[k] = Infokästen vor Aufgabe k+1, gaps[n] = nach der letzten Aufgabe. cleanMat = cleanMaterial (fremde Daten prüfen). */
 const BOX_LIMITS = { perSheet: 20, title: 120, text: 4000 };   // = LIMITS.boxes, boxTitle, boxText im Worker
 const BOX_COLORS = [["red", "Rot"], ["orange", "Orange"], ["yellow", "Gelb"], ["green", "Grün"], ["blue", "Blau"]];
 const BOX_COLOR_IDS = BOX_COLORS.map((c) => c[0]);
@@ -148,7 +148,7 @@ const boxLine = (v, max) => String(v == null ? "" : v).normalize("NFC").replace(
   .replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 // leere Absätze am Anfang und Ende weg (wie validateMaterial im Worker)
 const boxTrim = (m) => { let a = 0, z = m.length; while (a < z && !m[a].length) a++; while (z > a && !m[z - 1].length) z--; return m.slice(a, z); };
-// ein Textfeld aus fremden Daten (Server, Sicherung, Unterricks) → {title, body, color} oder null (ohne Titel und Text)
+// ein Infokasten aus fremden Daten (Server, Sicherung, Unterricks) → {title, body, color} oder null (ohne Titel und Text)
 function cleanBox(b, cleanMat) {
   if (!b || typeof b !== "object" || Array.isArray(b)) return null;
   const title = typeof b.title === "string" ? boxLine(b.title.slice(0, 4 * BOX_LIMITS.title + 100), BOX_LIMITS.title) : "";
@@ -166,14 +166,14 @@ function boxGaps(tasks, cleanMat) {
   list.forEach((t, i) => { const o = t && typeof t === "object" ? t : {}; put(i, o.before); put(i + 1, o.after); });
   return gaps;
 }
-// schon als Lücken gespeicherte Textfelder (Lösungen der Live-Gruppenarbeit) aus fremden Daten → genau n + 1 Lücken, insgesamt ≤ perSheet
+// schon als Lücken gespeicherte Infokästen (Lösungen der Live-Gruppenarbeit) aus fremden Daten → genau n + 1 Lücken, insgesamt ≤ perSheet
 function boxGapList(raw, n, cleanMat) {
   const g = Array.isArray(raw) ? raw : [];
   let left = BOX_LIMITS.perSheet;
   return Array.from({ length: n + 1 }, (_, k) => cleanBoxes(g[k], cleanMat).filter(() => left-- > 0));
 }
 const boxCount = (gaps) => (Array.isArray(gaps) ? gaps.reduce((k, g) => k + (Array.isArray(g) ? g.length : 0), 0) : 0);
-// so gehen Textfelder an den Server bzw. in die Sicherung: nur gefüllte Felder, Läufe in der Form des Servers ({t, f?, h?}), Farbe nur, wenn gewählt
+// so gehen Infokästen an den Server bzw. in die Sicherung: nur gefüllte Felder, Läufe in der Form des Servers ({t, f?, h?}), Farbe nur, wenn gewählt
 const boxOut = (b) => Object.assign({}, b.title ? { title: b.title } : null,
   b.body.length ? { body: b.body.map((p) => p.map((r) => Object.assign({ t: r.t }, r.f ? { f: r.f } : null, r.h ? { h: r.h } : null))) } : null, b.color ? { color: b.color } : null);
 const boxColorName = (c) => (BOX_COLORS.find((x) => x[0] === c) || ["", ""])[1];
@@ -184,9 +184,9 @@ function boxFields(gaps, i, n) {
   if (i === n - 1 && Array.isArray(g[n]) && g[n].length) o.after = g[n].map(boxOut);
   return o;
 }
-// Stelle eines Textfelds als Text: Lücke k von n Aufgaben
+// Stelle eines Infokastens als Text: Lücke k von n Aufgaben
 const boxWhere = (k, n) => (k < n ? "vor Aufgabe " + (k + 1) : "nach der letzten Aufgabe");
-// Zeilen des Blatt-Editors (Vorlage, Import): vor jeder Aufgaben-Zeile die Textfelder ihrer Lücke als {box}, am Ende die nach der letzten
+// Zeilen des Blatt-Editors (Vorlage, Import): vor jeder Aufgaben-Zeile die Infokästen ihrer Lücke als {box}, am Ende die nach der letzten
 const boxRows = (rows, gaps) => {
   const g = Array.isArray(gaps) ? gaps : [], out = [];
   rows.forEach((r, i) => { (g[i] || []).forEach((b) => out.push({ box: b })); out.push(r); });
@@ -731,8 +731,8 @@ async function makeAnalogPdf(o) {
   }
 
   const tasks = Array.isArray(o.tasks) ? o.tasks : [];
-  // Textfelder der Lehrkraft (Block BOX): Fläche in der gewählten Farbe (wie digital), Titel groß und fett, Text mit Formatierung (Links als
-  // Adresse). Kleine Textfelder bleiben zusammen, große werden an Seitenenden geteilt (je Seite ein eigenes Stück Fläche)
+  // Infokästen der Lehrkraft (Block BOX): Fläche in der gewählten Farbe (wie digital), Titel groß und fett, Text mit Formatierung (Links als
+  // Adresse). Kleine Infokästen bleiben zusammen, große werden an Seitenenden geteilt (je Seite ein eigenes Stück Fläche)
   const boxGapsA = boxGaps(tasks, cleanMaterial);
   const analogBox = (b) => {
     const pad = 10, maxW = TW - 2 * pad, rows = [], hOf = (r) => r.lh || r.gap;
@@ -842,7 +842,7 @@ async function makeAnalogPdf(o) {
       }
     }
   });
-  boxGapsA[tasks.length].forEach(analogBox);   // Textfelder nach der letzten Aufgabe
+  boxGapsA[tasks.length].forEach(analogBox);   // Infokästen nach der letzten Aufgabe
 
   // Tabelle: Gitter über die volle Breite, gleiche Spalten, grauer Kopf (auf jeder Seite wiederholt), je Zeile zwei Schreibzeilen
   // Kopf: fett 10 pt; passt ein Wort nicht in seine Spalte, wird die Schrift schrittweise kleiner (bis 7 pt) – erst darunter wird ein

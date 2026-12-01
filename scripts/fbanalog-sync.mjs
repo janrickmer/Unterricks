@@ -39,7 +39,7 @@ const parts = [
   decl(/^const IMAGE_ID_RE = /),
   decl(/^const FILE_ID_RE = /), decl(/^const FILE_MAX_BYTES = /), decl(/^function safeFileName\(/), decl(/^function cleanFiles\(/),
   marked("VIDEO"),
-  marked("BOX"),   // Textfelder vor und hinter Aufgaben (boxGaps, BOX_PDF_RGB) – makeAnalogPdf zeichnet sie
+  marked("BOX"),   // Infokästen vor und hinter Aufgaben (boxGaps, BOX_PDF_RGB) – makeAnalogPdf zeichnet sie
   decl(/^function cleanImages\(/), decl(/^const ANS_LIMITS = /), decl(/^const ITEM_ID_RE = /), decl(/^const oneLine = /), marked("TABLEPRE"), marked("GAP"), decl(/^function cleanAnswer\(/),
   decl(/^const PDF_W_REG = /), decl(/^const PDF_W_BOLD = /), marked("PDFPLAIN"),
   decl(/^function pdfBytes\(/), decl(/^function pdfStr\(/), decl(/^const PDF_W_EXTRA = /), decl(/^function pdfWidth\(/), decl(/^function pdfWrap\(/),

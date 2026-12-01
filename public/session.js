@@ -1164,13 +1164,13 @@ export async function sessionPage(id) {
       return h("fieldset", { class: "field fbmedia" }, h("legend", { text: "Bilder, PDF-Dateien und Videos" }), h("ul", { class: "fbm-list" }, ...rows),
         h("p", { class: "hint", text: "Beim Anlegen überträgt Unterricks die Bilder (verkleinert) und PDF-Dateien ins Feibeitsblatt; dort sehen sie alle Schüler:innen mit dem Code. YouTube-Videos lädt das Feibeitsblatt erst, wenn die Schüler:innen darauf tippen." }));
     }
-    // Textfelder vor und hinter Aufgaben (Wunsch der Lehrkraft vom 01.12.2026): Titel (groß und fett), Text wie das Material, zarter Hintergrund –
+    // Infokästen vor und hinter Aufgaben (Wunsch der Lehrkraft vom 01.12.2026): Titel (groß und fett), Text wie das Material, zarter Hintergrund –
     // im Feibeitsblatt keine Aufgaben, sondern Texte zwischen ihnen; der Rand zeigt die gewählte Farbe (wie im Feibeitsblatt, auch im dunklen Modus)
     const BOX_HEX = { "": "#f6f1e6", red: "#fbe6e3", orange: "#fdecd9", yellow: "#fbf3cc", green: "#e4f1df", blue: "#e2edf8" };
     const boxFull = () => fbBoxCount(data) >= FB_BOX.perSheet;
-    const addBox = (list) => { if (boxFull()) { toast("Höchstens " + FB_BOX.perSheet + " Textfelder je Feibeitsblatt.", "err"); return; } list.push({ title: "", text: "", color: "" }); paintTasks();
+    const addBox = (list) => { if (boxFull()) { toast("Höchstens " + FB_BOX.perSheet + " Infokästen je Feibeitsblatt.", "err"); return; } list.push({ title: "", text: "", color: "" }); paintTasks();
       const all = tasksBox.querySelectorAll(".fbbox-edit"), mine = [...all].filter((x) => x._list === list).pop(); if (mine) mine.querySelector("input").focus(); };
-    // fallback: wohin der Fokus nach „Entfernen“ geht, wenn in derselben Liste kein Textfeld mehr steht (die Aufgabe bzw. „+ Textfeld am Ende“)
+    // fallback: wohin der Fokus nach „Entfernen“ geht, wenn in derselben Liste kein Infokasten mehr steht (die Aufgabe bzw. „+ Infokasten am Ende“)
     const boxEdit = (list, k, label, fallback) => {
       const b = list[k], links = linkPreview(() => materialRuns(b.text || ""));
       const wrap = h("div", { class: "fbbox-edit" });
@@ -1189,11 +1189,11 @@ export async function sessionPage(id) {
         h("div", { class: "row" }, h("span", { class: "small", text: "Hintergrund:" }), h("span", { class: "fbbox-sw", "aria-hidden": "true" }), color));
       return wrap;
     };
-    const endBoxBtn = h("button", { class: "btn small ghost", type: "button", onclick: () => addBox(data.after || (data.after = [])) }, "+ Textfeld am Ende");
+    const endBoxBtn = h("button", { class: "btn small ghost", type: "button", onclick: () => addBox(data.after || (data.after = [])) }, "+ Infokasten am Ende");
     const paintTasks = () => {
       clear(tasksBox);
       data.tasks.forEach((t, i) => {
-        (t.before || []).forEach((b, k) => tasksBox.append(boxEdit(t.before, k, "Textfeld vor Aufgabe " + (i + 1) + ((t.before.length > 1) ? " (" + (k + 1) + ")" : ""),
+        (t.before || []).forEach((b, k) => tasksBox.append(boxEdit(t.before, k, "Infokasten vor Aufgabe " + (i + 1) + ((t.before.length > 1) ? " (" + (k + 1) + ")" : ""),
           () => { const ed = tasksBox.querySelectorAll(".task-edit")[i]; return ed && ed.querySelector("textarea"); })));
         const textLinks = linkPreview(() => taskTextFmt(t.text) || []), matLinks = linkPreview(() => materialRuns(t.material || ""));
         const text = h("textarea", { rows: "3", value: t.text, oninput: (e) => { t.text = e.target.value; textLinks.paint(); } });
@@ -1245,9 +1245,9 @@ export async function sessionPage(id) {
           h("div", { class: "row between" }, h("strong", { text: "Aufgabe " + (i + 1) }), h("div", { class: "row" },
             h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, onclick: () => { data.tasks.splice(i - 1, 0, data.tasks.splice(i, 1)[0]); paintTasks(); } }, icon("up")),
             h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach unten", disabled: i === data.tasks.length - 1 ? true : null, onclick: () => { data.tasks.splice(i + 1, 0, data.tasks.splice(i, 1)[0]); paintTasks(); } }, icon("down")),
-            h("button", { class: "btn small ghost", type: "button", "aria-label": "+ Textfeld davor – vor Aufgabe " + (i + 1), onclick: () => addBox(t.before || (t.before = [])) }, "+ Textfeld davor"),
+            h("button", { class: "btn small ghost", type: "button", "aria-label": "+ Infokasten davor – vor Aufgabe " + (i + 1), onclick: () => addBox(t.before || (t.before = [])) }, "+ Infokasten davor"),
             h("button", { class: "btn small ghost danger", type: "button", disabled: data.tasks.length === 1 ? true : null, onclick: () => {
-              const [gone] = data.tasks.splice(i, 1), keep = (gone.before || []);   // Textfelder davor bleiben (vor der nächsten Aufgabe bzw. am Ende)
+              const [gone] = data.tasks.splice(i, 1), keep = (gone.before || []);   // Infokästen davor bleiben (vor der nächsten Aufgabe bzw. am Ende)
               if (keep.length) { const nx = data.tasks[i]; if (nx) nx.before = keep.concat(nx.before || []); else data.after = (data.after || []).concat(keep); }
               paintTasks(); } }, "Entfernen"))),
           h("div", { class: "field" }, h("label", null, "Aufgabenstellung"), text, textLinks.box),
@@ -1266,7 +1266,7 @@ export async function sessionPage(id) {
         solBox.classList.toggle("hidden", t.answer.type === "photo");
         typ.addEventListener("change", () => { const hint = solBox.parentNode && solBox.parentNode.querySelector(":scope > p.hint:last-child"); if (hint) hint.classList.toggle("hidden", typ.value !== "photo"); });
       });
-      (data.after || []).forEach((b, k) => tasksBox.append(boxEdit(data.after, k, "Textfeld nach der letzten Aufgabe" + (data.after.length > 1 ? " (" + (k + 1) + ")" : ""), () => endBoxBtn)));
+      (data.after || []).forEach((b, k) => tasksBox.append(boxEdit(data.after, k, "Infokasten nach der letzten Aufgabe" + (data.after.length > 1 ? " (" + (k + 1) + ")" : ""), () => endBoxBtn)));
     };
     paintTasks();
     const save = async () => {
@@ -1280,7 +1280,7 @@ export async function sessionPage(id) {
       h("div", { class: "row", style: { marginTop: ".7rem" } },
         h("button", { class: "btn small", type: "button", onclick: () => { data.tasks.push({ text: "", material: "", solution: "", answer: { type: "text" } }); paintTasks(); } }, "+ Aufgabe"),
         endBoxBtn),
-      h("p", { class: "hint", text: "Textfelder stehen im Feibeitsblatt zwischen den Aufgaben (z. B. Einleitung, Überschrift eines Teils, Hinweis, Schlusswort) – mit großem, fettem Titel und zartem Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau). Die KI liest sie beim Feedback als Zusammenhang mit. Höchstens " + FB_BOX.perSheet + " je Blatt." }))),
+      h("p", { class: "hint", text: "Infokästen stehen im Feibeitsblatt zwischen den Aufgaben (z. B. Einleitung, Überschrift eines Teils, Hinweis, Schlusswort) – mit großem, fettem Titel und zartem Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau). Die KI liest sie beim Feedback als Zusammenhang mit. Höchstens " + FB_BOX.perSheet + " je Blatt." }))),
       actions: [
         { label: "Schließen" },
         { label: "Entwurf speichern", onClick: async () => { try { await save(); paintFb(); if (opt.onSaved) opt.onSaved(); toast("Entwurf gespeichert.", "ok"); } catch (e) { errToast(e); return false; } } },
