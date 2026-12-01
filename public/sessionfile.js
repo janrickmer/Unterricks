@@ -37,6 +37,7 @@ export function sheetToDraft(sheet) {
     if (t === href) return b;
     return !MD_TEXT_RE.test(t) || !MD_HREF_RE.test(href) ? b + " (" + href + ")" : "[" + b + "](" + href + ")";
   }).join("")).join("\n");
+  const boxesIn = (list) => (Array.isArray(list) ? list : []).map((b) => (b && typeof b === "object" ? { title: String(b.title || ""), text: runsText(b.body), color: String(b.color || "") } : null)).filter(Boolean);
   const tasks = (Array.isArray(sheet && sheet.tasks) ? sheet.tasks : []).slice(0, 20).map((t, i) => {
     const a = (t && t.answer) || {};
     let antwort = "text";
@@ -50,9 +51,11 @@ export function sheetToDraft(sheet) {
     if (Array.isArray(t && t.files) && t.files.length) notes.push("Aufgabe " + (i + 1) + ": PDF-Dateien werden nicht übernommen.");
     const fmt = runsText(t && t.textFmt);   // formatierte Aufgabenstellung: mit fett und Links (t.text hat keine Adressen)
     // YouTube-Videos (Nachtrag 37) sind nur Kennungen – sie kommen mit; Bilder und PDF-Dateien liegen im Feibeitsblatt, nicht in Unterricks
-    return { text: fmt.trim() ? fmt : String((t && t.text) || ""), material: runsText(t && t.material), ki_auftrag: String((t && t.solution) || ""), antwort, videos: t && t.videos };
-  }).filter((t) => t.text.trim());
-  return { draft: tasks.length ? normalizeFbDraft({ title: (sheet && sheet.title) || "Feibeitsblatt", tasks }) : null, notes };
+    return { text: fmt.trim() ? fmt : String((t && t.text) || ""), material: runsText(t && t.material), ki_auftrag: String((t && t.solution) || ""), antwort, videos: t && t.videos,
+      before: boxesIn(t && t.before) };   // Textfelder vor der Aufgabe (Wunsch der Lehrkraft vom 01.12.2026): Text wieder mit **fett** und Links
+  });   // leere Aufgaben fallen in normalizeFbDraft weg – ihre Textfelder rücken vor die nächste
+  const all = Array.isArray(sheet && sheet.tasks) ? sheet.tasks.slice(0, 20) : [], last = all[all.length - 1];
+  return { draft: tasks.some((t) => t.text.trim()) ? normalizeFbDraft({ title: (sheet && sheet.title) || "Feibeitsblatt", tasks, after: boxesIn(last && last.after) }) : null, notes };
 }
 
 /* ---------- Datumsangaben in Texten anpassen ----------

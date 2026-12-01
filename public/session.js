@@ -6,7 +6,7 @@ import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbF
 import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
-  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse } from "./shared.js";
+  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount } from "./shared.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -1164,9 +1164,37 @@ export async function sessionPage(id) {
       return h("fieldset", { class: "field fbmedia" }, h("legend", { text: "Bilder, PDF-Dateien und Videos" }), h("ul", { class: "fbm-list" }, ...rows),
         h("p", { class: "hint", text: "Beim Anlegen überträgt Unterricks die Bilder (verkleinert) und PDF-Dateien ins Feibeitsblatt; dort sehen sie alle Schüler:innen mit dem Code. YouTube-Videos lädt das Feibeitsblatt erst, wenn die Schüler:innen darauf tippen." }));
     }
+    // Textfelder vor und hinter Aufgaben (Wunsch der Lehrkraft vom 01.12.2026): Titel (groß und fett), Text wie das Material, zarter Hintergrund –
+    // im Feibeitsblatt keine Aufgaben, sondern Texte zwischen ihnen; der Rand zeigt die gewählte Farbe (wie im Feibeitsblatt, auch im dunklen Modus)
+    const BOX_HEX = { "": "#f6f1e6", red: "#fbe6e3", orange: "#fdecd9", yellow: "#fbf3cc", green: "#e4f1df", blue: "#e2edf8" };
+    const boxFull = () => fbBoxCount(data) >= FB_BOX.perSheet;
+    const addBox = (list) => { if (boxFull()) { toast("Höchstens " + FB_BOX.perSheet + " Textfelder je Feibeitsblatt.", "err"); return; } list.push({ title: "", text: "", color: "" }); paintTasks();
+      const all = tasksBox.querySelectorAll(".fbbox-edit"), mine = [...all].filter((x) => x._list === list).pop(); if (mine) mine.querySelector("input").focus(); };
+    // fallback: wohin der Fokus nach „Entfernen“ geht, wenn in derselben Liste kein Textfeld mehr steht (die Aufgabe bzw. „+ Textfeld am Ende“)
+    const boxEdit = (list, k, label, fallback) => {
+      const b = list[k], links = linkPreview(() => materialRuns(b.text || ""));
+      const wrap = h("div", { class: "fbbox-edit" });
+      wrap.style.setProperty("--fbbox", BOX_HEX[b.color || ""] || BOX_HEX[""]);   // CSS-Variable: per setProperty (Object.assign setzt keine)
+      wrap._list = list;
+      const title = h("input", { value: b.title || "", maxlength: String(FB_BOX.title), placeholder: "Titel (optional – im Feibeitsblatt groß und fett)", "aria-label": "Titel – " + label, oninput: (e) => { b.title = e.target.value; } });
+      const text = h("textarea", { rows: "3", value: b.text || "", placeholder: "Text (optional – kleiner, nicht fett; **fett** und Links wie im Material)", "aria-label": "Text – " + label, oninput: (e) => { b.text = e.target.value; links.paint(); } });
+      const color = h("select", { style: { width: "auto" }, "aria-label": "Hintergrund – " + label, onchange: (e) => { b.color = e.target.value; wrap.style.setProperty("--fbbox", BOX_HEX[b.color || ""] || BOX_HEX[""]); } },
+        h("option", { value: "", selected: !b.color ? true : null }, "wie die Aufgaben"), ...FB_BOX_COLORS.map(([id, , name]) => h("option", { value: id, selected: b.color === id ? true : null }, name)));
+      wrap.append(h("div", { class: "row between" }, h("strong", { text: label }),
+          h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Entfernen – " + label, onclick: () => {
+            list.splice(k, 1); paintTasks();
+            const same = [...tasksBox.querySelectorAll(".fbbox-edit")].filter((x) => x._list === list), f = same[Math.min(k, same.length - 1)];
+            const to = f ? f.querySelector("input") : fallback(); if (to) to.focus({ preventScroll: false }); } }, "Entfernen")),
+        h("div", { class: "field" }, title), h("div", { class: "field" }, text, links.box),
+        h("div", { class: "row" }, h("span", { class: "small", text: "Hintergrund:" }), h("span", { class: "fbbox-sw", "aria-hidden": "true" }), color));
+      return wrap;
+    };
+    const endBoxBtn = h("button", { class: "btn small ghost", type: "button", onclick: () => addBox(data.after || (data.after = [])) }, "+ Textfeld am Ende");
     const paintTasks = () => {
       clear(tasksBox);
       data.tasks.forEach((t, i) => {
+        (t.before || []).forEach((b, k) => tasksBox.append(boxEdit(t.before, k, "Textfeld vor Aufgabe " + (i + 1) + ((t.before.length > 1) ? " (" + (k + 1) + ")" : ""),
+          () => { const ed = tasksBox.querySelectorAll(".task-edit")[i]; return ed && ed.querySelector("textarea"); })));
         const textLinks = linkPreview(() => taskTextFmt(t.text) || []), matLinks = linkPreview(() => materialRuns(t.material || ""));
         const text = h("textarea", { rows: "3", value: t.text, oninput: (e) => { t.text = e.target.value; textLinks.paint(); } });
         const mat = h("textarea", { rows: "3", value: t.material || "", "aria-describedby": "fbmat-hint-" + i, oninput: (e) => { t.material = e.target.value; matLinks.paint(); } });
@@ -1217,7 +1245,11 @@ export async function sessionPage(id) {
           h("div", { class: "row between" }, h("strong", { text: "Aufgabe " + (i + 1) }), h("div", { class: "row" },
             h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, onclick: () => { data.tasks.splice(i - 1, 0, data.tasks.splice(i, 1)[0]); paintTasks(); } }, icon("up")),
             h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach unten", disabled: i === data.tasks.length - 1 ? true : null, onclick: () => { data.tasks.splice(i + 1, 0, data.tasks.splice(i, 1)[0]); paintTasks(); } }, icon("down")),
-            h("button", { class: "btn small ghost danger", type: "button", disabled: data.tasks.length === 1 ? true : null, onclick: () => { data.tasks.splice(i, 1); paintTasks(); } }, "Entfernen"))),
+            h("button", { class: "btn small ghost", type: "button", "aria-label": "+ Textfeld davor – vor Aufgabe " + (i + 1), onclick: () => addBox(t.before || (t.before = [])) }, "+ Textfeld davor"),
+            h("button", { class: "btn small ghost danger", type: "button", disabled: data.tasks.length === 1 ? true : null, onclick: () => {
+              const [gone] = data.tasks.splice(i, 1), keep = (gone.before || []);   // Textfelder davor bleiben (vor der nächsten Aufgabe bzw. am Ende)
+              if (keep.length) { const nx = data.tasks[i]; if (nx) nx.before = keep.concat(nx.before || []); else data.after = (data.after || []).concat(keep); }
+              paintTasks(); } }, "Entfernen"))),
           h("div", { class: "field" }, h("label", null, "Aufgabenstellung"), text, textLinks.box),
           h("div", { class: "field" }, h("label", null, "Material (optional, Text)"), mat,
             h("p", { class: "hint", id: "fbmat-hint-" + i, text: "**fett** wird fett. Links zu anderen Internetseiten als [Linktext](https://…) oder vollständige Adresse (https://…) – im Feibeitsblatt werden sie anklickbar und öffnen sich in einem neuen Tab (auch in der Aufgabenstellung)." }),
@@ -1234,6 +1266,7 @@ export async function sessionPage(id) {
         solBox.classList.toggle("hidden", t.answer.type === "photo");
         typ.addEventListener("change", () => { const hint = solBox.parentNode && solBox.parentNode.querySelector(":scope > p.hint:last-child"); if (hint) hint.classList.toggle("hidden", typ.value !== "photo"); });
       });
+      (data.after || []).forEach((b, k) => tasksBox.append(boxEdit(data.after, k, "Textfeld nach der letzten Aufgabe" + (data.after.length > 1 ? " (" + (k + 1) + ")" : ""), () => endBoxBtn)));
     };
     paintTasks();
     const save = async () => {
@@ -1244,7 +1277,10 @@ export async function sessionPage(id) {
     modal({ title: "Feibeitsblatt prüfen und anlegen", wide: true, onClose: opt.onClose, body: (el) => el.append(...nn(
       fb.connected ? null : h("div", { class: "notice warn" }, "Zum Anlegen bitte zuerst im Abschnitt „Feibeitsblatt“ verbinden (Türcode und Passwort). Speichern geht auch ohne."),
       h("div", { class: "field", style: { marginTop: ".6rem" } }, h("label", null, "Titel"), title), tasksBox, mstat,
-      h("button", { class: "btn small", type: "button", style: { marginTop: ".7rem" }, onclick: () => { data.tasks.push({ text: "", material: "", solution: "", answer: { type: "text" } }); paintTasks(); } }, "+ Aufgabe"))),
+      h("div", { class: "row", style: { marginTop: ".7rem" } },
+        h("button", { class: "btn small", type: "button", onclick: () => { data.tasks.push({ text: "", material: "", solution: "", answer: { type: "text" } }); paintTasks(); } }, "+ Aufgabe"),
+        endBoxBtn),
+      h("p", { class: "hint", text: "Textfelder stehen im Feibeitsblatt zwischen den Aufgaben (z. B. Einleitung, Überschrift eines Teils, Hinweis, Schlusswort) – mit großem, fettem Titel und zartem Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau). Die KI liest sie beim Feedback als Zusammenhang mit. Höchstens " + FB_BOX.perSheet + " je Blatt." }))),
       actions: [
         { label: "Schließen" },
         { label: "Entwurf speichern", onClick: async () => { try { await save(); paintFb(); if (opt.onSaved) opt.onSaved(); toast("Entwurf gespeichert.", "ok"); } catch (e) { errToast(e); return false; } } },
