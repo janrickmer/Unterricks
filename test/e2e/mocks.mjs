@@ -100,6 +100,8 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
   const sheets = new Map(), subs = [];
   // Bilder und PDF-Dateien zu Aufgaben (Nachtrag 37): was ankam (für die Prüfungen) und vorgetäuschte kurze Ausfälle (n Mal 503)
   const uploads = [], mediaFail = { image: 0, file: 0 };
+  // Nachtrag 62: old.boxes = true spielt ein älteres Feibeitsblatt ohne Infokästen (übergeht before/after still, die Antwort nennt kein boxCount)
+  const old = { boxes: false };
   let nextId = 1, finalWaitSec = 60;
   const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS" };
   const send = (res, status, data) => { res.writeHead(status, { "content-type": "application/json", ...cors }); res.end(JSON.stringify(data)); };
@@ -122,8 +124,23 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       const code = "MCK" + String(sheets.size + 2).padStart(3, "2").replace(/[01]/g, "9");
       if (body.escape && (!/^[a-z0-9-]{3,60}$/.test(String(body.escape.id || "")) || !body.escape.name)) return send(res, 400, { ok: false, error: "Escape-Kennung ungültig" });
       if (body.tasks.some((t) => t.answer && !["table", "photo"].includes(t.answer.type))) return send(res, 400, { ok: false, error: "Antwortart ungültig" });
+      // Infokästen (Nachtrag 62) wie im Feibeitsblatt (validateBox/attachBoxes, Stand 3e04ecb): before je Aufgabe, after nur bei der letzten (Unterricks schickt es
+      // nur dort), {title?, body? (Absätze aus Läufen {t, f?, h?}), color?} ohne weitere Felder, nie leer, Titel ≤ 120, höchstens 20 je Blatt; die Antwort nennt boxCount
+      let boxCount = 0;
+      if (old.boxes) for (const t of body.tasks) { delete t.before; delete t.after; }
+      const runsOk = (m) => Array.isArray(m) && m.length > 0 && m.every((para) => Array.isArray(para) && para.every((r) => r && typeof r.t === "string" && Object.keys(r).every((k) => ["t", "f", "h"].includes(k))
+        && (r.f == null || /^b?i?u?$/.test(r.f)) && (r.h == null || /^https?:\/\//.test(r.h))));
+      const boxOk = (b) => b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).every((k) => ["title", "body", "color"].includes(k))
+        && (b.title == null || (typeof b.title === "string" && b.title.length <= 120)) && (b.body == null || runsOk(b.body))
+        && (b.color == null || ["red", "orange", "yellow", "green", "blue"].includes(b.color)) && !!(b.title || b.body);
+      for (const [i, t] of body.tasks.entries()) for (const key of ["before", "after"]) {
+        if (t[key] == null) continue;
+        if ((key === "after" && i !== body.tasks.length - 1) || !Array.isArray(t[key]) || !t[key].length || !t[key].every(boxOk)) return send(res, 400, { ok: false, error: "Infokasten " + key + " bei Aufgabe " + (i + 1) + " ungültig" });
+        boxCount += t[key].length;
+      }
+      if (boxCount > 20) return send(res, 400, { ok: false, error: "Höchstens 20 Infokästen je Feibeitsblatt." });
       sheets.set(code, { code, title: body.title || "Feibeitsblatt", tasks: body.tasks, createdAt: Date.now(), escape: body.escape ? { id: body.escape.id, name: body.escape.name } : null });
-      return send(res, 200, { ok: true, code, title: body.title, createdAt: Date.now(), taskCount: body.tasks.length });
+      return send(res, 200, { ok: true, code, title: body.title, createdAt: Date.now(), taskCount: body.tasks.length, ...(old.boxes ? {} : { boxCount }) });
     }
     let m;
     if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)$/.exec(p))) { const s = sheets.get(m[1]); if (!s) return send(res, 404, { ok: false, error: "weg" }); const { imageData, fileParts, ...rest } = s; return send(res, 200, { ok: true, sheet: { ...rest, submissionCount: 0 } }); }
@@ -194,7 +211,7 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
     subs.push({ id: nextId++, code, stage: "final", receivedAt: Date.now(), envelope: await makeEnvelope(teacher.publicKey, payload), finalEnv: JSON.stringify(await makeEnvelope(teacher.publicKey, fin)) });
   }
   await new Promise((r) => srv.listen(port, "127.0.0.1", r));
-  return { srv, sheets, addSubmission, uploads, mediaFail };
+  return { srv, sheets, addSubmission, uploads, mediaFail, old };
 }
 
 /* ---------- Drucker-Attrappe für Cloudflare Browser Run (Quick Action „pdf“, siehe worker/render.js) ----------

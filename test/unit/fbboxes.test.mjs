@@ -12,7 +12,10 @@ const { fakeCtx } = await import("./fake-d1.mjs");
 const { routeMcp } = await import("../../worker/mcp.js");
 const { sha256Hex } = await import("../../worker/lib.js");
 const { setSetting } = await import("../../worker/db.js");
-const { FbClient, boxesOut } = await import("../../public/fbclient.js");
+const { FbClient, boxesOut, boxesLost, FB_BOX_LOST } = await import("../../public/fbclient.js");
+const P = await import("../../public/planning.js");
+const F = await import("./stop-fixtures.mjs");
+const { claudeSelbstlernPrompt } = await import("../../public/selbstlern.js");
 const { sheetToDraft } = await import("../../public/sessionfile.js");
 const A = await import("../../public/fbanalog.js");
 
@@ -119,4 +122,114 @@ test("Notfall-Feibeitsblatt (fbanalog.js aus dem Feibeitsblatt): Infokästen als
   assert.match(all, /0\.894 0\.945 0\.875 rg [\d.]+ [\d.]+ [\d.]+ [\d.]+ re f/, "grüne Fläche");
   assert.match(all, /\/F2 14 Tf [\d.]+ [\d.]+ Td \(Teil A\) Tj/, "Titel fett, 14 pt");
   assert.ok(all.indexOf("(Teil A)") < all.indexOf("(Aufgabe 1)") && all.indexOf("(Geschafft!)") > all.indexOf("(Aufgabe 2)"));
+});
+
+/* ---------- Nachtrag 62: Claude setzt Infokästen von sich aus ein; der Entwurf-Editor ändert auch ihre Stelle; Hinweis bei einem älteren Feibeitsblatt ---------- */
+test("Nachtrag 62: Baustein FB_BOX_PLAN – von sich aus, wo sie helfen, nicht bei jedem Blatt, nicht statt Material, selbst anlegen, Farbe sparsam", () => {
+  for (const w of ["Infokästen", "Setze sie von dir aus ein, wo sie helfen", "Einleitung oder Situation vor Aufgabe 1", "Hinweis oder Tipp", "Überleitung", "Schlusswort",
+    "nicht bei jedem Blatt und nicht statt Material", "`infokaesten_davor`", "`infokaesten_ende`", "`propose_feibeitsblatt`", "statt mich zu bitten, sie anzulegen,",
+    "in eine Aufgabenstellung zu schreiben", "Farbe sparsam: meist keine", "gelb für einen Tipp"]) assert.ok(S.FB_BOX_PLAN.includes(w), w);
+  assert.equal(S.FB_BOX_PLAN.replace(/z\. B\./g, "zB").split(/\. (?=[A-ZÄÖÜ])/).length, 3, "drei Sätze");
+  // die Werkzeugbeschreibung sagt dasselbe kurz: einsetzen, wo sie helfen – nicht mehr „Sparsam einsetzen“ (Farbe nur für besondere Hinweise)
+  assert.ok(S.FB_BOX_HINT.includes("Einsetzen, wo sie helfen (nicht bei jedem Blatt), farbe nur für besondere Hinweise") && !S.FB_BOX_HINT.includes("Sparsam einsetzen"));
+});
+
+test("Nachtrag 62: „Stunde mit Claude planen“ und Selbstlern-Phase nennen die Infokästen genau einmal (Gymnasium mit iPads) – Jg. 5/6 nie", () => {
+  const s = F.sekCtx(P.unitContext), plan = P.claudeLessonPrompt(s);
+  assert.equal(plan.split(S.FB_BOX_PLAN).length - 1, 1);
+  assert.ok(plan.includes(S.FB_IMAGE_PLAN + " " + S.FB_BOX_PLAN), "direkt nach dem Satz zur Antwortart „foto“");
+  assert.ok(!P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }).includes("Infok"));
+  const sl = claudeSelbstlernPrompt({ lessonId: "a".repeat(16), subject: "powi", klass: "8B", lesson: { title: "x" } });
+  assert.equal(sl.split(S.FB_BOX_PLAN).length - 1, 1);
+  assert.ok(sl.includes("(" + S.FB_IMAGE_HINT + "). " + S.FB_BOX_PLAN), "in der Station Feibeitsblatt, nach dem Satz zur Antwortart „foto“");
+  assert.ok(!claudeSelbstlernPrompt({ lessonId: "a".repeat(16), subject: "powi", klass: "6B", lesson: { title: "x" } }).includes("Infok"), "Jg. 5/6: kein Feibeitsblatt");
+});
+
+// Entwurf mit Infokästen als kurze Zeichenkette: „[a] 1 [b c] 2 [d]“ = a vor Aufgabe 1, b und c vor Aufgabe 2, d nach der letzten
+const draftOf = (spec) => {
+  const d = { tasks: [] };
+  let pending = [];
+  for (const tok of spec.match(/\[[^\]]*\]|\d+/g)) {
+    if (tok.startsWith("[")) { pending = tok.slice(1, -1).split(" ").filter(Boolean).map((title) => ({ title, text: "", color: "" })); continue; }
+    d.tasks.push({ text: "A" + tok, ...(pending.length ? { before: pending } : {}) }); pending = [];
+  }
+  if (pending.length) d.after = pending;
+  return d;
+};
+const specOf = (d) => d.tasks.map((t) => (t.before ? "[" + t.before.map((b) => b.title).join(" ") + "] " : "") + t.text.slice(1)).join(" ") + (d.after ? " [" + d.after.map((b) => b.title).join(" ") + "]" : "");
+const boxNamed = (d, name) => S.fbBoxOrder(d).find((x) => x.box.title === name).box;
+
+test("Nachtrag 62: Stelle eines Infokastens – ↑/↓ ein Schritt (an einer Aufgabe vorbei an die Stelle davor bzw. danach), „Stelle“ ans Ende der gewählten Stelle", () => {
+  assert.equal(specOf(draftOf("[a] 1 [b c] 2 [d]")), "[a] 1 [b c] 2 [d]");
+  assert.deepEqual([S.fbBoxWhere(0, 2), S.fbBoxWhere(1, 2), S.fbBoxWhere(2, 2)], ["vor Aufgabe 1", "vor Aufgabe 2", "nach der letzten Aufgabe"]);
+  let d = draftOf("[a] 1 [b c] 2 [d]");
+  assert.deepEqual(S.fbBoxOrder(d).map((x) => x.box.title + x.j + x.k), ["a00", "b10", "c11", "d20"]);
+  assert.ok(S.fbBoxFirst(d, boxNamed(d, "a")) && !S.fbBoxFirst(d, boxNamed(d, "b")) && S.fbBoxLast(d, boxNamed(d, "d")) && !S.fbBoxLast(d, boxNamed(d, "c")));
+  const step = (spec, name, dir) => { const x = draftOf(spec), ok = S.fbBoxStep(x, boxNamed(x, name), dir); return (ok ? "" : "nein: ") + specOf(x); };
+  assert.equal(step("[a] 1 [b c] 2 [d]", "c", -1), "[a] 1 [c b] 2 [d]", "an derselben Stelle getauscht");
+  assert.equal(step("[a] 1 [b c] 2 [d]", "b", -1), "[a b] 1 [c] 2 [d]", "an Aufgabe 1 vorbei: ans Ende der Stelle davor");
+  assert.equal(step("[a] 1 [b c] 2 [d]", "c", 1), "[a] 1 [b] 2 [c d]", "an Aufgabe 2 vorbei: an den Anfang der Stelle danach");
+  assert.equal(step("[a] 1 2", "a", 1), "1 [a] 2");
+  assert.equal(step("1 [a] 2", "a", 1), "1 2 [a]", "als letzter Infokasten vor der letzten Aufgabe geht ↓ noch ans Ende");
+  assert.equal(step("[a] 1 2", "a", -1), "nein: [a] 1 2", "ganz oben");
+  assert.equal(step("1 2 [a]", "a", 1), "nein: 1 2 [a]", "ganz unten");
+  // „Stelle“: ans Ende der gewählten Stelle; dieselbe Stelle oder ungültig → nichts
+  const place = (spec, name, to) => { const x = draftOf(spec), ok = S.fbBoxPlace(x, boxNamed(x, name), to); return (ok ? "" : "nein: ") + specOf(x); };
+  assert.equal(place("[a] 1 [b c] 2 [d]", "d", 1), "[a] 1 [b c d] 2");
+  assert.equal(place("[a] 1 [b c] 2 [d]", "a", 2), "1 [b c] 2 [d a]");
+  assert.equal(place("[a] 1 [b c] 2 [d]", "b", 0), "[a b] 1 [c] 2 [d]");
+  assert.equal(place("[a] 1 2", "a", 0), "nein: [a] 1 2");
+  assert.equal(place("[a] 1 2", "a", 3), "nein: [a] 1 2");
+  // leere Listen entfallen, das Objekt bleibt dasselbe
+  d = draftOf("[a] 1 2"); const a = boxNamed(d, "a");
+  S.fbBoxPlace(d, a, 2);
+  assert.ok(!("before" in d.tasks[0]) && d.after[0] === a);
+  S.fbBoxStep(d, a, -1);
+  assert.ok(!("after" in d) && d.tasks[1].before[0] === a);
+});
+
+test("Nachtrag 62: ↑/↓ einer Aufgabe lassen die Infokästen an ihrer Stelle; beim Entfernen rücken sie vor die nächste Aufgabe (nach der letzten: vor die dortigen)", () => {
+  const move = (spec, i, dir) => { const x = draftOf(spec), ok = S.fbTaskMove(x, i, dir); return (ok ? "" : "nein: ") + specOf(x); };
+  assert.equal(move("[a] 1 [b] 2 3 [c]", 0, 1), "[a] 2 [b] 1 3 [c]", "die Einleitung bleibt oben, „vor Aufgabe 2“ bleibt vor der zweiten Aufgabe");
+  assert.equal(move("[a] 1 [b] 2 3 [c]", 2, -1), "[a] 1 [b] 3 2 [c]");
+  assert.equal(move("[a] 1 2", 0, -1), "nein: [a] 1 2");
+  assert.equal(move("[a] 1 2", 1, 1), "nein: [a] 1 2");
+  const rm = (spec, i) => { const x = draftOf(spec); S.fbTaskRemove(x, i); return specOf(x); };
+  assert.equal(rm("[a] 1 [b] 2 3", 0), "[a b] 2 3", "vor die nächste Aufgabe (vor deren Infokästen)");
+  assert.equal(rm("1 [a] 2 [b]", 1), "1 [a b]", "letzte Aufgabe entfernt: vor die Infokästen nach der letzten Aufgabe");
+  assert.equal(rm("[a] 1 2", 1), "[a] 1");
+  // gespeichert wie bisher (normalizeFbDraft): before je Aufgabe, after am Blatt
+  const d = draftOf("[a] 1 [b] 2 [c]"); S.fbTaskMove(d, 0, 1);
+  const n = S.normalizeFbDraft(d);
+  assert.deepEqual([n.tasks[0].text, n.tasks[0].before.map((b) => b.title), n.tasks[1].before.map((b) => b.title), n.after.map((b) => b.title)], ["A2", ["a"], ["b"], ["c"]]);
+});
+
+test("Nachtrag 62: Hinweis nach dem Anlegen – das Feibeitsblatt meldet weniger Infokästen (boxCount) als gesendet oder kennt sie nicht (ohne boxCount)", async () => {
+  assert.equal(FB_BOX_LOST, "Ihr Feibeitsblatt hat die Infokästen nicht übernommen – vermutlich eine ältere Version des Feibeitsblatts. Die Infokästen fehlen im Blatt.");
+  assert.equal(boxesLost({ boxesSent: 3, boxCount: 3 }), false);
+  assert.equal(boxesLost({ boxesSent: 3, boxCount: 2 }), true);
+  assert.equal(boxesLost({ boxesSent: 3 }), true, "älteres Feibeitsblatt: kein boxCount");
+  assert.equal(boxesLost({ boxesSent: 0 }), false, "ohne Infokästen nie");
+  assert.equal(boxesLost({ code: "ABC234" }), false);
+  assert.equal(boxesLost(null), false);
+  // createSheet merkt sich, wie viele Infokästen mitgingen (leere entfallen schon vorher)
+  const d = S.normalizeFbDraft({ title: "T", tasks: [{ text: "A", before: [{ title: "x" }, { title: " ", text: "" }] }, { text: "B" }], after: [{ text: "Ende" }] });
+  const real = globalThis.fetch; const replies = [{ ok: true, code: "ABC234" }, { ok: true, code: "ABC235", boxCount: 2 }];
+  globalThis.fetch = async () => new Response(JSON.stringify(replies.shift()), { status: 200 });
+  const c = new FbClient("https://fb.example"); c.authKey = "k"; c.priv = {};
+  try {
+    const r1 = await c.createSheet(d), r2 = await c.createSheet(d);
+    assert.deepEqual([r1.boxesSent, boxesLost(r1), r2.boxesSent, boxesLost(r2)], [2, true, 2, false]);
+    const r3 = await (globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, code: "ABC236" }), { status: 200 }), c.createSheet({ title: "T", tasks: [{ text: "A" }] }));
+    assert.deepEqual([r3.boxesSent, boxesLost(r3)], [0, false]);
+  } finally { globalThis.fetch = real; }
+});
+
+test("Nachtrag 62: Entwurf-Editor (session.js) – Stelle als Auswahl, ↑/↓ je Infokasten, Hinweis FB_BOX_LOST in der Bestätigung, Infokästen in der Entwurfsliste", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../../public/session.js", import.meta.url), "utf8");
+  for (const w of ['"Stelle – " + label', 'label + " nach oben"', 'label + " nach unten"', "fbBoxPlace(data, b, Number(e.target.value))", "fbBoxStep(data, b, dir)", "fbTaskMove(data, i, dir)",
+    "fbTaskRemove(data, i)", "boxesLost(r) ? h(\"div\", { class: \"notice warn fbbox-lost\", role: \"status\", text: FB_BOX_LOST })", '" Infokasten" : " Infokästen"'])
+    assert.ok(src.includes(w), w);
+  assert.ok(!src.includes("data.tasks.splice(i - 1, 0, data.tasks.splice(i, 1)[0])"), "↑/↓ einer Aufgabe nimmt die Infokästen nicht mehr mit");
 });

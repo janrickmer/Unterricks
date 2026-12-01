@@ -2159,12 +2159,71 @@ export function fbBox(raw, opt = {}, where = "") {
 }
 export const fbBoxes = (list, opt = {}, where = "") => (Array.isArray(list) ? list : []).slice(0, FB_BOX.perSheet + 1).map((b) => fbBox(b, opt, where)).filter(Boolean);
 export const fbBoxCount = (d) => ((d && d.tasks) || []).reduce((n, t) => n + ((t.before || []).length), 0) + ((d && d.after) || []).length;
+/* Infokästen im Entwurfs-Editor (Nachtrag 62, Entscheidung der Lehrkraft „ganz bearbeiten“ – auch die Stelle ändern). Stellen 0 … n bei n Aufgaben:
+   j < n = vor Aufgabe j+1 (tasks[j].before), j = n = nach der letzten Aufgabe (after) – dieselbe Datenform wie im gespeicherten Entwurf. Die Funktionen
+   ändern den Entwurf d = {tasks, after} an Ort und Stelle, lassen leere Listen weg und behalten jedes Infokasten-Objekt (der Editor findet es danach
+   wieder und gibt seinem Bedienelement den Fokus). */
+export const fbBoxWhere = (j, n) => (j < n ? "vor Aufgabe " + (j + 1) : "nach der letzten Aufgabe");
+const boxSlot = (d, j) => (j < d.tasks.length ? d.tasks[j].before : d.after) || [];
+const setBoxSlot = (d, j, list) => { const o = j < d.tasks.length ? d.tasks[j] : d, key = j < d.tasks.length ? "before" : "after"; if (list.length) o[key] = list; else delete o[key]; };
+// alle Infokästen in der Reihenfolge des Blattes: [{box, j (Stelle), k (Platz an der Stelle)}]
+export function fbBoxOrder(d) { const out = []; for (let j = 0; j <= d.tasks.length; j++) boxSlot(d, j).forEach((box, k) => out.push({ box, j, k })); return out; }
+// ↑/↓ gesperrt? Ganz oben = der erste vor Aufgabe 1, ganz unten = der letzte nach der letzten Aufgabe (davor geht ↓ an der letzten Aufgabe vorbei)
+export const fbBoxFirst = (d, b) => boxSlot(d, 0)[0] === b;
+export const fbBoxLast = (d, b) => { const l = boxSlot(d, d.tasks.length); return l[l.length - 1] === b; };
+// ein Schritt nach oben (dir −1) bzw. unten (+1) in der Reihenfolge des Blattes; an einer Aufgabe vorbei wechselt er die Stelle (ans Ende der vorigen
+// bzw. an den Anfang der nächsten) → verschoben?
+export function fbBoxStep(d, b, dir) {
+  const at = fbBoxOrder(d).find((x) => x.box === b);
+  if (!at) return false;
+  const list = boxSlot(d, at.j).slice(), k2 = at.k + (dir < 0 ? -1 : 1);
+  if (k2 >= 0 && k2 < list.length) { list[at.k] = list[k2]; list[k2] = b; setBoxSlot(d, at.j, list); return true; }
+  const to = at.j + (dir < 0 ? -1 : 1);
+  if (to < 0 || to > d.tasks.length) return false;
+  list.splice(at.k, 1); setBoxSlot(d, at.j, list);
+  setBoxSlot(d, to, dir < 0 ? boxSlot(d, to).concat([b]) : [b].concat(boxSlot(d, to)));
+  return true;
+}
+// „Stelle“: ans Ende der Stelle to, also direkt vor Aufgabe to+1 bzw. ganz ans Ende (wie „Stelle“ im Feibeitsblatt) → verschoben?
+export function fbBoxPlace(d, b, to) {
+  const at = fbBoxOrder(d).find((x) => x.box === b);
+  if (!at || !Number.isInteger(to) || to < 0 || to > d.tasks.length || to === at.j) return false;
+  const list = boxSlot(d, at.j).slice(); list.splice(at.k, 1); setBoxSlot(d, at.j, list);
+  setBoxSlot(d, to, boxSlot(d, to).concat([b]));
+  return true;
+}
+// Aufgabe i um einen Platz verschieben (dir −1/+1): nur die Aufgaben tauschen, die Infokästen bleiben an ihrer Stelle im Blatt (die Einleitung vor
+// Aufgabe 1 bleibt oben, ein Infokasten „vor Aufgabe 2“ steht danach vor der Aufgabe, die jetzt die zweite ist) → verschoben?
+export function fbTaskMove(d, i, dir) {
+  const k = i + (dir < 0 ? -1 : 1);
+  if (!d.tasks[i] || !d.tasks[k]) return false;
+  const bi = boxSlot(d, i), bk = boxSlot(d, k);
+  [d.tasks[i], d.tasks[k]] = [d.tasks[k], d.tasks[i]];
+  setBoxSlot(d, i, bi); setBoxSlot(d, k, bk);
+  return true;
+}
+// Aufgabe i entfernen: ihre Infokästen davor bleiben und rücken vor die nächste Aufgabe (bzw. nach der letzten Aufgabe – vor die Infokästen dort)
+export function fbTaskRemove(d, i) {
+  if (!d.tasks[i]) return false;
+  const keep = boxSlot(d, i);
+  d.tasks.splice(i, 1);
+  if (keep.length) setBoxSlot(d, i, keep.concat(boxSlot(d, i)));
+  return true;
+}
 // Hinweis für die planende KI (Konnektor und „Feibeitsblatt mit KI entwerfen“)
 export const FB_BOX_HINT = "Infokästen (optional) stehen zwischen den Aufgaben und sind keine Aufgaben – z. B. eine kurze Einleitung, eine Überschrift für einen Teil " +
   "des Blattes (titel), ein Hinweis zum Vorgehen oder ein Schlusswort: infokaesten_davor an einer Aufgabe (vor ihr) bzw. infokaesten_ende (nach der letzten Aufgabe), " +
   "je Infokasten titel (groß und fett, optional, höchstens 120 Zeichen) und/oder text (kleiner, **fett** und Links wie im Material, höchstens 4000 Zeichen) und farbe " +
-  "(optional: rot, orange, gelb, gruen oder blau als zarter Hintergrund – ohne farbe dieselbe Fläche wie die Aufgaben); höchstens 20 je Blatt. Sparsam einsetzen; " +
+  "(optional: rot, orange, gelb, gruen oder blau als zarter Hintergrund – ohne farbe dieselbe Fläche wie die Aufgaben); höchstens 20 je Blatt. Einsetzen, wo sie helfen " +
+  "(nicht bei jedem Blatt), farbe nur für besondere Hinweise; " +
   "die korrigierende KI liest sie als Zusammenhang mit – also nichts hineinschreiben, was geheim bleiben muss.";
+// Nachtrag 62 (Entscheidungen der Lehrkraft vom 01.12.2026: Claude setzt Infokästen von sich aus ein, wo sie helfen; Farbe sparsam): Baustein für die
+// Prompts „Stunde mit Claude planen“ (nach FB_IMAGE_PLAN) und Selbstlern-Phase (Station Feibeitsblatt) – Ich-Form wie die Prompts
+export const FB_BOX_PLAN = "Zwischen den Aufgaben eines Feibeitsblatts können Infokästen stehen (Titel groß und fett, Text mit **fett** und Links; keine Aufgaben): " +
+  "Setze sie von dir aus ein, wo sie helfen – z. B. eine kurze Einleitung oder Situation vor Aufgabe 1, ein Hinweis oder Tipp, eine Überleitung zwischen zwei Teilen " +
+  "oder ein Schlusswort –, aber nicht bei jedem Blatt und nicht statt Material. Lege sie selbst mit `infokaesten_davor` (an der Aufgabe, vor der sie stehen) bzw. " +
+  "`infokaesten_ende` in `propose_feibeitsblatt` an, statt mich zu bitten, sie anzulegen, oder ihren Text in eine Aufgabenstellung zu schreiben. Farbe sparsam: meist " +
+  "keine, nur für einen besonderen Hinweis (z. B. gelb für einen Tipp).";
 export function normalizeFbDraft(obj, opt = {}) {
   if (!obj || typeof obj !== "object") throw new Error("Der Entwurf ist leer.");
   const all = (Array.isArray(obj.tasks) ? obj.tasks : Array.isArray(obj.aufgaben) ? obj.aufgaben : []).slice(0, 20).map((t, i) => {

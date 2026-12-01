@@ -6,7 +6,8 @@ import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbF
 import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
-  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount } from "./shared.js";
+  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
+  fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove } from "./shared.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -17,7 +18,7 @@ import { paintPortalPreview, portalPreview, contextMenu, prevStopCard, stopNextH
 import { renderMarkdown } from "./markdown.js";
 import { materialBox, dropZone } from "./materialbox.js";
 import { notesPanel, notesDirty, NOTES_UNREADABLE, NOTES_DELETE_TEXT, NOTES_REPLACE_HINT } from "./notesedit.js";
-import { personLabel, personKey, cleanPhoto, PHOTO_TASKS_MAX, materialRuns, taskTextFmt, fbLinksOf } from "./fbclient.js";
+import { personLabel, personKey, cleanPhoto, PHOTO_TASKS_MAX, materialRuns, taskTextFmt, fbLinksOf, boxesLost, FB_BOX_LOST } from "./fbclient.js";
 import { summaryCard } from "./tsummary.js";
 import { bringCard } from "./bringcard.js";
 import { termsCard, termsImportLine } from "./termsedit.js";
@@ -1076,7 +1077,9 @@ export async function sessionPage(id) {
     const drafts = st.drafts.filter((x) => x.status === "draft" && x.data && x.source !== "vertretung");
     const draftList = h("div", { class: "list" });
     for (const dr of drafts) draftList.append(h("div", { class: "item" }, h("div", { class: "main" }, h("div", { class: "name", text: dr.data.title }),
-      h("div", { class: "meta", text: dr.data.tasks.length + " Aufgabe" + (dr.data.tasks.length === 1 ? "" : "n") + " · Entwurf " + (dr.source === "claude" ? "von Claude" : "aus dem Chat") + " · " + fmtTime(dr.updatedAt) })),
+      h("div", { class: "meta", text: dr.data.tasks.length + " Aufgabe" + (dr.data.tasks.length === 1 ? "" : "n") +
+        ((k) => (k ? " · " + k + (k === 1 ? " Infokasten" : " Infokästen") : ""))(fbBoxCount(dr.data)) +   // Nachtrag 62: Infokästen im Entwurf
+        " · Entwurf " + (dr.source === "claude" ? "von Claude" : "aus dem Chat") + " · " + fmtTime(dr.updatedAt) })),
       h("div", { class: "acts" }, h("button", { class: "btn small primary", type: "button", onclick: () => editDraft(dr) }, "Prüfen und anlegen"),
         h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Entwurf verwerfen", onclick: async () => {
           if (!(await confirmDialog("Entwurf verwerfen", "Diesen Entwurf löschen?", "Verwerfen", true))) return;
@@ -1170,30 +1173,54 @@ export async function sessionPage(id) {
     const boxFull = () => fbBoxCount(data) >= FB_BOX.perSheet;
     const addBox = (list) => { if (boxFull()) { toast("Höchstens " + FB_BOX.perSheet + " Infokästen je Feibeitsblatt.", "err"); return; } list.push({ title: "", text: "", color: "" }); paintTasks();
       const all = tasksBox.querySelectorAll(".fbbox-edit"), mine = [...all].filter((x) => x._list === list).pop(); if (mine) mine.querySelector("input").focus(); };
-    // fallback: wohin der Fokus nach „Entfernen“ geht, wenn in derselben Liste kein Infokasten mehr steht (die Aufgabe bzw. „+ Infokasten am Ende“)
-    const boxEdit = (list, k, label, fallback) => {
-      const b = list[k], links = linkPreview(() => materialRuns(b.text || ""));
+    // Nachtrag 62: nach dem Verschieben (Zeilen neu gebaut) bekommt dasselbe Bedienelement des Kastens den Fokus – ist es gesperrt, das nächste genannte
+    const focusBox = (b, ...sels) => {
+      const w = [...tasksBox.querySelectorAll(".fbbox-edit")].find((x) => x._box === b);
+      for (const sel of sels) { const el = w && w.querySelector(sel); if (el && !el.disabled) { el.focus(); return; } }
+    };
+    // Infokasten-Zeile: Kopf „Infokasten 2 · vor Aufgabe 2“ mit ↑/↓ und „Entfernen“, Titel, Text, Hintergrund und – Nachtrag 62, „ganz bearbeiten“ – Stelle
+    // (vor Aufgabe 1 … nach der letzten Aufgabe). no = Nummer im Blatt, j = Stelle; die Namen der Bedienelemente nennen Nummer und Stelle.
+    // fallback: wohin der Fokus nach „Entfernen“ geht, wenn an derselben Stelle kein Infokasten mehr steht (die Aufgabe bzw. „+ Infokasten am Ende“)
+    const boxEdit = (list, k, no, j, fallback) => {
+      const b = list[k], n = data.tasks.length, where = fbBoxWhere(j, n), label = "Infokasten " + no + " (" + where + ")", links = linkPreview(() => materialRuns(b.text || ""));
       const wrap = h("div", { class: "fbbox-edit" });
       wrap.style.setProperty("--fbbox", BOX_HEX[b.color || ""] || BOX_HEX[""]);   // CSS-Variable: per setProperty (Object.assign setzt keine)
-      wrap._list = list;
+      wrap._list = list; wrap._box = b;
       const title = h("input", { value: b.title || "", maxlength: String(FB_BOX.title), placeholder: "Titel (optional – im Feibeitsblatt groß und fett)", "aria-label": "Titel – " + label, oninput: (e) => { b.title = e.target.value; } });
       const text = h("textarea", { rows: "3", value: b.text || "", placeholder: "Text (optional – kleiner, nicht fett; **fett** und Links wie im Material)", "aria-label": "Text – " + label, oninput: (e) => { b.text = e.target.value; links.paint(); } });
       const color = h("select", { style: { width: "auto" }, "aria-label": "Hintergrund – " + label, onchange: (e) => { b.color = e.target.value; wrap.style.setProperty("--fbbox", BOX_HEX[b.color || ""] || BOX_HEX[""]); } },
         h("option", { value: "", selected: !b.color ? true : null }, "wie die Aufgaben"), ...FB_BOX_COLORS.map(([id, , name]) => h("option", { value: id, selected: b.color === id ? true : null }, name)));
-      wrap.append(h("div", { class: "row between" }, h("strong", { text: label }),
+      // Stelle: ans Ende der gewählten Stelle (direkt vor der Aufgabe bzw. ganz ans Ende); ↑/↓: ein Schritt, an einer Aufgabe vorbei an die Stelle davor/danach
+      const pos = h("select", { class: "fbbox-pos", style: { width: "auto" }, "aria-label": "Stelle – " + label, onchange: (e) => { if (fbBoxPlace(data, b, Number(e.target.value))) { paintTasks(); focusBox(b, ".fbbox-pos"); } } },
+        ...Array.from({ length: n + 1 }, (_, t) => h("option", { value: String(t), selected: t === j ? true : null }, fbBoxWhere(t, n))));
+      const move = (dir) => { if (fbBoxStep(data, b, dir)) { paintTasks(); focusBox(b, ...(dir < 0 ? [".fbbox-up", ".fbbox-down"] : [".fbbox-down", ".fbbox-up"])); } };
+      wrap.append(h("div", { class: "row between" }, h("strong", { text: "Infokasten " + no + " · " + where }), h("div", { class: "row" },
+          h("button", { class: "btn small ghost iconbtn fbbox-up", type: "button", "aria-label": label + " nach oben", disabled: fbBoxFirst(data, b) ? true : null, onclick: () => move(-1) }, icon("up")),
+          h("button", { class: "btn small ghost iconbtn fbbox-down", type: "button", "aria-label": label + " nach unten", disabled: fbBoxLast(data, b) ? true : null, onclick: () => move(1) }, icon("down")),
           h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Entfernen – " + label, onclick: () => {
             list.splice(k, 1); paintTasks();
             const same = [...tasksBox.querySelectorAll(".fbbox-edit")].filter((x) => x._list === list), f = same[Math.min(k, same.length - 1)];
-            const to = f ? f.querySelector("input") : fallback(); if (to) to.focus({ preventScroll: false }); } }, "Entfernen")),
+            const to = f ? f.querySelector("input") : fallback(); if (to) to.focus({ preventScroll: false }); } }, "Entfernen"))),
         h("div", { class: "field" }, title), h("div", { class: "field" }, text, links.box),
-        h("div", { class: "row" }, h("span", { class: "small", text: "Hintergrund:" }), h("span", { class: "fbbox-sw", "aria-hidden": "true" }), color));
+        h("div", { class: "row fbbox-opts" }, h("div", { class: "row" }, h("span", { class: "small", text: "Hintergrund:" }), h("span", { class: "fbbox-sw", "aria-hidden": "true" }), color),
+          h("div", { class: "row" }, h("span", { class: "small", text: "Stelle:" }), pos)));
       return wrap;
     };
     const endBoxBtn = h("button", { class: "btn small ghost", type: "button", onclick: () => addBox(data.after || (data.after = [])) }, "+ Infokasten am Ende");
+    // ↑/↓ einer Aufgabe (Nachtrag 62): nur die Aufgaben tauschen – die Infokästen bleiben an ihrer Stelle im Blatt (fbTaskMove); der Fokus bleibt am Pfeil
+    // der verschobenen Aufgabe (ganz oben bzw. unten: am anderen Pfeil)
+    const moveTask = (i, dir) => {
+      if (!fbTaskMove(data, i, dir)) return;
+      paintTasks();
+      const ed = tasksBox.querySelectorAll(".task-edit")[i + dir];
+      const want = ed && ed.querySelector(dir < 0 ? ".fbtask-up" : ".fbtask-down"), other = ed && ed.querySelector(dir < 0 ? ".fbtask-down" : ".fbtask-up");
+      const to = want && !want.disabled ? want : other; if (to) to.focus();
+    };
     const paintTasks = () => {
       clear(tasksBox);
+      let boxNo = 0;   // Nummer des Infokastens im Blatt (Nachtrag 62)
       data.tasks.forEach((t, i) => {
-        (t.before || []).forEach((b, k) => tasksBox.append(boxEdit(t.before, k, "Infokasten vor Aufgabe " + (i + 1) + ((t.before.length > 1) ? " (" + (k + 1) + ")" : ""),
+        (t.before || []).forEach((b, k) => tasksBox.append(boxEdit(t.before, k, ++boxNo, i,
           () => { const ed = tasksBox.querySelectorAll(".task-edit")[i]; return ed && ed.querySelector("textarea"); })));
         const textLinks = linkPreview(() => taskTextFmt(t.text) || []), matLinks = linkPreview(() => materialRuns(t.material || ""));
         const text = h("textarea", { rows: "3", value: t.text, oninput: (e) => { t.text = e.target.value; textLinks.paint(); } });
@@ -1243,13 +1270,14 @@ export async function sessionPage(id) {
         paintPre();
         tasksBox.append(h("div", { class: "task-edit" },
           h("div", { class: "row between" }, h("strong", { text: "Aufgabe " + (i + 1) }), h("div", { class: "row" },
-            h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, onclick: () => { data.tasks.splice(i - 1, 0, data.tasks.splice(i, 1)[0]); paintTasks(); } }, icon("up")),
-            h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach unten", disabled: i === data.tasks.length - 1 ? true : null, onclick: () => { data.tasks.splice(i + 1, 0, data.tasks.splice(i, 1)[0]); paintTasks(); } }, icon("down")),
+            h("button", { class: "btn small ghost iconbtn fbtask-up", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, onclick: () => moveTask(i, -1) }, icon("up")),
+            h("button", { class: "btn small ghost iconbtn fbtask-down", type: "button", "aria-label": "Aufgabe " + (i + 1) + " nach unten", disabled: i === data.tasks.length - 1 ? true : null, onclick: () => moveTask(i, 1) }, icon("down")),
             h("button", { class: "btn small ghost", type: "button", "aria-label": "+ Infokasten davor – vor Aufgabe " + (i + 1), onclick: () => addBox(t.before || (t.before = [])) }, "+ Infokasten davor"),
             h("button", { class: "btn small ghost danger", type: "button", disabled: data.tasks.length === 1 ? true : null, onclick: () => {
-              const [gone] = data.tasks.splice(i, 1), keep = (gone.before || []);   // Infokästen davor bleiben (vor der nächsten Aufgabe bzw. am Ende)
-              if (keep.length) { const nx = data.tasks[i]; if (nx) nx.before = keep.concat(nx.before || []); else data.after = (data.after || []).concat(keep); }
-              paintTasks(); } }, "Entfernen"))),
+              // Infokästen davor bleiben (vor der nächsten Aufgabe bzw. nach der letzten – vor den Infokästen dort); Fokus auf die Aufgabe, die jetzt hier steht
+              if (!fbTaskRemove(data, i)) return;
+              paintTasks();
+              const ed = tasksBox.querySelectorAll(".task-edit")[Math.min(i, data.tasks.length - 1)], to = ed && ed.querySelector("textarea"); if (to) to.focus(); } }, "Entfernen"))),
           h("div", { class: "field" }, h("label", null, "Aufgabenstellung"), text, textLinks.box),
           h("div", { class: "field" }, h("label", null, "Material (optional, Text)"), mat,
             h("p", { class: "hint", id: "fbmat-hint-" + i, text: "**fett** wird fett. Links zu anderen Internetseiten als [Linktext](https://…) oder vollständige Adresse (https://…) – im Feibeitsblatt werden sie anklickbar und öffnen sich in einem neuen Tab (auch in der Aufgabenstellung)." }),
@@ -1266,7 +1294,7 @@ export async function sessionPage(id) {
         solBox.classList.toggle("hidden", t.answer.type === "photo");
         typ.addEventListener("change", () => { const hint = solBox.parentNode && solBox.parentNode.querySelector(":scope > p.hint:last-child"); if (hint) hint.classList.toggle("hidden", typ.value !== "photo"); });
       });
-      (data.after || []).forEach((b, k) => tasksBox.append(boxEdit(data.after, k, "Infokasten nach der letzten Aufgabe" + (data.after.length > 1 ? " (" + (k + 1) + ")" : ""), () => endBoxBtn)));
+      (data.after || []).forEach((b, k) => tasksBox.append(boxEdit(data.after, k, ++boxNo, data.tasks.length, () => endBoxBtn)));
     };
     paintTasks();
     const save = async () => {
@@ -1280,7 +1308,8 @@ export async function sessionPage(id) {
       h("div", { class: "row", style: { marginTop: ".7rem" } },
         h("button", { class: "btn small", type: "button", onclick: () => { data.tasks.push({ text: "", material: "", solution: "", answer: { type: "text" } }); paintTasks(); } }, "+ Aufgabe"),
         endBoxBtn),
-      h("p", { class: "hint", text: "Infokästen stehen im Feibeitsblatt zwischen den Aufgaben (z. B. Einleitung, Überschrift eines Teils, Hinweis, Schlusswort) – mit großem, fettem Titel und zartem Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau). Die KI liest sie beim Feedback als Zusammenhang mit. Höchstens " + FB_BOX.perSheet + " je Blatt." }))),
+      h("p", { class: "hint", text: "Infokästen stehen im Feibeitsblatt zwischen den Aufgaben (z. B. Einleitung, Überschrift eines Teils, Hinweis, Schlusswort) – mit großem, fettem Titel und zartem Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau). Die KI liest sie beim Feedback als Zusammenhang mit. Höchstens " + FB_BOX.perSheet + " je Blatt. " +
+        "Mit „Stelle“ oder ↑/↓ setzen Sie einen Infokasten an eine andere Stelle; verschieben Sie eine Aufgabe, bleiben die Infokästen, wo sie sind." }))),
       actions: [
         { label: "Schließen" },
         { label: "Entwurf speichern", onClick: async () => { try { await save(); paintFb(); if (opt.onSaved) opt.onSaved(); toast("Entwurf gespeichert.", "ok"); } catch (e) { errToast(e); return false; } } },
@@ -1348,6 +1377,8 @@ export async function sessionPage(id) {
   function afterCreate(r, media = null) {
     modal({ title: "Feibeitsblatt angelegt", wide: true, body: (el) => {
       el.append(h("div", { class: "code-box" }, h("div", { class: "small muted", text: r.title }), h("div", { class: "code-big", text: formatCode(r.code) })), mediaResult(r, media),
+        // Nachtrag 62: ein älteres Feibeitsblatt übergeht Infokästen still (kein bzw. ein kleineres boxCount in der Antwort) – dann ein sichtbarer Hinweis
+        ...nn(boxesLost(r) ? h("div", { class: "notice warn fbbox-lost", role: "status", text: FB_BOX_LOST }) : null),
         h("p", { class: "small", style: { marginTop: ".8rem" }, text: "Das Blatt erscheint in der Schüleransicht dieser Sitzung mit Titel, Code und dem Knopf „Code kopieren und Feibeitsblatt öffnen“." }),
         h("h3", { text: "Optional: Checkliste bestätigen" }),
         h("p", { class: "small muted", text: "Im Feibeitsblatt schlägt die KI eine Checkliste vor (für die Lösungs-PDF und das analoge Arbeitsblatt). Das ist für die Schüler:innen nicht nötig." }));

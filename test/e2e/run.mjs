@@ -1678,6 +1678,99 @@ async function main() {
       await done2.getByRole("button", { name: "Fertig" }).click();
       for (const sh of [sheet37, sheet2]) await fbSec.locator(".item", { hasText: sh.title }).first().waitFor();
     }
+    // Nachtrag 62: Infokästen – Claude legt einen Entwurf mit Infokästen an (vor Aufgabe 1 ohne Farbe, am Ende gelb); die Lehrkraft ändert Farbe und Text,
+    // fügt einen hinzu und setzt ihn mit „Stelle“ vor Aufgabe 2 (↑/↓ des Kastens, ↑/↓ einer Aufgabe lassen die Kästen an ihrer Stelle); beim Anlegen gehen sie als
+    // before/after mit Läufen ans Feibeitsblatt (die Attrappe prüft sie wie das Feibeitsblatt und nennt boxCount), das Notfall-Feibeitsblatt zeigt sie
+    {
+      const r62 = await tool("propose_feibeitsblatt", { lesson_id: lessonId, titel: "Blatt mit Infokästen", aufgaben: [
+        { text: "Nenne zwei Grundrechte.", ki_auftrag: "Achte darauf, ob zwei Grundrechte genannt werden.", infokaesten_davor: [{ titel: "Worum es geht", text: "Grundrechte schützen **dich** vor dem Staat. Mehr: [bpb](https://www.bpb.de/)" }] },
+        { text: "Erkläre eines davon.", ki_auftrag: "Achte auf eine Erklärung in eigenen Worten." }],
+        infokaesten_ende: [{ titel: "Tipp", text: "Nutze das Grundgesetz.", farbe: "gelb" }] });
+      ok(!r62.isError && /^Entwurf gespeichert \(2 Aufgaben, entwurf_id [a-f0-9]{16}\)\./.test(r62.content[0].text), "Claude: Entwurf mit Infokästen davor und am Ende gespeichert");
+      const bad62 = await tool("propose_feibeitsblatt", { lesson_id: lessonId, titel: "Falsche Farbe", aufgaben: [{ text: "a", ki_auftrag: "b", infokaesten_davor: [{ titel: "T", farbe: "lila" }] }] });
+      const drafts62 = ((await T("GET", "/api/teacher/lessons/" + lessonId)).data.drafts || []).map((d) => d.data && d.data.title);
+      ok(bad62.isError && bad62.content[0].text === "Infokasten vor Aufgabe 1: Die Farbe ist ungültig – erlaubt sind rot, orange, gelb, gruen und blau (ohne farbe: wie die Aufgaben)."
+        && drafts62.includes("Blatt mit Infokästen") && !drafts62.includes("Falsche Farbe"), "unbekannte Farbe: klare Meldung an Claude, nichts gespeichert");
+      await tp.reload();
+      await fbSec.locator(".badge.ok", { hasText: "verbunden" }).first().waitFor({ timeout: 20000 });
+      const item62 = fbSec.locator(".item", { hasText: "Blatt mit Infokästen" });
+      ok((await item62.locator(".meta").textContent()).startsWith("2 Aufgaben · 2 Infokästen · Entwurf von Claude"), "Entwurfsliste nennt die Infokästen");
+      await item62.getByRole("button", { name: "Prüfen und anlegen" }).click();
+      const dlg62 = tp.locator(".modal", { hasText: "Feibeitsblatt prüfen und anlegen" });
+      await dlg62.locator(".fbbox-edit").first().waitFor();
+      const heads62 = () => dlg62.evaluate((el) => [...el.querySelectorAll(".fbbox-edit > .row strong, .task-edit > .row strong")].map((x) => x.textContent).join(" | "));
+      const lbl = (name) => dlg62.locator('[aria-label="' + name + '"]');
+      const focused = () => tp.evaluate(() => document.activeElement && document.activeElement.getAttribute("aria-label"));
+      const h62 = await heads62();
+      if (h62 !== "Infokasten 1 · vor Aufgabe 1 | Aufgabe 1 | Aufgabe 2 | Infokasten 2 · nach der letzten Aufgabe") console.log("    Zeilen:", h62);
+      ok(h62 === "Infokasten 1 · vor Aufgabe 1 | Aufgabe 1 | Aufgabe 2 | Infokasten 2 · nach der letzten Aufgabe", "Editor: Infokästen an ihrer Stelle zwischen den Aufgaben, mit Nummer und Stelle");
+      ok(await lbl("Titel – Infokasten 1 (vor Aufgabe 1)").inputValue() === "Worum es geht" && (await lbl("Text – Infokasten 1 (vor Aufgabe 1)").inputValue()).startsWith("Grundrechte schützen **dich**")
+        && await lbl("Hintergrund – Infokasten 1 (vor Aufgabe 1)").inputValue() === "" && await lbl("Hintergrund – Infokasten 2 (nach der letzten Aufgabe)").inputValue() === "yellow"
+        && await lbl("Stelle – Infokasten 2 (nach der letzten Aufgabe)").inputValue() === "2", "Titel, Text, Hintergrund (ohne Farbe = wie die Aufgaben) und Stelle wie von Claude");
+      ok(await dlg62.locator(".fbbox-edit").first().locator(".fblinks a").getAttribute("href") === "https://www.bpb.de/", "Infokasten: Link-Vorschau wie beim Material");
+      await lbl("Hintergrund – Infokasten 1 (vor Aufgabe 1)").selectOption("blue");
+      ok(await dlg62.locator(".fbbox-edit").first().evaluate((el) => el.style.getPropertyValue("--fbbox")) === "#e2edf8", "Hintergrund geändert: der Rand zeigt die Farbe");
+      await lbl("Text – Infokasten 2 (nach der letzten Aufgabe)").fill("Nutze das **Grundgesetz** (Art. 1–19).");
+      await dlg62.getByRole("button", { name: "+ Infokasten am Ende" }).click();
+      ok(await focused() === "Titel – Infokasten 3 (nach der letzten Aufgabe)", "„+ Infokasten am Ende“: neuer Infokasten 3, Fokus in seinem Titel");
+      await tp.keyboard.type("Überleitung");
+      await lbl("Text – Infokasten 3 (nach der letzten Aufgabe)").fill("Jetzt geht es um die Erklärung.");
+      await lbl("Stelle – Infokasten 3 (nach der letzten Aufgabe)").selectOption({ label: "vor Aufgabe 2" });
+      ok(await heads62() === "Infokasten 1 · vor Aufgabe 1 | Aufgabe 1 | Infokasten 2 · vor Aufgabe 2 | Aufgabe 2 | Infokasten 3 · nach der letzten Aufgabe"
+        && await lbl("Titel – Infokasten 2 (vor Aufgabe 2)").inputValue() === "Überleitung" && await focused() === "Stelle – Infokasten 2 (vor Aufgabe 2)",
+        "„Stelle: vor Aufgabe 2“ verschiebt den Infokasten, nummeriert neu, der Fokus folgt ihm (Name mit der neuen Stelle)");
+      await lbl("Infokasten 2 (vor Aufgabe 2) nach oben").click();
+      ok(await heads62() === "Infokasten 1 · vor Aufgabe 1 | Infokasten 2 · vor Aufgabe 1 | Aufgabe 1 | Aufgabe 2 | Infokasten 3 · nach der letzten Aufgabe"
+        && await focused() === "Infokasten 2 (vor Aufgabe 1) nach oben", "↑ am Infokasten: an Aufgabe 1 vorbei, der Fokus bleibt an seinem ↑");
+      await tp.keyboard.press("Enter");
+      ok(await heads62() === "Infokasten 1 · vor Aufgabe 1 | Infokasten 2 · vor Aufgabe 1 | Aufgabe 1 | Aufgabe 2 | Infokasten 3 · nach der letzten Aufgabe"
+        && await lbl("Titel – Infokasten 1 (vor Aufgabe 1)").inputValue() === "Überleitung" && await focused() === "Infokasten 1 (vor Aufgabe 1) nach unten",
+        "↑ per Tastatur bis ganz oben: ↑ gesperrt, Fokus auf ↓");
+      await tp.keyboard.press("Enter"); await tp.keyboard.press("Enter");
+      ok(await heads62() === "Infokasten 1 · vor Aufgabe 1 | Aufgabe 1 | Infokasten 2 · vor Aufgabe 2 | Aufgabe 2 | Infokasten 3 · nach der letzten Aufgabe"
+        && await lbl("Titel – Infokasten 2 (vor Aufgabe 2)").inputValue() === "Überleitung" && await focused() === "Infokasten 2 (vor Aufgabe 2) nach unten", "↓ zweimal: wieder vor Aufgabe 2");
+      const taskTexts = () => dlg62.locator(".task-edit").evaluateAll((es) => es.map((e) => e.querySelector("textarea").value));
+      await dlg62.getByRole("button", { name: "Aufgabe 1 nach unten" }).click();
+      ok(JSON.stringify(await taskTexts()) === JSON.stringify(["Erkläre eines davon.", "Nenne zwei Grundrechte."]) && await lbl("Titel – Infokasten 1 (vor Aufgabe 1)").inputValue() === "Worum es geht"
+        && await lbl("Titel – Infokasten 2 (vor Aufgabe 2)").inputValue() === "Überleitung" && await focused() === "Aufgabe 2 nach oben",
+        "↓ an einer Aufgabe: nur die Aufgaben tauschen, die Infokästen bleiben an ihrer Stelle; Fokus am Pfeil der verschobenen Aufgabe");
+      await tp.keyboard.press("Enter");
+      ok(JSON.stringify(await taskTexts()) === JSON.stringify(["Nenne zwei Grundrechte.", "Erkläre eines davon."]) && await focused() === "Aufgabe 1 nach unten", "… und zurück (Tastatur)");
+      await dlg62.screenshot({ ...SHOT, path: join(OUT, "nr62-entwurf-infokaesten.png") });
+      await dlg62.getByRole("button", { name: "Feibeitsblatt jetzt anlegen" }).click();
+      await tp.locator(".modal", { hasText: "erhält einen Code" }).getByRole("button", { name: "Anlegen", exact: true }).click();
+      const done62 = tp.locator(".modal", { hasText: "Feibeitsblatt angelegt" });
+      await done62.waitFor({ timeout: 30000 });
+      const sheet62 = [...fbm.sheets.values()].find((x) => x.title === "Blatt mit Infokästen");
+      const want62 = [[{ title: "Worum es geht", body: [[{ t: "Grundrechte schützen " }, { t: "dich", f: "b" }, { t: " vor dem Staat. Mehr: " }, { t: "bpb", h: "https://www.bpb.de/" }]], color: "blue" }],
+        [{ title: "Überleitung", body: [[{ t: "Jetzt geht es um die Erklärung." }]] }], [{ title: "Tipp", body: [[{ t: "Nutze das " }, { t: "Grundgesetz", f: "b" }, { t: " (Art. 1–19)." }]], color: "yellow" }]];
+      if (!sheet62 || JSON.stringify([sheet62.tasks[0].before, sheet62.tasks[1].before, sheet62.tasks[1].after]) !== JSON.stringify(want62)) console.log("    Blatt:", JSON.stringify(sheet62 && sheet62.tasks));
+      ok(sheet62 && JSON.stringify([sheet62.tasks[0].before, sheet62.tasks[1].before, sheet62.tasks[1].after]) === JSON.stringify(want62) && !("after" in sheet62.tasks[0]),
+        "angelegt: before/after mit Läufen (fett, Link) und Farben – nur, wo vorhanden");
+      ok(await done62.locator(".fbbox-lost").count() === 0, "das Feibeitsblatt meldet alle Infokästen (boxCount) – kein Hinweis");
+      const nf62 = await waitNotfall(sheet62.code, () => true);
+      const nf62Text = nf62.length ? pdfAllText(Buffer.from(await (await fetch(BASE + (await T("POST", "/api/teacher/files/" + nf62[0].id + "/link", {})).data.url)).arrayBuffer())) : "";
+      ok(nf62.length === 1 && nf62Text.includes("(Worum es geht) Tj") && nf62Text.includes("(Tipp) Tj") && nf62Text.includes("(\\334berleitung) Tj"), "Notfall-Feibeitsblatt mit den Titeln der Infokästen");
+      await done62.getByRole("button", { name: "Fertig" }).click();
+      await fbSec.locator(".item", { hasText: "Blatt mit Infokästen" }).filter({ hasText: "Abgaben ansehen" }).first().waitFor();
+      // ein älteres Feibeitsblatt übergeht Infokästen still (Antwort ohne boxCount): die Bestätigung sagt es
+      await tool("propose_feibeitsblatt", { lesson_id: lessonId, titel: "Älteres Feibeitsblatt", aufgaben: [{ text: "Erkläre A.", ki_auftrag: "Achte auf A.", infokaesten_davor: [{ titel: "Hallo" }] }] });
+      fbm.old.boxes = true;
+      await tp.reload();
+      await fbSec.locator(".badge.ok", { hasText: "verbunden" }).first().waitFor({ timeout: 20000 });
+      await fbSec.locator(".item", { hasText: "Älteres Feibeitsblatt" }).getByRole("button", { name: "Prüfen und anlegen" }).click();
+      await dlg62.getByRole("button", { name: "Feibeitsblatt jetzt anlegen" }).click();
+      await tp.locator(".modal", { hasText: "erhält einen Code" }).getByRole("button", { name: "Anlegen", exact: true }).click();
+      const doneOld = tp.locator(".modal", { hasText: "Feibeitsblatt angelegt" });
+      await doneOld.waitFor({ timeout: 30000 });
+      fbm.old.boxes = false;
+      ok(await doneOld.locator(".notice.warn.fbbox-lost").textContent() === "Ihr Feibeitsblatt hat die Infokästen nicht übernommen – vermutlich eine ältere Version des Feibeitsblatts. Die Infokästen fehlen im Blatt.",
+        "älteres Feibeitsblatt (ohne boxCount): sichtbarer Hinweis in der Bestätigung");
+      await doneOld.screenshot({ ...SHOT, path: join(OUT, "nr62-aelteres-feibeitsblatt.png") });
+      const sheetOld = [...fbm.sheets.values()].find((x) => x.title === "Älteres Feibeitsblatt");
+      await waitNotfall(sheetOld.code, () => true);   // sonst zählte das Nachholen unten es mit
+      await doneOld.getByRole("button", { name: "Fertig" }).click();
+    }
     // bestehende Sitzungen: Blatt verknüpft, bevor es Notfall-Feibeitsblätter gab (wie damals ohne PDF) → wird im Hintergrund nachgeholt
     fbm.sheets.set("MCK7Q4", { code: "MCK7Q4", title: "Altes Blatt", createdAt: Date.now(), escape: null, tasks: [{ text: "Erkläre die Gewaltenteilung.", solution: "" }] });
     const oldIds = [lessonId, byRow(3).id];

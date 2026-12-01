@@ -748,6 +748,38 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   `before`/`after` mit Läufen (`boxesOut` in fbclient.js – ein zu langer Text lässt das Anlegen mit einer Meldung scheitern, nie still gekürzt);
   `sheetToDraft` übernimmt sie aus einem vorhandenen Blatt. Das Notfall-Feibeitsblatt zeichnet sie als farbige Fläche (`scripts/fbanalog-sync.mjs`
   übernimmt dafür den Block BOX; den QR-Code nimmt `fbanalog.js` weiter aus `public/qr.js`). Tests: `test/unit/fbboxes.test.mjs`.
+  * **Nachtrag 62 (Entscheidungen der Lehrkraft vom 01.12.2026: Claude setzt Infokästen von sich aus ein, wo sie helfen; Farbe sparsam; im Entwurf
+    „ganz bearbeiten“ samt Stelle).** Datenform unverändert (gespeicherte Entwürfe passen weiter).
+    - **Prompt:** `FB_BOX_PLAN` (shared.js, drei Sätze, Ich-Form) steht im Prompt „Stunde mit Claude planen“ direkt nach `FB_IMAGE_PLAN` (nur Gymnasium
+      mit iPads – nie Jg. 5/6, nie Grundschule) und im Selbstlern-Prompt in der Station „Feibeitsblatt“ nach dem Satz zur Antwortart „foto“: von sich aus,
+      wo sie helfen (Einleitung/Situation vor Aufgabe 1, Hinweis/Tipp, Überleitung, Schlusswort), nicht bei jedem Blatt, nicht statt Material; selbst
+      mit `infokaesten_davor`/`infokaesten_ende` in `propose_feibeitsblatt` anlegen, statt die Lehrkraft darum zu bitten oder den Text in die
+      Aufgabenstellung zu schreiben; Farbe meist keine (z. B. gelb für einen Tipp). `FB_BOX_HINT` (Werkzeugbeschreibung, „Feibeitsblatt mit KI
+      entwerfen“) sagt statt „Sparsam einsetzen“ jetzt „Einsetzen, wo sie helfen (nicht bei jedem Blatt), farbe nur für besondere Hinweise“.
+      `zwischenstopp.test` lässt die Prompt-Hashes über den Entferner `withoutBoxPlan` weiter gelten.
+    - **Editor** (`editDraft` in session.js): Kopf „Infokasten k · vor Aufgabe j“ bzw. „· nach der letzten Aufgabe“ (k = Nummer im Blatt), daneben
+      ↑/↓ (`.fbbox-up`/`.fbbox-down`, gesperrt ganz oben bzw. ganz unten) und „Entfernen“; unter Titel und Text in einer Zeile „Hintergrund:“ (wie
+      bisher) und „Stelle:“ (`select.fbbox-pos`, Werte 0 … n = vor Aufgabe 1 … nach der letzten Aufgabe). Namen der Bedienelemente mit Nummer und
+      Stelle („Titel – Infokasten 2 (vor Aufgabe 2)“, „Stelle – …“, „Infokasten 2 (vor Aufgabe 2) nach oben“). Reine Helfer in shared.js (Stellen
+      j < n = `tasks[j].before`, j = n = `after`; leere Listen entfallen, die Objekte bleiben): `fbBoxWhere`, `fbBoxOrder`, `fbBoxFirst`/`fbBoxLast`,
+      `fbBoxStep` (ein Schritt; an einer Aufgabe vorbei ans Ende der vorigen bzw. an den Anfang der nächsten Stelle), `fbBoxPlace` („Stelle“: ans Ende
+      der gewählten Stelle, wie im Feibeitsblatt), `fbTaskMove`, `fbTaskRemove`. Nach jedem Verschieben baut der Editor neu und gibt demselben
+      Bedienelement des Kastens den Fokus (`focusBox`, gesperrt → der andere Pfeil). **Aufgaben-↑/↓ (Entscheidung von Claude):** `fbTaskMove` tauscht
+      nur die Aufgaben, die Infokästen bleiben an ihrer Stelle (vorher wanderten `before` mit der Aufgabe – eine Einleitung vor Aufgabe 1 wäre mit
+      nach unten gerutscht); der Fokus bleibt am Pfeil der verschobenen Aufgabe (vorher ging er verloren). Entfernen einer Aufgabe: `fbTaskRemove`
+      setzt ihre Infokästen vor die der nächsten Aufgabe bzw. nach der letzten **vor** die dortigen (vorher dahinter); Fokus auf die Aufgabenstellung
+      der Aufgabe, die jetzt dort steht. Die Entwurfsliste nennt „· n Infokästen“ (`fbBoxCount`).
+    - **Hinweis nach dem Anlegen:** `createSheet` setzt `boxesSent` (so viele Infokästen gingen mit) an die Antwort; `boxesLost(r)` (fbclient.js) =
+      gesendet, aber `boxCount` fehlt (älteres Feibeitsblatt) oder ist kleiner → in „Feibeitsblatt angelegt“ `div.notice.warn.fbbox-lost`
+      (`role="status"`) mit `FB_BOX_LOST` „Ihr Feibeitsblatt hat die Infokästen nicht übernommen – vermutlich eine ältere Version des
+      Feibeitsblatts. Die Infokästen fehlen im Blatt.“
+    - **Tests:** `test/unit/fbboxes.test.mjs` (Baustein, beide Prompts, Stellen-Helfer, Aufgaben verschieben/entfernen, `boxesLost`/`boxesSent`,
+      Editor im Quelltext), `zwischenstopp.test.mjs` (`withoutBoxPlan`); E2E-Block „Nachtrag 62“ in `test/e2e/run.mjs` nach Nachtrag 37 (MCP mit
+      Infokästen davor und am Ende, unbekannte Farbe → Meldung, nichts gespeichert; Entwurfsliste; Editor: Farbe, Text, „+ Infokasten am Ende“,
+      „Stelle“, ↑/↓ samt Tastatur und Fokus, Aufgaben-↓ lässt die Kästen stehen; Anlegen → before/after mit Läufen und Farben; Notfall-PDF mit den
+      Titeln; älteres Feibeitsblatt → Hinweis). Die Feibeitsblatt-Attrappe (`test/e2e/mocks.mjs`) prüft before/after wie das Feibeitsblatt
+      (`validateBox`/`attachBoxes`: nur bekannte Felder, Läufe, Farben, nie leer, `after` nur an der letzten Aufgabe, ≤ 20) und antwortet mit
+      `boxCount`; `fbm.old.boxes = true` spielt ein älteres Feibeitsblatt (übergeht sie, ohne `boxCount`).
 
 ## 4c. Escape-Room-Vorlage der Plattform (Ergänzung vom 10.11.2026)
 

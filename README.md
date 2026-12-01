@@ -900,6 +900,26 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 * **„claude.ai öffnen“ (61):** In „Präsentation mit Claude erstellen“ steht neben „Prompt für die Präsentation kopieren“ klein der Link
   „claude.ai öffnen“ (neuer Tab) – den kopierten Prompt fügen Sie dort gleich ein.
 
+## Nachtrag vom 01.12.2026 (62)
+
+* **Infokästen in Feibeitsblättern – Claude setzt sie selbst ein (62):** Infokästen sind Texte zwischen den Aufgaben (vor einer Aufgabe oder
+  am Ende) mit einem Titel in großer, fetter Schrift, einem Text darunter (**fett** und Links wie beim Material) und einer zarten Fläche – keine
+  Aufgaben. Claude legte sie bisher nicht selbst an, sondern bat Sie darum oder schrieb den Text in die Aufgabenstellung. Jetzt steht im Prompt
+  „Stunde mit Claude planen“ und im Prompt zur Selbstlern-Phase (Ihre Entscheidungen): Claude setzt Infokästen **von sich aus ein, wo sie
+  helfen** – z. B. eine kurze Einleitung oder Situation vor Aufgabe 1, ein Hinweis oder Tipp, eine Überleitung oder ein Schlusswort –, nicht
+  bei jedem Blatt und nicht statt Material, und legt sie mit dem Entwurf gleich mit an. **Farbe sparsam:** meist keine, nur für einen
+  besonderen Hinweis (z. B. Gelb für einen Tipp). Die Entwurfsliste nennt die Zahl („2 Aufgaben · 2 Infokästen · Entwurf von Claude“).
+* **Im Entwurf ganz bearbeiten (62):** Unter „Prüfen und anlegen“ steht jeder Infokasten an seiner Stelle als „Infokasten 2 · vor Aufgabe 2“
+  bzw. „· nach der letzten Aufgabe“. Sie ändern Titel, Text und Hintergrund wie bisher und jetzt auch die **Stelle**: mit der Auswahl
+  „Stelle“ (vor Aufgabe 1 … nach der letzten Aufgabe) springt er direkt dorthin, mit **↑/↓** rückt er einen Schritt (an einer Aufgabe vorbei
+  an die Stelle davor bzw. danach – so ordnen Sie auch zwei Kästen an derselben Stelle). „+ Infokasten davor“, „+ Infokasten am Ende“ und
+  „Entfernen“ bleiben. **Von Claude so entschieden:** Verschieben Sie eine **Aufgabe** mit ↑/↓, bleiben die Infokästen, wo sie sind (die
+  Einleitung vor Aufgabe 1 bleibt oben) – bisher wanderten sie mit der Aufgabe. Entfernen Sie eine Aufgabe, rücken ihre Infokästen vor die
+  nächste (bzw. ans Ende vor die Kästen dort). Mit der Tastatur bleibt der Fokus beim verschobenen Kasten bzw. der verschobenen Aufgabe.
+* **Hinweis bei einem älteren Feibeitsblatt (62):** Übernimmt Ihr Feibeitsblatt die Infokästen nicht (eine ältere Version des Feibeitsblatts
+  übergeht sie still), sagt die Bestätigung „Feibeitsblatt angelegt“: „Ihr Feibeitsblatt hat die Infokästen nicht übernommen – vermutlich eine
+  ältere Version des Feibeitsblatts. Die Infokästen fehlen im Blatt.“
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

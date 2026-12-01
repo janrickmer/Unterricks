@@ -129,11 +129,15 @@ export class FbClient {
     });
     const after = boxesOut(draft.after, "nach der letzten Aufgabe");   // … und nach der letzten (das Feibeitsblatt nimmt after nur dort)
     if (after.length && tasks.length) tasks[tasks.length - 1].after = after;
-    if (tasks.reduce((n, t) => n + (t.before ? t.before.length : 0) + (t.after ? t.after.length : 0), 0) > FB_BOX.perSheet)
-      throw new FbError("Höchstens " + FB_BOX.perSheet + " Infokästen je Feibeitsblatt.", 400, "too_many_boxes");
+    const boxN = tasks.reduce((n, t) => n + (t.before ? t.before.length : 0) + (t.after ? t.after.length : 0), 0);
+    if (boxN > FB_BOX.perSheet) throw new FbError("Höchstens " + FB_BOX.perSheet + " Infokästen je Feibeitsblatt.", 400, "too_many_boxes");
     const body = { title: String(draft.title || "").trim(), tasks };
     if (draft.escape && draft.escape.id && draft.escape.name) body.escape = { id: draft.escape.id, name: draft.escape.name };   // Finale eines Escape-Rooms (nur beim Anlegen möglich)
-    try { return await this.call("POST", "/api/teacher/sheets", body); }
+    try {
+      const r = await this.call("POST", "/api/teacher/sheets", body);
+      if (r && typeof r === "object") r.boxesSent = boxN;   // Nachtrag 62: so viele Infokästen gingen mit (boxesLost vergleicht mit boxCount der Antwort)
+      return r;
+    }
     catch (e) {
       // ein Feibeitsblatt ohne die Erweiterung „Foto“ kennt die Antwortart nicht: klar sagen, woran es liegt
       if (photos && e.status === 400 && /Antwortart hat ein ungültiges Format/.test(e.message))
@@ -313,6 +317,10 @@ export function boxesOut(list, where) {
     return o;
   }).filter((o) => o.title || o.body);
 }
+/* Nachtrag 62: Ein älteres Feibeitsblatt kennt before/after nicht und übergeht die Infokästen still – seine Antwort nennt dann kein boxCount (ein
+   neueres: so viele Infokästen hat es gespeichert). Weniger als gesendet → Hinweis in der Bestätigung „Feibeitsblatt angelegt“. */
+export const FB_BOX_LOST = "Ihr Feibeitsblatt hat die Infokästen nicht übernommen – vermutlich eine ältere Version des Feibeitsblatts. Die Infokästen fehlen im Blatt.";
+export const boxesLost = (r) => !!r && r.boxesSent > 0 && !(typeof r.boxCount === "number" && r.boxCount >= r.boxesSent);
 const isFormatted = (paras) => paras.some((p) => p.some((r) => r.f || r.h));
 /* Aufgabenstellung → textFmt (nur mit fett oder Link; passt sie samt Zeilenumbrüchen nicht in 4000 Zeichen, bleibt es beim reinen Text) */
 // Leer nach dem Bereinigen (z. B. „** **“): das Feibeitsblatt leitete daraus eine leere Aufgabenstellung ab und lehnte das Blatt ab – dann reiner Text

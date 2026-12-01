@@ -932,6 +932,8 @@ body:has(> .presenter) #toasts { top: 1rem; bottom: auto; }   /* im Präsentatio
 .fbbox-edit { border: 1px solid var(--line); border-left: 8px solid var(--fbbox, #f6f1e6); border-radius: 12px; padding: .7rem .85rem; background: var(--surface); margin: .75rem 0; }
 .fbbox-edit + .task-edit, .task-edit + .fbbox-edit { margin-top: .75rem; }
 .fbbox-sw { display: inline-block; width: 1.3rem; height: 1.3rem; border-radius: 5px; border: 1px solid var(--line-ui); background: var(--fbbox, #f6f1e6); }
+.fbbox-opts { gap: .45rem 1.4rem; }   /* Nachtrag 62: „Hintergrund“ und „Stelle“ je als Paar; am Handy untereinander */
+.fbbox-lost { margin-top: .8rem; }
 /* Vorgaben einer Tabelle im Feibeitsblatt-Entwurf */
 .fbpre-scroll { overflow-x: auto; }
 .fbpre-table { border-collapse: collapse; min-width: 100%; }
