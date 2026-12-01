@@ -3,7 +3,7 @@
 // und HKDF der Anmeldeschlüssel und der Schlüssel zum Öffnen des privaten RSA-Schlüssels abgeleitet. Abgaben werden hier entschlüsselt.
 // Schlüssel liegen im Arbeitsspeicher; auf Wunsch speichert Unterricks den Feibeitsblatt-Schlüssel Ende-zu-Ende verschlüsselt im
 // Benutzerkonto (fblink.js), dann verbindet connectMaster ohne erneute Eingabe.
-import { withAgeExpectation, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras } from "./shared.js";
+import { withAgeExpectation, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras, fbBoxes, FB_BOX } from "./shared.js";
 const subtle = crypto.subtle, te = new TextEncoder(), td = new TextDecoder();
 const b64 = (buf) => { const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s) => { const bin = atob(String(s)); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
@@ -123,8 +123,14 @@ export class FbClient {
         const extra = mode === "bank" ? fbGapExtras(t.answer.extra) : [];
         task.answer = { type: "gap", mode, parts: r.parts, gaps: r.gaps.map((g) => (g.alts.length ? { a: g.a, alts: g.alts } : { a: g.a })), ...(extra.length ? { extra } : {}) };
       }
+      const before = boxesOut(t.before, "vor Aufgabe " + (i + 1));   // Textfelder vor dieser Aufgabe (Wunsch der Lehrkraft vom 01.12.2026)
+      if (before.length) task.before = before;
       return task;
     });
+    const after = boxesOut(draft.after, "nach der letzten Aufgabe");   // … und nach der letzten (das Feibeitsblatt nimmt after nur dort)
+    if (after.length && tasks.length) tasks[tasks.length - 1].after = after;
+    if (tasks.reduce((n, t) => n + (t.before ? t.before.length : 0) + (t.after ? t.after.length : 0), 0) > FB_BOX.perSheet)
+      throw new FbError("Höchstens " + FB_BOX.perSheet + " Textfelder je Feibeitsblatt.", 400, "too_many_boxes");
     const body = { title: String(draft.title || "").trim(), tasks };
     if (draft.escape && draft.escape.id && draft.escape.name) body.escape = { id: draft.escape.id, name: draft.escape.name };   // Finale eines Escape-Rooms (nur beim Anlegen möglich)
     try { return await this.call("POST", "/api/teacher/sheets", body); }
@@ -294,6 +300,19 @@ function fbParagraphs(text, opt = {}) {
 }
 /* Materialtext → Absätze aus Läufen (fett und Links) */
 export const materialRuns = (text) => fbParagraphs(text).paras;
+/* Textfelder vor und hinter Aufgaben (Feibeitsblatt before/after): Text wie das Material, aber höchstens FB_BOX.text Zeichen – was nicht passt,
+   lässt das Anlegen scheitern (nie stillschweigend gekürzt); Farbe nur, wenn gewählt */
+export function boxesOut(list, where) {
+  return fbBoxes(list).map((b) => {
+    const { paras, cut } = fbParagraphs(b.text, { chars: FB_BOX.text });
+    if (cut) throw new FbError("Textfeld " + where + " „" + (b.title || b.text.slice(0, 40)) + "“: Der Text ist zu lang (höchstens " + FB_BOX.text + " Zeichen).", 400, "box_too_long");
+    const o = {};
+    if (b.title) o.title = b.title;
+    if (paras.length) o.body = paras;
+    if (b.color) o.color = b.color;
+    return o;
+  }).filter((o) => o.title || o.body);
+}
 const isFormatted = (paras) => paras.some((p) => p.some((r) => r.f || r.h));
 /* Aufgabenstellung → textFmt (nur mit fett oder Link; passt sie samt Zeilenumbrüchen nicht in 4000 Zeichen, bleibt es beim reinen Text) */
 // Leer nach dem Bereinigen (z. B. „** **“): das Feibeitsblatt leitete daraus eine leere Aufgabenstellung ab und lehnte das Blatt ab – dann reiner Text

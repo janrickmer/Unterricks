@@ -1,4 +1,4 @@
-// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand 1885cfb). Nicht von Hand ändern:
+// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Stand 0f07bca). Nicht von Hand ändern:
 // Änderungen gehören ins Feibeitsblatt, danach das Skript erneut ausführen.
 // Inhalt: das analoge Arbeitsblatt als PDF (makeAnalogPdf, ohne Bibliothek) mit allen Bausteinen – in Unterricks „Notfall-Feibeitsblatt“.
 /* eslint-disable */
@@ -130,6 +130,72 @@ function fmtVideoStart(sec) {
   return hh ? `${hh}:${p2(mm)}:${p2(ss)}` : `${mm}:${p2(ss)}`;
 }
 /* VIDEO:END */
+
+/* BOX:BEGIN – Textfelder vor und hinter Aufgaben (Wunsch der Lehrkraft vom 01.12.2026), reine Funktionen ohne Abhängigkeiten
+ * (test/unit/boxui.test.mjs liest diesen Block). Ein Textfeld ist ein Hinweis bzw. Text der Lehrkraft zwischen den Aufgaben – kein
+ * Antwortfeld, keine Nummer: {title, body, color} – title = Überschrift (groß und fett), body = Text als Absätze aus Läufen wie das Material
+ * (kleiner, nicht fett; fett/kursiv/unterstrichen und Links), color = "" (dieselbe Fläche wie die Aufgaben) oder eine der zarten Farben.
+ * Der Server liefert sie je Aufgabe als before (vor der Aufgabe) und – nur bei der letzten – after (nach ihr); im Browser stehen sie als
+ * Lücken: gaps[k] = Textfelder vor Aufgabe k+1, gaps[n] = nach der letzten Aufgabe. cleanMat = cleanMaterial (fremde Daten prüfen). */
+const BOX_LIMITS = { perSheet: 20, title: 120, text: 4000 };   // = LIMITS.boxes, boxTitle, boxText im Worker
+const BOX_COLORS = [["red", "Rot"], ["orange", "Orange"], ["yellow", "Gelb"], ["green", "Grün"], ["blue", "Blau"]];
+const BOX_COLOR_IDS = BOX_COLORS.map((c) => c[0]);
+const BOX_DEFAULT_COLOR = "Wie die Aufgaben (Vorgabe)";
+// Flächen in PDF-Dateien (RGB 0–1): dieselben Töne wie --task-bg und --box-* im CSS
+const BOX_PDF_RGB = { "": [0.965, 0.945, 0.902], red: [0.984, 0.902, 0.89], orange: [0.992, 0.925, 0.851], yellow: [0.984, 0.953, 0.8],
+  green: [0.894, 0.945, 0.875], blue: [0.886, 0.929, 0.973] };
+const boxLine = (v, max) => String(v == null ? "" : v).normalize("NFC").replace(/[\t\n\r\v\f\u0085\u2028\u2029]/g, " ")
+  .replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+// leere Absätze am Anfang und Ende weg (wie validateMaterial im Worker)
+const boxTrim = (m) => { let a = 0, z = m.length; while (a < z && !m[a].length) a++; while (z > a && !m[z - 1].length) z--; return m.slice(a, z); };
+// ein Textfeld aus fremden Daten (Server, Sicherung, Unterricks) → {title, body, color} oder null (ohne Titel und Text)
+function cleanBox(b, cleanMat) {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return null;
+  const title = typeof b.title === "string" ? boxLine(b.title.slice(0, 4 * BOX_LIMITS.title + 100), BOX_LIMITS.title) : "";
+  const body = boxTrim(cleanMat(b.body));
+  if (!title && !body.length) return null;
+  return { title, body, color: BOX_COLOR_IDS.includes(b.color) ? b.color : "" };
+}
+const cleanBoxes = (list, cleanMat) => (Array.isArray(list) ? list.slice(0, BOX_LIMITS.perSheet).map((b) => cleanBox(b, cleanMat)).filter(Boolean) : []);
+// Aufgaben (Objekte mit before/after) → Lücken (n + 1 Listen); ein after vor der letzten Aufgabe gehört in die Lücke danach; insgesamt
+// höchstens BOX_LIMITS.perSheet (was darüber liegt, entfällt – der Server ließe es nicht zu)
+function boxGaps(tasks, cleanMat) {
+  const list = Array.isArray(tasks) ? tasks : [], n = list.length, gaps = Array.from({ length: n + 1 }, () => []);
+  let left = BOX_LIMITS.perSheet;
+  const put = (k, raw) => { for (const b of cleanBoxes(raw, cleanMat)) { if (left <= 0) return; gaps[k].push(b); left--; } };
+  list.forEach((t, i) => { const o = t && typeof t === "object" ? t : {}; put(i, o.before); put(i + 1, o.after); });
+  return gaps;
+}
+// schon als Lücken gespeicherte Textfelder (Lösungen der Live-Gruppenarbeit) aus fremden Daten → genau n + 1 Lücken, insgesamt ≤ perSheet
+function boxGapList(raw, n, cleanMat) {
+  const g = Array.isArray(raw) ? raw : [];
+  let left = BOX_LIMITS.perSheet;
+  return Array.from({ length: n + 1 }, (_, k) => cleanBoxes(g[k], cleanMat).filter(() => left-- > 0));
+}
+const boxCount = (gaps) => (Array.isArray(gaps) ? gaps.reduce((k, g) => k + (Array.isArray(g) ? g.length : 0), 0) : 0);
+// so gehen Textfelder an den Server bzw. in die Sicherung: nur gefüllte Felder, Läufe in der Form des Servers ({t, f?, h?}), Farbe nur, wenn gewählt
+const boxOut = (b) => Object.assign({}, b.title ? { title: b.title } : null,
+  b.body.length ? { body: b.body.map((p) => p.map((r) => Object.assign({ t: r.t }, r.f ? { f: r.f } : null, r.h ? { h: r.h } : null))) } : null, b.color ? { color: b.color } : null);
+const boxColorName = (c) => (BOX_COLORS.find((x) => x[0] === c) || ["", ""])[1];
+// Lücken → Felder der Aufgabe i (von n): before bzw. bei der letzten zusätzlich after – nur, wenn vorhanden
+function boxFields(gaps, i, n) {
+  const o = {}, g = Array.isArray(gaps) ? gaps : [];
+  if (Array.isArray(g[i]) && g[i].length) o.before = g[i].map(boxOut);
+  if (i === n - 1 && Array.isArray(g[n]) && g[n].length) o.after = g[n].map(boxOut);
+  return o;
+}
+// Stelle eines Textfelds als Text: Lücke k von n Aufgaben
+const boxWhere = (k, n) => (k < n ? "vor Aufgabe " + (k + 1) : "nach der letzten Aufgabe");
+// Zeilen des Blatt-Editors (Vorlage, Import): vor jeder Aufgaben-Zeile die Textfelder ihrer Lücke als {box}, am Ende die nach der letzten
+const boxRows = (rows, gaps) => {
+  const g = Array.isArray(gaps) ? gaps : [], out = [];
+  rows.forEach((r, i) => { (g[i] || []).forEach((b) => out.push({ box: b })); out.push(r); });
+  (g[rows.length] || []).forEach((b) => out.push({ box: b }));
+  return out;
+};
+// Inhalt als reiner Text (PDF ohne Formatierung): Titel und Absätze
+const boxPlain = (b) => [b.title].concat(b.body.map((runs) => runs.map((r) => r.t).join(""))).filter((x) => x && x.trim()).join("\n");
+/* BOX:END */
 
 function cleanImages(list, cards) {   // Metadaten vom Server prüfen (fremde Daten nie ungeprüft ins DOM); cards = nur Kartenbilder (Weltkarte)
   return (Array.isArray(list) ? list : []).filter((m) => m && typeof m.id === "string" && IMAGE_ID_RE.test(m.id) && (m.mode === "card") === !!cards).slice(0, cards ? ANS_LIMITS.cards : 5)
@@ -665,7 +731,41 @@ async function makeAnalogPdf(o) {
   }
 
   const tasks = Array.isArray(o.tasks) ? o.tasks : [];
+  // Textfelder der Lehrkraft (Block BOX): Fläche in der gewählten Farbe (wie digital), Titel groß und fett, Text mit Formatierung (Links als
+  // Adresse). Kleine Textfelder bleiben zusammen, große werden an Seitenenden geteilt (je Seite ein eigenes Stück Fläche)
+  const boxGapsA = boxGaps(tasks, cleanMaterial);
+  const analogBox = (b) => {
+    const pad = 10, maxW = TW - 2 * pad, rows = [], hOf = (r) => r.lh || r.gap;
+    if (b.title) analogLines(run1(b.title, true), 14, maxW).forEach((l) => rows.push({ l, size: 14, lh: 19, color: "0.08 0.08 0.08" }));
+    const paras = b.body.map(analogRuns);
+    if (b.title && paras.length) rows.push({ gap: 4 });
+    paras.forEach((runs) => {
+      if (!runs.some((r) => r.t.trim())) rows.push({ gap: 7 });
+      else analogLines(runs, 10.5, maxW).forEach((l) => rows.push({ l, size: 10.5, lh: 14.5, color: "0.12 0.12 0.12" }));
+    });
+    while (rows.length && rows[rows.length - 1].gap) rows.pop();
+    if (!rows.length) return;
+    const rgb = (BOX_PDF_RGB[b.color] || BOX_PDF_RGB[""]).join(" "), keep = Math.min(rows.reduce((n, r) => n + hOf(r), 0) + 2 * pad, 260);
+    y += 14;
+    if (!fits(keep) && TOP + keep <= MAXY) newPage();
+    let i = 0;
+    while (i < rows.length) {
+      const avail = MAXY - y - 2 * pad;
+      if (hOf(rows[i]) > avail && y > TOP) { newPage(); continue; }
+      let j = i, sum = 0;
+      while (j < rows.length && (j === i || sum + hOf(rows[j]) <= avail)) { sum += hOf(rows[j]); j++; }
+      const bh = sum + 2 * pad - 2;
+      pg.ops.push(`q ${rgb} rg ${f2(ML)} ${f2(H - y - bh)} ${f2(TW)} ${f2(bh)} re f Q`);
+      let yy = y + pad - 3;
+      for (let k = i; k < j; k++) { const r = rows[k]; if (r.gap) { yy += r.gap; continue; } yy += r.lh; drawLine(r.l, ML + pad, yy, r.size, r.color); }
+      y += bh;
+      i = j;
+      while (i < rows.length && rows[i].gap) i++;
+      if (i < rows.length) newPage();
+    }
+  };
   tasks.forEach((t, i) => {
+    boxGapsA[i].forEach(analogBox);
     const n = i + 1, spec = cleanAnswer(t.answer, true);
     const fmt = cleanMaterial(t.textFmt);
     const paras = fmt.length ? fmt.map(analogRuns) : String(t.text || "").replace(/\r/g, "").split("\n").map((l) => [{ t: l, b: false, i: false, u: false, h: "" }]);
@@ -742,6 +842,7 @@ async function makeAnalogPdf(o) {
       }
     }
   });
+  boxGapsA[tasks.length].forEach(analogBox);   // Textfelder nach der letzten Aufgabe
 
   // Tabelle: Gitter über die volle Breite, gleiche Spalten, grauer Kopf (auf jeder Seite wiederholt), je Zeile zwei Schreibzeilen
   // Kopf: fett 10 pt; passt ein Wort nicht in seine Spalte, wird die Schrift schrittweise kleiner (bis 7 pt) – erst darunter wird ein
