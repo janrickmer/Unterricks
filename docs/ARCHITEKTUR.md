@@ -733,20 +733,21 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   Entwurfs-Editor heißt die Option „Foto oder Zeichnung (z. B. Lernprodukt, Schaubild)“. Eine gezeichnete Abgabe trägt im Feibeitsblatt
   `answers[i].drawn = true` neben dem Bild; „Abgaben ansehen“ nennt sie dann „Zeichnung“ (Bild, „Zeichnung speichern“, Dateiname
   `Zeichnung-…-Aufgabe-n.jpg`). Tests: `test/unit/fbdraw.test.mjs`.
-* **Textfelder vor und hinter Aufgaben (Wunsch der Lehrkraft vom 01.12.2026).** Im Feibeitsblatt stehen zwischen den Aufgaben auf Wunsch Texte der
-  Lehrkraft – Einleitung, Überschrift eines Teils, Hinweis, Schlusswort –, keine Aufgaben: Titel (groß und fett, ≤ 120 Zeichen), Text (kleiner,
-  **fett** und Links wie das Material, ≤ 4000 Zeichen) und ein zarter Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau), höchstens 20
-  je Blatt. Das Feibeitsblatt speichert sie je Aufgabe als `before` und an der letzten als `after` (Läufe wie `material`); die korrigierende KI liest
-  sie als Zusammenhang mit. Unterricks: `propose_feibeitsblatt` nimmt je Aufgabe `textfelder_davor` und am Blatt `textfelder_ende` (je `titel`,
-  `text`, `farbe` rot/orange/gelb/gruen/blau; Schema `FB_BOX_SCHEMA`, Beschreibung `FB_BOX_HINT`, auch im Prompt „Feibeitsblatt mit KI entwerfen“).
-  Im Entwurf je Aufgabe `before: [{title, text, color}]` und `after` am Blatt (`fbBox`/`fbBoxes`/`fbBoxColor`/`fbBoxCount`, shared.js;
-  `normalizeFbDraft` – mit `fromAi` klare Meldungen zu Länge, Farbe und Anzahl, sonst gekappt; Textfelder einer leeren Aufgabe rücken vor die
-  nächste). Der Entwurfs-Editor zeigt sie vor ihrer Aufgabe bzw. am Ende (Titel, Text mit Link-Vorschau, „Hintergrund“, der linke Rand zeigt die
-  Farbe – auch im dunklen Modus lesbar), „+ Textfeld davor“ an jeder Aufgabe und „+ Textfeld am Ende“; beim Entfernen einer Aufgabe bleiben ihre
-  Textfelder (vor der nächsten bzw. am Ende). `createSheet` sendet `before`/`after` mit Läufen (`boxesOut` in fbclient.js – ein zu langer Text lässt
-  das Anlegen mit einer Meldung scheitern, nie still gekürzt); `sheetToDraft` übernimmt sie aus einem vorhandenen Blatt. Das Notfall-Feibeitsblatt
-  zeichnet sie als farbige Fläche (`scripts/fbanalog-sync.mjs` übernimmt dafür den Block BOX; den QR-Code nimmt `fbanalog.js` weiter aus
-  `public/qr.js`). Tests: `test/unit/fbboxes.test.mjs`.
+* **Infokästen vor und hinter Aufgaben (Wunsch der Lehrkraft vom 01.12.2026; zuerst „Textfelder“ genannt – umbenannt, weil die Antwortart
+  „Textfeld“ so heißt).** Im Feibeitsblatt stehen zwischen den Aufgaben auf Wunsch Texte der Lehrkraft – Einleitung, Überschrift eines Teils,
+  Hinweis, Schlusswort –, keine Aufgaben: Titel (groß und fett, ≤ 120 Zeichen), Text (kleiner, **fett** und Links wie das Material, ≤ 4000 Zeichen)
+  und ein zarter Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau), höchstens 20 je Blatt. Das Feibeitsblatt speichert sie je
+  Aufgabe als `before` und an der letzten als `after` (Läufe wie `material`); die korrigierende KI liest sie als Zusammenhang mit. Unterricks:
+  `propose_feibeitsblatt` nimmt je Aufgabe `infokaesten_davor` und am Blatt `infokaesten_ende` (je `titel`, `text`, `farbe` rot/orange/gelb/gruen/blau;
+  Schema `FB_BOX_SCHEMA`, Beschreibung `FB_BOX_HINT`, auch im Prompt „Feibeitsblatt mit KI entwerfen“); die ersten Namen `textfelder_davor` /
+  `textfelder_ende` nimmt `normalizeFbDraft` weiter an. Im Entwurf je Aufgabe `before: [{title, text, color}]` und `after` am Blatt
+  (`fbBox`/`fbBoxes`/`fbBoxColor`/`fbBoxCount`, shared.js; `normalizeFbDraft` – mit `fromAi` klare Meldungen zu Länge, Farbe und Anzahl, sonst
+  gekappt; Infokästen einer leeren Aufgabe rücken vor die nächste). Der Entwurfs-Editor zeigt sie vor ihrer Aufgabe bzw. am Ende (Titel, Text mit
+  Link-Vorschau, „Hintergrund“, der linke Rand zeigt die Farbe – auch im dunklen Modus lesbar), „+ Infokasten davor“ an jeder Aufgabe und
+  „+ Infokasten am Ende“; beim Entfernen einer Aufgabe bleiben ihre Infokästen (vor der nächsten bzw. am Ende). `createSheet` sendet
+  `before`/`after` mit Läufen (`boxesOut` in fbclient.js – ein zu langer Text lässt das Anlegen mit einer Meldung scheitern, nie still gekürzt);
+  `sheetToDraft` übernimmt sie aus einem vorhandenen Blatt. Das Notfall-Feibeitsblatt zeichnet sie als farbige Fläche (`scripts/fbanalog-sync.mjs`
+  übernimmt dafür den Block BOX; den QR-Code nimmt `fbanalog.js` weiter aus `public/qr.js`). Tests: `test/unit/fbboxes.test.mjs`.
 
 ## 4c. Escape-Room-Vorlage der Plattform (Ergänzung vom 10.11.2026)
 

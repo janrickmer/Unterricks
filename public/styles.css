@@ -928,7 +928,7 @@ body:has(> .presenter) #toasts { top: 1rem; bottom: auto; }   /* im Präsentatio
 .fb-card { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
 .task-edit { border: 1px solid var(--line); border-radius: 12px; padding: .85rem; background: var(--surface-2); }
 .task-edit + .task-edit { margin-top: .75rem; }
-/* Textfelder vor und hinter Aufgaben im Feibeitsblatt-Entwurf: der Rand zeigt die Farbe, die das Feibeitsblatt als Hintergrund nimmt */
+/* Infokästen vor und hinter Aufgaben im Feibeitsblatt-Entwurf: der Rand zeigt die Farbe, die das Feibeitsblatt als Hintergrund nimmt */
 .fbbox-edit { border: 1px solid var(--line); border-left: 8px solid var(--fbbox, #f6f1e6); border-radius: 12px; padding: .7rem .85rem; background: var(--surface); margin: .75rem 0; }
 .fbbox-edit + .task-edit, .task-edit + .fbbox-edit { margin-top: .75rem; }
 .fbbox-sw { display: inline-block; width: 1.3rem; height: 1.3rem; border-radius: 5px; border: 1px solid var(--line-ui); background: var(--fbbox, #f6f1e6); }
