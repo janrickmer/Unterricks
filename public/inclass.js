@@ -9,7 +9,7 @@
 // automatisch gekürzt, compactPlan in inclasslib.js); der vollständige Verlaufsplan ist darunter aufklappbar.
 // Nachtrag 61 (Grundschule): ganz oben der grüne Knopf „Unterricht starten“ – die Stunde Schritt für Schritt am Smartphone (public/stepper.js, erst beim Klick
 // geladen); darunter, wie viele Schritte es sind, woher sie kommen (Ablauf von Claude bzw. automatisch aus dem Verlaufsplan) und wo es weitergeht.
-import { h, clear, nn, toast, errToast, busy, modal, copyText, fmtBytes, fileIcon, downloadUrl, icon, wsUrl, apiUrl, stateLine, openLayerCount } from "./ui.js";
+import { h, clear, nn, toast, errToast, busy, modal, copyText, fmtBytes, fileIcon, downloadUrl, downloadBlob, icon, wsUrl, apiUrl, stateLine, openLayerCount } from "./ui.js";
 import { T, tapi } from "./teacher.js";
 import { formatCode, hasStop, stopNoteOf, parsePortalMarkup, webUrlLabel, packMetaText, PACK_TITLE } from "./shared.js";
 import { paintPortalPreview, runsNodes, stopField } from "./portalview.js";
@@ -192,7 +192,19 @@ export function inClassView(api) {
   const presCard = gym ? h("section", { class: "card ic-card ic-pres", id: "ic-pres", "aria-labelledby": "ic-pres-h" }) : null;
   const liveLine = h("p", { class: "small ic-live", id: "ic-live" });
   const dl = (f, label, cls) => labelled(h("button", { class: "btn" + (cls ? " " + cls : ""), type: "button", onclick: (e) => busy(e.currentTarget, async () => {
-    try { const r = await tapi("POST", "/api/teacher/files/" + f.id + "/link", { body: {} }); downloadUrl(r.url, f.name); } catch (err) { errToast(err); }
+    try {
+      // Fotos vom Tafelbild (Nachtrag 64): Präsentation bzw. Notizen-PDF mit den Fotos auf ihren Folien (im Browser) – geht das nicht, die gespeicherte Datei
+      const p = f.area === "presentation" ? f : f.notesOf ? api.pres() : null;
+      if (p && p.id === (f.notesOf || f.id) && p.tafel && p.tafel.photos && p.tafel.photos.length) {
+        try {
+          const T8 = await lazy(import("./tafelpdf.js"));
+          if (f.notesOf) { downloadBlob(await T8.annotatedWithTafel(p, tapi), f.name); return; }
+          const r0 = await tapi("POST", "/api/teacher/files/" + f.id + "/link", { body: {} });
+          downloadBlob(await T8.pdfUrlWithTafel(r0.url, await T8.teacherPhotos(f.id, tapi)), f.name); return;
+        } catch (err2) { if (err2 && err2.moduleLoad === true) throw err2; }
+      }
+      const r = await tapi("POST", "/api/teacher/files/" + f.id + "/link", { body: {} }); downloadUrl(r.url, f.name);
+    } catch (err) { errToast(err); }
   }) }, icon("download"), label), f.name);
   let presKey = null;
   function paintPres() {

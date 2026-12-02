@@ -10,6 +10,7 @@ import { cleanCollectSlides } from "./collects.js";
 import { cleanShareText } from "./sharelib.js";
 import { cleanTeacherPlanPhases } from "./teacherplan.js";
 import { cleanTerms } from "./terms.js";
+import { cleanPhaseTexts } from "./phasetexts.js";
 
 export const SESSION_FILE = { kind: "unterricks-sitzung", v: 1, json: "sitzung.json" };
 export const SESSION_LIMITS = { files: 60, chat: 200, drafts: 20, text: 200000 };
@@ -28,7 +29,7 @@ export function sessionFileName({ subject, klass, unitTitle, sessionNo }) {
 const MD_HREF_RE = /^https?:\/\/[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*$/i;   // so liest materialRuns die Adresse eines [Linktext](Adresse)
 const MD_TEXT_RE = /^(?:[^\[\]\n]|\[[^\[\]\n]*\])*$/;   // … und den Linktext (eckige Klammern nur als Paare, eine Ebene)
 // checks: {checklist, solution} = bestätigte Checkliste ({tasks:[{n, points}]}) und bestätigter Lösungsteil ({tasks:[{n, text}], sachlage, terms}) des Blattes
-// (Nachtrag 64) – sie kommen als checkliste/musterloesung je Aufgabe und sachlage/fachbegriffe in den Entwurf (fehlen sie: ohne)
+// (Nachtrag 66) – sie kommen als checkliste/musterloesung je Aufgabe und sachlage/fachbegriffe in den Entwurf (fehlen sie: ohne)
 export function sheetToDraft(sheet, checks = {}) {
   const notes = [];
   const runsText = (paras) => (Array.isArray(paras) ? paras : []).map((p) => (Array.isArray(p) ? p : []).map((r) => {
@@ -56,7 +57,7 @@ export function sheetToDraft(sheet, checks = {}) {
     const ckOf = (o, key) => { const e = o && Array.isArray(o.tasks) ? o.tasks.find((x) => x && x.n === i + 1) : null; return e ? e[key] : undefined; };
     return { text: fmt.trim() ? fmt : String((t && t.text) || ""), material: runsText(t && t.material), ki_auftrag: String((t && t.solution) || ""), antwort, videos: t && t.videos,
       before: boxesIn(t && t.before),   // Infokästen vor der Aufgabe (Wunsch der Lehrkraft vom 01.12.2026): Text wieder mit **fett** und Links
-      checkliste: ckOf(checks.checklist, "points"), musterloesung: ckOf(checks.solution, "text") };   // Nachtrag 64 (normalizeFbDraft prüft und kappt)
+      checkliste: ckOf(checks.checklist, "points"), musterloesung: ckOf(checks.solution, "text") };   // Nachtrag 66 (normalizeFbDraft prüft und kappt)
   });   // leere Aufgaben fallen in normalizeFbDraft weg – ihre Infokästen rücken vor die nächste
   const all = Array.isArray(sheet && sheet.tasks) ? sheet.tasks.slice(0, 20) : [], last = all[all.length - 1];
   const sol = checks.solution && typeof checks.solution === "object" ? checks.solution : {};
@@ -167,7 +168,9 @@ export function cleanSessionFile(raw) {
       // Kurzplan für die Lehrkraft (Nachtrag 42) – nur, wenn die Datei einen hat (fremde Daten: tolerant gelesen, Grenzen gekappt)
       ...(cleanTeacherPlanPhases(l.teacherPlan).length ? { teacherPlan: cleanTeacherPlanPhases(l.teacherPlan), ...(l.teacherPlanOutdated === true ? { teacherPlanOutdated: true } : {}) } : {}),
       // Fachbegriffe dieser Sitzung (Nachtrag 44/47, Gymnasium) – nur, wenn die Datei welche hat (fremde Daten: tolerant gelesen, gekürzt)
-      ...(cleanTerms(l.terms).length ? { terms: cleanTerms(l.terms) } : {}) },
+      ...(cleanTerms(l.terms).length ? { terms: cleanTerms(l.terms) } : {}),
+      // Phasentexte (Nachtrag 65, Gymnasium) – nur, wenn die Datei welche hat (fremde Daten: tolerant gelesen, Grenzen gekappt)
+      ...(cleanPhaseTexts(l.phaseTexts).length ? { phaseTexts: cleanPhaseTexts(l.phaseTexts) } : {}) },
     chat: (Array.isArray(raw.chat) ? raw.chat : []).slice(-SESSION_LIMITS.chat).filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
       .map((m) => ({ role: m.role, content: m.content.slice(0, 100000), model: str(m.model, 200) || null, mode: str(m.mode, 20) || null })),
     files, drafts,

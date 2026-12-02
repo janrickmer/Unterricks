@@ -24,8 +24,10 @@ import { printTodayE2E } from "./printtoday.mjs";
 import { storageE2E } from "./storage.mjs";
 import { selbstlernStopE2E } from "./selbstlernstop.mjs";
 import { musterloesungE2E } from "./musterloesung.mjs";
+import { inhalteE2E } from "./inhalte.mjs";
 import { phaseStopE2E } from "./phasestop.mjs";
 import { videoSlidesE2E, PLAYER_FAKE } from "./videoslides.mjs";
+import { tafelbildE2E } from "./tafelbild.mjs";
 import { newerE2E } from "./newer.mjs";
 import { shareE2E, shareE2Epart2 } from "./share.mjs";
 import { motionE2E } from "./motion.mjs";
@@ -1510,7 +1512,7 @@ async function main() {
     await tp.locator(".modal", { hasText: "Feibeitsblatt prüfen und anlegen" }).waitFor({ timeout: 20000 });
     ok(await tp.locator(".modal textarea").nth(2).inputValue().then((v) => v.includes("Normenkontrolle") && v.includes("Altersgemäße Erwartung (Q2, Grundkurs)")), "Entwurf mit „Auftrag an die KI“ zum Prüfen – sichtbar mit der altersgemäßen Erwartung");
     ok(await tp.locator(".modal .hint", { hasText: "Keine Musterlösung, sondern Ihre Erwartungen an die Antwort" }).count() >= 1, "Editor erklärt: Auftrag an die KI, keine Musterlösung");
-    // Nachtrag 64: je Aufgabe Checkliste (Grundlage des KI-Feedbacks) und Musterlösung, dazu der Abschnitt „Lösungsteil“ (Sachlage, 8 Fachbegriffe)
+    // Nachtrag 66: je Aufgabe Checkliste (Grundlage des KI-Feedbacks) und Musterlösung, dazu der Abschnitt „Lösungsteil“ (Sachlage, 8 Fachbegriffe)
     ok(await tp.locator(".modal label", { hasText: "Checkliste (eine Zeile je Punkt)" }).count() === 2 && await tp.locator(".modal .fbck-edit .warnc", { hasText: "ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback" }).count() === 2
       && await tp.locator(".modal h3", { hasText: "Lösungsteil" }).count() === 1 && await tp.locator(".modal input.fbterm-t").count() === 8, "Entwurf: Checkliste und Musterlösung je Aufgabe, Abschnitt „Lösungsteil“");
     await tp.locator(".modal textarea").first().fill("Erkläre mit [dem Lexikon der bpb](https://www.bpb.de/kurz-knapp/lexika/politiklexikon/17561/gewaltenteilung/) zwei Aufgaben des Bundesverfassungsgerichts (geändert).");
@@ -2336,6 +2338,8 @@ async function main() {
     /* ---------- Nachtrag 63 (Teil B): Musterlösung einer Selbstlern-Phase – erst ab dem Beginn der folgenden Sitzung bzw. nach „Jetzt freigeben“ ---------- */
     step("Musterlösung einer Selbstlern-Phase (Nachtrag 63): Claude legt sie an, vorher nur der Hinweis (auch nicht über die Schnittstelle), ab dem Beginn der nächsten Sitzung als eigene Karte, „Jetzt freigeben“, get_lesson; 390 und 1280 px, hell und dunkel");
     await musterloesungE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, html: SHEET_HTML, horizontalIssues });
+    step("Fachbegriffe je Phase und „Inhalte dieser Sitzung“ (Nachtrag 65): Stellen per Connector, Zwischenstopp → nur erreichte Begriffe und PDF der abgeschlossenen Phasen unter der Präsentation; Ende ohne Zwischenstopp → alle Phasen; 390 und 1280 px, hell und dunkel");
+    await inhalteE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, horizontalIssues });
 
     /* ---------- Abschlussprüfung Nr. 27–30: Selbstlern-Phase und Zwischenstopp der vorigen Stunde, nächste Stunde mit der Lehrkraft, „Mitbringen“ ---------- */
     step("Selbstlern-Phase nach einem Zwischenstopp: Prompt fragt nach dem offenen Teil, Hinweis erledigt nach Entscheidung + Umstellung, zurück nach „Wiederherstellen“; nächste Stunde mit der Lehrkraft kennt die Hausaufgabe; „Mitbringen“ und rechte Spalte");
@@ -2347,6 +2351,9 @@ async function main() {
     /* ---------- Nachtrag 38: YouTube-Video an der Stelle einer Videofolie eingebettet abspielen ---------- */
     step("Videofolien (Nachtrag 38): Präsentations-Prompt mit Video, Erkennen beim Hochladen, „Videofolien“ prüfen und ändern, Sitzungsdatei, Abspielen hier, im Beamerfenster (auch blockiert, Einbetten verboten) und am Beamergerät; Schüler:innen live nur die Folie, danach der Link im Folienfenster");
     await videoSlidesE2E({ browser, tctx, tp, BASE, T, ok, OUT, SHOT, devices, watch });
+    /* ---------- Nachtrag 64: Foto vom Tafelbild in die Sicherungsfolie ---------- */
+    step("Foto vom Tafelbild (Nachtrag 64): Sicherungsfolie beim Hochladen erkannt, QR-Code unten rechts (Beamerfenster, Beamergerät, Präsentation – nie bei Schüler:innen), Upload-Seite am Handy mit Anmeldung, Foto live am Beamer und bei der Schülerin, Entfernen, Folienfenster und Download mit Foto, Sitzungsdatei");
+    await tafelbildE2E({ browser, tctx, tp, BASE, T, ok, OUT, SHOT, devices, watch, user: "Feindt", password: T_PW });
     /* ---------- Nachtrag 44 (Teil 2): Hinweis „nicht die aktuellste Sitzung“ und fester Text zur Eingabe des Sitzungscodes ---------- */
     step("Nicht die aktuellste Sitzung (Nachtrag 44, Teil 2): roter Hinweis ganz oben, sobald eine spätere Sitzung des Kurses schon live gezeigt wird (ohne Neuladen der Seite – beim Aufwachen und in der halben Stunde vor dem Beginn jede Minute) bzw. laut Plan begonnen hat; „Aktuellste Sitzung laden“ führt zur Eingabe des Sitzungscodes mit festem Text; Fokus beim Verschwinden auf der Überschrift");
     await newerE2E({ browser, tp, BASE, T, ok, OUT, SHOT, devices, watch });

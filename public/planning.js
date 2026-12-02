@@ -6,7 +6,8 @@ import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay,
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
-import { termsSaveStep } from "./terms.js";
+import { termsSaveStep, termsOpenText } from "./terms.js";
+import { phaseTextsSaveStep, PHASE_TEXTS_REVISION } from "./phasetexts.js";
 import { collectPlanningRule } from "./collects.js";
 import { isSek1Class } from "./bases-detect.js";
 export { UNIT_RULE } from "./shared.js";
@@ -545,6 +546,7 @@ function stopFacts(ps, opt) {
   out.push("Geschafft (bis zum Zwischenstopp):\n<<<\n" + (p.done ? clip(p.done, 3000) : "(nichts – der Zwischenstopp steht am Anfang)") + "\n>>>");
   out.push("Nicht geschafft (nach dem Zwischenstopp):\n<<<\n" + (p.open ? clip(p.open, 4000) : "(nichts – der Zwischenstopp steht am Ende)") + "\n>>>");
   if (p.note) out.push(stopNoteText(p.note));   // Nachtrag 61: „weiter bei Bildkarte 4“ – ohne Vermerk byte-gleich wie bisher
+  if (!gs && termsOpenText(ps.openTerms)) out.push(termsOpenText(ps.openTerms));   // Nachtrag 65: Fachbegriffe der nicht geschafften Phasen – ohne solche byte-gleich
   if (gs) out.push((ps.openFiles || []).length ? "Material nach dem Zwischenstopp (schon angelegt – verweise es mit seiner file_id weiter): " + ps.openFiles.map((f) => "„" + str(f.name) + "“ (file_id " + f.id + ")").join(", ") + "."
     : "Material aus dem offenen Teil verweist du weiter mit seiner file_id.");
   out.push(d ? "Stand: Ich habe am " + stopDecidedOn(d) + " entschieden: " + STOP_CHOICE_TEXT[d.choice] + (ps.settled ? " " + STOP_SETTLED_ICH : "")
@@ -562,6 +564,7 @@ function stopFactLines(ps, opt) {
   out.push("Geschafft (bis zum Zwischenstopp):", "<<<", p.done ? clip(p.done, 6000) : "(nichts – der Zwischenstopp steht am Anfang)", ">>>",
     "Nicht geschafft (nach dem Zwischenstopp):", "<<<", p.open ? clip(p.open, 6000) : "(nichts – der Zwischenstopp steht am Ende)", ">>>");
   if (p.note) out.push(stopNoteText(p.note));   // Nachtrag 61
+  if (!gs && termsOpenText(ps.openTerms)) out.push(termsOpenText(ps.openTerms));   // Nachtrag 65
   if (gs) out.push("Material nach dem Zwischenstopp:", ...((ps.openFiles || []).length ? ps.openFiles.map((f) => "- file_id " + f.id + ": „" + str(f.name) + "“ → [[pdf:" + f.id + "]]") : ["(keines)"]));
   out.push("Entscheidung der Lehrkraft: " + (d ? "entschieden am " + stopDecidedOn(d) + ": " + (d.choice === "uebernehmen" ? "übernehmen" : "verzichten") + " – " + STOP_CHOICE_TEXT[d.choice] +
     (ps.settled ? " " + STOP_SETTLED_LK : "") : "noch nicht entschieden"));
@@ -709,6 +712,7 @@ export function claudeLessonPrompt(ctx) {
     analog ? null : "   - Feibeitsblatt → `propose_feibeitsblatt` (nur ein Entwurf: Ich prüfe ihn in der Plattform und lege das Blatt dort an).",
     "   - Hausaufgabe bis zur nächsten Sitzung → `update_lesson` mit `hausaufgabe` (für die Schüler:innen sichtbar; Schulportal-Zeichen erlaubt). Geänderte Sitzungsdaten (Titel, Thema, Dauer) ebenfalls mit `update_lesson`.",
     hasTermCards(ctx.klass) ? termsSaveStep(ctx.klass) : null,   // Nachtrag 44/47: Fachbegriffe als Karteikarten (Gymnasium ab Jg. 5, Sprache nach Jahrgang)
+    hasTermCards(ctx.klass) ? phaseTextsSaveStep(ctx.klass) : null,   // Nachtrag 65: Phasentexte → PDF „Inhalte dieser Sitzung“ (direkt nach den Fachbegriffen)
     bringSaveStep(false),   // Nachtrag 28: Gegenstände, die ich mitbringen muss
     unit ? "   - Abgestimmte Abweichung von der Einheit (Stundenfrage, grober Ablauf) → `update_unit_row`." : null,
     summarySaveStep(false, analog),
@@ -741,7 +745,7 @@ export function claudeLessonPrompt(ctx) {
     analog ? "- " + ANALOG_RULE
       : "- Schlage bewusst auch vor, statt eines klassischen Arbeitsblatts ein Feibeitsblatt zu erstellen, wenn es didaktisch passt. " + FEIBEITSBLATT_INFO +
         " " + FB_IMAGE_PLAN + " " + FB_BOX_PLAN +   // Infokästen (Nachtrag 62): Claude setzt sie von sich aus ein, wo sie helfen
-        " " + fbCheckPlan(true),   // Nachtrag 64: Checkliste (Grundlage des KI-Feedbacks) und Lösungsteil gleich mit dem Entwurf
+        " " + fbCheckPlan(true),   // Nachtrag 66: Checkliste (Grundlage des KI-Feedbacks) und Lösungsteil gleich mit dem Entwurf
     // Nachtrag 54: Wortwolke bzw. Textbündel in der Live-Präsentation – Claude fragt beim Planen, wie viele Begriffe bzw. Texte jede:r Schüler:in höchstens
     // abschicken darf (Wunsch der Lehrkraft); nicht in Jg. 5/6 (ohne iPads; collectPlanningRule liefert dann null)
     collectPlanningRule({ analog }),
@@ -822,6 +826,8 @@ export function claudeGymRevisionPrompt(ctx) {
     "5. Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
     // Nachtrag 63: auch eine dabei neu geplante Stunde bekommt nach jeder Arbeitsphase die Besprechung im Plenum
     "   Planst du dabei eine Stunde neu, gilt: " + plenumRule(isAnalogClass(u.klass)),
+    // Nachtrag 65: Phasentexte und Stellen der Fachbegriffe hängen am Schulportal-Eintrag
+    PHASE_TEXTS_REVISION,
     "",
     "Falls der Connector „Unterricks“ in diesem Chat nicht verfügbar ist, sage es mir sofort (er muss in claude.ai unter „Connectors“ eingerichtet und im Chat aktiviert sein).",
   ].filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n");

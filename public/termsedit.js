@@ -7,7 +7,8 @@ import { h, clear, icon, stateLine, confirmDialog, modal } from "./ui.js";
 import { onLeave } from "./app.js";
 import { tapi } from "./teacher.js";
 import { lessonTimes, fmtClockBerlin, fmtDayBerlin, TERMS_BEFORE_END_MIN } from "./shared.js";
-import { TERMS_LIMITS, TERMS_TITLE, validateTerms, termsLine, termsKey, termsImportText } from "./terms.js";
+import { TERMS_LIMITS, TERMS_TITLE, validateTerms, termsLine, termsKey, termsImportText, termAnchorState, termAnchorName } from "./terms.js";
+import { anchorChoices, anchorExcerpt } from "./phaseanchor.js";
 
 export const TERMS_INTRO = "Karteikarten für die Schüler:innen: vorne der Begriff, hinten die Definition. Claude schreibt sie beim Planen – Sie können sie hier ändern.";
 export const TERMS_EMPTY = "Noch keine Fachbegriffe. Claude schreibt sie beim Planen – oder Sie tragen sie selbst ein.";
@@ -18,7 +19,20 @@ const afterDialog = () => new Promise((r) => setTimeout(r, 0));
 /* Zeile im Dialog „Sitzung aus Datei laden?“ (session.js) – null, wenn es zu den Fachbegriffen nichts zu sagen gibt */
 export const termsImportLine = (plan, target) => { const t = termsImportText(plan, target); return t ? h("li", { text: t }) : null; };
 
-/* id = Sitzung, L() = Sitzungsdaten (terms, termsRev, date, startTime, durationMin – werden bei Änderungen mitgeführt) */
+/* Nachtrag 65: Stelle im Unterricht je Begriff (Phase, Stichpunkt im gespeicherten Schulportal-Eintrag – L().portal; so prüft auch der Server) */
+export const TERMS_AT_HINT = "Stelle im Unterricht: Die Schüler:innen sehen einen Begriff nur, wenn diese Stelle erreicht wurde (sie steht vor einem Zwischenstopp); „immer“ = ohne Stelle.";
+const atValue = (x) => (x && Number.isInteger(x.phase) ? x.phase + ":" + (x.point || 0) : "");
+const atParse = (v) => { const m = /^(\d{1,2}):(\d{1,2})$/.exec(String(v || "")); return m ? { phase: Number(m[1]), point: Number(m[2]) } : {}; };
+/* „Phase 3 · Stichpunkt 2 – „…““ bzw. der Zustand der Stelle (für die Liste) */
+function atLine(x, text) {
+  const st = termAnchorState(x, text);
+  if (st === "none") return null;
+  if (st === "stale") return h("dd", { class: "terms-at warnc", text: "Stelle: " + termAnchorName(x) + " – gibt es im Schulportal-Eintrag nicht mehr; der Begriff wird deshalb immer angezeigt." });
+  const ex = anchorExcerpt(text, x.phase, x.point || 0);
+  return h("dd", { class: "terms-at small" + (st === "open" ? " open" : "") }, "Stelle: " + termAnchorName(x) + (ex && x.point ? " – „" + ex + "“" : ex ? " – " + ex.replace(/^\d+\)\s*/, "") : ""),
+    st === "open" ? h("span", { class: "badge terms-hidden-badge", text: "nicht angezeigt (nach dem Zwischenstopp)" }) : null);
+}
+/* id = Sitzung, L() = Sitzungsdaten (terms, termsRev, date, startTime, durationMin, portal – werden bei Änderungen mitgeführt) */
 export function termsCard({ id, L }) {
   let editing = false, saving = false, pending = null, rows = [];   // rows: [{el, t, d, count}]
   const items = () => (Array.isArray(L().terms) ? L().terms : []), rev = () => (Number.isInteger(L().termsRev) ? L().termsRev : 0);
@@ -26,6 +40,7 @@ export function termsCard({ id, L }) {
   const editBtn = h("button", { class: "btn", type: "button", id: "terms-edit", "aria-expanded": "false", "aria-controls": "terms-form", "aria-describedby": "terms-h" }, icon("edit"), h("span", { text: "Bearbeiten" }));
   const when = h("p", { class: "small termswhen", id: "terms-when" });
   const list = h("dl", { class: "terms-list", id: "terms-list" });
+  const hidden = h("p", { class: "small terms-hidden hidden", id: "terms-hidden" });   // Nachtrag 65: wegen des Zwischenstopps nicht angezeigt
   const empty = h("p", { class: "terms-empty muted small", text: TERMS_EMPTY });
   const fields = h("div", { class: "terms-fields" });
   const addBtn = h("button", { class: "btn terms-add", type: "button", id: "terms-add", "aria-describedby": "terms-full" }, icon("plus"), "Begriff hinzufügen");
@@ -34,10 +49,10 @@ export function termsCard({ id, L }) {
   const saveBtn = h("button", { class: "btn primary", type: "submit" }, "Speichern");
   const cancelBtn = h("button", { class: "btn", type: "button" }, "Abbrechen");
   const form = h("form", { class: "terms-form hidden", id: "terms-form", "aria-label": TERMS_TITLE + " bearbeiten", novalidate: true },
-    h("p", { class: "hint", id: "terms-form-h", text: TERMS_FORM_HINT }), fields, h("div", { class: "row terms-addrow" }, addBtn), full, err, h("div", { class: "row" }, saveBtn, cancelBtn));
+    h("p", { class: "hint", id: "terms-form-h", text: TERMS_FORM_HINT }), h("p", { class: "hint", id: "terms-a-h", text: TERMS_AT_HINT }), fields, h("div", { class: "row terms-addrow" }, addBtn), full, err, h("div", { class: "row" }, saveBtn, cancelBtn));
   const el = h("section", { class: "card terms", id: "terms", "aria-labelledby": "terms-h" },
     h("div", { class: "section-title" }, h("h2", { id: "terms-h", text: TERMS_TITLE }), h("div", { class: "row" }, editBtn, state)),
-    h("p", { class: "small muted terms-intro", text: TERMS_INTRO }), when, list, empty, form);
+    h("p", { class: "small muted terms-intro", text: TERMS_INTRO }), when, list, hidden, empty, form);
 
   /* ab wann die Schüler:innen die Karteikarten sehen – aus Datum, Beginn und Dauer (wie die Hausaufgabe) */
   function paintWhen() {
@@ -48,12 +63,17 @@ export function termsCard({ id, L }) {
         " Minuten vor dem Ende der Sitzung) unten in ihrer Ansicht der Sitzung – danach bleiben sie dort."
       : h("span", { class: "warnc", text: "Schüler:innen sehen die Karteikarten erst " + TERMS_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung – dafür fehlt " + miss + " (bei den Sitzungsdaten)." }));
   }
+  const portal = () => L().portal || "";
   function paintList() {
-    const xs = items();
+    const xs = items(), text = portal();
     clear(list);
-    for (const x of xs) list.append(h("div", { class: "terms-item" }, h("dt", { text: x.term }), h("dd", { text: x.definition })));
+    for (const x of xs) list.append(h("div", { class: "terms-item" }, h("dt", { text: x.term }), h("dd", { text: x.definition }), atLine(x, text)));
     list.classList.toggle("hidden", editing || !xs.length);
     empty.classList.toggle("hidden", editing || !!xs.length);
+    const off = xs.filter((x) => termAnchorState(x, text) === "open");
+    hidden.textContent = off.length ? "Wegen des Zwischenstopps sehen die Schüler:innen " + (off.length === 1 ? "diesen Begriff" : "diese Begriffe") + " nicht – ihre Stelle im Unterricht wurde nicht erreicht: " +
+      off.map((x) => "„" + x.term + "“").join(", ") + "." : "";
+    hidden.classList.toggle("hidden", editing || !off.length);
   }
   const paint = () => { paintWhen(); paintList(); };
 
@@ -62,7 +82,7 @@ export function termsCard({ id, L }) {
   function renumber() {
     rows.forEach((r, i) => {
       const n = i + 1;
-      r.lbl.textContent = "Begriff " + n; r.dlbl.textContent = "Definition zu Begriff " + n;
+      r.lbl.textContent = "Begriff " + n; r.dlbl.textContent = "Definition zu Begriff " + n; r.albl.textContent = "Stelle im Unterricht zu Begriff " + n;
       r.del.setAttribute("aria-label", "Begriff " + n + " entfernen");
       r.del.title = "Begriff " + n + " entfernen";
     });
@@ -76,9 +96,19 @@ export function termsCard({ id, L }) {
     const d = h("textarea", { id: "terms-d-" + k, class: "terms-d", rows: "3", maxlength: String(TERMS_LIMITS.def), spellcheck: "true", value: x ? x.definition : "", "aria-describedby": "terms-c-" + k + " terms-err" });
     const count = h("span", { class: "terms-count", id: "terms-c-" + k });
     const lbl = h("label", { for: t.id }), dlbl = h("label", { for: d.id });
+    // Nachtrag 65: Stelle im Unterricht – Auswahl aus den Phasen und Stichpunkten des gespeicherten Schulportal-Eintrags (oder „immer“)
+    const a = h("select", { id: "terms-a-" + k, class: "terms-a", "aria-describedby": "terms-a-h" + (x && termAnchorState(x, portal()) === "stale" ? " terms-a-s-" + k : "") },
+      h("option", { value: "", text: "immer (ohne Stelle)" }),
+      choices.map((ph) => h("optgroup", { label: ph.label }, h("option", { value: ph.n + ":0", text: ph.label + " – allgemein" }),
+        ph.points.map((pt) => h("option", { value: ph.n + ":" + pt.p, text: "Stichpunkt " + pt.p + ": " + pt.text })))));
+    const v = atValue(x);
+    a.value = v && choices.some((ph) => v === ph.n + ":0" || ph.points.some((pt) => v === ph.n + ":" + pt.p)) ? v : "";
+    const albl = h("label", { for: a.id });
+    const stale = x && termAnchorState(x, portal()) === "stale" ? h("p", { class: "hint warnc", id: "terms-a-s-" + k, text: "Die bisherige Stelle (" + termAnchorName(x) + ") gibt es im Schulportal-Eintrag nicht mehr – bitte neu wählen (sonst „immer“)." }) : null;
     const del = h("button", { class: "btn ghost iconbtn danger terms-del", type: "button" }, icon("trash"));
-    const r = { t, d, count, lbl, dlbl, del };
-    r.el = h("div", { class: "terms-row" }, h("div", { class: "terms-row-main" }, h("div", { class: "field" }, lbl, t), h("div", { class: "field" }, dlbl, d, h("p", { class: "hint" }, count))),
+    const r = { t, d, a, count, lbl, dlbl, albl, del };
+    r.el = h("div", { class: "terms-row" }, h("div", { class: "terms-row-main" }, h("div", { class: "field" }, lbl, t), h("div", { class: "field" }, dlbl, d, h("p", { class: "hint" }, count)),
+      h("div", { class: "field terms-at-field" }, albl, a, stale)),
       h("div", { class: "terms-row-acts" }, del));
     d.addEventListener("input", () => paintCount(r));
     del.addEventListener("click", () => removeRow(r));
@@ -100,7 +130,8 @@ export function termsCard({ id, L }) {
     for (const r of rows) for (const f of [r.t, r.d]) { if (msg && f === field) f.setAttribute("aria-invalid", "true"); else f.removeAttribute("aria-invalid"); }
     if (msg && field) field.focus();
   }
-  const formItems = () => rows.map((r) => ({ term: termsLine(r.t.value), definition: termsLine(r.d.value), r })).filter((x) => x.term || x.definition);
+  const formItems = () => rows.map((r) => ({ term: termsLine(r.t.value), definition: termsLine(r.d.value), ...atParse(r.a.value), r })).filter((x) => x.term || x.definition);
+  let choices = [];   // Phasen und Stichpunkte des Eintrags beim Öffnen der Bearbeitung
   function setEditing(on) {
     editing = on;
     form.classList.toggle("hidden", !on);
@@ -110,13 +141,14 @@ export function termsCard({ id, L }) {
     paintList();
   }
   const apply = (l) => { L().terms = Array.isArray(l.terms) ? l.terms : []; L().termsRev = Number.isInteger(l.termsRev) ? l.termsRev : 0; };
-  const same = (a, b) => JSON.stringify(a.map((x) => [x.term, x.definition])) === JSON.stringify(b.map((x) => [x.term, x.definition]));
+  const same = (a, b) => JSON.stringify(a.map((x) => [x.term, x.definition, atValue(x)])) === JSON.stringify(b.map((x) => [x.term, x.definition, atValue(x)]));
   const dirty = () => editing && !same(formItems(), items());
   const focusBack = () => { const a = document.activeElement; if (!a || a === document.body || el.contains(a) || !a.isConnected) editBtn.focus(); };
 
   editBtn.addEventListener("click", () => {
     if (saving) return;
     stateLine(state, "");
+    choices = anchorChoices(portal());
     setEditing(true);
     const xs = items();
     for (const x of xs) addRow(x);
@@ -142,7 +174,7 @@ export function termsCard({ id, L }) {
       seen.set(termsKey(x.term), true);
     }
     if (xs.length && xs.length < TERMS_LIMITS.min) { showErr("Bitte mindestens " + TERMS_LIMITS.min + " Fachbegriffe angeben – oder alle entfernen, um die Liste zu leeren.", null); addBtn.focus(); return null; }
-    try { return validateTerms(xs.map((x) => ({ term: x.term, definition: x.definition }))); }
+    try { return validateTerms(xs.map((x) => ({ term: x.term, definition: x.definition, ...(Number.isInteger(x.phase) ? { phase: x.phase, point: x.point } : {}) }))); }
     catch (e) { showErr(e.message, null); return null; }
   }
   async function save(list0, force) {
@@ -161,7 +193,7 @@ export function termsCard({ id, L }) {
     // erst nach dem Speichern fragen – „Meine Fassung speichern“ speichert dann erneut (ohne Stand)
     if (other) await conflict(other, list0);
   }
-  const pre = (xs) => (xs.length ? xs.map((x) => x.term + ": " + x.definition).join("\n") : "(keine)");
+  const pre = (xs) => (xs.length ? xs.map((x) => x.term + ": " + x.definition + (Number.isInteger(x.phase) ? " (" + termAnchorName(x) + ")" : "")).join("\n") : "(keine)");
   function conflict(cur, mine) {
     return new Promise((resolve) => {
       modal({ title: "Die Fachbegriffe wurden inzwischen geändert", wide: true, onClose: () => resolve(),
@@ -201,6 +233,7 @@ export function termsCard({ id, L }) {
   paint();
   return {
     el, dirty, paintWhen,
+    paintList: () => { if (!editing) paintList(); },   // Nachtrag 65: Schulportal-Eintrag (Zwischenstopp) geändert – welche Begriffe angezeigt werden
     // Stand von außen (Claude über den Connector, beim Zurückkehren in den Tab): nie in eine laufende Bearbeitung – die übernimmt ihn erst danach
     update(l) {
       if (!l || !Array.isArray(l.terms)) return;

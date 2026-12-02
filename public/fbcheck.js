@@ -1,4 +1,4 @@
-// fbcheck.js – Checkliste und Lösungsteil eines Feibeitsblatts (Nachtrag 64, Wunsch der Lehrkraft vom 02.12.2026).
+// fbcheck.js – Checkliste und Lösungsteil eines Feibeitsblatts (Nachtrag 66, Wunsch der Lehrkraft vom 02.12.2026).
 // Das KI-Feedback des Feibeitsblatts gleicht die Antworten der Schüler:innen nur noch mit der von der Lehrkraft bestätigten Checkliste ab (je Punkt
 // grün/rot) – ohne sie gibt es zu Text- und Tabellenaufgaben keines. Nach der Abgabe bekommen die Schüler:innen eine Lösungs-PDF mit der Checkliste, einer
 // Musterlösung je Aufgabe, „Informationen zur Sachlage“ und bis zu 8 Fachbegriffen (Lösungsteil). Hier:

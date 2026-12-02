@@ -475,6 +475,31 @@ a.item:hover { border-color: color-mix(in srgb, var(--fach-text) 55%, var(--line
 .terms-full { margin: .4rem 0 0; }
 .terms-full:empty { display: none; }
 .terms-err { margin: .5rem 0; }
+/* Nachtrag 65: Stelle im Unterricht je Fachbegriff (Liste und Bearbeiten) und der Hinweis, welche Begriffe wegen des Zwischenstopps nicht angezeigt werden */
+.terms-item dd.terms-at { margin-top: .2rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; overflow-wrap: anywhere; }
+.terms-item dd.terms-at.warnc { color: var(--warn); }
+.badge.terms-hidden-badge { background: var(--gelb-t); color: var(--text); white-space: normal; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gelb-kante) 60%, transparent); }
+.terms-hidden { margin: .6rem 0 0; padding: .45rem .7rem; border-radius: 8px; background: var(--gelb-t); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gelb-kante) 60%, transparent); }
+.terms-at-field select { width: 100%; min-height: 44px; }
+/* Nachtrag 65: „Inhalte dieser Sitzung“ – Karte der Lehrkraft (Sitzungsseite) und Karte der Schüler:innen direkt unter der Präsentation */
+.contents-intro { margin: 0 0 .4rem; }
+.contents-texts, .contents-pdf { margin: 0 0 .45rem; overflow-wrap: anywhere; }
+.contents-pdf:empty { display: none; }
+.contents-acts:empty { display: none; }
+.contents-acts .btn { min-height: 44px; }
+.contents-more { margin-top: .5rem; }
+.contents-more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+.contents-list { margin: .3rem 0 0; padding: 0; }
+.contents-item { padding: .45rem 0; border-top: 1px solid var(--line); }
+.contents-item dt { font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; overflow-wrap: anywhere; }
+.contents-item dd { margin: .2rem 0 0; font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere; }
+.contents-item dd p { margin: 0 0 .35rem; }
+.badge.contents-open { background: var(--gelb-t); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gelb-kante) 60%, transparent); }
+.contentsrow:empty { display: none; }
+.contentsrow { margin: 0 0 1.2rem; }
+.contentsbox h2 { margin: 0 0 .25rem; }
+.contentsbox .hint { margin: 0 0 .5rem; }
+.contentsbox .acts .btn { min-height: 44px; }   /* Ziel mindestens 44 px (die Zeile stammt aus der Materialliste) */
 .terms-form > .row:last-child { margin-top: .6rem; }
 .terms-pre { white-space: pre-wrap; }
 .tsum-edit .hint { margin-bottom: 0; }
@@ -934,7 +959,7 @@ body:has(> .presenter) #toasts { top: 1rem; bottom: auto; }   /* im Präsentatio
 .fbbox-sw { display: inline-block; width: 1.3rem; height: 1.3rem; border-radius: 5px; border: 1px solid var(--line-ui); background: var(--fbbox, #f6f1e6); }
 .fbbox-opts { gap: .45rem 1.4rem; }   /* Nachtrag 62: „Hintergrund“ und „Stelle“ je als Paar; am Handy untereinander */
 .fbbox-lost { margin-top: .8rem; }
-/* Nachtrag 64: Checkliste und Musterlösung je Aufgabe, Lösungsteil (Sachlage, Fachbegriffe), Schritte nach dem Anlegen, Hinweis an verknüpften Blättern */
+/* Nachtrag 66: Checkliste und Musterlösung je Aufgabe, Lösungsteil (Sachlage, Fachbegriffe), Schritte nach dem Anlegen, Hinweis an verknüpften Blättern */
 .fbck-edit { margin-top: .4rem; }
 .fbpart-sec { margin-top: 1rem; border: 1px solid var(--line); border-radius: 12px; padding: .85rem; background: var(--surface-2); }
 .fbpart-sec h3 { margin-top: 0; }
@@ -2355,3 +2380,62 @@ main.colleague { max-width: 60rem; margin-inline: auto; }
 .yb-years[aria-invalid="true"] .yb-year { border-color: var(--err); }
 .yb-err:empty { display: none; }
 .yb-status:empty { margin: 0; }
+
+/* ---------- Nachtrag 64: Foto vom Tafelbild in der Sicherungsfolie (public/tafelview.js, public/tafelbild.js) ----------
+   Ebene genau über dem eingepassten Folienbild (gleicher Container wie das Bild: .live, .presenter .stage, .beamer, .sv-frame, Upload-Seite) – Seitenverhältnis der Folie
+   über --so-ar, Lage in Container-Einheiten; fängt keine Klicks ab. In Gittern mit Timer-Band liegt sie (wie das Bild) in Zeile 2 (.live.has-timer > * usw.). */
+.slideov { --so-ar: 1.7778; position: absolute; inset: 0; container-type: size; display: grid; place-items: center; pointer-events: none; }
+.slideov[hidden] { display: none; }
+.slideov > .so-in { position: relative; width: min(100cqw, calc(100cqh * var(--so-ar))); aspect-ratio: var(--so-ar); container-type: size; }
+/* das Foto: eingepasst (fitPhoto rechnet Lage und Größe), dünner Rand, weiß hinterlegt; erst geladen sichtbar – ohne Überblendung (keine Bewegung in Präsentation,
+   Beamer und Live-Fenster, DESIGN.md) */
+.slideov .so-photo { position: absolute; box-sizing: border-box; object-fit: contain; background: #fff; border: max(1px, .22cqh) solid rgba(30, 40, 60, .55); border-radius: max(2px, .4cqh);
+  visibility: hidden; }
+.slideov .so-photo.ok { visibility: visible; }
+/* QR-Code für die Lehrkraft unten rechts: weiße Platte (Ruhezone im SVG), schwarz auf weiß, 15 % der Folienhöhe – aus etwa 4 m mit dem Handy lesbar */
+.slideov .so-qr { position: absolute; right: 1.2cqw; bottom: 2cqh; display: grid; justify-items: center; gap: .2cqh; padding: .5cqh .5cqh .7cqh; background: #fff; color: #13213b;
+  border-radius: 1.2cqh; box-shadow: 0 0 0 1px rgba(19, 33, 59, .28), 0 .6cqh 1.6cqh rgba(0, 0, 0, .25); }
+.slideov .so-qr .qr { display: block; width: 15cqh; height: 15cqh; }
+.slideov .so-qrcap { font: 800 max(9px, 1.7cqh)/1.1 var(--font); white-space: nowrap; letter-spacing: .01em; }
+/* Beamerfenster und Beamergerät: über der Bühne (gleiche Zelle des Gitters wie .bm-stage) */
+.beamer > .slideov { grid-area: 1 / 1; }
+.beamer.has-timer > .slideov { grid-area: 2 / 1; }
+/* Kennzeichen der Sicherungsfolie in den Vorschaubildern der Sitzung – ruhig in der Markenfarbe (Grün nur für Erledigtes, DESIGN.md) */
+.badge.tafel { background: var(--marke-t); color: var(--text); border: 1px solid var(--line); }
+/* „Fotos vom Tafelbild“ in der Präsentationskarte */
+.tafelbox .tafellist { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.tafelbox .tafelrow { display: flex; gap: .85rem; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; }
+.tafelbox .tafelrow .main { flex: 1 1 auto; min-width: 0; }
+.tafelbox .tafelrow .name { font-weight: 700; overflow-wrap: anywhere; }
+.tafelbox .tafelrow .meta { font-size: .88rem; color: var(--muted); }
+.tafelbox .tafelrow .acts { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; }
+.tafelbox .tafelrow .acts .btn { min-height: 44px; }
+.tafelbox .tf-thumb { flex: none; width: 5.5rem; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); display: grid; place-items: center; }
+.tafelbox .tf-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tafelbox .tf-thumb.empty { border-style: dashed; }
+@media (max-width: 560px) { .tafelbox .tafelrow { flex-wrap: wrap; } .tafelbox .tafelrow .acts { width: 100%; justify-content: flex-start; } }
+/* Upload-Seite (Handy der Lehrkraft) */
+.tafelpage .tf-card { display: grid; gap: .9rem; }
+.tafelpage .tf-lesson { margin: 0; }
+.tafelpage .tf-slide { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.tafelpage .tf-prev { margin: 0; display: grid; gap: .35rem; }
+.tafelpage .tf-frame { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; aspect-ratio: 16 / 9; background: #0b111e; border-radius: var(--radius-s); overflow: hidden; border: 1px solid var(--line); }
+.tafelpage .tf-frame > img { width: 100%; height: 100%; object-fit: contain; display: block; grid-area: 1 / 1; }
+.tafelpage .tf-privacy p { margin: 0; } .tafelpage .tf-privacy p + p { margin-top: .35rem; }
+.tafelpage .tf-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem; }
+.tafelpage .tf-acts .btn { width: 100%; min-height: 56px; }
+.tafelpage .tf-chosen { display: grid; gap: .45rem; justify-items: start; }
+.tafelpage .tf-chosen[hidden], .tafelpage .progress[hidden], .tafelpage .tf-havebox[hidden] { display: none; }
+.tafelpage .tf-chosen-img { max-width: 100%; max-height: 50vh; border-radius: var(--radius-s); border: 1px solid var(--line); background: #fff; }
+.tafelpage .tf-meta { margin: 0; }
+.tafelpage .tf-row { flex-wrap: wrap; }
+.tafelpage .tf-row .btn { min-height: 48px; }
+.tafelpage .tf-status { margin: 0; min-height: 1.4em; }
+.tafelpage .tf-status:empty { min-height: 0; }
+.tafelpage .tf-havebox { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; padding-top: .5rem; border-top: 1px solid var(--line); }
+.tafelpage .tf-have { margin: 0; flex: 1 1 14rem; }
+.tafelpage .tf-havebox .btn { min-height: 44px; }
+.slideov .so-area { position: absolute; box-sizing: border-box; display: grid; place-items: center; border: max(1px, .5cqh) dashed var(--blau); border-radius: max(2px, .6cqh); background: color-mix(in srgb, var(--blau) 10%, transparent); }
+.slideov .so-area span { font: 700 max(11px, 4.2cqh)/1.2 var(--font); color: #1a3f8f; text-align: center; padding: .2em .5em; background: rgba(255, 255, 255, .9); border-radius: .4em; }
+.tafelpage .tf-status[data-state="ok"] { color: var(--ok); font-weight: 700; }
+.tafelpage .tf-status[data-state="err"] { color: var(--err); font-weight: 700; }

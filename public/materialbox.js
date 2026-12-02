@@ -137,7 +137,15 @@ export function materialBox({ lessonId: id, st, L, gs = false, labels = {}, excl
       acts.append(h("button", { class: "btn small", type: "button", onclick: () => editText(f) }, "Ansehen/Bearbeiten"),
         h("button", { class: "btn small", type: "button", onclick: (e) => busy(e.currentTarget, async () => { try { const { markdownToPdf, pdfName } = await lazy(import("./pdfmaker.js")); downloadBlob(await markdownToPdf(f.name, f.text, { subtitle: textSub(), nameLine: f.area !== "teacher" }), pdfName(f.name)); } catch (err) { errToast(err); } }) }, "PDF"));
     } else {
-      acts.append(h("button", { class: "btn small", type: "button", onclick: (e) => busy(e.currentTarget, async () => { try { const r = await tapi("POST", "/api/teacher/files/" + f.id + "/link", { body: {} }); downloadUrl(r.url, f.name); } catch (err) { errToast(err); } }) }, "Herunterladen"));
+      acts.append(h("button", { class: "btn small", type: "button", onclick: (e) => busy(e.currentTarget, async () => { try {
+        // Notizen-PDF (Nachtrag 20) einer Präsentation mit Fotos vom Tafelbild (Nachtrag 64): frisch erstellt, mit den Fotos auf ihren Folien – geht das nicht, die gespeicherte
+        const pres = f.notesOf ? (st.files || []).find((x) => x.id === f.notesOf && x.area === "presentation") : null;
+        if (pres && pres.tafel && pres.tafel.photos && pres.tafel.photos.length) {
+          try { const { annotatedWithTafel } = await lazy(import("./tafelpdf.js")); downloadBlob(await annotatedWithTafel(pres, tapi), f.name); return; }
+          catch (err2) { if (err2 && err2.moduleLoad === true) throw err2; }
+        }
+        const r = await tapi("POST", "/api/teacher/files/" + f.id + "/link", { body: {} }); downloadUrl(r.url, f.name);
+      } catch (err) { errToast(err); } }) }, "Herunterladen"));
     }
     acts.append(...nn(
       // Anmerkungs-PDF der Präsentation (Nachtrag 20): bleibt nur für die Lehrkraft und heißt fest so (entsteht aus den Notizen neu)

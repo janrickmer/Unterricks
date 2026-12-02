@@ -16,6 +16,9 @@
 //  Videofolien (Nachtrag 38): Spielt die Lehrkraft das Video einer Videofolie hier ab, steht an Stelle der Folie der YouTube-Player (ytplayer.js) –
 //  lokal nach dem Stand aus dem Präsentationsfenster (show/video), am Beamergerät nach dem Stand vom Server (video); zurück meldet es, wie das Video läuft
 //  (vstate). Verlangt der Browser für den Ton eine Bedienung an diesem Gerät, steht über dem Player „Video abspielen“.
+//  Foto vom Tafelbild (Nachtrag 64): Auf einer Sicherungsfolie steht unten rechts ein QR-Code zur Upload-Seite der Lehrkraft – bis ein Foto da ist; dann liegt das Foto in der
+//  freien Fläche (tafelview.js). Lokal nach dem Stand aus dem Präsentationsfenster (show/tafel), am Beamergerät nach dem Stand vom Server (tafel, photo); beides nur über
+//  genau dem Folienbild, zu dem es gehört (src), nie über Codefolie oder Video.
 import { h, api, apiUrl, wsUrl, setFach, rand, store } from "./ui.js";
 import { render, onLeave } from "./app.js";
 import { BEAMER_CHANNEL, beamerFollow, cleanBeamerView, presenterKey, beamerScreen, fmtBeamerCode, normBeamerCode, readBeamerLink, readBeamerPair } from "./shared.js";
@@ -26,6 +29,8 @@ import { timerBand } from "./timerband.js";
 import { beamerPoll } from "./pollview.js";
 import { beamerCollect } from "./collectview.js";
 import { holdReload } from "./update.js";
+import { slideOverlay } from "./tafelview.js";
+import { tafelUrl } from "./tafellib.js";
 
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 export const BEAMER_WAIT = "Wartet auf die Präsentation – starten Sie sie in Unterricks. Dieses Fenster zeigt dann die aktuelle Folie.";
@@ -81,12 +86,24 @@ export function beamerPage() {
   const bcollect = beamerCollect();
   let localCollect = null, srvCollect = null;
   const syncCollect = () => bcollect.set(!alive || !showingSlide() ? null : localOn() ? localCollect : dev && srvLive && srvLive.active ? srvCollect : null);
-  const root = h("main", { class: "beamer", tabindex: "-1", "aria-label": "Beamerfenster von Unterricks" }, tband.el, stage, bpoll.el, bcollect.el, h("div", { class: "bm-bar" }, hint, note, fsBtn, closeBtn), tband.say);
+  // Foto vom Tafelbild bzw. QR-Code zur Upload-Seite (Nachtrag 64): je Quelle {src (Folienbild, zu dem es gehört), n, photo, qr}
+  const tov = slideOverlay({ cls: "bm-tafel" });
+  img.addEventListener("load", () => { tov.aspect(img.naturalWidth, img.naturalHeight); syncTafel(); });
+  let localTafel = null, srvTafel = null;
+  function syncTafel() {
+    const showing = alive && stage.firstChild === img && !vp;
+    const t = !showing ? null : localOn() ? localTafel : dev && srvLive && srvLive.active ? srvTafel : null;
+    const on = !!t && !!img.getAttribute("src") && t.src === img.getAttribute("src");
+    // am Beamer verschwindet der QR-Code, sobald ein Foto da ist (die Klasse sieht das Foto ungestört; neu fotografieren geht über die Upload-Seite bzw. die Präsentation)
+    tov.set(on ? { n: t.n, photo: t.photo || null, qr: t.photo ? null : t.qr || null } : {});
+  }
+  const root = h("main", { class: "beamer", tabindex: "-1", "aria-label": "Beamerfenster von Unterricks" }, tband.el, stage, tov.el, bpoll.el, bcollect.el, h("div", { class: "bm-bar" }, hint, note, fsBtn, closeBtn), tband.say);
   // Timer: je Quelle der zuletzt empfangene Stand mit seinem Empfangszeitpunkt; angezeigt nur über einer Folie
   let localTimer = null, srvTimer = null, tbSrc = null;
   const showingSlide = () => stage.firstChild === img || !!(stage.firstChild && stage.firstChild.classList && (stage.firstChild.classList.contains("codeslide") || stage.firstChild.classList.contains("bm-video")));
   function syncTimer() {
     syncPoll();   // dieselben Anlässe: Folie gewechselt, Quelle gewechselt, nichts zu sehen
+    syncTafel();   // ebenso das Foto vom Tafelbild (Nachtrag 64)
     const showing = showingSlide();
     const src = !alive || !showing ? null : localOn() ? localTimer : dev && srvLive && srvLive.active ? srvTimer : null;
     if (src === tbSrc) return;   // dieselbe Nachricht: das Band zählt selbst weiter
@@ -130,6 +147,10 @@ export function beamerPage() {
       if (st && !st.ended && st.id === m.id) { localCollect = m.collect || null; syncCollect(); }
       return;
     }
+    if (m.t === "tafel") {   // nur das Foto vom Tafelbild der aktuellen Folie hat sich geändert (Nachtrag 64)
+      if (st && !st.ended && st.id === m.id) { localTafel = tafelLocal(m.tafel); syncTafel(); }
+      return;
+    }
     if (m.t === "video") {   // Video der aktuellen Folie (Nachtrag 38): abspielen, pausieren, springen, schließen
       if (st && !st.ended && st.id === m.id) { setLocalVideo(m); syncVideo(); }
       return;
@@ -140,7 +161,7 @@ export function beamerPage() {
     if (!st || st.id !== m.id) return;   // gehört zu einem anderen Präsentationsfenster
     if (m.t === "end") {
       if (before && !before.ended) {
-        localTimer = null; localPoll = null; localCollect = null; localVideo = null; localSlide = null; dropVideo();
+        localTimer = null; localPoll = null; localCollect = null; localTafel = null; localVideo = null; localSlide = null; dropVideo();
         if (dev) { localNote = m.why === "stop" ? BEAMER_STOPPED : BEAMER_CLOSED; setFach(srvFach); paint(); }   // Beamergerät: wieder Server bzw. Code
         else { setFach(null); wait(m.why === "stop" ? BEAMER_STOPPED : BEAMER_CLOSED); }
         tell(); syncHold();
@@ -153,9 +174,12 @@ export function beamerPage() {
     if (m.t === "claim" || st !== before) tell();   // übernommen bzw. neu beansprucht: das Präsentationsfenster schickt dann die Folie
     if (m.t === "show") {
       const v = cleanBeamerView(m.view, slideBase);
-      if (v) { localFach = typeof m.fach === "string" ? m.fach : null; localNote = ""; localTimer = { raw: m.timer || null, at: performance.now() }; localPoll = m.poll || null; localCollect = m.collect || null; setLocalVideo(m); setFach(localFach); show(v); codeSince = null; stopPairing(); syncHold(); }
+      if (v) { localFach = typeof m.fach === "string" ? m.fach : null; localNote = ""; localTimer = { raw: m.timer || null, at: performance.now() }; localPoll = m.poll || null; localCollect = m.collect || null; localTafel = tafelLocal(m.tafel); setLocalVideo(m); setFach(localFach); show(v); codeSince = null; stopPairing(); syncHold(); }
     }
   };
+
+  // Stand aus dem Präsentationsfenster: {n, src (Folienbild), qr (Adresse der Upload-Seite), photo} – geprüft zeigt es tafelview.js
+  function tafelLocal(t) { return t && typeof t === "object" && Number.isInteger(t.n) && typeof t.src === "string" ? { n: t.n, src: t.src, qr: typeof t.qr === "string" ? t.qr : null, photo: t.photo || null } : null; }
 
   /* ---------- Videofolien (Nachtrag 38): Player an Stelle der Folie, solange die Lehrkraft das Video hier abspielt ---------- */
   function setLocalVideo(m) {
@@ -227,6 +251,7 @@ export function beamerPage() {
     if (link) connect();
     paint();
   }
+  let srvSrc = "";   // Folienbild der zuletzt gezeigten Nachricht vom Server (ein neuer Link derselben Folie lädt das Bild nicht neu – das Foto gehört weiter zu ihm)
   function srvView(m) {
     if (!m || !m.active) return null;
     const v = m.view === "code" ? { kind: "code", code: m.code, title: m.title, lines: m.lines }
@@ -250,6 +275,7 @@ export function beamerPage() {
   // Folie vom Server: erst geladen anzeigen – ein spät geladenes Bild überschreibt nie einen neueren Stand
   function showSrv(v) {
     const my = ++seq;
+    if (v.kind === "img") srvSrc = v.src;
     if (vp && !videoWanted()) dropVideo();
     if (v.kind === "code") stage.replaceChildren(codeSlideDom(v));
     else if (vp) { if (img.getAttribute("src") !== v.src) img.src = v.src; }   // das Video dieser Folie läuft: der Player bleibt (das Bild für danach)
@@ -364,6 +390,9 @@ export function beamerPage() {
     srvVideo = sv ? { ...sv, at: performance.now() } : null;
     srvPoll = m.active ? m.poll || null : null;   // Umfrage (Nachtrag 46) – ändert v ebenfalls nicht
     srvCollect = m.active ? m.collect || null : null;   // Wortwolke bzw. Textbündel (Nachtrag 54) – ebenso
+    // Foto vom Tafelbild (Nachtrag 64) – ändert v ebenfalls nicht; gilt nur über dem Folienbild dieser Nachricht (src)
+    const tk = m.active && m.view !== "code" && typeof m.url === "string" ? (m.tafel || m.photo) : null;
+    srvTafel = tk && Number.isInteger(tk.n) ? { n: tk.n, src: srvLive && m.v === srvLive.v ? srvSrc : apiUrl(m.url), photo: m.photo || null, qr: m.tafel && link ? tafelUrl(link.lessonId, m.tafel.n) : null } : null;
     if (srvLive && m.v === srvLive.v && !!m.active === !!srvLive.active) { syncTimer(); syncPoll(); if (!localOn()) syncVideo(); return; }
     const was = !!(srvLive && srvLive.active);
     srvLive = m;

@@ -1,4 +1,4 @@
-// Nachtrag 64 (Wunsch der Lehrkraft vom 02.12.2026): Das KI-Feedback des Feibeitsblatts gleicht die Antworten nur noch mit der bestätigten Checkliste ab – ohne sie
+// Nachtrag 66 (Wunsch der Lehrkraft vom 02.12.2026): Das KI-Feedback des Feibeitsblatts gleicht die Antworten nur noch mit der bestätigten Checkliste ab – ohne sie
 // gibt es zu Text- und Tabellenaufgaben keines; nach der Abgabe gibt es statt einer finalen KI-Rückmeldung eine Lösungs-PDF mit Checkliste, Musterlösung je Aufgabe,
 // „Informationen zur Sachlage“ und Fachbegriffen. Unterricks plant beides mit (propose_feibeitsblatt: checkliste, musterloesung, sachlage, fachbegriffe), übernimmt es in
 // den Entwurf (normalizeFbDraft), überträgt es beim Anlegen (PUT …/checklist und …/solution) und bietet Fehlendes nach dem Anlegen und an verknüpften Blättern an.

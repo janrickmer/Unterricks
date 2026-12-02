@@ -561,9 +561,9 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   (Inhalte, Kriterien, typische Fehler); daraus schlägt die KI des Feibeitsblatts Checkliste und Lösungsteil vor, und beim Abgleich legt sie ihn
   als Maßstab an. Unterricks ergänzt jeden Auftrag um die **altersgemäße Erwartung** der Lerngruppe (z. B. „Jahrgangsstufe
   7: eine kurze, richtige Antwort in eigenen Worten genügt …“), weil das Feibeitsblatt den Jahrgang nicht kennt; im Editor sichtbar und
-  änderbar. Seit Nachtrag 64 stehen darunter je Aufgabe die **Checkliste** (Grundlage des KI-Feedbacks – ohne sie gibt es zu Text- und
+  änderbar. Seit Nachtrag 66 stehen darunter je Aufgabe die **Checkliste** (Grundlage des KI-Feedbacks – ohne sie gibt es zu Text- und
   Tabellenaufgaben keines) und die **Musterlösung**, am Ende des Entwurfs der **Lösungsteil** (Informationen zur Sachlage, Fachbegriffe) –
-  siehe „Nachtrag vom 02.12.2026 (64)“.
+  siehe „Nachtrag vom 02.12.2026 (66)“.
   **Links** zu anderen Internetseiten im Material und in der Aufgabenstellung schreiben Sie (und Claude) als `[Linktext](https://…)` oder als
   vollständige Adresse `https://…` – im Feibeitsblatt werden sie anklickbar und öffnen sich für die Schüler:innen in einem neuen Tab; der
   Editor zeigt unter dem Feld, welche Links erkannt wurden (**fett** geht in beiden Feldern mit `**…**`). Schon angelegte Feibeitsblätter
@@ -973,6 +973,91 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 
 ## Nachtrag vom 02.12.2026 (64)
 
+* **Foto vom Tafelbild in die Sicherungsfolie (64, Gymnasium):** Halten Sie die Ergebnisse einer Besprechung an der Tafel fest, fotografieren Sie
+  das Tafelbild mit dem Handy – Unterricks setzt das Foto in eine freie Fläche der Gerüst-Folie (Sicherungsfolie, siehe Nachtrag 63): **sofort am
+  Beamer und bei den Schüler:innen** (auch auf ihren iPads in der Live-Ansicht) und **später in der PDF**, die sie mit „Diese Präsentation
+  herunterladen“ speichern.
+  * **Welche Folien:** Der Prompt „Präsentation mit Claude erstellen“ bittet Claude jetzt, auf jeder Gerüst-Folie eine Fläche frei zu lassen und sie
+    – unsichtbar wie die Zeile „Unterricks-Phase: …“ – mit einer Zeile **„Unterricks-Sicherung: Foto 52 20 44 72“** zu kennzeichnen (Abstand links,
+    Abstand oben, Breite, Höhe in Prozent der Folie). Unterricks liest die Zeile beim Hochladen der PDF. Fehlen die Zahlen oder sind sie unbrauchbar,
+    nimmt Unterricks die rechte Hälfte unter der Überschrift. **Nur neu erstellte Präsentationen** haben solche Folien; ältere bleiben, wie sie sind
+    (ohne QR-Code). Die Ergebnis-Folie, andere Folien und Codefolien bekommen nie eine Fläche.
+  * **QR-Code unten rechts – nur für Sie:** Auf jeder Sicherungsfolie zeigt Unterricks in der unteren rechten Ecke einen kleinen QR-Code mit der
+    Beschriftung „Foto vom Tafelbild“ – im **Beamerfenster**, am **Beamergerät** und in Ihrer **Präsentationsansicht**, nie bei den Schüler:innen.
+    Am Beamer verschwindet er, sobald ein Foto da ist; in Ihrer Präsentationsansicht bleibt er (zum Neu-Aufnehmen). Der QR-Code enthält kein
+    Geheimnis (der Raum sieht ihn): Er öffnet die Adresse `https://unterricks.janrickmer.de/#/lk/tafel/<Sitzung>/<Folie>`, und die Seite verlangt
+    Ihre Anmeldung als Lehrkraft. Sind Sie auf dem Handy nicht angemeldet, kommt erst die Anmeldung, danach führt Unterricks Sie direkt zurück.
+  * **Upload-Seite am Handy („Foto vom Tafelbild“):** oben Sitzung und Folie („Folie 5: Gewaltenteilung · Phase 3 (Sicherung)“), darunter die Folie,
+    wie sie gerade aussieht – die freie Fläche gestrichelt mit „Hier erscheint das Foto.“ –, der Hinweis **„Fotografieren Sie nur das Tafelbild – ohne
+    Schüler:innen.“** und zwei große Knöpfe **„Foto aufnehmen“** (öffnet die Kamera) und **„Bild auswählen“** (Galerie bzw. Dateien). Unterricks
+    verkleinert das Foto auf Ihrem Gerät (höchstens 2000 Pixel lange Seite, JPEG bis 1,5 MB, ohne Aufnahmeort), zeigt es mit „Bereit zum Hochladen:
+    …“ und lädt es mit **„Hochladen“** hoch (Fortschritt in Prozent). Danach: **„Das Foto ist auf Folie 5 eingebaut.“** Je Folie gibt es ein Foto –
+    ein neues ersetzt das bisherige; **„Foto entfernen“** (mit Rückfrage) nimmt es wieder heraus. Ein Bild, das der Browser nicht öffnen kann
+    (z. B. HEIC), meldet die Seite mit einem Tipp („Maximale Kompatibilität“ in den Kamera-Einstellungen).
+  * **Sitzungsseite:** In der Karte der Präsentation steht – nur, wenn sie Sicherungsfolien hat – **„Fotos vom Tafelbild (k von n Sicherungsfolien mit
+    Foto)“** (aufklappbar): je Sicherungsfolie eine Zeile mit Miniatur, „Folie n: Überschrift“, „Hochgeladen um 10:42 Uhr · 2000 × 1500 Pixel · 412 KB“
+    bzw. „Noch kein Foto.“, dem Link **„Neu aufnehmen“** bzw. „Foto aufnehmen“ (öffnet die Upload-Seite in einem neuen Tab) und **„Entfernen“** (mit
+    Rückfrage). In der Folienleiste tragen Sicherungsfolien das Schild „Sicherung“.
+  * **Downloads mit Foto:** „Diese Präsentation herunterladen“ und das Folienfenster der Schüler:innen nach der Sitzung, „PDF ansehen“ auf der
+    Sitzungsseite, die Downloads unter „Unterricht starten“, die Notizen-PDF (Anmerkungen zu den Folien) und „Alle Unterlagen dieser Sitzung“ (PDF,
+    PowerPoint, Notizen) enthalten das Foto auf seiner Folie. Unterricks setzt es dafür im Browser in die PDF ein; die gespeicherte Original-PDF
+    bleibt unverändert. Klappt das Einsetzen nicht, kommt die PDF wie bisher ohne Foto.
+  * **Bewusst ohne Foto:** der Teilen-Ordner und die PowerPoint für Kolleg:innen (eine Vorlage – das Tafelbild gehört zu dieser Lerngruppe) und der
+    Freigabe-Link für Kolleg:innen. **„Sitzung als Datei“** (auch in der Sicherung) enthält die Fotos als JPEG bei „Material nur für die Lehrkraft“
+    („Foto vom Tafelbild – Folie 5 – Gewaltenteilung.jpg“); beim Laden in eine andere Sitzung erscheinen sie **nicht** auf den Folien (sonst sähe eine
+    andere Lerngruppe das Tafelbild dieser Stunde) – der Hinweis nach dem Herunterladen sagt es.
+  * **Datenschutz:** Das Foto geht an keine KI. Es liegt bei Cloudflare (R2) wie die Folienbilder, erreichbar nur über kurz gültige, signierte Links –
+    für die Schüler:innen nur bis zur freigegebenen Folie. Löschen Sie die Präsentation oder laden Sie eine neue hoch, sind auch die Fotos weg.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt): die Rückfall-Fläche (rechte Hälfte unter der Überschrift), der QR-Code am Beamer nur,
+    solange kein Foto da ist, die Größe des Fotos (2000 Pixel, 1,5 MB), die Sitzungsdatei ohne Foto auf den Folien und der Teilen-Ordner ohne Foto.
+
+## Nachtrag vom 02.12.2026 (65)
+
+* **Fachbegriffe je Phase (65, Gymnasium Jg. 5 bis Q4):** Claude hinterlegt beim Planen zu jedem Fachbegriff, **in welcher Phase und an welchem Stichpunkt** des
+  Schulportal-Eintrags er vorkommt (`update_lesson` mit `fachbegriffe`, je Begriff `phase` und `stichpunkt`; ohne Stichpunkt bzw. 0 = die Phase allgemein). Die
+  Schüler:innen sehen einen Begriff gegen Ende der Sitzung (wie bisher ab 2 Minuten vor dem Ende) **nur, wenn seine Stelle erreicht wurde** – also vor dem
+  Zwischenstopp steht (Ihre Antwort: „erreicht“ = am Zwischenstopp; er entsteht auch automatisch aus den gezeigten Folien). Ohne Zwischenstopp sehen sie alle.
+  Begriffe nicht erreichter Phasen erscheinen gar nicht (auch nicht ihre Zahl). Setzen oder verschieben Sie den Zwischenstopp später, folgt die Ansicht beim
+  nächsten Laden der Seite.
+  * **Genaue Regel (von Claude so festgelegt):** Eine Stelle ist erreicht, wenn ihre Zeile vor der Zeile „⏸ Zwischenstopp“ steht – beim Stichpunkt seine Zeile, bei der
+    Phase allgemein ihre Überschrift (die Phase wurde also angefangen). „--> Nächste Stunde“ zählt nicht als Zwischenstopp.
+  * Ältere Begriffe **ohne Stelle** gelten wie bisher als „immer“. Ändert sich der Schulportal-Eintrag so, dass es eine Stelle nicht mehr gibt, gilt der Begriff ebenfalls
+    als „immer“ (er geht nie still verloren); die Antwort von `save_schulportal_entry` und `get_lesson` sagen es Claude.
+  * **Auf Ihrer Sitzungsseite** steht unter jeder Definition die Stelle („Stelle: Phase 2 · Stichpunkt 1 – „…““) und gelb, welche Begriffe wegen des Zwischenstopps
+    nicht angezeigt werden. Unter „Bearbeiten“ wählen Sie die Stelle je Begriff aus den Phasen und Stichpunkten des gespeicherten Eintrags (oder „immer“).
+  * **Nächste Stunde:** `get_lesson` und der Prompt „Stunde mit Claude planen“ der nächsten Sitzung nennen im Abschnitt zum Zwischenstopp „Fachbegriffe der nicht
+    geschafften Phasen (den Schüler:innen noch nicht gezeigt): …“ – Claude kann sie dort aufnehmen.
+* **„Inhalte dieser Sitzung“ (65, Gymnasium Jg. 5 bis Q4):** Claude schreibt beim Planen **zu jeder Phase einen Text** für die Schüler:innen – in der Sprache des
+  Jahrgangs, in der du-Form, etwa 3 bis 8 Sätze –, der genau erklärt, was sie in dieser Phase an Fachwissen lernen (neues Werkzeug `save_phasentexte`, nach dem
+  Schulportal-Eintrag; optional mit einer kurzen inhaltlichen Überschrift). **Am Zwischenstopp** fügt Unterricks die Texte der **abgeschlossenen** Phasen zur
+  PDF „Inhalte dieser Sitzung“ zusammen (schlicht, A4, mit Stunde, Fach, Lerngruppe und Termin) und druckt sie wie Claudes Material auf dem Server. **Ohne
+  Zwischenstopp** entsteht sie **nach dem Ende der Sitzung mit allen Phasen** (Ihre Antwort). Die Schüler:innen finden sie in ihrer Ansicht der Sitzung **direkt unter
+  der Präsentation** als eigene Karte – erst, sobald sie gedruckt ist, und nicht noch einmal in der Liste „Material“.
+  * **Abgeschlossen** heißt: Überschrift und alle Stichpunkte der Phase stehen vor dem Zwischenstopp (steht er mitten in einer Phase, fehlt diese Phase noch).
+  * **Wann sie entsteht:** bei jedem Speichern des Schulportal-Eintrags, das den Zwischenstopp setzt, verschiebt oder entfernt – von Hand, aus der Präsentation, beim
+    Wiederherstellen einer Selbstlern-Phase oder beim Laden einer Sitzungsdatei –, wenn Claude die Phasentexte speichert, und ohne Zwischenstopp beim **ersten Öffnen der
+    Sitzung nach ihrem Ende** (durch eine Schülerin, einen Schüler oder Sie; Unterricks hat keinen Zeitplan). Eine offene Schülerseite lädt zum Ende ohnehin neu und fragt
+    danach kurz nach, bis die PDF da ist.
+  * **Nie zwei:** Jede Änderung ersetzt dieselbe Datei. Neu gedruckt wird nur, wenn sich die Menge der abgeschlossenen Phasen (oder ein Text bzw. die Sitzungsdaten)
+    ändert – wandert der Zwischenstopp innerhalb einer Phase, bleibt die PDF. Rückt er nach vorn (weniger Phasen), ist die bisherige PDF bis zum neuen Druck ausgeblendet;
+    kommen Phasen dazu, bleibt sie bis dahin sichtbar. Steht der Zwischenstopp ganz am Anfang, gibt es keine PDF.
+  * **Scheitert der Druck** (Drucker ausgelastet, Tageskontingent), versucht Unterricks es erneut: Ihre Sitzungs- und Startseite drucken sie nach, und jedes Öffnen der
+    Sitzung frühestens zwei Minuten später ebenso – keine Seite wartet darauf. Lehnt der Drucker die Seite ab, steht die Meldung auf Ihrer Sitzungsseite.
+  * **Ihre Sitzungsseite** zeigt zugeklappt unter den Fachbegriffen die Karte **„Inhalte dieser Sitzung“**: ob es Phasentexte gibt (zu welchen Phasen, ob der Eintrag danach
+    geändert wurde), den Stand der PDF („Für die Schüler:innen sichtbar mit Phasen 1 und 2 – erstellt am …“, „wird gerade erstellt …“, „Der Druck ist gescheitert …“) mit
+    „Herunterladen“ und zum Lesen die Texte selbst (offene Phasen mit „noch offen“). Die Texte ändert Claude („Stunde mit Claude ändern“). Die PDF steht nicht in Ihrer
+    Materialliste und lässt sich nicht von Hand löschen. Ändert Claude später den Schulportal-Eintrag, erinnert die Antwort von `save_schulportal_entry` an neue Phasentexte.
+  * **Nicht in einer Selbstlern-Phase** (Sie sind nicht da, die Phasen wurden nicht unterrichtet – zur Sicherung gibt es die Musterlösung aus Nachtrag 63) und nicht in der
+    Grundschule (dort gibt es keine Schüleransicht). **„Sitzung als Datei“** und die Sicherung enthalten die Phasentexte (und die Stellen der Fachbegriffe), nie die PDF –
+    sie entsteht in der Zielsitzung neu. **„Alle Unterlagen dieser Sitzung“** enthält die PDF bei den Materialien der Schüler:innen.
+  * **Prompt:** „Stunde mit Claude planen“ bzw. „… ändern“ hat einen Speicherschritt direkt nach den Fachbegriffen; „Einheit mit Claude überarbeiten“ (nach
+    unterrichtsfreien Tagen) erinnert daran, Phasentexte und Stellen der Fachbegriffe bei geänderten Einträgen neu zu speichern.
+* **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die genaue Regel für „erreicht“ und „abgeschlossen“ (oben), „--> Nächste Stunde“ ist kein
+  Zwischenstopp, Stellen, die es nicht mehr gibt, zählen als „immer“, die optionale Überschrift je Phase, keine PDF in der Selbstlern-Phase, das Ausblenden einer PDF mit
+  zu vielen Phasen bis zum neuen Druck, kein automatischer neuer Versuch, wenn der Drucker die Seite ablehnt, und die Karte auf Ihrer Sitzungsseite.
+
+## Nachtrag vom 02.12.2026 (66)
+
 Das Feibeitsblatt wurde umgebaut (Ihr Wunsch vom 02.12.2026): Das **KI-Feedback gleicht die Antworten nur noch mit der von Ihnen bestätigten
 Checkliste ab** – je Punkt grün (erfüllt) oder rot (noch nicht), je Aufgabe bis zu fünfmal (Lückentext dreimal, danach wird das richtige Wort
 vorgesagt), auf Wunsch mit „Ausführlicheren Hinweisen“. **Ohne bestätigte Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback.** Eine
@@ -980,7 +1065,7 @@ finale KI-Rückmeldung nach der Abgabe gibt es nicht mehr; stattdessen bekommen 
 **Musterlösung je Aufgabe**, **„Informationen zur Sachlage“** und bis zu 8 **Fachbegriffen** mit kurzer Erklärung (zusammen der **Lösungsteil**). Der
 „Auftrag an die KI“ bleibt: Grundlage für die Vorschläge und Maßstab beim Abgleich. Unterricks plant jetzt damit:
 
-* **Claude plant Checkliste und Lösungsteil gleich mit (64):** Im Prompt „Stunde mit Claude planen“, im Prompt der Selbstlern-Phase und in der
+* **Claude plant Checkliste und Lösungsteil gleich mit (66):** Im Prompt „Stunde mit Claude planen“, im Prompt der Selbstlern-Phase und in der
   Beschreibung von `propose_feibeitsblatt` steht, wie das Feibeitsblatt jetzt rückmeldet. Claude legt je Text-, Tabellen- und Foto-Aufgabe eine
   **Checkliste** an (`checkliste`: 1–6 kurze, prüfbare Punkte in Du-Form, z. B. „Du nennst zwei Ursachen.“, höchstens 8 zu je 160 Zeichen, nur was
   Aufgabe und Auftrag verlangen) und eine **Musterlösung** (`musterloesung`, höchstens 4000 Zeichen: so könnte eine Antwort aussehen, die die
@@ -990,24 +1075,24 @@ finale KI-Rückmeldung nach der Abgabe gibt es nicht mehr; stattdessen bekommen 
   Musterlösung, Sachlage und Fachbegriffe sehen die Schüler:innen erst nach der Abgabe. Fehlt etwas, sagt die Antwort von `propose_feibeitsblatt` es
   Claude. Dasselbe gilt für „Feibeitsblatt-Entwurf aus dem Chat“ und das Finale eines Escape-Rooms der Selbstlern-Phase. Die **Fachbegriffe des
   Feibeitsblatts** sind nicht dieselben wie die Karteikarten „Fachbegriffe dieser Sitzung“ (die bleiben, wie sie sind).
-* **Im Entwurf (64):** Unter „Prüfen und anlegen“ steht je Aufgabe (nicht beim Lückentext) unter dem Auftrag an die KI das Feld **„Checkliste (eine
+* **Im Entwurf (66):** Unter „Prüfen und anlegen“ steht je Aufgabe (nicht beim Lückentext) unter dem Auftrag an die KI das Feld **„Checkliste (eine
   Zeile je Punkt)“** – mit der Zahl der Punkte bzw. dem Hinweis „Noch keine Punkte – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback.“ – und
   **„Musterlösung“**; am Ende des Entwurfs der Abschnitt **„Lösungsteil“** mit „Informationen zur Sachlage“ und 8 Zeilen Fachbegriff + Erklärung.
   Zu lange Punkte oder eine Erklärung ohne Begriff meldet der Editor, bevor gespeichert oder angelegt wird.
-* **Anlegen (64):** „Feibeitsblatt jetzt anlegen“ überträgt Checkliste und Lösungsteil aus dem Entwurf gleich ins Feibeitsblatt – sie gelten damit als
+* **Anlegen (66):** „Feibeitsblatt jetzt anlegen“ überträgt Checkliste und Lösungsteil aus dem Entwurf gleich ins Feibeitsblatt – sie gelten damit als
   bestätigt (die Rückfrage vor dem Anlegen sagt es und nennt Aufgaben, denen die Checkliste noch fehlt). Mitgeschickt wird die Jahrgangsstufe der
   Lerngruppe (das Feibeitsblatt schreibt danach altersgemäß) und ob die Inhalte von einer KI stammen (Entwurf von Claude, aus dem Chat oder der
   Selbstlern-Phase). Danach erneuert Unterricks das Notfall-Feibeitsblatt (mit Checkliste samt QR-Code).
-* **„Feibeitsblatt angelegt“ – nicht mehr „optional“ (64):** Fehlt dem Entwurf die Checkliste (oder ließ sie sich nicht übertragen), führt der Dialog
+* **„Feibeitsblatt angelegt“ – nicht mehr „optional“ (66):** Fehlt dem Entwurf die Checkliste (oder ließ sie sich nicht übertragen), führt der Dialog
   durch **„Checkliste bestätigen“**: „Checkliste vorschlagen lassen“ (die KI des Feibeitsblatts schlägt vor) oder „Checkliste selbst schreiben“, prüfen,
   ändern, „Checkliste bestätigen“. Danach folgt **„Lösungsteil bestätigen“** genauso (Musterlösung je Aufgabe, Sachlage, Fachbegriffe). Was schon
   übertragen ist, steht dort mit Haken; ein gescheitertes Übertragen bietet die Inhalte aus dem Entwurf gleich zum erneuten Bestätigen an. Ist die KI
   gerade nicht verfügbar, sagt der Dialog es ruhig, und Sie schreiben die Punkte selbst.
-* **Fehlende Checklisten sichtbar (64):** Im Abschnitt „Feibeitsblatt“ der Sitzung steht an jedem verknüpften Blatt, dem etwas fehlt, z. B.
+* **Fehlende Checklisten sichtbar (66):** Im Abschnitt „Feibeitsblatt“ der Sitzung steht an jedem verknüpften Blatt, dem etwas fehlt, z. B.
   „Checkliste fehlt bei 2 Aufgaben – dort gibt es kein KI-Feedback.“ bzw. „Lösungsteil fehlt – …“ mit dem Knopf **„Checkliste und Lösungsteil
   ergänzen“** bzw. „Lösungsteil ergänzen“ (dieselben Schritte). Unterricks fragt das Feibeitsblatt dafür einmal je Anzeige (nur wenn verbunden); ein
   älteres Feibeitsblatt kennt die Angaben nicht – dann steht dort nichts.
-* **Weiteres (64):** „Abgaben ansehen“ zeigt das neue KI-Feedback als letzten Stand je Punkt („✓ erfüllt“ / „✗ noch nicht“, Zahl der Prüfungen,
+* **Weiteres (66):** „Abgaben ansehen“ zeigt das neue KI-Feedback als letzten Stand je Punkt („✓ erfüllt“ / „✗ noch nicht“, Zahl der Prüfungen,
   ausführlichere Hinweise); ältere Abgaben wie bisher. Die Wartezeit auf die finale KI-Rückmeldung erscheint nur noch bei einem älteren Feibeitsblatt.
   Eine **Sitzungsdatei** nimmt die bestätigte Checkliste und den Lösungsteil eines vorhandenen Blattes mit in den Entwurf. Das Begleitdokument
   „Erklärung – Das ist ein Feibeitsblatt“ für Kolleg:innen beschreibt das neue Verhalten.

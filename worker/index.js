@@ -168,6 +168,11 @@ const ROUTES = [
   ["PUT", "/api/teacher/files/" + ID + "/polls", F.routePollsPut],
   ["PUT", "/api/teacher/files/" + ID + "/collects", F.routeCollectsPut],   // Wortwolken- und Textbündelfolien (Nachtrag 54)
   // Notizen der Lehrkraft zu den Folien (Nachtrag 20): Fassung ohne Notizen für Schüler:innen, Notizen, Anmerkungs-PDF – nur angemeldet
+  // Foto vom Tafelbild in der Sicherungsfolie (Nachtrag 64): Upload-Seite (Sitzung + Folie aus dem QR-Code), Liste, Hochladen, Entfernen
+  ["GET", "/api/teacher/lessons/" + ID + "/tafel/(\\d{1,3})", F.routeTafelInfo],
+  ["GET", "/api/teacher/files/" + ID + "/tafel", F.routeTafelList],
+  ["POST", "/api/teacher/files/" + ID + "/tafel/(\\d{1,3})", F.routeTafelUpload],
+  ["DELETE", "/api/teacher/files/" + ID + "/tafel/(\\d{1,3})", F.routeTafelDelete],
   ["PUT", "/api/teacher/files/" + ID + "/clean", F.routeCleanPut],
   ["GET", "/api/teacher/files/" + ID + "/notes", F.routeNotesGet],
   ["PUT", "/api/teacher/files/" + ID + "/notes", F.routeNotesPut],
@@ -230,6 +235,7 @@ const ROUTES = [
   ["GET", "/api/dl/" + ID, F.routeDownload],
   ["GET", "/api/base/" + ID, B.routeBaseFile],
   ["GET", "/api/slide/" + ID + "/(\\d{1,3})", F.routeSlide],
+  ["GET", "/api/tafel/" + ID + "/(\\d{1,3})", F.routeTafelPhoto],   // Foto vom Tafelbild (Nachtrag 64, signierter Link)
   ["GET", "/api/card/" + ID + "/(\\d{1,2})", CA.routeCardImage],
   ["GET", "/api/podcast/" + ID, PC.routePodcastStream],    // Podcast abspielen (signierter Link, Range-Anfragen)
   ["HEAD", "/api/podcast/" + ID, PC.routePodcastStream],

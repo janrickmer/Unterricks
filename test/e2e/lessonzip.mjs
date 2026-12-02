@@ -129,7 +129,10 @@ export async function lessonZipE2E({ tp, BASE, T, tool, ok, OUT, SHOT }) {
   await T("PUT", "/api/teacher/lessons/" + GS + "/portal", { text: "**1) Sitzkreis**\n- __Lehrkraft liest " + pdfRef(vt.id) + " vor.__\n**2) Malen**\n- Ein Bild zur Versöhnung\n- " + pdfRef(ausm.id) +
     "\n**3) Ruhe**\n- " + pdfRef(konz.id), force: true });
   await tp.goto(BASE + "/#/lk/s/" + GS);
-  await tp.locator("#lessondocs").waitFor({ timeout: 15000 });
+  // erst die Seite der Grundschul-Sitzung abwarten: „#lessondocs“ gab es schon auf der eben gezeigten Gymnasial-Seite (Wechsel nur per Hash) – sonst prüfte die
+  // nächste Zeile womöglich die halb abgebaute alte Seite (Wettlauf, aufgefallen nach Nachtrag 64/65)
+  await tp.waitForFunction(() => /Josef und seine Brüder/.test((document.querySelector("main h1") || document.querySelector("h1") || {}).textContent || "") && !!document.getElementById("lessondocs"), null, { timeout: 15000 });
+  await tp.waitForTimeout(300);
   ok(await tp.evaluate(() => { const s = [...document.querySelectorAll("main > section.card")]; return s.length && s[s.length - 1].id === "lessondocs"; }), "Grundschule: die Karte steht ganz unten");
   const gz = await download("gs");
   const gnames = [...gz.by.keys()].sort();

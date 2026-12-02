@@ -10,11 +10,14 @@ import { apiUrl, upload } from "./ui.js";
 import { T, tapi } from "./teacher.js";
 import { formatCode, GS_SUBJECT, summaryOutdated, hasTermCards, planRefs, PLAN_REF_RE, replacePlanRefs, planRefName, cardPrintsOf, CARD_PRINT, cleanCopies, hasStop, removeStops } from "./shared.js";
 import { teacherPlanFits } from "./teacherplan.js";
+import { CONTENTS_SOURCE } from "./phasetexts.js";
 import { SESSION_FILE, SESSION_LIMITS, sessionFileName, sheetToDraft, cleanSessionFile, adaptDates, adaptBringGroup } from "./sessionfile.js";
 import { schoolMismatch, schoolMismatchText } from "./unitfile.js";
 import { makeZip, readZip } from "./zip.js";
 
 const te = new TextEncoder();
+// Foto vom Tafelbild in der Sitzungsdatei (Nachtrag 64): „Foto vom Tafelbild – Folie 5 – Gewaltenteilung.jpg“
+export const tafelPhotoName = (presName, n) => "Foto vom Tafelbild – Folie " + n + " – " + String(presName || "Präsentation").replace(/\.pdf$/i, "").slice(0, 80) + ".jpg";
 export const safeName = (n) => String(n || "Datei").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "Datei";
 
 /* bei Netzfehlern und Fehlern des Servers (5xx, 429) bis zu tries-mal mit Pause wiederholen – nicht bei Ablehnungen (4xx) */
@@ -38,6 +41,8 @@ export async function fetchFileBytes(f) {
   });
 }
 
+// Fachbegriff für die Datei: Begriff, Definition und – falls gesetzt – die Stelle im Unterricht (Nachtrag 65)
+const termOut = (x) => ({ term: x.term, definition: x.definition, ...(Number.isInteger(x.phase) ? { phase: x.phase, point: Number.isInteger(x.point) ? x.point : 0 } : {}) });
 /* detail = Antwort von GET /api/teacher/lessons/:id; homework/portal: Stand der offenen Seite (sonst der gespeicherte).
    full: für die Sicherung – auch das Archiv einer Vertretung (ursprüngliche Planung, Dateien unter „archiv/“), der Vertretungsplan selbst
    und noch nicht fertig verarbeitete Präsentationen; eine Datei, die sich nicht laden lässt, fehlt dann (missing) statt abzubrechen.
@@ -69,6 +74,7 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
   for (const f of detail.files || []) {
     if (f.solution && f.area === "student") notes.push("„" + f.name + "“ ist die Musterlösung der Selbstlern-Phase – in der Datei liegt sie bei „Material nur für die Lehrkraft“ (beim Laden sähen die Schüler:innen sie sonst sofort).");
     if (f.source === "notfall") continue;   // Notfall-Feibeitsblätter entstehen neu
+    if (f.source === CONTENTS_SOURCE) continue;   // „Inhalte dieser Sitzung“ (Nachtrag 65): entsteht in der Zielsitzung aus den Phasentexten neu
     if (f.notesOf) continue;   // Anmerkungs-PDF (Nachtrag 20): entsteht beim Laden aus den Notizen der Präsentation neu
     // von Claude gestaltet: die HTML-Gestaltung als eigene Datei (lässt sich auch im Browser öffnen), die PDF nur, wenn sie zur Gestaltung passt
     if (f.design && f.area !== "archive" && f.area !== "presentation") {
@@ -118,6 +124,21 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       const chand = f.area === "presentation" && f.collects && Array.isArray(f.collects.hand) ? f.collects.hand.map((x) => ({ n: x.n, kind: x.kind, q: x.q, max: x.max })) : null;
       entries.push({ name: path, data }); files.push({ ...base, path, ...(Array.isArray(slideNotes) ? { slideNotes } : {}), ...(hand ? { slidePhases: hand } : {}), ...(vhand ? { slideVideos: vhand } : {}), ...(phand ? { slidePolls: phand } : {}),
         ...(chand ? { slideCollects: chand } : {}) });
+      // Fotos vom Tafelbild (Nachtrag 64): reisen als Material nur für die Lehrkraft mit (JPEG) – nie wieder in die Folien eingesetzt: Beim Laden in eine andere Sitzung
+      // erschiene sonst das Tafelbild einer früheren Lerngruppe live auf der Gerüst-Folie (die Sicherungsfolien selbst liest Unterricks wieder aus der PDF)
+      if (f.area === "presentation" && f.tafel && Array.isArray(f.tafel.photos) && f.tafel.photos.length) {
+        try {
+          const r = await retry(() => tapi("GET", "/api/teacher/files/" + f.id + "/tafel"));
+          for (const ph of r.photos || []) {
+            if (cancelled()) { const e = new Error("Abgebrochen."); e.cancelled = true; throw e; }
+            onStep("Lade das Foto vom Tafelbild zu Folie " + ph.n + " …");
+            const bytes = await retry(async () => { const res = await fetch(apiUrl(ph.url), { credentials: "omit", cache: "no-store" }); if (!res.ok) { const e = new Error("Fehler " + res.status); e.status = res.status; throw e; } return new Uint8Array(await res.arrayBuffer()); });
+            const name = tafelPhotoName(f.name, ph.n), p2 = "dateien/" + (++k) + " - " + safeName(name);
+            entries.push({ name: p2, data: bytes }); files.push({ area: "teacher", kind: "file", name, mime: "image/jpeg", path: p2 });
+          }
+          if ((r.photos || []).length) notes.push("Die Fotos vom Tafelbild zu „" + f.name + "“ liegen in der Datei bei „Material nur für die Lehrkraft“ – beim Laden erscheinen sie nicht auf den Folien (sonst sähe eine andere Lerngruppe das Tafelbild dieser Stunde).");
+        } catch (e) { if (e && e.cancelled) throw e; if (!full) throw e; missing.push("„" + f.name + "“ (Fotos vom Tafelbild): " + e.message); }
+      }
     }
   }
   for (const d of detail.drafts || []) if (d.status === "draft" && d.data) drafts.push(d.data);
@@ -128,7 +149,7 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
     if (!fb || !fb.connected) { notes.push("Feibeitsblatt „" + s.title + "“ (" + formatCode(s.code) + "): nur der Code – ohne Verbindung zum Feibeitsblatt ließ sich der Inhalt nicht mitnehmen."); continue; }
     try {
       onStep("Lade das Feibeitsblatt „" + s.title + "“ …");
-      // Nachtrag 64: die bestätigte Checkliste und der bestätigte Lösungsteil kommen mit in den Entwurf (ein älteres Feibeitsblatt ohne sie: still ohne)
+      // Nachtrag 66: die bestätigte Checkliste und der bestätigte Lösungsteil kommen mit in den Entwurf (ein älteres Feibeitsblatt ohne sie: still ohne)
       const [sh, ck, so] = await Promise.all([fb.getSheet(s.code), fb.checklistGet ? fb.checklistGet(s.code).catch(() => null) : null, fb.solutionGet ? fb.solutionGet(s.code).catch(() => null) : null]);
       const c = sheetToDraft(sh.sheet, { checklist: ck && ck.checklist && ck.checklist.final, solution: so && so.solution && so.solution.final });
       if (c.draft) drafts.push(c.draft); notes.push(...c.notes.map((x) => "„" + s.title + "“: " + x));
@@ -151,7 +172,10 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       ...(L.teacherPlan && Array.isArray(L.teacherPlan.phases) && L.teacherPlan.phases.length ? { teacherPlan: L.teacherPlan.phases.map((p) => ({ n: p.n, steps: [...p.steps] })),
         ...(teacherPlanFits(L.teacherPlan, portal !== undefined ? portal : L.portal || "").why === "changed" ? { teacherPlanOutdated: true } : {}) } : {}),
       // Fachbegriffe dieser Sitzung (Nachtrag 44/47, Gymnasium) – nur, wenn es welche gibt (sonst bleibt die Datei, wie sie war)
-      ...(Array.isArray(L.terms) && L.terms.length ? { terms: L.terms.map((x) => ({ term: x.term, definition: x.definition })) } : {}) },
+      // Nachtrag 65: mit der Stelle im Unterricht (Phase, Stichpunkt) – sie gehört zum Schulportal-Eintrag in der Datei
+      ...(Array.isArray(L.terms) && L.terms.length ? { terms: L.terms.map(termOut) } : {}),
+      // Phasentexte (Nachtrag 65, Gymnasium) – nur, wenn es welche gibt; die PDF „Inhalte dieser Sitzung“ selbst reist nicht mit
+      ...(L.phaseTexts && Array.isArray(L.phaseTexts.items) && L.phaseTexts.items.length ? { phaseTexts: L.phaseTexts.items.map((x) => ({ n: x.n, ...(x.h ? { h: x.h } : {}), ...(x.l ? { l: x.l } : {}), t: x.t })) } : {}) },
     chat: (detail.messages || []).filter((m) => (m.role === "user" || m.role === "assistant") && m.model !== "begruessung").map((m) => ({ role: m.role, content: m.content, model: m.model || null, mode: m.mode || null })),
     files, drafts, sheets, notes };
   // Grundschule: Inhalt und Hinweis für die Eltern, Ausfall-Eintrag (nie der Elternlink); am Gymnasium bleibt die Datei, wie sie war
@@ -308,7 +332,9 @@ export function planSessionImport(data, target) {
     ...(data.lesson.teacherPlanOutdated ? { teacherPlanOutdated: true } : {}),
     // Fachbegriffe dieser Sitzung (Nachtrag 44, Teil 3): ersetzen die Liste der Zielsitzung (ohne Begriffe in der Datei: leer) – nur am Gymnasium; sonst
     // bleiben sie weg (termsDropped nennt ihre Zahl für den Dialog)
-    terms: hasTermCards(target.klass) ? (data.lesson.terms || []).map((x) => ({ term: x.term, definition: x.definition })) : [] };
+    terms: hasTermCards(target.klass) ? (data.lesson.terms || []).map(termOut) : [],
+    // Phasentexte (Nachtrag 65): ersetzen die der Zielsitzung (ohne in der Datei: gelöscht) – nur am Gymnasium; Datumsangaben angepasst wie in den übrigen Texten
+    phaseTexts: hasTermCards(target.klass) && target.subject !== GS_SUBJECT ? (data.lesson.phaseTexts || []).map((x) => ({ ...x, t: fix(x.t, "Phasentext zu Phase " + x.n) })) : [] };
   const termsDropped = hasTermCards(target.klass) ? 0 : (data.lesson.terms || []).length;
   // Grundschule: Inhalt und Hinweis für die Eltern (Datumsangaben angepasst); der Zwischenstopp gehört zur gehaltenen Stunde, nicht zur Planung
   const gs = src.subject === GS_SUBJECT, stopDropped = gs && hasStop(lesson.portal);

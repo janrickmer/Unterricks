@@ -3,7 +3,7 @@
 import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, LOCKS, lockedFor, registerFail, lockedError, fmtWait, cleanLine, cleanText, hmac, hmacOk, randomId } from "./lib.js";
 import { callTask, taskProviders, TASKS } from "./ai.js";
 import { requireStudent, saveProfile } from "./auth.js";
-import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLimit } from "./files.js";
+import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLimit, tafelPhotoUrl, cutName } from "./files.js";
 import { nextLessonDate, nextTeacherLesson, sheetsAgainStmt, nextSessionStmt, nextSessionOf } from "./lessons.js";
 import { getSubstitute, studentSubstitute } from "./substitute.js";
 import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE,
@@ -13,10 +13,13 @@ import { pollResultsForStudents, POLL_KEY_RE, POLL_ERRORS } from "../public/poll
 import { collectResultsForStudents, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
 import { normalizeCode, isValidCode, subjectName, classShort, isCourseClass, courseMembers, cleanWebUrl, lessonTimes, fmtClockBerlin, fmtDayBerlin, studentHelpPrompt, STUDENT_HELP_LIMITS, GS_SUBJECT, STUDENT_SLIDE_BLOCK,
   isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards, lessonStartAt, lessonStarted } from "../public/shared.js";
-import { termsRead } from "../public/terms.js";
+import { termsRead, termVisible } from "../public/terms.js";
+import { CONTENTS_SOURCE, CONTENTS_POLL_MS, contentsState } from "../public/phasetexts.js";
+import { contentsDueRow, contentsLater } from "./contents.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { videoSlidesData, videoSlidesOf, videoAt, videoWatchUrl, videoClipText } from "../public/videoslides.js";
 import { materialGate, revealFilterFiles, revealFilterSheets, revealRefOf, REVEAL_ABSENT } from "../public/reveal.js";
+import { tafelSlidesData, tafelPhotosData, tafelAt } from "../public/tafellib.js";
 
 /* Zeitpunkte der Sitzung (Vorgabe der Lehrkraft vom 10.11.2026): die Hausaufgabe erst ab 15 Minuten vor dem Ende, die ganze Präsentation
    erst 5 Minuten nach dem Ende – berechnet aus Datum, Beginn (Uhrzeit) und Dauer; ohne Beginn oder Dauer bleibt beides verborgen. */
@@ -25,14 +28,18 @@ const timesOf = (l) => lessonTimes({ date: l.lesson_date, startTime: l.start_tim
 const homeworkShown = (l, now) => { if (!String(l.homework || "").trim()) return false; if (l.sub_status === SELBSTLERN) return true; const t = timesOf(l); return !!t && now >= t.homeworkAt; };
 /* Fachbegriffe dieser Sitzung (Nachtrag 44/47): am Gymnasium ab Jahrgang 5 (Klasse bzw. Kurs der Sitzung), erst ab 2 Minuten vor dem Ende der Sitzung und danach
    dauerhaft – ohne Beginn oder Dauer nie (wie die Hausaufgabe), auch in einer Selbstlern-Phase. Vorher liefert der Server sie auf keinem Weg aus. → Liste oder null */
+// Nachtrag 65: Begriffe mit einer Stelle im Unterricht (Phase, Stichpunkt) nur, wenn diese Stelle erreicht wurde – sie steht im Schulportal-Eintrag vor dem Zwischenstopp
+// (termVisible; ohne Zwischenstopp alle, ohne Stelle bzw. mit einer Stelle, die es nicht mehr gibt, wie bisher immer). Wird der Zwischenstopp später gesetzt oder
+// verschoben, folgt die Liste beim nächsten Abruf; Begriffe offener Phasen erscheinen gar nicht (auch nicht ihre Zahl)
 const termsShown = (l, now) => {
   if (!hasTermCards(l.klass)) return null;
   const t = timesOf(l);
   if (!t || now < t.termsAt) return null;
-  const xs = termsRead(l.terms).items;
+  const xs = termsRead(l.terms).items.filter((x) => termVisible(x, l.portal || ""));
   return xs.length ? xs.map((x) => ({ term: x.term, definition: x.definition })) : null;
 };
 const LESSON_COLS = "l.id, l.subject, l.klass, l.unit_id, l.title, l.lesson_date, l.start_time, l.duration_min, l.homework, l.student_ai, (SELECT s.status FROM substitutes s WHERE s.lesson_id=l.id) AS sub_status";
+const CONTENTS_COLS = "l.portal, l.topic, l.phase_texts, l.contents";   // nur die Abfrage einer Sitzung (requireAccess), nie die Sitzungsliste
 // Material der Selbstlern-Phase (source 'selbstlern') sehen Schüler:innen nur, solange die Sitzung eine Selbstlern-Phase ist (vorher legt Claude es an, „Wiederherstellen“ löscht es)
 const SELBSTLERN_FILE_OK = "(source IS NOT 'selbstlern' OR EXISTS (SELECT 1 FROM substitutes s WHERE s.lesson_id=files.lesson_id AND s.status='selbstlern'))";
 /* Selbstlern-Phase mit iPads (Nachtrag 29 Teil B, ab Jahrgang 7): eigene Schüleransicht ohne Live-Fenster und ohne die Präsentation der ursprünglichen
@@ -149,13 +156,14 @@ export async function requireAccess(c, lessonId) {
   if (!isId(lessonId)) throw new HttpError(404, "not_found", "Diese Sitzung gibt es nicht.");
   // l.terms (Fachbegriffe, Nachtrag 44 Teil 3) und l.reveals: gezeigte Materialfolien und Freigaben von Hand (Nachtrag 44) – nur für studentGate, nie in einer Antwort;
   // l.polls und l.collects: Ergebnisse beendeter Umfragen bzw. Wortwolken und Textbündel (Nachtrag 46/54) – nur über die Aufbereitung für die Schüler:innen
-  let a = await c.db.prepare("SELECT a.joined_at, l.collects, " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 AND a.lesson_id=?2")
+  // l.portal, l.phase_texts, l.contents (Nachtrag 65): Stellen der Fachbegriffe und Abgleich der PDF „Inhalte dieser Sitzung“ – nie in einer Antwort
+  let a = await c.db.prepare("SELECT a.joined_at, l.collects, " + CONTENTS_COLS + ", " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 AND a.lesson_id=?2")
     .bind(s.id, lessonId).first();
   let grant = false;
   if (!a) {
     // Nachtrag 50 („Bisherige Unterrichtssitzungen zu diesem Thema“): wer eine Sitzung einer Einheit geöffnet hat, darf die schon begonnenen Sitzungen derselben
     // Einheit in derselben Lerngruppe (Fach und Klasse bzw. Kurs) ebenfalls öffnen
-    const l = await c.db.prepare("SELECT l.collects, " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
+    const l = await c.db.prepare("SELECT l.collects, " + CONTENTS_COLS + ", " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
     if (l && l.subject !== GS_SUBJECT && l.unit_id &&
       (await c.db.prepare("SELECT 1 AS x FROM student_access a JOIN lessons o ON o.id = a.lesson_id WHERE a.device_id=?1 AND o.unit_id=?2 AND o.subject=?3 AND o.klass=?4 LIMIT 1")
         .bind(s.id, l.unit_id, l.subject, l.klass).first())) { a = { ...l, joined_at: c.now }; grant = true; }
@@ -192,7 +200,15 @@ export async function routeStudentLesson(c, lessonId) {
   // Musterlösung einer Selbstlern-Phase (Nachtrag 63): nie in der Liste des Materials – ab dem Beginn der nächsten Sitzung (later: dieselbe Anweisung) bzw. nach
   // „Jetzt freigeben“ als eigene Karte „Musterlösung“, vorher nur der Hinweis, wann sie erscheint (ohne Titel, ohne Kennung)
   const sol = solutionView((files0.results || []).filter((f) => f.release_after), nextSessionOf((later.results || [])[0] || null), c.now);
+  // PDF „Inhalte dieser Sitzung“ (Nachtrag 65): nie in der Liste des Materials – eigene Zeile direkt unter der Präsentation, sobald sie gedruckt ist (nicht in einer
+  // Selbstlern-Phase bzw. älteren Vertretung: dort entsteht keine)
+  const inh = (files0.results || []).find((f) => f.source === CONTENTS_SOURCE && !f.release_after) || null;
   const files = { results: (files0.results || []).filter((f) => !f.release_after) };
+  files.results = files.results.filter((f) => f.source !== CONTENTS_SOURCE);
+  // nach dem Ende der Sitzung bzw. nach einem gescheiterten Druck: im Hintergrund abgleichen – die offene Seite fragt dann in CONTENTS_POLL_MS noch einmal nach
+  const cDue = contentsDueRow(lesson, c.now);
+  if (cDue) contentsLater(c, lessonId);
+  const cSt = cDue ? null : contentsState(lesson.contents), cWait = cDue || (!!cSt && !!cSt.key && !cSt.ok && !cSt.perm && c.now - (cSt.tried || 0) < 10 * 60e3);
   const sd = selbstDigital(lesson), selbst = lesson.sub_status === SELBSTLERN;
   // Selbstlern-Phase (auch Jg. 5/6): keine Präsentation der ursprünglichen Planung – sie ist mit ihr archiviert, die Stationen ersetzen den Unterricht
   // mit der Lehrkraft (Prüfbefund: in Jg. 5/6 wurde sie sonst nach der Sitzung freigegeben)
@@ -217,8 +233,11 @@ export async function routeStudentLesson(c, lessonId) {
   // (immer nach dem echten Beginn – der Testschalter DEV_IGNORE_START_GATE öffnet nur den Zugang, nie die Liste: sonst nennte sie spätere Sitzungen)
   const unit = (unitRows ? unitRows.results || [] : []).filter((x) => x.id === lesson.id || lessonStarted(x.lesson_date, x.start_time, c.now))
     .map((x) => ({ id: x.id, title: x.title, date: x.lesson_date || null, durationMin: x.duration_min || null, current: x.id === lesson.id }));
+  const absent = lesson.sub_status === SELBSTLERN || lesson.sub_status === "aktiv";
   return json({ ok: true, lesson: lessonCard(lesson, joinedAt, c.now), ...(unit.length > 1 ? { unit } : {}),
     files: revealFilterFiles(files.results || [], gate).map(studentFileOut),
+    // „Inhalte dieser Sitzung“ (Nachtrag 65): {id, name, size, createdAt} der gedruckten PDF – sonst fehlt das Feld (ältere Seiten zeigen nichts)
+    ...(inh && !absent && hasTermCards(lesson.klass) ? { contents: { id: inh.id, name: inh.name, size: inh.size, createdAt: inh.created_at } } : {}),
     // Musterlösung der Selbstlern-Phase (Nachtrag 63): {files (freigegeben), pending (Zahl der noch nicht freigegebenen), next ({date, startTime} der nächsten Sitzung,
     // nur solange eine wartet)} – ohne Musterlösung fehlt das Feld
     ...(sol ? { solution: { files: sol.open.map(studentFileOut), pending: sol.pending, next: sol.pending ? sol.next : null } } : {}),
@@ -233,7 +252,9 @@ export async function routeStudentLesson(c, lessonId) {
       ...(sol && sol.pending && sol.at !== null ? [sol.at] : []),   // Nachtrag 63: Beginn der nächsten Sitzung – dann erscheint die Musterlösung
       ...(newer.nextAt !== null ? [newer.nextAt - NEWER_POLL_MS, newer.nextAt] : []),
       // (Gymnasium: dazu der Zeitpunkt der Fachbegriffe – unabhängig davon, ob es welche gibt, Nachtrag 44/47)
-      ...(times && hasTermCards(lesson.klass) ? [times.termsAt] : [])].filter((t) => t > c.now),
+      ...(times && hasTermCards(lesson.klass) ? [times.termsAt] : []),
+      // Nachtrag 65: die PDF „Inhalte dieser Sitzung“ wird gerade abgeglichen bzw. gedruckt – gleich noch einmal nachsehen
+      ...(cWait ? [c.now + CONTENTS_POLL_MS] : [])].filter((t) => t > c.now),
     // Nachtrag 44 (Teil 2): eine spätere Sitzung des Kurses ist schon dran – nur ja/nein (der Zeitpunkt steht als Neuladen in changesAt)
     newer: newer.newer,
     // … bzw. beginnt heute in höchstens 30 Minuten und wird noch nicht live gezeigt: die sichtbare Seite fragt bis dahin jede Minute (Gegenprüfung)
@@ -311,14 +332,27 @@ export async function routeStudentPresentationLink(c, lessonId) {
   if (cut && !f.cut_size) throw new HttpError(409, "not_ready", "Die Präsentation wird gerade vorbereitet. Bitte versuch es gleich noch einmal.");
   // trägt die hochgeladene PDF Notizen der Lehrkraft bzw. Anhänge (Nachtrag 20): nur die bereinigte Fassung, nie die hochgeladene
   if (!cut && f.clean_size != null && !(f.clean_size > 0)) throw new HttpError(409, "not_ready", "Die Präsentation wird gerade vorbereitet. Bitte versuch es gleich noch einmal.");
-  return json({ ok: true, url: await downloadUrl(requireSecret(c.env), f, body.inline !== false, 10 * 60e3, c.now, cut ? "cut" : f.clean_size > 0 ? "clean" : "") });
+  // Fotos vom Tafelbild (Nachtrag 64): auf den freigegebenen Sicherungsfolien – der Browser setzt sie in die PDF ein (name: Name der Datei beim Herunterladen)
+  const secret = requireSecret(c.env), tafel = await studentTafel(secret, f, 1, studentSlideLimit(f), c.now, c.now + 10 * 60e3);
+  return json({ ok: true, url: await downloadUrl(secret, f, body.inline !== false, 10 * 60e3, c.now, cut ? "cut" : f.clean_size > 0 ? "clean" : ""),
+    ...(tafel.length ? { tafel, name: cut ? cutName(f) : f.name } : {}) });
+}
+/* Fotos vom Tafelbild (Nachtrag 64) auf den Folien from…upTo (nie jenseits der freigegebenen): [{n, url (p=st, gültig bis exp), box, w, h, v}] – nur auf Folien, die
+   Sicherungsfolien sind */
+async function studentTafel(secret, f, from, upTo, now, exp) {
+  const slides = tafelSlidesData(f.tafel_slides, f.pages), out = [];
+  for (const p of tafelPhotosData(f.tafel_photos, f.pages)) {
+    const mark = p.n >= from && p.n <= upTo ? tafelAt(slides, p.n) : null;
+    if (mark) out.push({ n: p.n, url: await tafelPhotoUrl(secret, f.id, p.n, p.v, exp - now, now, true), box: mark.box, w: p.w, h: p.h, v: p.v });
+  }
+  return out;
 }
 
 /* Folienfenster nach der Sitzung (Nachtrag 19): signierte, kurzlebige Links auf die Folienbilder from…to – höchstens STUDENT_SLIDE_BLOCK
    auf einmal (je Folie ein HMAC) und nie jenseits der markierten letzten gezeigten Folie (wie die heruntergeladene PDF). Ohne Folienbilder
    (ältere Präsentation) ist slides leer – die Seite bietet dann nur die PDF an. */
 export async function routeStudentPresentationSlides(c, lessonId) {
-  const f = await releasedPresentation(c, lessonId, "id, pages, shown_until, video_slides");
+  const f = await releasedPresentation(c, lessonId, "id, pages, shown_until, video_slides, tafel_slides, tafel_photos");
   const body = await readJson(c.request, 1000);
   const total = studentSlideLimit(f), from = Number(body.from), to = body.to === undefined ? from : Number(body.to);
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) throw bad("Ungültige Foliennummer.");
@@ -329,10 +363,12 @@ export async function routeStudentPresentationSlides(c, lessonId) {
   const secret = requireSecret(c.env), exp = studentSlideExp(c.now), slides = [];
   // Videofolien (Nachtrag 38): nach der Stunde unter der Folie der Link zu YouTube (live sehen die Schüler:innen nur die Folie)
   const videos = videoSlidesOf({ videos: videoSlidesData(f.video_slides, f.pages) });
+  // Fotos vom Tafelbild (Nachtrag 64): je Sicherungsfolie mit Foto {url, box, w, h} – das Folienfenster setzt es in die freie Fläche
+  const tafel = await studentTafel(secret, f, from, last, c.now, exp);
   for (const r of rows.results || []) {
-    const v = videoAt(videos, r.n);
+    const v = videoAt(videos, r.n), t = tafel.find((x) => x.n === r.n);
     slides.push({ n: r.n, w: r.w || null, h: r.h || null, url: await studentSlideUrl(secret, f.id, r.n, exp, c.now),
-      ...(v ? { video: { url: videoWatchUrl(v), title: v.title || "", clip: videoClipText(v) } } : {}) });
+      ...(v ? { video: { url: videoWatchUrl(v), title: v.title || "", clip: videoClipText(v) } } : {}), ...(t ? { tafel: { url: t.url, box: t.box, w: t.w, h: t.h, v: t.v } } : {}) });
   }
   return json({ ok: true, total, from, to: last, exp, slides });
 }

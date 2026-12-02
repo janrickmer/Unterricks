@@ -6,8 +6,10 @@
 // Präsentation) bleibt nur der Hinweis mit dem Download.
 // Videofolien (Nachtrag 38): Bringt der Server zu einer Folie video {url, title, clip} mit, steht unter der Folie ein Link zu YouTube (neuer Tab) –
 // live im Unterricht sehen die Schüler:innen nur die Folie, eingebettet wird hier nichts.
+// Foto vom Tafelbild (Nachtrag 64): Bringt der Server zu einer Folie tafel {url, box, w, h} mit, liegt das Foto in der freien Fläche der Sicherungsfolie (tafelview.js).
 import { h, icon, busy, openLayer } from "./ui.js";
 import { STUDENT_SLIDE_BLOCK } from "./shared.js";
+import { slideOverlay } from "./tafelview.js";
 
 export const SV_TEXT = {
   title: "Präsentation aus dem Unterricht",
@@ -42,7 +44,8 @@ export function slideViewer(o) {
   const retry = h("button", { class: "btn sv-retry", type: "button" }, SV_TEXT.retry);
   const err = h("div", { class: "sv-err", hidden: true }, errText, retry);
   const keysId = "sv-keys-" + Math.random().toString(36).slice(2, 8);
-  const frame = h("div", { class: "sv-frame loading", tabindex: "0", role: "group", "aria-label": "Folienfenster", "aria-describedby": keysId }, img, spin, err);
+  const tov = slideOverlay();   // Foto vom Tafelbild (Nachtrag 64) – über dem Folienbild, unter Drehsymbol und Fehlermeldung
+  const frame = h("div", { class: "sv-frame loading", tabindex: "0", role: "group", "aria-label": "Folienfenster", "aria-describedby": keysId }, img, tov.el, spin, err);
   const lbl = (t) => h("span", { class: "sv-lbl", text: t });
   const prev = h("button", { class: "btn sv-prev", type: "button" }, icon("left"), lbl(SV_TEXT.prev));
   const next = h("button", { class: "btn sv-next", type: "button" }, lbl(SV_TEXT.next), icon("right"));
@@ -110,11 +113,12 @@ export function slideViewer(o) {
   }
 
   function setRatio(s) {
+    if (s && s.w > 0 && s.h > 0) tov.aspect(s.w, s.h);
     if (ratioSet || !s || !(s.w > 0) || !(s.h > 0)) return;
     ratioSet = true; frame.style.setProperty("--sv-ar", s.w + " / " + s.h);
   }
   function fail(e) {
-    clearTimeout(loadT); frame.classList.remove("loading"); img.hidden = true;
+    clearTimeout(loadT); frame.classList.remove("loading"); img.hidden = true; tov.empty();
     errText.textContent = e && typeof e.status === "number" && e.message ? e.message : SV_TEXT.loadErr;
     err.hidden = false;
     live.textContent = slideCount(n, total) + ": " + errText.textContent;
@@ -157,6 +161,7 @@ export function slideViewer(o) {
       if (my !== seq || !alive) return;   // inzwischen eine andere Folie gewählt: dieses Bild nicht mehr zeigen
       clearTimeout(loadT); frame.classList.remove("loading");
       img.src = pre.src; img.hidden = false; err.hidden = true;
+      tov.set({ n: s.n, photo: s.tafel ? { ...s.tafel, n: s.n } : null });
       preload(n + 1); preload(n - 1);
     };
     pre.onerror = () => {

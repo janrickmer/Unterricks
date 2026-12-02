@@ -26,6 +26,10 @@
 // rückwärts), mit „Präsentation für alle beenden“ bzw. 15 Minuten nach dem Ende der letzten Verbindung der Lehrkraft; beendet bleibt sie beendet, bis die Lehrkraft
 // sie wieder öffnet. Dann schreibt das Objekt das Ergebnis nach D1 (lessons.collects) und schickt allen den Stand mit collectAt (wie pollAt). Ein Wecker (alarm) für
 // Umfragen und Sammlungen – ein Durable Object hat nur einen.
+// Foto vom Tafelbild (Nachtrag 64, public/tafellib.js): Je Präsentation hält das Objekt im Speicher „tafel:<Datei>“ die Sicherungsfolien (Fläche) und die Stände der Fotos –
+// gesetzt vom Server nach jedem Hochladen bzw. Entfernen (/tafel, worker/files.js notifyTafel; gilt immer) und beim Start der Präsentation aus den Daten der Lehrkraft
+// (nur, wenn noch nichts da ist: eine ältere Seite der Lehrkraft überschreibt nie ein neueres Foto). Zeigt die aktuelle Folie ein Foto, bekommen alle photo {n, url, box, w, h, v}
+// (signierter Link) – auch die Schüler:innen; Lehrkraft und Beamer dazu tafel {n, box} (dort steht der QR-Code). Ein neues Foto ändert v nicht (das Folienbild lädt nicht neu).
 import { DurableObject } from "cloudflare:workers";
 import { HttpError, json, requireSecret, signLink, checkLink, isId, readJson, bad } from "./lib.js";
 import { LIVE_IDLE as IDLE, liveReduce, liveView, liveNext, liveTimer, liveVideo, livePoll, liveCollect, collectSlideOf } from "./livestate.js";
@@ -36,7 +40,8 @@ import { cleanVideoReport } from "../public/videoslides.js";
 import { REVEAL_SEEN_SQL, REVEAL_LIMITS, revealKeyOf } from "../public/reveal.js";
 import { requireTeacher } from "./auth.js";
 import { getLesson, updateCollectResults } from "./lessons.js";
-import { slideUrl } from "./files.js";
+import { slideUrl, tafelPhotoUrl } from "./files.js";
+import { cleanTafelLive, tafelAt } from "../public/tafellib.js";
 
 const SLIDE_TTL = 3 * 3600e3;
 
@@ -52,6 +57,12 @@ export class LiveRoom extends DurableObject {
     const view = liveView(st);   // Folienbild nur für echte Seiten; Codefolie vor Folie 1, an Platzhalterfolien und bei „Sitzungscode zeigen“
     if (view.slide) out.url = await slideUrl(requireSecret(this.env), st.fileId, view.slide, SLIDE_TTL);
     if (view.code) Object.assign(out, { view: "code", ...view.code });
+    // Foto vom Tafelbild (Nachtrag 64): nur über einem echten Folienbild (keine Codefolie, nicht unter „Sitzungscode zeigen“)
+    if (view.slide && !view.code) {
+      const tf = await this.tafel(st.fileId), mark = tf ? tafelAt(tf.slides, view.slide) : null, ph = mark ? tafelAt(tf.photos, view.slide) : null;
+      if (ph) out.photo = { n: ph.n, url: await tafelPhotoUrl(requireSecret(this.env), st.fileId, ph.n, ph.v, SLIDE_TTL), box: mark.box, w: ph.w, h: ph.h, v: ph.v };
+      if (mark && role !== "student") out.tafel = { n: mark.n, box: mark.box };
+    }
     // Timer (Nachtrag 16): Restzeit zum Sendezeitpunkt nach der Uhr des Servers – nur, wenn einer läuft (sonst bleibt die Nachricht wie bisher)
     const timer = liveTimer(st, Date.now());
     if (timer) out.timer = timer;
@@ -321,6 +332,12 @@ export class LiveRoom extends DurableObject {
     await this.broadcast(st);
     return { ok: true, changed: true };
   }
+  /* ---------- Foto vom Tafelbild (Nachtrag 64) ---------- */
+  async tafel(fileId) {
+    if (!isId(fileId)) return null;
+    const t = await this.ctx.storage.get("tafel:" + fileId);
+    return t && typeof t === "object" ? cleanTafelLive(t) : null;
+  }
   async beamerGen() { return (await this.ctx.storage.get("bgen")) || 0; }
   // „Beamer trennen“ (und beim Löschen der Sitzung): neue Generation – alle Beamer-Schlüssel dieser Sitzung gelten nicht mehr
   async resetBeamers() {
@@ -478,9 +495,25 @@ export class LiveRoom extends DurableObject {
       });
       return Response.json({ ok: true });
     }
+    /* Foto vom Tafelbild (Nachtrag 64): neuer Stand der Sicherungsfolien und Fotos einer Präsentation (worker/files.js nach dem Hochladen bzw. Entfernen) – gilt immer;
+       zeigt die laufende Präsentation diese Datei, bekommen alle den Stand (v bleibt: das Folienbild lädt nicht neu) */
+    if (url.pathname === "/tafel" && request.method === "POST") {
+      const fileId = url.searchParams.get("file");
+      let b = null; try { b = await request.json(); } catch {}
+      if (!isId(fileId) || !b || typeof b !== "object") return Response.json({ ok: false }, { status: 400 });
+      await this.ctx.storage.put("tafel:" + fileId, cleanTafelLive(b));
+      const st = await this.state();
+      if (st.active && st.fileId === fileId) await this.broadcast(st);
+      return Response.json({ ok: true });
+    }
     if (url.pathname === "/reset" && request.method === "POST") {
       // pollAt bleibt wie revealAt; Umfragen einer gelöschten bzw. ersetzten Präsentation (pollsFile) und einer gelöschten Sitzung (beamers=1) verschwinden
       const pf = url.searchParams.get("pollsFile"), wipe = url.searchParams.get("beamers") === "1";
+      // Fotos vom Tafelbild (Nachtrag 64): die gemerkten Stände der gelöschten bzw. ersetzten Präsentation (bzw. aller, wenn die Sitzung gelöscht wurde)
+      try {
+        if (isId(pf)) await this.ctx.storage.delete("tafel:" + pf);
+        else if (wipe && typeof this.ctx.storage.list === "function") { const keys = [...(await this.ctx.storage.list({ prefix: "tafel:" })).keys()]; if (keys.length) await this.ctx.storage.delete(keys); }
+      } catch {}
       const dropped = wipe ? await this.dropPolls({ all: true }) : isId(pf) ? await this.dropPolls({ fileId: pf }) : false;
       // Sammlungen (Nachtrag 54) ebenso – die übrigen noch offenen enden („Präsentation für alle beenden“) und ihr Ergebnis kommt nach D1
       let droppedC = false, endedC = false;
@@ -518,6 +551,10 @@ export class LiveRoom extends DurableObject {
     // Wortwolke bzw. Textbündel (Nachtrag 54): sperren, wieder öffnen und ausblenden ändern den Eintrag im Objekt, nicht den Zustand (nur „Am Beamer zeigen“ geht über liveReduce)
     if (m.t === "collect" && m.op !== "show") { await this.collectCommand(m, teacherLid(ws), now); return; }
     const before = m.t === "start" || m.t === "goto" ? collectSlideOf(st) : null;   // vor liveReduce (verändert st)
+    // Foto vom Tafelbild (Nachtrag 64): die Seite der Lehrkraft schickt beim Start die Sicherungsfolien und Fotos, die sie kennt – nur, wenn das Objekt zu dieser
+    // Präsentation noch nichts hat (ein Stand vom Server nach dem Hochladen gilt immer vor dem der Seite)
+    if (m.t === "start" && m.tafel && typeof m.tafel === "object" && isId(m.fileId) && (await this.ctx.storage.get("tafel:" + m.fileId)) === undefined)
+      await this.ctx.storage.put("tafel:" + m.fileId, cleanTafelLive(m.tafel, Number.isInteger(m.pages) ? m.pages : 300));
     if (!liveReduce(st, m, now)) return;
     await this.ctx.storage.put("state", st);
     // Beginn und Ende der Sammlungen: mit dem Folienwechsel bzw. „Präsentation für alle beenden“ – nicht mit „Sitzungscode zeigen“ (das pausiert nur)

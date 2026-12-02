@@ -64,7 +64,7 @@ export function normalizeEscapeRoom(raw, opt = {}) {
     };
   });
   const fin = obj(r.finale), fb = obj(r.feibeitsblatt);
-  // Nachtrag 64: je Aufgabe die Checkliste (Grundlage des KI-Feedbacks im Feibeitsblatt – ohne sie gibt es dort keines) und eine Musterlösung, am Blatt
+  // Nachtrag 66: je Aufgabe die Checkliste (Grundlage des KI-Feedbacks im Feibeitsblatt – ohne sie gibt es dort keines) und eine Musterlösung, am Blatt
   // Informationen zur Sachlage und Fachbegriffe (Lösungs-PDF nach der Abgabe) – jeweils nur, wenn Claude sie liefert (Grenzen wie im Feibeitsblatt)
   const aufgaben = arr(fb.aufgaben).slice(0, 10).map((a0) => {
     const a = obj(a0), ck = arr(a.checkliste).map((x) => line(x, 160)).filter(Boolean).slice(0, 8), ms = text(a.musterloesung, 4000);

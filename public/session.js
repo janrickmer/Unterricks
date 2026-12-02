@@ -24,6 +24,8 @@ import { personLabel, personKey, cleanPhoto, PHOTO_TASKS_MAX, materialRuns, task
 import { summaryCard } from "./tsummary.js";
 import { bringCard } from "./bringcard.js";
 import { termsCard, termsImportLine } from "./termsedit.js";
+import { contentsCard } from "./contentscard.js";
+import { CONTENTS_SOURCE, CONTENTS_TITLE } from "./phasetexts.js";
 import { freeDateMessage } from "./freedays.js";
 import { inClassToggle } from "./inclassbar.js";
 import { lessonDocsCard } from "./lessondocs.js";
@@ -34,6 +36,8 @@ import { videosPanel } from "./videopanel.js";
 import { pollsPanel } from "./pollpanel.js";
 import { pollSlidesOf, pollSlideAt, pollPromptSection } from "./polls.js";
 import { collectsPanel, collectUploadNote } from "./collectpanel.js";
+import { tafelPanel } from "./tafelbild.js";
+import { tafelAt } from "./tafellib.js";
 import { collectSlidesOf, collectSlideAt, withoutPollSlides, collectPromptSection, COLLECT_NAME } from "./collects.js";
 import { teacherGate, revealStateKey } from "./reveal.js";
 import { revealBadge } from "./revealui.js";
@@ -54,11 +58,12 @@ export async function sessionPage(id) {
   const analog = isAnalogClass(d.lesson.klass);
   let markPortalCopied = async () => {};   // Nachtrag 53: Schulportal-Eintrag kopiert (der Stand geht an den Server) – gesetzt beim Aufbau der Seite
   let portalTA = null;
+  let afterPortalSaved = () => {}, contentsT = null;   // Nachtrag 65 (gesetzt, sobald die Karten stehen)
   let packSync = null;   // Nachtrag 42: Sitzungspakete der Druckliste neu ordnen, wenn sich der Schulportal-Eintrag ändert (gesetzt, sobald die Druckliste steht)
   const row = () => (st.unit && L().unitRow ? (st.unit.rows || []).find((r) => r.uid === L().unitRow) || null : null);
   const ctx = () => ({ lessonId: id, code: L().code, subject: L().subject, klass: L().klass,
     lesson: { title: L().title, topic: L().topic, durationMin: L().durationMin, date: L().date, startTime: L().startTime, ideas: L().ideas, homework: L().homework },
-    materials: st.files.filter((f) => f.area !== "archive" && !f.notesOf).map((f) => ({ name: f.name, area: f.area, kind: f.kind, text: f.kind === "link" ? f.url || "" : f.design ? f.design.text || "" : f.text || "", pages: f.pages })), sheets: st.sheets,
+    materials: st.files.filter((f) => f.area !== "archive" && !f.notesOf && f.source !== CONTENTS_SOURCE).map((f) => ({ name: f.name, area: f.area, kind: f.kind, text: f.kind === "link" ? f.url || "" : f.design ? f.design.text || "" : f.text || "", pages: f.pages })), sheets: st.sheets,
     portal: portalTA ? portalTA.value : L().portal, unit: st.unit, row: row(), unitText: st.unit ? unitContext(st.unit, L().unitRow) : "",
     gradeNote: cfg && cfg[L().subject] ? (cfg[L().subject].gradeNotes || {})[gradeKey(L().klass)] || "" : "", classSize: d.course ? d.course.classSize : null });
 
@@ -296,6 +301,7 @@ export async function sessionPage(id) {
       try {
         const r = await tapi("PUT", "/api/teacher/lessons/" + id + "/portal", { body: force ? { text, force: true } : { text, baseVersion: portal.version } });
         portal.version = r.portal.version; L().portal = text; L().portalVersion = r.portal.version;
+        afterPortalSaved();   // Nachtrag 65: Fachbegriffe (Stellen) und „Inhalte dieser Sitzung“ folgen dem gespeicherten Eintrag
         setSaved("Gespeichert " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " (Version " + r.portal.version + ")", "ok");
         planSaved(r.portal.updatedAt);
         if (portalTA.value !== text) schedulePortal();
@@ -465,6 +471,10 @@ export async function sessionPage(id) {
   /* ======================= Fachbegriffe dieser Sitzung (Nachtrag 44/47): Gymnasium ab Jg. 5 – Karteikarten für die Schüler:innen ======================= */
   const terms = hasTermCards(L().klass) ? termsCard({ id, L }) : null;
   if (terms) onTimes.push(terms.paintWhen);
+  /* ======================= Inhalte dieser Sitzung (Nachtrag 65): Phasentexte von Claude und Stand der PDF – Gymnasium ab Jg. 5 ======================= */
+  const contents = hasTermCards(L().klass) ? contentsCard({ id, L, files: () => st.files, plan: () => (portalTA ? portalTA.value : L().portal || ""),
+    absent: () => !!(st.sub && (st.sub.status === "selbstlern" || st.sub.status === "aktiv")) }) : null;
+  if (contents) onTimes.push(contents.paint);
 
   // Nachtrag 53: aufklappbar – ohne Präsentation offen (geplante Sitzung: rot) und mit dem Hochladefeld darin, mit Präsentation zugeklappt unter „Präsentation für den Unterricht“
   const presUploadSlot = h("div", { class: "pres-upload-slot" });
@@ -495,7 +505,9 @@ export async function sessionPage(id) {
   const revealFileBadge = (f) => (f.solution && f.area === "student" ? solutionBadge(f)
     : f.area === "student" && f.source !== "notfall" ? revealBadge({ gate: gateNow(), ref: "f:" + f.id, title: f.name, lessonId: id, onReleased: revealReleased }) : null);
   // Nachtrag 42: Sitzungspakete ordnen ihre Materialien nach dem Schulportal-Eintrag (auch ungespeichert)
-  const mbox = materialBox({ lessonId: id, st, L, fileBadge: revealFileBadge, onPaint: () => icEmit("files"), plan: () => (portalTA ? portalTA.value : L().portal || "") });
+  // die PDF „Inhalte dieser Sitzung“ (Nachtrag 65) steht nicht in der Materialliste – sie hat ihre eigene Karte (Unterricks erstellt sie selbst)
+  const mbox = materialBox({ lessonId: id, st, L, fileBadge: revealFileBadge, onPaint: () => icEmit("files"), plan: () => (portalTA ? portalTA.value : L().portal || ""),
+    exclude: (f) => f.source === CONTENTS_SOURCE });
   const { filesCard, printCard, paintFiles, paintPrint, filesKey, openActs } = mbox;
   packSync = () => mbox.syncPacks();
 
@@ -528,6 +540,9 @@ export async function sessionPage(id) {
   const curPres = () => st.files.find((f) => f.area === "presentation" && f.status === "ready") || null;
   // was die Präsentationskarte zeigt (Datei, Markierung, Phasen, Notizen, Codefolien) – ändert es sich von außen, wird sie neu gezeichnet (doRefresh)
   const presSig = (fs) => { const p = fs.find((f) => f.area === "presentation"); return p ? JSON.stringify([p.id, p.status, p.name, p.pages, p.shownUntil, p.phases, p.cleanNeeded, p.cleanReady, p.notes, p.notesRev, p.codeSlides, p.videos, p.polls, p.collects]) : ""; };
+  // Fotos vom Tafelbild (Nachtrag 64): eigener Stand – ein neues Foto vom Handy baut nicht die ganze Karte neu, nur das Feld „Fotos vom Tafelbild“ (tafelSync)
+  const tafelKey = (fs) => { const p = fs.find((f) => f.area === "presentation"); return p ? JSON.stringify([p.id, p.tafel || null]) : ""; };
+  let presTafel = "", tafelSync = () => {};
   let presPainted = null, lessonStamp = d.stamp || null;
   const shownOf = (p) => (p && p.shownUntil && p.shownUntil < p.pages ? p.shownUntil : null);
   function paintPresRel() {
@@ -761,10 +776,13 @@ export async function sessionPage(id) {
     const pollOn = (n) => (holders.has(n) ? null : pollSlideAt(pollSlidesOf(p), n));   // Umfragefolie (Nachtrag 46)
     // Wortwolken- bzw. Textbündelfolie (Nachtrag 54): nicht in Jg. 5/6 (ohne iPads), nicht auf Codefolien; steht auf der Folie auch eine Umfrage, gilt die Umfrage
     const collectOn = (n) => (analog || holders.has(n) ? null : collectSlideAt(withoutPollSlides(collectSlidesOf(p), pollSlidesOf(p)), n));
+    // Sicherungsfolie (Nachtrag 64): live zeigt Unterricks hier den QR-Code für ein Foto vom Tafelbild – nie auf einer Codefolie
+    const tafelOn = (n) => (holders.has(n) || !p.tafel ? null : tafelAt(p.tafel.slides, n));
     const collectLabel = (c) => (c.kind === "texts" ? " – Textbündelfolie: live schicken die Schüler:innen hier kurze Texte („" : " – Wortwolkenfolie: live schicken die Schüler:innen hier Begriffe („") + c.q + "“)";
     const thumbLabel = (n, ph) => "Folie " + n + (ph && ph[n - 1] ? " (Phase " + ph[n - 1] + ")" : "") + (holders.has(n) ? " – Codefolie: live zeigt Unterricks hier den Sitzungscode" : "") +
       (vidOn(n) ? " – Videofolie: live spielt Unterricks hier das Video „" + videoName(vidOn(n)) + "“ ab" : "") +
       (pollOn(n) ? " – Umfragefolie: live stimmen die Schüler:innen hier anonym ab („" + pollOn(n).q + "“)" : "") + (collectOn(n) ? collectLabel(collectOn(n)) : "") +
+      (tafelOn(n) ? " – Sicherungsfolie: live zeigt Unterricks hier einen QR-Code für ein Foto vom Tafelbild" + (p.tafel && tafelAt(p.tafel.photos, n) ? " (Foto vorhanden)" : "") : "") +
       (shown === n ? " – letzte gezeigte Folie" : !!shown && n > shown ? " – für Schüler:innen nicht freigegeben" : "") + ". Kontextmenü: als letzte gezeigte Folie markieren";
     const thumbs = h("div", { class: "thumbs", role: "list", "aria-label": "Folien der Präsentation" }, st.slides ? st.slides.urls.map((u, i) => {
       const n = i + 1, after = !!shown && n > shown;
@@ -775,6 +793,7 @@ export async function sessionPage(id) {
         h("img", { src: apiUrl(u), alt: "", loading: "lazy" }), h("figcaption", null, String(n), holders.has(n) ? h("span", { class: "badge", text: "Code" }) : null,
           vidOn(n) ? h("span", { class: "badge video", text: "Video" }) : null, pollOn(n) ? h("span", { class: "badge poll", text: "Umfrage" }) : null,
           collectOn(n) ? h("span", { class: "badge collect", text: COLLECT_NAME[collectOn(n).kind] }) : null,
+          tafelOn(n) ? h("span", { class: "badge tafel", text: "Sicherung" }) : null,
           shown === n ? h("span", { class: "badge ink", text: "bis hier" }) : null));
     }) : null);
     const shownSel = h("select", { id: "shown-sel", "aria-describedby": "shown-hint" }, h("option", { value: "" }, "Keine Markierung – nach der Freigabe alle Folien"),
@@ -844,6 +863,10 @@ export async function sessionPage(id) {
       presPainted = presSig(st.files);
       paintCollectBadges();
     } });
+    // „Fotos vom Tafelbild“ (Nachtrag 64): nur mit Sicherungsfolien – je Folie Miniatur, „Entfernen“, „Neu aufnehmen“ (Upload-Seite)
+    const tafelBox = tafelPanel({ p, lessonId: id, request: (m, path, o) => tapi(m, path, o), onChange: (np) => { p.tafel = np.tafel; presTafel = tafelKey(st.files); } });
+    tafelSync = (np) => { if (tafelBox) tafelBox.sync(np); };
+    presTafel = tafelKey(st.files);
     paintPresRel();
     const liveLine = h("div", { class: "small" });
     const startBtn = h("button", { class: "btn onair big", type: "button" }, "Ich bin im Unterricht und starte die Präsentation für alle.");
@@ -863,7 +886,7 @@ export async function sessionPage(id) {
             if (!(await confirmDialog("Präsentation löschen", p.notes ? NOTES_DELETE_TEXT : "Präsentation und Folienbilder löschen? Eine laufende Live-Anzeige endet.", "Löschen", true))) return;
             try { await tapi("DELETE", "/api/teacher/files/" + p.id); st.files = st.files.filter((x) => x !== p); st.slides = null; swapAnnotated(p.id, null); paintPres(); } catch (e) { errToast(e); }
           } }, icon("trash")))),
-      ...nn(thumbs, cleanBox, shownBox, phasesBox, videosBox, pollsBox, collectsBox, presRel, notesBox, startBtn, liveLine),
+      ...nn(thumbs, cleanBox, shownBox, phasesBox, videosBox, pollsBox, collectsBox, presRel, tafelBox, notesBox, startBtn, liveLine),
       h("p", { class: "hint", text: "Startet das Vollbild hier und zeigt dieselbe Folie oben in der Schüleransicht aller freigeschalteten Schüler:innen. Beim Start erscheint zuerst die Codefolie mit dem Sitzungscode und dem QR-Code dieser Sitzung; läuft die Präsentation schon, geht es an der laufenden Stelle weiter. „Sitzungscode zeigen“ (Taste C) blendet die Codefolie jederzeit wieder ein. Weiter mit →, Leertaste, Bildtaste (Presenter) oder Tippen; Schüler:innen können nicht selbst blättern. Selbst öffnen können sie die Präsentation erst " + PRESENTATION_AFTER_END_MIN + " Minuten nach dem Ende der Sitzung – bei markierter letzter Folie nur bis dorthin." }),
       h("details", { class: "box" }, h("summary", null, "Andere Präsentation hochladen"), p.notes ? h("p", { class: "hint", text: NOTES_REPLACE_HINT }) : null, zone));
   }
@@ -876,6 +899,16 @@ export async function sessionPage(id) {
     busy(btn, async () => {
       try {
         const r = await tapi("POST", "/api/teacher/files/" + p.id + "/link", { body: { inline: true } }), u = apiUrl(r.url);
+        // Fotos vom Tafelbild (Nachtrag 64): auf ihren Folien in die PDF eingesetzt (im Browser) – geht das nicht, die PDF wie hochgeladen
+        if (p.tafel && p.tafel.photos && p.tafel.photos.length) {
+          try {
+            const { pdfUrlWithTafel, teacherPhotos } = await lazy(import("./tafelpdf.js"));
+            const bu = URL.createObjectURL(await pdfUrlWithTafel(r.url, await teacherPhotos(p.id, tapi)));
+            setTimeout(() => URL.revokeObjectURL(bu), 120000);
+            if (w && !w.closed) w.location.href = bu; else window.open(bu, "_blank", "noopener");
+            return;
+          } catch (e) { if (e && e.moduleLoad === true) throw e; }
+        }
         if (w && !w.closed) w.location.href = u; else window.open(u, "_blank", "noopener");
       } catch (err) { if (w) w.close(); errToast(err); }
     }, "Öffne …");
@@ -1016,7 +1049,7 @@ export async function sessionPage(id) {
         h("button", { class: "btn small", type: "button", onclick: () => { fbAutoConnect(true).then(afterConnect); paintFb(); } }, "Erneut versuchen")) : null;
     return [note, form].filter(Boolean);
   }
-  /* Nachtrag 64: Checkliste (ohne sie kein KI-Feedback zu Text- und Tabellenaufgaben) und Lösungsteil der verknüpften Blätter – einmal je Anzeige aus der Übersicht des
+  /* Nachtrag 66: Checkliste (ohne sie kein KI-Feedback zu Text- und Tabellenaufgaben) und Lösungsteil der verknüpften Blätter – einmal je Anzeige aus der Übersicht des
      Feibeitsblatts (GET /api/teacher/sheets: ckOpen, solution), Fehler still; ein älteres Feibeitsblatt ohne die Felder → nichts anzeigen. Nach dem Bestätigen neu laden. */
   let fbStates = null, fbStatesBusy = false, fbStatesRun = 0;
   onLeave(() => { fbStatesRun++; });
@@ -1070,13 +1103,13 @@ export async function sessionPage(id) {
           h("button", { class: "btn small ghost", type: "button", onclick: () => { fb.disconnect(); paintFb(); } }, "Verbindung trennen"));
       fbCard.append(set, linkRow);
       fb.aiStatus().then((ai) => {
-        // Wartezeit auf die finale KI-Rückmeldung: nur ein älteres Feibeitsblatt kennt sie noch (seit dem 02.12.2026 gibt es keine finale KI-Rückmeldung mehr, Nachtrag 64)
+        // Wartezeit auf die finale KI-Rückmeldung: nur ein älteres Feibeitsblatt kennt sie noch (seit dem 02.12.2026 gibt es keine finale KI-Rückmeldung mehr, Nachtrag 66)
         const sel = typeof ai.finalWaitSec === "number" ? h("select", { style: { width: "auto" }, "aria-label": "Wartezeit auf die finale KI-Rückmeldung" }, [30, 60, 90].map((s) => h("option", { value: s, selected: ai.finalWaitSec === s ? true : null }, s + " Sekunden"))) : null;
         if (sel) sel.addEventListener("change", async () => { try { await fb.setFinalWait(Number(sel.value)); toast("Wartezeit gespeichert.", "ok"); } catch (e) { errToast(e); } });
         clear(set).append(h("div", null, "KI-Feedback im Feibeitsblatt: ", h("strong", { text: (ai.label || ai.provider || "–") + (ai.model ? " (" + ai.model + ")" : "") }), " – ", ai.ready ? h("span", { class: "ok", text: "bereit" }) : h("span", { class: "err", text: "nicht eingerichtet" }),
           " · ", h("a", { href: T.config.feibeitsblattUrl, target: "_blank", rel: "noopener" }, "im Feibeitsblatt ändern")), ...nn(sel ? h("div", { class: "row" }, "Wartezeit auf die finale KI-Rückmeldung nach der Abgabe: ", sel) : null));
       }).catch((e) => { set.textContent = e.message; });
-      if (fbStates === null && !fbStatesBusy) loadFbStates();   // Nachtrag 64: fehlt einem verknüpften Blatt Checkliste oder Lösungsteil?
+      if (fbStates === null && !fbStatesBusy) loadFbStates();   // Nachtrag 66: fehlt einem verknüpften Blatt Checkliste oder Lösungsteil?
     }
     // Blätter der Sitzung
     const sheetList = h("div", { class: "list" });
@@ -1295,7 +1328,7 @@ export async function sessionPage(id) {
                 oninput: (e) => { while (cells.length <= r) cells.push([]); cells[r][k] = e.target.value; t.answer.cells = cells.slice(0, t.answer.rows); } })))))))));
         };
         const solBox = h("div");
-        // Nachtrag 64: Checkliste (Grundlage des KI-Feedbacks – ohne sie keines zu Text- und Tabellenaufgaben) und Musterlösung (Lösungs-PDF nach der Abgabe);
+        // Nachtrag 66: Checkliste (Grundlage des KI-Feedbacks – ohne sie keines zu Text- und Tabellenaufgaben) und Musterlösung (Lösungs-PDF nach der Abgabe);
         // nicht beim Lückentext (dort prüft das Feibeitsblatt je Lücke)
         const ckHint = h("p", { class: "hint", id: "fbck-hint-" + i });
         const ckSt = h("p", { class: "small", id: "fbck-st-" + i, role: "status" });
@@ -1356,7 +1389,7 @@ export async function sessionPage(id) {
       (data.after || []).forEach((b, k) => tasksBox.append(boxEdit(data.after, k, ++boxNo, data.tasks.length, () => endBoxBtn)));
     };
     paintTasks();
-    // Nachtrag 64: Lösungsteil am Blatt – Informationen zur Sachlage und bis zu 8 Fachbegriffe (Lösungs-PDF der Schüler:innen nach der Abgabe)
+    // Nachtrag 66: Lösungsteil am Blatt – Informationen zur Sachlage und bis zu 8 Fachbegriffe (Lösungs-PDF der Schüler:innen nach der Abgabe)
     const part = fbPartFields({ sachlage: data.sachlage || "", terms: data.terms || [] }, (p) => { data.sachlage = p.sachlage; data.terms = p.terms; });
     const partBox = h("section", { class: "fbpart-sec", "aria-labelledby": "fbpart-h" }, h("h3", { id: "fbpart-h", text: "Lösungsteil" }),
       h("p", { class: "hint", text: "Nach der Abgabe bekommen die Schüler:innen eine Lösungs-PDF mit der Checkliste, der Musterlösung je Aufgabe, den Informationen zur Sachlage und den Fachbegriffen. " +
@@ -1389,7 +1422,7 @@ export async function sessionPage(id) {
           if (bad.length) { toast("Vor dem Anlegen bitte prüfen: " + bad.map((x) => "„" + itemName(x) + "“ (Aufgabe " + x.task + "): " + x.problem).join(" "), "err", 12000); return false; }
           const issues = fbCheckIssues(data);
           if (issues.length) { markIssues(); toast("Vor dem Anlegen bitte prüfen: " + issues[0], "err", 9000); return false; }
-          // Nachtrag 64: Checkliste und Lösungsteil aus dem Entwurf gelten mit dem Anlegen als bestätigt; wo die Checkliste fehlt, gibt es (noch) kein KI-Feedback
+          // Nachtrag 66: Checkliste und Lösungsteil aus dem Entwurf gelten mit dem Anlegen als bestätigt; wo die Checkliste fehlt, gibt es (noch) kein KI-Feedback
           const open = fbCheckOpen(data), hasCk = fbHasChecklist(data), hasSol = fbHasSolution(data);
           const ckText = (hasCk || hasSol ? " " + (hasCk && hasSol ? "Checkliste und Lösungsteil" : hasCk ? "Die Checkliste" : "Der Lösungsteil") + " aus dem Entwurf " + (hasCk && hasSol ? "gelten" : "gilt") +
             " damit als bestätigt" + (hasCk ? " – die Checkliste ist danach über den QR-Code des Notfall-Feibeitsblatts öffentlich." : ".") : "") +
@@ -1406,7 +1439,7 @@ export async function sessionPage(id) {
             await tapi("POST", "/api/teacher/fb-drafts/" + dr.id + "/created", { body: { code: r.code, title: r.title } });
             dr.status = "created"; dr.sheetCode = r.code; st.sheets.push({ code: r.code, title: r.title, createdAt: Date.now() }); paintFb();
             if (opt.onCreated) opt.onCreated(r);
-            // Nachtrag 64: Checkliste und Lösungsteil des Entwurfs gleich ins Feibeitsblatt (vor dem Notfall-Feibeitsblatt: mit Checkliste bekommt es den QR-Code)
+            // Nachtrag 66: Checkliste und Lösungsteil des Entwurfs gleich ins Feibeitsblatt (vor dem Notfall-Feibeitsblatt: mit Checkliste bekommt es den QR-Code)
             const ai = fbDraftAi(dr.source);
             if (fbHasChecklist(d2.data) || fbHasSolution(d2.data)) step("Übertrage Checkliste und Lösungsteil …");
             const checks = await fbTransferChecks(fb, r.code, d2.data, { ai, grade: gradeInfo(L().klass).stufe });
@@ -1453,7 +1486,7 @@ export async function sessionPage(id) {
     paint();
     return box;
   }
-  /* Nach dem Anlegen (Nachtrag 64): Code, übertragenes Material und – nicht mehr „optional“ – Checkliste und Lösungsteil. Ohne bestätigte Checkliste gibt es zu Text-
+  /* Nach dem Anlegen (Nachtrag 66): Code, übertragenes Material und – nicht mehr „optional“ – Checkliste und Lösungsteil. Ohne bestätigte Checkliste gibt es zu Text-
      und Tabellenaufgaben kein KI-Feedback: was der Entwurf nicht mitbrachte oder was sich nicht übertragen ließ, bietet der Dialog an (KI-Vorschlag holen, prüfen,
      ändern, bestätigen) – zuerst die Checkliste, danach den Lösungsteil. chk = {checks (fbTransferChecks), data (Entwurf), ai} */
   function afterCreate(r, media = null, chk = null) {
@@ -1554,7 +1587,7 @@ export async function sessionPage(id) {
       h("button", { class: "btn small", type: "button", onclick: () => openImage(url, name, what) }, "Groß ansehen"),
       h("a", { class: "btn small", href: url, download: name || what + ".jpg" }, what + " speichern")));
   }
-  /* Nachtrag 64: KI-Feedback des umgebauten Feibeitsblatts – Abgleich mit der bestätigten Checkliste (verschlüsselt mit der Abgabe: {v:2, kind:"list"|"gap", points,
+  /* Nachtrag 66: KI-Feedback des umgebauten Feibeitsblatts – Abgleich mit der bestätigten Checkliste (verschlüsselt mit der Abgabe: {v:2, kind:"list"|"gap", points,
      checks:[{ok:[…], p?, reveal?, hint?}]}); gezeigt wird der letzte Stand je Punkt bzw. Lücke. Fremde Daten: nur als Text, gekappt. */
   function checkBlock(f) {
     const checks = Array.isArray(f.checks) ? f.checks.slice(0, 10) : [], last = checks[checks.length - 1];
@@ -1749,7 +1782,10 @@ export async function sessionPage(id) {
           plan.lesson.bring.length ? h("li", { text: "Gegenstände zum Mitbringen (" + plan.lesson.bring.map((x) => x.item).join(", ") + ") ersetzen die Liste dieser Sitzung" +
             (plan.groupReplaced.length ? "; in ihren Hinweisen wird die Lerngruppe angepasst: " + plan.groupReplaced.map(([a, b]) => a + " → " + b).join(", ") + "." : ".") }) : null,
           // Fachbegriffe dieser Sitzung (Nachtrag 44/47): nur am Gymnasium – sonst bleiben sie weg (das steht dann hier)
-          termsImportLine(plan, L())),
+          termsImportLine(plan, L()),
+          // Phasentexte (Nachtrag 65): reisen mit dem Schulportal-Eintrag – die PDF „Inhalte dieser Sitzung“ entsteht hier neu
+          plan.lesson.phaseTexts && plan.lesson.phaseTexts.length ? h("li", { text: "Die Phasentexte aus der Datei (" + plan.lesson.phaseTexts.length + ") ersetzen die dieser Sitzung; die PDF „" + CONTENTS_TITLE + "“ entsteht hier neu." })
+            : L().phaseTexts ? h("li", { text: "Die Datei enthält keine Phasentexte – die bisherigen dieser Sitzung werden gelöscht." }) : null),
         ...warn.map((w) => h("div", { class: "notice warn", text: w }))),
         actions: [{ label: "Abbrechen", onClick: () => { done = true; resolve(false); } }, { label: "Übernehmen", class: "primary", onClick: () => { done = true; resolve(true); } }] });
     });
@@ -1811,6 +1847,7 @@ export async function sessionPage(id) {
   };
   const unitFold = fold("Unterrichtseinheit", unitCard, { id: "unitfold" });
   const termsFold = terms ? fold("Fachbegriffe dieser Sitzung", terms.el, { id: "termsfold", hideHead: true }) : null;
+  const contentsFold = contents ? fold(CONTENTS_TITLE, contents.el, { id: "contentsfold", hideHead: true }) : null;
   const chatFold = fold("Backup: Planung mit kostenloser KI", chatCard, { id: "backupfold", hideHead: true });
   portalCard.classList.add("subcard"); hwCard.classList.add("subcard");
   const portalHw = fold("Schulportal-Eintrag und Hausaufgabe", h("div", { class: "portalhw" }, portalCard, hwCard), { id: "portalhw", open: true });
@@ -1869,10 +1906,16 @@ export async function sessionPage(id) {
   };
   try { new MutationObserver(() => paintBringTop()).observe(bring.el, { childList: true, subtree: true }); } catch {}
   icOn.plan.add(() => { paintPlanCard(); paintTodo(); paintPortalHw(); layoutPres(); });
-  icOn.files.add(() => { paintTodo(); });
+  icOn.files.add(() => { paintTodo(); if (contents) contents.paint(); });
+  if (contents) icOn.plan.add(() => contents.paint());   // Nachtrag 65: Zwischenstopp gesetzt bzw. Eintrag geändert – abgeschlossene Phasen, Stand der Texte
+  if (terms) icOn.plan.add(() => terms.paintList());   // … und welche Fachbegriffe die Schüler:innen deshalb (nicht) sehen
+  // nach dem Speichern des Eintrags: die Karte der Fachbegriffe prüft gegen den gespeicherten Text (wie der Server); die PDF erstellt der Server im Hintergrund –
+  // ihren Stand holt die Seite kurz danach (nur, wenn es Phasentexte gibt)
+  afterPortalSaved = () => { if (terms) terms.paintList(); if (contents && L().phaseTexts) { clearTimeout(contentsT); contentsT = setTimeout(() => refreshLesson(), 8000); } };
+  onLeave(() => clearTimeout(contentsT));
   const topRow = h("div", { class: "session-top" }, todoBox, bringTop);
   const grid = h("div", { class: "session-grid" },
-    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, portalHw, filesCard, fbCard, printCard, unitFold, termsFold, chatFold),
+    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, portalHw, filesCard, fbCard, printCard, unitFold, termsFold, contentsFold, chatFold),
     h("aside", { class: "side" }, codeCard, metaCard, bring.el, sub.side));
   /* ======================= „Ich bin jetzt im Unterricht“ (Nachtrag 35): ganz oben, vor der Zusammenfassung ======================= */
   // kompakte Ansicht (inclass.js, erst bei Bedarf geladen) mit den Wegen dieser Seite; nicht in einer Selbstlern-Phase oder laufenden Vertretung (die
@@ -1929,12 +1972,14 @@ export async function sessionPage(id) {
       if (r.messages.length !== st.messages.length && !sendBtn.disabled) { st.messages = r.messages; paintMsgs(); }
       // neue, gelöschte, umbenannte und (von Claude) neu gestaltete oder inzwischen gedruckte Dateien – und Markierung bzw. Phasen der Präsentation (ein anderes
       // Gerät); vorhandene Einträge werden aktualisiert, nicht ersetzt (offene Teile der Seite halten sie)
-      if (filesKey(r.files) !== filesKey(st.files) || presSig(r.files) !== presSig(st.files)) {
+      if (filesKey(r.files) !== filesKey(st.files) || presSig(r.files) !== presSig(st.files) || tafelKey(r.files) !== tafelKey(st.files)) {
         st.files = r.files.map((nf) => { const o = st.files.find((x) => x.id === nf.id); return o ? Object.assign(o, nf) : nf; });
         paintFiles(); paintPrint();
       }
       // Präsentationskarte nur neu, wenn sie etwas anderes zeigt – nie unter dem Fokus und nie während des Hochladens
       if (presSig(st.files) !== presPainted && !pendingPdf && !presCard.contains(document.activeElement)) { st.slides = null; paintPres(); }
+      // Foto vom Tafelbild (Nachtrag 64) hochgeladen bzw. entfernt (z. B. am Handy während der Stunde): nur das Feld „Fotos vom Tafelbild“ folgt
+      else if (tafelKey(st.files) !== presTafel) { presTafel = tafelKey(st.files); const pp = curPres(); if (pp) tafelSync(pp); }
       // Feibeitsblätter: auch wenn sich nur „wieder gebraucht“ (again, Nachtrag 45 – z. B. mit einer früheren Sitzung verknüpft) oder ein Titel ändert
       const sheetsKey = (xs) => JSON.stringify(xs.map((x) => [x.code, x.title, x.kind || "", !!x.again]));
       if (r.drafts.length !== st.drafts.length || sheetsKey(r.sheets) !== sheetsKey(st.sheets)) { st.drafts = r.drafts; st.sheets = r.sheets; paintFb(); ensureNotfall(st.sheets.filter((x) => !notfallFile(x.code)).map((x) => x.code)); }
@@ -1961,6 +2006,7 @@ export async function sessionPage(id) {
       tsum.update(r.lesson);   // Zusammenfassung (z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
       bring.update(r.lesson);  // Gegenstände zum Mitbringen (Nachtrag 28) – nie in ein offenes Formular
       if (terms) terms.update(r.lesson);   // Fachbegriffe dieser Sitzung (Nachtrag 44, Teil 3; z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
+      if (contents) contents.update(r.lesson);   // Nachtrag 65: Phasentexte (Claude) und Stand der PDF „Inhalte dieser Sitzung“
       // Kurzplan für die Lehrkraft (Nachtrag 42, z. B. von Claude mit update_lesson): die kompakte Ansicht zeichnet ihren Verlaufsplan neu
       if (JSON.stringify(r.lesson.teacherPlan || null) !== JSON.stringify(L().teacherPlan || null)) { L().teacherPlan = r.lesson.teacherPlan || null; icEmit("plan"); }
       // Hausaufgabe und Sitzungsdaten (z. B. von Claude mit update_lesson) – nie in ein Feld schreiben, das gerade bearbeitet wird

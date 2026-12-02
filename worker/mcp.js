@@ -34,7 +34,11 @@ import { SHARE_LIMITS, SHARE_RULES, SHARE_TEXT_TITLE, cleanShareText, shareTextO
 import { TEACHER_PLAN_TITLE, TEACHER_PLAN_LIMITS, teacherPlanRules, teacherPlanFromArgs, teacherPlanOf, teacherPlanFits, phaseList } from "../public/teacherplan.js";
 import { GS_STEPS_TITLE, GS_STEPS_TOOL, GS_STEPS_LIMITS, GS_STEP_ART, gsStepsRules, gsStepsFromArgs, gsStepsOf, gsStepFileIds } from "../public/gssteps.js";
 import { gsStepsSection, gsStepsReminder, gsStepsSavedText, gsStepsResult } from "./gssteps.js";
-import { TERMS_LIMITS, TERMS_TITLE, TERMS_ONLY_GYM, validateTerms, termsRead, termsSection } from "../public/terms.js";
+import { TERMS_LIMITS, TERMS_TITLE, TERMS_ONLY_GYM, validateTerms, termsRead, termsSection, termsStale, termsOpen, termAnchorName } from "../public/terms.js";
+import { ANCHOR_POINT_MAX } from "../public/phaseanchor.js";
+import { CONTENTS_TITLE, CONTENTS_SOURCE, CONTENTS_OWN, PHASE_TEXTS_TOOL, PHASE_TEXTS_LIMITS, phaseTextsRules, phaseTextsFromArgs, phaseTextsStore, phaseTextsOf, phaseTextsFits, phaseLabels,
+  phaseTextsSection, contentsClaudeText, contentsWanted } from "../public/phasetexts.js";
+import { contentsAfterPortal, contentsInfo, contentsInput, syncContents } from "./contents.js";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -75,7 +79,7 @@ const SUMMARY_AFTER_SAVE = "Schreibe danach auch die „" + TEACHER_SUMMARY_TITL
 const wr = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
 const T = (d) => ({ type: "string", description: d }), I = (d) => ({ type: "integer", description: d });
-/* Nachtrag 64 (Wunsch der Lehrkraft vom 02.12.2026): Checkliste und Lösungsteil eines Feibeitsblatt-Entwurfs (propose_feibeitsblatt und das Finale eines
+/* Nachtrag 66 (Wunsch der Lehrkraft vom 02.12.2026): Checkliste und Lösungsteil eines Feibeitsblatt-Entwurfs (propose_feibeitsblatt und das Finale eines
    Escape-Rooms) – geprüft in normalizeFbDraft (Grenzen wie im Feibeitsblatt, FB_CHECK); Unterricks überträgt beides beim Anlegen ins Feibeitsblatt */
 const FB_CHECKLIST_SCHEMA = { type: "array", maxItems: FB_CHECK.points, items: { type: "string", maxLength: FB_CHECK.point },
   description: "Checkliste der Aufgabe – die Grundlage des KI-Feedbacks: Die KI des Feibeitsblatts gleicht jede Antwort nur mit diesen Punkten ab und zeigt je Punkt, ob er " +
@@ -147,7 +151,9 @@ const TOOLS = [
       "Mit weitergabe speicherst du den „" + SHARE_TEXT_TITLE + "“ (was passiert, zentrale Kompetenz, Ziel) – zusammen mit der Zusammenfassung, wenn du eine Stunde planst; für viele Sitzungen einer Einheit auf einmal gibt es save_weitergabe. " +
       "Mit kurzplan_lehrkraft speicherst du den „" + TEACHER_PLAN_TITLE + "“ (Gymnasium und Grundschule; Unterricks zeigt ihn nur der Lehrkraft in „Ich bin jetzt im Unterricht“ statt des langen Verlaufsplans) – zusammen mit der Zusammenfassung, " +
       "nachdem der Schulportal-Eintrag bzw. Verlaufsplan gespeichert ist, und neu, wenn er sich ändert. " +
-      "Mit fachbegriffe speicherst du – in Sitzungen am Gymnasium ab Jahrgang 5 (nicht in der Grundschule), die Definitionen in der Sprache des Jahrgangs – die „" + TERMS_TITLE + "“: Unterricks zeigt sie den Schüler:innen ab " + TERMS_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung als Karteikarten.",
+      "Mit fachbegriffe speicherst du – in Sitzungen am Gymnasium ab Jahrgang 5 (nicht in der Grundschule), die Definitionen in der Sprache des Jahrgangs – die „" + TERMS_TITLE + "“: Unterricks zeigt sie den Schüler:innen ab " + TERMS_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung als Karteikarten" +
+      // Nachtrag 65: je Begriff die Stelle im Unterricht
+      " – je Begriff nur, wenn seine Stelle im Unterricht (phase, stichpunkt) vor einem Zwischenstopp liegt.",
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG, titel: { type: "string", maxLength: 200 }, thema: { type: "string", maxLength: 500 },
       dauer_minuten: { type: "integer", minimum: 5, maximum: 600 }, datum: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
       beginn: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: "Uhrzeit des Unterrichtsbeginns, z. B. 07:45" }, ideen: { type: "string", maxLength: 20000 },
@@ -172,7 +178,10 @@ const TOOLS = [
         " zentrale Fachbegriffe, die in dieser Stunde eingeführt oder gebraucht werden, je mit einer kurzen Definition. Unterricks zeigt sie den Schüler:innen ab " + TERMS_BEFORE_END_MIN +
         " Minuten vor dem Ende der Sitzung als Karteikarten (vorne der Begriff, hinten die Definition). Ersetzt die bisherige Liste (siehe get_lesson); [] leert sie. Nie Namen von Schüler:innen.",
         items: { type: "object", properties: { begriff: { type: "string", maxLength: TERMS_LIMITS.term, description: "der Fachbegriff, z. B. „Gewaltenteilung“" },
-          definition: { type: "string", maxLength: TERMS_LIMITS.def, description: "kurze, fachlich korrekte Erklärung in ein bis zwei Sätzen, verständlich für die Lerngruppe, als schlichter Text ohne Schulportal-Zeichen" } },
+          definition: { type: "string", maxLength: TERMS_LIMITS.def, description: "kurze, fachlich korrekte Erklärung in ein bis zwei Sätzen, verständlich für die Lerngruppe, als schlichter Text ohne Schulportal-Zeichen" },
+          // Nachtrag 65: Stelle im Unterricht – die Schüler:innen sehen den Begriff nur, wenn sie erreicht wurde (vor dem Zwischenstopp)
+          phase: { type: "integer", minimum: 1, maximum: 99, description: "Phase, in der der Begriff im Unterricht vorkommt: ihre Nummer im gespeicherten Schulportal-Eintrag („**3) …**“ → 3). Die Schüler:innen sehen den Begriff nur, wenn diese Stelle vor einem Zwischenstopp liegt (erreicht wurde)." },
+          stichpunkt: { type: "integer", minimum: 0, maximum: ANCHOR_POINT_MAX, description: "der wievielte Stichpunkt dieser Phase (ab 1; Leerzeilen und „⏸ Zwischenstopp“ zählen nicht) – 0 bzw. weglassen = die Phase allgemein (sie wurde angefangen)" } },
           required: ["begriff", "definition"], additionalProperties: false } } },
       required: ["lesson_id"], additionalProperties: false } },
   { name: "save_weitergabe", title: "Absätze für die Weitergabe speichern", annotations: wr,
@@ -190,6 +199,18 @@ const TOOLS = [
       "Eine vorhandene Zeile „" + STOP_LINE + "“ lässt du unverändert an ihrer Stelle; setze selbst keine. " +
       "Übergib base_version aus get_lesson, damit keine neuere Änderung der Lehrkraft überschrieben wird. " + SUMMARY_AFTER_SAVE,
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG, text: { type: "string", maxLength: 30000 }, base_version: { type: "integer", minimum: 0 } }, required: ["lesson_id", "text"], additionalProperties: false } },
+  // Nachtrag 65: Phasentexte – „Inhalte dieser Sitzung“ (Gymnasium; public/phasetexts.js, worker/contents.js)
+  { name: PHASE_TEXTS_TOOL, title: "Phasentexte speichern (Inhalte dieser Sitzung)", annotations: { ...wr, destructiveHint: true },
+    description: "Nur für Sitzungen am Gymnasium (Jahrgang 5 bis Q4): speichert zu jeder Phase des gespeicherten Schulportal-Eintrags einen Text für die Schüler:innen, der genau erklärt, " +
+      "was sie in dieser Phase an Fachwissen lernen. Am Zwischenstopp – ohne Zwischenstopp nach dem Ende der Sitzung – fügt Unterricks die Texte der abgeschlossenen Phasen zur PDF „" + CONTENTS_TITLE +
+      "“ zusammen und druckt sie; die Schüler:innen finden sie in ihrer Ansicht der Sitzung direkt unter der Präsentation. Speichere sie, nachdem der Schulportal-Eintrag gespeichert ist – " +
+      "phase ist die Nummer der Phase dort. " + phaseTextsRules() + ". Ersetzt die bisherigen Phasentexte; [] löscht sie (dann auch die PDF). Ändert sich danach der Schulportal-Eintrag, schreibe sie neu. " +
+      "Nicht in einer Selbstlern-Phase.",
+    inputSchema: { type: "object", properties: { lesson_id: ID_ARG, phasen: { type: "array", maxItems: PHASE_TEXTS_LIMITS.phases, description: "je Phase ein Eintrag ([] löscht die Phasentexte)",
+      items: { type: "object", properties: { phase: { type: "integer", minimum: 1, maximum: 99, description: "Nummer der Phase im Schulportal-Eintrag („**3) …**“ → 3)" },
+        ueberschrift: { type: "string", maxLength: PHASE_TEXTS_LIMITS.title, description: "optional: kurze inhaltliche Überschrift für die Schüler:innen (ohne sie steht dort der Titel der Phase)" },
+        text: { type: "string", maxLength: PHASE_TEXTS_LIMITS.chars, description: "was die Schüler:innen in dieser Phase an Fachwissen lernen – du-Form, etwa 3 bis 8 Sätze, schlichter Text (Absätze erlaubt), Sprache des Jahrgangs" } },
+        required: ["phase", "text"], additionalProperties: false } } }, required: ["lesson_id", "phasen"], additionalProperties: false } },
   { name: "save_verlaufsplan", title: "Verlaufsplan speichern (Grundschule)", annotations: { ...wr, destructiveHint: true },
     description: "Nur für Sitzungen der Grundschule (statt des Schulportal-Eintrags): ersetzt den Verlaufsplan der Sitzung. Format: " + VERLAUFSPLAN_RULES + " " +
       "Lege das Material vorher an (add_material_pdf, Bildkarten mit add_picture_cards) und nimm seine file_id aus der Antwort oder aus get_lesson. " +
@@ -480,7 +501,29 @@ function termsNote(l) {
   const xs = termsRead(l.terms).items;
   if (!xs.length) return " Die „" + TERMS_TITLE + "“ sind gelöscht.";
   const w = termsWhen(l);
-  return " " + TERMS_TITLE + " (" + xs.length + "): " + xs.map((x) => x.term).join(", ") + " – " + w.charAt(0).toLowerCase() + w.slice(1);
+  // Nachtrag 65: mit Stellen – je Begriff die Stelle und, wer wegen des Zwischenstopps nicht angezeigt wird (ohne Stellen byte-gleich wie bisher)
+  const anchored = xs.some((x) => x.phase), open = anchored ? termsOpen(xs, l.portal) : [];
+  return " " + TERMS_TITLE + " (" + xs.length + "): " + xs.map((x) => x.term).join(", ") + " – " + w.charAt(0).toLowerCase() + w.slice(1) +
+    (anchored ? " Stellen: " + xs.map((x) => x.term + " → " + termAnchorName(x)).join("; ") + "." : "") +
+    (open.length ? " Wegen des Zwischenstopps sehen die Schüler:innen " + open.map((x) => x.term).join(", ") + " nicht (Stelle nach dem Zwischenstopp)." : "");
+}
+/* Nachtrag 65: Abschnitt „Inhalte dieser Sitzung“ von get_lesson (Gymnasium ab Jg. 5) – Phasentexte, Stand der PDF */
+async function phaseTextsLines(db, l, absent, now) {
+  if (l.phase_texts == null && l.contents == null) return phaseTextsSection(null, l.portal, { klass: l.klass, selbstlern: absent });   // ohne Texte keine Abfrage
+  const { file, state } = await contentsInfo(db, l);
+  const want = contentsWanted(contentsInput({ ...l, sub_status: absent ? "selbstlern" : null }), now);
+  return phaseTextsSection(phaseTextsOf(l.phase_texts), l.portal, { klass: l.klass, selbstlern: absent, pdf: absent ? "" : contentsClaudeText(file, state, want) });
+}
+/* Erinnerung in der Antwort von save_schulportal_entry (Nachtrag 65): Stellen der Fachbegriffe, die es im neuen Eintrag nicht mehr gibt, und Phasentexte, die nicht mehr
+   passen – sonst bleibt die Antwort wie bisher */
+function anchorReminder(l, text) {
+  const out = [];
+  const stale = hasTermCards(l.klass) ? termsStale(termsRead(l.terms).items, text) : [];
+  if (stale.length) out.push(" Die Stelle der Fachbegriffe " + stale.map((x) => "„" + x.term + "“").join(", ") + " gibt es im neuen Schulportal-Eintrag nicht mehr – sie gelten jetzt als „immer“ " +
+    "(die Schüler:innen sehen sie auch nach einem Zwischenstopp); gib phase und stichpunkt mit update_lesson (fachbegriffe) neu an.");
+  const pt = hasTermCards(l.klass) ? phaseTextsOf(l.phase_texts) : null;
+  if (pt && phaseTextsFits(pt, text).changed) out.push(" Die Phasentexte („" + CONTENTS_TITLE + "“) passen nicht mehr zum neuen Schulportal-Eintrag – schreibe sie zum Schluss mit " + PHASE_TEXTS_TOOL + " neu.");
+  return out.join("");
 }
 async function lessonDump(db, l, now = Date.now()) {
   const ctx = await lessonCtx(db, l);
@@ -505,7 +548,9 @@ async function lessonDump(db, l, now = Date.now()) {
     ...shareSection(l),
     ...bringSection(bringRead(l.bring).items),
     // Fachbegriffe dieser Sitzung (Nachtrag 44/47): Gymnasium ab Jahrgang 5 – die Grundschule bleibt byte-gleich
-    ...(hasTermCards(l.klass) ? termsSection(termsRead(l.terms).items, termsWhen(l), l.klass) : []),
+    ...(hasTermCards(l.klass) ? termsSection(termsRead(l.terms).items, termsWhen(l), l.klass, l.portal) : []),
+    // Nachtrag 65: Phasentexte und PDF „Inhalte dieser Sitzung“ (Gymnasium ab Jahrgang 5)
+    ...(hasTermCards(l.klass) ? await phaseTextsLines(db, l, !!sub && isAbsent(sub.status), now) : []),
     "", "## Planungsverlauf", chatTranscript(msgs, 60000) || "(leer)",
   ];
   const ds = (drafts.results || []);
@@ -585,7 +630,8 @@ export function collectLessonLines(slides, results) {
 /* Abschnitt „Gestaltete Materialien“ von get_lesson (Gymnasium und Grundschule; areaText = Bezeichnung des Bereichs) */
 async function designedSection(db, lessonId, areaText) {
   // Bildkarten (Grundschule) stehen in einem eigenen Abschnitt (ändern mit add_picture_cards)
-  const des = await db.prepare("SELECT id, area, name, status, pages, html_at, pdf_at, render_error, source, release_after FROM files WHERE lesson_id=?1 AND html IS NOT NULL AND area<>'archive' AND cards IS NULL ORDER BY created_at").bind(lessonId).all();
+  // ohne die PDF „Inhalte dieser Sitzung“ (Nachtrag 65): sie erstellt Unterricks selbst – steht im Abschnitt „Inhalte dieser Sitzung“
+  const des = await db.prepare("SELECT id, area, name, status, pages, html_at, pdf_at, render_error, source, release_after FROM files WHERE lesson_id=?1 AND html IS NOT NULL AND area<>'archive' AND cards IS NULL AND source IS NOT '" + CONTENTS_SOURCE + "' ORDER BY created_at").bind(lessonId).all();
   if (!(des.results || []).length) return [];
   const out = ["", "## Gestaltete Materialien (HTML → PDF; lesen mit get_material, ändern mit add_material_pdf und file_id)"];
   for (const f of des.results) {
@@ -1079,7 +1125,7 @@ async function callTool(c, name, a) {
         if (!hasTermCards(l0.klass)) return toolError(TERMS_ONLY_GYM + " Lass fachbegriffe bei dieser Sitzung weg.");
         const wrong = a.fachbegriffe.findIndex((x) => !x || typeof x !== "object" || typeof x.begriff !== "string" || !x.begriff.trim() || typeof x.definition !== "string" || !x.definition.trim());
         if (wrong >= 0) return toolError("fachbegriffe, Eintrag " + (wrong + 1) + ": begriff und definition sind Pflicht (definition: kurze Erklärung in ein bis zwei Sätzen, höchstens " + TERMS_LIMITS.def + " Zeichen).");
-        b.terms = a.fachbegriffe.map((x) => ({ term: x.begriff, definition: x.definition }));
+        b.terms = a.fachbegriffe.map((x) => ({ term: x.begriff, definition: x.definition, ...(x.phase !== undefined ? { phase: x.phase } : {}), ...(x.stichpunkt !== undefined ? { point: x.stichpunkt } : {}) }));
         try { validateTerms(b.terms); } catch (e) { return toolError("fachbegriffe: " + e.message); }
       }
       let { lesson: l } = await updateLesson(c.db, a.lesson_id, b, c.now);
@@ -1139,15 +1185,41 @@ async function callTool(c, name, a) {
       if (typeof a.text !== "string" || !a.text.trim()) return toolError("Der Eintrag ist leer.");
       try {
         const p = await savePortal(c.db, a.lesson_id, a.text, Number.isInteger(a.base_version) ? a.base_version : null, "claude", c.now, true);
-        return toolText("Schulportal-Eintrag gespeichert (Version " + p.version + ")." + (await teacherPlanReminder(c.db, lx, p.text)) + (await summaryReminder(c.db, lx, p.text)), { version: p.version });
+        contentsAfterPortal(c, a.lesson_id, p);   // Nachtrag 65: ein Zwischenstopp darin bestimmt die PDF „Inhalte dieser Sitzung“
+        return toolText("Schulportal-Eintrag gespeichert (Version " + p.version + ")." + (await teacherPlanReminder(c.db, lx, p.text)) + (await summaryReminder(c.db, lx, p.text)) + anchorReminder(lx, p.text), { version: p.version });
       } catch (e) {
         if (e instanceof HttpError && e.code === "portal_conflict") return toolError("Der Eintrag wurde inzwischen geändert (aktuelle Version " + e.extra.current.version + "). Bitte get_lesson erneut aufrufen und die Änderungen der Lehrkraft berücksichtigen.");
         throw e;
       }
     }
+    case PHASE_TEXTS_TOOL: {
+      // Nachtrag 65: Phasentexte – geprüft gegen den gespeicherten Schulportal-Eintrag; danach gleich abgeglichen (am Zwischenstopp bzw. nach dem Ende: PDF drucken)
+      const l = await getLesson(c.db, a.lesson_id);
+      if (l.subject === GS_SUBJECT || !hasTermCards(l.klass)) return toolError("Phasentexte („" + CONTENTS_TITLE + "“) gibt es nur in Sitzungen am Gymnasium (Jahrgang 5 bis Q4) – nicht in der Grundschule.");
+      const sub = await getSubstitute(c.db, l.id);
+      if (sub && isAbsent(sub.status)) return toolError("Für diese Sitzung gilt die Selbstlern-Phase – dort entsteht keine PDF „" + CONTENTS_TITLE + "“ (die Lehrkraft ist nicht da; zur Sicherung gibt es die Musterlösung). Nichts gespeichert.");
+      let items;
+      try { items = phaseTextsFromArgs(a.phasen); } catch (e) { return toolError((/^phasen\b/.test(e.message) ? "" : "phasen: ") + e.message); }
+      if (items.length) {
+        const have = [...new Set(portalPhases(l.portal).map((h) => h.n))];
+        if (!have.length) return toolError("Der Schulportal-Eintrag hat noch keine nummerierten Phasen („**1) …**“) – nichts gespeichert. Speichere zuerst den Schulportal-Eintrag (save_schulportal_entry).");
+        const unknown = items.filter((x) => !have.includes(x.n)).map((x) => x.n);
+        if (unknown.length) return toolError("Phase " + unknown.join(", ") + " gibt es im gespeicherten Schulportal-Eintrag nicht (dort: " + have.join(", ") + ") – nichts gespeichert. phase ist die Nummer der Phase („**3) …**“ → 3).");
+      }
+      await c.db.prepare("UPDATE lessons SET phase_texts=?2, updated_at=?3 WHERE id=?1").bind(l.id, items.length ? phaseTextsStore(items, l.portal, c.now) : null, c.now).run();
+      const r = await syncContents(c, l.id, { waitMs: 25000 });
+      const l2 = await getLesson(c.db, l.id), info = await contentsInfo(c.db, l2), pt = phaseTextsOf(l2.phase_texts);
+      if (!pt) return toolText("Phasentexte gelöscht – die PDF „" + CONTENTS_TITLE + "“ gibt es für diese Sitzung nicht (mehr).", { phasen: 0, pdf: r.state });
+      const fit = phaseTextsFits(pt, l2.portal), want = contentsWanted(contentsInput({ ...l2, sub_status: null }), c.now);
+      return toolText("Phasentexte gespeichert: " + pt.items.length + (pt.items.length === 1 ? " Phase" : " Phasen") + " (" + pt.items.map((x) => x.n).join(", ") + ")." +
+        (fit.missing.length ? " Ohne Text: " + phaseLabels(fit.missing) + "." : "") + " " + contentsClaudeText(info.file, info.state, want),
+        { phasen: pt.items.length, ohne_text: fit.missing.map((x) => x.n), pdf: r.state });
+    }
     case "add_material_pdf": {
       const lx = await getLesson(c.db, a.lesson_id), gs = lx.subject === GS_SUBJECT;
       if (lx.cancelled) return toolError(NO_MATERIAL);
+      // Nachtrag 65: die PDF „Inhalte dieser Sitzung“ erstellt Unterricks selbst
+      if (a.file_id) { const fx = await getFile(c.db, a.file_id).catch(() => null); if (fx && fx.source === CONTENTS_SOURCE) return toolError(CONTENTS_OWN); }
       let area = { schueler: "student", lehrkraft: "teacher", druck: "print" }[a.bereich] || "";
       if (!a.file_id && !area && !(gs && isConcName(a.titel))) return toolError("Bitte bereich angeben: schueler, lehrkraft oder druck.");
       // Musterlösung einer Selbstlern-Phase (Nachtrag 63): nur am Gymnasium, nur zusammen mit selbstlern: true und nur für die Schüler:innen – sie sehen sie erst ab dem
@@ -1376,7 +1448,7 @@ async function callTool(c, name, a) {
       // Bilder, PDF-Dateien und YouTube-Videos (Nachtrag 37): geprüft gegen die Dateien dieser Sitzung, bevor etwas gespeichert wird
       const media = await fbDraftMedia(c.db, l, Array.isArray(a.aufgaben) ? a.aufgaben : []);
       if (media.error) return toolError(media.error);
-      // Infokästen, Checkliste und Musterlösung (Nachtrag 64) stehen an den Aufgaben; Informationen zur Sachlage und Fachbegriffe am Blatt
+      // Infokästen, Checkliste und Musterlösung (Nachtrag 66) stehen an den Aufgaben; Informationen zur Sachlage und Fachbegriffe am Blatt
       const d = await insertDraft(c.db, a.lesson_id, { title: a.titel, tasks: media.tasks, infokaesten_ende: a.infokaesten_ende, sachlage: a.sachlage, fachbegriffe: a.fachbegriffe }, "claude", c.now);
       // die Kennung steht im Text (nicht nur in structuredContent): eine Station der Selbstlern-Phase verweist mit entwurf_id darauf (Prüfbefund)
       return toolText("Entwurf gespeichert (" + d.data.tasks.length + (d.data.tasks.length === 1 ? " Aufgabe" : " Aufgaben") + ", entwurf_id " + d.id + "). Die Lehrkraft prüft ihn in der Plattform unter „Feibeitsblatt“ und legt das Blatt dort an." +
@@ -1386,7 +1458,7 @@ async function callTool(c, name, a) {
   return null;
 }
 
-/* Nachtrag 64: was im Entwurf zu Checkliste und Lösungsteil fehlt – ein Satz für Claude (ohne Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback) */
+/* Nachtrag 66: was im Entwurf zu Checkliste und Lösungsteil fehlt – ein Satz für Claude (ohne Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback) */
 function fbCheckNote(d) {
   const open = fbCheckOpen(d), sol = fbHasSolution(d), list = (ns) => (ns.length === 1 ? "Aufgabe " + ns[0] : "den Aufgaben " + ns.slice(0, -1).join(", ") + " und " + ns[ns.length - 1]);
   const parts = [];

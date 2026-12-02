@@ -14,6 +14,7 @@
 //   Ursprüngliche Planung (archiviert)/   Selbstlern-Phase bzw. Vertretung: archiviertes Material und der ursprüngliche Verlaufsplan
 // Textmaterial wird PDF (pdfmaker.js), andere Dateiarten kommen unverändert mit. Was fehlt (noch nicht gedruckt, nicht ladbar …), steht in notes.
 import { tapi } from "./teacher.js";
+import { lazy } from "./update.js";
 import { ZipBlob } from "./zip.js";
 import { fetchFileBytes, retry } from "./sessionio.js";
 import { markdownToPdf } from "./pdfmaker.js";
@@ -102,7 +103,15 @@ export async function buildLessonZip({ st, gs = false, course = null, portal = n
     const sfx = pres.length > 1 ? " (" + (k + 1) + ")" : "", title = L.title || "Präsentation";
     onStep("Lade die Präsentation …");
     let bytes;
-    try { bytes = await fetchFileBytes(f); placed.set(f.id, add("", LZ_DOCS.pres(L.title, sfx), bytes)); }
+    try {
+      bytes = await fetchFileBytes(f);
+      // Fotos vom Tafelbild (Nachtrag 64): auf ihren Folien eingesetzt – dann auch in der PowerPoint-Fassung und der Notizen-PDF; scheitert das, die PDF wie hochgeladen
+      if (f.tafel && f.tafel.photos && f.tafel.photos.length) {
+        try { const T8 = await lazy(import("./tafelpdf.js")); bytes = (await T8.pdfWithTafel(bytes, await T8.teacherPhotos(f.id, tapi), { lib: await PL() })).bytes; }
+        catch (e) { notes.push("Die Fotos vom Tafelbild ließen sich nicht in die Präsentation „" + f.name + "“ einsetzen – " + why(e) + "; im Ordner liegt sie ohne die Fotos."); }
+      }
+      placed.set(f.id, add("", LZ_DOCS.pres(L.title, sfx), bytes));
+    }
     catch (e) { notes.push("Die Präsentation „" + f.name + "“ fehlt – " + why(e) + "."); continue; }
     let slideNotes = [], notesFailed = false;
     if (f.notes > 0 || f.notesRev > 0) {

@@ -93,7 +93,7 @@ export class FbClient {
   aiStatus() { return this.call("GET", "/api/teacher/ai"); }
   setFinalWait(sec) { return this.call("PUT", "/api/teacher/final-wait", { waitSec: Number(sec) }); }
   /* Checkliste (Grundlage des KI-Feedbacks – ohne bestätigte gibt es zu Text- und Tabellenaufgaben keines) und Lösungsteil (Musterlösung je Aufgabe,
-     Informationen zur Sachlage, Fachbegriffe – in der Lösungs-PDF nach der Abgabe), Nachtrag 64. grade = Jahrgangsstufe der Lerngruppe (1–13; die KI des
+     Informationen zur Sachlage, Fachbegriffe – in der Lösungs-PDF nach der Abgabe), Nachtrag 66. grade = Jahrgangsstufe der Lerngruppe (1–13; die KI des
      Feibeitsblatts schreibt danach altersgemäß) – nur, wenn gültig; ein älteres Feibeitsblatt übergeht es. */
   checklistGet(code) { return this.call("GET", "/api/teacher/sheets/" + encodeURIComponent(code) + "/checklist"); }
   checklistPropose(code, force, grade) { return this.call("POST", sheetPath(code, "checklist"), { ...(force ? { force: true } : {}), ...gradeOf(grade) }); }

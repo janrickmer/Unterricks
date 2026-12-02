@@ -125,7 +125,7 @@ test("Prompt „Stunde mit Claude planen“: genau ein Schritt direkt nach der H
   }
   const gl = G.claudeGsLessonPrompt({ lessonId: "b".repeat(16), subject: "gs", klass: "gs12345678", course: { short: "Religion 2ab", label: "Religion · Jahrgang 2 (Klassen 2a, 2b)", subjectName: "Religion", grade: 2, classes: ["a", "b"] }, lesson: { title: "Josef", durationMin: 45 }, materials: [] });
   assert.ok(!gl.includes("fachbegriffe") && !gl.includes(TM.TERMS_TITLE));
-  // Nachtrag 64: die Selbstlern-Phase nennt `fachbegriffe` nur als Feld des Feibeitsblatts (propose_feibeitsblatt bzw. Finale eines Escape-Rooms: Lösungsteil) – nie den
+  // Nachtrag 66: die Selbstlern-Phase nennt `fachbegriffe` nur als Feld des Feibeitsblatts (propose_feibeitsblatt bzw. Finale eines Escape-Rooms: Lösungsteil) – nie den
   // Schritt zu den Karteikarten
   const slp = SL.claudeSelbstlernPrompt({ ...base, klass: "Q2-GK", row: null });
   assert.ok(!slp.includes(TM.TERMS_TITLE) && !slp.includes("`update_lesson` mit `fachbegriffe`") && !slp.includes("Karteikarten") && slp.includes(S.FB_CHECK_PLAN), "Selbstlern-Phase ohne den Schritt");
@@ -514,7 +514,7 @@ test("Karte der Lehrkraft: inzwischen von Claude geändert (409) → Rückfrage,
 
 test("Sitzungsseite (Quelltext): Karte am Gymnasium ab Jg. 5 zugeklappt über dem Backup (Nachtrag 53), folgt Datum und Beginn, übernimmt Änderungen von außen, fragt vor „Alle Unterlagen“ nach; Dialog „Sitzung aus Datei laden“", () => {
   const s = src("public/session.js");
-  for (const x of ["const terms = hasTermCards(L().klass) ? termsCard({ id, L }) : null;", "if (terms) onTimes.push(terms.paintWhen);", "const termsFold = terms ? fold(\"Fachbegriffe dieser Sitzung\", terms.el, { id: \"termsfold\", hideHead: true }) : null;", "unitFold, termsFold, chatFold),",
+  for (const x of ["const terms = hasTermCards(L().klass) ? termsCard({ id, L }) : null;", "if (terms) onTimes.push(terms.paintWhen);", "const termsFold = terms ? fold(\"Fachbegriffe dieser Sitzung\", terms.el, { id: \"termsfold\", hideHead: true }) : null;", "unitFold, termsFold, contentsFold, chatFold),",
     "if (terms) terms.update(r.lesson);", 'terms && terms.dirty() ? "den Fachbegriffen dieser Sitzung" : ""', "termsImportLine(plan, L())"]) assert.ok(s.includes(x), x);
   assert.equal(TE.termsImportLine({ lesson: { terms: [] }, termsDropped: 0 }, { klass: "gs12345678" }), null);
   assert.equal(TE.termsImportLine({ lesson: { terms: [] }, termsDropped: 2 }, { klass: "gs12345678" }).textContent, "Die 2 Fachbegriffe aus der Datei werden nicht übernommen – Karteikarten gibt es nur in Sitzungen am Gymnasium.");

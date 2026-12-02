@@ -21,12 +21,15 @@ import { selbstlernHomeworkNow } from "../public/selbstlern.js";
 import { videoSlidesData } from "../public/videoslides.js";
 import { pollSlidesData } from "../public/polls.js";
 import { collectSlidesData } from "../public/collects.js";
+import { tafelSlidesData, tafelPhotosData } from "../public/tafellib.js";
 import { cleanShareText, shareTextOf, shareTextStore } from "../public/sharelib.js";
 import { teacherPlanOf, teacherPlanStore, cleanTeacherPlanPhases, teacherPlanFromBody, TEACHER_PLAN_LIMITS } from "../public/teacherplan.js";
 import { gsStepsFromBody, gsStepsStore, gsStepsOf, gsStepsAnchorErrors, GS_STEPS_TITLE } from "../public/gssteps.js";
 import { checkGsStepFiles } from "./gssteps.js";
 import { revealsOf, revealLast, REVEAL_REF_SQL, REVEAL_REF_RE, REVEAL_LIMITS, REVEAL_ABSENT, materialGate, revealEndRefs } from "../public/reveal.js";
-import { validateTerms, cleanTerms, termsStore, termsRead, TERMS_REV_SQL, TERMS_ONLY_GYM } from "../public/terms.js";
+import { validateTerms, cleanTerms, termsStore, termsRead, TERMS_REV_SQL, TERMS_ONLY_GYM, termsAnchorErrors, termsOpen } from "../public/terms.js";
+import { phaseTextsOf, phaseTextsStore, cleanPhaseTexts, contentsState, CONTENTS_SOURCE } from "../public/phasetexts.js";
+import { contentsAfterPortal, contentsDueRow, contentsLater } from "./contents.js";
 import { schoolMismatchText } from "../public/unitfile.js";
 
 export const LIMITS = { title: 200, topic: 500, ideas: 20000, homework: 10000, portal: 30000, message: 30000, answer: 100000, textMaterial: 200000, parentSummary: 800, parentNote: 2000, teacherSummary: TEACHER_SUMMARY_MAX };
@@ -80,6 +83,9 @@ export const videoSlidesFileOf = (f) => videoSlidesData(f.video_slides, f.pages 
 export const pollSlidesFileOf = (f) => pollSlidesData(f.poll_slides, f.pages || 0);
 /* Wortwolken- und Textbündelfolien (Nachtrag 54): {pdf, hand} – nur für die Lehrkraft (fileOut, …/slides); die Schüler:innen bekommen die Sammlung live über das Durable Object */
 export const collectSlidesFileOf = (f) => collectSlidesData(f.collect_slides, f.pages || 0);
+/* Foto vom Tafelbild (Nachtrag 64): Sicherungsfolien {n, box, std?, title?} und Fotos {n, v, w, h, size, at} – Links auf die Fotos signieren nur eigene Routen
+   (worker/files.js); in fileOut nur, wenn es Sicherungsfolien oder Fotos gibt (ältere Präsentationen bleiben, wie sie waren) */
+export const tafelFileOf = (f) => ({ slides: tafelSlidesData(f.tafel_slides, f.pages || 0), photos: tafelPhotosData(f.tafel_photos, f.pages || 0) });
 /* Ergebnisse der Wortwolken und Textbündel einer Sitzung ändern (Nachtrag 54, lessons.collects) – für alle, die dorthin schreiben: das Durable Object (Ende,
    Ausblenden, Löschen), „Ergebnis löschen“ und das Löschen bzw. Ersetzen einer Präsentation. next(raw) → neuer JSON-Text (null = keine mehr) bzw. undefined (nichts
    zu ändern). Geschrieben wird nur, wenn sich die Spalte seit dem Lesen nicht geändert hat (sonst überschriebe ein Weg das Ergebnis, das ein anderer gerade
@@ -98,7 +104,7 @@ export async function updateCollectResults(db, lessonId, next) {
 }
 /* Spalten einer Dateiliste ohne Claudes Gestaltung (html bis 1,5 MB je Material – nur '' als Kennzeichen „gestaltet“) */
 export const FILE_COLS = "id, lesson_id, area, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, pages, status, source, created_at, updated_at, " +
-  "fb_code, fb_sig, shown_until, cut_size, code_slides, slide_phases, video_slides, poll_slides, collect_slides, print_copies, print_duplex, print_color, html_at, pdf_at, render_error, CASE WHEN html IS NULL THEN NULL ELSE '' END AS html, " +
+  "fb_code, fb_sig, shown_until, cut_size, code_slides, slide_phases, video_slides, poll_slides, collect_slides, tafel_slides, tafel_photos, print_copies, print_duplex, print_color, html_at, pdf_at, render_error, CASE WHEN html IS NULL THEN NULL ELSE '' END AS html, " +
   "release_after, released_at, " +   // Musterlösung einer Selbstlern-Phase (Nachtrag 63)
   "CASE WHEN html IS NOT NULL THEN substr(text, 1, 6000) END AS design_text, cards, card_pages, card_img_at, " +
   // Notizen der Präsentation (Nachtrag 20): nur Zahl und Stand – den Text selbst liefert GET …/notes bzw. …/slides
@@ -128,7 +134,9 @@ export const fileOut = (f, withText = true) => ({
   id: f.id, area: f.area, kind: f.kind, name: f.name, mime: f.mime, size: f.size, pages: f.pages ?? null, status: f.status, source: f.source || null,
   fbCode: f.fb_code || null, fbSig: f.fb_sig || null, ...(f.area === "presentation" ? { shownUntil: f.shown_until ?? null, cut: !!f.cut_size, codeSlides: codeSlidesOf(f), phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f), collects: collectSlidesFileOf(f),
     // Notizen (nur Zahl und Stand) und die Fassung ohne Notizen für Schüler:innen (cleanNeeded: die hochgeladene PDF trägt Anhänge/Notizen)
-    ...(() => { const ni = notesInfo(f); return { notes: ni.n, notesRev: ni.rev, cleanNeeded: f.clean_size != null, cleanReady: f.clean_size > 0 }; })() } : {}),
+    ...(() => { const ni = notesInfo(f); return { notes: ni.n, notesRev: ni.rev, cleanNeeded: f.clean_size != null, cleanReady: f.clean_size > 0 }; })(),
+    // Foto vom Tafelbild (Nachtrag 64): Sicherungsfolien und Fotos (ohne Links) – nur, wenn es welche gibt
+    ...(() => { const t = tafelFileOf(f); return t.slides.length || t.photos.length ? { tafel: t } : {}; })() } : {}),
   ...(f.notes_of ? { notesOf: f.notes_of } : {}),
   // Musterlösung einer Selbstlern-Phase (Nachtrag 63): für die Schüler:innen erst ab dem Beginn der nächsten Sitzung (solutionNext in GET …/lessons/:id) bzw. von Hand freigegeben
   ...(f.release_after ? { solution: { releasedAt: f.released_at ?? null } } : {}),
@@ -155,7 +163,7 @@ export async function lessonCtx(db, lesson) {
   const gs = lesson.subject === GS_SUBJECT;
   const [files, sheets, cs, gc] = await db.batch([
     gs ? db.prepare(GS_CTX_FILES + " WHERE lesson_id=?1 AND area NOT IN ('archive','presentation') ORDER BY created_at").bind(lesson.id)
-      : db.prepare("SELECT name, area, kind, pages, substr(text, 1, 6000) AS text FROM files WHERE lesson_id=?1 AND status='ready' AND notes_of IS NULL ORDER BY created_at").bind(lesson.id),
+      : db.prepare("SELECT name, area, kind, pages, substr(text, 1, 6000) AS text FROM files WHERE lesson_id=?1 AND status='ready' AND notes_of IS NULL AND source IS NOT '" + CONTENTS_SOURCE + "' ORDER BY created_at").bind(lesson.id),
     db.prepare("SELECT code, title FROM fb_sheets WHERE lesson_id=?1 ORDER BY created_at").bind(lesson.id),
     courseSettingsStmt(db, lesson.subject, lesson.klass),
     ...(gs ? [gsCourseStmt(db, lesson.klass)] : []),
@@ -396,8 +404,12 @@ export async function routeLessonGet(c, id) {
   const teacherNext = l.subject !== GS_SUBJECT ? { teacherNextDate: await nextTeacherLessonDate(c.db, l) } : {};
   // … deren aktueller Termin auch im Standardtext der Hausaufgabe (wie bei den Schüler:innen; ein eigener Text bleibt)
   // „Ablauf Schritt für Schritt“ (Nachtrag 61, Grundschule): nur hier – nicht in lessonOut (Antworten von PATCH und update_lesson blieben sonst aufgebläht)
+  // Nachtrag 65 (Gymnasium ab Jg. 5): Phasentexte und Stand der PDF „Inhalte dieser Sitzung“ – nur hier (wie gsSteps); nach dem Ende der Sitzung bzw. nach einem
+  // gescheiterten Druck gleicht dieser Abruf sie im Hintergrund ab (es gibt keinen Zeitplan)
+  if (contentsDueRow({ ...l, sub_status: sub ? sub.status : null }, c.now)) contentsLater(c, id);
   const lo = lessonOut(l, { studentCount: (students.results[0] || {}).n || 0, nextDate, freeDay: fday ? { from: fday.from, to: fday.to, label: fday.label, scope: fday.scope } : null,
-    ...(l.subject === GS_SUBJECT ? { gsSteps: gsStepsOf(l.gs_steps) } : {}) });
+    ...(l.subject === GS_SUBJECT ? { gsSteps: gsStepsOf(l.gs_steps) } : {}),
+    ...(l.subject !== GS_SUBJECT && hasTermCards(l.klass) ? { phaseTexts: phaseTextsOf(l.phase_texts), contents: contentsState(l.contents) } : {}) });
   if (sub && sub.status === "selbstlern" && lo.homework) lo.homework = selbstlernHomeworkNow(lo.homework, teacherNext.teacherNextDate);
   const fr = files.results || [];
   // Musterlösung einer Selbstlern-Phase (Nachtrag 63): die nächste Sitzung der Lerngruppe – ab ihrem Beginn sehen die Schüler:innen sie (nur mit Musterlösung eine Abfrage mehr)
@@ -487,7 +499,7 @@ export async function routeCardPrints(c, id) {
 /* Nachbarsitzungen derselben Klasse im selben Fach (nach Datum, bei gleichem Datum nach Anlegezeit) */
 export function previousLesson(db, l) {
   if (!l.lesson_date) return null;
-  return db.prepare("SELECT id, title, lesson_date, portal, portal_version, unit_id, unit_row FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND lesson_date IS NOT NULL AND cancelled=0 " +
+  return db.prepare("SELECT id, title, lesson_date, portal, portal_version, unit_id, unit_row, terms FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND lesson_date IS NOT NULL AND cancelled=0 " +
     "AND (lesson_date < ?4 OR (lesson_date = ?4 AND created_at < ?5)) ORDER BY lesson_date DESC, created_at DESC LIMIT 1").bind(l.subject, l.klass, l.id, l.lesson_date, l.created_at).first();
 }
 // … und die folgende (Gegenstück zu previousLesson) – ob sie schon geplant ist (Eintrag bzw. Verlaufsplan oder ein Stundenentwurf von Claude)
@@ -529,8 +541,11 @@ export async function prevStopInfo(db, l, prev, unit) {
     const rows = u.rows || [], i = rows.findIndex((r) => r && r.uid === prev.unit_row);
     if (i >= 0) row = { uid: rows[i].uid, n: i + 1, total: rows.length, stundenfrage: rows[i].stundenfrage || "", ablauf: Array.isArray(rows[i].ablauf) ? rows[i].ablauf : [] };
   }
-  // note: Vermerk der Stopp-Zeile (Nachtrag 61, „weiter bei Bildkarte 4“) – nur, wenn es einen gibt
+  // note: Vermerk der Stopp-Zeile (Nachtrag 61, „weiter bei Bildkarte 4“) – nur, wenn es einen gibt; openTerms (Nachtrag 65, Gymnasium): Fachbegriffe der vorigen Sitzung,
+  // deren Stelle nach dem Zwischenstopp liegt (den Schüler:innen nicht gezeigt) – nur, wenn es welche gibt
+  const openTerms = hasTermCards(l.klass) && prev.terms ? termsOpen(termsRead(prev.terms).items, prev.portal) : [];
   return { id: prev.id, title: prev.title, date: prev.lesson_date, portal: prev.portal, portalVersion: prev.portal_version, done, open, ...(note ? { note } : {}),
+    ...(openTerms.length ? { openTerms: openTerms.map((x) => ({ term: x.term, definition: x.definition, phase: x.phase, point: x.point })) } : {}),
     unitId: prev.unit_id || null, unitRow: same ? prev.unit_row || null : null, sameUnit: same, unitTitle: !same && u ? u.title || (u.plan && u.plan.titel) || "" : null, row, decision: d, settled: stopSettled(l, d) };
 }
 // Grundschule: PDFs, auf die der offene Teil verweist (aus einer Liste mit {id, name}) – in der Reihenfolge des Verlaufsplans
@@ -577,6 +592,12 @@ export async function updateLesson(db, id, body, now) {
   if (f.gs_steps !== undefined && old.subject !== GS_SUBJECT) throw bad("Den „" + GS_STEPS_TITLE + "“ gibt es nur bei Sitzungen der Grundschule.");
   // Fachbegriffe dieser Sitzung (Nachtrag 44/47): nur am Gymnasium (Jahrgang 5 bis Q4) – in der Grundschule nie gespeichert
   if (f.terms !== undefined && !hasTermCards(old.klass)) throw bad(TERMS_ONLY_GYM);
+  // Nachtrag 65: die Stellen der Fachbegriffe (Phase, Stichpunkt) müssen im gespeicherten Schulportal-Eintrag stehen – sonst nichts gespeichert
+  if (f.terms !== undefined) {
+    const errs = termsAnchorErrors(termsRead(f.terms).items, old.portal);
+    if (errs.length) throw bad("Die Fachbegriffe passen nicht zum gespeicherten Schulportal-Eintrag – nichts gespeichert. " + errs.join(" ") +
+      " (phase = Nummer der Phase, stichpunkt = der wievielte Stichpunkt dieser Phase ab 1 – Leerzeilen und „⏸ Zwischenstopp“ zählen nicht; 0 bzw. ohne stichpunkt = die Phase allgemein.)");
+  }
   // Ausfall-Eintrag (Krankmeldung, Grundschule): nur der Hinweis für die Eltern lässt sich ändern
   if (old.cancelled && keys.some((k) => k !== "parent_note")) throw bad("Bei einem Ausfall-Eintrag lässt sich nur der Hinweis der Lehrkraft für die Eltern ändern.");
   // ein neues Datum nie an einem unterrichtsfreien Tag der Schule (Nachtrag 24) – ein bisheriges bleibt, auch wenn es inzwischen frei ist
@@ -749,6 +770,9 @@ export async function routeLessonImport(c, id) {
   // Fachbegriffe dieser Sitzung (Nachtrag 44, Teil 3): ersetzen die Liste – nur in einer Sitzung am Gymnasium (sonst gibt es keine Karteikarten; der Browser
   // nennt das im Dialog); fremde Daten: Ungültiges entfällt, Zu-Langes wird gekürzt (cleanTerms)
   if (Array.isArray(les.terms) && hasTermCards(l.klass)) f.terms = termsStore(cleanTerms(les.terms));
+  // Phasentexte (Nachtrag 65): kommen mit dem Schulportal-Eintrag aus der Datei (nur Gymnasium; fremde Daten tolerant gelesen, ohne = gelöscht – sie beschrieben die
+  // alte Planung); ihr Fingerabdruck gehört zum Eintrag aus der Datei. Die PDF „Inhalte dieser Sitzung“ reist nie mit – sie entsteht in dieser Sitzung neu
+  if (!gs && hasTermCards(l.klass) && typeof les.portal === "string") f.phase_texts = phaseTextsStore(cleanPhaseTexts(les.phaseTexts), cleanText(les.portal, LIMITS.portal), c.now);
   // Absatz für die Weitergabe (Nachtrag 39): kommt mit aus der Datei (fremde Daten – gekürzt wie beim Lesen); fehlt er, bleibt der bisherige
   // Absatz für die Weitergabe (Nachtrag 39): ersetzt wie die übrige Planung – null bzw. leer löscht einen bisherigen (er beschriebe die alte Planung)
   if (les.shareText !== undefined) f.share_text = shareTextStore(les.shareText && typeof les.shareText === "object" ? cleanShareText(les.shareText) : null, c.now);
@@ -794,7 +818,7 @@ export async function routeLessonImport(c, id) {
     .bind(id, c.now, JSON.stringify(drafts)));
   await c.db.batch(stmts);
   // keine Planung dieser Sitzung im Sinn von Nachtrag 26 (plan_saved_at bleibt): der Eintrag kommt aus einer anderen Sitzung
-  if (typeof les.portal === "string") await savePortal(c.db, id, les.portal, null, "lehrkraft", c.now);
+  if (typeof les.portal === "string") contentsAfterPortal(c, id, await savePortal(c.db, id, les.portal, null, "lehrkraft", c.now));   // Nachtrag 65
   return json({ ok: true, lesson: lessonOut(await getLesson(c.db, id)), counts: { chat: chat.length, texts: texts.length, links: links.length, prints: prints.length, drafts: drafts.length } });
 }
 
@@ -804,12 +828,16 @@ export async function routeLessonImport(c, id) {
 // erstellen“, save_schulportal_entry, save_verlaufsplan) – setzt plan_saved_at (Nachtrag 26); nicht beim Laden einer Sitzungsdatei und bei der Vertretung.
 export async function savePortal(db, id, text, baseVersion, source, now, plan = false) {
   const t = cleanText(text, LIMITS.portal), set = "UPDATE lessons SET portal=?2, portal_version=portal_version+1, portal_updated_at=?3, portal_source=?4" + (plan ? ", plan_saved_at=?3" : "") + ", updated_at=?3 ";
+  // cx (Nachtrag 65): gibt es Phasentexte bzw. einen Stand der PDF „Inhalte dieser Sitzung“? Dann gleicht der Aufrufer sie ab (contentsAfterPortal) – sonst keine Abfrage mehr
+  const ret = " RETURNING portal_version, (phase_texts IS NOT NULL OR contents IS NOT NULL) AS cx";
   const q = baseVersion == null
-    ? db.prepare(set + "WHERE id=?1 AND cancelled=0 RETURNING portal_version").bind(id, t, now, source)
-    : db.prepare(set + "WHERE id=?1 AND portal_version=?5 AND cancelled=0 RETURNING portal_version").bind(id, t, now, source, Number(baseVersion));
+    ? db.prepare(set + "WHERE id=?1 AND cancelled=0" + ret).bind(id, t, now, source)
+    : db.prepare(set + "WHERE id=?1 AND portal_version=?5 AND cancelled=0" + ret).bind(id, t, now, source, Number(baseVersion));
   const r = await q.first();
   if (!r) throw await portalFailed(db, id);
-  return { text: t, version: r.portal_version, updatedAt: now, source };
+  const out = { text: t, version: r.portal_version, updatedAt: now, source };
+  Object.defineProperty(out, "contentsNeeded", { value: !!r.cx, enumerable: false });   // nie in einer Antwort
+  return out;
 }
 // warum das Speichern nichts geändert hat: Sitzung weg, Ausfall-Eintrag oder inzwischen anderswo geändert (409 mit dem aktuellen Stand)
 async function portalFailed(db, id) {
@@ -824,7 +852,9 @@ export async function routePortalPut(c, id) {
   if (typeof body.text !== "string") throw bad("Text fehlt.");
   const base = body.force ? null : body.baseVersion;
   if (!body.force && !Number.isInteger(base)) throw bad("Version fehlt.");
-  return json({ ok: true, portal: await savePortal(c.db, id, body.text, base, "lehrkraft", c.now, true) });
+  const p = await savePortal(c.db, id, body.text, base, "lehrkraft", c.now, true);
+  contentsAfterPortal(c, id, p);   // Nachtrag 65: Zwischenstopp gesetzt, verschoben oder entfernt (von Hand oder aus der Präsentation) → „Inhalte dieser Sitzung“
+  return json({ ok: true, portal: p });
 }
 /* PUT /api/teacher/lessons/:id/portal-refs {ids: {bisherige: neue Kennung}, drop: {Kennung: Name}} – nur die PDF-Verweise des Verlaufsplans umschreiben
    (Nachtrag 55: nach dem Laden einer Sitzung der Grundschule aus einer Datei zeigen sie auf die neu hochgeladenen Dateien, Verweise auf PDFs, die es hier nicht
@@ -861,6 +891,7 @@ export async function routePortalGenerate(c, id) {
   const data = validatePortalData(extractJsonObject(r.text));
   const text = renderPortalEntry(data);
   const saved = await savePortal(c.db, id, text, Number.isInteger(body.baseVersion) ? body.baseVersion : null, "ki", c.now, true);
+  contentsAfterPortal(c, id, saved);
   return json({ ok: true, portal: saved, model: r.model });
 }
 
