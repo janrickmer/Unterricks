@@ -64,7 +64,14 @@ export function normalizeEscapeRoom(raw, opt = {}) {
     };
   });
   const fin = obj(r.finale), fb = obj(r.feibeitsblatt);
-  const aufgaben = arr(fb.aufgaben).slice(0, 10).map((a0) => { const a = obj(a0); return { text: text(a.text, 4000), ki_auftrag: text(a.ki_auftrag, 4000) }; }).filter((a) => a.text);
+  // Nachtrag 64: je Aufgabe die Checkliste (Grundlage des KI-Feedbacks im Feibeitsblatt – ohne sie gibt es dort keines) und eine Musterlösung, am Blatt
+  // Informationen zur Sachlage und Fachbegriffe (Lösungs-PDF nach der Abgabe) – jeweils nur, wenn Claude sie liefert (Grenzen wie im Feibeitsblatt)
+  const aufgaben = arr(fb.aufgaben).slice(0, 10).map((a0) => {
+    const a = obj(a0), ck = arr(a.checkliste).map((x) => line(x, 160)).filter(Boolean).slice(0, 8), ms = text(a.musterloesung, 4000);
+    return { text: text(a.text, 4000), ki_auftrag: text(a.ki_auftrag, 4000), ...(ck.length ? { checkliste: ck } : {}), ...(ms ? { musterloesung: ms } : {}) };
+  }).filter((a) => a.text);
+  const sachlage = text(fb.sachlage, 3000), fachbegriffe = arr(fb.fachbegriffe).map((x0) => { const x = obj(x0); return { begriff: line(x.begriff, 80), erklaerung: line(x.erklaerung, 600) }; })
+    .filter((x) => x.begriff).slice(0, 8);
   if (!aufgaben.length) fail("feibeitsblatt: das Finale braucht 1–10 Aufgaben (text, ki_auftrag) – z. B. Transfer- oder Urteilsaufgaben zu den Stationen.");
   if (errs.length) throw new Error("Der Escape-Room ist noch nicht vollständig:\n- " + errs.slice(0, 25).join("\n- "));
   const id = opt.id && /^[a-z0-9-]{3,60}$/.test(opt.id) ? opt.id : "unterricks-" + Math.random().toString(16).slice(2, 10);
@@ -75,7 +82,7 @@ export function normalizeEscapeRoom(raw, opt = {}) {
     stationen,
     finale: { ueberschrift: line(fin.ueberschrift, 120) || "Das Finale", text: text(fin.text, 1500), warum: text(fin.warum, 800),
       rueckblick: arr(fin.rueckblick).map((x) => line(x, 300)).filter(Boolean).slice(0, 8), schluss: text(fin.schluss, 400) },
-    feibeitsblatt: { titel: line(fb.titel, 120) || "Finale: " + name, aufgaben },
+    feibeitsblatt: { titel: line(fb.titel, 120) || "Finale: " + name, aufgaben, ...(sachlage ? { sachlage } : {}), ...(fachbegriffe.length ? { fachbegriffe } : {}) },
   };
   if (JSON.stringify(room).length > 150000) throw new Error("Der Escape-Room ist zu umfangreich (höchstens ca. 150 000 Zeichen) – bitte die Bibliothekstexte kürzen.");
   return room;
@@ -304,9 +311,9 @@ export function saveDecode(roomId, roomName, txt) {
 
 /* ---------- Beschreibung des Formats für Claude (Prompt und Connector) ---------- */
 export const ESCAPE_FORMAT_HINT = [
-  "Aufbau (wie die bekannten Escape-Rooms der Lehrkraft): Einführung mit Rahmengeschichte → 6 Stationen, jede mit Bibliothek (2–6 Sachtext-Abschnitte mit Überschrift; die Schüler:innen lesen und machen Notizen, es gibt kein Zurück) und Rätselraum (1–3 Teile) → je gelöster Station ein Buchstabe des 6-buchstabigen Lösungsworts → Finale im Feibeitsblatt (Transfer-/Urteilsaufgaben mit KI-Rückmeldung).",
+  "Aufbau (wie die bekannten Escape-Rooms der Lehrkraft): Einführung mit Rahmengeschichte → 6 Stationen, jede mit Bibliothek (2–6 Sachtext-Abschnitte mit Überschrift; die Schüler:innen lesen und machen Notizen, es gibt kein Zurück) und Rätselraum (1–3 Teile) → je gelöster Station ein Buchstabe des 6-buchstabigen Lösungsworts → Finale im Feibeitsblatt (Transfer-/Urteilsaufgaben mit KI-Feedback, das die Antworten mit der Checkliste abgleicht).",
   "Rätseltypen (Feld typ): einfachwahl {frage, optionen:[{text, richtig}] (genau eine richtig), abschnitt, anfang, loesung} · mehrfachwahl {frage, optionen:[{text, richtig, erklaerung}]} · zuordnung {frage, optionen:[…], zeilen:[{text, antwort (wörtlich aus optionen), abschnitt, anfang}]} · koerbe {frage, koerbe:[{name, anfang}, {name, anfang}], karten:[{text, korb: 1|2, abschnitt}]} · luecken {frage, text mit [[1]], [[2]] …, luecken:[{nr, loesungen:[Varianten], abschnitt, hinweis, loesung}], wortbank (optional: Auswahlliste inkl. Ablenker)} · zahl {frage, einheit, min, max, abschnitt, hinweis, loesung} · schlussstein {frage, loesungen, hinweis1, hinweis2, loesung} (nur letzte Station, z. B. das Lösungswort oder der Schlüsselbegriff).",
   "abschnitt = Nummer des Bibliotheksabschnitts (ab 1), in dem die Antwort steht – daraus entsteht die Hilfe (Stufe 1: wo es stand, Stufe 2: Anfang der Antwort, Stufe 3: Lösung). Freie Antworten großzügig mit Varianten (mit/ohne Umlaut, Artikel, Plural), Zahlen ohne Tausenderpunkte.",
-  "Jede Station: titel, ort (im Rahmen der Geschichte), bibliothek {einleitung, abschnitte:[{ueberschrift, text, liste?}]}, raetsel {auftrag (ein Satz in der Stimme der Geschichte), teile, erfolg (ein Satz)}, erlaeuterung (Lösungserläuterung, 400–1200 Zeichen). Dazu: name (≤ 80 Zeichen), titel, untertitel, loesungswort (6 Buchstaben A–Z), rahmen {sprecher, auftrag, rolle}, finale {ueberschrift, text, warum (warum dieses Lösungswort), rueckblick (6 Stichpunkte), schluss}, feibeitsblatt {titel, aufgaben:[{text, ki_auftrag}]} – ki_auftrag ist keine Musterlösung, sondern der Auftrag an die korrigierende KI (worauf sie bei der Rückmeldung achten soll, Erwartungen passend zur Jahrgangsstufe).",
+  "Jede Station: titel, ort (im Rahmen der Geschichte), bibliothek {einleitung, abschnitte:[{ueberschrift, text, liste?}]}, raetsel {auftrag (ein Satz in der Stimme der Geschichte), teile, erfolg (ein Satz)}, erlaeuterung (Lösungserläuterung, 400–1200 Zeichen). Dazu: name (≤ 80 Zeichen), titel, untertitel, loesungswort (6 Buchstaben A–Z), rahmen {sprecher, auftrag, rolle}, finale {ueberschrift, text, warum (warum dieses Lösungswort), rueckblick (6 Stichpunkte), schluss}, feibeitsblatt {titel, aufgaben:[{text, ki_auftrag, checkliste, musterloesung}], sachlage, fachbegriffe:[{begriff, erklaerung}]} – ki_auftrag ist keine Musterlösung, sondern beschreibt die Erwartungen (Maßstab der KI, Erwartungen passend zur Jahrgangsstufe); checkliste = 1–6 prüfbare Punkte in Du-Form (Grundlage des KI-Feedbacks im Feibeitsblatt – ohne sie gibt es dort keines), musterloesung = altersgemäße Musterlösung, sachlage = kurze Sachanalyse, fachbegriffe = bis zu 8 Begriffe mit kurzer Erklärung (Lösungs-PDF nach der Abgabe).",
   "Sprache: Deutsch, Schüler:innen duzen, echte Umlaute und „…“, fiktiver Rahmen mit erkennbarer Stimme, Sachtexte fachlich korrekt und altersgerecht; reale Fakten mit Stand kennzeichnen.",
 ].join("\n");

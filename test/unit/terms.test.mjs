@@ -125,7 +125,10 @@ test("Prompt „Stunde mit Claude planen“: genau ein Schritt direkt nach der H
   }
   const gl = G.claudeGsLessonPrompt({ lessonId: "b".repeat(16), subject: "gs", klass: "gs12345678", course: { short: "Religion 2ab", label: "Religion · Jahrgang 2 (Klassen 2a, 2b)", subjectName: "Religion", grade: 2, classes: ["a", "b"] }, lesson: { title: "Josef", durationMin: 45 }, materials: [] });
   assert.ok(!gl.includes("fachbegriffe") && !gl.includes(TM.TERMS_TITLE));
-  assert.ok(!SL.claudeSelbstlernPrompt({ ...base, klass: "Q2-GK", row: null }).includes("fachbegriffe"), "Selbstlern-Phase ohne den Schritt");
+  // Nachtrag 64: die Selbstlern-Phase nennt `fachbegriffe` nur als Feld des Feibeitsblatts (propose_feibeitsblatt bzw. Finale eines Escape-Rooms: Lösungsteil) – nie den
+  // Schritt zu den Karteikarten
+  const slp = SL.claudeSelbstlernPrompt({ ...base, klass: "Q2-GK", row: null });
+  assert.ok(!slp.includes(TM.TERMS_TITLE) && !slp.includes("`update_lesson` mit `fachbegriffe`") && !slp.includes("Karteikarten") && slp.includes(S.FB_CHECK_PLAN), "Selbstlern-Phase ohne den Schritt");
   assert.ok(!S.claudePresentationPrompt({ ...base, klass: "Q2-GK", code: "ABC123" }, "**1) Einstieg**", []).includes("fachbegriffe"), "Präsentations-Prompt ohne den Schritt");
 });
 

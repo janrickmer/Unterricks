@@ -557,11 +557,13 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   lassen – nur nach ihrer Einwilligung, mit der kostenlosen KI; in den Sitzungsdaten abschaltbar. In einer Selbstlern-Phase steht sie ganz
   unten und gibt es bis zur nächsten Sitzung mit Ihnen (siehe „Ohne Lehrkraft: Selbstlern-Phase“). Bitte vor dem Einsatz prüfen, ob
   das an Ihrer Schule zulässig ist (siehe docs/ARCHITEKTUR.md, 4k und 4x) – das gilt ebenso für den Erklär-Chatbot und eingebettete YouTube-Videos.
-* **Feibeitsblatt-Entwürfe:** Je Aufgabe steht ein **„Auftrag an die KI“** – keine Musterlösung, sondern die Anweisung an die
-  korrigierende KI des Feibeitsblatts, worauf sie beim Lesen der Antwort achten soll, damit ihre Rückmeldung zeigt, was schon gut ist und
-  was verbessert werden sollte. Unterricks ergänzt jeden Auftrag um die **altersgemäße Erwartung** der Lerngruppe (z. B. „Jahrgangsstufe
+* **Feibeitsblatt-Entwürfe:** Je Aufgabe steht ein **„Auftrag an die KI“** – keine Musterlösung, sondern Ihre Erwartungen an die Antwort
+  (Inhalte, Kriterien, typische Fehler); daraus schlägt die KI des Feibeitsblatts Checkliste und Lösungsteil vor, und beim Abgleich legt sie ihn
+  als Maßstab an. Unterricks ergänzt jeden Auftrag um die **altersgemäße Erwartung** der Lerngruppe (z. B. „Jahrgangsstufe
   7: eine kurze, richtige Antwort in eigenen Worten genügt …“), weil das Feibeitsblatt den Jahrgang nicht kennt; im Editor sichtbar und
-  änderbar.
+  änderbar. Seit Nachtrag 64 stehen darunter je Aufgabe die **Checkliste** (Grundlage des KI-Feedbacks – ohne sie gibt es zu Text- und
+  Tabellenaufgaben keines) und die **Musterlösung**, am Ende des Entwurfs der **Lösungsteil** (Informationen zur Sachlage, Fachbegriffe) –
+  siehe „Nachtrag vom 02.12.2026 (64)“.
   **Links** zu anderen Internetseiten im Material und in der Aufgabenstellung schreiben Sie (und Claude) als `[Linktext](https://…)` oder als
   vollständige Adresse `https://…` – im Feibeitsblatt werden sie anklickbar und öffnen sich für die Schüler:innen in einem neuen Tab; der
   Editor zeigt unter dem Feld, welche Links erkannt wurden (**fett** geht in beiden Feldern mit `**…**`). Schon angelegte Feibeitsblätter
@@ -968,6 +970,50 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   * **Von Claude so entschieden** (so nicht von Ihnen gesagt): der Hinweis für die Schüler:innen vor der Freigabe, die Rückfrage vor „Jetzt freigeben“,
     „Jetzt freigeben“ auch, wenn die nächste Sitzung schon angelegt ist, der Weg in Jahrgang 5/6 und die Musterlösung als Material nur für die
     Lehrkraft in der Sitzungsdatei.
+
+## Nachtrag vom 02.12.2026 (64)
+
+Das Feibeitsblatt wurde umgebaut (Ihr Wunsch vom 02.12.2026): Das **KI-Feedback gleicht die Antworten nur noch mit der von Ihnen bestätigten
+Checkliste ab** – je Punkt grün (erfüllt) oder rot (noch nicht), je Aufgabe bis zu fünfmal (Lückentext dreimal, danach wird das richtige Wort
+vorgesagt), auf Wunsch mit „Ausführlicheren Hinweisen“. **Ohne bestätigte Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback.** Eine
+finale KI-Rückmeldung nach der Abgabe gibt es nicht mehr; stattdessen bekommen die Schüler:innen eine **Lösungs-PDF** mit der Checkliste, einer
+**Musterlösung je Aufgabe**, **„Informationen zur Sachlage“** und bis zu 8 **Fachbegriffen** mit kurzer Erklärung (zusammen der **Lösungsteil**). Der
+„Auftrag an die KI“ bleibt: Grundlage für die Vorschläge und Maßstab beim Abgleich. Unterricks plant jetzt damit:
+
+* **Claude plant Checkliste und Lösungsteil gleich mit (64):** Im Prompt „Stunde mit Claude planen“, im Prompt der Selbstlern-Phase und in der
+  Beschreibung von `propose_feibeitsblatt` steht, wie das Feibeitsblatt jetzt rückmeldet. Claude legt je Text-, Tabellen- und Foto-Aufgabe eine
+  **Checkliste** an (`checkliste`: 1–6 kurze, prüfbare Punkte in Du-Form, z. B. „Du nennst zwei Ursachen.“, höchstens 8 zu je 160 Zeichen, nur was
+  Aufgabe und Auftrag verlangen) und eine **Musterlösung** (`musterloesung`, höchstens 4000 Zeichen: so könnte eine Antwort aussehen, die die
+  Aufgabe erfüllt und alle Punkte beachtet – altersgemäß), zum Blatt die **Informationen zur Sachlage** (`sachlage`, höchstens 3000 Zeichen) und bis zu
+  8 **Fachbegriffe** (`fachbegriffe`: Begriff höchstens 80, Erklärung höchstens 600 Zeichen und vier Sätze). Beim Lückentext entfallen Checkliste und
+  Musterlösung (dort prüft das Feibeitsblatt je Lücke). Die Checkliste ist nach dem Anlegen über den QR-Code des Notfall-Feibeitsblatts öffentlich;
+  Musterlösung, Sachlage und Fachbegriffe sehen die Schüler:innen erst nach der Abgabe. Fehlt etwas, sagt die Antwort von `propose_feibeitsblatt` es
+  Claude. Dasselbe gilt für „Feibeitsblatt-Entwurf aus dem Chat“ und das Finale eines Escape-Rooms der Selbstlern-Phase. Die **Fachbegriffe des
+  Feibeitsblatts** sind nicht dieselben wie die Karteikarten „Fachbegriffe dieser Sitzung“ (die bleiben, wie sie sind).
+* **Im Entwurf (64):** Unter „Prüfen und anlegen“ steht je Aufgabe (nicht beim Lückentext) unter dem Auftrag an die KI das Feld **„Checkliste (eine
+  Zeile je Punkt)“** – mit der Zahl der Punkte bzw. dem Hinweis „Noch keine Punkte – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback.“ – und
+  **„Musterlösung“**; am Ende des Entwurfs der Abschnitt **„Lösungsteil“** mit „Informationen zur Sachlage“ und 8 Zeilen Fachbegriff + Erklärung.
+  Zu lange Punkte oder eine Erklärung ohne Begriff meldet der Editor, bevor gespeichert oder angelegt wird.
+* **Anlegen (64):** „Feibeitsblatt jetzt anlegen“ überträgt Checkliste und Lösungsteil aus dem Entwurf gleich ins Feibeitsblatt – sie gelten damit als
+  bestätigt (die Rückfrage vor dem Anlegen sagt es und nennt Aufgaben, denen die Checkliste noch fehlt). Mitgeschickt wird die Jahrgangsstufe der
+  Lerngruppe (das Feibeitsblatt schreibt danach altersgemäß) und ob die Inhalte von einer KI stammen (Entwurf von Claude, aus dem Chat oder der
+  Selbstlern-Phase). Danach erneuert Unterricks das Notfall-Feibeitsblatt (mit Checkliste samt QR-Code).
+* **„Feibeitsblatt angelegt“ – nicht mehr „optional“ (64):** Fehlt dem Entwurf die Checkliste (oder ließ sie sich nicht übertragen), führt der Dialog
+  durch **„Checkliste bestätigen“**: „Checkliste vorschlagen lassen“ (die KI des Feibeitsblatts schlägt vor) oder „Checkliste selbst schreiben“, prüfen,
+  ändern, „Checkliste bestätigen“. Danach folgt **„Lösungsteil bestätigen“** genauso (Musterlösung je Aufgabe, Sachlage, Fachbegriffe). Was schon
+  übertragen ist, steht dort mit Haken; ein gescheitertes Übertragen bietet die Inhalte aus dem Entwurf gleich zum erneuten Bestätigen an. Ist die KI
+  gerade nicht verfügbar, sagt der Dialog es ruhig, und Sie schreiben die Punkte selbst.
+* **Fehlende Checklisten sichtbar (64):** Im Abschnitt „Feibeitsblatt“ der Sitzung steht an jedem verknüpften Blatt, dem etwas fehlt, z. B.
+  „Checkliste fehlt bei 2 Aufgaben – dort gibt es kein KI-Feedback.“ bzw. „Lösungsteil fehlt – …“ mit dem Knopf **„Checkliste und Lösungsteil
+  ergänzen“** bzw. „Lösungsteil ergänzen“ (dieselben Schritte). Unterricks fragt das Feibeitsblatt dafür einmal je Anzeige (nur wenn verbunden); ein
+  älteres Feibeitsblatt kennt die Angaben nicht – dann steht dort nichts.
+* **Weiteres (64):** „Abgaben ansehen“ zeigt das neue KI-Feedback als letzten Stand je Punkt („✓ erfüllt“ / „✗ noch nicht“, Zahl der Prüfungen,
+  ausführlichere Hinweise); ältere Abgaben wie bisher. Die Wartezeit auf die finale KI-Rückmeldung erscheint nur noch bei einem älteren Feibeitsblatt.
+  Eine **Sitzungsdatei** nimmt die bestätigte Checkliste und den Lösungsteil eines vorhandenen Blattes mit in den Entwurf. Das Begleitdokument
+  „Erklärung – Das ist ein Feibeitsblatt“ für Kolleg:innen beschreibt das neue Verhalten.
+* **Von Claude so entschieden:** Inhalte aus einer Sitzungsdatei gehen ohne den Vermerk „KI-Vorschlag“ ins Feibeitsblatt (Unterricks weiß nicht, woher
+  sie stammen); bei Foto-Aufgaben bietet Unterricks Checkliste und Musterlösung an (sie stehen nur in der Lösungs-PDF, Fotos gehen nie an eine KI); ein
+  Blatt nur mit Lückentexten braucht keine Checkliste.
 
 ## Grundschule
 

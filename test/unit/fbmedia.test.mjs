@@ -113,9 +113,12 @@ test("Connector: propose_feibeitsblatt mit Bildern, PDF-Dateien und YouTube-Vide
   for (let i = 0; i < 25; i++) imgs.push(await addFile(c, l.id, { name: "B" + i + ".png", mime: "image/png" }));
   const tooMany = await tool(c, "propose_feibeitsblatt", { lesson_id: l.id, titel: "X", aufgaben: Array.from({ length: 5 }, (_, i) => ({ text: "A" + i, bilder: imgs.slice(i * 5, i * 5 + 5).map((id) => ({ file_id: id })) })) });
   assert.ok(tooMany.isError && tooMany.text.includes("Höchstens 24 Bilder je Feibeitsblatt"), tooMany.text);
-  // ohne Medien: dieselbe Antwort wie bisher
+  // ohne Medien: dieselbe Antwort wie bisher – seit Nachtrag 64 mit dem Hinweis, dass Checkliste und Lösungsteil fehlen; mit beiden nur die Bestätigung der Checkliste
   const plain = await tool(c, "propose_feibeitsblatt", { lesson_id: l.id, titel: "Ohne", aufgaben: [{ text: "A" }] });
-  assert.ok(/^Entwurf gespeichert \(1 Aufgabe, entwurf_id [a-f0-9]{16}\)\. Die Lehrkraft prüft ihn in der Plattform unter „Feibeitsblatt“ und legt das Blatt dort an\.$/.test(plain.text), plain.text);
+  assert.ok(/^Entwurf gespeichert \(1 Aufgabe, entwurf_id [a-f0-9]{16}\)\. Die Lehrkraft prüft ihn in der Plattform unter „Feibeitsblatt“ und legt das Blatt dort an\. Zu Aufgabe 1 fehlt die checkliste – ohne sie gibt es dort im Feibeitsblatt kein KI-Feedback\./.test(plain.text)
+    && plain.text.endsWith(" Ein Lösungsteil (musterloesung, sachlage, fachbegriffe) fehlt noch – ohne ihn enthält die Lösungs-PDF der Schüler:innen nur die Checkliste."), plain.text);
+  const full = await tool(c, "propose_feibeitsblatt", { lesson_id: l.id, titel: "Mit", aufgaben: [{ text: "A", checkliste: ["Du nennst A."], musterloesung: "A ist …" }] });
+  assert.ok(/^Entwurf gespeichert \(1 Aufgabe, entwurf_id [a-f0-9]{16}\)\. Die Lehrkraft prüft ihn in der Plattform unter „Feibeitsblatt“ und legt das Blatt dort an\. Checkliste: zu jeder Text- und Tabellenaufgabe vorhanden\.$/.test(full.text), full.text);
 });
 
 test("Connector: Schema und Beschreibung von propose_feibeitsblatt; get_lesson nennt Bilder und PDF-Dateien als solche", async () => {

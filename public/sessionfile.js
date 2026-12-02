@@ -27,7 +27,9 @@ export function sessionFileName({ subject, klass, unitTitle, sessionNo }) {
  * (Weltkarte wird Textaufgabe). */
 const MD_HREF_RE = /^https?:\/\/[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*$/i;   // so liest materialRuns die Adresse eines [Linktext](Adresse)
 const MD_TEXT_RE = /^(?:[^\[\]\n]|\[[^\[\]\n]*\])*$/;   // … und den Linktext (eckige Klammern nur als Paare, eine Ebene)
-export function sheetToDraft(sheet) {
+// checks: {checklist, solution} = bestätigte Checkliste ({tasks:[{n, points}]}) und bestätigter Lösungsteil ({tasks:[{n, text}], sachlage, terms}) des Blattes
+// (Nachtrag 64) – sie kommen als checkliste/musterloesung je Aufgabe und sachlage/fachbegriffe in den Entwurf (fehlen sie: ohne)
+export function sheetToDraft(sheet, checks = {}) {
   const notes = [];
   const runsText = (paras) => (Array.isArray(paras) ? paras : []).map((p) => (Array.isArray(p) ? p : []).map((r) => {
     const t = String((r && r.t) || ""); if (!t) return "";
@@ -51,11 +53,15 @@ export function sheetToDraft(sheet) {
     if (Array.isArray(t && t.files) && t.files.length) notes.push("Aufgabe " + (i + 1) + ": PDF-Dateien werden nicht übernommen.");
     const fmt = runsText(t && t.textFmt);   // formatierte Aufgabenstellung: mit fett und Links (t.text hat keine Adressen)
     // YouTube-Videos (Nachtrag 37) sind nur Kennungen – sie kommen mit; Bilder und PDF-Dateien liegen im Feibeitsblatt, nicht in Unterricks
+    const ckOf = (o, key) => { const e = o && Array.isArray(o.tasks) ? o.tasks.find((x) => x && x.n === i + 1) : null; return e ? e[key] : undefined; };
     return { text: fmt.trim() ? fmt : String((t && t.text) || ""), material: runsText(t && t.material), ki_auftrag: String((t && t.solution) || ""), antwort, videos: t && t.videos,
-      before: boxesIn(t && t.before) };   // Infokästen vor der Aufgabe (Wunsch der Lehrkraft vom 01.12.2026): Text wieder mit **fett** und Links
+      before: boxesIn(t && t.before),   // Infokästen vor der Aufgabe (Wunsch der Lehrkraft vom 01.12.2026): Text wieder mit **fett** und Links
+      checkliste: ckOf(checks.checklist, "points"), musterloesung: ckOf(checks.solution, "text") };   // Nachtrag 64 (normalizeFbDraft prüft und kappt)
   });   // leere Aufgaben fallen in normalizeFbDraft weg – ihre Infokästen rücken vor die nächste
   const all = Array.isArray(sheet && sheet.tasks) ? sheet.tasks.slice(0, 20) : [], last = all[all.length - 1];
-  return { draft: tasks.some((t) => t.text.trim()) ? normalizeFbDraft({ title: (sheet && sheet.title) || "Feibeitsblatt", tasks, after: boxesIn(last && last.after) }) : null, notes };
+  const sol = checks.solution && typeof checks.solution === "object" ? checks.solution : {};
+  return { draft: tasks.some((t) => t.text.trim()) ? normalizeFbDraft({ title: (sheet && sheet.title) || "Feibeitsblatt", tasks, after: boxesIn(last && last.after),
+    sachlage: typeof sol.sachlage === "string" ? sol.sachlage : "", terms: Array.isArray(sol.terms) ? sol.terms : [] }) : null, notes };
 }
 
 /* ---------- Datumsangaben in Texten anpassen ----------

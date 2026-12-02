@@ -934,6 +934,21 @@ body:has(> .presenter) #toasts { top: 1rem; bottom: auto; }   /* im Präsentatio
 .fbbox-sw { display: inline-block; width: 1.3rem; height: 1.3rem; border-radius: 5px; border: 1px solid var(--line-ui); background: var(--fbbox, #f6f1e6); }
 .fbbox-opts { gap: .45rem 1.4rem; }   /* Nachtrag 62: „Hintergrund“ und „Stelle“ je als Paar; am Handy untereinander */
 .fbbox-lost { margin-top: .8rem; }
+/* Nachtrag 64: Checkliste und Musterlösung je Aufgabe, Lösungsteil (Sachlage, Fachbegriffe), Schritte nach dem Anlegen, Hinweis an verknüpften Blättern */
+.fbck-edit { margin-top: .4rem; }
+.fbpart-sec { margin-top: 1rem; border: 1px solid var(--line); border-radius: 12px; padding: .85rem; background: var(--surface-2); }
+.fbpart-sec h3 { margin-top: 0; }
+.fbterms { border: 0; padding: 0; margin: 0; min-width: 0; }
+.fbterm { margin-top: .45rem; }
+.fbterm .row { align-items: flex-start; }
+.fbterm-tw { flex: 0 1 14rem; min-width: 9rem; }
+.fbterm-tw input { width: 100%; }
+.fbck { margin-top: .9rem; }
+.fbck-step + .fbck-step { margin-top: .9rem; }
+.fbck-step h3 { margin: 0 0 .35rem; }
+.fbck-task { margin: 0 0 .25rem; }
+.fbck-done { margin: .2rem 0 0; }
+.fbck-miss { margin-top: .25rem; }
 /* Vorgaben einer Tabelle im Feibeitsblatt-Entwurf */
 .fbpre-scroll { overflow-x: auto; }
 .fbpre-table { border-collapse: collapse; min-width: 100%; }

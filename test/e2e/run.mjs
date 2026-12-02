@@ -1509,7 +1509,10 @@ async function main() {
     await fbSec.getByRole("button", { name: "Feibeitsblatt-Entwurf aus dem Chat" }).click();
     await tp.locator(".modal", { hasText: "Feibeitsblatt prüfen und anlegen" }).waitFor({ timeout: 20000 });
     ok(await tp.locator(".modal textarea").nth(2).inputValue().then((v) => v.includes("Normenkontrolle") && v.includes("Altersgemäße Erwartung (Q2, Grundkurs)")), "Entwurf mit „Auftrag an die KI“ zum Prüfen – sichtbar mit der altersgemäßen Erwartung");
-    ok(await tp.locator(".modal .hint", { hasText: "Keine Musterlösung, sondern ein Auftrag an die korrigierende KI" }).count() >= 1, "Editor erklärt: Auftrag an die KI, keine Musterlösung");
+    ok(await tp.locator(".modal .hint", { hasText: "Keine Musterlösung, sondern Ihre Erwartungen an die Antwort" }).count() >= 1, "Editor erklärt: Auftrag an die KI, keine Musterlösung");
+    // Nachtrag 64: je Aufgabe Checkliste (Grundlage des KI-Feedbacks) und Musterlösung, dazu der Abschnitt „Lösungsteil“ (Sachlage, 8 Fachbegriffe)
+    ok(await tp.locator(".modal label", { hasText: "Checkliste (eine Zeile je Punkt)" }).count() === 2 && await tp.locator(".modal .fbck-edit .warnc", { hasText: "ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback" }).count() === 2
+      && await tp.locator(".modal h3", { hasText: "Lösungsteil" }).count() === 1 && await tp.locator(".modal input.fbterm-t").count() === 8, "Entwurf: Checkliste und Musterlösung je Aufgabe, Abschnitt „Lösungsteil“");
     await tp.locator(".modal textarea").first().fill("Erkläre mit [dem Lexikon der bpb](https://www.bpb.de/kurz-knapp/lexika/politiklexikon/17561/gewaltenteilung/) zwei Aufgaben des Bundesverfassungsgerichts (geändert).");
     // Nr. 17: Links im Material und in der Aufgabenstellung – im Entwurf als Vorschau anklickbar (neuer Tab), im Feibeitsblatt als Link-Läufe
     await tp.locator(".modal textarea").nth(1).fill("Das BVerfG wacht über das **Grundgesetz**. Mehr: https://www.bundesverfassungsgericht.de/ und [Wikipedia](https://de.wikipedia.org/wiki/Bundesverfassungsgericht_(Deutschland)).");
