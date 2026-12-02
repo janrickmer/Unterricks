@@ -112,7 +112,9 @@ export async function saveSelbstlern(c, lessonId, raw) {
   let escapeDraftId = null, escData = null;
   const stmts = [];
   if (room) {
-    escData = normalizeFbDraft({ title: room.feibeitsblatt.titel, tasks: room.feibeitsblatt.aufgaben, escape: { id: room.id, name: room.name } }, { fromAi: true });
+    // Nachtrag 66: Checkliste und Musterlösung je Aufgabe, Sachlage und Fachbegriffe gehen mit in den Entwurf (Unterricks überträgt sie beim Anlegen)
+    escData = normalizeFbDraft({ title: room.feibeitsblatt.titel, tasks: room.feibeitsblatt.aufgaben, sachlage: room.feibeitsblatt.sachlage, fachbegriffe: room.feibeitsblatt.fachbegriffe,
+      escape: { id: room.id, name: room.name } }, { fromAi: true });
     if (prevEsc && prevEsc.status === "created") escapeDraftId = prevEsc.id;   // Finale schon angelegt: bleibt, wie es ist
     else if (prevEsc) { escapeDraftId = prevEsc.id; stmts.push(db.prepare("UPDATE fb_drafts SET data=?2, updated_at=?3 WHERE id=?1 AND status='draft'").bind(prevEsc.id, JSON.stringify(escData), now)); }
     else { escapeDraftId = randomId(8); stmts.push(db.prepare("INSERT INTO fb_drafts(id, lesson_id, data, source, status, created_at, updated_at) VALUES(?1, ?2, ?3, 'selbstlern', 'draft', ?4, ?4)").bind(escapeDraftId, lessonId, JSON.stringify(escData), now)); }

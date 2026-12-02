@@ -3,7 +3,7 @@
 // und HKDF der Anmeldeschlüssel und der Schlüssel zum Öffnen des privaten RSA-Schlüssels abgeleitet. Abgaben werden hier entschlüsselt.
 // Schlüssel liegen im Arbeitsspeicher; auf Wunsch speichert Unterricks den Feibeitsblatt-Schlüssel Ende-zu-Ende verschlüsselt im
 // Benutzerkonto (fblink.js), dann verbindet connectMaster ohne erneute Eingabe.
-import { withAgeExpectation, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras, fbBoxes, FB_BOX } from "./shared.js";
+import { withAgeExpectation, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras, fbBoxes, FB_BOX, fbGrade } from "./shared.js";
 const subtle = crypto.subtle, te = new TextEncoder(), td = new TextDecoder();
 const b64 = (buf) => { const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s) => { const bin = atob(String(s)); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
@@ -16,6 +16,8 @@ export function cleanPhoto(v) {
   const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(v);
   return m && m[1].length % 4 === 0 && m[1].startsWith("/9j/") ? v : null;
 }
+const sheetPath = (code, what) => "/api/teacher/sheets/" + encodeURIComponent(code) + "/" + what;
+const gradeOf = (g) => (fbGrade(g) ? { grade: g } : {});
 export class FbError extends Error { constructor(m, status, code) { super(m); this.status = status; this.code = code; } }
 
 export class FbClient {
@@ -90,9 +92,16 @@ export class FbClient {
   getSheet(code) { return this.call("GET", "/api/teacher/sheets/" + encodeURIComponent(code)); }
   aiStatus() { return this.call("GET", "/api/teacher/ai"); }
   setFinalWait(sec) { return this.call("PUT", "/api/teacher/final-wait", { waitSec: Number(sec) }); }
+  /* Checkliste (Grundlage des KI-Feedbacks – ohne bestätigte gibt es zu Text- und Tabellenaufgaben keines) und Lösungsteil (Musterlösung je Aufgabe,
+     Informationen zur Sachlage, Fachbegriffe – in der Lösungs-PDF nach der Abgabe), Nachtrag 66. grade = Jahrgangsstufe der Lerngruppe (1–13; die KI des
+     Feibeitsblatts schreibt danach altersgemäß) – nur, wenn gültig; ein älteres Feibeitsblatt übergeht es. */
   checklistGet(code) { return this.call("GET", "/api/teacher/sheets/" + encodeURIComponent(code) + "/checklist"); }
-  checklistPropose(code, force) { return this.call("POST", "/api/teacher/sheets/" + encodeURIComponent(code) + "/checklist", force ? { force: true } : {}); }
-  checklistSave(code, ai, tasks) { return this.call("PUT", "/api/teacher/sheets/" + encodeURIComponent(code) + "/checklist", { ai: !!ai, tasks }); }
+  checklistPropose(code, force, grade) { return this.call("POST", sheetPath(code, "checklist"), { ...(force ? { force: true } : {}), ...gradeOf(grade) }); }
+  checklistSave(code, ai, tasks, grade) { return this.call("PUT", sheetPath(code, "checklist"), { ai: !!ai, ...gradeOf(grade), tasks }); }
+  solutionGet(code) { return this.call("GET", sheetPath(code, "solution")); }
+  solutionPropose(code, force, grade) { return this.call("POST", sheetPath(code, "solution"), { ...(force ? { force: true } : {}), ...gradeOf(grade) }); }
+  // part = {tasks: [{n, text}], sachlage, terms: [{t, d}]} (fbSolutionBody)
+  solutionSave(code, ai, part) { return this.call("PUT", sheetPath(code, "solution"), { ai: !!ai, tasks: part.tasks || [], sachlage: part.sachlage || "", terms: part.terms || [] }); }
   // Bild einer Aufgabe (öffentlich, wie für die Schüler:innen): {mime, w, h, data: Base64} – für das Notfall-Feibeitsblatt
   image(code, imageId) { return this.call("GET", "/api/sheet/" + encodeURIComponent(code) + "/images/" + encodeURIComponent(imageId), undefined, false); }
 

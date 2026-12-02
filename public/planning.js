@@ -1,6 +1,6 @@
 // planning.js – Unterrichtseinheiten (Leupold-Schema + Ablaufplan), Terminberechnung, Claude-Prompts (Selbstlern-Phase: public/selbstlern.js).
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
-import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, materialDesignText,
+import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
   GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
@@ -744,7 +744,8 @@ export function claudeLessonPrompt(ctx) {
     unit ? "- " + UNIT_RULE_BASE + " Stimme ich einer geänderten Stundenfrage oder einem geänderten groben Ablauf zu, halte das mit `update_unit_row` in der Einheit fest." : null,
     analog ? "- " + ANALOG_RULE
       : "- Schlage bewusst auch vor, statt eines klassischen Arbeitsblatts ein Feibeitsblatt zu erstellen, wenn es didaktisch passt. " + FEIBEITSBLATT_INFO +
-        " " + FB_IMAGE_PLAN + " " + FB_BOX_PLAN,   // Infokästen (Nachtrag 62): Claude setzt sie von sich aus ein, wo sie helfen
+        " " + FB_IMAGE_PLAN + " " + FB_BOX_PLAN +   // Infokästen (Nachtrag 62): Claude setzt sie von sich aus ein, wo sie helfen
+        " " + fbCheckPlan(true),   // Nachtrag 66: Checkliste (Grundlage des KI-Feedbacks) und Lösungsteil gleich mit dem Entwurf
     // Nachtrag 54: Wortwolke bzw. Textbündel in der Live-Präsentation – Claude fragt beim Planen, wie viele Begriffe bzw. Texte jede:r Schüler:in höchstens
     // abschicken darf (Wunsch der Lehrkraft); nicht in Jg. 5/6 (ohne iPads; collectPlanningRule liefert dann null)
     collectPlanningRule({ analog }),

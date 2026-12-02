@@ -147,7 +147,13 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
     if (s.kind === "escape") { notes.push("Escape-Room mit dem Feibeitsblatt „" + s.title + "“ (" + formatCode(s.code) + "): nicht in der Datei – ein Escape-Room lässt sich nicht übernehmen."); continue; }
     sheets.push({ code: s.code, title: s.title });
     if (!fb || !fb.connected) { notes.push("Feibeitsblatt „" + s.title + "“ (" + formatCode(s.code) + "): nur der Code – ohne Verbindung zum Feibeitsblatt ließ sich der Inhalt nicht mitnehmen."); continue; }
-    try { onStep("Lade das Feibeitsblatt „" + s.title + "“ …"); const c = sheetToDraft((await fb.getSheet(s.code)).sheet); if (c.draft) drafts.push(c.draft); notes.push(...c.notes.map((x) => "„" + s.title + "“: " + x)); }
+    try {
+      onStep("Lade das Feibeitsblatt „" + s.title + "“ …");
+      // Nachtrag 66: die bestätigte Checkliste und der bestätigte Lösungsteil kommen mit in den Entwurf (ein älteres Feibeitsblatt ohne sie: still ohne)
+      const [sh, ck, so] = await Promise.all([fb.getSheet(s.code), fb.checklistGet ? fb.checklistGet(s.code).catch(() => null) : null, fb.solutionGet ? fb.solutionGet(s.code).catch(() => null) : null]);
+      const c = sheetToDraft(sh.sheet, { checklist: ck && ck.checklist && ck.checklist.final, solution: so && so.solution && so.solution.final });
+      if (c.draft) drafts.push(c.draft); notes.push(...c.notes.map((x) => "„" + s.title + "“: " + x));
+    }
     catch (e) { notes.push("Feibeitsblatt „" + s.title + "“ (" + formatCode(s.code) + "): Inhalt nicht geladen – " + e.message); }
   }
   const data = { kind: SESSION_FILE.kind, v: SESSION_FILE.v, exportedAt: Date.now(),
