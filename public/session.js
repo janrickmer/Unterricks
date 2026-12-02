@@ -34,6 +34,8 @@ import { videosPanel } from "./videopanel.js";
 import { pollsPanel } from "./pollpanel.js";
 import { pollSlidesOf, pollSlideAt, pollPromptSection } from "./polls.js";
 import { collectsPanel, collectUploadNote } from "./collectpanel.js";
+import { tafelPanel } from "./tafelbild.js";
+import { tafelAt } from "./tafellib.js";
 import { collectSlidesOf, collectSlideAt, withoutPollSlides, collectPromptSection, COLLECT_NAME } from "./collects.js";
 import { teacherGate, revealStateKey } from "./reveal.js";
 import { revealBadge } from "./revealui.js";
@@ -536,6 +538,9 @@ export async function sessionPage(id) {
   const curPres = () => st.files.find((f) => f.area === "presentation" && f.status === "ready") || null;
   // was die Präsentationskarte zeigt (Datei, Markierung, Phasen, Notizen, Codefolien) – ändert es sich von außen, wird sie neu gezeichnet (doRefresh)
   const presSig = (fs) => { const p = fs.find((f) => f.area === "presentation"); return p ? JSON.stringify([p.id, p.status, p.name, p.pages, p.shownUntil, p.phases, p.cleanNeeded, p.cleanReady, p.notes, p.notesRev, p.codeSlides, p.videos, p.polls, p.collects]) : ""; };
+  // Fotos vom Tafelbild (Nachtrag 64): eigener Stand – ein neues Foto vom Handy baut nicht die ganze Karte neu, nur das Feld „Fotos vom Tafelbild“ (tafelSync)
+  const tafelKey = (fs) => { const p = fs.find((f) => f.area === "presentation"); return p ? JSON.stringify([p.id, p.tafel || null]) : ""; };
+  let presTafel = "", tafelSync = () => {};
   let presPainted = null, lessonStamp = d.stamp || null;
   const shownOf = (p) => (p && p.shownUntil && p.shownUntil < p.pages ? p.shownUntil : null);
   function paintPresRel() {
@@ -769,10 +774,13 @@ export async function sessionPage(id) {
     const pollOn = (n) => (holders.has(n) ? null : pollSlideAt(pollSlidesOf(p), n));   // Umfragefolie (Nachtrag 46)
     // Wortwolken- bzw. Textbündelfolie (Nachtrag 54): nicht in Jg. 5/6 (ohne iPads), nicht auf Codefolien; steht auf der Folie auch eine Umfrage, gilt die Umfrage
     const collectOn = (n) => (analog || holders.has(n) ? null : collectSlideAt(withoutPollSlides(collectSlidesOf(p), pollSlidesOf(p)), n));
+    // Sicherungsfolie (Nachtrag 64): live zeigt Unterricks hier den QR-Code für ein Foto vom Tafelbild – nie auf einer Codefolie
+    const tafelOn = (n) => (holders.has(n) || !p.tafel ? null : tafelAt(p.tafel.slides, n));
     const collectLabel = (c) => (c.kind === "texts" ? " – Textbündelfolie: live schicken die Schüler:innen hier kurze Texte („" : " – Wortwolkenfolie: live schicken die Schüler:innen hier Begriffe („") + c.q + "“)";
     const thumbLabel = (n, ph) => "Folie " + n + (ph && ph[n - 1] ? " (Phase " + ph[n - 1] + ")" : "") + (holders.has(n) ? " – Codefolie: live zeigt Unterricks hier den Sitzungscode" : "") +
       (vidOn(n) ? " – Videofolie: live spielt Unterricks hier das Video „" + videoName(vidOn(n)) + "“ ab" : "") +
       (pollOn(n) ? " – Umfragefolie: live stimmen die Schüler:innen hier anonym ab („" + pollOn(n).q + "“)" : "") + (collectOn(n) ? collectLabel(collectOn(n)) : "") +
+      (tafelOn(n) ? " – Sicherungsfolie: live zeigt Unterricks hier einen QR-Code für ein Foto vom Tafelbild" + (p.tafel && tafelAt(p.tafel.photos, n) ? " (Foto vorhanden)" : "") : "") +
       (shown === n ? " – letzte gezeigte Folie" : !!shown && n > shown ? " – für Schüler:innen nicht freigegeben" : "") + ". Kontextmenü: als letzte gezeigte Folie markieren";
     const thumbs = h("div", { class: "thumbs", role: "list", "aria-label": "Folien der Präsentation" }, st.slides ? st.slides.urls.map((u, i) => {
       const n = i + 1, after = !!shown && n > shown;
@@ -783,6 +791,7 @@ export async function sessionPage(id) {
         h("img", { src: apiUrl(u), alt: "", loading: "lazy" }), h("figcaption", null, String(n), holders.has(n) ? h("span", { class: "badge", text: "Code" }) : null,
           vidOn(n) ? h("span", { class: "badge video", text: "Video" }) : null, pollOn(n) ? h("span", { class: "badge poll", text: "Umfrage" }) : null,
           collectOn(n) ? h("span", { class: "badge collect", text: COLLECT_NAME[collectOn(n).kind] }) : null,
+          tafelOn(n) ? h("span", { class: "badge tafel", text: "Sicherung" }) : null,
           shown === n ? h("span", { class: "badge ink", text: "bis hier" }) : null));
     }) : null);
     const shownSel = h("select", { id: "shown-sel", "aria-describedby": "shown-hint" }, h("option", { value: "" }, "Keine Markierung – nach der Freigabe alle Folien"),
@@ -852,6 +861,10 @@ export async function sessionPage(id) {
       presPainted = presSig(st.files);
       paintCollectBadges();
     } });
+    // „Fotos vom Tafelbild“ (Nachtrag 64): nur mit Sicherungsfolien – je Folie Miniatur, „Entfernen“, „Neu aufnehmen“ (Upload-Seite)
+    const tafelBox = tafelPanel({ p, lessonId: id, request: (m, path, o) => tapi(m, path, o), onChange: (np) => { p.tafel = np.tafel; presTafel = tafelKey(st.files); } });
+    tafelSync = (np) => { if (tafelBox) tafelBox.sync(np); };
+    presTafel = tafelKey(st.files);
     paintPresRel();
     const liveLine = h("div", { class: "small" });
     const startBtn = h("button", { class: "btn onair big", type: "button" }, "Ich bin im Unterricht und starte die Präsentation für alle.");
@@ -871,7 +884,7 @@ export async function sessionPage(id) {
             if (!(await confirmDialog("Präsentation löschen", p.notes ? NOTES_DELETE_TEXT : "Präsentation und Folienbilder löschen? Eine laufende Live-Anzeige endet.", "Löschen", true))) return;
             try { await tapi("DELETE", "/api/teacher/files/" + p.id); st.files = st.files.filter((x) => x !== p); st.slides = null; swapAnnotated(p.id, null); paintPres(); } catch (e) { errToast(e); }
           } }, icon("trash")))),
-      ...nn(thumbs, cleanBox, shownBox, phasesBox, videosBox, pollsBox, collectsBox, presRel, notesBox, startBtn, liveLine),
+      ...nn(thumbs, cleanBox, shownBox, phasesBox, videosBox, pollsBox, collectsBox, presRel, tafelBox, notesBox, startBtn, liveLine),
       h("p", { class: "hint", text: "Startet das Vollbild hier und zeigt dieselbe Folie oben in der Schüleransicht aller freigeschalteten Schüler:innen. Beim Start erscheint zuerst die Codefolie mit dem Sitzungscode und dem QR-Code dieser Sitzung; läuft die Präsentation schon, geht es an der laufenden Stelle weiter. „Sitzungscode zeigen“ (Taste C) blendet die Codefolie jederzeit wieder ein. Weiter mit →, Leertaste, Bildtaste (Presenter) oder Tippen; Schüler:innen können nicht selbst blättern. Selbst öffnen können sie die Präsentation erst " + PRESENTATION_AFTER_END_MIN + " Minuten nach dem Ende der Sitzung – bei markierter letzter Folie nur bis dorthin." }),
       h("details", { class: "box" }, h("summary", null, "Andere Präsentation hochladen"), p.notes ? h("p", { class: "hint", text: NOTES_REPLACE_HINT }) : null, zone));
   }
@@ -884,6 +897,16 @@ export async function sessionPage(id) {
     busy(btn, async () => {
       try {
         const r = await tapi("POST", "/api/teacher/files/" + p.id + "/link", { body: { inline: true } }), u = apiUrl(r.url);
+        // Fotos vom Tafelbild (Nachtrag 64): auf ihren Folien in die PDF eingesetzt (im Browser) – geht das nicht, die PDF wie hochgeladen
+        if (p.tafel && p.tafel.photos && p.tafel.photos.length) {
+          try {
+            const { pdfUrlWithTafel, teacherPhotos } = await lazy(import("./tafelpdf.js"));
+            const bu = URL.createObjectURL(await pdfUrlWithTafel(r.url, await teacherPhotos(p.id, tapi)));
+            setTimeout(() => URL.revokeObjectURL(bu), 120000);
+            if (w && !w.closed) w.location.href = bu; else window.open(bu, "_blank", "noopener");
+            return;
+          } catch (e) { if (e && e.moduleLoad === true) throw e; }
+        }
         if (w && !w.closed) w.location.href = u; else window.open(u, "_blank", "noopener");
       } catch (err) { if (w) w.close(); errToast(err); }
     }, "Öffne …");
@@ -1868,12 +1891,14 @@ export async function sessionPage(id) {
       if (r.messages.length !== st.messages.length && !sendBtn.disabled) { st.messages = r.messages; paintMsgs(); }
       // neue, gelöschte, umbenannte und (von Claude) neu gestaltete oder inzwischen gedruckte Dateien – und Markierung bzw. Phasen der Präsentation (ein anderes
       // Gerät); vorhandene Einträge werden aktualisiert, nicht ersetzt (offene Teile der Seite halten sie)
-      if (filesKey(r.files) !== filesKey(st.files) || presSig(r.files) !== presSig(st.files)) {
+      if (filesKey(r.files) !== filesKey(st.files) || presSig(r.files) !== presSig(st.files) || tafelKey(r.files) !== tafelKey(st.files)) {
         st.files = r.files.map((nf) => { const o = st.files.find((x) => x.id === nf.id); return o ? Object.assign(o, nf) : nf; });
         paintFiles(); paintPrint();
       }
       // Präsentationskarte nur neu, wenn sie etwas anderes zeigt – nie unter dem Fokus und nie während des Hochladens
       if (presSig(st.files) !== presPainted && !pendingPdf && !presCard.contains(document.activeElement)) { st.slides = null; paintPres(); }
+      // Foto vom Tafelbild (Nachtrag 64) hochgeladen bzw. entfernt (z. B. am Handy während der Stunde): nur das Feld „Fotos vom Tafelbild“ folgt
+      else if (tafelKey(st.files) !== presTafel) { presTafel = tafelKey(st.files); const pp = curPres(); if (pp) tafelSync(pp); }
       // Feibeitsblätter: auch wenn sich nur „wieder gebraucht“ (again, Nachtrag 45 – z. B. mit einer früheren Sitzung verknüpft) oder ein Titel ändert
       const sheetsKey = (xs) => JSON.stringify(xs.map((x) => [x.code, x.title, x.kind || "", !!x.again]));
       if (r.drafts.length !== st.drafts.length || sheetsKey(r.sheets) !== sheetsKey(st.sheets)) { st.drafts = r.drafts; st.sheets = r.sheets; paintFb(); ensureNotfall(st.sheets.filter((x) => !notfallFile(x.code)).map((x) => x.code)); }

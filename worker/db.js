@@ -193,6 +193,13 @@ export const COLUMNS = [
   // Stand der PDF „Inhalte dieser Sitzung“ (Nachtrag 65; worker/contents.js): {v:1, key, phases, ok, tried, err, perm, printed, at} als JSON (contentsState) – welche
   // Seite zuletzt abgelegt und ob sie gedruckt ist (die Datei selbst: files.source = 'inhalte'). Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei
   ["lessons", "contents", "TEXT"],
+  // Foto vom Tafelbild in der Sicherungsfolie (Nachtrag 64, public/tafellib.js): tafel_slides = Sicherungsfolien der Präsentation {v:1, list:[{n, box, std?, title?}]} aus der
+  // unsichtbaren Zeile „Unterricks-Sicherung: Foto x y b h“ (…/ready); tafel_photos = je Sicherungsfolie höchstens ein Foto {v:1, list:[{n, v, w, h, size, at}]} (JPEG in R2
+  // unter l/<Sitzung>/t/<Präsentation>/<n>-<v>.jpg); tafel_size = ihre Summe in Byte (Speichergrenze). NULL = keine. Laufzeitstand der Sitzung – nicht in Sitzungsdatei und
+  // Sicherung (dort liegen die Fotos nur als Material für die Lehrkraft, siehe public/sessionio.js)
+  ["files", "tafel_slides", "TEXT"],
+  ["files", "tafel_photos", "TEXT"],
+  ["files", "tafel_size", "INTEGER"],
 ];
 
 // Indizes über nachträglich ergänzte Spalten (nach den Spalten angelegt; ein Fehler – z. B. alte Doppelungen – hält den Betrieb nicht auf)

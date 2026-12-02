@@ -635,8 +635,9 @@ export const codeMarkLine = (t) => { const u = unspace(String(t == null ? "" : t
 export function codeSlideLines(lines, pageH) {
   const all = (lines || []).filter((l) => l && typeof l.text === "string");
   if (!all.some((l) => MARK_RE.test(l.text))) return null;
-  // die unsichtbare Zeile „Unterricks-Phase: n“ (Nachtrag 34) gehört nie zur Überschrift – auch nicht als Stück einer umbrochenen Zeile
-  const own = stripPhaseLines(all.map((l) => l.text));
+  // die unsichtbare Zeile „Unterricks-Phase: n“ (Nachtrag 34) gehört nie zur Überschrift – auch nicht als Stück einer umbrochenen Zeile; ebenso „Unterricks-Sicherung: …“
+  // (Nachtrag 64 – laut Prompt nie auf einer Codefolie, falls doch: nicht als Überschrift)
+  const own = stripPhaseLines(all.map((l) => stripTafelMarks(l.text)));
   const keep = [];
   for (const [i, l] of all.entries()) {
     let t = unspace(own[i]);
@@ -716,6 +717,50 @@ function stripPhaseLines(texts) {
   if (!best) return texts;
   return texts.map((t, i) => { const a = starts[i], lo = Math.max(a, best.index), hi = Math.min(a + t.length, best.end); return lo < hi ? t.slice(0, lo - a) + " " + t.slice(hi - a) : t; });
 }
+/* ---------- Foto vom Tafelbild (Nachtrag 64) ----------
+ * Claude schreibt laut Präsentations-Prompt auf jede Gerüst-Folie der Sicherung im Plenum (Nachtrag 63) eine weitere unsichtbare Zeile wie „Unterricks-Phase“:
+ *   Unterricks-Sicherung: Foto 52 20 44 72
+ * – die freie Fläche für ein Foto vom Tafelbild in Prozent der Folie (links, oben, Breite, Höhe). Unterricks liest sie beim Hochladen (presenter.js, wie die Phase:
+ * Textstücke, Zeilen, verbunden; gesperrt gesetzt, Gedankenstrich, Vollbreite), zeigt auf diesen Folien unten rechts einen QR-Code für die Lehrkraft und setzt
+ * ihr Foto in die Fläche (public/tafelbild.js). Ohne gültige Fläche gilt TAFEL_BOX_DEFAULT (rechte Hälfte unter der Überschrift). Nie Teil der Überschrift einer
+ * Codefolie (codeSlideLines). */
+export const TAFEL_MARK = "Unterricks-Sicherung";
+export const TAFEL_BOX_DEFAULT = Object.freeze({ x: 52, y: 20, w: 44, h: 72 });
+export const TAFEL_BOX_MIN = 10;   // Breite und Höhe mindestens 10 % – kleiner ist es kein Platz für ein Tafelfoto (dann gilt die Rückfall-Fläche)
+export const tafelMarkLine = (b = TAFEL_BOX_DEFAULT) => TAFEL_MARK + ": Foto " + [b.x, b.y, b.w, b.h].join(" ");
+const TAFEL_DIG = "[0-9\\uFF10-\\uFF19]";
+const TAFEL_RE = new RegExp("(u\\s*n\\s*t\\s*e\\s*r\\s*r\\s*i\\s*c\\s*k\\s*s)\\s*[-\\u2010\\u2011\\u2013\\u2014]?\\s*(s\\s*i\\s*c\\s*h\\s*e\\s*r\\s*u\\s*n\\s*g)\\s*[:\\uFF1A]?" +
+  "((?:\\s*f\\s*o\\s*t\\s*o\\b)?\\s*[:\\uFF1A]?((?:\\s*[,;|/x×%]?\\s*" + TAFEL_DIG + "+\\s*%?)*))", "gi");
+/* vier ganze Zahlen (Prozent der Folie) → {x, y, w, h} oder null: alles in der Folie, Breite und Höhe mindestens TAFEL_BOX_MIN */
+export function tafelBoxOf(v) {
+  const a = Array.isArray(v) ? v : v && typeof v === "object" ? [v.x, v.y, v.w, v.h] : [];
+  if (a.length !== 4 || !a.every((x) => Number.isInteger(x) && x >= 0 && x <= 100)) return null;
+  const [x, y, w, h] = a;
+  return w >= TAFEL_BOX_MIN && h >= TAFEL_BOX_MIN && x + w <= 100 && y + h <= 100 ? { x, y, w, h } : null;
+}
+function tafelMatches(s) {
+  const out = [];
+  for (const m of String(s).matchAll(TAFEL_RE)) {
+    const spaced = /\p{L}\s+\p{L}/u.test(m[1]) || /\p{L}\s+\p{L}/u.test(m[2]);
+    const tail = (m[4] || "").replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xFF10));
+    let nums = tail.match(/\d+/g) || [];
+    // gesperrt gesetzt („5 2  2 0 …“): Ziffern mit einfachem Leerzeichen gehören zusammen, Zahlen trennt ein breiterer Abstand
+    if (spaced && nums.length > 4) nums = tail.replace(/(\d) (?=\d)/g, "$1").match(/\d+/g) || [];
+    out.push({ index: m.index, end: m.index + m[0].length, box: nums.length >= 4 ? tafelBoxOf(nums.slice(0, 4).map(Number)) : null });
+  }
+  return out;
+}
+/* Sicherungsfolie? Zeilen (Strings oder {text}) und Textstücke (PDF.js) einer Seite wie phaseMarkOf → null (keine Zeile) | {box, std} – std = die Zeile trägt keine
+   gültige Fläche, es gilt TAFEL_BOX_DEFAULT. Eine Fundstelle mit gültiger Fläche gewinnt (z. B. über zwei Textstücke verteilt: erst die Zeile trägt die Zahlen). */
+export function tafelMarkOf(lines, items = null) {
+  const texts = (Array.isArray(lines) ? lines : []).map(lineText);
+  let best = null;
+  for (const list of [(Array.isArray(items) ? items : []).map(lineText), texts, [texts.join(" ")]])
+    for (const s of list) for (const m of tafelMatches(s)) if (!best || (m.box && !best.box)) best = m;
+  if (!best) return null;
+  return best.box ? { box: best.box, std: false } : { box: { ...TAFEL_BOX_DEFAULT }, std: true };
+}
+export const stripTafelMarks = (t) => { let s = String(t == null ? "" : t); for (const m of tafelMatches(s).reverse()) s = s.slice(0, m.index) + " " + s.slice(m.end); return s; };
 /* Phasen aller Folien aus fremden Daten (Browser → Server): genau pages Einträge, je eine Ganzzahl 1–99 oder null → Array; ohne eine einzige Phase
    null; ungültig (anderes Format, andere Länge, andere Werte) undefined */
 export function cleanSlidePhases(raw, pages) {
@@ -1781,6 +1826,24 @@ export function plenumSlidesRule(analog = false) {
     "leicht gekürzt und teilweise exemplarisch, wo das sinnvoll ist. In den Notizen zur Gerüst-Folie steht, wie die Lehrkraft die Besprechung führt, z. B. „" + NOTE_DO_LABEL +
     " Sammelt Fragen zur Arbeitsphase, klärt sie und füllt die Tabelle gemeinsam mit der Klasse.“";
 }
+/* Nachtrag 64 (Wunsch der Lehrkraft vom 02.12.2026, Wortlaut in docs/ARCHITEKTUR.md 4zzk): Fotos vom Tafelbild aus der Sicherungsphase. Abschnitt des Präsentations-Prompts
+   direkt nach „Phase jeder Folie“ (nur Gymnasium, auch Jg. 5/6 – der Beamer hängt dort genauso): Claude markiert jede Gerüst-Folie unsichtbar und lässt die angegebene
+   Fläche frei; den QR-Code (nur für die Lehrkraft) zeichnet Unterricks selbst unten rechts – deshalb bleibt auch die Ecke frei. Ohne „Lehrkraft:“ (das gehört nur in die
+   Notizen) und ohne das Wort „Zwischenstopp“ (bestehende Prüfungen). */
+export function tafelPromptSection() {
+  return ["## Foto vom Tafelbild: freie Fläche auf jeder Gerüst-Folie",
+    "Während der Besprechung im Plenum halte ich die Ergebnisse oft an der Tafel fest. Auf jeder Gerüst-Folie (siehe „Sicherung im Plenum“ unter „Anforderungen an die Präsentation“) zeigt mir " +
+      "Unterricks im Unterricht deshalb unten rechts einen kleinen QR-Code: Damit fotografiere ich das Tafelbild mit dem Handy, und Unterricks setzt das Foto in eine freie Fläche dieser Folie – " +
+      "live am Beamer, bei den Schüler:innen und in der PDF, die sie nach der Stunde herunterladen.",
+    "- Auf jeder Gerüst-Folie steht zusätzlich zur Zeile „" + PHASE_MARK + ": …“ und genauso unsichtbar genau eine Zeile „" + tafelMarkLine() + "“ als echter Text in einer Zeile. " +
+      "Die vier ganzen Zahlen beschreiben die freie Fläche für das Foto in Prozent der Folie: Abstand vom linken Rand, Abstand vom oberen Rand, Breite und Höhe.",
+    "- Diese Fläche bleibt auf der Folie wirklich frei: ruhiger, einfarbiger Hintergrund – kein Text, kein Bild, keine Linie und kein Rahmen darin; mindestens 40 % der Breite und die Hälfte " +
+      "der Höhe der Folie, damit das Foto groß genug ist. Überschrift und Gerüst (das leere Schaubild bzw. die leere Tabelle) stehen daneben.",
+    "- Halte außerdem die untere rechte Ecke der Folie frei (etwa 15 % der Breite und 25 % der Höhe) – dort zeigt Unterricks den QR-Code. Am einfachsten liegt die freie Fläche rechts " +
+      "und reicht bis in diese Ecke, wie im Beispiel oben.",
+    "- Nur Gerüst-Folien bekommen diese Zeile – nicht die Ergebnis-Folie, keine andere Folie und nie eine Unterricks-Codefolie. Zeichne selbst keinen QR-Code und keinen Hinweis auf das Foto; " +
+      "die Schüler:innen sehen die Zeile nicht."].join("\n");
+}
 
 /* System-Prompt des Chatbots: feste Rolle + Werkzeug-Hinweise + Sitzungskontext */
 export function planningSystemPrompt(ctx) {
@@ -1945,6 +2008,9 @@ export function claudePresentationPrompt(ctx, portalText, messages) {
     "- unsichtbar: am besten als unsichtbarer Text (Textdarstellungsmodus 3, z. B. mit reportlab `setTextRenderMode(3)`), sonst sehr klein (höchstens 2 pt) am unteren Rand in genau der Farbe des Hintergrunds an dieser Stelle – nie über anderem Inhalt;",
     "- Unterricks nimmt sie nie in die Überschrift einer Unterricks-Codefolie, und die Schüler:innen sehen sie nicht.",
     "",
+    // Nachtrag 64: freie Fläche für ein Foto vom Tafelbild auf jeder Gerüst-Folie (unsichtbare Zeile „Unterricks-Sicherung: Foto x y b h“) – nur Gymnasium wie die
+    // Sicherung im Plenum (Nachtrag 63; die Grundschule hat keine Präsentation)
+    ctx.subject !== GS_SUBJECT ? tafelPromptSection() + "\n" : null,
     "## Notizen für die Lehrkraft: unsichtbar in der PDF",
     "Schreibe zu jeder Folie Notizen für die Lehrkraft in Stichpunkten: was sie sagt, fragt oder beachtet – Impulse, erwartete Antworten der Schüler:innen, Zeit. " +
       "Unterricks zeigt sie nur der Lehrkraft (in ihrer Präsentationsansicht unter der aktuellen Folie und in einer eigenen PDF mit einer Anmerkungsfolie hinter jeder Folie); die Schüler:innen sehen sie nie.",

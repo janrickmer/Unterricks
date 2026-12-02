@@ -27,6 +27,7 @@ import { musterloesungE2E } from "./musterloesung.mjs";
 import { inhalteE2E } from "./inhalte.mjs";
 import { phaseStopE2E } from "./phasestop.mjs";
 import { videoSlidesE2E, PLAYER_FAKE } from "./videoslides.mjs";
+import { tafelbildE2E } from "./tafelbild.mjs";
 import { newerE2E } from "./newer.mjs";
 import { shareE2E, shareE2Epart2 } from "./share.mjs";
 import { motionE2E } from "./motion.mjs";
@@ -2347,6 +2348,9 @@ async function main() {
     /* ---------- Nachtrag 38: YouTube-Video an der Stelle einer Videofolie eingebettet abspielen ---------- */
     step("Videofolien (Nachtrag 38): Präsentations-Prompt mit Video, Erkennen beim Hochladen, „Videofolien“ prüfen und ändern, Sitzungsdatei, Abspielen hier, im Beamerfenster (auch blockiert, Einbetten verboten) und am Beamergerät; Schüler:innen live nur die Folie, danach der Link im Folienfenster");
     await videoSlidesE2E({ browser, tctx, tp, BASE, T, ok, OUT, SHOT, devices, watch });
+    /* ---------- Nachtrag 64: Foto vom Tafelbild in die Sicherungsfolie ---------- */
+    step("Foto vom Tafelbild (Nachtrag 64): Sicherungsfolie beim Hochladen erkannt, QR-Code unten rechts (Beamerfenster, Beamergerät, Präsentation – nie bei Schüler:innen), Upload-Seite am Handy mit Anmeldung, Foto live am Beamer und bei der Schülerin, Entfernen, Folienfenster und Download mit Foto, Sitzungsdatei");
+    await tafelbildE2E({ browser, tctx, tp, BASE, T, ok, OUT, SHOT, devices, watch, user: "Feindt", password: T_PW });
     /* ---------- Nachtrag 44 (Teil 2): Hinweis „nicht die aktuellste Sitzung“ und fester Text zur Eingabe des Sitzungscodes ---------- */
     step("Nicht die aktuellste Sitzung (Nachtrag 44, Teil 2): roter Hinweis ganz oben, sobald eine spätere Sitzung des Kurses schon live gezeigt wird (ohne Neuladen der Seite – beim Aufwachen und in der halben Stunde vor dem Beginn jede Minute) bzw. laut Plan begonnen hat; „Aktuellste Sitzung laden“ führt zur Eingabe des Sitzungscodes mit festem Text; Fokus beim Verschwinden auf der Überschrift");
     await newerE2E({ browser, tp, BASE, T, ok, OUT, SHOT, devices, watch });

@@ -3,13 +3,15 @@
 import { HttpError, bad, json, readJson, randomId, cleanLine, cleanText, isId, requireSecret, signLink, checkLink, contentDisposition, INLINE_SAFE } from "./lib.js";
 import { courseClassSize } from "./courses.js";
 import { requireTeacher } from "./auth.js";
-import { getLesson, fileOut, codeSlidesOf, slidePhasesOf, videoSlidesFileOf, pollSlidesFileOf, collectSlidesFileOf, updateCollectResults, LIMITS, onPrintList, cardVersion, notesData, PRINT_COURSE_COL, printNameOf, keepEndReleases } from "./lessons.js";
+import { getLesson, fileOut, codeSlidesOf, slidePhasesOf, videoSlidesFileOf, pollSlidesFileOf, collectSlidesFileOf, tafelFileOf, updateCollectResults, LIMITS, onPrintList, cardVersion, notesData, PRINT_COURSE_COL, printNameOf, keepEndReleases } from "./lessons.js";
 import { normalizeCode, isValidCode, cleanWebUrl, slidesUpTo, cleanCopies, isAnalogClass, cleanCodeSlides, GS_SUBJECT, cleanSlideNotes, annotatedName, CARD_PRINT, printTitleOf, cleanSlidePhases, PHASE_MAX } from "../public/shared.js";
 import { cleanDesignHtml, renderPdf, htmlText, keepImages, shortImages, HTML_MAX, RenderError, renderUsage, printerConfigured } from "./render.js";
 import { cleanVideoSlides, videoSlidesStore, VIDEO_LIMITS } from "../public/videoslides.js";
 import { CONTENTS_SOURCE, CONTENTS_OWN } from "../public/phasetexts.js";
 import { cleanPollSlides, pollSlidesStore, pollResultsDrop, POLL_LIMITS } from "../public/polls.js";
 import { cleanCollectSlides, collectSlidesStore, collectResultsDrop, COLLECT_LIMITS } from "../public/collects.js";
+import { cleanTafelSlides, tafelSlidesStore, tafelPhotosData, tafelPhotosStore, tafelAt, TAFEL_LIMITS, jpegSize } from "../public/tafellib.js";
+import { portalPhases } from "../public/shared.js";
 
 export const MAX_FILE = 100 * 1024 * 1024;         // Grenze einer Anfrage im Cloudflare-Free-Plan
 export const MAX_SLIDE = 4 * 1024 * 1024;
@@ -35,11 +37,13 @@ export const fileKey = (lessonId, fileId) => "l/" + lessonId + "/f/" + fileId;
 export const cutKey = (lessonId, fileId) => fileKey(lessonId, fileId) + "-bis";   // Präsentation gekürzt bis zur letzten gezeigten Folie
 export const cleanKey = (lessonId, fileId) => fileKey(lessonId, fileId) + "-ohne-notizen";   // Präsentation ohne Anhänge/Notizen (für Schüler:innen, Nachtrag 20)
 export const slideKey = (lessonId, fileId, n) => "l/" + lessonId + "/p/" + fileId + "/" + n + ".img";
+// Foto vom Tafelbild (Nachtrag 64): je Sicherungsfolie höchstens eins; v = Stand (ein neues Foto bekommt einen neuen Schlüssel – alte Links liefern dann nichts mehr)
+export const tafelKey = (lessonId, fileId, n, v) => "l/" + lessonId + "/t/" + fileId + "/" + n + "-" + v + ".jpg";
 
 export const storageLimit = (env) => Number(env.STORAGE_LIMIT_BYTES) || 9 * 1024 ** 3;   // unter den 10 GB des kostenlosen R2-Kontingents bleiben
 // Belegte Bytes aller Dateien in R2 (Material, Präsentationen samt gekürzter und bereinigter Fassung, Folien- und Kartenbilder, PDFs der
 // Planungsgrundlagen, Podcasts) – dieselbe Summe für die Grenze beim Hochladen und für die Anzeige in der Fußzeile der Lehrkraft (Nachtrag 30)
-const FILES_USED_SQL = "(SELECT COALESCE(SUM(size),0) + COALESCE(SUM(cut_size),0) + COALESCE(SUM(clean_size),0) FROM files) + (SELECT COALESCE(SUM(size),0) FROM slides) + (SELECT COALESCE(SUM(pdf_size),0) FROM bases) + (SELECT COALESCE(SUM(size),0) FROM podcasts)";
+const FILES_USED_SQL = "(SELECT COALESCE(SUM(size),0) + COALESCE(SUM(cut_size),0) + COALESCE(SUM(clean_size),0) + COALESCE(SUM(tafel_size),0) FROM files) + (SELECT COALESCE(SUM(size),0) FROM slides) + (SELECT COALESCE(SUM(pdf_size),0) FROM bases) + (SELECT COALESCE(SUM(size),0) FROM podcasts)";
 export async function checkStorage(c, add) {
   const r = await c.db.prepare("SELECT " + FILES_USED_SQL + " AS used").first();
   const used = Number((r || {}).used) || 0, lim = storageLimit(c.env);
@@ -96,6 +100,8 @@ export async function deleteFileObjects(c, f) {
   if (f.area === "presentation" || f.cards != null) {   // Folienbilder bzw. Kartenbilder (Bildkarten der Grundschule)
     if (f.area === "presentation") {
       keys.push(cutKey(f.lesson_id, f.id), cleanKey(f.lesson_id, f.id));
+      // Fotos vom Tafelbild (Nachtrag 64) gehören zur Präsentation und gehen mit ihr
+      for (const ph of tafelPhotosData(f.tafel_photos, f.pages || 300)) keys.push(tafelKey(f.lesson_id, f.id, ph.n, ph.v));
       // die Anmerkungs-PDF (nur Lehrkraft) gehört zur Präsentation und geht mit ihr
       const an = await c.db.prepare("SELECT * FROM files WHERE lesson_id=?1 AND notes_of=?2").bind(f.lesson_id, f.id).all();
       for (const x of an.results || []) await deleteFileObjects(c, x);
@@ -552,8 +558,11 @@ export async function routePresentationReady(c, fileId) {
   // Wortwolken- und Textbündelfolien (Nachtrag 54): ebenso – collects = aus der PDF erkannt, collectsHand = von der Lehrkraft festgelegt; fehlen beide, bleibt die Spalte
   const collectsJson = body.collects === undefined && body.collectsHand === undefined ? f.collect_slides ?? null
     : collectSlidesStore({ pdf: checkCollects(body.collects, pages), hand: body.collectsHand === undefined || body.collectsHand === null ? null : checkCollects(body.collectsHand, pages, true) });
-  await c.db.prepare("UPDATE files SET pages=?2, status='ready', code_slides=?4, notes=?5, clean_size=CASE WHEN ?6 THEN COALESCE(clean_size, 0) ELSE clean_size END, slide_phases=?7, video_slides=?8, poll_slides=?9, collect_slides=?10, updated_at=?3 WHERE id=?1")
-    .bind(f.id, pages, c.now, cs.length ? JSON.stringify(cs) : null, notesJson, body.clean === true ? 1 : 0, phasesJson, videosJson, pollsJson, collectsJson).run();
+  // Sicherungsfolien (Nachtrag 64): aus der unsichtbaren Zeile „Unterricks-Sicherung: Foto x y b h“ – nachsichtig (Ungültiges entfällt, eine ungültige Fläche wird zur
+  // Rückfall-Fläche); fehlt das Feld (ältere offene Seite), bleibt die Spalte. Fotos bleiben, wie sie sind (sie gehören zu dieser Datei)
+  const tafelJson = body.tafel === undefined ? f.tafel_slides ?? null : tafelSlidesStore(cleanTafelSlides(body.tafel, pages));
+  await c.db.prepare("UPDATE files SET pages=?2, status='ready', code_slides=?4, notes=?5, clean_size=CASE WHEN ?6 THEN COALESCE(clean_size, 0) ELSE clean_size END, slide_phases=?7, video_slides=?8, poll_slides=?9, collect_slides=?10, tafel_slides=?11, updated_at=?3 WHERE id=?1")
+    .bind(f.id, pages, c.now, cs.length ? JSON.stringify(cs) : null, notesJson, body.clean === true ? 1 : 0, phasesJson, videosJson, pollsJson, collectsJson, tafelJson).run();
   return json({ ok: true, file: fileOut(await getFile(c.db, f.id)) });
 }
 /* Phasen der Folien prüfen (fehlt/null = keine); ungültig → 400 */
@@ -744,7 +753,9 @@ export async function routeTeacherSlides(c, fileId) {
   const secret = requireSecret(c.env), urls = [], nd = notesData(f);
   for (let n = 1; n <= f.pages; n++) urls.push(await slideUrl(secret, f.id, n, 12 * 3600e3, c.now));
   // Notizen (Nachtrag 20): nur hier und in …/notes – beide nur für die angemeldete Lehrkraft
-  return json({ ok: true, pages: f.pages, urls, codeSlides: codeSlidesOf(f), notes: nd.slides, notesRev: nd.rev, phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f), collects: collectSlidesFileOf(f) });
+  // Fotos vom Tafelbild (Nachtrag 64): Sicherungsfolien und Fotos mit signierten Links (so lange wie die Folienbilder)
+  return json({ ok: true, pages: f.pages, urls, codeSlides: codeSlidesOf(f), notes: nd.slides, notesRev: nd.rev, phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f), collects: collectSlidesFileOf(f),
+    tafel: await tafelWithUrls(secret, f, 12 * 3600e3, c.now) });
 }
 export async function slideUrl(secret, fileId, n, ttl, now = Date.now()) {
   const { e, s } = await signLink(secret, ["slide", fileId, n], ttl, now);
@@ -814,4 +825,132 @@ export async function routeSlide(c, fileId, nRaw) {
   const obj = await c.env.FILES.get(slideKey(f.lesson_id, f.id, n));
   if (!obj) throw new HttpError(404, "not_found", "Folie nicht gefunden.");
   return new Response(obj.body, { headers: { "Content-Type": (obj.httpMetadata && obj.httpMetadata.contentType) || "image/jpeg", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" } });
+}
+
+/* ---------- Foto vom Tafelbild in der Sicherungsfolie (Nachtrag 64, Wunsch der Lehrkraft vom 02.12.2026) ----------
+ * Auf Sicherungsfolien (tafel_slides, aus der PDF) zeigt Unterricks im Beamerfenster, am Beamergerät und in der Präsentationsansicht unten rechts einen QR-Code zur
+ * Upload-Seite der Lehrkraft (#/lk/tafel/<Sitzung>/<Folie>, nur mit Anmeldung). Das Foto (JPEG, im Browser verkleinert) liegt in R2 (tafelKey), seine Angaben in
+ * tafel_photos; das Durable Object bekommt den neuen Stand (notifyTafel) und schickt allen – auch den Schüler:innen – das Foto der aktuellen Folie mit. */
+export const MAX_TAFEL = TAFEL_LIMITS.bytes;
+/* signierter Link auf ein Foto: v = Stand (ein ersetztes bzw. entferntes Foto liefert über einen alten Link nichts); student = nach der Sitzung (Folienfenster, Download):
+   der Server prüft beim Ausliefern zusätzlich die Freigabe der Folie (wie p=st bei Folienbildern) */
+export async function tafelPhotoUrl(secret, fileId, n, v, ttl, now = Date.now(), student = false) {
+  const { e, s } = await signLink(secret, student ? ["tafel", fileId, n, v, "st"] : ["tafel", fileId, n, v], ttl, now);
+  return "/api/tafel/" + fileId + "/" + n + "?v=" + v + (student ? "&p=st" : "") + "&e=" + e + "&s=" + encodeURIComponent(s);
+}
+/* Sicherungsfolien und Fotos einer Präsentation, die Fotos mit Link (Lehrkraft) */
+export async function tafelWithUrls(secret, f, ttl, now) {
+  const t = tafelFileOf(f), photos = [];
+  for (const p of t.photos) photos.push({ ...p, url: await tafelPhotoUrl(secret, f.id, p.n, p.v, ttl, now) });
+  return { slides: t.slides, photos };
+}
+/* an das Durable Object der Sitzung: Sicherungsfolien und Stände der Fotos dieser Präsentation – es schickt allen den neuen Stand (das Foto der aktuellen Folie) */
+async function notifyTafel(c, f, photos) {
+  const t = tafelFileOf(f);
+  try {
+    await c.env.LIVE.get(c.env.LIVE.idFromName(f.lesson_id)).fetch("https://live/tafel?file=" + f.id,
+      { method: "POST", body: JSON.stringify({ slides: t.slides.map((x) => ({ n: x.n, box: x.box })), photos }) });
+  } catch {}
+}
+const slideNo = (raw, pages) => { const n = Number(raw); return Number.isInteger(n) && n >= 1 && n <= pages ? n : null; };
+const notMarked = (n) => new HttpError(409, "not_marked", "Folie " + n + " ist keine Sicherungsfolie – dort lässt sich kein Foto vom Tafelbild einbauen.");
+const REPLACED = "Diese Präsentation gibt es nicht mehr – bitte den QR-Code auf der Folie neu scannen.";
+/* Upload-Seite (Handy der Lehrkraft): Sitzung, Präsentation, Folie (Überschrift, Phase), ihr Folienbild und das bisherige Foto */
+export async function routeTafelInfo(c, lessonId, nRaw) {
+  await requireTeacher(c);
+  const l = await getLesson(c.db, lessonId);
+  const f = await c.db.prepare("SELECT * FROM files WHERE lesson_id=?1 AND area='presentation' ORDER BY created_at DESC LIMIT 1").bind(lessonId).first();
+  if (!f) throw new HttpError(404, "no_presentation", "Zu dieser Sitzung gibt es keine Präsentation (mehr).");
+  if (f.status !== "ready") throw new HttpError(409, "not_ready", "Die Präsentation wird gerade noch vorbereitet – bitte gleich noch einmal versuchen.");
+  const n = slideNo(nRaw, f.pages);
+  if (!n) throw new HttpError(404, "not_found", "Folie " + nRaw + " gibt es in der Präsentation nicht (mehr) – vielleicht wurde sie inzwischen ersetzt.");
+  const t = tafelFileOf(f), mark = tafelAt(t.slides, n);
+  if (!mark) throw notMarked(n);
+  const secret = requireSecret(c.env), ph = tafelAt(t.photos, n), pd = slidePhasesOf(f), phases = pd.hand || pd.pdf;
+  const phaseNo = phases && Number.isInteger(phases[n - 1]) ? phases[n - 1] : null, head = phaseNo ? portalPhases(l.portal).find((x) => x.n === phaseNo) : null;
+  const sl = await c.db.prepare("SELECT w, h FROM slides WHERE file_id=?1 AND n=?2").bind(f.id, n).first();
+  return json({ ok: true,
+    lesson: { id: l.id, title: l.title || "", topic: l.topic || "", subject: l.subject, klass: l.klass, date: l.lesson_date || null },
+    file: { id: f.id, name: f.name, pages: f.pages },
+    slide: { n, box: mark.box, ...(mark.std ? { std: true } : {}), title: mark.title || "", phase: phaseNo ? { n: phaseNo, title: head ? head.title : "" } : null,
+      url: await slideUrl(secret, f.id, n, 3600e3, c.now), w: (sl && sl.w) || null, h: (sl && sl.h) || null },
+    photo: ph ? { ...ph, url: await tafelPhotoUrl(secret, f.id, n, ph.v, 3600e3, c.now) } : null }, 200, { "Cache-Control": "no-store" });
+}
+/* Liste der Sicherungsfolien und Fotos einer Präsentation (Sitzungsseite, Downloads der Lehrkraft) */
+export async function routeTafelList(c, fileId) {
+  await requireTeacher(c);
+  const f = await getFile(c.db, fileId);
+  if (f.area !== "presentation" || f.status !== "ready") throw bad("Die Präsentation ist noch nicht bereit.");
+  return json({ ok: true, fileId: f.id, pages: f.pages, ...(await tafelWithUrls(requireSecret(c.env), f, 3600e3, c.now)) }, 200, { "Cache-Control": "no-store" });
+}
+async function tafelTarget(c, fileId, nRaw) {
+  await requireTeacher(c);
+  if (!isId(fileId)) throw new HttpError(409, "replaced", REPLACED);
+  const f = await c.db.prepare("SELECT * FROM files WHERE id=?1").bind(fileId).first();
+  if (!f || f.area !== "presentation") throw new HttpError(409, "replaced", REPLACED);
+  if (f.status !== "ready") throw new HttpError(409, "not_ready", "Die Präsentation wird gerade noch vorbereitet – bitte gleich noch einmal versuchen.");
+  const n = slideNo(nRaw, f.pages);
+  if (!n) throw new HttpError(404, "not_found", "Diese Folie gibt es in der Präsentation nicht.");
+  if (!tafelAt(tafelFileOf(f).slides, n)) throw notMarked(n);
+  return { f, n };
+}
+/* Fotos einer Präsentation ändern: nur, wenn sich die Spalte seit dem Lesen nicht geändert hat (zwei Geräte zugleich) – sonst mit dem frischen Stand, höchstens dreimal.
+   change(list) → neue Liste. → {f (frisch), list, old (Liste davor)} */
+async function updateTafelPhotos(c, f, change) {
+  let cur = f;
+  for (let i = 0; i < 3; i++) {
+    const old = tafelPhotosData(cur.tafel_photos, cur.pages), list = change(old);
+    const raw = tafelPhotosStore(list), size = list.reduce((a, p) => a + p.size, 0);
+    const r = await c.db.prepare("UPDATE files SET tafel_photos=?2, tafel_size=?3, updated_at=?4 WHERE id=?1 AND area='presentation' AND tafel_photos IS ?5")
+      .bind(cur.id, raw, size || null, c.now, cur.tafel_photos ?? null).run();
+    if (r && r.meta && r.meta.changes) return { f: { ...cur, tafel_photos: raw, tafel_size: size || null }, list, old };
+    cur = await c.db.prepare("SELECT * FROM files WHERE id=?1").bind(f.id).first();
+    if (!cur || cur.area !== "presentation") throw new HttpError(409, "replaced", REPLACED);
+  }
+  throw new HttpError(503, "busy", "Das Foto ließ sich gerade nicht speichern. Bitte versuchen Sie es gleich noch einmal.");
+}
+/* Foto hochladen (Upload-Seite bzw. Sitzungsseite): JPEG (Kopf und Maße geprüft), höchstens 2 MB, nur auf Sicherungsfolien; ersetzt ein vorhandenes */
+export async function routeTafelUpload(c, fileId, nRaw) {
+  const { f, n } = await tafelTarget(c, fileId, nRaw);
+  if (String(c.request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "image/jpeg") throw bad("Bitte ein Foto als JPEG hochladen – Unterricks verkleinert es dafür im Browser.");
+  uploadLength(c, MAX_TAFEL);
+  const bytes = new Uint8Array(await c.request.arrayBuffer());
+  if (bytes.length > MAX_TAFEL) throw new HttpError(413, "too_large", "Die Datei ist zu groß (höchstens " + Math.round(MAX_TAFEL / 1024 ** 2) + " MB).");
+  const dim = jpegSize(bytes);
+  if (!dim) throw bad("Das ist kein lesbares JPEG-Foto.");
+  if (dim.w > TAFEL_LIMITS.px || dim.h > TAFEL_LIMITS.px) throw bad("Das Foto ist zu groß (höchstens " + TAFEL_LIMITS.px + " Pixel je Seite).");
+  const before = tafelAt(tafelPhotosData(f.tafel_photos, f.pages), n);
+  await checkStorage(c, Math.max(0, bytes.length - (before ? before.size : 0)));
+  const v = Math.max(c.now, before ? before.v + 1 : 0), key = tafelKey(f.lesson_id, f.id, n, v);
+  await c.env.FILES.put(key, bytes, { httpMetadata: { contentType: "image/jpeg" } });
+  let res;
+  try { res = await updateTafelPhotos(c, f, (list) => [...list.filter((x) => x.n !== n), { n, v, w: dim.w, h: dim.h, size: bytes.length, at: c.now }].sort((a, b) => a.n - b.n)); }
+  catch (e) { try { await c.env.FILES.delete(key); } catch {} throw e; }
+  const gone = tafelAt(res.old, n);   // ersetzt: das bisherige Foto (auch eines, das ein anderes Gerät eben erst hochgeladen hatte)
+  if (gone && gone.v !== v) { try { await c.env.FILES.delete(tafelKey(f.lesson_id, f.id, n, gone.v)); } catch {} }
+  await notifyTafel(c, res.f, res.list);
+  const ph = tafelAt(res.list, n), secret = requireSecret(c.env);
+  return json({ ok: true, photo: { ...ph, url: await tafelPhotoUrl(secret, f.id, n, ph.v, 3600e3, c.now) }, ...(await tafelWithUrls(secret, res.f, 3600e3, c.now)) });
+}
+/* Foto entfernen (Sitzungsseite bzw. Upload-Seite) – sofort auch am Beamer und bei den Schüler:innen */
+export async function routeTafelDelete(c, fileId, nRaw) {
+  await requireTeacher(c);
+  const f = await getFile(c.db, fileId), n = Number(nRaw);
+  if (f.area !== "presentation" || !Number.isInteger(n)) throw new HttpError(404, "not_found", "Dieses Foto gibt es nicht (mehr).");
+  const res = await updateTafelPhotos(c, f, (list) => list.filter((x) => x.n !== n));
+  const gone = tafelAt(res.old, n);
+  if (gone) { try { await c.env.FILES.delete(tafelKey(f.lesson_id, f.id, n, gone.v)); } catch {} await notifyTafel(c, res.f, res.list); }
+  return json({ ok: true, removed: !!gone, ...(await tafelWithUrls(requireSecret(c.env), res.f, 3600e3, c.now)) });
+}
+/* Ausliefern (signierter Link, ohne Anmeldung im Kopf): nur der aktuelle Stand des Fotos; p=st (Schüler:innen nach der Sitzung) nur bis zur freigegebenen Folie */
+export async function routeTafelPhoto(c, fileId, nRaw) {
+  const u = new URL(c.request.url), n = Number(nRaw), v = Number(u.searchParams.get("v")), st = u.searchParams.get("p") === "st";
+  if (!Number.isInteger(n) || !Number.isInteger(v) || !(await checkLink(requireSecret(c.env), st ? ["tafel", fileId, n, v, "st"] : ["tafel", fileId, n, v], u.searchParams.get("e"), u.searchParams.get("s"), c.now)))
+    throw new HttpError(403, "link_expired", "Dieses Foto ist nicht (mehr) freigegeben.");
+  const f = await getFile(c.db, fileId), ph = f.area === "presentation" ? tafelAt(tafelPhotosData(f.tafel_photos, f.pages), n) : null;
+  if (!ph || ph.v !== v) throw new HttpError(404, "not_found", "Dieses Foto gibt es nicht (mehr).");
+  if (st && !(f.status === "ready" && n <= studentSlideLimit(f))) throw new HttpError(403, "link_expired", "Dieses Foto ist nicht (mehr) freigegeben.");
+  const obj = await c.env.FILES.get(tafelKey(f.lesson_id, f.id, n, v));
+  if (!obj) throw new HttpError(404, "not_found", "Das Foto fehlt im Speicher.");
+  return new Response(obj.body, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" } });
 }
