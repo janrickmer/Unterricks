@@ -22,6 +22,8 @@ import { personLabel, personKey, cleanPhoto, PHOTO_TASKS_MAX, materialRuns, task
 import { summaryCard } from "./tsummary.js";
 import { bringCard } from "./bringcard.js";
 import { termsCard, termsImportLine } from "./termsedit.js";
+import { contentsCard } from "./contentscard.js";
+import { CONTENTS_SOURCE, CONTENTS_TITLE } from "./phasetexts.js";
 import { freeDateMessage } from "./freedays.js";
 import { inClassToggle } from "./inclassbar.js";
 import { lessonDocsCard } from "./lessondocs.js";
@@ -52,11 +54,12 @@ export async function sessionPage(id) {
   const analog = isAnalogClass(d.lesson.klass);
   let markPortalCopied = async () => {};   // Nachtrag 53: Schulportal-Eintrag kopiert (der Stand geht an den Server) – gesetzt beim Aufbau der Seite
   let portalTA = null;
+  let afterPortalSaved = () => {}, contentsT = null;   // Nachtrag 65 (gesetzt, sobald die Karten stehen)
   let packSync = null;   // Nachtrag 42: Sitzungspakete der Druckliste neu ordnen, wenn sich der Schulportal-Eintrag ändert (gesetzt, sobald die Druckliste steht)
   const row = () => (st.unit && L().unitRow ? (st.unit.rows || []).find((r) => r.uid === L().unitRow) || null : null);
   const ctx = () => ({ lessonId: id, code: L().code, subject: L().subject, klass: L().klass,
     lesson: { title: L().title, topic: L().topic, durationMin: L().durationMin, date: L().date, startTime: L().startTime, ideas: L().ideas, homework: L().homework },
-    materials: st.files.filter((f) => f.area !== "archive" && !f.notesOf).map((f) => ({ name: f.name, area: f.area, kind: f.kind, text: f.kind === "link" ? f.url || "" : f.design ? f.design.text || "" : f.text || "", pages: f.pages })), sheets: st.sheets,
+    materials: st.files.filter((f) => f.area !== "archive" && !f.notesOf && f.source !== CONTENTS_SOURCE).map((f) => ({ name: f.name, area: f.area, kind: f.kind, text: f.kind === "link" ? f.url || "" : f.design ? f.design.text || "" : f.text || "", pages: f.pages })), sheets: st.sheets,
     portal: portalTA ? portalTA.value : L().portal, unit: st.unit, row: row(), unitText: st.unit ? unitContext(st.unit, L().unitRow) : "",
     gradeNote: cfg && cfg[L().subject] ? (cfg[L().subject].gradeNotes || {})[gradeKey(L().klass)] || "" : "", classSize: d.course ? d.course.classSize : null });
 
@@ -294,6 +297,7 @@ export async function sessionPage(id) {
       try {
         const r = await tapi("PUT", "/api/teacher/lessons/" + id + "/portal", { body: force ? { text, force: true } : { text, baseVersion: portal.version } });
         portal.version = r.portal.version; L().portal = text; L().portalVersion = r.portal.version;
+        afterPortalSaved();   // Nachtrag 65: Fachbegriffe (Stellen) und „Inhalte dieser Sitzung“ folgen dem gespeicherten Eintrag
         setSaved("Gespeichert " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " (Version " + r.portal.version + ")", "ok");
         planSaved(r.portal.updatedAt);
         if (portalTA.value !== text) schedulePortal();
@@ -463,6 +467,10 @@ export async function sessionPage(id) {
   /* ======================= Fachbegriffe dieser Sitzung (Nachtrag 44/47): Gymnasium ab Jg. 5 – Karteikarten für die Schüler:innen ======================= */
   const terms = hasTermCards(L().klass) ? termsCard({ id, L }) : null;
   if (terms) onTimes.push(terms.paintWhen);
+  /* ======================= Inhalte dieser Sitzung (Nachtrag 65): Phasentexte von Claude und Stand der PDF – Gymnasium ab Jg. 5 ======================= */
+  const contents = hasTermCards(L().klass) ? contentsCard({ id, L, files: () => st.files, plan: () => (portalTA ? portalTA.value : L().portal || ""),
+    absent: () => !!(st.sub && (st.sub.status === "selbstlern" || st.sub.status === "aktiv")) }) : null;
+  if (contents) onTimes.push(contents.paint);
 
   // Nachtrag 53: aufklappbar – ohne Präsentation offen (geplante Sitzung: rot) und mit dem Hochladefeld darin, mit Präsentation zugeklappt unter „Präsentation für den Unterricht“
   const presUploadSlot = h("div", { class: "pres-upload-slot" });
@@ -493,7 +501,9 @@ export async function sessionPage(id) {
   const revealFileBadge = (f) => (f.solution && f.area === "student" ? solutionBadge(f)
     : f.area === "student" && f.source !== "notfall" ? revealBadge({ gate: gateNow(), ref: "f:" + f.id, title: f.name, lessonId: id, onReleased: revealReleased }) : null);
   // Nachtrag 42: Sitzungspakete ordnen ihre Materialien nach dem Schulportal-Eintrag (auch ungespeichert)
-  const mbox = materialBox({ lessonId: id, st, L, fileBadge: revealFileBadge, onPaint: () => icEmit("files"), plan: () => (portalTA ? portalTA.value : L().portal || "") });
+  // die PDF „Inhalte dieser Sitzung“ (Nachtrag 65) steht nicht in der Materialliste – sie hat ihre eigene Karte (Unterricks erstellt sie selbst)
+  const mbox = materialBox({ lessonId: id, st, L, fileBadge: revealFileBadge, onPaint: () => icEmit("files"), plan: () => (portalTA ? portalTA.value : L().portal || ""),
+    exclude: (f) => f.source === CONTENTS_SOURCE });
   const { filesCard, printCard, paintFiles, paintPrint, filesKey, openActs } = mbox;
   packSync = () => mbox.syncPacks();
 
@@ -1668,7 +1678,10 @@ export async function sessionPage(id) {
           plan.lesson.bring.length ? h("li", { text: "Gegenstände zum Mitbringen (" + plan.lesson.bring.map((x) => x.item).join(", ") + ") ersetzen die Liste dieser Sitzung" +
             (plan.groupReplaced.length ? "; in ihren Hinweisen wird die Lerngruppe angepasst: " + plan.groupReplaced.map(([a, b]) => a + " → " + b).join(", ") + "." : ".") }) : null,
           // Fachbegriffe dieser Sitzung (Nachtrag 44/47): nur am Gymnasium – sonst bleiben sie weg (das steht dann hier)
-          termsImportLine(plan, L())),
+          termsImportLine(plan, L()),
+          // Phasentexte (Nachtrag 65): reisen mit dem Schulportal-Eintrag – die PDF „Inhalte dieser Sitzung“ entsteht hier neu
+          plan.lesson.phaseTexts && plan.lesson.phaseTexts.length ? h("li", { text: "Die Phasentexte aus der Datei (" + plan.lesson.phaseTexts.length + ") ersetzen die dieser Sitzung; die PDF „" + CONTENTS_TITLE + "“ entsteht hier neu." })
+            : L().phaseTexts ? h("li", { text: "Die Datei enthält keine Phasentexte – die bisherigen dieser Sitzung werden gelöscht." }) : null),
         ...warn.map((w) => h("div", { class: "notice warn", text: w }))),
         actions: [{ label: "Abbrechen", onClick: () => { done = true; resolve(false); } }, { label: "Übernehmen", class: "primary", onClick: () => { done = true; resolve(true); } }] });
     });
@@ -1730,6 +1743,7 @@ export async function sessionPage(id) {
   };
   const unitFold = fold("Unterrichtseinheit", unitCard, { id: "unitfold" });
   const termsFold = terms ? fold("Fachbegriffe dieser Sitzung", terms.el, { id: "termsfold", hideHead: true }) : null;
+  const contentsFold = contents ? fold(CONTENTS_TITLE, contents.el, { id: "contentsfold", hideHead: true }) : null;
   const chatFold = fold("Backup: Planung mit kostenloser KI", chatCard, { id: "backupfold", hideHead: true });
   portalCard.classList.add("subcard"); hwCard.classList.add("subcard");
   const portalHw = fold("Schulportal-Eintrag und Hausaufgabe", h("div", { class: "portalhw" }, portalCard, hwCard), { id: "portalhw", open: true });
@@ -1788,10 +1802,16 @@ export async function sessionPage(id) {
   };
   try { new MutationObserver(() => paintBringTop()).observe(bring.el, { childList: true, subtree: true }); } catch {}
   icOn.plan.add(() => { paintPlanCard(); paintTodo(); paintPortalHw(); layoutPres(); });
-  icOn.files.add(() => { paintTodo(); });
+  icOn.files.add(() => { paintTodo(); if (contents) contents.paint(); });
+  if (contents) icOn.plan.add(() => contents.paint());   // Nachtrag 65: Zwischenstopp gesetzt bzw. Eintrag geändert – abgeschlossene Phasen, Stand der Texte
+  if (terms) icOn.plan.add(() => terms.paintList());   // … und welche Fachbegriffe die Schüler:innen deshalb (nicht) sehen
+  // nach dem Speichern des Eintrags: die Karte der Fachbegriffe prüft gegen den gespeicherten Text (wie der Server); die PDF erstellt der Server im Hintergrund –
+  // ihren Stand holt die Seite kurz danach (nur, wenn es Phasentexte gibt)
+  afterPortalSaved = () => { if (terms) terms.paintList(); if (contents && L().phaseTexts) { clearTimeout(contentsT); contentsT = setTimeout(() => refreshLesson(), 8000); } };
+  onLeave(() => clearTimeout(contentsT));
   const topRow = h("div", { class: "session-top" }, todoBox, bringTop);
   const grid = h("div", { class: "session-grid" },
-    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, portalHw, filesCard, fbCard, printCard, unitFold, termsFold, chatFold),
+    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, portalHw, filesCard, fbCard, printCard, unitFold, termsFold, contentsFold, chatFold),
     h("aside", { class: "side" }, codeCard, metaCard, bring.el, sub.side));
   /* ======================= „Ich bin jetzt im Unterricht“ (Nachtrag 35): ganz oben, vor der Zusammenfassung ======================= */
   // kompakte Ansicht (inclass.js, erst bei Bedarf geladen) mit den Wegen dieser Seite; nicht in einer Selbstlern-Phase oder laufenden Vertretung (die
@@ -1880,6 +1900,7 @@ export async function sessionPage(id) {
       tsum.update(r.lesson);   // Zusammenfassung (z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
       bring.update(r.lesson);  // Gegenstände zum Mitbringen (Nachtrag 28) – nie in ein offenes Formular
       if (terms) terms.update(r.lesson);   // Fachbegriffe dieser Sitzung (Nachtrag 44, Teil 3; z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
+      if (contents) contents.update(r.lesson);   // Nachtrag 65: Phasentexte (Claude) und Stand der PDF „Inhalte dieser Sitzung“
       // Kurzplan für die Lehrkraft (Nachtrag 42, z. B. von Claude mit update_lesson): die kompakte Ansicht zeichnet ihren Verlaufsplan neu
       if (JSON.stringify(r.lesson.teacherPlan || null) !== JSON.stringify(L().teacherPlan || null)) { L().teacherPlan = r.lesson.teacherPlan || null; icEmit("plan"); }
       // Hausaufgabe und Sitzungsdaten (z. B. von Claude mit update_lesson) – nie in ein Feld schreiben, das gerade bearbeitet wird

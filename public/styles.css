@@ -475,6 +475,31 @@ a.item:hover { border-color: color-mix(in srgb, var(--fach-text) 55%, var(--line
 .terms-full { margin: .4rem 0 0; }
 .terms-full:empty { display: none; }
 .terms-err { margin: .5rem 0; }
+/* Nachtrag 65: Stelle im Unterricht je Fachbegriff (Liste und Bearbeiten) und der Hinweis, welche Begriffe wegen des Zwischenstopps nicht angezeigt werden */
+.terms-item dd.terms-at { margin-top: .2rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; overflow-wrap: anywhere; }
+.terms-item dd.terms-at.warnc { color: var(--warn); }
+.badge.terms-hidden-badge { background: var(--gelb-t); color: var(--text); white-space: normal; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gelb-kante) 60%, transparent); }
+.terms-hidden { margin: .6rem 0 0; padding: .45rem .7rem; border-radius: 8px; background: var(--gelb-t); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gelb-kante) 60%, transparent); }
+.terms-at-field select { width: 100%; min-height: 44px; }
+/* Nachtrag 65: „Inhalte dieser Sitzung“ – Karte der Lehrkraft (Sitzungsseite) und Karte der Schüler:innen direkt unter der Präsentation */
+.contents-intro { margin: 0 0 .4rem; }
+.contents-texts, .contents-pdf { margin: 0 0 .45rem; overflow-wrap: anywhere; }
+.contents-pdf:empty { display: none; }
+.contents-acts:empty { display: none; }
+.contents-acts .btn { min-height: 44px; }
+.contents-more { margin-top: .5rem; }
+.contents-more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+.contents-list { margin: .3rem 0 0; padding: 0; }
+.contents-item { padding: .45rem 0; border-top: 1px solid var(--line); }
+.contents-item dt { font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; overflow-wrap: anywhere; }
+.contents-item dd { margin: .2rem 0 0; font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere; }
+.contents-item dd p { margin: 0 0 .35rem; }
+.badge.contents-open { background: var(--gelb-t); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gelb-kante) 60%, transparent); }
+.contentsrow:empty { display: none; }
+.contentsrow { margin: 0 0 1.2rem; }
+.contentsbox h2 { margin: 0 0 .25rem; }
+.contentsbox .hint { margin: 0 0 .5rem; }
+.contentsbox .acts .btn { min-height: 44px; }   /* Ziel mindestens 44 px (die Zeile stammt aus der Materialliste) */
 .terms-form > .row:last-child { margin-top: .6rem; }
 .terms-pre { white-space: pre-wrap; }
 .tsum-edit .hint { margin-bottom: 0; }

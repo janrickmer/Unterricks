@@ -10,6 +10,8 @@ import { requireTeacher } from "./auth.js";
 import { requireAccess } from "./student.js";
 import { normalizeEscapeRoom } from "../public/escape-data.js";
 import { getLesson, savePortal, LIMITS, nextTeacherLessonDate, planSavedAt, nextSession } from "./lessons.js";
+import { contentsAfterPortal } from "./contents.js";
+import { CONTENTS_SOURCE } from "../public/phasetexts.js";
 import { fileKey, checkStorage, deleteNotfallFiles, deleteFileObjects } from "./files.js";
 import { isAnalogClass, subjectName, classShort, GS_SUBJECT, normalizeFbDraft, formatCode, fmtDay, TEACHER_SUMMARY_TITLE } from "../public/shared.js";
 import { SELBSTLERN, SELBSTLERN_INTRO, SELBSTLERN_INTRO_ANALOG, normalizeSelbstlern, readSelbstlern, stationLabel, selbstlernHomework, selbstlernHomeworkNow, fmtVideoStart,
@@ -289,7 +291,7 @@ export async function routeSubstituteRestore(c, lessonId) {
   const re = [c.db.prepare("DELETE FROM fb_sheets WHERE lesson_id=?1").bind(lessonId)];
   for (const sh of (a.sheets || []).slice(0, 20)) re.push(c.db.prepare("INSERT INTO fb_sheets(lesson_id, code, title, created_at) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(lesson_id, code) DO NOTHING").bind(lessonId, sh.code, sh.title, c.now));
   await c.db.batch(re);
-  await savePortal(c.db, lessonId, a.portal || "", null, "lehrkraft", Date.now());
+  contentsAfterPortal(c, lessonId, await savePortal(c.db, lessonId, a.portal || "", null, "lehrkraft", Date.now()));   // Nachtrag 65: „Inhalte dieser Sitzung“ abgleichen
   const removedSheets = subCodes.filter((x) => !(a.sheets || []).some((y) => y.code === x));
   for (const code of removedSheets) await deleteNotfallFiles(c, lessonId, code);   // Notfall-Feibeitsblatt der Vertretung gehört nicht mehr dazu
   return json({ ok: true, removedSheets });
@@ -323,7 +325,7 @@ async function restoreSelbstlern(c, lessonId, s) {
   stmts.push(db.prepare("DELETE FROM substitutes WHERE lesson_id=?1").bind(lessonId));
   await db.batch(stmts);
   // „zuletzt von …“ wie vorher (Prüfbefund: sonst stand nach dem Wiederherstellen immer „lehrkraft“ da)
-  await savePortal(db, lessonId, a.portal || "", null, ["lehrkraft", "claude", "ki"].includes(a.portalSource) ? a.portalSource : "lehrkraft", c.now);
+  contentsAfterPortal(c, lessonId, await savePortal(db, lessonId, a.portal || "", null, ["lehrkraft", "claude", "ki"].includes(a.portalSource) ? a.portalSource : "lehrkraft", c.now));
   for (const code of removedSheets) await deleteNotfallFiles(c, lessonId, code);   // Notfall-Feibeitsblätter der Selbstlern-Phase gehören nicht mehr dazu
   return json({ ok: true, removedSheets, deletedFiles: (own.results || []).length });
 }
@@ -343,7 +345,8 @@ export async function routeSubstituteTransfer(c, lessonId) {
   const byId = new Map((found.results || []).map((f) => [f.id, f]));
   // Notfall-Feibeitsblätter nicht kopieren: Sie entstehen in der Zielsitzung neu, sobald dort das Feibeitsblatt verknüpft ist
   // die Anmerkungs-PDF einer Präsentation (Nachtrag 20) gehört zu ihr und bleibt hier
-  const files = chunk.map((f0) => ({ f0, f: byId.get(f0.id) })).filter((x) => x.f && x.f.source !== "notfall" && !x.f.notes_of);
+  // ebenso die PDF „Inhalte dieser Sitzung“ (Nachtrag 65): sie gehört zu dieser Sitzung und entsteht in einer anderen aus deren Phasentexten
+  const files = chunk.map((f0) => ({ f0, f: byId.get(f0.id) })).filter((x) => x.f && x.f.source !== "notfall" && x.f.source !== CONTENTS_SOURCE && !x.f.notes_of);
   await checkStorage(c, files.reduce((n, x) => n + (x.f.kind === "file" ? x.f.size || 0 : 0), 0));
   const ins = [];
   for (const { f0, f } of files) {
@@ -364,7 +367,7 @@ export async function routeSubstituteTransfer(c, lessonId) {
   if (ins.length) await c.db.batch(ins);
   if (from === 0 && a.portal && body.portal !== false) {
     const merged = target.portal ? target.portal + "\n\n" + a.portal : a.portal;
-    await savePortal(c.db, target.id, merged, null, "lehrkraft", Date.now());
+    contentsAfterPortal(c, target.id, await savePortal(c.db, target.id, merged, null, "lehrkraft", Date.now()));
   }
   const next = from + chunk.length < all.length ? from + chunk.length : null;
   return json({ ok: true, copied: ins.length, next, target: target.id });

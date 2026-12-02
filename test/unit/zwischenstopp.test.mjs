@@ -16,6 +16,7 @@ const SH = await import("../../public/sharelib.js");
 const TP = await import("../../public/teacherplan.js");
 const GST = await import("../../public/gssteps.js");
 const TM = await import("../../public/terms.js");
+const PT = await import("../../public/phasetexts.js");
 const CO = await import("../../public/collects.js");
 const { fakeCtx } = await import("./fake-d1.mjs");
 const GS = await import("../../worker/gs.js");
@@ -100,6 +101,14 @@ const withoutTerms = (p, klass) => {
   assert.ok(hw > 0 && p.indexOf("\n", hw) === p.indexOf(step) && p.indexOf(step) < p.indexOf(B.bringSaveStep(false)), "direkt nach der Hausaufgabe, vor dem Mitbringen");
   return p.replace(step, "");
 };
+// Nachtrag 65 (02.12.2026): am Gymnasium (Jg. 5 bis Q4) genau ein Speicherschritt „Inhalte dieser Sitzung“ (save_phasentexte) direkt nach dem zu den Fachbegriffen –
+// ohne ihn byte-gleich (den Satz zur Stelle der Fachbegriffe im Unterricht trägt ihr eigener Schritt, er fällt mit withoutTerms weg). Die Grundschule bekommt ihn nie
+const withoutPhaseTexts = (p, klass) => {
+  const step = "\n" + PT.phaseTextsSaveStep(klass);
+  assert.equal(p.split(step).length - 1, 1, "der Schritt zu den Phasentexten steht genau einmal im Prompt");
+  assert.ok(p.includes(TM.termsSaveStep(klass) + step), "direkt nach dem Schritt zu den Fachbegriffen");
+  return p.replace(step, "");
+};
 const withoutSummary = (p, gs, analog = false) => {
   const step = "\n" + S.summarySaveStep(gs, analog);
   assert.equal(p.split(step).length - 1, 1, "der Schritt zur Zusammenfassung steht genau einmal im Prompt");
@@ -163,16 +172,17 @@ const withoutPlenum = (p, analog) => {
 };
 test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern und die Vorgabe zu Wortwolke und Textbündel; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
-  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutCollect(withoutPlenum(P.claudeLessonPrompt(s), false)), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
+  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutCollect(withoutPlenum(P.claudeLessonPrompt(s), false)), s.klass), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
   const sek6 = P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }), gs = G.claudeGsLessonPrompt(g), gs0 = G.claudeGsLessonPrompt({ ...g, unit: null, row: null, unitText: "" });
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_LINK_RULE) && !p.includes("[Linktext](https://…)"));
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_BOX_PLAN) && !p.includes("Infok"), "Infokästen nie in Jg. 5/6 und in der Grundschule (Nachtrag 62)");
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(CO.collectPlanningRule()) && !p.includes("Wortwolke"), "Wortwolke und Textbündel nie in Jg. 5/6 und in der Grundschule");
   for (const p of [gs, gs0]) assert.ok(!p.includes("„Fachbegriffe dieser Sitzung“") && !p.includes("`fachbegriffe`"), "Fachbegriffe nie in der Grundschule");
+  for (const p of [gs, gs0]) assert.ok(!p.includes(PT.PHASE_TEXTS_TOOL) && !p.includes(PT.CONTENTS_TITLE), "Phasentexte nie in der Grundschule (Nachtrag 65)");
   assert.ok(sek6.includes(TM.termsSaveStep("6B")) && TM.termsSaveStep("6B").includes("Jahrgang 6: Definitionen in einfachen, kurzen Sätzen"), "Jg. 6: Fachbegriffe in einfacher Sprache (Nachtrag 47)");
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("Konzentrationsaufgabe"), "Gymnasium (auch Jg. 5/6) ohne Konzentrationsaufgabe");
   assert.ok(P.claudeLessonPrompt(s).includes(OLD_BASES) && !P.claudeLessonPrompt(s).includes("Kerncurriculum Sekundarstufe I"), "Oberstufe: Satz zu den Planungsgrundlagen unverändert");
-  assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPlenum(sek6, true), "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
+  assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutPlenum(sek6, true), "6B"), "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
   for (const p of [gs, gs0]) assert.ok(!p.includes("Besprechung der Ergebnisse im Plenum") && !p.includes(S.plenumRule(false)) && !p.includes(S.plenumRule(true)), "Besprechung im Plenum nie in der Grundschule (Nachtrag 63)");
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs);
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs0), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs0);

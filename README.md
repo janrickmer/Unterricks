@@ -969,6 +969,51 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
     „Jetzt freigeben“ auch, wenn die nächste Sitzung schon angelegt ist, der Weg in Jahrgang 5/6 und die Musterlösung als Material nur für die
     Lehrkraft in der Sitzungsdatei.
 
+## Nachtrag vom 02.12.2026 (65)
+
+* **Fachbegriffe je Phase (65, Gymnasium Jg. 5 bis Q4):** Claude hinterlegt beim Planen zu jedem Fachbegriff, **in welcher Phase und an welchem Stichpunkt** des
+  Schulportal-Eintrags er vorkommt (`update_lesson` mit `fachbegriffe`, je Begriff `phase` und `stichpunkt`; ohne Stichpunkt bzw. 0 = die Phase allgemein). Die
+  Schüler:innen sehen einen Begriff gegen Ende der Sitzung (wie bisher ab 2 Minuten vor dem Ende) **nur, wenn seine Stelle erreicht wurde** – also vor dem
+  Zwischenstopp steht (Ihre Antwort: „erreicht“ = am Zwischenstopp; er entsteht auch automatisch aus den gezeigten Folien). Ohne Zwischenstopp sehen sie alle.
+  Begriffe nicht erreichter Phasen erscheinen gar nicht (auch nicht ihre Zahl). Setzen oder verschieben Sie den Zwischenstopp später, folgt die Ansicht beim
+  nächsten Laden der Seite.
+  * **Genaue Regel (von Claude so festgelegt):** Eine Stelle ist erreicht, wenn ihre Zeile vor der Zeile „⏸ Zwischenstopp“ steht – beim Stichpunkt seine Zeile, bei der
+    Phase allgemein ihre Überschrift (die Phase wurde also angefangen). „--> Nächste Stunde“ zählt nicht als Zwischenstopp.
+  * Ältere Begriffe **ohne Stelle** gelten wie bisher als „immer“. Ändert sich der Schulportal-Eintrag so, dass es eine Stelle nicht mehr gibt, gilt der Begriff ebenfalls
+    als „immer“ (er geht nie still verloren); die Antwort von `save_schulportal_entry` und `get_lesson` sagen es Claude.
+  * **Auf Ihrer Sitzungsseite** steht unter jeder Definition die Stelle („Stelle: Phase 2 · Stichpunkt 1 – „…““) und gelb, welche Begriffe wegen des Zwischenstopps
+    nicht angezeigt werden. Unter „Bearbeiten“ wählen Sie die Stelle je Begriff aus den Phasen und Stichpunkten des gespeicherten Eintrags (oder „immer“).
+  * **Nächste Stunde:** `get_lesson` und der Prompt „Stunde mit Claude planen“ der nächsten Sitzung nennen im Abschnitt zum Zwischenstopp „Fachbegriffe der nicht
+    geschafften Phasen (den Schüler:innen noch nicht gezeigt): …“ – Claude kann sie dort aufnehmen.
+* **„Inhalte dieser Sitzung“ (65, Gymnasium Jg. 5 bis Q4):** Claude schreibt beim Planen **zu jeder Phase einen Text** für die Schüler:innen – in der Sprache des
+  Jahrgangs, in der du-Form, etwa 3 bis 8 Sätze –, der genau erklärt, was sie in dieser Phase an Fachwissen lernen (neues Werkzeug `save_phasentexte`, nach dem
+  Schulportal-Eintrag; optional mit einer kurzen inhaltlichen Überschrift). **Am Zwischenstopp** fügt Unterricks die Texte der **abgeschlossenen** Phasen zur
+  PDF „Inhalte dieser Sitzung“ zusammen (schlicht, A4, mit Stunde, Fach, Lerngruppe und Termin) und druckt sie wie Claudes Material auf dem Server. **Ohne
+  Zwischenstopp** entsteht sie **nach dem Ende der Sitzung mit allen Phasen** (Ihre Antwort). Die Schüler:innen finden sie in ihrer Ansicht der Sitzung **direkt unter
+  der Präsentation** als eigene Karte – erst, sobald sie gedruckt ist, und nicht noch einmal in der Liste „Material“.
+  * **Abgeschlossen** heißt: Überschrift und alle Stichpunkte der Phase stehen vor dem Zwischenstopp (steht er mitten in einer Phase, fehlt diese Phase noch).
+  * **Wann sie entsteht:** bei jedem Speichern des Schulportal-Eintrags, das den Zwischenstopp setzt, verschiebt oder entfernt – von Hand, aus der Präsentation, beim
+    Wiederherstellen einer Selbstlern-Phase oder beim Laden einer Sitzungsdatei –, wenn Claude die Phasentexte speichert, und ohne Zwischenstopp beim **ersten Öffnen der
+    Sitzung nach ihrem Ende** (durch eine Schülerin, einen Schüler oder Sie; Unterricks hat keinen Zeitplan). Eine offene Schülerseite lädt zum Ende ohnehin neu und fragt
+    danach kurz nach, bis die PDF da ist.
+  * **Nie zwei:** Jede Änderung ersetzt dieselbe Datei. Neu gedruckt wird nur, wenn sich die Menge der abgeschlossenen Phasen (oder ein Text bzw. die Sitzungsdaten)
+    ändert – wandert der Zwischenstopp innerhalb einer Phase, bleibt die PDF. Rückt er nach vorn (weniger Phasen), ist die bisherige PDF bis zum neuen Druck ausgeblendet;
+    kommen Phasen dazu, bleibt sie bis dahin sichtbar. Steht der Zwischenstopp ganz am Anfang, gibt es keine PDF.
+  * **Scheitert der Druck** (Drucker ausgelastet, Tageskontingent), versucht Unterricks es erneut: Ihre Sitzungs- und Startseite drucken sie nach, und jedes Öffnen der
+    Sitzung frühestens zwei Minuten später ebenso – keine Seite wartet darauf. Lehnt der Drucker die Seite ab, steht die Meldung auf Ihrer Sitzungsseite.
+  * **Ihre Sitzungsseite** zeigt zugeklappt unter den Fachbegriffen die Karte **„Inhalte dieser Sitzung“**: ob es Phasentexte gibt (zu welchen Phasen, ob der Eintrag danach
+    geändert wurde), den Stand der PDF („Für die Schüler:innen sichtbar mit Phasen 1 und 2 – erstellt am …“, „wird gerade erstellt …“, „Der Druck ist gescheitert …“) mit
+    „Herunterladen“ und zum Lesen die Texte selbst (offene Phasen mit „noch offen“). Die Texte ändert Claude („Stunde mit Claude ändern“). Die PDF steht nicht in Ihrer
+    Materialliste und lässt sich nicht von Hand löschen. Ändert Claude später den Schulportal-Eintrag, erinnert die Antwort von `save_schulportal_entry` an neue Phasentexte.
+  * **Nicht in einer Selbstlern-Phase** (Sie sind nicht da, die Phasen wurden nicht unterrichtet – zur Sicherung gibt es die Musterlösung aus Nachtrag 63) und nicht in der
+    Grundschule (dort gibt es keine Schüleransicht). **„Sitzung als Datei“** und die Sicherung enthalten die Phasentexte (und die Stellen der Fachbegriffe), nie die PDF –
+    sie entsteht in der Zielsitzung neu. **„Alle Unterlagen dieser Sitzung“** enthält die PDF bei den Materialien der Schüler:innen.
+  * **Prompt:** „Stunde mit Claude planen“ bzw. „… ändern“ hat einen Speicherschritt direkt nach den Fachbegriffen; „Einheit mit Claude überarbeiten“ (nach
+    unterrichtsfreien Tagen) erinnert daran, Phasentexte und Stellen der Fachbegriffe bei geänderten Einträgen neu zu speichern.
+* **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die genaue Regel für „erreicht“ und „abgeschlossen“ (oben), „--> Nächste Stunde“ ist kein
+  Zwischenstopp, Stellen, die es nicht mehr gibt, zählen als „immer“, die optionale Überschrift je Phase, keine PDF in der Selbstlern-Phase, das Ausblenden einer PDF mit
+  zu vielen Phasen bis zum neuen Druck, kein automatischer neuer Versuch, wenn der Drucker die Seite ablehnt, und die Karte auf Ihrer Sitzungsseite.
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

@@ -24,6 +24,7 @@ import { printTodayE2E } from "./printtoday.mjs";
 import { storageE2E } from "./storage.mjs";
 import { selbstlernStopE2E } from "./selbstlernstop.mjs";
 import { musterloesungE2E } from "./musterloesung.mjs";
+import { inhalteE2E } from "./inhalte.mjs";
 import { phaseStopE2E } from "./phasestop.mjs";
 import { videoSlidesE2E, PLAYER_FAKE } from "./videoslides.mjs";
 import { newerE2E } from "./newer.mjs";
@@ -2333,6 +2334,8 @@ async function main() {
     /* ---------- Nachtrag 63 (Teil B): Musterlösung einer Selbstlern-Phase – erst ab dem Beginn der folgenden Sitzung bzw. nach „Jetzt freigeben“ ---------- */
     step("Musterlösung einer Selbstlern-Phase (Nachtrag 63): Claude legt sie an, vorher nur der Hinweis (auch nicht über die Schnittstelle), ab dem Beginn der nächsten Sitzung als eigene Karte, „Jetzt freigeben“, get_lesson; 390 und 1280 px, hell und dunkel");
     await musterloesungE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, html: SHEET_HTML, horizontalIssues });
+    step("Fachbegriffe je Phase und „Inhalte dieser Sitzung“ (Nachtrag 65): Stellen per Connector, Zwischenstopp → nur erreichte Begriffe und PDF der abgeschlossenen Phasen unter der Präsentation; Ende ohne Zwischenstopp → alle Phasen; 390 und 1280 px, hell und dunkel");
+    await inhalteE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, horizontalIssues });
 
     /* ---------- Abschlussprüfung Nr. 27–30: Selbstlern-Phase und Zwischenstopp der vorigen Stunde, nächste Stunde mit der Lehrkraft, „Mitbringen“ ---------- */
     step("Selbstlern-Phase nach einem Zwischenstopp: Prompt fragt nach dem offenen Teil, Hinweis erledigt nach Entscheidung + Umstellung, zurück nach „Wiederherstellen“; nächste Stunde mit der Lehrkraft kennt die Hausaufgabe; „Mitbringen“ und rechte Spalte");

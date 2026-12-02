@@ -186,6 +186,13 @@ export const COLUMNS = [
   // released_at = von der Lehrkraft mit „Jetzt freigeben“ sofort freigegeben (ms; NULL = nicht). Beides wird beim Ablegen gesetzt bzw. nur von der Lehrkraft geändert
   ["files", "release_after", "TEXT"],
   ["files", "released_at", "INTEGER"],
+  // Phasentexte (Nachtrag 65; Gymnasium ab Jg. 5, schreibt Claude mit save_phasentexte): {v:1, plan, at, items:[{n, h?, l, t}]} als JSON (public/phasetexts.js) – je Phase
+  // des Schulportal-Eintrags ein Text für die Schüler:innen (n = Phase, h = eigene Überschrift, l = Titel der Phase beim Speichern, t = Text); plan = Fingerabdruck des
+  // Eintrags beim Speichern. NULL = keine. Reisen mit der Sitzungsdatei
+  ["lessons", "phase_texts", "TEXT"],
+  // Stand der PDF „Inhalte dieser Sitzung“ (Nachtrag 65; worker/contents.js): {v:1, key, phases, ok, tried, err, perm, printed, at} als JSON (contentsState) – welche
+  // Seite zuletzt abgelegt und ob sie gedruckt ist (die Datei selbst: files.source = 'inhalte'). Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei
+  ["lessons", "contents", "TEXT"],
 ];
 
 // Indizes über nachträglich ergänzte Spalten (nach den Spalten angelegt; ein Fehler – z. B. alte Doppelungen – hält den Betrieb nicht auf)

@@ -7,6 +7,7 @@ import { getLesson, fileOut, codeSlidesOf, slidePhasesOf, videoSlidesFileOf, pol
 import { normalizeCode, isValidCode, cleanWebUrl, slidesUpTo, cleanCopies, isAnalogClass, cleanCodeSlides, GS_SUBJECT, cleanSlideNotes, annotatedName, CARD_PRINT, printTitleOf, cleanSlidePhases, PHASE_MAX } from "../public/shared.js";
 import { cleanDesignHtml, renderPdf, htmlText, keepImages, shortImages, HTML_MAX, RenderError, renderUsage, printerConfigured } from "./render.js";
 import { cleanVideoSlides, videoSlidesStore, VIDEO_LIMITS } from "../public/videoslides.js";
+import { CONTENTS_SOURCE, CONTENTS_OWN } from "../public/phasetexts.js";
 import { cleanPollSlides, pollSlidesStore, pollResultsDrop, POLL_LIMITS } from "../public/polls.js";
 import { cleanCollectSlides, collectSlidesStore, collectResultsDrop, COLLECT_LIMITS } from "../public/collects.js";
 
@@ -395,6 +396,8 @@ export async function routeFilePatch(c, fileId) {
   const sets = [], args = [];
   // Anmerkungs-PDF (Nachtrag 20): bleibt „nur für die Lehrkraft“ – nie für Schüler:innen, keine Gestaltung
   if (f.notes_of && (body.area !== undefined || body.html !== undefined)) throw bad("Die Präsentation mit Anmerkungen ist nur für die Lehrkraft – sie lässt sich nicht verschieben oder umgestalten.");
+  // „Inhalte dieser Sitzung“ (Nachtrag 65): entsteht aus den Phasentexten – nie von Hand umbenennen, verschieben oder umgestalten
+  if (f.source === CONTENTS_SOURCE) throw bad(CONTENTS_OWN);
   if (body.area !== undefined) {
     if (f.area === "presentation" || f.area === "print" || f.cards != null || !AREAS.has(body.area)) throw bad("Ungültiger Bereich.");
     args.push(body.area); sets.push("area=?" + (args.length + 1));
@@ -451,6 +454,7 @@ export async function routeFileRelease(c, fileId) {
 export async function routeFileDelete(c, fileId) {
   await requireTeacher(c);
   const f = await getFile(c.db, fileId);
+  if (f.source === CONTENTS_SOURCE) throw bad(CONTENTS_OWN);   // Nachtrag 65: entstünde beim nächsten Abgleich ohnehin neu
   await deleteFileObjects(c, f);
   if (f.area === "presentation") await stopLive(c, f.lesson_id, f.id);
   return json({ ok: true });

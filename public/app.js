@@ -7,6 +7,7 @@ import { timerBand } from "./timerband.js";
 import { renderMarkdown } from "./markdown.js";
 import { slideViewer } from "./slideviewer.js";
 import { termCards } from "./termcards.js";
+import { CONTENTS_TITLE } from "./phasetexts.js";
 import { studentPoll, pollResults } from "./pollview.js";
 import { POLL_STUDENT } from "./polls.js";
 // Nachtrag 54: Wortwolke und Textbündel – Eingabe unter der Live-Präsentation, Ergebnisse ganz unten
@@ -300,6 +301,23 @@ async function studentRoom(lessonId) {
   }
 
   const presRow = h("div", { class: "presrow" });
+  // Nachtrag 65: PDF „Inhalte dieser Sitzung“ – direkt unter der Präsentation, sobald Unterricks sie gedruckt hat (am Zwischenstopp bzw. nach dem Ende der Sitzung;
+  // der Server liefert sie vorher nicht). Eigene kleine Karte, nicht in der Liste des Materials; beim Neuladen der Daten bleibt sie stehen, solange es dieselbe Datei ist
+  const contentsRow = h("div", { class: "contentsrow" });
+  let contentsKey = "null";
+  const paintContents = (c) => {
+    const key = JSON.stringify(c || null);
+    if (key === contentsKey) return;
+    contentsKey = key;
+    const had = contentsRow.contains(document.activeElement);
+    clear(contentsRow);
+    if (!c) return;
+    contentsRow.append(h("section", { class: "card contentsbox", "aria-labelledby": "contents-sh" }, h("h2", { id: "contents-sh", text: CONTENTS_TITLE }),
+      h("p", { class: "hint", text: CONTENTS_STUDENT_HINT }),
+      h("div", { class: "list" }, fileRow({ id: c.id, kind: "file", name: c.name, mime: "application/pdf", size: c.size, createdAt: c.createdAt }))));
+    if (had) { const b = contentsRow.querySelector("button"); if (b) b.focus({ preventScroll: true }); }   // neu gedruckt, während der Fokus darin war
+  };
+  paintContents(d.contents);
   // Hausaufgabe aus dieser Sitzung bis zur nächsten Sitzung – der Server liefert sie erst ab 15 Minuten vor dem Ende der Sitzung
   // (in einer Selbstlern-Phase von Anfang an: alle Stationen bis zur nächsten Stunde mit der Lehrkraft)
   const hwBox = h("div");
@@ -437,6 +455,7 @@ async function studentRoom(lessonId) {
     main.append(...slv.sections, hwBox);
   } else if (d.selbstlern) main.append(presRow, kiBox, hwBox);   // Selbstlern-Phase in Jg. 5/6 (auf Papier): kein Live-Fenster – die Lehrkraft ist nicht da
   else startLive();
+  if (presRow.parentNode) presRow.after(contentsRow);   // Nachtrag 65: „Inhalte dieser Sitzung“ direkt unter der Präsentation
 
   // 1) Live-Fenster ganz oben (nicht in einer Selbstlern-Phase: die Lehrkraft ist nicht da)
   function startLive() {
@@ -597,7 +616,7 @@ async function studentRoom(lessonId) {
       unitBox.update(r.unit);   // Nachtrag 50: eine weitere Sitzung der Einheit hat begonnen
       pollRes.update(r.polls); pw.seen(Math.max(pollWant, (r.now || 0) - POLL_SKEW_MS));   // Abstimmungsergebnis (Nachtrag 46): der beim Absenden gewünschte Stand ist jetzt da
       collectRes.update(r.collects);   // Wortwolke und Textbündel (Nachtrag 54): derselbe Stand (collectAt rückt wie pollAt vor)
-      pres = r.presentation; renderPres(); paintHomework(r.homework); aiHelp = r.aiHelp; paintKi(); if (slv) slv.update(r); pending.splice(0, pending.length, ...(r.changesAt || [])); plan();
+      pres = r.presentation; renderPres(); paintContents(r.contents); paintHomework(r.homework); aiHelp = r.aiHelp; paintKi(); if (slv) slv.update(r); pending.splice(0, pending.length, ...(r.changesAt || [])); plan();
       // Material (Nachtrag 44): neu Freigegebenes erscheint ohne Neuladen der Seite (unveränderte Zeilen bleiben stehen – samt Fokus und aufgeklapptem Text)
       rw.seen(r.revealAt);
       paintMats(r);
@@ -752,6 +771,8 @@ function sheetItem(s, url) {
     } }, "Code kopieren und Feibeitsblatt öffnen")));
 }
 export const NOTFALL_TITLE = "Notfall-Feibeitsblätter (nur bei technischen Problemen)";
+// Nachtrag 65: Satz unter „Inhalte dieser Sitzung“ in der Schüleransicht
+export const CONTENTS_STUDENT_HINT = "Hier steht zusammengefasst, was du in dieser Sitzung an Fachwissen gelernt hast – zum Nachlesen und Wiederholen.";
 // Wortlaut der Lehrkraft (Komma vor „soll“ entfernt)
 export const NOTFALL_NOTE = "Eigentlich sollst du mit den digitalen Feibeitsblättern arbeiten, die du in dieser Sitzung aufrufen kannst. Die hier verfügbaren PDF-Dateien sind nur für diejenigen Schülerinnen und Schüler gedacht, " +
   "die technische Probleme beim Aufrufen von Feibeitsblättern haben. Nur in diesen Ausnahmefällen soll mit einem Notfall-Feibeitsblatt gearbeitet werden.";

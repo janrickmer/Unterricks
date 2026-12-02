@@ -35,7 +35,9 @@ export async function termsE2E({ tp, sp, BASE, T, SA, tool, ok, OUT, SHOT, lesso
   await card.locator(".terms-item dt").first().waitFor({ timeout: 15000 });
   // Nachtrag 53: die Karte steht im aufklappbaren Fenster „Fachbegriffe dieser Sitzung“ weiter unten – nach „Unterrichtseinheit“, vor dem Backup
   ok(await tp.evaluate(() => { const f = document.querySelector("details#termsfold"), t = document.querySelector("#terms"), u = document.querySelector("details#unitfold"), b = document.querySelector("details#backupfold");
-    return !!f && !!t && f.contains(t) && !!u && !!b && u.nextElementSibling === f && f.nextElementSibling === b; })
+    // (Nachtrag 65: dazwischen „Inhalte dieser Sitzung“, danach das Backup)
+    const ct = document.querySelector("details#contentsfold");
+    return !!f && !!t && f.contains(t) && !!u && !!b && !!ct && u.nextElementSibling === f && f.nextElementSibling === ct && ct.nextElementSibling === b; })
     && JSON.stringify(await card.locator(".terms-item dt").allTextContents()) === JSON.stringify(TERMS.map((x) => x.begriff)) && (await card.locator("#terms-h").textContent()) === "Fachbegriffe dieser Sitzung"
     && (await card.locator("#terms-when").textContent()).startsWith("Schüler:innen sehen die Karteikarten ab "),
     "Sitzungsseite: Fenster „Fachbegriffe dieser Sitzung“ zwischen Unterrichtseinheit und Backup, vier Begriffe, Zeitpunkt für die Schüler:innen");

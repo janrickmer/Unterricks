@@ -10,6 +10,7 @@ import { apiUrl, upload } from "./ui.js";
 import { T, tapi } from "./teacher.js";
 import { formatCode, GS_SUBJECT, summaryOutdated, hasTermCards, planRefs, PLAN_REF_RE, replacePlanRefs, planRefName, cardPrintsOf, CARD_PRINT, cleanCopies, hasStop, removeStops } from "./shared.js";
 import { teacherPlanFits } from "./teacherplan.js";
+import { CONTENTS_SOURCE } from "./phasetexts.js";
 import { SESSION_FILE, SESSION_LIMITS, sessionFileName, sheetToDraft, cleanSessionFile, adaptDates, adaptBringGroup } from "./sessionfile.js";
 import { schoolMismatch, schoolMismatchText } from "./unitfile.js";
 import { makeZip, readZip } from "./zip.js";
@@ -38,6 +39,8 @@ export async function fetchFileBytes(f) {
   });
 }
 
+// Fachbegriff für die Datei: Begriff, Definition und – falls gesetzt – die Stelle im Unterricht (Nachtrag 65)
+const termOut = (x) => ({ term: x.term, definition: x.definition, ...(Number.isInteger(x.phase) ? { phase: x.phase, point: Number.isInteger(x.point) ? x.point : 0 } : {}) });
 /* detail = Antwort von GET /api/teacher/lessons/:id; homework/portal: Stand der offenen Seite (sonst der gespeicherte).
    full: für die Sicherung – auch das Archiv einer Vertretung (ursprüngliche Planung, Dateien unter „archiv/“), der Vertretungsplan selbst
    und noch nicht fertig verarbeitete Präsentationen; eine Datei, die sich nicht laden lässt, fehlt dann (missing) statt abzubrechen.
@@ -69,6 +72,7 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
   for (const f of detail.files || []) {
     if (f.solution && f.area === "student") notes.push("„" + f.name + "“ ist die Musterlösung der Selbstlern-Phase – in der Datei liegt sie bei „Material nur für die Lehrkraft“ (beim Laden sähen die Schüler:innen sie sonst sofort).");
     if (f.source === "notfall") continue;   // Notfall-Feibeitsblätter entstehen neu
+    if (f.source === CONTENTS_SOURCE) continue;   // „Inhalte dieser Sitzung“ (Nachtrag 65): entsteht in der Zielsitzung aus den Phasentexten neu
     if (f.notesOf) continue;   // Anmerkungs-PDF (Nachtrag 20): entsteht beim Laden aus den Notizen der Präsentation neu
     // von Claude gestaltet: die HTML-Gestaltung als eigene Datei (lässt sich auch im Browser öffnen), die PDF nur, wenn sie zur Gestaltung passt
     if (f.design && f.area !== "archive" && f.area !== "presentation") {
@@ -145,7 +149,10 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       ...(L.teacherPlan && Array.isArray(L.teacherPlan.phases) && L.teacherPlan.phases.length ? { teacherPlan: L.teacherPlan.phases.map((p) => ({ n: p.n, steps: [...p.steps] })),
         ...(teacherPlanFits(L.teacherPlan, portal !== undefined ? portal : L.portal || "").why === "changed" ? { teacherPlanOutdated: true } : {}) } : {}),
       // Fachbegriffe dieser Sitzung (Nachtrag 44/47, Gymnasium) – nur, wenn es welche gibt (sonst bleibt die Datei, wie sie war)
-      ...(Array.isArray(L.terms) && L.terms.length ? { terms: L.terms.map((x) => ({ term: x.term, definition: x.definition })) } : {}) },
+      // Nachtrag 65: mit der Stelle im Unterricht (Phase, Stichpunkt) – sie gehört zum Schulportal-Eintrag in der Datei
+      ...(Array.isArray(L.terms) && L.terms.length ? { terms: L.terms.map(termOut) } : {}),
+      // Phasentexte (Nachtrag 65, Gymnasium) – nur, wenn es welche gibt; die PDF „Inhalte dieser Sitzung“ selbst reist nicht mit
+      ...(L.phaseTexts && Array.isArray(L.phaseTexts.items) && L.phaseTexts.items.length ? { phaseTexts: L.phaseTexts.items.map((x) => ({ n: x.n, ...(x.h ? { h: x.h } : {}), ...(x.l ? { l: x.l } : {}), t: x.t })) } : {}) },
     chat: (detail.messages || []).filter((m) => (m.role === "user" || m.role === "assistant") && m.model !== "begruessung").map((m) => ({ role: m.role, content: m.content, model: m.model || null, mode: m.mode || null })),
     files, drafts, sheets, notes };
   // Grundschule: Inhalt und Hinweis für die Eltern, Ausfall-Eintrag (nie der Elternlink); am Gymnasium bleibt die Datei, wie sie war
@@ -302,7 +309,9 @@ export function planSessionImport(data, target) {
     ...(data.lesson.teacherPlanOutdated ? { teacherPlanOutdated: true } : {}),
     // Fachbegriffe dieser Sitzung (Nachtrag 44, Teil 3): ersetzen die Liste der Zielsitzung (ohne Begriffe in der Datei: leer) – nur am Gymnasium; sonst
     // bleiben sie weg (termsDropped nennt ihre Zahl für den Dialog)
-    terms: hasTermCards(target.klass) ? (data.lesson.terms || []).map((x) => ({ term: x.term, definition: x.definition })) : [] };
+    terms: hasTermCards(target.klass) ? (data.lesson.terms || []).map(termOut) : [],
+    // Phasentexte (Nachtrag 65): ersetzen die der Zielsitzung (ohne in der Datei: gelöscht) – nur am Gymnasium; Datumsangaben angepasst wie in den übrigen Texten
+    phaseTexts: hasTermCards(target.klass) && target.subject !== GS_SUBJECT ? (data.lesson.phaseTexts || []).map((x) => ({ ...x, t: fix(x.t, "Phasentext zu Phase " + x.n) })) : [] };
   const termsDropped = hasTermCards(target.klass) ? 0 : (data.lesson.terms || []).length;
   // Grundschule: Inhalt und Hinweis für die Eltern (Datumsangaben angepasst); der Zwischenstopp gehört zur gehaltenen Stunde, nicht zur Planung
   const gs = src.subject === GS_SUBJECT, stopDropped = gs && hasStop(lesson.portal);
