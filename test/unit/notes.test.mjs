@@ -135,7 +135,8 @@ test("Präsentations-Prompt (Nachtrag 42): je Folie zuerst die Anweisung „Lehr
     // außerhalb der Notizen nur in den Anforderungen – nie in den Abschnitten zu Folien, Codefolie und Phase
     assert.ok(p.includes("- Hinweise für die Lehrkraft je Folie – zuerst die Anweisung „Lehrkraft: …“, dann Impulse, Zeit, Erwartungen – gehören in die Notizen (unsichtbarer Dateianhang unterricks-notizen.json"));
     const outside = p.split("\n").filter((l) => l.includes(S.NOTE_DO_LABEL) && !sec.includes(l));
-    assert.deepEqual(outside.map((l) => l.slice(0, 40)), ["- Hinweise für die Lehrkraft je Folie – "], klass);
+    // (Nachtrag 63: dazu die Sicherung im Plenum mit einem Beispiel für die Notiz zur Gerüst-Folie – ebenfalls in den Anforderungen)
+    assert.deepEqual(outside.map((l) => l.slice(0, 40)), ["- Sicherung im Plenum zu jeder Arbeitsph", "- Hinweise für die Lehrkraft je Folie – "], klass);
     const phaseSec = p.slice(p.indexOf("## Phase jeder Folie"), at);
     assert.ok(!phaseSec.includes(S.NOTE_DO_LABEL) && !p.slice(0, p.indexOf("## Phase jeder Folie")).includes(S.NOTE_DO_LABEL), "Titel-, Code-, Material- und Phasenregeln unverändert");
     assert.ok(!p.includes("Sprechernotizen") && !p.includes("Zwischenstopp") && !p.includes(S.TEACHER_SUMMARY_TITLE));

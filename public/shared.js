@@ -1759,6 +1759,29 @@ export const COLLECT_CHAT_RULE = "Unterricks kann in der Live-Präsentation eine
   "oder ein Textbündel (kurze Texte mit höchstens 300 Zeichen) sammeln. Schlägst du eine davon vor oder wünscht die Lehrkraft sie, frage sie, wie viele Begriffe bzw. Texte jede:r Schüler:in " +
   "höchstens abschicken darf (1 bis 10), und nenne Fragestellung und Höchstzahl im Stundenverlauf, z. B. „Wortwolke: Was fällt euch zum Begriff Demokratie ein? (höchstens 3 Begriffe je Schüler:in)“.";
 
+/* Nachtrag 63 (Wunsch der Lehrkraft vom 02.12.2026, Wortlaut in docs/ARCHITEKTUR.md 4zzj): „Auch wenn ein Feibeitsblatt eigentlich dazu führen sollte, dass eine Art
+   Sicherung der korrekten Ergebnisse durch das KI-Feedback gewährleistet ist, sollte die Unterrichtsplanung grundsätzlich vorsehen, dass die Lösungen im Rahmen des
+   Unterrichts im Plenum einmal kurz besprochen und verdeutlicht werden.“ – für jede Arbeitsphase (Arbeitsblätter, Partner-/Gruppenarbeit, Feibeitsblätter) jeder Stunde
+   am Gymnasium (Jahrgänge 5–13), nie in der Grundschule. Baustein für „Stunde mit Claude planen“ (claudeLessonPrompt, „Feste Vorgaben“), den Chat der Plattform
+   (planningSystemPrompt) und das Überarbeiten einer Einheit (claudeGymRevisionPrompt) – ohne Ich-Form, damit er in beiden Arten von Prompt passt. analog = Jahrgang 5/6
+   (keine iPads, keine Feibeitsblätter): ohne den Satz zum Feibeitsblatt. */
+export function plenumRule(analog = false) {
+  return "Plane nach jeder Arbeitsphase (" + (analog ? "Arbeitsblatt, Partner- oder Gruppenarbeit" : "Arbeitsblatt, Partner- oder Gruppenarbeit, Feibeitsblatt") +
+    ") eine kurze Besprechung der Ergebnisse im Plenum ein" + (analog ? "" : " – auch nach einem Feibeitsblatt, obwohl das KI-Feedback die Antworten schon rückmeldet") +
+    ": Die Lösungen werden kurz besprochen und verdeutlicht; die Besprechung gibt gezielt Raum für Fragen und ermöglicht den Schüler:innen Sicherung und Verständnis. " +
+    "Halte die Ergebnisse an geeigneter Stelle als Schaubild oder als Tabelle fest – leicht gekürzt und teilweise exemplarisch, wo das sinnvoll ist (als Tafelbild bzw. Material für die Lehrkraft). " +
+    "Im Schulportal-Eintrag steht die Besprechung als eigener Stichpunkt der Arbeitsphase (z. B. „Ergebnisse im Plenum besprechen, Fragen klären“) oder als eigene Phase.";
+}
+export const PLENUM_RULE = plenumRule(false), PLENUM_RULE_ANALOG = plenumRule(true);
+/* … und im Präsentations-Prompt (claudePresentationPrompt, „Anforderungen an die Präsentation“, direkt nach den Sicherungsfolien; Antwort der Lehrkraft auf die
+   Rückfrage: „Gerüst + Lösungsfolie“ zu jeder Arbeitsphase) mit einem Hinweis zur Besprechung in den Notizen der Lehrkraft (Nachtrag 42, Teil 3: „Lehrkraft: …“) */
+export function plenumSlidesRule(analog = false) {
+  return "Sicherung im Plenum zu jeder Arbeitsphase" + (analog ? "" : " – auch nach einem Feibeitsblatt, obwohl das KI-Feedback die Antworten schon rückmeldet") +
+    ": zuerst eine Gerüst-Folie mit dem leeren Schaubild bzw. der leeren Tabelle, die die Klasse gemeinsam füllt (mit Raum für Fragen), danach die Ergebnis-Folie mit den Lösungen – " +
+    "leicht gekürzt und teilweise exemplarisch, wo das sinnvoll ist. In den Notizen zur Gerüst-Folie steht, wie die Lehrkraft die Besprechung führt, z. B. „" + NOTE_DO_LABEL +
+    " Sammelt Fragen zur Arbeitsphase, klärt sie und füllt die Tabelle gemeinsam mit der Klasse.“";
+}
+
 /* System-Prompt des Chatbots: feste Rolle + Werkzeug-Hinweise + Sitzungskontext */
 export function planningSystemPrompt(ctx) {
   return SYSTEM_PROMPT_ROLE + "\n\n" +
@@ -1766,6 +1789,8 @@ export function planningSystemPrompt(ctx) {
     "- Antworte auf Deutsch und sieze die Lehrkraft, klar gegliedert (Markdown erlaubt: Überschriften, Listen, Tabellen, **fett**). Material für Schüler:innen (Arbeitsaufträge, Arbeitsblätter) duzt die Schüler:innen.\n" +
     "- Plane mit Minutenangaben je Phase, die zusammen die Dauer der Sitzung ergeben, und nenne Methode und Sozialform.\n" +
     "- Formuliere Materialien (Arbeitsaufträge, Texte, Tafelbilder) vollständig aus, wenn die Lehrkraft das möchte, damit sie direkt übernommen werden können.\n" +
+    // Nachtrag 63: Besprechung im Plenum nach jeder Arbeitsphase – am Gymnasium (Jahrgänge 5–13), nicht in der Grundschule
+    (ctx.subject !== GS_SUBJECT ? "- " + plenumRule(isAnalogClass(ctx.klass)) + "\n" : "") +
     (isAnalogClass(ctx.klass) ? "- " + ANALOG_RULE + "\n" :
     "- Schlage bewusst auch vor, statt eines klassischen Arbeitsblatts ein Feibeitsblatt zu erstellen, wenn es didaktisch passt. " + FEIBEITSBLATT_INFO + " " +
     "Stimmt die Lehrkraft zu, entwirf die Aufgaben samt „Auftrag an die KI“; die Lehrkraft kann daraus in der Plattform mit „Feibeitsblatt-Entwurf aus dem Chat“ einen Entwurf erzeugen, prüfen und anlegen.\n") +
@@ -1968,6 +1993,9 @@ export function claudePresentationPrompt(ctx, portalText, messages) {
     "- Leitfragen, Diskussionsfragen und Impulse groß und gut lesbar; Feibeitsblätter und anderes Material nur mit ihrem Titel auf der Materialfolie; " + (ctx.videoSection ? "YouTube-Videos nur als Videofolie (siehe oben); andere " : "") + "Links, die nicht als Material in Unterricks stehen, " +
       "als kurze Adresse (einen eigenen QR-Code dazu nur deutlich getrennt und mit seinem Ziel beschriftet – nie auf einer Unterricks-Codefolie –, damit ihn niemand mit dem QR-Code zur Sitzung verwechselt).",
     "- Sicherungsfolien (Tafelbild/Ergebnis), die zunächst leer bzw. mit Lücken beginnen und auf einer Folgefolie die Musterlösung zeigen – keine Lösungen vor den Arbeitsphasen.",
+    // Nachtrag 63: zu jeder Arbeitsphase Gerüst- und Ergebnis-Folie für die Besprechung im Plenum, mit Hinweis in den Notizen der Lehrkraft (nur Gymnasium –
+    // die Grundschule hat keine Präsentation, ruft diesen Prompt also nie auf)
+    ctx.subject !== GS_SUBJECT ? "- " + plenumSlidesRule(analog) : null,
     "- Gestaltung für den Beamer: hoher Kontrast, Schrift mindestens 24 pt (Fließtext) bzw. 36 pt (Überschriften), höchstens 6 Zeilen pro Folie (die Zeile „" + CODE_SLIDE_MARK + ": …“ zählt nicht mit und darf kleiner sein), " +
       "ruhiges einheitliches Layout; keine Animationen oder Übergänge (PDF) – was nacheinander erscheinen soll, kommt auf aufeinanderfolgende Folien.",
     "- Altersgerechte Sprache für " + gradeInfo(ctx.klass).text + "; fachlich korrekt; keine erfundenen Quellen, Zitate oder Statistiken (wo nötig: eine gekennzeichnete Lücke mit Hinweis für die Lehrkraft).",

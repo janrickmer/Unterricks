@@ -99,6 +99,7 @@ export async function updateCollectResults(db, lessonId, next) {
 /* Spalten einer Dateiliste ohne Claudes Gestaltung (html bis 1,5 MB je Material – nur '' als Kennzeichen „gestaltet“) */
 export const FILE_COLS = "id, lesson_id, area, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, pages, status, source, created_at, updated_at, " +
   "fb_code, fb_sig, shown_until, cut_size, code_slides, slide_phases, video_slides, poll_slides, collect_slides, print_copies, print_duplex, print_color, html_at, pdf_at, render_error, CASE WHEN html IS NULL THEN NULL ELSE '' END AS html, " +
+  "release_after, released_at, " +   // Musterlösung einer Selbstlern-Phase (Nachtrag 63)
   "CASE WHEN html IS NOT NULL THEN substr(text, 1, 6000) END AS design_text, cards, card_pages, card_img_at, " +
   // Notizen der Präsentation (Nachtrag 20): nur Zahl und Stand – den Text selbst liefert GET …/notes bzw. …/slides
   "CASE WHEN json_valid(notes) THEN json_array_length(notes, '$.slides') ELSE 0 END AS notes_n, CASE WHEN json_valid(notes) THEN json_extract(notes, '$.rev') END AS notes_rev, clean_size, notes_of, " + PRINT_COURSE_COL;
@@ -129,6 +130,8 @@ export const fileOut = (f, withText = true) => ({
     // Notizen (nur Zahl und Stand) und die Fassung ohne Notizen für Schüler:innen (cleanNeeded: die hochgeladene PDF trägt Anhänge/Notizen)
     ...(() => { const ni = notesInfo(f); return { notes: ni.n, notesRev: ni.rev, cleanNeeded: f.clean_size != null, cleanReady: f.clean_size > 0 }; })() } : {}),
   ...(f.notes_of ? { notesOf: f.notes_of } : {}),
+  // Musterlösung einer Selbstlern-Phase (Nachtrag 63): für die Schüler:innen erst ab dem Beginn der nächsten Sitzung (solutionNext in GET …/lessons/:id) bzw. von Hand freigegeben
+  ...(f.release_after ? { solution: { releasedAt: f.released_at ?? null } } : {}),
   ...(onPrintList(f) ? { print: printProps(f), printName: printNameOf(f) } : {}),
   createdAt: f.created_at, ...(withText && f.kind === "text" ? { text: f.text || "" } : {}), ...(f.kind === "link" ? { url: f.text || "" } : {}),
   // von Claude gestaltet (HTML → PDF): ob die PDF zur aktuellen Gestaltung passt und die letzte Meldung des Druckers
@@ -397,8 +400,10 @@ export async function routeLessonGet(c, id) {
     ...(l.subject === GS_SUBJECT ? { gsSteps: gsStepsOf(l.gs_steps) } : {}) });
   if (sub && sub.status === "selbstlern" && lo.homework) lo.homework = selbstlernHomeworkNow(lo.homework, teacherNext.teacherNextDate);
   const fr = files.results || [];
+  // Musterlösung einer Selbstlern-Phase (Nachtrag 63): die nächste Sitzung der Lerngruppe – ab ihrem Beginn sehen die Schüler:innen sie (nur mit Musterlösung eine Abfrage mehr)
+  const sol = fr.some((f) => f.release_after) ? { solutionNext: await nextSession(c.db, l) } : {};
   return json({ ok: true, lesson: lo, stamp: lessonStamp(l, fr.length, Math.max(0, ...fr.map((f) => f.updated_at || 0)), (sheets.results || []).length, sub),
-    previousStop, unit, course, substitute, ...teacherNext, ...gs, messages: messages.map(msgOut),
+    previousStop, unit, course, substitute, ...teacherNext, ...sol, ...gs, messages: messages.map(msgOut),
     nextLesson: next ? { id: next.id, title: next.title, date: next.lesson_date, planned: !!next.planned } : null,
     files: (files.results || []).map((f) => fileOut(f)), sheets: (sheets.results || []).map((s) => ({ code: s.code, title: s.title, kind: s.kind || "", createdAt: s.created_at, ...(s.again ? { again: true } : {}) })),
     drafts: (drafts.results || []).map(draftOut) });
@@ -530,6 +535,15 @@ export async function prevStopInfo(db, l, prev, unit) {
 }
 // Grundschule: PDFs, auf die der offene Teil verweist (aus einer Liste mit {id, name}) – in der Reihenfolge des Verlaufsplans
 export const openFilesOf = (ps, files) => { const by = new Map((files || []).map((f) => [f.id, f])); return planRefs(ps.open).all.filter((id) => by.has(id)).map((id) => ({ id, name: by.get(id).name })); };
+/* Nachtrag 63: die nächste Sitzung derselben Lerngruppe nach dieser – gleiches Fach und dieselbe Klasse bzw. derselbe Kurs, nicht ausgefallen, auch eine Selbstlern-Phase;
+   später = späteres Datum oder derselbe Tag mit späterem Beginn (nur, wenn beide einen Beginn haben); ohne Datum keine. Dieselbe Anweisung wie „nicht die aktuellste
+   Sitzung“ der Schüleransicht (Nachtrag 44, worker/student.js). Ab ihrem Beginn sehen die Schüler:innen die Musterlösung einer Selbstlern-Phase (solutionRelease). */
+export const nextSessionStmt = (db, l) => db.prepare("SELECT id, lesson_date, start_time FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND cancelled=0 " +
+  "AND (lesson_date > ?4 OR (lesson_date = ?4 AND ?5 IS NOT NULL AND start_time > ?5)) ORDER BY lesson_date, COALESCE(start_time, '') LIMIT 1")
+  .bind(l.subject, l.klass, l.id, l.lesson_date || null, l.start_time || null);
+// Zeile von nextSessionStmt → {date, startTime} oder null
+export const nextSessionOf = (row) => (row && row.lesson_date ? { date: row.lesson_date, startTime: row.start_time || null } : null);
+export async function nextSession(db, l) { return l && l.lesson_date ? nextSessionOf(await nextSessionStmt(db, l).first()) : null; }
 // Fälligkeit der Hausaufgabe: Datum der nächsten Sitzung (ändert sich mit, wenn Sitzungen verschoben werden)
 export async function nextLessonDate(db, l) {
   if (!l.lesson_date) return null;

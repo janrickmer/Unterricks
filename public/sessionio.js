@@ -63,7 +63,11 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
     catch (e) { if (!full) throw e; missing.push("„" + f.name + "“ (Gestaltung): " + e.message); return null; }
   };
   let g = 0;
+  // Musterlösung einer Selbstlern-Phase (Nachtrag 63): Die Datei kennt die Selbstlern-Phase nicht (geladen wird eine normale Sitzung) – die Musterlösung reist deshalb
+  // gekennzeichnet (musterloesung: true) als Material nur für die Lehrkraft mit, nie als Material, das Schüler:innen in der Zielsitzung sofort sähen
+  const solArea = (f) => (f.solution && f.area === "student" ? { area: "teacher", musterloesung: true } : {});
   for (const f of detail.files || []) {
+    if (f.solution && f.area === "student") notes.push("„" + f.name + "“ ist die Musterlösung der Selbstlern-Phase – in der Datei liegt sie bei „Material nur für die Lehrkraft“ (beim Laden sähen die Schüler:innen sie sonst sofort).");
     if (f.source === "notfall") continue;   // Notfall-Feibeitsblätter entstehen neu
     if (f.notesOf) continue;   // Anmerkungs-PDF (Nachtrag 20): entsteht beim Laden aus den Notizen der Präsentation neu
     // von Claude gestaltet: die HTML-Gestaltung als eigene Datei (lässt sich auch im Browser öffnen), die PDF nur, wenn sie zur Gestaltung passt
@@ -72,7 +76,7 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       if (html == null) continue;
       const design = "gestaltung/" + (++g) + " - " + safeName(f.name.replace(/\.pdf$/i, "")) + ".html";
       entries.push({ name: design, data: te.encode(html) });
-      const base = { area: f.area, kind: "file", name: f.name, mime: "application/pdf", design, ...(f.print ? { print: f.print } : {}), ...cardsOf(f), ...refOf(f) };
+      const base = { area: f.area, kind: "file", name: f.name, mime: "application/pdf", design, ...(f.print ? { print: f.print } : {}), ...cardsOf(f), ...refOf(f), ...solArea(f) };
       if (f.status === "ready" && !f.design.outdated) {
         const data = await grab(f);
         if (data) { const path = "dateien/" + (++k) + " - " + safeName(f.name); entries.push({ name: path, data }); files.push({ ...base, path, rendered: true }); continue; }
@@ -80,7 +84,7 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       files.push(base);
       continue;
     }
-    const base = { area: f.area, kind: f.kind, name: f.name, mime: f.mime, ...(f.print ? { print: f.print } : {}), ...cardsOf(f), ...(f.area === "archive" ? {} : refOf(f)) };
+    const base = { area: f.area, kind: f.kind, name: f.name, mime: f.mime, ...(f.print ? { print: f.print } : {}), ...cardsOf(f), ...(f.area === "archive" ? {} : refOf(f)), ...solArea(f) };
     if (f.area === "archive") {   // ursprüngliches Material einer vertretenen Sitzung – nur in der Sicherung
       if (!full) continue;
       if (f.kind === "text") archived.push({ kind: "text", name: f.name, text: f.text || "" });

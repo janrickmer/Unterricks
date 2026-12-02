@@ -260,7 +260,8 @@ export function designHtml(raw) {
 /* cards: Bildkarten der Grundschule ({v, texts, share, rev}, nur über cards.js saveCardSet) – zwischen Bildkarten und anderem Material wird nie gewechselt;
    cardPrint: neue Bildkarten mit den Druckangaben aus print auf die Druckliste (Nachtrag 31). Beim Ersetzen einer Gestaltung (fileId) bleiben die Druckangaben
    von Bildkarten, wie die Lehrkraft sie eingestellt hat (auch „nicht auf der Liste“) – der Zweig für Druckangaben gilt nur für area print bzw. GS student. */
-export async function saveDesign(c, lessonId, { area, title, html, print = {}, source = "claude", fileId = null, gsPrint = false, cards = null, cardPrint = false }) {
+// release: Musterlösung einer Selbstlern-Phase (Nachtrag 63, SOLUTION_RELEASE) – nur beim Anlegen; beim Überarbeiten bleibt die Kennzeichnung, wie sie ist
+export async function saveDesign(c, lessonId, { area, title, html, print = {}, source = "claude", fileId = null, gsPrint = false, cards = null, cardPrint = false, release = null }) {
   if (fileId) {
     const f = await getFile(c.db, fileId);
     if (f.lesson_id !== lessonId || f.html == null) throw bad("file_id gehört zu keinem gestalteten Material dieser Sitzung (siehe get_lesson).");
@@ -289,9 +290,11 @@ export async function saveDesign(c, lessonId, { area, title, html, print = {}, s
   const copies = area === "print" ? cleanCopies(print.copies) || (await defaultCopies(c.db, lessonId)) : gsPrint && area === "student" ? cleanCopies(print.copies)
     : cards && cardPrint ? cleanCopies(print.copies) || 1 : null;   // Bildkarten: nie die Schülerzahl, immer die übergebene Anzahl (1)
   const printed = area === "print" || !!copies;
-  await c.db.prepare("INSERT INTO files(id, lesson_id, area, kind, name, mime, size, text, status, source, html, html_at, print_copies, print_duplex, print_color, cards, created_at, updated_at) " +
-    "VALUES(?1, ?2, ?3, 'file', ?4, 'application/pdf', 0, ?5, 'pending', ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?8, ?8)")
-    .bind(id, lessonId, area, pdfFileName(title), htmlText(h), source, h, c.now, copies, printed ? (print.duplex === false ? 0 : 1) : null, printed ? (print.color === true ? 1 : 0) : null, cards ? JSON.stringify(cards) : null).run();
+  // die Kennzeichnung als Musterlösung in derselben Anweisung – nie einen Augenblick ohne sie in der Sitzung
+  await c.db.prepare("INSERT INTO files(id, lesson_id, area, kind, name, mime, size, text, status, source, html, html_at, print_copies, print_duplex, print_color, cards, release_after, created_at, updated_at) " +
+    "VALUES(?1, ?2, ?3, 'file', ?4, 'application/pdf', 0, ?5, 'pending', ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?8, ?8)")
+    .bind(id, lessonId, area, pdfFileName(title), htmlText(h), source, h, c.now, copies, printed ? (print.duplex === false ? 0 : 1) : null, printed ? (print.color === true ? 1 : 0) : null, cards ? JSON.stringify(cards) : null,
+      release || null).run();
   return getFile(c.db, id);
 }
 /* Gestaltung drucken (PDF in R2) – Ergebnis die aktuelle Zeile; Fehler des Druckers bleiben in render_error stehen und werden geworfen */
@@ -434,6 +437,15 @@ export async function routeFilePatch(c, fileId) {
   if (!sets.length) return json({ ok: true, file: fileOut(f) });
   args.push(c.now); sets.push("updated_at=?" + (args.length + 1));
   await c.db.prepare("UPDATE files SET " + sets.join(", ") + " WHERE id=?1").bind(fileId, ...args).run();
+  return json({ ok: true, file: fileOut(await getFile(c.db, fileId)) });
+}
+/* „Jetzt freigeben“ (Nachtrag 63): die Musterlösung einer Selbstlern-Phase sofort für die Schüler:innen freigeben – statt erst zum Beginn der nächsten Sitzung
+   (z. B. wenn es noch keine folgende Sitzung gibt). Einmal freigegeben bleibt sie es; erneut aufgerufen ändert sich nichts. */
+export async function routeFileRelease(c, fileId) {
+  await requireTeacher(c);
+  const f = await getFile(c.db, fileId);
+  if (!f.release_after) throw bad("Diese Datei ist keine Musterlösung einer Selbstlern-Phase – sie braucht keine Freigabe.");
+  if (f.released_at == null) await c.db.prepare("UPDATE files SET released_at=?2, updated_at=?2 WHERE id=?1 AND released_at IS NULL").bind(fileId, c.now).run();
   return json({ ok: true, file: fileOut(await getFile(c.db, fileId)) });
 }
 export async function routeFileDelete(c, fileId) {

@@ -122,6 +122,47 @@ export function selbstlernHomeworkNow(text, date) {
   return m ? selbstlernHomework(date || null, !!m[1]) : text;
 }
 
+/* ---------- Musterlösung der Selbstlern-Phase (Nachtrag 63 der Lehrkraft vom 02.12.2026) ----------
+ * Wortlaut: „In solchen Situationen soll eine Musterlösung in der Sitzung hinterlegt werden, sobald die danach folgende Sitzung startet.“ Claude legt sie beim Umbau
+ * an (add_material_pdf mit selbstlern: true, musterloesung: true und bereich "schueler" → files.release_after = SOLUTION_RELEASE). Die Schüler:innen sehen sie erst ab
+ * dem Beginn der nächsten Sitzung derselben Lerngruppe – der nächsten nicht ausgefallenen nach dieser, auch wenn sie selbst eine Selbstlern-Phase ist (ohne Uhrzeit ab
+ * 0 Uhr ihres Tages) – oder sobald die Lehrkraft sie mit „Jetzt freigeben“ freigibt. Berechnet wird beim Abruf (ein verschobener Termin zählt sofort); ohne folgende
+ * Sitzung gibt es keine automatische Freigabe. Vorher liefert der Server sie Schüler:innen auf keinem Weg aus (Liste, Link). */
+export const SOLUTION_RELEASE = "next";
+export const SOLUTION_LABEL = "Musterlösung";
+// next = {date, startTime} der nächsten Sitzung (nextSession im Worker) oder null; releasedAt = files.released_at → {released, at (ms | null), manual}
+export function solutionRelease(next, releasedAt, now) {
+  const at = next && next.date ? berlinTime(next.date, isClockTime(next.startTime) ? next.startTime : "00:00") : null;
+  const manual = Number.isFinite(releasedAt) && releasedAt > 0;
+  return { released: manual || (at !== null && now >= at), at, manual };
+}
+// Beginn der nächsten Sitzung als Text: „Do, 19.11.2026, 08:00 Uhr“ bzw. ohne Uhrzeit „Do, 19.11.2026“
+export const solutionWhen = (next) => (next && next.date ? fmtDay(next.date) + (isClockTime(next.startTime) ? ", " + next.startTime + " Uhr" : "") : "");
+// Lehrkraft (Karte „Selbstlern-Phase“): Zustand in der Sie-Form
+export function solutionStateText(next, releasedAt, now) {
+  const r = solutionRelease(next, releasedAt, now);
+  if (r.manual) return "für die Schüler:innen sichtbar (von Ihnen freigegeben)";
+  if (r.released) return "für die Schüler:innen sichtbar (seit dem Beginn der nächsten Sitzung am " + solutionWhen(next) + ")";
+  if (r.at !== null) return "für die Schüler:innen ab " + solutionWhen(next) + " (Beginn der nächsten Sitzung)";
+  return "noch keine folgende Sitzung – wird freigegeben, sobald die nächste Sitzung dieser Lerngruppe beginnt";
+}
+// … kurz als Abzeichen in der Materialliste der Sitzung
+export function solutionBadgeText(next, releasedAt, now) {
+  const r = solutionRelease(next, releasedAt, now);
+  return SOLUTION_LABEL + " – " + (r.released ? "für die Schüler:innen sichtbar" : r.at !== null ? "für die Schüler:innen ab " + solutionWhen(next) : "noch keine folgende Sitzung");
+}
+// Jahrgang 5/6 (keine iPads): wie die Lehrkraft sie in der nächsten Sitzung nutzt – die Schüleransicht zeigt sie dort nur für zu Hause
+export const SOLUTION_ANALOG_HINT = "Jahrgang 5/6 (keine iPads): Die Schüler:innen sehen die Musterlösung in Unterricks nur zu Hause. Für die Besprechung in der nächsten Sitzung " +
+  "drucken Sie sie bei Bedarf aus („Herunterladen“ unten im Material) – plant Claude die nächste Sitzung, nennt get_lesson sie dort, und Claude kann sie auf deren Druckliste legen.";
+// Claude (Antwort von save_selbstlern, get_lesson): Zustand in der dritten Person
+export function solutionClaudeText(next, releasedAt, now) {
+  const r = solutionRelease(next, releasedAt, now);
+  if (r.manual) return "von der Lehrkraft freigegeben – für die Schüler:innen sichtbar";
+  if (r.released) return "für die Schüler:innen sichtbar (seit dem Beginn der nächsten Sitzung am " + solutionWhen(next) + ")";
+  if (r.at !== null) return "für die Schüler:innen erst ab " + solutionWhen(next) + " (Beginn der nächsten Sitzung)";
+  return "noch keine folgende Sitzung angelegt – Unterricks gibt sie frei, sobald die nächste Sitzung dieser Lerngruppe beginnt (die Lehrkraft kann sie in der Sitzung auch sofort freigeben)";
+}
+
 /* ---------- Stationen von Claude prüfen (save_selbstlern) ----------
  * raw = Argumente des Werkzeugs; opt.analog = Jahrgang 5/6 (nur analoge Stationen). → {data, errors}: data ohne Prüfung gegen die Datenbank (ob file_id,
  * entwurf_id und Code zur Sitzung gehören, prüft der Worker) und ohne den Escape-Room selbst (normalizeEscapeRoom im Worker, er braucht die Kennung).
@@ -291,6 +332,9 @@ export function claudeSelbstlernPrompt(ctx) {
     analog ? "- In der Sitzung in Unterricks stehen dieselben Stationen als Ablaufplan (für Schüler:innen, die zu Hause nachsehen); mit `einleitung` kannst du einen eigenen Satz zur Erklärung ergänzen."
       : "- Darunter steht der Ablaufplan: die Stationen in der richtigen Reihenfolge, je mit Titel, Methode, Arbeitsauftrag (`anleitung`, Du-Form) und ungefähren Minuten.",
     "- Im Hausaufgabenfeld steht von Anfang an, dass alle Stationen bis zum Beginn der nächsten Sitzung mit mir erledigt sein müssen.",
+    // Nachtrag 63: Musterlösung – für die Schüler:innen erst ab dem Beginn der folgenden Sitzung
+    "- Die Musterlösung (Schritt 6) sehen die Schüler:innen erst ab dem Beginn der nächsten Sitzung dieser Lerngruppe: Dann gibt Unterricks sie von selbst frei und zeigt sie in dieser Sitzung als „Musterlösung“" +
+      (analog ? " (in Jahrgang 5/6 in der Schüleransicht für zu Hause; ich nutze sie für die Besprechung in der nächsten Stunde)." : "."),
     analog ? null : "- Ganz unten steht eine KI-Begriffshilfe, die Fachbegriffe kurz und in der Sprache der Altersgruppe erklärt – die stellt Unterricks selbst bereit.",
     "",
     "## Methoden für die Stationen (`typ` in Klammern)" + (analog ? "" : " – kombiniere sie"),
@@ -318,11 +362,16 @@ export function claudeSelbstlernPrompt(ctx) {
       "mit „Wiederherstellen“ kehrt sie zurück; Material, auf das eine Station verweist, bleibt sichtbar. Der Connector kann nichts löschen. Muss vorhandenes Material von Hand gelöscht werden (z. B. eine frühere Fassung von Selbstlern-Material oder etwas, das endgültig verschwinden soll), " +
       "nenne mir genau diese Dateien (Titel und Bereich: für Schüler:innen, nur für die Lehrkraft, Druckliste oder Präsentation) und warte, bis ich bestätige, dass ich sie in der Sitzung gelöscht habe – erst dann legst du neues Material ab. Muss nichts gelöscht werden, sage mir das kurz.",
     "6. Lege dann das Material an: `add_material_pdf` mit selbstlern: true – " + (analog ? "bereich \"druck\" mit anzahl" + (n ? " " + n + " (Schülerzahl)" : " = Schülerzahl (frag mich danach, wenn sie fehlt)") + " für Laufzettel und Arbeitsblätter, die Lösungskontrolle in wenigen Exemplaren"
-      : "die Schüler:innen sehen es erst, wenn die Sitzung umgestellt ist") + "; „Wiederherstellen“ entfernt es wieder." + (analog ? "" : " Feibeitsblatt-Entwürfe legst du mit `propose_feibeitsblatt` an."),
+      : "die Schüler:innen sehen es erst, wenn die Sitzung umgestellt ist") + "; „Wiederherstellen“ entfernt es wieder." + (analog ? "" : " Feibeitsblatt-Entwürfe legst du mit `propose_feibeitsblatt` an.") +
+      // Nachtrag 63: Musterlösung – „sobald die danach folgende Sitzung startet“ (Wortlaut der Lehrkraft)
+      " Lege außerdem eine Musterlösung an – Pflicht, wenn die Stationen Aufgaben mit Lösungen haben: `add_material_pdf` mit selbstlern: true, musterloesung: true und bereich \"schueler\"" +
+      (analog ? " (auch in Jahrgang 5/6 – nicht auf die Druckliste)" : "") + ". Inhalt: die Lösungen der Stationen bzw. Aufgaben, leicht gekürzt und teilweise exemplarisch, wo das sinnvoll ist" +
+      (analog ? "" : "; bei einem Feibeitsblatt die erwarteten Inhalte je Aufgabe") + " – nichts über einzelne Schüler:innen. Sie steht in keiner Station und nicht in `material`: " +
+      "Unterricks zeigt sie den Schüler:innen erst ab dem Beginn der nächsten Sitzung dieser Lerngruppe (vorher weder in der Liste noch über einen Link); ich kann sie in der Sitzung auch früher freigeben.",
     "7. Schreibe den Schulportal-Eintrag für die Selbstlern-Phase neu: Er sagt, dass ich nicht da bin, " + (analog ? "dass die Schüler:innen die Stationen auf dem Laufzettel der Reihe nach bearbeiten," : "dass die Schüler:innen die Sitzung in Unterricks mit dem Code " + (code ? "~~" + code + "~~" : "der Sitzung") + " öffnen und dort die Stationen der Reihe nach bearbeiten,") +
       " und nennt die Stationen. Schulportal-Zeichen: " + PORTAL_RULES.join("; ") + ". Aufbau wie in diesem Beispiel:\n" + PORTAL_EXAMPLE + "\n" + PORTAL_TEACHER_RULE,
     "8. Stelle die Sitzung mit `save_selbstlern` um (Sitzungs-ID " + id + "): `stationen` in der richtigen Reihenfolge, `schulportal`, `hausaufgabe` (Vorschlag: „" + hw + "“), optional `einleitung`, " +
-      "`material` (weitere Dateien ohne eigene Station, z. B. " + (analog ? "Laufzettel und Lösungskontrolle" : "Lösungen") + ") und `hinweis_aufsicht` (kurz, was die Aufsicht tun soll). Die Antwort nennt, was archiviert ist und ob Material ohne Station übrig ist.",
+      "`material` (weitere Dateien ohne eigene Station, z. B. " + (analog ? "Laufzettel und Lösungskontrolle" : "einen Laufzettel") + " – nicht die Musterlösung) und `hinweis_aufsicht` (kurz, was die Aufsicht tun soll). Die Antwort nennt, was archiviert ist, ob Material ohne Station übrig ist und ab wann die Schüler:innen die Musterlösung sehen.",
     "9. Sage mir zum Schluss kurz, was du gespeichert hast und was ich noch tun muss" + (analog ? " (z. B. die Ausdrucke der Druckliste)." : " (z. B. Feibeitsblätter bzw. das Finale des Escape-Rooms in Unterricks anlegen).") +
       " Die „" + TEACHER_SUMMARY_TITLE + "“ änderst du dabei nicht – sie beschreibt die ursprüngliche Planung.",
     "",

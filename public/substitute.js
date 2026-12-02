@@ -11,9 +11,12 @@ import { claudeHandoff } from "./claude.js";
 import { renderMarkdown } from "./markdown.js";
 import { portalPreview, paintPortalPreview } from "./portalview.js";
 import { SELBSTLERN, SELBSTLERN_BUTTON, SELBSTLERN_INTRO, SELBSTLERN_INTRO_ANALOG, readSelbstlern, stationLabel, claudeSelbstlernPrompt, selbstlernChatName,
-  youtubeUrl, fmtVideoStart } from "./selbstlern.js";
+  youtubeUrl, fmtVideoStart, solutionRelease, solutionStateText, SOLUTION_ANALOG_HINT } from "./selbstlern.js";
+const SL_at = (next) => solutionRelease(next, null, 0).at;   // Beginn der nächsten Sitzung (ms) oder null
 
-export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flushPortal, teacherNext = () => null, previousStop = () => null }) {
+// solutionNext = nächste Sitzung der Lerngruppe ({date, startTime} oder null) – ab ihrem Beginn sehen die Schüler:innen die Musterlösung (Nachtrag 63);
+// onFilesChanged = Materialliste der Sitzung neu zeichnen (nach „Jetzt freigeben“)
+export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flushPortal, teacherNext = () => null, previousStop = () => null, solutionNext = () => null, onFilesChanged = () => {} }) {
   const mainBox = h("div");
   const side = h("section", { class: "card sick selfside", "aria-labelledby": "sl-side-h" });
   const status = () => (st.sub ? st.sub.status : null);
@@ -80,6 +83,39 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
     }
     return null;
   }
+  /* Musterlösung (Nachtrag 63): Name, ab wann die Schüler:innen sie sehen, „Jetzt freigeben“ – ohne Musterlösung nichts (ältere Selbstlern-Phasen bleiben, wie sie waren) */
+  let solFocus = null, solTimer = null;   // nach „Jetzt freigeben“ verschwindet der Knopf: der Fokus geht auf den neuen Zustand (nie verloren)
+  function solutionNode() {
+    clearTimeout(solTimer);
+    const sols = st.files.filter((f) => f.solution && f.area !== "archive");
+    if (!sols.length) return null;
+    const next = solutionNext(), now = Date.now();
+    // zum Beginn der nächsten Sitzung wird die Musterlösung frei: dann zeigt die Karte das von selbst (nicht, solange der Fokus in ihr steht – dann beim nächsten Neuzeichnen)
+    const at = SL_at(next);
+    if (at !== null && at > now && at - now < 864e5 && sols.some((f) => !f.solution.releasedAt)) solTimer = setTimeout(() => { if (mainBox.isConnected && !mainBox.contains(document.activeElement)) paint(); }, at - now + 1000);
+    const box = h("div", { class: "sl-solution", "aria-labelledby": "sl-sol-h", role: "group" }, h("h3", { id: "sl-sol-h", text: "Musterlösung" }),
+      h("p", { class: "small", text: "Die Schüler:innen sehen die Musterlösung in dieser Sitzung erst ab dem Beginn der nächsten Sitzung dieser Lerngruppe – vorher weder in der Liste noch über einen Link. Mit „Jetzt freigeben“ geben Sie sie sofort frei." }),
+      h("ul", { class: "sl-sols" }, sols.map((f) => {
+        const r = solutionRelease(next, f.solution.releasedAt, now), stEl = h("span", { class: "sl-sol-state" + (r.released ? " okc" : ""), tabindex: "-1", text: solutionStateText(next, f.solution.releasedAt, now) });
+        if (solFocus === f.id) { solFocus = null; queueMicrotask(() => { if (stEl.isConnected) stEl.focus(); }); }
+        return h("li", { class: "sl-sol" }, h("p", { class: "small" }, h("strong", { text: "„" + f.name + "“" }), f.area !== "student" ? h("span", { class: "warnc", text: " – liegt nicht beim Material für die Schüler:innen (sie sehen sie nicht)" }) : null,
+          h("br"), stEl),
+          !r.released && f.area === "student" ? h("button", { class: "btn small", type: "button", onclick: (e) => releaseSolution(e.currentTarget, f) }, "Jetzt freigeben") : null);
+      })),
+      analog ? h("p", { class: "hint", text: SOLUTION_ANALOG_HINT }) : null);
+    return box;
+  }
+  async function releaseSolution(btn, f) {
+    if (!(await confirmDialog("Musterlösung jetzt freigeben?", "„" + f.name + "“ ist dann sofort für die Schüler:innen sichtbar – nicht erst zu Beginn der nächsten Sitzung. Das lässt sich nicht zurücknehmen.", "Jetzt freigeben"))) return;
+    await busy(btn, async () => {
+      try {
+        const r = await tapi("POST", "/api/teacher/files/" + f.id + "/release");
+        Object.assign(f, r.file);
+        solFocus = f.id; paint(); onFilesChanged();
+        toast("Die Musterlösung ist jetzt für die Schüler:innen sichtbar.", "ok");
+      } catch (e) { errToast(e); }
+    });
+  }
   function paintSelbstlern() {
     const s = st.sub, p = s.proposal || {}, d = readSelbstlern(p) || { stationen: [], material: [], einleitung: "", hausaufgabe: "", hinweisAufsicht: "", analog };
     const ar = s.archive || {}, archived = st.files.filter((f) => f.area === "archive");
@@ -87,7 +123,8 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
     const arSheets = (ar.sheets || []).filter((x) => x && !d.stationen.some((y) => y.code === x.code));
     const total = d.stationen.reduce((n, x) => n + (x.minuten || 0), 0), due = teacherNext();
     const own = st.files.filter((f) => f.source === SELBSTLERN && f.area !== "archive");
-    const loose = own.filter((f) => !d.stationen.some((x) => x.fileId === f.id) && !d.material.includes(f.id));
+    // die Musterlösung (Nachtrag 63) gehört in keine Station – sie steht im eigenen Abschnitt
+    const loose = own.filter((f) => !f.solution && !d.stationen.some((x) => x.fileId === f.id) && !d.material.includes(f.id));
     clear(mainBox).append(h("section", { class: "card substitute selbstlern", "aria-labelledby": "sl-h" },
       h("div", { class: "section-title" }, h("h2", { id: "sl-h", text: "Selbstlern-Phase" }), h("span", { class: "badge ink", text: "seit " + fmtTime(s.confirmedAt || s.updatedAt) })),
       h("p", { class: "small", text: "Sie sind zu dieser Sitzung nicht da: Die Schüler:innen arbeiten die Stationen selbstständig ab. Die ursprüngliche Planung ist archiviert – mit „Wiederherstellen“ wird die Sitzung wieder eine normale Sitzung." }),
@@ -103,6 +140,7 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
         "ganz unten die KI-Begriffshilfe – nur nach Einwilligung der Schüler:innen, ab dem Beginn dieser Sitzung bis zum Beginn der nächsten Sitzung mit Ihnen (ohne angelegte nächste Sitzung bis 7 Tage nach dem Ende). " +
         "Die KI-Begriffshilfe lässt sich in den Sitzungsdaten ausschalten; der Erklär-Chatbot gehört zur Station.") : null,
       loose.length ? h("p", { class: "small warnc", text: "Material der Selbstlern-Phase ohne Station (die Schüler:innen sehen es trotzdem): " + loose.map((f) => "„" + f.name + "“").join(", ") + " – brauchen Sie es nicht, löschen Sie es unten im Material." }) : null,
+      solutionNode(),   // Nachtrag 63: Musterlösung – für die Schüler:innen erst ab dem Beginn der nächsten Sitzung (nur, wenn es eine gibt)
       h("h3", { text: "Hausaufgabe (für die Schüler:innen von Anfang an sichtbar)" }),
       h("div", { class: "sl-hw" }, h("p", { class: "small due", text: due ? "Bis zur nächsten Sitzung mit Ihnen am " + fmtDay(due) + ":" : "Bis zur nächsten Sitzung mit Ihnen (noch keine angelegt):" }),
         paintPortalPreview(h("div", { class: "hwtext" }), L().homework || d.hausaufgabe || "")),

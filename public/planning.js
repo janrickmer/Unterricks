@@ -2,7 +2,7 @@
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
 import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
-  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards } from "./shared.js";
+  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
@@ -736,6 +736,7 @@ export function claudeLessonPrompt(ctx) {
     "## Feste Vorgaben",
     "- Plane mit Minutenangaben je Phase, die zusammen die Dauer der Sitzung ergeben, und nenne Methode und Sozialform.",
     "- Formuliere Materialien (Arbeitsaufträge mit Operatoren, Texte, Tafelbild bzw. Ergebnissicherung, Erwartungshorizont) vollständig aus, wenn ich das möchte, damit ich sie direkt übernehmen kann.",
+    "- " + plenumRule(analog),   // Nachtrag 63: Besprechung im Plenum nach jeder Arbeitsphase (Gymnasium, Jahrgänge 5–13; Jg. 5/6 ohne den Satz zum Feibeitsblatt)
     unit ? "- " + UNIT_RULE_BASE + " Stimme ich einer geänderten Stundenfrage oder einem geänderten groben Ablauf zu, halte das mit `update_unit_row` in der Einheit fest." : null,
     analog ? "- " + ANALOG_RULE
       : "- Schlage bewusst auch vor, statt eines klassischen Arbeitsblatts ein Feibeitsblatt zu erstellen, wenn es didaktisch passt. " + FEIBEITSBLATT_INFO +
@@ -818,6 +819,8 @@ export function claudeGymRevisionPrompt(ctx) {
     "4. Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3). Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der Nummer `nr` jeder geänderten Stunde aus `get_unit`) – in einer Speicherung. " +
       "Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine.",
     "5. Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
+    // Nachtrag 63: auch eine dabei neu geplante Stunde bekommt nach jeder Arbeitsphase die Besprechung im Plenum
+    "   Planst du dabei eine Stunde neu, gilt: " + plenumRule(isAnalogClass(u.klass)),
     "",
     "Falls der Connector „Unterricks“ in diesem Chat nicht verfügbar ist, sage es mir sofort (er muss in claude.ai unter „Connectors“ eingerichtet und im Chat aktiviert sein).",
   ].filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n");

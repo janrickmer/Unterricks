@@ -152,9 +152,18 @@ const withoutKcSek1 = (p) => {
   assert.ok(!p.includes(OLD_BASES));
   return p.replace(now, OLD_BASES);
 };
+// Nachtrag 63 (02.12.2026): am Gymnasium (Jahrgänge 5–13) genau eine Vorgabe „Besprechung im Plenum“ unter „Feste Vorgaben“ (direkt nach „- Formuliere Materialien …“) –
+// ohne sie byte-gleich; Jg. 5/6 ohne den Satz zum Feibeitsblatt; die Grundschule bekommt sie nie
+const withoutPlenum = (p, analog) => {
+  const rule = "\n- " + S.plenumRule(analog);
+  assert.equal(p.split(rule).length - 1, 1, "die Vorgabe zur Besprechung im Plenum steht genau einmal im Prompt");
+  assert.ok(p.includes("damit ich sie direkt übernehmen kann." + rule), "direkt nach „- Formuliere Materialien …“");
+  assert.equal(analog, !rule.includes("Feibeitsblatt"), "Jg. 5/6 ohne Feibeitsblatt, sonst mit");
+  return p.replace(rule, "");
+};
 test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern und die Vorgabe zu Wortwolke und Textbündel; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
-  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutCollect(P.claudeLessonPrompt(s)), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
+  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutCollect(withoutPlenum(P.claudeLessonPrompt(s), false)), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
   const sek6 = P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }), gs = G.claudeGsLessonPrompt(g), gs0 = G.claudeGsLessonPrompt({ ...g, unit: null, row: null, unitText: "" });
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_LINK_RULE) && !p.includes("[Linktext](https://…)"));
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_BOX_PLAN) && !p.includes("Infok"), "Infokästen nie in Jg. 5/6 und in der Grundschule (Nachtrag 62)");
@@ -163,7 +172,8 @@ test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium
   assert.ok(sek6.includes(TM.termsSaveStep("6B")) && TM.termsSaveStep("6B").includes("Jahrgang 6: Definitionen in einfachen, kurzen Sätzen"), "Jg. 6: Fachbegriffe in einfacher Sprache (Nachtrag 47)");
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("Konzentrationsaufgabe"), "Gymnasium (auch Jg. 5/6) ohne Konzentrationsaufgabe");
   assert.ok(P.claudeLessonPrompt(s).includes(OLD_BASES) && !P.claudeLessonPrompt(s).includes("Kerncurriculum Sekundarstufe I"), "Oberstufe: Satz zu den Planungsgrundlagen unverändert");
-  assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(sek6, "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
+  assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPlenum(sek6, true), "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
+  for (const p of [gs, gs0]) assert.ok(!p.includes("Besprechung der Ergebnisse im Plenum") && !p.includes(S.plenumRule(false)) && !p.includes(S.plenumRule(true)), "Besprechung im Plenum nie in der Grundschule (Nachtrag 63)");
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs);
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs0), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs0);
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes(G.CARDS_ALWAYS) && !p.includes("add_picture_cards"), "Gymnasium ohne Bildkarten");

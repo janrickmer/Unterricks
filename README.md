@@ -646,7 +646,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   **mit Ihnen** erledigen (mit Datum, wenn diese Sitzung schon angelegt ist; Selbstlern-Phasen dazwischen zählen nicht) – die
   Schüler:innen sehen sie **von Anfang an**, nicht erst 15 Minuten vor dem Ende. Die Karte **„Selbstlern-Phase“** oben in der Sitzung zeigt,
   was die Schüler:innen ganz oben lesen, den Ablaufplan mit allen Stationen (Material, Video-Link, was dem Chatbot erklärt wird und – nur
-  für Sie – woran er eine gute Erklärung erkennt), die Hausaufgabe, einen Hinweis für die Aufsicht und die archivierte Planung.
+  für Sie – woran er eine gute Erklärung erkennt), die Hausaufgabe, einen Hinweis für die Aufsicht, die **Musterlösung** (für die Schüler:innen
+  erst ab dem Beginn der nächsten Sitzung, „Jetzt freigeben“ – Nachtrag 63) und die archivierte Planung.
   Feibeitsblätter der Stationen legen Sie dort mit „Feibeitsblatt prüfen und anlegen“ an (beim Escape-Room das Finale). Mit
   **„Wiederherstellen – zurück zur normalen Sitzung“** kehrt die ursprüngliche Planung zurück; das Material der Selbstlern-Phase wird
   dabei gelöscht (der Dialog nennt es). „Ursprüngliche Planung in eine andere Sitzung übernehmen“ kopiert sie z. B. in die nächste Stunde.
@@ -662,7 +663,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   **Erklär-Chatbot** (die Schüler:innen erklären, der Chatbot fragt nach – eine Rückfrage auf einmal, kurz und in der Sprache des Jahrgangs; „Gespräch
   beenden und Rückmeldung bekommen“ liefert eine kurze Rückmeldung, was gut erklärt war und was sie sich noch einmal ansehen sollten), das
   **YouTube-Video** (erst nach einem Klick eingebettet, siehe unten) und der Escape-Room. Jede Station lässt sich abhaken – das merkt sich nur das
-  Gerät. Darunter die **Hausaufgabe** (von Anfang an), weiteres Material und **ganz unten die KI-Begriffshilfe** für Fachbegriffe und
+  Gerät. Darunter die **Hausaufgabe** (von Anfang an), weiteres Material, ab dem Beginn der nächsten Sitzung die **Musterlösung** (vorher nur ein
+  Hinweis, wann sie erscheint – Nachtrag 63) und **ganz unten die KI-Begriffshilfe** für Fachbegriffe und
   Verständnisfragen (kurz, in der Sprache der Altersgruppe; sie erledigt keine Stationen und keine Hausaufgaben). Es gibt kein Live-Fenster und
   nicht die Präsentation der ursprünglichen Planung. **Erklär-Chatbot und KI-Begriffshilfe gibt es ab dem Beginn der Sitzung bis zum Beginn der
   nächsten Sitzung mit Ihnen** (die Stationen sind bis dahin Hausaufgabe; ist die nächste Sitzung noch nicht angelegt, bis 7 Tage nach dem Ende);
@@ -919,6 +921,53 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 * **Hinweis bei einem älteren Feibeitsblatt (62):** Übernimmt Ihr Feibeitsblatt die Infokästen nicht (eine ältere Version des Feibeitsblatts
   übergeht sie still), sagt die Bestätigung „Feibeitsblatt angelegt“: „Ihr Feibeitsblatt hat die Infokästen nicht übernommen – vermutlich eine
   ältere Version des Feibeitsblatts. Die Infokästen fehlen im Blatt.“
+
+## Nachtrag vom 02.12.2026 (63)
+
+* **Besprechung im Plenum nach jeder Arbeitsphase (63, Gymnasium, Jahrgänge 5–13):** Ihr Wunsch steht jetzt in jedem Prompt, mit dem Claude eine
+  Stunde am Gymnasium plant: „Stunde mit Claude planen“ bzw. „Stunde mit Claude ändern“ (auch nach einem Zwischenstopp), der Chat der Plattform
+  („Backup: Planung mit kostenloser KI“) und das Überarbeiten einer Einheit nach unterrichtsfreien Tagen, wenn dabei eine Stunde neu geplant wird.
+  Wortlaut für Claude: „Plane nach jeder Arbeitsphase (Arbeitsblatt, Partner- oder Gruppenarbeit, Feibeitsblatt) eine kurze Besprechung der
+  Ergebnisse im Plenum ein – auch nach einem Feibeitsblatt, obwohl das KI-Feedback die Antworten schon rückmeldet: Die Lösungen werden kurz
+  besprochen und verdeutlicht; die Besprechung gibt gezielt Raum für Fragen und ermöglicht den Schüler:innen Sicherung und Verständnis. Halte die
+  Ergebnisse an geeigneter Stelle als Schaubild oder als Tabelle fest – leicht gekürzt und teilweise exemplarisch, wo das sinnvoll ist (als Tafelbild
+  bzw. Material für die Lehrkraft). Im Schulportal-Eintrag steht die Besprechung als eigener Stichpunkt der Arbeitsphase (z. B. „Ergebnisse im Plenum
+  besprechen, Fragen klären“) oder als eigene Phase.“ In Jahrgang 5/6 (keine Feibeitsblätter) ohne den Teil zum Feibeitsblatt. **Nicht** in der
+  Grundschule, nicht in der Planung einer ganzen Einheit (dort stehen nur Stundenfrage und grober Ablauf) und nicht in der Selbstlern-Phase (Sie sind
+  dann nicht da – die nächste Stunde mit Ihnen beginnt auf Nachfrage von Claude ohnehin mit einer Besprechung, jetzt mit der Musterlösung, siehe unten).
+* **Präsentation (63):** Der Prompt „Präsentation mit Claude erstellen“ verlangt zu **jeder Arbeitsphase** – auch nach einem Feibeitsblatt – eine
+  Sicherung im Plenum: zuerst eine **Gerüst-Folie** mit dem leeren Schaubild bzw. der leeren Tabelle, die die Klasse gemeinsam füllt (mit Raum für
+  Fragen), danach die **Ergebnis-Folie** mit den Lösungen (leicht gekürzt, teils exemplarisch). In Ihren Notizen zur Gerüst-Folie steht, wie Sie die
+  Besprechung führen, z. B. „Lehrkraft: Sammelt Fragen zur Arbeitsphase, klärt sie und füllt die Tabelle gemeinsam mit der Klasse.“
+* **Musterlösung nach einer Selbstlern-Phase (63):** Baut Claude eine Sitzung in eine Selbstlern-Phase um, legt es jetzt auch eine **Musterlösung**
+  an – Pflicht, wenn die Stationen Aufgaben mit Lösungen haben: die Lösungen der Stationen bzw. Aufgaben, leicht gekürzt und teils exemplarisch, bei
+  einem Feibeitsblatt die erwarteten Inhalte. Die Schüler:innen sehen sie **erst ab dem Beginn der nächsten Sitzung dieser Lerngruppe** (Ihr Wortlaut:
+  „sobald die danach folgende Sitzung startet“) – vorher weder in der Liste noch über einen Link. „Nächste Sitzung“ heißt: die nächste, nicht
+  ausgefallene Sitzung derselben Klasse bzw. desselben Kurses nach dieser (Datum und Beginn; ohne Uhrzeit ab 0 Uhr ihres Tages), **auch wenn sie
+  selbst wieder eine Selbstlern-Phase ist**. Unterricks rechnet das bei jedem Abruf neu: Verschieben Sie die nächste Sitzung, gilt der neue Termin.
+  * **Ihre Karte „Selbstlern-Phase“** zeigt den Abschnitt **„Musterlösung“** mit dem Zustand – „für die Schüler:innen ab Do, 03.12.2026, 10:00 Uhr
+    (Beginn der nächsten Sitzung)“, „noch keine folgende Sitzung – wird freigegeben, sobald die nächste Sitzung dieser Lerngruppe beginnt“ bzw.
+    „für die Schüler:innen sichtbar …“ – und solange sie wartet den Knopf **„Jetzt freigeben“** (mit Rückfrage; sofort sichtbar, lässt sich nicht
+    zurücknehmen). Gibt es noch keine folgende Sitzung, gibt Unterricks sie nicht von selbst frei – dann „Jetzt freigeben“. In der Materialliste trägt
+    sie das Abzeichen „Musterlösung – …“. Ältere Selbstlern-Phasen ohne Musterlösung bleiben, wie sie sind.
+  * **Die Schüler:innen** sehen unter dem Material die Karte **„Musterlösung“** – vorher nur „Die Musterlösung erscheint hier zu Beginn der nächsten
+    Sitzung (Do, 03.12.2026, 10:00 Uhr).“ (ohne Titel), danach die Datei zum Herunterladen mit „Vergleiche deine Ergebnisse aus der Selbstlern-Phase mit
+    der Musterlösung.“ Eine geöffnete Seite zeigt sie zum Beginn der nächsten Sitzung von selbst (nach „Jetzt freigeben“ beim nächsten Neuladen bzw.
+    Zurückkehren auf die Seite).
+  * **Jahrgang 5/6** (keine iPads): Die Musterlösung liegt ebenfalls beim Material für die Schüler:innen (nicht auf der Druckliste – sonst teilte die
+    Aufsicht sie am Tag der Selbstlern-Phase aus) und erscheint in der Schüleransicht für zu Hause erst ab der nächsten Sitzung. Für die Besprechung
+    drucken Sie sie bei Bedarf über „Herunterladen“ aus; planen Sie die nächste Stunde mit Claude, nennt `get_lesson` die Musterlösung, und Claude kann
+    sie für die Besprechung auf die Druckliste dieser Sitzung legen (die Karte sagt das).
+  * **Claude** legt sie mit `add_material_pdf` an (`selbstlern: true`, `musterloesung: true`, bereich „schueler“; nie in einer Station oder in
+    `material` von `save_selbstlern` – beides lehnt Unterricks mit einer klaren Meldung ab). `save_selbstlern` und `get_lesson` nennen sie mit dem
+    Freigabetermin (fehlt sie, erinnert die Antwort daran), und `get_lesson` der nächsten Stunde mit Ihnen nennt sie für die Besprechung.
+  * **„Wiederherstellen“** löscht sie wie alles Material der Selbstlern-Phase; „Ursprüngliche Planung … übernehmen“ kopiert sie nicht. **„Sitzung als
+    Datei“** (auch in der Sicherung) enthält sie gekennzeichnet (`musterloesung: true`) als Material **nur für die Lehrkraft** – geladen wird eine
+    normale Sitzung, die Schüler:innen sähen sie dort sonst sofort (der Hinweis nach dem Herunterladen sagt es). „Alle Unterlagen dieser Sitzung“
+    legt sie in den Ordner „Material für die Lehrkraft“. Kolleg:innen mit einem Freigabe-Link sehen sie wie anderes Material.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt): der Hinweis für die Schüler:innen vor der Freigabe, die Rückfrage vor „Jetzt freigeben“,
+    „Jetzt freigeben“ auch, wenn die nächste Sitzung schon angelegt ist, der Weg in Jahrgang 5/6 und die Musterlösung als Material nur für die
+    Lehrkraft in der Sitzungsdatei.
 
 ## Grundschule
 

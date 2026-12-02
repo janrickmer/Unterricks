@@ -4,9 +4,10 @@ import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, LOCKS, 
 import { callTask, taskProviders, TASKS } from "./ai.js";
 import { requireStudent, saveProfile } from "./auth.js";
 import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLimit } from "./files.js";
-import { nextLessonDate, nextTeacherLesson, sheetsAgainStmt } from "./lessons.js";
+import { nextLessonDate, nextTeacherLesson, sheetsAgainStmt, nextSessionStmt, nextSessionOf } from "./lessons.js";
 import { getSubstitute, studentSubstitute } from "./substitute.js";
-import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE } from "../public/selbstlern.js";
+import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE,
+  solutionRelease } from "../public/selbstlern.js";
 import { liveTicket, liveState, stub } from "./live.js";
 import { pollResultsForStudents, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
 import { collectResultsForStudents, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
@@ -53,9 +54,8 @@ const lessonCard = (l, joinedAt, now) => ({ id: l.id, subject: l.subject, subjec
    Beginn (nur, wenn beide einen Beginn haben); ohne Datum der geöffneten Sitzung keine. Selbstlern-Phasen und Vertretungen zählen wie jede Sitzung.
    Reihenfolge wie plannedStart (ohne Beginn = 0:00 Uhr); eine Anweisung im Batch der Sitzung, Index lessons_date. Nur für den Server: Kennung (für die
    Live-Präsentation), Datum und Beginn – an den Browser gehen nie mehr als newer (ja/nein) und der geplante Beginn in changesAt. */
-const laterLessonStmt = (db, l) => db.prepare("SELECT id, lesson_date, start_time FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND cancelled=0 " +
-  "AND (lesson_date > ?4 OR (lesson_date = ?4 AND ?5 IS NOT NULL AND start_time > ?5)) ORDER BY lesson_date, COALESCE(start_time, '') LIMIT 1")
-  .bind(l.subject, l.klass, l.id, l.lesson_date || null, l.start_time || null);
+// (seit Nachtrag 63 als nextSessionStmt in worker/lessons.js – dieselbe Anweisung bestimmt, ab wann die Musterlösung einer Selbstlern-Phase frei ist)
+const laterLessonStmt = nextSessionStmt;
 /* Stand der Live-Präsentation der späteren Sitzung – höchstens LIVE_CHECK_MS warten (Gegenprüfung): Ein langsames oder hängendes Durable Object (Kaltstart,
    Überlast) hielte sonst an ihrem Tag die ganze Sitzungsseite aller Schüler:innen auf. Zeitüberschreitung oder Fehler → null („nicht live“). */
 export const LIVE_CHECK_MS = 1500;
@@ -179,7 +179,7 @@ export function studentGate(lesson, pres, files, sheets, now) {
 export async function routeStudentLesson(c, lessonId) {
   const { lesson, joinedAt } = await requireAccess(c, lessonId);
   const stmts = ([
-    c.db.prepare("SELECT id, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, source, fb_code, area, created_at FROM files WHERE lesson_id=?1 AND area='student' AND status='ready' AND " + SELBSTLERN_FILE_OK + " ORDER BY created_at").bind(lessonId),
+    c.db.prepare("SELECT id, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, source, fb_code, area, created_at, release_after, released_at FROM files WHERE lesson_id=?1 AND area='student' AND status='ready' AND " + SELBSTLERN_FILE_OK + " ORDER BY created_at").bind(lessonId),
     sheetsAgainStmt(c.db, lesson),
     c.db.prepare("SELECT id, name, pages, shown_until, cut_size, code_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(lessonId),
     laterLessonStmt(c.db, lesson),
@@ -187,8 +187,12 @@ export async function routeStudentLesson(c, lessonId) {
   // Nachtrag 50: die schon begonnenen Sitzungen derselben Einheit in dieser Lerngruppe („Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“)
   if (lesson.unit_id) stmts.push(c.db.prepare("SELECT id, title, lesson_date, start_time, duration_min FROM lessons WHERE unit_id=?1 AND subject=?2 AND klass=?3 AND cancelled=0 " +
     "ORDER BY COALESCE(lesson_date, ''), COALESCE(start_time, ''), created_at LIMIT 200").bind(lesson.unit_id, lesson.subject, lesson.klass));
-  const [files, sheets, pres, later, unitRows] = await c.db.batch(stmts);
+  const [files0, sheets, pres, later, unitRows] = await c.db.batch(stmts);
   const newer = await laterLessonInfo(c, (later.results || [])[0] || null);
+  // Musterlösung einer Selbstlern-Phase (Nachtrag 63): nie in der Liste des Materials – ab dem Beginn der nächsten Sitzung (later: dieselbe Anweisung) bzw. nach
+  // „Jetzt freigeben“ als eigene Karte „Musterlösung“, vorher nur der Hinweis, wann sie erscheint (ohne Titel, ohne Kennung)
+  const sol = solutionView((files0.results || []).filter((f) => f.release_after), nextSessionOf((later.results || [])[0] || null), c.now);
+  const files = { results: (files0.results || []).filter((f) => !f.release_after) };
   const sd = selbstDigital(lesson), selbst = lesson.sub_status === SELBSTLERN;
   // Selbstlern-Phase (auch Jg. 5/6): keine Präsentation der ursprünglichen Planung – sie ist mit ihr archiviert, die Stationen ersetzen den Unterricht
   // mit der Lehrkraft (Prüfbefund: in Jg. 5/6 wurde sie sonst nach der Sitzung freigegeben)
@@ -214,8 +218,10 @@ export async function routeStudentLesson(c, lessonId) {
   const unit = (unitRows ? unitRows.results || [] : []).filter((x) => x.id === lesson.id || lessonStarted(x.lesson_date, x.start_time, c.now))
     .map((x) => ({ id: x.id, title: x.title, date: x.lesson_date || null, durationMin: x.duration_min || null, current: x.id === lesson.id }));
   return json({ ok: true, lesson: lessonCard(lesson, joinedAt, c.now), ...(unit.length > 1 ? { unit } : {}),
-    files: revealFilterFiles(files.results || [], gate).map((f) => ({ id: f.id, kind: f.kind, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, ...(f.kind === "text" ? { text: f.text || "" } : {}),
-      ...(f.kind === "link" ? { url: cleanWebUrl(f.text) || "" } : {}), ...(f.source === "notfall" ? { notfall: true } : {}) })),
+    files: revealFilterFiles(files.results || [], gate).map(studentFileOut),
+    // Musterlösung der Selbstlern-Phase (Nachtrag 63): {files (freigegeben), pending (Zahl der noch nicht freigegebenen), next ({date, startTime} der nächsten Sitzung,
+    // nur solange eine wartet)} – ohne Musterlösung fehlt das Feld
+    ...(sol ? { solution: { files: sol.open.map(studentFileOut), pending: sol.pending, next: sol.pending ? sol.next : null } } : {}),
     // Escape-Finale nur über den Tunnel; again = aus einer früheren Sitzung des Kurses wieder gebraucht (Nachtrag 45: mit dem Zwischenstand weiterarbeiten)
     sheets: revealFilterSheets((sheets.results || []).filter((s) => s.kind !== "escape"), gate).map((s) => ({ code: s.code, title: s.title, ...(s.again ? { again: true } : {}) })),
     revealAt: gate.revealAt,
@@ -224,6 +230,7 @@ export async function routeStudentLesson(c, lessonId) {
     // wann sich die Ansicht ändert (Begriffshilfe beginnt/endet, Hausaufgabe erscheint, Präsentation wird frei) – unabhängig davon, ob es eine Hausaufgabe gibt
     // (Nachtrag 44, Teil 2: auch der geplante Beginn der späteren Sitzung und die halbe Stunde davor – ab dort fragt die Seite jede Minute, newerSoon)
     changesAt: [...(times ? [times.start, times.end + 1000, times.homeworkAt, times.presentationAt] : []), ...(win ? [win.start, win.end + 1000] : []),
+      ...(sol && sol.pending && sol.at !== null ? [sol.at] : []),   // Nachtrag 63: Beginn der nächsten Sitzung – dann erscheint die Musterlösung
       ...(newer.nextAt !== null ? [newer.nextAt - NEWER_POLL_MS, newer.nextAt] : []),
       // (Gymnasium: dazu der Zeitpunkt der Fachbegriffe – unabhängig davon, ob es welche gibt, Nachtrag 44/47)
       ...(times && hasTermCards(lesson.klass) ? [times.termsAt] : [])].filter((t) => t > c.now),
@@ -248,12 +255,24 @@ export async function routeStudentLesson(c, lessonId) {
     now: c.now });
 }
 
+/* Datei der Liste für die Schüler:innen (auch die freigegebene Musterlösung) */
+const studentFileOut = (f) => ({ id: f.id, kind: f.kind, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, ...(f.kind === "text" ? { text: f.text || "" } : {}),
+  ...(f.kind === "link" ? { url: cleanWebUrl(f.text) || "" } : {}), ...(f.source === "notfall" ? { notfall: true } : {}) });
+/* Musterlösung einer Selbstlern-Phase (Nachtrag 63): welche schon frei sind (ab dem Beginn der nächsten Sitzung next bzw. von Hand) und wie viele noch warten.
+   sols = Dateien mit release_after; ohne sie null → {open, pending, at (Beginn der nächsten Sitzung in ms oder null), next} */
+export function solutionView(sols, next, now) {
+  if (!sols.length) return null;
+  const rel = sols.map((f) => ({ f, r: solutionRelease(next, f.released_at, now) }));
+  return { open: rel.filter((x) => x.r.released).map((x) => x.f), pending: rel.filter((x) => !x.r.released).length, at: rel[0].r.at, next };
+}
 export async function routeStudentFileLink(c, fileId) {
   await requireStudent(c);
   const f = await getFile(c.db, fileId);
   if (f.area !== "student" || f.kind !== "file" || f.status !== "ready") throw new HttpError(404, "not_found", "Datei nicht gefunden.");
   const { lesson } = await requireAccess(c, f.lesson_id);
   if (f.source === SELBSTLERN && lesson.sub_status !== SELBSTLERN) throw new HttpError(404, "not_found", "Datei nicht gefunden.");
+  // Musterlösung (Nachtrag 63): erst ab dem Beginn der nächsten Sitzung bzw. nach „Jetzt freigeben“ – vorher auch nicht über einen Link (nur dann eine Abfrage mehr)
+  if (f.release_after && !solutionRelease(nextSessionOf(await nextSessionStmt(c.db, lesson).first()), f.released_at, c.now).released) throw new HttpError(404, "not_found", "Datei nicht gefunden.");
   // wartet die Datei noch auf ihre Materialfolie (Nachtrag 44), gibt es auch über diesen Weg nichts (eine Abfrage mehr nur mit Präsentation)
   if (await fileWaits(c, lesson, f)) throw new HttpError(404, "not_found", "Datei nicht gefunden.");
   return json({ ok: true, url: await downloadUrl(requireSecret(c.env), f, false, 10 * 60e3, c.now) });

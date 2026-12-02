@@ -12,7 +12,7 @@ import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, les
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
 import { substituteCards } from "./substitute.js";
-import { SELBSTLERN_HW_WHEN, selbstlernTimesText, SELBSTLERN_AI_LABEL, SELBSTLERN_AI_HINT, SELBSTLERN_BUTTON, youtubeUrl, fmtVideoStart } from "./selbstlern.js";
+import { SELBSTLERN_HW_WHEN, selbstlernTimesText, SELBSTLERN_AI_LABEL, SELBSTLERN_AI_HINT, SELBSTLERN_BUTTON, youtubeUrl, fmtVideoStart, solutionRelease, solutionBadgeText } from "./selbstlern.js";
 import { mediaItems, problemOf, prepareMedia, uploadMedia, itemName } from "./fbmedia.js";
 import { paintPortalPreview, portalPreview, contextMenu, prevStopCard, stopNextHint, prevStopShown, prevStopAfterSave, keepFocusOn, removeKeepingView } from "./portalview.js";
 import { renderMarkdown } from "./markdown.js";
@@ -487,7 +487,11 @@ export async function sessionPage(id) {
       clear(slot).append(...nn(s ? revealBadge({ gate: g, ref: "s:" + code, title: s.title, lessonId: id, onReleased: revealReleased }) : null));
     }
   }
-  const revealFileBadge = (f) => (f.area === "student" && f.source !== "notfall" ? revealBadge({ gate: gateNow(), ref: "f:" + f.id, title: f.name, lessonId: id, onReleased: revealReleased }) : null);
+  // Musterlösung einer Selbstlern-Phase (Nachtrag 63): statt des Hinweises zur Materialfolie, ab wann die Schüler:innen sie sehen (Freigeben in der Karte „Selbstlern-Phase“)
+  const solutionBadge = (f) => h("span", { class: "badge" + (solutionRelease(d.solutionNext || null, f.solution.releasedAt, Date.now()).released ? " ok" : " warn") + " sol-badge",
+    text: solutionBadgeText(d.solutionNext || null, f.solution.releasedAt, Date.now()) });
+  const revealFileBadge = (f) => (f.solution && f.area === "student" ? solutionBadge(f)
+    : f.area === "student" && f.source !== "notfall" ? revealBadge({ gate: gateNow(), ref: "f:" + f.id, title: f.name, lessonId: id, onReleased: revealReleased }) : null);
   // Nachtrag 42: Sitzungspakete ordnen ihre Materialien nach dem Schulportal-Eintrag (auch ungespeichert)
   const mbox = materialBox({ lessonId: id, st, L, fileBadge: revealFileBadge, onPaint: () => icEmit("files"), plan: () => (portalTA ? portalTA.value : L().portal || "") });
   const { filesCard, printCard, paintFiles, paintPrint, filesKey, openActs } = mbox;
@@ -1627,7 +1631,11 @@ export async function sessionPage(id) {
   prevEl = prevCardOf();
   // Selbstlern-Phase (Nachtrag 29; ersetzt die Krankheitsvertretung) – Feibeitsblätter ihrer Stationen legt die Lehrkraft im bekannten Editor an
   const sub = substituteCards({ id, st, L, ctx, analog, reload: () => sessionPage(id), openDraft: (dr, o) => editDraft(dr, o), flushPortal, teacherNext: () => d.teacherNextDate || null,
-    previousStop: () => d.previousStop || null });   // Zwischenstopp der vorigen Sitzung: auch der Selbstlern-Prompt fragt danach
+    previousStop: () => d.previousStop || null,   // Zwischenstopp der vorigen Sitzung: auch der Selbstlern-Prompt fragt danach
+    solutionNext: () => d.solutionNext || null, onFilesChanged: () => { paintFiles(); solPainted = solSig(); } });   // Musterlösung (Nachtrag 63): nächste Sitzung, Materialliste nach „Jetzt freigeben“
+  // Stand der Musterlösung, wie Karte und Materialliste ihn gerade zeigen (Nachtrag 63; doRefresh zeichnet nur bei einer Änderung neu)
+  const solSig = () => JSON.stringify([d.solutionNext || null, st.files.filter((f) => f.solution).map((f) => [f.id, f.area, f.name, f.solution.releasedAt])]);
+  let solPainted = solSig();
 
   /* ======================= Sitzung als Datei (ganz unten): herunterladen und – in einer anderen Sitzung – wieder laden ======================= */
   async function exportSession(onStep) {
@@ -1864,6 +1872,11 @@ export async function sessionPage(id) {
       // Zwischenstopp der vorigen Sitzung: inzwischen gesetzt, verschoben oder (mit Claude) entschieden – auch der Prompt nimmt dann den neuen Stand
       if (JSON.stringify(r.previousStop || null) !== JSON.stringify(d.previousStop || null)) { d.previousStop = r.previousStop; paintPrev(); }
       d.nextLesson = r.nextLesson;
+      // Musterlösung (Nachtrag 63): nächste Sitzung verschoben, angelegt oder gelöscht, Musterlösung neu bzw. freigegeben (z. B. in einem anderen Fenster) – Karte und
+      // Abzeichen folgen (filesKey kennt die Freigabe nicht; nur neu zeichnen, wenn sich etwas geändert hat – sonst ginge ein Fokus in der Karte verloren)
+      d.solutionNext = r.solutionNext || null;
+      for (const nf of r.files) { const o = st.files.find((x) => x.id === nf.id); if (o && nf.solution) o.solution = nf.solution; else if (o) delete o.solution; }
+      if (solSig() !== solPainted) { solPainted = solSig(); if (st.sub && st.sub.status === "selbstlern") sub.paint(); paintFiles(); }
       tsum.update(r.lesson);   // Zusammenfassung (z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
       bring.update(r.lesson);  // Gegenstände zum Mitbringen (Nachtrag 28) – nie in ein offenes Formular
       if (terms) terms.update(r.lesson);   // Fachbegriffe dieser Sitzung (Nachtrag 44, Teil 3; z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung

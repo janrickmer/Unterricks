@@ -144,6 +144,12 @@ export async function buildLessonZip({ st, gs = false, course = null, portal = n
     // Sitzungspaket, fehlte es als eigene Datei; dann liegt es zusätzlich in „Material für die Kinder“ (der Verweis im Verlaufsplan nennt weiter das Paket)
     const again = f.area === "student" && inPack.has(f.id);
     if (!area[f.area] || f.notesOf || (onPrint.has(f.id) && !again)) continue;
+    // Musterlösung einer Selbstlern-Phase (Nachtrag 63): im Ordner der Lehrkraft – die Schüler:innen sehen sie erst ab dem Beginn der nächsten Sitzung
+    if (f.solution && f.area === "student") {
+      await put(LZ_FOLDERS.teacher, f, false);
+      notes.push("„" + f.name + "“ ist die Musterlösung der Selbstlern-Phase – sie liegt im Ordner „" + LZ_FOLDERS.teacher + "“ (die Schüler:innen sehen sie in Unterricks erst ab dem Beginn der nächsten Sitzung bzw. nach „Jetzt freigeben“).");
+      continue;
+    }
     await put(area[f.area], f, f.area === "student", again);
   }
   // Grundschule: Verweise des Verlaufsplans auf Dateien anderer Sitzungen (z. B. Vorlesetext der vorigen Stunde, Bildkarten des Kurses)

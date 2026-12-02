@@ -641,7 +641,11 @@ async function studentRoom(lessonId) {
       h("div", { class: "nfbody" },
         h("p", { class: "alarm", role: "note" }, icon("alert"), h("span", null, h("strong", { text: "Achtung! " }), NOTFALL_NOTE)),
         nfList)));
-  const matAnchor = document.createComment("material");   // hier stehen die beiden Karten (ein Kommentar zählt nicht als Teil der Seite)
+  // Musterlösung einer Selbstlern-Phase (Nachtrag 63): erst ab dem Beginn der nächsten Sitzung (bzw. sobald die Lehrkraft sie freigibt) – eigene Karte unter dem Material,
+  // deutlich als „Musterlösung“ bezeichnet; vorher steht dort nur, wann sie erscheint (der Server liefert vorher weder Titel noch Datei)
+  const solList = h("div", { class: "list" }), solIntro = h("p", { class: "hint", text: "Vergleiche deine Ergebnisse aus der Selbstlern-Phase mit der Musterlösung." }), solWait = h("p", { class: "muted sol-wait" });
+  const solCard = h("section", { class: "card solution", "aria-labelledby": "sol-h" }, h("h2", { id: "sol-h", text: "Musterlösung" }), solIntro, solList, solWait);
+  const matAnchor = document.createComment("material");   // hier stehen die Karten (ein Kommentar zählt nicht als Teil der Seite)
   main.append(matAnchor);
   let rowOf = new Map(), shownKeys = null, freshRows = [];
   // eine Liste neu ordnen: vorhandene Zeilen wiederverwenden; unverändert → nichts anfassen; der Fokus bleibt in einer Zeile, die bleibt
@@ -674,16 +678,23 @@ async function studentRoom(lessonId) {
     const fresh = [], keyOf = (p, x) => p + JSON.stringify(x);
     const rows = fill(matList, [...sheetsShown.map((s) => ({ k: keyOf("s", s), name: s.title, make: () => sheetRow(s) })), ...matFiles.map((f) => ({ k: keyOf("f", f), name: f.name, make: () => fileRow(f) }))], fresh);
     const nfRows = fill(nfList, notfallFiles.map((f) => ({ k: keyOf("n", f), name: f.name, make: () => fileRow(f) })), null);
-    rowOf = new Map([...rows, ...nfRows]);
+    // Musterlösung (Nachtrag 63): freigegebene Dateien wie Material (neu erschienen: „neu“ und Ansage), sonst der Hinweis mit dem Beginn der nächsten Sitzung
+    const sol = data.solution || null, solFiles = sol && Array.isArray(sol.files) ? sol.files : [];
+    const solRows = fill(solList, solFiles.map((f) => ({ k: keyOf("m", f), name: f.name, make: () => fileRow(f) })), fresh);
+    solIntro.hidden = !solFiles.length;
+    const nx = sol && sol.pending && sol.next && sol.next.date ? " (" + fmtDay(sol.next.date) + (sol.next.startTime ? ", " + sol.next.startTime + " Uhr" : "") + ")" : "";
+    solWait.textContent = !sol || !sol.pending ? "" : (solFiles.length ? "Ein weiterer Teil der Musterlösung erscheint" : "Die Musterlösung erscheint") + " hier zu Beginn der nächsten Sitzung" + nx + ".";
+    solWait.hidden = !solWait.textContent;
+    rowOf = new Map([...rows, ...nfRows, ...solRows]);
     shownKeys = new Set(rowOf.keys());
     const empty = matCard.querySelector(".mat-empty");
     if (!sheetsShown.length && !matFiles.length && !sl) { if (!empty) matList.after(h("p", { class: "muted mat-empty", text: "Deine Lehrkraft hat für diese Sitzung noch kein Material freigegeben." })); }
     else if (empty) empty.remove();
     const goodNotes = (selbst ? files.filter((f) => !f.notfall) : matFiles).some((f) => f.kind !== "link");
     if (goodNotes && !goodHint.isConnected) matLive.before(goodHint); else if (!goodNotes) goodHint.remove();
-    // die Karten an ihrem Platz (hinter dem Kommentar): Material (Selbstlern-Phase nur mit weiterem Material), dann die Notfall-Feibeitsblätter
-    const want = [!sl || sheetsShown.length || matFiles.length ? matCard : null, notfallFiles.length ? nfCard : null].filter(Boolean);
-    for (const el of [matCard, nfCard]) if (!want.includes(el) && el.isConnected) el.remove();
+    // die Karten an ihrem Platz (hinter dem Kommentar): Material (Selbstlern-Phase nur mit weiterem Material), die Musterlösung (Nachtrag 63), dann die Notfall-Feibeitsblätter
+    const want = [!sl || sheetsShown.length || matFiles.length ? matCard : null, sol ? solCard : null, notfallFiles.length ? nfCard : null].filter(Boolean);
+    for (const el of [matCard, solCard, nfCard]) if (!want.includes(el) && el.isConnected) el.remove();
     let at = matAnchor;
     for (const el of want) { if (at.nextSibling !== el) at.after(el); at = el; }
     if (fresh.length) {

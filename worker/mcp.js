@@ -13,8 +13,8 @@ import { planningBasis } from "./bases.js";
 import { isSek1Class } from "../public/bases-detect.js";
 import { gsCourseMap, gsCourseOut, getGsCourse, planningBasisGs } from "./gs.js";
 import { getSubstitute, saveSelbstlern, selbstlernReply, selbstlernLines, selbstlernBeforeLines, OLD_TOOL_TEXT, isAbsent, GS_NO_SELBSTLERN } from "./substitute.js";
-import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, selbstlernHomeworkNow, parseYouTube } from "../public/selbstlern.js";
-import { nextTeacherLessonDate } from "./lessons.js";
+import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, selbstlernHomeworkNow, parseYouTube, SOLUTION_RELEASE, solutionClaudeText } from "../public/selbstlern.js";
+import { nextTeacherLessonDate, nextSession } from "./lessons.js";
 import { paramsText, lessonSlots, WEEKDAYS, freeSlots, stopLessonLines, STOP_CHOICES, STOP_CHOICE_TEXT, normalizeParams, schoolOf, FREE_DAY_SCOPES, freeRangeText, schoolBreaks, freeBreakOf } from "../public/planning.js";
 import { insertTextMaterial, insertPrintText, saveDesign, renderDesign, getFile } from "./files.js";
 import { shortImages } from "./render.js";
@@ -206,7 +206,11 @@ const TOOLS = [
       titel: { type: "string", maxLength: 160, description: "Dateiname ohne Endung, z. B. „Arbeitsblatt – Gewaltenteilung“" }, html: { type: "string", maxLength: 1600000, description: "vollständige HTML-Seite mit <style>" },
       anzahl: { type: "integer", minimum: 1, maximum: 500, description: "nur bei bereich druck (Grundschule: auch bei schueler)" }, beidseitig: { type: "boolean", description: "nur bei bereich druck (Grundschule: auch bei schueler)" }, farbe: { type: "boolean", description: "nur bei bereich druck (Grundschule: auch bei schueler)" },
       file_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "Gestaltung eines vorhandenen Materials ersetzen" },
-      selbstlern: { type: "boolean", description: "nur Gymnasium: Material einer Selbstlern-Phase (save_selbstlern) – die Schüler:innen sehen es erst nach dem Umstellen, „Wiederherstellen“ löscht es" } },
+      selbstlern: { type: "boolean", description: "nur Gymnasium: Material einer Selbstlern-Phase (save_selbstlern) – die Schüler:innen sehen es erst nach dem Umstellen, „Wiederherstellen“ löscht es" },
+      // Nachtrag 63: Musterlösung einer Selbstlern-Phase – für die Schüler:innen erst ab dem Beginn der folgenden Sitzung
+      musterloesung: { type: "boolean", description: "nur mit selbstlern: true und bereich \"schueler\" (Gymnasium, auch Jg. 5/6): die Musterlösung der Selbstlern-Phase (Lösungen der Stationen bzw. Aufgaben, leicht gekürzt und teils exemplarisch; " +
+        "bei Feibeitsblättern die erwarteten Inhalte). Die Schüler:innen sehen sie erst ab dem Beginn der nächsten Sitzung der Lerngruppe – vorher weder in der Liste noch über einen Link; die Lehrkraft kann sie früher freigeben. " +
+        "Gehört in keine Station und nicht in material von save_selbstlern. Beim Überarbeiten mit file_id bleibt die Kennzeichnung, wie sie ist." } },
       required: ["lesson_id", "titel", "html"], additionalProperties: false } },
   { name: "add_picture_cards", title: "Bildkarten gestalten (Grundschule)", annotations: wr,
     description: "Nur für Sitzungen der Grundschule: Legt Bildkarten zu einer Geschichte (z. B. einer biblischen Geschichte) als PDF ab – eine Seite = eine Karte. Du gestaltest sie als HTML-Seite; " +
@@ -339,6 +343,7 @@ const TOOLS = [
       "Die Schüler:innen sehen oben eine Erklärung (einleitung ergänzt sie), darunter die stationen in dieser Reihenfolge und von Anfang an die hausaufgabe: alle Stationen bis zum Beginn der nächsten Sitzung mit der Lehrkraft (get_lesson nennt den Termin; ohne hausaufgabe setzt Unterricks diesen Satz selbst). " +
       "Lege Material vorher mit add_material_pdf und selbstlern: true an (die Schüler:innen sehen es erst nach dem Umstellen), Feibeitsblatt-Entwürfe mit propose_feibeitsblatt. Den Erklär-Chatbot baut Unterricks aus erklaeren, kernpunkte und fehlvorstellungen – schreib keinen Prompt für ihn. " +
       "Jahrgang 5/6: nur analoge Stationen (material auf der Druckliste, aufgabe), Laufzettel und Lösungskontrolle in material. Erneut aufgerufen ersetzt es die Selbstlern-Phase (das Archiv bleibt). " +
+      "Die Musterlösung (add_material_pdf mit selbstlern: true und musterloesung: true) gehört in keine Station und nicht in material: Unterricks zeigt sie den Schüler:innen von selbst ab dem Beginn der nächsten Sitzung. " +
       "Die „" + TEACHER_SUMMARY_TITLE + "“ (zusammenfassung_lehrkraft) und den „" + TEACHER_PLAN_TITLE + "“ (kurzplan_lehrkraft) änderst du dabei nicht – sie beschreiben die ursprüngliche Planung.",
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG,
       einleitung: { type: "string", maxLength: SELBSTLERN_LIMITS.intro, description: "optional: ein eigener Satz unter der Erklärung von Unterricks (z. B. zum Ziel der Stunde)" },
@@ -359,7 +364,7 @@ const TOOLS = [
         escape_room: ESCAPE_ROOM }, required: ["titel", "typ", "anleitung"], additionalProperties: false } },
       schulportal: { type: "string", maxLength: SELBSTLERN_LIMITS.portal, description: "neuer Schulportal-Eintrag der Selbstlern-Phase (Schulportal-Zeichen; die Schüler:innen öffnen die Sitzung mit ihrem Code) – Pflicht beim ersten Umstellen, danach nur, wenn er sich ändert" },
       hausaufgabe: { type: "string", maxLength: SELBSTLERN_LIMITS.homework, description: "Hausaufgabe: alle Stationen bis zum Beginn der nächsten Sitzung mit der Lehrkraft (Schulportal-Zeichen erlaubt); leer = der Satz von Unterricks mit diesem Termin" },
-      material: { type: "array", maxItems: SELBSTLERN_LIMITS.material, items: { type: "string", pattern: "^[a-f0-9]{16}$" }, description: "file_id weiterer Dateien der Selbstlern-Phase ohne eigene Station (z. B. Laufzettel, Lösungen) – sie bleiben sichtbar" },
+      material: { type: "array", maxItems: SELBSTLERN_LIMITS.material, items: { type: "string", pattern: "^[a-f0-9]{16}$" }, description: "file_id weiterer Dateien der Selbstlern-Phase ohne eigene Station (z. B. Laufzettel, Lösungskontrolle) – sie bleiben sichtbar; nicht die Musterlösung" },
       hinweis_aufsicht: { type: "string", maxLength: SELBSTLERN_LIMITS.note, description: "kurz, was die Aufsicht tun soll (z. B. austeilen, Lösungsblatt auslegen) – nur für die Lehrkraft" } },
       required: ["lesson_id", "stationen"], additionalProperties: false } },
 ];
@@ -508,9 +513,11 @@ async function lessonDump(db, l, now = Date.now()) {
   parts.push(...(await otherFilesSection(db, l.id)));
   parts.push(...(await earlierSheetsSection(db, l)));
   if (sub) {
-    const [fr, dr] = sub.status === SELBSTLERN ? await db.batch([db.prepare("SELECT id, name, area, kind, status FROM files WHERE lesson_id=?1 ORDER BY created_at").bind(l.id),
+    const [fr, dr] = sub.status === SELBSTLERN ? await db.batch([db.prepare("SELECT id, name, area, kind, status, release_after, released_at FROM files WHERE lesson_id=?1 ORDER BY created_at").bind(l.id),
       db.prepare("SELECT id, status, sheet_code FROM fb_drafts WHERE lesson_id=?1").bind(l.id)]) : [{ results: [] }, { results: [] }];
-    parts.push(...selbstlernLines(sub, fr.results || [], dr.results || [], [], slNext));
+    // Musterlösung (Nachtrag 63): ab dem Beginn der nächsten Sitzung für die Schüler:innen – nur mit Musterlösung eine Abfrage mehr
+    const solNext = (fr.results || []).some((f) => f.release_after) ? await nextSession(db, l) : null;
+    parts.push(...selbstlernLines(sub, fr.results || [], dr.results || [], [], slNext, solNext, now));
   }
   // Jahrgänge 5–10 (Nachtrag 56): die Planungsgrundlagen dort sind Schulcurriculum und Kerncurriculum Sekundarstufe I – sonst bleibt die Zeile wie bisher
   if (l.unit_id) parts.push("", "Unterrichtseinheit: " + l.unit_id + " (Details mit get_unit; Planungsgrundlagen" + (isSek1Class(l.klass) ? " – Schulcurriculum und Kerncurriculum Sekundarstufe I –" : "") + " mit get_planning_basis)");
@@ -551,12 +558,13 @@ export function collectLessonLines(slides, results) {
 /* Abschnitt „Gestaltete Materialien“ von get_lesson (Gymnasium und Grundschule; areaText = Bezeichnung des Bereichs) */
 async function designedSection(db, lessonId, areaText) {
   // Bildkarten (Grundschule) stehen in einem eigenen Abschnitt (ändern mit add_picture_cards)
-  const des = await db.prepare("SELECT id, area, name, status, pages, html_at, pdf_at, render_error, source FROM files WHERE lesson_id=?1 AND html IS NOT NULL AND area<>'archive' AND cards IS NULL ORDER BY created_at").bind(lessonId).all();
+  const des = await db.prepare("SELECT id, area, name, status, pages, html_at, pdf_at, render_error, source, release_after FROM files WHERE lesson_id=?1 AND html IS NOT NULL AND area<>'archive' AND cards IS NULL ORDER BY created_at").bind(lessonId).all();
   if (!(des.results || []).length) return [];
   const out = ["", "## Gestaltete Materialien (HTML → PDF; lesen mit get_material, ändern mit add_material_pdf und file_id)"];
   for (const f of des.results) {
     const state = f.render_error && (!f.pdf_at || f.html_at > f.pdf_at) ? "Druck fehlgeschlagen: " + f.render_error : f.status !== "ready" ? "wartet auf den Druck" : f.html_at > f.pdf_at ? "gedruckt, neue Gestaltung wartet auf den Druck" : "gedruckt" + (f.pages ? ", " + f.pages + (f.pages === 1 ? " Seite" : " Seiten") : "");
-    out.push("- file_id " + f.id + ": „" + f.name + "“ (" + areaText(f.area) + "; " + state + (f.source === SELBSTLERN ? "; Material der Selbstlern-Phase" : "") + ")");
+    out.push("- file_id " + f.id + ": „" + f.name + "“ (" + areaText(f.area) + "; " + state + (f.source === SELBSTLERN ? "; Material der Selbstlern-Phase" : "") +
+      (f.release_after ? "; Musterlösung – die Schüler:innen sehen sie erst ab dem Beginn der nächsten Sitzung, siehe Abschnitt „Selbstlern-Phase“" : "") + ")");   // Nachtrag 63
   }
   return out;
 }
@@ -1115,6 +1123,17 @@ async function callTool(c, name, a) {
       if (lx.cancelled) return toolError(NO_MATERIAL);
       let area = { schueler: "student", lehrkraft: "teacher", druck: "print" }[a.bereich] || "";
       if (!a.file_id && !area && !(gs && isConcName(a.titel))) return toolError("Bitte bereich angeben: schueler, lehrkraft oder druck.");
+      // Musterlösung einer Selbstlern-Phase (Nachtrag 63): nur am Gymnasium, nur zusammen mit selbstlern: true und nur für die Schüler:innen – sie sehen sie erst ab dem
+      // Beginn der nächsten Sitzung. Beim Überarbeiten (file_id) bleibt die Kennzeichnung: eine Musterlösung wandert nicht zur Lehrkraft, ein Material wird nicht zur Musterlösung
+      const solOld = a.file_id ? await getFile(c.db, a.file_id).catch(() => null) : null, wasSol = !!(solOld && solOld.lesson_id === lx.id && solOld.release_after);
+      if (a.musterloesung === true && gs) return toolError("Eine Musterlösung gibt es nur in einer Selbstlern-Phase am Gymnasium – in der Grundschule gibt es keine Selbstlern-Phase.");
+      if (solOld && solOld.lesson_id === lx.id && a.musterloesung !== undefined && (a.musterloesung === true) !== wasSol)
+        return toolError(wasSol ? "Dieses Material ist die Musterlösung der Selbstlern-Phase und bleibt es – lass musterloesung beim Überarbeiten weg (oder setze es auf true)."
+          : "Ein vorhandenes Material wird beim Überarbeiten nicht zur Musterlösung – lege die Musterlösung neu an (ohne file_id, mit selbstlern: true, musterloesung: true und bereich \"schueler\").");
+      if (wasSol && area && area !== "student") return toolError("Die Musterlösung bleibt beim Material für die Schüler:innen (bereich \"schueler\") – sie sehen sie erst ab dem Beginn der nächsten Sitzung.");
+      const solNew = a.musterloesung === true && !a.file_id;
+      if (solNew && a.selbstlern !== true) return toolError("musterloesung gehört zum Material einer Selbstlern-Phase: Setze dazu selbstlern: true (eine Musterlösung legst du beim Umbau in eine Selbstlern-Phase an).");
+      if (solNew && area !== "student") return toolError("Die Musterlösung ist für die Schüler:innen: bereich \"schueler\" (auch in Jahrgang 5/6 – nicht \"lehrkraft\" oder \"druck\"); sie sehen sie erst ab dem Beginn der nächsten Sitzung.");
       // Konzentrationsaufgabe der Grundschule (Nachtrag 27): immer nur auf der Druckliste der Lehrkraft – neu mit 5x, beidseitig, schwarz-weiß (die Lehrkraft
       // kann das in der Sitzung ändern; beim Überarbeiten bleibt ihre Einstellung), Titel einheitlich „Konzentrationsaufgabe – <Thema>“
       const topic = lx.topic || lx.title || "";
@@ -1142,9 +1161,10 @@ async function callTool(c, name, a) {
         }
       }
       // Material einer Selbstlern-Phase (Nachtrag 29, nur Gymnasium): Schüler:innen sehen es erst nach dem Umstellen, „Wiederherstellen“ löscht es (beim Überarbeiten bleibt die Herkunft)
-      const f = await saveDesign(c, a.lesson_id, { area, title, html: a.html, print, source: a.selbstlern === true && !gs ? SELBSTLERN : "claude", fileId, gsPrint: gs });
+      const f = await saveDesign(c, a.lesson_id, { area, title, html: a.html, print, source: a.selbstlern === true && !gs ? SELBSTLERN : "claude", fileId, gsPrint: gs, release: solNew ? SOLUTION_RELEASE : null });
       const pName = () => printNameOf(f);   // Kurs der Sitzung aus der Zeile (getFile, Nachtrag 32)
       const where = gs && f.area === "student" ? "für die Kinder (Eltern sehen es nach der Stunde)" + (f.print_copies != null ? " und in der Liste „Von der Lehrkraft auszudrucken“ als „" + pName() + "“" : "")
+        : f.area === "student" && f.release_after ? "als Musterlösung der Selbstlern-Phase – " + solutionClaudeText(await nextSession(c.db, lx), f.released_at, c.now)   // Nachtrag 63
         : f.area === "student" ? "für die Schüler:innen" : f.area === "teacher" ? "nur für die Lehrkraft" : "in der Liste „Von der Lehrkraft auszudrucken“ als „" + pName() + "“" + (conc ? " – nie für Eltern oder Kinder" : "");
       let ref = gs ? " Verweis im Verlaufsplan: " + pdfRef(f.id) + "." : "";
       if (conc) {

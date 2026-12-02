@@ -4519,3 +4519,89 @@ Verlaufsplans; angezeigt nur in „Ich bin jetzt im Unterricht“ (4ze); der Zwi
   nicht mehr zum geänderten Verlaufsplan.“ und „Achtung“ in `get_lesson`, Esc minimiert, grüner Knopf dunkel (#5fd39a/#0b111e), `[]` löscht. Bildschirmfotos
   `unterricht-starten-{kompakt,automatisch-austeilen,vorlesen,austeilen,minimiert,ende}-390[-dunkel].png` und `…-quer-844.png`. In `run.mjs` (Schritt
   „Schulportal-Eintrag erstellen …“): der Link „claude.ai öffnen“ neben dem Knopf (Adresse, neuer Tab, `rel`, ≥ 44 px, nur dort).
+
+## 4zzj. Besprechung im Plenum und Musterlösung nach einer Selbstlern-Phase (Nachtrag 63)
+
+Wunsch der Lehrkraft (02.12.2026), wörtlich: „Hinterlege dies in der Planung jeder Unterrichtsstunde der Jahrgänge 5-13: Auch wenn ein Feibeitsblatt eigentlich dazu
+führen sollte, dass eine Art Sicherung der korrekten Ergebnisse durch das KI-Feedback gewährleistet ist, sollte die Unterrichtsplanung grundsätzlich vorsehen, dass die
+Lösungen im Rahmen des Unterrichts im Plenum einmal kurz besprochen und verdeutlicht werden. An geeigneter Stelle kann hierfür ein Schaubild festgehalten werden oder auch
+eine tabellarische Darstellung der Ergebnisse in leicht gekürzter und teilweise exemplarischer Form (wo es Sinn ergibt). Diese Besprechung im Plenum soll gezielt Raum für
+Fragen geben und den Schülern eine Sicherung und ein Verständnis ermöglichen. Das soll auch in der Präsentation bedacht werden, die in dem Unterricht gehalten wird.“
+Antworten auf die Rückfragen: (1) **jede Arbeitsphase** (Arbeitsblätter, Partner-/Gruppenarbeit, Feibeitsblätter – ausdrücklich auch nach dem KI-Feedback), nur
+Gymnasium (Jg. 5–10, E- und Q-Phase), die Grundschule bleibt unverändert; (2) Präsentation: **Gerüst + Lösungsfolie** zu jeder Arbeitsphase; (3) Selbstlern-Phase:
+„In solchen Situationen soll eine **Musterlösung in der Sitzung hinterlegt** werden, **sobald die danach folgende Sitzung startet**.“
+
+**Teil A – Prompts** (`public/shared.js`, `public/planning.js`):
+* `plenumRule(analog)` (`PLENUM_RULE`, `PLENUM_RULE_ANALOG`): drei Sätze ohne Ich-Form (passt in die Prompts für Claude und in den Chat der Plattform) – Besprechung nach
+  jeder Arbeitsphase (ab Jg. 7 mit „auch nach einem Feibeitsblatt, obwohl das KI-Feedback die Antworten schon rückmeldet“), Lösungen kurz besprechen und verdeutlichen,
+  Raum für Fragen, Sicherung und Verständnis, Schaubild bzw. Tabelle (leicht gekürzt, teils exemplarisch) als Tafelbild bzw. Material für die Lehrkraft, im
+  Schulportal-Eintrag ein eigener Stichpunkt oder eine eigene Phase. Jg. 5/6 ohne den Satz zum Feibeitsblatt (dort gibt es keine).
+* **Eingebaut:** `claudeLessonPrompt` („Stunde mit Claude planen“ bzw. „… ändern“, auch mit Zwischenstopp der vorigen Stunde – dieselbe Funktion) unter „Feste
+  Vorgaben“ direkt nach „- Formuliere Materialien …“; `planningSystemPrompt` (Chat der Plattform, Backup) nach „- Formuliere Materialien …“, nur `subject !== gs`;
+  `claudeGymRevisionPrompt` (Einheit nach unterrichtsfreien Tagen) als Zeile nach Schritt 5 („Planst du dabei eine Stunde neu, gilt: …“).
+  **Bewusst nicht:** Grundschule (`gsplanning.js`), `claudeUnitPrompt` (Einheit: nur Stundenfrage und grober Ablauf), `claudeSelbstlernPrompt` (ohne Lehrkraft – die
+  nächste Stunde mit ihr fragt ohnehin nach einer Besprechung, `selbstlernBeforeLines`, jetzt mit der Musterlösung), `portalMessages` (formt nur eine vorhandene
+  Planung in den Schulportal-Eintrag um und erfindet keine Phasen). Eine Vertretung mit anwesender Vertretungslehrkraft gibt es seit Nachtrag 29 nicht mehr.
+* **Präsentation:** `plenumSlidesRule(analog)` in `claudePresentationPrompt` direkt nach der Zeile „- Sicherungsfolien …“ (nur `subject !== gs`; die Grundschule hat
+  keine Präsentation): zu jeder Arbeitsphase Gerüst-Folie (leeres Schaubild bzw. leere Tabelle, gemeinsam füllen, Raum für Fragen), danach Ergebnis-Folie (gekürzt,
+  teils exemplarisch); in den Notizen zur Gerüst-Folie ein Hinweis zur Besprechung im Format von Nachtrag 42, Teil 3 („Lehrkraft: Sammelt Fragen …“).
+* **Byte-Gleichheit:** `zwischenstopp.test.mjs` entfernt den Baustein mit `withoutPlenum(p, analog)` (genau einmal, direkt nach „- Formuliere Materialien …“, Jg. 5/6 ohne
+  Feibeitsblatt) – danach sind die Prompts des Gymnasiums (Q2-GK und Jg. 6) byte-gleich zum Stand vor S11; die Grundschule enthält ihn nie.
+
+**Teil B – Musterlösung einer Selbstlern-Phase:**
+* **Datenmodell (additiv, `COLUMNS` in `worker/db.js`):** `files.release_after` TEXT (`'next'` = `SOLUTION_RELEASE`: für die Schüler:innen erst ab dem Beginn der
+  nächsten Sitzung) und `files.released_at` INTEGER (von der Lehrkraft mit „Jetzt freigeben“ freigegeben). **Entscheidung:** eine Kennzeichnung an der Datei statt
+  eines Feldes in `save_selbstlern` – nur so ist die Musterlösung vom ersten Augenblick an gesperrt (bei einer schon umgestellten Sitzung wäre ein mit `selbstlern:
+  true` angelegtes Material bis zum nächsten `save_selbstlern` sofort sichtbar) und jede Abfrage über `files` kann sie erkennen. `saveDesign` setzt die Spalte in
+  derselben INSERT-Anweisung; beim Überarbeiten (file_id) bleibt sie, wie sie ist.
+* **Connector:** `add_material_pdf` bekommt `musterloesung` (boolean, optional): nur mit `selbstlern: true`, nur bereich „schueler“ (auch Jg. 5/6), nur Gymnasium –
+  sonst eine klare Meldung, nichts angelegt; mit file_id lässt sich die Kennzeichnung nicht ändern und eine Musterlösung nicht zur Lehrkraft verschieben. Die Antwort
+  nennt „als Musterlösung der Selbstlern-Phase – für die Schüler:innen erst ab Do, 19.11.2026, 08:00 Uhr (Beginn der nächsten Sitzung)“. `save_selbstlern` lehnt eine
+  Musterlösung als Station oder in `material` ab („… ist die Musterlösung – sie gehört in keine Station und nicht in material …“), zählt sie nicht als „Material ohne
+  Station“ und nennt sie mit Termin (fehlt sie: „Musterlösung: noch keine – Pflicht, wenn …“). `get_lesson`: im Abschnitt „Selbstlern-Phase“ je Musterlösung Name,
+  file_id und Zustand (`solutionClaudeText`), unter „Gestaltete Materialien“ der Zusatz „Musterlösung – …“; in der nächsten Stunde mit der Lehrkraft
+  (`selbstlernBeforeLines`, eine Spalte `sol` derselben Anweisung) „Musterlösung dazu: „…“ (file_id …)“, in Jg. 5/6 mit dem Weg auf deren Druckliste (`get_material`,
+  `add_material_pdf` bereich „druck“). Prompt der Selbstlern-Phase: Schritt 6 verlangt die Musterlösung (Pflicht bei Aufgaben mit Lösungen; Lösungen der Stationen
+  bzw. Aufgaben, leicht gekürzt und teils exemplarisch, bei Feibeitsblättern die erwarteten Inhalte, nichts über einzelne Schüler:innen; nicht in Stationen oder
+  `material`), „So sieht eine Selbstlern-Phase aus“ nennt die Freigabe, Schritt 8 nennt als Beispiel für `material` keine „Lösungen“ mehr (die sähen die Schüler:innen
+  sofort). Die Server-Anweisungen (`INSTRUCTIONS`) bleiben unverändert.
+* **Freigabe** (`solutionRelease(next, releasedAt, now)` in `public/selbstlern.js`, für Browser und Worker): frei, wenn von Hand freigegeben oder `now ≥` Beginn der
+  nächsten Sitzung (`berlinTime(date, startTime || "00:00")`, Europe/Berlin). Die nächste Sitzung (`nextSessionStmt` in `worker/lessons.js`, seit Nachtrag 63 auch die
+  Anweisung für „nicht die aktuellste Sitzung“ der Schüleransicht – derselbe Text wie vorher): gleiches Fach und dieselbe Klasse bzw. derselbe Kurs, nicht
+  ausgefallen, späteres Datum oder derselbe Tag mit späterem Beginn (beide mit Uhrzeit), **auch eine Selbstlern-Phase** (Wortlaut „die danach folgende Sitzung“);
+  beim Abruf berechnet – ein verschobener Termin gilt sofort. Ohne folgende Sitzung keine automatische Freigabe.
+* **Alle Wege zu den Schüler:innen geprüft:** (1) `GET /api/student/lessons/:id` – die Musterlösung steht nie in `files`; `solution = {files (freigegebene), pending,
+  next}` (vorher ohne Titel und Kennung), `changesAt` mit dem Beginn der nächsten Sitzung (die Anweisung `later` gab es dort schon – keine Abfrage mehr); (2) `POST
+  /api/student/files/:id/link` – vor der Freigabe 404 (eine Abfrage mehr nur für Musterlösungen); signierte Links `/api/dl` stellen nur diese Route (Schüler:innen) und
+  Lehrkraft- bzw. Kollegiumsrouten aus. Nicht betroffen: Präsentation (area „presentation“), Live-Verbindung (nur Folienbilder), Notfall-Feibeitsblätter, Escape-Room,
+  KI-Begriffshilfe und Erklär-Chatbot (ihre Prompts enthalten kein Material), Elternansicht (nur Grundschule), Druckaufträge (nur area „print“ bzw. Grundschule – die
+  Musterlösung liegt nie auf der Druckliste), Teilen-Ordner (ohne Material der Selbstlern-Phase). Kolleg:innen (Freigabe-Link) sehen sie wie jedes Material.
+* **Lehrkraft** (`public/substitute.js`, `public/session.js`): `GET /api/teacher/lessons/:id` liefert je Datei `solution: {releasedAt}` und – nur mit Musterlösung –
+  `solutionNext`. Karte „Selbstlern-Phase“: Abschnitt „Musterlösung“ (`h3#sl-sol-h`, je Datei `.sl-sol` mit `solutionStateText` – „für die Schüler:innen ab <Datum,
+  Uhrzeit> (Beginn der nächsten Sitzung)“, „noch keine folgende Sitzung – wird freigegeben, sobald …“, „für die Schüler:innen sichtbar …“ – und solange sie wartet
+  **„Jetzt freigeben“** (≥ 44 px) mit Rückfrage „Musterlösung jetzt freigeben?“; `POST /api/teacher/files/:id/release` setzt `released_at` einmal; danach Fokus auf dem
+  neuen Zustand (`tabindex=-1`), Toast). Zum Beginn der nächsten Sitzung zeichnet sich die Karte von selbst neu (nicht, solange der Fokus in ihr steht). Jg. 5/6:
+  `SOLUTION_ANALOG_HINT`. In der Materialliste ersetzt das Abzeichen `.sol-badge` „Musterlösung – …“ den Hinweis zur Materialfolie. `doRefresh` übernimmt Freigabe und
+  `solutionNext` (z. B. aus einem anderen Fenster) und zeichnet nur bei einer Änderung neu. Ohne Musterlösung (ältere Selbstlern-Phasen) kein Abschnitt.
+* **Schüleransicht** (`public/app.js`): Karte `section.card.solution` („Musterlösung“, `h2#sol-h`) unter dem Material, vor den Notfall-Feibeitsblättern – vorher nur
+  „Die Musterlösung erscheint hier zu Beginn der nächsten Sitzung (Do, 03.12.2026, 10:00 Uhr).“, danach „Vergleiche deine Ergebnisse aus der Selbstlern-Phase mit der
+  Musterlösung.“ und die Datei wie jedes Material (neu Erschienenes mit „neu“ und Ansage in der Live-Region). Gilt für Jg. 7+ (eigene Selbstlern-Ansicht) und Jg. 5/6.
+* **Jahrgang 5/6 – Entscheidung:** dieselbe Kennzeichnung im Bereich der Schüler:innen (die Schüleransicht nutzen sie zu Hause), **nicht** auf der Druckliste – die
+  Druckaufträge zeigen alles einer Sitzung schon an deren Tag, die Aufsicht teilte die Musterlösung also in der Selbstlern-Phase aus. Für die Besprechung druckt die
+  Lehrkraft sie über „Herunterladen“ oder Claude legt sie beim Planen der nächsten Stunde auf deren Druckliste (`get_lesson` sagt es). Eine automatische Übernahme auf
+  die Druckliste einer anderen Sitzung wurde verworfen (Druckliste, Sitzungspakete und Druckaufträge rechnen je Sitzung).
+* **Sitzungsdatei, Sicherung, ZIP:** `buildSessionZip` schreibt eine Musterlösung als Material nur für die Lehrkraft mit `musterloesung: true` (geladen wird eine
+  normale Sitzung – sie wäre dort sonst sofort sichtbar) und nennt das im Hinweis; „Alle Unterlagen dieser Sitzung“ legt sie in „Material für die Lehrkraft“ (Hinweis).
+  „Wiederherstellen“ löscht sie (Material der Selbstlern-Phase), „Übernehmen“ kopiert nur die archivierte ursprüngliche Planung.
+* **Tests:** Unit `plenum.test.mjs` (Baustein, alle Gymnasial-Prompts Jg. 5/6/8/10/E/Q, Chat, Überarbeitung, Präsentation, Grundschule, Einheit und Selbstlern-Phase
+  ohne), `zwischenstopp.test.mjs` (`withoutPlenum`), `musterloesung.test.mjs` (Freigabe und Texte, Prompt, `add_material_pdf` samt Fehlern und Schema, Schüler:innen
+  vorher/nachher samt Link und `changesAt`, verschobene, ausgefallene und eigene Selbstlern-Sitzung als nächste, gleicher Tag, andere Klasse, ohne folgende Sitzung,
+  „Jetzt freigeben“ samt Stand, `save_selbstlern` (≤ 50 Anweisungen), Wiederherstellen/Übernehmen, `get_lesson` beider Sitzungen und Jg. 6, Quelltextprüfung der
+  Auslieferungswege, Druckaufträge), `musterloesungui.test.mjs` (Karte mit Rückfrage und Fokus, alle Zustände, Jg. 5/6, ohne Musterlösung, Sitzungsseite, Sitzungsdatei
+  und Laden, ZIP, Schüleransicht im Quelltext). E2E `test/e2e/musterloesung.mjs` (Schritt nach der Selbstlern-Phase in `run.mjs`; eigener Kurs PoWi 10E mit Sitzung S
+  heute und N morgen, danach gelöscht): Anlegen über den Connector (falscher Bereich abgelehnt), Schülerin am iPhone vorher nur mit Hinweis (Schnittstelle ohne Titel
+  und Kennung, Link 404, Reihenfolge, nur senkrecht scrollen), Karte der Lehrkraft und Abzeichen, `get_lesson` beider Sitzungen, N vorverlegt → sichtbar und
+  herunterladbar, N wieder morgen → wartet wieder, „Jetzt freigeben“ per Tastatur mit Rückfrage und Fokus; Bildschirmfotos `musterloesung-{schueler-vorher,
+  schueler-nachher,lehrkraft-karte,lehrkraft-freigegeben}-{390,1280}[-dunkel].png`. Prompt-Prüfungen in `run.mjs` (Präsentations-Prompt, „Stunde mit Claude ändern“).
+* **Offen bzw. nicht prüfbar hier:** ob Claude in claude.ai die Besprechung tatsächlich in jede Arbeitsphase einplant und die Musterlösung anlegt; eine Freigabe von
+  Hand erscheint bei einer offenen Schülerseite erst beim nächsten Abgleich (Zurückkehren auf die Seite, Neuladen) – zum Beginn der nächsten Sitzung lädt sie von selbst.

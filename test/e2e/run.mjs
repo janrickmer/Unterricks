@@ -23,6 +23,7 @@ import { printNamesE2E } from "./printnames.mjs";
 import { printTodayE2E } from "./printtoday.mjs";
 import { storageE2E } from "./storage.mjs";
 import { selbstlernStopE2E } from "./selbstlernstop.mjs";
+import { musterloesungE2E } from "./musterloesung.mjs";
 import { phaseStopE2E } from "./phasestop.mjs";
 import { videoSlidesE2E, PLAYER_FAKE } from "./videoslides.mjs";
 import { newerE2E } from "./newer.mjs";
@@ -471,6 +472,9 @@ async function main() {
       && matPart.includes("die Aufforderung, mit dem Material zu arbeiten") && matPart.includes("den Titel des Materials"),
       "Materialfolien: Unterricks-Codefolie mit Aufforderung und Titel des Materials (feste Zeile im Prompt)");
     ok(presPrompt.includes("## Zeitlos gestalten") && presPrompt.includes("„bis zur nächsten Unterrichtssitzung“") && !/^- Datum:/m.test(presPrompt), "zeitlos: keine Daten der Lerngruppe, Hausaufgabe bis zur nächsten Unterrichtssitzung");
+    // Nachtrag 63: zu jeder Arbeitsphase Gerüst- und Ergebnis-Folie für die Besprechung im Plenum (auch nach einem Feibeitsblatt), Hinweis in den Notizen der Lehrkraft
+    ok(presPrompt.includes("keine Lösungen vor den Arbeitsphasen.\n- " + (await import("../../public/shared.js")).plenumSlidesRule(false) + "\n") && presPrompt.includes("Lehrkraft: Sammelt Fragen zur Arbeitsphase"),
+      "Präsentations-Prompt: Sicherung im Plenum zu jeder Arbeitsphase – Gerüst-Folie, dann Ergebnis-Folie, Hinweis in den Notizen (Nachtrag 63)");
     await tp.locator('.save-state[data-state="ok"]', { hasText: /^Gespeichert \d\d:\d\d/ }).waitFor({ timeout: 10000 });
     ok((await T("GET", "/api/teacher/lessons/" + lessonId)).data.lesson.portal.includes("Noch nicht gespeichert"), "… und speichert diesen Stand sofort");
 
@@ -508,6 +512,8 @@ async function main() {
     ok(lessonPrompt.split("\n")[2].startsWith("Du bist ein leistungsfähiger didaktischer Assistent") && ["Q2 GK", "Politik und Wirtschaft", "Gewaltenteilung und BVerfG", "## Bisherige Planung dieser Sitzung (Schulportal-Eintrag)", "Frage mich dann zuerst, was genau an dieser Planung umgeplant werden soll", "Karikatur und Partnerarbeit", "Ihre Nachricht war",
       "`get_lesson` mit der Sitzungs-ID " + lessonId, "`get_unit` mit der ID " + unitId, "Zentrale Lernaufgabe (Ziel der Einheit): Positionspapier", "`save_schulportal_entry`", "`update_lesson` mit `hausaufgabe`", "`update_unit_row`", "Speichere nur, was ich freigebe"].every((s) => lessonPrompt.includes(s)),
       "Prompt: feste Rolle, Fach, Kurs, Thema, Wünsche, bisheriger Stand, Einheit, Werkzeuge des Connectors – die Stunde ist schon geplant: „Stunde mit Claude ändern“ mit der bisherigen Planung (Nachtrag 53)");
+    ok(lessonPrompt.split("Besprechung der Ergebnisse im Plenum").length === 2 && lessonPrompt.includes("\n- " + (await import("../../public/shared.js")).plenumRule(false) + "\n"),
+      "Prompt „Stunde mit Claude ändern“: nach jeder Arbeitsphase eine Besprechung im Plenum, auch nach einem Feibeitsblatt (Nachtrag 63)");
     await lm.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
     r = await tool("update_lesson", { lesson_id: lessonId, hausaufgabe: "Lies M3 und notiere zwei Argumente (von Claude)." });
     ok(!r.isError, "Claude trägt die Hausaufgabe ein (update_lesson)");
@@ -2323,6 +2329,10 @@ async function main() {
     ok(await sp.locator(".substitute.student").count() === 0 && !(await sp.locator("main").textContent()).includes("Präsentation – Verfahren des BVerfG"), "wiederhergestellt: ursprüngliche Planung wieder sichtbar, Selbstlern-Phase entfernt");
     ok(!(await T("GET", "/api/teacher/lessons/" + l2.id)).data.files.some((f) => f.id === presId) && !(await T("GET", "/api/teacher/lessons/" + l2.id)).data.substitute, "… auch das Material der Selbstlern-Phase ist gelöscht");
     ok((await T("GET", "/api/teacher/lessons/" + l2.id)).data.lesson.portalSource === l2Src, "… und der Schulportal-Eintrag steht wieder mit seiner Herkunft da (" + l2Src + ")");
+
+    /* ---------- Nachtrag 63 (Teil B): Musterlösung einer Selbstlern-Phase – erst ab dem Beginn der folgenden Sitzung bzw. nach „Jetzt freigeben“ ---------- */
+    step("Musterlösung einer Selbstlern-Phase (Nachtrag 63): Claude legt sie an, vorher nur der Hinweis (auch nicht über die Schnittstelle), ab dem Beginn der nächsten Sitzung als eigene Karte, „Jetzt freigeben“, get_lesson; 390 und 1280 px, hell und dunkel");
+    await musterloesungE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, html: SHEET_HTML, horizontalIssues });
 
     /* ---------- Abschlussprüfung Nr. 27–30: Selbstlern-Phase und Zwischenstopp der vorigen Stunde, nächste Stunde mit der Lehrkraft, „Mitbringen“ ---------- */
     step("Selbstlern-Phase nach einem Zwischenstopp: Prompt fragt nach dem offenen Teil, Hinweis erledigt nach Entscheidung + Umstellung, zurück nach „Wiederherstellen“; nächste Stunde mit der Lehrkraft kennt die Hausaufgabe; „Mitbringen“ und rechte Spalte");

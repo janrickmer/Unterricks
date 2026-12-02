@@ -181,6 +181,11 @@ export const COLUMNS = [
   // Zuletzt in die Zwischenablage kopierter Stand des Schulportal-Eintrags (Nachtrag 53): SHA-256 (hex) des kopierten Textes – das Fenster „Schulportal-Eintrag
   // und Hausaufgabe“ ist aufgeklappt, solange der aktuelle Stand noch nie kopiert wurde. Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei. NULL = nie
   ["lessons", "portal_copied", "TEXT"],
+  // Musterlösung einer Selbstlern-Phase (Nachtrag 63; add_material_pdf mit musterloesung: true): release_after = 'next' – für die Schüler:innen erst ab dem Beginn der
+  // nächsten Sitzung derselben Lerngruppe (beim Abruf berechnet: nextSession in worker/lessons.js, solutionRelease in public/selbstlern.js; NULL = wie jedes Material);
+  // released_at = von der Lehrkraft mit „Jetzt freigeben“ sofort freigegeben (ms; NULL = nicht). Beides wird beim Ablegen gesetzt bzw. nur von der Lehrkraft geändert
+  ["files", "release_after", "TEXT"],
+  ["files", "released_at", "INTEGER"],
 ];
 
 // Indizes über nachträglich ergänzte Spalten (nach den Spalten angelegt; ein Fehler – z. B. alte Doppelungen – hält den Betrieb nicht auf)

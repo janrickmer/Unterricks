@@ -9,10 +9,11 @@ import { HttpError, bad, json, readJson, randomId, isId, cleanText } from "./lib
 import { requireTeacher } from "./auth.js";
 import { requireAccess } from "./student.js";
 import { normalizeEscapeRoom } from "../public/escape-data.js";
-import { getLesson, savePortal, LIMITS, nextTeacherLessonDate, planSavedAt } from "./lessons.js";
+import { getLesson, savePortal, LIMITS, nextTeacherLessonDate, planSavedAt, nextSession } from "./lessons.js";
 import { fileKey, checkStorage, deleteNotfallFiles, deleteFileObjects } from "./files.js";
 import { isAnalogClass, subjectName, classShort, GS_SUBJECT, normalizeFbDraft, formatCode, fmtDay, TEACHER_SUMMARY_TITLE } from "../public/shared.js";
-import { SELBSTLERN, SELBSTLERN_INTRO, SELBSTLERN_INTRO_ANALOG, normalizeSelbstlern, readSelbstlern, stationLabel, selbstlernHomework, selbstlernHomeworkNow, fmtVideoStart } from "../public/selbstlern.js";
+import { SELBSTLERN, SELBSTLERN_INTRO, SELBSTLERN_INTRO_ANALOG, normalizeSelbstlern, readSelbstlern, stationLabel, selbstlernHomework, selbstlernHomeworkNow, fmtVideoStart,
+  solutionClaudeText } from "../public/selbstlern.js";
 
 export const ESCAPE_ROOMS_AVAILABLE = true;   // Escape-Room-Vorlage der Plattform (public/escape.js, Finale im Feibeitsblatt)
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -46,7 +47,7 @@ export async function saveSelbstlern(c, lessonId, raw) {
   const archive = first ? null : parseJ(cur.archive, {});
   if (first && !data.schulportal) errors.push("schulportal: Beim Umstellen gehört der neue Schulportal-Eintrag der Selbstlern-Phase dazu (Schulportal-Zeichen; die Schüler:innen öffnen die Sitzung mit ihrem Code und bearbeiten die Stationen).");
   const [fr, sr, dr] = await db.batch([
-    db.prepare("SELECT id, area, kind, name, mime, source, fb_code, notes_of, cards, status FROM files WHERE lesson_id=?1").bind(lessonId),
+    db.prepare("SELECT id, area, kind, name, mime, source, fb_code, notes_of, cards, status, release_after, released_at FROM files WHERE lesson_id=?1").bind(lessonId),
     db.prepare("SELECT code, title, kind FROM fb_sheets WHERE lesson_id=?1").bind(lessonId),
     db.prepare("SELECT id, status, sheet_code, source FROM fb_drafts WHERE lesson_id=?1").bind(lessonId),
   ]);
@@ -59,13 +60,19 @@ export async function saveSelbstlern(c, lessonId, raw) {
       const f = byId.get(s.fileId), area = f ? areaOf(f) : null;
       if (!f || !area) errors.push(where(s) + ": file_id " + s.fileId + " gehört zu keinem Material dieser Sitzung (siehe get_lesson).");
       else if (f.cards != null || area === "presentation") errors.push(where(s) + ": „" + f.name + "“ " + (area === "presentation" ? "ist die Präsentation für den Unterricht mit Lehrkraft – gestalte eine selbsterklärende Präsentation mit add_material_pdf (bereich \"schueler\", selbstlern: true)." : "lässt sich nicht als Station verwenden."));
+      // Musterlösung (Nachtrag 63): die Schüler:innen sehen sie erst ab dem Beginn der nächsten Sitzung – an einer Station stünde sie schon heute
+      else if (f.release_after) errors.push(where(s) + ": " + solutionNotHere(f));
       else if (s.typ === "praesentation" && (area !== "student" || f.kind !== "file" || f.mime !== "application/pdf")) errors.push(where(s) + ": Die Präsentation ist eine PDF für die Schüler:innen – lege sie mit add_material_pdf an (bereich \"schueler\", selbstlern: true).");
       else if (s.typ === "material" && area === "teacher") errors.push(where(s) + ": „" + f.name + "“ liegt nur bei der Lehrkraft – die Schüler:innen sähen es nicht. Lege es mit add_material_pdf (bereich \"" + (analog ? "druck" : "schueler") + "\", selbstlern: true) an.");
       else if (s.typ === "material" && analog && area !== "print" && !(f.kind === "file" && f.mime === "application/pdf")) errors.push(where(s) + ": In Jg. 5/6 bekommen die Schüler:innen alles auf Papier – lege das Arbeitsblatt mit add_material_pdf (bereich \"druck\", selbstlern: true) an.");
     }
     if (s.draftId && !drafts.has(s.draftId)) errors.push(where(s) + ": entwurf_id " + s.draftId + " gehört zu keinem Feibeitsblatt-Entwurf dieser Sitzung (propose_feibeitsblatt bzw. get_lesson).");
   }
-  for (const id of data.material) { const f = byId.get(id); if (!f || !areaOf(f) || f.cards != null) errors.push("material: file_id " + id + " gehört zu keinem Material dieser Sitzung (siehe get_lesson)."); }
+  for (const id of data.material) {
+    const f = byId.get(id);
+    if (!f || !areaOf(f) || f.cards != null) errors.push("material: file_id " + id + " gehört zu keinem Material dieser Sitzung (siehe get_lesson).");
+    else if (f.release_after) errors.push("material: " + solutionNotHere(f));   // Nachtrag 63
+  }
   // Escape-Room: streng prüfen; schon angelegtes Finale behält seine Kennung (der Tunnel prüft sie im Feibeitsblatt)
   const es = data.stationen.find((s) => s.escape), prevEsc = was && was.escapeDraftId ? drafts.get(was.escapeDraftId) || null : null;
   let room = null;
@@ -135,7 +142,9 @@ export async function saveSelbstlern(c, lessonId, raw) {
   if (isId(oldDraft)) stmts.push(db.prepare("DELETE FROM fb_drafts WHERE id=?1 AND status='draft'").bind(oldDraft));
   await db.batch(stmts);
   for (const code of dropOwn) await deleteNotfallFiles(c, lessonId, code);
-  return { first, stored, archiveRec, toArchive, toRestore, files, drafts, hausaufgabe, homeworkDate, analog, unlink: unlink.filter((x) => origCodes.has(x)), linked };
+  // Musterlösung (Nachtrag 63): ab dem Beginn der nächsten Sitzung der Lerngruppe für die Schüler:innen – die Antwort nennt den Termin (nur mit Musterlösung eine Abfrage mehr)
+  const solNext = files.some((f) => f.release_after && f.area !== "archive") ? await nextSession(db, l) : null;
+  return { first, stored, archiveRec, toArchive, toRestore, files, drafts, hausaufgabe, homeworkDate, analog, unlink: unlink.filter((x) => origCodes.has(x)), linked, solNext, now };
 }
 
 /* Die nächste Sitzung MIT der Lehrkraft nach einer oder mehreren Selbstlern-Phasen (Abschlussprüfung Nr. 27–30): Deren Hausaufgabe („alle Stationen bis zum
@@ -144,7 +153,9 @@ export async function saveSelbstlern(c, lessonId, raw) {
    in der Grundschule (keine Selbstlern-Phase) und ohne Datum. Reihenfolge wie previousLesson (Datum, angelegt). → Zeilen */
 export async function selbstlernBeforeLines(db, l, sub) {
   if (!l || !l.lesson_date || l.subject === GS_SUBJECT || (sub && isAbsent(sub.status))) return [];
-  const r = await db.prepare("SELECT x.id, x.title, x.lesson_date, x.homework, s.status, s.proposal FROM lessons x LEFT JOIN substitutes s ON s.lesson_id=x.id " +
+  // sol (Nachtrag 63): die Musterlösungen der Sitzung (Name und file_id) – in derselben Anweisung
+  const r = await db.prepare("SELECT x.id, x.title, x.lesson_date, x.homework, s.status, s.proposal, " +
+    "(SELECT json_group_array(json_object('id', f.id, 'name', f.name)) FROM files f WHERE f.lesson_id=x.id AND f.release_after IS NOT NULL AND f.area='student') AS sol FROM lessons x LEFT JOIN substitutes s ON s.lesson_id=x.id " +
     "WHERE x.subject=?1 AND x.klass=?2 AND x.id<>?3 AND x.lesson_date IS NOT NULL AND x.cancelled=0 AND (x.lesson_date < ?4 OR (x.lesson_date = ?4 AND x.created_at < ?5)) " +
     "ORDER BY x.lesson_date DESC, x.created_at DESC LIMIT 6").bind(l.subject, l.klass, l.id, l.lesson_date, l.created_at).all();
   const run = [];
@@ -157,9 +168,24 @@ export async function selbstlernBeforeLines(db, l, sub) {
     out.push("- „" + (x.title || "(ohne Titel)") + "“ am " + fmtDay(x.lesson_date) + " (Sitzungs-ID " + x.id + "): Stationen " +
       (p.stationen.length ? p.stationen.map((st) => st.nr + ". " + st.titel + " (" + stationLabel(st.typ) + ")").join("; ") : "(keine)") +
       (x.homework ? " – Hausaufgabe: „" + String(selbstlernHomeworkNow(x.homework, l.lesson_date)).replace(/\s+/g, " ").slice(0, 400) + "“" : ""));
+    // Nachtrag 63: ihre Musterlösung – die Schüler:innen sehen sie dort ab dem Beginn der jeweils folgenden Sitzung; Grundlage für die Besprechung im Plenum
+    const sols = parseJ(x.sol, []).filter((f) => f && typeof f.id === "string" && typeof f.name === "string").slice(0, 5);
+    if (sols.length) out.push("  Musterlösung dazu: " + sols.map((f) => "„" + f.name + "“ (file_id " + f.id + ")").join(", ") + " – die Schüler:innen sehen sie in der Selbstlern-Sitzung ab dem Beginn der folgenden Sitzung." +
+      (isAnalogClass(l.klass) ? " In Jahrgang 5/6 (keine iPads) lies sie bei Bedarf mit get_material und lege sie für die Besprechung mit add_material_pdf (bereich \"druck\") auf die Druckliste dieser Sitzung." : ""));
   }
   out.push("Frage die Lehrkraft, ob diese Stunde mit einer kurzen Besprechung bzw. Sicherung der Ergebnisse beginnen soll (offene Fragen, Ergebnisse vergleichen, Erledigtes prüfen); Einzelheiten zu den Stationen liefert `get_lesson` der Selbstlern-Sitzung.");
   return out;
+}
+
+/* Musterlösung einer Selbstlern-Phase (Nachtrag 63): gehört in keine Station und nicht in „material“ (dort sähen die Schüler:innen sie sofort) */
+const solutionNotHere = (f) => "„" + f.name + "“ ist die Musterlösung – sie gehört in keine Station und nicht in material: Unterricks zeigt sie den Schüler:innen von selbst ab dem Beginn der nächsten Sitzung.";
+/* … Zeilen für Claude (Antwort von save_selbstlern, get_lesson): je Musterlösung Name, file_id und ab wann die Schüler:innen sie sehen – ohne Musterlösung der Hinweis, dass sie
+   Pflicht ist, wenn die Stationen Aufgaben mit Lösungen haben. files = Dateien der Sitzung mit release_after/released_at, next = nextSession */
+export function solutionLines(files, next, now) {
+  const sols = files.filter((f) => f.release_after && f.area !== "archive");
+  if (!sols.length) return ["Musterlösung: noch keine – Pflicht, wenn die Stationen Aufgaben mit Lösungen haben: add_material_pdf mit selbstlern: true, musterloesung: true und bereich \"schueler\" " +
+    "(die Schüler:innen sehen sie erst ab dem Beginn der nächsten Sitzung; nicht in Stationen oder material)."];
+  return sols.map((f) => "Musterlösung: „" + f.name + "“ (file_id " + f.id + ") – " + solutionClaudeText(next, f.released_at, now) + (f.area === "student" ? "" : " (liegt nicht mehr beim Material für die Schüler:innen – sie sehen sie nicht)") + ".");
 }
 
 /* Antwort des Werkzeugs: was gespeichert und archiviert ist, was die Lehrkraft noch tun muss, Material ohne Station */
@@ -179,7 +205,7 @@ export function selbstlernReply(r) {
   if (s.escape_room) out.push("Escape-Room „" + s.escape_room.name + "“ mit Lösungswort " + s.escape_room.wort + (r.drafts.get(s.escapeDraftId) && r.drafts.get(s.escapeDraftId).status === "created"
     ? " – das Finale-Feibeitsblatt ist schon angelegt und bleibt unverändert." : " – das Finale-Feibeitsblatt legt die Lehrkraft in Unterricks an (Karte „Selbstlern-Phase“); erst dann führt der Tunnel ins Feibeitsblatt."));
   const used = new Set([...s.stationen.filter((x) => x.fileId).map((x) => x.fileId), ...s.material]);
-  const loose = r.files.filter((f) => f.source === SELBSTLERN && !used.has(f.id) && f.area !== "archive");
+  const loose = r.files.filter((f) => f.source === SELBSTLERN && !used.has(f.id) && f.area !== "archive" && !f.release_after);   // die Musterlösung gehört in keine Station (Nachtrag 63)
   if (loose.length) out.push("Achtung: Diese Selbstlern-Materialien gehören zu keiner Station und stehen nicht in material: " + loose.map((f) => "„" + f.name + "“ (file_id " + f.id + ")").join(", ") +
     " – die Schüler:innen sehen sie trotzdem. Werden sie nicht gebraucht, sage der Lehrkraft genau, welche sie in der Sitzung löschen soll (der Connector kann nichts löschen).");
   const notOwn = [...used].filter((id) => { const f = byId.get(id); return f && f.source !== SELBSTLERN; });
@@ -187,12 +213,14 @@ export function selbstlernReply(r) {
     (notOwn.length === 1 ? "bleibt" : "bleiben") + " nach „Wiederherstellen“ in der Sitzung.");
   const waiting = [...used].filter((id) => { const f = byId.get(id); return f && f.kind === "file" && f.status !== "ready"; });
   if (waiting.length) out.push("Noch nicht gedruckt: " + waiting.map(name).join(", ") + " – die Schüler:innen sehen " + (waiting.length === 1 ? "es" : "sie") + " erst nach dem Druck (Unterricks druckt nach, sobald die Lehrkraft die Sitzung öffnet).");
+  out.push(...solutionLines(r.files, r.solNext || null, r.now || Date.now()));   // Nachtrag 63
   out.push("Die „" + TEACHER_SUMMARY_TITLE + "“ bleibt unverändert – sie beschreibt die ursprüngliche Planung.");
   return out.join(" ");
 }
 
 /* get_lesson: Abschnitt „Selbstlern-Phase“ (Stationen samt Verweisen und Kriterien des Erklär-Chatbots, Hausaufgabe, Archiv) bzw. eine ältere Vertretung */
-export function selbstlernLines(sub, files, drafts, sheets, nextDate) {
+// files mit release_after/released_at, solNext = nextSession (Musterlösung, Nachtrag 63)
+export function selbstlernLines(sub, files, drafts, sheets, nextDate, solNext = null, now = Date.now()) {
   if (!sub) return [];
   if (sub.status !== SELBSTLERN) return ["", "## Ältere Krankheitsvertretung", "Status: " + sub.status + (sub.status === "aktiv" ? " (die ursprüngliche Planung ist archiviert; bevor du eine Selbstlern-Phase speichern kannst, stellt die Lehrkraft sie in der Sitzung wieder her)" : " (nicht bestätigter Vorschlag – er lässt sich nicht mehr bestätigen; save_selbstlern ersetzt ihn)")];
   const p = readSelbstlern(sub.proposal) || { stationen: [], material: [] }, raw = parseJ(sub.proposal, {}), a = parseJ(sub.archive, {});
@@ -212,6 +240,7 @@ export function selbstlernLines(sub, files, drafts, sheets, nextDate) {
     out.push("   anleitung: " + s.anleitung.replace(/\n/g, " / "));
   }
   if (p.material.length) out.push("Weiteres Material der Selbstlern-Phase: " + p.material.map(fname).join(", "));
+  out.push(...solutionLines(files, solNext, now));   // Nachtrag 63
   if (p.hinweisAufsicht) out.push("Hinweis für die Aufsicht: " + p.hinweisAufsicht);
   out.push("Hausaufgabe (von Anfang an sichtbar) bis zur nächsten Sitzung mit der Lehrkraft" + (nextDate ? " am " + fmtDay(nextDate) : " (noch keine angelegt)") + ".");
   const arch = files.filter((f) => f.area === "archive");
