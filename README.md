@@ -969,6 +969,46 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
     „Jetzt freigeben“ auch, wenn die nächste Sitzung schon angelegt ist, der Weg in Jahrgang 5/6 und die Musterlösung als Material nur für die
     Lehrkraft in der Sitzungsdatei.
 
+## Nachtrag vom 02.12.2026 (64)
+
+* **Foto vom Tafelbild in die Sicherungsfolie (64, Gymnasium):** Halten Sie die Ergebnisse einer Besprechung an der Tafel fest, fotografieren Sie
+  das Tafelbild mit dem Handy – Unterricks setzt das Foto in eine freie Fläche der Gerüst-Folie (Sicherungsfolie, siehe Nachtrag 63): **sofort am
+  Beamer und bei den Schüler:innen** (auch auf ihren iPads in der Live-Ansicht) und **später in der PDF**, die sie mit „Diese Präsentation
+  herunterladen“ speichern.
+  * **Welche Folien:** Der Prompt „Präsentation mit Claude erstellen“ bittet Claude jetzt, auf jeder Gerüst-Folie eine Fläche frei zu lassen und sie
+    – unsichtbar wie die Zeile „Unterricks-Phase: …“ – mit einer Zeile **„Unterricks-Sicherung: Foto 52 20 44 72“** zu kennzeichnen (Abstand links,
+    Abstand oben, Breite, Höhe in Prozent der Folie). Unterricks liest die Zeile beim Hochladen der PDF. Fehlen die Zahlen oder sind sie unbrauchbar,
+    nimmt Unterricks die rechte Hälfte unter der Überschrift. **Nur neu erstellte Präsentationen** haben solche Folien; ältere bleiben, wie sie sind
+    (ohne QR-Code). Die Ergebnis-Folie, andere Folien und Codefolien bekommen nie eine Fläche.
+  * **QR-Code unten rechts – nur für Sie:** Auf jeder Sicherungsfolie zeigt Unterricks in der unteren rechten Ecke einen kleinen QR-Code mit der
+    Beschriftung „Foto vom Tafelbild“ – im **Beamerfenster**, am **Beamergerät** und in Ihrer **Präsentationsansicht**, nie bei den Schüler:innen.
+    Am Beamer verschwindet er, sobald ein Foto da ist; in Ihrer Präsentationsansicht bleibt er (zum Neu-Aufnehmen). Der QR-Code enthält kein
+    Geheimnis (der Raum sieht ihn): Er öffnet die Adresse `https://unterricks.janrickmer.de/#/lk/tafel/<Sitzung>/<Folie>`, und die Seite verlangt
+    Ihre Anmeldung als Lehrkraft. Sind Sie auf dem Handy nicht angemeldet, kommt erst die Anmeldung, danach führt Unterricks Sie direkt zurück.
+  * **Upload-Seite am Handy („Foto vom Tafelbild“):** oben Sitzung und Folie („Folie 5: Gewaltenteilung · Phase 3 (Sicherung)“), darunter die Folie,
+    wie sie gerade aussieht – die freie Fläche gestrichelt mit „Hier erscheint das Foto.“ –, der Hinweis **„Fotografieren Sie nur das Tafelbild – ohne
+    Schüler:innen.“** und zwei große Knöpfe **„Foto aufnehmen“** (öffnet die Kamera) und **„Bild auswählen“** (Galerie bzw. Dateien). Unterricks
+    verkleinert das Foto auf Ihrem Gerät (höchstens 2000 Pixel lange Seite, JPEG bis 1,5 MB, ohne Aufnahmeort), zeigt es mit „Bereit zum Hochladen:
+    …“ und lädt es mit **„Hochladen“** hoch (Fortschritt in Prozent). Danach: **„Das Foto ist auf Folie 5 eingebaut.“** Je Folie gibt es ein Foto –
+    ein neues ersetzt das bisherige; **„Foto entfernen“** (mit Rückfrage) nimmt es wieder heraus. Ein Bild, das der Browser nicht öffnen kann
+    (z. B. HEIC), meldet die Seite mit einem Tipp („Maximale Kompatibilität“ in den Kamera-Einstellungen).
+  * **Sitzungsseite:** In der Karte der Präsentation steht – nur, wenn sie Sicherungsfolien hat – **„Fotos vom Tafelbild (k von n Sicherungsfolien mit
+    Foto)“** (aufklappbar): je Sicherungsfolie eine Zeile mit Miniatur, „Folie n: Überschrift“, „Hochgeladen um 10:42 Uhr · 2000 × 1500 Pixel · 412 KB“
+    bzw. „Noch kein Foto.“, dem Link **„Neu aufnehmen“** bzw. „Foto aufnehmen“ (öffnet die Upload-Seite in einem neuen Tab) und **„Entfernen“** (mit
+    Rückfrage). In der Folienleiste tragen Sicherungsfolien das Schild „Sicherung“.
+  * **Downloads mit Foto:** „Diese Präsentation herunterladen“ und das Folienfenster der Schüler:innen nach der Sitzung, „PDF ansehen“ auf der
+    Sitzungsseite, die Downloads unter „Unterricht starten“, die Notizen-PDF (Anmerkungen zu den Folien) und „Alle Unterlagen dieser Sitzung“ (PDF,
+    PowerPoint, Notizen) enthalten das Foto auf seiner Folie. Unterricks setzt es dafür im Browser in die PDF ein; die gespeicherte Original-PDF
+    bleibt unverändert. Klappt das Einsetzen nicht, kommt die PDF wie bisher ohne Foto.
+  * **Bewusst ohne Foto:** der Teilen-Ordner und die PowerPoint für Kolleg:innen (eine Vorlage – das Tafelbild gehört zu dieser Lerngruppe) und der
+    Freigabe-Link für Kolleg:innen. **„Sitzung als Datei“** (auch in der Sicherung) enthält die Fotos als JPEG bei „Material nur für die Lehrkraft“
+    („Foto vom Tafelbild – Folie 5 – Gewaltenteilung.jpg“); beim Laden in eine andere Sitzung erscheinen sie **nicht** auf den Folien (sonst sähe eine
+    andere Lerngruppe das Tafelbild dieser Stunde) – der Hinweis nach dem Herunterladen sagt es.
+  * **Datenschutz:** Das Foto geht an keine KI. Es liegt bei Cloudflare (R2) wie die Folienbilder, erreichbar nur über kurz gültige, signierte Links –
+    für die Schüler:innen nur bis zur freigegebenen Folie. Löschen Sie die Präsentation oder laden Sie eine neue hoch, sind auch die Fotos weg.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt): die Rückfall-Fläche (rechte Hälfte unter der Überschrift), der QR-Code am Beamer nur,
+    solange kein Foto da ist, die Größe des Fotos (2000 Pixel, 1,5 MB), die Sitzungsdatei ohne Foto auf den Folien und der Teilen-Ordner ohne Foto.
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

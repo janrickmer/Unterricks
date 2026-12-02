@@ -3,7 +3,7 @@
 import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, LOCKS, lockedFor, registerFail, lockedError, fmtWait, cleanLine, cleanText, hmac, hmacOk, randomId } from "./lib.js";
 import { callTask, taskProviders, TASKS } from "./ai.js";
 import { requireStudent, saveProfile } from "./auth.js";
-import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLimit } from "./files.js";
+import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLimit, tafelPhotoUrl, cutName } from "./files.js";
 import { nextLessonDate, nextTeacherLesson, sheetsAgainStmt, nextSessionStmt, nextSessionOf } from "./lessons.js";
 import { getSubstitute, studentSubstitute } from "./substitute.js";
 import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE,
@@ -17,6 +17,7 @@ import { termsRead } from "../public/terms.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { videoSlidesData, videoSlidesOf, videoAt, videoWatchUrl, videoClipText } from "../public/videoslides.js";
 import { materialGate, revealFilterFiles, revealFilterSheets, revealRefOf, REVEAL_ABSENT } from "../public/reveal.js";
+import { tafelSlidesData, tafelPhotosData, tafelAt } from "../public/tafellib.js";
 
 /* Zeitpunkte der Sitzung (Vorgabe der Lehrkraft vom 10.11.2026): die Hausaufgabe erst ab 15 Minuten vor dem Ende, die ganze Präsentation
    erst 5 Minuten nach dem Ende – berechnet aus Datum, Beginn (Uhrzeit) und Dauer; ohne Beginn oder Dauer bleibt beides verborgen. */
@@ -311,14 +312,27 @@ export async function routeStudentPresentationLink(c, lessonId) {
   if (cut && !f.cut_size) throw new HttpError(409, "not_ready", "Die Präsentation wird gerade vorbereitet. Bitte versuch es gleich noch einmal.");
   // trägt die hochgeladene PDF Notizen der Lehrkraft bzw. Anhänge (Nachtrag 20): nur die bereinigte Fassung, nie die hochgeladene
   if (!cut && f.clean_size != null && !(f.clean_size > 0)) throw new HttpError(409, "not_ready", "Die Präsentation wird gerade vorbereitet. Bitte versuch es gleich noch einmal.");
-  return json({ ok: true, url: await downloadUrl(requireSecret(c.env), f, body.inline !== false, 10 * 60e3, c.now, cut ? "cut" : f.clean_size > 0 ? "clean" : "") });
+  // Fotos vom Tafelbild (Nachtrag 64): auf den freigegebenen Sicherungsfolien – der Browser setzt sie in die PDF ein (name: Name der Datei beim Herunterladen)
+  const secret = requireSecret(c.env), tafel = await studentTafel(secret, f, 1, studentSlideLimit(f), c.now, c.now + 10 * 60e3);
+  return json({ ok: true, url: await downloadUrl(secret, f, body.inline !== false, 10 * 60e3, c.now, cut ? "cut" : f.clean_size > 0 ? "clean" : ""),
+    ...(tafel.length ? { tafel, name: cut ? cutName(f) : f.name } : {}) });
+}
+/* Fotos vom Tafelbild (Nachtrag 64) auf den Folien from…upTo (nie jenseits der freigegebenen): [{n, url (p=st, gültig bis exp), box, w, h, v}] – nur auf Folien, die
+   Sicherungsfolien sind */
+async function studentTafel(secret, f, from, upTo, now, exp) {
+  const slides = tafelSlidesData(f.tafel_slides, f.pages), out = [];
+  for (const p of tafelPhotosData(f.tafel_photos, f.pages)) {
+    const mark = p.n >= from && p.n <= upTo ? tafelAt(slides, p.n) : null;
+    if (mark) out.push({ n: p.n, url: await tafelPhotoUrl(secret, f.id, p.n, p.v, exp - now, now, true), box: mark.box, w: p.w, h: p.h, v: p.v });
+  }
+  return out;
 }
 
 /* Folienfenster nach der Sitzung (Nachtrag 19): signierte, kurzlebige Links auf die Folienbilder from…to – höchstens STUDENT_SLIDE_BLOCK
    auf einmal (je Folie ein HMAC) und nie jenseits der markierten letzten gezeigten Folie (wie die heruntergeladene PDF). Ohne Folienbilder
    (ältere Präsentation) ist slides leer – die Seite bietet dann nur die PDF an. */
 export async function routeStudentPresentationSlides(c, lessonId) {
-  const f = await releasedPresentation(c, lessonId, "id, pages, shown_until, video_slides");
+  const f = await releasedPresentation(c, lessonId, "id, pages, shown_until, video_slides, tafel_slides, tafel_photos");
   const body = await readJson(c.request, 1000);
   const total = studentSlideLimit(f), from = Number(body.from), to = body.to === undefined ? from : Number(body.to);
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) throw bad("Ungültige Foliennummer.");
@@ -329,10 +343,12 @@ export async function routeStudentPresentationSlides(c, lessonId) {
   const secret = requireSecret(c.env), exp = studentSlideExp(c.now), slides = [];
   // Videofolien (Nachtrag 38): nach der Stunde unter der Folie der Link zu YouTube (live sehen die Schüler:innen nur die Folie)
   const videos = videoSlidesOf({ videos: videoSlidesData(f.video_slides, f.pages) });
+  // Fotos vom Tafelbild (Nachtrag 64): je Sicherungsfolie mit Foto {url, box, w, h} – das Folienfenster setzt es in die freie Fläche
+  const tafel = await studentTafel(secret, f, from, last, c.now, exp);
   for (const r of rows.results || []) {
-    const v = videoAt(videos, r.n);
+    const v = videoAt(videos, r.n), t = tafel.find((x) => x.n === r.n);
     slides.push({ n: r.n, w: r.w || null, h: r.h || null, url: await studentSlideUrl(secret, f.id, r.n, exp, c.now),
-      ...(v ? { video: { url: videoWatchUrl(v), title: v.title || "", clip: videoClipText(v) } } : {}) });
+      ...(v ? { video: { url: videoWatchUrl(v), title: v.title || "", clip: videoClipText(v) } } : {}), ...(t ? { tafel: { url: t.url, box: t.box, w: t.w, h: t.h, v: t.v } } : {}) });
   }
   return json({ ok: true, total, from, to: last, exp, slides });
 }

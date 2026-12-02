@@ -3,7 +3,7 @@ import { lazy, lazyWorker } from "./update.js";
 import { h, clear, api, apiUrl, wsUrl, toast, errToast, icon, store, rand, busy, openLayer, keepTab, trackWork } from "./ui.js";
 import { isValidCode, formatCode, slideTextLines, slideCodeBoxes, slideSessionCode, codeCover, coverFill, codeFontStyle, codeSlideLines, cleanCodeSlides, cleanSlideNotes, notesFor, noteDoSplit, codeSlideNotes, phaseMarkOf, cleanSlidePhases,
   nextSlideOf, nextSlideLabel, presenterKey, BEAMER_CHANNEL, normBeamerCode, PUBLIC_URL, beamerWindowNote,
-  TIMER_PICKS, TIMER_MAX_MIN, TIMER_TOTAL_MAX_MIN, TIMER_ADDS, TIMER_OVER, normTimerMin } from "./shared.js";
+  TIMER_PICKS, TIMER_MAX_MIN, TIMER_TOTAL_MAX_MIN, TIMER_ADDS, TIMER_OVER, normTimerMin, tafelMarkOf, stripTafelMarks } from "./shared.js";
 import { codeSlideDom } from "./codeslide.js";
 import { pollMarkOf, cleanPollSlides, pollSlidesOf, pollSlideAt, cleanPollState, pollKey, votesText, fmtLeft } from "./polls.js";
 import { pollBars } from "./pollview.js";
@@ -11,8 +11,10 @@ import { collectMarkOf, cleanCollectSlides, collectSlidesOf, collectSlideAt, wit
   COLLECT_NAME, COLLECT_LIMITS, CLOUD_TITLE, TEXTS_TITLE } from "./collects.js";
 import { beamerCollect } from "./collectview.js";
 import { timerBand } from "./timerband.js";
-import { videoMarkOf, cleanVideoSlides, videoSlidesOf, videoAt, videoName, videoClipText, videoWatchUrl, videoPosNow, clampPos, cleanVideoReport, ytErrorText, fmtClock, YT_STATE } from "./videoslides.js";
+import { videoMarkOf, cleanVideoSlides, videoSlidesOf, videoAt, videoName, videoClipText, videoWatchUrl, videoPosNow, clampPos, cleanVideoReport, ytErrorText, fmtClock, YT_STATE, slideTitleOf } from "./videoslides.js";
 import { ytPlayer } from "./ytplayer.js";
+import { cleanTafelSlides, cleanTafelPhotos, tafelAt, tafelUrl } from "./tafellib.js";
+import { slideOverlay } from "./tafelview.js";
 
 let pdfjsP = null;
 async function pdfjs() {
@@ -104,6 +106,8 @@ export async function pdfPageCount(file) {
    Wortwolken- und Textbündelfolien (Nachtrag 54): je Folie mit der unsichtbaren Zeile „Unterricks-Wortwolke: Frage | 3“ bzw. „Unterricks-Textbündel: Frage | 1“
    (collectMarkOf) {n, kind, q, max} als collects – eine Folie mit Umfrage-Zeile ist nur Umfragefolie –, opt.collects (aus einer Sitzungsdatei) als collectsHand.
    Ergebnis zusätzlich collects = die geltenden Sammelfolien.
+   Sicherungsfolien (Nachtrag 64): je Folie mit der unsichtbaren Zeile „Unterricks-Sicherung: Foto x y b h“ (tafelMarkOf) {n, box, std?, title} als tafel – title = Überschrift
+   der Folie (für die Upload-Seite). Ergebnis zusätzlich tafel = Zahl der Sicherungsfolien.
    Trägt die PDF Anhänge oder Notiz-Anmerkungen, bekommen Schüler:innen nur eine bereinigte Fassung (…/clean); die Folienbilder entstehen dann aus
    ihr. Mit Notizen entsteht danach die Anmerkungs-PDF (nur Lehrkraft). Ergebnis zusätzlich notes (Zahl), clean {needed, ok, error}, annotated
    {file, removed} | {error}. */
@@ -145,7 +149,7 @@ async function rasterize(file, fileId, token, onProgress, opt) {
   }
   const notes = cards ? [] : cleanSlideNotes(opt.notes !== undefined && opt.notes !== null ? opt.notes : scan.raw, n);
   const side = cards ? 1600 : 1920;
-  const thumbs = [], marks = new Array(n).fill(null), videos = [], polls = [], collects = [];
+  const thumbs = [], marks = new Array(n).fill(null), videos = [], polls = [], collects = [], tafel = [];
   for (let i = 1; i <= n; i++) {
     const page = await doc.getPage(i);
     const v1 = page.getViewport({ scale: 1 });
@@ -171,6 +175,9 @@ async function rasterize(file, fileId, token, onProgress, opt) {
       }
       const head = codeSlideLines(lines, canvas.height);
       if (head) { placeholder = true; codeSlides.push({ n: i, lines: head }); }
+      // Sicherungsfolie (Nachtrag 64): unsichtbare Zeile „Unterricks-Sicherung: Foto x y b h“ – nie auf einer Codefolie (dort zeigt Unterricks live den Code)
+      const tk = head ? null : tafelMarkOf(lines, items);
+      if (tk) tafel.push({ n: i, box: tk.box, ...(tk.std ? { std: true } : {}), title: slideTitleOf(lines.map((l) => ({ ...l, text: stripTafelMarks(l.text) }))) });
     } catch {}
     if (want && items && !placeholder) {
       try {
@@ -213,8 +220,9 @@ async function rasterize(file, fileId, token, onProgress, opt) {
   const pls = cleanPollSlides(polls, n), pollsHand = Array.isArray(opt.polls) ? cleanPollSlides(opt.polls, n) : null;
   // Wortwolken- und Textbündelfolien (Nachtrag 54): aus der PDF; opt.collects = von der Lehrkraft festgelegt (Sitzungsdatei bzw. Sicherung; [] = bewusst keine)
   const cols = cleanCollectSlides(collects, n), collectsHand = Array.isArray(opt.collects) ? cleanCollectSlides(opt.collects, n) : null;
+  const tafelSlides = cleanTafelSlides(tafel, n);   // Sicherungsfolien (Nachtrag 64)
   const ready = await api("POST", "/api/teacher/files/" + fileId + "/ready", { token, body: { pages: n, codeSlides: sent, notes, clean: !!scan.needsClean, phases, phasesHand, videos: vids, videosHand, polls: pls, pollsHand,
-    collects: cols, collectsHand } });
+    collects: cols, collectsHand, tafel: tafelSlides } });
   // Anmerkungs-PDF (nur Lehrkraft): ein Fehler hier lässt die Präsentation nutzbar
   let annotated = null;
   const rev = ready.file && ready.file.notesRev;
@@ -227,7 +235,7 @@ async function rasterize(file, fileId, token, onProgress, opt) {
   return { pages: n, thumbs, file: ready.file, codeSlides: (ready.file && ready.file.codeSlides) || sent, notes: notes.length, notesBad, clean: cleanState, annotated, phases: phases ? phases.filter((v) => v !== null).length : 0,
     videos: videoSlidesOf(ready.file || { videos: { pdf: vids, hand: videosHand } }),
     polls: pollSlidesOf(ready.file && ready.file.polls ? ready.file : { polls: { pdf: pls, hand: pollsHand } }),
-    collects: collectSlidesOf(ready.file && ready.file.collects ? ready.file : { collects: { pdf: cols.length ? cols : null, hand: collectsHand } }),
+    collects: collectSlidesOf(ready.file && ready.file.collects ? ready.file : { collects: { pdf: cols.length ? cols : null, hand: collectsHand } }), tafel: tafelSlides.length,
     swapped: swappedOn.length || missedOn.length ? { from: oldCode, to: want, slides: swappedOn, missed: missedOn } : null };
 }
 
@@ -778,6 +786,32 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (vTime.textContent !== t) vTime.textContent = t;
   }
 
+  /* ---------- Foto vom Tafelbild (Nachtrag 64): QR-Code und Foto auf Sicherungsfolien ----------
+     Auf einer Sicherungsfolie (unsichtbare Zeile „Unterricks-Sicherung: …“, aus …/slides) steht über der großen aktuellen Folie unten rechts der QR-Code zur Upload-Seite
+     (nur für die Lehrkraft – hier, im Beamerfenster und am Beamergerät; am Beamer nur, bis ein Foto da ist) und das Foto in der freien Fläche. Das Foto kommt mit jeder
+     Nachricht des Servers zur aktuellen Folie (photo – das Handy der Lehrkraft lädt es hoch); beim Start kennt die Seite die Fotos aus …/slides. */
+  const tSlides = cleanTafelSlides((s.tafel && s.tafel.slides) || [], n);
+  const tPhotos = new Map(((s.tafel && s.tafel.photos) || []).filter((p) => p && Number.isInteger(p.n) && typeof p.url === "string").map((p) => [p.n, p]));
+  const tafelOf = (k) => (k >= 1 && !(withCode && holders.has(k)) ? tafelAt(tSlides, k) : null);
+  const tov = slideOverlay({ cls: "pv-tafel" });
+  img.addEventListener("load", () => tov.aspect(img.naturalWidth, img.naturalHeight));
+  // was gerade über der großen Folie liegt: nur über einer echten Folie (keine Codefolie, kein „Sitzungscode zeigen“, kein Video hier)
+  function tafelNow() {
+    const mk = !peek && !(vLocal && vs && vs.n === cur) ? tafelOf(cur) : null, ph = mk ? tPhotos.get(cur) : null;
+    return mk ? { n: cur, src: urls[cur - 1], qr: tafelUrl(lessonId, cur), photo: ph ? { n: cur, url: ph.url, box: mk.box, w: ph.w, h: ph.h, v: ph.v } : null } : null;
+  }
+  function tPaint() { const t = tafelNow(); tov.set(t ? { n: t.n, photo: t.photo, qr: t.qr } : {}); }
+  // Stand des Servers zu einer Folie (Nachricht des Durable Objects): Foto da bzw. entfernt
+  function tTake(m) {
+    if (!m || !m.active || m.fileId !== file.id || !Number.isInteger(m.slide) || m.view === "code" || !tafelOf(m.slide)) return;
+    const k = m.slide, was = tPhotos.get(k), now = m.photo && m.photo.n === k && typeof m.photo.url === "string" ? m.photo : null;
+    if ((was ? was.v : null) === (now ? now.v : null)) { if (now) tPhotos.set(k, now); return; }   // derselbe Stand (nur ein neu signierter Link)
+    if (now) tPhotos.set(k, now); else tPhotos.delete(k);
+    if (k === cur) { tPaint(); sendTafelWin(); }
+  }
+  const tafelWire = () => tafelNow();
+  function sendTafelWin() { if (bc && beamers.size) try { bc.postMessage({ t: "tafel", id: pid, at: claimAt, tafel: tafelWire() }); } catch {} }
+
   // Beamerfenster: nicht auf Tablets und Handys (dort gibt es kein zweites Fenster neben dem Präsentationsfenster)
   const bc = typeof BroadcastChannel === "function" ? new BroadcastChannel(BEAMER_CHANNEL) : null;
   const pid = hex(rand(8)), beamers = new Set(), beamVis = new Map();   // beamVis: Beamerfenster gerade zu sehen (eigene Meldung, vis)
@@ -877,6 +911,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (m.t === "count") students = m.students;
     else if (m.t === "state") {
       if (typeof m.students === "number") students = m.students; connOk = true;
+      tTake(m);   // Foto vom Tafelbild (Nachtrag 64)
       tb.set(m.active ? m.timer : null); sendTimer();   // Timer: jede Nachricht gleicht die Restzeit neu ab (Uhr des Servers)
       // Umfrage der aktuellen Folie (Nachtrag 46): Zahlen und Restzeit vom Server – nur, wenn er dieselbe Folie dieser Präsentation meint
       if (adopted || moved || !m.active) setPoll(m.active && m.fileId === file.id && m.slide === cur ? m.poll : null);
@@ -1027,7 +1062,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const viewOf = (k, asCode) => (withCode && (asCode || k === 0 || holders.has(k))
     ? { kind: "code", code, title, lines: asCode || k === 0 ? [] : holders.get(k) || [] } : { kind: "img", src: urls[k - 1] });
   function put(box, v, im) {
-    const keep = box === stage ? [tb.el, cStage.el] : [];   // das Band des Timers bleibt über der aktuellen Folie (ebenso die Fläche für Wortwolke und Textbündel)
+    const keep = box === stage ? [tov.el, tb.el, cStage.el] : [];   // das Band des Timers bleibt über der aktuellen Folie (ebenso die Fläche für Wortwolke und Textbündel und das Foto vom Tafelbild)
     if (v.kind === "code") { box.replaceChildren(codeSlideDom(v), ...keep); return; }
     if (im.getAttribute("src") !== v.src) im.src = v.src;
     if (box.firstChild !== im || box.childNodes.length !== 1 + keep.length) box.replaceChildren(im, ...keep);
@@ -1044,7 +1079,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
       else npFrame.replaceChildren(h("div", { class: "np-end", text: "Keine weitere Folie" }));
       npFrame.classList.toggle("end", !nv);
     }
-    preload(cur + 1); preload(cur + 2); preload(cur - 1); paintMark(); paintCodeBtn(); paintNotes(); vPaint();
+    preload(cur + 1); preload(cur + 2); preload(cur - 1); paintMark(); paintCodeBtn(); paintNotes(); vPaint(); tPaint();
     sendShow(cv, nv);
   }
   function goto(k) {
@@ -1056,7 +1091,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (!bc || !beamers.size) return;
     if (nv === undefined) { const nx = nextSlideOf({ cur, n, peek, holders, withCode }); nv = nx.end ? null : viewOf(nx.k, false); }
     const view = cv.kind === "img" ? { kind: "img", src: cv.src, next: nv && nv.kind === "img" ? nv.src : null } : { kind: "code", code: cv.code, title: cv.title, lines: cv.lines };
-    try { bc.postMessage({ t: "show", id: pid, at: claimAt, fach: document.documentElement.dataset.fach || null, view, timer: tb.snapshot(), slide: peek ? null : cur, lead: vLead(), video: vs && vs.target === "window" ? vWire() : null, poll: pollWire(), collect: collectWire() }); } catch {}
+    try { bc.postMessage({ t: "show", id: pid, at: claimAt, fach: document.documentElement.dataset.fach || null, view, timer: tb.snapshot(), slide: peek ? null : cur, lead: vLead(), video: vs && vs.target === "window" ? vWire() : null, poll: pollWire(), collect: collectWire(), tafel: tafelWire() }); } catch {}
   }
   const claim = () => { try { bc.postMessage({ t: "claim", id: pid, at: claimAt }); } catch {} };
   function paintBeam() {
@@ -1190,7 +1225,9 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   toggleFs();
   live.connect();
   // resume: läuft diese Präsentation schon, bleibt sie an der laufenden Stelle (neu gestartet beginnt sie mit der Codefolie)
-  live.send({ t: "start", fileId: file.id, pages: n, slide: cur, resume: true, pollSlides, collectSlides, ...(withCode ? { code, title, codeSlides: [...holders].map(([k, lines]) => ({ n: k, lines })) } : {}) });
+  // tafel (Nachtrag 64): Sicherungsfolien und die Fotos, die diese Seite kennt – das Durable Object nimmt sie nur, solange es zu dieser Präsentation noch nichts hat
+  live.send({ t: "start", fileId: file.id, pages: n, slide: cur, resume: true, pollSlides, collectSlides, ...(withCode ? { code, title, codeSlides: [...holders].map(([k, lines]) => ({ n: k, lines })) } : {}),
+    ...(tSlides.length ? { tafel: { slides: tSlides.map((x) => ({ n: x.n, box: x.box })), photos: cleanTafelPhotos([...tPhotos.values()], n) } } : {}) });
   if (bc) claim();   // ein schon offenes Beamerfenster übernimmt diese Präsentation
   return { end };
 }

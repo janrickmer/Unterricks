@@ -209,6 +209,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/presenter.js` | PDF → Folienbilder (Codefolien erkennen), Präsentationsmodus mit Codefolie und Vorschau der nächsten Folie, Beamer-Code |
 | | `public/beamer.js` | Beamerfenster (`#/beamer`): nur die aktuelle Folie – verbunden mit dem Präsentationsfenster per `BroadcastChannel` oder, als Beamergerät, über den Server (Beamer-Code) |
 | | `public/codeslide.js` | die Codefolie (Sitzungscode + QR-Code) für Beamer, Präsentationsmodus und Live-Ansicht der Schüler:innen |
+| | `public/tafellib.js`, `public/tafelview.js`, `public/tafelbild.js`, `public/tafelpdf.js` | Foto vom Tafelbild in der Sicherungsfolie (Nachtrag 64): Daten und Grenzen (Browser und Worker), Ebene über dem Folienbild (Foto, QR-Code), Upload-Seite am Handy und Liste der Sitzungsseite, Foto in die PDF einsetzen, siehe 4zzk |
 | | `public/timerband.js` | Timer der Live-Präsentation (Nachtrag 16): Band oben über der Folie bei Schüler:innen, Beamerfenster, Beamergerät und Lehrkraft |
 | | `public/slideviewer.js` | Folienfenster der Schüler:innen nach der Sitzung (Nachtrag 19): Folie 1 bis zur Markierung durchblättern, „Diese Präsentation herunterladen“, siehe 4h |
 | | `public/tsummary.js` | Karte „Zusammenfassung der Sitzung für die Lehrkraft“ ganz oben in beiden Sitzungsseiten (Kopfzeile, Text, Hinweis, Bearbeiten mit Rückfrage bei 409), siehe 4p |
@@ -4605,3 +4606,80 @@ Gymnasium (Jg. 5–10, E- und Q-Phase), die Grundschule bleibt unverändert; (2)
   schueler-nachher,lehrkraft-karte,lehrkraft-freigegeben}-{390,1280}[-dunkel].png`. Prompt-Prüfungen in `run.mjs` (Präsentations-Prompt, „Stunde mit Claude ändern“).
 * **Offen bzw. nicht prüfbar hier:** ob Claude in claude.ai die Besprechung tatsächlich in jede Arbeitsphase einplant und die Musterlösung anlegt; eine Freigabe von
   Hand erscheint bei einer offenen Schülerseite erst beim nächsten Abgleich (Zurückkehren auf die Seite, Neuladen) – zum Beginn der nächsten Sitzung lädt sie von selbst.
+
+## 4zzk. Foto vom Tafelbild in die Sicherungsfolie (Nachtrag 64)
+
+Wunsch der Lehrkraft (02.12.2026): Während einer Sicherung in einer laufenden Präsentation das Tafelbild mit einem anderen Gerät fotografieren – ein QR-Code auf der
+Folie (untere Ecke, nur mit Anmeldung als Lehrkraft nutzbar; Upload aus Dateien oder Kamera) –, Unterricks baut das Foto in eine freie Fläche der Folie ein. Antworten auf
+die Rückfragen: Einbau **„Auf der Folie“** (Claude lässt auf jeder Sicherungsfolie eine Fläche frei; das Foto erscheint live am Beamer und bei den Schüler:innen und später in
+„Diese Präsentation herunterladen“); QR-Code **nur auf Sicherungsfolien**, die – wie die Phase (Nachtrag 34) – unsichtbar gekennzeichnet sind; nur für **neu erstellte**
+Präsentationen.
+
+* **Prompt** (`public/shared.js`): `tafelPromptSection()` (Überschrift „## Foto vom Tafelbild: freie Fläche auf jeder Gerüst-Folie“) in `claudePresentationPrompt` direkt
+  nach dem Abschnitt zur Phase jeder Folie, nur `subject !== gs`. Verlangt auf jeder Gerüst-Folie (Nachtrag 63) zusätzlich zur Phasenzeile und genauso unsichtbar genau eine
+  Zeile `Unterricks-Sicherung: Foto 52 20 44 72` (x, y, Breite, Höhe in Prozent, ganze Zahlen), die Fläche wirklich frei (ruhiger, einfarbiger Hintergrund, ≥ 40 % Breite,
+  ≥ halbe Höhe), die untere rechte Ecke frei (≈ 15 % × 25 %, dort der QR-Code); nur Gerüst-Folien, nie Ergebnis-Folie oder Codefolie; kein eigener QR-Code. Der Satz
+  zur Codefolie („… sonst keinen Text …“) bleibt unverändert – die Zeile gehört nie auf eine Codefolie, und `codeSlideLines` entfernt sie trotzdem (`stripTafelMarks`).
+  `claudeLessonPrompt` und die übrigen Prompts sind unverändert (die Hash-Tests in `zwischenstopp.test.mjs` sind nicht betroffen).
+* **Lesen** (`public/shared.js`): `TAFEL_MARK`, `tafelMarkLine(box)`, `tafelBoxOf` (vier ganze Zahlen, Fläche ≥ `TAFEL_BOX_MIN` 10 %, innerhalb der Folie, sonst `null`),
+  `tafelMarkOf(lines, items)` nachsichtig wie `phaseMarkOf` (gesperrte Buchstaben, Bindestriche, Doppelpunkt, „Foto“ optional; auch über Textstücke verteilt) → `{box,
+  std}` – ohne brauchbare Zahlen die Rückfall-Fläche `TAFEL_BOX_DEFAULT` {52, 20, 44, 72} mit `std: true`; `stripTafelMarks` für Überschrift und Codefolien-Text.
+  `presenter.js rasterize` liest die Zeile je Seite (nicht auf Codefolien) und schickt sie mit der Überschrift (`slideTitleOf`) in `POST …/ready` als `tafel: [{n, box, std?,
+  title}]`.
+* **Daten (additiv, `COLUMNS` in `worker/db.js`):** `files.tafel_slides` TEXT (`{v:1, list:[{n, box, std?, title?}]}`, `cleanTafelSlides`, ≤ 60), `files.tafel_photos` TEXT
+  (`{v:1, list:[{n, v, w, h, size, at}]}`, `cleanTafelPhotos`, je Folie eins) und `files.tafel_size` INTEGER (Summe für die Speicheranzeige, `FILES_USED_SQL`). `…/ready`
+  speichert `tafel_slides` nur, wenn das Feld mitkommt (eine ältere Seite ohne Feld lässt den Stand). `fileOut` liefert `tafel: {slides, photos}` nur, wenn es etwas gibt.
+  Reine Helfer in `public/tafellib.js` (Browser und Worker): `TAFEL_LIMITS` (60 Folien, Foto ≤ 2 MB, Ziel 1,5 MB, 2000 px lange Seite, ≤ 4096 px, Eingabe ≤ 40 MB),
+  `TAFEL_TEXT`, `fitPhoto(box, ar, pw, ph)` (eingepasst wie `object-fit: contain`, zentriert – für die Anzeige und die PDF), `tafelUrl`, `jpegSize` (SOF-Kopf), `photoMeta`.
+* **R2:** `tafelKey` = `l/<Sitzung>/t/<Datei>/<n>-<v>.jpg` (v = Stand, `max(now, alter Stand + 1)`) – ein neues Foto bekommt einen neuen Schlüssel, der alte wird nach dem
+  Speichern gelöscht; `deleteFileObjects` löscht alle Fotos einer Präsentation (Löschen, Ersetzen, Sitzung löschen – das Präfix der Sitzung räumt ohnehin mit auf).
+* **Routen** (`worker/files.js`, alle Lehrkraft-Routen mit `requireTeacher`): `GET /api/teacher/lessons/:id/tafel/:n` (Upload-Seite: Sitzung, Datei, Folie mit Fläche,
+  Überschrift, Phase samt Titel aus dem Schulportal-Eintrag, signiertes Folienbild und Maße, bisheriges Foto), `GET /api/teacher/files/:id/tafel` (Sicherungsfolien und
+  Fotos mit Links), `POST /api/teacher/files/:id/tafel/:n` (Rumpf = JPEG, `Content-Type: image/jpeg`; Kopf und Maße per `jpegSize`, ≤ 2 MB, ≤ 4096 px, `checkStorage`;
+  nur auf Sicherungsfolien: 409 `not_marked` „Folie n ist keine Sicherungsfolie – dort lässt sich kein Foto vom Tafelbild einbauen.“; Präsentation ersetzt bzw. gelöscht:
+  409 `replaced` „Diese Präsentation gibt es nicht mehr – bitte den QR-Code auf der Folie neu scannen.“) und `DELETE …/tafel/:n`. Die Upload-Seite hängt an der Sitzung
+  (neueste Präsentation), das Hochladen an der Datei-Kennung – ein Foto landet nie auf einer inzwischen ersetzten Präsentation. Zwei Geräte zugleich: bedingtes
+  `UPDATE … WHERE tafel_photos IS ?alt`, höchstens dreimal mit frischem Stand, sonst 503 `busy`. Öffentlich nur `GET /api/tafel/:file/:n?v&e&s[&p=st]` (signierter
+  Link wie die Folienbilder, `tafelPhotoUrl`; `v` muss der aktuelle Stand sein; `p=st` = Link für Schüler:innen, prüft `studentSlideLimit`).
+* **Live** (`worker/live.js`): Speicher `tafel:<Datei>` = `cleanTafelLive` (Flächen und Stände). Gesetzt vom Server nach jedem Hochladen bzw. Entfernen (`notifyTafel` →
+  `POST https://live/tafel?file=…`, gilt immer, sendet allen den Stand, wenn diese Präsentation läuft) und beim Start aus der Nachricht der Lehrkraft (`start.tafel`) **nur,
+  wenn noch nichts da ist** – eine ältere Seite überschreibt nie ein neueres Foto. `message()` legt bei einer echten Folie (keine Codefolie, nicht unter „Sitzungscode
+  zeigen“) `photo {n, url, box, w, h, v}` für **alle** Rollen bei und `tafel {n, box}` nur für Lehrkraft und Beamer (der QR-Code). `v` ändert sich durch ein Foto nicht
+  (das Folienbild lädt nicht neu). `/reset` löscht den Stand der gelöschten bzw. ersetzten Präsentation (bei `wipe` alle `tafel:*`).
+* **Anzeige** (`public/tafelview.js`, `slideOverlay()`): Ebene `.slideov` über dem Folienbild, `.so-in` mit dem Seitenverhältnis der Folie (Container-Einheiten, passt zu
+  `object-fit: contain`); das Foto (`img.so-photo`, nur Links des Servers) in der Fläche per `fitPhoto`, dünner Rand; der QR-Code (`qrSvg` aus `codeslide.js`, schwarz auf
+  weiß mit Ruhezone, `role="img"`, `aria-label` „QR-Code für die Lehrkraft: Foto vom Tafelbild für Folie n hochladen“) in `.so-qr` unten rechts (15 % der Folienhöhe) mit
+  der Beschriftung „Foto vom Tafelbild“; `area` (nur Upload-Seite) zeigt die freie Fläche gestrichelt „Hier erscheint das Foto.“. Eingebaut in: Beamerfenster und
+  Beamergerät (`beamer.js`: QR-Code nur, solange kein Foto da ist; Stand aus dem Präsentationsfenster per `BroadcastChannel` bzw. vom Durable Object), Präsentationsansicht
+  (`presenter.js`: QR-Code immer auf Sicherungsfolien, auch mit Foto – zum Neu-Aufnehmen; neue Fotos über das Durable Object), Live-Ansicht der Schüler:innen (`app.js`:
+  nur das Foto, nur über dem Folienbild, zu dem es gehört) und Folienfenster nach der Sitzung (`slideviewer.js`, `presentation-slides` liefert je Folie `tafel {url, box,
+  w, h, v}`). Inhalt des QR-Codes: `tafelUrl(lessonId, n)` = `PUBLIC_URL + "/#/lk/tafel/<Sitzung>/<n>"` – wie der Schüler-Link der Codefolie (Nachtrag 50) die
+  öffentliche Adresse, **kein Geheimnis**; geschützt durch die Anmeldung.
+* **Anmeldung und Rücksprung** (`public/teacher.js`): Route `#/lk/tafel/<id>/<n>` → `tafelbild.js tafelPage` (lazy). Ohne Anmeldung merkt `rememberReturn` den Hash in
+  `sessionStorage` (`u.after`, nur Adressen nach `RETURN_RE`), nach der Anmeldung (oder wenn schon angemeldet) führt `takeReturn` dorthin zurück – sonst wie bisher `#/lk`.
+* **Upload-Seite** (`public/tafelbild.js`): siehe README. Zwei `input[type=file][accept=image/*]` (eins mit `capture="environment"`), verborgen, ausgelöst von den
+  großen Knöpfen. `preparePhoto(file)`: `createImageBitmap(file, {imageOrientation: "from-image"})` (EXIF-Drehung; Rückfall `<img>`), weißer Hintergrund, Stufen
+  `PHOTO_STEPS` 2000 px/0,85 → … → 800 px/0,6 bis ≤ 1,5 MB; das Neuzeichnen entfernt EXIF samt Aufnahmeort. Hochladen über `upload()` aus `ui.js` (Fortschritt), Fehler
+  in Sie-Form, Fokus bleibt auf einem Knopf. Die Seite ist eine normale Lehrkraft-Seite (`teacherBar`), am Handy einspaltig.
+* **Sitzungsseite** (`public/session.js`): `tafelPanel` (`details.box.tafelbox#tafel`) in der Präsentationskarte nach der Zeile zur Freigabe für Schüler:innen, vor den Notizen, nur mit Sicherungsfolien;
+  holt beim Anlegen sofort `GET …/tafel` (Miniaturen, Stand – das Handy lädt meist hoch, während die Seite hinter der Präsentation offen ist); `doRefresh` vergleicht
+  `tafel` und aktualisiert die Liste ohne Fokusverlust (`box.sync`). Folienleiste: Schild `.badge.tafel` „Sicherung“.
+* **Downloads** (Foto im Browser per pdf-lib eingesetzt, `public/tafelpdf.js` – der Server ändert keine PDF, 10 ms CPU): `pdfWithTafel(bytes, photos, {pageOf})` setzt je
+  Foto ein JPEG auf seine Seite (gedrehte Seiten bleiben ohne), `pdfUrlWithTafel`, `annotatedWithTafel` (Notizen-PDF frisch aus der Präsentation mit Fotos, dann
+  `annotatedPdfBytes`), `teacherPhotos`. Geprüft und angepasst: Schüler:innen „Diese Präsentation herunterladen“ (`presentation-link` liefert `tafel` – nur bis zur
+  freigegebenen Folie, Links `p=st` 10 min – und `name`; gekürzte Fassung = Präfix der Folien, die Seitennummern stimmen) und das Folienfenster; Lehrkraft „PDF ansehen“
+  (`session.js viewPdf`), Downloads in „Unterricht starten“ (`inclass.js`, Präsentation und Notizen-PDF), Notizen-PDF in der Materialliste (`materialbox.js`), „Alle
+  Unterlagen dieser Sitzung“ (`lessonzip.js`: die Präsentation mit Fotos, daraus PowerPoint und Notizen-PDF; scheitert das Einsetzen, die PDF wie hochgeladen mit
+  Hinweis). Bei jedem Weg gilt: scheitert das Einsetzen, kommt die Datei wie bisher. **Bewusst ohne Foto:** Teilen-Ordner und PowerPoint für Kolleg:innen
+  (`sharepres.js`/`sharepptx.js`, eine Vorlage), Freigabe-Link für Kolleg:innen. **Sitzungsdatei/Sicherung** (`sessionio.js`): die Fotos als Material nur für die
+  Lehrkraft (`tafelPhotoName`: „Foto vom Tafelbild – Folie n – <Präsentation>.jpg“), nie zurück in die Folien (eine andere Lerngruppe sähe sonst das Tafelbild), mit
+  Hinweis; ein nicht ladbares Foto steht in der Sicherung unter „fehlt“.
+* **Datenschutz:** Hinweis auf der Upload-Seite „Fotografieren Sie nur das Tafelbild – ohne Schüler:innen.“ und „… schickt es an keine KI.“; kein Weg zu einer KI (kein
+  Prompt enthält Fotos oder ihre Links). Fotos in R2 wie die Folienbilder, nur über kurz gültige signierte Links.
+* **Tests:** Unit `tafelbild.test.mjs` (Prompt, Zeile lesen samt echter PDF, Daten und `fitPhoto`, Server: `…/ready`, Upload-Seite, Hochladen mit Grenzen, Ersetzen,
+  Entfernen, signierter Link, Durable Object, Schüler-Routen samt Grenze der freigegebenen Folie, Anzeige mit fake-dom, PDF-Einsetzen, Rücksprung), `tafelzip.test.mjs`
+  („Alle Unterlagen“ und Sitzungsdatei); E2E `test/e2e/tafelbild.mjs` (Schritt nach den Videofolien in `run.mjs`; eigener Kurs PoWi 10H, danach gelöscht; QR-Code Modul
+  für Modul gelesen, Handy ohne Anmeldung → Anmeldung → zurück, HEIC abgelehnt, Hochladen, live am Beamer/Beamergerät/Präsentation/Schülerin, Entfernen, Folienfenster,
+  Download mit Bild, Sitzungsdatei, Sitzungsseite; Bildschirmfotos `tafel-*.png`).
+* **Offen bzw. nicht prüfbar hier:** ob Claude in claude.ai die Zeile und die freie Fläche zuverlässig setzt; Kamera-Aufnahme auf einem echten Handy (`capture`,
+  HEIC/„Maximale Kompatibilität“, `Permissions-Policy` betrifft den Datei-Dialog nicht); Lesbarkeit des QR-Codes am echten Beamer aus der Entfernung.

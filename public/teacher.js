@@ -28,7 +28,13 @@ export async function tapi(method, path, o = {}) {
 }
 /* Zur Anmeldeseite – aber nie ein zweites Mal, wenn sie schon da ist: go() baut eine gleiche Adresse neu auf, und das leerte ein Formular,
    in das man schon tippt (z. B. Abmelden mit einem Token, das nach einem Passwortwechsel auf einem anderen Gerät schon ungültig ist). */
-const toLogin = () => { if (location.hash !== "#/lehrkraft") go("#/lehrkraft"); };
+const toLogin = () => { rememberReturn(location.hash); if (location.hash !== "#/lehrkraft") go("#/lehrkraft"); };
+/* Rücksprung nach der Anmeldung (Nachtrag 64): Die Upload-Seite für ein Foto vom Tafelbild (QR-Code auf der Sicherungsfolie, #/lk/tafel/…) öffnet die Lehrkraft am
+   Handy oft ohne Anmeldung – nach der Anmeldung geht es dorthin zurück statt zur Startseite. Nur dieser Weg (je Tab, sessionStorage); der QR-Code trägt kein Geheimnis */
+const RETURN_KEY = "u.after";
+const RETURN_RE = /^#\/lk\/tafel\/[a-f0-9]{16}\/[1-9]\d{0,2}$/;
+function rememberReturn(hash) { if (RETURN_RE.test(String(hash || ""))) { try { sessionStorage.setItem(RETURN_KEY, hash); } catch {} } }
+function takeReturn() { let h0 = null; try { h0 = sessionStorage.getItem(RETURN_KEY); sessionStorage.removeItem(RETURN_KEY); } catch {} return h0 && RETURN_RE.test(h0) ? h0 : null; }
 export async function config() {
   if (!T.config) { try { T.config = await api("GET", "/api/config"); } catch { T.config = { feibeitsblattApi: "https://feibeitsblatt.feindt.workers.dev", feibeitsblattUrl: "https://feibeitsblatt.janrickmer.de/" }; } }
   if (!T.fb) T.fb = new FbClient(T.config.feibeitsblattApi);
@@ -243,7 +249,7 @@ let loginShown = null;   // die gerade angezeigte Anmeldeseite
 async function loginPage() {
   // schon zu sehen (ohne Anmeldung): nicht neu aufbauen – sonst wäre Getipptes weg, egal wer den zweiten Aufruf auslöst
   if (!T.token && loginShown && loginShown.isConnected) return;
-  if (T.token) { try { await tapi("GET", "/api/teacher/me"); return go("#/lk"); } catch {} }
+  if (T.token) { try { await tapi("GET", "/api/teacher/me"); return go(takeReturn() || "#/lk"); } catch {} }
   // Folien wie auf der Startseite (Nachtrag 40): beim ersten Bild nach dem Laden legen sie sich auf, die Karte folgt, sobald sie da ist
   const pile = h("div", { class: "login-pile" }, ...loginFoils("b"));
   const wrap = h("div", { class: "login-wrap" + (firstLay() ? " play" : "") }, ...loginFoils("a", "c"), pile);
@@ -280,7 +286,7 @@ async function loginPage() {
           const s = await api("POST", "/api/teacher/salt", { body: { username: user.value } });
           const d = await deriveLogin(pw.value, s.salt, s.iterations);
           const r = await api("POST", "/api/teacher/login", { body: { username: user.value, authKey: d.authKey, deviceId: deviceId() } });
-          T.token = r.token; await useWrapKey(d.wrapKey); fbAuto = null; nfReset(); go("#/lk");
+          T.token = r.token; await useWrapKey(d.wrapKey); fbAuto = null; nfReset(); go(takeReturn() || "#/lk");
         }
       } catch (err) {
         if (err.status === 429 && err.data && err.data.retryAfter) { lock(err.data.retryAfter); msg.textContent = err.message; }
@@ -919,7 +925,7 @@ function showPrintCard(hash) {
 export async function route(hash) {
   await config();
   if (hash === "#/lehrkraft") return loginPage();
-  if (!T.token) return go("#/lehrkraft");
+  if (!T.token) { rememberReturn(hash); return go("#/lehrkraft"); }
   notfallBackfill();   // Notfall-Feibeitsblätter bestehender Sitzungen (einmal je Seitenaufruf, im Hintergrund)
   let m;
   if (hash === "#/lk" || hash === "#/lk/") return startPage();
@@ -935,6 +941,8 @@ export async function route(hash) {
   if ((m = /^#\/lk\/grundschule\/k\/(gs[a-f0-9]{8})$/.exec(hash))) return (await lazy(import("./grundschule.js"))).gsCoursePage(m[1]);
   if ((m = /^#\/lk\/grundlage\/([a-f0-9]{16})$/.exec(hash))) return (await lazy(import("./bases.js"))).baseDocPage(m[1]);
   if ((m = /^#\/lk\/datei\/([a-f0-9]{16})$/.exec(hash))) return fileOpenPage(m[1]);
+  // Foto vom Tafelbild (Nachtrag 64): Upload-Seite – Ziel des QR-Codes auf einer Sicherungsfolie
+  if ((m = /^#\/lk\/tafel\/([a-f0-9]{16})\/([1-9]\d{0,2})$/.exec(hash))) return (await lazy(import("./tafelbild.js"))).tafelPage(m[1], m[2]);
   if ((m = /^#\/lk\/eltern\/([a-f0-9]{16})(?:\/([a-f0-9]{16}))?$/.exec(hash))) return (await lazy(import("./grundschule.js"))).parentsPreviewPage(m[1], m[2] || null);
   if (hash === "#/lk/grundlagen") return (await lazy(import("./bases.js"))).basesOverview();
   if ((m = /^#\/lk\/grundlagen\/([a-z]+)$/.exec(hash))) return (await lazy(import("./bases.js"))).basesPage(m[1]);

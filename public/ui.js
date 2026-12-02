@@ -500,6 +500,9 @@ const ICONS = {
   chart: "M3 20h18M6.5 20v-7M12 20V5M17.5 20v-11",
   // Datenbank-Zylinder (Nachtrag 30: Speicher in der Fußzeile der Lehrkraft)
   database: "M4 6c0-1.66 3.58-3 8-3s8 1.34 8 3-3.58 3-8 3-8-1.34-8-3zM4 6v12c0 1.66 3.58 3 8 3s8-1.34 8-3V6M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3",
+  // Kamera und Bild (Nachtrag 64: Foto vom Tafelbild – „Foto aufnehmen“, „Bild auswählen“)
+  camera: "M4 8h3.2L9 5.5h6L16.8 8H20v11H4zM12 16.8a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2z",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9.5h.01",
 };
 const SVGNS = "http://www.w3.org/2000/svg";
 export function icon(name) {

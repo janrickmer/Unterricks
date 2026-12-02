@@ -186,6 +186,13 @@ export const COLUMNS = [
   // released_at = von der Lehrkraft mit „Jetzt freigeben“ sofort freigegeben (ms; NULL = nicht). Beides wird beim Ablegen gesetzt bzw. nur von der Lehrkraft geändert
   ["files", "release_after", "TEXT"],
   ["files", "released_at", "INTEGER"],
+  // Foto vom Tafelbild in der Sicherungsfolie (Nachtrag 64, public/tafellib.js): tafel_slides = Sicherungsfolien der Präsentation {v:1, list:[{n, box, std?, title?}]} aus der
+  // unsichtbaren Zeile „Unterricks-Sicherung: Foto x y b h“ (…/ready); tafel_photos = je Sicherungsfolie höchstens ein Foto {v:1, list:[{n, v, w, h, size, at}]} (JPEG in R2
+  // unter l/<Sitzung>/t/<Präsentation>/<n>-<v>.jpg); tafel_size = ihre Summe in Byte (Speichergrenze). NULL = keine. Laufzeitstand der Sitzung – nicht in Sitzungsdatei und
+  // Sicherung (dort liegen die Fotos nur als Material für die Lehrkraft, siehe public/sessionio.js)
+  ["files", "tafel_slides", "TEXT"],
+  ["files", "tafel_photos", "TEXT"],
+  ["files", "tafel_size", "INTEGER"],
 ];
 
 // Indizes über nachträglich ergänzte Spalten (nach den Spalten angelegt; ein Fehler – z. B. alte Doppelungen – hält den Betrieb nicht auf)

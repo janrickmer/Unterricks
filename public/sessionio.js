@@ -15,6 +15,8 @@ import { schoolMismatch, schoolMismatchText } from "./unitfile.js";
 import { makeZip, readZip } from "./zip.js";
 
 const te = new TextEncoder();
+// Foto vom Tafelbild in der Sitzungsdatei (Nachtrag 64): „Foto vom Tafelbild – Folie 5 – Gewaltenteilung.jpg“
+export const tafelPhotoName = (presName, n) => "Foto vom Tafelbild – Folie " + n + " – " + String(presName || "Präsentation").replace(/\.pdf$/i, "").slice(0, 80) + ".jpg";
 export const safeName = (n) => String(n || "Datei").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "Datei";
 
 /* bei Netzfehlern und Fehlern des Servers (5xx, 429) bis zu tries-mal mit Pause wiederholen – nicht bei Ablehnungen (4xx) */
@@ -118,6 +120,21 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       const chand = f.area === "presentation" && f.collects && Array.isArray(f.collects.hand) ? f.collects.hand.map((x) => ({ n: x.n, kind: x.kind, q: x.q, max: x.max })) : null;
       entries.push({ name: path, data }); files.push({ ...base, path, ...(Array.isArray(slideNotes) ? { slideNotes } : {}), ...(hand ? { slidePhases: hand } : {}), ...(vhand ? { slideVideos: vhand } : {}), ...(phand ? { slidePolls: phand } : {}),
         ...(chand ? { slideCollects: chand } : {}) });
+      // Fotos vom Tafelbild (Nachtrag 64): reisen als Material nur für die Lehrkraft mit (JPEG) – nie wieder in die Folien eingesetzt: Beim Laden in eine andere Sitzung
+      // erschiene sonst das Tafelbild einer früheren Lerngruppe live auf der Gerüst-Folie (die Sicherungsfolien selbst liest Unterricks wieder aus der PDF)
+      if (f.area === "presentation" && f.tafel && Array.isArray(f.tafel.photos) && f.tafel.photos.length) {
+        try {
+          const r = await retry(() => tapi("GET", "/api/teacher/files/" + f.id + "/tafel"));
+          for (const ph of r.photos || []) {
+            if (cancelled()) { const e = new Error("Abgebrochen."); e.cancelled = true; throw e; }
+            onStep("Lade das Foto vom Tafelbild zu Folie " + ph.n + " …");
+            const bytes = await retry(async () => { const res = await fetch(apiUrl(ph.url), { credentials: "omit", cache: "no-store" }); if (!res.ok) { const e = new Error("Fehler " + res.status); e.status = res.status; throw e; } return new Uint8Array(await res.arrayBuffer()); });
+            const name = tafelPhotoName(f.name, ph.n), p2 = "dateien/" + (++k) + " - " + safeName(name);
+            entries.push({ name: p2, data: bytes }); files.push({ area: "teacher", kind: "file", name, mime: "image/jpeg", path: p2 });
+          }
+          if ((r.photos || []).length) notes.push("Die Fotos vom Tafelbild zu „" + f.name + "“ liegen in der Datei bei „Material nur für die Lehrkraft“ – beim Laden erscheinen sie nicht auf den Folien (sonst sähe eine andere Lerngruppe das Tafelbild dieser Stunde).");
+        } catch (e) { if (e && e.cancelled) throw e; if (!full) throw e; missing.push("„" + f.name + "“ (Fotos vom Tafelbild): " + e.message); }
+      }
     }
   }
   for (const d of detail.drafts || []) if (d.status === "draft" && d.data) drafts.push(d.data);

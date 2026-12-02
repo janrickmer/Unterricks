@@ -6,6 +6,7 @@ import { codeSlideDom } from "./codeslide.js";
 import { timerBand } from "./timerband.js";
 import { renderMarkdown } from "./markdown.js";
 import { slideViewer } from "./slideviewer.js";
+import { slideOverlay } from "./tafelview.js";
 import { termCards } from "./termcards.js";
 import { studentPoll, pollResults } from "./pollview.js";
 import { POLL_STUDENT } from "./polls.js";
@@ -472,6 +473,13 @@ async function studentRoom(lessonId) {
     });
     main.append(live, pollVote.el, presRow, kiBox, hwBox);
     pollVote.el.after(collectIn.el);   // Wortwolke bzw. Textbündel (Nachtrag 54): direkt nach dem Umfragefeld
+    // Foto vom Tafelbild (Nachtrag 64): liegt in der freien Fläche der Sicherungsfolie über dem Folienbild – nur über dem Bild der Folie, zu der es gehört (erst wenn ein
+    // neues Folienbild geladen ist, gilt sein Foto); ein neues Foto ändert v nicht (die Nachricht kommt trotzdem, siehe showState). Ohne QR-Code (der ist nur für die Lehrkraft)
+    const tov = slideOverlay();
+    live.prepend(tov.el);   // vor Statuszeile und „Groß“ (die liegen darüber); das Folienbild kommt davor
+    img.addEventListener("load", () => tov.aspect(img.naturalWidth, img.naturalHeight));
+    let imgSlide = null, wantPhoto = null;
+    const paintTafel = () => tov.set({ photo: wantPhoto && wantPhoto.n === imgSlide && img.isConnected && !codeEl ? wantPhoto : null });
     let lastV = -1, seq = 0, codeEl = null;
     const dropCode = () => { if (codeEl) { codeEl.remove(); codeEl = null; } };
     function showState(st) {
@@ -485,6 +493,9 @@ async function studentRoom(lessonId) {
       // (derselbe Mechanismus wie beim Abstimmungsergebnis: ein Neuladen holt beides)
       collectIn.set(st.active ? st.collect : null); pw.want(st.collectAt);
       collectBadgeSync();
+      // Foto vom Tafelbild (Nachtrag 64): ändert v ebenfalls nicht (hochgeladen bzw. entfernt, während die Folie zu sehen ist)
+      wantPhoto = st.active && st.view !== "code" && st.photo && st.photo.n === st.slide ? st.photo : null;
+      paintTafel();
       if (st.v !== undefined && st.v === lastV && st.active) return;
       lastV = st.v;
       const my = ++seq;   // ein spät geladenes Folienbild überschreibt nie einen neueren Stand
@@ -498,17 +509,19 @@ async function studentRoom(lessonId) {
       if (isCode) {
         status.append(onair(), h("span", { class: "badge", text: st.slide >= 1 && !st.codeShown ? "Folie " + st.slide + " / " + st.pages : "Sitzungscode" }));
         const el = codeSlideDom({ code: st.code, title: st.title, lines: Array.isArray(st.lines) ? st.lines : [] });
-        img.remove(); ph.remove();
+        img.remove(); ph.remove(); imgSlide = null;
         if (codeEl) codeEl.replaceWith(el); else live.prepend(el);
         codeEl = el;
       } else if (st.active && st.url) {
         status.append(onair(), h("span", { class: "badge", text: "Folie " + st.slide + " / " + st.pages }));
         const pre = new Image();
-        pre.onload = () => { if (my !== seq) return; img.src = pre.src; dropCode(); if (!img.isConnected) { ph.remove(); live.prepend(img); } };
+        const k = st.slide;
+        pre.onload = () => { if (my !== seq) return; img.src = pre.src; imgSlide = k; dropCode(); if (!img.isConnected) { ph.remove(); live.prepend(img); } paintTafel(); };
         pre.src = apiUrl(st.url);
       } else {
-        img.remove(); dropCode(); if (!ph.isConnected) live.prepend(ph);
+        img.remove(); dropCode(); imgSlide = null; if (!ph.isConnected) live.prepend(ph);
       }
+      paintTafel();
       pollBadgeSync(); collectBadgeSync();   // die Statuszeile wurde neu aufgebaut
     }
     // Umfrage offen und von diesem Gerät noch nicht abgestimmt: Hinweis in der Statuszeile – im vergrößerten Live-Fenster ist das Feld darunter nicht zu sehen
@@ -563,7 +576,15 @@ async function studentRoom(lessonId) {
           const r = await sapi("POST", "/api/student/lessons/" + lessonId + "/presentation-slides", { body: { from, to } });
           return { ...r, slides: (r.slides || []).map((x) => ({ ...x, url: apiUrl(x.url) })) };
         },
-        download: async () => { const r = await sapi("POST", "/api/student/lessons/" + lessonId + "/presentation-link", { body: { inline: false } }); downloadUrl(r.url, ""); } });
+        download: async () => {
+          const r = await sapi("POST", "/api/student/lessons/" + lessonId + "/presentation-link", { body: { inline: false } });
+          // Fotos vom Tafelbild (Nachtrag 64): in die PDF einsetzen (im Browser) – geht das nicht, wie bisher die PDF ohne sie
+          if (Array.isArray(r.tafel) && r.tafel.length) {
+            try { const { pdfUrlWithTafel } = await lazy(import("./tafelpdf.js")); downloadBlob(await pdfUrlWithTafel(r.url, r.tafel), r.name || "Präsentation.pdf"); return; }
+            catch (e) { if (e && e.moduleLoad === true) throw e; }
+          }
+          downloadUrl(r.url, "");
+        } });
       viewerKey = key; viewerPres = ident;
       presRow.append(viewer.el);
       // andere Präsentation, während der Fokus im alten Fenster war: nicht auf der Seite verlieren
