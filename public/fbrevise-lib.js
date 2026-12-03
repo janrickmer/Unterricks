@@ -1,0 +1,232 @@
+// fbrevise-lib.js – Checkliste und Musterlösungen eines bestehenden Feibeitsblatts mit Claude schreiben (Nachtrag 67, Wunsch der Lehrkraft vom 03.12.2026:
+// „Ich möchte, dass Claude beim Anlegen des Feibeitsblattes auch den Vorschlag für die Checkliste und auch die Musterlösungen generiert … Die Checkliste soll
+// konkret sein und nicht allgemein gehalten. Außerdem möchte ich, dass ich durch einen Button bei einem bestehenden Feibeitsblatt Checkliste und Musterlösungen
+// mithilfe von Claude ändern kann.“).
+// Ablauf: Die Seite „Checkliste und Musterlösungen mit Claude“ (fbrevise.js, #/lk/feibeitsblatt/<Code> – auch der Knopf im Feibeitsblatt führt dorthin) liest das
+// Blatt im Browser der Lehrkraft aus dem Feibeitsblatt (dafür braucht es ihre Feibeitsblatt-Verbindung) und legt einen Schnappschuss als „Überarbeitung“ in
+// Unterricks ab (fb_revisions). Claude liest ihn in claude.ai über den Connector (get_feibeitsblatt_revision), schreibt Checkliste und Lösungsteil und speichert
+// sie (save_feibeitsblatt_revision). Die Lehrkraft prüft sie auf derselben Seite und bestätigt sie – erst dann gehen sie ins Feibeitsblatt (mit ai: true,
+// by: "claude"). Reine Funktionen für Browser und Worker (kein DOM, kein Netz).
+import { FB_CHECK, fbCheckPoints, fbModelSolution, fbSolutionPart, fbCleanLine, fbCleanBlock, fbGrade, formatCode, isValidCode, normalizeCode } from "./shared.js";
+
+// Grenzen des Schnappschusses (wie im Feibeitsblatt: Aufgabenstellung 4000, Material 8000, Vorschläge 8000, Lückentext 6000, Infokästen 20 × 4000)
+export const REV = { tasks: 30, title: 200, text: 4000, material: 8000, sugg: 8000, wish: 2000, gap: 6000, columns: 8, column: 60, rows: 30, cell: 200, boxes: 20, boxTitle: 120, box: 4000,
+  bytes: 400000, days: 30 };
+export const REV_TYPES = ["text", "table", "photo", "gap", "map"];
+export const REV_TYPE_NAME = { text: "Textfeld", table: "Tabelle", photo: "Foto oder Zeichnung", gap: "Lückentext", map: "Weltkarte" };
+export const revCheckType = (type) => type === "text" || type === "table" || type === "photo";   // Aufgaben mit Checkliste und Musterlösung
+export const revNeedsPoints = (type) => type === "text" || type === "table";   // ohne bestätigte Punkte gibt es dort kein KI-Feedback
+export const REV_STATUS = ["open", "proposed", "done"];
+export const isRevId = (s) => typeof s === "string" && /^[a-f0-9]{16}$/.test(s);
+
+const block = (v, n) => fbCleanBlock(typeof v === "string" ? v : "").slice(0, n).trim();
+const line = (v, n) => fbCleanLine(typeof v === "string" ? v : "").slice(0, n).trim();
+const ints = (v) => Number.isInteger(v) ? v : null;
+
+/* Läufe des Feibeitsblatts (Absätze aus {t, f?, h?}) → reiner Text; Links als „Text (Adresse)“, wenn der Text nicht schon die Adresse ist */
+export function runsPlain(paras) {
+  return (Array.isArray(paras) ? paras : []).slice(0, 400).map((p) => (Array.isArray(p) ? p : []).slice(0, 600).map((r) => {
+    const t = r && typeof r.t === "string" ? r.t : "", href = r && typeof r.h === "string" ? r.h : "";
+    return href && t && t !== href ? t + " (" + href + ")" : t;
+  }).join("")).join("\n");
+}
+
+/* Ein Blatt aus der Lehrkraft-Schnittstelle des Feibeitsblatts (GET /api/teacher/sheets/:code → sheet, GET …/checklist → checklist, GET …/solution → solution)
+   → Schnappschuss für die Überarbeitung (vor dem Senden an Unterricks; der Server prüft ihn mit cleanRevisionData noch einmal) */
+export function revSnapshot(sheet, checklist, solution, grade = null) {
+  const s = sheet && typeof sheet === "object" ? sheet : {};
+  const boxes = (list) => (Array.isArray(list) ? list : []).map((b) => (b && typeof b === "object" ? { title: String(b.title || ""), text: runsPlain(b.body) } : null)).filter(Boolean);
+  const all = Array.isArray(s.tasks) ? s.tasks : [];
+  const tasks = all.map((t, i) => {
+    const a = (t && t.answer) || {}, type = REV_TYPES.includes(a.type) ? a.type : "text";
+    const fmt = runsPlain(t && t.textFmt);
+    const out = { n: i + 1, type, text: fmt.trim() ? fmt : String((t && t.text) || ""), material: runsPlain(t && t.material), sugg: type === "map" ? "" : String((t && t.solution) || "") };
+    if (type === "table" && Array.isArray(a.columns)) { out.columns = a.columns.map(String); if (Array.isArray(a.cells)) out.cells = a.cells; }
+    if (type === "gap" && Array.isArray(a.parts) && Array.isArray(a.gaps) && a.parts.length === a.gaps.length + 1)
+      out.gap = a.parts.map((p, k) => String(p || "") + (k < a.gaps.length ? "[" + [a.gaps[k] && a.gaps[k].a].concat((a.gaps[k] && a.gaps[k].alts) || []).filter(Boolean).join("|") + "]" : "")).join("");
+    const before = boxes(t && t.before);
+    if (before.length) out.before = before;
+    return out;
+  });
+  const last = all[all.length - 1], after = boxes(last && last.after);
+  const fin = (o) => (o && typeof o === "object" && o.final && typeof o.final === "object" ? o.final : null);
+  const ck = fin(checklist), so = fin(solution);
+  const g = fbGrade(grade) || fbGrade(ck && ck.grade) || fbGrade(checklist && checklist.draft && checklist.draft.grade);
+  return cleanRevisionData({ v: 1, code: s.code, title: s.title, grade: g, tasks, ...(after.length ? { after } : {}),
+    current: { checklist: ck ? ck.tasks : null, ckBy: ck && ck.ai === true ? (ck.by === "claude" ? "claude" : "ai") : ck ? "teacher" : "",
+      solution: so ? { tasks: so.tasks, sachlage: so.sachlage, terms: so.terms } : null, solBy: so && so.ai === true ? (so.by === "claude" ? "claude" : "ai") : so ? "teacher" : "" } });
+}
+
+/* Schnappschuss (fremde Daten: Browser bzw. Datenbank) → bereinigte Form oder null. Auch der Wunsch der Lehrkraft (wish) gehört dazu. */
+export function cleanRevisionData(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const code = normalizeCode(typeof raw.code === "string" ? raw.code : "");
+  if (!isValidCode(code)) return null;
+  const list = Array.isArray(raw.tasks) ? raw.tasks.slice(0, REV.tasks) : [];
+  if (!list.length) return null;
+  const boxes = (l) => (Array.isArray(l) ? l : []).slice(0, REV.boxes).map((b) => (b && typeof b === "object" ? { title: line(b.title, REV.boxTitle), text: block(b.text, REV.box) } : null))
+    .filter((b) => b && (b.title || b.text));
+  let boxN = 0;
+  const tasks = list.map((t, i) => {
+    const type = t && REV_TYPES.includes(t.type) ? t.type : "text";
+    const out = { n: i + 1, type, text: block(t && t.text, REV.text), material: block(t && t.material, REV.material), sugg: type === "map" ? "" : block(t && t.sugg, REV.sugg) };
+    if (type === "table") {
+      const cols = (Array.isArray(t.columns) ? t.columns : []).slice(0, REV.columns).map((c) => line(c, REV.column));
+      if (cols.length) out.columns = cols;
+      const cells = (Array.isArray(t.cells) ? t.cells : []).slice(0, REV.rows).map((r) => (Array.isArray(r) ? r : []).slice(0, cols.length).map((c) => line(c, REV.cell)));
+      if (cells.some((r) => r.some(Boolean))) out.cells = cells;
+    }
+    if (type === "gap") { const g = block(t.gap, REV.gap); if (g) out.gap = g; }
+    const before = boxes(t && t.before).slice(0, Math.max(0, REV.boxes - boxN));
+    boxN += before.length;
+    if (before.length) out.before = before;
+    return out;
+  });
+  const after = boxes(raw.after).slice(0, Math.max(0, REV.boxes - boxN));
+  const cur = raw.current && typeof raw.current === "object" ? raw.current : {};
+  const ck = Array.isArray(cur.checklist) ? tasks.map((t) => {
+    const e = cur.checklist.find((x) => x && x.n === t.n);
+    return { n: t.n, points: revCheckType(t.type) && e ? fbCheckPoints(e.points).points : [] };
+  }) : null;
+  const so = cur.solution && typeof cur.solution === "object" ? (() => {
+    const p = fbSolutionPart(cur.solution.sachlage, cur.solution.terms);
+    return { tasks: tasks.map((t) => { const e = Array.isArray(cur.solution.tasks) ? cur.solution.tasks.find((x) => x && x.n === t.n) : null;
+      return { n: t.n, text: revCheckType(t.type) && e ? fbModelSolution(e.text).text : "" }; }), sachlage: p.sachlage, terms: p.terms };
+  })() : null;
+  const by = (v) => (v === "claude" || v === "ai" || v === "teacher" ? v : "");
+  return { v: 1, code, title: line(raw.title, REV.title) || "Feibeitsblatt", grade: fbGrade(ints(raw.grade)), wish: block(raw.wish, REV.wish), tasks, ...(after.length ? { after } : {}),
+    current: { checklist: ck, ckBy: ck ? by(cur.ckBy) : "", solution: so, solBy: so ? by(cur.solBy) : "" } };
+}
+
+/* Jahrgangsstufe für Menschen: 11 = Einführungsphase, 12/13 = Qualifikationsphase (Hessen, G9) – wie gradeLabel im Feibeitsblatt */
+export const revGradeLabel = (g) => (!fbGrade(g) ? "" : g === 11 ? "Jahrgangsstufe 11 (Einführungsphase)" : g === 12 ? "Jahrgangsstufe 12 (Q1/Q2)" : g === 13 ? "Jahrgangsstufe 13 (Q3/Q4)" : "Jahrgangsstufe " + g);
+
+/* Regeln für Claude (im Text von get_feibeitsblatt_revision) – konkrete Checklisten, Musterlösungen, Sachlage, Fachbegriffe */
+export const REV_RULES = [
+  "So schreibst du Checkliste und Lösungsteil:",
+  "- Checkliste: zu jeder Text- und Tabellenaufgabe 1 bis 6 Punkte (höchstens " + FB_CHECK.points + " zu je " + FB_CHECK.point + " Zeichen), das Wichtigste zuerst. Sie ist die Grundlage des KI-Feedbacks: " +
+    "Die KI des Feibeitsblatts gleicht jede Antwort nur mit diesen Punkten ab (grün = erfüllt, rot = noch nicht) – ohne Punkte gibt es zu dieser Aufgabe kein KI-Feedback.",
+  "- Formuliere jeden Punkt KONKRET: Nenne die erwarteten Inhalte selbst (Begriffe, Beispiele, Ursachen, Folgen, Argumente, Namen, Zahlen), z. B. „Du nennst den Anstieg der Mieten als Folge.“ " +
+    "statt „Du nennst zwei Folgen.“ Allgemeine Punkte wie „Du beantwortest die Frage vollständig.“, „Du schreibst ausführlich.“ oder „Du antwortest in eigenen Worten.“ schreibst du nicht.",
+  "- Jeder Punkt ist kurz (höchstens etwa 16 Wörter), an die Schülerin oder den Schüler gerichtet (du) und als prüfbare Aussage formuliert („Du nennst …“, „Du begründest … mit …“, „Du verwendest den Begriff …“).",
+  "- Übernimm alle Vorschläge der Lehrkraft für die Checkliste: Mach jeden konkret und prüfbar und ergänze Punkte, die für eine gute Antwort fehlen. Widersprich ihnen nicht und lass keinen weg (fasse nur Doppeltes zusammen).",
+  "- Hinweise in den Vorschlägen, die sich an die KI des KI-Feedbacks richten (z. B. „Die Lösung darf genannt werden.“ oder „Rechtschreibung ist nicht wichtig.“), werden keine Punkte – sie wirken dort weiter.",
+  "- Verlange nur, was Aufgabenstellung, Operator und Material hergeben – passend zur Jahrgangsstufe, sachlich richtig, nichts zusätzlich.",
+  "- Bei einer Foto- oder Zeichenaufgabe beschreiben die Punkte, was auf dem Bild zu sehen sein soll (sie stehen nur in der Lösungs-PDF – das Bild geht nie an eine KI).",
+  "- Lückentext und Weltkarte bekommen keine Checkliste und keine Musterlösung (dort prüft das Feibeitsblatt je Lücke bzw. die Karte selbst).",
+  "- Musterlösung: zu jeder Text-, Tabellen- und Foto-Aufgabe, so wie eine gelungene Antwort aussehen könnte – sie erfüllt alle Punkte der Checkliste, ist sachlich richtig, in ganzen Sätzen und " +
+    "altersgemäß (meist 40–150 Wörter, höchstens " + FB_CHECK.solution + " Zeichen); bei einer Tabelle je Zeile „Zelle | Zelle“, bei einer Foto-Aufgabe, was ein gelungenes Bild zeigt.",
+  "- Informationen zur Sachlage: eine kurze Sachanalyse (etwa 80–150 Wörter, höchstens " + FB_CHECK.sachlage + " Zeichen), mit der die Schüler:innen die Inhalte des Blattes einordnen können.",
+  "- Fachbegriffe: bis zu " + FB_CHECK.terms + " Begriffe, die auf dem Blatt vorkommen oder für die Aufgaben zentral sind, je mit einer Erklärung in höchstens vier kurzen Sätzen (altersgemäß).",
+  "- Die Checkliste sehen die Schüler:innen beim KI-Feedback und nach dem Bestätigen über den QR-Code des Notfall-Feibeitsblatts; Musterlösung, Sachlage und Fachbegriffe erst nach der Abgabe in ihrer Lösungs-PDF.",
+  "- Gibt es schon eine bestätigte Checkliste oder einen Lösungsteil, verbessere sie nach dem Wunsch der Lehrkraft; was gut ist, darf bleiben.",
+  "- Schreibe auf Deutsch, einfach und verständlich, ohne Noten oder Punktzahlen.",
+].join("\n");
+
+const quote = (s) => "<<<\n" + s + "\n>>>";
+const listOf = (ns) => (ns.length === 1 ? "Aufgabe " + ns[0] : "den Aufgaben " + ns.slice(0, -1).join(", ") + " und " + ns[ns.length - 1]);
+const byText = (b) => (b === "claude" ? " (aus einem Vorschlag von Claude)" : b === "ai" ? " (aus einem Vorschlag der KI des Feibeitsblatts)" : b === "teacher" ? " (von der Lehrkraft)" : "");
+
+/* Text für Claude (get_feibeitsblatt_revision): das Blatt mit Aufgaben, Material, Vorschlägen der Lehrkraft, bisherigem Stand und den Regeln */
+export function revText(id, d, status = "open") {
+  const out = ["# Feibeitsblatt „" + d.title + "“ (Code " + formatCode(d.code) + ") – Überarbeitung " + id, "",
+    "Lerngruppe: " + (revGradeLabel(d.grade) || "Jahrgangsstufe nicht angegeben – frag die Lehrkraft, wenn es für das Niveau wichtig ist."),
+    "Wunsch der Lehrkraft: " + (d.wish ? "\n" + quote(d.wish) : "keiner (schreibe Checkliste und Lösungsteil nach den Regeln unten)")];
+  if (status === "proposed") out.push("", "Hinweis: Zu dieser Überarbeitung ist schon ein Vorschlag gespeichert – speicherst du erneut, ersetzt er ihn (die Lehrkraft hat ihn noch nicht bestätigt).");
+  const box = (b, where) => ["", "## Infokasten " + where + (b.title ? ": " + b.title : ""), ...(b.text ? [b.text] : [])];
+  for (const t of d.tasks) {
+    for (const b of t.before || []) out.push(...box(b, "vor Aufgabe " + t.n));
+    out.push("", "## Aufgabe " + t.n + " (" + REV_TYPE_NAME[t.type] + ")", "Aufgabenstellung:", quote(t.text || "(leer)"));
+    if (t.material) out.push("Material:", quote(t.material));
+    if (t.type === "table") {
+      out.push("Antwort als Tabelle mit den Spalten: " + (t.columns || []).join(" | "));
+      if (t.cells) out.push("Vorgaben der Lehrkraft in der Tabelle (je Zeile; „(offen)“ = füllen die Schüler:innen aus – Punkte nur zu den offenen Zellen):",
+        t.cells.map((r) => r.map((c) => c || "(offen)").join(" | ")).join("\n"));
+    }
+    if (t.type === "gap") out.push("Lückentext (Lösungen in eckigen Klammern) – keine Checkliste und keine Musterlösung:", quote(t.gap || "(leer)"));
+    else if (t.type === "map") out.push("Weltkarten-Zuordnung – keine Checkliste und keine Musterlösung.");
+    else {
+      out.push(t.sugg ? "Vorschläge der Lehrkraft für die Checkliste (alle übernehmen, konkret machen, ergänzen):\n" + quote(t.sugg) : "Vorschläge der Lehrkraft für die Checkliste: keine – leite die Punkte aus Aufgabenstellung und Material ab.");
+      const ck = d.current.checklist && d.current.checklist.find((x) => x.n === t.n);
+      if (ck && ck.points.length) out.push("Bisher bestätigte Checkliste" + byText(d.current.ckBy) + ":", ck.points.map((p, k) => (k + 1) + ". " + p).join("\n"));
+      const so = d.current.solution && d.current.solution.tasks.find((x) => x.n === t.n);
+      if (so && so.text) out.push("Bisherige Musterlösung" + byText(d.current.solBy) + ":", quote(so.text));
+    }
+  }
+  for (const b of d.after || []) out.push(...box(b, "nach der letzten Aufgabe"));
+  const so = d.current.solution;
+  if (so && (so.sachlage || so.terms.length)) {
+    out.push("", "## Bisheriger Lösungsteil des Blattes" + byText(d.current.solBy));
+    if (so.sachlage) out.push("Informationen zur Sachlage:", quote(so.sachlage));
+    if (so.terms.length) out.push("Fachbegriffe:", so.terms.map((x) => "- " + x.t + ": " + x.d).join("\n"));
+  }
+  const need = d.tasks.filter((t) => revNeedsPoints(t.type)).map((t) => t.n), photo = d.tasks.filter((t) => t.type === "photo").map((t) => t.n);
+  out.push("", REV_RULES, "", "## Speichern",
+    "Speichere alles mit save_feibeitsblatt_revision (revision_id \"" + id + "\"): aufgaben = je Aufgabe {nr, checkliste: [Punkte], musterloesung}, dazu sachlage und fachbegriffe [{begriff, erklaerung}]. " +
+    (need.length ? "Pflicht: eine Checkliste zu " + listOf(need) + ". " : "") + (photo.length ? "Zu " + listOf(photo) + " (Foto oder Zeichnung) sind Checkliste und Musterlösung möglich. " : "") +
+    "Die Lehrkraft prüft danach alles in Unterricks und bestätigt es; erst dann gilt es im Feibeitsblatt. Gespeichert wird nichts im Feibeitsblatt selbst.");
+  return out.join("\n");
+}
+
+/* Prompt für claude.ai („Prompt kopieren“) – kurz: die Einzelheiten liest Claude mit get_feibeitsblatt_revision */
+export function revPrompt(id, d) {
+  return ["Checkliste und Musterlösungen für mein Feibeitsblatt „" + d.title + "“ (" + formatCode(d.code) + ")", "",
+    "Bitte schreibe für mein Feibeitsblatt „" + d.title + "“ (Code " + formatCode(d.code) + ") eine konkrete Checkliste und den Lösungsteil (Musterlösungen, Informationen zur Sachlage, Fachbegriffe).",
+    "1. Lies das Blatt mit dem Werkzeug get_feibeitsblatt_revision des Connectors „Unterricks“ (revision_id: \"" + id + "\"). Dort stehen die Aufgaben, das Material, meine Vorschläge für die Checkliste, der bisherige Stand und die Regeln.",
+    "2. Schreibe Checkliste und Lösungsteil nach diesen Regeln – die Punkte der Checkliste konkret, mit den erwarteten Inhalten, nicht allgemein." + (d.wish ? " Mein Wunsch dazu steht ebenfalls dort." : ""),
+    "3. Speichere alles mit save_feibeitsblatt_revision (revision_id: \"" + id + "\"). Ist dir etwas unklar (z. B. das Niveau), frag mich vorher.",
+    "Ich prüfe danach alles in Unterricks und bestätige es; erst dann gilt es im Feibeitsblatt."].join("\n");
+}
+
+// Punkte, die allgemein klingen (Heuristik – nur ein Hinweis an Claude, keine Ablehnung)
+// – nur eine Anzahl („Du nennst zwei Grundsätze.“) oder „ein Beispiel“ am Satzende, ohne die erwarteten Inhalte; allgemeine Wendungen („vollständig“, „ausführlich“ …)
+const VAGUE_RE = /(beantwortest die (?:frage|aufgabe)|vollständig|ausführlich|in eigenen worten|verständlich|sorgfältig|\bsauber\b)|(?:^|\s)(?:zwei|drei|vier|fünf|sechs|mehrere|einige|verschiedene)\s+[\p{L}-]+\s*\.?$|(?:^|\s)(?:ein|eine|einen)\s+(?:grund|ursache|folge|beispiel|argument|aspekt|merkmal|vorteil|nachteil|idee|punkt)\s*\.?$/iu;
+export const revVague = (p) => VAGUE_RE.test(String(p || ""));
+
+/* Ergebnis von Claude (save_feibeitsblatt_revision) gegen den Schnappschuss prüfen → {result, notes} oder {error}
+   result = {tasks: [{n, points, text}], sachlage, terms: [{t, d}]} – je Aufgabe des Blattes ein Eintrag (Lückentext und Weltkarte leer) */
+export function revResult(args, d) {
+  const a = args && typeof args === "object" ? args : {};
+  const list = Array.isArray(a.aufgaben) ? a.aufgaben : [];
+  const byN = new Map(), notes = [];
+  for (const x of list.slice(0, 4 * REV.tasks)) {
+    const nr = x && Number.isInteger(x.nr) ? x.nr : x && Number.isInteger(x.n) ? x.n : null;
+    if (!nr || nr < 1 || nr > d.tasks.length) return { error: "Aufgabe " + (nr == null ? "?" : nr) + ": Das Blatt hat " + d.tasks.length + (d.tasks.length === 1 ? " Aufgabe" : " Aufgaben") + " – nr muss zwischen 1 und " + d.tasks.length + " liegen." };
+    if (byN.has(nr)) return { error: "Aufgabe " + nr + " steht zweimal in aufgaben – je Aufgabe genau ein Eintrag." };
+    byN.set(nr, x);
+  }
+  const tasks = [], skipped = [], vague = [];
+  for (const t of d.tasks) {
+    const x = byN.get(t.n) || {}, where = "Aufgabe " + t.n + ": ";
+    if (!revCheckType(t.type)) {
+      if (Array.isArray(x.checkliste) && x.checkliste.length || (typeof x.musterloesung === "string" && x.musterloesung.trim())) skipped.push(t.n);
+      tasks.push({ n: t.n, points: [], text: "" });
+      continue;
+    }
+    const ck = fbCheckPoints(x.checkliste != null ? x.checkliste : [], where), ms = fbModelSolution(x.musterloesung, where);
+    const errs = ck.errors.concat(ms.errors);
+    if (errs.length) return { error: errs[0] };
+    if (revNeedsPoints(t.type) && !ck.points.length) return { error: where + "Die Checkliste fehlt – zu jeder Text- und Tabellenaufgabe gehören 1 bis 6 konkrete Punkte (ohne sie gibt es dort kein KI-Feedback)." };
+    for (const p of ck.points) if (revVague(p)) vague.push("„" + p + "“ (Aufgabe " + t.n + ")");
+    tasks.push({ n: t.n, points: ck.points, text: ms.text });
+  }
+  const part = fbSolutionPart(a.sachlage, a.fachbegriffe);
+  if (part.errors.length) return { error: part.errors[0] };
+  if (skipped.length) notes.push("Zu " + listOf(skipped) + " (Lückentext bzw. Weltkarte) gibt es keine Checkliste und keine Musterlösung – das habe ich weggelassen.");
+  const noSol = d.tasks.filter((t) => revCheckType(t.type) && !tasks[t.n - 1].text).map((t) => t.n);
+  if (noSol.length) notes.push("Zu " + listOf(noSol) + " fehlt noch eine Musterlösung.");
+  if (!part.sachlage) notes.push("Die Informationen zur Sachlage fehlen noch.");
+  if (vague.length) notes.push("Diese Punkte klingen allgemein: " + vague.slice(0, 6).join(", ") + (vague.length > 6 ? " …" : "") + " – mach sie konkreter (mit den erwarteten Inhalten), falls möglich, und speichere erneut.");
+  return { result: { tasks, sachlage: part.sachlage, terms: part.terms }, notes };
+}
+
+/* gespeichertes Ergebnis (Datenbank) → bereinigte Form passend zum Schnappschuss oder null */
+export function cleanRevisionResult(raw, d) {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.tasks) || !d) return null;
+  const tasks = d.tasks.map((t) => {
+    const e = raw.tasks.find((x) => x && x.n === t.n) || {};
+    return { n: t.n, points: revCheckType(t.type) ? fbCheckPoints(e.points).points : [], text: revCheckType(t.type) ? fbModelSolution(e.text).text : "" };
+  });
+  const p = fbSolutionPart(raw.sachlage, raw.terms);
+  return { tasks, sachlage: p.sachlage, terms: p.terms, at: ints(raw.at) };
+}

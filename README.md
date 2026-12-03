@@ -1100,6 +1100,43 @@ finale KI-Rückmeldung nach der Abgabe gibt es nicht mehr; stattdessen bekommen 
   sie stammen); bei Foto-Aufgaben bietet Unterricks Checkliste und Musterlösung an (sie stehen nur in der Lösungs-PDF, Fotos gehen nie an eine KI); ein
   Blatt nur mit Lückentexten braucht keine Checkliste.
 
+## Nachtrag vom 03.12.2026 (67)
+
+Ihr Wunsch: „Ich möchte, dass Claude beim Anlegen des Feibeitsblattes auch den Vorschlag für die Checkliste und auch die Musterlösungen generiert, da
+ich den anderen KI-Systemen für diese verantwortungsvolle Aufgabe nicht traue. Die Checkliste soll konkret sein und nicht allgemein gehalten. Außerdem
+möchte ich, dass ich durch einen Button bei einem bestehenden Feibeitsblatt Checkliste und Musterlösungen mithilfe von Claude ändern kann.“ – und: „Beim
+Erstellen eines Feibeitsblattes soll man als Lehrkraft keinen Auftrag mehr an die KI formulieren, sondern Vorschläge für die Checkliste, die für die
+Schüler genutzt wird.“ Ihre Entscheidungen: nur über Unterricks und claude.ai (kein eigener Schlüssel für Claude), die KI des Feibeitsblatts als
+Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Checkliste konkret, der Knopf in Unterricks und im Feibeitsblatt.
+
+* **Kein „Auftrag an die KI“ mehr (67):** Claude plant Feibeitsblätter (Prompt „Stunde mit Claude planen“, Selbstlern-Phase, Escape-Room-Finale,
+  `propose_feibeitsblatt`, „Feibeitsblatt-Entwurf aus dem Chat“) ohne `ki_auftrag`, dafür mit einer **konkreten Checkliste** – jeder Punkt nennt die
+  erwarteten Inhalte selbst (z. B. „Du nennst den Anstieg der Mieten als Folge.“ statt „Du nennst zwei Folgen.“) – und einer Musterlösung je Aufgabe.
+  Im Entwurf heißt das Feld jetzt **„Vorschläge für die Checkliste (optional)“**: Was Sie dort schreiben, geht als Ihre Vorschläge ins Feibeitsblatt;
+  ohne eigene Vorschläge stehen dort die Punkte der Checkliste. Der früher automatisch angehängte Absatz „Altersgemäße Erwartung …“ fällt weg – die
+  Jahrgangsstufe geht mit der Checkliste ins Feibeitsblatt. Ältere Entwürfe und Chats mit `ki_auftrag` lassen sich weiter übernehmen.
+* **Checkliste und Lösungsteil von Claude kommen als „von Claude“ an (67):** Legen Sie einen Entwurf von Claude an (aus claude.ai oder der Selbstlern-Phase),
+  überträgt Unterricks Checkliste und Lösungsteil mit dem Vermerk „von Claude“; das Feibeitsblatt zeigt ihn an. Entwürfe aus dem Chat der Plattform tragen
+  ihn nicht.
+* **„Checkliste und Musterlösungen mit Claude“ (67):** eine neue Seite in Unterricks (`#/lk/feibeitsblatt/<Code>`, auch nach der Anmeldung wieder dort).
+  Sie erreichen sie über den Knopf **„Checkliste und Musterlösungen mit Claude“** an jedem verknüpften Blatt einer Sitzung, im Schritt „Checkliste
+  bestätigen“ nach dem Anlegen („Mit Claude schreiben (empfohlen)“) und aus dem Feibeitsblatt selbst („Checkliste und Musterlösungen mit Claude schreiben“
+  im Checklisten-Editor, „Mit Claude überarbeiten“ in den Blattdetails) – jeweils in einem neuen Tab. Die Seite liest das Blatt aus dem Feibeitsblatt (dafür
+  braucht Unterricks die Verbindung zum Feibeitsblatt; ist sie gesperrt, entsperren Sie sie dort mit Ihrem Unterricks-Passwort), zeigt den Stand (Checkliste
+  und Lösungsteil, von wem) und fragt: Jahrgangsstufe (vorgeschlagen aus der verknüpften Sitzung) und Ihr Wunsch an Claude (optional). **„Mit Claude
+  schreiben“** legt eine Überarbeitung an und öffnet den bekannten Dialog „Prompt kopieren“; in claude.ai liest Claude das Blatt mit
+  `get_feibeitsblatt_revision`, schreibt die konkrete Checkliste, die Musterlösungen, „Informationen zur Sachlage“ und Fachbegriffe und speichert sie mit
+  `save_feibeitsblatt_revision` – im Feibeitsblatt ändert sich dadurch noch nichts. Zurück auf der Seite (sie sieht beim Zurückkehren nach, oder „Nach
+  Claudes Vorschlag sehen“) prüfen und ändern Sie alles und klicken **„Bestätigen und ins Feibeitsblatt übertragen“**; „Vorschlag verwerfen“ löscht ihn.
+  Überarbeitungen speichert Unterricks 30 Tage (Datenbank in der EU-Jurisdiktion), ohne Abgaben oder Daten von Schüler:innen.
+* **Die KI des Feibeitsblatts nur noch als Notlösung (67):** Im Schritt „Checkliste bestätigen“ bzw. „Lösungsteil bestätigen“ steht Claude zuerst; „Notlösung:
+  von der KI des Feibeitsblatts vorschlagen lassen“ und „… selbst schreiben“ bleiben. Ein Vorschlag der Notlösung ist als „Vorschlag der KI des
+  Feibeitsblatts (Notlösung, nicht Claude)“ gekennzeichnet.
+* **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): Claude speichert seinen Vorschlag in Unterricks, bestätigt wird er immer
+  von Ihnen; zu Text- und Tabellenaufgaben verlangt `save_feibeitsblatt_revision` eine Checkliste, allgemein klingende Punkte meldet es Claude nur als
+  Hinweis; Hinweise an die KI in Ihren Vorschlägen (z. B. „Die Lösung darf genannt werden.“) werden keine Punkte; die Seite schlägt die Jahrgangsstufe
+  aus der verknüpften Sitzung vor; Überarbeitungen werden nach 30 Tagen gelöscht.
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

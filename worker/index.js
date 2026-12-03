@@ -23,6 +23,7 @@ import * as BM from "./beamer.js";
 import * as PC from "./podcast.js";
 import * as FD from "./freedays.js";
 import * as SY from "./schoolyear.js";
+import * as RV from "./fbrevise.js";
 
 export { LiveRoom } from "./live.js";
 
@@ -139,6 +140,12 @@ const ROUTES = [
   ["PUT", "/api/teacher/fb-drafts/" + ID, L.routeDraftPut],
   ["DELETE", "/api/teacher/fb-drafts/" + ID, L.routeDraftDelete],
   ["POST", "/api/teacher/fb-drafts/" + ID + "/created", L.routeDraftCreated],
+  // Checkliste und Lösungsteil eines bestehenden Feibeitsblatts mit Claude (Nachtrag 67)
+  ["POST", "/api/teacher/fb-revisions", RV.routeRevisionCreate],
+  ["GET", "/api/teacher/fb-revisions/code/([A-Za-z0-9%-]{1,20})", RV.routeRevisionForCode],
+  ["GET", "/api/teacher/fb-revisions/" + ID, RV.routeRevisionGet],
+  ["POST", "/api/teacher/fb-revisions/" + ID + "/done", RV.routeRevisionDone],
+  ["DELETE", "/api/teacher/fb-revisions/" + ID, RV.routeRevisionDelete],
   ["POST", "/api/teacher/lessons/" + ID + "/sheets", L.routeSheetLink],
   ["DELETE", "/api/teacher/lessons/" + ID + "/sheets/([A-Za-z0-9%-]{1,20})", L.routeSheetUnlink],
   ["POST", "/api/teacher/lessons/" + ID + "/sheets/([A-Za-z0-9%-]{1,20})/notfall", F.routeNotfallUpload],

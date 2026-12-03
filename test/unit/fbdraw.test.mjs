@@ -21,7 +21,8 @@ test("Zeichnung: der Satz für die Planung nennt Foto bzw. Screenshot und die Ze
     assert.match(t, /Zeichnung/);
     assert.match(t, /Schaubild/);
     assert.match(t, /direkt im Feibeitsblatt/);
-    assert.match(t, /nie an die KI/);
+    assert.match(t, /nie an eine KI/);
+    assert.doesNotMatch(t, /Auftrag an die KI|ki_auftrag/, "Nachtrag 67");
     assert.match(t, /höchstens 3/);
   }
   assert.match(S.FB_IMAGE_PLAN, /Finger oder einem Stift, am Laptop mit der Maus/);

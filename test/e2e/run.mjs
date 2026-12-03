@@ -1510,8 +1510,10 @@ async function main() {
     ok(await fbSec.locator('input[aria-label="Feibeitsblatt-Passwort"]').count() === 0 && await fbSec.locator(".fblink", { hasText: "verschlüsselt in Ihrem Benutzerkonto gespeichert" }).count() === 1, "nach dem Neuladen automatisch verbunden – ohne erneute Eingabe");
     await fbSec.getByRole("button", { name: "Feibeitsblatt-Entwurf aus dem Chat" }).click();
     await tp.locator(".modal", { hasText: "Feibeitsblatt prüfen und anlegen" }).waitFor({ timeout: 20000 });
-    ok(await tp.locator(".modal textarea").nth(2).inputValue().then((v) => v.includes("Normenkontrolle") && v.includes("Altersgemäße Erwartung (Q2, Grundkurs)")), "Entwurf mit „Auftrag an die KI“ zum Prüfen – sichtbar mit der altersgemäßen Erwartung");
-    ok(await tp.locator(".modal .hint", { hasText: "Keine Musterlösung, sondern Ihre Erwartungen an die Antwort" }).count() >= 1, "Editor erklärt: Auftrag an die KI, keine Musterlösung");
+    // Nachtrag 67: „Vorschläge für die Checkliste“ statt „Auftrag an die KI“ – ohne angehängten Absatz „Altersgemäße Erwartung“ (die Jahrgangsstufe geht mit der Checkliste)
+    ok(await tp.locator(".modal textarea").nth(2).inputValue().then((v) => v.includes("Normenkontrolle") && !v.includes("Altersgemäße Erwartung")), "Entwurf mit „Vorschlägen für die Checkliste“ zum Prüfen – ohne angehängte altersgemäße Erwartung");
+    ok(await tp.locator(".modal label", { hasText: "Vorschläge für die Checkliste (optional)" }).count() >= 1 && await tp.locator(".modal label", { hasText: "Auftrag an die KI" }).count() === 0
+      && await tp.locator(".modal .hint", { hasText: "Daraus macht Claude eine konkrete Checkliste" }).count() >= 1, "Editor: Feld „Vorschläge für die Checkliste“ – daraus macht Claude eine konkrete Checkliste");
     // Nachtrag 66: je Aufgabe Checkliste (Grundlage des KI-Feedbacks) und Musterlösung, dazu der Abschnitt „Lösungsteil“ (Sachlage, 8 Fachbegriffe)
     ok(await tp.locator(".modal label", { hasText: "Checkliste (eine Zeile je Punkt)" }).count() === 2 && await tp.locator(".modal .fbck-edit .warnc", { hasText: "ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback" }).count() === 2
       && await tp.locator(".modal h3", { hasText: "Lösungsteil" }).count() === 1 && await tp.locator(".modal input.fbterm-t").count() === 8, "Entwurf: Checkliste und Musterlösung je Aufgabe, Abschnitt „Lösungsteil“");
@@ -1530,8 +1532,7 @@ async function main() {
     const created = [...fbm.sheets.values()][0];
     if (fbm.sheets.size !== 1 || !created.tasks[0].text.endsWith("(geändert).")) console.log("    Blätter:", JSON.stringify([...fbm.sheets.values()]).slice(0, 800));
     ok(created && created.tasks[0].text.endsWith("(geändert).") && created.tasks[0].solution.includes("Normenkontrolle") && created.tasks[1].answer.type === "table", "Blatt angelegt – mit Änderung der Lehrkraft und KI-Einstellungen je Aufgabe");
-    ok(created && created.tasks.every((t) => t.solution === "" || (t.solution.includes("Altersgemäße Erwartung (Q2, Grundkurs): Das legt nur das Anspruchsniveau fest") && t.solution.split("Altersgemäße Erwartung").length === 2)),
-      "jeder Auftrag an die KI trägt die altersgemäße Erwartung der Lerngruppe (Q2, Grundkurs)");
+    ok(created && created.tasks.every((t) => !t.solution.includes("Altersgemäße Erwartung")), "die Vorschläge für die Checkliste gehen unverändert ins Feibeitsblatt (kein angehängter Absatz „Altersgemäße Erwartung“)");
     ok(Array.isArray(created.tasks[0].material) && created.tasks[0].material[0].some((x) => x.f === "b"), "Material im Feibeitsblatt-Format (Absätze/Läufe)");
     const linkRuns = (paras) => (paras || []).flat().filter((x) => x.h).map((x) => x.t + " → " + x.h);
     ok(JSON.stringify(linkRuns(created.tasks[0].material)) === JSON.stringify(["https://www.bundesverfassungsgericht.de/ → https://www.bundesverfassungsgericht.de/", "Wikipedia → https://de.wikipedia.org/wiki/Bundesverfassungsgericht_(Deutschland)"])
@@ -1547,15 +1548,80 @@ async function main() {
     ok(nfPdf.startsWith("%PDF-1.7") && nfPdf.trim().endsWith("%%EOF") && !nfPdf.includes("#checkliste="), "… als PDF wie im Feibeitsblatt, ohne Checkliste noch ohne QR-Code");
     ok(nfPdf.includes("/URI (https://www.bundesverfassungsgericht.de/)") && nfPdf.includes("/URI (https://de.wikipedia.org/wiki/Bundesverfassungsgericht_\\(Deutschland\\))") && nfPdf.includes("/URI (https://www.bpb.de/kurz-knapp/"),
       "Notfall-Feibeitsblatt: die Links aus Material und Aufgabenstellung als Adresse mit Link (wie im analogen Arbeitsblatt)");
-    await tp.getByRole("button", { name: "Checkliste vorschlagen lassen" }).click();
+    // Nachtrag 67: zuerst „Mit Claude schreiben (empfohlen)“ (eigene Seite, neuer Tab); die KI des Feibeitsblatts nur als Notlösung
+    const ckClaude = tp.locator(".modal a.fbck-claude");
+    ok(await ckClaude.count() === 1 && await ckClaude.getAttribute("href") === "#/lk/feibeitsblatt/" + created.code && await ckClaude.getAttribute("target") === "_blank"
+      && (await ckClaude.textContent()) === "Mit Claude schreiben (empfohlen)", "geführt: „Mit Claude schreiben (empfohlen)“ öffnet die Claude-Seite des Blattes in neuem Tab");
+    await tp.getByRole("button", { name: "Notlösung: von der KI des Feibeitsblatts vorschlagen lassen" }).click();
+    await tp.locator(".modal [role=status]", { hasText: "Vorschlag der KI des Feibeitsblatts (Notlösung, nicht Claude)" }).waitFor({ timeout: 20000 });
     await tp.getByRole("button", { name: "Checkliste bestätigen" }).click();
     await sleep(500);
-    ok(!!created.checklist, "geführt: KI-Checkliste bestätigt");
+    ok(!!created.checklist && created.checklist.ai === true && !created.checklist.by, "geführt: Notlösung der KI des Feibeitsblatts bestätigt (ai, ohne by)");
     nf = await waitNotfall(created.code, (fs) => (fs[0].fbSig || "").includes("-qr"));
     nfPdf = nf.length ? await pdfOf(nf[0]) : "";
     ok(nf.length === 1 && nfPdf.includes("#checkliste=" + created.code) && nfPdf.includes("/Subtype /Link"), "nach der Checkliste ersetzt: Notfall-Feibeitsblatt mit QR-Code zur Checkliste (nur eine PDF)");
     await tp.locator(".modal").getByRole("button", { name: "Fertig" }).click();
     ok(await fbSec.locator(".notfall", { hasText: "Notfall-Feibeitsblatt im Material für Schüler:innen (mit QR-Code zur Checkliste)" }).count() === 1, "Feibeitsblatt-Abschnitt zeigt den Stand des Notfall-Feibeitsblatts");
+    {
+      // Nachtrag 67: „Checkliste und Musterlösungen mit Claude“ bei einem bestehenden Blatt – Überarbeitung anlegen, Prompt, Claude liest und speichert über den
+      // Connector, die Lehrkraft prüft und bestätigt → PUT …/checklist und …/solution des Feibeitsblatts mit ai: true, by: "claude"
+      fbm.old.solution = false;   // dieses Feibeitsblatt kennt den Lösungsteil
+      const revLink = fbSec.locator("a.fbck-claude", { hasText: "Checkliste und Musterlösungen mit Claude" }).first();
+      ok(await revLink.getAttribute("href") === "#/lk/feibeitsblatt/" + created.code && await revLink.getAttribute("target") === "_blank"
+        && (await revLink.getAttribute("aria-label")) === "Checkliste und Musterlösungen mit Claude – Mock-Blatt BVerfG", "Feibeitsblatt-Abschnitt: Knopf „Checkliste und Musterlösungen mit Claude“ je Blatt (neuer Tab)");
+      const [rp] = await Promise.all([tctx.waitForEvent("page"), revLink.click()]);
+      watch(rp, "Claude-Seite");
+      await rp.locator("#fbrev-grade").waitFor({ timeout: 20000 });
+      ok(await rp.locator("h1", { hasText: "Checkliste und Musterlösungen mit Claude" }).count() === 1 && (await rp.locator(".fbrev-state").textContent()).includes("Bestätigte Checkliste (aus einem Vorschlag der KI des Feibeitsblatts)")
+        && (await rp.locator(".fbrev-state").textContent()).includes("Noch kein bestätigter Lösungsteil."), "Claude-Seite: verbunden (ohne erneute Eingabe), Stand des Blattes – Checkliste der Notlösung, noch kein Lösungsteil");
+      await rp.locator("#fbrev-grade").selectOption("");
+      await rp.locator("#fbrev-go").click();
+      ok((await rp.locator(".fbrev-ask .err").textContent()).startsWith("Bitte wählen Sie die Jahrgangsstufe") && await rp.evaluate(() => document.activeElement.id) === "fbrev-grade", "ohne Jahrgangsstufe: Hinweis, Fokus auf die Auswahl");
+      await rp.locator("#fbrev-grade").selectOption("12");
+      await rp.locator("#fbrev-wish").fill("Zu Aufgabe 2 bitte die Gewaltenteilung nennen.");
+      await rp.locator("#fbrev-go").click();
+      const rm2 = rp.locator(".modal", { hasText: "Welches Sprachmodell?" });
+      await rm2.waitFor();
+      await rp.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+      await rm2.getByRole("button", { name: "Prompt kopieren" }).click();
+      const revPromptText = await rp.evaluate(() => navigator.clipboard.readText());
+      const revId = (/revision_id: "([a-f0-9]{16})"/.exec(revPromptText) || [])[1];
+      ok(!!revId && revPromptText.includes("get_feibeitsblatt_revision") && revPromptText.includes("save_feibeitsblatt_revision"), "Prompt: Kennung der Überarbeitung, Werkzeuge des Connectors zum Lesen und Speichern");
+      await rm2.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
+      await rp.locator("#fbrev-check").waitFor();
+      const gr = await tool("get_feibeitsblatt_revision", { revision_id: revId });
+      const grText = gr.content[0].text;
+      ok(!gr.isError && grText.includes("Normenkontrolle") && grText.includes("(geändert).") && grText.includes("Zu Aufgabe 2 bitte die Gewaltenteilung nennen.") && grText.includes("Q1/Q2"),
+        "Claude liest das Blatt über den Connector: Aufgaben, Vorschläge für die Checkliste, Wunsch der Lehrkraft, Jahrgangsstufe");
+      const sv = await tool("save_feibeitsblatt_revision", { revision_id: revId, aufgaben: [
+        { nr: 1, checkliste: ["Du nennst die Normenkontrolle: Das Gericht prüft, ob ein Gesetz mit dem Grundgesetz vereinbar ist.", "Du nennst zwei Aufgaben."], musterloesung: "Das Bundesverfassungsgericht prüft Gesetze (Normenkontrolle) und entscheidet über Verfassungsbeschwerden." },
+        { nr: 2, checkliste: ["Du nennst als Pro-Argument den Schutz der Grundrechte."], musterloesung: "Pro | Contra\nSchutz der Grundrechte | wenig demokratische Legitimation" }],
+        sachlage: "Das Bundesverfassungsgericht in Karlsruhe wacht über das Grundgesetz.", fachbegriffe: [{ begriff: "Normenkontrolle", erklaerung: "Prüfung, ob ein Gesetz mit dem Grundgesetz vereinbar ist." }] });
+      ok(!sv.isError && sv.content[0].text.startsWith("Gespeichert: Checkliste zu 2 Aufgaben, Musterlösung zu 2 Aufgaben, Informationen zur Sachlage, 1 Fachbegriff.") && sv.content[0].text.includes("„Du nennst zwei Aufgaben.“ (Aufgabe 1)"),
+        "Claude speichert über den Connector – mit Hinweis auf einen allgemein klingenden Punkt");
+      await rp.locator("#fbrev-check").click();
+      await rp.locator("#fbrev-review-h").waitFor({ timeout: 20000 });
+      const revVals = await rp.locator(".fbrev-review textarea").evaluateAll((els) => els.map((e) => e.value));
+      ok(revVals.some((v) => v.includes("Du nennst die Normenkontrolle")) && revVals.some((v) => v.includes("Verfassungsbeschwerden")) && revVals.some((v) => v.includes("in Karlsruhe")),
+        "Vorschlag von Claude zum Prüfen: Checkliste, Musterlösung, Sachlage");
+      const ck1 = rp.locator(".fbrev-review textarea").first();
+      await ck1.fill("Du nennst die Normenkontrolle: Das Gericht prüft, ob ein Gesetz mit dem Grundgesetz vereinbar ist.\nDu nennst die Verfassungsbeschwerde als zweite Aufgabe.");
+      await rp.locator("#fbrev-save").click();
+      await rp.locator(".fbrev-done").waitFor({ timeout: 20000 });
+      ok((await rp.locator(".fbrev-done").textContent()).includes("Checkliste und Lösungsteil von Claude sind bestätigt und im Feibeitsblatt.") && await rp.evaluate(() => document.activeElement.classList.contains("fbrev-done")),
+        "Bestätigt: Erfolgsmeldung (mit Fokus)");
+      const ck = created.checklist, so = created.solution;
+      ok(ck && ck.ai === true && ck.by === "claude" && ck.grade === 12 && JSON.stringify(ck.tasks[0].points) === JSON.stringify(["Du nennst die Normenkontrolle: Das Gericht prüft, ob ein Gesetz mit dem Grundgesetz vereinbar ist.", "Du nennst die Verfassungsbeschwerde als zweite Aufgabe."]),
+        "im Feibeitsblatt: Checkliste mit ai: true, by: \"claude\", Jahrgangsstufe und der Änderung der Lehrkraft");
+      ok(so && so.ai === true && so.by === "claude" && so.sachlage.includes("Karlsruhe") && so.terms.length === 1, "im Feibeitsblatt: Lösungsteil mit ai: true, by: \"claude\" (Musterlösungen, Sachlage, Fachbegriff)");
+      ok((await rp.locator(".fbrev-state").textContent()).includes("Bestätigte Checkliste (aus einem Vorschlag von Claude)") && (await rp.locator(".fbrev-state").textContent()).includes("Bestätigter Lösungsteil (aus einem Vorschlag von Claude)."),
+        "Claude-Seite zeigt den neuen Stand: Checkliste und Lösungsteil aus einem Vorschlag von Claude");
+      const sv2 = await tool("save_feibeitsblatt_revision", { revision_id: revId, aufgaben: [{ nr: 1, checkliste: ["Du nennst etwas."] }] });
+      ok(sv2.isError && sv2.content[0].text.includes("schon ins Feibeitsblatt übertragen"), "nach dem Übertragen: Speichern über den Connector abgelehnt");
+      await rp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-claude-checkliste.png") });
+      await rp.close();
+      fbm.old.solution = true;
+    }
     await sp.reload();
     const nfBox = sp.locator("section.notfallbox");
     // Nr. 18: beim Laden zugeklappt – sichtbar nur die Titelzeile (Überschrift, ≥ 44 px); erst aufgeklappt der rote Hinweis und die PDF

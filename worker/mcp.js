@@ -39,6 +39,7 @@ import { ANCHOR_POINT_MAX } from "../public/phaseanchor.js";
 import { CONTENTS_TITLE, CONTENTS_SOURCE, CONTENTS_OWN, PHASE_TEXTS_TOOL, PHASE_TEXTS_LIMITS, phaseTextsRules, phaseTextsFromArgs, phaseTextsStore, phaseTextsOf, phaseTextsFits, phaseLabels,
   phaseTextsSection, contentsClaudeText, contentsWanted } from "../public/phasetexts.js";
 import { contentsAfterPortal, contentsInfo, contentsInput, syncContents } from "./contents.js";
+import { revisionForClaude, saveRevisionFromClaude } from "./fbrevise.js";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -83,10 +84,11 @@ const T = (d) => ({ type: "string", description: d }), I = (d) => ({ type: "inte
    Escape-Rooms) – geprüft in normalizeFbDraft (Grenzen wie im Feibeitsblatt, FB_CHECK); Unterricks überträgt beides beim Anlegen ins Feibeitsblatt */
 const FB_CHECKLIST_SCHEMA = { type: "array", maxItems: FB_CHECK.points, items: { type: "string", maxLength: FB_CHECK.point },
   description: "Checkliste der Aufgabe – die Grundlage des KI-Feedbacks: Die KI des Feibeitsblatts gleicht jede Antwort nur mit diesen Punkten ab und zeigt je Punkt, ob er " +
-    "erfüllt ist (grün) oder noch nicht (rot); ohne Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback. 1–6 kurze, prüfbare Punkte in Du-Form (z. B. „Du nennst " +
-    "zwei Ursachen.“, „Du begründest dein Urteil mit einem Beispiel.“), je Punkt ein Eintrag, das Wichtigste zuerst; nur was Aufgabe und ki_auftrag verlangen, nichts zusätzlich " +
-    "(höchstens " + FB_CHECK.points + " Punkte zu je " + FB_CHECK.point + " Zeichen). Konkrete Inhalte darfst du nennen – außer die Lösung soll nicht verraten werden: dann " +
-    "allgemein („Du nennst drei Ursachen.“). Die Checkliste ist nach dem Anlegen öffentlich (QR-Code des Notfall-Feibeitsblatts) und steht in der Lösungs-PDF – nichts Geheimes. " +
+    "erfüllt ist (grün) oder noch nicht (rot); ohne Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback. 1–6 kurze, prüfbare Punkte in Du-Form, je Punkt ein " +
+    "Eintrag, das Wichtigste zuerst; nur was Aufgabe und Material verlangen, nichts zusätzlich (höchstens " + FB_CHECK.points + " Punkte zu je " + FB_CHECK.point + " Zeichen). " +
+    "Jeder Punkt ist KONKRET und nennt die erwarteten Inhalte selbst (Begriffe, Beispiele, Ursachen, Folgen, Argumente, Namen, Zahlen), z. B. „Du nennst den Anstieg der Mieten " +
+    "als Folge.“ statt „Du nennst zwei Folgen.“ – nie allgemein („Du beantwortest die Frage vollständig.“). Wünsche der Lehrkraft zur Checkliste übernimmst du alle und machst sie " +
+    "konkret. Die Checkliste ist nach dem Anlegen öffentlich (QR-Code des Notfall-Feibeitsblatts) und steht in der Lösungs-PDF – nichts Geheimes. " +
     "Bei Text-, Tabellen- und Foto-Aufgaben (Foto: was auf dem Bild zu sehen sein soll; steht nur in der Lösungs-PDF, Fotos gehen nie an eine KI); beim Lückentext weglassen " +
     "(dort prüft das Feibeitsblatt je Lücke)." };
 const FB_SOLUTION_SCHEMA = { type: "string", maxLength: FB_CHECK.solution,
@@ -121,7 +123,6 @@ const ESCAPE_ROOM = { type: "object", description: "Escape-Room nach der Vorlage
       erlaeuterung: T("Lösungserläuterung (400–1200 Zeichen)") }, required: ["titel", "bibliothek", "raetsel", "erlaeuterung"] } },
     finale: { type: "object", properties: { ueberschrift: T(""), text: T(""), warum: T("Warum dieses Lösungswort?"), rueckblick: { type: "array", items: { type: "string" } }, schluss: T("") } },
     feibeitsblatt: { type: "object", description: "Finale im Feibeitsblatt", properties: { titel: T(""), aufgaben: { type: "array", minItems: 1, maxItems: 10, items: { type: "object", properties: { text: T(""),
-      ki_auftrag: T("Auftrag an die KI (keine Musterlösung): die Erwartungen an die Antwort – Maßstab, wenn die KI die Antwort mit der Checkliste abgleicht; altersgemäß"),
       checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA }, required: ["text"] } }, sachlage: FB_SACHLAGE_SCHEMA, fachbegriffe: FB_TERMS_SCHEMA }, required: ["titel", "aufgaben"] } },
   required: ["name", "loesungswort", "rahmen", "stationen", "finale", "feibeitsblatt"] };
 
@@ -308,14 +309,13 @@ const TOOLS = [
       sachlage: FB_SACHLAGE_SCHEMA, fachbegriffe: FB_TERMS_SCHEMA,
       aufgaben: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: {
         text: { type: "string", description: "Aufgabenstellung. " + FB_LINK_HINT + ".", maxLength: 4000 }, material: { type: "string", description: "optionaler Materialtext (**fett** möglich). " + FB_LINK_HINT + ".", maxLength: 8000 },
-        ki_auftrag: { type: "string", description: "Auftrag an die KI – KEINE Musterlösung (die gehört in musterloesung): die Erwartungen an die Schülerantwort (erwartete Inhalte, Kriterien, typische Fehler, worauf es nicht ankommt; als Anweisung, z. B. „Achte darauf, ob …“). Die KI des Feibeitsblatts schlägt daraus Checkliste und Lösungsteil vor und legt ihn als Maßstab an, wenn sie die Antwort mit der Checkliste abgleicht. Erwartungen passend zur Jahrgangsstufe (Unterricks ergänzt beim Anlegen einen Satz zur altersgemäßen Erwartung). Bei Text- und Tabellenaufgaben angeben (ob es KI-Feedback gibt, entscheidet die bestätigte checkliste); beim Lückentext optional (die KI bekommt die Lösungen); bei Foto-Aufgaben weglassen.", maxLength: 8000 },
         checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA,
         antwort: { description: "\"text\" (Normalfall), \"foto\" (" + FB_IMAGE_HINT + "), Tabelle oder Lückentext. " + FB_GAP_HINT + " Hat die Lehrkraft die Variante noch nicht gewählt, frag sie, bevor du den Entwurf anlegst.", oneOf: [{ type: "string", enum: ["text", "foto"] },
           { type: "object", properties: { lueckentext: { type: "string", maxLength: 6000, description: "Text mit der Lösung jeder Lücke in eckigen Klammern; bei variante \"frei\" Synonyme mit „|“: „Paris ist eine [Großstadt|Metropole].“" },
             variante: { type: "string", enum: ["bausteine", "frei"], description: "bausteine: vorgegebene Wörter einsetzen (leichter); frei: Wörter selbst finden, Synonyme gelten (schwerer) – mit der Lehrkraft nach der Schwierigkeit abwägen" },
             ablenker: { type: "array", maxItems: 20, items: { type: "string", maxLength: 80 }, description: "nur bei bausteine, optional: falsche Bausteine" } }, required: ["lueckentext", "variante"], additionalProperties: false },
           { type: "object", properties: { tabelle: { type: "array", items: { type: "string", maxLength: 60 }, minItems: 1, maxItems: 8 }, zeilen: { type: "integer", minimum: 1, maximum: 30 },
-          vorgaben: { type: "array", maxItems: 30, items: { type: "array", maxItems: 8, items: { type: "string", maxLength: 200 } }, description: "optional: Zellen, die schon ausgefüllt sein sollen (z. B. die erste Spalte mit Begriffen, Ländern oder Jahreszahlen) – je Zeile so viele Texte wie Spalten, \"\" = offene Zelle zum Ausfüllen; zusammen höchstens 3000 Zeichen. Die Schüler:innen sehen die Vorgaben grau und können sie nicht ändern; sie füllen nur die leeren Zellen. Mindestens eine Zelle bleibt offen. Nenne im ki_auftrag nur, was in den offenen Zellen erwartet wird." } }, required: ["tabelle"] }] },
+          vorgaben: { type: "array", maxItems: 30, items: { type: "array", maxItems: 8, items: { type: "string", maxLength: 200 } }, description: "optional: Zellen, die schon ausgefüllt sein sollen (z. B. die erste Spalte mit Begriffen, Ländern oder Jahreszahlen) – je Zeile so viele Texte wie Spalten, \"\" = offene Zelle zum Ausfüllen; zusammen höchstens 3000 Zeichen. Die Schüler:innen sehen die Vorgaben grau und können sie nicht ändern; sie füllen nur die leeren Zellen. Mindestens eine Zelle bleibt offen. Die Checkliste nennt nur, was in den offenen Zellen erwartet wird." } }, required: ["tabelle"] }] },
         bilder: { type: "array", maxItems: FB_MEDIA.imagesPerTask, description: "Bilder dieser Sitzung (file_id aus get_lesson) als Material der Aufgabe – höchstens " + FB_MEDIA.imagesPerTask + " je Aufgabe und " + FB_MEDIA.imagesPerSheet + " je Blatt; Unterricks verkleinert sie beim Anlegen.",
           items: { type: "object", properties: { file_id: { type: "string", pattern: "^[a-f0-9]{16}$" },
             anzeige: { type: "string", enum: ["gross", "klein"], description: "gross (Vorgabe): groß zwischen Aufgabenstellung und Antwortfeld; klein: Miniatur rechts neben der Aufgabe, ein Klick vergrößert" },
@@ -341,6 +341,21 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG, code: { type: "string", maxLength: 9, description: "Code des Feibeitsblatts, z. B. AEH-4VY" },
       titel: { type: "string", maxLength: 200, description: "Titel, wie ihn die Schüler:innen sehen – ohne Angabe der Titel aus der Sitzung, mit der das Blatt schon verknüpft ist" } },
       required: ["lesson_id", "code"], additionalProperties: false } },
+  // Nachtrag 67: Checkliste und Lösungsteil eines bestehenden Feibeitsblatts mit Claude schreiben (Überarbeitung, angestoßen von der Lehrkraft in Unterricks)
+  { name: "get_feibeitsblatt_revision", title: "Feibeitsblatt zur Überarbeitung lesen", annotations: ro,
+    description: "Liest ein bestehendes Feibeitsblatt, zu dem die Lehrkraft in Unterricks „Checkliste und Musterlösungen mit Claude“ gestartet hat (revision_id steht im Prompt der Lehrkraft – " +
+      "nie erfinden): Aufgaben, Material, Antwortarten, ihre Vorschläge für die Checkliste, den bisher bestätigten Stand, ihren Wunsch und die Regeln. Danach schreibst du eine konkrete " +
+      "Checkliste und den Lösungsteil und speicherst sie mit save_feibeitsblatt_revision.",
+    inputSchema: { type: "object", properties: { revision_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "Kennung der Überarbeitung aus dem Prompt der Lehrkraft" } },
+      required: ["revision_id"], additionalProperties: false } },
+  { name: "save_feibeitsblatt_revision", title: "Checkliste und Lösungsteil eines Feibeitsblatts vorschlagen", annotations: wr,
+    description: "Speichert deinen Vorschlag für Checkliste und Lösungsteil eines bestehenden Feibeitsblatts (nach get_feibeitsblatt_revision). Die Lehrkraft prüft ihn in Unterricks und " +
+      "bestätigt ihn – erst dann gilt er im Feibeitsblatt (Unterricks schreibt nichts selbst ins Feibeitsblatt). Erneutes Speichern ersetzt den Vorschlag. Zu jeder Text- und " +
+      "Tabellenaufgabe gehört eine KONKRETE Checkliste (sie ist die Grundlage des KI-Feedbacks); Lückentext und Weltkarte bekommen keine.",
+    inputSchema: { type: "object", properties: { revision_id: { type: "string", pattern: "^[a-f0-9]{16}$" },
+      aufgaben: { type: "array", maxItems: 30, items: { type: "object", properties: { nr: { type: "integer", minimum: 1, maximum: 30, description: "Nummer der Aufgabe (ab 1, wie in get_feibeitsblatt_revision)" },
+        checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA }, required: ["nr"], additionalProperties: false } },
+      sachlage: FB_SACHLAGE_SCHEMA, fachbegriffe: FB_TERMS_SCHEMA }, required: ["revision_id", "aufgaben"], additionalProperties: false } },
   { name: "list_units", title: "Unterrichtseinheiten auflisten", annotations: ro,
     description: "Listet die Unterrichtseinheiten, optional nach Fach und Klasse/Kurs bzw. Grundschulkurs.",
     inputSchema: { type: "object", properties: { fach: SUBJECT_ARG, klasse: CLASS_ARG, kurs: KURS_ARG }, additionalProperties: false } },
@@ -1441,6 +1456,14 @@ async function callTool(c, name, a) {
           : " Mit einer früheren Sitzung dieses Kurses ist es nicht verknüpft – die Schüler:innen sehen es wie jedes Feibeitsblatt unter „Material“.") +
         " Steht in der Präsentation eine Materialfolie mit seinem Titel, erscheint es bei den Schüler:innen erst, wenn diese Folie live gezeigt wird. Das Notfall-Feibeitsblatt legt Unterricks an, sobald die Lehrkraft die Sitzung öffnet.",
         { code, title: sheet.title, again });
+    }
+    case "get_feibeitsblatt_revision": {
+      const r = await revisionForClaude(c.db, String(a.revision_id || ""));
+      return r.error ? toolError(r.error) : toolText(r.text, r.structured);
+    }
+    case "save_feibeitsblatt_revision": {
+      const r = await saveRevisionFromClaude(c.db, String(a.revision_id || ""), a, c.now);
+      return r.error ? toolError(r.error) : toolText(r.text, r.structured);
     }
     case "propose_feibeitsblatt": {
       const l = await getLesson(c.db, a.lesson_id);

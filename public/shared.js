@@ -1716,22 +1716,22 @@ export const FB_GAP_PLAN = "Für Lückentexte gibt es zwei Varianten, die du mit
 // oder eine Zeichnung, die die Schüler:innen direkt im Feibeitsblatt auf einer weißen Fläche anfertigen (Prompt „Stunde mit Claude planen“)
 export const FB_IMAGE_PLAN = "Für ein Lernprodukt (z. B. ein Plakat) oder eine bildliche Antwort (z. B. ein Schaubild) kann eine Aufgabe die Antwortart „foto“ haben: " +
   "Die Schüler:innen geben genau ein Bild ab – ein Foto bzw. einen Screenshot oder eine Zeichnung, die sie direkt im Feibeitsblatt auf einer weißen Fläche anfertigen " +
-  "(am Tablet mit dem Finger oder einem Stift, am Laptop mit der Maus; fünf Farben). Das Bild geht nie an die KI (ohne „Auftrag an die KI“); höchstens 3 Foto-Aufgaben je Feibeitsblatt.";
+  "(am Tablet mit dem Finger oder einem Stift, am Laptop mit der Maus; fünf Farben). Das Bild geht nie an eine KI (die Checkliste beschreibt, was darauf zu sehen sein soll – sie steht in der Lösungs-PDF); höchstens 3 Foto-Aufgaben je Feibeitsblatt.";
 // dasselbe kurz (Selbstlern-Phase, Werkzeugbeschreibung von propose_feibeitsblatt)
 export const FB_IMAGE_HINT = "„foto“ = genau ein Bild: ein Foto bzw. Screenshot (z. B. eines Lernprodukts) oder eine Zeichnung (z. B. ein Schaubild), die die Schüler:innen " +
-  "direkt im Feibeitsblatt anfertigen; nie an die KI, ohne Auftrag an die KI, höchstens 3 je Blatt";
+  "direkt im Feibeitsblatt anfertigen; nie an eine KI, höchstens 3 je Blatt";
 /* Nachtrag 66 (Wunsch der Lehrkraft vom 02.12.2026, Umbau des Feibeitsblatts): Das KI-Feedback gleicht die Antworten nur noch mit der von der Lehrkraft
    bestätigten Checkliste ab (je Punkt grün/rot, je Aufgabe bis zu fünfmal, Lückentext dreimal), ohne bestätigte Checkliste gibt es zu Text- und
    Tabellenaufgaben keines; eine finale KI-Rückmeldung nach der Abgabe gibt es nicht mehr, dafür eine Lösungs-PDF mit Checkliste, Musterlösung je Aufgabe,
    „Informationen zur Sachlage“ und Fachbegriffen (Lösungsteil). So steht es in jedem Prompt, der Feibeitsblätter kennt. */
 export const FEIBEITSBLATT_INFO = "Feibeitsblatt ist das digitale Arbeitsblatt-Werkzeug der Lehrkraft: Die Lehrkraft legt Aufgaben (Aufgabenstellung, optional Material) " +
-  "und je Aufgabe einen „Auftrag an die KI“ und eine Checkliste an. Die Checkliste (je Aufgabe 1–6 kurze, prüfbare Punkte in Du-Form, z. B. „Du nennst zwei Ursachen.“) ist die " +
-  "Grundlage des KI-Feedbacks: Die KI gleicht die Antworten der Schüler:innen nur mit den Punkten ab, die die Lehrkraft bestätigt hat, und zeigt je Punkt, ob er schon erfüllt " +
-  "ist (grün) oder noch nicht (rot) – ohne bestätigte Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback. Der Auftrag ist KEINE Musterlösung, sondern beschreibt " +
-  "der KI, worauf es bei der Schülerantwort ankommt (z. B. erwartete Inhalte, Kriterien, typische Fehler, worauf es nicht ankommt) – daraus schlägt sie Checkliste und Lösungsteil " +
-  "vor, und beim Abgleich legt sie ihn als Maßstab an. Formuliere ihn als Anweisung („Achte darauf, ob …“, „Weise darauf hin, wenn …“) und miss die Erwartungen an der Jahrgangsstufe " +
-  "(z. B. genügen in Jahrgang 7 und 8 einfache, richtige Aussagen in eigenen Worten – keine perfekt differenzierte Lösung); Unterricks ergänzt jeden Auftrag um einen Absatz " +
-  "zur altersgemäßen Erwartung der Lerngruppe. Die Schüler:innen öffnen das Blatt mit einem Code, " +
+  "und je Aufgabe eine Checkliste an. Die Checkliste (je Aufgabe 1–6 kurze, prüfbare Punkte in Du-Form) ist die Grundlage des KI-Feedbacks: Die KI gleicht die Antworten der " +
+  "Schüler:innen nur mit den Punkten ab, die die Lehrkraft bestätigt hat, und zeigt je Punkt, ob er schon erfüllt ist (grün) oder noch nicht (rot) – ohne bestätigte Checkliste " +
+  "gibt es zu Text- und Tabellenaufgaben kein KI-Feedback. Jeder Punkt ist KONKRET und nennt die erwarteten Inhalte selbst (Begriffe, Beispiele, Ursachen, Folgen, Argumente, " +
+  "Namen, Zahlen), z. B. „Du nennst den Anstieg der Mieten als Folge.“ statt „Du nennst zwei Folgen.“ – nie allgemein („Du beantwortest die Frage vollständig.“). Die Lehrkraft " +
+  "möchte, dass Claude Checkliste und Musterlösungen schreibt (der KI des Feibeitsblatts traut sie diese Aufgabe nicht zu). Miss die Erwartungen an der Jahrgangsstufe " +
+  "(z. B. genügen in Jahrgang 7 und 8 einfache, richtige Aussagen in eigenen Worten – keine perfekt differenzierte Lösung); Unterricks überträgt die Jahrgangsstufe mit der " +
+  "Checkliste. Die Schüler:innen öffnen das Blatt mit einem Code, " +
   "schreiben ihre Antworten (Textfeld oder Tabelle), lassen sie freiwillig je Aufgabe bis zu fünfmal mit der Checkliste abgleichen (auf Wunsch mit ausführlicheren Hinweisen; " +
   "beim Lückentext dreimal, danach wird das richtige Wort vorgesagt), überarbeiten und geben verschlüsselt ab; die Lehrkraft sieht alle Abgaben. Nach der Abgabe gibt es keine " +
   "KI-Rückmeldung mehr, sondern eine Lösungs-PDF mit der Checkliste, einer Musterlösung je Aufgabe, „Informationen zur Sachlage“ und bis zu 8 Fachbegriffen mit kurzer Erklärung " +
@@ -1864,7 +1864,7 @@ export function planningSystemPrompt(ctx) {
     (ctx.subject !== GS_SUBJECT ? "- " + plenumRule(isAnalogClass(ctx.klass)) + "\n" : "") +
     (isAnalogClass(ctx.klass) ? "- " + ANALOG_RULE + "\n" :
     "- Schlage bewusst auch vor, statt eines klassischen Arbeitsblatts ein Feibeitsblatt zu erstellen, wenn es didaktisch passt. " + FEIBEITSBLATT_INFO + " " +
-    "Stimmt die Lehrkraft zu, entwirf die Aufgaben samt „Auftrag an die KI“, Checkliste und Musterlösung (dazu die Informationen zur Sachlage und Fachbegriffe); die Lehrkraft kann daraus in der Plattform mit „Feibeitsblatt-Entwurf aus dem Chat“ einen Entwurf erzeugen, prüfen und anlegen.\n") +
+    "Stimmt die Lehrkraft zu, entwirf die Aufgaben samt konkreter Checkliste und Musterlösung (dazu die Informationen zur Sachlage und Fachbegriffe); die Lehrkraft kann daraus in der Plattform mit „Feibeitsblatt-Entwurf aus dem Chat“ einen Entwurf erzeugen, prüfen und anlegen.\n") +
     (ctx.unitText ? "- " + UNIT_RULE + "\n" : "") +
     // Nachtrag 54: Wortwolke bzw. Textbündel in der Live-Präsentation – auch hier nach der Höchstzahl je Schüler:in fragen (nicht in Jg. 5/6, nicht in der Grundschule)
     (!isAnalogClass(ctx.klass) && ctx.subject !== GS_SUBJECT ? "- " + COLLECT_CHAT_RULE + "\n" : "") +
@@ -1895,10 +1895,9 @@ export function portalMessages(ctx, chatText) {
 export function feibeitsblattMessages(ctx, chatText, wish) {
   const system = "Du entwirfst ein Feibeitsblatt für den Unterricht. " + FEIBEITSBLATT_INFO + " " +
     "Antworte ausschließlich mit einem JSON-Objekt der Form {\"title\": \"…\", \"tasks\": [{\"text\": \"Aufgabenstellung\", \"material\": \"optionaler Materialtext oder leer\", " +
-    "\"ki_auftrag\": \"Auftrag an die KI (Erwartungen)\", \"checkliste\": [\"Du nennst …\", \"Du begründest …\"], \"musterloesung\": \"So könnte eine gelungene Antwort lauten …\", \"antwort\": \"text\" oder {\"tabelle\": [\"Spalte 1\", \"Spalte 2\"], \"zeilen\": 3, \"vorgaben\": [[\"schon ausgefüllt\", \"\"]]} oder {\"lueckentext\": \"Text mit [Lösung] in eckigen Klammern\", \"variante\": \"bausteine\" oder \"frei\", \"ablenker\": [\"falsches Wort\"]}, \"infokaesten_davor\": [{\"titel\": \"…\", \"text\": \"…\", \"farbe\": \"blau\"}]}], \"infokaesten_ende\": [{\"titel\": \"…\", \"text\": \"…\"}], " +
+    "\"checkliste\": [\"Du nennst … (konkreter Inhalt)\", \"Du begründest … mit …\"], \"musterloesung\": \"So könnte eine gelungene Antwort lauten …\", \"antwort\": \"text\" oder {\"tabelle\": [\"Spalte 1\", \"Spalte 2\"], \"zeilen\": 3, \"vorgaben\": [[\"schon ausgefüllt\", \"\"]]} oder {\"lueckentext\": \"Text mit [Lösung] in eckigen Klammern\", \"variante\": \"bausteine\" oder \"frei\", \"ablenker\": [\"falsches Wort\"]}, \"infokaesten_davor\": [{\"titel\": \"…\", \"text\": \"…\", \"farbe\": \"blau\"}]}], \"infokaesten_ende\": [{\"titel\": \"…\", \"text\": \"…\"}], " +
     "\"sachlage\": \"Informationen zur Sachlage\", \"fachbegriffe\": [{\"begriff\": \"…\", \"erklaerung\": \"…\"}]} (\"vorgaben\" optional: Zellen, die schon ausgefüllt sein sollen – je Zeile so viele Texte wie Spalten, \"\" = offene Zelle zum Ausfüllen; die Schüler:innen können Vorgaben nicht ändern, mindestens eine Zelle bleibt offen). " + FB_GAP_HINT + " " + FB_BOX_HINT + " " + FB_CHECK_HINT + " " +
-    "Regeln: 1–6 Aufgaben mit Operatoren passend zur Jahrgangsstufe; der „ki_auftrag“ ist keine Musterlösung, sondern beschreibt der KI konkret, " +
-    "welche Inhalte, Kriterien und typischen Fehler es bei der Antwort zu beachten gilt (als Anweisung formuliert, z. B. „Achte darauf, ob …“) – Maßstab, wenn die KI die Antwort mit der Checkliste abgleicht; " +
+    "Regeln: 1–6 Aufgaben mit Operatoren passend zur Jahrgangsstufe; die Punkte der „checkliste“ sind konkret (sie nennen die erwarteten Inhalte), nicht allgemein; " +
     "die Musterlösung gehört in „musterloesung“ (die Schüler:innen sehen sie erst nach der Abgabe). Die Erwartungen passen zur Jahrgangsstufe (siehe Sitzung): " +
     "z. B. in Jahrgang 7 eine kurze, richtige Antwort in eigenen Worten statt einer fachlich ausdifferenzierten Lösung. Material nur als Text (keine Bilder, keine erfundenen Quellen). Antwortart „text“ ist der Normalfall; eine Tabelle nur, wenn sie didaktisch sinnvoll ist (höchstens 8 Spalten, 30 Zeilen).";
   const user = "Sitzung:\n" + lessonContext(ctx, { materialText: true, materialMax: 2000 }) + "\n\n" +
@@ -2099,7 +2098,7 @@ export function extractJsonObject(text) {
   return null;
 }
 
-/* ---------- Auftrag an die KI (intern „solution“, so heißt das Feld im Feibeitsblatt) ----------
+/* ---------- Vorschläge für die Checkliste (intern „solution“, so heißt das Feld im Feibeitsblatt; bis 03.12.2026 „Auftrag an die KI“) ----------
  * Er ist keine Musterlösung, sondern sagt der korrigierenden KI des Feibeitsblatts, worauf sie bei der Rückmeldung achten soll. Das
  * Feibeitsblatt kennt den Jahrgang nicht – deshalb steht die altersgemäße Erwartung im Auftrag selbst (Wunsch der Lehrkraft vom 10.11.2026). */
 export const AGE_MARK = "Altersgemäße Erwartung";
@@ -2134,6 +2133,18 @@ export function withAgeExpectation(solution, klass) {
   const room = KI_AUFTRAG_MAX - a.length - 2;
   if (body.length > room) body = body.slice(0, room).trimEnd();
   return body + "\n\n" + a;
+}
+/* Nachtrag 67: Seit dem 03.12.2026 heißt das Feld im Feibeitsblatt „Vorschläge für die Checkliste“ – die Jahrgangsstufe geht mit der Checkliste (grade) ins
+   Feibeitsblatt, der automatische Absatz „Altersgemäße Erwartung“ gehört nicht mehr hinein: ohne ihn (auch aus älteren Entwürfen), was die Lehrkraft schrieb, bleibt */
+export const withoutAgeExpectation = (solution) => String(solution == null ? "" : solution).split(/\n[ \t]*\n/).filter((p) => !isAutoAge(p)).join("\n\n").trim();
+/* Vorschläge für die Checkliste einer Aufgabe beim Anlegen: was die Lehrkraft schrieb – sonst die Punkte der Checkliste aus dem Entwurf (als Stichpunkte), damit das
+   Feibeitsblatt sie auch bei den Vorschlägen zeigt; bei der Weltkarte nie */
+export function fbSuggestions(t) {
+  if (t && t.answer && t.answer.type === "map") return "";
+  const own = withoutAgeExpectation(t && t.solution);
+  if (own) return own.slice(0, KI_AUFTRAG_MAX);
+  const pts = t && Array.isArray(t.checklist) ? t.checklist.map((p) => String(p || "").trim()).filter(Boolean) : [];
+  return pts.map((p) => "- " + p).join("\n").slice(0, KI_AUFTRAG_MAX);
 }
 /* liefert eine KI trotzdem eine Musterlösung („Musterlösung: …“), wird daraus ein Auftrag: sinngemäß statt wörtlich.
    Nur für Entwürfe von KI und Connector – was die Lehrkraft schreibt, wird nie umgeschrieben (der Editor warnt nur). */
@@ -2235,8 +2246,8 @@ export const FB_GAP_HINT = "Lückentext: variante \"bausteine\" (leichter: die S
   "Bausteine als \"ablenker\") oder \"frei\" (schwerer: sie finden die Wörter selbst) – nach der Schwierigkeit, wie mit der Lehrkraft abgewogen. " +
   "Schreib den Text mit der Lösung jeder Lücke in eckigen Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Bei \"frei\" gelten auch Synonyme und Wörter mit gleicher " +
   "Bedeutung als richtig – hänge passende Synonyme mit „|“ an (z. B. [Großstadt|Metropole], höchstens 5); die korrigierende KI erkennt darüber hinaus weitere Wörter mit " +
-  "gleicher Bedeutung. Bei \"bausteine\" je Lücke genau ein Wort. Je Lücke ein Wort oder eine kurze Wortgruppe, höchstens 40 Lücken. Der ki_auftrag ist beim Lückentext " +
-  "optional (die KI bekommt die Lösungen automatisch), z. B. „Achte auf die Rechtschreibung.“ Die Schüler:innen sehen die Lösungen nicht; beurteilt wird über das KI-Feedback.";
+  "gleicher Bedeutung. Bei \"bausteine\" je Lücke genau ein Wort. Je Lücke ein Wort oder eine kurze Wortgruppe, höchstens 40 Lücken. Eine Checkliste braucht der " +
+  "Lückentext nicht (die KI bekommt die Lösungen automatisch). Die Schüler:innen sehen die Lösungen nicht; beurteilt wird über das KI-Feedback.";
 /* Infokästen vor und hinter Aufgaben (Feibeitsblatt before/after, Wunsch der Lehrkraft vom 01.12.2026): Texte der Lehrkraft zwischen den Aufgaben –
    Einleitung, Hinweise zu einem Teil des Blattes, Überleitung, Schlusswort –, keine Aufgaben. Im Entwurf je Aufgabe before: [{title, text, color}]
    (vor dieser Aufgabe) und auf Blattebene after (nach der letzten); text wie das Material (**fett**, Links), color "" (dieselbe Fläche wie die
@@ -2410,7 +2421,7 @@ export function fbSolutionBody(d) {
   return { tasks: d.tasks.map((t, i) => ({ n: i + 1, text: fbCheckTask(t) ? fbModelSolution(t.modelSolution).text : "" })), sachlage: p.sachlage, terms: p.terms };
 }
 // Werkzeugbeschreibung (propose_feibeitsblatt) und „Feibeitsblatt mit KI entwerfen“
-export const FB_CHECK_HINT = "Zu jeder Text-, Tabellen- und Foto-Aufgabe gehören eine Checkliste (\"checkliste\": 1–6 kurze, prüfbare Punkte in Du-Form, z. B. „Du nennst zwei Ursachen.“, " +
+export const FB_CHECK_HINT = "Zu jeder Text-, Tabellen- und Foto-Aufgabe gehören eine Checkliste (\"checkliste\": 1–6 kurze, prüfbare, KONKRETE Punkte in Du-Form, die die erwarteten Inhalte nennen, z. B. „Du nennst den Anstieg der Mieten als Folge.“ statt „Du nennst zwei Folgen.“, " +
   "höchstens " + FB_CHECK.points + " zu je " + FB_CHECK.point + " Zeichen – die Grundlage des KI-Feedbacks: ohne Checkliste gibt es zu Text- und Tabellenaufgaben keines) und eine " +
   "Musterlösung (\"musterloesung\": so könnte eine Antwort aussehen, die die Aufgabe erfüllt und alle Punkte der Checkliste beachtet – altersgemäß), zum Blatt die Informationen " +
   "zur Sachlage (\"sachlage\": kurze Sachanalyse zum Einordnen der Inhalte) und bis zu " + FB_CHECK.terms + " Fachbegriffe mit Erklärung (\"fachbegriffe\": je höchstens vier kurze " +
@@ -2421,8 +2432,8 @@ export const FB_CHECK_HINT = "Zu jeder Text-, Tabellen- und Foto-Aufgabe gehöre
 export const fbCheckPlan = (cards = false) => "Lege in `propose_feibeitsblatt` zu jeder Text-, Tabellen- und Foto-Aufgabe gleich die Checkliste (`checkliste`) und eine Musterlösung " +
   "(`musterloesung`) an und zum Blatt die Informationen zur Sachlage (`sachlage`) und bis zu " + FB_CHECK.terms + " Fachbegriffe mit Erklärung (`fachbegriffe`" +
   (cards ? " in `propose_feibeitsblatt` – getrennt von den Karteikarten der Sitzung, die du mit `update_lesson` speicherst; überschneiden dürfen sie sich" : "") +
-  ") – ohne bestätigte Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback. Die Punkte der Checkliste (1–6 je Aufgabe, Du-Form, prüfbar) verlangen nur, was " +
-  "Aufgabe und Auftrag an die KI fordern; Musterlösung, Sachlage und Fachbegriffe sind altersgemäß formuliert. Ich prüfe alles im Entwurf, und Unterricks überträgt es " +
+  ") – ohne bestätigte Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback. Die Punkte der Checkliste (1–6 je Aufgabe, Du-Form, prüfbar) sind konkret – sie nennen " +
+  "die erwarteten Inhalte, nicht allgemein – und verlangen nur, was die Aufgabe fordert; Musterlösung, Sachlage und Fachbegriffe sind altersgemäß formuliert. Ich prüfe alles im Entwurf, und Unterricks überträgt es " +
   "beim Anlegen ins Feibeitsblatt.";
 export const FB_CHECK_PLAN = fbCheckPlan(false);
 export function normalizeFbDraft(obj, opt = {}) {

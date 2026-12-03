@@ -102,6 +102,8 @@ export async function routeReset(c) {
     db.prepare("DELETE FROM podcasts RETURNING r2_key"),
     // Freigabe-Links für Kolleg:innen (Nachtrag 51) zeigen auf Sitzungen und Einheiten – mit ihnen weg
     db.prepare("DELETE FROM colleague_links"),
+    // Überarbeitungen mit Claude (Nachtrag 67): Schnappschüsse von Feibeitsblättern
+    db.prepare("DELETE FROM fb_revisions"),
   ]);
   const n = (i) => ((res[i].results && res[i].results[0]) || {}).n || 0;
   const pending = await afterDelete(c, (res[10].results || []).map((x) => x.r2_key), 16);
