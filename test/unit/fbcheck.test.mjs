@@ -99,7 +99,7 @@ test("Sitzungsdatei: bestätigte Checkliste und bestätigter Lösungsteil eines 
 test("Escape-Room: das Finale nimmt checkliste/musterloesung je Aufgabe und sachlage/fachbegriffe an – sie gehen in den Entwurf", () => {
   assert.ok(src("worker/substitute.js").includes("sachlage: room.feibeitsblatt.sachlage, fachbegriffe: room.feibeitsblatt.fachbegriffe"), "substitute.js reicht Sachlage und Fachbegriffe weiter");
   const hint = src("public/escape-data.js");
-  assert.ok(hint.includes("aufgaben:[{text, ki_auftrag, checkliste, musterloesung}], sachlage, fachbegriffe:[{begriff, erklaerung}]"));
+  assert.ok(hint.includes("aufgaben:[{text, checkliste, musterloesung}], sachlage, fachbegriffe:[{begriff, erklaerung}]") && hint.includes("KONKRETE Punkte") && !hint.includes("{text, ki_auftrag"), "Nachtrag 67: kein Auftrag an die KI mehr, konkrete Checkliste");
   assert.ok(!hint.includes("(Transfer-/Urteilsaufgaben mit KI-Rückmeldung)"));
   const sec = (k) => ({ ueberschrift: "Thema " + k, text: "Text " + k });
   const ew = { typ: "einfachwahl", frage: "F?", optionen: [{ text: "ja", richtig: true }, { text: "nein" }], abschnitt: 2, anfang: "j" };
@@ -122,7 +122,8 @@ test("Prompts: FEIBEITSBLATT_INFO beschreibt den Abgleich mit der Checkliste und
   const I = S.FEIBEITSBLATT_INFO;
   for (const s of ["Grundlage des KI-Feedbacks", "ohne bestätigte Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback", "bis zu fünfmal", "ausführlicheren Hinweisen",
     "beim Lückentext dreimal, danach wird das richtige Wort vorgesagt", "Nach der Abgabe gibt es keine KI-Rückmeldung mehr", "Musterlösung je Aufgabe", "„Informationen zur Sachlage“", "bis zu 8 Fachbegriffen",
-    "KEINE Musterlösung", "Jahrgang 7 und 8"]) assert.ok(I.includes(s), s);
+    "KONKRET", "statt „Du nennst zwei Folgen.“", "Claude Checkliste und Musterlösungen schreibt", "Jahrgang 7 und 8"]) assert.ok(I.includes(s), s);
+  for (const s of ["KEINE Musterlösung", "Auftrag an die KI", "ki_auftrag"]) assert.ok(!I.includes(s), "Nachtrag 67: " + s);
   for (const s of ["einmal freiwillig", "finale", "Zeichnung"]) assert.ok(!I.includes(s), s);
   assert.ok(I.endsWith(" " + S.FB_LINK_RULE));
   const lp = P.claudeLessonPrompt(sek);
@@ -131,9 +132,9 @@ test("Prompts: FEIBEITSBLATT_INFO beschreibt den Abgleich mit der Checkliste und
   assert.ok(SL.claudeSelbstlernPrompt({ ...sek, row: null }).includes(S.FB_BOX_PLAN + " " + S.FB_CHECK_PLAN), "Selbstlern-Phase: Station Feibeitsblatt");
   for (const k of ["6B"]) assert.ok(!P.claudeLessonPrompt({ ...sek, klass: k }).includes("`checkliste`"), "Jg. 5/6 ohne Feibeitsblatt");
   const chat = S.planningSystemPrompt({ ...sek, lesson: sek.lesson });
-  assert.ok(chat.includes("samt „Auftrag an die KI“, Checkliste und Musterlösung (dazu die Informationen zur Sachlage und Fachbegriffe)"));
+  assert.ok(chat.includes("samt konkreter Checkliste und Musterlösung (dazu die Informationen zur Sachlage und Fachbegriffe)") && !chat.includes("Auftrag an die KI"));
   const fbm = S.feibeitsblattMessages({ ...sek }, "", "")[0].content;
-  for (const s of ["\"checkliste\": [\"Du nennst …\"", "\"musterloesung\":", "\"sachlage\":", "\"fachbegriffe\": [{\"begriff\":", S.FB_CHECK_HINT]) assert.ok(fbm.includes(s), s);
+  for (const s of ["\"checkliste\": [\"Du nennst … (konkreter Inhalt)\"", "\"musterloesung\":", "\"sachlage\":", "\"fachbegriffe\": [{\"begriff\":", S.FB_CHECK_HINT]) assert.ok(fbm.includes(s), s);
   assert.ok(!fbm.includes("damit ihre Rückmeldung zeigt"));
   // Begleitdokument für Kolleg:innen: das neue Verhalten, keine abschließende KI-Rückmeldung
   const share = src("public/sharelib.js");
@@ -163,7 +164,8 @@ test("Konnektor: Schema von propose_feibeitsblatt (checkliste, musterloesung, sa
   for (const s of ["alle Punkte der checkliste", "altersgemäß", "erst nach der Abgabe"]) assert.ok(task.musterloesung.description.includes(s), s);
   assert.ok(props.fachbegriffe.description.includes("höchstens vier Sätze") && props.sachlage.description.includes("Sachanalyse"));
   assert.ok(pf.description.includes(S.FB_CHECK_HINT) && pf.description.includes(S.FEIBEITSBLATT_INFO));
-  assert.ok(!task.ki_auftrag.description.includes("ohne Auftrag kein KI-Feedback") && task.ki_auftrag.description.includes("entscheidet die bestätigte checkliste"));
+  assert.equal(task.ki_auftrag, undefined, "Nachtrag 67: kein Auftrag an die KI mehr");
+  for (const s of ["KONKRET", "statt „Du nennst zwei Folgen.“", "Wünsche der Lehrkraft"]) assert.ok(task.checkliste.description.includes(s), s);
   const esc = tools.find((t) => t.name === "save_selbstlern");
   const escFb = JSON.stringify(esc.inputSchema);
   assert.ok(escFb.includes("\"checkliste\"") && escFb.includes("\"musterloesung\"") && escFb.includes("\"fachbegriffe\""), "Finale eines Escape-Rooms");
@@ -216,9 +218,14 @@ test("Anlegen: Checkliste und Lösungsteil übertragen (mit dem Anlegen bestäti
   const d = S.normalizeFbDraft({ tasks: [{ text: "A", checklist: ["Du nennst A."], modelSolution: "A." }, { text: "B" }], sachlage: "S" });
   const calls = [];
   const fb = { checklistSave: async (...a) => { calls.push(["ck", ...a]); }, solutionSave: async (...a) => { calls.push(["sol", ...a]); } };
-  assert.deepEqual(await C.fbTransferChecks(fb, "K7QM4X", d, { ai: C.fbDraftAi("claude"), grade: 9 }), { ck: "ok", sol: "ok", open: [2] });
-  assert.deepEqual(calls, [["ck", "K7QM4X", true, [{ n: 1, points: ["Du nennst A."] }, { n: 2, points: [] }], 9], ["sol", "K7QM4X", true, { tasks: [{ n: 1, text: "A." }, { n: 2, text: "" }], sachlage: "S", terms: [] }]]);
+  assert.deepEqual(await C.fbTransferChecks(fb, "K7QM4X", d, { ai: C.fbDraftAi("claude"), grade: 9, by: C.fbDraftBy("claude") }), { ck: "ok", sol: "ok", open: [2] });
+  assert.deepEqual(calls, [["ck", "K7QM4X", true, [{ n: 1, points: ["Du nennst A."] }, { n: 2, points: [] }], 9, "claude"], ["sol", "K7QM4X", true, { tasks: [{ n: 1, text: "A." }, { n: 2, text: "" }], sachlage: "S", terms: [] }, "claude"]]);
   assert.deepEqual(["claude", "chat", "selbstlern", "vertretung", "uebernommen", ""].map(C.fbDraftAi), [true, true, true, true, false, false]);
+  // Nachtrag 67: Entwürfe aus Claude (Connector, auch die Selbstlern-Phase) gehen als „von Claude“ ins Feibeitsblatt, die KI der Plattform (Chat) nicht
+  assert.deepEqual(["claude", "selbstlern", "chat", "vertretung", "uebernommen", "", null].map(C.fbDraftBy), ["claude", "claude", "", "", "", "", ""]);
+  calls.length = 0;
+  await C.fbTransferChecks(fb, "K7QM4X", d, { ai: true, grade: 9, by: C.fbDraftBy("chat") });
+  assert.deepEqual(calls.map((x) => x[x.length - 1]), ["", ""]);
   const old = { checklistSave: async () => { throw Object.assign(new Error("Feibeitsblatt ist nicht erreichbar."), { status: 0 }); }, solutionSave: async () => { throw Object.assign(new Error("Nicht gefunden"), { status: 404 }); } };
   assert.deepEqual(await C.fbTransferChecks(old, "K7QM4X", d), { ck: "error", ckError: "Feibeitsblatt ist nicht erreichbar.", sol: "error", solError: C.FB_SOL_OLD, open: [2] });
   assert.deepEqual(await C.fbTransferChecks(fb, "K7QM4X", S.normalizeFbDraft({ tasks: [{ text: "A" }] })), { ck: "none", sol: "none", open: [1] });
@@ -243,22 +250,31 @@ function fakeFb(over = {}) {
     getSheet: async (code) => { calls.push(["getSheet", code]); return SHEET; },
     checklistGet: async () => { calls.push(["checklistGet"]); return { checklist: null, aiFeedback: false, aiReady: true }; },
     checklistPropose: async (code, force, grade) => { calls.push(["checklistPropose", force, grade]); return { draft: { v: 1, ai: true, tasks: [{ n: 1, points: ["Du nennst zwei Grundsätze."] }, { n: 2, points: [] }, { n: 3, points: ["Du füllst jede Zeile."] }] }, final: null, generated: true }; },
-    checklistSave: async (code, ai, tasks, grade) => { calls.push(["checklistSave", ai, tasks, grade]); return { ok: true }; },
+    checklistSave: async (code, ai, tasks, grade, by) => { calls.push(["checklistSave", ai, tasks, grade, by]); return { ok: true }; },
     solutionGet: async () => { calls.push(["solutionGet"]); return { solution: null, aiReady: true, checklist: { final: true, grade: 8 } }; },
     solutionPropose: async (code, force, grade) => { calls.push(["solutionPropose", force, grade]); return { draft: { v: 1, ai: true, tasks: [{ n: 1, text: "Allgemein und geheim." }, { n: 2, text: "" }, { n: 3, text: "" }], sachlage: "Wahlen …", terms: [{ t: "Wahlrecht", d: "Das Recht, zu wählen." }] }, final: null, generated: true }; },
-    solutionSave: async (code, ai, part) => { calls.push(["solutionSave", ai, part]); return { ok: true }; },
+    solutionSave: async (code, ai, part, by) => { calls.push(["solutionSave", ai, part, by]); return { ok: true }; },
     ...over };
   return fb;
 }
 const mountSteps = (fb, opt) => { const app = document.getElementById("app"); while (app.firstChild) app.firstChild.remove(); const el = C.fbCheckSteps(fb, "K7QM4X", opt); app.append(el); return el; };
 const btn = (el, t) => [...el.querySelectorAll("button")].find((b) => b.textContent === t);
+// Nachtrag 67: Claude schreibt (Link auf die Seite der Überarbeitung), die KI des Feibeitsblatts nur als Notlösung – je Schritt derselbe Knopftext
+const PROPOSE = "Notlösung: von der KI des Feibeitsblatts vorschlagen lassen";
+const sec = (el, label) => el.querySelector('section[aria-label="' + label + '"]');
+const ckPropose = (el) => btn(sec(el, "Checkliste"), PROPOSE), solPropose = (el) => btn(sec(el, "Lösungsteil"), PROPOSE);
 const until = async (fn) => { for (let i = 0; i < 100; i++) { if (fn()) return true; await D.sleep(5); } return false; };
 
 test("Schritte nach dem Anlegen: KI-Vorschlag holen, prüfen, Checkliste bestätigen (mit Jahrgangsstufe), danach Lösungsteil – Fokus und Meldungen", async () => {
   const fb = fakeFb(), confirmed = [];
   const el = mountSteps(fb, { grade: 8, ck: "none", sol: "none", onChecklist: () => confirmed.push("ck"), onSolution: () => confirmed.push("sol") });
-  assert.ok(el.textContent.includes("Checkliste bestätigen") && el.textContent.includes(C.FB_CK_WHY) && !btn(el, "Lösungsteil vorschlagen lassen"), "zuerst die Checkliste, der Lösungsteil danach");
-  btn(el, "Checkliste vorschlagen lassen").click();
+  assert.ok(el.textContent.includes("Checkliste bestätigen") && el.textContent.includes(C.FB_CK_WHY) && !solPropose(el), "zuerst die Checkliste, der Lösungsteil danach");
+  // zuerst (und hervorgehoben) Claude: Link auf die Seite der Überarbeitung in einem neuen Tab
+  const cl = sec(el, "Checkliste").querySelector("a.fbck-claude");
+  assert.ok(cl && cl.classList.contains("primary") && cl.textContent === C.FB_CLAUDE_BTN && cl.getAttribute("href") === "#/lk/feibeitsblatt/K7QM4X" && cl.getAttribute("target") === "_blank");
+  assert.equal(cl.parentElement.firstChild, cl, "Claude zuerst");
+  assert.ok(el.textContent.includes(C.FB_CLAUDE_WHY) && ckPropose(el).classList.contains("ghost"));
+  ckPropose(el).click();
   assert.ok(await until(() => btn(el, "Checkliste bestätigen")));
   assert.deepEqual(fb.calls.slice(0, 3), [["checklistGet"], ["checklistPropose", false, 8], ["getSheet", "K7QM4X"]]);
   const tas = [...el.querySelectorAll("textarea.fbck-points")];
@@ -275,12 +291,13 @@ test("Schritte nach dem Anlegen: KI-Vorschlag holen, prüfen, Checkliste bestät
   tas[1].value = "Du füllst jede Zeile.\nDu nennst ein Beispiel.";
   btn(el, "Checkliste bestätigen").click();
   assert.ok(await until(() => fb.calls.some((x) => x[0] === "checklistSave")));
-  assert.deepEqual(fb.calls.find((x) => x[0] === "checklistSave"), ["checklistSave", true, [{ n: 1, points: ["Du nennst zwei Grundsätze."] }, { n: 2, points: [] }, { n: 3, points: ["Du füllst jede Zeile.", "Du nennst ein Beispiel."] }], 8]);
-  assert.ok(await until(() => btn(el, "Lösungsteil vorschlagen lassen")));
+  assert.deepEqual(fb.calls.find((x) => x[0] === "checklistSave"), ["checklistSave", true, [{ n: 1, points: ["Du nennst zwei Grundsätze."] }, { n: 2, points: [] }, { n: 3, points: ["Du füllst jede Zeile.", "Du nennst ein Beispiel."] }], 8, ""], "Vorschlag der KI des Feibeitsblatts: nicht „von Claude“");
+  assert.ok(await until(() => solPropose(el)));
   assert.deepEqual(confirmed, ["ck"]);
   assert.ok(document.activeElement && document.activeElement.className === "fbck-done" && document.activeElement.textContent.startsWith("Checkliste bestätigt"));
   // Lösungsteil
-  btn(el, "Lösungsteil vorschlagen lassen").click();
+  assert.equal(sec(el, "Lösungsteil").querySelector("a.fbck-claude").getAttribute("href"), "#/lk/feibeitsblatt/K7QM4X");
+  solPropose(el).click();
   assert.ok(await until(() => btn(el, "Lösungsteil bestätigen")));
   assert.ok(fb.calls.some((x) => x[0] === "solutionPropose" && x[1] === false && x[2] === 8));
   const ms = [...el.querySelectorAll("textarea.fbsol-text")];
@@ -292,7 +309,7 @@ test("Schritte nach dem Anlegen: KI-Vorschlag holen, prüfen, Checkliste bestät
   ms[1].value = "Grundsatz | Bedeutung";
   btn(el, "Lösungsteil bestätigen").click();
   assert.ok(await until(() => fb.calls.some((x) => x[0] === "solutionSave")));
-  assert.deepEqual(fb.calls.find((x) => x[0] === "solutionSave"), ["solutionSave", true, { tasks: [{ n: 1, text: "Allgemein und geheim." }, { n: 2, text: "" }, { n: 3, text: "Grundsatz | Bedeutung" }], sachlage: "Wahlen …", terms: [{ t: "Wahlrecht", d: "Das Recht, zu wählen." }] }]);
+  assert.deepEqual(fb.calls.find((x) => x[0] === "solutionSave"), ["solutionSave", true, { tasks: [{ n: 1, text: "Allgemein und geheim." }, { n: 2, text: "" }, { n: 3, text: "Grundsatz | Bedeutung" }], sachlage: "Wahlen …", terms: [{ t: "Wahlrecht", d: "Das Recht, zu wählen." }] }, ""]);
   assert.ok(await until(() => el.textContent.includes("Lösungsteil bestätigt – er steht nach der Abgabe in der Lösungs-PDF.")));
   assert.deepEqual(confirmed, ["ck", "sol"]);
 });
@@ -301,7 +318,7 @@ test("Schritte: KI nicht verfügbar → ruhige Meldung, Punkte selbst schreiben;
   const quota = Object.assign(new Error("Das KI-Kontingent für heute ist aufgebraucht."), { status: 503 });
   let fb = fakeFb({ checklistPropose: async () => { throw quota; } });
   let el = mountSteps(fb, { ck: "none", sol: "none" });
-  btn(el, "Checkliste vorschlagen lassen").click();
+  ckPropose(el).click();
   assert.ok(await until(() => btn(el, "Checkliste bestätigen")));
   assert.ok(el.textContent.includes("Die KI konnte gerade keine Checkliste vorschlagen: Das KI-Kontingent für heute ist aufgebraucht. Sie können die Punkte selbst schreiben"), el.textContent);
   // gescheitertes Übertragen: Punkte aus dem Entwurf, ai aus dem Entwurf
@@ -312,13 +329,20 @@ test("Schritte: KI nicht verfügbar → ruhige Meldung, Punkte selbst schreiben;
   assert.equal(el.querySelector("textarea.fbck-points").value, "Du nennst A.");
   btn(el, "Checkliste bestätigen").click();
   assert.ok(await until(() => fb.calls.some((x) => x[0] === "checklistSave")));
-  assert.deepEqual(fb.calls.find((x) => x[0] === "checklistSave").slice(1), [true, [{ n: 1, points: ["Du nennst A."] }, { n: 2, points: [] }, { n: 3, points: ["Du füllst B."] }], 10]);
+  assert.deepEqual(fb.calls.find((x) => x[0] === "checklistSave").slice(1), [true, [{ n: 1, points: ["Du nennst A."] }, { n: 2, points: [] }, { n: 3, points: ["Du füllst B."] }], 10, ""]);
+  // dasselbe mit einem Entwurf von Claude: die Punkte aus dem Entwurf bleiben „von Claude“
+  fb = fakeFb();
+  el = mountSteps(fb, { ck: "error", ckError: "x.", ai: true, by: "claude", grade: 10, points: new Map([[1, ["Du nennst A."]]]), sol: "none" });
+  assert.ok(await until(() => btn(el, "Checkliste bestätigen")));
+  btn(el, "Checkliste bestätigen").click();
+  assert.ok(await until(() => fb.calls.some((x) => x[0] === "checklistSave")));
+  assert.equal(fb.calls.find((x) => x[0] === "checklistSave")[4], "claude");
   // schon bestätigt, Lösungsteil fehlt; älteres Feibeitsblatt ohne /solution
   const nf = Object.assign(new Error("Nicht gefunden"), { status: 404 });
   fb = fakeFb({ solutionGet: async () => { throw nf; } });
   el = mountSteps(fb, { ck: "ok", ckDoneText: "Checkliste aus dem Entwurf bestätigt und übertragen – die Grundlage des KI-Feedbacks.", sol: "none" });
   assert.ok(el.textContent.includes("Checkliste aus dem Entwurf bestätigt und übertragen"));
-  btn(el, "Lösungsteil vorschlagen lassen").click();
+  solPropose(el).click();
   assert.ok(await until(() => el.textContent.includes(C.FB_SOL_OLD)));
   assert.ok(!fb.calls.some((x) => x[0] === "solutionPropose"));
   // offen aus der Übersicht (nur die Zahl bekannt)
@@ -346,7 +370,8 @@ test("Felder des Lösungsteils (auch im Entwurfs-Editor): beschriftet, Grenzen, 
 test("Sitzungsseite: Editor mit Checkliste und Musterlösung je Aufgabe und Abschnitt „Lösungsteil“; Anlegen überträgt; Hinweise an verknüpften Blättern", () => {
   const s = src("public/session.js");
   for (const x of ['"Checkliste (eine Zeile je Punkt)"', '"Musterlösung"', '"Lösungsteil"', "fbPartFields({ sachlage: data.sachlage || \"\", terms: data.terms || [] }",
-    "fbTransferChecks(fb, r.code, d2.data, { ai, grade: gradeInfo(L().klass).stufe })", "const ai = fbDraftAi(dr.source);", "fbCheckSteps(fb, r.code, {",
+    "fbTransferChecks(fb, r.code, d2.data, { ai, grade: gradeInfo(L().klass).stufe, by: fbDraftBy(dr.source) })", "{ checks, data: d2.data, ai, by: fbDraftBy(dr.source) }", "by: (chk && chk.by) || \"\"",
+    "Checkliste und Musterlösungen mit Claude", "fbReviseHref(s.code)", "const ai = fbDraftAi(dr.source);", "fbCheckSteps(fb, r.code, {",
     "fbStateLine(s)", "fb.listSheets().then(", "fbSheetState(x)", '"Checkliste und Lösungsteil ergänzen"', "ckBox.classList.toggle(\"hidden\", typ.value === \"gap\")",
     "Ob es KI-Feedback gibt, entscheidet die Checkliste darunter."]) assert.ok(s.includes(x), x);
   for (const x of ["Optional: Checkliste bestätigen", "Leer (oder nur dieser Absatz) = kein KI-Feedback", "die KI soll beraten, nicht abgleichen"]) assert.ok(!s.includes(x), x);

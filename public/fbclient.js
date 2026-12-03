@@ -3,7 +3,7 @@
 // und HKDF der Anmeldeschlüssel und der Schlüssel zum Öffnen des privaten RSA-Schlüssels abgeleitet. Abgaben werden hier entschlüsselt.
 // Schlüssel liegen im Arbeitsspeicher; auf Wunsch speichert Unterricks den Feibeitsblatt-Schlüssel Ende-zu-Ende verschlüsselt im
 // Benutzerkonto (fblink.js), dann verbindet connectMaster ohne erneute Eingabe.
-import { withAgeExpectation, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras, fbBoxes, FB_BOX, fbGrade } from "./shared.js";
+import { fbSuggestions, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras, fbBoxes, FB_BOX, fbGrade } from "./shared.js";
 const subtle = crypto.subtle, te = new TextEncoder(), td = new TextDecoder();
 const b64 = (buf) => { const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s) => { const bin = atob(String(s)); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
@@ -97,23 +97,25 @@ export class FbClient {
      Feibeitsblatts schreibt danach altersgemäß) – nur, wenn gültig; ein älteres Feibeitsblatt übergeht es. */
   checklistGet(code) { return this.call("GET", "/api/teacher/sheets/" + encodeURIComponent(code) + "/checklist"); }
   checklistPropose(code, force, grade) { return this.call("POST", sheetPath(code, "checklist"), { ...(force ? { force: true } : {}), ...gradeOf(grade) }); }
-  checklistSave(code, ai, tasks, grade) { return this.call("PUT", sheetPath(code, "checklist"), { ai: !!ai, ...gradeOf(grade), tasks }); }
+  // by: "claude" – die Checkliste geht auf einen Vorschlag von Claude zurück (Nachtrag 67; nur mit ai: true, ein älteres Feibeitsblatt übergeht es)
+  checklistSave(code, ai, tasks, grade, by = "") { return this.call("PUT", sheetPath(code, "checklist"), { ai: !!ai, ...(ai && by === "claude" ? { by } : {}), ...gradeOf(grade), tasks }); }
   solutionGet(code) { return this.call("GET", sheetPath(code, "solution")); }
   solutionPropose(code, force, grade) { return this.call("POST", sheetPath(code, "solution"), { ...(force ? { force: true } : {}), ...gradeOf(grade) }); }
   // part = {tasks: [{n, text}], sachlage, terms: [{t, d}]} (fbSolutionBody)
-  solutionSave(code, ai, part) { return this.call("PUT", sheetPath(code, "solution"), { ai: !!ai, tasks: part.tasks || [], sachlage: part.sachlage || "", terms: part.terms || [] }); }
+  solutionSave(code, ai, part, by = "") { return this.call("PUT", sheetPath(code, "solution"), { ai: !!ai, ...(ai && by === "claude" ? { by } : {}), tasks: part.tasks || [], sachlage: part.sachlage || "", terms: part.terms || [] }); }
   // Bild einer Aufgabe (öffentlich, wie für die Schüler:innen): {mime, w, h, data: Base64} – für das Notfall-Feibeitsblatt
   image(code, imageId) { return this.call("GET", "/api/sheet/" + encodeURIComponent(code) + "/images/" + encodeURIComponent(imageId), undefined, false); }
 
   /* Entwurf (Plattform-Format) → Feibeitsblatt anlegen */
-  // Antwortarten: Text, Tabelle, Foto (Foto: {type:"photo"} ohne Auftrag an die KI – Fotos gehen nie an die KI; höchstens 3 je Blatt)
-  // opt.klass: Lerngruppe – jeder Auftrag an die KI bekommt (falls noch nicht da) die altersgemäße Erwartung (das Feibeitsblatt kennt den Jahrgang nicht)
+  // Antwortarten: Text, Tabelle, Foto (Foto: {type:"photo"} – das Bild geht nie an eine KI; höchstens 3 je Blatt), Lückentext
+  // solution = „Vorschläge für die Checkliste“ (Nachtrag 67, fbSuggestions): was die Lehrkraft schrieb, sonst die Punkte der Checkliste des Entwurfs; die
+  // Jahrgangsstufe geht mit der Checkliste ins Feibeitsblatt (fbTransferChecks), nicht mehr als Absatz in den Vorschlägen
   async createSheet(draft, opt = {}) {
     const photos = draft.tasks.filter((t) => t.answer && t.answer.type === "photo").length;
     if (photos > PHOTO_TASKS_MAX) throw new FbError("Höchstens " + PHOTO_TASKS_MAX + " Aufgaben mit der Antwortart „Foto“ je Feibeitsblatt.", 400, "too_many_photos");
     const tasks = draft.tasks.map((t, i) => {
       const photo = t.answer && t.answer.type === "photo";
-      const task = { text: String(t.text || "").trim(), solution: photo ? "" : withAgeExpectation(t.solution, opt.klass) };
+      const task = { text: String(t.text || "").trim(), solution: fbSuggestions(t) };
       const fmt = taskTextFmt(task.text);   // Aufgabenstellung mit Link oder fett: als textFmt (das Feibeitsblatt leitet den reinen Text daraus ab)
       if (fmt) task.textFmt = fmt;
       const mat = materialRuns(t.material || "");

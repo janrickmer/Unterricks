@@ -15,12 +15,21 @@ import { FB_CHECK, fbCheckPoints, fbModelSolution, fbSolutionPart, fbHasChecklis
 // mit ai: true ins Feibeitsblatt (die Lösungs-PDF sagt dann, dass sie auf einen Vorschlag einer KI zurückgehen); übernommene (Sitzungsdatei) mit false
 export const FB_AI_SOURCES = ["claude", "chat", "selbstlern", "vertretung"];
 export const fbDraftAi = (source) => FB_AI_SOURCES.includes(source);
+// Nachtrag 67: Entwürfe von Claude (über den Connector: propose_feibeitsblatt bzw. das Finale einer Selbstlern-Phase) gehen mit by: "claude" ins Feibeitsblatt –
+// es zeigt dann „aus einem Vorschlag von Claude“; „chat“ ist die KI der Plattform (andere Anbieter)
+export const FB_CLAUDE_SOURCES = ["claude", "selbstlern"];
+export const fbDraftBy = (source) => (FB_CLAUDE_SOURCES.includes(source) ? "claude" : "");
+// Seite „Checkliste und Musterlösungen mit Claude“ zu einem Blatt (fbrevise.js)
+export const fbReviseHref = (code) => "#/lk/feibeitsblatt/" + String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+export const FB_CLAUDE_BTN = "Mit Claude schreiben (empfohlen)";
+export const FB_CLAUDE_WHY = "Claude schreibt eine konkrete Checkliste und den Lösungsteil (Musterlösungen, Informationen zur Sachlage, Fachbegriffe); Sie prüfen und bestätigen alles. " +
+  "Die KI des Feibeitsblatts ist nur die Notlösung.";
 
 export const FB_CK_WHY = "Die bestätigte Checkliste ist die Grundlage des KI-Feedbacks: Die KI des Feibeitsblatts gleicht die Antworten der Schüler:innen mit diesen Punkten ab " +
   "(grün = erfüllt, rot = noch nicht). Ohne Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback. Nach dem Bestätigen steht sie in der Lösungs-PDF und ist über " +
   "den QR-Code des Notfall-Feibeitsblatts für alle mit dem Link sichtbar.";
 export const FB_SOL_WHY = "Nach der Abgabe bekommen die Schüler:innen eine Lösungs-PDF mit der Checkliste, einer Musterlösung je Aufgabe, „Informationen zur Sachlage“ und bis zu " +
-  FB_CHECK.terms + " Fachbegriffen. Die KI des Feibeitsblatts schlägt den Lösungsteil auf Grundlage der bestätigten Checkliste vor; Sie prüfen, ändern und bestätigen ihn.";
+  FB_CHECK.terms + " Fachbegriffen. Claude schreibt den Lösungsteil zusammen mit der Checkliste („" + FB_CLAUDE_BTN + "“ oben); Sie prüfen, ändern und bestätigen ihn.";
 export const FB_SOL_OLD = "Ihr Feibeitsblatt kennt den Lösungsteil noch nicht – vermutlich eine ältere Version des Feibeitsblatts.";
 export const FB_CK_PHOTO = "Foto oder Zeichnung: Die Punkte beschreiben, was auf dem Bild zu sehen sein soll. Sie stehen nur in der Lösungs-PDF – Fotos gehen nie an eine KI.";
 export const FB_TERMS_HINT = "Bis zu " + FB_CHECK.terms + " Fachbegriffe, die auf dem Blatt vorkommen oder für die Aufgaben zentral sind, je mit einer kurzen Erklärung (höchstens " +
@@ -34,13 +43,13 @@ const solErr = (e) => (e && e.status === 404 ? FB_SOL_OLD : errText(e) + ".");
 
 /* Beim Anlegen (nach POST /api/teacher/sheets): Checkliste und Lösungsteil des Entwurfs übertragen – mit dem Anlegen bestätigt (die Lehrkraft hat sie im Entwurf
    geprüft). Wirft nie. → {ck: "ok"|"none"|"error", ckError?, sol: "ok"|"none"|"error", solError?, open: [n] (Text- und Tabellenaufgaben ohne Punkte)} */
-export async function fbTransferChecks(fb, code, d, { ai = false, grade = null } = {}) {
+export async function fbTransferChecks(fb, code, d, { ai = false, grade = null, by = "" } = {}) {
   const out = { ck: "none", sol: "none", open: fbCheckOpen(d) };
   if (fbHasChecklist(d)) {
-    try { await fb.checklistSave(code, ai, fbChecklistTasks(d), fbGrade(grade)); out.ck = "ok"; } catch (e) { out.ck = "error"; out.ckError = errText(e) + "."; }
+    try { await fb.checklistSave(code, ai, fbChecklistTasks(d), fbGrade(grade), by); out.ck = "ok"; } catch (e) { out.ck = "error"; out.ckError = errText(e) + "."; }
   }
   if (fbHasSolution(d)) {
-    try { await fb.solutionSave(code, ai, fbSolutionBody(d)); out.sol = "ok"; } catch (e) { out.sol = "error"; out.solError = solErr(e); }
+    try { await fb.solutionSave(code, ai, fbSolutionBody(d), by); out.sol = "ok"; } catch (e) { out.sol = "error"; out.solError = solErr(e); }
   }
   return out;
 }
@@ -114,7 +123,7 @@ export function fbPartFields(part = {}, onInput = null) {
 
 /* Punkte der Checkliste je Aufgabe: tasks = [{type, text}] des Blattes, points = Map n → [Punkt] → {el, read()}; read() → {tasks:[{n, points}] (alle Aufgaben),
    errors, bad, open: [n] (Text- und Tabellenaufgaben ohne Punkt)} */
-function checklistFields(tasks, points) {
+export function checklistFields(tasks, points) {
   const rows = [], el = h("div", { class: "fbck-fields stack" });
   tasks.forEach((t, i) => {
     const n = i + 1;
@@ -143,7 +152,7 @@ function checklistFields(tasks, points) {
   };
 }
 /* Musterlösung je Aufgabe (Text, Tabelle, Foto) + fbPartFields → {el, read()} */
-function solutionFields(tasks, sol) {
+export function solutionFields(tasks, sol) {
   const rows = [], el = h("div", { class: "fbsol-fields stack" });
   const byN = new Map(((sol && sol.tasks) || []).map((t) => [t.n, t.text || ""]));
   tasks.forEach((t, i) => {
@@ -192,9 +201,11 @@ function mergeSolution(fin, draft) {
  * opt: {grade (Jahrgangsstufe der Lerngruppe), ai (Entwurf von einer KI – gilt für Punkte aus dem Entwurf), ck: "ok"|"open"|"error"|"none", ckError, open: [n]
  * (bekannte Aufgaben ohne Punkte) bzw. ckOpen (nur die Zahl, aus der Übersicht), points: Map n → [Punkt] aus dem Entwurf (nach einem gescheiterten Übertragen),
  * sol: "ok"|"error"|"none", solError, part: Lösungsteil aus dem Entwurf, ckDoneText (statt „Checkliste bestätigt …“, z. B. bei einem Blatt nur mit Lückentexten),
- * onChecklist(), onSolution()} → Element. Zuerst die Checkliste (ohne sie kein KI-Feedback
+ * by ("claude", wenn der Entwurf von Claude stammt – gilt wie ai nur für Punkte und Lösungsteil aus dem Entwurf), onChecklist(), onSolution()} → Element. Zuerst die Checkliste (ohne sie kein KI-Feedback
  * zu Text- und Tabellenaufgaben), danach der Lösungsteil. Gescheitertes bleibt ruhig stehen – Vorschlagen und Bestätigen lassen sich wiederholen. */
 export function fbCheckSteps(fb, code, opt = {}) {
+  // eine schon bestätigte Fassung von Claude bleibt „von Claude“, wenn die Lehrkraft sie hier nur ändert; ein Vorschlag der KI des Feibeitsblatts nie
+  const byOf = (fin) => (fin && fin.ai && fin.by === "claude" ? "claude" : "");
   const grade = fbGrade(opt.grade);
   let ckState = opt.ck || "none", solState = opt.sol || "none";
   const ckSec = h("section", { class: "fbck-step", "aria-label": "Checkliste" }), solSec = h("section", { class: "fbck-step", "aria-label": "Lösungsteil" });
@@ -217,12 +228,14 @@ export function fbCheckSteps(fb, code, opt = {}) {
       return;
     }
     const stat = h("p", { class: "small", role: "status" }), slot = h("div");
-    const propose = h("button", { class: "btn primary", type: "button" }, "Checkliste vorschlagen lassen");
+    // Nachtrag 67: Claude schreibt Checkliste und Lösungsteil (eigene Seite, neuer Tab); die KI des Feibeitsblatts nur als Notlösung
+    const claude = h("a", { class: "btn primary fbck-claude", href: fbReviseHref(code), target: "_blank", rel: "noopener" }, FB_CLAUDE_BTN);
+    const propose = h("button", { class: "btn ghost", type: "button" }, "Notlösung: von der KI des Feibeitsblatts vorschlagen lassen");
     const self = h("button", { class: "btn ghost", type: "button" }, "Checkliste selbst schreiben");
-    const bar = h("div", { class: "row" }, propose, self);
-    ckSec.append(h("h3", { text: "Checkliste bestätigen" }), h("p", { class: "small", text: FB_CK_WHY }), ...[openNote()].filter(Boolean), bar, stat, slot);
+    const bar = h("div", { class: "row" }, claude, propose, self);
+    ckSec.append(h("h3", { text: "Checkliste bestätigen" }), h("p", { class: "small", text: FB_CK_WHY }), h("p", { class: "small", text: FB_CLAUDE_WHY }), ...[openNote()].filter(Boolean), bar, stat, slot);
     // Editor: Punkte (bestätigte vor vorgeschlagenen), ai = geht auf einen Vorschlag einer KI zurück
-    const editor = async (points, ai) => {
+    const editor = async (points, ai, by = "") => {
       const tasks = await tasksOf();
       const fields = checklistFields(tasks, points);
       const save = h("button", { class: "btn primary", type: "button" }, "Checkliste bestätigen");
@@ -230,7 +243,7 @@ export function fbCheckSteps(fb, code, opt = {}) {
         const r = fields.read();
         if (r.errors.length) { stat.textContent = "Bitte prüfen: " + r.errors[0]; if (r.bad) r.bad.focus(); return; }
         stat.textContent = "";
-        try { await fb.checklistSave(code, ai, r.tasks, grade); }
+        try { await fb.checklistSave(code, ai, r.tasks, grade, ai ? by : ""); }
         catch (e) { stat.textContent = "Die Checkliste ließ sich nicht speichern: " + errText(e) + ". Bitte erneut versuchen."; return; }
         ckState = "ok";
         toast("Checkliste bestätigt – Grundlage des KI-Feedbacks; das Notfall-Feibeitsblatt bekommt den QR-Code dazu.", "ok");
@@ -251,19 +264,19 @@ export function fbCheckSteps(fb, code, opt = {}) {
         const r = await fb.checklistPropose(code, !!fin, grade);
         const final = r.final || fin;
         await editor(mergePoints(final, r.draft), !!((r.draft && r.draft.ai) || (final && final.ai)));
-        stat.textContent = r.noAi ? "Dieses Blatt hat keine Aufgabe, zu der die KI eine Checkliste vorschlägt." : "Vorschlag der KI – bitte prüfen und ändern, dann bestätigen.";
+        stat.textContent = r.noAi ? "Dieses Blatt hat keine Aufgabe, zu der die KI eine Checkliste vorschlägt." : "Vorschlag der KI des Feibeitsblatts (Notlösung, nicht Claude) – bitte prüfen und ändern, dann bestätigen.";
       } catch (e) {
         stat.textContent = "Die KI konnte gerade keine Checkliste vorschlagen: " + errText(e) + ". Sie können die Punkte selbst schreiben oder es später erneut versuchen.";
-        try { await editor(mergePoints(fin, null), !!(fin && fin.ai)); } catch (e2) { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e2) + "."; }
+        try { await editor(mergePoints(fin, null), !!(fin && fin.ai), byOf(fin)); } catch (e2) { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e2) + "."; }
       }
     }, "Die KI schlägt vor …"));
     self.addEventListener("click", () => busy(self, async () => {
       let fin = null;
       try { const g = await fb.checklistGet(code); fin = g && g.checklist && g.checklist.final; } catch {}
-      try { await editor(mergePoints(fin, null), !!(fin && fin.ai)); } catch (e) { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e) + "."; }
+      try { await editor(mergePoints(fin, null), !!(fin && fin.ai), byOf(fin)); } catch (e) { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e) + "."; }
     }, "Lade …"));
     // nach einem gescheiterten Übertragen: die Punkte aus dem Entwurf gleich zum erneuten Bestätigen
-    if (ckState === "error" && opt.points) editor(opt.points, !!opt.ai).catch((e) => { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e) + "."; });
+    if (ckState === "error" && opt.points) editor(opt.points, !!opt.ai, opt.by).catch((e) => { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e) + "."; });
   }
 
   function paintSol(focusDone = false) {
@@ -279,14 +292,15 @@ export function fbCheckSteps(fb, code, opt = {}) {
       return;
     }
     const stat = h("p", { class: "small", role: "status" }), slot = h("div");
-    const propose = h("button", { class: "btn primary", type: "button" }, "Lösungsteil vorschlagen lassen");
+    const claude = h("a", { class: "btn primary fbck-claude", href: fbReviseHref(code), target: "_blank", rel: "noopener" }, FB_CLAUDE_BTN);
+    const propose = h("button", { class: "btn ghost", type: "button" }, "Notlösung: von der KI des Feibeitsblatts vorschlagen lassen");
     const self = h("button", { class: "btn ghost", type: "button" }, "Lösungsteil selbst schreiben");
-    const bar = h("div", { class: "row" }, propose, self);
+    const bar = h("div", { class: "row" }, claude, propose, self);
     solSec.append(h("h3", { text: "Lösungsteil bestätigen" }), h("p", { class: "small", text: FB_SOL_WHY }),
       ...(solState === "error" ? [h("div", { class: "notice warn", text: "Der Lösungsteil aus dem Entwurf ließ sich nicht ins Feibeitsblatt übertragen: " + (opt.solError || "unbekannter Fehler.") +
         (opt.solError === FB_SOL_OLD ? "" : " Prüfen Sie ihn hier und bestätigen Sie ihn erneut.") })] : []), bar, stat, slot);
     if (solState === "error" && opt.solError === FB_SOL_OLD) { bar.classList.add("hidden"); return; }
-    const editor = async (sol, ai) => {
+    const editor = async (sol, ai, by = "") => {
       const tasks = await tasksOf();
       const fields = solutionFields(tasks, sol);
       const save = h("button", { class: "btn primary", type: "button" }, "Lösungsteil bestätigen");
@@ -294,7 +308,7 @@ export function fbCheckSteps(fb, code, opt = {}) {
         const r = fields.read();
         if (r.errors.length) { stat.textContent = "Bitte prüfen: " + r.errors[0]; if (r.bad) r.bad.focus(); return; }
         stat.textContent = "";
-        try { await fb.solutionSave(code, ai, r.part); }
+        try { await fb.solutionSave(code, ai, r.part, ai ? by : ""); }
         catch (e) { stat.textContent = e && e.status === 404 ? FB_SOL_OLD : "Der Lösungsteil ließ sich nicht speichern: " + errText(e) + ". Bitte erneut versuchen."; return; }
         solState = "ok";
         toast("Lösungsteil bestätigt – er steht nach der Abgabe in der Lösungs-PDF.", "ok");
@@ -314,19 +328,19 @@ export function fbCheckSteps(fb, code, opt = {}) {
         const r = await fb.solutionPropose(code, !!fin, grade);
         const final = r.final || fin;
         await editor(mergeSolution(final, r.draft), !!((r.draft && r.draft.ai) || (final && final.ai)));
-        stat.textContent = "Vorschlag der KI – bitte prüfen und ändern, dann bestätigen.";
+        stat.textContent = "Vorschlag der KI des Feibeitsblatts (Notlösung, nicht Claude) – bitte prüfen und ändern, dann bestätigen.";
       } catch (e) {
         if (e && e.status === 404) { stat.textContent = FB_SOL_OLD; return; }
         stat.textContent = "Die KI konnte gerade keinen Lösungsteil vorschlagen: " + errText(e) + ". Sie können ihn selbst schreiben oder es später erneut versuchen.";
-        try { await editor(fin, !!(fin && fin.ai)); } catch (e2) { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e2) + "."; }
+        try { await editor(fin, !!(fin && fin.ai), byOf(fin)); } catch (e2) { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e2) + "."; }
       }
     }, "Die KI schlägt vor …"));
     self.addEventListener("click", () => busy(self, async () => {
       let fin = null;
       try { fin = await loadFinal(); } catch { stat.textContent = FB_SOL_OLD; return; }
-      try { await editor(fin, !!(fin && fin.ai)); } catch (e) { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e) + "."; }
+      try { await editor(fin, !!(fin && fin.ai), byOf(fin)); } catch (e) { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e) + "."; }
     }, "Lade …"));
-    if (solState === "error" && opt.part) editor(opt.part, !!opt.ai).catch((e) => { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e) + "."; });
+    if (solState === "error" && opt.part) editor(opt.part, !!opt.ai, opt.by).catch((e) => { stat.textContent = "Das Feibeitsblatt ließ sich gerade nicht laden: " + errText(e) + "."; });
   }
 
   paintCk(); paintSol();

@@ -6,10 +6,10 @@ import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbF
 import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
-  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
+  withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
   fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove, FB_CHECK, fbCheckPoints, fbCheckIssues, fbCheckOpen, fbHasChecklist, fbHasSolution,
   fbChecklistTasks, fbSolutionBody } from "./shared.js";
-import { fbTransferChecks, fbDraftAi, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO } from "./fbcheck.js";
+import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO } from "./fbcheck.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -1122,6 +1122,8 @@ export async function sessionPage(id) {
         s.kind === "escape" ? null : (() => { const slot = h("div", { class: "reveal-slot" }); revealSlots.set(s.code, slot); return slot; })()),
       h("div", { class: "acts" }, h("button", { class: "btn small primary", type: "button", disabled: fb.connected ? null : true, title: fb.connected ? "" : "Erst verbinden", onclick: () => showSubmissions(s) }, "Abgaben ansehen"),
         h("button", { class: "btn small", type: "button", onclick: async () => toast((await copyText(formatCode(s.code))) ? "Code kopiert." : "Kopieren nicht möglich.", "ok") }, "Code kopieren"),
+        // Nachtrag 67: Checkliste und Musterlösungen dieses Blattes mit Claude schreiben bzw. ändern (eigene Seite, neuer Tab)
+        h("a", { class: "btn small fbck-claude", href: fbReviseHref(s.code), target: "_blank", rel: "noopener", "aria-label": "Checkliste und Musterlösungen mit Claude – " + s.title }, "Checkliste und Musterlösungen mit Claude"),
         h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Aus der Sitzung entfernen", onclick: async () => {
           if (!(await confirmDialog("Feibeitsblatt entfernen", "„" + s.title + "“ aus dieser Sitzung entfernen? Das Blatt selbst bleibt im Feibeitsblatt erhalten; sein Notfall-Feibeitsblatt verschwindet aus dem Material.", "Entfernen", true))) return;
           try { await tapi("DELETE", "/api/teacher/lessons/" + id + "/sheets/" + s.code); st.sheets = st.sheets.filter((x) => x !== s); st.files = st.files.filter((f) => !(f.fbCode === s.code && f.area !== "archive")); notfall.delete(s.code); paintFb(); paintFiles(); } catch (e) { errToast(e); }
@@ -1183,8 +1185,9 @@ export async function sessionPage(id) {
 
   function editDraft(dr, opt = {}) {
     const data = JSON.parse(JSON.stringify(dr.data));
-    // jeder Auftrag an die KI bekommt sichtbar die altersgemäße Erwartung der Lerngruppe (das Feibeitsblatt kennt den Jahrgang nicht)
-    for (const t of data.tasks) if (!(t.answer && t.answer.type === "photo")) t.solution = withAgeExpectation(t.solution, L().klass);
+    // Nachtrag 67: das Feld heißt „Vorschläge für die Checkliste“ – der frühere automatische Absatz „Altersgemäße Erwartung“ entfällt (die Jahrgangsstufe geht
+    // mit der Checkliste ins Feibeitsblatt)
+    for (const t of data.tasks) t.solution = withoutAgeExpectation(t.solution);
     const title = h("input", { value: data.title, maxlength: "200" });
     const tasksBox = h("div");
     // Bilder, PDF-Dateien und YouTube-Videos einer Aufgabe (Nachtrag 37, von Claude über den Connector): prüfen, Anzeige und Beschreibung ändern, entfernen
@@ -1294,7 +1297,7 @@ export async function sessionPage(id) {
         const textLinks = linkPreview(() => taskTextFmt(t.text) || []), matLinks = linkPreview(() => materialRuns(t.material || ""));
         const text = h("textarea", { rows: "3", value: t.text, oninput: (e) => { t.text = e.target.value; textLinks.paint(); } });
         const mat = h("textarea", { rows: "3", value: t.material || "", "aria-describedby": "fbmat-hint-" + i, oninput: (e) => { t.material = e.target.value; matLinks.paint(); } });
-        const solWarn = h("p", { class: "small warnc" + (looksLikeSolution(t.solution) ? "" : " hidden"), role: "status", text: "Das sieht nach einer Musterlösung aus – dafür gibt es unten das Feld „Musterlösung“ (die Schüler:innen sehen sie erst nach der Abgabe). Hier stehen Ihre Erwartungen, z. B. „Achte darauf, ob die Antwort … enthält.“" });
+        const solWarn = h("p", { class: "small warnc" + (looksLikeSolution(t.solution) ? "" : " hidden"), role: "status", text: "Das sieht nach einer Musterlösung aus – dafür gibt es unten das Feld „Musterlösung“ (die Schüler:innen sehen sie erst nach der Abgabe). Hier stehen Ihre Vorschläge für die Checkliste, z. B. „nennt den Anstieg der Mieten“." });
         const sol = h("textarea", { rows: "6", value: t.solution || "", oninput: (e) => { t.solution = e.target.value; solWarn.classList.toggle("hidden", !looksLikeSolution(t.solution)); } });
         const typ = h("select", { style: { width: "auto" } }, h("option", { value: "text", selected: t.answer.type === "text" ? true : null }, "Textfeld"), h("option", { value: "table", selected: t.answer.type === "table" ? true : null }, "Tabelle"),
           h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto oder Zeichnung (z. B. Lernprodukt, Schaubild)"),
@@ -1309,7 +1312,7 @@ export async function sessionPage(id) {
         const gStat = h("p", { class: "small", role: "status" });
         const gCheck = () => { if (!gText.value.trim()) { gStat.textContent = ""; return; } const r = fbGapParse(gText.value, gMode.value === "bank"); gStat.textContent = r.error || r.gaps.length + (r.gaps.length === 1 ? " Lücke erkannt." : " Lücken erkannt."); gStat.classList.toggle("warnc", !!r.error); };
         const gapBox = h("div", { class: "field" + (t.answer.type === "gap" ? "" : " hidden") }, h("div", { class: "row" }, h("span", { class: "small", text: "Variante:" }), gMode), gText,
-          h("p", { class: "hint", text: "Setzen Sie jede Lösung in eckige Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Ohne Vorgaben weitere richtige Wörter mit „|“ anhängen: „[Großstadt|Metropole]“ – Wörter mit gleicher Bedeutung beurteilt die KI auch sonst als richtig. Höchstens " + FB_GAP.count + " Lücken. Der Auftrag an die KI ist beim Lückentext optional (die KI bekommt die Lösungen)." }),
+          h("p", { class: "hint", text: "Setzen Sie jede Lösung in eckige Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Ohne Vorgaben weitere richtige Wörter mit „|“ anhängen: „[Großstadt|Metropole]“ – Wörter mit gleicher Bedeutung beurteilt die KI auch sonst als richtig. Höchstens " + FB_GAP.count + " Lücken. Eine Checkliste braucht der Lückentext nicht (das Feibeitsblatt prüft je Lücke mit Ihren Lösungen)." }),
           gExtra, gStat);
         const cols = h("input", { value: (t.answer.columns || []).join(", "), placeholder: "Spalten, durch Komma getrennt" });
         const rows = h("input", { type: "number", min: "1", max: "30", value: t.answer.rows || 3, style: { maxWidth: "6rem" } });
@@ -1377,12 +1380,11 @@ export async function sessionPage(id) {
           mediaField(t, i),
           solBox, ckBox,
           h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox, preBox, gapBox,
-          h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto oder Zeichnung: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (auch einen Screenshot) – oder sie zeichnen direkt im Feibeitsblatt auf einer weißen Fläche (z. B. ein Schaubild; am Tablet mit Finger oder Stift, am Laptop mit der Maus). Abgegeben wird genau ein Bild (verkleinert, ohne Ortsdaten, verschlüsselt). Es geht nie an die KI – deshalb gibt es hier keinen Auftrag an die KI." })));
-        solBox.append(h("div", { class: "field" }, h("label", null, "Auftrag an die KI (Ihre Erwartungen)"), sol, solWarn,
-          h("p", { class: "hint", text: "Keine Musterlösung, sondern Ihre Erwartungen an die Antwort: erwartete Inhalte, Kriterien, typische Fehler, worauf es nicht ankommt. Daraus schlägt " +
-            "die KI des Feibeitsblatts Checkliste und Lösungsteil vor, und wenn sie die Antworten mit der Checkliste abgleicht, legt sie ihn als Maßstab an (vor der Abgabe verrät sie die Lösung nicht). " +
-            "Der letzte Absatz „Altersgemäße Erwartung“ passt das Anspruchsniveau an " + (gradeInfo(L().klass).stufe ? "die Lerngruppe (" + classShort(L().klass) + ")" : "die Lerngruppe") +
-            " an, ohne zusätzliche Anforderungen; Sie können ihn ändern – fehlt er beim Anlegen, ergänzt Unterricks ihn. Ob es KI-Feedback gibt, entscheidet die Checkliste darunter." })));
+          h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto oder Zeichnung: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (auch einen Screenshot) – oder sie zeichnen direkt im Feibeitsblatt auf einer weißen Fläche (z. B. ein Schaubild; am Tablet mit Finger oder Stift, am Laptop mit der Maus). Abgegeben wird genau ein Bild (verkleinert, ohne Ortsdaten, verschlüsselt). Es geht nie an eine KI; die Checkliste darunter beschreibt, was auf dem Bild zu sehen sein soll (sie steht in der Lösungs-PDF)." })));
+        solBox.append(h("div", { class: "field" }, h("label", null, "Vorschläge für die Checkliste (optional)"), sol, solWarn,
+          h("p", { class: "hint", text: "Was eine gute Antwort enthalten soll – eine Zeile je Punkt. Daraus macht Claude eine konkrete Checkliste (alle Vorschläge übernommen, konkret " +
+            "gemacht und ergänzt) – beim Planen im Chat, für ein angelegtes Blatt mit „Checkliste und Musterlösungen mit Claude“. Für die Schüler:innen unsichtbar; im Feibeitsblatt " +
+            "stehen sie unter „Vorschläge für die Checkliste“. Ob es KI-Feedback gibt, entscheidet die Checkliste darunter." })));
         solBox.classList.toggle("hidden", t.answer.type === "photo");
         typ.addEventListener("change", () => { const hint = solBox.parentNode && solBox.parentNode.querySelector(":scope > p.hint:last-child"); if (hint) hint.classList.toggle("hidden", typ.value !== "photo"); });
       });
@@ -1442,11 +1444,11 @@ export async function sessionPage(id) {
             // Nachtrag 66: Checkliste und Lösungsteil des Entwurfs gleich ins Feibeitsblatt (vor dem Notfall-Feibeitsblatt: mit Checkliste bekommt es den QR-Code)
             const ai = fbDraftAi(dr.source);
             if (fbHasChecklist(d2.data) || fbHasSolution(d2.data)) step("Übertrage Checkliste und Lösungsteil …");
-            const checks = await fbTransferChecks(fb, r.code, d2.data, { ai, grade: gradeInfo(L().klass).stufe });
+            const checks = await fbTransferChecks(fb, r.code, d2.data, { ai, grade: gradeInfo(L().klass).stufe, by: fbDraftBy(dr.source) });
             const up = prepared.length ? await uploadMedia(fb, r.code, prepared, { onStep: step }) : { done: 0, failed: [] };
             step("");
             ensureNotfall([r.code]);   // nach dem Übertragen: das Notfall-Feibeitsblatt zeigt die Bilder und QR-Codes der Videos (und mit Checkliste den QR-Code zu ihr)
-            afterCreate(r, { prepared, up, videos: d2.data.tasks.reduce((x, t) => x + (t.videos || []).length, 0) }, { checks, data: d2.data, ai });
+            afterCreate(r, { prepared, up, videos: d2.data.tasks.reduce((x, t) => x + (t.videos || []).length, 0) }, { checks, data: d2.data, ai, by: fbDraftBy(dr.source) });
           } catch (err) { step(""); errToast(err); return false; }
         } },
       ] });
@@ -1488,7 +1490,7 @@ export async function sessionPage(id) {
   }
   /* Nach dem Anlegen (Nachtrag 66): Code, übertragenes Material und – nicht mehr „optional“ – Checkliste und Lösungsteil. Ohne bestätigte Checkliste gibt es zu Text-
      und Tabellenaufgaben kein KI-Feedback: was der Entwurf nicht mitbrachte oder was sich nicht übertragen ließ, bietet der Dialog an (KI-Vorschlag holen, prüfen,
-     ändern, bestätigen) – zuerst die Checkliste, danach den Lösungsteil. chk = {checks (fbTransferChecks), data (Entwurf), ai} */
+     ändern, bestätigen) – zuerst die Checkliste, danach den Lösungsteil. chk = {checks (fbTransferChecks), data (Entwurf), ai, by} */
   function afterCreate(r, media = null, chk = null) {
     const d = (chk && chk.data) || { tasks: [] }, c = (chk && chk.checks) || { ck: "none", sol: "none", open: fbCheckOpen(d) };
     const needCk = d.tasks.some((t) => !(t.answer && (t.answer.type === "gap" || t.answer.type === "photo")));   // Text- oder Tabellenaufgabe (nur dort gibt es KI-Feedback mit Checkliste)
@@ -1498,7 +1500,7 @@ export async function sessionPage(id) {
         // Nachtrag 62: ein älteres Feibeitsblatt übergeht Infokästen still (kein bzw. ein kleineres boxCount in der Antwort) – dann ein sichtbarer Hinweis
         ...nn(boxesLost(r) ? h("div", { class: "notice warn fbbox-lost", role: "status", text: FB_BOX_LOST }) : null),
         h("p", { class: "small", style: { marginTop: ".8rem" }, text: "Das Blatt erscheint in der Schüleransicht dieser Sitzung mit Titel, Code und dem Knopf „Code kopieren und Feibeitsblatt öffnen“." }),
-        fbCheckSteps(fb, r.code, { grade: gradeInfo(L().klass).stufe, ai: !!(chk && chk.ai), ck, ckError: c.ckError, open: c.open,
+        fbCheckSteps(fb, r.code, { grade: gradeInfo(L().klass).stufe, ai: !!(chk && chk.ai), by: (chk && chk.by) || "", ck, ckError: c.ckError, open: c.open,
           points: c.ck === "error" ? new Map(fbChecklistTasks(d).map((t) => [t.n, t.points])) : null,
           ckDoneText: c.ck === "ok" ? "Checkliste aus dem Entwurf bestätigt und übertragen – die Grundlage des KI-Feedbacks." : "Keine Checkliste nötig – dieses Blatt hat keine Text- oder Tabellenaufgabe.",
           sol: c.sol, solError: c.solError, part: c.sol === "error" ? fbSolutionBody(d) : null,

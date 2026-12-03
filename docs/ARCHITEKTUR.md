@@ -197,6 +197,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/escape.js`, `public/escape-data.js` | Escape-Room-Vorlage (Oberfläche, Überblick-PDF); Prüfen/Bewerten, Zwischenstand, Feibeitsblatt-Datensatz |
 | | `public/fbclient.js` | Feibeitsblatt-Client (Schlüsselableitung, Anlegen, Checkliste und Lösungsteil, Entschlüsseln) |
 | | `public/fbcheck.js` | Checkliste und Lösungsteil eines Feibeitsblatts (Nachtrag 66): Übertragen beim Anlegen, Stand der verknüpften Blätter, die Schritte „Checkliste bestätigen“ und „Lösungsteil bestätigen“, Felder des Lösungsteils, siehe 4zzm |
+| | `public/fbrevise.js`, `public/fbrevise-lib.js`, `worker/fbrevise.js` | „Checkliste und Musterlösungen mit Claude“ (Nachtrag 67): Seite `#/lk/feibeitsblatt/<Code>`, Schnappschuss des Blattes, Text und Prompt für Claude, Prüfen des Ergebnisses; Routen `/api/teacher/fb-revisions…`, Tabelle `fb_revisions`; siehe 4zzn |
 | | `public/fblink.js` | gespeicherte Feibeitsblatt-Verbindung (Schlüssel aus dem Unterricks-Passwort, IndexedDB) |
 | | `public/pdfcut.js`, `public/a4.js`, `public/zip.js` | Präsentation kürzen bzw. für Schüler:innen bereinigen (ohne Anhänge und Notiz-Anmerkungen, Nachtrag 20), Druckvorlagen auf A4, ZIP schreiben/lesen |
 | | `public/sessionfile.js` | Sitzung als Datei: Name, Datumsanpassung, Feibeitsblatt → Entwurf, Prüfung |
@@ -3592,6 +3593,8 @@ stattdessen der von Anthropic vorgesehene Weg in umgekehrter Richtung (Connector
   von der KI des Feibeitsblatts vorschlagen, prüft und bestätigt es (seit Nachtrag 66, 4zzm – vorher eine optionale KI-Checkliste). Die
   Wartezeit auf die finale KI-Rückmeldung (30/60/90 s) zeigt Unterricks nur noch, wenn ein älteres Feibeitsblatt sie meldet – das umgebaute
   kennt keine finale KI-Rückmeldung mehr.
+* **Seit Nachtrag 67 (4zzn): „Vorschläge für die Checkliste“ statt „Auftrag an die KI“.** Claude plant ohne `ki_auftrag`, mit konkreter Checkliste;
+  das Feld `solution` des Feibeitsblatts trägt die Vorschläge der Lehrkraft (`fbSuggestions`). Der folgende Absatz beschreibt den Stand davor.
 * **Auftrag an die KI ≠ Musterlösung.** Das Feld (im Feibeitsblatt intern `solution`) beschreibt der KI die Erwartungen der Lehrkraft an die
   Schülerantwort. Seit dem Umbau des Feibeitsblatts (Nachtrag 66) ist es die Grundlage für die Vorschläge von Checkliste und Lösungsteil und der
   Maßstab, wenn die KI die Antworten mit der bestätigten Checkliste abgleicht; ob es KI-Feedback gibt, entscheidet die Checkliste (ohne sie keines
@@ -4875,3 +4878,49 @@ stehen nur in der Lösungs-PDF).
   Blättern prüft der Unit-Test).
 * **Offen:** Gegen das echte, umgebaute Feibeitsblatt (Zweig mit „WIP“) nicht geprüft, nur gegen dessen Quelltext und den Nachbau; ob Claude in claude.ai
   Checkliste und Lösungsteil tatsächlich zu jeder Aufgabe liefert; Inhalte aus einer Sitzungsdatei gehen mit `ai: false` ins Feibeitsblatt.
+
+## 4zzn. Checkliste und Musterlösungen mit Claude; Vorschläge für die Checkliste statt Auftrag an die KI (Nachtrag 67)
+
+Anlass (Wunsch der Lehrkraft vom 03.12.2026): „Ich möchte, dass Claude beim Anlegen des Feibeitsblattes auch den Vorschlag für die Checkliste und auch die
+Musterlösungen generiert, da ich den anderen KI-Systemen für diese verantwortungsvolle Aufgabe nicht traue. Die Checkliste soll konkret sein und nicht allgemein
+gehalten. Außerdem möchte ich, dass ich durch einen Button bei einem bestehenden Feibeitsblatt Checkliste und Musterlösungen mithilfe von Claude ändern kann.“ und
+„Beim Erstellen eines Feibeitsblattes soll man als Lehrkraft keinen Auftrag mehr an die KI formulieren, sondern Vorschläge für die Checkliste“. Entscheidungen:
+nur über Unterricks/claude.ai (kein Anthropic-API-Schlüssel), die KI des Feibeitsblatts als Notlösung, Vorschläge der Lehrkraft konkretisieren und ergänzen,
+auch in Unterricks, konkrete Checklisten, der Knopf in Unterricks und im Feibeitsblatt.
+
+* **Prompts und Konnektor ohne `ki_auftrag`:** `FEIBEITSBLATT_INFO` (KONKRETE Punkte mit Beispiel, „Die Lehrkraft möchte, dass Claude Checkliste und
+  Musterlösungen schreibt“, die Jahrgangsstufe reist mit der Checkliste), `FB_CHECK_HINT`, `fbCheckPlan`, `FB_IMAGE_PLAN`/`FB_IMAGE_HINT`, `FB_GAP_HINT`,
+  Planungsregel des Chats („samt konkreter Checkliste und Musterlösung“), JSON-Beispiel in `feibeitsblattMessages`, `ESCAPE_FORMAT_HINT`; die Schemas von
+  `propose_feibeitsblatt` und des Escape-Finales (`save_selbstlern`) haben kein `ki_auftrag` mehr, `FB_CHECKLIST_SCHEMA` verlangt konkrete Punkte und übernimmt
+  Wünsche der Lehrkraft. Gelesen wird `ki_auftrag` weiter (`normalizeFbDraft`: `t.ki_auftrag || t.solution || t.auftrag`, `normalizeEscapeRoom`) – ältere
+  Chats und Räume.
+* **Vorschläge für die Checkliste:** `fbSuggestions(t)` (shared.js) = was die Lehrkraft im Feld schrieb (ohne den früheren automatischen Absatz
+  „Altersgemäße Erwartung“, `withoutAgeExpectation`), sonst die Punkte der Checkliste als „- Punkt“-Zeilen, Weltkarte `""` – das geht als `solution` ins
+  Feibeitsblatt (`FbClient.createSheet`). Editor: Label „Vorschläge für die Checkliste (optional)“, `editDraft` entfernt den automatischen Absatz beim Öffnen.
+* **Herkunft „von Claude“:** `fbDraftBy(source)` (fbcheck.js; `FB_CLAUDE_SOURCES` = claude, selbstlern) → `fbTransferChecks(…, {ai, grade, by})` →
+  `checklistSave(code, ai, tasks, grade, by)` / `solutionSave(code, ai, part, by)` schicken `by: "claude"` nur mit `ai` (das Feibeitsblatt speichert es nur
+  so, `byClaude`); `fbCheckSteps` reicht `opt.by` für Punkte aus dem Entwurf durch, eine schon bestätigte Fassung von Claude bleibt „von Claude“, ein Vorschlag
+  der KI des Feibeitsblatts nie.
+* **Überarbeitung mit Claude** (`public/fbrevise-lib.js`, reine Funktionen für Browser und Worker): `revSnapshot(sheet, checklist, solution, grade)` aus
+  den Lehrkraft-Routen des Feibeitsblatts (Aufgaben samt Typ, Text – formatiert als reiner Text –, Material mit Links „Text (Adresse)“, Vorschläge, Tabellen
+  samt Vorgaben, Lückentext mit Lösungen in eckigen Klammern, Infokästen, bisheriger Stand mit Herkunft `claude`/`ai`/`teacher`) → `cleanRevisionData`
+  (fremde Daten, Grenzen `REV`), `revText` (Text für Claude mit `<<<`/`>>>` und `REV_RULES`: konkrete Punkte, alle Vorschläge übernehmen, Hinweise an die KI
+  werden keine Punkte, Lückentext/Weltkarte ohne, Musterlösung erfüllt alle Punkte, Sachlage, Fachbegriffe), `revPrompt` (kurz, nennt beide Werkzeuge),
+  `revResult` (prüft Claudes Ergebnis: `nr` im Blatt, je Aufgabe einmal, Text/Tabelle brauchen Punkte, Grenzen wie im Feibeitsblatt; Hinweise auf fehlende
+  Musterlösungen, Sachlage und allgemein klingende Punkte – `revVague`, nur ein Hinweis), `cleanRevisionResult`.
+* **Server** (`worker/fbrevise.js`, Tabelle `fb_revisions(id, code, data, result, status open|proposed|done, created_at, updated_at)` + Index `(code,
+  created_at)`, gelöscht nach 30 Tagen in `cleanupStatements`, beim Zurücksetzen mit): `POST /api/teacher/fb-revisions {data}`, `GET …/code/:code` (jüngste
+  nicht erledigte samt Lerngruppe und Titel der verknüpften Sitzung, ein Batch), `GET|DELETE …/:id`, `POST …/:id/done`. Connector: `get_feibeitsblatt_revision`
+  (nur lesen) und `save_feibeitsblatt_revision` (`aufgaben: [{nr, checkliste, musterloesung}], sachlage, fachbegriffe`; Status proposed; nach `done` beides
+  gesperrt). Unterricks schreibt nie selbst ins Feibeitsblatt – das macht der Browser der Lehrkraft nach dem Bestätigen.
+* **Seite** (`public/fbrevise.js`, Route `#/lk/feibeitsblatt/<Code>` in teacher.js, `RETURN_RE` lässt sie nach der Anmeldung wieder zu): Verbindung zum
+  Feibeitsblatt (`fbAutoConnect`, gesperrt → entsperren, sonst Türcode + Passwort), Blatt, Checkliste und Lösungsteil laden (älteres Feibeitsblatt ohne
+  `/solution`: still), Stand, „Mit Claude schreiben“ (Jahrgangsstufe Pflicht, Wunsch optional → Schnappschuss → `claudeHandoff` mit `revPrompt`), Warten
+  (beim Zurückkehren `visibilitychange`/`focus` oder „Nach Claudes Vorschlag sehen“), Prüfen in `checklistFields`/`solutionFields`, „Bestätigen und ins
+  Feibeitsblatt übertragen“ (`checklistSave(…, true, …, grade, "claude")`, `solutionSave(…, true, …, "claude")`, dann `done`), „Vorschlag verwerfen“. Knöpfe:
+  verknüpfte Blätter einer Sitzung („Checkliste und Musterlösungen mit Claude“), `fbCheckSteps` (`FB_CLAUDE_BTN` „Mit Claude schreiben (empfohlen)“ als
+  primärer Link, „Notlösung: von der KI des Feibeitsblatts vorschlagen lassen“, „… selbst schreiben“) und das Feibeitsblatt selbst (`claudeUrlOf`).
+* **Tests:** `test/unit/fbrevise.test.mjs` (Schnappschuss, Bereinigung, Text und Prompt, Ergebnis, Routen samt 401/400/404, Aufräumen, Connector-Werkzeuge,
+  `by`, `fbSuggestions`), angepasst `fbcheck.test` (Schritte mit Claude-Link und Notlösung, `by`), `auftrag.test`, `fbdraw.test`, `tafelbild.test` (`RETURN_RE`).
+* **Offen:** Die Seite ist nur im nachgebauten DOM (Quelltext) und über die Routen getestet, nicht in einem E2E-Lauf gegen ein echtes Feibeitsblatt; ob
+  Claude in claude.ai die Punkte tatsächlich konkret schreibt, prüft nur der Hinweis `revVague`.
