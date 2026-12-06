@@ -47,9 +47,11 @@ test("Musterlösung → Auftrag, nur bei Entwürfen von KI/Connector; keine fals
   assert.equal(normalizeFbDraft({ title: "T", tasks: [{ text: "A", solution: "y".repeat(9000) }] }).tasks[0].solution.length, KI_AUFTRAG_MAX);
 });
 
-test("Prompts: Auftrag an die KI, keine Musterlösung, Lerngruppe im Kontext", () => {
-  assert.ok(FEIBEITSBLATT_INFO.includes("KEINE Musterlösung") && FEIBEITSBLATT_INFO.includes("Jahrgang 7 und 8"));
+test("Prompts: konkrete Checkliste statt Auftrag an die KI (Nachtrag 67), Lerngruppe im Kontext", () => {
+  assert.ok(FEIBEITSBLATT_INFO.includes("KONKRET") && FEIBEITSBLATT_INFO.includes("Jahrgang 7 und 8") && FEIBEITSBLATT_INFO.includes("Claude"));
+  assert.equal(/Auftrag an die KI|ki_auftrag/.test(FEIBEITSBLATT_INFO), false);
   const [sys, user] = feibeitsblattMessages({ subject: "powi", klass: "Q3-LK", lesson: { title: "T" } }, "", "");
-  assert.ok(sys.content.includes("keine Musterlösung") && sys.content.includes("Achte darauf"));
+  assert.ok(sys.content.includes("konkret") && sys.content.includes("musterloesung"));
+  assert.equal(/ki_auftrag|Achte darauf/.test(sys.content), false, "kein Auftrag an die KI mehr");
   assert.ok(user.content.includes(gradeInfo("Q3-LK").text), "die Lerngruppe (hier Leistungskurs) steht im Kontext");
 });

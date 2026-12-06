@@ -10,7 +10,7 @@ import { onLeave } from "./app.js";
 import { tapi, T } from "./teacher.js";
 import { berlinToday, addDays } from "./shared.js";
 import * as P from "./podcastlib.js";
-// Nachtrag 66, Änderung 3: Hinweis in der Karte, wenn Stunden ein „Fachwissen für die Lehrkraft“ haben
+// Nachtrag 68, Änderung 3: Hinweis in der Karte, wenn Stunden ein „Fachwissen für die Lehrkraft“ haben
 export const PODCAST_KNOW_NOTE = (n) => (n === 1 ? "Für 1 Sitzung steht" : "Für " + n + " Sitzungen steht") + " auch das „Fachwissen für die Lehrkraft“ im Quelltext – " +
   "die Steueranweisung bittet Gemini Notebook, es neben dem Ablauf in Grundzügen zu erklären.";
 
@@ -133,7 +133,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
   function showPrep(plan) {
     mode = "prep";
     swap("card podcast pc-prep", () => {
-      // Nachtrag 66, Änderung 3: mit „Fachwissen für die Lehrkraft“ in mindestens einer Stunde die Steueranweisung, die es in Grundzügen erklären lässt
+      // Nachtrag 68, Änderung 3: mit „Fachwissen für die Lehrkraft“ in mindestens einer Stunde die Steueranweisung, die es in Grundzügen erklären lässt
       const src = P.podcastSource(plan), steer = P.podcastSteer(src), task = P.podcastTask(plan.date, src.text, steer);
       const isToday = plan.date === today, isNext = !isToday && plan.date === addDays(today, 1);
       const head = h("h2", { id: "pc-h", tabindex: "-1", text: "Podcast für den Unterricht am " + P.podcastDayLong(plan.date) });
@@ -169,7 +169,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
           (gym && gs ? "Schulportal-Eintrag bzw. Verlaufsplan" : gs ? "Verlaufsplan" : "Schulportal-Eintrag") + ": " + fb.map((u) => when(u.s)).join(", ") + "." }));
       }
       if (empty.length) root.append(h("p", { class: "pc-note", text: "Noch nichts geplant: " + empty.map((u) => when(u.s)).join(", ") + " – der Podcast nennt für " + (empty.length === 1 ? "diese Stunde" : "diese Stunden") + " nur das Thema." }));
-      // Nachtrag 66, Änderung 3: woher das Fachwissen kommt und was die Steueranweisung daraus macht
+      // Nachtrag 68, Änderung 3: woher das Fachwissen kommt und was die Steueranweisung daraus macht
       const kn = used.filter((u) => u.knowledge);
       if (kn.length) root.append(h("p", { class: "pc-note pc-know-note", text: PODCAST_KNOW_NOTE(kn.length) }));
       if (!used.length || used.every((u) => u.kind === "empty")) {

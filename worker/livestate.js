@@ -16,7 +16,7 @@ import { cleanCollectSlides, collectKey } from "../public/collects.js";
 // collectSlides (Nachtrag 54) = Wortwolken- und Textbündelfolien der laufenden Präsentation [{n, kind, q, max}] (schickt die Lehrkraft beim Start), collectShown = Folie,
 // deren Einträge gerade am Beamer stehen („Am Beamer zeigen“; endet mit jedem Folienwechsel), collectAt = zuletzt wurde eine Sammlung beendet, ihr Ergebnis geändert
 // oder gelöscht (ms; bleibt wie pollAt)
-// pollForAll / collectForAll (Nachtrag 66, Änderung 1) = Folie, deren Ergebnis bzw. Einträge die Lehrkraft vorzeitig für alle sichtbar geschaltet hat – am Beamer und
+// pollForAll / collectForAll (Nachtrag 68, Änderung 1) = Folie, deren Ergebnis bzw. Einträge die Lehrkraft vorzeitig für alle sichtbar geschaltet hat – am Beamer und
 // auf den Geräten der Schüler:innen, live mitwachsend. Gilt nur zusammen mit pollShown bzw. collectShown derselben Folie (für alle heißt: auch am Beamer) und endet wie
 // diese mit jedem Folienwechsel, „Sitzungscode zeigen“ und „Präsentation für alle beenden“
 export const LIVE_IDLE = { active: false, fileId: null, pages: 0, slide: 1, startedAt: null, updatedAt: null, v: 0, code: null, title: "", codeSlides: [], codeShown: false, timer: null, video: null, vrev: 0, revealAt: 0,
@@ -42,7 +42,7 @@ export function liveReduce(st, m, now) {
       // Wortwolken- und Textbündelfolien (Nachtrag 54): ebenso – und „Am Beamer zeigen“ bleibt nur bei derselben Präsentation auf derselben Folie
       collectSlides: m.collectSlides === undefined && samePres ? st.collectSlides || [] : cleanCollectSlides(m.collectSlides, m.pages),
       collectShown: samePres && st.collectShown === slide && !codeShown ? st.collectShown : null,
-      // „für alle sichtbar“ (Nachtrag 66): ebenso – nur zusammen mit dem Zeigen am Beamer
+      // „für alle sichtbar“ (Nachtrag 68): ebenso – nur zusammen mit dem Zeigen am Beamer
       pollForAll: samePres && st.pollForAll === slide && st.pollShown === slide && !codeShown ? st.pollForAll : null,
       collectForAll: samePres && st.collectForAll === slide && st.collectShown === slide && !codeShown ? st.collectForAll : null });
   } else if (m.t === "goto" && st.active && Number.isInteger(m.slide)) {
@@ -50,7 +50,7 @@ export function liveReduce(st, m, now) {
     st.codeShown = false; st.video = null;   // eine andere Folie: das Video endet
     if (st.pollShown !== st.slide) st.pollShown = null;   // … und das Ergebnis einer Umfrage steht nicht mehr am Beamer
     if (st.collectShown !== st.slide) st.collectShown = null;   // … ebenso die Einträge einer Wortwolke bzw. eines Textbündels (Nachtrag 54)
-    if (st.pollForAll !== st.pollShown) st.pollForAll = null;   // … und „für alle sichtbar“ (Nachtrag 66) nicht mehr auf den Geräten der Schüler:innen
+    if (st.pollForAll !== st.pollShown) st.pollForAll = null;   // … und „für alle sichtbar“ (Nachtrag 68) nicht mehr auf den Geräten der Schüler:innen
     if (st.collectForAll !== st.collectShown) st.collectForAll = null;
   } else if (m.t === "code" && st.active && st.code) {   // „Sitzungscode zeigen“ über der aktuellen Folie
     const on = m.on === true && st.slide >= 1;
@@ -169,7 +169,7 @@ export function livePoll(st) {
   return p ? { k: pollKey(st.fileId, p.n), n: p.n, q: p.q, options: p.options } : null;
 }
 /* {t:"poll", op:"show", on} der Lehrkraft: Ergebnis der Umfrage der aktuellen Folie am Beamer zeigen bzw. wieder ausblenden (das Durable Object nimmt „zeigen“ erst
-   nach dem Ende der Abstimmung an). {t:"poll", op:"all", on} (Nachtrag 66, Änderung 1): das Ergebnis schon vorher für alle sichtbar – am Beamer und auf den Geräten
+   nach dem Ende der Abstimmung an). {t:"poll", op:"all", on} (Nachtrag 68, Änderung 1): das Ergebnis schon vorher für alle sichtbar – am Beamer und auf den Geräten
    der Schüler:innen, die Abstimmung läuft weiter; „aus“ verbirgt es wieder überall (vor dem Ende gibt es kein Ergebnis nur am Beamer). Ausblenden am Beamer nimmt
    auch „für alle“ zurück. Ungültig bzw. unverändert → false. */
 export function pollReduce(st, m) {
@@ -204,7 +204,7 @@ export function liveCollect(st) {
   return p && p.n === c.n ? null : c;
 }
 /* {t:"collect", op:"show", on} der Lehrkraft: die Einträge der Sammlung der aktuellen Folie am Beamer zeigen bzw. wieder verstecken – jederzeit (auch während
-   gesammelt wird: die Wolke wächst live). {t:"collect", op:"all", on} (Nachtrag 66, Änderung 1): die Einträge für alle sichtbar – am Beamer und auf den Geräten der
+   gesammelt wird: die Wolke wächst live). {t:"collect", op:"all", on} (Nachtrag 68, Änderung 1): die Einträge für alle sichtbar – am Beamer und auf den Geräten der
    Schüler:innen; „aus“ nimmt sie nur von den Geräten der Schüler:innen (am Beamer bleiben sie, bis die Lehrkraft sie dort ausblendet). Am Beamer ausblenden nimmt auch
    „für alle“ zurück (für alle heißt: auch am Beamer). Ungültig bzw. unverändert → false. */
 export function collectReduce(st, m) {

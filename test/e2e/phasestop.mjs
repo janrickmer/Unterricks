@@ -123,7 +123,7 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
   for (let i = 0; i < 6; i++) { await tp.keyboard.press("ArrowRight"); await tp.locator(".presenter .counter", { hasText: (i + 1) + " / 8" }).waitFor({ timeout: 10000 }); }
   await tp.locator(".presenter").getByRole("button", { name: /als letzte im Unterricht gezeigte Folie markieren/ }).click();
   await tp.locator(".presenter .markstate", { hasText: "Bis Folie 6 markiert · Zwischenstopp vor „4) Diskussion“" }).waitFor({ timeout: 30000 });
-  // Nachtrag 66, Änderung 2: im Fenster „Verlaufsplan und Hausaufgabe“ kopiert der Knopf nur den Teil vor dem Zwischenstopp – das, was in dieser Stunde geschafft wurde;
+  // Nachtrag 68, Änderung 2: im Fenster „Verlaufsplan und Hausaufgabe“ kopiert der Knopf nur den Teil vor dem Zwischenstopp – das, was in dieser Stunde geschafft wurde;
   // hier steht er nach „--> Nächste Stunde“ (vor „4) Diskussion“): die Markierung fällt weg, statt ohne Inhalt am Ende zu stehen
   {
     const { MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, portalDoneForCopy } = await import("../../public/shared.js");

@@ -416,7 +416,7 @@ export function inClassView(api) {
       col("ic-col-t", "Nur für die Lehrkraft", cols.teacher, "Kein Material nur für die Lehrkraft.")));
   }
 
-  /* ======================= 3b. Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; nur Gymnasium) – zugeklappt unter dem Verlaufsplan ======================= */
+  /* ======================= 3b. Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3; nur Gymnasium) – zugeklappt unter dem Verlaufsplan ======================= */
   // unaufdringlich: nur mit Text, nur zum Nachlesen (bearbeitet wird in der vollständigen Ansicht); der Zustand auf/zu bleibt beim Neuzeichnen
   const knowText = gym && api.knowledge ? h("div", { class: "know-text ic-know-text", id: "ic-know-text" }) : null;
   const knowBadge = knowText ? h("span", { class: "small muted know-badge", id: "ic-know-badge" }) : null;

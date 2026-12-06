@@ -185,10 +185,10 @@ export function fbExplainBlocks() {
     { t: "p", runs: [R("in dieser Unterrichtseinheit arbeiten die Schüler:innen mit "), R("Feibeitsblättern", { b: true }), R(". Feibeitsblatt ist ein digitales Werkzeug, das ich, " + SHARE_AUTHOR +
       ", selbst für meinen Unterricht entwickelt habe. Es ist ein privates, nicht kommerzielles Angebot unter feibeitsblatt.janrickmer.de – kein Angebot einer Schule oder eines Verlags.")] },
     { t: "h", text: "So funktioniert ein Feibeitsblatt" },
-    { t: "li", runs: [R("Die Lehrkraft legt Aufgaben mit Material an und hinterlegt zu jeder Aufgabe einen Auftrag an eine KI: worauf sie beim Feedback achten soll. Daraus entsteht ein Feibeitsblatt mit einem Code.")] },
+    { t: "li", runs: [R("Die Lehrkraft legt Aufgaben mit Material an und hinterlegt zu jeder Aufgabe ihre Erwartungen und eine Checkliste – kurze Punkte, die eine gelungene Antwort erfüllt. Daraus entsteht ein Feibeitsblatt mit einem Code.")] },
     { t: "li", runs: [R("Die Schüler:innen öffnen feibeitsblatt.janrickmer.de auf ihrem Tablet, geben den Code ein und bearbeiten die Aufgaben allein oder in Partner- bzw. Gruppenarbeit direkt im Browser. Einfügen ist gesperrt – geschrieben wird selbst; eine Rechtschreibprüfung hilft beim Korrigieren.")] },
-    { t: "li", runs: [R("Einmal können sie freiwillig ein KI-Feedback anfordern: Es nennt, was schon gelingt, und gibt Tipps zum Überarbeiten. An die KI gehen dabei nur die Antworten, nie Namen.")] },
-    { t: "li", runs: [R("Danach überarbeiten sie ihre Antworten und geben ab. Die Abgabe ist verschlüsselt – lesen kann sie nur die Lehrkraft, die das Feibeitsblatt angelegt hat. Nach der Abgabe gibt es – wenn sie es nicht abwählen – eine abschließende KI-Rückmeldung, und die Schüler:innen laden ihre Lösungen als PDF-Datei herunter.")] },
+    { t: "li", runs: [R("Freiwillig können sie ihre Antworten je Aufgabe bis zu fünfmal mit der Checkliste abgleichen lassen: Eine KI zeigt, welche Punkte schon erfüllt sind und welche noch nicht – auf Wunsch mit ausführlicheren Hinweisen. An die KI gehen dabei nur die Antworten, nie Namen.")] },
+    { t: "li", runs: [R("Danach überarbeiten sie ihre Antworten und geben ab. Die Abgabe ist verschlüsselt – lesen kann sie nur die Lehrkraft, die das Feibeitsblatt angelegt hat. Nach der Abgabe laden die Schüler:innen ihre Lösungen als PDF-Datei herunter – mit der Checkliste, einer Musterlösung je Aufgabe, Informationen zur Sachlage und Fachbegriffen.")] },
     { t: "h", text: "Das Notfall-Feibeitsblatt" },
     { t: "p", runs: [R("Zu jedem Feibeitsblatt liegt im Ordner der Sitzung ein Notfall-Feibeitsblatt (PDF-Datei): dieselben Aufgaben und dasselbe Material als Arbeitsblatt, mit dem Code des Feibeitsblatts und – wenn ich eine Checkliste angelegt habe – einem QR-Code zu dieser Checkliste, mit der die Schüler:innen ihre Antworten selbst prüfen können.")] },
     { t: "p", runs: [R("Sie können das digitale Feibeitsblatt nach Absprache mit mir gern mit Ihrer Lerngruppe nutzen – den Code finden Sie auf dem Notfall-Feibeitsblatt. Wenn Sie sich das nicht zutrauen oder wir nichts abgesprochen haben, bearbeiten Ihre Schüler:innen einfach das Notfall-Feibeitsblatt auf ihrem Tablet als Dokument (z. B. in einer Notiz-App) und kommen zum gleichen Kompetenzerwerb.", { b: true })] },
@@ -263,7 +263,7 @@ export const shareSaveStep = (subject, klass) => {
 };
 
 /* ---------- Verlaufsplan einer Sitzung als Blöcke ----------
-   L = lesson (portal, homework, teacherSummary, teacherKnowledge (Nachtrag 66), title, durationMin), n = Nummer der Stunde, files = Dateien der Sitzung (Verweise [[pdf:…]] im Verlaufsplan
+   L = lesson (portal, homework, teacherSummary, teacherKnowledge (Nachtrag 68), title, durationMin), n = Nummer der Stunde, files = Dateien der Sitzung (Verweise [[pdf:…]] im Verlaufsplan
    der Grundschule werden zu ihrem Namen), names = Map id → Dateiname im Ordner der Sitzung, meta = Kopfzeile der Einheit */
 const runsOf = (runs, names) => (runs || []).map((r) => (r.file ? { text: "„" + (names.get(r.file) || "Material") + "“", i: true } : r)).filter((r) => r.text);   // Verweis → Dateiname
 function markupBlocks(text, gs, names) {
@@ -291,7 +291,7 @@ export function planBlocks({ L, n, gs = false, files = [], names = new Map(), me
   out.push(...(extra || []));
   const sum = str(L.teacherSummary).trim();
   if (sum) out.push({ t: "h", text: "Zusammenfassung der Sitzung für die Lehrkraft" }, ...sum.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean).map((x) => ({ t: "p", runs: [R(x)] })));
-  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium) direkt nach der Zusammenfassung – wie sie nur für Lehrkräfte (der Verlaufsplan im Ordner ist für sie)
+  // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3; Gymnasium) direkt nach der Zusammenfassung – wie sie nur für Lehrkräfte (der Verlaufsplan im Ordner ist für sie)
   const know = str(L.teacherKnowledge).trim();
   if (know) out.push({ t: "h", text: KNOWLEDGE_TITLE }, ...know.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean).map((x) => ({ t: "p", runs: [R(x)] })));
   return out;

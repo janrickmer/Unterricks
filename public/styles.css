@@ -504,7 +504,7 @@ a.item:hover { border-color: color-mix(in srgb, var(--fach-text) 55%, var(--line
 .terms-pre { white-space: pre-wrap; }
 .tsum-edit .hint { margin-bottom: 0; }
 .tsum-pre { white-space: pre-wrap; font-family: var(--font); min-height: 0; }
-/* Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): aufklappbare Karte der Sitzungsseite und zugeklappt in „Ich bin jetzt im Unterricht“ – wie die Zusammenfassung */
+/* Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): aufklappbare Karte der Sitzungsseite und zugeklappt in „Ich bin jetzt im Unterricht“ – wie die Zusammenfassung */
 .card.fold.know > summary.fold-sum, .card.fold.ic-know > summary.fold-sum { flex-wrap: wrap; row-gap: .2rem; }
 .know-badge { margin-left: auto; font-weight: 600; }
 .know-intro { margin: 0 0 .75rem; max-width: 75ch; }
@@ -973,6 +973,21 @@ body:has(> .presenter) #toasts { top: 1rem; bottom: auto; }   /* im Präsentatio
 .fbbox-sw { display: inline-block; width: 1.3rem; height: 1.3rem; border-radius: 5px; border: 1px solid var(--line-ui); background: var(--fbbox, #f6f1e6); }
 .fbbox-opts { gap: .45rem 1.4rem; }   /* Nachtrag 62: „Hintergrund“ und „Stelle“ je als Paar; am Handy untereinander */
 .fbbox-lost { margin-top: .8rem; }
+/* Nachtrag 66: Checkliste und Musterlösung je Aufgabe, Lösungsteil (Sachlage, Fachbegriffe), Schritte nach dem Anlegen, Hinweis an verknüpften Blättern */
+.fbck-edit { margin-top: .4rem; }
+.fbpart-sec { margin-top: 1rem; border: 1px solid var(--line); border-radius: 12px; padding: .85rem; background: var(--surface-2); }
+.fbpart-sec h3 { margin-top: 0; }
+.fbterms { border: 0; padding: 0; margin: 0; min-width: 0; }
+.fbterm { margin-top: .45rem; }
+.fbterm .row { align-items: flex-start; }
+.fbterm-tw { flex: 0 1 14rem; min-width: 9rem; }
+.fbterm-tw input { width: 100%; }
+.fbck { margin-top: .9rem; }
+.fbck-step + .fbck-step { margin-top: .9rem; }
+.fbck-step h3 { margin: 0 0 .35rem; }
+.fbck-task { margin: 0 0 .25rem; }
+.fbck-done { margin: .2rem 0 0; }
+.fbck-miss { margin-top: .25rem; }
 /* Vorgaben einer Tabelle im Feibeitsblatt-Entwurf */
 .fbpre-scroll { overflow-x: auto; }
 .fbpre-table { border-collapse: collapse; min-width: 100%; }
@@ -2066,7 +2081,7 @@ html.st-open { overflow: hidden; }
 .pollbox .poll-state { margin: 0; font-weight: 700; }
 .pollbox .poll-state:focus { outline: none; }
 .pollbox .btn.primary { min-height: 48px; }
-/* Nachtrag 66, Änderung 1: „Zwischenstand“ – die Lehrkraft zeigt das Ergebnis schon vor dem Ende allen; im selben Feld unter Formular bzw. Meldung, auf --surface abgesetzt */
+/* Nachtrag 68, Änderung 1: „Zwischenstand“ – die Lehrkraft zeigt das Ergebnis schon vor dem Ende allen; im selben Feld unter Formular bzw. Meldung, auf --surface abgesetzt */
 .pollbox .poll-live { margin-top: .85rem; padding: .7rem .85rem .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .pollbox .poll-live[hidden] { display: none; }
 .pollbox .poll-live-h { font-size: .98rem; margin: 0 0 .25rem; }
@@ -2136,7 +2151,7 @@ html.st-open { overflow: hidden; }
 /* ---------- Wortwolke und Textbündel in der Live-Präsentation (Nachtrag 54) ----------
    Wortwolke (cloudDom): Schriftgröße je Begriff aus --s (gleich häufig = gleich groß); die Zahl steht für Screenreader als Text dabei, die Farbe unterscheidet nur
    Nachbarn (nie die einzige Information). Palette je Untergrund: hell auf --surface mindestens 5,3 : 1, dunkel mindestens 7 : 1, am Beamer (immer dunkel) mindestens 7 : 1.
-   Nur die Liste (ul.cloud): Das Eingabefeld der Schüler:innen trägt die Art als Klasse („card collectbox cloud“) – mit „.cloud“ bekam es bis Nachtrag 66 die Anordnung
+   Nur die Liste (ul.cloud): Das Eingabefeld der Schüler:innen trägt die Art als Klasse („card collectbox cloud“) – mit „.cloud“ bekam es bis Nachtrag 68 die Anordnung
    der Wolke (zentriert, nebeneinander, ohne Innenabstand an den Seiten). */
 ul.cloud { --cw0: var(--blau); --cw1: var(--violett); --cw2: var(--kupfer); --cw3: var(--gruen); --cw4: var(--marke);
   list-style: none; margin: 0; padding: .3rem 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; align-content: center; gap: .1em .55em; line-height: 1.1; min-width: 0; }
@@ -2170,7 +2185,7 @@ ul.cloud { --cw0: var(--blau); --cw1: var(--violett); --cw2: var(--kupfer); --cw
 .collectbox .mine-term { max-width: 100%; overflow-wrap: anywhere; padding: .2rem .65rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--line-ui); font-weight: 700; }
 .collectbox .textmine { display: grid; gap: .35rem; }
 .collectbox .mine-text { white-space: pre-line; overflow-wrap: anywhere; padding: .45rem .7rem; border-radius: 8px; background: var(--surface); border-left: 3px solid var(--fach, var(--blau)); }
-/* Nachtrag 66, Änderung 1: „Alle Begriffe“ bzw. „Alle Texte“, sobald die Lehrkraft die Einträge für alle sichtbar schaltet – wie der Zwischenstand der Umfrage */
+/* Nachtrag 68, Änderung 1: „Alle Begriffe“ bzw. „Alle Texte“, sobald die Lehrkraft die Einträge für alle sichtbar schaltet – wie der Zwischenstand der Umfrage */
 .collectbox .collect-allbox { margin-top: .85rem; padding: .7rem .85rem .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .collectbox .collect-allbox[hidden] { display: none; }
 .collectbox .collect-all-h { font-size: .98rem; margin: 0 0 .25rem; }
@@ -2308,7 +2323,7 @@ ul.cloud { --cw0: var(--blau); --cw1: var(--violett); --cw2: var(--kupfer); --cw
 .markdlg .md-hw textarea { width: 100%; min-height: 9rem; }
 .markdlg .row { margin-top: .6rem; }
 .markdlg .md-copy:empty, .markdlg .md-state:empty { display: none; }
-.markdlg .md-copy-hint { margin: .45rem 0 0; max-width: 60ch; }   /* Nachtrag 66: kopiert wird nur der Teil vor dem Zwischenstopp */
+.markdlg .md-copy-hint { margin: .45rem 0 0; max-width: 60ch; }   /* Nachtrag 68: kopiert wird nur der Teil vor dem Zwischenstopp */
 @media (max-width: 760px) { .markdlg .md-cols { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Nachtrag 53: übersichtlichere Sitzungsseite ---------- */

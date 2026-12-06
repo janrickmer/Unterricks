@@ -1,4 +1,4 @@
-// knowledge.js – „Fachwissen für die Lehrkraft“ (Nachtrag 66, Änderung 3; Wunsch der Lehrkraft vom 06.12.2026, wörtlich: „Beim Planen einer Unterrichtssitzung in
+// knowledge.js – „Fachwissen für die Lehrkraft“ (Nachtrag 68, Änderung 3; Wunsch der Lehrkraft vom 06.12.2026, wörtlich: „Beim Planen einer Unterrichtssitzung in
 // den Jahrgängen 5-13 soll Claude zu jener Unterrichtssitzung einen kurzen Text in der Sitzung hinterlegen, der sachlich das Fachwissen erklärt, das die Lehrkraft
 // braucht, um diese Unterrichtssitzung den Schülern zu erklären. Dieser Text soll so in der Sitzung hinterlegt werden, dass er Bestandteil von den Daten ist, die im
 // KI-Prompt für das Erstellen der Podcast-Folge sind […]“). Entscheidung der Lehrkraft auf die Rückfrage: kurz (etwa 150–300 Wörter) und sichtbar – eigene
@@ -33,7 +33,7 @@ export function knowledgeRules(ich) {
     "Abkürzungen ausgeschrieben. Erfinde nichts und kennzeichne, was fachlich umstritten ist. Nenne nie Namen von Schüler:innen.";
 }
 /* Speicherschritt im Prompt „Stunde mit Claude planen“ bzw. „… ändern“ (Gymnasium; direkt nach dem Schritt zu den Phasentexten) – genau einmal im Prompt; ohne ihn
-   (und ohne KNOWLEDGE_FALLBACK) ist der Prompt byte-gleich zum Stand vor Nachtrag 66 (Test in zwischenstopp.test.mjs) */
+   (und ohne KNOWLEDGE_FALLBACK) ist der Prompt byte-gleich zum Stand vor Nachtrag 68 (Test in zwischenstopp.test.mjs) */
 export const knowledgeSaveStep = () => "   - Außerdem immer das „" + KNOWLEDGE_TITLE + "“ → `update_lesson` mit `" + KNOWLEDGE_ARG + "` (gern im selben Aufruf wie die Zusammenfassung, " +
   "sobald ich etwas zum Speichern freigebe, und ohne eigene Rückfrage): " + knowledgeRules(true) + " Unterricks zeigt es mir in der Sitzung und nimmt es in den Podcast zu meinem Unterrichtstag auf. " +
   "Überarbeiten wir die Planung später (z. B. nach einem Zwischenstopp), aktualisiere auch das Fachwissen.";

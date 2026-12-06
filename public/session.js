@@ -6,8 +6,10 @@ import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbF
 import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, portalDoneForCopy, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
-  withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
-  fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove } from "./shared.js";
+  withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
+  fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove, FB_CHECK, fbCheckPoints, fbCheckIssues, fbCheckOpen, fbHasChecklist, fbHasSolution,
+  fbChecklistTasks, fbSolutionBody } from "./shared.js";
+import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO } from "./fbcheck.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -92,7 +94,7 @@ export async function sessionPage(id) {
   const hwDueDate = () => (selbstNow() ? d.teacherNextDate || null : L().nextDate);
   const paintTimes = () => { for (const f of onTimes) f(); };
   // „Ich bin jetzt im Unterricht“ (Nachtrag 35): die kompakte Ansicht (inclass.js) folgt dem Verlaufsplan („plan“) und dem Material samt Präsentation („files“)
-  const icOn = { plan: new Set(), files: new Set(), knowledge: new Set() };   // Nachtrag 66: „knowledge“ – das Fachwissen für die Lehrkraft hat sich geändert
+  const icOn = { plan: new Set(), files: new Set(), knowledge: new Set() };   // Nachtrag 68: „knowledge“ – das Fachwissen für die Lehrkraft hat sich geändert
   const icEmit = (k) => { for (const f of icOn[k]) { try { f(); } catch (e) { console.warn("Ansicht für den Unterricht:", e && e.message); } } };
   clear(main).append(pageHead({ fach: L().subject, title: heading, sub: subline,
     crumbs: [["#/lk/gymnasium", "Fächer"], ["#/lk/f/" + L().subject, subjectName(L().subject)], ["#/lk/f/" + L().subject + "/" + L().klass, classShort(L().klass)],
@@ -103,7 +105,7 @@ export async function sessionPage(id) {
   const tsum = summaryCard({ id, L, planText: () => (portalTA ? portalTA.value : L().portal || ""), substituteActive: () => !!st.sub && st.sub.status === "aktiv",
     selbstlernActive: () => !!st.sub && st.sub.status === "selbstlern" });
   onTimes.push(tsum.paintHead);
-  /* ======================= Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): Gymnasium Jg. 5 bis Q4 – aufklappbare Karte unter „Stunde mit Claude planen“ ======================= */
+  /* ======================= Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): Gymnasium Jg. 5 bis Q4 – aufklappbare Karte unter „Stunde mit Claude planen“ ======================= */
   // Hinweis bei geändertem Schulportal-Eintrag (auch ungespeichert im Editor); „Ich bin jetzt im Unterricht“ zeigt den Text zugeklappt (icEmit("knowledge"))
   const know = hasKnowledge(L().klass) ? knowledgeCard({ id, L, planText: () => (portalTA ? portalTA.value : L().portal || ""), onChange: () => icEmit("knowledge") }) : null;
 
@@ -443,7 +445,7 @@ export async function sessionPage(id) {
     ta.addEventListener("blur", () => { if (t) push(); });
     const plan = portalTA ? portalTA.value : L().portal || "";
     const head = n >= pages ? "Letzte Folie gezeigt – alle Folien freigegeben" : "Bis Folie " + n + " gezeigt";
-    /* Nachtrag 66, Änderung 2 (Wunsch der Lehrkraft vom 06.12.2026): mit Zwischenstopp kopiert der Knopf nur den Teil davor – das, was in dieser Stunde geschafft wurde
+    /* Nachtrag 68, Änderung 2 (Wunsch der Lehrkraft vom 06.12.2026): mit Zwischenstopp kopiert der Knopf nur den Teil davor – das, was in dieser Stunde geschafft wurde
        (portalDoneForCopy: wie bisher ohne interne Markierungen, ohne „--> Nächste Stunde“); ohne Zwischenstopp wie bisher alles. Der Kopierknopf der Sitzungsseite bleibt */
     const untilStop = hasStop(plan);
     modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { if (t) push(); },
@@ -1058,6 +1060,34 @@ export async function sessionPage(id) {
         h("button", { class: "btn small", type: "button", onclick: () => { fbAutoConnect(true).then(afterConnect); paintFb(); } }, "Erneut versuchen")) : null;
     return [note, form].filter(Boolean);
   }
+  /* Nachtrag 66: Checkliste (ohne sie kein KI-Feedback zu Text- und Tabellenaufgaben) und Lösungsteil der verknüpften Blätter – einmal je Anzeige aus der Übersicht des
+     Feibeitsblatts (GET /api/teacher/sheets: ckOpen, solution), Fehler still; ein älteres Feibeitsblatt ohne die Felder → nichts anzeigen. Nach dem Bestätigen neu laden. */
+  let fbStates = null, fbStatesBusy = false, fbStatesRun = 0;
+  onLeave(() => { fbStatesRun++; });
+  function loadFbStates() {
+    if (!fb.connected) return;
+    const run = ++fbStatesRun;
+    fbStatesBusy = true;
+    fb.listSheets().then((r) => { if (run === fbStatesRun) fbStates = new Map(((r && r.sheets) || []).map((x) => [x.code, fbSheetState(x)])); })
+      .catch(() => { if (run === fbStatesRun) fbStates = new Map(); })
+      .finally(() => { if (run !== fbStatesRun) return; fbStatesBusy = false; paintFb(); });
+  }
+  const reloadFbStates = () => { fbStates = null; fbStatesBusy = false; fbStatesRun++; if (fb.connected) loadFbStates(); };
+  // Dialog „Checkliste und Lösungsteil“ zu einem verknüpften Blatt, dem etwas fehlt (dieselben Schritte wie nach dem Anlegen)
+  function openFbChecks(s, fst) {
+    modal({ title: "Checkliste und Lösungsteil – " + s.title, wide: true, onClose: reloadFbStates, body: (el) => el.append(
+      h("p", { class: "small", text: "Feibeitsblatt „" + s.title + "“ (Code " + formatCode(s.code) + ")." }),
+      fbCheckSteps(fb, s.code, { grade: gradeInfo(L().klass).stufe, ck: fst.ckOpen ? "open" : "ok", ckOpen: fst.ckOpen, sol: fst.solMissing ? "none" : "ok",
+        onChecklist: () => { ensureNotfall([s.code]); }, onSolution: () => {} })),
+      actions: [{ label: "Fertig", class: "primary" }] });
+  }
+  function fbStateLine(s) {
+    const fst = fb.connected && fbStates ? fbStates.get(s.code) : null, lines = fbSheetStateLines(fst);
+    if (!lines.length) return null;
+    const label = fst.ckOpen ? "Checkliste und Lösungsteil ergänzen" : "Lösungsteil ergänzen";
+    return h("div", { class: "small fbck-miss" }, h("span", { class: "warnc", text: lines.join(" ") }), " ",
+      h("button", { class: "btn small", type: "button", "aria-label": label + " – " + s.title, onclick: () => openFbChecks(s, fst) }, label));
+  }
   async function paintFb() {
     if (analog) {
       clear(fbCard).append(...nn(h("h2", { text: "Feibeitsblatt" }), h("div", { class: "notice" }, "Jahrgang " + gradeKey(L().klass) + ": " + ANALOG_RULE),
@@ -1084,23 +1114,27 @@ export async function sessionPage(id) {
           h("button", { class: "btn small ghost", type: "button", onclick: () => { fb.disconnect(); paintFb(); } }, "Verbindung trennen"));
       fbCard.append(set, linkRow);
       fb.aiStatus().then((ai) => {
-        const sel = h("select", { style: { width: "auto" }, "aria-label": "Wartezeit auf die finale KI-Rückmeldung" }, [30, 60, 90].map((s) => h("option", { value: s, selected: ai.finalWaitSec === s ? true : null }, s + " Sekunden")));
-        sel.addEventListener("change", async () => { try { await fb.setFinalWait(Number(sel.value)); toast("Wartezeit gespeichert.", "ok"); } catch (e) { errToast(e); } });
-        clear(set).append(h("div", null, "KI-Rückmeldungen im Feibeitsblatt: ", h("strong", { text: (ai.label || ai.provider || "–") + (ai.model ? " (" + ai.model + ")" : "") }), " – ", ai.ready ? h("span", { class: "ok", text: "bereit" }) : h("span", { class: "err", text: "nicht eingerichtet" }),
-          " · ", h("a", { href: T.config.feibeitsblattUrl, target: "_blank", rel: "noopener" }, "im Feibeitsblatt ändern")), h("div", { class: "row" }, "Wartezeit auf die finale KI-Rückmeldung nach der Abgabe: ", sel));
+        // Wartezeit auf die finale KI-Rückmeldung: nur ein älteres Feibeitsblatt kennt sie noch (seit dem 02.12.2026 gibt es keine finale KI-Rückmeldung mehr, Nachtrag 66)
+        const sel = typeof ai.finalWaitSec === "number" ? h("select", { style: { width: "auto" }, "aria-label": "Wartezeit auf die finale KI-Rückmeldung" }, [30, 60, 90].map((s) => h("option", { value: s, selected: ai.finalWaitSec === s ? true : null }, s + " Sekunden"))) : null;
+        if (sel) sel.addEventListener("change", async () => { try { await fb.setFinalWait(Number(sel.value)); toast("Wartezeit gespeichert.", "ok"); } catch (e) { errToast(e); } });
+        clear(set).append(h("div", null, "KI-Feedback im Feibeitsblatt: ", h("strong", { text: (ai.label || ai.provider || "–") + (ai.model ? " (" + ai.model + ")" : "") }), " – ", ai.ready ? h("span", { class: "ok", text: "bereit" }) : h("span", { class: "err", text: "nicht eingerichtet" }),
+          " · ", h("a", { href: T.config.feibeitsblattUrl, target: "_blank", rel: "noopener" }, "im Feibeitsblatt ändern")), ...nn(sel ? h("div", { class: "row" }, "Wartezeit auf die finale KI-Rückmeldung nach der Abgabe: ", sel) : null));
       }).catch((e) => { set.textContent = e.message; });
+      if (fbStates === null && !fbStatesBusy) loadFbStates();   // Nachtrag 66: fehlt einem verknüpften Blatt Checkliste oder Lösungsteil?
     }
     // Blätter der Sitzung
     const sheetList = h("div", { class: "list" });
     if (!st.sheets.length) sheetList.append(h("p", { class: "muted small", text: "Noch kein Feibeitsblatt in dieser Sitzung." }));
     for (const s of st.sheets) sheetList.append(h("div", { class: "item" }, h("div", { class: "ficon fb", "aria-hidden": "true", text: "FB" }),
-      h("div", { class: "main" }, h("div", { class: "name", text: s.title }), notfallLine(s), h("div", { class: "meta" }, "Code ", h("strong", { class: "mono", text: formatCode(s.code) }), s.kind === "escape" ? " · Finale des Escape-Rooms (Schüler:innen gelangen über den Tunnel dorthin)" : " · für Schüler:innen sichtbar"),
+      h("div", { class: "main" }, h("div", { class: "name", text: s.title }), notfallLine(s), fbStateLine(s), h("div", { class: "meta" }, "Code ", h("strong", { class: "mono", text: formatCode(s.code) }), s.kind === "escape" ? " · Finale des Escape-Rooms (Schüler:innen gelangen über den Tunnel dorthin)" : " · für Schüler:innen sichtbar"),
         // Nachtrag 45: auch mit einer früheren Sitzung des Kurses verknüpft – die Schüler:innen arbeiten mit ihrem Zwischenstand weiter; Nachtrag 59: wer noch
         // keinen hat (z. B. gefehlt hat) oder von vorn beginnen möchte, öffnet es mit dem Code
         s.again && s.kind !== "escape" ? h("div", { class: "meta fbagain-t" }, h("span", { class: "badge again", text: "Wieder gebraucht" }), " auch mit einer früheren Sitzung dieses Kurses verknüpft – die Schüler:innen arbeiten mit ihrer Zwischenstand-PDF weiter oder öffnen es ohne Zwischenstand mit dem Code (z. B. wer gefehlt hat)") : null,
         s.kind === "escape" ? null : (() => { const slot = h("div", { class: "reveal-slot" }); revealSlots.set(s.code, slot); return slot; })()),
       h("div", { class: "acts" }, h("button", { class: "btn small primary", type: "button", disabled: fb.connected ? null : true, title: fb.connected ? "" : "Erst verbinden", onclick: () => showSubmissions(s) }, "Abgaben ansehen"),
         h("button", { class: "btn small", type: "button", onclick: async () => toast((await copyText(formatCode(s.code))) ? "Code kopiert." : "Kopieren nicht möglich.", "ok") }, "Code kopieren"),
+        // Nachtrag 67: Checkliste und Musterlösungen dieses Blattes mit Claude schreiben bzw. ändern (eigene Seite, neuer Tab)
+        h("a", { class: "btn small fbck-claude", href: fbReviseHref(s.code), target: "_blank", rel: "noopener", "aria-label": "Checkliste und Musterlösungen mit Claude – " + s.title }, "Checkliste und Musterlösungen mit Claude"),
         h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Aus der Sitzung entfernen", onclick: async () => {
           if (!(await confirmDialog("Feibeitsblatt entfernen", "„" + s.title + "“ aus dieser Sitzung entfernen? Das Blatt selbst bleibt im Feibeitsblatt erhalten; sein Notfall-Feibeitsblatt verschwindet aus dem Material.", "Entfernen", true))) return;
           try { await tapi("DELETE", "/api/teacher/lessons/" + id + "/sheets/" + s.code); st.sheets = st.sheets.filter((x) => x !== s); st.files = st.files.filter((f) => !(f.fbCode === s.code && f.area !== "archive")); notfall.delete(s.code); paintFb(); paintFiles(); } catch (e) { errToast(e); }
@@ -1162,8 +1196,9 @@ export async function sessionPage(id) {
 
   function editDraft(dr, opt = {}) {
     const data = JSON.parse(JSON.stringify(dr.data));
-    // jeder Auftrag an die KI bekommt sichtbar die altersgemäße Erwartung der Lerngruppe (das Feibeitsblatt kennt den Jahrgang nicht)
-    for (const t of data.tasks) if (!(t.answer && t.answer.type === "photo")) t.solution = withAgeExpectation(t.solution, L().klass);
+    // Nachtrag 67: das Feld heißt „Vorschläge für die Checkliste“ – der frühere automatische Absatz „Altersgemäße Erwartung“ entfällt (die Jahrgangsstufe geht
+    // mit der Checkliste ins Feibeitsblatt)
+    for (const t of data.tasks) t.solution = withoutAgeExpectation(t.solution);
     const title = h("input", { value: data.title, maxlength: "200" });
     const tasksBox = h("div");
     // Bilder, PDF-Dateien und YouTube-Videos einer Aufgabe (Nachtrag 37, von Claude über den Connector): prüfen, Anzeige und Beschreibung ändern, entfernen
@@ -1273,7 +1308,7 @@ export async function sessionPage(id) {
         const textLinks = linkPreview(() => taskTextFmt(t.text) || []), matLinks = linkPreview(() => materialRuns(t.material || ""));
         const text = h("textarea", { rows: "3", value: t.text, oninput: (e) => { t.text = e.target.value; textLinks.paint(); } });
         const mat = h("textarea", { rows: "3", value: t.material || "", "aria-describedby": "fbmat-hint-" + i, oninput: (e) => { t.material = e.target.value; matLinks.paint(); } });
-        const solWarn = h("p", { class: "small warnc" + (looksLikeSolution(t.solution) ? "" : " hidden"), role: "status", text: "Das sieht nach einer Musterlösung aus. Formulieren Sie bitte einen Auftrag an die KI, z. B. „Achte darauf, ob die Antwort … enthält.“ – die KI soll beraten, nicht abgleichen." });
+        const solWarn = h("p", { class: "small warnc" + (looksLikeSolution(t.solution) ? "" : " hidden"), role: "status", text: "Das sieht nach einer Musterlösung aus – dafür gibt es unten das Feld „Musterlösung“ (die Schüler:innen sehen sie erst nach der Abgabe). Hier stehen Ihre Vorschläge für die Checkliste, z. B. „nennt den Anstieg der Mieten“." });
         const sol = h("textarea", { rows: "6", value: t.solution || "", oninput: (e) => { t.solution = e.target.value; solWarn.classList.toggle("hidden", !looksLikeSolution(t.solution)); } });
         const typ = h("select", { style: { width: "auto" } }, h("option", { value: "text", selected: t.answer.type === "text" ? true : null }, "Textfeld"), h("option", { value: "table", selected: t.answer.type === "table" ? true : null }, "Tabelle"),
           h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto oder Zeichnung (z. B. Lernprodukt, Schaubild)"),
@@ -1288,7 +1323,7 @@ export async function sessionPage(id) {
         const gStat = h("p", { class: "small", role: "status" });
         const gCheck = () => { if (!gText.value.trim()) { gStat.textContent = ""; return; } const r = fbGapParse(gText.value, gMode.value === "bank"); gStat.textContent = r.error || r.gaps.length + (r.gaps.length === 1 ? " Lücke erkannt." : " Lücken erkannt."); gStat.classList.toggle("warnc", !!r.error); };
         const gapBox = h("div", { class: "field" + (t.answer.type === "gap" ? "" : " hidden") }, h("div", { class: "row" }, h("span", { class: "small", text: "Variante:" }), gMode), gText,
-          h("p", { class: "hint", text: "Setzen Sie jede Lösung in eckige Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Ohne Vorgaben weitere richtige Wörter mit „|“ anhängen: „[Großstadt|Metropole]“ – Wörter mit gleicher Bedeutung beurteilt die KI auch sonst als richtig. Höchstens " + FB_GAP.count + " Lücken. Der Auftrag an die KI ist beim Lückentext optional (die KI bekommt die Lösungen)." }),
+          h("p", { class: "hint", text: "Setzen Sie jede Lösung in eckige Klammern: „Paris ist die [Hauptstadt] Frankreichs.“ Ohne Vorgaben weitere richtige Wörter mit „|“ anhängen: „[Großstadt|Metropole]“ – Wörter mit gleicher Bedeutung beurteilt die KI auch sonst als richtig. Höchstens " + FB_GAP.count + " Lücken. Eine Checkliste braucht der Lückentext nicht (das Feibeitsblatt prüft je Lücke mit Ihren Lösungen)." }),
           gExtra, gStat);
         const cols = h("input", { value: (t.answer.columns || []).join(", "), placeholder: "Spalten, durch Komma getrennt" });
         const rows = h("input", { type: "number", min: "1", max: "30", value: t.answer.rows || 3, style: { maxWidth: "6rem" } });
@@ -1307,14 +1342,37 @@ export async function sessionPage(id) {
                 oninput: (e) => { while (cells.length <= r) cells.push([]); cells[r][k] = e.target.value; t.answer.cells = cells.slice(0, t.answer.rows); } })))))))));
         };
         const solBox = h("div");
+        // Nachtrag 66: Checkliste (Grundlage des KI-Feedbacks – ohne sie keines zu Text- und Tabellenaufgaben) und Musterlösung (Lösungs-PDF nach der Abgabe);
+        // nicht beim Lückentext (dort prüft das Feibeitsblatt je Lücke)
+        const ckHint = h("p", { class: "hint", id: "fbck-hint-" + i });
+        const ckSt = h("p", { class: "small", id: "fbck-st-" + i, role: "status" });
+        const ckTa = h("textarea", { rows: "4", id: "fbck-" + i, class: "fbck-points", value: (t.checklist || []).join("\n"), "aria-describedby": "fbck-hint-" + i + " fbck-st-" + i,
+          placeholder: "z. B. Du nennst zwei Ursachen.", oninput: (e) => { t.checklist = e.target.value.split("\n"); ckCheck(); } });
+        const ckCheck = () => {
+          const photo = typ.value === "photo", r = fbCheckPoints(ckTa.value, "");
+          const msg = r.errors.length ? r.errors.join(" ") : r.points.length ? r.points.length + (r.points.length === 1 ? " Punkt" : " Punkte") + "." : photo ? "" : "Noch keine Punkte – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback.";
+          if (ckSt.textContent !== msg) ckSt.textContent = msg;
+          ckSt.classList.toggle("warnc", !!r.errors.length || (!r.points.length && !photo));
+          if (r.errors.length) ckTa.setAttribute("aria-invalid", "true"); else ckTa.removeAttribute("aria-invalid");
+          ckHint.textContent = photo ? FB_CK_PHOTO + " Höchstens " + FB_CHECK.points + " Punkte zu je " + FB_CHECK.point + " Zeichen."
+            : "Grundlage des KI-Feedbacks: Die KI gleicht die Antworten mit diesen Punkten ab (grün = erfüllt, rot = noch nicht) – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback. " +
+              "1–6 prüfbare Punkte in Du-Form, z. B. „Du nennst zwei Ursachen.“ (höchstens " + FB_CHECK.points + " zu je " + FB_CHECK.point + " Zeichen). Mit dem Anlegen gilt sie als bestätigt; " +
+              "danach ist sie über den QR-Code des Notfall-Feibeitsblatts öffentlich.";
+        };
+        const msTa = h("textarea", { rows: "4", id: "fbms-" + i, class: "fbms-text", maxlength: String(FB_CHECK.solution), value: t.modelSolution || "", "aria-describedby": "fbms-hint-" + i,
+          oninput: (e) => { t.modelSolution = e.target.value; } });
+        const ckBox = h("div", { class: "fbck-edit" + (t.answer.type === "gap" ? " hidden" : "") },
+          h("div", { class: "field" }, h("label", { for: "fbck-" + i, text: "Checkliste (eine Zeile je Punkt)" }), ckTa, ckHint, ckSt),
+          h("div", { class: "field" }, h("label", { for: "fbms-" + i, text: "Musterlösung" }), msTa,
+            h("p", { class: "hint", id: "fbms-hint-" + i, text: "So könnte eine Antwort aussehen, die die Aufgabe erfüllt und alle Punkte der Checkliste beachtet – altersgemäß. Die Schüler:innen sehen sie erst nach der Abgabe in ihrer Lösungs-PDF (höchstens " + FB_CHECK.solution.toLocaleString("de-DE") + " Zeichen)." })));
         const syncAns = () => { t.answer = typ.value === "table" ? { type: "table", columns: cols.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8), rows: Math.min(30, Math.max(1, Number(rows.value) || 3)), cells: cells.slice(0, Math.min(30, Math.max(1, Number(rows.value) || 3))) }   // Vorgaben nur in den Zeilen der Tabelle
             : typ.value === "gap" ? { type: "gap", mode: gMode.value, text: gText.value, ...(gMode.value === "bank" && gExtra.value.trim() ? { extra: gExtra.value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean).slice(0, FB_GAP.extra) } : {}) }
             : { type: typ.value === "photo" ? "photo" : "text" };
           tableBox.classList.toggle("hidden", typ.value !== "table"); gapBox.classList.toggle("hidden", typ.value !== "gap"); gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck();
-          solBox.classList.toggle("hidden", typ.value === "photo"); paintPre();
+          solBox.classList.toggle("hidden", typ.value === "photo"); ckBox.classList.toggle("hidden", typ.value === "gap"); ckCheck(); paintPre();
           if (typ.value === "photo" && data.tasks.filter((x) => x.answer && x.answer.type === "photo").length > PHOTO_TASKS_MAX) toast("Höchstens " + PHOTO_TASKS_MAX + " Foto-Aufgaben je Feibeitsblatt.", "err"); };
         typ.onchange = syncAns; cols.oninput = syncAns; rows.oninput = syncAns; gMode.onchange = syncAns; gText.oninput = syncAns; gExtra.oninput = syncAns;
-        gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck();
+        gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck(); ckCheck();
         paintPre();
         tasksBox.append(h("div", { class: "task-edit" },
           h("div", { class: "row between" }, h("strong", { text: "Aufgabe " + (i + 1) }), h("div", { class: "row" },
@@ -1331,22 +1389,31 @@ export async function sessionPage(id) {
             h("p", { class: "hint", id: "fbmat-hint-" + i, text: "**fett** wird fett. Links zu anderen Internetseiten als [Linktext](https://…) oder vollständige Adresse (https://…) – im Feibeitsblatt werden sie anklickbar und öffnen sich in einem neuen Tab (auch in der Aufgabenstellung)." }),
             matLinks.box),
           mediaField(t, i),
-          solBox,
+          solBox, ckBox,
           h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox, preBox, gapBox,
-          h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto oder Zeichnung: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (auch einen Screenshot) – oder sie zeichnen direkt im Feibeitsblatt auf einer weißen Fläche (z. B. ein Schaubild; am Tablet mit Finger oder Stift, am Laptop mit der Maus). Abgegeben wird genau ein Bild (verkleinert, ohne Ortsdaten, verschlüsselt). Es geht nie an die KI – deshalb gibt es hier keinen Auftrag an die KI." })));
-        solBox.append(h("div", { class: "field" }, h("label", null, "Auftrag an die KI (Einstellung der KI-Rückmeldung)"), sol, solWarn,
-          h("p", { class: "hint", text: "Keine Musterlösung, sondern ein Auftrag an die korrigierende KI: Worauf soll sie achten, wenn sie die Antwort liest? Erwartete Inhalte, Kriterien, typische Fehler, " +
-            "worauf es nicht ankommt – ihre Rückmeldung zeigt den Schüler:innen, was schon gut ist und was sie verbessern können (vor der Abgabe verrät sie die Lösung nicht). " +
-            "Der letzte Absatz „Altersgemäße Erwartung“ passt das Anspruchsniveau an " + (gradeInfo(L().klass).stufe ? "die Lerngruppe (" + classShort(L().klass) + ")" : "die Lerngruppe") +
-            " an, ohne zusätzliche Anforderungen; Sie können ihn ändern – fehlt er beim Anlegen, ergänzt Unterricks ihn. Leer (oder nur dieser Absatz) = kein KI-Feedback zu dieser Aufgabe." })));
+          h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto oder Zeichnung: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (auch einen Screenshot) – oder sie zeichnen direkt im Feibeitsblatt auf einer weißen Fläche (z. B. ein Schaubild; am Tablet mit Finger oder Stift, am Laptop mit der Maus). Abgegeben wird genau ein Bild (verkleinert, ohne Ortsdaten, verschlüsselt). Es geht nie an eine KI; die Checkliste darunter beschreibt, was auf dem Bild zu sehen sein soll (sie steht in der Lösungs-PDF)." })));
+        solBox.append(h("div", { class: "field" }, h("label", null, "Vorschläge für die Checkliste (optional)"), sol, solWarn,
+          h("p", { class: "hint", text: "Was eine gute Antwort enthalten soll – eine Zeile je Punkt. Daraus macht Claude eine konkrete Checkliste (alle Vorschläge übernommen, konkret " +
+            "gemacht und ergänzt) – beim Planen im Chat, für ein angelegtes Blatt mit „Checkliste und Musterlösungen mit Claude“. Für die Schüler:innen unsichtbar; im Feibeitsblatt " +
+            "stehen sie unter „Vorschläge für die Checkliste“. Ob es KI-Feedback gibt, entscheidet die Checkliste darunter." })));
         solBox.classList.toggle("hidden", t.answer.type === "photo");
         typ.addEventListener("change", () => { const hint = solBox.parentNode && solBox.parentNode.querySelector(":scope > p.hint:last-child"); if (hint) hint.classList.toggle("hidden", typ.value !== "photo"); });
       });
       (data.after || []).forEach((b, k) => tasksBox.append(boxEdit(data.after, k, ++boxNo, data.tasks.length, () => endBoxBtn)));
     };
     paintTasks();
+    // Nachtrag 66: Lösungsteil am Blatt – Informationen zur Sachlage und bis zu 8 Fachbegriffe (Lösungs-PDF der Schüler:innen nach der Abgabe)
+    const part = fbPartFields({ sachlage: data.sachlage || "", terms: data.terms || [] }, (p) => { data.sachlage = p.sachlage; data.terms = p.terms; });
+    const partBox = h("section", { class: "fbpart-sec", "aria-labelledby": "fbpart-h" }, h("h3", { id: "fbpart-h", text: "Lösungsteil" }),
+      h("p", { class: "hint", text: "Nach der Abgabe bekommen die Schüler:innen eine Lösungs-PDF mit der Checkliste, der Musterlösung je Aufgabe, den Informationen zur Sachlage und den Fachbegriffen. " +
+        "Fehlt hier etwas, können Sie es nach dem Anlegen von der KI des Feibeitsblatts vorschlagen lassen." }), part.el);
+    // Felder mit Meldung markieren, Fokus auf das erste (Checkliste einer Aufgabe bzw. Lösungsteil)
+    const markIssues = () => { const bad = tasksBox.querySelector('textarea[aria-invalid="true"]') || part.read().bad; part.read(); if (bad) bad.focus(); };
     const save = async () => {
       data.title = title.value;
+      // Checkliste, Musterlösung und Lösungsteil in den Grenzen des Feibeitsblatts (sonst würde gekürzt): erst prüfen, Felder markieren
+      const issues = fbCheckIssues(data);
+      if (issues.length) { markIssues(); throw new Error("Bitte prüfen: " + issues[0]); }
       const r = await tapi("PUT", "/api/teacher/fb-drafts/" + dr.id, { body: { data } });
       Object.assign(dr, r.draft); return r.draft;
     };
@@ -1357,7 +1424,7 @@ export async function sessionPage(id) {
         h("button", { class: "btn small", type: "button", onclick: () => { data.tasks.push({ text: "", material: "", solution: "", answer: { type: "text" } }); paintTasks(); } }, "+ Aufgabe"),
         endBoxBtn),
       h("p", { class: "hint", text: "Infokästen stehen im Feibeitsblatt zwischen den Aufgaben (z. B. Einleitung, Überschrift eines Teils, Hinweis, Schlusswort) – mit großem, fettem Titel und zartem Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau). Die KI liest sie beim Feedback als Zusammenhang mit. Höchstens " + FB_BOX.perSheet + " je Blatt. " +
-        "Mit „Stelle“ oder ↑/↓ setzen Sie einen Infokasten an eine andere Stelle; verschieben Sie eine Aufgabe, bleiben die Infokästen, wo sie sind." }))),
+        "Mit „Stelle“ oder ↑/↓ setzen Sie einen Infokasten an eine andere Stelle; verschieben Sie eine Aufgabe, bleiben die Infokästen, wo sie sind." }), partBox)),
       actions: [
         { label: "Schließen" },
         { label: "Entwurf speichern", onClick: async () => { try { await save(); paintFb(); if (opt.onSaved) opt.onSaved(); toast("Entwurf gespeichert.", "ok"); } catch (e) { errToast(e); return false; } } },
@@ -1366,7 +1433,14 @@ export async function sessionPage(id) {
           // Bilder und PDF-Dateien (Nachtrag 37): was so nicht geht, verhindert das Anlegen – nie ein Blatt mit stillschweigend fehlendem Material
           const bad = mediaItems(data.tasks, st.files).filter((x) => x.problem);
           if (bad.length) { toast("Vor dem Anlegen bitte prüfen: " + bad.map((x) => "„" + itemName(x) + "“ (Aufgabe " + x.task + "): " + x.problem).join(" "), "err", 12000); return false; }
-          if (!(await confirmDialog("Feibeitsblatt anlegen", "Das Blatt wird jetzt im Feibeitsblatt angelegt und erhält einen Code. Feibeitsblätter lassen sich danach nicht mehr ändern (nur neu anlegen).", "Anlegen"))) return false;
+          const issues = fbCheckIssues(data);
+          if (issues.length) { markIssues(); toast("Vor dem Anlegen bitte prüfen: " + issues[0], "err", 9000); return false; }
+          // Nachtrag 66: Checkliste und Lösungsteil aus dem Entwurf gelten mit dem Anlegen als bestätigt; wo die Checkliste fehlt, gibt es (noch) kein KI-Feedback
+          const open = fbCheckOpen(data), hasCk = fbHasChecklist(data), hasSol = fbHasSolution(data);
+          const ckText = (hasCk || hasSol ? " " + (hasCk && hasSol ? "Checkliste und Lösungsteil" : hasCk ? "Die Checkliste" : "Der Lösungsteil") + " aus dem Entwurf " + (hasCk && hasSol ? "gelten" : "gilt") +
+            " damit als bestätigt" + (hasCk ? " – die Checkliste ist danach über den QR-Code des Notfall-Feibeitsblatts öffentlich." : ".") : "") +
+            (open.length ? " Zu " + fbTaskList(open) + " fehlt noch die Checkliste – dort gibt es kein KI-Feedback, bis Sie eine bestätigen (das geht gleich nach dem Anlegen)." : "");
+          if (!(await confirmDialog("Feibeitsblatt anlegen", "Das Blatt wird jetzt im Feibeitsblatt angelegt und erhält einen Code. Feibeitsblätter lassen sich danach nicht mehr ändern (nur neu anlegen)." + ckText, "Anlegen"))) return false;
           const step = (m) => { mstat.textContent = m; };
           try {
             const d2 = await save();
@@ -1378,16 +1452,19 @@ export async function sessionPage(id) {
             await tapi("POST", "/api/teacher/fb-drafts/" + dr.id + "/created", { body: { code: r.code, title: r.title } });
             dr.status = "created"; dr.sheetCode = r.code; st.sheets.push({ code: r.code, title: r.title, createdAt: Date.now() }); paintFb();
             if (opt.onCreated) opt.onCreated(r);
+            // Nachtrag 66: Checkliste und Lösungsteil des Entwurfs gleich ins Feibeitsblatt (vor dem Notfall-Feibeitsblatt: mit Checkliste bekommt es den QR-Code)
+            const ai = fbDraftAi(dr.source);
+            if (fbHasChecklist(d2.data) || fbHasSolution(d2.data)) step("Übertrage Checkliste und Lösungsteil …");
+            const checks = await fbTransferChecks(fb, r.code, d2.data, { ai, grade: gradeInfo(L().klass).stufe, by: fbDraftBy(dr.source) });
             const up = prepared.length ? await uploadMedia(fb, r.code, prepared, { onStep: step }) : { done: 0, failed: [] };
             step("");
-            ensureNotfall([r.code]);   // nach dem Übertragen: das Notfall-Feibeitsblatt zeigt die Bilder und QR-Codes der Videos
-            afterCreate(r, { prepared, up, videos: d2.data.tasks.reduce((x, t) => x + (t.videos || []).length, 0) });
+            ensureNotfall([r.code]);   // nach dem Übertragen: das Notfall-Feibeitsblatt zeigt die Bilder und QR-Codes der Videos (und mit Checkliste den QR-Code zu ihr)
+            afterCreate(r, { prepared, up, videos: d2.data.tasks.reduce((x, t) => x + (t.videos || []).length, 0) }, { checks, data: d2.data, ai, by: fbDraftBy(dr.source) });
           } catch (err) { step(""); errToast(err); return false; }
         } },
       ] });
   }
 
-  // Geführter Abschluss: optional KI-Checkliste vorschlagen lassen und bestätigen
   // Datei der Sitzung als Blob (signierter Link wie beim Herunterladen) – für das Übertragen ins Feibeitsblatt (Nachtrag 37)
   async function fileBlob(f) {
     const l = await tapi("POST", "/api/teacher/files/" + f.id + "/link", { body: {} });
@@ -1422,29 +1499,23 @@ export async function sessionPage(id) {
     paint();
     return box;
   }
-  function afterCreate(r, media = null) {
-    modal({ title: "Feibeitsblatt angelegt", wide: true, body: (el) => {
+  /* Nach dem Anlegen (Nachtrag 66): Code, übertragenes Material und – nicht mehr „optional“ – Checkliste und Lösungsteil. Ohne bestätigte Checkliste gibt es zu Text-
+     und Tabellenaufgaben kein KI-Feedback: was der Entwurf nicht mitbrachte oder was sich nicht übertragen ließ, bietet der Dialog an (KI-Vorschlag holen, prüfen,
+     ändern, bestätigen) – zuerst die Checkliste, danach den Lösungsteil. chk = {checks (fbTransferChecks), data (Entwurf), ai, by} */
+  function afterCreate(r, media = null, chk = null) {
+    const d = (chk && chk.data) || { tasks: [] }, c = (chk && chk.checks) || { ck: "none", sol: "none", open: fbCheckOpen(d) };
+    const needCk = d.tasks.some((t) => !(t.answer && (t.answer.type === "gap" || t.answer.type === "photo")));   // Text- oder Tabellenaufgabe (nur dort gibt es KI-Feedback mit Checkliste)
+    const ck = c.ck === "ok" ? (c.open.length ? "open" : "ok") : c.ck === "none" && !needCk && chk ? "ok" : c.ck;
+    modal({ title: "Feibeitsblatt angelegt", wide: true, onClose: reloadFbStates, body: (el) => {
       el.append(h("div", { class: "code-box" }, h("div", { class: "small muted", text: r.title }), h("div", { class: "code-big", text: formatCode(r.code) })), mediaResult(r, media),
         // Nachtrag 62: ein älteres Feibeitsblatt übergeht Infokästen still (kein bzw. ein kleineres boxCount in der Antwort) – dann ein sichtbarer Hinweis
         ...nn(boxesLost(r) ? h("div", { class: "notice warn fbbox-lost", role: "status", text: FB_BOX_LOST }) : null),
         h("p", { class: "small", style: { marginTop: ".8rem" }, text: "Das Blatt erscheint in der Schüleransicht dieser Sitzung mit Titel, Code und dem Knopf „Code kopieren und Feibeitsblatt öffnen“." }),
-        h("h3", { text: "Optional: Checkliste bestätigen" }),
-        h("p", { class: "small muted", text: "Im Feibeitsblatt schlägt die KI eine Checkliste vor (für die Lösungs-PDF und das analoge Arbeitsblatt). Das ist für die Schüler:innen nicht nötig." }));
-      const box = h("div");
-      el.append(h("button", { class: "btn", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
-        try {
-          const c = await fb.checklistPropose(r.code);
-          const draft = c.final || c.draft || { ai: true, tasks: [] };
-          const areas = (draft.tasks || []).map((t) => h("div", { class: "field" }, h("label", null, "Aufgabe " + t.n), h("textarea", { rows: "4", dataset: { n: t.n }, value: (t.points || []).join("\n") })));
-          clear(box).append(...areas, h("button", { class: "btn primary", type: "button", onclick: (ev) => busy(ev.currentTarget, async () => {
-            try {
-              const tasks = [...box.querySelectorAll("textarea")].map((ta) => ({ n: Number(ta.dataset.n), points: ta.value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8) }));
-              await fb.checklistSave(r.code, draft.ai !== false, tasks); toast("Checkliste bestätigt – das Notfall-Feibeitsblatt bekommt den QR-Code dazu.", "ok");
-              ensureNotfall([r.code]);
-            } catch (err) { errToast(err); }
-          }) }, "Checkliste bestätigen"));
-        } catch (err) { errToast(err); }
-      }, "Die KI schlägt vor …") }, "Checkliste vorschlagen lassen"), box);
+        fbCheckSteps(fb, r.code, { grade: gradeInfo(L().klass).stufe, ai: !!(chk && chk.ai), by: (chk && chk.by) || "", ck, ckError: c.ckError, open: c.open,
+          points: c.ck === "error" ? new Map(fbChecklistTasks(d).map((t) => [t.n, t.points])) : null,
+          ckDoneText: c.ck === "ok" ? "Checkliste aus dem Entwurf bestätigt und übertragen – die Grundlage des KI-Feedbacks." : "Keine Checkliste nötig – dieses Blatt hat keine Text- oder Tabellenaufgabe.",
+          sol: c.sol, solError: c.solError, part: c.sol === "error" ? fbSolutionBody(d) : null,
+          onChecklist: () => ensureNotfall([r.code]) }));
     }, actions: [{ label: "Fertig", class: "primary" }] });
   }
 
@@ -1481,7 +1552,7 @@ export async function sessionPage(id) {
                 : t.answer && t.answer.type === "photo" ? h("div", { class: "answer muted", text: s.stage === "final" ? "(kein Bild abgegeben)" : "(Foto bzw. Zeichnung – erst in der Abgabe sichtbar)" })
                 : h("div", { class: "answer", text: typeof fin === "string" ? fin || "(leer)" : JSON.stringify(fin) }),
               a && a.first && a.final && a.first !== a.final ? h("details", { class: "small" }, h("summary", null, "Erste Fassung (vor dem KI-Feedback)"), h("div", { class: "answer", text: a.first })) : null,
-              fbk ? fbBlock("KI-Feedback vor der Abgabe", fbk, "Gelingt schon", "Tipps") : null,
+              fbk ? (fbk.v === 2 ? checkBlock(fbk) : fbBlock("KI-Feedback vor der Abgabe", fbk, "Gelingt schon", "Tipps")) : null,
               fin2 ? fbBlock("Finale KI-Rückmeldung", fin2, "Gelingt schon", "Hat gefehlt") : null));
           });
           if (s.finalMismatch) box.append(h("p", { class: "small warnc", text: "Die finale KI-Rückmeldung passt nicht zu dieser Fassung und wird nicht angezeigt." }));
@@ -1528,6 +1599,18 @@ export async function sessionPage(id) {
     return h("div", { class: "answer" }, img, h("div", { class: "row", style: { marginTop: ".3rem" } },
       h("button", { class: "btn small", type: "button", onclick: () => openImage(url, name, what) }, "Groß ansehen"),
       h("a", { class: "btn small", href: url, download: name || what + ".jpg" }, what + " speichern")));
+  }
+  /* Nachtrag 66: KI-Feedback des umgebauten Feibeitsblatts – Abgleich mit der bestätigten Checkliste (verschlüsselt mit der Abgabe: {v:2, kind:"list"|"gap", points,
+     checks:[{ok:[…], p?, reveal?, hint?}]}); gezeigt wird der letzte Stand je Punkt bzw. Lücke. Fremde Daten: nur als Text, gekappt. */
+  function checkBlock(f) {
+    const checks = Array.isArray(f.checks) ? f.checks.slice(0, 10) : [], last = checks[checks.length - 1];
+    if (!last || !Array.isArray(last.ok)) return null;
+    const gap = f.kind === "gap", pts = gap ? [] : Array.isArray(last.p) && last.p.length ? last.p : Array.isArray(f.points) ? f.points : [];
+    const told = gap && Array.isArray(last.reveal) ? last.reveal : [];
+    return h("div", { class: "fbk" }, h("div", { class: "k", text: "KI-Feedback – Abgleich mit der Checkliste (" + checks.length + (checks.length === 1 ? " Prüfung" : " Prüfungen") + ", letzter Stand)" }),
+      h("ul", null, last.ok.slice(0, 40).map((ok, k) => h("li", { text: (ok === true ? "✓ erfüllt: " : "✗ noch nicht: ") + (gap ? "Lücke " + (k + 1) : String(pts[k] == null ? "Punkt " + (k + 1) : pts[k]).slice(0, 200)) +
+        (told[k] ? " (vorgesagt: " + String(told[k]).slice(0, 80) + ")" : "") }))),
+      last.hint && typeof last.hint === "object" && last.hint.text ? h("div", { class: "muted", text: "Ausführlichere Hinweise: " + String(last.hint.text).slice(0, 900) }) : null);
   }
   function fbBlock(title, f, okLabel, missLabel) {
     const list = (arr) => h("ul", null, (Array.isArray(arr) ? arr : []).slice(0, 12).map((x) => h("li", { text: String(x).slice(0, 300) })));
@@ -1853,7 +1936,7 @@ export async function sessionPage(id) {
   const icApi = { kind: "gym", id, st, selbstlern: selbstNow, on: (k, fn) => { icOn[k].add(fn); return () => icOn[k].delete(fn); },
     planText: () => (portalTA ? portalTA.value : L().portal || ""), paintPlan: (box) => paintPortalPreview(box, portalTA ? portalTA.value : L().portal || ""), planState: portalState,
     teacherPlan: () => L().teacherPlan || null,   // Kurzplan für die Lehrkraft (Nachtrag 42) – nur die kompakte Ansicht zeigt ihn
-    knowledge: know ? () => L().teacherKnowledge || "" : null,   // Fachwissen für die Lehrkraft (Nachtrag 66) – die kompakte Ansicht zeigt es zugeklappt
+    knowledge: know ? () => L().teacherKnowledge || "" : null,   // Fachwissen für die Lehrkraft (Nachtrag 68) – die kompakte Ansicht zeigt es zugeklappt
     stopMenu: (line, x, y) => { if (!portalTA) showPortalEditor(); stopMenu(line, x, y); }, insertStop: (line) => { if (!portalTA) showPortalEditor(); insertStopAt(line); }, dropStop,
     stopNext: () => stopNext, openActs, packs: () => mbox.packs(), packActs: mbox.packActs, homework: hwCard, annotated: (p) => st.files.find((f) => f.notesOf === p.id && f.area !== "archive") || null,
     // auch eine Präsentation, deren Folienbilder noch fehlen (die kompakte Ansicht sagt es; live starten nur „ready“ – startLive nimmt curPres)
@@ -1935,7 +2018,7 @@ export async function sessionPage(id) {
       for (const nf of r.files) { const o = st.files.find((x) => x.id === nf.id); if (o && nf.solution) o.solution = nf.solution; else if (o) delete o.solution; }
       if (solSig() !== solPainted) { solPainted = solSig(); if (st.sub && st.sub.status === "selbstlern") sub.paint(); paintFiles(); }
       tsum.update(r.lesson);   // Zusammenfassung (z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
-      if (know) know.update(r.lesson);   // Nachtrag 66: Fachwissen für die Lehrkraft (z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
+      if (know) know.update(r.lesson);   // Nachtrag 68: Fachwissen für die Lehrkraft (z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
       bring.update(r.lesson);  // Gegenstände zum Mitbringen (Nachtrag 28) – nie in ein offenes Formular
       if (terms) terms.update(r.lesson);   // Fachbegriffe dieser Sitzung (Nachtrag 44, Teil 3; z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
       if (contents) contents.update(r.lesson);   // Nachtrag 65: Phasentexte (Claude) und Stand der PDF „Inhalte dieser Sitzung“

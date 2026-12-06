@@ -1,4 +1,4 @@
-// fachwissen.mjs – End-to-End-Prüfung von Nachtrag 66, Änderung 3 (06.12.2026): „Fachwissen für die Lehrkraft“ (Gymnasium). Eigener Kurs PoWi 8H mit einer Sitzung heute
+// fachwissen.mjs – End-to-End-Prüfung von Nachtrag 68, Änderung 3 (06.12.2026): „Fachwissen für die Lehrkraft“ (Gymnasium). Eigener Kurs PoWi 8H mit einer Sitzung heute
 // (Beginn in einer Stunde – sie steht im Podcast für heute), danach gelöscht. Geprüft: Claude speichert Schulportal-Eintrag, Zusammenfassung und Fachwissen über den
 // Connector (Rückmeldung, Erinnerung vorher); get_lesson nennt es; auf der Sitzungsseite die aufklappbare Karte (zugeklappt, Wortzahl im Kopf, Absätze, Bearbeiten speichert);
 // in „Ich bin jetzt im Unterricht“ zugeklappt unter dem Verlaufsplan; die Grundlage des Podcasts (GET /api/teacher/podcast/plan) trägt es, der Quelltext enthält es und die

@@ -101,7 +101,8 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
   // Bilder und PDF-Dateien zu Aufgaben (Nachtrag 37): was ankam (für die Prüfungen) und vorgetäuschte kurze Ausfälle (n Mal 503)
   const uploads = [], mediaFail = { image: 0, file: 0 };
   // Nachtrag 62: old.boxes = true spielt ein älteres Feibeitsblatt ohne Infokästen (übergeht before/after still, die Antwort nennt kein boxCount)
-  const old = { boxes: false };
+  // Nachtrag 67: old.solution = false bietet GET/PUT …/solution an (Vorgabe true: wie ein Feibeitsblatt ohne Lösungsteil – so laufen die älteren Schritte)
+  const old = { boxes: false, solution: true };
   let nextId = 1, finalWaitSec = 60;
   const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS" };
   const send = (res, status, data) => { res.writeHead(status, { "content-type": "application/json", ...cors }); res.end(JSON.stringify(data)); };
@@ -199,6 +200,13 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       if (req.method === "POST") return send(res, 200, { ok: true, draft: { v: 1, ai: true, tasks: s.tasks.map((t, i) => ({ n: i + 1, points: ["Punkt A" + (i + 1)] })) }, final: null, generated: true });
       if (req.method === "PUT") { s.checklist = body; return send(res, 200, { ok: true, final: { v: 1, ...body }, updatedAt: Date.now() }); }
       if (req.method === "GET") return send(res, 200, { ok: true, checklist: s.checklist ? { draft: null, final: { v: 1, ...s.checklist }, updatedAt: Date.now() } : null, aiFeedback: true, aiReady: true });
+    }
+    if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)\/solution$/.exec(p)) && !old.solution) {
+      const s = sheets.get(m[1]);
+      if (!s) return send(res, 404, { ok: false, error: "weg" });
+      if (req.method === "PUT") { s.solution = body; return send(res, 200, { ok: true, final: { v: 1, ...body }, updatedAt: Date.now() }); }
+      if (req.method === "GET") return send(res, 200, { ok: true, solution: s.solution ? { draft: null, final: { v: 1, ...s.solution }, updatedAt: Date.now() } : null, aiReady: true,
+        checklist: { final: !!s.checklist, grade: (s.checklist && s.checklist.grade) || null } });
     }
     send(res, 404, { ok: false, error: "nicht gefunden" });
   });

@@ -51,7 +51,7 @@ export const lessonOut = (r, extra = {}) => ({
   ...bringOut(r),
   // Fachbegriffe dieser Sitzung (Nachtrag 44/47; Gymnasium ab Jg. 5 – Karteikarten für die Schüler:innen) und ihr Stand (Schutz vor Überschreiben)
   ...(hasTermCards(r.klass) ? termsOut(r) : {}),
-  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium Jg. 5 bis Q4, nur Lehrkraft): Text, Stand und Fingerabdruck der Planung beim Speichern
+  // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3; Gymnasium Jg. 5 bis Q4, nur Lehrkraft): Text, Stand und Fingerabdruck der Planung beim Speichern
   ...(hasKnowledge(r.klass) ? { teacherKnowledge: r.teacher_knowledge || "", teacherKnowledgeAt: r.teacher_knowledge_at ?? null, teacherKnowledgePlan: r.teacher_knowledge_plan || null } : {}),
   // Grundschule: Inhalt und Hinweis für die Eltern, Ausfall-Eintrag, ob es einen Elternlink gibt (nie der Link selbst)
   ...(r.subject === GS_SUBJECT ? { parentSummary: r.parent_summary || "", parentNote: r.parent_note || "", cancelled: !!r.cancelled, hasParentLink: !!r.parent_hash } : {}), ...extra,
@@ -227,7 +227,7 @@ function lessonFields(body, partial) {
     if (t.length > LIMITS.teacherSummary) throw bad("Die Zusammenfassung der Sitzung für die Lehrkraft ist zu lang (" + t.length + " Zeichen, höchstens " + LIMITS.teacherSummary + ") – bitte kürzen.");
     f.teacher_summary = t;
   }
-  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): wie die Zusammenfassung – zu lang → Meldung statt still zu kürzen; ob die Sitzung zum Gymnasium gehört,
+  // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): wie die Zusammenfassung – zu lang → Meldung statt still zu kürzen; ob die Sitzung zum Gymnasium gehört,
   // prüft updateLesson (hier ist die Klasse nicht bekannt)
   if (partial && body.teacherKnowledge !== undefined) {
     if (typeof body.teacherKnowledge !== "string") throw bad("Das „" + KNOWLEDGE_TITLE + "“ ist ein Text (leer = löschen).");
@@ -603,7 +603,7 @@ export async function updateLesson(db, id, body, now) {
   if (f.gs_steps !== undefined && old.subject !== GS_SUBJECT) throw bad("Den „" + GS_STEPS_TITLE + "“ gibt es nur bei Sitzungen der Grundschule.");
   // Fachbegriffe dieser Sitzung (Nachtrag 44/47): nur am Gymnasium (Jahrgang 5 bis Q4) – in der Grundschule nie gespeichert
   if (f.terms !== undefined && !hasTermCards(old.klass)) throw bad(TERMS_ONLY_GYM);
-  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): nur am Gymnasium (Jahrgang 5 bis Q4) – in der Grundschule nie gespeichert
+  // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): nur am Gymnasium (Jahrgang 5 bis Q4) – in der Grundschule nie gespeichert
   if (f.teacher_knowledge !== undefined && !hasKnowledge(old.klass)) throw bad(KNOWLEDGE_ONLY_GYM);
   // Nachtrag 65: die Stellen der Fachbegriffe (Phase, Stichpunkt) müssen im gespeicherten Schulportal-Eintrag stehen – sonst nichts gespeichert
   if (f.terms !== undefined) {
@@ -648,7 +648,7 @@ export async function updateLesson(db, id, body, now) {
       if (base !== null && !Number.isInteger(base)) throw bad("Stand der Zusammenfassung fehlt.");
     }
   }
-  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): wie die Zusammenfassung mit Zeitpunkt und Fingerabdruck der Planung; teacherKnowledgeBase (Karte der
+  // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): wie die Zusammenfassung mit Zeitpunkt und Fingerabdruck der Planung; teacherKnowledgeBase (Karte der
   // Sitzungsseite) = Stand, auf dem die Bearbeitung beruht – hat inzwischen Claude gespeichert, 409 knowledge_conflict statt still zu überschreiben
   let knowBase;
   if (f.teacher_knowledge !== undefined) {
@@ -792,7 +792,7 @@ export async function routeLessonImport(c, id) {
     f.teacher_summary_plan = !f.teacher_summary ? null : les.teacherSummaryOutdated === true ? PLAN_FINGERPRINT_STALE
       : planFingerprint(typeof les.portal === "string" ? cleanText(les.portal, LIMITS.portal) : l.portal);
   }
-  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): kommt wie die Zusammenfassung mit der Planung aus der Datei – nur am Gymnasium (ohne in der Datei = leer;
+  // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): kommt wie die Zusammenfassung mit der Planung aus der Datei – nur am Gymnasium (ohne in der Datei = leer;
   // eine Datei der Grundschule hat keines); passte es schon beim Herunterladen nicht mehr zur Planung (teacherKnowledgeOutdated), bleibt der Hinweis „danach geändert“
   if (!gs && hasKnowledge(l.klass) && typeof les.teacherKnowledge === "string") {
     f.teacher_knowledge = cleanText(les.teacherKnowledge, LIMITS.teacherKnowledge).trim();

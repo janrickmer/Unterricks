@@ -19,7 +19,7 @@
 // Objekt (Speicher „polls“ = Einträge je Umfrage, „pv:<Kennung>“ = Prüfwerte der Geräte, die schon abgestimmt haben – getrennt von den Antworten): /poll-vote
 // nimmt eine Stimme nur an, solange genau diese Folie gezeigt wird, je Gerät einmal. 2 Minuten nach der ersten Antwort beendet der Wecker (alarm) die Umfrage,
 // schreibt das Ergebnis nach D1 (lessons.polls) und schickt allen den Stand mit pollAt – die Schüler:innen-Seiten laden dann ihr Ergebnis.
-// Antworten vorzeitig sichtbar (Nachtrag 66, Änderung 1): „Ergebnis schon jetzt für alle zeigen“ bzw. „Einträge für alle sichtbar machen“ ({t:"poll"|"collect", op:"all", on}
+// Antworten vorzeitig sichtbar (Nachtrag 68, Änderung 1): „Ergebnis schon jetzt für alle zeigen“ bzw. „Einträge für alle sichtbar machen“ ({t:"poll"|"collect", op:"all", on}
 // der Lehrkraft, im Zustand pollForAll/collectForAll) – dann bekommen auch die Schüler:innen die Verteilung bzw. die sichtbaren Einträge, und jede neue Stimme bzw.
 // jeder neue Eintrag geht auch an sie (live mitwachsend); sonst wie bisher nur an Lehrkraft und Beamer.
 // Wortwolke und Textbündel (Nachtrag 54, public/collects.js): Zeigt die Präsentation eine Sammelfolie, bekommen alle collect (Fragestellung, Höchstzahl je Gerät,
@@ -76,7 +76,7 @@ export class LiveRoom extends DurableObject {
     if (st.revealAt > 0) out.revealAt = st.revealAt;
     // Umfrage der aktuellen Folie (Nachtrag 46): je Rolle (pollMessage) – und für alle der Zeitpunkt, zu dem zuletzt eine Umfrage beendet wurde
     const spec = livePoll(st);
-    // (Nachtrag 66: pollForAll = vorzeitig für alle sichtbar – dann auch die Schüler:innen mit Zahlen)
+    // (Nachtrag 68: pollForAll = vorzeitig für alle sichtbar – dann auch die Schüler:innen mit Zahlen)
     if (spec) out.poll = pollMessage(role, spec, (await this.polls())[spec.k] || null, st.pollShown === spec.n, Date.now(), ((await this.ctx.storage.get("pollr")) || {})[spec.k] || 0,
       st.pollForAll === spec.n);
     if (st.pollAt > 0) out.pollAt = st.pollAt;
@@ -85,7 +85,7 @@ export class LiveRoom extends DurableObject {
     const cs = liveCollect(st);
     if (cs) {
       const r = ((await this.ctx.storage.get("collectr")) || {})[cs.k] || 0, devices = role === "teacher" ? Object.keys((await this.ctx.storage.get("cv:" + cs.k)) || {}).length : 0;
-      out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);   // (Nachtrag 66: collectForAll)
+      out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);   // (Nachtrag 68: collectForAll)
     }
     if (st.collectAt > 0) out.collectAt = st.collectAt;
     if (role === "teacher") { out.fileId = st.fileId; out.students = this.ctx.getWebSockets("student").length; out.beamers = this.ctx.getWebSockets("beamer").filter((ws) => !gone.includes(ws)).length; }
@@ -323,7 +323,7 @@ export class LiveRoom extends DurableObject {
       // nur dieses Merkmal nachziehen; sonst nur Lehrkraft und Beamer (Schüler:innen sehen live keine Einträge)
       if (collectEnded(e)) await this.settleCollects();
       else if (e.saved) await this.collectQueue(() => this.hideInResult(e, m.item, m.on));
-      else { const st = await this.state(); await this.broadcast(st, { students: collectForAllOf(st, e.k) }); }   // für alle sichtbar (Nachtrag 66): auch die Schüler:innen
+      else { const st = await this.state(); await this.broadcast(st, { students: collectForAllOf(st, e.k) }); }   // für alle sichtbar (Nachtrag 68): auch die Schüler:innen
       return { ok: true, changed: true };
     }
     if (m.op !== "lock" && m.op !== "reopen") return { ok: false, changed: false };
@@ -385,7 +385,7 @@ export class LiveRoom extends DurableObject {
     /* Anonyme Umfrage (Nachtrag 46): eine Stimme (worker/student.js routeStudentPollVote) – nur für die Umfrage der gerade gezeigten Folie, je Gerät einmal
        (voter = Prüfwert aus Gerät und Umfrage), nicht mehr nach dem Ende. Zwischen Lesen und Schreiben stehen nur Speicherzugriffe – zwei gleichzeitige
        Stimmen überschreiben einander nicht. Danach bekommen Lehrkraft und Beamer die neue Zahl – die Schüler:innen nur, wenn die Lehrkraft das Ergebnis schon für alle
-       sichtbar geschaltet hat (Nachtrag 66: die Balken wachsen dann auch bei ihnen live). */
+       sichtbar geschaltet hat (Nachtrag 68: die Balken wachsen dann auch bei ihnen live). */
     if (url.pathname === "/poll-vote" && request.method === "POST") {
       let b = null; try { b = await request.json(); } catch {}
       const now = Date.now(), st = await this.state(), spec = livePoll(st), lid = url.searchParams.get("lid");
@@ -439,7 +439,7 @@ export class LiveRoom extends DurableObject {
     /* Wortwolke bzw. Textbündel (Nachtrag 54): ein Eintrag (worker/student.js routeStudentCollect) – nur für die Sammlung der gerade gezeigten Folie, je Gerät
        höchstens so viele, wie die Lehrkraft festgelegt hat (voter = Prüfwert aus Gerät und Sammlung; gespeichert wird je Prüfwert nur die Zahl seiner Einträge,
        getrennt von den Einträgen – welcher Eintrag von welchem Gerät kam, nie). Zwischen Lesen und Schreiben stehen nur Speicherzugriffe. Danach bekommen Lehrkraft
-       und Beamer den neuen Stand – die Schüler:innen nur, wenn die Lehrkraft die Einträge für alle sichtbar geschaltet hat (Nachtrag 66: dann wächst die Wolke bzw. das
+       und Beamer den neuen Stand – die Schüler:innen nur, wenn die Lehrkraft die Einträge für alle sichtbar geschaltet hat (Nachtrag 68: dann wächst die Wolke bzw. das
        Bündel auch bei ihnen live; sonst bekommen sie Einträge und Zahlen nie). */
     if (url.pathname === "/collect-add" && request.method === "POST") {
       let b = null; try { b = await request.json(); } catch {}
@@ -496,7 +496,7 @@ export class LiveRoom extends DurableObject {
         // (nur, wenn während der D1-Anfrage nicht schon ein neuer Eintrag die Sammlung neu angelegt hat)
         if (cur && cur.k === k) { const all = await this.collects(); if (!all[k]) { all[k] = newCollect(k, cur, isId(lid) ? lid : null, now); await this.putCollects(all, this.trimCollects(all, k)); } }
         st.collectAt = Math.max(now, (st.collectAt || 0) + 1);
-        if (cur && cur.k === k) { st.collectShown = null; st.collectForAll = null; }   // (auch „für alle sichtbar“, Nachtrag 66)
+        if (cur && cur.k === k) { st.collectShown = null; st.collectForAll = null; }   // (auch „für alle sichtbar“, Nachtrag 68)
         await this.ctx.storage.put("state", st);
         await this.broadcast(st);
       });
@@ -554,13 +554,13 @@ export class LiveRoom extends DurableObject {
       return;
     }
     // „Ergebnis am Beamer zeigen“ (Nachtrag 46) erst nach dem Ende der Abstimmung – sonst sähe die Klasse das Ergebnis, während noch abgestimmt wird. Vorher nur
-    // ausdrücklich mit „Ergebnis schon jetzt für alle zeigen“ (Nachtrag 66, op "all": am Beamer und auf den Geräten der Schüler:innen; die Abstimmung läuft weiter)
+    // ausdrücklich mit „Ergebnis schon jetzt für alle zeigen“ (Nachtrag 68, op "all": am Beamer und auf den Geräten der Schüler:innen; die Abstimmung läuft weiter)
     if (m.t === "poll" && m.op !== "all" && m.on === true) { const spec = livePoll(st), p = spec ? (await this.polls())[spec.k] : null; if (!p || !pollClosed(p, now)) return; }
-    // Wortwolke bzw. Textbündel (Nachtrag 54): sperren, wieder öffnen und ausblenden ändern den Eintrag im Objekt, nicht den Zustand (nur „Am Beamer zeigen“ und – Nachtrag 66 –
+    // Wortwolke bzw. Textbündel (Nachtrag 54): sperren, wieder öffnen und ausblenden ändern den Eintrag im Objekt, nicht den Zustand (nur „Am Beamer zeigen“ und – Nachtrag 68 –
     // „für alle sichtbar“ gehen über liveReduce)
     if (m.t === "collect" && m.op !== "show" && m.op !== "all") { await this.collectCommand(m, teacherLid(ws), now); return; }
     const before = m.t === "start" || m.t === "goto" ? collectSlideOf(st) : null;   // vor liveReduce (verändert st)
-    const forAll0 = forAllKey(st);   // „für alle sichtbar“ (Nachtrag 66) vor liveReduce: ändert es sich, bekommen auch die Schüler:innen den Stand
+    const forAll0 = forAllKey(st);   // „für alle sichtbar“ (Nachtrag 68) vor liveReduce: ändert es sich, bekommen auch die Schüler:innen den Stand
     // Foto vom Tafelbild (Nachtrag 64): die Seite der Lehrkraft schickt beim Start die Sicherungsfolien und Fotos, die sie kennt – nur, wenn das Objekt zu dieser
     // Präsentation noch nichts hat (ein Stand vom Server nach dem Hochladen gilt immer vor dem der Seite)
     if (m.t === "start" && m.tafel && typeof m.tafel === "object" && isId(m.fileId) && (await this.ctx.storage.get("tafel:" + m.fileId)) === undefined)
@@ -569,7 +569,7 @@ export class LiveRoom extends DurableObject {
     await this.ctx.storage.put("state", st);
     // Beginn und Ende der Sammlungen: mit dem Folienwechsel bzw. „Präsentation für alle beenden“ – nicht mit „Sitzungscode zeigen“ (das pausiert nur)
     const ended = m.t === "stop" ? await this.endOpenCollects(now) : m.t === "start" || m.t === "goto" ? await this.collectStep(before, collectSlideOf(st), teacherLid(ws), now) : false;
-    // Video und „Ergebnis am Beamer zeigen“: nur Lehrkraft und Beamer – „für alle sichtbar“ an und aus (Nachtrag 66) auch die Schüler:innen
+    // Video und „Ergebnis am Beamer zeigen“: nur Lehrkraft und Beamer – „für alle sichtbar“ an und aus (Nachtrag 68) auch die Schüler:innen
     await this.broadcast(st, { students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0 });
     if (m.t === "start" || m.t === "goto" || m.t === "code") await this.markReveal(ws, st);   // erst die Folie, dann (falls neu) der Vermerk
     if (ended) await this.settleCollects();   // dann das Ergebnis nach D1 (danach bekommen alle den Stand mit collectAt)
@@ -650,7 +650,7 @@ export function resultHide(raw, k, kind, item, on) {
   if (on) it.hidden = true; else delete it.hidden;
   return JSON.stringify({ v: 1, list });
 }
-// „für alle sichtbar“ (Nachtrag 66, Änderung 1): Stand beider Schalter (zum Vergleich vor und nach einer Nachricht der Lehrkraft) bzw. ob die Einträge der Sammlung k
+// „für alle sichtbar“ (Nachtrag 68, Änderung 1): Stand beider Schalter (zum Vergleich vor und nach einer Nachricht der Lehrkraft) bzw. ob die Einträge der Sammlung k
 // gerade für alle sichtbar sind (dann gehen Änderungen an ihnen auch an die Schüler:innen)
 const forAllKey = (st) => (st.pollForAll ?? null) + "|" + (st.collectForAll ?? null);
 function collectForAllOf(st, k) { const c = liveCollect(st); return !!c && c.k === k && st.collectForAll === c.n; }

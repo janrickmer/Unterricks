@@ -6,7 +6,7 @@
 // Präsentation eine andere Folie, ist die Sammlung beendet – sie bleibt beendet, auch wenn die Lehrkraft zurückblättert (Rückfrage), bis sie „Wieder öffnen“
 // wählt. Danach steht sie bei den Schüler:innen ganz unten in ihrer Sitzung: die Wortwolke als Wolke, das Textbündel als aufklappbare Auflistung.
 // Wortwolke: gleiche Begriffe (ohne Groß-/Kleinschreibung, ohne Satzzeichen am Rand) zählen zusammen; häufiger genannte stehen größer, gleich häufige gleich groß.
-// Nachtrag 66, Änderung 1 (Wunsch der Lehrkraft vom 06.12.2026): Mit „Einträge für alle sichtbar machen“ zeigt die Lehrkraft die Einträge sofort am Beamer und auf den
+// Nachtrag 68, Änderung 1 (Wunsch der Lehrkraft vom 06.12.2026): Mit „Einträge für alle sichtbar machen“ zeigt die Lehrkraft die Einträge sofort am Beamer und auf den
 // Geräten der Schüler:innen – live weiter wachsend, ohne ausgeblendete; „Auf den Schülergeräten verbergen“ nimmt sie dort wieder weg.
 // Erkannt wird eine solche Folie an einer unsichtbaren Zeile (wie „Unterricks-Umfrage: …“), die Claude laut Präsentations-Prompt setzt:
 //   Unterricks-Wortwolke: Was fällt dir zum Begriff Demokratie ein? | 3
@@ -273,7 +273,7 @@ const visibleCount = (e) => (e ? e.items.filter((x) => !x.hidden).reduce((a, x) 
    Schüler:innen keine Einträge – nur Frage, Höchstzahl und offen/gesperrt/beendet; Beamer dazu die Zahl der Einträge und nur bei shown die sichtbaren Einträge;
    Lehrkraft alles samt ausgeblendeten Einträgen (zum Prüfen) und der Zahl der Geräte. r = Zeitpunkt, zu dem die Lehrkraft die Sammlung zuletzt gelöscht hat
    („Ergebnis löschen“; 0 = nie): Die Seite der Schüler:innen merkt sich ihre Einträge je Sammlung und r – danach beginnt jedes Gerät neu.
-   forAll (Nachtrag 66, Änderung 1) = „Einträge für alle sichtbar machen“: dann bekommen auch die Schüler:innen die sichtbaren Einträge und ihre Zahl (wie der Beamer –
+   forAll (Nachtrag 68, Änderung 1) = „Einträge für alle sichtbar machen“: dann bekommen auch die Schüler:innen die sichtbaren Einträge und ihre Zahl (wie der Beamer –
    nie ausgeblendete, nie von welchem Gerät) – alle Rollen tragen forAll: true; ohne bleibt jede Nachricht genau wie bisher. */
 const beamerItems = (e) => visibleItems(e, e && e.kind === "cloud" ? COLLECT_LIMITS.beamerTerms : COLLECT_LIMITS.beamerTexts);
 export function collectMessage(role, spec, e, shown, r = 0, devices = 0, forAll = false) {
@@ -399,7 +399,7 @@ export const COLLECT_STUDENT = {
     mine: "Deine Texte",
     badge: "Textbündel – schreibe deinen Text unter der Präsentation",
   },
-  // Nachtrag 66, Änderung 1: die Lehrkraft zeigt die Einträge aller
+  // Nachtrag 68, Änderung 1: die Lehrkraft zeigt die Einträge aller
   allH: { cloud: "Alle Begriffe", texts: "Alle Texte" },
   allNote: "Deine Lehrkraft zeigt jetzt allen, was geschickt wurde – neue Einträge kommen live dazu. Wer was geschickt hat, sieht niemand.",
   allSay: { cloud: "Deine Lehrkraft zeigt jetzt allen die Begriffe – sie stehen unter „Alle Begriffe“.", texts: "Deine Lehrkraft zeigt jetzt allen die Texte – sie stehen unter „Alle Texte“." },
@@ -407,7 +407,7 @@ export const COLLECT_STUDENT = {
   ended: (kind) => (kind === "cloud" ? "Die Wortwolke ist beendet. Sie steht ganz unten in deiner Sitzung unter „" + CLOUD_TITLE + "“." : "Das Textbündel ist beendet. Die Texte stehen ganz unten in deiner Sitzung unter „" + TEXTS_TITLE + "“."),
   same: "Diesen Begriff hast du schon geschickt.",
 };
-/* Nachtrag 66, Änderung 1 – Präsentationsansicht der Lehrkraft: die Einträge für alle sichtbar (am Beamer und auf den Geräten der Schüler:innen) bzw. dort wieder
+/* Nachtrag 68, Änderung 1 – Präsentationsansicht der Lehrkraft: die Einträge für alle sichtbar (am Beamer und auf den Geräten der Schüler:innen) bzw. dort wieder
    verbergen (am Beamer bleiben sie, bis „Am Beamer ausblenden“); sep = das Beamerbild läuft getrennt */
 export const COLLECT_ALL_ON = "Einträge für alle sichtbar machen", COLLECT_ALL_OFF = "Einträge auf den Schülergeräten verbergen";
 export const collectAllText = (sep) => "Die Einträge sind jetzt für alle sichtbar – " + (sep ? "am Beamer" : "auf diesem Bildschirm") +

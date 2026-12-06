@@ -70,6 +70,23 @@ const withoutBoxPlan = (p) => {
   assert.ok(p.includes(S.FB_IMAGE_PLAN + " " + S.FB_BOX_PLAN), "direkt nach dem Satz zur Antwortart „foto“");
   return p.replace(" " + S.FB_BOX_PLAN, "");
 };
+// Nachtrag 66 (02.12.2026): FEIBEITSBLATT_INFO beschreibt das umgebaute KI-Feedback (Abgleich mit der bestätigten Checkliste, Lösungs-PDF statt finaler
+// KI-Rückmeldung), und genau ein Baustein fbCheckPlan(true) folgt direkt auf FB_BOX_PLAN – mit dem früheren Satz an seiner Stelle und ohne den Baustein byte-gleich
+const INFO_BEFORE = "Feibeitsblatt ist das digitale Arbeitsblatt-Werkzeug der Lehrkraft: Die Lehrkraft legt Aufgaben (Aufgabenstellung, optional Material) " +
+  "und je Aufgabe einen „Auftrag an die KI“ an. Der Auftrag ist KEINE Musterlösung, sondern die Anweisung an die korrigierende KI, worauf sie beim Lesen der Schülerantwort " +
+  "achten soll (z. B. erwartete Inhalte, Kriterien, typische Fehler, worauf es nicht ankommt) – damit ihre Rückmeldung den Schüler:innen zeigt, was an ihrer Antwort schon gut ist " +
+  "und was sie noch verbessern können. Formuliere ihn als Anweisung („Achte darauf, ob …“, „Weise darauf hin, wenn …“) und miss die Erwartungen an der Jahrgangsstufe " +
+  "(z. B. genügen in Jahrgang 7 und 8 einfache, richtige Aussagen in eigenen Worten – keine perfekt differenzierte Lösung); Unterricks ergänzt jeden Auftrag um einen Absatz " +
+  "zur altersgemäßen Erwartung der Lerngruppe. Die Schüler:innen öffnen das Blatt mit einem Code, " +
+  "schreiben ihre Antworten (Textfeld oder Tabelle), können einmal freiwillig KI-Feedback zu ihren Antworten erhalten, überarbeiten und geben verschlüsselt ab; " +
+  "die Lehrkraft sieht alle Abgaben. Ein Feibeitsblatt ersetzt ein klassisches Arbeitsblatt, besonders bei Schreib-, Analyse- und Urteilsaufgaben. " + S.FB_GAP_PLAN + " " + S.FB_LINK_RULE;
+const withoutCheck = (p) => {
+  const plan = " " + S.fbCheckPlan(true);
+  assert.equal(p.split(S.FEIBEITSBLATT_INFO).length - 1, 1, "FEIBEITSBLATT_INFO steht genau einmal im Prompt");
+  assert.equal(p.split(plan).length - 1, 1, "der Baustein zu Checkliste und Lösungsteil steht genau einmal im Prompt");
+  assert.ok(p.includes(S.FB_BOX_PLAN + plan), "direkt nach dem Baustein zu Infokästen");
+  return p.replace(S.FEIBEITSBLATT_INFO, INFO_BEFORE).replace(plan, "");
+};
 const withoutImagePlan = (p) => { assert.equal(p.split(" " + S.FB_IMAGE_PLAN).length - 1, 1, "der Satz zur Antwortart „foto“ steht genau einmal im Prompt"); return p.replace(" " + S.FB_IMAGE_PLAN, IMAGE_BEFORE); };
 // Nr. 21 (13.11.2026): beide Prompts bekommen genau einen letzten Speicherschritt (Zusammenfassung der Sitzung für die Lehrkraft) und den Zusatz für den
 // Rückfall ohne Connector – ohne beide bleiben sie byte-gleich
@@ -110,7 +127,7 @@ const withoutPhaseTexts = (p, klass) => {
   assert.ok(p.includes(TM.termsSaveStep(klass) + step), "direkt nach dem Schritt zu den Fachbegriffen");
   return p.replace(step, "");
 };
-// Nachtrag 66, Änderung 3 (06.12.2026): am Gymnasium (Jg. 5 bis Q4) genau ein Speicherschritt „Fachwissen für die Lehrkraft“ (update_lesson fachwissen_lehrkraft) direkt nach
+// Nachtrag 68, Änderung 3 (06.12.2026): am Gymnasium (Jg. 5 bis Q4) genau ein Speicherschritt „Fachwissen für die Lehrkraft“ (update_lesson fachwissen_lehrkraft) direkt nach
 // dem zu den Phasentexten und genau ein Satz für den Rückfall ohne Connector (direkt nach dem zur Zusammenfassung) – ohne beide byte-gleich. Die Grundschule bekommt sie nie
 const withoutKnowledge = (p, klass) => {
   const step = "\n" + KN.knowledgeSaveStep();
@@ -183,10 +200,11 @@ const withoutPlenum = (p, analog) => {
 };
 test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern und die Vorgabe zu Wortwolke und Textbündel; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
-  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutCollect(withoutPlenum(P.claudeLessonPrompt(s), false)), s.klass), s.klass), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
+  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutCollect(withoutPlenum(withoutCheck(P.claudeLessonPrompt(s)), false)), s.klass), s.klass), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
   const sek6 = P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }), gs = G.claudeGsLessonPrompt(g), gs0 = G.claudeGsLessonPrompt({ ...g, unit: null, row: null, unitText: "" });
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_LINK_RULE) && !p.includes("[Linktext](https://…)"));
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_BOX_PLAN) && !p.includes("Infok"), "Infokästen nie in Jg. 5/6 und in der Grundschule (Nachtrag 62)");
+  for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FEIBEITSBLATT_INFO) && !p.includes("`checkliste`") && !p.includes("`musterloesung`"), "Checkliste und Lösungsteil nie in Jg. 5/6 und in der Grundschule (Nachtrag 66)");
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(CO.collectPlanningRule()) && !p.includes("Wortwolke"), "Wortwolke und Textbündel nie in Jg. 5/6 und in der Grundschule");
   for (const p of [gs, gs0]) assert.ok(!p.includes("„Fachbegriffe dieser Sitzung“") && !p.includes("`fachbegriffe`"), "Fachbegriffe nie in der Grundschule");
   for (const p of [gs, gs0]) assert.ok(!p.includes(PT.PHASE_TEXTS_TOOL) && !p.includes(PT.CONTENTS_TITLE), "Phasentexte nie in der Grundschule (Nachtrag 65)");
@@ -194,7 +212,7 @@ test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("Konzentrationsaufgabe"), "Gymnasium (auch Jg. 5/6) ohne Konzentrationsaufgabe");
   assert.ok(P.claudeLessonPrompt(s).includes(OLD_BASES) && !P.claudeLessonPrompt(s).includes("Kerncurriculum Sekundarstufe I"), "Oberstufe: Satz zu den Planungsgrundlagen unverändert");
   assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutPlenum(sek6, true), "6B"), "6B"), "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
-  for (const p of [gs, gs0]) assert.ok(!p.includes(KN.KNOWLEDGE_TITLE) && !p.includes(KN.KNOWLEDGE_ARG) && !p.includes(KN.KNOWLEDGE_FALLBACK), "Fachwissen für die Lehrkraft nie in der Grundschule (Nachtrag 66)");
+  for (const p of [gs, gs0]) assert.ok(!p.includes(KN.KNOWLEDGE_TITLE) && !p.includes(KN.KNOWLEDGE_ARG) && !p.includes(KN.KNOWLEDGE_FALLBACK), "Fachwissen für die Lehrkraft nie in der Grundschule (Nachtrag 68)");
   for (const p of [gs, gs0]) assert.ok(!p.includes("Besprechung der Ergebnisse im Plenum") && !p.includes(S.plenumRule(false)) && !p.includes(S.plenumRule(true)), "Besprechung im Plenum nie in der Grundschule (Nachtrag 63)");
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs);
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs0), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs0);

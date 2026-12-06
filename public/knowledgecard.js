@@ -1,4 +1,4 @@
-// knowledgecard.js – Karte „Fachwissen für die Lehrkraft“ auf der Sitzungsseite (Nachtrag 66, Änderung 3; Gymnasium Jg. 5 bis Q4). Aufklappbar (zugeklappt mit
+// knowledgecard.js – Karte „Fachwissen für die Lehrkraft“ auf der Sitzungsseite (Nachtrag 68, Änderung 3; Gymnasium Jg. 5 bis Q4). Aufklappbar (zugeklappt mit
 // Wortzahl bzw. „noch leer“ im Kopf), darin der Text von Claude bzw. der Lehrkraft (nur textContent, Absätze bleiben), „Stand: …“ und – wurde der
 // Schulportal-Eintrag danach geändert – ein Hinweis. „Bearbeiten“ öffnet ein Textfeld; gespeichert wird mit dem Stand, auf dem die Bearbeitung beruht
 // (teacherKnowledgeBase): Hat inzwischen jemand anderes gespeichert (z. B. Claude über den Connector), fragt die Seite wie bei der Zusammenfassung (Vorbild

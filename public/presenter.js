@@ -428,7 +428,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
      (pl = {k, n, q, options, open, total, counts, left, shown} samt Empfangszeit). Hier unter der Folie: Zahl der Antworten, Restzeit und der Knopf „Ergebnis am
      Beamer zeigen“. Die Verteilung selbst steht hier nur, wenn das Beamerbild getrennt läuft (wie die Notizen) – oder sobald das Ergebnis gezeigt wird; ein
      gespiegeltes iPad zeigte sie sonst der Klasse, bevor alle abgestimmt haben.
-     Nachtrag 66, Änderung 1: Solange abgestimmt wird, heißt derselbe Knopf „Ergebnis schon jetzt für alle zeigen“ ({t:"poll", op:"all"}): Beamer und Geräte der
+     Nachtrag 68, Änderung 1: Solange abgestimmt wird, heißt derselbe Knopf „Ergebnis schon jetzt für alle zeigen“ ({t:"poll", op:"all"}): Beamer und Geräte der
      Schüler:innen zeigen die Verteilung dann live mitwachsend, die Abstimmung läuft weiter; „Ergebnis für alle verbergen“ nimmt das zurück. Nach dem Ende wie bisher
      „Ergebnis am Beamer zeigen“ (ein Knopf an derselben Stelle – der Fokus bleibt auf ihm, wenn die Abstimmung endet). */
   const pollSlides = pollSlidesOf(s && s.polls ? s : file);
@@ -437,7 +437,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const plQ = h("p", { class: "pp-q" }), plCount = h("span", { class: "pp-count" }), plLeft = h("span", { class: "pp-left" });
   const plBars = h("div", { class: "pp-bars" }), plMsg = h("p", { class: "pv-msg", role: "status" });
   // „Ergebnis am Beamer zeigen“ nur nach dem Ende der Abstimmung (Befund der Gegenprüfung: sonst sähe die Klasse das Ergebnis ungefragt, während noch abgestimmt
-  // wird); vorher bewusst „Ergebnis schon jetzt für alle zeigen“ (Nachtrag 66) – am Beamer und auf den Geräten der Schüler:innen, die Abstimmung läuft weiter
+  // wird); vorher bewusst „Ergebnis schon jetzt für alle zeigen“ (Nachtrag 68) – am Beamer und auf den Geräten der Schüler:innen, die Abstimmung läuft weiter
   const plShow = h("button", { class: "btn small pp-show", type: "button", "aria-pressed": "false", onclick: () => {
     const p = pollNow();
     if (!p) return;
@@ -483,7 +483,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     plQ.textContent = p.q;
     plCount.textContent = votesText(p.total);
     plLeft.textContent = !p.open ? "beendet" : left === null ? "wartet auf die erste Antwort" : "noch " + fmtLeft(left);
-    // solange abgestimmt wird: „für alle“ (Nachtrag 66) – danach „am Beamer“ wie bisher
+    // solange abgestimmt wird: „für alle“ (Nachtrag 68) – danach „am Beamer“ wie bisher
     plShow.textContent = p.open ? (p.forAll ? POLL_ALL_OFF : POLL_ALL_ON)
       : p.shown ? (sep ? "Ergebnis am Beamer ausblenden" : "Ergebnis ausblenden") : sep ? "Ergebnis am Beamer zeigen" : "Ergebnis zeigen";
     plShow.setAttribute("aria-pressed", String(p.open ? !!p.forAll : !!p.shown));
@@ -514,7 +514,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
      Bildschirm erscheinen gezeigte Einträge groß über der Folie (dort sieht sie die Klasse). Eine Folie mit Umfrage ist nur Umfragefolie (withoutPollSlides).
      collects = false (Jg. 5/6, ohne iPads – session.js): keine Sammlung, auch wenn die PDF die unsichtbare Zeile trägt (z. B. aus einer Sitzung eines höheren Jahrgangs
      übernommen) – die Sitzungsseite zeigt dort weder das Feld noch die Plaketten, die Lehrkraft könnte sie nicht abschalten (Prüfbefund).
-     Nachtrag 66, Änderung 1: „Einträge für alle sichtbar machen“ ({t:"collect", op:"all"}) zeigt die Einträge sofort am Beamer und auf den Geräten der Schüler:innen,
+     Nachtrag 68, Änderung 1: „Einträge für alle sichtbar machen“ ({t:"collect", op:"all"}) zeigt die Einträge sofort am Beamer und auf den Geräten der Schüler:innen,
      live weiter wachsend; „Einträge auf den Schülergeräten verbergen“ nimmt sie dort wieder weg (am Beamer bleiben sie, bis „Am Beamer ausblenden“). */
   const collectSlides = collects === false ? [] : withoutPollSlides(collectSlidesOf(s && s.collects ? s : file), pollSlides).filter((x) => !(withCode && holders.has(x.n)));
   const collectOf = (k) => (k >= 1 && !(withCode && holders.has(k)) ? collectSlideAt(collectSlides, k) : null);
@@ -646,7 +646,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     cpShow.textContent = c.shown ? (sep ? "Am Beamer ausblenden" : "Einträge ausblenden") : sep ? "Am Beamer zeigen" : "Einträge zeigen";
     // die Beschriftung nennt, was der Knopf tut – deshalb kein aria-pressed (Screenreader: „Am Beamer ausblenden, gedrückt“ wäre doppeldeutig); sichtbar hervorgehoben per „on“
     cpShow.classList.toggle("on", !!c.shown);
-    // „für alle sichtbar“ (Nachtrag 66): solange die Sammlung läuft (beendet steht sie bei den Schüler:innen ohnehin ganz unten)
+    // „für alle sichtbar“ (Nachtrag 68): solange die Sammlung läuft (beendet steht sie bei den Schüler:innen ohnehin ganz unten)
     cpAll.hidden = c.ended;
     cpAll.textContent = c.forAll ? COLLECT_ALL_OFF : COLLECT_ALL_ON;
     cpAll.classList.toggle("on", !!c.forAll);
@@ -665,7 +665,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
       : c.locked ? "Die Eingabe ist gesperrt – die Schüler:innen können gerade keine " + what + " schicken."
       : "Die Schüler:innen schicken jetzt auf ihren Geräten " + (cloud ? "Begriffe" : "kurze Texte") + " – je Gerät höchstens " + unitText(c.kind, c.max) + ", nur solange diese Folie zu sehen ist. " +
         "Mit der nächsten Folie endet " + (cloud ? "die Wortwolke" : "das Textbündel") + ".";
-    // für alle sichtbar (Nachtrag 66): was jetzt gilt – vor dem Hinweis zum Ausblenden
+    // für alle sichtbar (Nachtrag 68): was jetzt gilt – vor dem Hinweis zum Ausblenden
     const more = (c.forAll && !c.ended ? " " + collectAllText(sep) : "") + (c.shown ? (vis && c.items.length ? " „Ausblenden“ nimmt einen Eintrag " + (sep ? "vom Beamer und aus dem Ergebnis der Schüler:innen." : "aus der Anzeige und aus dem Ergebnis der Schüler:innen – in dieser Liste steht er dann ohne seinen Text.") : "")
       : sep ? " Am Beamer erscheinen die Einträge erst, wenn Sie sie zeigen." : cPeek ? "" : " Die Einträge stehen hier erst, wenn Sie sie zeigen oder die Liste aufklappen – dieser Bildschirm ist für die Klasse mit zu sehen.");
     const m = msg + more;

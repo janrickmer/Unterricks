@@ -183,7 +183,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/gssteps.js`, `worker/gssteps.js`, `public/stepperlib.js`, `public/stepper.js`, `public/pdfthumb.js` | „Unterricht starten“ (Nachtrag 61, Grundschule): „Ablauf Schritt für Schritt“ von Claude – Prüfung, Speicherform, Anker im Verlaufsplan, ob er noch passt, Texte für Werkzeug und Prompt (gemeinsam für Browser und Worker); Dateiprüfung, `get_lesson`-Abschnitt und Antworten im Worker; automatische Schritte, Zeile des Zwischenstopps, Stelle auf dem Gerät; die Vollbild-Ansicht Schritt für Schritt; Miniaturen (Kartenbilder, erste Seite per PDF.js), siehe 4zzh |
 | | `public/teacherplan.js` | „Kurzplan für die Lehrkraft“ (Nachtrag 42): Prüfung, Speicherform, ob er noch zur Planung passt, Regeln und Speicherschritt der Prompts – gemeinsam für Browser und Worker, siehe 4zm |
 | | `public/terms.js`, `public/termsedit.js`, `public/termcards.js` | „Fachbegriffe dieser Sitzung“ (Nachtrag 44, Teil 3, nur Oberstufe): Prüfung (3–8, Längen, Doppelte), Speicherform mit Stand, Bausteine für Prompt und `get_lesson` (gemeinsam für Browser und Worker); Karte der Sitzungsseite; Karteikarten der Schüler:innen (Umdrehen per Knopf, 3D nur ohne reduzierte Bewegung), siehe 4zr |
-| | `public/polls.js`, `public/pollview.js`, `public/pollpanel.js` | Anonyme Umfrage in der Live-Präsentation (Nachtrag 46): Umfragefolie erkennen und prüfen, Regeln der Abstimmung (je Gerät einmal, Ende 2 Minuten nach der ersten Antwort), was jede Rolle bekommt, Speicherform der Ergebnisse, Abschnitt des Präsentations-Prompts (gemeinsam für Browser und Worker); Abstimmen und „Abstimmungsergebnis“ der Schüler:innen, Balken, Anzeige am Beamer; Feld „Umfragefolien“ der Sitzungsseite mit dem Stand der Umfragen, siehe 4zs; seit Nachtrag 66 „Ergebnis schon jetzt für alle zeigen“, siehe 4zzm |
+| | `public/polls.js`, `public/pollview.js`, `public/pollpanel.js` | Anonyme Umfrage in der Live-Präsentation (Nachtrag 46): Umfragefolie erkennen und prüfen, Regeln der Abstimmung (je Gerät einmal, Ende 2 Minuten nach der ersten Antwort), was jede Rolle bekommt, Speicherform der Ergebnisse, Abschnitt des Präsentations-Prompts (gemeinsam für Browser und Worker); Abstimmen und „Abstimmungsergebnis“ der Schüler:innen, Balken, Anzeige am Beamer; Feld „Umfragefolien“ der Sitzungsseite mit dem Stand der Umfragen, siehe 4zs; seit Nachtrag 68 „Ergebnis schon jetzt für alle zeigen“, siehe 4zzo |
 | | `public/coursecard.js` | Karte „Kurseinstellungen“ auf der Klassen- bzw. Kursseite (Termine pro Woche, Schülerzahl) |
 | | `public/grundschule.js` | Bereich „Grundschule“ (Menüpunkt zwischen „Gymnasium“ und „Planungsgrundlagen“): Übersicht mit dem Wochenkalender beider Schulformen, den Kursen und „Neuen Kurs anlegen“ (Knopf im Kopf der Seite führt zum Formular; Jahrgang 1–4, Religion oder ein anderes Fach mit Namen); Kursseite (Einheiten, Kurseinstellungen, Fach/Klassen, Planungsgrundlagen); roter Kasten nach Ausfällen (`reviseBox`) |
 | | `public/gsplanning.js` | Prompts für Claude in der Grundschule (Einheit und Stunde planen, Einheit nach Ausfällen überarbeiten, Verlaufsplan-Regeln; nur analoges Material) |
@@ -195,7 +195,9 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/substitute.js`, `public/claude.js` | Selbstlern-Phase in der Sitzung (Knopf, Karte, Wiederherstellen; ältere Vertretungen lesbar); Übergabe an Claude (Modell/Aufwand) |
 | | `public/selbstlernview.js` | Schüleransicht einer Selbstlern-Phase (Nachtrag 29 Teil B, bei Bedarf über `lazy()` geladen): Erklärung, Ablaufplan, Folienfenster aus der PDF (PDF.js), Feibeitsblatt, Video nach Klick, Erklär-Chatbot, Abhaken auf dem Gerät |
 | | `public/escape.js`, `public/escape-data.js` | Escape-Room-Vorlage (Oberfläche, Überblick-PDF); Prüfen/Bewerten, Zwischenstand, Feibeitsblatt-Datensatz |
-| | `public/fbclient.js` | Feibeitsblatt-Client (Schlüsselableitung, Anlegen, Entschlüsseln) |
+| | `public/fbclient.js` | Feibeitsblatt-Client (Schlüsselableitung, Anlegen, Checkliste und Lösungsteil, Entschlüsseln) |
+| | `public/fbcheck.js` | Checkliste und Lösungsteil eines Feibeitsblatts (Nachtrag 66): Übertragen beim Anlegen, Stand der verknüpften Blätter, die Schritte „Checkliste bestätigen“ und „Lösungsteil bestätigen“, Felder des Lösungsteils, siehe 4zzm |
+| | `public/fbrevise.js`, `public/fbrevise-lib.js`, `worker/fbrevise.js` | „Checkliste und Musterlösungen mit Claude“ (Nachtrag 67): Seite `#/lk/feibeitsblatt/<Code>`, Schnappschuss des Blattes, Text und Prompt für Claude, Prüfen des Ergebnisses; Routen `/api/teacher/fb-revisions…`, Tabelle `fb_revisions`; siehe 4zzn |
 | | `public/fblink.js` | gespeicherte Feibeitsblatt-Verbindung (Schlüssel aus dem Unterricks-Passwort, IndexedDB) |
 | | `public/pdfcut.js`, `public/a4.js`, `public/zip.js` | Präsentation kürzen bzw. für Schüler:innen bereinigen (ohne Anhänge und Notiz-Anmerkungen, Nachtrag 20), Druckvorlagen auf A4, ZIP schreiben/lesen |
 | | `public/sessionfile.js` | Sitzung als Datei: Name, Datumsanpassung, Feibeitsblatt → Entwurf, Prüfung |
@@ -1075,7 +1077,7 @@ Lehrkraft zieht die Datei einmal auf das Ablagefeld (keine automatische Übergab
   Zusammenfassung; fehlt sie, der **Ersatz aus der Planung**: „Thema: …“ und Schulportal-Eintrag bzw. Verlaufsplan als schlichter Text (`planPlain`:
   ohne `**`, `~~`, `__`, `--`, `` ` ``, Aufzählungen als Zeilen, ohne „⏸ Zwischenstopp“, Verweise `[[pdf:…]]` als Dateiname); dahinter gegebenenfalls
   der **offene Teil der vorigen Stunde** nach einem Zwischenstopp (`carryText`, „Achtung: In der vorigen Stunde dieses Kurses (Dienstag, 17.11.) wurde
-  nicht alles geschafft. …“ – nur, solange er nicht in der Planung dieser Stunde steht, siehe `carryOf`); seit Nachtrag 66 (4zzn) zuletzt am Gymnasium das
+  nicht alles geschafft. …“ – nur, solange er nicht in der Planung dieser Stunde steht, siehe `carryOf`); seit Nachtrag 68 (4zzp) zuletzt am Gymnasium das
   **Fachwissen für die Lehrkraft** (eigene Kopfzeile, eigene Steueranweisung `PODCAST_STEER_KNOWLEDGE`); gekappt auf
   `PODCAST_SOURCE_MAX` 20 000 Zeichen – je Sitzung höchstens 4 000 (der offene Teil höchstens ein Drittel davon und 1 200, der Text der Sitzung den
   Rest), bei mehr als fünf Stunden 20 000/n − 200, nie unter 1 200 –, an einer Wortgrenze mit „[…]“), Steueranweisung `PODCAST_STEER` (≤ 500 Zeichen, „höchstens 12 bis 15 Minuten, lieber kürzer“, keine Namen, nichts erfinden; die Längenauswahl
@@ -3586,12 +3588,19 @@ stattdessen der von Anthropic vorgesehene Weg in umgekehrter Richtung (Connector
   nur im Arbeitsspeicher). Der Unterricks-Server sieht weder Passwort noch Schlüssel noch Abgaben im Klartext.
 * **Ablauf.** Die KI schlägt im Chat bei passender Gelegenheit ein Feibeitsblatt vor → „Feibeitsblatt-Entwurf aus dem Chat“
   (oder Claude über den Connector) erzeugt einen Entwurf → die Lehrkraft prüft und ändert Titel, Aufgaben, Material,
-  **„Auftrag an die KI“ je Aufgabe** (die Einstellung der KI-Rückmeldung) und Antwortart (Textfeld/Tabelle) → „Feibeitsblatt
-  jetzt anlegen“ legt das Blatt über die Feibeitsblatt-API an → geführter Abschluss mit optionaler KI-Checkliste. Außerdem
-  einstellbar: Wartezeit auf die finale KI-Rückmeldung (30/60/90 s, gilt im Feibeitsblatt global).
-* **Auftrag an die KI ≠ Musterlösung.** Das Feld (im Feibeitsblatt intern `solution`) sagt der korrigierenden KI, worauf sie beim Lesen
-  der Schülerantwort achten soll, damit ihre Rückmeldung zeigt, was schon gut ist und was verbessert werden sollte (Feibeitsblatt:
-  „Grundlage deiner Beratung, keine Lösung, die wörtlich erreicht werden muss“). So steht es in allen Prompts (`FEIBEITSBLATT_INFO`,
+  **„Auftrag an die KI“ je Aufgabe** (ihre Erwartungen), **Checkliste und Musterlösung je Aufgabe**, Antwortart und den **Lösungsteil**
+  (Informationen zur Sachlage, Fachbegriffe) → „Feibeitsblatt jetzt anlegen“ legt das Blatt über die Feibeitsblatt-API an und überträgt
+  Checkliste und Lösungsteil (mit dem Anlegen bestätigt) → geführter Abschluss: was fehlt oder sich nicht übertragen ließ, lässt die Lehrkraft
+  von der KI des Feibeitsblatts vorschlagen, prüft und bestätigt es (seit Nachtrag 66, 4zzm – vorher eine optionale KI-Checkliste). Die
+  Wartezeit auf die finale KI-Rückmeldung (30/60/90 s) zeigt Unterricks nur noch, wenn ein älteres Feibeitsblatt sie meldet – das umgebaute
+  kennt keine finale KI-Rückmeldung mehr.
+* **Seit Nachtrag 67 (4zzn): „Vorschläge für die Checkliste“ statt „Auftrag an die KI“.** Claude plant ohne `ki_auftrag`, mit konkreter Checkliste;
+  das Feld `solution` des Feibeitsblatts trägt die Vorschläge der Lehrkraft (`fbSuggestions`). Der folgende Absatz beschreibt den Stand davor.
+* **Auftrag an die KI ≠ Musterlösung.** Das Feld (im Feibeitsblatt intern `solution`) beschreibt der KI die Erwartungen der Lehrkraft an die
+  Schülerantwort. Seit dem Umbau des Feibeitsblatts (Nachtrag 66) ist es die Grundlage für die Vorschläge von Checkliste und Lösungsteil und der
+  Maßstab, wenn die KI die Antworten mit der bestätigten Checkliste abgleicht; ob es KI-Feedback gibt, entscheidet die Checkliste (ohne sie keines
+  zu Text- und Tabellenaufgaben), die Musterlösung hat ein eigenes Feld. (Bis dahin: Grundlage der Beratung durch die korrigierende KI – Feibeitsblatt:
+  „Grundlage deiner Beratung, keine Lösung, die wörtlich erreicht werden muss“.) So steht es in allen Prompts (`FEIBEITSBLATT_INFO`,
   Entwurf aus dem Chat, Connector `propose_feibeitsblatt`, Vertretung, Escape-Finale) und im Editor; liefert eine KI bzw. der Connector
   trotzdem „Musterlösung: …“, wird daraus ein Auftrag („Achte darauf, ob die Antwort diese Inhalte sinngemäß enthält …“, `kiAuftragText`,
   nur in `insertDraft` – was die Lehrkraft schreibt, wird nie umgeschrieben, der Editor warnt nur). **Altersgemäße Erwartung:** Das
@@ -3601,7 +3610,7 @@ stattdessen der von Anthropic vorgesehene Weg in umgekehrter Richtung (Connector
   eigenen Worten statt ausdifferenzierter Lösung; 9/10 erste Fachbegriffe, Begründungen wo verlangt; E-Phase; Q-Phase Grund- bzw.
   Leistungskurs nach dem Niveau der Abiturprüfung. Sichtbar und änderbar im Editor, beim Anlegen ergänzt, falls er fehlt (auch für Blätter
   der Vertretung); ein automatisch erzeugter Absatz einer anderen Lerngruppe (z. B. aus einer Sitzungsdatei) wird ersetzt, ein von der
-  Lehrkraft geänderter bleibt; ein Auftrag, der nur noch aus dem Absatz besteht, gilt als leer (kein KI-Feedback).
+  Lehrkraft geänderter bleibt; ein Auftrag, der nur noch aus dem Absatz besteht, gilt als leer.
 * **Links im Material und in der Aufgabenstellung (Nachtrag der Lehrkraft vom 13.11.2026, Anforderung 17).** Unterricks schickt das
   Material als Absätze aus Läufen `{t, f?, h?}` (Format des Feibeitsblatts, `validateMaterial`): `materialRuns` in `public/fbclient.js`
   macht aus **fett** fett und aus Links zu anderen Internetseiten Link-Läufe – Markdown `[Linktext](https://…)` (sichtbar der Linktext,
@@ -3625,8 +3634,10 @@ stattdessen der von Anthropic vorgesehene Weg in umgekehrter Richtung (Connector
 * **Schüleransicht.** Kein PDF, sondern Titel, Code und „Code kopieren und Feibeitsblatt öffnen“ (kopiert den Code und öffnet
   feibeitsblatt.janrickmer.de; Feibeitsblatt kennt keinen Direktlink mit vorausgefülltem Code).
 * **Einsicht in Abgaben.** „Abgaben ansehen“ lädt die Abgaben, entschlüsselt sie im Browser und zeigt je Schüler:in die
-  Antworten, die erste Fassung, das KI-Feedback und die finale KI-Rückmeldung (nur wenn ihr Prüfwert zur abgegebenen Fassung
-  passt – wie im Feibeitsblatt). Optional alle 30 s aktualisieren.
+  Antworten, die erste Fassung, das KI-Feedback und – bei älteren Abgaben – die finale KI-Rückmeldung (nur wenn ihr Prüfwert zur abgegebenen
+  Fassung passt – wie im Feibeitsblatt). Das KI-Feedback des umgebauten Feibeitsblatts (Abgleich mit der Checkliste, Datensatz `{v:2, kind, points,
+  checks}`) erscheint als letzter Stand je Punkt bzw. Lücke („✓ erfüllt“ / „✗ noch nicht“, Zahl der Prüfungen, ausführlichere Hinweise; `checkBlock`).
+  Optional alle 30 s aktualisieren.
 * **Eingeschränkt / im Feibeitsblatt verblieben:** Tippzeit-Auswertung, Sicherung als PDF-Datei (das analoge Arbeitsblatt dagegen
   legt Unterricks als Notfall-Feibeitsblatt ab, siehe 4f), Löschen von Abgaben, Bilder, Videos,
   Weltkarten-Aufgaben, Escape-Room-Anbindung und die Wahl des KI-Anbieters für die Rückmeldungen. Feibeitsblätter sind nach dem
@@ -3713,7 +3724,7 @@ aktuellen Folie (`livePoll` in `worker/livestate.js`: nur bei laufender Präsent
 Umfrage: Präsentation (Datei) und Folie – eine neu hochgeladene Präsentation beginnt neu. Jede Nachricht des Durable Objects trägt `poll`, je Rolle
 (`pollMessage`): **Schüler:innen** Frage, Antworten und offen/beendet – nie Zahlen; **Beamer** dazu die Zahl der Antworten und nur nach „Ergebnis am Beamer
 zeigen“ (`{t:"poll", op:"show"}`, im Zustand `pollShown`, endet mit jedem Folienwechsel; **erst nach dem Ende der Abstimmung** – vorher nimmt das Objekt den
-Befehl nicht an, sonst sähe die Klasse das Ergebnis, während noch abgestimmt wird; seit Nachtrag 66 vorher nur ausdrücklich mit „Ergebnis schon jetzt für alle zeigen“, 4zzm) die Verteilung; **Lehrkraft** alles samt Restzeit. Eine Stimme und
+Befehl nicht an, sonst sähe die Klasse das Ergebnis, während noch abgestimmt wird; seit Nachtrag 68 vorher nur ausdrücklich mit „Ergebnis schon jetzt für alle zeigen“, 4zzo) die Verteilung; **Lehrkraft** alles samt Restzeit. Eine Stimme und
 das Zeigen am Beamer ändern `v` nicht (das Folienbild lädt nicht neu) und gehen nur an Lehrkraft und Beamer.
 
 **Abstimmen.** `POST /api/student/lessons/:id/poll {k, choice}` – nur für Geräte mit Zugang zur Sitzung. Der Worker bildet aus Sitzung, Umfrage und Gerät einen
@@ -3743,7 +3754,7 @@ Live-Fenster steht solange der Hinweis „Umfrage – stimme unter der Präsenta
 Dass dieses Gerät schon abgestimmt hat, merkt sich die Seite (`u.poll.<Kennung>`); der Server prüft es unabhängig davon.
 
 **Lehrkraft.** In der Präsentationsansicht steht unter der Umfragefolie das Feld „Umfrage“: Zahl der Antworten, Restzeit, Knopf „Ergebnis am Beamer zeigen“
-(solange abgestimmt wird früher ohne Wirkung; seit Nachtrag 66 heißt er dann „Ergebnis schon jetzt für alle zeigen“, 4zzm) und – nach dem Ende – „Ergebnis löschen und Umfrage neu öffnen“ (zweimal drücken; ein Dialog wäre im
+(solange abgestimmt wird früher ohne Wirkung; seit Nachtrag 68 heißt er dann „Ergebnis schon jetzt für alle zeigen“, 4zzo) und – nach dem Ende – „Ergebnis löschen und Umfrage neu öffnen“ (zweimal drücken; ein Dialog wäre im
 Vollbild nicht zu sehen).
 Die Verteilung selbst steht dort nur, wenn das Beamerbild getrennt läuft (Beamerfenster auf einem zweiten Bildschirm oder Beamergerät – dieselbe Regel wie
 bei den Notizen) oder sobald das Ergebnis gezeigt wird: ein gespiegeltes iPad zeigte sie sonst der Klasse, bevor alle abgestimmt haben (dort heißt der Knopf
@@ -3895,7 +3906,7 @@ Wunsch der Lehrkraft (29.11.2026): Beim Klick auf „Bis hier gezeigt“ in der 
 neuem Zwischenstopp, daneben ein bearbeitbares Textfeld „Hausaufgabe zur nächsten Sitzung“ mit der aktuellen Hausaufgabe, darunter der Knopf zum Kopieren
 fürs Schulportal. `markedDialog` in `public/session.js` (nach `setShown` aus dem Präsentationsmodus): Vorschau des Schulportal-Eintrags, „Eintrag kopieren“,
 Textfeld `#md-hw` (speichert wie das Feld der Sitzungsseite und gleicht es an), „Für das Schulportal kopieren“. Der Dialog liegt über der Präsentation (Esc
-bzw. „Schließen“ führt zurück). Seit Nachtrag 66 (4zzn) kopiert der Knopf mit Zwischenstopp nur den Teil davor („Eintrag bis zum Zwischenstopp kopieren“).
+bzw. „Schließen“ führt zurück). Seit Nachtrag 68 (4zzp) kopiert der Knopf mit Zwischenstopp nur den Teil davor („Eintrag bis zum Zwischenstopp kopieren“).
 
 ## 4zz. Sitzungsseite neu geordnet, To-Do-Liste, Startseite (Nachtrag 53)
 
@@ -3940,7 +3951,7 @@ Reihenfolge unten: Fachbegriffe → Abstimmungsergebnis → Wortwolke → Textb�
   `Unterricks-Textbündel: Frage | 1` in der PDF (`collectMarkLine`, `parseCollectMark`), `COLLECT_LIMITS` (u. a. 20 Folien, Frage 240, Höchstzahl 1–10,
   Begriff 40, Text 300 Zeichen, 800 Begriffe bzw. 400 Texte je Sammlung, 150 Begriffe bzw. 200 Texte am Beamer), `termKey` (gleiche Begriffe ohne
   Groß-/Kleinschreibung und Satzzeichen am Rand), `collectAdd`/`collectEnd`/`collectReopen`/`collectLock`/`collectHide`, `collectMessage` je Rolle
-  (Schüler:innen keine Einträge – seit Nachtrag 66 außer nach „Einträge für alle sichtbar machen“, 4zzm –, Beamer nur sichtbare und nur, solange gezeigt), `cloudSizes` (Größe nach Rang der Häufigkeit – gleiche Zahl, gleiche Größe),
+  (Schüler:innen keine Einträge – seit Nachtrag 68 außer nach „Einträge für alle sichtbar machen“, 4zzo –, Beamer nur sichtbare und nur, solange gezeigt), `cloudSizes` (Größe nach Rang der Häufigkeit – gleiche Zahl, gleiche Größe),
   `collectResultsPut/Drop/ForStudents`. Steht auf einer Folie auch eine Umfrage, gilt die Umfrage (`withoutPollSlides`).
 * **Daten:** `files.collect_slides` = `{v:1, pdf, hand}` (aus der PDF bzw. von Hand), `lessons.collects` = `{v:1, list:[…]}` (Ergebnisse beendeter Sammlungen,
   nur sichtbare Einträge für die Schüler:innen). Präsentation ersetzt/gelöscht → ihre Ergebnisse entfallen.
@@ -4791,7 +4802,131 @@ Texte. „--> Nächste Stunde“ ist kein Zwischenstopp (wie `stopParts`).
 * **Offen:** ob Claude in claude.ai Stellen und Texte tatsächlich passend schreibt; eine offene Schülerseite sieht eine während der Stunde erzeugte PDF erst beim nächsten Abgleich
   (Zeitpunkte aus `changesAt`, Rückkehr in den Tab, Neuladen); der Druck verbraucht Browserzeit (je abgeschlossener Phase eine PDF, wenn der Zwischenstopp mit den Folien wandert).
 
-## 4zzm. Antworten vorzeitig sichtbar (Nachtrag 66, Änderung 1)
+## 4zzm. Checkliste und Lösungsteil im Feibeitsblatt – Planung, Entwurf, Anlegen (Nachtrag 66)
+
+Anlass: Umbau des Feibeitsblatts (Wunsch der Lehrkraft vom 02.12.2026): Das KI-Feedback gleicht die Antworten der Schüler:innen nur noch mit der **von der
+Lehrkraft bestätigten Checkliste** ab (je Punkt grün/rot, je Aufgabe bis zu 5-mal, Lückentext 3-mal – danach wird das richtige Wort vorgesagt –, auf Wunsch mit
+„Ausführlicheren Hinweisen“). **Ohne bestätigte Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback.** Die finale KI-Rückmeldung nach der
+Abgabe entfällt; stattdessen eine Lösungs-PDF mit Checkliste, **Musterlösung je Aufgabe**, „Informationen zur Sachlage“ und bis zu 8 **Fachbegriffen**
+(**Lösungsteil**). Der „Auftrag an die KI“ (intern `solution`) bleibt – Grundlage der Vorschläge und Maßstab beim Abgleich. Auftrag an Unterricks: „Auch
+Unterricks soll von dieser Neuerung erfahren und damit in Zukunft planen.“
+
+**Schnittstelle des Feibeitsblatts (Lehrkraft, `Authorization: Bearer`):** `PUT /api/teacher/sheets/:code/checklist` `{ai, grade?, tasks:[{n, points:[Text]}]}`
+(Punkte einzeilig, ≤ 8 je Aufgabe à ≤ 160 Zeichen, `grade` 1–13 = Jahrgangsstufe), `POST …/checklist {force?, grade?}` → `{draft, final, generated, noAi?}`,
+`GET …/checklist` → `{checklist:{draft, final, updatedAt}|null, aiFeedback, aiReady, ckTasks}`; neu `GET|POST|PUT …/sheets/:code/solution` (PUT `{ai, tasks:[{n, text}],
+sachlage, terms:[{t, d}]}`: Musterlösung ≤ 4000, Sachlage ≤ 3000, ≤ 8 Begriffe, `t` ≤ 80 und `d` ≤ 600 einzeilig, `t` Pflicht zu `d`, doppelte entfallen; POST
+`{force?, grade?}` → Vorschlag auf Grundlage der bestätigten, sonst der vorgeschlagenen Checkliste; GET → `{solution, aiReady, checklist:{final, grade}}`).
+`GET /api/teacher/sheets` und `GET …/sheets/:code` liefern je Blatt `ckOpen` (Text-/Tabellenaufgaben ohne bestätigten Punkt) und `solution` (bestätigter
+Lösungsteil vorhanden). Lückentexte brauchen keine Checkliste (je Lücke ein Punkt), Weltkarten prüfen sich selbst, Fotos gehen nie an eine KI (ihre Punkte
+stehen nur in der Lösungs-PDF).
+
+* **Prompts** (`public/shared.js`, `planning.js`, `selbstlern.js`): `FEIBEITSBLATT_INFO` beschreibt das neue Verhalten (Checkliste als Grundlage des
+  KI-Feedbacks, ohne sie keines; Auftrag = Erwartungen, keine Musterlösung; bis zu fünfmal abgleichen, Lückentext dreimal; keine KI-Rückmeldung nach der
+  Abgabe, sondern Lösungs-PDF mit Lösungsteil) – „KEINE Musterlösung“ und „Jahrgang 7 und 8“ bleiben (auftrag.test), kein „Zeichnung“ (fbdraw.test).
+  Neu `fbCheckPlan(cards)` (Ich-Form): Claude legt in `propose_feibeitsblatt` je Text-, Tabellen- und Foto-Aufgabe `checkliste` und `musterloesung`, zum
+  Blatt `sachlage` und `fachbegriffe` gleich mit an – im Prompt „Stunde mit Claude planen“ direkt nach `FB_BOX_PLAN` mit dem Zusatz, dass die Fachbegriffe des
+  Blattes getrennt von den Karteikarten „Fachbegriffe dieser Sitzung“ (`update_lesson`) sind (`fbCheckPlan(true)`), im Selbstlern-Prompt (Station
+  Feibeitsblatt) ohne ihn (`FB_CHECK_PLAN`). `FB_CHECK_HINT` (Werkzeugbeschreibung, „Feibeitsblatt mit KI entwerfen“). Chat der Plattform: „entwirf die
+  Aufgaben samt „Auftrag an die KI“, Checkliste und Musterlösung (dazu …)“; `feibeitsblattMessages` nimmt die vier Felder ins JSON-Format. Escape-Room
+  (`ESCAPE_FORMAT_HINT`, `normalizeEscapeRoom`, Schema in `save_selbstlern`): das Finale nimmt dieselben Felder (je Aufgabe nur, wenn geliefert), `worker/
+  substitute.js` reicht sie in den Entwurf. Begleitdokument für Kolleg:innen (`fbExplainBlocks`): neues Verhalten, keine „abschließende KI-Rückmeldung“.
+  `zwischenstopp.test` lässt die Prompt-Hashes über `withoutCheck` (alter Wortlaut von `FEIBEITSBLATT_INFO` an seiner Stelle, ohne den Baustein) gelten.
+* **Konnektor** (`worker/mcp.js`): `propose_feibeitsblatt` je Aufgabe `checkliste` (Array ≤ 8 × ≤ 160) und `musterloesung` (≤ 4000), am Blatt `sachlage` (≤ 3000)
+  und `fachbegriffe` (≤ 8 × {begriff ≤ 80, erklaerung ≤ 600}; Schemas `FB_CHECKLIST_SCHEMA` …), Beschreibungen mit Zweck (Grundlage des KI-Feedbacks,
+  öffentlich ab dem Anlegen, Lösungs-PDF erst nach der Abgabe, altersgemäß, Lückentext weglassen). `ki_auftrag` sagt nicht mehr „ohne Auftrag kein
+  KI-Feedback“, sondern „ob es KI-Feedback gibt, entscheidet die bestätigte checkliste“. Die Antwort nennt fehlende Checklisten (Aufgaben) und einen
+  fehlenden Lösungsteil (`fbCheckNote`).
+* **Entwurf** (`normalizeFbDraft`, Plattform-Format): je Aufgabe `checklist: [Text]` und `modelSolution: Text`, am Blatt `sachlage` und `terms: [{t, d}]` –
+  jeweils nur mit Inhalt (alte Entwürfe bleiben byte-gleich); gelesen aus den Namen des Konnektors und der Plattform (Sitzungsdatei, Editor). Bereinigt wie im
+  Feibeitsblatt (`fbCleanLine` = `cleanLine`, `fbCleanBlock` = `cleanBlock`; leere und doppelte Punkte bzw. Begriffe ohne Groß-/Kleinschreibung entfallen),
+  Grenzen `FB_CHECK` (= LIMITS). Von KI und Konnektor (`fromAi`) eine klare Meldung („Aufgabe 1: Die Checkliste hat 9 Punkte – höchstens 8.“ …), sonst
+  gekappt. Nie beim Lückentext. Helfer: `fbCheckPoints`, `fbModelSolution`, `fbSolutionPart`, `fbCheckIssues` (Editor), `fbCheckOpen`, `fbHasChecklist`,
+  `fbHasSolution`, `fbChecklistTasks`/`fbSolutionBody` (Körper fürs Feibeitsblatt, je Aufgabe ein Eintrag), `fbGrade`.
+* **Editor** (`editDraft` in session.js): je Aufgabe außer dem Lückentext nach dem Auftrag „Checkliste (eine Zeile je Punkt)“ (`#fbck-i`, Hinweis je nach
+  Antwortart, Statuszeile mit Zahl der Punkte bzw. „Noch keine Punkte – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback.“) und „Musterlösung“
+  (`#fbms-i`); am Ende der Abschnitt „Lösungsteil“ (`fbPartFields`: „Informationen zur Sachlage“, Fieldset „Fachbegriffe“ mit 8 Zeilen, beschriftet
+  „Fachbegriff k“ / „Erklärung zu Fachbegriff k“). Speichern und Anlegen prüfen vorher (`fbCheckIssues`), markieren das Feld (`aria-invalid`) und setzen den
+  Fokus. Der Hinweis zum Auftrag sagt nicht mehr „Leer = kein KI-Feedback“; die Warnung vor einer Musterlösung verweist auf das neue Feld.
+* **Anlegen** (`fbTransferChecks`, `public/fbcheck.js`): nach `createSheet` und der Verknüpfung, vor dem Hochladen der Medien und dem Notfall-Feibeitsblatt:
+  `PUT …/checklist` (nur mit Punkten) und `PUT …/solution` (nur mit Inhalt) – mit dem Anlegen bestätigt; `ai` = Entwurf einer KI (`fbDraftAi`: Quellen
+  claude, chat, selbstlern, vertretung; übernommen = false), `grade` = `gradeInfo(klass).stufe`. Wirft nie: `{ck, sol: "ok"|"none"|"error", …, open}`. Die
+  Rückfrage vor dem Anlegen nennt, was als bestätigt gilt und welchen Aufgaben die Checkliste fehlt. Client (`fbclient.js`): `checklistSave(code, ai, tasks,
+  grade)`, `checklistPropose(code, force, grade)`, `solutionGet/Propose/Save`; `grade` nur, wenn gültig (ein älteres Feibeitsblatt übergeht es).
+* **Nach dem Anlegen** (`afterCreate` → `fbCheckSteps`): Schritt „Checkliste bestätigen“ (nicht mehr „Optional“): „Checkliste vorschlagen lassen“ (GET, dann
+  POST – mit `force`, wenn schon eine bestätigte da ist; bestätigte Punkte gehen vor vorgeschlagenen) bzw. „Checkliste selbst schreiben“ → Felder je Text-,
+  Tabellen- und Foto-Aufgabe (Lückentext/Weltkarte: Hinweis) → „Checkliste bestätigen“ (PUT mit Jahrgangsstufe) → Notfall-Feibeitsblatt erneuern
+  (`ensureNotfall`), Fokus auf den Haken. Danach „Lösungsteil bestätigen“ genauso (Musterlösung je Aufgabe, Sachlage, 8 Fachbegriffe). Übertragenes steht mit
+  Haken da, ein gescheitertes Übertragen bietet die Inhalte des Entwurfs gleich zum Bestätigen an, eine KI-Absage („Die KI konnte gerade keine Checkliste
+  vorschlagen: …“) öffnet die Felder zum Selbstschreiben, ein älteres Feibeitsblatt ohne `/solution` → `FB_SOL_OLD`. Ein Blatt nur mit Lückentexten (bzw.
+  Fotos) braucht keine Checkliste.
+* **Fehlende Checklisten sichtbar** (`paintFb`): verbunden, einmal je Anzeige `GET /api/teacher/sheets` (`loadFbStates`, Fehler still, neu nach den
+  Dialogen); je verknüpftem Blatt mit `ckOpen > 0` bzw. ohne Lösungsteil `fbSheetStateLines` („Checkliste fehlt bei 2 Aufgaben – dort gibt es kein
+  KI-Feedback.“, „Lösungsteil fehlt – …“) und der Knopf „Checkliste und Lösungsteil ergänzen“ bzw. „Lösungsteil ergänzen“ (Name samt Titel des Blattes) →
+  Dialog mit `fbCheckSteps`. Ohne die Felder (älteres Feibeitsblatt, `fbSheetState` = null) nichts.
+* **Weiteres:** „Abgaben ansehen“ zeigt Datensätze `{v:2, kind, points, checks}` als letzten Stand (`checkBlock`); die Wartezeit auf die finale
+  KI-Rückmeldung nur, wenn `GET /api/teacher/ai` noch `finalWaitSec` meldet. „Sitzung als Datei“ (`sessionio.js`) holt zu einem vorhandenen Blatt die
+  bestätigte Checkliste und den Lösungsteil (Fehler still) und schreibt sie per `sheetToDraft(sheet, {checklist, solution})` in den Entwurf.
+* **`scripts/fbanalog-sync.mjs`:** gegen das umgebaute Feibeitsblatt geprüft – die übernommenen Bausteine (u. a. VIDEO, BOX, TABLEPRE, GAP, PDFPLAIN, WORLDMAP,
+  `makeAnalogPdf`) sind unverändert, `public/fbanalog.js` bleibt beim Stand f77790e. Neu im Feibeitsblatt sind die Blöcke CHECK, FBTASK (geändert) und
+  PDFIMPORT – sie gehören zur Schülerseite bzw. zur Lösungs-PDF des Feibeitsblatts; Unterricks braucht sie nicht.
+* **Tests:** Unit `test/unit/fbcheck.test.mjs` (Entwurf mit Konnektor- und Plattform-Namen, Bereinigung, Lückentext ohne, Foto mit, Grenzen mit Meldung bzw.
+  gekappt, Helfer, Sitzungsdatei, Escape-Finale, Prompts, Schema und Aufruf von `propose_feibeitsblatt` samt Meldungen, Client-Aufrufe, `fbTransferChecks`,
+  `fbSheetState`, die Schritte im nachgebauten DOM – Vorschlag, Prüfen, Bestätigen mit Jahrgangsstufe, Fokus, KI-Absage, gescheitertes Übertragen,
+  älteres Feibeitsblatt –, `fbPartFields`, Quelltext der Sitzungsseite); angepasst: `zwischenstopp.test` (`withoutCheck`), `terms.test` (Selbstlern-Prompt nennt
+  `fachbegriffe` nur als Feld des Feibeitsblatts), `fbmedia.test` (Antwort von `propose_feibeitsblatt` mit dem Hinweis). E2E (`test/e2e/run.mjs`): der
+  Editor-Hinweis zum Auftrag und die neuen Felder; der geführte Abschluss nutzt weiter „Checkliste vorschlagen lassen“ → „Checkliste bestätigen“ (ganzer
+  Lauf am 02.12.2026 grün; die Feibeitsblatt-Attrappe meldet weder `ckOpen` noch `/solution` – wie ein älteres Feibeitsblatt, die Hinweise an verknüpften
+  Blättern prüft der Unit-Test).
+* **Offen:** Gegen das echte, umgebaute Feibeitsblatt (Zweig mit „WIP“) nicht geprüft, nur gegen dessen Quelltext und den Nachbau; ob Claude in claude.ai
+  Checkliste und Lösungsteil tatsächlich zu jeder Aufgabe liefert; Inhalte aus einer Sitzungsdatei gehen mit `ai: false` ins Feibeitsblatt.
+
+## 4zzn. Checkliste und Musterlösungen mit Claude; Vorschläge für die Checkliste statt Auftrag an die KI (Nachtrag 67)
+
+Anlass (Wunsch der Lehrkraft vom 03.12.2026): „Ich möchte, dass Claude beim Anlegen des Feibeitsblattes auch den Vorschlag für die Checkliste und auch die
+Musterlösungen generiert, da ich den anderen KI-Systemen für diese verantwortungsvolle Aufgabe nicht traue. Die Checkliste soll konkret sein und nicht allgemein
+gehalten. Außerdem möchte ich, dass ich durch einen Button bei einem bestehenden Feibeitsblatt Checkliste und Musterlösungen mithilfe von Claude ändern kann.“ und
+„Beim Erstellen eines Feibeitsblattes soll man als Lehrkraft keinen Auftrag mehr an die KI formulieren, sondern Vorschläge für die Checkliste“. Entscheidungen:
+nur über Unterricks/claude.ai (kein Anthropic-API-Schlüssel), die KI des Feibeitsblatts als Notlösung, Vorschläge der Lehrkraft konkretisieren und ergänzen,
+auch in Unterricks, konkrete Checklisten, der Knopf in Unterricks und im Feibeitsblatt.
+
+* **Prompts und Konnektor ohne `ki_auftrag`:** `FEIBEITSBLATT_INFO` (KONKRETE Punkte mit Beispiel, „Die Lehrkraft möchte, dass Claude Checkliste und
+  Musterlösungen schreibt“, die Jahrgangsstufe reist mit der Checkliste), `FB_CHECK_HINT`, `fbCheckPlan`, `FB_IMAGE_PLAN`/`FB_IMAGE_HINT`, `FB_GAP_HINT`,
+  Planungsregel des Chats („samt konkreter Checkliste und Musterlösung“), JSON-Beispiel in `feibeitsblattMessages`, `ESCAPE_FORMAT_HINT`; die Schemas von
+  `propose_feibeitsblatt` und des Escape-Finales (`save_selbstlern`) haben kein `ki_auftrag` mehr, `FB_CHECKLIST_SCHEMA` verlangt konkrete Punkte und übernimmt
+  Wünsche der Lehrkraft. Gelesen wird `ki_auftrag` weiter (`normalizeFbDraft`: `t.ki_auftrag || t.solution || t.auftrag`, `normalizeEscapeRoom`) – ältere
+  Chats und Räume.
+* **Vorschläge für die Checkliste:** `fbSuggestions(t)` (shared.js) = was die Lehrkraft im Feld schrieb (ohne den früheren automatischen Absatz
+  „Altersgemäße Erwartung“, `withoutAgeExpectation`), sonst die Punkte der Checkliste als „- Punkt“-Zeilen, Weltkarte `""` – das geht als `solution` ins
+  Feibeitsblatt (`FbClient.createSheet`). Editor: Label „Vorschläge für die Checkliste (optional)“, `editDraft` entfernt den automatischen Absatz beim Öffnen.
+* **Herkunft „von Claude“:** `fbDraftBy(source)` (fbcheck.js; `FB_CLAUDE_SOURCES` = claude, selbstlern) → `fbTransferChecks(…, {ai, grade, by})` →
+  `checklistSave(code, ai, tasks, grade, by)` / `solutionSave(code, ai, part, by)` schicken `by: "claude"` nur mit `ai` (das Feibeitsblatt speichert es nur
+  so, `byClaude`); `fbCheckSteps` reicht `opt.by` für Punkte aus dem Entwurf durch, eine schon bestätigte Fassung von Claude bleibt „von Claude“, ein Vorschlag
+  der KI des Feibeitsblatts nie.
+* **Überarbeitung mit Claude** (`public/fbrevise-lib.js`, reine Funktionen für Browser und Worker): `revSnapshot(sheet, checklist, solution, grade)` aus
+  den Lehrkraft-Routen des Feibeitsblatts (Aufgaben samt Typ, Text – formatiert als reiner Text –, Material mit Links „Text (Adresse)“, Vorschläge, Tabellen
+  samt Vorgaben, Lückentext mit Lösungen in eckigen Klammern, Infokästen, bisheriger Stand mit Herkunft `claude`/`ai`/`teacher`) → `cleanRevisionData`
+  (fremde Daten, Grenzen `REV`), `revText` (Text für Claude mit `<<<`/`>>>` und `REV_RULES`: konkrete Punkte, alle Vorschläge übernehmen, Hinweise an die KI
+  werden keine Punkte, Lückentext/Weltkarte ohne, Musterlösung erfüllt alle Punkte, Sachlage, Fachbegriffe), `revPrompt` (kurz, nennt beide Werkzeuge),
+  `revResult` (prüft Claudes Ergebnis: `nr` im Blatt, je Aufgabe einmal, Text/Tabelle brauchen Punkte, Grenzen wie im Feibeitsblatt; Hinweise auf fehlende
+  Musterlösungen, Sachlage und allgemein klingende Punkte – `revVague`, nur ein Hinweis), `cleanRevisionResult`.
+* **Server** (`worker/fbrevise.js`, Tabelle `fb_revisions(id, code, data, result, status open|proposed|done, created_at, updated_at)` + Index `(code,
+  created_at)`, gelöscht nach 30 Tagen in `cleanupStatements`, beim Zurücksetzen mit): `POST /api/teacher/fb-revisions {data}`, `GET …/code/:code` (jüngste
+  nicht erledigte samt Lerngruppe und Titel der verknüpften Sitzung, ein Batch), `GET|DELETE …/:id`, `POST …/:id/done`. Connector: `get_feibeitsblatt_revision`
+  (nur lesen) und `save_feibeitsblatt_revision` (`aufgaben: [{nr, checkliste, musterloesung}], sachlage, fachbegriffe`; Status proposed; nach `done` beides
+  gesperrt). Unterricks schreibt nie selbst ins Feibeitsblatt – das macht der Browser der Lehrkraft nach dem Bestätigen.
+* **Seite** (`public/fbrevise.js`, Route `#/lk/feibeitsblatt/<Code>` in teacher.js, `RETURN_RE` lässt sie nach der Anmeldung wieder zu): Verbindung zum
+  Feibeitsblatt (`fbAutoConnect`, gesperrt → entsperren, sonst Türcode + Passwort), Blatt, Checkliste und Lösungsteil laden (älteres Feibeitsblatt ohne
+  `/solution`: still), Stand, „Mit Claude schreiben“ (Jahrgangsstufe Pflicht, Wunsch optional → Schnappschuss → `claudeHandoff` mit `revPrompt`), Warten
+  (beim Zurückkehren `visibilitychange`/`focus` oder „Nach Claudes Vorschlag sehen“), Prüfen in `checklistFields`/`solutionFields`, „Bestätigen und ins
+  Feibeitsblatt übertragen“ (`checklistSave(…, true, …, grade, "claude")`, `solutionSave(…, true, …, "claude")`, dann `done`), „Vorschlag verwerfen“. Knöpfe:
+  verknüpfte Blätter einer Sitzung („Checkliste und Musterlösungen mit Claude“), `fbCheckSteps` (`FB_CLAUDE_BTN` „Mit Claude schreiben (empfohlen)“ als
+  primärer Link, „Notlösung: von der KI des Feibeitsblatts vorschlagen lassen“, „… selbst schreiben“) und das Feibeitsblatt selbst (`claudeUrlOf`).
+* **Tests:** `test/unit/fbrevise.test.mjs` (Schnappschuss, Bereinigung, Text und Prompt, Ergebnis, Routen samt 401/400/404, Aufräumen, Connector-Werkzeuge,
+  `by`, `fbSuggestions`), angepasst `fbcheck.test` (Schritte mit Claude-Link und Notlösung, `by`), `auftrag.test`, `fbdraw.test`, `tafelbild.test` (`RETURN_RE`).
+* **Offen:** Die Seite ist nur im nachgebauten DOM (Quelltext) und über die Routen getestet, nicht in einem E2E-Lauf gegen ein echtes Feibeitsblatt; ob
+  Claude in claude.ai die Punkte tatsächlich konkret schreibt, prüft nur der Hinweis `revVague`.
+
+## 4zzo. Antworten vorzeitig sichtbar (Nachtrag 68, Änderung 1)
 
 Wunsch der Lehrkraft (06.12.2026), wörtlich: „Während Umfragen oder Wortwolken in einer Live-Präsentation laufen, sind die Antworten noch nicht für die Schüler auf
 ihren Geräten und am Beamer sofort sichtbar. Das ist auch gut so. Allerdings soll es bei diesen Folien einen Button geben, mit dem die Lehrkraft die Antworten vorzeitig
@@ -4855,7 +4990,7 @@ getrenntem Bildschirm), `collectui.test.mjs` (Alle Begriffe/Alle Texte, Entwurf 
 Ende nach 2 Minuten hinaus), `test/e2e/collects.mjs` („Alle Begriffe“ auf iPad und Handy ohne den ausgeblendeten Begriff, „Partizipation“ wächst live, verbergen –
 Beamer bleibt); Bildschirmfotos `sichtbar-umfrage-*.png`, `sichtbar-wortwolke-*.png` (iPad hell und dunkel).
 
-## 4zzn. Verlaufsplan bis zum Zwischenstopp kopieren; Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 2 und 3)
+## 4zzp. Verlaufsplan bis zum Zwischenstopp kopieren; Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 2 und 3)
 
 **Änderung 2** – Wunsch der Lehrkraft (06.12.2026), wörtlich: „Wenn ich bei einer Präsentation "Bis hier gezeigt" anklicke, erscheint der Verlaufsplan mit Zwischenstopp und
 das Hausaufgabenfeld zum Bearbeiten. Wenn ich dort den Verlaufsplan mithilfe des dafür vorgesehenen Buttons in die Zwischenablage kopiere, wird aber der gesamte, ursprüngliche

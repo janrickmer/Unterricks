@@ -366,7 +366,7 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
     selbst (es gibt keine offizielle Schnittstelle dafür) und gibt Claude nie selbst einen Auftrag – er steht nur in Ihrer Zwischenablage.
   * **Länge:** In Gemini Notebook lässt sich die Länge auf Deutsch nicht fest vorgeben (laut Google-Hilfe gibt es die Längenauswahl nur auf
     Englisch); die Steueranweisung bittet um höchstens 12 bis 15 Minuten, garantiert ist das nicht.
-  * **Datenfluss:** An Google gehen über Ihr Konto nur die Zusammenfassungen bzw. die Planung der Stunden und – seit Nachtrag 66 – das „Fachwissen
+  * **Datenfluss:** An Google gehen über Ihr Konto nur die Zusammenfassungen bzw. die Planung der Stunden und – seit Nachtrag 68 – das „Fachwissen
     für die Lehrkraft“ (Quelltext unter „Ohne Claude“ zum Nachlesen). Unterricks speichert keine Namen von Schüler:innen, Claude schreibt die Zusammenfassungen ohne Namen, und die Steueranweisung
     verbietet Namen ausdrücklich; stehen trotzdem Namen in einer Zusammenfassung oder Planung (z. B. von Hand ergänzt), gehen sie mit – prüfen
     Sie den Quelltext im Zweifel vor dem Kopieren. Claude in Chrome sieht die Tabs, in denen es arbeitet –
@@ -557,11 +557,13 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   lassen – nur nach ihrer Einwilligung, mit der kostenlosen KI; in den Sitzungsdaten abschaltbar. In einer Selbstlern-Phase steht sie ganz
   unten und gibt es bis zur nächsten Sitzung mit Ihnen (siehe „Ohne Lehrkraft: Selbstlern-Phase“). Bitte vor dem Einsatz prüfen, ob
   das an Ihrer Schule zulässig ist (siehe docs/ARCHITEKTUR.md, 4k und 4x) – das gilt ebenso für den Erklär-Chatbot und eingebettete YouTube-Videos.
-* **Feibeitsblatt-Entwürfe:** Je Aufgabe steht ein **„Auftrag an die KI“** – keine Musterlösung, sondern die Anweisung an die
-  korrigierende KI des Feibeitsblatts, worauf sie beim Lesen der Antwort achten soll, damit ihre Rückmeldung zeigt, was schon gut ist und
-  was verbessert werden sollte. Unterricks ergänzt jeden Auftrag um die **altersgemäße Erwartung** der Lerngruppe (z. B. „Jahrgangsstufe
+* **Feibeitsblatt-Entwürfe:** Je Aufgabe steht ein **„Auftrag an die KI“** – keine Musterlösung, sondern Ihre Erwartungen an die Antwort
+  (Inhalte, Kriterien, typische Fehler); daraus schlägt die KI des Feibeitsblatts Checkliste und Lösungsteil vor, und beim Abgleich legt sie ihn
+  als Maßstab an. Unterricks ergänzt jeden Auftrag um die **altersgemäße Erwartung** der Lerngruppe (z. B. „Jahrgangsstufe
   7: eine kurze, richtige Antwort in eigenen Worten genügt …“), weil das Feibeitsblatt den Jahrgang nicht kennt; im Editor sichtbar und
-  änderbar.
+  änderbar. Seit Nachtrag 66 stehen darunter je Aufgabe die **Checkliste** (Grundlage des KI-Feedbacks – ohne sie gibt es zu Text- und
+  Tabellenaufgaben keines) und die **Musterlösung**, am Ende des Entwurfs der **Lösungsteil** (Informationen zur Sachlage, Fachbegriffe) –
+  siehe „Nachtrag vom 02.12.2026 (66)“.
   **Links** zu anderen Internetseiten im Material und in der Aufgabenstellung schreiben Sie (und Claude) als `[Linktext](https://…)` oder als
   vollständige Adresse `https://…` – im Feibeitsblatt werden sie anklickbar und öffnen sich für die Schüler:innen in einem neuen Tab; der
   Editor zeigt unter dem Feld, welche Links erkannt wurden (**fett** geht in beiden Feldern mit `**…**`). Schon angelegte Feibeitsblätter
@@ -621,7 +623,7 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   **„Abstimmungsergebnis“** (aufklappbar, ohne die Seite neu zu laden). Sie sehen in Ihrer Präsentationsansicht live, wie viele
   abgestimmt haben; am Beamer steht nur die Zahl der Antworten, bis Sie – **nach dem Ende der Abstimmung** – **„Ergebnis am Beamer
   zeigen“** wählen. Schon während der Abstimmung zeigt **„Ergebnis schon jetzt für alle zeigen“** die Verteilung am Beamer und auf den
-  Geräten der Schüler:innen – die Abstimmung läuft weiter (seit Nachtrag 66, siehe unten). Nach einem Probelauf löschen Sie die Zählung mit „Ergebnis löschen und Umfrage neu öffnen“ (in der
+  Geräten der Schüler:innen – die Abstimmung läuft weiter (seit Nachtrag 68, siehe unten). Nach einem Probelauf löschen Sie die Zählung mit „Ergebnis löschen und Umfrage neu öffnen“ (in der
   Präsentationsansicht oder unter „Umfragefolien“). Abgestimmt werden kann nur, solange Ihre Präsentation geöffnet ist. „Je Gerät“ meint das angemeldete Gerät:
   Wer die Daten der Seite löscht und sich neu anmeldet, könnte noch einmal abstimmen.
 * **Kurse in Ev. Religion und Ethik (Jg. 5–10, E-Phase):** Je Jahrgang gibt es einen Kurs mit Schüler:innen aus mehreren
@@ -743,7 +745,7 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   der Folie in ihrer Sitzung und schicken einzeln Begriffe (Wortwolke) bzw. kurze Texte bis 300 Zeichen (Textbündel) – höchstens so viele,
   wie Sie festgelegt haben (Claude fragt beim Planen danach; Vorgabe Wortwolke 3, Textbündel 1; änderbar auf der Sitzungsseite unter
   „Wortwolken- und Textbündelfolien“). Live sehen die Schüler:innen zunächst nur ihre eigenen Einträge – mit **„Einträge für alle sichtbar
-  machen“** zeigen Sie alle Einträge sofort am Beamer und auf ihren Geräten (seit Nachtrag 66, siehe unten). Gleiche Begriffe zählen zusammen: häufiger genannte
+  machen“** zeigen Sie alle Einträge sofort am Beamer und auf ihren Geräten (seit Nachtrag 68, siehe unten). Gleiche Begriffe zählen zusammen: häufiger genannte
   stehen größer, gleich häufige gleich groß. In der Präsentationsansicht entscheiden Sie mit Knöpfen, ab wann die Einträge über der Folie am
   Beamer stehen und ab wann nicht mehr, sperren die Eingabe und blenden einzelne Einträge aus (ausgeblendete erscheinen weder am Beamer noch
   bei den Schüler:innen; wieder einblenden geht jederzeit, auch nach der Stunde auf der Sitzungsseite). Mit der nächsten Folie endet die
@@ -1056,7 +1058,88 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Zwischenstopp, Stellen, die es nicht mehr gibt, zählen als „immer“, die optionale Überschrift je Phase, keine PDF in der Selbstlern-Phase, das Ausblenden einer PDF mit
   zu vielen Phasen bis zum neuen Druck, kein automatischer neuer Versuch, wenn der Drucker die Seite ablehnt, und die Karte auf Ihrer Sitzungsseite.
 
-## Nachtrag vom 06.12.2026 (66)
+## Nachtrag vom 02.12.2026 (66)
+
+Das Feibeitsblatt wurde umgebaut (Ihr Wunsch vom 02.12.2026): Das **KI-Feedback gleicht die Antworten nur noch mit der von Ihnen bestätigten
+Checkliste ab** – je Punkt grün (erfüllt) oder rot (noch nicht), je Aufgabe bis zu fünfmal (Lückentext dreimal, danach wird das richtige Wort
+vorgesagt), auf Wunsch mit „Ausführlicheren Hinweisen“. **Ohne bestätigte Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback.** Eine
+finale KI-Rückmeldung nach der Abgabe gibt es nicht mehr; stattdessen bekommen die Schüler:innen eine **Lösungs-PDF** mit der Checkliste, einer
+**Musterlösung je Aufgabe**, **„Informationen zur Sachlage“** und bis zu 8 **Fachbegriffen** mit kurzer Erklärung (zusammen der **Lösungsteil**). Der
+„Auftrag an die KI“ bleibt: Grundlage für die Vorschläge und Maßstab beim Abgleich. Unterricks plant jetzt damit:
+
+* **Claude plant Checkliste und Lösungsteil gleich mit (66):** Im Prompt „Stunde mit Claude planen“, im Prompt der Selbstlern-Phase und in der
+  Beschreibung von `propose_feibeitsblatt` steht, wie das Feibeitsblatt jetzt rückmeldet. Claude legt je Text-, Tabellen- und Foto-Aufgabe eine
+  **Checkliste** an (`checkliste`: 1–6 kurze, prüfbare Punkte in Du-Form, z. B. „Du nennst zwei Ursachen.“, höchstens 8 zu je 160 Zeichen, nur was
+  Aufgabe und Auftrag verlangen) und eine **Musterlösung** (`musterloesung`, höchstens 4000 Zeichen: so könnte eine Antwort aussehen, die die
+  Aufgabe erfüllt und alle Punkte beachtet – altersgemäß), zum Blatt die **Informationen zur Sachlage** (`sachlage`, höchstens 3000 Zeichen) und bis zu
+  8 **Fachbegriffe** (`fachbegriffe`: Begriff höchstens 80, Erklärung höchstens 600 Zeichen und vier Sätze). Beim Lückentext entfallen Checkliste und
+  Musterlösung (dort prüft das Feibeitsblatt je Lücke). Die Checkliste ist nach dem Anlegen über den QR-Code des Notfall-Feibeitsblatts öffentlich;
+  Musterlösung, Sachlage und Fachbegriffe sehen die Schüler:innen erst nach der Abgabe. Fehlt etwas, sagt die Antwort von `propose_feibeitsblatt` es
+  Claude. Dasselbe gilt für „Feibeitsblatt-Entwurf aus dem Chat“ und das Finale eines Escape-Rooms der Selbstlern-Phase. Die **Fachbegriffe des
+  Feibeitsblatts** sind nicht dieselben wie die Karteikarten „Fachbegriffe dieser Sitzung“ (die bleiben, wie sie sind).
+* **Im Entwurf (66):** Unter „Prüfen und anlegen“ steht je Aufgabe (nicht beim Lückentext) unter dem Auftrag an die KI das Feld **„Checkliste (eine
+  Zeile je Punkt)“** – mit der Zahl der Punkte bzw. dem Hinweis „Noch keine Punkte – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback.“ – und
+  **„Musterlösung“**; am Ende des Entwurfs der Abschnitt **„Lösungsteil“** mit „Informationen zur Sachlage“ und 8 Zeilen Fachbegriff + Erklärung.
+  Zu lange Punkte oder eine Erklärung ohne Begriff meldet der Editor, bevor gespeichert oder angelegt wird.
+* **Anlegen (66):** „Feibeitsblatt jetzt anlegen“ überträgt Checkliste und Lösungsteil aus dem Entwurf gleich ins Feibeitsblatt – sie gelten damit als
+  bestätigt (die Rückfrage vor dem Anlegen sagt es und nennt Aufgaben, denen die Checkliste noch fehlt). Mitgeschickt wird die Jahrgangsstufe der
+  Lerngruppe (das Feibeitsblatt schreibt danach altersgemäß) und ob die Inhalte von einer KI stammen (Entwurf von Claude, aus dem Chat oder der
+  Selbstlern-Phase). Danach erneuert Unterricks das Notfall-Feibeitsblatt (mit Checkliste samt QR-Code).
+* **„Feibeitsblatt angelegt“ – nicht mehr „optional“ (66):** Fehlt dem Entwurf die Checkliste (oder ließ sie sich nicht übertragen), führt der Dialog
+  durch **„Checkliste bestätigen“**: „Checkliste vorschlagen lassen“ (die KI des Feibeitsblatts schlägt vor) oder „Checkliste selbst schreiben“, prüfen,
+  ändern, „Checkliste bestätigen“. Danach folgt **„Lösungsteil bestätigen“** genauso (Musterlösung je Aufgabe, Sachlage, Fachbegriffe). Was schon
+  übertragen ist, steht dort mit Haken; ein gescheitertes Übertragen bietet die Inhalte aus dem Entwurf gleich zum erneuten Bestätigen an. Ist die KI
+  gerade nicht verfügbar, sagt der Dialog es ruhig, und Sie schreiben die Punkte selbst.
+* **Fehlende Checklisten sichtbar (66):** Im Abschnitt „Feibeitsblatt“ der Sitzung steht an jedem verknüpften Blatt, dem etwas fehlt, z. B.
+  „Checkliste fehlt bei 2 Aufgaben – dort gibt es kein KI-Feedback.“ bzw. „Lösungsteil fehlt – …“ mit dem Knopf **„Checkliste und Lösungsteil
+  ergänzen“** bzw. „Lösungsteil ergänzen“ (dieselben Schritte). Unterricks fragt das Feibeitsblatt dafür einmal je Anzeige (nur wenn verbunden); ein
+  älteres Feibeitsblatt kennt die Angaben nicht – dann steht dort nichts.
+* **Weiteres (66):** „Abgaben ansehen“ zeigt das neue KI-Feedback als letzten Stand je Punkt („✓ erfüllt“ / „✗ noch nicht“, Zahl der Prüfungen,
+  ausführlichere Hinweise); ältere Abgaben wie bisher. Die Wartezeit auf die finale KI-Rückmeldung erscheint nur noch bei einem älteren Feibeitsblatt.
+  Eine **Sitzungsdatei** nimmt die bestätigte Checkliste und den Lösungsteil eines vorhandenen Blattes mit in den Entwurf. Das Begleitdokument
+  „Erklärung – Das ist ein Feibeitsblatt“ für Kolleg:innen beschreibt das neue Verhalten.
+* **Von Claude so entschieden:** Inhalte aus einer Sitzungsdatei gehen ohne den Vermerk „KI-Vorschlag“ ins Feibeitsblatt (Unterricks weiß nicht, woher
+  sie stammen); bei Foto-Aufgaben bietet Unterricks Checkliste und Musterlösung an (sie stehen nur in der Lösungs-PDF, Fotos gehen nie an eine KI); ein
+  Blatt nur mit Lückentexten braucht keine Checkliste.
+
+## Nachtrag vom 03.12.2026 (67)
+
+Ihr Wunsch: „Ich möchte, dass Claude beim Anlegen des Feibeitsblattes auch den Vorschlag für die Checkliste und auch die Musterlösungen generiert, da
+ich den anderen KI-Systemen für diese verantwortungsvolle Aufgabe nicht traue. Die Checkliste soll konkret sein und nicht allgemein gehalten. Außerdem
+möchte ich, dass ich durch einen Button bei einem bestehenden Feibeitsblatt Checkliste und Musterlösungen mithilfe von Claude ändern kann.“ – und: „Beim
+Erstellen eines Feibeitsblattes soll man als Lehrkraft keinen Auftrag mehr an die KI formulieren, sondern Vorschläge für die Checkliste, die für die
+Schüler genutzt wird.“ Ihre Entscheidungen: nur über Unterricks und claude.ai (kein eigener Schlüssel für Claude), die KI des Feibeitsblatts als
+Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Checkliste konkret, der Knopf in Unterricks und im Feibeitsblatt.
+
+* **Kein „Auftrag an die KI“ mehr (67):** Claude plant Feibeitsblätter (Prompt „Stunde mit Claude planen“, Selbstlern-Phase, Escape-Room-Finale,
+  `propose_feibeitsblatt`, „Feibeitsblatt-Entwurf aus dem Chat“) ohne `ki_auftrag`, dafür mit einer **konkreten Checkliste** – jeder Punkt nennt die
+  erwarteten Inhalte selbst (z. B. „Du nennst den Anstieg der Mieten als Folge.“ statt „Du nennst zwei Folgen.“) – und einer Musterlösung je Aufgabe.
+  Im Entwurf heißt das Feld jetzt **„Vorschläge für die Checkliste (optional)“**: Was Sie dort schreiben, geht als Ihre Vorschläge ins Feibeitsblatt;
+  ohne eigene Vorschläge stehen dort die Punkte der Checkliste. Der früher automatisch angehängte Absatz „Altersgemäße Erwartung …“ fällt weg – die
+  Jahrgangsstufe geht mit der Checkliste ins Feibeitsblatt. Ältere Entwürfe und Chats mit `ki_auftrag` lassen sich weiter übernehmen.
+* **Checkliste und Lösungsteil von Claude kommen als „von Claude“ an (67):** Legen Sie einen Entwurf von Claude an (aus claude.ai oder der Selbstlern-Phase),
+  überträgt Unterricks Checkliste und Lösungsteil mit dem Vermerk „von Claude“; das Feibeitsblatt zeigt ihn an. Entwürfe aus dem Chat der Plattform tragen
+  ihn nicht.
+* **„Checkliste und Musterlösungen mit Claude“ (67):** eine neue Seite in Unterricks (`#/lk/feibeitsblatt/<Code>`, auch nach der Anmeldung wieder dort).
+  Sie erreichen sie über den Knopf **„Checkliste und Musterlösungen mit Claude“** an jedem verknüpften Blatt einer Sitzung, im Schritt „Checkliste
+  bestätigen“ nach dem Anlegen („Mit Claude schreiben (empfohlen)“) und aus dem Feibeitsblatt selbst („Checkliste und Musterlösungen mit Claude schreiben“
+  im Checklisten-Editor, „Mit Claude überarbeiten“ in den Blattdetails) – jeweils in einem neuen Tab. Die Seite liest das Blatt aus dem Feibeitsblatt (dafür
+  braucht Unterricks die Verbindung zum Feibeitsblatt; ist sie gesperrt, entsperren Sie sie dort mit Ihrem Unterricks-Passwort), zeigt den Stand (Checkliste
+  und Lösungsteil, von wem) und fragt: Jahrgangsstufe (vorgeschlagen aus der verknüpften Sitzung) und Ihr Wunsch an Claude (optional). **„Mit Claude
+  schreiben“** legt eine Überarbeitung an und öffnet den bekannten Dialog „Prompt kopieren“; in claude.ai liest Claude das Blatt mit
+  `get_feibeitsblatt_revision`, schreibt die konkrete Checkliste, die Musterlösungen, „Informationen zur Sachlage“ und Fachbegriffe und speichert sie mit
+  `save_feibeitsblatt_revision` – im Feibeitsblatt ändert sich dadurch noch nichts. Zurück auf der Seite (sie sieht beim Zurückkehren nach, oder „Nach
+  Claudes Vorschlag sehen“) prüfen und ändern Sie alles und klicken **„Bestätigen und ins Feibeitsblatt übertragen“**; „Vorschlag verwerfen“ löscht ihn.
+  Überarbeitungen speichert Unterricks 30 Tage (Datenbank in der EU-Jurisdiktion), ohne Abgaben oder Daten von Schüler:innen.
+* **Die KI des Feibeitsblatts nur noch als Notlösung (67):** Im Schritt „Checkliste bestätigen“ bzw. „Lösungsteil bestätigen“ steht Claude zuerst; „Notlösung:
+  von der KI des Feibeitsblatts vorschlagen lassen“ und „… selbst schreiben“ bleiben. Ein Vorschlag der Notlösung ist als „Vorschlag der KI des
+  Feibeitsblatts (Notlösung, nicht Claude)“ gekennzeichnet.
+* **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): Claude speichert seinen Vorschlag in Unterricks, bestätigt wird er immer
+  von Ihnen; zu Text- und Tabellenaufgaben verlangt `save_feibeitsblatt_revision` eine Checkliste, allgemein klingende Punkte meldet es Claude nur als
+  Hinweis; Hinweise an die KI in Ihren Vorschlägen (z. B. „Die Lösung darf genannt werden.“) werden keine Punkte; die Seite schlägt die Jahrgangsstufe
+  aus der verknüpften Sitzung vor; Überarbeitungen werden nach 30 Tagen gelöscht.
+
+## Nachtrag vom 06.12.2026 (68)
 
 * **Änderung 1 – Antworten vorzeitig für alle sichtbar (Umfrage, Wortwolke, Textbündel; Gymnasium mit iPads):** Ihr Wunsch: „Während Umfragen oder Wortwolken
   in einer Live-Präsentation laufen, sind die Antworten noch nicht für die Schüler auf ihren Geräten und am Beamer sofort sichtbar. Das ist auch gut so. Allerdings

@@ -4,7 +4,7 @@
 //  • textsDom – das Textbündel als Karten (Zeilenumbrüche der Texte bleiben)
 //  • studentCollect – Eingabe der Schüler:innen direkt unter der Live-Präsentation (nach dem Umfragefeld), nur solange die Lehrkraft die Folie zeigt. Die
 //    Schüler:innen sehen live keine fremden Einträge – nur die Fragestellung, ihre eigenen (auf diesem Gerät gemerkt) und ob gerade gesammelt wird; erst wenn die
-//    Lehrkraft „Einträge für alle sichtbar machen“ wählt (Nachtrag 66, Änderung 1), steht darunter „Alle Begriffe“ bzw. „Alle Texte“ und wächst live
+//    Lehrkraft „Einträge für alle sichtbar machen“ wählt (Nachtrag 68, Änderung 1), steht darunter „Alle Begriffe“ bzw. „Alle Texte“ und wächst live
 //  • collectResults – ganz unten in der Ansicht der Schüler:innen: Abschnitt „Wortwolke“ (sichtbar) und Abschnitt „Textbündel“ (je Sammlung aufklappbar)
 //  • beamerCollect – am Beamer (Beamerfenster, Beamergerät und – bei nur einem Bildschirm – über der Folie der Präsentationsansicht): ohne Freigabe eine kleine
 //    Plakette mit der Zahl der Einträge, nach „Am Beamer zeigen“ die Einträge groß über der Folie (passt sich der Fläche an, ohne zu scrollen – notfalls kleiner)
@@ -45,7 +45,7 @@ const quoteShort = (t, n = 60) => { const s = String(t).replace(/\s+/g, " ").tri
    Denselben Begriff schickt die Seite kein zweites Mal (der Server speichert bewusst nicht, welches Gerät welchen Begriff schickte).
    send(k, text) → Promise ({used, max}; wirft mit code „collect_closed“ usw.). onChange() nach jeder Änderung, ob noch etwas geschickt werden kann
    (Plakette im Live-Fenster). → {el, set, open, kind}
-   Nachtrag 66, Änderung 1: Trägt der Stand forAll mit Einträgen („Einträge für alle sichtbar machen“), steht unter den eigenen Einträgen „Alle Begriffe“ (die Wolke)
+   Nachtrag 68, Änderung 1: Trägt der Stand forAll mit Einträgen („Einträge für alle sichtbar machen“), steht unter den eigenen Einträgen „Alle Begriffe“ (die Wolke)
    bzw. „Alle Texte“ (Karten) – neue Einträge ändern nur diesen Teil; Eingabe, Entwurf und Fokus bleiben. Einträge ohne forAll erscheinen nie. */
 const MINE_KEY = (p) => "u.collect." + p.k + (p.r ? "." + p.r : "");
 function readMine(p) {
@@ -68,7 +68,7 @@ export function studentCollect({ send, onChange = null }) {
   const wrap = h("div", { class: "collectbox-wrap" }, say, box);
   let cur = null, ident = "", key = "", allKey = "", ui = null, sentNote = "", sending = false, linger = false;
   const allOn = (p) => !!p && p.forAll === true && Array.isArray(p.items);
-  // „Alle Begriffe“ bzw. „Alle Texte“ (Nachtrag 66) – nur dieser Teil wird bei neuen Einträgen neu gezeichnet (er enthält nichts Fokussierbares)
+  // „Alle Begriffe“ bzw. „Alle Texte“ (Nachtrag 68) – nur dieser Teil wird bei neuen Einträgen neu gezeichnet (er enthält nichts Fokussierbares)
   function paintAll() {
     if (!ui) return;
     const p = cur, on = allOn(p);
@@ -101,7 +101,7 @@ export function studentCollect({ send, onChange = null }) {
     const mineH = h("h3", { class: "collect-mine-h", id: "collect-mine-h", text: S.mine });
     const mineList = h("ul", { class: cloud ? "collect-mine cloudmine" : "collect-mine textmine", role: "list", "aria-labelledby": "collect-mine-h" });
     const mineBox = h("div", { class: "collect-minebox", hidden: true }, mineH, mineList);
-    // Nachtrag 66: die Einträge aller, sobald die Lehrkraft sie für alle sichtbar schaltet
+    // Nachtrag 68: die Einträge aller, sobald die Lehrkraft sie für alle sichtbar schaltet
     const allN = h("p", { class: "small muted collect-all-n" }), allBody = h("div", { class: "collect-all-body" });
     const allBox = h("div", { class: "collect-allbox", role: "group", "aria-labelledby": "collect-all-h", hidden: true },
       h("h3", { class: "collect-all-h", id: "collect-all-h", text: COLLECT_STUDENT.allH[p.kind] }), h("p", { class: "hint collect-all-note", text: COLLECT_STUDENT.allNote }), allN, allBody);
@@ -189,7 +189,7 @@ export function studentCollect({ send, onChange = null }) {
       if (k === key && ak === allKey) return;
       const id = p ? p.k + "|" + p.r + "|" + p.kind : "", wasAll = !!p && id === ident && !linger && allOn(cur);
       allKey = ak;
-      // für alle sichtbar eben eingeschaltet (Nachtrag 66): einmal ansagen – neue Einträge kommen still dazu
+      // für alle sichtbar eben eingeschaltet (Nachtrag 68): einmal ansagen – neue Einträge kommen still dazu
       const sayAll = allOn(p) && !wasAll ? COLLECT_STUDENT.allSay[p.kind] : "";
       if (k === key) { cur = p; paintAll(); if (sayAll) say.textContent = sayAll; return; }   // nur neue Einträge: Eingabe, Entwurf und Fokus bleiben
       key = k;

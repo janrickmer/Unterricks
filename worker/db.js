@@ -26,6 +26,9 @@ export const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS fb_sheets (lesson_id TEXT NOT NULL, code TEXT NOT NULL, title TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (lesson_id, code))",
   "CREATE TABLE IF NOT EXISTS fb_drafts (id TEXT PRIMARY KEY, lesson_id TEXT NOT NULL, data TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', sheet_code TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS drafts_lesson ON fb_drafts(lesson_id, created_at)",
+  // Überarbeitungen von Checkliste und Lösungsteil eines bestehenden Feibeitsblatts mit Claude (Nachtrag 67): Schnappschuss des Blattes, Ergebnis von Claude
+  "CREATE TABLE IF NOT EXISTS fb_revisions (id TEXT PRIMARY KEY, code TEXT NOT NULL, data TEXT NOT NULL, result TEXT, status TEXT NOT NULL DEFAULT 'open', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS fb_revisions_code ON fb_revisions(code, created_at)",
   // Planungsgrundlagen (Schulcurriculum, KCGO, E-Phasen-Curriculum, Abiturerlass …): Text je Seite, im Browser aus der PDF gezogen
   "CREATE TABLE IF NOT EXISTS bases (id TEXT PRIMARY KEY, subject TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '[]', " +
     "note TEXT NOT NULL DEFAULT '', file_name TEXT, pages INTEGER NOT NULL DEFAULT 0, sections TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
@@ -200,7 +203,7 @@ export const COLUMNS = [
   ["files", "tafel_slides", "TEXT"],
   ["files", "tafel_photos", "TEXT"],
   ["files", "tafel_size", "INTEGER"],
-  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium Jg. 5 bis Q4, nur Lehrkraft – schreibt Claude mit update_lesson fachwissen_lehrkraft bzw. die
+  // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3; Gymnasium Jg. 5 bis Q4, nur Lehrkraft – schreibt Claude mit update_lesson fachwissen_lehrkraft bzw. die
   // Lehrkraft, public/knowledge.js): Text, Zeitpunkt (NULL = nie bzw. gelöscht) und Fingerabdruck der Planung beim Speichern (planFingerprint, wie bei der
   // Zusammenfassung) für den Hinweis „danach geändert“. Reist mit der Sitzungsdatei; im Podcast zum Unterrichtstag
   ["lessons", "teacher_knowledge", "TEXT NOT NULL DEFAULT ''"],
@@ -273,5 +276,6 @@ export function cleanupStatements(db, now) {
     db.prepare("DELETE FROM locks WHERE locked_until < ?1 AND window_start < ?2").bind(now, now - 2 * 86400e3),
     db.prepare("DELETE FROM render_usage WHERE day < ?1").bind(new Date(now - 30 * 86400e3).toISOString().slice(0, 10)),
     db.prepare("DELETE FROM beamer_pairs WHERE created_at < ?1").bind(now - BEAMER_PAIR_KEEP_MS),   // abgelaufene Beamer-Codes
+    db.prepare("DELETE FROM fb_revisions WHERE updated_at < ?1").bind(now - 30 * 86400e3),   // Überarbeitungen mit Claude (Nachtrag 67): nach 30 Tagen
   ];
 }

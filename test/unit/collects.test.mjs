@@ -1007,8 +1007,8 @@ test("get_lesson: Abschnitt „Wortwolken- und Textbündelfolien der Präsentati
 test("Quelltext: Einträge und Ergebnisse nur über die vorgesehenen Wege – Schüler:innen bekommen live nie Einträge, Eltern- und Sitzungslisten kennen die Sammlungen nicht", () => {
   const live = src("worker/live.js");
   assert.ok(live.includes("out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);"));
-  assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0'), "„Am Beamer zeigen“ nur an Lehrkraft und Beamer – „für alle sichtbar“ (Nachtrag 66) auch an die Schüler:innen");
-  assert.ok(live.includes("await this.broadcast(st, { students: st.collectForAll === spec.n });"), "ein Eintrag geht an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 66)");
+  assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0'), "„Am Beamer zeigen“ nur an Lehrkraft und Beamer – „für alle sichtbar“ (Nachtrag 68) auch an die Schüler:innen");
+  assert.ok(live.includes("await this.broadcast(st, { students: st.collectForAll === spec.n });"), "ein Eintrag geht an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 68)");
   assert.ok(live.includes("async alarm() { await this.settlePolls(); await this.settleCollects(); }"), "ein Wecker für Umfragen und Sammlungen");
   const st = src("worker/student.js");
   assert.ok(st.includes('const voter = await hmac(requireSecret(c.env), "collect|" + lessonId + "|" + body.k + "|" + student.id);'));
@@ -1025,10 +1025,10 @@ test("Quelltext: Einträge und Ergebnisse nur über die vorgesehenen Wege – Sc
   assert.ok(!/\.innerHTML\b/.test(src("public/collects.js")), "nur textContent");
 });
 
-/* ---------- Nachtrag 66, Änderung 1: Einträge für alle sichtbar ----------
+/* ---------- Nachtrag 68, Änderung 1: Einträge für alle sichtbar ----------
    Wunsch der Lehrkraft (06.12.2026): Ein Knopf zeigt die Einträge sofort am Beamer UND auf allen Schülergeräten, live weiter wachsend; ausgeblendete bleiben überall
    unsichtbar. „Auf den Schülergeräten verbergen“ nimmt sie dort wieder weg (am Beamer bleiben sie, bis die Lehrkraft sie dort ausblendet). */
-test("Nachtrag 66 – Live-Zustand: {t:\"collect\", op:\"all\"} zeigt die Einträge für alle (samt Beamer); „aus“ nur auf den Schülergeräten; am Beamer ausblenden nimmt beides zurück", () => {
+test("Nachtrag 68 – Live-Zustand: {t:\"collect\", op:\"all\"} zeigt die Einträge für alle (samt Beamer); „aus“ nur auf den Schülergeräten; am Beamer ausblenden nimmt beides zurück", () => {
   const st = { ...LIVE_IDLE };
   assert.equal(st.collectForAll, null);
   liveReduce(st, start({ slide: 2 }), 1);
@@ -1064,7 +1064,7 @@ test("Nachtrag 66 – Live-Zustand: {t:\"collect\", op:\"all\"} zeigt die Eintr�
   assert.equal(st.collectForAll, null);
 });
 
-test("Nachtrag 66 – was jede Rolle bekommt: mit „für alle“ auch die Schüler:innen die sichtbaren Einträge (nie ausgeblendete, nie von wem); ohne bleibt jede Nachricht wie bisher", () => {
+test("Nachtrag 68 – was jede Rolle bekommt: mit „für alle“ auch die Schüler:innen die sichtbaren Einträge (nie ausgeblendete, nie von wem); ohne bleibt jede Nachricht wie bisher", () => {
   const spec = { k: K2, n: 2, kind: "cloud", q: Q1, max: 2 }, e = C.newCollect(K2, spec, LESSON, 1), dev = {};
   C.collectAdd(e, dev, "a", "Demokratie", null); C.collectAdd(e, dev, "b", "Demokratie", null); C.collectAdd(e, dev, "c", "Freiheit", null); C.collectAdd(e, dev, "c", "Quatsch", null);
   C.collectHide(e, "quatsch", true);
@@ -1092,7 +1092,7 @@ test("Nachtrag 66 – was jede Rolle bekommt: mit „für alle“ auch die Schü
   assert.ok(C.COLLECT_STUDENT.allNote.includes("Wer was geschickt hat, sieht niemand."));
 });
 
-test("Nachtrag 66 – Durable Object: „Einträge für alle sichtbar machen“ – Schüler:innen und Beamer bekommen die sichtbaren Einträge, jeder neue Eintrag wächst live; ausgeblendete nirgends; wieder verbergen", async () => {
+test("Nachtrag 68 – Durable Object: „Einträge für alle sichtbar machen“ – Schüler:innen und Beamer bekommen die sichtbaren Einträge, jeder neue Eintrag wächst live; ausgeblendete nirgends; wieder verbergen", async () => {
   CLOCK = 1_800_000_900_000;
   const c = await setup(), room = c.room();
   const t = await join(room, "teacher", "&lid=" + LESSON), s = await join(room, "student"), b = await join(room, "beamer", BEAMER);
@@ -1150,7 +1150,7 @@ test("Nachtrag 66 – Durable Object: „Einträge für alle sichtbar machen“ 
   assert.ok(!JSON.stringify(s.msgs()).includes("pruefwert") && !JSON.stringify(s.msgs()).includes(DEV), "die Schüler:innen bekommen nie Prüfwerte oder Geräte");
 });
 
-test("Nachtrag 66 – Durable Object: Textbündel für alle sichtbar – wieder geöffnete Sammlung mit veröffentlichtem Ergebnis: Ausblenden erreicht die Schüler:innen live und unten", async () => {
+test("Nachtrag 68 – Durable Object: Textbündel für alle sichtbar – wieder geöffnete Sammlung mit veröffentlichtem Ergebnis: Ausblenden erreicht die Schüler:innen live und unten", async () => {
   CLOCK = 1_800_000_950_000;
   const c = await setup(), room = c.room();
   const t = await join(room, "teacher", "&lid=" + LESSON), s = await join(room, "student");

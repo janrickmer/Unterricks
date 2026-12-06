@@ -97,7 +97,7 @@ export async function routePodcastList(c) {
    Je Sitzung (in Unterrichtsreihenfolge) die Kopfzeile wie in der Zusammenfassung (summaryHead), die Zusammenfassung oder – ohne sie – der Ersatz aus
    der Planung (Schulportal-Eintrag bzw. Verlaufsplan als schlichter Text, ohne Zwischenstopp-Zeile) und – nach einem Zwischenstopp der vorigen Stunde
    desselben Kurses, solange ihr offener Teil noch nicht in dieser Sitzung eingeplant ist – carry (carryOf); am Gymnasium das Fachwissen für die Lehrkraft
-   (knowledge, Nachtrag 66 – nur, wenn es eines gibt). Ob heute noch Unterricht bevorsteht,
+   (knowledge, Nachtrag 68 – nur, wenn es eines gibt). Ob heute noch Unterricht bevorsteht,
    entscheidet der Browser mit seiner Uhr (podcastChoice). 8 D1-Anweisungen. */
 export async function routePodcastPlan(c) {
   await requireTeacher(c);
@@ -114,7 +114,7 @@ export async function routePodcastPlan(c) {
       label: isGs ? (course ? course.short : "Grundschule") : subjectShort(l.subject) + " " + classShort(l.klass), head: summaryHead(one, course),
       summary: sub ? "" : sum, summaryOutdated: !sub && summaryOutdated(sum, l.teacher_summary_plan, l.portal), fallback: sub || sum ? "" : planPlain(l.portal, isGs, names),
       ...(sub ? { substitute: true } : {}), ...(l.sub === "selbstlern" ? { selbstlern: true } : {}),
-      // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium Jg. 5 bis Q4): kommt in den Quelltext des Podcasts – nur, wenn es eines gibt (sonst bleibt die
+      // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3; Gymnasium Jg. 5 bis Q4): kommt in den Quelltext des Podcasts – nur, wenn es eines gibt (sonst bleibt die
       // Antwort, wie sie war); nicht bei einer Vertretung bzw. Selbstlern-Phase (die Sitzung ist dann nicht im Podcast)
       ...(!sub && !isGs && hasKnowledge(l.klass) && String(l.teacher_knowledge || "").trim() ? { knowledge: String(l.teacher_knowledge).trim() } : {}) };
     const carry = sub ? null : carryOf(l, isGs, names);

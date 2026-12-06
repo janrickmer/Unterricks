@@ -182,7 +182,7 @@ export async function buildLessonZip({ st, gs = false, course = null, portal = n
     const aSheets = ((arch && arch.sheets) || []).filter((x) => x && x.kind !== "escape" && !(st.sheets || []).some((y) => sheetKey(y.code) === sheetKey(x.code)));
     if (arch && (arch.portal || arch.homework || aLinks.length || aSheets.length || (away && (L.teacherSummary || L.teacherKnowledge)))) {
       try {
-        // Nachtrag 66: das Fachwissen für die Lehrkraft gehört wie die Zusammenfassung zur ursprünglichen Planung
+        // Nachtrag 68: das Fachwissen für die Lehrkraft gehört wie die Zusammenfassung zur ursprünglichen Planung
         const LA = { ...L, portal: arch.portal || "", homework: arch.homework || "", teacherSummary: away ? L.teacherSummary || "" : "", teacherKnowledge: away ? L.teacherKnowledge || "" : "" };
         const ex = aSheets.length ? [{ t: "h", text: "Feibeitsblätter" }, ...aSheets.map((sh) => {
           const nf = archived.find((f) => f.source === "notfall" && sheetKey(f.fbCode) === sheetKey(sh.code) && placed.has(f.id));
@@ -233,7 +233,7 @@ export async function buildLessonZip({ st, gs = false, course = null, portal = n
     const i = blocks.findIndex((x) => x.t === "h" && x.text === "Zusammenfassung der Sitzung für die Lehrkraft");
     if (i >= 0) blocks.splice(i + 1, 0, { t: "p", runs: [{ text: SUMMARY_STALE, i: true }] });
   }
-  // ebenso beim Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; wie auf der Seite, knowledgecard.js)
+  // ebenso beim Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3; wie auf der Seite, knowledgecard.js)
   if (!away && knowledgeOutdated(L.teacherKnowledge, L.teacherKnowledgePlan, L.portal)) {
     const i = blocks.findIndex((x) => x.t === "h" && x.text === KNOWLEDGE_TITLE);
     if (i >= 0) blocks.splice(i + 1, 0, { t: "p", runs: [{ text: KNOWLEDGE_STALE, i: true }] });

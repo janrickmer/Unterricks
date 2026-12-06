@@ -148,7 +148,13 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
     if (s.kind === "escape") { notes.push("Escape-Room mit dem Feibeitsblatt „" + s.title + "“ (" + formatCode(s.code) + "): nicht in der Datei – ein Escape-Room lässt sich nicht übernehmen."); continue; }
     sheets.push({ code: s.code, title: s.title });
     if (!fb || !fb.connected) { notes.push("Feibeitsblatt „" + s.title + "“ (" + formatCode(s.code) + "): nur der Code – ohne Verbindung zum Feibeitsblatt ließ sich der Inhalt nicht mitnehmen."); continue; }
-    try { onStep("Lade das Feibeitsblatt „" + s.title + "“ …"); const c = sheetToDraft((await fb.getSheet(s.code)).sheet); if (c.draft) drafts.push(c.draft); notes.push(...c.notes.map((x) => "„" + s.title + "“: " + x)); }
+    try {
+      onStep("Lade das Feibeitsblatt „" + s.title + "“ …");
+      // Nachtrag 66: die bestätigte Checkliste und der bestätigte Lösungsteil kommen mit in den Entwurf (ein älteres Feibeitsblatt ohne sie: still ohne)
+      const [sh, ck, so] = await Promise.all([fb.getSheet(s.code), fb.checklistGet ? fb.checklistGet(s.code).catch(() => null) : null, fb.solutionGet ? fb.solutionGet(s.code).catch(() => null) : null]);
+      const c = sheetToDraft(sh.sheet, { checklist: ck && ck.checklist && ck.checklist.final, solution: so && so.solution && so.solution.final });
+      if (c.draft) drafts.push(c.draft); notes.push(...c.notes.map((x) => "„" + s.title + "“: " + x));
+    }
     catch (e) { notes.push("Feibeitsblatt „" + s.title + "“ (" + formatCode(s.code) + "): Inhalt nicht geladen – " + e.message); }
   }
   const data = { kind: SESSION_FILE.kind, v: SESSION_FILE.v, exportedAt: Date.now(),
@@ -159,7 +165,7 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       // Passt sie schon jetzt nicht mehr zur Planung, steht das in der Datei (teacherSummaryOutdated) – der Hinweis „danach geändert“ bleibt so erhalten
       ...(String(L.teacherSummary || "").trim() ? { teacherSummary: L.teacherSummary,
         ...(summaryOutdated(L.teacherSummary, L.teacherSummaryPlan, portal !== undefined ? portal : L.portal || "") ? { teacherSummaryOutdated: true } : {}) } : {}),
-      // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium) – nur, wenn es eines gibt (sonst bleibt die Datei, wie sie war); passt es schon jetzt nicht mehr
+      // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3; Gymnasium) – nur, wenn es eines gibt (sonst bleibt die Datei, wie sie war); passt es schon jetzt nicht mehr
       // zur Planung, steht das in der Datei (wie bei der Zusammenfassung)
       ...(String(L.teacherKnowledge || "").trim() ? { teacherKnowledge: L.teacherKnowledge,
         ...(knowledgeOutdated(L.teacherKnowledge, L.teacherKnowledgePlan, portal !== undefined ? portal : L.portal || "") ? { teacherKnowledgeOutdated: true } : {}) } : {}),
@@ -324,7 +330,7 @@ export function planSessionImport(data, target) {
   const bring = g.items.map((x) => ({ item: x.item, note: fix(x.note, "Mitbringen „" + x.item + "“") }));
   const lesson = { title: data.lesson.title, topic: data.lesson.topic, ideas: fix(data.lesson.ideas, "Ideen und Wünsche"), homework: fix(data.lesson.homework, "Hausaufgabe"), portal: fix(data.lesson.portal, src.subject === GS_SUBJECT ? "Verlaufsplan" : "Schulportal-Eintrag"),
     teacherSummary: fix(data.lesson.teacherSummary || "", "Zusammenfassung für die Lehrkraft"), ...(data.lesson.teacherSummaryOutdated ? { teacherSummaryOutdated: true } : {}), bring,
-    // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): ersetzt das der Zielsitzung (ohne in der Datei: gelöscht) – nur am Gymnasium; Datumsangaben angepasst
+    // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): ersetzt das der Zielsitzung (ohne in der Datei: gelöscht) – nur am Gymnasium; Datumsangaben angepasst
     ...(hasKnowledge(target.klass) && target.subject !== GS_SUBJECT ? { teacherKnowledge: fix(data.lesson.teacherKnowledge || "", "Fachwissen für die Lehrkraft"),
       ...(data.lesson.teacherKnowledgeOutdated ? { teacherKnowledgeOutdated: true } : {}) } : {}),
     // Absatz für die Weitergabe (Nachtrag 39): ohne Datumsangaben (keine Anpassung nötig)

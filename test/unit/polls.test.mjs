@@ -527,11 +527,11 @@ test("Präsentations-Prompt: Abschnitt „Umfragefolien“ – nur auf Wunsch de
 test("Quelltext: Stimme und Ergebnis nur über die vorgesehenen Wege – die Live-Nachricht der Schüler:innen trägt nie Zahlen, die Eltern- und Sitzungslisten kennen die Umfrage nicht", () => {
   const live = src("worker/live.js");
   assert.ok(live.includes('out.poll = pollMessage(role, spec, (await this.polls())[spec.k] || null, st.pollShown === spec.n, Date.now(),'));
-  assert.ok(live.includes("st.pollForAll === spec.n);"), "Zahlen für die Schüler:innen nur, wenn die Lehrkraft das Ergebnis für alle sichtbar geschaltet hat (Nachtrag 66)");
-  assert.ok(live.includes("await this.broadcast(st, { students: st.pollForAll === spec.n });"), "eine Stimme geht nur an Lehrkraft und Beamer – an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 66)");
+  assert.ok(live.includes("st.pollForAll === spec.n);"), "Zahlen für die Schüler:innen nur, wenn die Lehrkraft das Ergebnis für alle sichtbar geschaltet hat (Nachtrag 68)");
+  assert.ok(live.includes("await this.broadcast(st, { students: st.pollForAll === spec.n });"), "eine Stimme geht nur an Lehrkraft und Beamer – an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 68)");
   assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0'), "„Ergebnis am Beamer zeigen“ ebenso – „für alle sichtbar“ an und aus auch an die Schüler:innen");
   assert.ok(live.includes('if (m.t === "poll" && m.op !== "all" && m.on === true) { const spec = livePoll(st), p = spec ? (await this.polls())[spec.k] : null; if (!p || !pollClosed(p, now)) return; }'),
-    "… und am Beamer erst nach dem Ende der Abstimmung – vorher nur ausdrücklich für alle (op „all“, Nachtrag 66)");
+    "… und am Beamer erst nach dem Ende der Abstimmung – vorher nur ausdrücklich für alle (op „all“, Nachtrag 68)");
   const app = src("public/app.js");
   assert.ok(app.includes("const pw = revealWatch({ seen: (d.now || 0) - POLL_SKEW_MS, reload: () => refresh() });") && app.includes("pw.seen(Math.max(pollWant, (r.now || 0) - POLL_SKEW_MS));"),
     "die Seite der Schüler:innen lädt nach einer beendeten Umfrage einmal neu (nicht wiederholt): der gewünschte Stand gilt nach einer geglückten Antwort als erreicht");
@@ -544,10 +544,10 @@ test("Quelltext: Stimme und Ergebnis nur über die vorgesehenen Wege – die Liv
   assert.ok(src("worker/index.js").includes('["POST", "/api/student/lessons/" + ID + "/poll", S.routeStudentPollVote]'));
 });
 
-/* ---------- Nachtrag 66, Änderung 1: Ergebnis vorzeitig für alle sichtbar ----------
+/* ---------- Nachtrag 68, Änderung 1: Ergebnis vorzeitig für alle sichtbar ----------
    Wunsch der Lehrkraft (06.12.2026): Während die Umfrage läuft, schaltet ein Knopf in der Präsentationsansicht das Ergebnis für alle sichtbar – am Beamer und auf den
    Geräten der Schüler:innen, live mitwachsend; die Abstimmung läuft weiter und endet wie bisher 2 Minuten nach der ersten Antwort. */
-test("Nachtrag 66 – Live-Zustand: {t:\"poll\", op:\"all\"} schaltet „für alle“ samt Beamer; „aus“ verbirgt beides; endet wie „Ergebnis am Beamer zeigen“", () => {
+test("Nachtrag 68 – Live-Zustand: {t:\"poll\", op:\"all\"} schaltet „für alle“ samt Beamer; „aus“ verbirgt beides; endet wie „Ergebnis am Beamer zeigen“", () => {
   const st = { ...LIVE_IDLE };
   assert.equal(st.pollForAll, null);
   liveReduce(st, start({ slide: 2 }), 1);
@@ -582,7 +582,7 @@ test("Nachtrag 66 – Live-Zustand: {t:\"poll\", op:\"all\"} schaltet „für al
   assert.equal(pollReduce({ ...LIVE_IDLE }, { op: "all", on: true }), false, "ohne Präsentation");
 });
 
-test("Nachtrag 66 – was jede Rolle bekommt: mit „für alle“ auch die Schüler:innen die Zahl der Antworten und die Verteilung (nur Zahlen); ohne bleibt jede Nachricht wie bisher", () => {
+test("Nachtrag 68 – was jede Rolle bekommt: mit „für alle“ auch die Schüler:innen die Zahl der Antworten und die Verteilung (nur Zahlen); ohne bleibt jede Nachricht wie bisher", () => {
   const spec = { k: K2, n: 2, q: Q, options: OPTS }, p = { ...P.newPoll(K2, spec, LESSON), counts: [3, 1, 0], total: 4, firstAt: 1000 };
   const base = { k: K2, n: 2, q: Q, options: OPTS, open: true };
   assert.deepEqual(P.pollMessage("student", spec, p, true, 5000, 0, false), base, "ohne „für alle“: wie bisher, nie Zahlen");
@@ -606,7 +606,7 @@ test("Nachtrag 66 – was jede Rolle bekommt: mit „für alle“ auch die Schü
   assert.ok(P.POLL_STUDENT.liveNote.includes("Wer was gewählt hat, sieht niemand."));
 });
 
-test("Nachtrag 66 – Durable Object: „Ergebnis schon jetzt für alle zeigen“ während der Abstimmung – Beamer und Schüler:innen bekommen die Verteilung, jede weitere Stimme wächst live; abstimmen geht weiter, Ende nach 2 Minuten wie bisher", async () => {
+test("Nachtrag 68 – Durable Object: „Ergebnis schon jetzt für alle zeigen“ während der Abstimmung – Beamer und Schüler:innen bekommen die Verteilung, jede weitere Stimme wächst live; abstimmen geht weiter, Ende nach 2 Minuten wie bisher", async () => {
   CLOCK = 1_800_000_800_000;
   const c = await setup(), room = c.room();
   const t = await join(room, "teacher", "&lid=" + LESSON), s = await join(room, "student"), b = await join(room, "beamer", "&gen=0&exp=4000000000000");

@@ -1,4 +1,4 @@
-// Nachtrag 66 (06.12.2026), Änderung 2 und 3. Frei erfundene Inhalte.
+// Nachtrag 68 (06.12.2026), Änderung 2 und 3. Frei erfundene Inhalte.
 // Änderung 2: Im Fenster nach „Bis hier gezeigt“ (public/session.js, markedDialog) kopiert der Knopf mit Zwischenstopp nur den Teil davor (portalDoneForCopy).
 // Änderung 3: „Fachwissen für die Lehrkraft“ – Gymnasium Jg. 5 bis Q4: Spalte, Connector (update_lesson fachwissen_lehrkraft, get_lesson, Erinnerung), Prompts, Karte der
 // Sitzungsseite, zugeklappt in „Ich bin jetzt im Unterricht“, Sitzungsdatei, „Alle Unterlagen“ (Verlaufsplan-PDF), Freigabe-Link für Kolleg:innen, Podcast-Quelltext und

@@ -50,7 +50,7 @@ export function lessonDom(token, l, gs, { fold = false, open = false, n = null }
   const parts = [
     l.cancelled ? h("p", { class: "notice", text: "Diese Sitzung fällt aus." }) : null,
     l.summary ? h("section", { class: "kl-sec" }, h("h4", { text: "Zusammenfassung der Sitzung für die Lehrkraft" }), h("p", { class: "prewrap", text: l.summary })) : null,
-    // Nachtrag 66, Änderung 3: Fachwissen für die Lehrkraft (Gymnasium) – nur, wenn es eines gibt
+    // Nachtrag 68, Änderung 3: Fachwissen für die Lehrkraft (Gymnasium) – nur, wenn es eines gibt
     l.knowledge ? h("section", { class: "kl-sec" }, h("h4", { text: KNOWLEDGE_TITLE }), h("p", { class: "prewrap", text: l.knowledge })) : null,
     h("section", { class: "kl-sec" }, h("h4", { text: gs ? "Verlaufsplan" : "Schulportal-Eintrag (Verlaufsplan)" }), plan),
     l.teacherPlan && l.teacherPlan.length ? h("section", { class: "kl-sec" }, h("h4", { text: "Kurzplan für die Lehrkraft" }),

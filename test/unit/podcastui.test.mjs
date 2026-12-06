@@ -103,7 +103,7 @@ test("Knopf → Dialog „heute oder nächster Schultag?“ → Karte: Sitzungen
   assert.equal(globalThis.__domErrors.length, 0, globalThis.__domErrors.join("\n"));
 });
 
-// Nachtrag 66, Änderung 3: „Fachwissen für die Lehrkraft“ (Gymnasium) – Abzeichen je Sitzung, Hinweis, Auftrag und Steueranweisung mit dem zusätzlichen Satz
+// Nachtrag 68, Änderung 3: „Fachwissen für die Lehrkraft“ (Gymnasium) – Abzeichen je Sitzung, Hinweis, Auftrag und Steueranweisung mit dem zusätzlichen Satz
 test("Fachwissen für die Lehrkraft: Abzeichen „mit Fachwissen“, Hinweis, Quelltext und Steueranweisung (Auftrag und „Ohne Claude“) mit dem Satz zum Fachwissen", async () => {
   const KNOW = "Wahlen sind allgemein, unmittelbar, frei, gleich und geheim (Artikel 38 Grundgesetz).";
   const plan = () => { const p = PLAN(); p.plans[1].sessions[0].knowledge = KNOW; return { ...p, plans: p.plans.slice(1) }; };

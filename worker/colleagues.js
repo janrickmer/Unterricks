@@ -96,7 +96,7 @@ export function colleagueLessonOut(l, files, sheets) {
     startTime: l.start_time || null, durationMin: l.duration_min ?? null, cancelled: !!l.cancelled,
     portal: hideCodes(removeStops(String(l.portal || ""))).replace(/^\n+|\n+$/g, ""), homework: hideCodes(String(l.homework || "")).trim(),
     summary: String(l.teacher_summary || "").trim(),
-    // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium) – wie die Zusammenfassung: eine Lehrkraft liest die Planung mit; nur, wenn es eines gibt
+    // Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3; Gymnasium) – wie die Zusammenfassung: eine Lehrkraft liest die Planung mit; nur, wenn es eines gibt
     ...(hasKnowledge(l.klass) && String(l.teacher_knowledge || "").trim() ? { knowledge: String(l.teacher_knowledge).trim() } : {}),
     teacherPlan: teacherPlanOf(l.teacher_plan), sheets: sheets.map((s) => s.title || "Feibeitsblatt"),
     files: files.slice(0, COLLEAGUE_LIMITS.files).map(colleagueFileOut) };

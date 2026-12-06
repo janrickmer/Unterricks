@@ -3,7 +3,7 @@
 // genau diese Folie zeigt, und je Gerät nur einmal. Etwa 2 Minuten nach der ersten Antwort endet die Abstimmung (Antwort der Lehrkraft: so sieht niemand das
 // Ergebnis vor der eigenen Stimme); ab dann steht das Ergebnis bei den Schüler:innen ganz unten unter „Abstimmungsergebnis“. Die Lehrkraft sieht live, wie
 // viele abgestimmt haben, und die Verteilung; am Beamer steht nur die Zahl der Antworten, bis sie „Ergebnis am Beamer zeigen“ wählt.
-// Nachtrag 66, Änderung 1 (Wunsch der Lehrkraft vom 06.12.2026): Mit „Ergebnis schon jetzt für alle zeigen“ schaltet sie die Verteilung vorzeitig für alle sichtbar –
+// Nachtrag 68, Änderung 1 (Wunsch der Lehrkraft vom 06.12.2026): Mit „Ergebnis schon jetzt für alle zeigen“ schaltet sie die Verteilung vorzeitig für alle sichtbar –
 // am Beamer und auf den Geräten der Schüler:innen, live mitwachsend; die Abstimmung läuft weiter und endet wie bisher etwa 2 Minuten nach der ersten Antwort.
 // Erkannt wird eine Umfragefolie an einer unsichtbaren Zeile (wie „Unterricks-Video: …“), die Claude laut Präsentations-Prompt setzt:
 //   Unterricks-Umfrage: Soll das Wahlalter auf 16 sinken? | Ja | Nein | Unentschieden
@@ -143,7 +143,7 @@ export function pollVote(p, voters, voter, choice, now) {
    Schüler:innen keine Zahlen; Beamer die Zahl der Antworten und die Verteilung nur bei shown; Lehrkraft alles samt Restzeit (ms, Uhr des Servers).
    r = Zeitpunkt, zu dem die Lehrkraft diese Umfrage zuletzt neu geöffnet hat („Ergebnis löschen und Umfrage neu öffnen“; 0 = nie): Die Seite der
    Schüler:innen merkt sich „schon abgestimmt“ je Umfrage und r – nach dem Löschen darf jedes Gerät wieder einmal.
-   forAll (Nachtrag 66, Änderung 1) = „Ergebnis schon jetzt für alle zeigen“: dann bekommen auch die Schüler:innen die Zahl der Antworten und die Verteilung (nur
+   forAll (Nachtrag 68, Änderung 1) = „Ergebnis schon jetzt für alle zeigen“: dann bekommen auch die Schüler:innen die Zahl der Antworten und die Verteilung (nur
    Zahlen, nie wer was gewählt hat) – alle Rollen tragen forAll: true; ohne bleibt jede Nachricht genau wie bisher. */
 export function pollMessage(role, spec, p, shown, now, r = 0, forAll = false) {
   const src = p || spec, closed = pollClosed(p, now), all = !!forAll;
@@ -222,13 +222,13 @@ export const POLL_STUDENT = {
   done: "Danke – deine Stimme ist gezählt. Das Ergebnis erscheint etwa 2 Minuten nach der ersten Antwort ganz unten unter „" + POLL_TITLE + "“.",
   closed: "Die Abstimmung ist beendet. Das Ergebnis steht ganz unten unter „" + POLL_TITLE + "“.",
   badge: "Umfrage – stimme unter der Präsentation ab",
-  // Nachtrag 66, Änderung 1: die Lehrkraft zeigt das Ergebnis vorzeitig allen
+  // Nachtrag 68, Änderung 1: die Lehrkraft zeigt das Ergebnis vorzeitig allen
   liveH: "Zwischenstand",
   endH: "Ergebnis",
   liveNote: "Deine Lehrkraft zeigt das Ergebnis schon jetzt allen – es wächst mit jeder Stimme. Wer was gewählt hat, sieht niemand.",
   liveSay: "Deine Lehrkraft zeigt jetzt allen den Zwischenstand der Umfrage – er steht unter der Frage.",
 };
-/* Nachtrag 66, Änderung 1 – Präsentationsansicht der Lehrkraft: solange abgestimmt wird, schaltet derselbe Knopf das Ergebnis vorzeitig für alle sichtbar (am Beamer und
+/* Nachtrag 68, Änderung 1 – Präsentationsansicht der Lehrkraft: solange abgestimmt wird, schaltet derselbe Knopf das Ergebnis vorzeitig für alle sichtbar (am Beamer und
    auf den Geräten der Schüler:innen); die Statuszeile sagt dann, was gilt. sep = das Beamerbild läuft getrennt (sonst sieht die Klasse diesen Bildschirm mit) */
 export const POLL_ALL_ON = "Ergebnis schon jetzt für alle zeigen", POLL_ALL_OFF = "Ergebnis für alle verbergen";
 export const pollAllText = (sep) => "Das Ergebnis ist jetzt für alle sichtbar – " + (sep ? "am Beamer" : "auf diesem Bildschirm") +

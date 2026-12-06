@@ -284,7 +284,7 @@ test("Erinnerung: save_schulportal_entry bzw. save_verlaufsplan nennen eine fehl
   const MISSING = " Schreibe zum Schluss auch die „" + S.TEACHER_SUMMARY_TITLE + "“ mit update_lesson (zusammenfassung_lehrkraft) – sie fehlt in dieser Sitzung noch.";
   const OLD = " Die „" + S.TEACHER_SUMMARY_TITLE + "“ beschreibt noch die vorige Planung – passe sie zum Schluss mit update_lesson (zusammenfassung_lehrkraft) an.";
   const plan = "**1) Einstieg**\n- Karikatur\n**2) Partnerarbeit**\n- ~~M1~~ lesen";
-  // Nachtrag 66, Änderung 3: am Gymnasium erinnert die Antwort danach auch an das „Fachwissen für die Lehrkraft“ (eigener Test in fachwissen.test.mjs) – hier ausgeblendet
+  // Nachtrag 68, Änderung 3: am Gymnasium erinnert die Antwort danach auch an das „Fachwissen für die Lehrkraft“ (eigener Test in fachwissen.test.mjs) – hier ausgeblendet
   const KN = await import("../../public/knowledge.js");
   const tool0 = tool, toolNoKnow = async (...x) => { const r = await tool0(...x); return { ...r, text: r.text.replace(KN.KNOWLEDGE_MISSING, "").replace(KN.KNOWLEDGE_OLD, "") }; };
   let r = await toolNoKnow(c, "save_schulportal_entry", { lesson_id: l.id, text: plan });

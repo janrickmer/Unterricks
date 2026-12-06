@@ -522,8 +522,8 @@ test("keine Fehler in Ereignis-Handlern (Klicks, Tasten, Formulare) in den Tests
   assert.deepEqual((globalThis.__domErrors || []).map((e) => String(e && e.stack || e)), []);
 });
 
-/* ---------- Nachtrag 66, Änderung 1: Einträge für alle sichtbar ---------- */
-test("Nachtrag 66 – Schüler:in: „Alle Begriffe“ erscheint, sobald die Lehrkraft die Einträge für alle sichtbar macht – live weiter wachsend; Entwurf und Fokus im Eingabefeld bleiben", async () => {
+/* ---------- Nachtrag 68, Änderung 1: Einträge für alle sichtbar ---------- */
+test("Nachtrag 68 – Schüler:in: „Alle Begriffe“ erscheint, sobald die Lehrkraft die Einträge für alle sichtbar macht – live weiter wachsend; Entwurf und Fokus im Eingabefeld bleiben", async () => {
   store.del("u.collect." + K);
   const sc = V.studentCollect({ send: async () => ({ ok: true, used: 1, max: 3 }) });
   mount(sc.el);
@@ -568,7 +568,7 @@ test("Nachtrag 66 – Schüler:in: „Alle Begriffe“ erscheint, sobald die Leh
   store.del("u.collect." + K); store.del("u.collect.0123456789abcdef:5");
 });
 
-test("Nachtrag 66 – Präsentationsansicht: „Einträge für alle sichtbar machen“ (op „all“) – zeigt sie auch hier über der Folie; „Einträge auf den Schülergeräten verbergen“; am Beamer ausblenden nimmt beides zurück", async () => {
+test("Nachtrag 68 – Präsentationsansicht: „Einträge für alle sichtbar machen“ (op „all“) – zeigt sie auch hier über der Folie; „Einträge auf den Schülergeräten verbergen“; am Beamer ausblenden nimmt beides zurück", async () => {
   const P = await openPresenter();
   try {
     P.state({ collect: teacherMsg() });
@@ -602,7 +602,7 @@ test("Nachtrag 66 – Präsentationsansicht: „Einträge für alle sichtbar mac
   } finally { P.pres.end(false); }
 });
 
-test("Nachtrag 66 – Präsentationsansicht mit Beamerfenster: „für alle“ schickt dem Beamerfenster die Einträge (nie ausgeblendete); die Statuszeile nennt Beamer und Schüler:innen", async () => {
+test("Nachtrag 68 – Präsentationsansicht mit Beamerfenster: „für alle“ schickt dem Beamerfenster die Einträge (nie ausgeblendete); die Statuszeile nennt Beamer und Schüler:innen", async () => {
   const P = await openPresenter();
   try {
     P.bc.onmessage({ data: { t: "following", bid: "beamer1", id: P.pid, vis: true } });

@@ -7,7 +7,7 @@
 // (häufigere größer, gleich häufige gleich groß), blendet einen aus, sperrt die Eingabe und erlaubt sie wieder – bei der Wortwolke und beim Textbündel. Mit der
 // nächsten Folie endet die Sammlung – ganz unten bei den Schüler:innen erscheint das Ergebnis ohne Neuladen;
 // zurückgeblättert bleibt sie beendet, bis „Wieder öffnen“. Danach: Stand auf der Sitzungsseite (Ausblenden, Einblenden, „Ergebnis löschen“) und „Präsentation für
-// alle beenden“. Nachtrag 66, Änderung 1: „Einträge für alle sichtbar machen“ – die Wolke erscheint ohne Neuladen auch auf iPad und Handy und wächst dort live
+// alle beenden“. Nachtrag 68, Änderung 1: „Einträge für alle sichtbar machen“ – die Wolke erscheint ohne Neuladen auch auf iPad und Handy und wächst dort live
 // (ohne ausgeblendete Einträge), „Einträge auf den Schülergeräten verbergen“ nimmt sie dort wieder weg. Eigener Kurs PoWi 8D mit einer Sitzung weit in der Zukunft
 // (danach gelöscht). Bildschirmfotos in OUT („wortwolke-*.png“, „sichtbar-wortwolke-*.png“). Frei erfundene Inhalte.
 // ctx = {browser, tp (Seite der Lehrkraft, angemeldet), BASE, T (Fetch mit Anmeldung), ok, OUT, SHOT, horizontalIssues, devices, watch}
@@ -303,7 +303,7 @@ export async function collectsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizon
     await s2.locator(".collectbox form").waitFor({ timeout: 10000 });
     ok((await stateOf(s2)) === S.cloud.left(2) && (await s2.locator(".live .status .collectbadge").textContent()) === S.cloud.badge && (await pane.locator(".cp-state").textContent()) === "sammelt",
       "„Eingabe wieder erlauben“: das Handy kann wieder schicken („Du kannst noch 2 Begriffe schicken.“), die Plakette ist wieder da");
-    /* ---- Nachtrag 66, Änderung 1: „Einträge für alle sichtbar machen“ – die Wolke sofort auch auf den Schülergeräten, live weiter wachsend ---- */
+    /* ---- Nachtrag 68, Änderung 1: „Einträge für alle sichtbar machen“ – die Wolke sofort auch auf den Schülergeräten, live weiter wachsend ---- */
     const liveApi = (tok) => fetch(BASE + "/api/student/lessons/" + A.id + "/live", { headers: { Authorization: "Bearer " + tok } }).then((x) => x.json());
     let lv = await liveApi(tok2);
     ok(lv.live.collect && lv.live.collect.items === undefined && await s1.locator(".collectbox .collect-allbox").isHidden() && await s2.locator(".collectbox .collect-allbox").isHidden()

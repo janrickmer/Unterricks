@@ -162,8 +162,8 @@ test("Kopf des Feldes: woher die Umfragefolien kommen; der Hinweis nennt Anonymi
   assert.ok(POLLS_HINT.includes("anonym") && POLLS_HINT.includes("je Gerät einmal") && POLLS_HINT.includes("2 Minuten nach der ersten Antwort") && POLLS_HINT.includes("„Abstimmungsergebnis“"));
 });
 
-/* ---------- Nachtrag 66, Änderung 1: Ergebnis vorzeitig für alle sichtbar ---------- */
-test("Nachtrag 66 – Schüler:in: „Zwischenstand“ unter dem Formular, sobald die Lehrkraft das Ergebnis für alle zeigt; neue Zahlen ändern nur ihn (Auswahl und Fokus bleiben); nach der Stimme und nach dem Ende weiter", async () => {
+/* ---------- Nachtrag 68, Änderung 1: Ergebnis vorzeitig für alle sichtbar ---------- */
+test("Nachtrag 68 – Schüler:in: „Zwischenstand“ unter dem Formular, sobald die Lehrkraft das Ergebnis für alle zeigt; neue Zahlen ändern nur ihn (Auswahl und Fokus bleiben); nach der Stimme und nach dem Ende weiter", async () => {
   store.del("u.poll." + K);
   const sent = [];
   const sp = V.studentPoll({ vote: async (k, choice) => { sent.push([k, choice]); } });
@@ -215,7 +215,7 @@ test("Nachtrag 66 – Schüler:in: „Zwischenstand“ unter dem Formular, sobal
   store.del("u.poll." + K);
 });
 
-test("Nachtrag 66 – Beamer: vorzeitig gezeigt steht unter den Balken „… · Abstimmung läuft“", () => {
+test("Nachtrag 68 – Beamer: vorzeitig gezeigt steht unter den Balken „… · Abstimmung läuft“", () => {
   const b = V.beamerPoll();
   mount(b.el);
   b.set({ k: K, n: 2, q: Q, options: OPTS, open: true, total: 3, shown: true, forAll: true, counts: [2, 1, 0] });
@@ -249,7 +249,7 @@ async function openPresenter() {
 }
 const tmsg = (o = {}) => ({ k: FILE + ":2", n: 2, q: Q, options: OPTS, open: true, total: 3, shown: false, counts: [2, 1, 0], left: 90000, ...o });
 
-test("Nachtrag 66 – Präsentationsansicht: solange abgestimmt wird „Ergebnis schon jetzt für alle zeigen“ (op „all“, kein aria-disabled mehr); danach wie bisher „Ergebnis zeigen“", async () => {
+test("Nachtrag 68 – Präsentationsansicht: solange abgestimmt wird „Ergebnis schon jetzt für alle zeigen“ (op „all“, kein aria-disabled mehr); danach wie bisher „Ergebnis zeigen“", async () => {
   const T = await openPresenter();
   try {
     T.state({ poll: tmsg() });
@@ -284,7 +284,7 @@ test("Nachtrag 66 – Präsentationsansicht: solange abgestimmt wird „Ergebnis
   } finally { T.pres.end(false); }
 });
 
-test("Nachtrag 66 – Präsentationsansicht mit Beamerfenster: „für alle“ schickt dem Beamerfenster die Verteilung; die Statuszeile nennt Beamer und Schüler:innen", async () => {
+test("Nachtrag 68 – Präsentationsansicht mit Beamerfenster: „für alle“ schickt dem Beamerfenster die Verteilung; die Statuszeile nennt Beamer und Schüler:innen", async () => {
   const T = await openPresenter();
   try {
     T.bc.onmessage({ data: { t: "following", bid: "beamer1", id: T.pid(), vis: true } });
