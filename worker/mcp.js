@@ -36,6 +36,7 @@ import { GS_STEPS_TITLE, GS_STEPS_TOOL, GS_STEPS_LIMITS, GS_STEP_ART, gsStepsRul
 import { gsStepsSection, gsStepsReminder, gsStepsSavedText, gsStepsResult } from "./gssteps.js";
 import { TERMS_LIMITS, TERMS_TITLE, TERMS_ONLY_GYM, validateTerms, termsRead, termsSection, termsStale, termsOpen, termAnchorName } from "../public/terms.js";
 import { ANCHOR_POINT_MAX } from "../public/phaseanchor.js";
+import { KNOWLEDGE_TITLE, KNOWLEDGE_MAX, KNOWLEDGE_ARG, KNOWLEDGE_ONLY_GYM, hasKnowledge, knowledgeArgText, knowledgeLessonLines, knowledgeNote, knowledgeReminder } from "../public/knowledge.js";
 import { CONTENTS_TITLE, CONTENTS_SOURCE, CONTENTS_OWN, PHASE_TEXTS_TOOL, PHASE_TEXTS_LIMITS, phaseTextsRules, phaseTextsFromArgs, phaseTextsStore, phaseTextsOf, phaseTextsFits, phaseLabels,
   phaseTextsSection, contentsClaudeText, contentsWanted } from "../public/phasetexts.js";
 import { contentsAfterPortal, contentsInfo, contentsInput, syncContents } from "./contents.js";
@@ -129,7 +130,10 @@ const TOOLS = [
       "nachdem der Schulportal-Eintrag bzw. Verlaufsplan gespeichert ist, und neu, wenn er sich ändert. " +
       "Mit fachbegriffe speicherst du – in Sitzungen am Gymnasium ab Jahrgang 5 (nicht in der Grundschule), die Definitionen in der Sprache des Jahrgangs – die „" + TERMS_TITLE + "“: Unterricks zeigt sie den Schüler:innen ab " + TERMS_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung als Karteikarten" +
       // Nachtrag 65: je Begriff die Stelle im Unterricht
-      " – je Begriff nur, wenn seine Stelle im Unterricht (phase, stichpunkt) vor einem Zwischenstopp liegt.",
+      " – je Begriff nur, wenn seine Stelle im Unterricht (phase, stichpunkt) vor einem Zwischenstopp liegt. " +
+      // Nachtrag 66, Änderung 3: Fachwissen für die Lehrkraft (Gymnasium)
+      "Mit " + KNOWLEDGE_ARG + " speicherst du – nur in Sitzungen am Gymnasium (Jahrgang 5 bis Q4) – das „" + KNOWLEDGE_TITLE + "“: die Grundzüge des Fachwissens, das die Lehrkraft braucht, um die Inhalte " +
+      "der Stunde zu erklären (Unterricks nimmt es in den Podcast zu ihrem Unterrichtstag auf) – zusammen mit der Zusammenfassung, wenn du Unterrichtsinhalte der Sitzung ablegst, und neu, wenn sich die Inhalte der Stunde ändern.",
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG, titel: { type: "string", maxLength: 200 }, thema: { type: "string", maxLength: 500 },
       dauer_minuten: { type: "integer", minimum: 5, maximum: 600 }, datum: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
       beginn: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: "Uhrzeit des Unterrichtsbeginns, z. B. 07:45" }, ideen: { type: "string", maxLength: 20000 },
@@ -137,6 +141,7 @@ const TOOLS = [
       inhalt_eltern: { type: "string", maxLength: 800, description: "nur Grundschule: Inhalt der Unterrichtsstunde für die Eltern – 2–3 Sätze, elternverständlich: worum es ging und was die Kinder lernen sollten; nie Namen von Kindern" },
       zwischenstopp: { type: "string", enum: STOP_CHOICES, description: "Entscheidung der Lehrkraft zum offenen Teil der vorigen Sitzung nach ihrem Zwischenstopp: \"uebernehmen\" (in diese Stunde einbauen) oder \"verzichten\" – nur, was die Lehrkraft entschieden hat; halte sie gleich nach ihrer Antwort fest, vor dem Speichern der Planung dieser Stunde (erst eine danach gespeicherte Planung erledigt den Hinweis darauf in Unterricks)" },
       zusammenfassung_lehrkraft: { type: "string", maxLength: TEACHER_SUMMARY_MAX, description: TEACHER_SUMMARY_TITLE + " (nie für Schüler:innen oder Eltern sichtbar). " + teacherSummaryRules("beide") + " Leer = löschen." },
+      [KNOWLEDGE_ARG]: { type: "string", maxLength: KNOWLEDGE_MAX, description: knowledgeArgText() },
       weitergabe: WEITERGABE_ARG,
       kurzplan_lehrkraft: { type: "array", maxItems: TEACHER_PLAN_LIMITS.phases, description: "„" + TEACHER_PLAN_TITLE + "“ (nie für Schüler:innen oder Eltern sichtbar): Im Unterricht sieht die Lehrkraft damit auf einen Blick, was sie in jeder Phase tun muss. " +
         "Je Phase des gespeicherten Schulportal-Eintrags bzw. Verlaufsplans ein Eintrag: phase = die Nummer der Phase, wie sie dort steht („**3) Partnerarbeit**“ → 3), anweisungen = " +
@@ -173,7 +178,7 @@ const TOOLS = [
   { name: "save_schulportal_entry", title: "Schulportal-Eintrag speichern", annotations: { ...wr, destructiveHint: true },
     description: "Ersetzt den Schulportal-Eintrag der Sitzung. Format: Schulportal-Zeichen (**fett**, ~~kursiv~~, __unterstrichen__, --durchgestrichen--, Zeilen mit \"- \"), Struktur wie in der Vorlage (nummerierte fette Phasen, Stichpunkte, „--> Nächste Stunde“). " + PORTAL_TEACHER_RULE + " " +
       "Eine vorhandene Zeile „" + STOP_LINE + "“ lässt du unverändert an ihrer Stelle; setze selbst keine. " +
-      "Übergib base_version aus get_lesson, damit keine neuere Änderung der Lehrkraft überschrieben wird. " + SUMMARY_AFTER_SAVE,
+      "Übergib base_version aus get_lesson, damit keine neuere Änderung der Lehrkraft überschrieben wird. " + SUMMARY_AFTER_SAVE + " Ebenso das „" + KNOWLEDGE_TITLE + "“ (" + KNOWLEDGE_ARG + ").",
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG, text: { type: "string", maxLength: 30000 }, base_version: { type: "integer", minimum: 0 } }, required: ["lesson_id", "text"], additionalProperties: false } },
   // Nachtrag 65: Phasentexte – „Inhalte dieser Sitzung“ (Gymnasium; public/phasetexts.js, worker/contents.js)
   { name: PHASE_TEXTS_TOOL, title: "Phasentexte speichern (Inhalte dieser Sitzung)", annotations: { ...wr, destructiveHint: true },
@@ -517,6 +522,8 @@ async function lessonDump(db, l, now = Date.now()) {
     ...(ps ? stopLessonLines(ps, { gs: false, unitId: ctx.unit ? ctx.unit.id : null, unit: ctx.unit, now }) : []),
     ...slBefore,
     ...summarySection(l, null, { substitute: !!sub && sub.status === "aktiv", selbstlern: !!sub && sub.status === SELBSTLERN }),
+    // Nachtrag 66, Änderung 3: Fachwissen für die Lehrkraft (Gymnasium Jg. 5 bis Q4) direkt nach der Zusammenfassung
+    ...(hasKnowledge(l.klass) ? knowledgeLessonLines(l) : []),
     ...teacherPlanSection(l, { substitute: !!sub && sub.status === "aktiv", selbstlern: !!sub && sub.status === SELBSTLERN }),
     ...shareSection(l),
     ...bringSection(bringRead(l.bring).items),
@@ -886,6 +893,13 @@ async function summaryReminder(db, l, planText) {
   return t ? " Die „" + TEACHER_SUMMARY_TITLE + "“ beschreibt noch die vorige Planung – passe sie zum Schluss mit update_lesson (zusammenfassung_lehrkraft) an."
     : " Schreibe zum Schluss auch die „" + TEACHER_SUMMARY_TITLE + "“ mit update_lesson (zusammenfassung_lehrkraft) – sie fehlt in dieser Sitzung noch.";
 }
+/* Erinnerung an das Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3) in der Antwort von save_schulportal_entry: fehlt es bzw. passt es nicht mehr – nicht während
+   einer Selbstlern-Phase bzw. bestätigten Vertretung (nur dann eine Abfrage mehr) */
+async function knowledgeReminderFor(db, l, planText) {
+  if (!knowledgeReminder(l, planText)) return "";
+  const s = await getSubstitute(db, l.id);
+  return knowledgeReminder(l, planText, !!s && isAbsent(s.status));
+}
 async function callTool(c, name, a) {
   a = a && typeof a === "object" ? a : {};
   switch (name) {
@@ -1077,6 +1091,12 @@ async function callTool(c, name, a) {
         if (typeof a.zusammenfassung_lehrkraft !== "string") return toolError("zusammenfassung_lehrkraft ist ein Text (leer = löschen).");
         b.teacherSummary = a.zusammenfassung_lehrkraft;
       }
+      // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): nur am Gymnasium – sonst klare Meldung, nichts gespeichert
+      if (a[KNOWLEDGE_ARG] !== undefined) {
+        if (typeof a[KNOWLEDGE_ARG] !== "string") return toolError(KNOWLEDGE_ARG + " ist ein Text (leer = löschen).");
+        if (!hasKnowledge(l0.klass)) return toolError(KNOWLEDGE_ONLY_GYM + " Lass " + KNOWLEDGE_ARG + " bei dieser Sitzung weg.");
+        b.teacherKnowledge = a[KNOWLEDGE_ARG];
+      }
       if (a.weitergabe !== undefined) {
         try { cleanShareText(a.weitergabe, true); } catch (e) { return toolError("weitergabe: " + e.message); }
         b.shareText = a.weitergabe;
@@ -1112,6 +1132,7 @@ async function callTool(c, name, a) {
           (l.unit_id || stopPrev.unit_row ? " Passe die Einheit an, sobald die Lehrkraft die Planung dieser Stunde bestätigt hat (siehe get_lesson)." : "");
       }
       const sumNote = a.zusammenfassung_lehrkraft !== undefined ? " " + (await summaryNote(c, l)) : "";
+      const knowNote = a[KNOWLEDGE_ARG] !== undefined ? " " + knowledgeNote(l.teacher_knowledge) : "";
       const planNote = a.kurzplan_lehrkraft !== undefined ? " " + teacherPlanNote(l) : "";
       const items = bringRead(l.bring).items;
       // ohne Lehrkraft (Selbstlern-Phase bzw. ältere Vertretung) zeigt die Startseite sie nicht (printjobs.js) – das sagt die Antwort dann auch
@@ -1120,7 +1141,7 @@ async function callTool(c, name, a) {
         (away ? " – gespeichert; solange für diese Sitzung eine Selbstlern-Phase gilt (die Lehrkraft kommt nicht), zeigt Unterricks sie nicht auf der Startseite (nach „Wiederherstellen“ wieder)."
           : " – Unterricks zeigt sie der Lehrkraft am Vortag auf der Startseite („Für den nächsten Arbeitstag einpacken“).") : " Die Liste „Mitbringen“ ist leer.";
       const termsNoteText = a.fachbegriffe !== undefined ? termsNote(l) : "";
-      return toolText("Gespeichert." + stopNote + sumNote + planNote + bringNote + termsNoteText, { lesson: lessonOut(l), ...(stopPrev ? { zwischenstopp: a.zwischenstopp } : {}) });
+      return toolText("Gespeichert." + stopNote + sumNote + knowNote + planNote + bringNote + termsNoteText, { lesson: lessonOut(l), ...(stopPrev ? { zwischenstopp: a.zwischenstopp } : {}) });
     }
     case "save_weitergabe": {
       const u = await getUnit(c.db, a.unit_id);
@@ -1159,7 +1180,8 @@ async function callTool(c, name, a) {
       try {
         const p = await savePortal(c.db, a.lesson_id, a.text, Number.isInteger(a.base_version) ? a.base_version : null, "claude", c.now, true);
         contentsAfterPortal(c, a.lesson_id, p);   // Nachtrag 65: ein Zwischenstopp darin bestimmt die PDF „Inhalte dieser Sitzung“
-        return toolText("Schulportal-Eintrag gespeichert (Version " + p.version + ")." + (await teacherPlanReminder(c.db, lx, p.text)) + (await summaryReminder(c.db, lx, p.text)) + anchorReminder(lx, p.text), { version: p.version });
+        return toolText("Schulportal-Eintrag gespeichert (Version " + p.version + ")." + (await teacherPlanReminder(c.db, lx, p.text)) + (await summaryReminder(c.db, lx, p.text)) +
+          (await knowledgeReminderFor(c.db, lx, p.text)) + anchorReminder(lx, p.text), { version: p.version });
       } catch (e) {
         if (e instanceof HttpError && e.code === "portal_conflict") return toolError("Der Eintrag wurde inzwischen geändert (aktuelle Version " + e.extra.current.version + "). Bitte get_lesson erneut aufrufen und die Änderungen der Lehrkraft berücksichtigen.");
         throw e;

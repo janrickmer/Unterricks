@@ -284,18 +284,21 @@ test("Erinnerung: save_schulportal_entry bzw. save_verlaufsplan nennen eine fehl
   const MISSING = " Schreibe zum Schluss auch die „" + S.TEACHER_SUMMARY_TITLE + "“ mit update_lesson (zusammenfassung_lehrkraft) – sie fehlt in dieser Sitzung noch.";
   const OLD = " Die „" + S.TEACHER_SUMMARY_TITLE + "“ beschreibt noch die vorige Planung – passe sie zum Schluss mit update_lesson (zusammenfassung_lehrkraft) an.";
   const plan = "**1) Einstieg**\n- Karikatur\n**2) Partnerarbeit**\n- ~~M1~~ lesen";
-  let r = await tool(c, "save_schulportal_entry", { lesson_id: l.id, text: plan });
+  // Nachtrag 66, Änderung 3: am Gymnasium erinnert die Antwort danach auch an das „Fachwissen für die Lehrkraft“ (eigener Test in fachwissen.test.mjs) – hier ausgeblendet
+  const KN = await import("../../public/knowledge.js");
+  const tool0 = tool, toolNoKnow = async (...x) => { const r = await tool0(...x); return { ...r, text: r.text.replace(KN.KNOWLEDGE_MISSING, "").replace(KN.KNOWLEDGE_OLD, "") }; };
+  let r = await toolNoKnow(c, "save_schulportal_entry", { lesson_id: l.id, text: plan });
   assert.equal(r.text, "Schulportal-Eintrag gespeichert (Version 1)." + MISSING);
   await tool(c, "update_lesson", { lesson_id: l.id, zusammenfassung_lehrkraft: TEXT });
-  r = await tool(c, "save_schulportal_entry", { lesson_id: l.id, text: plan });
+  r = await toolNoKnow(c, "save_schulportal_entry", { lesson_id: l.id, text: plan });
   assert.equal(r.text, "Schulportal-Eintrag gespeichert (Version 2).", "passende Zusammenfassung: Antwort wie bisher");
-  r = await tool(c, "save_schulportal_entry", { lesson_id: l.id, text: "**1) Einstieg**\n- Karikatur\n" + STOP + "\n**2) Partnerarbeit**\n- ~~M1~~ lesen" });
+  r = await toolNoKnow(c, "save_schulportal_entry", { lesson_id: l.id, text: "**1) Einstieg**\n- Karikatur\n" + STOP + "\n**2) Partnerarbeit**\n- ~~M1~~ lesen" });
   assert.equal(r.text, "Schulportal-Eintrag gespeichert (Version 3).", "ein Zwischenstopp ändert die Planung nicht");
-  r = await tool(c, "save_schulportal_entry", { lesson_id: l.id, text: plan + "\n**3) Sicherung**" });
+  r = await toolNoKnow(c, "save_schulportal_entry", { lesson_id: l.id, text: plan + "\n**3) Sicherung**" });
   assert.equal(r.text, "Schulportal-Eintrag gespeichert (Version 4)." + OLD);
   // bestätigte Vertretung: keine Erinnerung (die Zusammenfassung beschreibt die ursprüngliche Planung)
   c.db.raw.prepare("INSERT INTO substitutes(lesson_id, status, proposal, archive, created_at, updated_at) VALUES(?, 'aktiv', '{}', '{}', ?, ?)").run(l.id, c.now, c.now);
-  r = await tool(c, "save_schulportal_entry", { lesson_id: l.id, text: "**1) Vertretung**" });
+  r = await toolNoKnow(c, "save_schulportal_entry", { lesson_id: l.id, text: "**1) Vertretung**" });
   assert.equal(r.text, "Schulportal-Eintrag gespeichert (Version 5).");
   // Grundschule
   const course = (await call(c, GS.routeGsCourseCreate, "POST", "/x", { grade: 2, classes: ["a"], religion: true, weekdays: [{ day: 1, minutes: 45, time: "09:50" }] })).data.course;

@@ -26,6 +26,7 @@ import { planBlocks, planWithoutStop, unitMeta, namePart } from "./sharelib.js";
 import { GS_SUBJECT, subjectShort, subjectName, classShort, formatCode, fmtDay, planRefs, summaryOutdated, PACK_TITLE } from "./shared.js";
 import { packNotes } from "./printpack.js";
 import { SUMMARY_STALE } from "./tsummary.js";
+import { KNOWLEDGE_TITLE, KNOWLEDGE_STALE, knowledgeOutdated } from "./knowledge.js";
 
 export const LZ_FOLDERS = {
   print: "Zum Ausdrucken", student: "Material für Schülerinnen und Schüler", kids: "Material für die Kinder", teacher: "Material für die Lehrkraft",
@@ -179,9 +180,10 @@ export async function buildLessonZip({ st, gs = false, course = null, portal = n
     for (const f of archived) await put(LZ_FOLDERS.archive, f, aArea[f.id] !== "teacher");
     const aLinks = archived.filter((f) => f.kind === "link").map((f) => ({ ...f, area: aArea[f.id] || "student" }));
     const aSheets = ((arch && arch.sheets) || []).filter((x) => x && x.kind !== "escape" && !(st.sheets || []).some((y) => sheetKey(y.code) === sheetKey(x.code)));
-    if (arch && (arch.portal || arch.homework || aLinks.length || aSheets.length || (away && L.teacherSummary))) {
+    if (arch && (arch.portal || arch.homework || aLinks.length || aSheets.length || (away && (L.teacherSummary || L.teacherKnowledge)))) {
       try {
-        const LA = { ...L, portal: arch.portal || "", homework: arch.homework || "", teacherSummary: away ? L.teacherSummary || "" : "" };
+        // Nachtrag 66: das Fachwissen für die Lehrkraft gehört wie die Zusammenfassung zur ursprünglichen Planung
+        const LA = { ...L, portal: arch.portal || "", homework: arch.homework || "", teacherSummary: away ? L.teacherSummary || "" : "", teacherKnowledge: away ? L.teacherKnowledge || "" : "" };
         const ex = aSheets.length ? [{ t: "h", text: "Feibeitsblätter" }, ...aSheets.map((sh) => {
           const nf = archived.find((f) => f.source === "notfall" && sheetKey(f.fbCode) === sheetKey(sh.code) && placed.has(f.id));
           return { t: "li", runs: [{ text: (sh.title || "Feibeitsblatt") + " – Code " + formatCode(sh.code) }, ...(nf ? [{ text: " (Notfall-Feibeitsblatt: „" + placed.get(nf.id) + "“)", i: true }] : [])] };
@@ -220,7 +222,7 @@ export async function buildLessonZip({ st, gs = false, course = null, portal = n
   if (terms.length) extra.push({ t: "h", text: "Fachbegriffe dieser Sitzung (Karteikarten für die Schüler:innen)" }, ...terms.map((x) => ({ t: "li", runs: [{ text: x.term, b: true }, { text: " – " + (x.definition || "") }] })));
   const planName = LZ_DOCS.plan(L.title);
   extra.push({ t: "h", text: "In diesem Ordner" }, ...[planName, ...paths].map((p) => ({ t: "li", runs: [{ text: p }] })));
-  const blocks = planBlocks({ L: away ? { ...L, teacherSummary: "" } : L, gs, files, names, meta: metaOf(L, gs, course), when: [L.date ? fmtDay(L.date) : "", L.startTime ? L.startTime + " Uhr" : ""].filter(Boolean).join(", "),
+  const blocks = planBlocks({ L: away ? { ...L, teacherSummary: "", teacherKnowledge: "" } : L, gs, files, names, meta: metaOf(L, gs, course), when: [L.date ? fmtDay(L.date) : "", L.startTime ? L.startTime + " Uhr" : ""].filter(Boolean).join(", "),
     head: "Verlaufsplan" + (L.date ? " – " + fmtDay(L.date) : ""), extra });
   if (!planWithoutStop(L.portal).trim()) {   // noch nicht geplant: das sagt der Plan selbst
     const i = blocks.findIndex((b) => b.t === "h");
@@ -230,6 +232,11 @@ export async function buildLessonZip({ st, gs = false, course = null, portal = n
   if (!away && summaryOutdated(L.teacherSummary, L.teacherSummaryPlan, L.portal)) {
     const i = blocks.findIndex((x) => x.t === "h" && x.text === "Zusammenfassung der Sitzung für die Lehrkraft");
     if (i >= 0) blocks.splice(i + 1, 0, { t: "p", runs: [{ text: SUMMARY_STALE, i: true }] });
+  }
+  // ebenso beim Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; wie auf der Seite, knowledgecard.js)
+  if (!away && knowledgeOutdated(L.teacherKnowledge, L.teacherKnowledgePlan, L.portal)) {
+    const i = blocks.findIndex((x) => x.t === "h" && x.text === KNOWLEDGE_TITLE);
+    if (i >= 0) blocks.splice(i + 1, 0, { t: "p", runs: [{ text: KNOWLEDGE_STALE, i: true }] });
   }
   try { add("", planName, await blocksPdf("Verlaufsplan – " + (L.title || "Sitzung"), blocks, { lib: libs && libs.pdfLib, copyright: false })); }
   catch (e) { notes.push("Der Verlaufsplan fehlt – " + why(e) + "."); }

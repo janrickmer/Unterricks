@@ -1257,6 +1257,23 @@ export function stopParts(text) {
 }
 /* Text für das Schulportal (ohne interne Markierungen) */
 export const portalForCopy = (text) => removeStops(text);
+/* Nachtrag 66, Änderung 2 (Wunsch der Lehrkraft vom 06.12.2026): Im Fenster nach „Bis hier gezeigt“ kopiert „Eintrag bis zum Zwischenstopp kopieren“ nur den Teil vor
+   dem Zwischenstopp – das, was in dieser Stunde geschafft wurde – und wie bisher ohne interne Markierungen (portalForCopy). Zeilen „--> Nächste Stunde“ (bzw. jede Zeile,
+   die – ohne Schulportal-Zeichen – mit „-->“ beginnt, wie isNextLine in teacherplan.js) fallen dabei weg: Was vor dem Zwischenstopp steht, wurde in dieser Stunde
+   gemacht – auch, wenn es in der Planung schon für die nächste Stunde vorgesehen war; am Ende stünde die Markierung sonst ohne Inhalt da. Ohne Zwischenstopp wie
+   portalForCopy (alles, „--> Nächste Stunde“ bleibt). Vor dem Zwischenstopp nichts → "". */
+const NEXT_LINE_RE = /^-->/;
+const isNextMarkLine = (l) => NEXT_LINE_RE.test(String(l).replace(/\*\*|~~|__|`/g, "").trim());
+export function portalDoneForCopy(text) {
+  if (!hasStop(text)) return portalForCopy(text);
+  return portalForCopy(stopParts(text).done.split("\n").filter((l) => !isNextMarkLine(l)).join("\n")).replace(/^\s*\n+/, "");
+}
+/* Beschriftung, Hinweis und Rückmeldungen des Knopfs im Fenster nach „Bis hier gezeigt“ (public/session.js, markedDialog) – nur mit Zwischenstopp; ohne bleibt es bei
+   „Eintrag kopieren“ */
+export const MD_COPY_LABEL = "Eintrag bis zum Zwischenstopp kopieren";
+export const MD_COPY_HINT = "Kopiert wird nur der Teil vor dem Zwischenstopp – das, was in dieser Stunde geschafft wurde (ohne „--> Nächste Stunde“).";
+export const MD_COPY_DONE = "Eintrag bis zum Zwischenstopp kopiert – im Schulportal einfügen.";
+export const MD_COPY_NOTHING = "Vor dem Zwischenstopp steht noch nichts – es wurde nichts kopiert.";
 
 /* ---------- Zwischenstopp aus der Präsentation (Nachtrag 34) ----------
  * Phasen des Schulportal-Eintrags: nummerierte fette Überschriften „**3) Partnerarbeit**“ (auch „**3. …**“) → [{n, line (Index wie insertStop), title, label}]

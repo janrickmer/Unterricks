@@ -103,6 +103,27 @@ test("Knopf → Dialog „heute oder nächster Schultag?“ → Karte: Sitzungen
   assert.equal(globalThis.__domErrors.length, 0, globalThis.__domErrors.join("\n"));
 });
 
+// Nachtrag 66, Änderung 3: „Fachwissen für die Lehrkraft“ (Gymnasium) – Abzeichen je Sitzung, Hinweis, Auftrag und Steueranweisung mit dem zusätzlichen Satz
+test("Fachwissen für die Lehrkraft: Abzeichen „mit Fachwissen“, Hinweis, Quelltext und Steueranweisung (Auftrag und „Ohne Claude“) mit dem Satz zum Fachwissen", async () => {
+  const KNOW = "Wahlen sind allgemein, unmittelbar, frei, gleich und geheim (Artikel 38 Grundgesetz).";
+  const plan = () => { const p = PLAN(); p.plans[1].sessions[0].knowledge = KNOW; return { ...p, plans: p.plans.slice(1) }; };
+  const card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => plan()]]);
+  D.userClick(button(card, PC.GO_LABEL));
+  await until(() => $("#pc-h", card), "Karte");
+  const li = $$(".pc-sessions li", card);
+  assert.ok($(".pc-know", li[0]) && $(".pc-know", li[0]).textContent === "mit Fachwissen" && !$(".pc-know", li[1]), "nur bei der Sitzung mit Fachwissen");
+  assert.equal($(".pc-know-note", card).textContent, PC.PODCAST_KNOW_NOTE(1));
+  assert.equal(PC.PODCAST_KNOW_NOTE(1), "Für 1 Sitzung steht auch das „Fachwissen für die Lehrkraft“ im Quelltext – die Steueranweisung bittet Gemini Notebook, es neben dem Ablauf in Grundzügen zu erklären.");
+  const src = P.podcastSource(plan().plans[0]);
+  assert.ok(src.text.includes(P.PODCAST_KNOWLEDGE_HEAD + "\n" + KNOW));
+  D.userClick(button(card, PC.COPY_LABEL));
+  await until(() => rec.copies.length === 1, "kopiert");
+  assert.equal(rec.copies[0], P.podcastTask("2026-11-18", src.text, P.PODCAST_STEER_KNOWLEDGE));
+  assert.equal($("#pc-src", card).value, src.text); assert.equal($("#pc-steer", card).value, P.PODCAST_STEER_KNOWLEDGE);
+  assert.equal($("label[for=pc-steer]", card).textContent, "Steueranweisung (" + P.PODCAST_STEER_KNOWLEDGE.length + " Zeichen)");
+  assert.equal(globalThis.__domErrors.length, 0, globalThis.__domErrors.join("\n"));
+});
+
 test("ohne Unterricht heute direkt der nächste Schultag; nichts in Sicht → Meldung; Tag nur laut Stundenplan → Hinweis ohne Ablagefeld", async () => {
   let card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ...PLAN(), plans: PLAN().plans.slice(1) })]]);
   D.userClick(button(card, PC.GO_LABEL));

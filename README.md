@@ -366,8 +366,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
     selbst (es gibt keine offizielle Schnittstelle dafür) und gibt Claude nie selbst einen Auftrag – er steht nur in Ihrer Zwischenablage.
   * **Länge:** In Gemini Notebook lässt sich die Länge auf Deutsch nicht fest vorgeben (laut Google-Hilfe gibt es die Längenauswahl nur auf
     Englisch); die Steueranweisung bittet um höchstens 12 bis 15 Minuten, garantiert ist das nicht.
-  * **Datenfluss:** An Google gehen über Ihr Konto nur die Zusammenfassungen bzw. die Planung der Stunden (Quelltext unter „Ohne Claude“ zum
-    Nachlesen). Unterricks speichert keine Namen von Schüler:innen, Claude schreibt die Zusammenfassungen ohne Namen, und die Steueranweisung
+  * **Datenfluss:** An Google gehen über Ihr Konto nur die Zusammenfassungen bzw. die Planung der Stunden und – seit Nachtrag 66 – das „Fachwissen
+    für die Lehrkraft“ (Quelltext unter „Ohne Claude“ zum Nachlesen). Unterricks speichert keine Namen von Schüler:innen, Claude schreibt die Zusammenfassungen ohne Namen, und die Steueranweisung
     verbietet Namen ausdrücklich; stehen trotzdem Namen in einer Zusammenfassung oder Planung (z. B. von Hand ergänzt), gehen sie mit – prüfen
     Sie den Quelltext im Zweifel vor dem Kopieren. Claude in Chrome sieht die Tabs, in denen es arbeitet –
     am besten ein eigenes Chrome-Profil nur für diese Arbeit verwenden. In Unterricks liegt die Folge in R2 (EU) und ist nur für Sie
@@ -1053,6 +1053,44 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die genaue Regel für „erreicht“ und „abgeschlossen“ (oben), „--> Nächste Stunde“ ist kein
   Zwischenstopp, Stellen, die es nicht mehr gibt, zählen als „immer“, die optionale Überschrift je Phase, keine PDF in der Selbstlern-Phase, das Ausblenden einer PDF mit
   zu vielen Phasen bis zum neuen Druck, kein automatischer neuer Versuch, wenn der Drucker die Seite ablehnt, und die Karte auf Ihrer Sitzungsseite.
+
+## Nachtrag vom 06.12.2026 (66)
+
+* **Änderung 2 – Verlaufsplan bis zum Zwischenstopp kopieren (Gymnasium):** Im Fenster **„Verlaufsplan und Hausaufgabe“**, das sich nach **„Bis hier gezeigt“** in der
+  Präsentation öffnet (Nachtrag 52), heißt der Kopierknopf jetzt **„Eintrag bis zum Zwischenstopp kopieren“** und kopiert **nur den Teil vor dem Zwischenstopp** – das, was
+  in dieser Stunde geschafft wurde –, wie bisher ohne interne Markierungen und fertig fürs Schulportal. Darunter steht klein: „Kopiert wird nur der Teil vor dem Zwischenstopp –
+  das, was in dieser Stunde geschafft wurde (ohne „--> Nächste Stunde“).“ Die Rückmeldung lautet „Eintrag bis zum Zwischenstopp kopiert – im Schulportal einfügen.“
+  * **„--> Nächste Stunde“** fällt im kopierten Teil weg: Steht der Zwischenstopp direkt vor der ersten Phase für die nächste Stunde (alles Geplante geschafft), stünde die
+    Markierung sonst ohne Inhalt am Ende; steht er mitten im Teil für die nächste Stunde (Sie waren schneller), wurde auch das in dieser Stunde gemacht.
+  * **Ohne Zwischenstopp** (z. B. „Letzte Folie gezeigt – alle Folien freigegeben“) heißt der Knopf wie bisher „Eintrag kopieren“ und kopiert alles. Steht der Zwischenstopp ganz
+    am Anfang, kopiert der Knopf nichts und sagt „Vor dem Zwischenstopp steht noch nichts – es wurde nichts kopiert.“
+  * **Unverändert:** „Eintrag kopieren“ auf der Sitzungsseite (der ganze Eintrag ohne Zwischenstopp-Zeile) und „Für das Schulportal kopieren“ (Hausaufgabe). Das kopierte Stück
+    zählt wie bisher als „Eintrag kopiert“ (das Fenster „Schulportal-Eintrag und Hausaufgabe“ ist beim nächsten Öffnen zugeklappt). In der **Grundschule** gibt es dieses
+    Fenster nicht (dort keine Präsentation und kein „Bis hier gezeigt“) – also auch keinen solchen Knopf.
+* **Änderung 3 – Fachwissen für die Lehrkraft (Gymnasium Jg. 5 bis Q4):** Beim Planen einer Sitzung hinterlegt Claude jetzt einen **kurzen, sachlichen Text (etwa 150 bis
+  300 Wörter)** mit den **Grundzügen des Fachwissens, das Sie brauchen, um die Inhalte dieser Stunde zu erklären** – für Sie, nicht für die Schüler:innen (`update_lesson` mit
+  `fachwissen_lehrkraft`, gern zusammen mit der Zusammenfassung; nicht in der Grundschule).
+  * **Sitzungsseite:** aufklappbare Karte **„Fachwissen für die Lehrkraft“** unter „Stunde mit Claude planen/ändern“ (vor „Schulportal-Eintrag und Hausaufgabe“), zugeklappt
+    mit der Wortzahl im Kopf („105 Wörter“ bzw. „noch leer“). Aufgeklappt: der Text in Absätzen, „Stand: …“, „Bearbeiten“ (Textfeld mit Zeichen- und Wortzähler, Strg/⌘+Enter
+    speichert; leeren und speichern = löschen). Hat Claude inzwischen eine neue Fassung gespeichert, fragt die Seite wie bei der Zusammenfassung, welche gelten soll. Wurde der
+    Schulportal-Eintrag danach geändert, steht „Der Schulportal-Eintrag wurde danach geändert – das Fachwissen passt vielleicht nicht mehr ganz.“ (ein Zwischenstopp zählt nicht).
+  * **„Ich bin jetzt im Unterricht“:** zugeklappt und unaufdringlich direkt unter dem Verlaufsplan (nur, wenn es einen Text gibt) – zum schnellen Nachlesen in der Stunde.
+  * **Podcast zum Unterrichtstag:** Der Quelltext enthält je Sitzung nach ihrem Ablauf den Abschnitt „Fachwissen für die Lehrkraft zu dieser Stunde (Grundzüge des Fachwissens,
+    das sie braucht, um die Inhalte zu erklären):“; die Steueranweisung bittet dann zusätzlich: „Erkläre außerdem zu jeder Stunde mit „Fachwissen für die Lehrkraft“ in Grundzügen
+    das Fachwissen, das sie zum Erklären braucht.“ (zusammen 483 von höchstens 500 Zeichen; die Bitte um höchstens 12 bis 15 Minuten bleibt). Die Karte nennt bei der Sitzung
+    „mit Fachwissen“. Eine Sitzung mit Fachwissen bekommt im Quelltext mehr Platz; bei sehr vielen Stunden wird gekürzt („Für den Podcast gekürzt.“). **Ohne Fachwissen** bleiben
+    Quelltext und Steueranweisung genau wie bisher.
+  * **Prompts:** „Stunde mit Claude planen“ bzw. „… ändern“ hat einen Speicherschritt direkt nach den Phasentexten („sachlich und fachlich korrekt, für mich – nicht für die
+    Schüler:innen …, etwa 150 bis 300 Wörter … Überarbeiten wir die Planung später (z. B. nach einem Zwischenstopp), aktualisiere auch das Fachwissen.“); ohne Connector bittet
+    Claude Sie, es selbst einzutragen. „Einheit mit Claude überarbeiten“ (nach unterrichtsfreien Tagen) erinnert daran, das Fachwissen anzupassen, wenn sich die Inhalte einer
+    Sitzung ändern. `get_lesson` zeigt es (bzw. „noch leer“), `save_schulportal_entry` erinnert, wenn es fehlt oder der Eintrag danach geändert wurde.
+  * **Wo es noch steht:** „Sitzung als Datei“ und die Sicherung (beim Laden in eine Sitzung am Gymnasium übernommen, Datumsangaben angepasst), **„Alle Unterlagen dieser
+    Sitzung“** und der Teilen-Ordner für Kolleg:innen (im Verlaufsplan-PDF direkt nach der Zusammenfassung) und der **Freigabe-Link für Kolleg:innen** (unter der Zusammenfassung).
+    **Nie** bei den Schüler:innen (weder Schüleransicht noch Schnittstelle), nie bei Eltern, Beamer oder Live.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): der Platz der Karte unter „Stunde mit Claude planen/ändern“ (direkt unter der Zusammenfassung
+    steht laut Nachtrag 53 die Präsentation), zugeklappt auch auf der Sitzungsseite, die Erinnerung in `save_schulportal_entry`, das Fachwissen im Verlaufsplan-PDF von „Alle
+    Unterlagen“ und im Teilen-Ordner (wie die Zusammenfassung – beides ist für Lehrkräfte gedacht), höchstens 3 000 Zeichen, der Hinweis „danach geändert“ wie bei der
+    Zusammenfassung, kein Fachwissen in einer Selbstlern-Phase bzw. Vertretung im Podcast (die Sitzung steht dann ohnehin nicht darin).
 
 ## Grundschule
 

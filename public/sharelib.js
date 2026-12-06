@@ -3,6 +3,7 @@
 // welche Codefolien in der geteilten Präsentation wegfallen, Datei- und Ordnernamen, die Texte der Begleitdokumente und der Prompt für Claude.
 // Den ZIP-Ordner baut der Browser (share.js); der Server prüft die Absätze mit denselben Regeln (lessons.js, mcp.js).
 import { STOP_LINE, isStopLine, subjectName, gradeInfo, classShort, isGsCourseId, GS_SUBJECT, codeMarkLine, parsePortalMarkup, parsePlanMarkup } from "./shared.js";
+import { KNOWLEDGE_TITLE } from "./knowledge.js";
 
 export const SHARE_AUTHOR = "Jan-Rickmer Feindt";
 export const SHARE_COPYRIGHT = "Copyright " + SHARE_AUTHOR;   // Fußzeile jeder Folie der geteilten Präsentation (Wortlaut der Lehrkraft)
@@ -262,7 +263,7 @@ export const shareSaveStep = (subject, klass) => {
 };
 
 /* ---------- Verlaufsplan einer Sitzung als Blöcke ----------
-   L = lesson (portal, homework, teacherSummary, title, durationMin), n = Nummer der Stunde, files = Dateien der Sitzung (Verweise [[pdf:…]] im Verlaufsplan
+   L = lesson (portal, homework, teacherSummary, teacherKnowledge (Nachtrag 66), title, durationMin), n = Nummer der Stunde, files = Dateien der Sitzung (Verweise [[pdf:…]] im Verlaufsplan
    der Grundschule werden zu ihrem Namen), names = Map id → Dateiname im Ordner der Sitzung, meta = Kopfzeile der Einheit */
 const runsOf = (runs, names) => (runs || []).map((r) => (r.file ? { text: "„" + (names.get(r.file) || "Material") + "“", i: true } : r)).filter((r) => r.text);   // Verweis → Dateiname
 function markupBlocks(text, gs, names) {
@@ -290,5 +291,8 @@ export function planBlocks({ L, n, gs = false, files = [], names = new Map(), me
   out.push(...(extra || []));
   const sum = str(L.teacherSummary).trim();
   if (sum) out.push({ t: "h", text: "Zusammenfassung der Sitzung für die Lehrkraft" }, ...sum.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean).map((x) => ({ t: "p", runs: [R(x)] })));
+  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium) direkt nach der Zusammenfassung – wie sie nur für Lehrkräfte (der Verlaufsplan im Ordner ist für sie)
+  const know = str(L.teacherKnowledge).trim();
+  if (know) out.push({ t: "h", text: KNOWLEDGE_TITLE }, ...know.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean).map((x) => ({ t: "p", runs: [R(x)] })));
   return out;
 }

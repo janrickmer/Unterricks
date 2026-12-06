@@ -8,6 +8,7 @@ import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
 import { termsSaveStep, termsOpenText } from "./terms.js";
 import { phaseTextsSaveStep, PHASE_TEXTS_REVISION } from "./phasetexts.js";
+import { knowledgeSaveStep, KNOWLEDGE_FALLBACK, KNOWLEDGE_REVISION, hasKnowledge } from "./knowledge.js";
 import { collectPlanningRule } from "./collects.js";
 import { isSek1Class } from "./bases-detect.js";
 export { UNIT_RULE } from "./shared.js";
@@ -713,6 +714,7 @@ export function claudeLessonPrompt(ctx) {
     "   - Hausaufgabe bis zur nächsten Sitzung → `update_lesson` mit `hausaufgabe` (für die Schüler:innen sichtbar; Schulportal-Zeichen erlaubt). Geänderte Sitzungsdaten (Titel, Thema, Dauer) ebenfalls mit `update_lesson`.",
     hasTermCards(ctx.klass) ? termsSaveStep(ctx.klass) : null,   // Nachtrag 44/47: Fachbegriffe als Karteikarten (Gymnasium ab Jg. 5, Sprache nach Jahrgang)
     hasTermCards(ctx.klass) ? phaseTextsSaveStep(ctx.klass) : null,   // Nachtrag 65: Phasentexte → PDF „Inhalte dieser Sitzung“ (direkt nach den Fachbegriffen)
+    hasKnowledge(ctx.klass) ? knowledgeSaveStep() : null,   // Nachtrag 66, Änderung 3: Fachwissen für die Lehrkraft (Gymnasium Jg. 5 bis Q4; direkt nach den Phasentexten)
     bringSaveStep(false),   // Nachtrag 28: Gegenstände, die ich mitbringen muss
     unit ? "   - Abgestimmte Abweichung von der Einheit (Stundenfrage, grober Ablauf) → `update_unit_row`." : null,
     summarySaveStep(false, analog),
@@ -771,7 +773,7 @@ export function claudeLessonPrompt(ctx) {
     PORTAL_EXAMPLE,
     "",
     "Falls der Connector „Unterricks“ in diesem Chat nicht verfügbar ist, sage es mir sofort (beim ersten Mal muss er im Chat verbunden und sein Zugriff erlaubt werden). Plane dann mit den Angaben oben und gib mir den Schulportal-Eintrag am Ende zum Kopieren aus" + SUMMARY_FALLBACK + "." +
-      (ps ? stopFallbackText(ps, stopOpt) : ""),
+      (hasKnowledge(ctx.klass) ? KNOWLEDGE_FALLBACK : "") + (ps ? stopFallbackText(ps, stopOpt) : ""),   // Nachtrag 66: das Fachwissen zum Kopieren (vor dem Satz zur Einheit)
   ].filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
@@ -827,6 +829,8 @@ export function claudeGymRevisionPrompt(ctx) {
     "   Planst du dabei eine Stunde neu, gilt: " + plenumRule(isAnalogClass(u.klass)),
     // Nachtrag 65: Phasentexte und Stellen der Fachbegriffe hängen am Schulportal-Eintrag
     PHASE_TEXTS_REVISION,
+    // Nachtrag 66, Änderung 3: das Fachwissen für die Lehrkraft folgt den Inhalten der Stunde
+    KNOWLEDGE_REVISION,
     "",
     "Falls der Connector „Unterricks“ in diesem Chat nicht verfügbar ist, sage es mir sofort (er muss in claude.ai unter „Connectors“ eingerichtet und im Chat aktiviert sein).",
   ].filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n");

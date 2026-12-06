@@ -8,6 +8,7 @@ import { render, onLeave } from "./app.js";
 import { fmtDay, GS_SUBJECT } from "./shared.js";
 import { lazy } from "./update.js";
 import { paintPortalPreview, paintPlanPreview } from "./portalview.js";
+import { KNOWLEDGE_TITLE } from "./knowledge.js";
 
 export const COLLEAGUE_FOOTER = "Diese Seite ist nur über den Link erreichbar, den die Lehrkraft für Sie erstellt hat. Bitte geben Sie ihn nicht weiter. Sie zeigt immer den aktuellen Stand der Planung; diese Seite speichert nichts auf Ihrem Gerät.";
 const AREA_LABEL = { student: "Material für Schüler:innen", teacher: "Material für die Lehrkraft", print: "Zum Ausdrucken", presentation: "Präsentation" };
@@ -49,6 +50,8 @@ export function lessonDom(token, l, gs, { fold = false, open = false, n = null }
   const parts = [
     l.cancelled ? h("p", { class: "notice", text: "Diese Sitzung fällt aus." }) : null,
     l.summary ? h("section", { class: "kl-sec" }, h("h4", { text: "Zusammenfassung der Sitzung für die Lehrkraft" }), h("p", { class: "prewrap", text: l.summary })) : null,
+    // Nachtrag 66, Änderung 3: Fachwissen für die Lehrkraft (Gymnasium) – nur, wenn es eines gibt
+    l.knowledge ? h("section", { class: "kl-sec" }, h("h4", { text: KNOWLEDGE_TITLE }), h("p", { class: "prewrap", text: l.knowledge })) : null,
     h("section", { class: "kl-sec" }, h("h4", { text: gs ? "Verlaufsplan" : "Schulportal-Eintrag (Verlaufsplan)" }), plan),
     l.teacherPlan && l.teacherPlan.length ? h("section", { class: "kl-sec" }, h("h4", { text: "Kurzplan für die Lehrkraft" }),
       h("ol", { class: "kl-kurz" }, l.teacherPlan.map((p) => h("li", null, (p.steps || []).map((s) => h("p", { text: s })))))) : null,

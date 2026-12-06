@@ -10,6 +10,9 @@ import { onLeave } from "./app.js";
 import { tapi, T } from "./teacher.js";
 import { berlinToday, addDays } from "./shared.js";
 import * as P from "./podcastlib.js";
+// Nachtrag 66, Änderung 3: Hinweis in der Karte, wenn Stunden ein „Fachwissen für die Lehrkraft“ haben
+export const PODCAST_KNOW_NOTE = (n) => (n === 1 ? "Für 1 Sitzung steht" : "Für " + n + " Sitzungen steht") + " auch das „Fachwissen für die Lehrkraft“ im Quelltext – " +
+  "die Steueranweisung bittet Gemini Notebook, es neben dem Ablauf in Grundzügen zu erklären.";
 
 export const GO_LABEL = "Podcast für den kommenden Unterricht entwickeln";
 export const COPY_LABEL = "Auftrag für Claude in Chrome kopieren";
@@ -130,7 +133,8 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
   function showPrep(plan) {
     mode = "prep";
     swap("card podcast pc-prep", () => {
-      const src = P.podcastSource(plan), task = P.podcastTask(plan.date, src.text);
+      // Nachtrag 66, Änderung 3: mit „Fachwissen für die Lehrkraft“ in mindestens einer Stunde die Steueranweisung, die es in Grundzügen erklären lässt
+      const src = P.podcastSource(plan), steer = P.podcastSteer(src), task = P.podcastTask(plan.date, src.text, steer);
       const isToday = plan.date === today, isNext = !isToday && plan.date === addDays(today, 1);
       const head = h("h2", { id: "pc-h", tabindex: "-1", text: "Podcast für den Unterricht am " + P.podcastDayLong(plan.date) });
       const top = h("div", { class: "pc-head" }, h("span", { class: "pc-ico", "aria-hidden": "true" }, icon("headphones")),
@@ -155,6 +159,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
         const notes = [s.summaryOutdated && kind === "summary" ? "Die Zusammenfassung beschreibt eine frühere Planung – bei Bedarf in der Sitzung anpassen." : null,
           u && u.carry ? CARRY_NOTE[u.carry] : null, u && u.cut ? "Für den Podcast gekürzt." : null].filter(Boolean);
         return h("li", null, h("a", { href: "#/lk/s/" + s.id, class: "pc-sl" }, s.head, s.title ? h("span", { class: "pc-st", text: " – " + s.title }) : null), " ", badge,
+          u && u.knowledge ? [" ", h("span", { class: "badge ok pc-know", text: "mit Fachwissen" })] : null,
           notes.length ? h("span", { class: "pc-sn", text: notes.join(" ") }) : null);
       })));
       const fb = used.filter((u) => u.kind === "fallback"), empty = used.filter((u) => u.kind === "empty");
@@ -164,6 +169,9 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
           (gym && gs ? "Schulportal-Eintrag bzw. Verlaufsplan" : gs ? "Verlaufsplan" : "Schulportal-Eintrag") + ": " + fb.map((u) => when(u.s)).join(", ") + "." }));
       }
       if (empty.length) root.append(h("p", { class: "pc-note", text: "Noch nichts geplant: " + empty.map((u) => when(u.s)).join(", ") + " – der Podcast nennt für " + (empty.length === 1 ? "diese Stunde" : "diese Stunden") + " nur das Thema." }));
+      // Nachtrag 66, Änderung 3: woher das Fachwissen kommt und was die Steueranweisung daraus macht
+      const kn = used.filter((u) => u.knowledge);
+      if (kn.length) root.append(h("p", { class: "pc-note pc-know-note", text: PODCAST_KNOW_NOTE(kn.length) }));
       if (!used.length || used.every((u) => u.kind === "empty")) {
         root.append(h("p", { class: "pc-empty", text: used.length ? "Für diesen Tag ist noch nichts geplant. Der Podcast entsteht aus den Zusammenfassungen der Sitzungen – planen Sie die Stunden zuerst." : (all.every((x) => x.selbstlern) ? "An diesem Tag sind alle Sitzungen Selbstlern-Phasen ohne Sie – es gibt nichts für einen Podcast." : "An diesem Tag gilt für alle Sitzungen eine bestätigte Vertretung – es gibt nichts für einen Podcast.") }),
           h("div", { class: "row pc-foot" }, cancel));
@@ -185,7 +193,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
       // 2) Ablagefeld (Ziehen und Ablegen, Klick, Tastatur; am iPad „Datei auswählen“ aus der Dateien-App)
       const zone = dropArea(plan);
       // 3) ohne Claude: Quelltext und Steueranweisung einzeln
-      const manual = manualPart(plan, src.text);
+      const manual = manualPart(plan, src.text, steer);
       root.append(h("div", { class: "pc-copyrow" }, copyBtn), copied, steps, zone, manual, h("div", { class: "row pc-foot" }, cancel));
       return head;
     });
@@ -245,7 +253,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
     return h("div", { class: "pc-zone" }, z, bar, prog, state, err);
   }
 
-  function manualPart(plan, source) {
+  function manualPart(plan, source, steer = P.PODCAST_STEER) {
     const box = (id, label, text, rows, copyLabel) => {
       const ta = h("textarea", { id, readonly: true, rows: String(rows), class: "pc-text", spellcheck: "false" }); ta.value = text;
       const st = h("span", { class: "small pc-copied", role: "status" });
@@ -262,7 +270,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
         h("li", null, "Die Datei oben ablegen bzw. mit einem Tipp auf das Feld auswählen (am iPad aus der Dateien-App)."),
         h("li", null, "Das Notizbuch in Gemini Notebook wieder löschen.")),
       box("pc-src", "Quelltext (" + source.length.toLocaleString("de-DE") + " Zeichen)", source, 9, "Quelltext kopieren"),
-      box("pc-steer", "Steueranweisung (" + P.PODCAST_STEER.length + " Zeichen)", P.PODCAST_STEER, 5, "Steueranweisung kopieren"));
+      box("pc-steer", "Steueranweisung (" + steer.length + " Zeichen)", steer, 5, "Steueranweisung kopieren"));
   }
 
   /* ---------- Player ---------- */

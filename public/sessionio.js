@@ -11,6 +11,7 @@ import { T, tapi } from "./teacher.js";
 import { formatCode, GS_SUBJECT, summaryOutdated, hasTermCards, planRefs, PLAN_REF_RE, replacePlanRefs, planRefName, cardPrintsOf, CARD_PRINT, cleanCopies, hasStop, removeStops } from "./shared.js";
 import { teacherPlanFits } from "./teacherplan.js";
 import { CONTENTS_SOURCE } from "./phasetexts.js";
+import { hasKnowledge, knowledgeOutdated } from "./knowledge.js";
 import { SESSION_FILE, SESSION_LIMITS, sessionFileName, sheetToDraft, cleanSessionFile, adaptDates, adaptBringGroup } from "./sessionfile.js";
 import { schoolMismatch, schoolMismatchText } from "./unitfile.js";
 import { makeZip, readZip } from "./zip.js";
@@ -158,6 +159,10 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       // Passt sie schon jetzt nicht mehr zur Planung, steht das in der Datei (teacherSummaryOutdated) – der Hinweis „danach geändert“ bleibt so erhalten
       ...(String(L.teacherSummary || "").trim() ? { teacherSummary: L.teacherSummary,
         ...(summaryOutdated(L.teacherSummary, L.teacherSummaryPlan, portal !== undefined ? portal : L.portal || "") ? { teacherSummaryOutdated: true } : {}) } : {}),
+      // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium) – nur, wenn es eines gibt (sonst bleibt die Datei, wie sie war); passt es schon jetzt nicht mehr
+      // zur Planung, steht das in der Datei (wie bei der Zusammenfassung)
+      ...(String(L.teacherKnowledge || "").trim() ? { teacherKnowledge: L.teacherKnowledge,
+        ...(knowledgeOutdated(L.teacherKnowledge, L.teacherKnowledgePlan, portal !== undefined ? portal : L.portal || "") ? { teacherKnowledgeOutdated: true } : {}) } : {}),
       // Gegenstände zum Mitbringen (Nachtrag 28) – nur, wenn es welche gibt (sonst bleibt die Datei, wie sie war)
       ...(Array.isArray(L.bring) && L.bring.length ? { bring: L.bring.map((x) => ({ item: x.item, note: x.note || "" })) } : {}),
       // Absatz für die Weitergabe (Nachtrag 39) – nur, wenn es einen gibt
@@ -319,6 +324,9 @@ export function planSessionImport(data, target) {
   const bring = g.items.map((x) => ({ item: x.item, note: fix(x.note, "Mitbringen „" + x.item + "“") }));
   const lesson = { title: data.lesson.title, topic: data.lesson.topic, ideas: fix(data.lesson.ideas, "Ideen und Wünsche"), homework: fix(data.lesson.homework, "Hausaufgabe"), portal: fix(data.lesson.portal, src.subject === GS_SUBJECT ? "Verlaufsplan" : "Schulportal-Eintrag"),
     teacherSummary: fix(data.lesson.teacherSummary || "", "Zusammenfassung für die Lehrkraft"), ...(data.lesson.teacherSummaryOutdated ? { teacherSummaryOutdated: true } : {}), bring,
+    // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): ersetzt das der Zielsitzung (ohne in der Datei: gelöscht) – nur am Gymnasium; Datumsangaben angepasst
+    ...(hasKnowledge(target.klass) && target.subject !== GS_SUBJECT ? { teacherKnowledge: fix(data.lesson.teacherKnowledge || "", "Fachwissen für die Lehrkraft"),
+      ...(data.lesson.teacherKnowledgeOutdated ? { teacherKnowledgeOutdated: true } : {}) } : {}),
     // Absatz für die Weitergabe (Nachtrag 39): ohne Datumsangaben (keine Anpassung nötig)
     shareText: data.lesson.shareText || null,   // ohne Absatz in der Datei (auch ältere Dateien): ein bisheriger passt nicht mehr zur neuen Planung – wird gelöscht
     // Kurzplan für die Lehrkraft (Nachtrag 42): Datumsangaben angepasst wie in den übrigen Texten; ohne Kurzplan in der Datei wird ein bisheriger gelöscht

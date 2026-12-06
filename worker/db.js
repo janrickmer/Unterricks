@@ -200,6 +200,12 @@ export const COLUMNS = [
   ["files", "tafel_slides", "TEXT"],
   ["files", "tafel_photos", "TEXT"],
   ["files", "tafel_size", "INTEGER"],
+  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium Jg. 5 bis Q4, nur Lehrkraft – schreibt Claude mit update_lesson fachwissen_lehrkraft bzw. die
+  // Lehrkraft, public/knowledge.js): Text, Zeitpunkt (NULL = nie bzw. gelöscht) und Fingerabdruck der Planung beim Speichern (planFingerprint, wie bei der
+  // Zusammenfassung) für den Hinweis „danach geändert“. Reist mit der Sitzungsdatei; im Podcast zum Unterrichtstag
+  ["lessons", "teacher_knowledge", "TEXT NOT NULL DEFAULT ''"],
+  ["lessons", "teacher_knowledge_at", "INTEGER"],
+  ["lessons", "teacher_knowledge_plan", "TEXT"],
 ];
 
 // Indizes über nachträglich ergänzte Spalten (nach den Spalten angelegt; ein Fehler – z. B. alte Doppelungen – hält den Betrieb nicht auf)

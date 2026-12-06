@@ -25,6 +25,7 @@ import { storageE2E } from "./storage.mjs";
 import { selbstlernStopE2E } from "./selbstlernstop.mjs";
 import { musterloesungE2E } from "./musterloesung.mjs";
 import { inhalteE2E } from "./inhalte.mjs";
+import { fachwissenE2E } from "./fachwissen.mjs";
 import { phaseStopE2E } from "./phasestop.mjs";
 import { videoSlidesE2E, PLAYER_FAKE } from "./videoslides.mjs";
 import { tafelbildE2E } from "./tafelbild.mjs";
@@ -778,7 +779,7 @@ async function main() {
       const md = tp.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"]');
       await md.waitFor({ timeout: 10000 });
       ok(await md.locator(".md-plan .portal-preview").count() === 1 && await md.locator("#md-hw").count() === 1 && (await md.locator("#md-hw").inputValue()) === (await tp.inputValue("#hw"))
-        && await md.getByRole("button", { name: "Für das Schulportal kopieren" }).count() === 1 && await md.getByRole("button", { name: "Eintrag kopieren" }).count() === 1,
+        && await md.getByRole("button", { name: "Für das Schulportal kopieren" }).count() === 1 && await md.locator("#md-copy-plan").count() === 1,
         "„Bis hier gezeigt“: Fenster mit Verlaufsplan, Hausaufgabe (bearbeitbar, aktueller Stand) und den Knöpfen zum Kopieren fürs Schulportal");
       await md.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-bis-hier-gezeigt.png") });
       await closeMarked(tp);
@@ -2337,6 +2338,8 @@ async function main() {
     await musterloesungE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, html: SHEET_HTML, horizontalIssues });
     step("Fachbegriffe je Phase und „Inhalte dieser Sitzung“ (Nachtrag 65): Stellen per Connector, Zwischenstopp → nur erreichte Begriffe und PDF der abgeschlossenen Phasen unter der Präsentation; Ende ohne Zwischenstopp → alle Phasen; 390 und 1280 px, hell und dunkel");
     await inhalteE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, horizontalIssues });
+    step("Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): per Connector gespeichert, get_lesson, aufklappbare Karte der Sitzungsseite (bearbeitbar), zugeklappt in „Ich bin jetzt im Unterricht“, im Podcast-Quelltext mit eigener Steueranweisung; 390 und 1280 px, hell und dunkel");
+    await fachwissenE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, horizontalIssues });
 
     /* ---------- Abschlussprüfung Nr. 27–30: Selbstlern-Phase und Zwischenstopp der vorigen Stunde, nächste Stunde mit der Lehrkraft, „Mitbringen“ ---------- */
     step("Selbstlern-Phase nach einem Zwischenstopp: Prompt fragt nach dem offenen Teil, Hinweis erledigt nach Entscheidung + Umstellung, zurück nach „Wiederherstellen“; nächste Stunde mit der Lehrkraft kennt die Hausaufgabe; „Mitbringen“ und rechte Spalte");

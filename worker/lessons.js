@@ -29,10 +29,11 @@ import { checkGsStepFiles } from "./gssteps.js";
 import { revealsOf, revealLast, REVEAL_REF_SQL, REVEAL_REF_RE, REVEAL_LIMITS, REVEAL_ABSENT, materialGate, revealEndRefs } from "../public/reveal.js";
 import { validateTerms, cleanTerms, termsStore, termsRead, TERMS_REV_SQL, TERMS_ONLY_GYM, termsAnchorErrors, termsOpen } from "../public/terms.js";
 import { phaseTextsOf, phaseTextsStore, cleanPhaseTexts, contentsState, CONTENTS_SOURCE } from "../public/phasetexts.js";
+import { KNOWLEDGE_MAX, KNOWLEDGE_TITLE, KNOWLEDGE_ONLY_GYM, hasKnowledge } from "../public/knowledge.js";
 import { contentsAfterPortal, contentsDueRow, contentsLater } from "./contents.js";
 import { schoolMismatchText } from "../public/unitfile.js";
 
-export const LIMITS = { title: 200, topic: 500, ideas: 20000, homework: 10000, portal: 30000, message: 30000, answer: 100000, textMaterial: 200000, parentSummary: 800, parentNote: 2000, teacherSummary: TEACHER_SUMMARY_MAX };
+export const LIMITS = { title: 200, topic: 500, ideas: 20000, homework: 10000, portal: 30000, message: 30000, answer: 100000, textMaterial: 200000, parentSummary: 800, parentNote: 2000, teacherSummary: TEACHER_SUMMARY_MAX, teacherKnowledge: KNOWLEDGE_MAX };
 
 export const lessonOut = (r, extra = {}) => ({
   id: r.id, subject: r.subject, klass: r.klass, title: r.title, topic: r.topic, durationMin: r.duration_min ?? null, date: r.lesson_date || null, startTime: r.start_time || null, studentAi: r.student_ai === undefined || r.student_ai === null ? true : !!r.student_ai,
@@ -50,6 +51,8 @@ export const lessonOut = (r, extra = {}) => ({
   ...bringOut(r),
   // Fachbegriffe dieser Sitzung (Nachtrag 44/47; Gymnasium ab Jg. 5 – Karteikarten für die Schüler:innen) und ihr Stand (Schutz vor Überschreiben)
   ...(hasTermCards(r.klass) ? termsOut(r) : {}),
+  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium Jg. 5 bis Q4, nur Lehrkraft): Text, Stand und Fingerabdruck der Planung beim Speichern
+  ...(hasKnowledge(r.klass) ? { teacherKnowledge: r.teacher_knowledge || "", teacherKnowledgeAt: r.teacher_knowledge_at ?? null, teacherKnowledgePlan: r.teacher_knowledge_plan || null } : {}),
   // Grundschule: Inhalt und Hinweis für die Eltern, Ausfall-Eintrag, ob es einen Elternlink gibt (nie der Link selbst)
   ...(r.subject === GS_SUBJECT ? { parentSummary: r.parent_summary || "", parentNote: r.parent_note || "", cancelled: !!r.cancelled, hasParentLink: !!r.parent_hash } : {}), ...extra,
 });
@@ -223,6 +226,14 @@ function lessonFields(body, partial) {
     const t = cleanText(body.teacherSummary).trim();
     if (t.length > LIMITS.teacherSummary) throw bad("Die Zusammenfassung der Sitzung für die Lehrkraft ist zu lang (" + t.length + " Zeichen, höchstens " + LIMITS.teacherSummary + ") – bitte kürzen.");
     f.teacher_summary = t;
+  }
+  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): wie die Zusammenfassung – zu lang → Meldung statt still zu kürzen; ob die Sitzung zum Gymnasium gehört,
+  // prüft updateLesson (hier ist die Klasse nicht bekannt)
+  if (partial && body.teacherKnowledge !== undefined) {
+    if (typeof body.teacherKnowledge !== "string") throw bad("Das „" + KNOWLEDGE_TITLE + "“ ist ein Text (leer = löschen).");
+    const t = cleanText(body.teacherKnowledge).trim();
+    if (t.length > LIMITS.teacherKnowledge) throw bad("Das „" + KNOWLEDGE_TITLE + "“ ist zu lang (" + t.length + " Zeichen, höchstens " + LIMITS.teacherKnowledge + ") – bitte kürzen.");
+    f.teacher_knowledge = t;
   }
   // Absatz für die Weitergabe (Nachtrag 39): {passiert, kompetenz, ziel}; alle leer bzw. null = löschen; zu lang → Meldung statt still zu kürzen
   if (partial && body.shareText !== undefined) {
@@ -592,6 +603,8 @@ export async function updateLesson(db, id, body, now) {
   if (f.gs_steps !== undefined && old.subject !== GS_SUBJECT) throw bad("Den „" + GS_STEPS_TITLE + "“ gibt es nur bei Sitzungen der Grundschule.");
   // Fachbegriffe dieser Sitzung (Nachtrag 44/47): nur am Gymnasium (Jahrgang 5 bis Q4) – in der Grundschule nie gespeichert
   if (f.terms !== undefined && !hasTermCards(old.klass)) throw bad(TERMS_ONLY_GYM);
+  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): nur am Gymnasium (Jahrgang 5 bis Q4) – in der Grundschule nie gespeichert
+  if (f.teacher_knowledge !== undefined && !hasKnowledge(old.klass)) throw bad(KNOWLEDGE_ONLY_GYM);
   // Nachtrag 65: die Stellen der Fachbegriffe (Phase, Stichpunkt) müssen im gespeicherten Schulportal-Eintrag stehen – sonst nichts gespeichert
   if (f.terms !== undefined) {
     const errs = termsAnchorErrors(termsRead(f.terms).items, old.portal);
@@ -635,6 +648,17 @@ export async function updateLesson(db, id, body, now) {
       if (base !== null && !Number.isInteger(base)) throw bad("Stand der Zusammenfassung fehlt.");
     }
   }
+  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): wie die Zusammenfassung mit Zeitpunkt und Fingerabdruck der Planung; teacherKnowledgeBase (Karte der
+  // Sitzungsseite) = Stand, auf dem die Bearbeitung beruht – hat inzwischen Claude gespeichert, 409 knowledge_conflict statt still zu überschreiben
+  let knowBase;
+  if (f.teacher_knowledge !== undefined) {
+    f.teacher_knowledge_at = f.teacher_knowledge ? now : null;
+    f.teacher_knowledge_plan = f.teacher_knowledge ? planFingerprint(old.portal) : null;
+    if (body.teacherKnowledgeBase !== undefined) {
+      knowBase = body.teacherKnowledgeBase;
+      if (knowBase !== null && !Number.isInteger(knowBase)) throw bad("Stand des Fachwissens fehlt.");
+    }
+  }
   // Gegenstände zum Mitbringen (Nachtrag 28): bringBase (Sitzungsseite) = Stand, auf dem die Änderung beruht – sonst 409 mit der aktuellen Liste;
   // der Stand zählt in derselben Anweisung weiter (BRING_REV_SQL), ohne Base (Connector) wird gespeichert
   // Absatz für die Weitergabe (Nachtrag 39): shareTextBase (Karte der Einheit) = Zeitpunkt des Absatzes, auf dem die Bearbeitung beruht (null = keiner) –
@@ -661,6 +685,7 @@ export async function updateLesson(db, id, body, now) {
   if (bringBase !== null) { extra.push(bringBase); guards.push(" AND " + BRING_REV_SQL + "=?" + (cols.length + 2 + extra.length)); }
   if (termsBase !== null) { extra.push(termsBase); guards.push(" AND " + TERMS_REV_SQL + "=?" + (cols.length + 2 + extra.length)); }
   if (shareBase !== undefined) { extra.push(shareBase); guards.push(" AND json_extract(CASE WHEN json_valid(share_text) THEN share_text END, '$.at') IS ?" + (cols.length + 2 + extra.length)); }
+  if (knowBase !== undefined) { extra.push(knowBase); guards.push(" AND teacher_knowledge_at IS ?" + (cols.length + 2 + extra.length)); }
   guard = guards.join("");
   const sets = cols.map(setCol).join(", ");
   const r = await db.prepare("UPDATE lessons SET " + sets + ", updated_at=?" + (cols.length + 2) + " WHERE id=?1" + guard).bind(id, ...cols.map((k) => f[k]), now, ...extra).run();
@@ -677,6 +702,9 @@ export async function updateLesson(db, id, body, now) {
     const curShare = shareTextOf(cur.share_text);
     if (shareBase !== undefined && (curShare ? curShare.at : null) !== shareBase)
       throw new HttpError(409, "share_conflict", "Der Absatz für die Weitergabe wurde inzwischen an anderer Stelle geändert (z. B. von Claude).", { current: curShare });
+    if (knowBase !== undefined && (cur.teacher_knowledge_at ?? null) !== knowBase)
+      throw new HttpError(409, "knowledge_conflict", "Das „" + KNOWLEDGE_TITLE + "“ wurde inzwischen an anderer Stelle geändert (z. B. von Claude).",
+        { current: { text: cur.teacher_knowledge || "", at: cur.teacher_knowledge_at ?? null, plan: cur.teacher_knowledge_plan || null } });
     throw new HttpError(409, "summary_conflict", "Die Zusammenfassung der Sitzung für die Lehrkraft wurde inzwischen an anderer Stelle geändert.",
       { current: { text: cur.teacher_summary || "", at: cur.teacher_summary_at ?? null, plan: cur.teacher_summary_plan || null } });
   }
@@ -762,6 +790,14 @@ export async function routeLessonImport(c, id) {
     f.teacher_summary = cleanText(les.teacherSummary, LIMITS.teacherSummary).trim();
     f.teacher_summary_at = f.teacher_summary ? c.now : null;
     f.teacher_summary_plan = !f.teacher_summary ? null : les.teacherSummaryOutdated === true ? PLAN_FINGERPRINT_STALE
+      : planFingerprint(typeof les.portal === "string" ? cleanText(les.portal, LIMITS.portal) : l.portal);
+  }
+  // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): kommt wie die Zusammenfassung mit der Planung aus der Datei – nur am Gymnasium (ohne in der Datei = leer;
+  // eine Datei der Grundschule hat keines); passte es schon beim Herunterladen nicht mehr zur Planung (teacherKnowledgeOutdated), bleibt der Hinweis „danach geändert“
+  if (!gs && hasKnowledge(l.klass) && typeof les.teacherKnowledge === "string") {
+    f.teacher_knowledge = cleanText(les.teacherKnowledge, LIMITS.teacherKnowledge).trim();
+    f.teacher_knowledge_at = f.teacher_knowledge ? c.now : null;
+    f.teacher_knowledge_plan = !f.teacher_knowledge ? null : les.teacherKnowledgeOutdated === true ? PLAN_FINGERPRINT_STALE
       : planFingerprint(typeof les.portal === "string" ? cleanText(les.portal, LIMITS.portal) : l.portal);
   }
   // Gegenstände zum Mitbringen (Nachtrag 28): ersetzen die Liste dieser Sitzung (der Browser hat Datum und Lerngruppe in den Hinweisen angepasst);

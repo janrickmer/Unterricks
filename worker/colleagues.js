@@ -14,6 +14,7 @@ import { gsCourseStmt, gsCourseOut } from "./gs.js";
 import { downloadUrl } from "./files.js";
 import { GS_SUBJECT, PUBLIC_URL, hideCodes, removeStops, subjectName, classShort } from "../public/shared.js";
 import { teacherPlanOf } from "../public/teacherplan.js";
+import { hasKnowledge } from "../public/knowledge.js";
 
 export const TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
 export const colleagueHash = (token) => sha256Hex("kollegium|v1|" + token);
@@ -83,7 +84,7 @@ async function resolve(c, body) {
   if (!link.last_used || c.now - link.last_used > 3600e3) c.waitUntil(c.db.prepare("UPDATE colleague_links SET last_used=?2 WHERE id=?1").bind(link.id, c.now).run().catch(() => {}));
   return link;
 }
-const LESSON_COLS = "id, subject, klass, title, topic, lesson_date, start_time, duration_min, portal, homework, teacher_summary, teacher_plan, unit_id, unit_row, cancelled, created_at";
+const LESSON_COLS = "id, subject, klass, title, topic, lesson_date, start_time, duration_min, portal, homework, teacher_summary, teacher_knowledge, teacher_plan, unit_id, unit_row, cancelled, created_at";
 // Dateien für die Lehrkraft: alles außer Archiv und Notiz-Anhängen; Dateien nur, wenn ihre PDF bzw. Datei fertig ist
 const FILE_COLS = "id, lesson_id, name, area, kind, mime, size, pages, status, cards, html, html_at, pdf_at, created_at";
 const FILES_SQL = "SELECT " + FILE_COLS + " FROM files WHERE lesson_id IN (SELECT value FROM json_each(?1)) AND area <> 'archive' AND notes_of IS NULL ORDER BY created_at LIMIT 2000";
@@ -94,7 +95,10 @@ export function colleagueLessonOut(l, files, sheets) {
   return { id: l.id, title: l.title || "", topic: l.topic || "", subject: l.subject, klass: l.subject === GS_SUBJECT ? null : l.klass, date: l.lesson_date || null,
     startTime: l.start_time || null, durationMin: l.duration_min ?? null, cancelled: !!l.cancelled,
     portal: hideCodes(removeStops(String(l.portal || ""))).replace(/^\n+|\n+$/g, ""), homework: hideCodes(String(l.homework || "")).trim(),
-    summary: String(l.teacher_summary || "").trim(), teacherPlan: teacherPlanOf(l.teacher_plan), sheets: sheets.map((s) => s.title || "Feibeitsblatt"),
+    summary: String(l.teacher_summary || "").trim(),
+    // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium) – wie die Zusammenfassung: eine Lehrkraft liest die Planung mit; nur, wenn es eines gibt
+    ...(hasKnowledge(l.klass) && String(l.teacher_knowledge || "").trim() ? { knowledge: String(l.teacher_knowledge).trim() } : {}),
+    teacherPlan: teacherPlanOf(l.teacher_plan), sheets: sheets.map((s) => s.title || "Feibeitsblatt"),
     files: files.slice(0, COLLEAGUE_LIMITS.files).map(colleagueFileOut) };
 }
 const byDate = (a, b) => String(a.lesson_date || "9999").localeCompare(String(b.lesson_date || "9999")) || String(a.start_time || "").localeCompare(String(b.start_time || "")) || a.created_at - b.created_at;

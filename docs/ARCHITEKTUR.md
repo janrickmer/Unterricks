@@ -1075,7 +1075,8 @@ Lehrkraft zieht die Datei einmal auf das Ablagefeld (keine automatische Übergab
   Zusammenfassung; fehlt sie, der **Ersatz aus der Planung**: „Thema: …“ und Schulportal-Eintrag bzw. Verlaufsplan als schlichter Text (`planPlain`:
   ohne `**`, `~~`, `__`, `--`, `` ` ``, Aufzählungen als Zeilen, ohne „⏸ Zwischenstopp“, Verweise `[[pdf:…]]` als Dateiname); dahinter gegebenenfalls
   der **offene Teil der vorigen Stunde** nach einem Zwischenstopp (`carryText`, „Achtung: In der vorigen Stunde dieses Kurses (Dienstag, 17.11.) wurde
-  nicht alles geschafft. …“ – nur, solange er nicht in der Planung dieser Stunde steht, siehe `carryOf`); gekappt auf
+  nicht alles geschafft. …“ – nur, solange er nicht in der Planung dieser Stunde steht, siehe `carryOf`); seit Nachtrag 66 (4zzn) zuletzt am Gymnasium das
+  **Fachwissen für die Lehrkraft** (eigene Kopfzeile, eigene Steueranweisung `PODCAST_STEER_KNOWLEDGE`); gekappt auf
   `PODCAST_SOURCE_MAX` 20 000 Zeichen – je Sitzung höchstens 4 000 (der offene Teil höchstens ein Drittel davon und 1 200, der Text der Sitzung den
   Rest), bei mehr als fünf Stunden 20 000/n − 200, nie unter 1 200 –, an einer Wortgrenze mit „[…]“), Steueranweisung `PODCAST_STEER` (≤ 500 Zeichen, „höchstens 12 bis 15 Minuten, lieber kürzer“, keine Namen, nichts erfinden; die Längenauswahl
   gibt es laut Google-Hilfe für Deutsch nicht – „Kürzer“ nur, falls angeboten), Auftrag `podcastTask` (sechs Schritte: notebook.google.com in neuem Tab,
@@ -3894,7 +3895,7 @@ Wunsch der Lehrkraft (29.11.2026): Beim Klick auf „Bis hier gezeigt“ in der 
 neuem Zwischenstopp, daneben ein bearbeitbares Textfeld „Hausaufgabe zur nächsten Sitzung“ mit der aktuellen Hausaufgabe, darunter der Knopf zum Kopieren
 fürs Schulportal. `markedDialog` in `public/session.js` (nach `setShown` aus dem Präsentationsmodus): Vorschau des Schulportal-Eintrags, „Eintrag kopieren“,
 Textfeld `#md-hw` (speichert wie das Feld der Sitzungsseite und gleicht es an), „Für das Schulportal kopieren“. Der Dialog liegt über der Präsentation (Esc
-bzw. „Schließen“ führt zurück).
+bzw. „Schließen“ führt zurück). Seit Nachtrag 66 (4zzn) kopiert der Knopf mit Zwischenstopp nur den Teil davor („Eintrag bis zum Zwischenstopp kopieren“).
 
 ## 4zz. Sitzungsseite neu geordnet, To-Do-Liste, Startseite (Nachtrag 53)
 
@@ -4789,3 +4790,97 @@ Texte. „--> Nächste Stunde“ ist kein Zwischenstopp (wie `stopParts`).
   {390,1280}[-dunkel].png`, `inhalte-lehrkraft[-begriffe]-zwischenstopp-{1280,390}[-dunkel].png`.
 * **Offen:** ob Claude in claude.ai Stellen und Texte tatsächlich passend schreibt; eine offene Schülerseite sieht eine während der Stunde erzeugte PDF erst beim nächsten Abgleich
   (Zeitpunkte aus `changesAt`, Rückkehr in den Tab, Neuladen); der Druck verbraucht Browserzeit (je abgeschlossener Phase eine PDF, wenn der Zwischenstopp mit den Folien wandert).
+
+## 4zzn. Verlaufsplan bis zum Zwischenstopp kopieren; Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 2 und 3)
+
+**Änderung 2** – Wunsch der Lehrkraft (06.12.2026), wörtlich: „Wenn ich bei einer Präsentation "Bis hier gezeigt" anklicke, erscheint der Verlaufsplan mit Zwischenstopp und
+das Hausaufgabenfeld zum Bearbeiten. Wenn ich dort den Verlaufsplan mithilfe des dafür vorgesehenen Buttons in die Zwischenablage kopiere, wird aber der gesamte, ursprüngliche
+Verlaufsplan in die Zwischenablage kopiert. Hier soll aber nur der Verlaufsplan bis zu der Stelle, an der der Zwischenstopp eingebaut wurde, in die Zwischenablage kopiert werden.“
+
+* **Nur dieser Knopf** (`markedDialog` in `public/session.js`, Fenster aus Nachtrag 52, 4zy; `#md-copy-plan`): mit Zwischenstopp heißt er `MD_COPY_LABEL` „Eintrag bis zum
+  Zwischenstopp kopieren“ (darunter `p#md-copy-hint` `MD_COPY_HINT`, am Knopf per `aria-describedby`) und kopiert `portalDoneForCopy(text)` (`public/shared.js`): der Teil vor
+  der Stopp-Zeile (`stopParts(text).done`, auch mit Vermerk aus Nachtrag 61), ohne Zeilen, die – ohne Schulportal-Zeichen – mit „-->“ beginnen (wie `isNextLine` in
+  `public/teacherplan.js`), dann wie bisher `portalForCopy` (doppelte Leerzeilen zusammengefasst). Rückmeldung `MD_COPY_DONE` „Eintrag bis zum Zwischenstopp kopiert – im
+  Schulportal einfügen.“; nichts davor (Zwischenstopp ganz am Anfang) → nichts kopiert, `MD_COPY_NOTHING`. Ohne Zwischenstopp unverändert „Eintrag kopieren“ (`portalForCopy`,
+  Rückmeldung „Eintrag kopiert – im Schulportal einfügen.“). Beschriftung nach dem Stand beim Öffnen, kopiert wird der Stand beim Klick.
+* **„--> Nächste Stunde“ (von Claude so entschieden):** fällt im kopierten Teil weg. Steht der Zwischenstopp vor der ersten Phase nach der Markierung (alles Geplante geschafft –
+  `stopForShown` setzt ihn genau dorthin, 4zd), endete der Text sonst mit der leeren Markierung; steht er mitten im Teil für die nächste Stunde, wurde auch der in dieser Stunde
+  gemacht. Ohne Zwischenstopp bleibt die Markierung (wie `phaseanchor.js`: „--> Nächste Stunde“ ist kein Zwischenstopp).
+* **„Kopiert“-Vermerk:** `markPortalCopied` wie bisher mit dem ganzen Eintrag (Fingerabdruck `portalForCopy`) – das Fenster „Schulportal-Eintrag und Hausaufgabe“ der
+  Sitzungsseite ist danach zugeklappt (Nachtrag 53); der Eintrag dieser Stunde ist ja im Schulportal.
+* **Unverändert:** „Eintrag kopieren“ der Sitzungsseite, „Für das Schulportal kopieren“ (Hausaufgabe). **Grundschule:** kein solches Fenster (keine Präsentation, kein
+  `onMark`; „Unterricht starten“ fragt „Wo haben Sie aufgehört?“ ohne Kopierknopf) – nichts zu ändern.
+* **Tests:** `fachwissen.test.mjs` (Fälle: vor Phase 3, mit Vermerk, direkt nach bzw. mitten nach „--> Nächste Stunde“, fett geschriebene Markierung, ohne Zwischenstopp, ganz
+  am Anfang; Quelltext: nur `markedDialog` nutzt `portalDoneForCopy`, der Knopf der Sitzungsseite unverändert, keine Grundschul-Datei kennt `onMark`), E2E `phasestop.mjs`
+  („Bis hier gezeigt“ auf Folie 6 → Zwischenstopp vor „4) Diskussion“ nach „--> Nächste Stunde“: Knopf, Hinweis, Zwischenablage = Phasen 1 bis 3 ohne Markierung; Bildschirmfoto
+  `bis-hier-gezeigt-bis-zum-zwischenstopp.png`); in `run.mjs` prüft der Schritt zu Nachtrag 52 den Knopf über `#md-copy-plan` (Beschriftung je nach Zwischenstopp).
+
+**Änderung 3** – Wunsch der Lehrkraft (06.12.2026), wörtlich: „Beim Planen einer Unterrichtssitzung in den Jahrgängen 5-13 soll Claude zu jener Unterrichtssitzung einen kurzen
+Text in der Sitzung hinterlegen, der sachlich das Fachwissen erklärt, das die Lehrkraft braucht, um diese Unterrichtssitzung den Schülern zu erklären. Dieser Text soll so in der
+Sitzung hinterlegt werden, dass er Bestandteil von den Daten ist, die im KI-Prompt für das Erstellen der Podcast-Folge sind, die im Auftrag von Claude mit GeminiNotebook erstellt
+wird, damit die Lehrkraft einen Überblick über ihren Tag erhält. Somit soll in dem Podcast mit dem Tagesüberblick immer der Tagesüberblick enthalten sein, aber auch in Grundzügen
+das Fachwissen, das die Lehrkraft in der jeweiligen Unterrichtssitzung haben muss, um es zu vermitteln.“ Entscheidung auf die Rückfrage: **kurz (etwa 150–300 Wörter), sichtbar** –
+eigene aufklappbare Karte auf der Sitzungsseite (bearbeitbar, Muster der Zusammenfassung, 4p), auch in „Ich bin jetzt im Unterricht“ (zugeklappt) und im Podcast-Quelltext; nur
+Gymnasium Jg. 5–13 (`hasKnowledge` = `hasTermCards`: 5–10, E, Q), nie Grundschule.
+
+* **Texte und Prüfungen** (`public/knowledge.js`, rein, Browser und Worker): `KNOWLEDGE_TITLE` „Fachwissen für die Lehrkraft“, `KNOWLEDGE_ARG` `fachwissen_lehrkraft`,
+  `KNOWLEDGE_MAX` 3 000 Zeichen, `KNOWLEDGE_WORDS` 150–300 (Hinweis an Claude unter 100 bzw. über 360 Wörtern), `knowledgeRules(ich)`, `knowledgeSaveStep()`,
+  `KNOWLEDGE_FALLBACK`, `KNOWLEDGE_REVISION`, `knowledgeArgText()`, `knowledgeLessonLines(l)` (get_lesson), `knowledgeNote(text)` (Antwort von update_lesson: Wortzahl, Anfang,
+  Form, Länge), `knowledgeReminder(l, planText, absent)` mit `KNOWLEDGE_MISSING`/`KNOWLEDGE_OLD`, Karte: `KNOWLEDGE_EMPTY`, `KNOWLEDGE_STALE`, `KNOWLEDGE_INTRO`,
+  `knowledgeBadge`, `knowledgeParagraphs`, `knowledgeOutdated` (= `summaryOutdated`: Fingerabdruck der Planung, ein Zwischenstopp zählt nicht).
+* **D1** (`worker/db.js`, additiv): `lessons.teacher_knowledge` (TEXT NOT NULL DEFAULT ''), `teacher_knowledge_at` (ms, NULL = keins), `teacher_knowledge_plan` (Fingerabdruck
+  des Schulportal-Eintrags beim Speichern). Beim ersten Aufruf nach dem Ausrollen drei `ALTER TABLE` mehr (im Batch der Tabelle `lessons`). Eine Sitzung nur mit Fachwissen ist
+  nicht „leer“ (`EMPTY_LESSON` in `worker/units.js`).
+* **Speichern** (`worker/lessons.js`): `teacherKnowledge` im PATCH bzw. aus `update_lesson` – Text (sonst 400), zu lang → 400 „Das „Fachwissen für die Lehrkraft“ ist zu lang (n
+  Zeichen, höchstens 3000) – bitte kürzen.“ (nie still gekürzt), leer = löschen (Zeitpunkt und Fingerabdruck NULL); nur `hasKnowledge(klass)`, sonst 400 `KNOWLEDGE_ONLY_GYM`.
+  `teacherKnowledgeBase` (Karte der Sitzungsseite) = Stand der Bearbeitung → Wächter `teacher_knowledge_at IS ?n`; hat inzwischen jemand anderes gespeichert, 409
+  `knowledge_conflict` mit `current {text, at, plan}` (vor dem Rückfall `summary_conflict` geprüft). `lessonOut` liefert `teacherKnowledge`, `teacherKnowledgeAt`,
+  `teacherKnowledgePlan` nur am Gymnasium (Lehrkraft-Routen und Connector); die Liste der Sitzungen, Schüler-, Eltern-, Beamer- und Live-Routen nie.
+* **Connector** (`worker/mcp.js`): `update_lesson` mit `fachwissen_lehrkraft` (Schema `maxLength` 3 000, Beschreibung `knowledgeArgText()`, ein Satz mehr in der
+  Werkzeugbeschreibung; Grundschule → Fehler „… Lass fachwissen_lehrkraft bei dieser Sitzung weg.“, nichts gespeichert), Rückmeldung `knowledgeNote`; `get_lesson` (Gymnasium)
+  Abschnitt „## Fachwissen für die Lehrkraft“ direkt nach der Zusammenfassung (vor dem Kurzplan): Text und Stand bzw. „(noch leer – schreibe es mit update_lesson und
+  fachwissen_lehrkraft, etwa 150 bis 300 Wörter, sobald du Unterrichtsinhalte dieser Sitzung ablegst)“, nach einer Änderung des Eintrags der Hinweis „Achtung: Der
+  Schulportal-Eintrag wurde danach geändert – passe das Fachwissen …“. `save_schulportal_entry` hängt nach der Erinnerung an die Zusammenfassung `KNOWLEDGE_MISSING` bzw.
+  `KNOWLEDGE_OLD` an (nicht während einer Selbstlern-Phase bzw. bestätigten Vertretung – nur dann eine D1-Abfrage mehr). Die Server-Anweisungen bleiben byte-gleich (Hash-Test).
+* **Prompts** (`public/planning.js`): „Stunde mit Claude planen“ bzw. „… ändern“ – `knowledgeSaveStep()` direkt nach dem Schritt zu den Phasentexten (4zzl), am Ende des
+  Rückfalls ohne Connector `KNOWLEDGE_FALLBACK` (direkt nach dem der Zusammenfassung, vor dem Satz zur Einheit); ohne beide byte-gleich (Entferner `withoutKnowledge` in
+  `zwischenstopp.test.mjs`). „Einheit mit Claude überarbeiten“ (Gymnasium): `KNOWLEDGE_REVISION` nach `PHASE_TEXTS_REVISION`. Grundschule, Vertretung/Selbstlern, Präsentation und
+  Backup-Chat: nichts. Speicherschritt wörtlich: siehe `knowledgeSaveStep` („   - Außerdem immer das „Fachwissen für die Lehrkraft“ → `update_lesson` mit
+  `fachwissen_lehrkraft` (gern im selben Aufruf wie die Zusammenfassung, sobald ich etwas zum Speichern freigebe, und ohne eigene Rückfrage): sachlich und fachlich korrekt, für
+  mich – nicht für die Schüler:innen: die Grundzüge des Fachwissens, das ich brauche, um die Inhalte dieser Stunde den Schüler:innen zu erklären (…). Etwa 150 bis 300 Wörter …
+  Überarbeiten wir die Planung später (z. B. nach einem Zwischenstopp), aktualisiere auch das Fachwissen.“).
+* **Karte** (`public/knowledgecard.js`, `knowledgeCard()`): `details.card.fold.know#knowfold` auf der Sitzungsseite unter „Stunde mit Claude planen/ändern“ (`#claudeplan`), vor
+  „Schulportal-Eintrag und Hausaufgabe“ (`#portalhw`) – nicht direkt unter der Zusammenfassung, dort steht laut Nachtrag 53 die Präsentation; nicht zwischen Selbstlern-Karte und
+  Hinweis zur vorigen Stunde (`paintPrev` setzt diesen vor `planCard`). Zugeklappt; im Kopf h2 und rechts `#know-badge` (Wortzahl bzw. „noch leer“, „· Planung danach
+  geändert“). Darin `KNOWLEDGE_INTRO`, Absätze nur als Text, „Stand: … · n Wörter“, Hinweis `KNOWLEDGE_STALE` als `.notice.warn`, „Bearbeiten“ → Textfeld (wächst mit, Zeichen-
+  und Wortzähler, Strg/⌘+Enter), „Speichern“/„Abbrechen“ (Rückfrage nur bei Änderungen), Fokus danach zurück auf „Bearbeiten“, 409 → Dialog wie bei der Zusammenfassung,
+  `update()` beim Zurückkehren in den Tab nie in eine laufende Bearbeitung, `beforeunload` bei ungespeicherter Bearbeitung; die Liste ungespeicherter Teile von „Alle Unterlagen“
+  nennt sie. Jede Änderung meldet `icEmit("knowledge")`.
+* **„Ich bin jetzt im Unterricht“** (`public/inclass.js`, nur Gymnasium über `api.knowledge`): `details.card.fold.ic-card.ic-know#ic-know` direkt unter dem Verlaufsplan
+  (vor dem Material), zugeklappt, nur mit Text; Kopf mit Wortzahl; folgt `on("knowledge")`. Nur lesen.
+* **Podcast** (Nachtrag 22, 4q): `PODCAST_SESSIONS_SQL` liest `teacher_knowledge`; `GET /api/teacher/podcast/plan` gibt je Sitzung am Gymnasium `knowledge` (nur mit Text,
+  nicht bei Vertretung/Selbstlern – ohne bleibt die Antwort gleich, weiter 8 D1-Anweisungen). `podcastSource` (`public/podcastlib.js`) setzt nach Text und offenem Teil
+  `PODCAST_KNOWLEDGE_HEAD` „Fachwissen für die Lehrkraft zu dieser Stunde (Grundzüge des Fachwissens, das sie braucht, um die Inhalte zu erklären):“ und den Text; die Sitzung
+  bekommt dann bis zu `PODCAST_SESSION_MAX` + `PODCAST_KNOWLEDGE_MAX` (3 000) + Kopfzeile, nie mehr als ihren Anteil (20 000/n − 200), das Fachwissen höchstens die Hälfte, der
+  übrige Text nie mehr als ohne Fachwissen; `used[i].knowledge`. `PODCAST_STEER_KNOWLEDGE` = `PODCAST_STEER` mit dem Satz „Erkläre außerdem zu jeder Stunde mit „Fachwissen für die
+  Lehrkraft“ in Grundzügen das Fachwissen, das sie zum Erklären braucht.“ vor „Halte die Folge kurz …“ (483 ≤ 500 Zeichen), `podcastSteer(src)` wählt, `podcastTask(day, source,
+  steer)`. Karte (`public/podcast.js`): Abzeichen „mit Fachwissen“, Hinweis `PODCAST_KNOW_NOTE`, Auftrag und „Ohne Claude“ mit der gewählten Steueranweisung. Ohne Fachwissen sind
+  Quelltext, Steueranweisung und Auftrag byte-gleich (Tests).
+* **Sitzungsdatei, Sicherung, Schuljahr** (`public/sessionio.js`, `public/sessionfile.js`, `routeLessonImport`): `lesson.teacherKnowledge` (nur mit Text – sonst bleibt die Datei
+  gleich), `teacherKnowledgeOutdated: true`, wenn es schon beim Herunterladen nicht mehr passte (beim Laden `PLAN_FINGERPRINT_STALE`); `planSessionImport` übernimmt es nur in
+  eine Sitzung am Gymnasium (Datumsangaben angepasst; ohne in der Datei = gelöscht, wie die Zusammenfassung).
+* **„Alle Unterlagen“ und Teilen-Ordner** (`planBlocks` in `public/sharelib.js`, `public/lessonzip.js`, `public/share.js`): im Verlaufsplan-PDF direkt nach der
+  Zusammenfassung die Überschrift „Fachwissen für die Lehrkraft“ und die Absätze. **Entscheidung:** ja – das Verlaufsplan-PDF ist für Lehrkräfte (die eigene Mappe bzw. die
+  Kolleg:innen, die die Einheit übernehmen) und enthält schon die Zusammenfassung; das Fachwissen ist genau die Vorbereitung, die man ausgedruckt mitnehmen will. Veraltet: darunter
+  `KNOWLEDGE_STALE` (wie bei der Zusammenfassung). Bei Selbstlern-Phase/Vertretung im ursprünglichen Verlaufsplan (Archiv), nicht im aktuellen.
+* **Freigabe-Link für Kolleg:innen** (Nachtrag 51; `worker/colleagues.js`, `public/colleague.js`): `knowledge` (nur Gymnasium, nur mit Text) und die Abschnittsüberschrift
+  „Fachwissen für die Lehrkraft“ direkt unter der Zusammenfassung – wie diese (eine Lehrkraft liest die Planung mit).
+* **Nie für Schüler:innen:** `fachwissen.test.mjs` prüft Code einlösen, Liste und Schüleransicht und, welche Module die Spalte kennen.
+* **Tests:** Unit `fachwissen.test.mjs` (Texte, Prompts samt Revision, Spalten, Connector, get_lesson, Erinnerung, PATCH/409, Schüler, EMPTY_LESSON, Sitzungsdatei, planBlocks,
+  Freigabe-Link, Podcast mit Grenzen und Steueranweisung, Karte im Browser-Ersatz, „Ich bin jetzt im Unterricht“), `podcastui.test.mjs` (Abzeichen, Hinweis, Auftrag und
+  „Ohne Claude“ mit der Steueranweisung), `zwischenstopp.test.mjs` (Entferner `withoutKnowledge`), `tsummary.test.mjs` (Erinnerung zum Fachwissen dort ausgeblendet). E2E
+  `fachwissen.mjs` nach `inhalte.mjs` (eigener Kurs PoWi 8H mit einer Sitzung heute, danach gelöscht; eigener Kontext mit echtem Zuklappen wie `sessionhead.mjs`): Connector,
+  get_lesson, Karte zugeklappt mit Wortzahl unter „Stunde mit Claude ändern“, Bearbeiten und Speichern, 390/1280 px hell und dunkel (`fachwissen-karte-*.png`), „Ich bin jetzt im
+  Unterricht“ (`fachwissen-im-unterricht.png`), Podcast-Grundlage, Quelltext und Auftrag, Schüler-Schnittstelle.
+* **Offen:** ob Claude in claude.ai das Fachwissen tatsächlich in der gewünschten Länge und Sachlichkeit schreibt; ob Gemini Notebook mit Fachwissen die 12 bis 15 Minuten
+  einhält (die Steueranweisung bittet weiter darum); die Grenze 3 000 Zeichen.

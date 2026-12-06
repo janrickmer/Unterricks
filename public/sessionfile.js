@@ -11,6 +11,7 @@ import { cleanShareText } from "./sharelib.js";
 import { cleanTeacherPlanPhases } from "./teacherplan.js";
 import { cleanTerms } from "./terms.js";
 import { cleanPhaseTexts } from "./phasetexts.js";
+import { KNOWLEDGE_MAX } from "./knowledge.js";
 
 export const SESSION_FILE = { kind: "unterricks-sitzung", v: 1, json: "sitzung.json" };
 export const SESSION_LIMITS = { files: 60, chat: 200, drafts: 20, text: 200000 };
@@ -155,6 +156,8 @@ export function cleanSessionFile(raw) {
       durationMin: Number.isInteger(s.durationMin) ? s.durationMin : null, title: str(s.title, 200) },
     lesson: { title: str(l.title, 200), topic: str(l.topic, 500), ideas: str(l.ideas, 20000), homework: str(l.homework, 10000), portal: str(l.portal, 30000),
       teacherSummary: str(l.teacherSummary, TEACHER_SUMMARY_MAX), ...(l.teacherSummaryOutdated === true ? { teacherSummaryOutdated: true } : {}),
+      // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium) – nur, wenn die Datei eines hat (ältere Dateien bleiben, wie sie waren)
+      ...(str(l.teacherKnowledge, KNOWLEDGE_MAX).trim() ? { teacherKnowledge: str(l.teacherKnowledge, KNOWLEDGE_MAX), ...(l.teacherKnowledgeOutdated === true ? { teacherKnowledgeOutdated: true } : {}) } : {}),
       // Gegenstände zum Mitbringen (Nachtrag 28) – nur, wenn die Datei welche hat (ältere Dateien bleiben, wie sie waren)
       ...(cleanBring(l.bring).length ? { bring: cleanBring(l.bring) } : {}),
       // Absatz für die Weitergabe (Nachtrag 39) – nur, wenn die Datei einen hat

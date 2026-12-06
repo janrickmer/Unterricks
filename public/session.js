@@ -3,7 +3,7 @@ import { lazy } from "./update.js";
 import { h, clear, toast, errToast, busy, modal, confirmDialog, copyText, fmtBytes, fmtDate, fmtTime, fileIcon, downloadBlob, upload, api, apiUrl, nn, icon, pageHead, setFach, stateLine } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbForget, askTeacherPassword, notfallBackfill } from "./teacher.js";
-import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, insertStop, removeStops, hasStop, isStopLine, sha256Text,
+import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, portalDoneForCopy, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
   withAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
@@ -20,6 +20,8 @@ import { materialBox, dropZone } from "./materialbox.js";
 import { notesPanel, notesDirty, NOTES_UNREADABLE, NOTES_DELETE_TEXT, NOTES_REPLACE_HINT } from "./notesedit.js";
 import { personLabel, personKey, cleanPhoto, PHOTO_TASKS_MAX, materialRuns, taskTextFmt, fbLinksOf, boxesLost, FB_BOX_LOST } from "./fbclient.js";
 import { summaryCard } from "./tsummary.js";
+import { knowledgeCard } from "./knowledgecard.js";
+import { hasKnowledge } from "./knowledge.js";
 import { bringCard } from "./bringcard.js";
 import { termsCard, termsImportLine } from "./termsedit.js";
 import { contentsCard } from "./contentscard.js";
@@ -90,7 +92,7 @@ export async function sessionPage(id) {
   const hwDueDate = () => (selbstNow() ? d.teacherNextDate || null : L().nextDate);
   const paintTimes = () => { for (const f of onTimes) f(); };
   // „Ich bin jetzt im Unterricht“ (Nachtrag 35): die kompakte Ansicht (inclass.js) folgt dem Verlaufsplan („plan“) und dem Material samt Präsentation („files“)
-  const icOn = { plan: new Set(), files: new Set() };
+  const icOn = { plan: new Set(), files: new Set(), knowledge: new Set() };   // Nachtrag 66: „knowledge“ – das Fachwissen für die Lehrkraft hat sich geändert
   const icEmit = (k) => { for (const f of icOn[k]) { try { f(); } catch (e) { console.warn("Ansicht für den Unterricht:", e && e.message); } } };
   clear(main).append(pageHead({ fach: L().subject, title: heading, sub: subline,
     crumbs: [["#/lk/gymnasium", "Fächer"], ["#/lk/f/" + L().subject, subjectName(L().subject)], ["#/lk/f/" + L().subject + "/" + L().klass, classShort(L().klass)],
@@ -101,6 +103,9 @@ export async function sessionPage(id) {
   const tsum = summaryCard({ id, L, planText: () => (portalTA ? portalTA.value : L().portal || ""), substituteActive: () => !!st.sub && st.sub.status === "aktiv",
     selbstlernActive: () => !!st.sub && st.sub.status === "selbstlern" });
   onTimes.push(tsum.paintHead);
+  /* ======================= Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): Gymnasium Jg. 5 bis Q4 – aufklappbare Karte unter „Stunde mit Claude planen“ ======================= */
+  // Hinweis bei geändertem Schulportal-Eintrag (auch ungespeichert im Editor); „Ich bin jetzt im Unterricht“ zeigt den Text zugeklappt (icEmit("knowledge"))
+  const know = hasKnowledge(L().klass) ? knowledgeCard({ id, L, planText: () => (portalTA ? portalTA.value : L().portal || ""), onChange: () => icEmit("knowledge") }) : null;
 
   /* ======================= Unterrichtseinheit ======================= */
   const unitCard = h("section", { class: "card unitbox" });
@@ -253,7 +258,7 @@ export async function sessionPage(id) {
   const presPromptBtn = h("button", { class: "btn big", type: "button" }, "Prompt für die Präsentation kopieren");
   const presPromptOut = h("div");
   const genPortalBtn = h("button", { class: "btn primary", type: "button" }, "Schulportal-Eintrag erstellen");
-  function paintPreview() { paintPortalPreview(preview, portalTA.value); updateStopBtns(); tsum.paintNote(); if (packSync) packSync(); icEmit("plan"); }
+  function paintPreview() { paintPortalPreview(preview, portalTA.value); updateStopBtns(); tsum.paintNote(); if (know) know.paintNote(); if (packSync) packSync(); icEmit("plan"); }
   /* ---- Zwischenstopp: Rechtsklick auf eine Zeile (Textfeld oder Vorschau) → „Zwischenstopp einfügen“ (vor dieser Zeile) ---- */
   const stopBtn = h("button", { class: "btn", type: "button", title: "Vor der Zeile mit der Schreibmarke einfügen" }, icon("pause"), "Zwischenstopp einfügen");
   const unstopBtn = h("button", { class: "btn ghost hidden", type: "button" }, "Zwischenstopp entfernen");
@@ -438,17 +443,23 @@ export async function sessionPage(id) {
     ta.addEventListener("blur", () => { if (t) push(); });
     const plan = portalTA ? portalTA.value : L().portal || "";
     const head = n >= pages ? "Letzte Folie gezeigt – alle Folien freigegeben" : "Bis Folie " + n + " gezeigt";
+    /* Nachtrag 66, Änderung 2 (Wunsch der Lehrkraft vom 06.12.2026): mit Zwischenstopp kopiert der Knopf nur den Teil davor – das, was in dieser Stunde geschafft wurde
+       (portalDoneForCopy: wie bisher ohne interne Markierungen, ohne „--> Nächste Stunde“); ohne Zwischenstopp wie bisher alles. Der Kopierknopf der Sitzungsseite bleibt */
+    const untilStop = hasStop(plan);
     modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { if (t) push(); },
       body: h("div", { class: "markdlg" },
         h("p", { class: "md-head" }, h("strong", { text: head }), sy && sy.text ? " – " + sy.text : ""),
         h("div", { class: "md-cols" },
           h("section", { class: "md-plan", "aria-labelledby": "md-plan-h" }, h("h3", { id: "md-plan-h", text: "Verlaufsplan (Schulportal-Eintrag)" }),
             plan.trim() ? portalPreview(plan) : h("p", { class: "muted", text: "Noch kein Schulportal-Eintrag." }),
-            h("div", { class: "row" }, h("button", { class: "btn small", type: "button", onclick: async () => {
-              const ok = await copyText(portalForCopy(portalTA ? portalTA.value : plan));
-              if (ok) markPortalCopied(portalTA ? portalTA.value : plan);
-              copyState.textContent = ok ? "Eintrag kopiert" + (hasStop(portalTA ? portalTA.value : plan) ? " (ohne Zwischenstopp)" : "") + " – im Schulportal einfügen." : "Bitte manuell kopieren.";
-            } }, "Eintrag kopieren"))),
+            h("div", { class: "row" }, h("button", { class: "btn small", type: "button", id: "md-copy-plan", ...(untilStop ? { "aria-describedby": "md-copy-hint" } : {}), onclick: async () => {
+              const now = portalTA ? portalTA.value : plan, part = hasStop(now), text = part ? portalDoneForCopy(now) : portalForCopy(now);
+              if (part && !text.trim()) { copyState.textContent = MD_COPY_NOTHING; return; }
+              const ok = await copyText(text);
+              if (ok) markPortalCopied(now);
+              copyState.textContent = ok ? (part ? MD_COPY_DONE : "Eintrag kopiert – im Schulportal einfügen.") : "Bitte manuell kopieren.";
+            } }, untilStop ? MD_COPY_LABEL : "Eintrag kopieren")),
+            untilStop ? h("p", { class: "small muted md-copy-hint", id: "md-copy-hint", text: MD_COPY_HINT }) : null),
           h("section", { class: "md-hw" }, h("label", { for: "md-hw", class: "md-hw-l" }, "Hausaufgabe zur nächsten Sitzung"), ta, state,
             h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: async () => { await push(); const r = await copyHomework(true); copyState.textContent = r.msg; } }, "Für das Schulportal kopieren")))),
         copyState) });
@@ -1692,7 +1703,7 @@ export async function sessionPage(id) {
         h("p", null, "Aus „", h("strong", { text: file.name }), "“: " + (src.title || "Sitzung") + (src.sessionNo ? " – Sitzung Nr. " + src.sessionNo : "") + (src.unitTitle ? " der Einheit „" + src.unitTitle + "“" : "") +
           (src.klass ? " (" + (subjectShort(src.subject) || "") + " " + classShort(src.klass) + (src.date ? ", " + fmtDay(src.date) : "") + ")" : "") + "."),
         h("ul", { class: "small" },
-          h("li", { text: "Titel, Thema, Ideen und Wünsche, Hausaufgabe, Zusammenfassung für die Lehrkraft, Schulportal-Eintrag und Planungsverlauf ersetzen den bisherigen Stand dieser Sitzung." }),
+          h("li", { text: "Titel, Thema, Ideen und Wünsche, Hausaufgabe, Zusammenfassung für die Lehrkraft, " + (know ? "Fachwissen für die Lehrkraft, " : "") + "Schulportal-Eintrag und Planungsverlauf ersetzen den bisherigen Stand dieser Sitzung." }),
           h("li", { text: "Dazu kommen: " + [texts.length + links.length + bins.filter((f) => f.area === "student" || f.area === "teacher").length + " Materialien", prints.length + bins.filter((f) => f.area === "print").length + " Druckvorlagen",
             pres ? "die Präsentation" + (curPres() ? " (ersetzt die bisherige)" : "") : null, data.drafts.length + " Feibeitsblatt-Entwürfe"].filter(Boolean).join(", ") + "." }),
           h("li", { text: "Datum, Beginn und Dauer bleiben die dieser Sitzung (" + cur.date + ", " + cur.time + ", " + cur.dur + "); die Fälligkeit der Hausaufgabe richtet sich nach der nächsten Sitzung dieser Lerngruppe." +
@@ -1745,7 +1756,7 @@ export async function sessionPage(id) {
   /* ======================= Alle Unterlagen dieser Sitzung (Nachtrag 41): ganz unten – ZIP-Ordner zum Lesen, Ausdrucken und Mitnehmen ======================= */
   // vorher Schulportal-Eintrag sichern (ein Konflikt wird erst geklärt), dann der Stand der Felder; übrige ungespeicherte Teile fragt die Karte ab
   const docsCard = lessonDocsCard({ st, box: mbox, before: async () => { await flushPortal(); return { portal: portalTA ? portalTA.value : L().portal || "", homework: hwTA.value || "" }; },
-    dirty: () => [notesDirtyNow() ? "den Notizen zu den Folien" : "", tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : "",
+    dirty: () => [notesDirtyNow() ? "den Notizen zu den Folien" : "", tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", know && know.dirty() ? "dem Fachwissen für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : "",
       terms && terms.dirty() ? "den Fachbegriffen dieser Sitzung" : ""] });
 
   // Gegenstände zum Mitbringen (Nachtrag 28): kompakte Karte unter den Sitzungsdaten
@@ -1834,7 +1845,7 @@ export async function sessionPage(id) {
   onLeave(() => clearTimeout(contentsT));
   const topRow = h("div", { class: "session-top" }, todoBox, bringTop);
   const grid = h("div", { class: "session-grid" },
-    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, portalHw, filesCard, fbCard, printCard, unitFold, termsFold, contentsFold, chatFold),
+    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, know ? know.el : null, portalHw, filesCard, fbCard, printCard, unitFold, termsFold, contentsFold, chatFold),
     h("aside", { class: "side" }, codeCard, metaCard, bring.el, sub.side));
   /* ======================= „Ich bin jetzt im Unterricht“ (Nachtrag 35): ganz oben, vor der Zusammenfassung ======================= */
   // kompakte Ansicht (inclass.js, erst bei Bedarf geladen) mit den Wegen dieser Seite; nicht in einer Selbstlern-Phase oder laufenden Vertretung (die
@@ -1842,6 +1853,7 @@ export async function sessionPage(id) {
   const icApi = { kind: "gym", id, st, selbstlern: selbstNow, on: (k, fn) => { icOn[k].add(fn); return () => icOn[k].delete(fn); },
     planText: () => (portalTA ? portalTA.value : L().portal || ""), paintPlan: (box) => paintPortalPreview(box, portalTA ? portalTA.value : L().portal || ""), planState: portalState,
     teacherPlan: () => L().teacherPlan || null,   // Kurzplan für die Lehrkraft (Nachtrag 42) – nur die kompakte Ansicht zeigt ihn
+    knowledge: know ? () => L().teacherKnowledge || "" : null,   // Fachwissen für die Lehrkraft (Nachtrag 66) – die kompakte Ansicht zeigt es zugeklappt
     stopMenu: (line, x, y) => { if (!portalTA) showPortalEditor(); stopMenu(line, x, y); }, insertStop: (line) => { if (!portalTA) showPortalEditor(); insertStopAt(line); }, dropStop,
     stopNext: () => stopNext, openActs, packs: () => mbox.packs(), packActs: mbox.packActs, homework: hwCard, annotated: (p) => st.files.find((f) => f.notesOf === p.id && f.area !== "archive") || null,
     // auch eine Präsentation, deren Folienbilder noch fehlen (die kompakte Ansicht sagt es; live starten nur „ready“ – startLive nimmt curPres)
@@ -1923,6 +1935,7 @@ export async function sessionPage(id) {
       for (const nf of r.files) { const o = st.files.find((x) => x.id === nf.id); if (o && nf.solution) o.solution = nf.solution; else if (o) delete o.solution; }
       if (solSig() !== solPainted) { solPainted = solSig(); if (st.sub && st.sub.status === "selbstlern") sub.paint(); paintFiles(); }
       tsum.update(r.lesson);   // Zusammenfassung (z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
+      if (know) know.update(r.lesson);   // Nachtrag 66: Fachwissen für die Lehrkraft (z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
       bring.update(r.lesson);  // Gegenstände zum Mitbringen (Nachtrag 28) – nie in ein offenes Formular
       if (terms) terms.update(r.lesson);   // Fachbegriffe dieser Sitzung (Nachtrag 44, Teil 3; z. B. von Claude mit update_lesson) – nie in eine laufende Bearbeitung
       if (contents) contents.update(r.lesson);   // Nachtrag 65: Phasentexte (Claude) und Stand der PDF „Inhalte dieser Sitzung“

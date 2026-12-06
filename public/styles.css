@@ -504,6 +504,20 @@ a.item:hover { border-color: color-mix(in srgb, var(--fach-text) 55%, var(--line
 .terms-pre { white-space: pre-wrap; }
 .tsum-edit .hint { margin-bottom: 0; }
 .tsum-pre { white-space: pre-wrap; font-family: var(--font); min-height: 0; }
+/* Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3): aufklappbare Karte der Sitzungsseite und zugeklappt in „Ich bin jetzt im Unterricht“ – wie die Zusammenfassung */
+.card.fold.know > summary.fold-sum, .card.fold.ic-know > summary.fold-sum { flex-wrap: wrap; row-gap: .2rem; }
+.know-badge { margin-left: auto; font-weight: 600; }
+.know-intro { margin: 0 0 .75rem; max-width: 75ch; }
+.know-text { max-width: 75ch; font-size: 1.02rem; line-height: 1.62; }
+.know-text p { margin: 0 0 .65em; white-space: pre-line; }
+.know-text p:last-child { margin-bottom: 0; }
+.know-empty { margin: 0; max-width: 75ch; }
+.know-meta { margin: .65rem 0 0; font-size: .86rem; color: var(--muted); }
+.know-note { margin: .75rem 0 0; max-width: 75ch; }
+.know-acts { margin-top: .8rem; }
+.know-edit textarea { min-height: 13rem; }
+.know-edit .field { margin-bottom: .6rem; }
+.know-edit .hint { margin-bottom: 0; }
 
 /* Hauptweg: gelbe Markerfolie */
 .claudeplan { background: var(--gelb); border-color: var(--gelb-kante); color: #13213b; }
@@ -2279,6 +2293,7 @@ html.st-open { overflow: hidden; }
 .markdlg .md-hw textarea { width: 100%; min-height: 9rem; }
 .markdlg .row { margin-top: .6rem; }
 .markdlg .md-copy:empty, .markdlg .md-state:empty { display: none; }
+.markdlg .md-copy-hint { margin: .45rem 0 0; max-width: 60ch; }   /* Nachtrag 66: kopiert wird nur der Teil vor dem Zwischenstopp */
 @media (max-width: 760px) { .markdlg .md-cols { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Nachtrag 53: übersichtlichere Sitzungsseite ---------- */

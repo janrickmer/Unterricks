@@ -9,6 +9,7 @@ import { nextTeachingDay, sessionOrder } from "./printjobs.js";
 import { stopDecision } from "./lessons.js";
 import { berlinToday, addDays, isIsoDate, subjectShort, classShort, GS_SUBJECT, summaryHead, summaryOutdated, hasStop, stopParts, savedSinceDecision } from "../public/shared.js";
 import { PODCAST_MAX_BYTES, PODCAST_AHEAD_DAYS, PODCAST_LINK_TTL_MS, podcastDeleteAfter, audioKind, planPlain, AUDIO_KINDS_TEXT } from "../public/podcastlib.js";
+import { hasKnowledge } from "../public/knowledge.js";
 
 export const PODCAST_PREFIX = "podcast/";
 export const podcastKey = (id) => PODCAST_PREFIX + id;   // außerhalb der Sitzungen (l/<Sitzung>/…): nicht in Sicherung und Sitzungsdateien
@@ -19,7 +20,7 @@ const GONE = "Diesen Podcast gibt es nicht mehr.";
 /* Sitzungen von heute und vom nächsten Schultag (?1, ?2) – ohne Ausfall-Einträge; sub = Stand einer Vertretung ('aktiv' = bestätigt bzw. 'selbstlern' =
    Selbstlern-Phase: die Lehrkraft unterrichtet sie nicht); prev = die vorige Sitzung desselben Kurses (wie previousLesson in worker/lessons.js) als JSON {id, date, portal, v} – für den
    offenen Teil nach einem Zwischenstopp (Anforderung 13), in derselben Anweisung */
-export const PODCAST_SESSIONS_SQL = "SELECT id, subject, klass, title, topic, lesson_date, start_time, duration_min, portal, portal_updated_at, teacher_summary, teacher_summary_plan, " +
+export const PODCAST_SESSIONS_SQL = "SELECT id, subject, klass, title, topic, lesson_date, start_time, duration_min, portal, portal_updated_at, teacher_summary, teacher_summary_plan, teacher_knowledge, " +
   "teacher_summary_at, stop_decision, (SELECT status FROM substitutes WHERE lesson_id=lessons.id) AS sub, " +
   "(SELECT json_object('id', p.id, 'date', p.lesson_date, 'portal', p.portal, 'v', p.portal_version) FROM lessons p WHERE p.subject=lessons.subject AND p.klass=lessons.klass " +
   "AND p.id<>lessons.id AND p.lesson_date IS NOT NULL AND p.cancelled=0 AND (p.lesson_date < lessons.lesson_date OR (p.lesson_date = lessons.lesson_date AND p.created_at < lessons.created_at)) " +
@@ -95,7 +96,8 @@ export async function routePodcastList(c) {
    Stundenplan übersprungen; null = kein Unterricht in Sicht), plans: [{date, sessions}]} für heute (nur mit Sitzungen) und den nächsten Schultag.
    Je Sitzung (in Unterrichtsreihenfolge) die Kopfzeile wie in der Zusammenfassung (summaryHead), die Zusammenfassung oder – ohne sie – der Ersatz aus
    der Planung (Schulportal-Eintrag bzw. Verlaufsplan als schlichter Text, ohne Zwischenstopp-Zeile) und – nach einem Zwischenstopp der vorigen Stunde
-   desselben Kurses, solange ihr offener Teil noch nicht in dieser Sitzung eingeplant ist – carry (carryOf). Ob heute noch Unterricht bevorsteht,
+   desselben Kurses, solange ihr offener Teil noch nicht in dieser Sitzung eingeplant ist – carry (carryOf); am Gymnasium das Fachwissen für die Lehrkraft
+   (knowledge, Nachtrag 66 – nur, wenn es eines gibt). Ob heute noch Unterricht bevorsteht,
    entscheidet der Browser mit seiner Uhr (podcastChoice). 8 D1-Anweisungen. */
 export async function routePodcastPlan(c) {
   await requireTeacher(c);
@@ -111,7 +113,10 @@ export async function routePodcastPlan(c) {
     const out = { id: l.id, ...one, title: l.title || "", topic: l.topic || "", durationMin: l.duration_min ?? null, school: isGs ? "gs" : "gym",
       label: isGs ? (course ? course.short : "Grundschule") : subjectShort(l.subject) + " " + classShort(l.klass), head: summaryHead(one, course),
       summary: sub ? "" : sum, summaryOutdated: !sub && summaryOutdated(sum, l.teacher_summary_plan, l.portal), fallback: sub || sum ? "" : planPlain(l.portal, isGs, names),
-      ...(sub ? { substitute: true } : {}), ...(l.sub === "selbstlern" ? { selbstlern: true } : {}) };
+      ...(sub ? { substitute: true } : {}), ...(l.sub === "selbstlern" ? { selbstlern: true } : {}),
+      // Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; Gymnasium Jg. 5 bis Q4): kommt in den Quelltext des Podcasts – nur, wenn es eines gibt (sonst bleibt die
+      // Antwort, wie sie war); nicht bei einer Vertretung bzw. Selbstlern-Phase (die Sitzung ist dann nicht im Podcast)
+      ...(!sub && !isGs && hasKnowledge(l.klass) && String(l.teacher_knowledge || "").trim() ? { knowledge: String(l.teacher_knowledge).trim() } : {}) };
     const carry = sub ? null : carryOf(l, isGs, names);
     return carry ? { ...out, carry } : out;
   }).sort(sessionOrder);

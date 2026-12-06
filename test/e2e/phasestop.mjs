@@ -123,6 +123,25 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
   for (let i = 0; i < 6; i++) { await tp.keyboard.press("ArrowRight"); await tp.locator(".presenter .counter", { hasText: (i + 1) + " / 8" }).waitFor({ timeout: 10000 }); }
   await tp.locator(".presenter").getByRole("button", { name: /als letzte im Unterricht gezeigte Folie markieren/ }).click();
   await tp.locator(".presenter .markstate", { hasText: "Bis Folie 6 markiert · Zwischenstopp vor „4) Diskussion“" }).waitFor({ timeout: 30000 });
+  // Nachtrag 66, Änderung 2: im Fenster „Verlaufsplan und Hausaufgabe“ kopiert der Knopf nur den Teil vor dem Zwischenstopp – das, was in dieser Stunde geschafft wurde;
+  // hier steht er nach „--> Nächste Stunde“ (vor „4) Diskussion“): die Markierung fällt weg, statt ohne Inhalt am Ende zu stehen
+  {
+    const { MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, portalDoneForCopy } = await import("../../public/shared.js");
+    const md = tp.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"]');
+    await md.waitFor({ timeout: 10000 });
+    const cb = md.locator("#md-copy-plan");
+    ok((await cb.textContent()) === MD_COPY_LABEL && (await md.locator("#md-copy-hint").textContent()) === MD_COPY_HINT && (await cb.getAttribute("aria-describedby")) === "md-copy-hint",
+      "Fenster nach „Bis hier gezeigt“: „" + MD_COPY_LABEL + "“ mit Hinweis, was kopiert wird");
+    await tp.evaluate(() => navigator.clipboard.writeText("").catch(() => {}));
+    await cb.click();
+    await md.locator(".md-copy", { hasText: MD_COPY_DONE }).waitFor({ timeout: 10000 });
+    let copied = "";
+    for (let i = 0; i < 20 && !copied; i++) { if (i) await sleep(150); copied = await tp.evaluate(() => navigator.clipboard.readText()); }
+    const want = PORTAL.split("\n\n--> Nächste Stunde")[0];
+    ok(copied === want && copied === portalDoneForCopy(await tp.inputValue("#portal")) && copied.endsWith("- Tafelbild") && !/Nächste Stunde|Diskussion|⏸/.test(copied),
+      "… in der Zwischenablage nur Phasen 1 bis 3 – der Text endet vor dem Zwischenstopp (ohne „--> Nächste Stunde“ und ohne „4) Diskussion“)");
+    await md.screenshot({ ...SHOT, path: join(OUT, "bis-hier-gezeigt-bis-zum-zwischenstopp.png") });
+  }
   await closeMarked(tp);   // Nachtrag 52: Fenster „Verlaufsplan und Hausaufgabe“ schließen
   ok(stopBefore(await tp.inputValue("#portal")) === "**4) Diskussion**" && await savedStop(A, "**4) Diskussion**"),
     "„Bis hier gezeigt“ in der Präsentation (Folie 6, ohne Phase): die Seite darunter trägt den Zwischenstopp vor „4) Diskussion“ ein und speichert ihn – während die Präsentation offen ist");

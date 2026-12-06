@@ -17,6 +17,7 @@ import { ARROW_NAME, LIVE_POLL_MS, STAMP_POLL_MS, PRINT_TAG, materialColumns, ma
   COMPACT_PARTIAL, COMPACT_REFS } from "./inclasslib.js";
 import { gsStepsFor, stepsInfo, readStepPos, restoreStepIndex, STEPS_START_LABEL, STEPS_RESTART_LABEL, STEPS_NO_PLAN } from "./stepperlib.js";
 import { lazy } from "./update.js";
+import { KNOWLEDGE_TITLE, knowledgeParagraphs, knowledgeBadge } from "./knowledge.js";
 
 const SCROLL_QUIET_MS = 12000;   // so lange nach dem letzten Tippen, Klicken oder Scrollen der Lehrkraft rollt die Seite nie von selbst zur Phase
 
@@ -415,14 +416,33 @@ export function inClassView(api) {
       col("ic-col-t", "Nur für die Lehrkraft", cols.teacher, "Kein Material nur für die Lehrkraft.")));
   }
 
+  /* ======================= 3b. Fachwissen für die Lehrkraft (Nachtrag 66, Änderung 3; nur Gymnasium) – zugeklappt unter dem Verlaufsplan ======================= */
+  // unaufdringlich: nur mit Text, nur zum Nachlesen (bearbeitet wird in der vollständigen Ansicht); der Zustand auf/zu bleibt beim Neuzeichnen
+  const knowText = gym && api.knowledge ? h("div", { class: "know-text ic-know-text", id: "ic-know-text" }) : null;
+  const knowBadge = knowText ? h("span", { class: "small muted know-badge", id: "ic-know-badge" }) : null;
+  const knowCard = knowText ? h("details", { class: "card fold ic-card ic-know hidden", id: "ic-know" },
+    h("summary", { class: "fold-sum" }, h("h2", { id: "ic-know-h", text: KNOWLEDGE_TITLE }), knowBadge), knowText) : null;
+  let knowPainted = null;
+  function paintKnow() {
+    if (!knowCard) return;
+    const t = String(api.knowledge() || "");
+    if (t === knowPainted) return;
+    knowPainted = t;
+    const ps = knowledgeParagraphs(t);
+    knowCard.classList.toggle("hidden", !ps.length);
+    clear(knowText).append(...ps.map((p) => h("p", { text: p })));
+    knowBadge.textContent = knowledgeBadge(t);
+  }
+
   /* ======================= 4. Hausaufgabe – dasselbe Feld wie in der vollständigen Ansicht ======================= */
   let hwCard = api.homework;
   if (api.homeworkWrap) { hwCard = h("section", { class: "card ic-card ic-hw", id: "ic-hw", "aria-labelledby": "ic-hw-h" }, h("h2", { id: "ic-hw-h", text: "Hausaufgabe" })); gives.push(borrow(api.homework, hwCard)); }
   const hwSlot = h("div", { class: "ic-hwslot" });
   if (!api.homeworkWrap) gives.push(borrow(hwCard, hwSlot)); else hwSlot.append(hwCard);
 
-  el.append(...nn(goBox, presCard, planCard, matCard, hwSlot));
-  paintGo(); paintPres(); paintPlan(); mirrorState(); paintMaterial();
+  el.append(...nn(goBox, presCard, planCard, knowCard, matCard, hwSlot));
+  paintGo(); paintPres(); paintPlan(); mirrorState(); paintMaterial(); paintKnow();
+  if (knowCard) offs.push(api.on("knowledge", paintKnow));
   offs.push(api.on("plan", () => { paintGo(); paintPlan(); paintMaterial(); }), api.on("files", () => { paintPres(); paintMaterial(); paintArrow(false); }));
   // war der Ablauf offen (gemerkt, höchstens 3 Stunden – z. B. Seite neu geladen): wieder öffnen, sobald die Ansicht steht
   if (!gym) { const pos = readStepPos(api.id); if (pos && pos.open && goState && goState.r.mode !== "empty") setTimeout(() => { if (!dead) openStepper(false); }, 0); }
