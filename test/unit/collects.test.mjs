@@ -1006,8 +1006,9 @@ test("get_lesson: Abschnitt „Wortwolken- und Textbündelfolien der Präsentati
 
 test("Quelltext: Einträge und Ergebnisse nur über die vorgesehenen Wege – Schüler:innen bekommen live nie Einträge, Eltern- und Sitzungslisten kennen die Sammlungen nicht", () => {
   const live = src("worker/live.js");
-  assert.ok(live.includes("out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices);"));
-  assert.ok(live.includes('students: m.t !== "video" && m.t !== "poll" && m.t !== "collect"'), "„Am Beamer zeigen“ nur an Lehrkraft und Beamer");
+  assert.ok(live.includes("out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);"));
+  assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0'), "„Am Beamer zeigen“ nur an Lehrkraft und Beamer – „für alle sichtbar“ (Nachtrag 66) auch an die Schüler:innen");
+  assert.ok(live.includes("await this.broadcast(st, { students: st.collectForAll === spec.n });"), "ein Eintrag geht an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 66)");
   assert.ok(live.includes("async alarm() { await this.settlePolls(); await this.settleCollects(); }"), "ein Wecker für Umfragen und Sammlungen");
   const st = src("worker/student.js");
   assert.ok(st.includes('const voter = await hmac(requireSecret(c.env), "collect|" + lessonId + "|" + body.k + "|" + student.id);'));
@@ -1022,4 +1023,147 @@ test("Quelltext: Einträge und Ergebnisse nur über die vorgesehenen Wege – Sc
     '["POST", "/api/teacher/lessons/" + ID + "/collects/hide", LV.routeTeacherCollectHide]', '["POST", "/api/teacher/lessons/" + ID + "/collects/reset", LV.routeTeacherCollectReset]',
     '["PUT", "/api/teacher/files/" + ID + "/collects", F.routeCollectsPut]']) assert.ok(idx.includes(r), r);
   assert.ok(!/\.innerHTML\b/.test(src("public/collects.js")), "nur textContent");
+});
+
+/* ---------- Nachtrag 66, Änderung 1: Einträge für alle sichtbar ----------
+   Wunsch der Lehrkraft (06.12.2026): Ein Knopf zeigt die Einträge sofort am Beamer UND auf allen Schülergeräten, live weiter wachsend; ausgeblendete bleiben überall
+   unsichtbar. „Auf den Schülergeräten verbergen“ nimmt sie dort wieder weg (am Beamer bleiben sie, bis die Lehrkraft sie dort ausblendet). */
+test("Nachtrag 66 – Live-Zustand: {t:\"collect\", op:\"all\"} zeigt die Einträge für alle (samt Beamer); „aus“ nur auf den Schülergeräten; am Beamer ausblenden nimmt beides zurück", () => {
+  const st = { ...LIVE_IDLE };
+  assert.equal(st.collectForAll, null);
+  liveReduce(st, start({ slide: 2 }), 1);
+  const v = st.v;
+  assert.equal(liveReduce(st, { t: "collect", op: "all", on: true }, 2), true);
+  assert.deepEqual([st.collectShown, st.collectForAll, st.v], [2, 2, v], "für alle heißt auch am Beamer; v bleibt");
+  assert.equal(liveReduce(st, { t: "collect", op: "all", on: true }, 3), false, "unverändert");
+  assert.equal(liveReduce(st, { t: "collect", op: "all", on: 1 }, 3), false);
+  assert.equal(liveReduce(st, { t: "collect", op: "all", on: false }, 4), true);
+  assert.deepEqual([st.collectShown, st.collectForAll], [2, null], "verborgen nur auf den Schülergeräten – am Beamer bleiben die Einträge");
+  liveReduce(st, { t: "collect", op: "all", on: true }, 5);
+  assert.equal(liveReduce(st, { t: "collect", op: "show", on: false }, 6), true);
+  assert.deepEqual([st.collectShown, st.collectForAll], [null, null], "am Beamer ausblenden: auch nicht mehr für alle");
+  assert.equal(liveReduce(st, { t: "collect", op: "all", on: false }, 7), false, "schon aus");
+  liveReduce(st, { t: "collect", op: "all", on: true }, 8);
+  liveReduce(st, { t: "goto", slide: 2 }, 9);
+  assert.deepEqual([st.collectShown, st.collectForAll], [2, 2], "dieselbe Folie: bleibt");
+  liveReduce(st, { ...start({ slide: 2 }), resume: true }, 10);
+  assert.deepEqual([st.collectShown, st.collectForAll], [2, 2], "Wiederverbindung der Lehrkraft: bleibt");
+  liveReduce(st, { t: "code", on: true }, 11);
+  assert.deepEqual([st.collectShown, st.collectForAll], [null, null], "„Sitzungscode zeigen“: endet");
+  liveReduce(st, { t: "code", on: false }, 12);
+  liveReduce(st, { t: "collect", op: "all", on: true }, 13);
+  liveReduce(st, { t: "goto", slide: 4 }, 14);
+  assert.deepEqual([st.collectShown, st.collectForAll], [null, null], "eine andere Folie: endet");
+  liveReduce(st, { t: "goto", slide: 5 }, 15);
+  assert.equal(collectReduce(st, { op: "all", on: true }), false, "auf einer Umfragefolie nicht");
+  liveReduce(st, { t: "goto", slide: 2 }, 16);
+  liveReduce(st, { t: "collect", op: "all", on: true }, 17);
+  liveReduce(st, start({ slide: 2, fileId: FILE2 }), 18);
+  assert.equal(st.collectForAll, null, "eine andere Präsentation: endet");
+  liveReduce(st, { t: "stop" }, 19);
+  assert.equal(st.collectForAll, null);
+});
+
+test("Nachtrag 66 – was jede Rolle bekommt: mit „für alle“ auch die Schüler:innen die sichtbaren Einträge (nie ausgeblendete, nie von wem); ohne bleibt jede Nachricht wie bisher", () => {
+  const spec = { k: K2, n: 2, kind: "cloud", q: Q1, max: 2 }, e = C.newCollect(K2, spec, LESSON, 1), dev = {};
+  C.collectAdd(e, dev, "a", "Demokratie", null); C.collectAdd(e, dev, "b", "Demokratie", null); C.collectAdd(e, dev, "c", "Freiheit", null); C.collectAdd(e, dev, "c", "Quatsch", null);
+  C.collectHide(e, "quatsch", true);
+  const base = { k: K2, n: 2, kind: "cloud", q: Q1, max: 2, open: true, locked: false, ended: false };
+  assert.deepEqual(C.collectMessage("student", spec, e, true, 0, 3, false), base, "ohne „für alle“: wie bisher, nie Einträge");
+  assert.deepEqual(C.collectMessage("student", spec, e, true, 0, 3, true), { ...base, forAll: true, total: 3, items: [{ t: "Demokratie", c: 2 }, { t: "Freiheit", c: 1 }] }, "ohne den ausgeblendeten Begriff");
+  assert.deepEqual(C.collectMessage("student", spec, null, true, 0, 0, true), { ...base, forAll: true, total: 0, items: [] }, "noch kein Eintrag");
+  assert.deepEqual(C.collectMessage("beamer", spec, e, true, 0, 3, true), { ...base, total: 3, shown: true, forAll: true, items: [{ t: "Demokratie", c: 2 }, { t: "Freiheit", c: 1 }] });
+  assert.deepEqual(C.collectMessage("beamer", spec, e, false, 0, 3), { ...base, total: 3, shown: false }, "unverändert ohne „für alle“");
+  const tm = C.collectMessage("teacher", spec, e, true, 0, 3, true);
+  assert.deepEqual([tm.forAll, tm.shown, tm.all, tm.items.length], [true, true, 4, 3], "die Lehrkraft weiter alle samt ausgeblendeten");
+  assert.ok(!JSON.stringify(C.collectMessage("student", spec, e, true, 0, 3, true)).includes("quatsch") && !JSON.stringify(C.collectMessage("student", spec, e, true, 0, 3, true)).includes("key"),
+    "keine Schlüssel und keine ausgeblendeten Einträge");
+  // Textbündel: die neuesten, höchstens wie am Beamer
+  const t = C.newCollect(K4, { n: 4, kind: "texts", q: Q2, max: 1 }, LESSON, 1);
+  t.items = Array.from({ length: 250 }, (_, i) => ({ id: i.toString(16).padStart(8, "0"), t: "Text " + i, hidden: i === 249 }));
+  const st = C.collectMessage("student", { k: K4, n: 4, kind: "texts", q: Q2, max: 1 }, t, true, 0, 0, true);
+  assert.equal(st.items.length, C.COLLECT_LIMITS.beamerTexts); assert.equal(st.items.at(-1).t, "Text 248"); assert.equal(st.total, 249);
+  // fremde Nachricht (Browser): forAll nur als true übernommen
+  assert.equal(C.cleanCollectState({ ...base, forAll: true, items: [] }).forAll, true);
+  assert.equal(C.cleanCollectState({ ...base, forAll: "ja" }).forAll, undefined);
+  // Texte
+  assert.equal(C.COLLECT_ALL_ON, "Einträge für alle sichtbar machen"); assert.equal(C.COLLECT_ALL_OFF, "Einträge auf den Schülergeräten verbergen");
+  assert.equal(C.collectAllText(true), "Die Einträge sind jetzt für alle sichtbar – am Beamer und auf den Geräten der Schüler:innen; neue kommen live dazu, ausgeblendete erscheinen nirgends.");
+  assert.ok(C.COLLECT_STUDENT.allNote.includes("Wer was geschickt hat, sieht niemand."));
+});
+
+test("Nachtrag 66 – Durable Object: „Einträge für alle sichtbar machen“ – Schüler:innen und Beamer bekommen die sichtbaren Einträge, jeder neue Eintrag wächst live; ausgeblendete nirgends; wieder verbergen", async () => {
+  CLOCK = 1_800_000_900_000;
+  const c = await setup(), room = c.room();
+  const t = await join(room, "teacher", "&lid=" + LESSON), s = await join(room, "student"), b = await join(room, "beamer", BEAMER);
+  const { routeStudentLiveState } = await import("../../worker/student.js");
+  const slive = async () => (await routeStudentLiveState(sreq(c, "/api/student/lessons/" + LESSON + "/live"), LESSON)).json();
+  await send(room, t, start({ slide: 2 }));
+  await addAt(room, K2, "Demokratie", V1); await addAt(room, K2, "Freiheit", V2);
+  assert.equal(s.last().collect.items, undefined, "vorher: keine Einträge bei den Schüler:innen");
+  assert.equal((await slive()).live.collect.items, undefined, "… auch nicht über die Schnittstelle (Rückfall ohne WebSocket)");
+  const ns = s.msgs().length;
+  await send(room, t, { t: "collect", op: "all", on: true });
+  assert.equal(s.msgs().length, ns + 1, "die Schüler:innen bekommen den Stand");
+  assert.deepEqual(s.last().collect, { k: K2, n: 2, kind: "cloud", q: Q1, max: 2, open: true, locked: false, ended: false, forAll: true, total: 2, items: [{ t: "Demokratie", c: 1 }, { t: "Freiheit", c: 1 }] });
+  assert.deepEqual([b.last().collect.shown, b.last().collect.forAll, b.last().collect.items.length], [true, true, 2], "auch am Beamer");
+  assert.deepEqual((await slive()).live.collect.items, [{ t: "Demokratie", c: 1 }, { t: "Freiheit", c: 1 }], "über die Schnittstelle ebenso");
+  // ein neuer Eintrag: live auch bei den Schüler:innen
+  assert.deepEqual(await addAt(room, K2, "demokratie", V3), { ok: true, used: 1, max: 2, kind: "cloud" });
+  assert.equal(s.msgs().length, ns + 2);
+  assert.deepEqual(s.last().collect.items, [{ t: "Demokratie", c: 2 }, { t: "Freiheit", c: 1 }]);
+  // ausblenden: verschwindet auch bei den Schüler:innen
+  await send(room, t, { t: "collect", op: "hide", k: K2, item: "freiheit", on: true });
+  assert.equal(s.msgs().length, ns + 3);
+  assert.deepEqual(s.last().collect.items, [{ t: "Demokratie", c: 2 }]); assert.equal(s.last().collect.total, 2);
+  assert.ok(!JSON.stringify(s.last()).includes("Freiheit"));
+  // gesperrt: weiter sichtbar (nur keine neuen Einträge)
+  await send(room, t, { t: "collect", op: "lock", on: true });
+  assert.deepEqual([s.last().collect.locked, s.last().collect.forAll], [true, true]);
+  await send(room, t, { t: "collect", op: "lock", on: false });
+  // das Ergebnis steht erst nach dem Ende in den Daten der Sitzung
+  assert.deepEqual((await sdata(c)).collects, []);
+  // auf den Schülergeräten verbergen: am Beamer bleibt es; ein weiterer Eintrag erreicht die Schüler:innen nicht mehr
+  await send(room, t, { t: "collect", op: "all", on: false });
+  assert.equal(s.last().collect.items, undefined); assert.equal(s.last().collect.forAll, undefined);
+  assert.deepEqual([b.last().collect.shown, b.last().collect.forAll, b.last().collect.items.length], [true, undefined, 1]);
+  const ns2 = s.msgs().length;
+  await addAt(room, K2, "Wahlen", V3);
+  assert.equal(s.msgs().length, ns2, "verborgen: keine Nachricht je Eintrag");
+  assert.equal(b.last().collect.items.length, 2);
+  // wieder für alle; am Beamer ausblenden nimmt es zurück – alle bekommen den Stand
+  await send(room, t, { t: "collect", op: "all", on: true });
+  assert.equal(s.last().collect.items.length, 2);
+  await send(room, t, { t: "collect", op: "show", on: false });
+  assert.equal(s.last().collect.items, undefined); assert.equal(b.last().collect.items, undefined);
+  // „Ergebnis löschen“ der laufenden Sammlung beendet „für alle“
+  await send(room, t, { t: "collect", op: "all", on: true });
+  await room.fetch(new Request("https://live/collect-reset?k=" + encodeURIComponent(K2) + "&lid=" + LESSON, { method: "POST" }));
+  assert.deepEqual([(await room.state()).collectShown, (await room.state()).collectForAll], [null, null]);
+  assert.equal(s.last().collect.items, undefined);
+  // die nächste Folie beendet die Sammlung und „für alle“; das Ergebnis kommt wie bisher ganz unten
+  await addAt(room, K2, "Gewaltenteilung", V1);
+  await send(room, t, { t: "collect", op: "all", on: true });
+  await send(room, t, { t: "goto", slide: 1 });
+  assert.equal((await room.state()).collectForAll, null);
+  assert.deepEqual((await sdata(c)).collects.map((x) => x.items), [[{ t: "Gewaltenteilung", c: 1 }]]);
+  assert.ok(!JSON.stringify(s.msgs()).includes("pruefwert") && !JSON.stringify(s.msgs()).includes(DEV), "die Schüler:innen bekommen nie Prüfwerte oder Geräte");
+});
+
+test("Nachtrag 66 – Durable Object: Textbündel für alle sichtbar – wieder geöffnete Sammlung mit veröffentlichtem Ergebnis: Ausblenden erreicht die Schüler:innen live und unten", async () => {
+  CLOCK = 1_800_000_950_000;
+  const c = await setup(), room = c.room();
+  const t = await join(room, "teacher", "&lid=" + LESSON), s = await join(room, "student");
+  await send(room, t, start({ slide: 4 }));
+  await addAt(room, K4, "Erster Text", V1, LESSON, "aaaa0001");
+  await send(room, t, { t: "goto", slide: 1 });
+  await send(room, t, { t: "goto", slide: 4 });
+  await send(room, t, { t: "collect", op: "reopen" });
+  await addAt(room, K4, "Zweiter Text", V2, LESSON, "aaaa0002");
+  await send(room, t, { t: "collect", op: "all", on: true });
+  assert.deepEqual(s.last().collect.items, [{ id: "aaaa0001", t: "Erster Text" }, { id: "aaaa0002", t: "Zweiter Text" }]);
+  const ns = s.msgs().length;
+  await send(room, t, { t: "collect", op: "hide", k: K4, item: "aaaa0001", on: true });
+  assert.ok(s.msgs().length > ns);
+  assert.deepEqual(s.last().collect.items, [{ id: "aaaa0002", t: "Zweiter Text" }], "live ohne den ausgeblendeten Text");
 });

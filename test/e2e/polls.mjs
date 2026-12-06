@@ -3,6 +3,8 @@
 // Schülergeräte (iPad, Handy) stimmen ab – nur solange die Folie offen ist, je Gerät einmal. Etwa 2 Minuten nach der ersten Antwort endet die Abstimmung von
 // selbst (Wecker des Durable Objects – die Prüfung wartet diese Zeit wirklich ab): das Ergebnis erscheint bei den Schüler:innen ganz unten unter
 // „Abstimmungsergebnis“ – ohne Neuladen der Seite. Dazu: „Ergebnis am Beamer zeigen“, Stand und „Ergebnis löschen und Umfrage neu öffnen“ auf der Sitzungsseite.
+// Nachtrag 66, Änderung 1: „Ergebnis schon jetzt für alle zeigen“ während der Abstimmung – Beamerfenster und Schülergeräte zeigen die Verteilung, die Stimme des
+// Handys (danach) lässt die Balken überall live wachsen; im zweiten Durchgang (nur ein Bildschirm) bleibt das Ergebnis über das Ende nach 2 Minuten hinaus sichtbar.
 // Eigener Kurs PoWi 8C mit einer Sitzung weit in der Zukunft (danach gelöscht). Bildschirmfotos in OUT („umfrage-*.png“). Frei erfundene Inhalte.
 // ctx = {browser, tp (Seite der Lehrkraft, angemeldet), BASE, T (Fetch mit Anmeldung), ok, OUT, SHOT, horizontalIssues, devices, watch}
 import { join } from "node:path";
@@ -91,7 +93,7 @@ export async function pollsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontal
   };
   const c1 = await browser.newContext({ ...devices["iPad (gen 7)"] }), c2 = await browser.newContext({ ...devices["iPhone 13"] });
   const s1 = await join1(c1, "Schüler:in 1 (Nachtrag 46)"), s2 = await join1(c2, "Schüler:in 2 (Nachtrag 46)");
-  const tok1 = await s1.evaluate(() => localStorage.getItem("u.stoken"));
+  const tok1 = await s1.evaluate(() => localStorage.getItem("u.stoken")), tok2 = await s2.evaluate(() => localStorage.getItem("u.stoken"));
   const voteApi = (tok, choice, k = K) => fetch(BASE + "/api/student/lessons/" + A.id + "/poll", { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ k, choice }) })
     .then(async (x) => ({ status: x.status, data: await x.json() }));
   await s1.evaluate(() => { window.__same = 1; }); await s2.evaluate(() => { window.__same = 1; });
@@ -131,8 +133,8 @@ export async function pollsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontal
   // Präsentationsansicht: Feld unter der Folie – ohne getrennten Beamer keine Verteilung
   ok(await pr.evaluate((el) => el.classList.contains("with-poll")) && (await pr.locator(".pollpane .pp-q").textContent()) === Q && (await pr.locator(".pollpane .pp-count").textContent()) === "0 Antworten"
     && (await pr.locator(".pollpane .pp-left").textContent()) === "wartet auf die erste Antwort" && await pr.locator(".pollpane .pollbars").count() === 0
-    && (await pr.locator(".pollpane .pp-show").textContent()) === "Ergebnis zeigen",
-    "Präsentationsansicht: Feld „Umfrage“ unter der Folie – „0 Antworten“, „wartet auf die erste Antwort“; ohne getrennten Beamer keine Verteilung (der Bildschirm wäre für die Klasse zu sehen), Knopf „Ergebnis zeigen“");
+    && (await pr.locator(".pollpane .pp-show").textContent()) === P.POLL_ALL_ON,
+    "Präsentationsansicht: Feld „Umfrage“ unter der Folie – „0 Antworten“, „wartet auf die erste Antwort“; ohne getrennten Beamer keine Verteilung (der Bildschirm wäre für die Klasse zu sehen), Knopf „" + P.POLL_ALL_ON + "“ (Nachtrag 66)");
   const [bw] = await Promise.all([pc.waitForEvent("page"), pr.getByRole("button", { name: "Beamerfenster öffnen" }).click()]);
   watch(bw, "Beamerfenster (Nachtrag 46)");
   await bw.locator(".beamer .bm-poll .bmp-badge").waitFor({ timeout: 15000 });
@@ -158,24 +160,65 @@ export async function pollsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontal
   await s1.reload();
   await s1.locator(".pollbox .poll-state").waitFor({ timeout: 15000 });
   ok((await s1.locator(".pollbox .poll-state").textContent()) === P.POLL_STUDENT.done, "nach dem Neuladen der Seite: weiter „gezählt“ – kein zweites Abstimmen");
+  /* ---- Nachtrag 66, Änderung 1: „Ergebnis schon jetzt für alle zeigen“ – während abgestimmt wird; das Handy hat noch nicht abgestimmt ---- */
+  const showBtn = pr.locator(".pollpane .pp-show");
+  const liveApi = (tok) => fetch(BASE + "/api/student/lessons/" + A.id + "/live", { headers: { Authorization: "Bearer " + tok } }).then((x) => x.json());
+  let lv = await liveApi(tok1);
+  ok((await showBtn.textContent()) === P.POLL_ALL_ON && (await showBtn.getAttribute("aria-pressed")) === "false" && (await showBtn.getAttribute("aria-disabled")) === null
+    && (await showBtn.boundingBox()).height >= 44 && await pr.locator(".pollpane .pp-reset").isHidden()
+    && (await pr.locator(".pollpane .pv-msg").textContent()).includes("dann sehen die Schüler:innen das Ergebnis in ihrer Sitzung, und Sie können es am Beamer zeigen.")
+    && (await pr.locator(".pollpane .pv-msg").textContent()).includes("Mit „" + P.POLL_ALL_ON + "“ sehen alle die Verteilung schon vorher – die Abstimmung läuft dann weiter.")
+    && lv.live.poll && lv.live.poll.counts === undefined && await s2.locator(".pollbox .poll-live").isHidden() && await bw.locator(".bm-poll.shown").count() === 0,
+    "während der Abstimmung heißt der Knopf „" + P.POLL_ALL_ON + "“ (≥ 44 px, frei); vorher keine Zahlen bei den Schüler:innen – auch nicht über die Schnittstelle – und am Beamer nur „Umfrage · 1 Antwort“");
+  await s1.evaluate(() => { window.__same = 1; });   // (nach dem Neuladen oben) – der Zwischenstand erscheint ohne Neuladen
+  await showBtn.click();
+  await bw.locator(".bm-poll.shown .bmp-card").waitFor({ timeout: 10000 });
+  await s1.locator(".pollbox .poll-live .pollbars").waitFor({ timeout: 10000 }); await s2.locator(".pollbox .poll-live .pollbars").waitFor({ timeout: 10000 });
+  lv = await liveApi(tok2);
+  const nums = (pg, sel) => pg.locator(sel + " .pb-num").allTextContents().then((x) => JSON.stringify(x));
+  ok(await s1.evaluate(() => window.__same === 1) && (await nums(bw, ".bm-poll")) === JSON.stringify(["1 · 100 %", "0 · 0 %", "0 · 0 %"]) && (await bw.locator(".bm-poll .bmp-n").textContent()) === "1 Antwort · Abstimmung läuft"
+    && (await nums(s1, ".pollbox .poll-live")) === JSON.stringify(["1 · 100 %", "0 · 0 %", "0 · 0 %"]) && (await s1.locator(".pollbox .poll-state").textContent()) === P.POLL_STUDENT.done
+    && (await s2.locator(".pollbox .poll-live h3").textContent()) === P.POLL_STUDENT.liveH && (await s2.locator(".pollbox .poll-live-note").textContent()) === P.POLL_STUDENT.liveNote
+    && await s2.locator(".pollbox form").count() === 1 && (await s2.locator(".pollbox .poll-live-n").textContent()) === "1 Antwort"
+    && JSON.stringify(lv.live.poll.counts) === "[1,0,0]" && lv.live.poll.forAll === true
+    && (await showBtn.textContent()) === P.POLL_ALL_OFF && (await showBtn.getAttribute("aria-pressed")) === "true" && (await pr.locator(".pollpane .pv-msg").textContent()) === P.pollAllText(true),
+    "„" + P.POLL_ALL_ON + "“: das Beamerfenster zeigt die Verteilung („1 Antwort · Abstimmung läuft“), iPad (schon abgestimmt) und Handy (noch nicht) zeigen ohne Neuladen den „Zwischenstand“ – das Handy weiter mit dem Formular; Knopf jetzt „" + P.POLL_ALL_OFF + "“");
+  for (const dark of [false, true]) {
+    await s2.emulateMedia({ colorScheme: dark ? "dark" : "light" }); await sleep(250);
+    await s2.locator(".pollbox").screenshot({ ...SHOT, path: join(OUT, "sichtbar-umfrage-handy-vorher" + (dark ? "-dunkel" : "") + ".png") });
+  }
+  await s2.emulateMedia({ colorScheme: "light" });
+  // das Handy stimmt jetzt ab – die Balken wachsen überall live (iPad, Beamer, Handy)
   await s2.locator('.pollbox label.poll-opt', { hasText: "Nein" }).click();
   await s2.locator(".pollbox button[type=submit]").click();
   await s2.locator(".pollbox .poll-state", { hasText: "deine Stimme ist gezählt" }).waitFor({ timeout: 10000 });
   await pr.locator(".pollpane .pp-count", { hasText: "2 Antworten" }).waitFor({ timeout: 10000 });
+  await s1.locator(".pollbox .poll-live-n", { hasText: "2 Antworten" }).waitFor({ timeout: 10000 });
+  await bw.locator(".bm-poll .bmp-n", { hasText: "2 Antworten · Abstimmung läuft" }).waitFor({ timeout: 10000 });
+  const hiL = (await horizontalIssues(s2)).issues;
+  ok(await s1.evaluate(() => window.__same === 1) && (await nums(s1, ".pollbox .poll-live")) === JSON.stringify(["1 · 50 %", "1 · 50 %", "0 · 0 %"])
+    && (await nums(s2, ".pollbox .poll-live")) === JSON.stringify(["1 · 50 %", "1 · 50 %", "0 · 0 %"]) && (await nums(bw, ".bm-poll")) === JSON.stringify(["1 · 50 %", "1 · 50 %", "0 · 0 %"])
+    && (await s2.locator(".pollbox .poll-state").textContent()) === P.POLL_STUDENT.done && hiL.length === 0,
+    "das Handy stimmt „Nein“: iPad, Handy und Beamer zeigen sofort „1 · 50 %“ / „1 · 50 %“ – ohne Neuladen; die Abstimmung lief weiter" + (hiL.length ? " – " + JSON.stringify(hiL).slice(0, 400) : ""));
+  await pr.locator(".pollpane").screenshot({ ...SHOT, path: join(OUT, "sichtbar-umfrage-praesentation.png") });
+  await bw.screenshot({ ...SHOT, path: join(OUT, "sichtbar-umfrage-beamer.png") });
+  for (const dark of [false, true]) {
+    await s1.emulateMedia({ colorScheme: dark ? "dark" : "light" }); await sleep(250);
+    await s1.locator(".pollbox").scrollIntoViewIfNeeded(); await s1.locator(".pollbox").screenshot({ ...SHOT, path: join(OUT, "sichtbar-umfrage-ipad" + (dark ? "-dunkel" : "") + ".png") });
+  }
+  await s1.emulateMedia({ colorScheme: "light" });
+  // wieder verbergen: am Beamer nur die Zahl, bei den Schüler:innen kein Zwischenstand – die Abstimmung läuft weiter
+  await showBtn.click();
+  await bw.locator(".bm-poll:not(.shown) .bmp-badge").waitFor({ timeout: 10000 });
+  await s1.locator(".pollbox .poll-live").waitFor({ state: "hidden", timeout: 10000 });
+  lv = await liveApi(tok1);
+  ok((await bw.locator(".bm-poll").textContent()) === "Umfrage · 2 Antworten" && lv.live.poll.counts === undefined && lv.live.poll.open === true && (await showBtn.textContent()) === P.POLL_ALL_ON,
+    "„" + P.POLL_ALL_OFF + "“: am Beamer wieder nur „Umfrage · 2 Antworten“, bei den Schüler:innen (auch über die Schnittstelle) keine Zahlen – die Abstimmung läuft weiter");
   const sd = await fetch(BASE + "/api/student/lessons/" + A.id, { headers: { Authorization: "Bearer " + tok1 } }).then((x) => x.json());
   ok(JSON.stringify(sd.polls) === "[]" && await s1.locator(".pollresbox").count() === 0, "vor dem Ende: kein „Abstimmungsergebnis“ – auch nicht über die Schnittstelle");
   await pr.locator(".pollpane").screenshot({ ...SHOT, path: join(OUT, "umfrage-praesentation.png") });
 
-  /* ---- „Ergebnis am Beamer zeigen“ geht erst nach dem Ende der Abstimmung ---- */
-  const showBtn = pr.locator(".pollpane .pp-show");
-  ok((await showBtn.textContent()) === "Ergebnis am Beamer zeigen" && (await showBtn.getAttribute("aria-pressed")) === "false" && (await showBtn.getAttribute("aria-disabled")) === "true"
-    && (await showBtn.boundingBox()).height >= 44 && await pr.locator(".pollpane .pp-reset").isHidden(),
-    "mit Beamerfenster heißt der Knopf „Ergebnis am Beamer zeigen“ (≥ 44 px) – solange abgestimmt wird, ist er ohne Wirkung (aria-disabled); „Ergebnis löschen …“ gibt es noch nicht");
-  await showBtn.click({ force: true });   // Playwright klickt einen Knopf mit aria-disabled sonst nicht – eine Lehrkraft kann ihn trotzdem drücken
-  await sleep(1200);
-  ok(await bw.locator(".bm-poll.shown").count() === 0 && (await bw.locator(".bm-poll").textContent()) === "Umfrage · 2 Antworten" && (await showBtn.getAttribute("aria-pressed")) === "false"
-    && (await pr.locator(".pollpane .pv-msg").textContent()).includes("dann sehen die Schüler:innen das Ergebnis in ihrer Sitzung, und Sie können es am Beamer zeigen."),
-    "Klick während der Abstimmung: am Beamer bleibt es bei der Zahl der Antworten – die Statuszeile sagt, dass das Ergebnis nach dem Ende gezeigt werden kann");
+  /* ---- „Ergebnis am Beamer zeigen“ (ohne die Schüler:innen) geht weiter erst nach dem Ende der Abstimmung: das Durable Object nimmt den Befehl vorher nicht an ---- */
 
   /* ---- andere Folie: zu; zurück: wieder offen (noch keine 2 Minuten) ---- */
   await next(3);
@@ -187,6 +230,15 @@ export async function pollsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontal
   await pr.locator(".pollpane .pp-count", { hasText: "2 Antworten" }).waitFor({ timeout: 10000 });
   const left2 = await pr.locator(".pollpane .pp-left").textContent();
   ok(/^noch (2:00|[01]:\d\d)$/.test(left2), "zurück auf Folie 2: die Abstimmung läuft weiter (Zahlen und Restzeit stehen wieder da: " + left2 + ")");
+  // Nachtrag 66: „für alle“ endet mit dem Folienwechsel (wie „Ergebnis am Beamer zeigen“) – kurz an, Folie 3, zurück: wieder verborgen
+  await showBtn.click();
+  await s1.locator(".pollbox .poll-live .pollbars").waitFor({ timeout: 10000 });
+  await next(3);
+  await p2.keyboard.press("ArrowLeft");
+  await pr.locator(".counter", { hasText: "2 / 4" }).waitFor({ timeout: 10000 });
+  await s1.locator(".pollbox .poll-state").waitFor({ timeout: 10000 });
+  await pr.locator(".pollpane .pp-show", { hasText: P.POLL_ALL_ON }).waitFor({ timeout: 10000 });
+  ok(await s1.locator(".pollbox .poll-live").isHidden() && await bw.locator(".bm-poll.shown").count() === 0, "„für alle“ endet mit dem Folienwechsel – zurück auf Folie 2 wieder verborgen (wie „Ergebnis am Beamer zeigen“)");
 
   /* ---- etwa 2 Minuten nach der ersten Antwort: beendet – Ergebnis bei den Schüler:innen ganz unten, ohne Neuladen ---- */
   await s1.evaluate(() => { window.__same = 2; });
@@ -263,17 +315,41 @@ export async function pollsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontal
   await s1.locator(".pollbox .poll-state", { hasText: "deine Stimme ist gezählt" }).waitFor({ timeout: 10000 });
   await pr.locator(".pollpane .pp-count", { hasText: "1 Antwort" }).waitFor({ timeout: 10000 });
   ok(true, "nach dem Neuöffnen zählt die Stimme desselben Geräts wieder");
-  // die Präsentationsansicht ohne getrenntes Beamerbild (Beamerfenster zu – wie ein gespiegeltes iPad): keine Verteilung, der Knopf heißt „Ergebnis zeigen“
+  // die Präsentationsansicht ohne getrenntes Beamerbild (Beamerfenster zu – wie ein gespiegeltes iPad): keine Verteilung; während der Abstimmung heißt der Knopf
+  // „Ergebnis schon jetzt für alle zeigen“ (Nachtrag 66)
   await bw.close();
-  await pr.locator(".pollpane .pp-show", { hasText: /^Ergebnis zeigen$/ }).waitFor({ timeout: 10000 });
-  ok(await pr.locator(".pollpane .pollbars").count() === 0 && (await pr.locator(".pollpane .pv-msg").textContent()).includes("dieser Bildschirm ist für die Klasse mit zu sehen"),
-    "Beamerfenster geschlossen (nur noch dieser Bildschirm): die Verteilung verschwindet aus der Präsentationsansicht, der Knopf heißt „Ergebnis zeigen“");
-  await pr.locator(".pollpane .pp-left", { hasText: "beendet" }).waitFor({ timeout: Math.max(20000, P.POLL_RESULT_MS - (Date.now() - t1) + 25000) });
-  await s1.locator(".pollresbox details.pollres").waitFor({ timeout: 20000 });
+  await pr.locator(".pollpane .pv-msg", { hasText: "dieser Bildschirm ist für die Klasse mit zu sehen" }).waitFor({ timeout: 10000 });
+  ok(await pr.locator(".pollpane .pollbars").count() === 0 && (await pr.locator(".pollpane .pp-show").textContent()) === P.POLL_ALL_ON,
+    "Beamerfenster geschlossen (nur noch dieser Bildschirm): die Verteilung verschwindet aus der Präsentationsansicht, der Knopf heißt „" + P.POLL_ALL_ON + "“");
+  // Nachtrag 66: vorzeitig für alle – auch hier über der Folie; das Handy stimmt im zweiten Durchgang ab, die Balken wachsen; nach 2 Minuten endet die Abstimmung wie bisher
   await pr.locator(".pollpane .pp-show").click();
   await pr.locator(".pollpane .pollbars").waitFor({ timeout: 10000 });
-  ok(JSON.stringify(await pr.locator(".pollpane .pb-num").allTextContents()) === JSON.stringify(["0 · 0 %", "1 · 100 %", "0 · 0 %"]) && (await pr.locator(".pollpane .pp-show").textContent()) === "Ergebnis ausblenden",
-    "nach dem Ende: „Ergebnis zeigen“ blendet die Verteilung in der Präsentationsansicht ein");
+  await s1.locator(".pollbox .poll-live .pollbars").waitFor({ timeout: 10000 });
+  ok((await nums(pr, ".pollpane")) === JSON.stringify(["0 · 0 %", "1 · 100 %", "0 · 0 %"]) && (await pr.locator(".pollpane .pv-msg").textContent()) === P.pollAllText(false)
+    && (await pr.locator(".pollpane .pp-show").textContent()) === P.POLL_ALL_OFF, "ein Bildschirm: „" + P.POLL_ALL_ON + "“ zeigt die Verteilung in der Präsentationsansicht und auf den Schülergeräten");
+  await s2.locator(".pollbox form").waitFor({ timeout: 10000 });
+  await s2.locator('.pollbox label.poll-opt', { hasText: "Ja" }).click();
+  await s2.locator(".pollbox button[type=submit]").click();
+  await s1.locator(".pollbox .poll-live-n", { hasText: "2 Antworten" }).waitFor({ timeout: 10000 });
+  await pr.locator(".pollpane .pp-count", { hasText: "2 Antworten" }).waitFor({ timeout: 10000 });
+  ok((await nums(pr, ".pollpane")) === JSON.stringify(["1 · 50 %", "1 · 50 %", "0 · 0 %"]) && (await nums(s1, ".pollbox .poll-live")) === JSON.stringify(["1 · 50 %", "1 · 50 %", "0 · 0 %"]),
+    "die Stimme des Handys: Präsentationsansicht und iPad zeigen sofort „1 · 50 %“ / „1 · 50 %“");
+  await pr.locator(".pollpane .pp-left", { hasText: "beendet" }).waitFor({ timeout: Math.max(20000, P.POLL_RESULT_MS - (Date.now() - t1) + 25000) });
+  const took2 = Math.round((Date.now() - t1) / 1000);
+  await s1.locator(".pollresbox details.pollres").waitFor({ timeout: 20000 });
+  await s1.locator(".pollbox .poll-live h3", { hasText: P.POLL_STUDENT.endH }).waitFor({ timeout: 10000 });
+  ok(took2 >= 115 && took2 <= 150 && (await s1.locator(".pollbox .poll-state").textContent()) === P.POLL_STUDENT.closed && (await nums(s1, ".pollbox .poll-live")) === JSON.stringify(["1 · 50 %", "1 · 50 %", "0 · 0 %"])
+    && await s1.locator(".pollbox .poll-live-note").count() === 0 && (await s1.locator("details.pollres summary .pr-n").textContent()) === "2 Antworten"
+    && JSON.stringify(await pr.locator(".pollpane .pb-num").allTextContents()) === JSON.stringify(["1 · 50 %", "1 · 50 %", "0 · 0 %"]) && (await pr.locator(".pollpane .pp-show").textContent()) === "Ergebnis ausblenden",
+    "die Abstimmung endet wie bisher etwa 2 Minuten nach der ersten Antwort (gemessen: " + took2 + " s): im Feld der Schüler:innen „Ergebnis“ mit der Verteilung, ganz unten „Abstimmungsergebnis“; in der Präsentationsansicht bleibt es gezeigt („Ergebnis ausblenden“)");
+  await s1.locator(".pollbox").screenshot({ ...SHOT, path: join(OUT, "sichtbar-umfrage-ipad-beendet.png") });
+  await pr.locator(".pollpane .pp-show").click();
+  await pr.locator(".pollpane .pollbars").waitFor({ state: "detached", timeout: 10000 });
+  await s1.locator(".pollbox .poll-live").waitFor({ state: "hidden", timeout: 10000 });
+  await pr.locator(".pollpane .pp-show").click();
+  await pr.locator(".pollpane .pollbars").waitFor({ timeout: 10000 });
+  ok(JSON.stringify(await pr.locator(".pollpane .pb-num").allTextContents()) === JSON.stringify(["1 · 50 %", "1 · 50 %", "0 · 0 %"]) && (await pr.locator(".pollpane .pp-show").textContent()) === "Ergebnis ausblenden",
+    "nach dem Ende wie bisher: „Ergebnis ausblenden“ nimmt die Verteilung weg (auch aus dem Feld der Schüler:innen), „Ergebnis zeigen“ blendet sie wieder ein");
   const resetBtn = pr.locator(".pollpane .pp-reset");
   await resetBtn.click();
   ok((await resetBtn.textContent()) === "Wirklich löschen? Noch einmal drücken" && (await pr.locator(".pollpane .pv-msg").textContent()).startsWith("Die gezählten Antworten und das Ergebnis werden gelöscht")

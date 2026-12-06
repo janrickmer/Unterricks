@@ -35,7 +35,7 @@ const P = await import("../../public/polls.js");
 const { LIVE_IDLE, liveReduce, livePoll, pollReduce } = await import("../../worker/livestate.js");
 const { fakeCtx } = await import("./fake-d1.mjs");
 const { LiveRoom, routeTeacherPolls, routeTeacherPollReset } = await import("../../worker/live.js");
-const { routeStudentLesson, routeStudentPollVote } = await import("../../worker/student.js");
+const { routeStudentLesson, routeStudentPollVote, routeStudentLiveState } = await import("../../worker/student.js");
 const F = await import("../../worker/files.js");
 const { sha256Hex } = await import("../../worker/lib.js");
 const { claudePresentationPrompt } = await import("../../public/shared.js");
@@ -527,9 +527,11 @@ test("Präsentations-Prompt: Abschnitt „Umfragefolien“ – nur auf Wunsch de
 test("Quelltext: Stimme und Ergebnis nur über die vorgesehenen Wege – die Live-Nachricht der Schüler:innen trägt nie Zahlen, die Eltern- und Sitzungslisten kennen die Umfrage nicht", () => {
   const live = src("worker/live.js");
   assert.ok(live.includes('out.poll = pollMessage(role, spec, (await this.polls())[spec.k] || null, st.pollShown === spec.n, Date.now(),'));
-  assert.ok(live.includes('await this.broadcast(st, { students: false });'), "eine Stimme geht nur an Lehrkraft und Beamer");
-  assert.ok(live.includes('students: m.t !== "video" && m.t !== "poll"'), "„Ergebnis am Beamer zeigen“ ebenso");
-  assert.ok(live.includes('if (m.t === "poll" && m.on === true) { const spec = livePoll(st), p = spec ? (await this.polls())[spec.k] : null; if (!p || !pollClosed(p, now)) return; }'), "… und erst nach dem Ende der Abstimmung");
+  assert.ok(live.includes("st.pollForAll === spec.n);"), "Zahlen für die Schüler:innen nur, wenn die Lehrkraft das Ergebnis für alle sichtbar geschaltet hat (Nachtrag 66)");
+  assert.ok(live.includes("await this.broadcast(st, { students: st.pollForAll === spec.n });"), "eine Stimme geht nur an Lehrkraft und Beamer – an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 66)");
+  assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0'), "„Ergebnis am Beamer zeigen“ ebenso – „für alle sichtbar“ an und aus auch an die Schüler:innen");
+  assert.ok(live.includes('if (m.t === "poll" && m.op !== "all" && m.on === true) { const spec = livePoll(st), p = spec ? (await this.polls())[spec.k] : null; if (!p || !pollClosed(p, now)) return; }'),
+    "… und am Beamer erst nach dem Ende der Abstimmung – vorher nur ausdrücklich für alle (op „all“, Nachtrag 66)");
   const app = src("public/app.js");
   assert.ok(app.includes("const pw = revealWatch({ seen: (d.now || 0) - POLL_SKEW_MS, reload: () => refresh() });") && app.includes("pw.seen(Math.max(pollWant, (r.now || 0) - POLL_SKEW_MS));"),
     "die Seite der Schüler:innen lädt nach einer beendeten Umfrage einmal neu (nicht wiederholt): der gewünschte Stand gilt nach einer geglückten Antwort als erreicht");
@@ -540,4 +542,135 @@ test("Quelltext: Stimme und Ergebnis nur über die vorgesehenen Wege – die Liv
   for (const f of ["worker/parents.js", "public/parents.js", "worker/podcast.js", "worker/printjobs.js"]) assert.ok(!/pollResults|\.polls\b|poll_slides/.test(src(f)), f);
   for (const f of ["public/pollview.js", "public/pollpanel.js", "public/polls.js"]) assert.ok(!/\.innerHTML\b/.test(src(f)), f + ": nur textContent");
   assert.ok(src("worker/index.js").includes('["POST", "/api/student/lessons/" + ID + "/poll", S.routeStudentPollVote]'));
+});
+
+/* ---------- Nachtrag 66, Änderung 1: Ergebnis vorzeitig für alle sichtbar ----------
+   Wunsch der Lehrkraft (06.12.2026): Während die Umfrage läuft, schaltet ein Knopf in der Präsentationsansicht das Ergebnis für alle sichtbar – am Beamer und auf den
+   Geräten der Schüler:innen, live mitwachsend; die Abstimmung läuft weiter und endet wie bisher 2 Minuten nach der ersten Antwort. */
+test("Nachtrag 66 – Live-Zustand: {t:\"poll\", op:\"all\"} schaltet „für alle“ samt Beamer; „aus“ verbirgt beides; endet wie „Ergebnis am Beamer zeigen“", () => {
+  const st = { ...LIVE_IDLE };
+  assert.equal(st.pollForAll, null);
+  liveReduce(st, start({ slide: 2 }), 1);
+  const v = st.v;
+  assert.equal(liveReduce(st, { t: "poll", op: "all", on: true }, 2), true);
+  assert.deepEqual([st.pollShown, st.pollForAll, st.v], [2, 2, v], "für alle heißt auch am Beamer; v bleibt (das Folienbild lädt nicht neu)");
+  assert.equal(liveReduce(st, { t: "poll", op: "all", on: true }, 3), false, "unverändert");
+  assert.equal(liveReduce(st, { t: "poll", op: "all", on: "ja" }, 3), false);
+  assert.equal(liveReduce(st, { t: "poll", op: "all", on: false }, 4), true);
+  assert.deepEqual([st.pollShown, st.pollForAll], [null, null], "vor dem Ende gibt es kein Ergebnis nur am Beamer: aus heißt überall verborgen");
+  liveReduce(st, { t: "poll", op: "all", on: true }, 5);
+  assert.equal(liveReduce(st, { t: "poll", op: "show", on: false }, 6), true);
+  assert.deepEqual([st.pollShown, st.pollForAll], [null, null], "am Beamer ausblenden nimmt auch „für alle“ zurück");
+  liveReduce(st, { t: "poll", op: "all", on: true }, 7);
+  assert.equal(liveReduce(st, { t: "poll", op: "show", on: true }, 8), false, "„Ergebnis am Beamer zeigen“ ändert nichts mehr – es steht schon dort");
+  liveReduce(st, { t: "goto", slide: 2 }, 9);
+  assert.deepEqual([st.pollShown, st.pollForAll], [2, 2], "dieselbe Folie: bleibt");
+  liveReduce(st, { ...start({ slide: 2 }), resume: true }, 10);
+  assert.deepEqual([st.pollShown, st.pollForAll], [2, 2], "dieselbe Präsentation weiter (Wiederverbindung der Lehrkraft): bleibt");
+  liveReduce(st, { t: "goto", slide: 1 }, 11);
+  assert.deepEqual([st.pollShown, st.pollForAll], [null, null], "eine andere Folie: endet");
+  assert.equal(liveReduce(st, { t: "poll", op: "all", on: true }, 12), false, "ohne Umfrage auf der Folie");
+  liveReduce(st, { t: "goto", slide: 2 }, 13);
+  assert.deepEqual([st.pollShown, st.pollForAll], [null, null], "zurückgeblättert: wieder verborgen (wie „Ergebnis am Beamer zeigen“)");
+  liveReduce(st, { t: "poll", op: "all", on: true }, 14);
+  liveReduce(st, { t: "code", on: true }, 15);
+  assert.deepEqual([st.pollShown, st.pollForAll], [null, null], "„Sitzungscode zeigen“: endet");
+  liveReduce(st, { t: "code", on: false }, 16);
+  liveReduce(st, { t: "poll", op: "all", on: true }, 17);
+  liveReduce(st, { t: "stop" }, 18);
+  assert.equal(st.pollForAll, null, "„Präsentation für alle beenden“");
+  assert.equal(pollReduce({ ...LIVE_IDLE }, { op: "all", on: true }), false, "ohne Präsentation");
+});
+
+test("Nachtrag 66 – was jede Rolle bekommt: mit „für alle“ auch die Schüler:innen die Zahl der Antworten und die Verteilung (nur Zahlen); ohne bleibt jede Nachricht wie bisher", () => {
+  const spec = { k: K2, n: 2, q: Q, options: OPTS }, p = { ...P.newPoll(K2, spec, LESSON), counts: [3, 1, 0], total: 4, firstAt: 1000 };
+  const base = { k: K2, n: 2, q: Q, options: OPTS, open: true };
+  assert.deepEqual(P.pollMessage("student", spec, p, true, 5000, 0, false), base, "ohne „für alle“: wie bisher, nie Zahlen");
+  assert.deepEqual(P.pollMessage("student", spec, p, true, 5000, 0, true), { ...base, forAll: true, total: 4, counts: [3, 1, 0] });
+  assert.deepEqual(P.pollMessage("student", spec, null, true, 5000, 0, true), { ...base, forAll: true, total: 0, counts: [0, 0, 0] }, "noch keine Stimme: lauter Nullen");
+  assert.deepEqual(P.pollMessage("beamer", spec, p, true, 5000, 0, true), { ...base, total: 4, shown: true, forAll: true, counts: [3, 1, 0] });
+  assert.deepEqual(P.pollMessage("beamer", spec, p, false, 5000, 0, false), { ...base, total: 4, shown: false }, "unverändert ohne „für alle“");
+  const t = P.pollMessage("teacher", spec, p, true, 5000, 0, true);
+  assert.deepEqual([t.forAll, t.shown, t.counts, t.left], [true, true, [3, 1, 0], 1000 + P.POLL_RESULT_MS - 5000]);
+  assert.equal(P.pollMessage("teacher", spec, p, false, 5000).forAll, undefined);
+  // nach dem Ende bleibt „für alle“ bis zum Folienwechsel – die Schüler:innen sehen das Endergebnis im Feld
+  assert.deepEqual(P.pollMessage("student", spec, p, true, 1000 + P.POLL_RESULT_MS, 0, true), { ...base, open: false, forAll: true, total: 4, counts: [3, 1, 0] });
+  assert.ok(!JSON.stringify(P.pollMessage("student", spec, p, true, 5000, 0, true)).includes(LESSON), "keine Sitzung, keine Geräte");
+  // fremde Nachricht (Browser): forAll nur als true übernommen
+  assert.equal(P.cleanPollState({ ...base, forAll: true, total: 4, counts: [3, 1, 0] }).forAll, true);
+  assert.equal(P.cleanPollState({ ...base, forAll: "ja" }).forAll, undefined);
+  // Texte (Präsentationsansicht der Lehrkraft: Sie-Form; Schüler:innen: du-Form)
+  assert.equal(P.POLL_ALL_ON, "Ergebnis schon jetzt für alle zeigen"); assert.equal(P.POLL_ALL_OFF, "Ergebnis für alle verbergen");
+  assert.equal(P.pollAllText(true), "Das Ergebnis ist jetzt für alle sichtbar – am Beamer und auf den Geräten der Schüler:innen; es wächst mit jeder Stimme. Wer noch nicht abgestimmt hat, kann es weiter tun – etwa 2 Minuten nach der ersten Antwort endet die Abstimmung.");
+  assert.ok(P.pollAllText(false).includes("auf diesem Bildschirm und auf den Geräten der Schüler:innen"));
+  assert.ok(P.POLL_STUDENT.liveNote.includes("Wer was gewählt hat, sieht niemand."));
+});
+
+test("Nachtrag 66 – Durable Object: „Ergebnis schon jetzt für alle zeigen“ während der Abstimmung – Beamer und Schüler:innen bekommen die Verteilung, jede weitere Stimme wächst live; abstimmen geht weiter, Ende nach 2 Minuten wie bisher", async () => {
+  CLOCK = 1_800_000_800_000;
+  const c = await setup(), room = c.room();
+  const t = await join(room, "teacher", "&lid=" + LESSON), s = await join(room, "student"), b = await join(room, "beamer", "&gen=0&exp=4000000000000");
+  const slive = async () => (await routeStudentLiveState(sreq(c, "/api/student/lessons/" + LESSON + "/live"), LESSON)).json();
+  await room.webSocketMessage(t, JSON.stringify(start({ slide: 2 })));
+  const first = CLOCK;
+  assert.equal((await svote(c, K2, 0)).status, 200);
+  assert.equal(s.last().poll.counts, undefined, "vorher: keine Zahlen bei den Schüler:innen");
+  assert.equal((await slive()).live.poll.counts, undefined, "… auch nicht über die Schnittstelle (Rückfall ohne WebSocket)");
+  assert.equal(b.last().poll.counts, undefined, "… und am Beamer nur die Zahl der Antworten");
+  // „Ergebnis am Beamer zeigen“ (op show) bleibt vor dem Ende ohne Wirkung – nur die ausdrückliche Wahl „für alle“ gilt
+  await room.webSocketMessage(t, JSON.stringify({ t: "poll", op: "show", on: true }));
+  assert.equal((await room.state()).pollShown, null);
+  const ns = s.msgs().length;
+  CLOCK += 10e3;
+  await room.webSocketMessage(t, JSON.stringify({ t: "poll", op: "all", on: true }));
+  assert.equal(s.msgs().length, ns + 1, "die Schüler:innen bekommen den Stand");
+  assert.deepEqual(s.last().poll, { k: K2, n: 2, q: Q, options: OPTS, open: true, forAll: true, total: 1, counts: [1, 0, 0] });
+  assert.deepEqual([b.last().poll.shown, b.last().poll.forAll, b.last().poll.counts], [true, true, [1, 0, 0]], "der Beamer zeigt die Verteilung");
+  assert.deepEqual([t.last().poll.shown, t.last().poll.forAll], [true, true]);
+  assert.deepEqual((await slive()).live.poll.counts, [1, 0, 0], "über die Schnittstelle ebenso");
+  // abstimmen geht weiter – jede Stimme erreicht jetzt auch die Schüler:innen (die Balken wachsen live)
+  assert.equal((await svote(c, K2, 1, TOKEN + "-2")).status, 200);
+  assert.equal(s.msgs().length, ns + 2);
+  assert.deepEqual([s.last().poll.counts, s.last().poll.total, s.last().poll.open], [[1, 1, 0], 2, true]);
+  assert.deepEqual(b.last().poll.counts, [1, 1, 0]);
+  assert.deepEqual(await voteAt(room, K2, 2, "pruefwert-geraet-drei-xxxxxxxx"), { ok: true });
+  assert.deepEqual(s.last().poll.counts, [1, 1, 1]);
+  // das Ergebnis selbst steht erst nach dem Ende in den Daten der Sitzung
+  assert.deepEqual((await sdata(c)).polls, []);
+  assert.equal(polRow(c), null);
+  // wieder verbergen: alle bekommen den Stand ohne Zahlen; eine weitere Stimme erreicht die Schüler:innen nicht mehr
+  await room.webSocketMessage(t, JSON.stringify({ t: "poll", op: "all", on: false }));
+  assert.deepEqual(s.last().poll, { k: K2, n: 2, q: Q, options: OPTS, open: true });
+  assert.equal(b.last().poll.counts, undefined); assert.equal(b.last().poll.shown, false);
+  const ns2 = s.msgs().length;
+  assert.deepEqual(await voteAt(room, K2, 0, "pruefwert-geraet-vier-xxxxxxxx"), { ok: true });
+  assert.equal(s.msgs().length, ns2, "verborgen: keine Nachricht je Stimme");
+  // wieder an; eine andere Folie beendet „für alle“ – zurückgeblättert ist es wieder verborgen (wie „Ergebnis am Beamer zeigen“)
+  await room.webSocketMessage(t, JSON.stringify({ t: "poll", op: "all", on: true }));
+  assert.deepEqual(s.last().poll.counts, [2, 1, 1]);
+  await room.webSocketMessage(t, JSON.stringify({ t: "goto", slide: 1 }));
+  await room.webSocketMessage(t, JSON.stringify({ t: "goto", slide: 2 }));
+  assert.equal(s.last().poll.counts, undefined); assert.equal(s.last().poll.forAll, undefined);
+  // noch einmal an; nach 2 Minuten endet die Abstimmung wie bisher – das Endergebnis steht weiter im Feld und in D1
+  await room.webSocketMessage(t, JSON.stringify({ t: "poll", op: "all", on: true }));
+  CLOCK = first + P.POLL_RESULT_MS;
+  await room.alarm();
+  assert.deepEqual([s.last().poll.open, s.last().poll.forAll, s.last().poll.counts], [false, true, [2, 1, 1]]);
+  assert.ok(s.last().pollAt >= first + P.POLL_RESULT_MS, "die Schüler:innen-Seiten laden ihr Ergebnis (ganz unten)");
+  assert.deepEqual(P.pollResultsData(polRow(c))[0].counts, [2, 1, 1]);
+  assert.deepEqual(await voteAt(room, K2, 0, "pruefwert-geraet-fuenf-xxxxxxxx"), { ok: false, code: "closed" });
+  assert.deepEqual((await sdata(c)).polls[0].counts, [2, 1, 1]);
+  // nach dem Ende: „Ergebnis am Beamer ausblenden“ nimmt „für alle“ zurück – die Schüler:innen bekommen den Stand
+  const ns3 = s.msgs().length;
+  await room.webSocketMessage(t, JSON.stringify({ t: "poll", op: "show", on: false }));
+  assert.equal(s.msgs().length, ns3 + 1);
+  assert.equal(s.last().poll.counts, undefined);
+  // „Ergebnis löschen und Umfrage neu öffnen“ beendet „für alle“ ebenfalls
+  await room.webSocketMessage(t, JSON.stringify({ t: "poll", op: "show", on: true }));
+  await room.webSocketMessage(t, JSON.stringify({ t: "poll", op: "all", on: true }));
+  assert.equal((await room.state()).pollForAll, 2);
+  await room.fetch(new Request("https://live/poll-reset?k=" + encodeURIComponent(K2), { method: "POST" }));
+  assert.deepEqual([(await room.state()).pollShown, (await room.state()).pollForAll], [null, null]);
+  assert.equal(s.last().poll.counts, undefined);
+  assert.ok(!JSON.stringify(s.msgs()).includes("pruefwert") && !JSON.stringify(s.msgs()).includes(DEV), "die Schüler:innen bekommen nie Prüfwerte oder Geräte");
 });

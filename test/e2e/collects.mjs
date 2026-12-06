@@ -7,7 +7,9 @@
 // (häufigere größer, gleich häufige gleich groß), blendet einen aus, sperrt die Eingabe und erlaubt sie wieder – bei der Wortwolke und beim Textbündel. Mit der
 // nächsten Folie endet die Sammlung – ganz unten bei den Schüler:innen erscheint das Ergebnis ohne Neuladen;
 // zurückgeblättert bleibt sie beendet, bis „Wieder öffnen“. Danach: Stand auf der Sitzungsseite (Ausblenden, Einblenden, „Ergebnis löschen“) und „Präsentation für
-// alle beenden“. Eigener Kurs PoWi 8D mit einer Sitzung weit in der Zukunft (danach gelöscht). Bildschirmfotos in OUT („wortwolke-*.png“). Frei erfundene Inhalte.
+// alle beenden“. Nachtrag 66, Änderung 1: „Einträge für alle sichtbar machen“ – die Wolke erscheint ohne Neuladen auch auf iPad und Handy und wächst dort live
+// (ohne ausgeblendete Einträge), „Einträge auf den Schülergeräten verbergen“ nimmt sie dort wieder weg. Eigener Kurs PoWi 8D mit einer Sitzung weit in der Zukunft
+// (danach gelöscht). Bildschirmfotos in OUT („wortwolke-*.png“, „sichtbar-wortwolke-*.png“). Frei erfundene Inhalte.
 // ctx = {browser, tp (Seite der Lehrkraft, angemeldet), BASE, T (Fetch mit Anmeldung), ok, OUT, SHOT, horizontalIssues, devices, watch}
 import { join } from "node:path";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
@@ -301,13 +303,53 @@ export async function collectsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizon
     await s2.locator(".collectbox form").waitFor({ timeout: 10000 });
     ok((await stateOf(s2)) === S.cloud.left(2) && (await s2.locator(".live .status .collectbadge").textContent()) === S.cloud.badge && (await pane.locator(".cp-state").textContent()) === "sammelt",
       "„Eingabe wieder erlauben“: das Handy kann wieder schicken („Du kannst noch 2 Begriffe schicken.“), die Plakette ist wieder da");
-    // die Wolke wächst live: ein weiterer Begriff erscheint sofort am Beamer – gleich groß wie die anderen einmal genannten
+    /* ---- Nachtrag 66, Änderung 1: „Einträge für alle sichtbar machen“ – die Wolke sofort auch auf den Schülergeräten, live weiter wachsend ---- */
+    const liveApi = (tok) => fetch(BASE + "/api/student/lessons/" + A.id + "/live", { headers: { Authorization: "Bearer " + tok } }).then((x) => x.json());
+    let lv = await liveApi(tok2);
+    ok(lv.live.collect && lv.live.collect.items === undefined && await s1.locator(".collectbox .collect-allbox").isHidden() && await s2.locator(".collectbox .collect-allbox").isHidden()
+      && (await pane.locator(".cp-all").textContent()) === C.COLLECT_ALL_ON && (await pane.locator(".cp-all").boundingBox()).height >= 44,
+      "vorher: die Schüler:innen sehen keine fremden Einträge (auch nicht über die Schnittstelle); in der Präsentationsansicht der Knopf „" + C.COLLECT_ALL_ON + "“ (≥ 44 px)");
+    await pane.locator(".cp-all").click();
+    await s1.locator(".collectbox .collect-allbox .cloud li.cloud-w").nth(1).waitFor({ timeout: 10000 });
+    await s2.locator(".collectbox .collect-allbox .cloud li.cloud-w").nth(1).waitFor({ timeout: 10000 });
+    let acl = await cloudOf(s2, ".collectbox .collect-allbox");
+    lv = await liveApi(tok2);
+    ok(await s1.evaluate(() => window.__same === 2) && (await s1.locator(".collect-allbox h3").textContent()) === S.allH.cloud && (await s1.locator(".collect-allbox .collect-all-note").textContent()) === S.allNote
+      && (await s2.locator(".collect-allbox .collect-all-n").textContent()) === "3 Begriffe" && JSON.stringify(acl.map((x) => x.t).sort()) === JSON.stringify(["Demokratie", "Grundrechte"])
+      && sizesOk(acl, "Demokratie", ["Grundrechte"]) && !(await s2.locator("main").textContent()).includes("Pressefreiheit")
+      && JSON.stringify(lv.live.collect.items) === JSON.stringify([{ t: "Demokratie", c: 2 }, { t: "Grundrechte", c: 1 }])
+      && (await pane.locator(".cp-all").textContent()) === C.COLLECT_ALL_OFF && (await pane.locator(".cp-show").textContent()) === "Am Beamer ausblenden" && await bw.locator(".bm-collect.shown").count() === 1
+      && (await pane.locator(".pv-msg").textContent()).includes(C.collectAllText(true)),
+      "„" + C.COLLECT_ALL_ON + "“: ohne Neuladen erscheint auf iPad und Handy „Alle Begriffe“ – die Wolke ohne den ausgeblendeten Begriff („Demokratie“ größer, " + sizesText(acl) + "); am Beamer bleibt sie; der Knopf heißt jetzt „" + C.COLLECT_ALL_OFF + "“");
+    // die Wolke wächst live: ein weiterer Begriff erscheint sofort am Beamer und auf den Schülergeräten – gleich groß wie die anderen einmal genannten
     await send(s2, "Partizipation", "Angekommen: „Partizipation“.");
     await bw.locator(".bm-collect.shown .cw-t", { hasText: "Partizipation" }).waitFor({ timeout: 10000 });
     bcl = await cloudOf(bw, ".bm-collect.shown");
     ok((await bw.locator(".bm-collect .bcl-n").textContent()) === "4 Begriffe" && bcl.length === 3 && sizesOk(bcl, "Demokratie", ["Grundrechte", "Partizipation"]) && !bcl.some((x) => x.t === "Pressefreiheit"),
       "Handy schickt „Partizipation“: am Beamer sofort dabei – gleich groß wie „Grundrechte“, „Demokratie“ größer, der ausgeblendete Begriff bleibt weg (" + sizesText(bcl) + ")");
+    await s1.locator(".collect-allbox .cw-t", { hasText: "Partizipation" }).waitFor({ timeout: 10000 });
+    acl = await cloudOf(s1, ".collectbox .collect-allbox");
+    ok(await s1.evaluate(() => window.__same === 2) && (await s1.locator(".collect-allbox .collect-all-n").textContent()) === "4 Begriffe" && sizesOk(acl, "Demokratie", ["Grundrechte", "Partizipation"])
+      && !acl.some((x) => x.t === "Pressefreiheit"), "… und ebenso live auf dem iPad unter „Alle Begriffe“ – ohne Neuladen (" + sizesText(acl) + ")");
     await pane.screenshot({ ...SHOT, path: join(OUT, "wortwolke-praesentation.png") });
+    await pane.screenshot({ ...SHOT, path: join(OUT, "sichtbar-wortwolke-praesentation.png") });
+    for (const dark of [false, true]) {
+      await s1.emulateMedia({ colorScheme: dark ? "dark" : "light" }); await sleep(250);
+      await s1.locator(".collectbox-wrap").scrollIntoViewIfNeeded(); await s1.locator(".collectbox-wrap").screenshot({ ...SHOT, path: join(OUT, "sichtbar-wortwolke-ipad" + (dark ? "-dunkel" : "") + ".png") });
+    }
+    await s1.emulateMedia({ colorScheme: "light" });
+    const hiA = (await horizontalIssues(s2)).issues;
+    ok(hiA.length === 0, "Handy: „Alle Begriffe“ ohne seitliches Schieben" + (hiA.length ? " – " + JSON.stringify(hiA).slice(0, 400) : ""));
+    await s2.locator(".collectbox-wrap").screenshot({ ...SHOT, path: join(OUT, "sichtbar-wortwolke-handy.png") });
+    await bw.screenshot({ ...SHOT, path: join(OUT, "sichtbar-wortwolke-beamer.png") });
+    // auf den Schülergeräten wieder verbergen: dort weg, am Beamer bleibt die Wolke
+    await pane.locator(".cp-all").click();
+    await s1.locator(".collectbox .collect-allbox").waitFor({ state: "hidden", timeout: 10000 });
+    await s2.locator(".collectbox .collect-allbox").waitFor({ state: "hidden", timeout: 10000 });
+    lv = await liveApi(tok1);
+    ok(await bw.locator(".bm-collect.shown").count() === 1 && (await pane.locator(".cp-all").textContent()) === C.COLLECT_ALL_ON && (await pane.locator(".cp-show").textContent()) === "Am Beamer ausblenden"
+      && lv.live.collect.items === undefined && !(await s2.locator("main").textContent()).includes("Grundrechte"),
+      "„" + C.COLLECT_ALL_OFF + "“: auf iPad und Handy wieder nur die eigenen Einträge (auch über die Schnittstelle), am Beamer bleibt die Wolke");
 
     /* ---- nächste Folie: die Wortwolke endet – ganz unten bei den Schüler:innen, ohne Neuladen und ohne den ausgeblendeten Begriff ---- */
     await next(3);

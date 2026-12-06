@@ -6,6 +6,8 @@
 // Präsentation eine andere Folie, ist die Sammlung beendet – sie bleibt beendet, auch wenn die Lehrkraft zurückblättert (Rückfrage), bis sie „Wieder öffnen“
 // wählt. Danach steht sie bei den Schüler:innen ganz unten in ihrer Sitzung: die Wortwolke als Wolke, das Textbündel als aufklappbare Auflistung.
 // Wortwolke: gleiche Begriffe (ohne Groß-/Kleinschreibung, ohne Satzzeichen am Rand) zählen zusammen; häufiger genannte stehen größer, gleich häufige gleich groß.
+// Nachtrag 66, Änderung 1 (Wunsch der Lehrkraft vom 06.12.2026): Mit „Einträge für alle sichtbar machen“ zeigt die Lehrkraft die Einträge sofort am Beamer und auf den
+// Geräten der Schüler:innen – live weiter wachsend, ohne ausgeblendete; „Auf den Schülergeräten verbergen“ nimmt sie dort wieder weg.
 // Erkannt wird eine solche Folie an einer unsichtbaren Zeile (wie „Unterricks-Umfrage: …“), die Claude laut Präsentations-Prompt setzt:
 //   Unterricks-Wortwolke: Was fällt dir zum Begriff Demokratie ein? | 3
 //   Unterricks-Textbündel: Was nimmst du aus der heutigen Stunde mit? | 1
@@ -268,16 +270,20 @@ export function visibleItems(e, cap = Infinity) {
 const visibleCount = (e) => (e ? e.items.filter((x) => !x.hidden).reduce((a, x) => a + (e.kind === "cloud" ? x.c : 1), 0) : 0);
 
 /* Was eine Rolle über die Sammlung der aktuellen Folie bekommt (spec = {k, n, kind, q, max} der Folie, e = Eintrag oder null, shown = „am Beamer zeigen“):
-   Schüler:innen nie Einträge – nur Frage, Höchstzahl und offen/gesperrt/beendet; Beamer dazu die Zahl der Einträge und nur bei shown die sichtbaren Einträge;
+   Schüler:innen keine Einträge – nur Frage, Höchstzahl und offen/gesperrt/beendet; Beamer dazu die Zahl der Einträge und nur bei shown die sichtbaren Einträge;
    Lehrkraft alles samt ausgeblendeten Einträgen (zum Prüfen) und der Zahl der Geräte. r = Zeitpunkt, zu dem die Lehrkraft die Sammlung zuletzt gelöscht hat
-   („Ergebnis löschen“; 0 = nie): Die Seite der Schüler:innen merkt sich ihre Einträge je Sammlung und r – danach beginnt jedes Gerät neu. */
-export function collectMessage(role, spec, e, shown, r = 0, devices = 0) {
-  const src = e || spec;
+   („Ergebnis löschen“; 0 = nie): Die Seite der Schüler:innen merkt sich ihre Einträge je Sammlung und r – danach beginnt jedes Gerät neu.
+   forAll (Nachtrag 66, Änderung 1) = „Einträge für alle sichtbar machen“: dann bekommen auch die Schüler:innen die sichtbaren Einträge und ihre Zahl (wie der Beamer –
+   nie ausgeblendete, nie von welchem Gerät) – alle Rollen tragen forAll: true; ohne bleibt jede Nachricht genau wie bisher. */
+const beamerItems = (e) => visibleItems(e, e && e.kind === "cloud" ? COLLECT_LIMITS.beamerTerms : COLLECT_LIMITS.beamerTexts);
+export function collectMessage(role, spec, e, shown, r = 0, devices = 0, forAll = false) {
+  const src = e || spec, all = !!forAll;
   const out = { k: spec.k, n: spec.n, kind: src.kind, q: src.q, max: src.max, open: e ? collectOpen(e) : true, locked: !!e && e.locked && !(e.endedAt > 0), ended: collectEnded(e), ...(r > 0 ? { r } : {}) };
-  if (role === "student") return out;
-  out.total = visibleCount(e); out.shown = !!shown;
+  if (role === "student") return all ? { ...out, forAll: true, total: visibleCount(e), items: beamerItems(e) } : out;
+  out.total = visibleCount(e); out.shown = !!shown || all;
+  if (all) out.forAll = true;
   if (role === "beamer") {
-    if (shown) out.items = visibleItems(e, e && e.kind === "cloud" ? COLLECT_LIMITS.beamerTerms : COLLECT_LIMITS.beamerTexts);
+    if (out.shown) out.items = beamerItems(e);
     return out;
   }
   out.all = e ? e.total : 0; out.devices = devices;
@@ -294,6 +300,7 @@ export function cleanCollectState(m) {
   if (Number.isInteger(m.all) && m.all >= 0) out.all = m.all;
   if (Number.isInteger(m.devices) && m.devices >= 0) out.devices = m.devices;
   if (m.shown !== undefined) out.shown = m.shown === true;
+  if (m.forAll === true) out.forAll = true;
   if (Array.isArray(m.items)) {
     const xs = [];
     for (const x of m.items.slice(0, spec.kind === "cloud" ? COLLECT_LIMITS.cloudTerms : COLLECT_LIMITS.texts)) {
@@ -392,10 +399,19 @@ export const COLLECT_STUDENT = {
     mine: "Deine Texte",
     badge: "Textbündel – schreibe deinen Text unter der Präsentation",
   },
+  // Nachtrag 66, Änderung 1: die Lehrkraft zeigt die Einträge aller
+  allH: { cloud: "Alle Begriffe", texts: "Alle Texte" },
+  allNote: "Deine Lehrkraft zeigt jetzt allen, was geschickt wurde – neue Einträge kommen live dazu. Wer was geschickt hat, sieht niemand.",
+  allSay: { cloud: "Deine Lehrkraft zeigt jetzt allen die Begriffe – sie stehen unter „Alle Begriffe“.", texts: "Deine Lehrkraft zeigt jetzt allen die Texte – sie stehen unter „Alle Texte“." },
   locked: "Deine Lehrkraft hat die Eingabe gerade gesperrt.",
   ended: (kind) => (kind === "cloud" ? "Die Wortwolke ist beendet. Sie steht ganz unten in deiner Sitzung unter „" + CLOUD_TITLE + "“." : "Das Textbündel ist beendet. Die Texte stehen ganz unten in deiner Sitzung unter „" + TEXTS_TITLE + "“."),
   same: "Diesen Begriff hast du schon geschickt.",
 };
+/* Nachtrag 66, Änderung 1 – Präsentationsansicht der Lehrkraft: die Einträge für alle sichtbar (am Beamer und auf den Geräten der Schüler:innen) bzw. dort wieder
+   verbergen (am Beamer bleiben sie, bis „Am Beamer ausblenden“); sep = das Beamerbild läuft getrennt */
+export const COLLECT_ALL_ON = "Einträge für alle sichtbar machen", COLLECT_ALL_OFF = "Einträge auf den Schülergeräten verbergen";
+export const collectAllText = (sep) => "Die Einträge sind jetzt für alle sichtbar – " + (sep ? "am Beamer" : "auf diesem Bildschirm") +
+  " und auf den Geräten der Schüler:innen; neue kommen live dazu, ausgeblendete erscheinen nirgends.";
 export const COLLECT_ERRORS = {
   not_open: "Gerade wird nichts gesammelt – schicken kannst du nur, solange deine Lehrkraft die Folie dazu zeigt.",
   closed: "Die Sammlung ist schon beendet.",

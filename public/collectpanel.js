@@ -8,7 +8,7 @@
 // Baut sich nur beim Aufklappen neu (nie unter dem Fokus); Speichern ändert nur Status und Übersicht. Nur textContent – nie innerHTML.
 import { h, busy, stateLine, nn, confirmDialog } from "./ui.js";
 import { collectSlidesOf, strictCollectSpec, isCollectKind, collectFileOf, cleanCollectState, unitText, COLLECT_KINDS, COLLECT_NAME, COLLECT_UNIT, COLLECT_LIMITS,
-  COLLECT_DEFAULT_MAX, CLOUD_TITLE, TEXTS_TITLE } from "./collects.js";
+  COLLECT_DEFAULT_MAX, CLOUD_TITLE, TEXTS_TITLE, COLLECT_ALL_ON } from "./collects.js";
 import { pollSlidesOf } from "./polls.js";
 import { cloudDom, timesText } from "./collectview.js";
 import { cleanSlideLine } from "./shared.js";
@@ -20,8 +20,8 @@ export const COLLECTS_HINT = [
   "Auf einer Wortwolkenfolie schicken die Schüler:innen in ihrer Sitzung einzeln Begriffe zur Fragestellung der Folie, auf einer Textbündelfolie kurze Texte (höchstens " + LIM.text + " Zeichen) – " +
     "anonym, nur solange Sie genau diese Folie live zeigen, und je Gerät höchstens so viele, wie Sie hier festlegen (" + LIM.maxMin + " bis " + LIM.maxMax + "; Claude fragt Sie beim Planen danach). " +
     "Gleiche Begriffe zählen zusammen: Häufiger genannte stehen in der Wortwolke größer, gleich häufige gleich groß.",
-  "Die Schüler:innen sehen live nur ihre eigenen Einträge. In Ihrer Präsentationsansicht entscheiden Sie mit Knöpfen, ab wann alle Einträge über der Folie am Beamer stehen und ab wann wieder nicht, " +
-    "sperren bei Bedarf die Eingabe und blenden einzelne Einträge aus – ausgeblendete erscheinen weder am Beamer noch bei den Schüler:innen.",
+  "Die Schüler:innen sehen live zunächst nur ihre eigenen Einträge. In Ihrer Präsentationsansicht entscheiden Sie mit Knöpfen, ab wann alle Einträge über der Folie am Beamer stehen und ab wann wieder nicht " +
+    "(mit „" + COLLECT_ALL_ON + "“ auch auf den Geräten der Schüler:innen, live weiter wachsend), sperren bei Bedarf die Eingabe und blenden einzelne Einträge aus – ausgeblendete erscheinen weder am Beamer noch bei den Schüler:innen.",
   "Mit der nächsten Folie endet die Sammlung; blättern Sie zurück, bleibt sie beendet, bis Sie „Wieder öffnen“ wählen. Ab dann sehen die Schüler:innen die sichtbaren Einträge ganz unten in ihrer Sitzung unter „" +
     CLOUD_TITLE + "“ bzw. „" + TEXTS_TITLE + "“ (die Texte zum Aufklappen). Steht auf einer Folie auch eine Umfrage, gilt dort die Umfrage. " +
     "Claude kennzeichnet diese Folien laut Präsentations-Prompt unsichtbar in der PDF; hier prüfen Sie sie oder legen sie selbst fest.",
