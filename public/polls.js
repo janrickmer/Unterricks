@@ -3,6 +3,8 @@
 // genau diese Folie zeigt, und je Gerät nur einmal. Etwa 2 Minuten nach der ersten Antwort endet die Abstimmung (Antwort der Lehrkraft: so sieht niemand das
 // Ergebnis vor der eigenen Stimme); ab dann steht das Ergebnis bei den Schüler:innen ganz unten unter „Abstimmungsergebnis“. Die Lehrkraft sieht live, wie
 // viele abgestimmt haben, und die Verteilung; am Beamer steht nur die Zahl der Antworten, bis sie „Ergebnis am Beamer zeigen“ wählt.
+// Nachtrag 66, Änderung 1 (Wunsch der Lehrkraft vom 06.12.2026): Mit „Ergebnis schon jetzt für alle zeigen“ schaltet sie die Verteilung vorzeitig für alle sichtbar –
+// am Beamer und auf den Geräten der Schüler:innen, live mitwachsend; die Abstimmung läuft weiter und endet wie bisher etwa 2 Minuten nach der ersten Antwort.
 // Erkannt wird eine Umfragefolie an einer unsichtbaren Zeile (wie „Unterricks-Video: …“), die Claude laut Präsentations-Prompt setzt:
 //   Unterricks-Umfrage: Soll das Wahlalter auf 16 sinken? | Ja | Nein | Unentschieden
 // Auf der Sitzungsseite prüft, ändert oder ergänzt die Lehrkraft die Umfragefolien (hand gilt vor der PDF; [] = bewusst keine).
@@ -138,15 +140,19 @@ export function pollVote(p, voters, voter, choice, now) {
   return { ok: true };
 }
 /* Was eine Rolle über die Umfrage der aktuellen Folie bekommt (spec = {k, n, q, options} der Folie, p = Eintrag oder null, shown = „Ergebnis am Beamer zeigen“):
-   Schüler:innen nie Zahlen; Beamer die Zahl der Antworten und die Verteilung nur bei shown; Lehrkraft alles samt Restzeit (ms, Uhr des Servers).
+   Schüler:innen keine Zahlen; Beamer die Zahl der Antworten und die Verteilung nur bei shown; Lehrkraft alles samt Restzeit (ms, Uhr des Servers).
    r = Zeitpunkt, zu dem die Lehrkraft diese Umfrage zuletzt neu geöffnet hat („Ergebnis löschen und Umfrage neu öffnen“; 0 = nie): Die Seite der
-   Schüler:innen merkt sich „schon abgestimmt“ je Umfrage und r – nach dem Löschen darf jedes Gerät wieder einmal. */
-export function pollMessage(role, spec, p, shown, now, r = 0) {
-  const src = p || spec, closed = pollClosed(p, now);
+   Schüler:innen merkt sich „schon abgestimmt“ je Umfrage und r – nach dem Löschen darf jedes Gerät wieder einmal.
+   forAll (Nachtrag 66, Änderung 1) = „Ergebnis schon jetzt für alle zeigen“: dann bekommen auch die Schüler:innen die Zahl der Antworten und die Verteilung (nur
+   Zahlen, nie wer was gewählt hat) – alle Rollen tragen forAll: true; ohne bleibt jede Nachricht genau wie bisher. */
+export function pollMessage(role, spec, p, shown, now, r = 0, forAll = false) {
+  const src = p || spec, closed = pollClosed(p, now), all = !!forAll;
   const out = { k: spec.k, n: spec.n, q: src.q, options: src.options.slice(), open: !closed, ...(r > 0 ? { r } : {}) };
-  if (role === "student") return out;
-  out.total = p ? p.total : 0; out.shown = !!shown;
-  if (role === "teacher" || shown) out.counts = p ? p.counts.slice() : src.options.map(() => 0);
+  const counts = () => (p ? p.counts.slice() : src.options.map(() => 0));
+  if (role === "student") return all ? { ...out, forAll: true, total: p ? p.total : 0, counts: counts() } : out;
+  out.total = p ? p.total : 0; out.shown = !!shown || all;
+  if (all) out.forAll = true;
+  if (role === "teacher" || out.shown) out.counts = counts();
   if (role === "teacher") { const at = pollClosesAt(p); out.left = at === null ? null : Math.max(0, at - now); }
   return out;
 }
@@ -158,6 +164,7 @@ export function cleanPollState(m) {
   const out = { k: m.k, n: Number.isInteger(m.n) ? m.n : 0, ...spec, open: m.open === true, r: Number.isFinite(m.r) && m.r > 0 ? m.r : 0 };
   if (Number.isInteger(m.total) && m.total >= 0) out.total = m.total;
   if (m.shown !== undefined) out.shown = m.shown === true;
+  if (m.forAll === true) out.forAll = true;
   if (Array.isArray(m.counts) && m.counts.length === spec.options.length && m.counts.every((x) => Number.isInteger(x) && x >= 0)) out.counts = m.counts.slice();
   if (m.left === null || (Number.isFinite(m.left) && m.left >= 0)) out.left = m.left;
   return out;
@@ -215,7 +222,17 @@ export const POLL_STUDENT = {
   done: "Danke – deine Stimme ist gezählt. Das Ergebnis erscheint etwa 2 Minuten nach der ersten Antwort ganz unten unter „" + POLL_TITLE + "“.",
   closed: "Die Abstimmung ist beendet. Das Ergebnis steht ganz unten unter „" + POLL_TITLE + "“.",
   badge: "Umfrage – stimme unter der Präsentation ab",
+  // Nachtrag 66, Änderung 1: die Lehrkraft zeigt das Ergebnis vorzeitig allen
+  liveH: "Zwischenstand",
+  endH: "Ergebnis",
+  liveNote: "Deine Lehrkraft zeigt das Ergebnis schon jetzt allen – es wächst mit jeder Stimme. Wer was gewählt hat, sieht niemand.",
+  liveSay: "Deine Lehrkraft zeigt jetzt allen den Zwischenstand der Umfrage – er steht unter der Frage.",
 };
+/* Nachtrag 66, Änderung 1 – Präsentationsansicht der Lehrkraft: solange abgestimmt wird, schaltet derselbe Knopf das Ergebnis vorzeitig für alle sichtbar (am Beamer und
+   auf den Geräten der Schüler:innen); die Statuszeile sagt dann, was gilt. sep = das Beamerbild läuft getrennt (sonst sieht die Klasse diesen Bildschirm mit) */
+export const POLL_ALL_ON = "Ergebnis schon jetzt für alle zeigen", POLL_ALL_OFF = "Ergebnis für alle verbergen";
+export const pollAllText = (sep) => "Das Ergebnis ist jetzt für alle sichtbar – " + (sep ? "am Beamer" : "auf diesem Bildschirm") +
+  " und auf den Geräten der Schüler:innen; es wächst mit jeder Stimme. Wer noch nicht abgestimmt hat, kann es weiter tun – etwa 2 Minuten nach der ersten Antwort endet die Abstimmung.";
 export const POLL_ERRORS = {
   not_open: "Die Abstimmung ist gerade nicht geöffnet – abstimmen kannst du nur, solange deine Lehrkraft die Folie mit der Umfrage zeigt.",
   closed: "Die Abstimmung ist schon beendet.",

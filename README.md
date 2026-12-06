@@ -620,7 +620,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   der ersten Antwort endet die Abstimmung**; ab dann sehen die Schüler:innen das Ergebnis ganz unten in ihrer Sitzung unter
   **„Abstimmungsergebnis“** (aufklappbar, ohne die Seite neu zu laden). Sie sehen in Ihrer Präsentationsansicht live, wie viele
   abgestimmt haben; am Beamer steht nur die Zahl der Antworten, bis Sie – **nach dem Ende der Abstimmung** – **„Ergebnis am Beamer
-  zeigen“** wählen. Nach einem Probelauf löschen Sie die Zählung mit „Ergebnis löschen und Umfrage neu öffnen“ (in der
+  zeigen“** wählen. Schon während der Abstimmung zeigt **„Ergebnis schon jetzt für alle zeigen“** die Verteilung am Beamer und auf den
+  Geräten der Schüler:innen – die Abstimmung läuft weiter (seit Nachtrag 66, siehe unten). Nach einem Probelauf löschen Sie die Zählung mit „Ergebnis löschen und Umfrage neu öffnen“ (in der
   Präsentationsansicht oder unter „Umfragefolien“). Abgestimmt werden kann nur, solange Ihre Präsentation geöffnet ist. „Je Gerät“ meint das angemeldete Gerät:
   Wer die Daten der Seite löscht und sich neu anmeldet, könnte noch einmal abstimmen.
 * **Kurse in Ev. Religion und Ethik (Jg. 5–10, E-Phase):** Je Jahrgang gibt es einen Kurs mit Schüler:innen aus mehreren
@@ -741,7 +742,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   mit iPads, also nicht in Jg. 5/6, nicht in der Grundschule und nicht in einer Selbstlern-Phase). Die Schüler:innen sehen die Fragestellung
   der Folie in ihrer Sitzung und schicken einzeln Begriffe (Wortwolke) bzw. kurze Texte bis 300 Zeichen (Textbündel) – höchstens so viele,
   wie Sie festgelegt haben (Claude fragt beim Planen danach; Vorgabe Wortwolke 3, Textbündel 1; änderbar auf der Sitzungsseite unter
-  „Wortwolken- und Textbündelfolien“). Live sehen die Schüler:innen nur ihre eigenen Einträge. Gleiche Begriffe zählen zusammen: häufiger genannte
+  „Wortwolken- und Textbündelfolien“). Live sehen die Schüler:innen zunächst nur ihre eigenen Einträge – mit **„Einträge für alle sichtbar
+  machen“** zeigen Sie alle Einträge sofort am Beamer und auf ihren Geräten (seit Nachtrag 66, siehe unten). Gleiche Begriffe zählen zusammen: häufiger genannte
   stehen größer, gleich häufige gleich groß. In der Präsentationsansicht entscheiden Sie mit Knöpfen, ab wann die Einträge über der Folie am
   Beamer stehen und ab wann nicht mehr, sperren die Eingabe und blenden einzelne Einträge aus (ausgeblendete erscheinen weder am Beamer noch
   bei den Schüler:innen; wieder einblenden geht jederzeit, auch nach der Stunde auf der Sitzungsseite). Mit der nächsten Folie endet die
@@ -1053,6 +1055,33 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die genaue Regel für „erreicht“ und „abgeschlossen“ (oben), „--> Nächste Stunde“ ist kein
   Zwischenstopp, Stellen, die es nicht mehr gibt, zählen als „immer“, die optionale Überschrift je Phase, keine PDF in der Selbstlern-Phase, das Ausblenden einer PDF mit
   zu vielen Phasen bis zum neuen Druck, kein automatischer neuer Versuch, wenn der Drucker die Seite ablehnt, und die Karte auf Ihrer Sitzungsseite.
+
+## Nachtrag vom 06.12.2026 (66)
+
+* **Änderung 1 – Antworten vorzeitig für alle sichtbar (Umfrage, Wortwolke, Textbündel; Gymnasium mit iPads):** Ihr Wunsch: „Während Umfragen oder Wortwolken
+  in einer Live-Präsentation laufen, sind die Antworten noch nicht für die Schüler auf ihren Geräten und am Beamer sofort sichtbar. Das ist auch gut so. Allerdings
+  soll es bei diesen Folien einen Button geben, mit dem die Lehrkraft die Antworten vorzeitig für alle sichtbar schalten kann, sodass diese auch am Beamer sichtbar
+  sind.“ Der Knopf steht in Ihrer **Präsentationsansicht** im Feld unter der Folie (auch, wenn Sie die Präsentation aus „Ich bin jetzt im Unterricht“ starten; das
+  Beamergerät selbst steuert nichts).
+  * **Umfrage:** Solange abgestimmt wird, heißt der Knopf **„Ergebnis schon jetzt für alle zeigen“**. Danach zeigen Beamerfenster bzw. Beamergerät und die Geräte
+  der Schüler:innen die Verteilung (Balken mit Zahl und Prozent) – sie **wächst mit jeder weiteren Stimme live mit**. Die Abstimmung **läuft weiter**: Wer noch
+  nicht abgestimmt hat, kann es weiter tun; sie endet wie bisher etwa 2 Minuten nach der ersten Antwort. Am Beamer steht unter den Balken „· Abstimmung läuft“, bei
+  den Schüler:innen unter der Frage der Kasten **„Zwischenstand“** („Deine Lehrkraft zeigt das Ergebnis schon jetzt allen – es wächst mit jeder Stimme. Wer was
+  gewählt hat, sieht niemand.“), nach dem Ende dort „Ergebnis“ – und wie bisher ganz unten unter „Abstimmungsergebnis“. Mit **„Ergebnis für alle verbergen“**
+  nehmen Sie es wieder zurück (am Beamer und auf den Geräten). Nach dem Ende heißt derselbe Knopf wie bisher „Ergebnis am Beamer zeigen“ bzw. „… ausblenden“.
+  * **Wortwolke und Textbündel:** Neben „Am Beamer zeigen“ steht **„Einträge für alle sichtbar machen“**. Die Einträge erscheinen sofort am Beamer und bei den
+  Schüler:innen unter „Deine Begriffe“ bzw. „Deine Texte“ als **„Alle Begriffe“** (die Wolke) bzw. **„Alle Texte“** – neue Einträge kommen live dazu, ausgeblendete
+  erscheinen nirgends. **„Einträge auf den Schülergeräten verbergen“** nimmt sie dort wieder weg; am Beamer bleiben sie, bis Sie „Am Beamer ausblenden“ wählen (das
+  nimmt beides zurück).
+  * **Wie bisher:** Die nächste Folie beendet das Zeigen (blättern Sie zurück, ist es wieder verborgen), ebenso „Sitzungscode zeigen“ und „Ergebnis löschen“.
+  Anonym bleibt alles: Die Schüler:innen bekommen nur Zahlen bzw. Einträge, nie, wer was gewählt oder geschickt hat. Vor dem Sichtbarschalten gibt der Server ihnen
+  auch über die Schnittstelle nichts davon heraus.
+  * **Nebenbei behoben:** Das Eingabefeld der Wortwolke auf den Schülergeräten stand seit Nachtrag 54 ohne seitlichen Rand und zentriert (wie die Wolke selbst) – jetzt
+  ist es wie das Feld der Umfrage gesetzt.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die Rücknahme („Ergebnis für alle verbergen“ verbirgt bei der Umfrage auch den Beamer –
+  vor dem Ende gibt es kein Ergebnis nur am Beamer; „Einträge auf den Schülergeräten verbergen“ lässt den Beamer stehen, denn dort konnten Sie die Einträge schon
+  bisher jederzeit zeigen und verstecken), dass das Zeigen mit der nächsten Folie endet, bei der Umfrage ein Knopf an der Stelle des bisher wirkungslosen
+  „Ergebnis am Beamer zeigen“ und die Wortlaute der Knöpfe.
 
 ## Grundschule
 

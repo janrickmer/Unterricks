@@ -161,3 +161,139 @@ test("Kopf des Feldes: woher die Umfragefolien kommen; der Hinweis nennt Anonymi
   assert.equal(pollsSummary({ polls: { pdf: null, hand: null } }), "keine");
   assert.ok(POLLS_HINT.includes("anonym") && POLLS_HINT.includes("je Gerät einmal") && POLLS_HINT.includes("2 Minuten nach der ersten Antwort") && POLLS_HINT.includes("„Abstimmungsergebnis“"));
 });
+
+/* ---------- Nachtrag 66, Änderung 1: Ergebnis vorzeitig für alle sichtbar ---------- */
+test("Nachtrag 66 – Schüler:in: „Zwischenstand“ unter dem Formular, sobald die Lehrkraft das Ergebnis für alle zeigt; neue Zahlen ändern nur ihn (Auswahl und Fokus bleiben); nach der Stimme und nach dem Ende weiter", async () => {
+  store.del("u.poll." + K);
+  const sent = [];
+  const sp = V.studentPoll({ vote: async (k, choice) => { sent.push([k, choice]); } });
+  mount(sp.el);
+  const base = { k: K, n: 2, q: Q, options: OPTS, open: true };
+  sp.set(base);
+  const sec = sp.el.querySelector("section.pollbox"), live = sp.el.querySelector(".poll-live");
+  assert.ok(live && live.hidden, "ohne „für alle“ kein Zwischenstand");
+  // Zahlen ohne forAll (dürfte der Server nie schicken) erscheinen nie
+  sp.set({ ...base, total: 3, counts: [2, 1, 0] });
+  assert.ok(sp.el.querySelector(".poll-live").hidden); assert.equal(sp.el.querySelector(".pollbars"), null);
+  // eine Antwort gewählt, Fokus auf dem Optionsfeld – dann schaltet die Lehrkraft das Ergebnis für alle sichtbar
+  const r1 = $$('input[type="radio"]', sec)[1];
+  D.userClick(r1); r1.focus();
+  sp.set({ ...base, forAll: true, total: 3, counts: [2, 1, 0] });
+  assert.equal(sp.el.querySelector("section.pollbox"), sec, "das Formular bleibt stehen");
+  assert.equal(document.activeElement, r1, "der Fokus bleibt"); assert.ok(r1.checked, "die Auswahl bleibt");
+  const lv = sp.el.querySelector(".poll-live");
+  assert.ok(!lv.hidden); assert.equal(lv.getAttribute("aria-labelledby"), "poll-live-h");
+  assert.equal(lv.querySelector("h3").textContent, P.POLL_STUDENT.liveH);
+  assert.equal(lv.querySelector(".poll-live-note").textContent, P.POLL_STUDENT.liveNote);
+  assert.deepEqual($$(".pb-num", lv).map((x) => x.textContent), ["2 · 67 %", "1 · 33 %", "0 · 0 %"]);
+  assert.equal(lv.querySelector(".poll-live-n").textContent, "3 Antworten");
+  assert.equal(sec.lastElementChild, lv, "unter dem Formular – zuerst abstimmen, dann der Zwischenstand"); assert.equal(sec.querySelector("form").nextElementSibling, lv);
+  assert.equal(sp.el.querySelector('p.sr-only[role="status"]').textContent, P.POLL_STUDENT.liveSay, "einmal angesagt");
+  // eine weitere Stimme: die Balken wachsen, angesagt wird nichts Neues
+  sp.set({ ...base, forAll: true, total: 4, counts: [2, 2, 0] });
+  assert.equal(sp.el.querySelector("section.pollbox"), sec); assert.equal(document.activeElement, r1);
+  assert.deepEqual($$(".pollbox .pb-num", sp.el).map((x) => x.textContent), ["2 · 50 %", "2 · 50 %", "0 · 0 %"]);
+  assert.equal(sp.el.querySelector(".poll-live-n").textContent, "4 Antworten");
+  // abstimmen geht weiter
+  D.fire(sec.querySelector("form"), "submit");
+  await tick(); await tick();
+  assert.deepEqual(sent, [[K, 1]]);
+  assert.equal(sp.el.querySelector(".poll-state").textContent, P.POLL_STUDENT.done);
+  assert.ok(!sp.el.querySelector(".poll-live").hidden, "nach der eigenen Stimme: der Zwischenstand bleibt");
+  assert.deepEqual($$(".pollbox .pb-num", sp.el).map((x) => x.textContent), ["2 · 50 %", "2 · 50 %", "0 · 0 %"]);
+  sp.set({ ...base, forAll: true, total: 5, counts: [2, 3, 0] });
+  assert.equal(sp.el.querySelector(".poll-live-n").textContent, "5 Antworten");
+  // beendet: „Ergebnis“ ohne den Satz zum Wachsen
+  sp.set({ ...base, open: false, forAll: true, total: 5, counts: [2, 3, 0] });
+  assert.equal(sp.el.querySelector(".poll-state").textContent, P.POLL_STUDENT.closed);
+  assert.equal(sp.el.querySelector(".poll-live h3").textContent, P.POLL_STUDENT.endH);
+  assert.equal(sp.el.querySelector(".poll-live-note"), null);
+  // wieder verborgen
+  sp.set({ ...base, open: false });
+  assert.ok(sp.el.querySelector(".poll-live").hidden); assert.equal(sp.el.querySelector(".pollbars"), null);
+  assert.ok(!/\b(Sie|Ihre)\b/.test(P.POLL_STUDENT.liveNote + P.POLL_STUDENT.liveSay), "Schüler:innen werden geduzt");
+  store.del("u.poll." + K);
+});
+
+test("Nachtrag 66 – Beamer: vorzeitig gezeigt steht unter den Balken „… · Abstimmung läuft“", () => {
+  const b = V.beamerPoll();
+  mount(b.el);
+  b.set({ k: K, n: 2, q: Q, options: OPTS, open: true, total: 3, shown: true, forAll: true, counts: [2, 1, 0] });
+  assert.ok(b.el.classList.contains("shown"));
+  assert.deepEqual($$(".pb-num", b.el).map((x) => x.textContent), ["2 · 67 %", "1 · 33 %", "0 · 0 %"]);
+  assert.equal(b.el.querySelector(".bmp-n").textContent, "3 Antworten · Abstimmung läuft");
+  b.set({ k: K, n: 2, q: Q, options: OPTS, open: true, total: 4, shown: true, forAll: true, counts: [2, 2, 0] });
+  assert.equal(b.el.querySelector(".bmp-n").textContent, "4 Antworten · Abstimmung läuft", "wächst live");
+});
+
+/* Präsentationsansicht der Lehrkraft (presenter.js): derselbe Knopf heißt während der Abstimmung „Ergebnis schon jetzt für alle zeigen“ */
+const NativeResponse = globalThis.Response;
+const FILE = "0123456789abcdef";
+async function openPresenter() {
+  const socks = [], posts = [];
+  globalThis.WebSocket = class { constructor(u) { this.url = u; this.readyState = 0; this.sent = []; socks.push(this); } send(m) { this.sent.push(m); } close() { this.readyState = 3; } };
+  globalThis.Image = class { set src(v) { this._s = v; } get src() { return this._s || ""; } };
+  globalThis.fetch = async () => new NativeResponse(JSON.stringify({ ok: true, url: "/api/live/l1?r=teacher&u=t&e=1&s=x" }), { headers: { "Content-Type": "application/json" } });
+  const chans = [];
+  globalThis.BroadcastChannel = class { constructor() { chans.push(this); } postMessage(m) { posts.push(structuredClone(m)); } close() {} };
+  const { startPresenter } = await import("../../public/presenter.js");
+  const pres = await startPresenter({ lessonId: "l1", file: { id: FILE }, token: "t", code: "K7QM4X", title: "Wahlen",
+    slides: { urls: ["/f/1", "/f/2", "/f/3"], pages: 3, codeSlides: [], notes: [], polls: { pdf: [{ n: 2, q: Q, options: OPTS }], hand: null }, collects: { pdf: null, hand: null } } });
+  for (let i = 0; i < 50 && !socks.length; i++) await D.sleep(5);
+  const ws = socks[socks.length - 1];
+  ws.readyState = 1; ws.onopen();
+  const state = (o = {}) => ws.onmessage({ data: JSON.stringify({ t: "state", active: true, slide: 2, pages: 3, v: 1, fileId: FILE, students: 0, beamers: 0, ...o }) });
+  const pane = document.querySelector(".presenter .pollpane");
+  const sent = () => ws.sent.filter((m) => m !== "ping").map((m) => JSON.parse(m));
+  return { pres, state, pane, btn: () => pane.querySelector(".pp-show"), msg: () => pane.querySelector(".pv-msg").textContent, sent, posts, bc: chans[0], pid: () => (posts.find((m) => m.t === "claim") || {}).id };
+}
+const tmsg = (o = {}) => ({ k: FILE + ":2", n: 2, q: Q, options: OPTS, open: true, total: 3, shown: false, counts: [2, 1, 0], left: 90000, ...o });
+
+test("Nachtrag 66 – Präsentationsansicht: solange abgestimmt wird „Ergebnis schon jetzt für alle zeigen“ (op „all“, kein aria-disabled mehr); danach wie bisher „Ergebnis zeigen“", async () => {
+  const T = await openPresenter();
+  try {
+    T.state({ poll: tmsg() });
+    const btn = T.btn();
+    assert.equal(btn.textContent, P.POLL_ALL_ON); assert.equal(btn.getAttribute("aria-pressed"), "false"); assert.equal(btn.getAttribute("aria-disabled"), null);
+    assert.equal(T.pane.querySelector(".pollbars"), null, "ein Bildschirm (gespiegelt): noch keine Verteilung");
+    assert.ok(T.msg().includes("Mit „" + P.POLL_ALL_ON + "“ sehen alle die Verteilung schon vorher – die Abstimmung läuft dann weiter."));
+    assert.ok(T.msg().includes("dieser Bildschirm ist für die Klasse mit zu sehen"));
+    btn.focus(); btn.click();
+    assert.deepEqual(T.sent().at(-1), { t: "poll", op: "all", on: true });
+    assert.equal(btn.textContent, P.POLL_ALL_OFF); assert.equal(btn.getAttribute("aria-pressed"), "true"); assert.equal(document.activeElement, btn);
+    assert.deepEqual($$(".pollpane .pb-num").map((x) => x.textContent), ["2 · 67 %", "1 · 33 %", "0 · 0 %"], "jetzt mit Verteilung (die Klasse sieht sie ohnehin)");
+    assert.equal(T.msg(), P.pollAllText(false));
+    // der Server bestätigt; eine weitere Stimme
+    T.state({ poll: tmsg({ shown: true, forAll: true, total: 4, counts: [2, 2, 0] }) });
+    assert.equal(btn.textContent, P.POLL_ALL_OFF);
+    assert.deepEqual($$(".pollpane .pb-num").map((x) => x.textContent), ["2 · 50 %", "2 · 50 %", "0 · 0 %"]);
+    // verbergen
+    btn.click();
+    assert.deepEqual(T.sent().at(-1), { t: "poll", op: "all", on: false });
+    assert.equal(btn.textContent, P.POLL_ALL_ON); assert.equal(T.pane.querySelector(".pollbars"), null);
+    // wieder an – dann endet die Abstimmung: derselbe Knopf (Fokus bleibt) heißt jetzt „Ergebnis ausblenden“ (das Ergebnis steht ja noch)
+    btn.click();
+    T.state({ poll: tmsg({ open: false, left: 0, shown: true, forAll: true, total: 4, counts: [2, 2, 0] }) });
+    assert.equal(T.btn(), btn); assert.equal(document.activeElement, btn);
+    assert.equal(btn.textContent, "Ergebnis ausblenden"); assert.equal(btn.getAttribute("aria-pressed"), "true");
+    btn.click();
+    assert.deepEqual(T.sent().at(-1), { t: "poll", op: "show", on: false });
+    assert.equal(btn.textContent, "Ergebnis zeigen");
+    btn.click();
+    assert.deepEqual(T.sent().at(-1), { t: "poll", op: "show", on: true }, "nach dem Ende wie bisher „Ergebnis am Beamer zeigen“");
+  } finally { T.pres.end(false); }
+});
+
+test("Nachtrag 66 – Präsentationsansicht mit Beamerfenster: „für alle“ schickt dem Beamerfenster die Verteilung; die Statuszeile nennt Beamer und Schüler:innen", async () => {
+  const T = await openPresenter();
+  try {
+    T.bc.onmessage({ data: { t: "following", bid: "beamer1", id: T.pid(), vis: true } });
+    T.state({ poll: tmsg() });
+    const wire = () => T.posts.filter((m) => m.t === "poll" || m.t === "show").at(-1).poll;
+    assert.equal(wire().shown, false); assert.equal(wire().counts, undefined, "vorher: am Beamer nur die Zahl");
+    assert.ok(T.msg().includes("und Sie können es am Beamer zeigen."));
+    T.btn().click();
+    assert.deepEqual([wire().shown, wire().counts], [true, [2, 1, 0]]);
+    assert.equal(T.msg(), P.pollAllText(true));
+  } finally { T.pres.end(false); }
+});

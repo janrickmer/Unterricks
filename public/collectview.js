@@ -3,7 +3,8 @@
 //    oder Farbe – die Farbe wechselt nur zur Unterscheidung benachbarter Begriffe)
 //  • textsDom – das Textbündel als Karten (Zeilenumbrüche der Texte bleiben)
 //  • studentCollect – Eingabe der Schüler:innen direkt unter der Live-Präsentation (nach dem Umfragefeld), nur solange die Lehrkraft die Folie zeigt. Die
-//    Schüler:innen sehen live keine fremden Einträge – nur die Fragestellung, ihre eigenen (auf diesem Gerät gemerkt) und ob gerade gesammelt wird
+//    Schüler:innen sehen live keine fremden Einträge – nur die Fragestellung, ihre eigenen (auf diesem Gerät gemerkt) und ob gerade gesammelt wird; erst wenn die
+//    Lehrkraft „Einträge für alle sichtbar machen“ wählt (Nachtrag 66, Änderung 1), steht darunter „Alle Begriffe“ bzw. „Alle Texte“ und wächst live
 //  • collectResults – ganz unten in der Ansicht der Schüler:innen: Abschnitt „Wortwolke“ (sichtbar) und Abschnitt „Textbündel“ (je Sammlung aufklappbar)
 //  • beamerCollect – am Beamer (Beamerfenster, Beamergerät und – bei nur einem Bildschirm – über der Folie der Präsentationsansicht): ohne Freigabe eine kleine
 //    Plakette mit der Zahl der Einträge, nach „Am Beamer zeigen“ die Einträge groß über der Folie (passt sich der Fläche an, ohne zu scrollen – notfalls kleiner)
@@ -43,7 +44,9 @@ const quoteShort = (t, n = 60) => { const s = String(t).replace(/\s+/g, " ").tri
    Seite (store: u.collect.<Kennung>[.<r>] – r: von der Lehrkraft gelöscht, danach beginnt jedes Gerät neu); der Server zählt unabhängig davon je Gerät.
    Denselben Begriff schickt die Seite kein zweites Mal (der Server speichert bewusst nicht, welches Gerät welchen Begriff schickte).
    send(k, text) → Promise ({used, max}; wirft mit code „collect_closed“ usw.). onChange() nach jeder Änderung, ob noch etwas geschickt werden kann
-   (Plakette im Live-Fenster). → {el, set, open, kind} */
+   (Plakette im Live-Fenster). → {el, set, open, kind}
+   Nachtrag 66, Änderung 1: Trägt der Stand forAll mit Einträgen („Einträge für alle sichtbar machen“), steht unter den eigenen Einträgen „Alle Begriffe“ (die Wolke)
+   bzw. „Alle Texte“ (Karten) – neue Einträge ändern nur diesen Teil; Eingabe, Entwurf und Fokus bleiben. Einträge ohne forAll erscheinen nie. */
 const MINE_KEY = (p) => "u.collect." + p.k + (p.r ? "." + p.r : "");
 function readMine(p) {
   let o = null;
@@ -63,7 +66,17 @@ export function studentCollect({ send, onChange = null }) {
   // Feld erscheint ohne Fokuswechsel)
   const box = h("div", { class: "collectbox-holder" }), say = h("p", { class: "sr-only", role: "status", "aria-live": "polite" });
   const wrap = h("div", { class: "collectbox-wrap" }, say, box);
-  let cur = null, ident = "", key = "", ui = null, sentNote = "", sending = false, linger = false;
+  let cur = null, ident = "", key = "", allKey = "", ui = null, sentNote = "", sending = false, linger = false;
+  const allOn = (p) => !!p && p.forAll === true && Array.isArray(p.items);
+  // „Alle Begriffe“ bzw. „Alle Texte“ (Nachtrag 66) – nur dieser Teil wird bei neuen Einträgen neu gezeichnet (er enthält nichts Fokussierbares)
+  function paintAll() {
+    if (!ui) return;
+    const p = cur, on = allOn(p);
+    ui.allBox.hidden = !on;
+    if (!on) { ui.allBody.replaceChildren(); return; }
+    ui.allN.textContent = unitText(p.kind, Number.isInteger(p.total) ? p.total : p.kind === "cloud" ? p.items.reduce((a, x) => a + (x.c || 0), 0) : p.items.length);
+    ui.allBody.replaceChildren(p.kind === "cloud" ? cloudDom(p.items, { label: p.q }) : textsDom(p.items));
+  }
   const changed = () => { if (onChange) { try { onChange(); } catch {} } };
   // ein stehen gebliebenes Feld (siehe set) verschwindet, sobald der Fokus es verlässt
   box.addEventListener("focusout", (e) => {
@@ -88,8 +101,12 @@ export function studentCollect({ send, onChange = null }) {
     const mineH = h("h3", { class: "collect-mine-h", id: "collect-mine-h", text: S.mine });
     const mineList = h("ul", { class: cloud ? "collect-mine cloudmine" : "collect-mine textmine", role: "list", "aria-labelledby": "collect-mine-h" });
     const mineBox = h("div", { class: "collect-minebox", hidden: true }, mineH, mineList);
+    // Nachtrag 66: die Einträge aller, sobald die Lehrkraft sie für alle sichtbar schaltet
+    const allN = h("p", { class: "small muted collect-all-n" }), allBody = h("div", { class: "collect-all-body" });
+    const allBox = h("div", { class: "collect-allbox", role: "group", "aria-labelledby": "collect-all-h", hidden: true },
+      h("h3", { class: "collect-all-h", id: "collect-all-h", text: COLLECT_STUDENT.allH[p.kind] }), h("p", { class: "hint collect-all-note", text: COLLECT_STUDENT.allNote }), allN, allBody);
     const card = h("section", { class: "card collectbox " + p.kind, "aria-labelledby": "collect-h" },
-      h("h2", { id: "collect-h", text: S.title }), h("p", { class: "collect-q", id: "collect-q", text: p.q }), hint, form, state, mineBox);
+      h("h2", { id: "collect-h", text: S.title }), h("p", { class: "collect-q", id: "collect-q", text: p.q }), hint, form, state, mineBox, allBox);
     const showErr = (t) => { err.textContent = t; err.classList.remove("hidden"); input.setAttribute("aria-invalid", "true"); };
     const hideErr = () => { err.classList.add("hidden"); err.textContent = ""; input.removeAttribute("aria-invalid"); };
     const paintCount = () => { if (count) count.textContent = [...input.value].length + " von " + COLLECT_LIMITS.text + " Zeichen"; };
@@ -131,7 +148,7 @@ export function studentCollect({ send, onChange = null }) {
       paint(mine);
       changed();
     }
-    const ui0 = { card, form, input, go, err, state, hint, mineBox, mineList, showErr, hideErr, paintCount };
+    const ui0 = { card, form, input, go, err, state, hint, mineBox, mineList, allBox, allBody, allN, showErr, hideErr, paintCount };
     paintCount();
     return ui0;
   }
@@ -168,25 +185,32 @@ export function studentCollect({ send, onChange = null }) {
     set(raw) {
       const p0 = raw ? cleanCollectState(raw) : null, p = p0 && isCollectKind(p0.kind) ? p0 : null;
       const k = p ? JSON.stringify([p.k, p.r, p.kind, p.q, p.max, p.open, p.locked, p.ended]) : "";
-      if (k === key) return;
+      const ak = allOn(p) ? JSON.stringify([p.total, p.items]) : "";
+      if (k === key && ak === allKey) return;
+      const id = p ? p.k + "|" + p.r + "|" + p.kind : "", wasAll = !!p && id === ident && !linger && allOn(cur);
+      allKey = ak;
+      // für alle sichtbar eben eingeschaltet (Nachtrag 66): einmal ansagen – neue Einträge kommen still dazu
+      const sayAll = allOn(p) && !wasAll ? COLLECT_STUDENT.allSay[p.kind] : "";
+      if (k === key) { cur = p; paintAll(); if (sayAll) say.textContent = sayAll; return; }   // nur neue Einträge: Eingabe, Entwurf und Fokus bleiben
       key = k;
       const had = box.contains(document.activeElement) && document.activeElement !== box;
       if (!p) {
         sentNote = ""; say.textContent = "";
         // die Folie ist weg (nächste Folie, „Sitzungscode zeigen“), während jemand hier war: das Feld bleibt ohne Eingabe stehen („Gerade wird nichts gesammelt …“),
         // bis der Fokus es verlässt – sonst fiele er auf die Seite; ein Entwurf im Feld bleibt, falls die Folie gleich wieder gezeigt wird
-        if (had && cur && ui) { cur = { ...cur, open: false, locked: false, ended: false }; linger = true; paint(true); changed(); return; }
+        if (had && cur && ui) { cur = { ...cur, open: false, locked: false, ended: false, forAll: false }; linger = true; paint(true); paintAll(); changed(); return; }
         cur = null; ident = ""; ui = null; linger = false; clear(box); changed(); return;
       }
-      const id = p.k + "|" + p.r + "|" + p.kind, other = id !== ident;
+      const other = id !== ident;
       cur = p; sentNote = ""; linger = false;
       if (other) {
         ident = id; ui = build(p);
         clear(box).append(ui.card);
         // neu geöffnet (bzw. nach „Ergebnis löschen“ neu begonnen) und von diesem Gerät noch nicht alles geschickt: ansagen
-        say.textContent = accepting(p, readMine(p)) ? COLLECT_NAME[p.kind] + ": " + p.q + OPEN_SAY[p.kind] : "";
-      }
+        say.textContent = (accepting(p, readMine(p)) ? COLLECT_NAME[p.kind] + ": " + p.q + OPEN_SAY[p.kind] + (sayAll ? " " : "") : "") + sayAll;
+      } else if (sayAll) say.textContent = sayAll;
       paint(had);
+      paintAll();
       changed();
     },
     get open() { return !!cur && accepting(cur, readMine(cur)); },

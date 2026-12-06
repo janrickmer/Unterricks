@@ -521,3 +521,98 @@ test("Quelltext: Eingabe direkt unter dem Umfragefeld, Ergebnisse zwischen Absti
 test("keine Fehler in Ereignis-Handlern (Klicks, Tasten, Formulare) in den Tests oben", () => {
   assert.deepEqual((globalThis.__domErrors || []).map((e) => String(e && e.stack || e)), []);
 });
+
+/* ---------- Nachtrag 66, Änderung 1: Einträge für alle sichtbar ---------- */
+test("Nachtrag 66 – Schüler:in: „Alle Begriffe“ erscheint, sobald die Lehrkraft die Einträge für alle sichtbar macht – live weiter wachsend; Entwurf und Fokus im Eingabefeld bleiben", async () => {
+  store.del("u.collect." + K);
+  const sc = V.studentCollect({ send: async () => ({ ok: true, used: 1, max: 3 }) });
+  mount(sc.el);
+  const base = { k: K, n: 2, kind: "cloud", q: Q, max: 3, open: true, locked: false, ended: false };
+  sc.set(base);
+  const sec = sc.el.querySelector("section.collectbox"), input = sc.el.querySelector("#collect-in"), all = sc.el.querySelector(".collect-allbox");
+  assert.ok(all && all.hidden, "ohne „für alle“ verborgen");
+  input.focus(); input.value = "Mitbest";
+  sc.set({ ...base, forAll: true, total: 3, items: [{ t: "Freiheit", c: 2 }, { t: "Wahlen", c: 1 }] });
+  assert.equal(sc.el.querySelector("section.collectbox"), sec, "nichts neu aufgebaut");
+  assert.equal(input.value, "Mitbest"); assert.equal(document.activeElement, input, "Entwurf und Fokus bleiben");
+  assert.ok(!all.hidden); assert.equal(all.getAttribute("aria-labelledby"), "collect-all-h"); assert.equal(sec.lastElementChild, all);
+  assert.equal(all.querySelector("h3").textContent, C.COLLECT_STUDENT.allH.cloud);
+  assert.equal(all.querySelector(".collect-all-note").textContent, C.COLLECT_STUDENT.allNote);
+  assert.equal(all.querySelector(".collect-all-n").textContent, "3 Begriffe");
+  assert.deepEqual($$(".cloud .cw-t", all).map((x) => x.textContent).sort(), ["Freiheit", "Wahlen"]);
+  assert.equal(all.querySelector("ul.cloud").getAttribute("aria-label"), "Wortwolke: " + Q);
+  assert.equal(sc.el.querySelector('p.sr-only[role="status"]').textContent, C.COLLECT_STUDENT.allSay.cloud, "einmal angesagt");
+  // ein neuer Begriff (live): nur die Wolke ändert sich
+  sc.set({ ...base, forAll: true, total: 4, items: [{ t: "Freiheit", c: 2 }, { t: "Mitbestimmung", c: 1 }, { t: "Wahlen", c: 1 }] });
+  assert.equal(sc.el.querySelector("section.collectbox"), sec); assert.equal(input.value, "Mitbest"); assert.equal(document.activeElement, input);
+  assert.deepEqual($$(".cloud .cw-t", all).map((x) => x.textContent).sort(), ["Freiheit", "Mitbestimmung", "Wahlen"]);
+  assert.equal(all.querySelector(".collect-all-n").textContent, "4 Begriffe");
+  assert.equal(sc.el.querySelector('p.sr-only[role="status"]').textContent, C.COLLECT_STUDENT.allSay.cloud, "nichts Neues angesagt");
+  // gesperrt: die Einträge bleiben sichtbar
+  sc.set({ ...base, open: false, locked: true, forAll: true, total: 4, items: [{ t: "Freiheit", c: 2 }, { t: "Mitbestimmung", c: 1 }, { t: "Wahlen", c: 1 }] });
+  assert.ok(!sc.el.querySelector(".collect-allbox").hidden);
+  // auf den Schülergeräten verborgen
+  sc.set({ ...base });
+  assert.ok(sc.el.querySelector(".collect-allbox").hidden); assert.ok(!/Freiheit|Mitbestimmung/.test(sc.el.textContent));
+  assert.ok(!/\b(Sie|Ihre)\b/.test(C.COLLECT_STUDENT.allNote + C.COLLECT_STUDENT.allSay.cloud + C.COLLECT_STUDENT.allSay.texts), "Schüler:innen werden geduzt");
+  document.activeElement.blur();
+  // Textbündel: die Texte als Karten
+  const tc = V.studentCollect({ send: async () => ({ ok: true, used: 1, max: 1 }) });
+  mount(tc.el);
+  tc.set({ k: "0123456789abcdef:5", n: 5, kind: "texts", q: QT, max: 1, open: true, locked: false, ended: false, forAll: true, total: 2, items: [{ id: "a1b2c3d4", t: "Eins\nzwei" }, { id: "b1b2c3d4", t: "Drei" }] });
+  const ta = tc.el.querySelector(".collect-allbox");
+  assert.equal(ta.querySelector("h3").textContent, "Alle Texte"); assert.equal(ta.querySelector(".collect-all-n").textContent, "2 Texte");
+  assert.deepEqual($$(".textcards li", ta).map((x) => x.textContent), ["Eins\nzwei", "Drei"]);
+  assert.equal(tc.el.querySelector('p.sr-only[role="status"]').textContent, "Textbündel: " + QT + " – du kannst jetzt unter der Präsentation einen kurzen Text schicken. " + C.COLLECT_STUDENT.allSay.texts,
+    "neu geöffnet und schon für alle sichtbar: beides angesagt");
+  store.del("u.collect." + K); store.del("u.collect.0123456789abcdef:5");
+});
+
+test("Nachtrag 66 – Präsentationsansicht: „Einträge für alle sichtbar machen“ (op „all“) – zeigt sie auch hier über der Folie; „Einträge auf den Schülergeräten verbergen“; am Beamer ausblenden nimmt beides zurück", async () => {
+  const P = await openPresenter();
+  try {
+    P.state({ collect: teacherMsg() });
+    const all = P.btn("cp-all");
+    assert.equal(all.textContent, C.COLLECT_ALL_ON); assert.equal(all.getAttribute("aria-pressed"), null); assert.ok(!all.classList.contains("on"));
+    assert.equal(all.previousElementSibling, P.btn("cp-show"), "direkt neben „Einträge zeigen“");
+    all.focus(); all.click();
+    assert.deepEqual(P.sent().at(-1), { t: "collect", op: "all", on: true });
+    assert.equal(all.textContent, C.COLLECT_ALL_OFF); assert.ok(all.classList.contains("on")); assert.equal(document.activeElement, all);
+    assert.equal(P.btn("cp-show").textContent, "Einträge ausblenden", "für alle heißt auch hier über der Folie (ein Bildschirm)");
+    assert.ok(document.querySelector(".presenter .stage .bm-collect").classList.contains("shown"));
+    assert.ok(P.pane.querySelector(".pv-msg").textContent.includes(C.collectAllText(false)));
+    // der Server bestätigt
+    P.state({ collect: teacherMsg({ shown: true, forAll: true }) });
+    assert.equal(all.textContent, C.COLLECT_ALL_OFF);
+    // auf den Schülergeräten verbergen: hier bleiben sie gezeigt
+    all.click();
+    assert.deepEqual(P.sent().at(-1), { t: "collect", op: "all", on: false });
+    assert.equal(all.textContent, C.COLLECT_ALL_ON); assert.equal(P.btn("cp-show").textContent, "Einträge ausblenden");
+    assert.ok(!P.pane.querySelector(".pv-msg").textContent.includes("für alle sichtbar"));
+    // wieder für alle, dann „Einträge ausblenden“: beides zurück
+    all.click();
+    P.btn("cp-show").click();
+    assert.deepEqual(P.sent().at(-1), { t: "collect", op: "show", on: false });
+    assert.equal(all.textContent, C.COLLECT_ALL_ON); assert.ok(!all.classList.contains("on"));
+    // beendet: kein „für alle“ (die Schüler:innen sehen die Sammlung dann ganz unten)
+    P.state({ collect: teacherMsg({ open: false, ended: true }) });
+    assert.equal(all.hidden, true);
+    P.btn("cp-reopen").click();
+    assert.equal(all.hidden, false, "wieder geöffnet: wieder da");
+  } finally { P.pres.end(false); }
+});
+
+test("Nachtrag 66 – Präsentationsansicht mit Beamerfenster: „für alle“ schickt dem Beamerfenster die Einträge (nie ausgeblendete); die Statuszeile nennt Beamer und Schüler:innen", async () => {
+  const P = await openPresenter();
+  try {
+    P.bc.onmessage({ data: { t: "following", bid: "beamer1", id: P.pid, vis: true } });
+    P.state({ collect: teacherMsg() });
+    const wire = () => P.posts.filter((m) => m.t === "collect" || m.t === "show").at(-1).collect;
+    assert.equal(wire().items, undefined);
+    P.btn("cp-all").click();
+    assert.deepEqual(wire().items, [{ t: "Freiheit", c: 4 }, { t: "Wahlen", c: 2 }], "ohne den ausgeblendeten Eintrag");
+    assert.equal(P.btn("cp-show").textContent, "Am Beamer ausblenden");
+    assert.ok(P.pane.querySelector(".pv-msg").textContent.includes(C.collectAllText(true)));
+    assert.equal(document.querySelector(".presenter .stage .bm-collect").hidden, true, "nicht über der eigenen Folie (der Beamer läuft getrennt)");
+  } finally { P.pres.end(false); }
+});

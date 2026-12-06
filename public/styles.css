@@ -2052,6 +2052,12 @@ html.st-open { overflow: hidden; }
 .pollbox .poll-state { margin: 0; font-weight: 700; }
 .pollbox .poll-state:focus { outline: none; }
 .pollbox .btn.primary { min-height: 48px; }
+/* Nachtrag 66, Änderung 1: „Zwischenstand“ – die Lehrkraft zeigt das Ergebnis schon vor dem Ende allen; im selben Feld unter Formular bzw. Meldung, auf --surface abgesetzt */
+.pollbox .poll-live { margin-top: .85rem; padding: .7rem .85rem .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.pollbox .poll-live[hidden] { display: none; }
+.pollbox .poll-live-h { font-size: .98rem; margin: 0 0 .25rem; }
+.pollbox .poll-live-note { margin: 0 0 .55rem; }
+.pollbox .poll-live-n { margin: .5rem 0 0; }
 .live .status:has(.pollbadge) { right: .65rem; flex-wrap: wrap; }   /* der Hinweis zur Umfrage ist lang: am Handy bricht die Zeile um, statt über den Rand zu ragen */
 .live .status .pollbadge { background: var(--gelb); color: #13213b; white-space: normal; text-align: left; }
 /* Schüler:innen: „Abstimmungsergebnis“ ganz unten */
@@ -2115,8 +2121,10 @@ html.st-open { overflow: hidden; }
 
 /* ---------- Wortwolke und Textbündel in der Live-Präsentation (Nachtrag 54) ----------
    Wortwolke (cloudDom): Schriftgröße je Begriff aus --s (gleich häufig = gleich groß); die Zahl steht für Screenreader als Text dabei, die Farbe unterscheidet nur
-   Nachbarn (nie die einzige Information). Palette je Untergrund: hell auf --surface mindestens 5,3 : 1, dunkel mindestens 7 : 1, am Beamer (immer dunkel) mindestens 7 : 1. */
-.cloud { --cw0: var(--blau); --cw1: var(--violett); --cw2: var(--kupfer); --cw3: var(--gruen); --cw4: var(--marke);
+   Nachbarn (nie die einzige Information). Palette je Untergrund: hell auf --surface mindestens 5,3 : 1, dunkel mindestens 7 : 1, am Beamer (immer dunkel) mindestens 7 : 1.
+   Nur die Liste (ul.cloud): Das Eingabefeld der Schüler:innen trägt die Art als Klasse („card collectbox cloud“) – mit „.cloud“ bekam es bis Nachtrag 66 die Anordnung
+   der Wolke (zentriert, nebeneinander, ohne Innenabstand an den Seiten). */
+ul.cloud { --cw0: var(--blau); --cw1: var(--violett); --cw2: var(--kupfer); --cw3: var(--gruen); --cw4: var(--marke);
   list-style: none; margin: 0; padding: .3rem 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; align-content: center; gap: .1em .55em; line-height: 1.1; min-width: 0; }
 .cloud .cloud-w { font-size: calc(var(--s, 1) * 1em); font-weight: 800; color: var(--cw0); overflow-wrap: anywhere; min-width: 0; max-width: 100%; text-align: center; }
 .cloud .cw-1 { color: var(--cw1); } .cloud .cw-2 { color: var(--cw2); } .cloud .cw-3 { color: var(--cw3); } .cloud .cw-4 { color: var(--cw4); }
@@ -2148,6 +2156,13 @@ html.st-open { overflow: hidden; }
 .collectbox .mine-term { max-width: 100%; overflow-wrap: anywhere; padding: .2rem .65rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--line-ui); font-weight: 700; }
 .collectbox .textmine { display: grid; gap: .35rem; }
 .collectbox .mine-text { white-space: pre-line; overflow-wrap: anywhere; padding: .45rem .7rem; border-radius: 8px; background: var(--surface); border-left: 3px solid var(--fach, var(--blau)); }
+/* Nachtrag 66, Änderung 1: „Alle Begriffe“ bzw. „Alle Texte“, sobald die Lehrkraft die Einträge für alle sichtbar schaltet – wie der Zwischenstand der Umfrage */
+.collectbox .collect-allbox { margin-top: .85rem; padding: .7rem .85rem .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.collectbox .collect-allbox[hidden] { display: none; }
+.collectbox .collect-all-h { font-size: .98rem; margin: 0 0 .25rem; }
+.collectbox .collect-allbox .collect-all-note { margin: 0 0 .45rem; }
+.collectbox .collect-all-n { margin: 0 0 .2rem; }
+.collectbox .collect-allbox .cloud { font-size: clamp(.8rem, 3.4vw, 1.15rem); padding: .4rem 0 .2rem; }   /* wie ganz unten: am Handy kleiner */
 /* Hinweis im Live-Fenster, solange gesammelt wird und dieses Gerät noch etwas schicken kann (wie der Hinweis zur Umfrage) */
 .live .status:has(.collectbadge) { right: .65rem; flex-wrap: wrap; }
 .live .status .collectbadge { background: var(--gelb); color: #13213b; white-space: normal; text-align: left; }

@@ -4,13 +4,14 @@
 // (läuft / beendet, Zahlen je Antwort) mit „Ergebnis löschen und Umfrage neu öffnen“ – z. B. nach einem Probelauf zu Hause.
 // Baut sich nur beim Aufklappen neu (nie unter dem Fokus); Speichern ändert nur Status und Übersicht.
 import { h, busy, stateLine, nn, confirmDialog } from "./ui.js";
-import { pollSlidesOf, strictPollSpec, votesText, fmtLeft, pollFileOf, POLL_LIMITS, POLL_TITLE } from "./polls.js";
+import { pollSlidesOf, strictPollSpec, votesText, fmtLeft, pollFileOf, POLL_LIMITS, POLL_TITLE, POLL_ALL_ON } from "./polls.js";
 import { pollBars } from "./pollview.js";
 import { cleanSlideLine } from "./shared.js";
 
 export const POLLS_HINT = "Auf einer Umfragefolie stimmen die Schüler:innen in ihrer Sitzung anonym ab – nur solange Sie genau diese Folie live zeigen, je Gerät einmal. " +
   "Etwa 2 Minuten nach der ersten Antwort endet die Abstimmung; ab dann sehen die Schüler:innen das Ergebnis ganz unten unter „" + POLL_TITLE + "“. " +
-  "In Ihrer Präsentationsansicht sehen Sie live, wie viele abgestimmt haben, und können das Ergebnis am Beamer zeigen. " +
+  "In Ihrer Präsentationsansicht sehen Sie live, wie viele abgestimmt haben, und können das Ergebnis am Beamer zeigen – mit „" + POLL_ALL_ON + "“ auch schon vorher, " +
+  "am Beamer und auf den Geräten der Schüler:innen (die Abstimmung läuft dann weiter). " +
   "Claude kennzeichnet Umfragefolien laut Präsentations-Prompt unsichtbar in der PDF; hier prüfen Sie sie oder legen sie selbst fest.";
 export const POLL_RESET_TEXT = "Die gezählten Antworten und das Ergebnis dieser Umfrage werden gelöscht – auch bei den Schüler:innen. Danach kann jedes Gerät wieder einmal abstimmen, sobald Sie die Folie live zeigen.";
 export const pollsSummary = (p) => {

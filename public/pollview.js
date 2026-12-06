@@ -1,10 +1,11 @@
 // pollview.js – Anzeige der anonymen Umfrage (Nachtrag 46, Regeln in public/polls.js):
 //  • pollBars – Verteilung als Balken mit Zahl und Prozent (Lehrkraft, Beamer, Ergebnis der Schüler:innen); Zahlen stehen immer als Text daneben, nie nur als Farbe
-//  • studentPoll – Abstimmen in der Ansicht der Schüler:innen, direkt unter der Live-Präsentation (nur solange die Umfragefolie gezeigt wird)
+//  • studentPoll – Abstimmen in der Ansicht der Schüler:innen, direkt unter der Live-Präsentation (nur solange die Umfragefolie gezeigt wird); hat die Lehrkraft das
+//    Ergebnis vorzeitig für alle sichtbar geschaltet (Nachtrag 66, Änderung 1), steht darunter der „Zwischenstand“ und wächst mit jeder Stimme
 //  • pollResults – Bereich „Abstimmungsergebnis“ ganz unten in der Ansicht der Schüler:innen: je Umfrage aufklappbar
-//  • beamerPoll – am Beamer: Zahl der Antworten bzw. (nach „Ergebnis am Beamer zeigen“) die Verteilung
+//  • beamerPoll – am Beamer: Zahl der Antworten bzw. (nach „Ergebnis am Beamer zeigen“ bzw. „Ergebnis schon jetzt für alle zeigen“) die Verteilung
 // Nur textContent – nie innerHTML. Kommt derselbe Stand noch einmal, bleibt alles stehen (Auswahl, Fokus und aufgeklappte Ergebnisse gehen nicht verloren).
-import { h, clear, busy, store } from "./ui.js";
+import { h, clear, busy, store, nn } from "./ui.js";
 import { POLL_TITLE, POLL_STUDENT, POLL_ERRORS, pollPercents, votesText, cleanPollState } from "./polls.js";
 
 /* Verteilung: je Antwort Text, Balken, „7 · 35 %“. counts wie options; lead = die meistgewählte(n) hervorheben */
@@ -18,17 +19,33 @@ export function pollBars(options, counts, { lead = true } = {}) {
 
 /* ---------- Schüler:innen: abstimmen ----------
    set(poll) mit dem Stand aus der Live-Verbindung ({k, q, options, open} bzw. null). Ob dieses Gerät schon abgestimmt hat, merkt sich die Seite (store) – der
-   Server prüft es unabhängig davon. vote(k, choice) → Promise (wirft mit code „poll_voted“ usw.). → {el, set} */
+   Server prüft es unabhängig davon. vote(k, choice) → Promise (wirft mit code „poll_voted“ usw.). → {el, set}
+   Nachtrag 66, Änderung 1: Trägt der Stand forAll mit Zahlen („Ergebnis schon jetzt für alle zeigen“), steht unter dem Formular bzw. der Meldung der „Zwischenstand“
+   (nach dem Ende „Ergebnis“) als Balken mit Zahl und Prozent. Neue Zahlen ändern nur diesen Teil – Auswahl und Fokus im Formular bleiben. Zahlen ohne forAll
+   (dürfte der Server nie schicken) erscheinen nie. */
 const VOTED_KEY = (p) => "u.poll." + p.k + (p.r ? "." + p.r : "");   // r: von der Lehrkraft neu geöffnet → das Gerät darf wieder einmal
 export function studentPoll({ vote, onVoted = null }) {
   // box = das Feld (wird neu gezeichnet); say = bleibende, unsichtbare Live-Region: sagt an, dass eine Umfrage geöffnet wurde (das Feld erscheint ohne Fokuswechsel)
   const box = h("div", { class: "pollbox-holder" }), say = h("p", { class: "sr-only", role: "status", "aria-live": "polite" });
   const wrap = h("div", { class: "pollbox-wrap" }, say, box);
-  let cur = null, key = "", picked = null, seq = 0;
+  let cur = null, key = "", liveKey = "", picked = null, seq = 0, liveEl = null;
+  const liveOn = (p) => !!p && p.forAll === true && Array.isArray(p.counts);
+  // der Zwischenstand (Nachtrag 66) – nur dieser Teil wird bei neuen Zahlen neu gezeichnet (er enthält nichts Fokussierbares)
+  function paintLive() {
+    if (!liveEl) return;
+    const p = cur, on = liveOn(p);
+    liveEl.hidden = !on;
+    if (!on) { clear(liveEl); return; }
+    const total = Number.isInteger(p.total) ? p.total : p.counts.reduce((a, b) => a + b, 0);
+    clear(liveEl).append(...nn(h("h3", { class: "poll-live-h", id: "poll-live-h", text: p.open ? POLL_STUDENT.liveH : POLL_STUDENT.endH }),
+      p.open ? h("p", { class: "hint poll-live-note", text: POLL_STUDENT.liveNote }) : null, pollBars(p.options, p.counts), h("p", { class: "small muted poll-live-n", text: votesText(total) })));
+  }
   function paint() {
     const p = cur, my = ++seq;
     clear(box);
+    liveEl = null;
     if (!p) return;
+    liveEl = h("div", { class: "poll-live", role: "group", "aria-labelledby": "poll-live-h", hidden: true });
     const voted = store.get(VOTED_KEY(p)) === "1";
     const head = h("h2", { id: "poll-h", text: POLL_STUDENT.title });
     const q = h("p", { class: "poll-q", id: "poll-q", text: p.q });
@@ -37,8 +54,9 @@ export function studentPoll({ vote, onVoted = null }) {
     if (!p.open || voted) {
       state.textContent = !p.open ? POLL_STUDENT.closed : POLL_STUDENT.done;
       card.classList.add(p.open ? "voted" : "closed");
-      card.append(state);
+      card.append(state, liveEl);
       box.append(card);
+      paintLive();
       return;
     }
     const err = h("p", { class: "err small hidden", role: "alert", id: "poll-err" });
@@ -72,19 +90,26 @@ export function studentPoll({ vote, onVoted = null }) {
         if (cur && cur.k === k && cur.r === p.r) { const had = my === seq || box.contains(document.activeElement); paint(); const st = box.querySelector(".poll-state"); if (st && had) { st.tabIndex = -1; st.focus({ preventScroll: true }); } }
       }, "Sendet …");
     });
-    card.append(form);
+    card.append(form, liveEl);
     box.append(card);
+    paintLive();
   }
   return {
     el: wrap,
     set(raw) {
       const p = raw ? cleanPollState(raw) : null, k = p ? JSON.stringify([p.k, p.q, p.options, p.open, p.r]) : "";
-      if (k === key) return;
-      const other = !p || !cur || p.k !== cur.k || p.r !== cur.r;
+      const lk = liveOn(p) ? JSON.stringify([p.total, p.counts]) : "";
+      if (k === key && lk === liveKey) return;
+      const other = !p || !cur || p.k !== cur.k || p.r !== cur.r, wasLive = !other && liveOn(cur);
+      liveKey = lk;
+      // „für alle sichtbar“ eben eingeschaltet (Nachtrag 66): einmal ansagen – die Balken selbst wachsen still
+      const sayLive = liveOn(p) && !wasLive ? POLL_STUDENT.liveSay : "";
+      if (k === key) { cur = p; paintLive(); if (sayLive) say.textContent = sayLive; return; }   // nur neue Zahlen: das Formular bleibt stehen
       if (other) picked = null;
       key = k; cur = p;
       // neu geöffnet (bzw. von der Lehrkraft neu geöffnet) und von diesem Gerät noch nicht abgestimmt: ansagen
-      say.textContent = !p ? "" : other && p.open && store.get(VOTED_KEY(p)) !== "1" ? "Umfrage: " + p.q + " – du kannst jetzt unter der Präsentation abstimmen." : say.textContent;
+      say.textContent = !p ? "" : other && p.open && store.get(VOTED_KEY(p)) !== "1" ? "Umfrage: " + p.q + " – du kannst jetzt unter der Präsentation abstimmen." + (sayLive ? " " + sayLive : "")
+        : sayLive || say.textContent;
       // nie unter dem Fokus neu zeichnen, wenn sich nur „offen“ → „beendet“ ändert: dann wandert er auf die Meldung
       const had = box.contains(document.activeElement);
       paint();
@@ -148,7 +173,8 @@ export function beamerPoll() {
       el.hidden = false;
       el.classList.toggle("shown", !!(p.shown && p.counts));
       const n = Number.isInteger(p.total) ? p.total : 0;
-      if (p.shown && p.counts) clear(el).append(h("div", { class: "bmp-card" }, h("p", { class: "bmp-q", text: p.q }), pollBars(p.options, p.counts), h("p", { class: "bmp-n", text: votesText(n) + (p.open ? "" : " · Abstimmung beendet") })));
+      // offen und gezeigt: das geht nur mit „Ergebnis schon jetzt für alle zeigen“ (Nachtrag 66) – die Klasse sieht, dass noch abgestimmt wird
+      if (p.shown && p.counts) clear(el).append(h("div", { class: "bmp-card" }, h("p", { class: "bmp-q", text: p.q }), pollBars(p.options, p.counts), h("p", { class: "bmp-n", text: votesText(n) + (p.open ? " · Abstimmung läuft" : " · Abstimmung beendet") })));
       else clear(el).append(h("p", { class: "bmp-badge" }, h("strong", { text: "Umfrage" }), " · " + votesText(n) + (p.open ? "" : " · beendet")));
     },
   };

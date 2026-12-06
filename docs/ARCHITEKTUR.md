@@ -183,7 +183,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/gssteps.js`, `worker/gssteps.js`, `public/stepperlib.js`, `public/stepper.js`, `public/pdfthumb.js` | „Unterricht starten“ (Nachtrag 61, Grundschule): „Ablauf Schritt für Schritt“ von Claude – Prüfung, Speicherform, Anker im Verlaufsplan, ob er noch passt, Texte für Werkzeug und Prompt (gemeinsam für Browser und Worker); Dateiprüfung, `get_lesson`-Abschnitt und Antworten im Worker; automatische Schritte, Zeile des Zwischenstopps, Stelle auf dem Gerät; die Vollbild-Ansicht Schritt für Schritt; Miniaturen (Kartenbilder, erste Seite per PDF.js), siehe 4zzh |
 | | `public/teacherplan.js` | „Kurzplan für die Lehrkraft“ (Nachtrag 42): Prüfung, Speicherform, ob er noch zur Planung passt, Regeln und Speicherschritt der Prompts – gemeinsam für Browser und Worker, siehe 4zm |
 | | `public/terms.js`, `public/termsedit.js`, `public/termcards.js` | „Fachbegriffe dieser Sitzung“ (Nachtrag 44, Teil 3, nur Oberstufe): Prüfung (3–8, Längen, Doppelte), Speicherform mit Stand, Bausteine für Prompt und `get_lesson` (gemeinsam für Browser und Worker); Karte der Sitzungsseite; Karteikarten der Schüler:innen (Umdrehen per Knopf, 3D nur ohne reduzierte Bewegung), siehe 4zr |
-| | `public/polls.js`, `public/pollview.js`, `public/pollpanel.js` | Anonyme Umfrage in der Live-Präsentation (Nachtrag 46): Umfragefolie erkennen und prüfen, Regeln der Abstimmung (je Gerät einmal, Ende 2 Minuten nach der ersten Antwort), was jede Rolle bekommt, Speicherform der Ergebnisse, Abschnitt des Präsentations-Prompts (gemeinsam für Browser und Worker); Abstimmen und „Abstimmungsergebnis“ der Schüler:innen, Balken, Anzeige am Beamer; Feld „Umfragefolien“ der Sitzungsseite mit dem Stand der Umfragen, siehe 4zs |
+| | `public/polls.js`, `public/pollview.js`, `public/pollpanel.js` | Anonyme Umfrage in der Live-Präsentation (Nachtrag 46): Umfragefolie erkennen und prüfen, Regeln der Abstimmung (je Gerät einmal, Ende 2 Minuten nach der ersten Antwort), was jede Rolle bekommt, Speicherform der Ergebnisse, Abschnitt des Präsentations-Prompts (gemeinsam für Browser und Worker); Abstimmen und „Abstimmungsergebnis“ der Schüler:innen, Balken, Anzeige am Beamer; Feld „Umfragefolien“ der Sitzungsseite mit dem Stand der Umfragen, siehe 4zs; seit Nachtrag 66 „Ergebnis schon jetzt für alle zeigen“, siehe 4zzm |
 | | `public/coursecard.js` | Karte „Kurseinstellungen“ auf der Klassen- bzw. Kursseite (Termine pro Woche, Schülerzahl) |
 | | `public/grundschule.js` | Bereich „Grundschule“ (Menüpunkt zwischen „Gymnasium“ und „Planungsgrundlagen“): Übersicht mit dem Wochenkalender beider Schulformen, den Kursen und „Neuen Kurs anlegen“ (Knopf im Kopf der Seite führt zum Formular; Jahrgang 1–4, Religion oder ein anderes Fach mit Namen); Kursseite (Einheiten, Kurseinstellungen, Fach/Klassen, Planungsgrundlagen); roter Kasten nach Ausfällen (`reviseBox`) |
 | | `public/gsplanning.js` | Prompts für Claude in der Grundschule (Einheit und Stunde planen, Einheit nach Ausfällen überarbeiten, Verlaufsplan-Regeln; nur analoges Material) |
@@ -3712,7 +3712,7 @@ aktuellen Folie (`livePoll` in `worker/livestate.js`: nur bei laufender Präsent
 Umfrage: Präsentation (Datei) und Folie – eine neu hochgeladene Präsentation beginnt neu. Jede Nachricht des Durable Objects trägt `poll`, je Rolle
 (`pollMessage`): **Schüler:innen** Frage, Antworten und offen/beendet – nie Zahlen; **Beamer** dazu die Zahl der Antworten und nur nach „Ergebnis am Beamer
 zeigen“ (`{t:"poll", op:"show"}`, im Zustand `pollShown`, endet mit jedem Folienwechsel; **erst nach dem Ende der Abstimmung** – vorher nimmt das Objekt den
-Befehl nicht an, sonst sähe die Klasse das Ergebnis, während noch abgestimmt wird) die Verteilung; **Lehrkraft** alles samt Restzeit. Eine Stimme und
+Befehl nicht an, sonst sähe die Klasse das Ergebnis, während noch abgestimmt wird; seit Nachtrag 66 vorher nur ausdrücklich mit „Ergebnis schon jetzt für alle zeigen“, 4zzm) die Verteilung; **Lehrkraft** alles samt Restzeit. Eine Stimme und
 das Zeigen am Beamer ändern `v` nicht (das Folienbild lädt nicht neu) und gehen nur an Lehrkraft und Beamer.
 
 **Abstimmen.** `POST /api/student/lessons/:id/poll {k, choice}` – nur für Geräte mit Zugang zur Sitzung. Der Worker bildet aus Sitzung, Umfrage und Gerät einen
@@ -3742,7 +3742,7 @@ Live-Fenster steht solange der Hinweis „Umfrage – stimme unter der Präsenta
 Dass dieses Gerät schon abgestimmt hat, merkt sich die Seite (`u.poll.<Kennung>`); der Server prüft es unabhängig davon.
 
 **Lehrkraft.** In der Präsentationsansicht steht unter der Umfragefolie das Feld „Umfrage“: Zahl der Antworten, Restzeit, Knopf „Ergebnis am Beamer zeigen“
-(solange abgestimmt wird ohne Wirkung, `aria-disabled`) und – nach dem Ende – „Ergebnis löschen und Umfrage neu öffnen“ (zweimal drücken; ein Dialog wäre im
+(solange abgestimmt wird früher ohne Wirkung; seit Nachtrag 66 heißt er dann „Ergebnis schon jetzt für alle zeigen“, 4zzm) und – nach dem Ende – „Ergebnis löschen und Umfrage neu öffnen“ (zweimal drücken; ein Dialog wäre im
 Vollbild nicht zu sehen).
 Die Verteilung selbst steht dort nur, wenn das Beamerbild getrennt läuft (Beamerfenster auf einem zweiten Bildschirm oder Beamergerät – dieselbe Regel wie
 bei den Notizen) oder sobald das Ergebnis gezeigt wird: ein gespiegeltes iPad zeigte sie sonst der Klasse, bevor alle abgestimmt haben (dort heißt der Knopf
@@ -3939,7 +3939,7 @@ Reihenfolge unten: Fachbegriffe → Abstimmungsergebnis → Wortwolke → Textb�
   `Unterricks-Textbündel: Frage | 1` in der PDF (`collectMarkLine`, `parseCollectMark`), `COLLECT_LIMITS` (u. a. 20 Folien, Frage 240, Höchstzahl 1–10,
   Begriff 40, Text 300 Zeichen, 800 Begriffe bzw. 400 Texte je Sammlung, 150 Begriffe bzw. 200 Texte am Beamer), `termKey` (gleiche Begriffe ohne
   Groß-/Kleinschreibung und Satzzeichen am Rand), `collectAdd`/`collectEnd`/`collectReopen`/`collectLock`/`collectHide`, `collectMessage` je Rolle
-  (Schüler:innen nie Einträge, Beamer nur sichtbare und nur, solange gezeigt), `cloudSizes` (Größe nach Rang der Häufigkeit – gleiche Zahl, gleiche Größe),
+  (Schüler:innen keine Einträge – seit Nachtrag 66 außer nach „Einträge für alle sichtbar machen“, 4zzm –, Beamer nur sichtbare und nur, solange gezeigt), `cloudSizes` (Größe nach Rang der Häufigkeit – gleiche Zahl, gleiche Größe),
   `collectResultsPut/Drop/ForStudents`. Steht auf einer Folie auch eine Umfrage, gilt die Umfrage (`withoutPollSlides`).
 * **Daten:** `files.collect_slides` = `{v:1, pdf, hand}` (aus der PDF bzw. von Hand), `lessons.collects` = `{v:1, list:[…]}` (Ergebnisse beendeter Sammlungen,
   nur sichtbare Einträge für die Schüler:innen). Präsentation ersetzt/gelöscht → ihre Ergebnisse entfallen.
@@ -4789,3 +4789,67 @@ Texte. „--> Nächste Stunde“ ist kein Zwischenstopp (wie `stopParts`).
   {390,1280}[-dunkel].png`, `inhalte-lehrkraft[-begriffe]-zwischenstopp-{1280,390}[-dunkel].png`.
 * **Offen:** ob Claude in claude.ai Stellen und Texte tatsächlich passend schreibt; eine offene Schülerseite sieht eine während der Stunde erzeugte PDF erst beim nächsten Abgleich
   (Zeitpunkte aus `changesAt`, Rückkehr in den Tab, Neuladen); der Druck verbraucht Browserzeit (je abgeschlossener Phase eine PDF, wenn der Zwischenstopp mit den Folien wandert).
+
+## 4zzm. Antworten vorzeitig sichtbar (Nachtrag 66, Änderung 1)
+
+Wunsch der Lehrkraft (06.12.2026), wörtlich: „Während Umfragen oder Wortwolken in einer Live-Präsentation laufen, sind die Antworten noch nicht für die Schüler auf
+ihren Geräten und am Beamer sofort sichtbar. Das ist auch gut so. Allerdings soll es bei diesen Folien einen Button geben, mit dem die Lehrkraft die Antworten vorzeitig
+für alle sichtbar schalten kann, sodass diese auch am Beamer sichtbar sind.“ Entscheidungen der Lehrkraft: **Umfrage** (4zs) – nach dem Sichtbarschalten **läuft die
+Abstimmung weiter**, Beamer (Beamerfenster und Beamergerät) und Schülergeräte zeigen die Verteilung (Balken mit Zahl und Prozent) live mitwachsend; Ende wie bisher etwa
+2 Minuten nach der ersten Antwort. **Wortwolke und Textbündel** (4zza) – ein Knopf zeigt die Einträge sofort am Beamer **und** auf allen Schülergeräten, live weiter
+wachsend; ausgeblendete bleiben überall unsichtbar.
+
+**Zustand** (`worker/livestate.js`): zwei neue Felder neben `pollShown`/`collectShown` – `pollForAll` und `collectForAll` (Folie bzw. `null`). Sie gelten nur
+zusammen mit dem Zeigen am Beamer derselben Folie („für alle“ heißt: auch am Beamer) und enden wie dieses mit jedem Folienwechsel, „Sitzungscode zeigen“, einer anderen
+Präsentation und „Präsentation für alle beenden“; dieselbe Präsentation auf derselben Folie (Wiederverbindung der Lehrkraft, `start` mit `resume`) behält sie. Befehle
+der Lehrkraft (wie „zeigen“: `v` bleibt, das Folienbild lädt nicht neu):
+* `{t:"poll", op:"all", on}` (`pollReduce`): an → `pollShown = pollForAll = n`; aus → beide `null` (vor dem Ende gibt es kein Ergebnis nur am Beamer). Das Durable
+  Object nimmt `op:"show", on:true` weiter **erst nach dem Ende** an (`m.op !== "all"` in `webSocketMessage`) – vorher gilt nur die ausdrückliche Wahl „für alle“.
+  `op:"show", on:false` nimmt auch „für alle“ zurück. Ein `pollForAll`, das über das Ende hinaus besteht, bleibt bis zum Folienwechsel (die Schüler:innen sehen dann im
+  Feld das Endergebnis).
+* `{t:"collect", op:"all", on}` (`collectReduce`; geht wie `show` über `liveReduce`, nicht über `collectCommand`): an → `collectForAll = n` und `collectShown = n`;
+  aus → nur `collectForAll = null` (am Beamer bleiben die Einträge, bis die Lehrkraft sie dort ausblendet); `op:"show", on:false` nimmt beides zurück.
+
+**Nachrichten** (`pollMessage(…, forAll)`, `collectMessage(…, forAll)`): Ohne „für alle“ bleibt jede Nachricht byte-gleich wie bisher. Mit „für alle“ tragen alle Rollen
+`forAll: true`; **Schüler:innen** bekommen zusätzlich `total` und `counts` (Umfrage) bzw. `total` und `items` – die sichtbaren Einträge wie am Beamer (`visibleItems`,
+höchstens 150 Begriffe bzw. die neuesten 200 Texte; nie ausgeblendete, nie Schlüssel, Prüfwerte oder Geräte). Damit gilt die Regel auch über die normalen Routen:
+`GET /api/student/lessons/:id/live` (Rückfall ohne WebSocket) liefert Zahlen bzw. Einträge erst ab dem Sichtbarschalten; `GET /api/student/lessons/:id` liefert wie
+bisher nur Ergebnisse **beendeter** Umfragen und Sammlungen (`polls`/`collects` bleiben vor dem Ende leer). **Verteilung im Objekt** (`worker/live.js`): Stimmen
+(`/poll-vote`) und Einträge (`/collect-add`) gehen an die Schüler:innen nur, solange „für alle“ für diese Folie gilt (`students: st.pollForAll === spec.n` bzw.
+`st.collectForAll === spec.n`) – so wachsen Balken und Wolke live, ohne dass die Schüler:innen sonst je Stimme eine Nachricht bekommen. Ausblenden in einer laufenden
+Sammlung erreicht sie ebenso (`collectForAllOf`); ändert ein Befehl der Lehrkraft „für alle“ (`forAllKey` vor und nach `liveReduce`), bekommen alle den Stand.
+„Ergebnis löschen und Umfrage neu öffnen“ bzw. „Ergebnis löschen“ der laufenden Sammlung setzen beide Schalter zurück.
+
+**Oberfläche.**
+* **Präsentationsansicht** (`public/presenter.js`; „Ich bin jetzt im Unterricht“ startet dieselbe Ansicht, das Beamergerät steuert nichts – dort gibt es keine eigene
+  Bedienung): Umfrage – **derselbe Knopf** `.pp-show` heißt, solange abgestimmt wird, `POLL_ALL_ON` „Ergebnis schon jetzt für alle zeigen“ bzw. `POLL_ALL_OFF`
+  „Ergebnis für alle verbergen“ (`aria-pressed`; das frühere `aria-disabled` entfällt), nach dem Ende wie bisher „Ergebnis am Beamer zeigen/ausblenden“ (ein Bildschirm:
+  „Ergebnis zeigen/ausblenden“) – der Fokus bleibt auf ihm, wenn die Abstimmung endet. Statuszeile während „für alle“: `pollAllText(sep)`; vorher der Satz „Mit
+  „Ergebnis schon jetzt für alle zeigen“ sehen alle die Verteilung schon vorher – die Abstimmung läuft dann weiter.“ Wortwolke/Textbündel – neuer Knopf `.cp-all`
+  direkt nach „Am Beamer zeigen“: `COLLECT_ALL_ON` „Einträge für alle sichtbar machen“ bzw. `COLLECT_ALL_OFF` „Einträge auf den Schülergeräten verbergen“ (Klasse
+  `on`, kein `aria-pressed` – wie die übrigen Knöpfe des Felds), verborgen, wenn die Sammlung beendet ist; Statuszeile mit `collectAllText(sep)`. Beamerfenster
+  (BroadcastChannel) und Beamergerät (Server) zeigen die Verteilung bzw. die Einträge wie nach „am Beamer zeigen“; unter den Balken steht bei laufender Abstimmung
+  „n Antworten · Abstimmung läuft“.
+* **Schüler:innen** (`public/pollview.js`, `public/collectview.js`, über `app.js` wie bisher – `set` kommt vor der Prüfung von `v`): Umfrage – unter Formular bzw.
+  Meldung `div.poll-live` (role group) mit h3 „Zwischenstand“ (nach dem Ende „Ergebnis“), `POLL_STUDENT.liveNote` „Deine Lehrkraft zeigt das Ergebnis schon jetzt
+  allen – es wächst mit jeder Stimme. Wer was gewählt hat, sieht niemand.“, den Balken und „n Antworten“; wer noch nicht abgestimmt hat, stimmt darüber weiter ab.
+  Wortwolke/Textbündel – unter „Deine Begriffe“ `div.collect-allbox` mit h3 „Alle Begriffe“ bzw. „Alle Texte“, `COLLECT_STUDENT.allNote` und der Wolke bzw. den Karten.
+  Neue Zahlen bzw. Einträge zeichnen **nur diesen Teil** neu – Auswahl, Entwurf und Fokus im Formular bleiben; Zahlen bzw. Einträge ohne `forAll` erscheinen nie. Die
+  bleibende Live-Region sagt einmal an: „Deine Lehrkraft zeigt jetzt allen den Zwischenstand der Umfrage – er steht unter der Frage.“ bzw. „Deine Lehrkraft zeigt jetzt
+  allen die Begriffe – sie stehen unter „Alle Begriffe“.“; das Wachsen selbst bleibt still.
+* **Sitzungsseite:** `POLLS_HINT` und `COLLECTS_HINT` nennen die Knöpfe (Sie-Form).
+* **Nebenbei behoben:** Das Eingabefeld der Wortwolke trägt die Art als Klasse (`card collectbox cloud`) und bekam deshalb die Anordnung der Wolke (`.cloud`:
+  zentriert, nebeneinander, ohne seitlichen Innenabstand) – die Regel gilt jetzt nur für `ul.cloud`.
+
+**Entscheidungen von Claude** (so nicht von der Lehrkraft gesagt): Rücknahme ja – bei der Umfrage verbirgt „Ergebnis für alle verbergen“ Beamer **und** Schülergeräte
+(vor dem Ende gibt es bewusst kein Ergebnis nur am Beamer, Bestand Nachtrag 46), bei Wortwolke/Textbündel nimmt „Einträge auf den Schülergeräten verbergen“ sie nur von
+den Schülergeräten (am Beamer konnte die Lehrkraft sie schon bisher jederzeit zeigen und verstecken – dort bleibt „Am Beamer ausblenden“ zuständig); „für alle“ endet
+wie „am Beamer zeigen“ mit dem Folienwechsel (zurückgeblättert wieder verborgen); bei der Umfrage derselbe Knopf statt eines zweiten (vorher war er ohnehin ohne Wirkung);
+nach dem Ende einer Umfrage bleibt ein „für alle“ bis zum Folienwechsel bestehen; Prompts für Claude unverändert (Präsentations-Prompt und `get_lesson`).
+
+**Tests:** Unit `polls.test.mjs` (Zustand, Nachrichten je Rolle, Durable Object samt `/live` und Sitzungsdaten, Ende nach 2 Minuten, Zurücksetzen), `collects.test.mjs`
+(ebenso, Ausblenden und wieder geöffnete Sammlung), `pollui.test.mjs` (Zwischenstand ohne Neuzeichnen des Formulars, Beamer, Präsentationsansicht mit einem und mit
+getrenntem Bildschirm), `collectui.test.mjs` (Alle Begriffe/Alle Texte, Entwurf und Fokus, Präsentationsansicht). E2E: `test/e2e/polls.mjs` (vor der Stimme des Handys
+„für alle“ → Beamerfenster und beide Schülergeräte zeigen die Verteilung, die Stimme wächst live, verbergen, Folienwechsel; zweiter Durchgang mit einem Bildschirm über das
+Ende nach 2 Minuten hinaus), `test/e2e/collects.mjs` („Alle Begriffe“ auf iPad und Handy ohne den ausgeblendeten Begriff, „Partizipation“ wächst live, verbergen –
+Beamer bleibt); Bildschirmfotos `sichtbar-umfrage-*.png`, `sichtbar-wortwolke-*.png` (iPad hell und dunkel).
