@@ -3,13 +3,14 @@
 import { HttpError, bad, json, readJson, randomId, cleanLine, cleanText, isId, requireSecret, signLink, checkLink, contentDisposition, INLINE_SAFE } from "./lib.js";
 import { courseClassSize } from "./courses.js";
 import { requireTeacher } from "./auth.js";
-import { getLesson, fileOut, codeSlidesOf, slidePhasesOf, videoSlidesFileOf, pollSlidesFileOf, collectSlidesFileOf, tafelFileOf, updateCollectResults, LIMITS, onPrintList, cardVersion, notesData, PRINT_COURSE_COL, printNameOf, keepEndReleases } from "./lessons.js";
+import { getLesson, fileOut, codeSlidesOf, slidePhasesOf, videoSlidesFileOf, pollSlidesFileOf, collectSlidesFileOf, wippeSlidesFileOf, tafelFileOf, updateCollectResults, updateWippeUnlocks, LIMITS, onPrintList, cardVersion, notesData, PRINT_COURSE_COL, printNameOf, keepEndReleases } from "./lessons.js";
 import { normalizeCode, isValidCode, cleanWebUrl, slidesUpTo, cleanCopies, isAnalogClass, cleanCodeSlides, GS_SUBJECT, cleanSlideNotes, annotatedName, CARD_PRINT, printTitleOf, cleanSlidePhases, PHASE_MAX } from "../public/shared.js";
 import { cleanDesignHtml, renderPdf, htmlText, keepImages, shortImages, HTML_MAX, RenderError, renderUsage, printerConfigured } from "./render.js";
 import { cleanVideoSlides, videoSlidesStore, VIDEO_LIMITS } from "../public/videoslides.js";
 import { CONTENTS_SOURCE, CONTENTS_OWN } from "../public/phasetexts.js";
 import { cleanPollSlides, pollSlidesStore, pollResultsDrop, POLL_LIMITS } from "../public/polls.js";
 import { cleanCollectSlides, collectSlidesStore, collectResultsDrop, COLLECT_LIMITS } from "../public/collects.js";
+import { cleanWippeSlides, wippeSlidesStore, unlockedDrop, WIPPE_LIMITS } from "../public/wippe.js";
 import { cleanTafelSlides, tafelSlidesStore, tafelPhotosData, tafelPhotosStore, tafelAt, TAFEL_LIMITS, jpegSize } from "../public/tafellib.js";
 import { portalPhases } from "../public/shared.js";
 
@@ -478,10 +479,15 @@ async function dropFileCollectResults(db, lessonId, fileId) {
   await updateCollectResults(db, lessonId, (raw) => collectResultsDrop(raw, { fileId }));
 }
 // fileId = die gelöschte bzw. ersetzte Präsentation: ihre Umfragen (Zählung im Durable Object, Ergebnisse in lessons.polls) verschwinden mit ihr (Nachtrag 46),
-// ebenso ihre Wortwolken und Textbündel (Nachtrag 54)
+// ebenso ihre Wortwolken und Textbündel (Nachtrag 54) und ihre freigeschalteten Argumentationswippen samt Plenums-Argumenten (Nachtrag 70 – die Wippen auf den Geräten
+// der Schüler:innen bleiben dort)
 async function stopLive(c, lessonId, fileId = null) {
   // erst die Ergebnisse aus D1, dann das Durable Object: seine Nachricht lässt die Seiten der Schüler:innen ihre Daten neu laden
-  if (fileId) { try { await dropFilePollResults(c.db, lessonId, fileId); } catch {} try { await dropFileCollectResults(c.db, lessonId, fileId); } catch {} }
+  if (fileId) {
+    try { await dropFilePollResults(c.db, lessonId, fileId); } catch {}
+    try { await dropFileCollectResults(c.db, lessonId, fileId); } catch {}
+    try { await updateWippeUnlocks(c.db, lessonId, (raw) => unlockedDrop(raw, fileId)); } catch {}
+  }
   try { await c.env.LIVE.get(c.env.LIVE.idFromName(lessonId)).fetch("https://live/reset" + (fileId ? "?pollsFile=" + fileId : ""), { method: "POST" }); } catch {}
 }
 
@@ -558,11 +564,14 @@ export async function routePresentationReady(c, fileId) {
   // Wortwolken- und Textbündelfolien (Nachtrag 54): ebenso – collects = aus der PDF erkannt, collectsHand = von der Lehrkraft festgelegt; fehlen beide, bleibt die Spalte
   const collectsJson = body.collects === undefined && body.collectsHand === undefined ? f.collect_slides ?? null
     : collectSlidesStore({ pdf: checkCollects(body.collects, pages), hand: body.collectsHand === undefined || body.collectsHand === null ? null : checkCollects(body.collectsHand, pages, true) });
+  // Wippe- und Plenums-Folien (Nachtrag 70): ebenso – wippes = aus der PDF erkannt, wippesHand = von der Lehrkraft festgelegt; fehlen beide, bleibt die Spalte
+  const wippesJson = body.wippes === undefined && body.wippesHand === undefined ? f.wippe_slides ?? null
+    : wippeSlidesStore({ pdf: checkWippes(body.wippes, pages), hand: body.wippesHand === undefined || body.wippesHand === null ? null : checkWippes(body.wippesHand, pages, true) });
   // Sicherungsfolien (Nachtrag 64): aus der unsichtbaren Zeile „Unterricks-Sicherung: Foto x y b h“ – nachsichtig (Ungültiges entfällt, eine ungültige Fläche wird zur
   // Rückfall-Fläche); fehlt das Feld (ältere offene Seite), bleibt die Spalte. Fotos bleiben, wie sie sind (sie gehören zu dieser Datei)
   const tafelJson = body.tafel === undefined ? f.tafel_slides ?? null : tafelSlidesStore(cleanTafelSlides(body.tafel, pages));
-  await c.db.prepare("UPDATE files SET pages=?2, status='ready', code_slides=?4, notes=?5, clean_size=CASE WHEN ?6 THEN COALESCE(clean_size, 0) ELSE clean_size END, slide_phases=?7, video_slides=?8, poll_slides=?9, collect_slides=?10, tafel_slides=?11, updated_at=?3 WHERE id=?1")
-    .bind(f.id, pages, c.now, cs.length ? JSON.stringify(cs) : null, notesJson, body.clean === true ? 1 : 0, phasesJson, videosJson, pollsJson, collectsJson, tafelJson).run();
+  await c.db.prepare("UPDATE files SET pages=?2, status='ready', code_slides=?4, notes=?5, clean_size=CASE WHEN ?6 THEN COALESCE(clean_size, 0) ELSE clean_size END, slide_phases=?7, video_slides=?8, poll_slides=?9, collect_slides=?10, tafel_slides=?11, wippe_slides=?12, updated_at=?3 WHERE id=?1")
+    .bind(f.id, pages, c.now, cs.length ? JSON.stringify(cs) : null, notesJson, body.clean === true ? 1 : 0, phasesJson, videosJson, pollsJson, collectsJson, tafelJson, wippesJson).run();
   return json({ ok: true, file: fileOut(await getFile(c.db, f.id)) });
 }
 /* Phasen der Folien prüfen (fehlt/null = keine); ungültig → 400 */
@@ -606,6 +615,26 @@ export async function routeCollectsPut(c, fileId) {
   if (body.hand === undefined) throw bad("Bitte die Wortwolken- und Textbündelfolien angeben.");
   const cur = collectSlidesFileOf(f), hand = body.hand === null ? null : checkCollects(body.hand, f.pages, true);
   await c.db.prepare("UPDATE files SET collect_slides=?2, updated_at=?3 WHERE id=?1").bind(f.id, collectSlidesStore({ pdf: cur.pdf, hand }), c.now).run();
+  return json({ ok: true, file: fileOut(await getFile(c.db, f.id)) });
+}
+/* Wippe- und Plenums-Folien prüfen (Nachtrag 70): aus der PDF gelesen nachsichtig, von der Lehrkraft (keep: [] bleibt [] = bewusst keine) streng – ungültig → 400 */
+function checkWippes(raw, pages, keep = false) {
+  if (raw === undefined || raw === null) return null;
+  const v = cleanWippeSlides(raw, pages, keep);
+  if (v === undefined) throw bad("Ungültige Wippe- bzw. Plenums-Folien: je Eintrag eine Folie von 1 bis " + pages + " (jede nur einmal), die Art (Argumentationswippe oder Plenums-Argumente), " +
+    "eine Beurteilungsfrage (höchstens " + WIPPE_LIMITS.question + " Zeichen) und bei der Wippe höchstens " + WIPPE_LIMITS.task + " Zeichen Aufgabe; höchstens " + WIPPE_LIMITS.slides + " solche Folien.");
+  return keep ? v : v.length ? v : null;
+}
+/* Wippe- und Plenums-Folien ändern (Nachtrag 70, nur Lehrkraft): hand = Liste der Lehrkraft ([] = keine), null = wieder die aus der PDF. Eine Folie mit Umfrage bzw.
+   Sammlung ist erlaubt – beim Zeigen gilt diese (die Sitzungsseite warnt) */
+export async function routeWippesPut(c, fileId) {
+  await requireTeacher(c);
+  const f = await getFile(c.db, fileId);
+  if (f.area !== "presentation" || f.status !== "ready") throw bad("Die Präsentation ist noch nicht bereit.");
+  const body = await readJson(c.request, 60000);
+  if (body.hand === undefined) throw bad("Bitte die Wippe- und Plenums-Folien angeben.");
+  const cur = wippeSlidesFileOf(f), hand = body.hand === null ? null : checkWippes(body.hand, f.pages, true);
+  await c.db.prepare("UPDATE files SET wippe_slides=?2, updated_at=?3 WHERE id=?1").bind(f.id, wippeSlidesStore({ pdf: cur.pdf, hand }), c.now).run();
   return json({ ok: true, file: fileOut(await getFile(c.db, f.id)) });
 }
 /* Umfragefolien ändern (Nachtrag 46, nur Lehrkraft): hand = Liste der Lehrkraft ([] = keine Umfragefolien), null = wieder die aus der PDF */
@@ -754,7 +783,7 @@ export async function routeTeacherSlides(c, fileId) {
   for (let n = 1; n <= f.pages; n++) urls.push(await slideUrl(secret, f.id, n, 12 * 3600e3, c.now));
   // Notizen (Nachtrag 20): nur hier und in …/notes – beide nur für die angemeldete Lehrkraft
   // Fotos vom Tafelbild (Nachtrag 64): Sicherungsfolien und Fotos mit signierten Links (so lange wie die Folienbilder)
-  return json({ ok: true, pages: f.pages, urls, codeSlides: codeSlidesOf(f), notes: nd.slides, notesRev: nd.rev, phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f), collects: collectSlidesFileOf(f),
+  return json({ ok: true, pages: f.pages, urls, codeSlides: codeSlidesOf(f), notes: nd.slides, notesRev: nd.rev, phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f), collects: collectSlidesFileOf(f), wippes: wippeSlidesFileOf(f),
     tafel: await tafelWithUrls(secret, f, 12 * 3600e3, c.now) });
 }
 export async function slideUrl(secret, fileId, n, ttl, now = Date.now()) {

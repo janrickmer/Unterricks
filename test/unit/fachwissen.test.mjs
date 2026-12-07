@@ -148,7 +148,7 @@ test("Spalten additiv; Connector: Schema und Beschreibung, speichern (Zeitpunkt,
   for (const x of ["Nur Gymnasium (Jahrgang 5 bis Q4, nicht Grundschule)", "nie für Schüler:innen sichtbar", "Etwa 150 bis 300 Wörter", "Podcast", "Leer = löschen."]) assert.ok(p.description.includes(x), x);
   assert.ok(ul.description.includes("Mit fachwissen_lehrkraft speicherst du – nur in Sitzungen am Gymnasium (Jahrgang 5 bis Q4) – das „Fachwissen für die Lehrkraft“"));
   const init = await mcp(c, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
-  assert.ok(!init.instructions.includes("Fachwissen") && init.instructions.length === 5646, "Server-Anweisungen byte-gleich");
+  assert.ok(!init.instructions.includes("Fachwissen") && init.instructions.length === 5638, "Server-Anweisungen byte-gleich");
   const l = await L.createLesson(c.db, { subject: "powi", klass: "8B", title: "Gewaltenteilung", date: "2026-12-08", startTime: "08:00", durationMin: 45 }, c.now);
   await L.savePortal(c.db, l.id, PORTAL, null, "claude", c.now);
   let r = await tool(c, "update_lesson", { lesson_id: l.id, zusammenfassung_lehrkraft: "Zu Beginn eine Karikatur.", fachwissen_lehrkraft: "  " + KNOW + "  " });

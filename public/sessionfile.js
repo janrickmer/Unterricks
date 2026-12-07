@@ -7,6 +7,7 @@ import { cleanBring } from "./bring.js";
 import { cleanVideoSlides } from "./videoslides.js";
 import { cleanPollSlides } from "./polls.js";
 import { cleanCollectSlides } from "./collects.js";
+import { cleanWippeSlides } from "./wippe.js";
 import { cleanShareText } from "./sharelib.js";
 import { cleanTeacherPlanPhases } from "./teacherplan.js";
 import { cleanTerms } from "./terms.js";
@@ -148,6 +149,8 @@ export function cleanSessionFile(raw) {
       if (o.area === "presentation" && f && Array.isArray(f.slidePolls)) o.slidePolls = cleanPollSlides(f.slidePolls, 300);
       // Wortwolken- und Textbündelfolien, die die Lehrkraft festgelegt hat (Nachtrag 54) – ebenso; Einträge und Ergebnisse stehen nie in der Datei
       if (o.area === "presentation" && f && Array.isArray(f.slideCollects)) o.slideCollects = cleanCollectSlides(f.slideCollects, 300);
+      // Wippe- und Plenums-Folien, die die Lehrkraft festgelegt hat (Nachtrag 70) – ebenso; Argumente, Bewertungen und Ergebnisse stehen nie in der Datei
+      if (o.area === "presentation" && f && Array.isArray(f.slideWippes)) o.slideWippes = cleanWippeSlides(f.slideWippes, 300);
     }
     if (kind === "text") o.text = str(f && f.text, SESSION_LIMITS.text);
     if (kind === "link") o.url = cleanWebUrl(f && f.url) || "";

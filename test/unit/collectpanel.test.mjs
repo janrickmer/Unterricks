@@ -356,8 +356,8 @@ test("Sitzungsdatei: slideCollects = nur die Festlegung der Lehrkraft (wie slide
     assert.equal(got.length, 1);
     assert.deepEqual(got[0][6], hand, "uploadPres(file, sheetCodes, notes, phases, videos, polls, collects)");
     // … bzw. ohne Sitzungsseite an rasterizeAndUpload (presenter.js) – im Quelltext
-    assert.ok(src("public/sessionio.js").includes("return rasterizeAndUpload(file, r.file.id, T.token, onProgress, { code, exclude, notes, phases, videos, polls, collects });"));
-    assert.ok(src("public/sessionio.js").includes("collects: f.slideCollects, onProgress:"));
+    assert.ok(src("public/sessionio.js").includes("return rasterizeAndUpload(file, r.file.id, T.token, onProgress, { code, exclude, notes, phases, videos, polls, collects, wippes });"));
+    assert.ok(src("public/sessionio.js").includes("collects: f.slideCollects, wippes: f.slideWippes, onProgress:"));
   } finally { globalThis.fetch = realFetch; delete globalThis.__tapi; }
 });
 
@@ -366,12 +366,12 @@ test("Sitzungsseite: Feld neben den Umfragefolien (nicht in Jg. 5/6), Plakette a
   const s = src("public/session.js");
   assert.ok(s.includes("collectSection: collectPromptSection({ analog: isAnalogClass(c.klass) })"));
   assert.ok(s.includes("const collectsBox = analog ? null : collectsPanel({ p, lessonId: id, ui: collectUi,"));
-  assert.ok(s.includes("...nn(thumbs, cleanBox, shownBox, phasesBox, videosBox, pollsBox, collectsBox, presRel"), "direkt nach dem Umfrage-Feld");
+  assert.ok(s.includes("...nn(thumbs, cleanBox, shownBox, phasesBox, videosBox, pollsBox, collectsBox, wippesBox, presRel"), "direkt nach dem Umfrage-Feld (danach die Wippen, Nachtrag 70)");
   assert.ok(s.includes('h("span", { class: "badge collect", text: COLLECT_NAME[collectOn(n).kind] })'));
   assert.ok(s.includes("const collectOn = (n) => (analog || holders.has(n) ? null : collectSlideAt(withoutPollSlides(collectSlidesOf(p), pollSlidesOf(p)), n));"), "eine Umfrage auf derselben Folie gilt vor");
   assert.ok(s.includes("collectUploadNote(analog ? [] : withoutPollSlides(out.collects, out.polls))"));
-  assert.ok(s.includes("async function uploadPres(file, moreSheetCodes = [], notes, phases, videos, polls, collects) {") && s.includes("notes, phases, videos, polls, collects });"));
-  assert.ok(s.includes("p.videos, p.polls, p.collects]"), "eine Änderung von außen zeichnet die Präsentationskarte neu");
+  assert.ok(s.includes("async function uploadPres(file, moreSheetCodes = [], notes, phases, videos, polls, collects, wippes) {") && s.includes("notes, phases, videos, polls, collects, wippes });"));
+  assert.ok(s.includes("p.videos, p.polls, p.collects, p.wippes]"), "eine Änderung von außen zeichnet die Präsentationskarte neu");
   for (const f of ["public/collectpanel.js", "public/session.js"]) assert.ok(!/\.innerHTML\s*=/.test(src(f)), f + ": nur textContent");
 });
 

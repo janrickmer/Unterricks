@@ -35,14 +35,15 @@
 // (signierter Link) – auch die Schüler:innen; Lehrkraft und Beamer dazu tafel {n, box} (dort steht der QR-Code). Ein neues Foto ändert v nicht (das Folienbild lädt nicht neu).
 import { DurableObject } from "cloudflare:workers";
 import { HttpError, json, requireSecret, signLink, checkLink, isId, readJson, bad } from "./lib.js";
-import { LIVE_IDLE as IDLE, liveReduce, liveView, liveNext, liveTimer, liveVideo, livePoll, liveCollect, collectSlideOf } from "./livestate.js";
+import { LIVE_IDLE as IDLE, liveReduce, liveView, liveNext, liveTimer, liveVideo, livePoll, liveCollect, collectSlideOf, liveWippe, livePlenum } from "./livestate.js";
+import { cleanPlenumEntry, newPlenum, plenumCommand, plenumRate, plenumSums, plenumMessage, unlockedPut, wippeFileOf, ARG_ID_RE } from "../public/wippe.js";
 import { cleanPollEntry, newPoll, pollVote, pollMessage, pollClosed, pollClosesAt, pollResultOf, pollResultsPut, pollResultsDrop, pollFileOf, POLL_KEY_RE, POLL_LIMITS } from "../public/polls.js";
 import { cleanCollectEntry, newCollect, collectAdd, collectEnd, collectReopen, collectLock, collectHide, collectMessage, collectOpen, collectEnded, collectResultOf, collectResultsPut,
   collectResultsDrop, collectResultsData, collectFileOf, COLLECT_KEY_RE, COLLECT_LIMITS, COLLECT_IDLE_MS } from "../public/collects.js";
 import { cleanVideoReport } from "../public/videoslides.js";
 import { REVEAL_SEEN_SQL, REVEAL_LIMITS, revealKeyOf } from "../public/reveal.js";
 import { requireTeacher } from "./auth.js";
-import { getLesson, updateCollectResults } from "./lessons.js";
+import { getLesson, updateCollectResults, updateWippeUnlocks } from "./lessons.js";
 import { slideUrl, tafelPhotoUrl } from "./files.js";
 import { cleanTafelLive, tafelAt } from "../public/tafellib.js";
 
@@ -88,12 +89,22 @@ export class LiveRoom extends DurableObject {
       out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);   // (Nachtrag 68: collectForAll)
     }
     if (st.collectAt > 0) out.collectAt = st.collectAt;
+    // Argumentationswippe (Nachtrag 70): die Wippe der aktuellen Folie schaltet bei allen das Fenster frei (nur Folie, Frage, Aufgabe – die Argumente bleiben auf den Geräten)
+    const wp = liveWippe(st);
+    if (wp) out.wippe = wp;
+    // Plenums-Argumente der aktuellen Folie: alle die Tabelle; Summen die Lehrkraft immer, Beamer und Schüler:innen nur bei sichtbarem Gruppenergebnis (plenumMessage)
+    const pl = livePlenum(st);
+    if (pl) {
+      const e = (await this.plenums())[pl.k] || null, shown = st.plenumShown === pl.n;
+      out.plenum = plenumMessage(role, pl, e, role === "teacher" || shown ? plenumSums(e, (await this.ctx.storage.get("pr:" + pl.k)) || {}) : null, shown);
+    }
     if (role === "teacher") { out.fileId = st.fileId; out.students = this.ctx.getWebSockets("student").length; out.beamers = this.ctx.getWebSockets("beamer").filter((ws) => !gone.includes(ws)).length; }
     if (role === "beamer") { const k = liveNext(st); if (k) out.next = await slideUrl(requireSecret(this.env), st.fileId, k, SLIDE_TTL); }   // vorladen
     return out;
   }
-  // students: false = nur Lehrkraft und Beamer (Befehle zum Video – die Nachricht an die Schüler:innen änderte sich nicht); skip = eine gerade geschlossene Verbindung
-  async broadcast(st, { students = true, skip = null } = {}) {
+  // students: false = nur Lehrkraft und Beamer (Befehle zum Video – die Nachricht an die Schüler:innen änderte sich nicht); beamers: false = auch die Beamer nicht
+  // (Bewertungen der Plenums-Argumente bei verborgenem Gruppenergebnis, Nachtrag 70 – nur die Summen der Lehrkraft ändern sich); skip = eine gerade geschlossene Verbindung
+  async broadcast(st, { students = true, beamers = true, skip = null } = {}) {
     // Beamer mit abgelaufenem Schlüssel: schließen statt weiter Folien schicken (das Gerät zeigt dann einen neuen Beamer-Code)
     const now = Date.now(), expired = this.ctx.getWebSockets("beamer").filter((ws) => beamerExpired(ws, now));
     for (const ws of expired) { try { ws.close(4001, "abgelaufen"); } catch {} }
@@ -107,7 +118,7 @@ export class LiveRoom extends DurableObject {
     let lead = true;
     for (const ws of all) {
       const r = role(ws);
-      if (r === "student" && !students) continue;
+      if ((r === "student" && !students) || (r === "beamer" && !beamers)) continue;
       try { ws.send(r === "teacher" ? forTeachers : r === "beamer" ? (lead ? forBeamers : forMuted) : forStudents); } catch {}
       if (r === "beamer") lead = false;
     }
@@ -337,6 +348,57 @@ export class LiveRoom extends DurableObject {
     await this.broadcast(st);
     return { ok: true, changed: true };
   }
+  /* ---------- Plenums-Argumente (Nachtrag 70) ---------- */
+  async plenums() {
+    const raw = (await this.ctx.storage.get("plenums")) || {}, out = {};
+    for (const k of Object.keys(raw)) { const e = cleanPlenumEntry(raw[k]); if (e) out[e.k] = e; }
+    return out;
+  }
+  // höchstens PLENUM_KEEP Plenen bleiben (die ältesten fallen samt ihren Bewertungen weg, nie keep) – verändert all, → die entfernten Kennungen
+  trimPlenums(all, keep) {
+    const old = Object.values(all).filter((x) => x.k !== keep).sort((a, b) => a.at - b.at);
+    const drop = old.slice(0, Math.max(0, Object.keys(all).length - PLENUM_KEEP)).map((x) => x.k);
+    for (const x of drop) delete all[x];
+    return drop;
+  }
+  /* Befehl der Lehrkraft zu den Plenums-Argumenten der aktuellen Folie (hinzufügen, ändern, entfernen, Phase, leeren) – danach bekommen alle den Stand (die Schüler:innen
+     lesen die Tabelle mit). Ein Fehler (zu lang, zu viele …) geht nur an die Verbindung der Lehrkraft zurück. Endet das Bewerten bzw. wird geleert, endet auch das
+     sichtbare Gruppenergebnis. */
+  async plenumCommand(ws, m, lid, now) {
+    const st = await this.state(), spec = livePlenum(st);
+    if (!spec || (m.k !== undefined && m.k !== spec.k)) return;
+    const all = await this.plenums(), e = all[spec.k] || newPlenum(spec.k, spec, lid, now), votes = (await this.ctx.storage.get("pr:" + spec.k)) || {};
+    const id = m.op === "add" ? [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("") : m.id;
+    if (m.op !== "add" && m.id !== undefined && !(typeof m.id === "string" && ARG_ID_RE.test(m.id))) return;
+    const r = plenumCommand(e, votes, { ...m, id });
+    if (r.error) { try { ws.send(JSON.stringify({ t: "plenumerr", code: r.error, op: m.op })); } catch {} return; }
+    if (!r.changed) return;
+    if (isId(lid) && !e.lid) e.lid = lid;
+    all[spec.k] = e;
+    const drop = this.trimPlenums(all, spec.k);
+    await this.ctx.storage.put({ plenums: all, ["pr:" + spec.k]: byVoter(votes) });
+    if (drop.length) await this.ctx.storage.delete(drop.map((x) => "pr:" + x));
+    if (e.phase !== "rate" && st.plenumShown === spec.n) { st.plenumShown = null; st.v = (st.v || 0) + 1; st.updatedAt = now; await this.ctx.storage.put("state", st); }
+    await this.broadcast(st);
+  }
+  // Plenen entfernen: alle einer Präsentation (fileId) bzw. alle (all) – samt den Bewertungen
+  async dropPlenums({ fileId = null, all = false }) {
+    const raw = (await this.ctx.storage.get("plenums")) || {}, gone = Object.keys(raw).filter((x) => all || (fileId !== null && wippeFileOf(x) === fileId));
+    if (!gone.length) return false;
+    for (const x of gone) delete raw[x];
+    await this.ctx.storage.put("plenums", raw);
+    await this.ctx.storage.delete(gone.map((x) => "pr:" + x));
+    return true;
+  }
+  /* Zeigt die aktuelle Folie eine Argumentationswippe, sie in D1 vermerken (lessons.wippes) – so bekommen auch Geräte, die später dazukommen, das Fenster. Nur mit der
+     Kennung aus dem Anhang der Verbindung der Lehrkraft; ohne Datenbank oder bei einem Fehler still (wie markReveal). */
+  async markWippe(ws, st) {
+    const w = liveWippe(st), lid = teacherLid(ws);
+    if (!w || !this.env || !this.env.DB || !isId(lid)) return;
+    const key = lid + "|" + w.k + "|" + w.q + "|" + w.task;
+    if (this.wippeMarked === key) return;   // dieselbe Folie noch einmal (Wiederverbindung, „Sitzungscode zeigen“ aus): schon vermerkt
+    try { if (await updateWippeUnlocks(this.env.DB, lid, (raw) => unlockedPut(raw, w, Date.now()))) this.wippeMarked = key; } catch {}
+  }
   /* ---------- Foto vom Tafelbild (Nachtrag 64) ---------- */
   async tafel(fileId) {
     if (!isId(fileId)) return null;
@@ -502,6 +564,26 @@ export class LiveRoom extends DurableObject {
       });
       return Response.json({ ok: true });
     }
+    /* Plenums-Argumente (Nachtrag 70): eine Bewertung (worker/student.js routeStudentPlenum) – nur für das Plenum der gerade gezeigten Folie, nur während bewertet wird,
+       je Gerät und Argument eine (voter = Prüfwert aus Gerät und Plenum; änderbar, w = 0 nimmt sie zurück). Danach bekommt die Lehrkraft die neuen Summen – Beamer und
+       Schüler:innen nur, wenn das Gruppenergebnis sichtbar ist (dann ändert es sich bei allen sofort). */
+    if (url.pathname === "/plenum-rate" && request.method === "POST") {
+      let b = null; try { b = await request.json(); } catch {}
+      const now = Date.now(), st = await this.state(), spec = livePlenum(st);
+      const k = b && typeof b.k === "string" ? b.k : "", voter = b && typeof b.voter === "string" && b.voter.length >= 20 && b.voter.length <= 100 ? b.voter : "";
+      if (!spec || spec.k !== k || !voter || typeof b.arg !== "string" || !Number.isInteger(b.w)) return Response.json({ ok: false, code: "not_open" });
+      // nur während der Live-Präsentation: eine Lehrkraft ist verbunden (bzw. erst seit höchstens 90 s weg) – wie bei der Umfrage
+      if (!this.ctx.getWebSockets("teacher").length && !(now - ((await this.ctx.storage.get("tgone")) || 0) < TEACHER_GRACE_MS)) return Response.json({ ok: false, code: "not_open" });
+      const e = (await this.plenums())[k], votes = (await this.ctx.storage.get("pr:" + k)) || {};
+      const r = plenumRate(e || null, votes, voter, b.arg, b.w);
+      if (r.error) return Response.json({ ok: false, code: r.error });
+      if (r.changed) {
+        await this.ctx.storage.put("pr:" + k, byVoter(votes));   // nach Prüfwert geordnet – nie in der Reihenfolge des Eingangs
+        const shown = st.plenumShown === spec.n;
+        await this.broadcast(st, { students: shown, beamers: shown });
+      }
+      return Response.json({ ok: true });
+    }
     /* Foto vom Tafelbild (Nachtrag 64): neuer Stand der Sicherungsfolien und Fotos einer Präsentation (worker/files.js nach dem Hochladen bzw. Entfernen) – gilt immer;
        zeigt die laufende Präsentation diese Datei, bekommen alle den Stand (v bleibt: das Folienbild lädt nicht neu) */
     if (url.pathname === "/tafel" && request.method === "POST") {
@@ -522,6 +604,8 @@ export class LiveRoom extends DurableObject {
         else if (wipe && typeof this.ctx.storage.list === "function") { const keys = [...(await this.ctx.storage.list({ prefix: "tafel:" })).keys()]; if (keys.length) await this.ctx.storage.delete(keys); }
       } catch {}
       const dropped = wipe ? await this.dropPolls({ all: true }) : isId(pf) ? await this.dropPolls({ fileId: pf }) : false;
+      // Plenums-Argumente (Nachtrag 70) ebenso
+      if (wipe) await this.dropPlenums({ all: true }); else if (isId(pf)) await this.dropPlenums({ fileId: pf });
       // Sammlungen (Nachtrag 54) ebenso – die übrigen noch offenen enden („Präsentation für alle beenden“) und ihr Ergebnis kommt nach D1
       let droppedC = false, endedC = false;
       await this.collectQueue(async () => {
@@ -559,6 +643,9 @@ export class LiveRoom extends DurableObject {
     // Wortwolke bzw. Textbündel (Nachtrag 54): sperren, wieder öffnen und ausblenden ändern den Eintrag im Objekt, nicht den Zustand (nur „Am Beamer zeigen“ und – Nachtrag 68 –
     // „für alle sichtbar“ gehen über liveReduce)
     if (m.t === "collect" && m.op !== "show" && m.op !== "all") { await this.collectCommand(m, teacherLid(ws), now); return; }
+    // Plenums-Argumente (Nachtrag 70): Tabelle und Phase ändern den Eintrag im Objekt; „Gruppenergebnis sichtbar machen“ geht über liveReduce – erst, wenn bewertet wird
+    if (m.t === "plenum" && m.op !== "show") { await this.plenumCommand(ws, m, teacherLid(ws), now); return; }
+    if (m.t === "plenum" && m.on === true) { const spec = livePlenum(st), e = spec ? (await this.plenums())[spec.k] : null; if (!e || e.phase !== "rate") return; }
     const before = m.t === "start" || m.t === "goto" ? collectSlideOf(st) : null;   // vor liveReduce (verändert st)
     const forAll0 = forAllKey(st);   // „für alle sichtbar“ (Nachtrag 68) vor liveReduce: ändert es sich, bekommen auch die Schüler:innen den Stand
     // Foto vom Tafelbild (Nachtrag 64): die Seite der Lehrkraft schickt beim Start die Sicherungsfolien und Fotos, die sie kennt – nur, wenn das Objekt zu dieser
@@ -571,7 +658,7 @@ export class LiveRoom extends DurableObject {
     const ended = m.t === "stop" ? await this.endOpenCollects(now) : m.t === "start" || m.t === "goto" ? await this.collectStep(before, collectSlideOf(st), teacherLid(ws), now) : false;
     // Video und „Ergebnis am Beamer zeigen“: nur Lehrkraft und Beamer – „für alle sichtbar“ an und aus (Nachtrag 68) auch die Schüler:innen
     await this.broadcast(st, { students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0 });
-    if (m.t === "start" || m.t === "goto" || m.t === "code") await this.markReveal(ws, st);   // erst die Folie, dann (falls neu) der Vermerk
+    if (m.t === "start" || m.t === "goto" || m.t === "code") { await this.markReveal(ws, st); await this.markWippe(ws, st); }   // erst die Folie, dann (falls neu) die Vermerke
     if (ended) await this.settleCollects();   // dann das Ergebnis nach D1 (danach bekommen alle den Stand mit collectAt)
   }
   /* Nachtrag 44, Teil 1: Zeigt die aktuelle Folie eine Codefolie mit Überschrift (Materialfolie), ihre Überschrift in D1 vermerken (lessons.reveals.seen) – nur
@@ -632,6 +719,8 @@ export class LiveRoom extends DurableObject {
   }
 }
 
+// so viele Plenen der Plenums-Argumente (Nachtrag 70) hält das Objekt höchstens (je Plenum die Tabelle und getrennt davon die Bewertungen)
+export const PLENUM_KEEP = 30;
 // so lange nach dem Ende der letzten Verbindung einer Lehrkraft nimmt eine Umfrage noch Stimmen an (Nachtrag 46: kurzer Verbindungsabbruch im WLAN)
 export const TEACHER_GRACE_MS = 90e3;
 function beamerExpired(ws, now) {

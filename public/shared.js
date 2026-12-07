@@ -1138,7 +1138,7 @@ export const PORTAL_EXAMPLE = [
   "--> Nächste Stunde",
   "",
   "**5) Diskussionsrunde**",
-  "- Erst in Partnerarbeit Argumente zur Diskussionsfrage finden: ~~Ist das Bundesverfassungsgericht zu mächtig?~~ und auf der Argumentationswippe festhalten: https://argumentationswippe.de/",
+  "- Erst in Partnerarbeit Argumente zur Diskussionsfrage finden: ~~Ist das Bundesverfassungsgericht zu mächtig?~~ und auf der Argumentationswippe in der Live-Präsentation festhalten",
   "- Während der Diskussion muss das weiter gefüllt werden.",
 ].join("\n");
 
@@ -1828,6 +1828,11 @@ export const UNIT_RULE = UNIT_RULE_BASE + " Schlägst du eine geänderte Stunden
 export const COLLECT_CHAT_RULE = "Unterricks kann in der Live-Präsentation eine Wortwolke (die Schüler:innen schicken auf ihren Geräten einzeln Begriffe zu einer Fragestellung) " +
   "oder ein Textbündel (kurze Texte mit höchstens 300 Zeichen) sammeln. Schlägst du eine davon vor oder wünscht die Lehrkraft sie, frage sie, wie viele Begriffe bzw. Texte jede:r Schüler:in " +
   "höchstens abschicken darf (1 bis 10), und nenne Fragestellung und Höchstzahl im Stundenverlauf, z. B. „Wortwolke: Was fällt euch zum Begriff Demokratie ein? (höchstens 3 Begriffe je Schüler:in)“.";
+/* Nachtrag 70 (Wunsch der Lehrkraft vom 07.12.2026): dieselbe Vorgabe wie wippePlanningRule (public/wippe.js, „Stunde mit Claude planen“) für den Chat der Plattform –
+   in der dritten Person, mit dem Stundenverlauf im Chat. Nicht in Jg. 5/6 (ohne iPads) und nicht in der Grundschule. */
+export const WIPPE_CHAT_RULE = "Sollen die Schüler:innen Argumente zu einer Beurteilungsfrage abwägen, sieht der Stundenverlauf die Argumentationswippe in der Live-Präsentation von Unterricks vor " +
+  "(jede:r erstellt auf dem iPad eine eigene Wippe, danach sammelt die Lehrkraft im Plenum Argumente, und der Kurs gewichtet sie), z. B. „Argumente zur Beurteilungsfrage „Ist das Bundesverfassungsgericht zu mächtig?“ " +
+  "auf der Argumentationswippe in der Live-Präsentation festhalten“ – externe Internetseiten für eine Argumentationswippe braucht es nicht.";
 
 /* Nachtrag 63 (Wunsch der Lehrkraft vom 02.12.2026, Wortlaut in docs/ARCHITEKTUR.md 4zzj): „Auch wenn ein Feibeitsblatt eigentlich dazu führen sollte, dass eine Art
    Sicherung der korrekten Ergebnisse durch das KI-Feedback gewährleistet ist, sollte die Unterrichtsplanung grundsätzlich vorsehen, dass die Lösungen im Rahmen des
@@ -1885,6 +1890,7 @@ export function planningSystemPrompt(ctx) {
     (ctx.unitText ? "- " + UNIT_RULE + "\n" : "") +
     // Nachtrag 54: Wortwolke bzw. Textbündel in der Live-Präsentation – auch hier nach der Höchstzahl je Schüler:in fragen (nicht in Jg. 5/6, nicht in der Grundschule)
     (!isAnalogClass(ctx.klass) && ctx.subject !== GS_SUBJECT ? "- " + COLLECT_CHAT_RULE + "\n" : "") +
+    (!isAnalogClass(ctx.klass) && ctx.subject !== GS_SUBJECT ? "- " + WIPPE_CHAT_RULE + "\n" : "") +
     "- Erfinde keine Quellen, Links oder Videos; kennzeichne Vorschläge, die die Lehrkraft prüfen sollte.\n\n" +
     "Aktuelle Unterrichtssitzung (automatisch übermittelt):\n" + lessonContext(ctx, { materialText: true, materialMax: 1500 });
 }
@@ -2017,6 +2023,8 @@ export function claudePresentationPrompt(ctx, portalText, messages) {
     ctx.pollSection ? ctx.pollSection + "\n" : "",
     // Wortwolken- und Textbündelfolien (Nachtrag 54): Abschnitt aus public/collects.js (collectPromptSection) – ebenso nicht in Jg. 5/6 (ohne iPads)
     ctx.collectSection ? ctx.collectSection + "\n" : "",
+    // Argumentationswippe und Plenums-Argumente (Nachtrag 70): Abschnitt aus public/wippe.js (wippePromptSection) – ebenso nicht in Jg. 5/6 (ohne iPads)
+    ctx.wippeSection ? ctx.wippeSection + "\n" : "",
     "## Zeitlos gestalten",
     "Ziel ist eine zeitlose Präsentation: Sie soll auch in ein paar Jahren noch passen, wenn eine andere Klasse dieses Jahrgangs das Thema lernt. Deshalb steht auf den Folien:",
     "- kein Datum, das sich auf diese Lerngruppe bezieht – kein Datum der Stunde, keine Abgabe- oder Prüfungstermine, keine Wochentage („bis Donnerstag“), kein Schuljahr oder Halbjahr mit Jahreszahl; " +

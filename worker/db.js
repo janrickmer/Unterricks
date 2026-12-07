@@ -181,6 +181,14 @@ export const COLUMNS = [
   // schreibt das Durable Object, sobald eine Sammlung endet bzw. die Lehrkraft danach einen Eintrag aus- oder einblendet (worker/live.js); nur die Einträge, nie Geräte.
   // Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei; gelöscht mit der Sitzung bzw. mit der Präsentation, zu der die Sammlung gehört. NULL = keine
   ["lessons", "collects", "TEXT"],
+  // Wippe- und Plenums-Folien einer Präsentation (Nachtrag 70): {v:1, pdf, hand} als JSON (wippeSlidesData in public/wippe.js) – je Eintrag {n, kind "wippe" | "plenum", q, task?}
+  // (Folie, Beurteilungsfrage, Aufgabe der Wippe); pdf = aus der unsichtbaren Zeile „Unterricks-Argumentationswippe: …“ bzw. „Unterricks-Plenums-Argumente: …“ erkannt,
+  // hand = von der Lehrkraft festgelegt (gilt vor pdf, [] = bewusst keine). NULL = keine
+  ["files", "wippe_slides", "TEXT"],
+  // Freigeschaltete Argumentationswippen dieser Sitzung (Nachtrag 70): {v:1, list:[{k, n, q, task, at}]} als JSON (public/wippe.js) – schreibt das Durable Object, sobald eine
+  // Wippe-Folie live gezeigt wird; nur Folie, Frage und Aufgabe (die Argumente liegen nur auf den Geräten der Schüler:innen). Laufzeitstand – nicht in Sitzungsdatei,
+  // Sicherung und Einheitsdatei; gelöscht mit der Sitzung bzw. mit der Präsentation, zu der die Wippe gehört. NULL = keine
+  ["lessons", "wippes", "TEXT"],
   // Zuletzt in die Zwischenablage kopierter Stand des Schulportal-Eintrags (Nachtrag 53): SHA-256 (hex) des kopierten Textes – das Fenster „Schulportal-Eintrag
   // und Hausaufgabe“ ist aufgeklappt, solange der aktuelle Stand noch nie kopiert wurde. Laufzeitstand – nicht in Sitzungsdatei, Sicherung und Einheitsdatei. NULL = nie
   ["lessons", "portal_copied", "TEXT"],

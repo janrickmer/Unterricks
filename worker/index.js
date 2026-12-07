@@ -174,6 +174,7 @@ const ROUTES = [
   ["PUT", "/api/teacher/files/" + ID + "/videos", F.routeVideosPut],
   ["PUT", "/api/teacher/files/" + ID + "/polls", F.routePollsPut],
   ["PUT", "/api/teacher/files/" + ID + "/collects", F.routeCollectsPut],   // Wortwolken- und Textbündelfolien (Nachtrag 54)
+  ["PUT", "/api/teacher/files/" + ID + "/wippes", F.routeWippesPut],   // Wippe- und Plenums-Folien (Nachtrag 70)
   // Notizen der Lehrkraft zu den Folien (Nachtrag 20): Fassung ohne Notizen für Schüler:innen, Notizen, Anmerkungs-PDF – nur angemeldet
   // Foto vom Tafelbild in der Sicherungsfolie (Nachtrag 64): Upload-Seite (Sitzung + Folie aus dem QR-Code), Liste, Hochladen, Entfernen
   ["GET", "/api/teacher/lessons/" + ID + "/tafel/(\\d{1,3})", F.routeTafelInfo],
@@ -238,6 +239,7 @@ const ROUTES = [
   ["GET", "/api/student/lessons/" + ID + "/live", S.routeStudentLiveState],
   ["POST", "/api/student/lessons/" + ID + "/poll", S.routeStudentPollVote],
   ["POST", "/api/student/lessons/" + ID + "/collect", S.routeStudentCollect],   // Wortwolke bzw. Textbündel (Nachtrag 54)
+  ["POST", "/api/student/lessons/" + ID + "/plenum", S.routeStudentPlenum],   // Plenums-Argumente bewerten (Nachtrag 70)
   // Ausliefern über signierte Links und Live-Verbindung
   ["GET", "/api/dl/" + ID, F.routeDownload],
   ["GET", "/api/base/" + ID, B.routeBaseFile],

@@ -14,6 +14,8 @@ import { POLL_STUDENT } from "./polls.js";
 // Nachtrag 54: Wortwolke und Textbündel – Eingabe unter der Live-Präsentation, Ergebnisse ganz unten
 import { studentCollect, collectResults } from "./collectview.js";
 import { COLLECT_STUDENT } from "./collects.js";
+import { studentWippes, studentPlenum } from "./wippeview.js";
+import { WIPPE_TEXT, PLENUM_TEXT } from "./wippe.js";
 import { lazy, isModuleError, pageFailed, navCheckDue, navBlockers, beforeRoute, waitPage, holdReload, beforeReload, installUpdateChecks } from "./update.js";
 import { fbAgainItem } from "./fbagain.js";
 import { revealWatch, latestOnly } from "./reveal.js";
@@ -350,6 +352,12 @@ async function studentRoom(lessonId) {
   let collectBadgeSync = () => {};   // Hinweis im Live-Fenster (startLive)
   const collectIn = studentCollect({ send: (k, text) => sapi("POST", "/api/student/lessons/" + lessonId + "/collect", { body: { k, text } }), onChange: () => collectBadgeSync() });
   const collectRes = collectResults();
+  // Argumentationswippe und Plenums-Argumente (Nachtrag 70): je freigeschalteter Wippe ein aufklappbares Fenster unter der Live-Präsentation (die Argumente nur auf
+  // diesem Gerät); die Plenums-Argumente der Lehrkraft nur, solange ihre Folie gezeigt wird – mitlesen, bewerten, Gruppenergebnis (nichts davon bleibt in der Sitzung)
+  let wippeBadgeSync = () => {};   // Hinweis im Live-Fenster (startLive)
+  const wippes = studentWippes({ lessonId, onChange: () => wippeBadgeSync() });
+  const plenumIn = studentPlenum({ rate: (k, arg, w) => sapi("POST", "/api/student/lessons/" + lessonId + "/plenum", { body: { k, arg, w } }), onChange: () => wippeBadgeSync() });
+  wippes.sync(d.wippes);
   // Nachtrag 50: „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ – ganz unten, aufklappbar
   const unitBox = unitSessionsBox();
   unitBox.update(d.unit);
@@ -492,6 +500,7 @@ async function studentRoom(lessonId) {
     });
     main.append(live, pollVote.el, presRow, kiBox, hwBox);
     pollVote.el.after(collectIn.el);   // Wortwolke bzw. Textbündel (Nachtrag 54): direkt nach dem Umfragefeld
+    collectIn.el.after(plenumIn.el, wippes.el);   // Plenums-Argumente und die Argumentationswippen (Nachtrag 70): danach, vor der Präsentation zum Nachlesen
     // Foto vom Tafelbild (Nachtrag 64): liegt in der freien Fläche der Sicherungsfolie über dem Folienbild – nur über dem Bild der Folie, zu der es gehört (erst wenn ein
     // neues Folienbild geladen ist, gilt sein Foto); ein neues Foto ändert v nicht (die Nachricht kommt trotzdem, siehe showState). Ohne QR-Code (der ist nur für die Lehrkraft)
     const tov = slideOverlay();
@@ -512,6 +521,10 @@ async function studentRoom(lessonId) {
       // (derselbe Mechanismus wie beim Abstimmungsergebnis: ein Neuladen holt beides)
       collectIn.set(st.active ? st.collect : null); pw.want(st.collectAt);
       collectBadgeSync();
+      // Argumentationswippe und Plenums-Argumente (Nachtrag 70): ändern v ebenfalls nicht; eine neue Wippe erscheint als Fenster (es bleibt, auch auf den folgenden Folien)
+      wippes.live(st.active ? st.wippe : null);
+      plenumIn.set(st.active ? st.plenum : null);
+      wippeBadgeSync();
       // Foto vom Tafelbild (Nachtrag 64): ändert v ebenfalls nicht (hochgeladen bzw. entfernt, während die Folie zu sehen ist)
       wantPhoto = st.active && st.view !== "code" && st.photo && st.photo.n === st.slide ? st.photo : null;
       paintTafel();
@@ -541,7 +554,7 @@ async function studentRoom(lessonId) {
         img.remove(); dropCode(); imgSlide = null; if (!ph.isConnected) live.prepend(ph);
       }
       paintTafel();
-      pollBadgeSync(); collectBadgeSync();   // die Statuszeile wurde neu aufgebaut
+      pollBadgeSync(); collectBadgeSync(); wippeBadgeSync();   // die Statuszeile wurde neu aufgebaut
     }
     // Umfrage offen und von diesem Gerät noch nicht abgestimmt: Hinweis in der Statuszeile – im vergrößerten Live-Fenster ist das Feld darunter nicht zu sehen
     const pollBadge = h("span", { class: "badge pollbadge", text: POLL_STUDENT.badge });
@@ -554,6 +567,13 @@ async function studentRoom(lessonId) {
         if (collectBadge.textContent !== COLLECT_STUDENT[kind].badge) collectBadge.textContent = COLLECT_STUDENT[kind].badge;
         if (collectBadge.parentNode !== status) status.append(collectBadge);
       } else collectBadge.remove();
+    };
+    // Argumentationswippe bzw. Plenums-Argumente auf der gezeigten Folie (Nachtrag 70): ebenso ein Hinweis in der Statuszeile
+    const wippeBadge = h("span", { class: "badge wippebadge" });
+    wippeBadgeSync = () => {
+      const t = live.classList.contains("idle") ? "" : plenumIn.open ? (plenumIn.phase === "rate" ? PLENUM_TEXT.badgeRate : PLENUM_TEXT.badge) : wippes.showing ? WIPPE_TEXT.badge : "";
+      if (t) { if (wippeBadge.textContent !== t) wippeBadge.textContent = t; if (wippeBadge.parentNode !== status) status.append(wippeBadge); }
+      else wippeBadge.remove();
     };
     // WebSocket mit Wiederverbindung; ersatzweise alle 2 s abfragen
     let ws = null, closed = false, fails = 0, pollT = null, pingT = null, reT = null, got = 0;
@@ -637,6 +657,7 @@ async function studentRoom(lessonId) {
       unitBox.update(r.unit);   // Nachtrag 50: eine weitere Sitzung der Einheit hat begonnen
       pollRes.update(r.polls); pw.seen(Math.max(pollWant, (r.now || 0) - POLL_SKEW_MS));   // Abstimmungsergebnis (Nachtrag 46): der beim Absenden gewünschte Stand ist jetzt da
       collectRes.update(r.collects);   // Wortwolke und Textbündel (Nachtrag 54): derselbe Stand (collectAt rückt wie pollAt vor)
+      wippes.sync(r.wippes);   // Argumentationswippen (Nachtrag 70), die inzwischen freigeschaltet wurden (z. B. während die Seite im Hintergrund lag)
       pres = r.presentation; renderPres(); paintContents(r.contents); paintHomework(r.homework); aiHelp = r.aiHelp; paintKi(); if (slv) slv.update(r); pending.splice(0, pending.length, ...(r.changesAt || [])); plan();
       // Material (Nachtrag 44): neu Freigegebenes erscheint ohne Neuladen der Seite (unveränderte Zeilen bleiben stehen – samt Fokus und aufgeklapptem Text)
       rw.seen(r.revealAt);

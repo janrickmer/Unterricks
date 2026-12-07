@@ -11,6 +11,7 @@ import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, e
 import { liveTicket, liveState, stub } from "./live.js";
 import { pollResultsForStudents, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
 import { collectResultsForStudents, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
+import { unlockedForStudents, plenumErrorText, PLENUM_ERRORS, WIPPE_KEY_RE, ARG_ID_RE } from "../public/wippe.js";
 import { normalizeCode, isValidCode, subjectName, classShort, isCourseClass, courseMembers, cleanWebUrl, lessonTimes, fmtClockBerlin, fmtDayBerlin, studentHelpPrompt, STUDENT_HELP_LIMITS, GS_SUBJECT, STUDENT_SLIDE_BLOCK,
   isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards, lessonStartAt, lessonStarted } from "../public/shared.js";
 import { termsRead, termVisible } from "../public/terms.js";
@@ -157,13 +158,14 @@ export async function requireAccess(c, lessonId) {
   // l.terms (Fachbegriffe, Nachtrag 44 Teil 3) und l.reveals: gezeigte Materialfolien und Freigaben von Hand (Nachtrag 44) – nur für studentGate, nie in einer Antwort;
   // l.polls und l.collects: Ergebnisse beendeter Umfragen bzw. Wortwolken und Textbündel (Nachtrag 46/54) – nur über die Aufbereitung für die Schüler:innen
   // l.portal, l.phase_texts, l.contents (Nachtrag 65): Stellen der Fachbegriffe und Abgleich der PDF „Inhalte dieser Sitzung“ – nie in einer Antwort
-  let a = await c.db.prepare("SELECT a.joined_at, l.collects, " + CONTENTS_COLS + ", " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 AND a.lesson_id=?2")
+  // l.wippes: freigeschaltete Argumentationswippen (Nachtrag 70) – nur über die Aufbereitung für die Schüler:innen (Folie, Frage, Aufgabe)
+  let a = await c.db.prepare("SELECT a.joined_at, l.collects, l.wippes, " + CONTENTS_COLS + ", " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 AND a.lesson_id=?2")
     .bind(s.id, lessonId).first();
   let grant = false;
   if (!a) {
     // Nachtrag 50 („Bisherige Unterrichtssitzungen zu diesem Thema“): wer eine Sitzung einer Einheit geöffnet hat, darf die schon begonnenen Sitzungen derselben
     // Einheit in derselben Lerngruppe (Fach und Klasse bzw. Kurs) ebenfalls öffnen
-    const l = await c.db.prepare("SELECT l.collects, " + CONTENTS_COLS + ", " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
+    const l = await c.db.prepare("SELECT l.collects, l.wippes, " + CONTENTS_COLS + ", " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
     if (l && l.subject !== GS_SUBJECT && l.unit_id &&
       (await c.db.prepare("SELECT 1 AS x FROM student_access a JOIN lessons o ON o.id = a.lesson_id WHERE a.device_id=?1 AND o.unit_id=?2 AND o.subject=?3 AND o.klass=?4 LIMIT 1")
         .bind(s.id, l.unit_id, l.subject, l.klass).first())) { a = { ...l, joined_at: c.now }; grant = true; }
@@ -272,6 +274,9 @@ export async function routeStudentLesson(c, lessonId) {
     // Wortwolke und Textbündel (Nachtrag 54): Ergebnisse beendeter Sammlungen – nur Art, Fragestellung und die Einträge, die die Lehrkraft nicht ausgeblendet hat
     // (nie, wer was geschickt hat); ob eine eben beendete schon enthalten ist, erkennt die Seite an now gegenüber collectAt des Durable Objects
     collects: selbst ? [] : collectResultsForStudents(lesson.collects),
+    // Argumentationswippe (Nachtrag 70): die Wippen, deren Folie die Präsentation schon gezeigt hat – nur Folie, Beurteilungsfrage und Aufgabe (die Argumente liegen
+    // nur auf dem Gerät); so bekommt auch ein Gerät, das später dazukommt, das Fenster
+    wippes: selbst ? [] : unlockedForStudents(lesson.wippes),
     feibeitsblattUrl: c.env.FEIBEITSBLATT_URL || "https://feibeitsblatt.janrickmer.de/",
     now: c.now });
 }
@@ -491,6 +496,21 @@ export async function routeStudentCollect(c, lessonId) {
   if (!d || typeof d !== "object") throw new HttpError(503, "collect_failed", "Dein Eintrag konnte gerade nicht gesendet werden. Bitte versuch es gleich noch einmal.");
   if (!d.ok) { const code = typeof d.code === "string" && Object.hasOwn(COLLECT_ERRORS, d.code) ? d.code : "not_open"; throw new HttpError(409, "collect_" + code, collectErrorText(code, d.kind === "texts" ? "texts" : "cloud")); }
   return json({ ok: true, used: d.used, max: d.max });
+}
+/* Plenums-Argumente (Nachtrag 70): eine Bewertung eines Arguments – nur während das Plenum live gezeigt wird und die Lehrkraft das Bewerten freigegeben hat; je Gerät und
+   Argument eine (änderbar, w = 0 nimmt sie zurück). Anonym: Das Durable Object kennt nur einen Prüfwert aus Gerät und Plenum, nie das Gerät selbst */
+export async function routeStudentPlenum(c, lessonId) {
+  const { student } = await requireAccess(c, lessonId);
+  const body = await readJson(c.request, 2000);
+  if (typeof body.k !== "string" || !WIPPE_KEY_RE.test(body.k)) throw new HttpError(400, "plenum_not_open", PLENUM_ERRORS.not_open);
+  if (typeof body.arg !== "string" || !ARG_ID_RE.test(body.arg)) throw new HttpError(400, "plenum_gone", PLENUM_ERRORS.gone);
+  if (![-3, -2, -1, 0, 1, 2, 3].includes(body.w)) throw new HttpError(400, "plenum_weight", PLENUM_ERRORS.weight);
+  const voter = await hmac(requireSecret(c.env), "plenum|" + lessonId + "|" + body.k + "|" + student.id);
+  let d = null;
+  try { d = await (await stub(c.env, lessonId).fetch("https://live/plenum-rate?lid=" + lessonId, { method: "POST", body: JSON.stringify({ k: body.k, arg: body.arg, w: body.w, voter }) })).json(); } catch {}
+  if (!d || typeof d !== "object") throw new HttpError(503, "plenum_failed", "Deine Bewertung konnte gerade nicht gesendet werden. Bitte versuch es gleich noch einmal.");
+  if (!d.ok) { const code = typeof d.code === "string" && Object.hasOwn(PLENUM_ERRORS, d.code) ? d.code : "not_open"; throw new HttpError(409, "plenum_" + code, plenumErrorText(code)); }
+  return json({ ok: true });
 }
 export async function routeStudentLiveState(c, lessonId) {
   await requireAccess(c, lessonId);

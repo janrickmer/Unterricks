@@ -30,6 +30,7 @@ import { BRING_LIMITS, bringSection, bringRead } from "../public/bring.js";
 import { videoSlidesData, videoSlidesOf, videoWatchUrl, videoClipText, VIDEO_MARK } from "../public/videoslides.js";
 import { pollSlidesData, pollSlidesOf, pollResultsData, pollPercents, pollMarkLine, votesText, POLL_MARK } from "../public/polls.js";
 import { collectSlidesData, collectSlidesOf, withoutPollSlides, collectResultsData, collectMarkLine, unitText, COLLECT_MARK, COLLECT_NAME } from "../public/collects.js";
+import { wippeSlidesData, wippeSlidesOf, withoutOtherSlides, wippesWithoutPlenum, wippeMarkLine, WIPPE_MARK } from "../public/wippe.js";
 import { SHARE_LIMITS, SHARE_RULES, SHARE_TEXT_TITLE, cleanShareText, shareTextOf, shareTextStore, shareTextComplete, shareSessions, competenceSource } from "../public/sharelib.js";
 import { TEACHER_PLAN_TITLE, TEACHER_PLAN_LIMITS, teacherPlanRules, teacherPlanFromArgs, teacherPlanOf, teacherPlanFits, phaseList } from "../public/teacherplan.js";
 import { GS_STEPS_TITLE, GS_STEPS_TOOL, GS_STEPS_LIMITS, GS_STEP_ART, gsStepsRules, gsStepsFromArgs, gsStepsOf, gsStepFileIds } from "../public/gssteps.js";
@@ -582,7 +583,7 @@ async function lessonDump(db, l, now = Date.now()) {
   }
   parts.push(...(await designedSection(db, l.id, (a) => (a === "student" ? "für Schüler:innen" : a === "teacher" ? "nur Lehrkraft" : "zum Ausdrucken"))));
   // Notizen der Lehrkraft zur Präsentation (Nachtrag 20): nur kurz (Zahl), nur in diesem Werkzeug der Lehrkraft
-  const pn = await db.prepare("SELECT pages, CASE WHEN json_valid(notes) THEN json_array_length(notes, '$.slides') ELSE 0 END AS n, video_slides, poll_slides, collect_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(l.id).first();
+  const pn = await db.prepare("SELECT pages, CASE WHEN json_valid(notes) THEN json_array_length(notes, '$.slides') ELSE 0 END AS n, video_slides, poll_slides, collect_slides, wippe_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(l.id).first();
   if (pn && pn.n > 0) parts.push("", "## Notizen der Lehrkraft zur Präsentation", "Zu " + pn.n + " von " + pn.pages + " Folien gibt es Notizen (nur für die Lehrkraft: in ihrer Präsentationsansicht und in der „Präsentation mit Anmerkungen“ unter „Material nur für die Lehrkraft“). " +
     "Neue Notizen gehören als Dateianhang " + NOTES_FILE + " in eine neue PDF der Präsentation – je Folie zuerst die Anweisung „" + NOTE_DO_LABEL + " …“ an die Lehrkraft (siehe Präsentations-Prompt).");
   // Videofolien der Präsentation (Nachtrag 38): dort spielt Unterricks im Unterricht das YouTube-Video eingebettet ab
@@ -602,7 +603,10 @@ async function lessonDump(db, l, now = Date.now()) {
     ...pr.map((x) => { const pc = pollPercents(x.counts); return "- „" + x.q + "“ (" + votesText(x.total) + "): " + x.options.map((o, i) => o + " " + x.counts[i] + " (" + pc[i] + " %)").join(" · "); }));
   // Wortwolken- und Textbündelfolien (Nachtrag 54): dort sammelt Unterricks live anonym Begriffe bzw. kurze Texte; dazu die Ergebnisse beendeter Sammlungen. Nicht in
   // Jg. 5/6 (ohne iPads): dort sammelt die Präsentation nicht, auch wenn die PDF die unsichtbare Zeile trägt (presenter.js, collects: false)
-  parts.push(...collectLessonLines(pn && !isAnalogClass(l.klass) ? withoutPollSlides(collectSlidesOf({ collects: collectSlidesData(pn.collect_slides, pn.pages) }), pp) : [], collectResultsData(l.collects)));
+  const pc = pn && !isAnalogClass(l.klass) ? withoutPollSlides(collectSlidesOf({ collects: collectSlidesData(pn.collect_slides, pn.pages) }), pp) : [];
+  parts.push(...collectLessonLines(pc, collectResultsData(l.collects)));
+  // Argumentationswippe und Plenums-Argumente (Nachtrag 70): ebenso nicht in Jg. 5/6; eine Folie mit Umfrage bzw. Sammlung gilt als diese
+  parts.push(...wippeLessonLines(pn && !isAnalogClass(l.klass) ? withoutOtherSlides(wippeSlidesOf({ wippes: wippeSlidesData(pn.wippe_slides, pn.pages) }), pp, pc) : []));
   // Selbstlern-Phase (Nachtrag 29): Stationen, Hausaufgabe, Archiv – bzw. eine ältere Vertretung; dazu alle übrigen Dateien mit file_id (Stationen, Hinweis zum Löschen)
   parts.push(...(await otherFilesSection(db, l.id)));
   parts.push(...(await earlierSheetsSection(db, l)));
@@ -648,6 +652,19 @@ export function collectLessonLines(slides, results) {
         (x.items.length > ys.length ? " … und " + (x.items.length - ys.length) + " weitere" : "");
     }));
   return out;
+}
+/* Abschnitt „Wippe- und Plenums-Folien der Präsentation“ von get_lesson (Nachtrag 70) – nur die Folien; was die Schüler:innen auf ihre Wippen legen, bleibt auf ihren Geräten,
+   und die Plenums-Argumente stehen nur in der Präsentation */
+export function wippeLessonLines(slides) {
+  if (!slides.length) return [];
+  const gaps = wippesWithoutPlenum(slides);
+  return ["", "## Wippe- und Plenums-Folien der Präsentation",
+    "Auf einer Wippe-Folie erstellen die Schüler:innen auf ihren iPads eine eigene Argumentationswippe (sie bleibt nur auf ihrem Gerät); auf der folgenden Folie „Plenums-Argumente“ trägt die Lehrkraft " +
+      "im Gespräch Argumente in eine Tabelle ein, die Schüler:innen bewerten sie, und Unterricks zeigt das Gruppenergebnis (nur in der Präsentation, nicht gespeichert):",
+    ...slides.map((v) => "- Folie " + v.n + ": " + (v.kind === "wippe" ? "Argumentationswippe – „" + v.q + "“" + (v.task ? " (Aufgabe: „" + v.task + "“)" : "") : "Plenums-Argumente – „" + v.q + "“")),
+    ...(gaps.length ? ["Achtung: Auf " + (gaps.length === 1 ? "die Wippe-Folie " : "die Wippe-Folien ") + gaps.join(", ") + " folgt keine Folie „Plenums-Argumente“ – sie gehört direkt dahinter."] : []),
+    "Eine neue PDF der Präsentation braucht auf diesen Folien wieder die unsichtbare Zeile „" + WIPPE_MARK.wippe + ": <Beurteilungsfrage> | <Aufgabe>“ bzw. „" + WIPPE_MARK.plenum +
+      ": <Beurteilungsfrage>“, z. B. " + wippeMarkLine(slides[0]) + " (Aufbau wie im Präsentations-Prompt)."];
 }
 /* Abschnitt „Gestaltete Materialien“ von get_lesson (Gymnasium und Grundschule; areaText = Bezeichnung des Bereichs) */
 async function designedSection(db, lessonId, areaText) {

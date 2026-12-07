@@ -9,6 +9,7 @@ import { isValidCode, cleanCodeSlides, nextSlideOf, TIMER_MAX_MIN, TIMER_TOTAL_M
 import { cleanVideoSpec, clampPos } from "../public/videoslides.js";
 import { cleanPollSlides, pollKey } from "../public/polls.js";
 import { cleanCollectSlides, collectKey } from "../public/collects.js";
+import { cleanWippeSlides, wippeKey } from "../public/wippe.js";
 
 // revealAt (Nachtrag 44) = zuletzt Material freigegeben (Materialfolie live gezeigt bzw. von Hand, ms) – bleibt wie v über „stop“ und „Präsentation für alle beenden“
 // pollSlides (Nachtrag 46) = Umfragefolien der laufenden Präsentation [{n, q, options}] (schickt die Lehrkraft beim Start, wie codeSlides), pollShown = Folie,
@@ -19,8 +20,10 @@ import { cleanCollectSlides, collectKey } from "../public/collects.js";
 // pollForAll / collectForAll (Nachtrag 68, Änderung 1) = Folie, deren Ergebnis bzw. Einträge die Lehrkraft vorzeitig für alle sichtbar geschaltet hat – am Beamer und
 // auf den Geräten der Schüler:innen, live mitwachsend. Gilt nur zusammen mit pollShown bzw. collectShown derselben Folie (für alle heißt: auch am Beamer) und endet wie
 // diese mit jedem Folienwechsel, „Sitzungscode zeigen“ und „Präsentation für alle beenden“
+// wippeSlides (Nachtrag 70) = Wippe- und Plenums-Folien der laufenden Präsentation [{n, kind, q, task?}] (schickt die Lehrkraft beim Start), plenumShown = Folie, deren
+// Gruppenergebnis gerade sichtbar ist („Gruppenergebnis sichtbar machen“: am Beamer und auf den Geräten der Schüler:innen; endet mit jedem Folienwechsel)
 export const LIVE_IDLE = { active: false, fileId: null, pages: 0, slide: 1, startedAt: null, updatedAt: null, v: 0, code: null, title: "", codeSlides: [], codeShown: false, timer: null, video: null, vrev: 0, revealAt: 0,
-  pollSlides: [], pollShown: null, pollAt: 0, collectSlides: [], collectShown: null, collectAt: 0, pollForAll: null, collectForAll: null };
+  pollSlides: [], pollShown: null, pollAt: 0, collectSlides: [], collectShown: null, collectAt: 0, pollForAll: null, collectForAll: null, wippeSlides: [], plenumShown: null };
 
 /* Nachricht der Lehrkraft auf den Zustand anwenden (verändert st). true = geändert (v zählt hoch, alle bekommen den neuen Stand). */
 export function liveReduce(st, m, now) {
@@ -44,7 +47,10 @@ export function liveReduce(st, m, now) {
       collectShown: samePres && st.collectShown === slide && !codeShown ? st.collectShown : null,
       // „für alle sichtbar“ (Nachtrag 68): ebenso – nur zusammen mit dem Zeigen am Beamer
       pollForAll: samePres && st.pollForAll === slide && st.pollShown === slide && !codeShown ? st.pollForAll : null,
-      collectForAll: samePres && st.collectForAll === slide && st.collectShown === slide && !codeShown ? st.collectForAll : null });
+      collectForAll: samePres && st.collectForAll === slide && st.collectShown === slide && !codeShown ? st.collectForAll : null,
+      // Wippe- und Plenums-Folien (Nachtrag 70): ebenso – das sichtbare Gruppenergebnis bleibt nur bei derselben Präsentation auf derselben Folie
+      wippeSlides: m.wippeSlides === undefined && samePres ? st.wippeSlides || [] : cleanWippeSlides(m.wippeSlides, m.pages),
+      plenumShown: samePres && st.plenumShown === slide && !codeShown ? st.plenumShown : null });
   } else if (m.t === "goto" && st.active && Number.isInteger(m.slide)) {
     st.slide = Math.min(Math.max(st.code ? 0 : 1, m.slide), st.pages);
     st.codeShown = false; st.video = null;   // eine andere Folie: das Video endet
@@ -52,11 +58,12 @@ export function liveReduce(st, m, now) {
     if (st.collectShown !== st.slide) st.collectShown = null;   // … ebenso die Einträge einer Wortwolke bzw. eines Textbündels (Nachtrag 54)
     if (st.pollForAll !== st.pollShown) st.pollForAll = null;   // … und „für alle sichtbar“ (Nachtrag 68) nicht mehr auf den Geräten der Schüler:innen
     if (st.collectForAll !== st.collectShown) st.collectForAll = null;
+    if (st.plenumShown !== st.slide) st.plenumShown = null;   // … und das Gruppenergebnis der Plenums-Argumente (Nachtrag 70)
   } else if (m.t === "code" && st.active && st.code) {   // „Sitzungscode zeigen“ über der aktuellen Folie
     const on = m.on === true && st.slide >= 1;
     if (on === !!st.codeShown) return false;
     st.codeShown = on;
-    if (on) { st.video = null; st.pollShown = null; st.collectShown = null; st.pollForAll = null; st.collectForAll = null; }
+    if (on) { st.video = null; st.pollShown = null; st.collectShown = null; st.pollForAll = null; st.collectForAll = null; st.plenumShown = null; }
   } else if (m.t === "stop") {
     Object.assign(st, { ...LIVE_IDLE, v: st.v, vrev: st.vrev || 0, revealAt: st.revealAt || 0, pollAt: st.pollAt || 0, collectAt: st.collectAt || 0 });   // v, vrev und revealAt bleiben monoton (die Schüler:innen-Seite überspringt bekannte Stände); der Timer endet mit
   } else if (m.t === "timer") {
@@ -68,6 +75,8 @@ export function liveReduce(st, m, now) {
     return pollReduce(st, m);   // ebenso: v bleibt
   } else if (m.t === "collect") {
     return collectReduce(st, m);   // ebenso (Nachtrag 54): nur „Am Beamer zeigen“ und „für alle sichtbar“ – sperren, wieder öffnen und ausblenden ändern den Eintrag im Durable Object
+  } else if (m.t === "plenum") {
+    return plenumReduce(st, m);   // ebenso (Nachtrag 70): nur „Gruppenergebnis sichtbar machen“ – Argumente und Phase ändern den Eintrag im Durable Object
   } else return false;
   st.v = (st.v || 0) + 1; st.updatedAt = now;
   return true;
@@ -215,5 +224,29 @@ export function collectReduce(st, m) {
   const next = m.op === "all" ? { shown: m.on ? want : shown, all: want } : { shown: want, all: want === null ? null : all };
   if (next.shown === shown && next.all === all) return false;
   st.collectShown = next.shown; st.collectForAll = next.all;
+  return true;
+}
+
+/* ---------- Argumentationswippe und Plenums-Argumente (Nachtrag 70 der Lehrkraft vom 07.12.2026) ----------
+   Die Wippe- bzw. Plenums-Folie, die gerade live gezeigt wird – wie liveCollect: laufende Präsentation, echte Folie, keine Codefolie, nicht unter „Sitzungscode zeigen“,
+   und nie auf einer Folie, die eine Umfrage oder eine Sammlung trägt (eine Folie ist nur eines: Umfrage und Sammlung gelten). → {k, n, kind, q, task?} oder null */
+function liveWippeSlide(st) {
+  if (!st || !st.active || !st.fileId || !(st.slide >= 1) || liveView(st).code) return null;
+  const w = (Array.isArray(st.wippeSlides) ? st.wippeSlides : []).find((x) => x && x.n === st.slide);
+  if (!w || livePoll(st) || collectSlideOf(st)) return null;
+  return { k: wippeKey(st.fileId, w.n), ...w };
+}
+/* die Wippe der aktuellen Folie (schaltet bei allen das Fenster frei) → {k, n, q, task} oder null */
+export function liveWippe(st) { const w = liveWippeSlide(st); return w && w.kind === "wippe" ? { k: w.k, n: w.n, q: w.q, task: w.task || "" } : null; }
+/* das Plenum der aktuellen Folie → {k, n, q} oder null. Gesammelt und bewertet wird im Durable Object (worker/live.js), nicht in diesem Zustand */
+export function livePlenum(st) { const w = liveWippeSlide(st); return w && w.kind === "plenum" ? { k: w.k, n: w.n, q: w.q } : null; }
+/* {t:"plenum", op:"show", on} der Lehrkraft: das Gruppenergebnis des Plenums der aktuellen Folie sichtbar machen bzw. wieder ausblenden (das Durable Object nimmt „sichtbar“
+   erst an, wenn bewertet wird). Ungültig bzw. unverändert → false */
+export function plenumReduce(st, m) {
+  if (m.op !== "show" || typeof m.on !== "boolean") return false;
+  const cur = livePlenum(st), want = m.on && cur ? cur.n : null;
+  if (m.on && !cur) return false;
+  if ((st.plenumShown ?? null) === want) return false;
+  st.plenumShown = want;
   return true;
 }

@@ -2473,3 +2473,145 @@ main.colleague { max-width: 60rem; margin-inline: auto; }
 .slideov .so-area span { font: 700 max(11px, 4.2cqh)/1.2 var(--font); color: #1a3f8f; text-align: center; padding: .2em .5em; background: rgba(255, 255, 255, .9); border-radius: .4em; }
 .tafelpage .tf-status[data-state="ok"] { color: var(--ok); font-weight: 700; }
 .tafelpage .tf-status[data-state="err"] { color: var(--err); font-weight: 700; }
+/* ---------- Argumentationswippe und Plenums-Argumente (Nachtrag 70) ----------
+   Schüler:innen: je Wippe ein aufklappbares Fenster unter der Live-Präsentation (aufgeklappt, zuklappbar; das der gerade gezeigten Folie hervorgehoben). Die Wippe selbst ist
+   ein Bild mit festen Farben auf Weiß (auch im dunklen Modus; Kontraste in wippe.js, mindestens 4,5 : 1 für Text). Das Argumentfeld bleibt drei Zeilen hoch – mehr Text scrollt darin. */
+.badge.wippe { background: var(--gruen-t); color: var(--gruen); border: 1px solid color-mix(in srgb, var(--gruen) 35%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .badge.wippe { color: #6fdca6; } }
+:root[data-theme="dark"] .badge.wippe { color: #6fdca6; }
+.live .status:has(.wippebadge) { right: .65rem; flex-wrap: wrap; }
+.live .status .wippebadge { background: #e3f2ea; color: #0f4d2f; white-space: normal; text-align: left; }
+.wippes-holder { display: grid; gap: 1rem; margin: 1rem 0; }
+.wippes-holder:empty { display: none; margin: 0; }
+.wippebox { padding: 0; border-color: color-mix(in srgb, var(--gruen) 40%, var(--line)); overflow: hidden; }
+.wippebox.onair { border-color: var(--gruen); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gruen) 35%, transparent), var(--shadow); }
+.wippebox > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .75rem; min-height: 56px; padding: .8rem 1.1rem; background: var(--gruen-t); }
+.wippebox > summary::-webkit-details-marker { display: none; }
+.wippebox > summary::before { content: ""; width: .6em; height: .6em; border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg); transition: transform .2s var(--ease); flex: none; }
+.wippebox[open] > summary::before { transform: rotate(45deg); }
+.wippebox > summary:focus-visible { outline: 3px solid var(--fach-text); outline-offset: -3px; }
+.wippe-sumrow { display: grid; gap: .1rem; min-width: 0; }
+.wippe-kick { margin: 0; font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--gruen); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wippe-kick { color: #6fdca6; } }
+:root[data-theme="dark"] .wippe-kick { color: #6fdca6; }
+.wippebox .wippe-q { margin: 0; font-size: 1.12rem; line-height: 1.3; overflow-wrap: anywhere; }
+.wippe-body { padding: .9rem 1.1rem 1.1rem; display: grid; gap: .7rem; min-width: 0; }
+.wippe-slide { margin: 0; font-size: .88rem; font-weight: 700; color: var(--muted); }
+.wippe-task { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.wippe-fig { margin: 0; border: 1px solid var(--line); border-radius: 14px; background: #fff; overflow: hidden; }
+.wippe-fig figcaption .wippe-tiltline { margin: 0; }
+.wippe-fig figcaption { margin: 0; padding: .45rem .9rem .6rem; font-weight: 700; color: #37474f; background: #fff; text-align: center; }
+.wippe-svg { display: block; width: 100%; height: auto; }
+.wippe-tilt { transform-box: view-box; transition: transform .7s var(--ease); }
+.wippe-block[role="button"] { cursor: pointer; }
+.wippe-block[role="button"]:hover rect { filter: brightness(.96); }
+.wippe-block:focus { outline: none; }
+.wippe-block:focus-visible rect { stroke: #13213b; stroke-width: 6; }
+.wippe-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(11rem, auto); gap: .55rem .8rem; align-items: end; }
+.wippe-row .wippe-add { grid-column: 1 / -1; justify-self: start; white-space: normal; text-align: left; }
+.wippe-field, .wippe-wfield { min-width: 0; }
+.wippe-arg { resize: none; min-height: 0; height: calc(3lh + 1.2rem + 2px); line-height: 1.45; overflow-y: auto; }
+@supports not (height: 1lh) { .wippe-arg { height: calc(3 * 1.45em + 1.2rem + 2px); } }
+.wippe-form .hint { margin: .1rem 0 0; }
+.wippe-st { margin: 0; font-weight: 700; color: var(--ok); min-height: 1.2em; }
+.wippe-st:empty { display: none; }
+.wippe-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-top: .3rem; border-top: 1px solid var(--line); }
+.wippe-foot .wippe-dl { white-space: normal; text-align: left; }
+.wippe-foot .wippe-stored { flex: 1 1 18rem; margin: 0; }
+.wippe-edit { display: grid; gap: .35rem; }
+.wippe-edit label { margin-top: .4rem; }
+@media (max-width: 560px) { .wippe-row { grid-template-columns: minmax(0, 1fr); } .wippebox > summary { padding: .7rem .85rem; } .wippe-body { padding: .8rem .85rem 1rem; } }
+@media (prefers-reduced-motion: reduce) { .wippe-tilt { transition: none; } .wippebox > summary::before { transition: none; } }
+
+/* Plenums-Argumente: Tabelle (zwei Spalten Pro | Contra) auf den Geräten, im Bedienfeld der Lehrkraft und am Beamer; das Gruppenergebnis je Argument in der Größe,
+   die seine Gewichtungspunkte im Verhältnis zum stärksten Argument der Seite ergeben (--s aus plenumResult: 1 … 2,6) – Pro grün, Contra rot, darunter klein die Punkte */
+.plenumbox-wrap .plenumbox { margin: 1rem 0; border-color: color-mix(in srgb, var(--gruen) 40%, var(--line)); }
+.plenumbox h2 { font-size: 1.15rem; margin: .15rem 0 .35rem; overflow-wrap: anywhere; }
+.plenumbox .plenum-hint { margin: 0 0 .7rem; }
+.plenum-resbox:empty, .plenum-listbox:empty { display: none; }
+.plenum-resbox + .plenum-listbox:not(:empty) { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.plenum-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.plenum-col { min-width: 0; border-radius: 12px; padding: .65rem .8rem .75rem; border: 1px solid var(--line); border-top: 5px solid; }
+.plenum-col.pro { border-top-color: #2e7d32; background: color-mix(in srgb, #e8f5e9 55%, var(--surface)); }
+.plenum-col.contra { border-top-color: #c62828; background: color-mix(in srgb, #ffebee 55%, var(--surface)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .plenum-col.pro { background: #12301f; } :root:not([data-theme="light"]) .plenum-col.contra { background: #3d1a1a; } }
+:root[data-theme="dark"] .plenum-col.pro { background: #12301f; } :root[data-theme="dark"] .plenum-col.contra { background: #3d1a1a; }
+.plenum-col-h { margin: 0 0 .45rem; font-size: 1rem; }
+.plenum-col.pro .plenum-col-h { color: #1b5e20; } .plenum-col.contra .plenum-col-h { color: #a61b1b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .plenum-col.pro .plenum-col-h { color: #6fdca6; } :root:not([data-theme="light"]) .plenum-col.contra .plenum-col-h { color: #ff8a80; } }
+:root[data-theme="dark"] .plenum-col.pro .plenum-col-h { color: #6fdca6; } :root[data-theme="dark"] .plenum-col.contra .plenum-col-h { color: #ff8a80; }
+.plenum-args { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.plenum-arg { display: grid; gap: .35rem; padding: .45rem .6rem; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); overflow-wrap: anywhere; line-height: 1.4; }
+.plenum-rate-cell { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
+.plenum-rate { width: auto; min-width: 11rem; }
+.plenum-rate-st { color: var(--muted); font-weight: 700; }
+.plenum-res-h { margin: 0 0 .55rem; font-weight: 800; }
+.plenum-res { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
+.plenum-res-item { display: grid; gap: .1rem; line-height: 1.2; overflow-wrap: anywhere; }
+.plenum-res-t { font-size: calc(1rem * var(--s, 1)); font-weight: 700; }
+.plenum-col.pro .plenum-res-t { color: #1b5e20; } .plenum-col.contra .plenum-res-t { color: #a61b1b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .plenum-col.pro .plenum-res-t { color: #8ee6b8; } :root:not([data-theme="light"]) .plenum-col.contra .plenum-res-t { color: #ffaaa3; } }
+:root[data-theme="dark"] .plenum-col.pro .plenum-res-t { color: #8ee6b8; } :root[data-theme="dark"] .plenum-col.contra .plenum-res-t { color: #ffaaa3; }
+.plenum-res-item.top .plenum-res-t { font-weight: 800; }
+.plenum-pts { font-size: .8rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .plenum-cols { grid-template-columns: minmax(0, 1fr); } .plenum-res-t { font-size: calc(.95rem * min(var(--s, 1), 2)); } }
+
+/* Lehrkraft: Präsentationsansicht – Feld unter der aktuellen Folie (wie Umfrage und Wortwolke): hell auf dunkel, Kanten 3 : 1 */
+.presenter .wippepane, .presenter .plenumpane { display: none; }
+.presenter.with-wippe .curcol, .presenter.with-plenum .curcol { grid-template-rows: minmax(0, 1fr) auto; gap: clamp(.4rem, 1vw, .8rem); }
+.presenter.with-wippe.with-notes .curcol, .presenter.with-plenum.with-notes .curcol { grid-template-rows: minmax(0, 1fr) auto minmax(0, 22%); }
+.presenter.with-wippe .wippepane, .presenter.with-plenum .plenumpane { display: grid; gap: .4rem; justify-self: center; width: min(100%, 66rem); max-height: 52vh; overflow: auto; overscroll-behavior: contain;
+  padding: .55rem .9rem .65rem; background: #141c2e; color: #f1f4fa; border: 1px solid #33415c; border-radius: 12px; min-width: 0; }
+.presenter.idle .wippepane, .presenter.idle .plenumpane { opacity: 1; }
+.presenter .wippepane .pv-head > .ico, .presenter .plenumpane .pv-head > .ico { color: #6fdca6; }
+.presenter .cp-state.shown { color: #ffd43b; }
+.presenter .pm-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.presenter .pm-col { min-width: 0; display: grid; align-content: start; gap: .4rem; padding: .45rem .6rem .55rem; border-radius: 10px; background: #0f1626; border: 1px solid #2a3654; border-top: 4px solid; }
+.presenter .pm-col.pro { border-top-color: #5fd39a; } .presenter .pm-col.contra { border-top-color: #ff8a80; }
+.presenter .pm-col-h { margin: 0; font-weight: 800; }
+.presenter .pm-col.pro .pm-col-h { color: #6fdca6; } .presenter .pm-col.contra .pm-col-h { color: #ffaaa3; }
+.presenter .pm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.presenter .pm-list:empty { display: none; }
+.presenter .pm-item { border-top: 1px solid #2a3654; padding-top: .3rem; }
+.presenter .pm-item:first-child { border-top: 0; padding-top: 0; }
+.presenter .pm-view { display: flex; align-items: center; gap: .3rem .6rem; flex-wrap: wrap; }
+.presenter .pm-view[hidden], .presenter .pm-editform[hidden] { display: none; }
+.presenter .pm-text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.presenter .pm-pts { display: block; font-size: .8rem; color: #ffd43b; font-weight: 700; font-variant-numeric: tabular-nums; }
+.presenter .pm-pts[hidden] { display: none; }
+.presenter .pm-acts { display: flex; gap: .3rem; flex: none; }
+.presenter .pm-form, .presenter .pm-editform { display: flex; gap: .35rem; align-items: stretch; flex-wrap: wrap; }
+.presenter .pm-input { flex: 1 1 10rem; min-width: 0; width: auto; background: #0b111e; color: #fff; border-color: #6b7a96; }
+.presenter .pm-input:focus { border-color: #8fb0f0; box-shadow: 0 0 0 3px rgba(143, 176, 240, .35); }
+.presenter .plenumpane .btn, .presenter .wippepane .btn { --ring: #fff; background: #1d2840; color: #fff; border-color: #6b7a96; min-height: 44px; white-space: normal; text-align: left; }
+.presenter .plenumpane .btn[hidden] { display: none; }
+.presenter .plenumpane .btn:hover { background: #26324d; }
+.presenter .plenumpane .btn.on { background: #2b4a8f; border-color: #8fb0f0; }
+.presenter .plenumpane .btn.sure { border-color: #ff8a80; }
+.presenter .plenumpane .btn[aria-disabled="true"] { opacity: .55; cursor: default; }
+.presenter .plenumpane .pm-add.pro { border-color: #5fd39a; } .presenter .plenumpane .pm-add.contra { border-color: #ff8a80; }
+@media (max-width: 700px) { .presenter .pm-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* Beamer (Beamerfenster, Beamergerät) und Präsentationsansicht bei nur einem Bildschirm: die Tabelle bzw. das Gruppenergebnis groß über der Folie (Container-Einheiten wie
+   bei Wortwolke und Textbündel; --many verkleinert bei vielen Argumenten) */
+.bm-plenum { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; background: rgba(8, 12, 22, .86); overflow: hidden;
+  padding: clamp(.5rem, 3cqh, 2.6rem) clamp(.5rem, 3.5cqw, 3.4rem); }
+.bm-plenum[hidden] { display: none; }
+.beamer.has-timer > .bm-plenum { grid-area: 2 / 1; }
+.bm-plenum .bpl-card { --many: 1; width: min(100%, 110rem); max-height: 100%; overflow: hidden; display: grid; align-content: start; gap: clamp(.3rem, 1.6cqh, 1.3rem); min-width: 0;
+  padding: clamp(.6rem, 2.2cqmin, 2.2rem); border-radius: clamp(12px, 2cqmin, 22px); background: #13213b; color: #fff; border: 2px solid #46557a; box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
+  font-size: calc(clamp(.65rem, 2.1cqmin, 2.2rem) * var(--many)); animation: bcl-in .3s var(--ease); }
+.bm-plenum .bpl-kick { margin: 0; font-size: .78em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #6fdca6; }
+.bm-plenum .bpl-q { margin: 0; font-size: 1.4em; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.bm-plenum .plenum-cols { gap: .8em; }
+.bm-plenum .plenum-col { background: #1d2a48; border-color: #46557a; padding: .6em .8em; }
+.bm-plenum .plenum-col.pro { border-top-color: #5fd39a; } .bm-plenum .plenum-col.contra { border-top-color: #ff8a80; }
+.bm-plenum .plenum-col-h { font-size: 1em; }
+.bm-plenum .plenum-col.pro .plenum-col-h, .bm-plenum .plenum-col.pro .plenum-res-t { color: #8ee6b8; }
+.bm-plenum .plenum-col.contra .plenum-col-h, .bm-plenum .plenum-col.contra .plenum-res-t { color: #ffaaa3; }
+.bm-plenum .plenum-arg { background: #13213b; border-color: #46557a; color: #fff; padding: .35em .55em; font-size: 1em; }
+.bm-plenum .plenum-res-t { font-size: calc(1em * var(--s, 1)); }
+.bm-plenum .plenum-pts { font-size: .72em; color: #c9d3e4; }
+.bm-plenum .plenum-res-h { font-size: .9em; color: #c9d3e4; }
+.bm-plenum .muted { color: #c9d3e4; }
+@media (prefers-reduced-motion: reduce) { .bm-plenum .bpl-card { animation: none; } }

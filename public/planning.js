@@ -10,6 +10,7 @@ import { termsSaveStep, termsOpenText } from "./terms.js";
 import { phaseTextsSaveStep, PHASE_TEXTS_REVISION } from "./phasetexts.js";
 import { knowledgeSaveStep, KNOWLEDGE_FALLBACK, KNOWLEDGE_REVISION, hasKnowledge } from "./knowledge.js";
 import { collectPlanningRule } from "./collects.js";
+import { wippePlanningRule } from "./wippe.js";
 import { isSek1Class } from "./bases-detect.js";
 export { UNIT_RULE } from "./shared.js";
 
@@ -761,6 +762,8 @@ export function claudeLessonPrompt(ctx) {
     // Nachtrag 54: Wortwolke bzw. Textbündel in der Live-Präsentation – Claude fragt beim Planen, wie viele Begriffe bzw. Texte jede:r Schüler:in höchstens
     // abschicken darf (Wunsch der Lehrkraft); nicht in Jg. 5/6 (ohne iPads; collectPlanningRule liefert dann null)
     collectPlanningRule({ analog }),
+    // Nachtrag 70: Argumente zu einer Beurteilungsfrage abwägen → Argumentationswippe in der Live-Präsentation (statt einer externen Seite); nicht in Jg. 5/6
+    wippePlanningRule({ analog }),
     "- Erfinde keine Quellen, Links oder Videos; kennzeichne Vorschläge, die ich prüfen sollte.",
     "",
     "## Gestaltungsregeln für Materialien (add_material_pdf)",

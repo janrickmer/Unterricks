@@ -123,8 +123,11 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
       const phand = f.area === "presentation" && f.polls && Array.isArray(f.polls.hand) ? f.polls.hand : null;
       // Wortwolken- und Textbündelfolien (Nachtrag 54): ebenso nur die der Lehrkraft ([] = bewusst keine); Einträge und Ergebnisse gehören nie in die Datei
       const chand = f.area === "presentation" && f.collects && Array.isArray(f.collects.hand) ? f.collects.hand.map((x) => ({ n: x.n, kind: x.kind, q: x.q, max: x.max })) : null;
+      // Wippe- und Plenums-Folien (Nachtrag 70): ebenso nur die der Lehrkraft ([] = bewusst keine); Argumente, Bewertungen und Ergebnisse gehören nie in die Datei
+      const whand = f.area === "presentation" && f.wippes && Array.isArray(f.wippes.hand)
+        ? f.wippes.hand.map((x) => (x.kind === "wippe" ? { n: x.n, kind: x.kind, q: x.q, task: x.task || "" } : { n: x.n, kind: x.kind, q: x.q })) : null;
       entries.push({ name: path, data }); files.push({ ...base, path, ...(Array.isArray(slideNotes) ? { slideNotes } : {}), ...(hand ? { slidePhases: hand } : {}), ...(vhand ? { slideVideos: vhand } : {}), ...(phand ? { slidePolls: phand } : {}),
-        ...(chand ? { slideCollects: chand } : {}) });
+        ...(chand ? { slideCollects: chand } : {}), ...(whand ? { slideWippes: whand } : {}) });
       // Fotos vom Tafelbild (Nachtrag 64): reisen als Material nur für die Lehrkraft mit (JPEG) – nie wieder in die Folien eingesetzt: Beim Laden in eine andere Sitzung
       // erschiene sonst das Tafelbild einer früheren Lerngruppe live auf der Gerüst-Folie (die Sicherungsfolien selbst liest Unterricks wieder aus der PDF)
       if (f.area === "presentation" && f.tafel && Array.isArray(f.tafel.photos) && f.tafel.photos.length) {
@@ -360,17 +363,17 @@ export function planSessionImport(data, target) {
 }
 
 /* Präsentation in eine Sitzung hochladen und in Folienbilder umwandeln (ohne Sitzungsseite) */
-export async function uploadPresentationTo(lessonId, file, { code, exclude = [], onProgress, notes, phases, videos, polls, collects } = {}) {
+export async function uploadPresentationTo(lessonId, file, { code, exclude = [], onProgress, notes, phases, videos, polls, collects, wippes } = {}) {
   const r = await upload("/api/teacher/lessons/" + lessonId + "/presentation?name=" + encodeURIComponent(file.name), file, T.token, null, "application/pdf");
   const { rasterizeAndUpload } = await lazy(import("./presenter.js"));
-  return rasterizeAndUpload(file, r.file.id, T.token, onProgress, { code, exclude, notes, phases, videos, polls, collects });
+  return rasterizeAndUpload(file, r.file.id, T.token, onProgress, { code, exclude, notes, phases, videos, polls, collects, wippes });
 }
 
 /* In die Sitzung lessonId übernehmen: Texte, Chat, Links, Druck-Texte, Entwürfe in einem Aufruf, danach jede Datei einzeln.
    uploadPres(file, sheetCodes, notes, phases) = eigene Übernahme der Präsentation (Sitzungsseite); sonst uploadPresentationTo mit target.code. notes = Notizen
    der Lehrkraft aus der Datei (fehlen sie – ältere Datei –, gelten die in der PDF); phases = Phasen der Folien, die die Lehrkraft zugeordnet hat (Nachtrag 34);
    videos = Videofolien, die die Lehrkraft festgelegt hat (Nachtrag 38); polls = ihre Umfragefolien (Nachtrag 46); collects = ihre Wortwolken- und Textbündelfolien
-   (Nachtrag 54; fehlt das Feld in der Datei – ältere Datei –, gelten die aus der PDF).
+   (Nachtrag 54; fehlt das Feld in der Datei – ältere Datei –, gelten die aus der PDF); wippes = ihre Wippe- und Plenums-Folien (Nachtrag 70, ebenso).
    Grundschule (Nachtrag 55): Bildkarten über …/cards (Erzähltexte, Freigabe, Druckangaben, Gestaltung), „Auch ausdrucken“ der PDFs der Kinder, danach die PDF-Verweise
    im Verlaufsplan (gsFinishRefs). ids = Map bisherige → neue Kennung der Dateien (beim Laden einer Einheit für alle Sitzungen gemeinsam: Verweise auf PDFs früherer
    Sitzungen); defer = offene Verweise erst im zweiten Durchgang durch Namen ersetzen (→ pending).
@@ -414,9 +417,9 @@ export async function applySessionImport(lessonId, plan, data, byPath, { onStep 
       }
       if (f.area === "presentation") {
         const file = new File([bytes], f.name, { type: "application/pdf" });
-        if (uploadPres) await uploadPres(file, sheetCodes, f.slideNotes, f.slidePhases, f.slideVideos, f.slidePolls, f.slideCollects);
+        if (uploadPres) await uploadPres(file, sheetCodes, f.slideNotes, f.slidePhases, f.slideVideos, f.slidePolls, f.slideCollects, f.slideWippes);
         else await uploadPresentationTo(lessonId, file, { code: target && target.code, exclude: sheetCodes, notes: f.slideNotes, phases: f.slidePhases, videos: f.slideVideos, polls: f.slidePolls,
-          collects: f.slideCollects, onProgress: (i, n) => onStep("„" + f.name + "“: Folie " + i + " von " + n + " …") });
+          collects: f.slideCollects, wippes: f.slideWippes, onProgress: (i, n) => onStep("„" + f.name + "“: Folie " + i + " von " + n + " …") });
       } else if (f.area === "print") await keep(f, (await upload("/api/teacher/lessons/" + lessonId + "/print?name=" + encodeURIComponent(f.name) + "&copies=" + f.print.copies + "&duplex=" + (f.print.duplex ? 1 : 0) + "&color=" + (f.print.color ? 1 : 0) + "&source=uebernommen", new Blob([bytes], { type: "application/pdf" }), T.token, null, "application/pdf")).file);
       else await keep(f, (await upload("/api/teacher/lessons/" + lessonId + "/files?area=" + f.area + "&name=" + encodeURIComponent(f.name) + "&source=uebernommen", new Blob([bytes], { type: f.mime || "application/octet-stream" }), T.token, null, f.mime || "application/octet-stream")).file);
     } catch (e) { missing.push(f.name + " (" + e.message + ")"); }

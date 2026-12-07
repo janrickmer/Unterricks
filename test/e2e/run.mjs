@@ -3727,6 +3727,10 @@ async function main() {
       /* ---------- Nachtrag 54: Wortwolke und Textbündel in der Live-Präsentation ---------- */
       step("Wortwolke und Textbündel in der Präsentation (Nachtrag 54): beide Folien erkannt, Höchstzahl auf der Sitzungsseite geändert; Begriffe und Kurztexte einzeln je Gerät bis zur Höchstzahl, gleiche Begriffe zählen zusammen; am Beamer zeigen (häufigere größer), Eintrag ausblenden, Eingabe sperren; mit der nächsten Folie beendet – ganz unten bei den Schüler:innen ohne Neuladen; zurückgeblättert bleibt sie beendet, „Wieder öffnen“; Stand, Ausblenden und „Ergebnis löschen“ auf der Sitzungsseite");
       await (await import("./collects.mjs")).collectsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontalIssues, devices, watch });
+
+      /* ---------- Nachtrag 70: Argumentationswippe und Plenums-Argumente ---------- */
+      step("Argumentationswippe und Plenums-Argumente (Nachtrag 70): beide Folien erkannt (Hinweis ohne Plenums-Folie), auf der Sitzungsseite ergänzt; Wippe bei den Schüler:innen mit Folie und Aufgabe, Argumente mit Gewicht, Bausteine 1×–3×, Neigung in drei Zuständen, Bearbeiten, Bild herunterladen; bleibt nach dem Weiterblättern und Neuladen, nie an den Server; Plenums-Argumente live mitlesen, bewerten (nur passende Seite), Gruppenergebnis am Beamer mit Live-Aktualisierung");
+      await (await import("./wippes.mjs")).wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizontalIssues, devices, watch });
     }
 
     /* ---------- Podcast für den kommenden Unterricht (Nachtrag 22) ---------- */
@@ -3947,8 +3951,10 @@ async function main() {
       const html = readFileSync(join(ROOT, "dist-pages/index.html"), "utf8");
       ok(html.includes('<meta name="unterricks-api" content="' + BASE + '">') && html.includes("connect-src 'self' " + BASE + " ws://localhost:" + PORT) && !existsSync(join(ROOT, "dist-pages/_headers")),
         "Pages-Build: Server-Adresse und Sicherheitsregeln als <meta>, keine _headers");
-      const pre = await fetch(BASE + "/api/student/me", { method: "OPTIONS", headers: { Origin: PAGES, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization" } });
-      const evil = await fetch(BASE + "/api/student/me", { method: "OPTIONS", headers: { Origin: "http://localhost:9999", "Access-Control-Request-Method": "GET" } });
+      // einmal wiederholt: nach dem rohen Hochladen davor schließt der lokale Server gelegentlich die wiederverwendete Verbindung („other side closed“)
+      const once = async (fn) => { try { return await fn(); } catch { await sleep(800); return fn(); } };
+      const pre = await once(() => fetch(BASE + "/api/student/me", { method: "OPTIONS", headers: { Origin: PAGES, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization" } }));
+      const evil = await once(() => fetch(BASE + "/api/student/me", { method: "OPTIONS", headers: { Origin: "http://localhost:9999", "Access-Control-Request-Method": "GET" } }));
       ok(pre.status === 204 && pre.headers.get("access-control-allow-origin") === PAGES && evil.status === 403 && !evil.headers.get("access-control-allow-origin"), "CORS nur für die eingetragene Pages-Adresse");
       const pctx = await browser.newContext({ ...devices["iPad (gen 7)"] }); const pp = await pctx.newPage(); watch(pp, "Pages-Schüler");
       const cspErr = []; pp.on("console", (m) => { if (m.type() === "error" && /Content Security Policy|CORS|Access-Control/i.test(m.text())) cspErr.push(m.text()); });

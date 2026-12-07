@@ -5106,3 +5106,65 @@ Antworten auf die Rückfragen: „Kasten + Claude“ (auch im Prompt bzw. in `ge
   `stopLessonLines`, `stopChatSection`; Server über die D1-Nachbildung: GET lesson, `get_lesson`, gelöschte Hausaufgabe, Grundschule). E2E `run.mjs`: Gymnasium – Karte
   „Hausaufgabe aus der letzten Stunde: Lies M2 und beantworte Aufgabe 3.“ mit fettem „M2“ direkt nach „Nicht geschafft“, Prompt und `get_lesson` mit dem Text;
   Grundschule – „keine eingetragen“ in Karte und Prompt.
+
+## 4zzr. Argumentationswippe und Plenums-Argumente in der Live-Präsentation (Nachtrag 70)
+
+Wunsch der Lehrkraft (07.12.2026): Kommt es im Unterricht zum Abwägen von Argumenten zu einer Beurteilungsfrage, schaltet eine Folie der Präsentation bei jeder
+Schülerin und jedem Schüler das Fenster **„Argumentationswippe“** frei (aufgeklappt, zuklappbar; Titel = Beurteilungsfrage, darunter die Aufgabe, Verweis auf die
+Folie; Wippe links grün „Pro-Argumente“, rechts rot „Contra-Argumente“; dreizeiliges Textfeld mit Scrollen, Pflicht-Gewicht −3 … +3, Knopf „Zur Wippe hinzufügen und
+weiteres Argument eintragen“; Bausteine ±1 innen, ±3 außen, ±3 dreimal so groß wie ±1, ganzer Text im Baustein; Neigung in drei Zuständen; Klick auf einen Baustein =
+ändern; „Argumentationswippe als Bilddatei herunterladen und speichern“; bleibt auf den folgenden Folien und bis die Browser-Daten gelöscht werden). Danach immer eine
+Folie **„Plenums-Argumente“**: die Lehrkraft trägt live Pro und Contra in eine zweispaltige Tabelle ein (die Schüler:innen lesen mit), schließt ab, jede:r bewertet
+einzeln, „Gruppenergebnis sichtbar machen“ zeigt die Argumente nach Punkten (stärkstes Pro am größten grün, stärkstes Contra am größten rot, darunter klein die
+Punkte), live aktualisiert; nicht in der Sitzung der Schüler:innen festgehalten. Rückfragen: **nur passende Seite** (Pro +1/+2/+3, Contra −1/−2/−3), **Beamer + iPads
+live**, **Vorlage auf Unterricks umstellen** (Schulportal-Vorlage ohne argumentationswippe.de).
+
+**Vorbild sind Umfrage (4zs) und Sammlung (4zza)** – gleiche Bauweise in allen Schichten:
+* **Kern** `public/wippe.js` (reine Funktionen, Unit-Tests `wippe.test.mjs`, `wippelive.test.mjs`): unsichtbare Zeilen `Unterricks-Argumentationswippe: Frage | Aufgabe`
+  bzw. `Unterricks-Plenums-Argumente: Frage` (`WIPPE_MARK`, `wippeMarkLine`, `parseWippeMark`, `wippeMarkOf`), `WIPPE_LIMITS` (20 Folien, Frage 240, Aufgabe 400;
+  Gerät: Argument 300 Zeichen, 120 Argumente je Wippe, 40 Wippen je Sitzung; Plenum: 40 Argumente zu 200 Zeichen, 600 Geräte; 40 freigeschaltete Wippen je Sitzung),
+  `WEIGHTS`/`weightFits` (Pro 1…3, Contra −1…−3), `cleanWippeSlides`/`wippeSlidesData`/`wippeSlidesStore` (`{v:1, pdf, hand}`, hand gilt vor der PDF, `[]` = bewusst
+  keine), `withoutOtherSlides` (eine Folie mit Umfrage oder Sammlung gilt als diese), `wippesWithoutPlenum` (Warnung), Kennung `wippeKey` = `<fileId>:<Folie>`,
+  `questionKey` (dieselbe Frage = dieselbe Wippe auf dem Gerät, auch nach einer neu hochgeladenen Präsentation). Gerät: `WIPPE_STORE_KEY` = `u.wippe.<Sitzung>`,
+  `cleanLocalWippes`, `localUnlock`, `localArg` (add/edit/del/fold). Zeichnung: `WIPPE_GEO`, `zoneOf` (Zone 0…5 von +3 bis −3), `wippeSum`/`wippeTilt`, `wrapText`,
+  `fitText` (zwei Durchgänge: erst ohne Trennung im Wort, dann notfalls getrennt), `wippeLayout` (Stapel je Zone, Bausteinbreite `UNIT·|w|`), `tiltText`,
+  `wippeFileName`. Plenum: `newPlenum`, `cleanPlenumEntry`, `plenumCommand` (add/edit/del/phase/clear; Seitenwechsel beim Ändern verwirft die Bewertungen des
+  Arguments), `plenumRate` (nur Phase „rate“, nur passende Seite, `w = 0` nimmt zurück, je Prüfwert ein Gewicht je Argument), `plenumSums`, `plenumMessage` (je Rolle:
+  alle die Tabelle und die Phase; Summen die Lehrkraft immer, Beamer und Schüler:innen nur bei sichtbarem Gruppenergebnis – nie, wer wie bewertet hat),
+  `cleanPlenumState`, `plenumResult` (je Seite nach |Punkten|, Größe 1…2,6 relativ zum stärksten Argument dieser Seite), Texte `WIPPE_TEXT`, `PLENUM_TEXT`,
+  `PLENUM_ERRORS`, `PLENUM_TEACHER`, Prompts `wippePromptSection`, `wippePlanningRule`.
+* **Daten:** `files.wippe_slides` (TEXT, `{v:1, pdf, hand}`), `lessons.wippes` (TEXT, `{v:1, list:[{k, n, q, task, at}]}` = freigeschaltete Wippen; schreibt das
+  Durable Object beim Zeigen der Folie über `updateWippeUnlocks` – bedingt wie `updateCollectResults`; eine ersetzte bzw. gelöschte Präsentation entfernt ihre
+  Einträge per `unlockedDrop`). Die Argumente der Wippen liegen **nur** im `localStorage` des Geräts; die Plenums-Tabelle samt Bewertungen nur im Durable Object.
+* **Durable Object** (`worker/livestate.js`, `worker/live.js`): `wippeSlides` im Zustand (beim Start von der Lehrkraft, bei derselben Präsentation behalten),
+  `liveWippe(st)`/`livePlenum(st)` (laufende Präsentation, echte Folie, keine Codefolie, nicht unter „Sitzungscode zeigen“, keine Umfrage bzw. Sammlung auf der
+  Folie), `plenumShown` (endet mit jedem Folienwechsel, mit „Sitzungscode zeigen“, mit „Bewerten beenden“ und „Tabelle leeren“; „sichtbar“ nimmt das Objekt nur in
+  der Phase „rate“ an), `plenumReduce` für `{t:"plenum", op:"show", on}`. Speicher „plenums“ (Einträge, höchstens `PLENUM_KEEP` 30, die ältesten fallen samt
+  Bewertungen weg) und „pr:<k>“ (`{Prüfwert: {Argument: Gewicht}}`, nach Prüfwert geordnet gespeichert – nie in der Reihenfolge des Eingangs). Befehle der Lehrkraft
+  `{t:"plenum", op: add|edit|del|phase|clear}` → `plenumCommand`, Fehler nur an die Verbindung der Lehrkraft als `{t:"plenumerr", code, op}`; danach `broadcast` an
+  alle. Eine Bewertung ändert bei verborgenem Ergebnis nur die Nachricht an die Lehrkraft (`broadcast(st, {students:false, beamers:false})`). `markWippe` vermerkt die
+  Wippe der gezeigten Folie (nach `start`/`goto`/`code`). Neue bzw. gelöschte Präsentation und `/reset` entfernen die Plenen (`dropPlenums`).
+* **Routen:** `PUT /api/teacher/files/:id/wippes {hand}` (`routeWippesPut`), `/ready` nimmt `wippes`/`wippesHand`, `fileOut` und `…/slides` liefern `wippes`;
+  `POST /api/student/lessons/:id/plenum {k, arg, w}` (`routeStudentPlenum`: Prüfwert = HMAC aus Sitzung, Plenum und Gerät; nur, solange genau dieses Plenum live
+  ist und eine Lehrkraft verbunden bzw. höchstens 90 s weg ist; Fehler 409 `plenum_<code>` mit `PLENUM_ERRORS`); `GET /api/student/lessons/:id` liefert `wippes`
+  (`unlockedForStudents`: nur Folie, Frage, Aufgabe – je Frage einmal; leer in einer Selbstlern-Phase).
+* **Oberfläche:** `public/wippeview.js` – `wippeGraphic` (SVG, Bausteine als `role="button"` mit Beschriftung „Pro-Argument +2: … – zum Ändern antippen“, Text in
+  `tspan`s nach `fitText`, Neigung per `transform` mit `prefers-reduced-motion`), `wippePng` (Canvas, doppelte Auflösung, Maße per `measureText`),
+  `studentWippes` (Fenster je Wippe als `details.wippebox`, die neueste oben, gerade gezeigte mit `.onair`, Zuklappen gemerkt, Bearbeiten im Dialog mit
+  „Argument entfernen“, Ansage neuer Wippen), `plenumBoard`/`studentPlenum` (mitlesen, je Argument ein Auswahlfeld nur mit den Gewichten seiner Seite, Fehler in
+  Worten, Ergebnis mit `--s`), `beamerPlenum` (`.bm-plenum` über der Folie, `--many` bei vielen Argumenten). Präsentationsansicht (`presenter.js`): Bereiche
+  `.wippepane`/`.plenumpane` vor den Notizen (`with-wippe`/`with-plenum`), Eingabe je Spalte (Enter), Ändern/Entfernen (zweimal drücken), Phase, Ergebnis,
+  Leeren; Punkte im Bereich nur mit getrenntem Beamerbild oder bei sichtbarem Ergebnis; ohne Beamerbild zeigt die Bühne selbst `.bm-plenum`; Tasten in Eingabefeldern
+  blättern nicht (`typingIn`); Beamerfenster per BroadcastChannel `{t:"plenum", …}` (Summen nur bei sichtbarem Ergebnis). Beamergerät (`beamer.js`) wie
+  Beamerfenster. Schüler:innen (`app.js`): Wippen und Plenum nach den Sammlungen, vor der Präsentation zum Nachlesen; Hinweis `span.badge.wippebadge` in der
+  Statuszeile. Sitzungsseite (`wippepanel.js`, „Argumentationswippe und Plenums-Argumente“ in der Präsentationskarte: prüfen, ändern, festlegen; Warnungen ohne
+  Plenums-Folie bzw. bei Umfrage/Sammlung auf derselben Folie; Abzeichen „Wippe“/„Plenum“ an den Folien; Satz in der Meldung nach dem Hochladen per
+  `wippeUploadNote`). Sitzungsdatei trägt `slideWippes` (nur die Festlegung der Lehrkraft).
+* **Claude:** Präsentations-Prompt (`wippePromptSection`), „Stunde mit Claude planen“ (`wippePlanningRule`), Chat der Plattform (`WIPPE_CHAT_RULE`), Vorlage des
+  Schulportal-Eintrags („… auf der Argumentationswippe in der Live-Präsentation festhalten“), `get_lesson` mit „Wippe- und Plenums-Folien der Präsentation“
+  (`wippeLessonLines`, samt Warnung ohne Plenums-Folie) – nie Argumente oder Bewertungen. Nicht in Jg. 5/6, nicht in der Grundschule, nicht in einer
+  Selbstlern-Phase.
+
+Tests: `wippe`, `wippelive`, `wippeui` (Unit), E2E-Schritt „Argumentationswippe und Plenums-Argumente“ (`test/e2e/wippes.mjs`: Erkennen samt Warnung, Ergänzen auf
+der Sitzungsseite, zwei Schüler-Geräte, Bausteine und Neigung, Bearbeiten, Bild, Plenum per Tastatur, Bewerten, Ergebnis am Beamer mit Live-Aktualisierung,
+Weiterblättern, Neuladen, Ende der Präsentation, nichts an den Server).

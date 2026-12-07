@@ -304,9 +304,10 @@ test("Werkzeuge und Anweisungen: add_picture_cards nennt Pflicht und Druckliste 
   const d = (await mcp(null)).tools.find((x) => x.name === "add_picture_cards").description;
   assert.ok(d.includes("Zu jeder Geschichte im Sitzkreis gehören Bildkarten; neue stehen von selbst auf der Druckliste der Lehrkraft (1x, einseitig, farbig)."));
   const init = await mcp(undefined);
-  // SHA-256 der Anweisungen vor Nachtrag 31 (Commit 8a1416d, 5646 Zeichen)
-  assert.equal(createHash("sha256").update(init.instructions).digest("hex"), "860d2d7906d462e281f49e4bbfb9e61e12041751e854ee8a2e813f4cdb862e1e");
-  assert.equal(init.instructions.length, 5646);
+  // SHA-256 der Anweisungen vor Nachtrag 31 (Commit 8a1416d, 5646 Zeichen) – geändert nur mit Nachtrag 70 (Wunsch der Lehrkraft vom 07.12.2026): in der Vorlage des
+  // Schulportal-Eintrags „… auf der Argumentationswippe in der Live-Präsentation festhalten“ statt des Links auf argumentationswippe.de (8 Zeichen kürzer)
+  assert.equal(createHash("sha256").update(init.instructions).digest("hex"), "4debb28a9dcc2b17397c65268710930f5f7d9cd640c6243e368b344a49be1c46");
+  assert.equal(init.instructions.length, 5638);
 });
 
 /* ---------- Oberfläche (Browser-Ersatz) ---------- */

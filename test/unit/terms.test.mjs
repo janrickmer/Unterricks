@@ -288,7 +288,7 @@ test("Connector: update_lesson fachbegriffe (Antwort mit Zeitpunkt, [] löscht),
   assert.ok(p.description.startsWith("Nur Gymnasium (Jahrgang 5 bis Q4, nicht Grundschule): „Fachbegriffe dieser Sitzung“") && p.description.includes("[] leert sie") && p.description.includes("Nie Namen von Schüler:innen"));
   assert.ok(ul.description.includes("Mit fachbegriffe speicherst du – in Sitzungen am Gymnasium ab Jahrgang 5 (nicht in der Grundschule), die Definitionen in der Sprache des Jahrgangs – die „Fachbegriffe dieser Sitzung“"));
   const init = await mcp(c, "initialize", { protocolVersion: "2025-06-18" });
-  assert.ok(!init.instructions.includes("fachbegriffe") && !init.instructions.includes("Fachbegriffe dieser Sitzung") && init.instructions.length === 5646, "Server-Anweisungen byte-gleich lang");
+  assert.ok(!init.instructions.includes("fachbegriffe") && !init.instructions.includes("Fachbegriffe dieser Sitzung") && init.instructions.length === 5638, "Server-Anweisungen byte-gleich lang");
 });
 
 test("Sitzungsdatei und Sicherung: Begriffe in der Datei (nur wenn vorhanden), tolerant gelesen; Laden ersetzt sie am Gymnasium (auch Sek I), eine Sitzung der Grundschule lässt sie weg (Satz im Dialog)", async () => {

@@ -209,7 +209,7 @@ test("save_phasentexte: Schema und Beschreibung nach save_schulportal_entry; Feh
     [true, ["lesson_id", "phasen"], 30, ["phase", "text"], false, 99, 1500, 80]);
   for (const x of ["Nur für Sitzungen am Gymnasium (Jahrgang 5 bis Q4)", "direkt unter der Präsentation", PT.phaseTextsRules(), "Nicht in einer Selbstlern-Phase."]) assert.ok(t.description.includes(x), x);
   const init = await mcp(c, "initialize", { protocolVersion: "2025-06-18" });
-  assert.ok(!init.instructions.includes("phasentexte") && !init.instructions.includes("Inhalte dieser Sitzung") && init.instructions.length === 5646, "Server-Anweisungen byte-gleich");
+  assert.ok(!init.instructions.includes("phasentexte") && !init.instructions.includes("Inhalte dieser Sitzung") && init.instructions.length === 5638, "Server-Anweisungen byte-gleich");
   // Fehler
   let r = await tool(c, "save_phasentexte", { lesson_id: l.id, phasen: [{ phase: 7, text: "x" }] });
   assert.ok(r.isError && r.text === "Phase 7 gibt es im gespeicherten Schulportal-Eintrag nicht (dort: 1, 2, 3, 4) – nichts gespeichert. phase ist die Nummer der Phase („**3) …**“ → 3).", r.text);

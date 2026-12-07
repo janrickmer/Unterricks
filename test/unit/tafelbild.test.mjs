@@ -129,7 +129,7 @@ test("echte PDF: Sicherungszeile im Modus 3 und in Hintergrundfarbe gelesen, Üb
   }
   // presenter.js liest beides an derselben Stelle wie die Phase und schickt tafel mit …/ready (nie auf einer Codefolie)
   const pr = src("public/presenter.js");
-  assert.ok(pr.includes("const tk = head ? null : tafelMarkOf(lines, items);") && pr.includes("collects: cols, collectsHand, tafel: tafelSlides } });"));
+  assert.ok(pr.includes("const tk = head ? null : tafelMarkOf(lines, items);") && pr.includes("collects: cols, collectsHand, wippes: wps, wippesHand, tafel: tafelSlides } });"));
 });
 
 /* ---------- Daten ---------- */

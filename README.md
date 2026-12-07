@@ -1220,6 +1220,51 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
   eingetragen ist – ob sie wegen des Zwischenstopps in der Stunde tatsächlich noch gegeben wurde, weiß Unterricks nicht (am Gymnasium sehen die Schüler:innen sie ab 15
   Minuten vor dem Ende der Sitzung).
 
+## Nachtrag vom 07.12.2026 (70)
+
+* **Argumentationswippe und Plenums-Argumente in der Live-Präsentation (Gymnasium mit iPads):** Ihr Wunsch: Sollen die Schüler:innen eine Beurteilungsfrage
+  beurteilen und dazu Argumente abwägen, startet die Präsentation eine **Argumentationswippe**; direkt danach folgt immer eine Folie **„Plenums-Argumente“**, auf der Sie
+  im Gespräch Argumente sammeln und der Kurs sie gewichtet. Antworten auf die Rückfragen: Bewertet wird **nur auf der passenden Seite** (Pro +1/+2/+3, Contra −1/−2/−3),
+  das **Gruppenergebnis** erscheint **am Beamer und live auf den iPads**, und die Vorlage des Schulportal-Eintrags nennt die Wippe in Unterricks statt
+  argumentationswippe.de.
+  * **Die Wippe der Schüler:innen:** Zeigt die Präsentation eine Wippe-Folie, erscheint unter der Live-Präsentation das Fenster **„Argumentationswippe“** – aufgeklappt,
+    zum Zuklappen –, oben „Zu Folie n der Präsentation“, die Beurteilungsfrage als Titel und darunter die Aufgabe, dann die Wippe: links grün **„Pro-Argumente“**, rechts rot
+    **„Contra-Argumente“**. Darunter das Textfeld „Dein Argument“ (immer drei Zeilen hoch, längere Texte scrollen darin), daneben das Pflicht-Menü „Gewicht“ (−3 … +3, ohne Auswahl kommt
+    „Bitte wähle aus, wie stark dein Argument ist (−3 bis +3).“) und der Knopf **„Zur Wippe hinzufügen und weiteres Argument eintragen“**. Jedes Argument wird ein Baustein:
+    ±1 innen am Drehpunkt, ±2 dazwischen, ±3 außen; ein Baustein auf ±3 ist dreimal so groß wie einer auf ±1 (±1 auf beiden Seiten gleich groß). Der ganze Text steht im
+    Baustein – bei mehr Text kleiner. Die Wippe neigt sich nach den Gewichten (drei Zustände: Überhang Pro, ausgeglichen, Überhang Contra; +3 gegen −2 und −1 ist
+    ausgeglichen), darunter steht es als Satz („Die Wippe neigt sich zur Pro-Seite (Überhang +2).“). Ein Klick auf einen Baustein öffnet **„Argument ändern“** (Text und
+    Gewicht, „Änderung speichern“, „Argument entfernen“). Unten **„Argumentationswippe als Bilddatei herunterladen und speichern“** (PNG,
+    „Argumentationswippe-<Frage>.png“) – die Wippe bleibt dabei stehen. Das Fenster bleibt auf allen folgenden Folien, nach dem Neuladen und nach dem Ende der Präsentation;
+    eine zweite Wippe in derselben Sitzung kommt als eigenes Fenster obendrauf.
+  * **Nur auf dem Gerät:** Die Wippe liegt im Speicher des Browsers auf dem iPad (je Sitzung), **nie auf dem Server und nie bei Ihnen** – sie verschwindet erst, wenn die
+    Browser-Daten gelöscht werden (so steht es auch im Fenster). Unterricks merkt sich nur, welche Wippe-Folien schon gezeigt wurden (Folie, Frage, Aufgabe), damit auch
+    später dazukommende Geräte das Fenster bekommen.
+  * **Plenums-Argumente (Ihre Präsentationsansicht):** Auf der Plenums-Folie steht unter der aktuellen Folie die Tabelle **Pro | Contra** mit je einem Eingabefeld
+    („Neues Pro-Argument“ / „Neues Contra-Argument“, Enter fügt hinzu); „Ändern“ und „Entfernen“ je Argument (Entfernen fragt durch zweites Drücken nach). Die Schüler:innen
+    lesen die Tabelle live mit (nur lesen). **„Eintragen abschließen – Schüler:innen bewerten lassen“** öffnet das Bewerten: Jedes iPad wählt je Argument ein Gewicht seiner
+    Seite – anonym, je Gerät eine Bewertung je Argument, änderbar, solange die Folie gezeigt wird. Neben jedem Argument stehen bei Ihnen die Punkte („+5 Gewichtungspunkte ·
+    2 Bewertungen“) und wie viele Geräte bewertet haben – mit Beamerfenster bzw. Beamergerät sofort, auf einem einzigen Bildschirm (den die Klasse mitsieht) erst mit dem
+    Gruppenergebnis. **„Gruppenergebnis sichtbar machen“** zeigt am Beamer und auf den iPads die Argumente nach ihren Punkten: das stärkste Pro-Argument am größten in Grün,
+    das stärkste Contra-Argument am größten in Rot, die übrigen kleiner (je weniger Punkte, desto kleiner), darunter klein die Punkte. Kommen weitere Bewertungen, ändert sich
+    das Bild sofort. „Gruppenergebnis ausblenden“, „Bewerten beenden und weiter eintragen“ und „Tabelle leeren“ (mit Nachfrage) gibt es auch.
+  * **Nicht gespeichert für die Schüler:innen:** Tabelle und Gruppenergebnis stehen nur in der Präsentation – nicht in der Sitzung der Schüler:innen (keine Box „unten“ wie
+    bei der Wortwolke). Unterricks hält die Tabelle samt Bewertungen nur im Live-Zustand der Sitzung (blättern Sie zurück, steht sie wieder da); mit einer neuen bzw.
+    gelöschten Präsentation verschwindet sie.
+  * **Folien erkennen, prüfen, festlegen:** Claude kennzeichnet beide Folien laut Präsentations-Prompt mit einer unsichtbaren Zeile
+    („Unterricks-Argumentationswippe: <Frage> | <Aufgabe>“ bzw. „Unterricks-Plenums-Argumente: <Frage>“). Auf der Sitzungsseite steht in der Präsentationskarte das Feld
+    **„Argumentationswippe und Plenums-Argumente“**: Folien prüfen, ändern oder selbst festlegen (Folie, Art, Beurteilungsfrage, Aufgabe). Die Meldung nach dem Hochladen
+    nennt die Folien und warnt, wenn nach einer Wippe die Plenums-Folie fehlt. „Sitzung als Datei“ trägt Ihre festgelegten Folien mit (nie Argumente oder Bewertungen),
+    `get_lesson` nennt sie Claude.
+  * **Prompts:** „Stunde mit Claude planen“ und der Chat der Plattform sehen die Wippe vor, wenn Argumente zu einer Beurteilungsfrage abgewogen werden sollen („… auf der
+    Argumentationswippe in der Live-Präsentation festhalten“), der Präsentations-Prompt beschreibt beide Folien. Die Vorlage des Schulportal-Eintrags nennt die Wippe in
+    der Live-Präsentation statt argumentationswippe.de.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): nur am Gymnasium in Klassen mit iPads (nicht Jg. 5/6, nicht Grundschule); höchstens 300
+    Zeichen je Argument und 120 Argumente je Wippe (Ihr „unbegrenzt lange“ verstehe ich als zeitlich unbegrenzt – die Wippe bleibt offen); höchstens 40
+    Plenums-Argumente je Folie (200 Zeichen); die Texte im Fenster und in Ihrer Ansicht; der Bearbeiten-Dialog mit „Argument entfernen“; ein Argument, das Sie auf die
+    andere Seite verschieben, verliert seine Bewertungen; das sichtbare Gruppenergebnis endet mit dem nächsten Folienwechsel; in der Statuszeile der Schüler:innen ein
+    Hinweis („Argumentationswippe – erstelle deine Wippe unter der Präsentation“).
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

@@ -19,6 +19,7 @@ const TM = await import("../../public/terms.js");
 const PT = await import("../../public/phasetexts.js");
 const KN = await import("../../public/knowledge.js");
 const CO = await import("../../public/collects.js");
+const WI = await import("../../public/wippe.js");
 const { fakeCtx } = await import("./fake-d1.mjs");
 const GS = await import("../../worker/gs.js");
 const U = await import("../../worker/units.js");
@@ -173,11 +174,21 @@ const withoutCards = (p) => {
 };
 // Nachtrag 54 (29.11.2026): am Gymnasium ab Jg. 7 genau eine Vorgabe zu Wortwolke und Textbündel unter „Feste Vorgaben“ (direkt vor „- Erfinde keine Quellen …“) –
 // ohne sie byte-gleich; Jg. 5/6 (ohne iPads) und die Grundschule bekommen sie nie
+// Nachtrag 70 (07.12.2026): direkt danach genau eine Vorgabe zur Argumentationswippe und zu den Plenums-Argumenten – ohne sie wie vorher
 const withoutCollect = (p) => {
-  const rule = "\n" + CO.collectPlanningRule();
+  const rule = "\n" + CO.collectPlanningRule(), wippe = "\n" + WI.wippePlanningRule();
   assert.equal(p.split(rule).length - 1, 1, "die Vorgabe zu Wortwolke und Textbündel steht genau einmal im Prompt");
-  assert.ok(p.includes(rule + "\n- Erfinde keine Quellen, Links oder Videos;"), "direkt vor „- Erfinde keine Quellen …“");
-  return p.replace(rule, "");
+  assert.equal(p.split(wippe).length - 1, 1, "die Vorgabe zur Argumentationswippe steht genau einmal im Prompt");
+  assert.ok(p.includes(rule + wippe + "\n- Erfinde keine Quellen, Links oder Videos;"), "beide direkt vor „- Erfinde keine Quellen …“");
+  return p.replace(rule + wippe, "");
+};
+// Nachtrag 70 (07.12.2026): die Vorlage des Schulportal-Eintrags nennt die Argumentationswippe in der Live-Präsentation statt argumentationswippe.de –
+// zurückgetauscht byte-gleich
+const WIPPE_OLD = "und auf der Argumentationswippe festhalten: https://argumentationswippe.de/", WIPPE_NOW = "und auf der Argumentationswippe in der Live-Präsentation festhalten";
+const withoutWippeExample = (p) => {
+  assert.equal(p.split(WIPPE_NOW).length - 1, 1, "die Vorlage nennt die Argumentationswippe in der Live-Präsentation genau einmal");
+  assert.ok(!p.includes("argumentationswippe.de"), "kein Link auf argumentationswippe.de mehr");
+  return p.replace(WIPPE_NOW, WIPPE_OLD);
 };
 // Nachtrag 56 (29.11.2026): in den Jahrgängen 5–10 nennt der Satz zu get_planning_basis „Schulcurriculum und Kerncurriculum Sekundarstufe I“ statt
 // „Schulcurriculum, KCGO, Abiturerlass“ – zurückgetauscht byte-gleich; in der Oberstufe bleibt er, wie er war
@@ -200,18 +211,19 @@ const withoutPlenum = (p, analog) => {
 };
 test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern und die Vorgabe zu Wortwolke und Textbündel; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
-  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutCollect(withoutPlenum(withoutCheck(P.claudeLessonPrompt(s)), false)), s.klass), s.klass), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
+  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutCollect(withoutPlenum(withoutCheck(withoutWippeExample(P.claudeLessonPrompt(s))), false)), s.klass), s.klass), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
   const sek6 = P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }), gs = G.claudeGsLessonPrompt(g), gs0 = G.claudeGsLessonPrompt({ ...g, unit: null, row: null, unitText: "" });
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_LINK_RULE) && !p.includes("[Linktext](https://…)"));
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_BOX_PLAN) && !p.includes("Infok"), "Infokästen nie in Jg. 5/6 und in der Grundschule (Nachtrag 62)");
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FEIBEITSBLATT_INFO) && !p.includes("`checkliste`") && !p.includes("`musterloesung`"), "Checkliste und Lösungsteil nie in Jg. 5/6 und in der Grundschule (Nachtrag 66)");
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(CO.collectPlanningRule()) && !p.includes("Wortwolke"), "Wortwolke und Textbündel nie in Jg. 5/6 und in der Grundschule");
+  for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(WI.wippePlanningRule()) && !p.includes("Plenums-Argumente"), "Vorgabe zur Argumentationswippe nie in Jg. 5/6 und in der Grundschule (Nachtrag 70; die Vorlage des Schulportal-Eintrags bleibt ein Beispiel für das Format)");
   for (const p of [gs, gs0]) assert.ok(!p.includes("„Fachbegriffe dieser Sitzung“") && !p.includes("`fachbegriffe`"), "Fachbegriffe nie in der Grundschule");
   for (const p of [gs, gs0]) assert.ok(!p.includes(PT.PHASE_TEXTS_TOOL) && !p.includes(PT.CONTENTS_TITLE), "Phasentexte nie in der Grundschule (Nachtrag 65)");
   assert.ok(sek6.includes(TM.termsSaveStep("6B")) && TM.termsSaveStep("6B").includes("Jahrgang 6: Definitionen in einfachen, kurzen Sätzen"), "Jg. 6: Fachbegriffe in einfacher Sprache (Nachtrag 47)");
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("Konzentrationsaufgabe"), "Gymnasium (auch Jg. 5/6) ohne Konzentrationsaufgabe");
   assert.ok(P.claudeLessonPrompt(s).includes(OLD_BASES) && !P.claudeLessonPrompt(s).includes("Kerncurriculum Sekundarstufe I"), "Oberstufe: Satz zu den Planungsgrundlagen unverändert");
-  assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutPlenum(sek6, true), "6B"), "6B"), "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
+  assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutPlenum(withoutWippeExample(sek6), true), "6B"), "6B"), "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
   for (const p of [gs, gs0]) assert.ok(!p.includes(KN.KNOWLEDGE_TITLE) && !p.includes(KN.KNOWLEDGE_ARG) && !p.includes(KN.KNOWLEDGE_FALLBACK), "Fachwissen für die Lehrkraft nie in der Grundschule (Nachtrag 68)");
   for (const p of [gs, gs0]) assert.ok(!p.includes("Besprechung der Ergebnisse im Plenum") && !p.includes(S.plenumRule(false)) && !p.includes(S.plenumRule(true)), "Besprechung im Plenum nie in der Grundschule (Nachtrag 63)");
   assert.equal(sha(withoutCards(withoutConc(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutGsSteps(gs), true, "gs", "gs"), "gs", "gs"), true), true), g.lesson))), BEFORE.gs);

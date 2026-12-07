@@ -21,6 +21,7 @@ import { selbstlernHomeworkNow } from "../public/selbstlern.js";
 import { videoSlidesData } from "../public/videoslides.js";
 import { pollSlidesData } from "../public/polls.js";
 import { collectSlidesData } from "../public/collects.js";
+import { wippeSlidesData } from "../public/wippe.js";
 import { tafelSlidesData, tafelPhotosData } from "../public/tafellib.js";
 import { cleanShareText, shareTextOf, shareTextStore } from "../public/sharelib.js";
 import { teacherPlanOf, teacherPlanStore, cleanTeacherPlanPhases, teacherPlanFromBody, TEACHER_PLAN_LIMITS } from "../public/teacherplan.js";
@@ -86,6 +87,8 @@ export const videoSlidesFileOf = (f) => videoSlidesData(f.video_slides, f.pages 
 export const pollSlidesFileOf = (f) => pollSlidesData(f.poll_slides, f.pages || 0);
 /* Wortwolken- und Textbündelfolien (Nachtrag 54): {pdf, hand} – nur für die Lehrkraft (fileOut, …/slides); die Schüler:innen bekommen die Sammlung live über das Durable Object */
 export const collectSlidesFileOf = (f) => collectSlidesData(f.collect_slides, f.pages || 0);
+/* Wippe- und Plenums-Folien (Nachtrag 70): {pdf, hand} – nur für die Lehrkraft (fileOut, …/slides); die Schüler:innen bekommen Wippe und Plenum live über das Durable Object */
+export const wippeSlidesFileOf = (f) => wippeSlidesData(f.wippe_slides, f.pages || 0);
 /* Foto vom Tafelbild (Nachtrag 64): Sicherungsfolien {n, box, std?, title?} und Fotos {n, v, w, h, size, at} – Links auf die Fotos signieren nur eigene Routen
    (worker/files.js); in fileOut nur, wenn es Sicherungsfolien oder Fotos gibt (ältere Präsentationen bleiben, wie sie waren) */
 export const tafelFileOf = (f) => ({ slides: tafelSlidesData(f.tafel_slides, f.pages || 0), photos: tafelPhotosData(f.tafel_photos, f.pages || 0) });
@@ -105,9 +108,22 @@ export async function updateCollectResults(db, lessonId, next) {
   }
   return false;
 }
+/* Freigeschaltete Argumentationswippen einer Sitzung ändern (Nachtrag 70, lessons.wippes) – wie updateCollectResults bedingt geschrieben (das Durable Object und das
+   Löschen einer Präsentation schreiben dorthin). → "written" | "same" | false */
+export async function updateWippeUnlocks(db, lessonId, next) {
+  for (let i = 0; i < 3; i++) {
+    const row = await db.prepare("SELECT wippes FROM lessons WHERE id=?1").bind(lessonId).first();
+    if (!row) return "same";
+    const old = row.wippes ?? null, v = next(old);
+    if (v === undefined || v === old) return "same";
+    const r = await db.prepare("UPDATE lessons SET wippes=?2 WHERE id=?1 AND wippes IS ?3").bind(lessonId, v, old).run();
+    if (r && r.meta && r.meta.changes) return "written";
+  }
+  return false;
+}
 /* Spalten einer Dateiliste ohne Claudes Gestaltung (html bis 1,5 MB je Material – nur '' als Kennzeichen „gestaltet“) */
 export const FILE_COLS = "id, lesson_id, area, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, pages, status, source, created_at, updated_at, " +
-  "fb_code, fb_sig, shown_until, cut_size, code_slides, slide_phases, video_slides, poll_slides, collect_slides, tafel_slides, tafel_photos, print_copies, print_duplex, print_color, html_at, pdf_at, render_error, CASE WHEN html IS NULL THEN NULL ELSE '' END AS html, " +
+  "fb_code, fb_sig, shown_until, cut_size, code_slides, slide_phases, video_slides, poll_slides, collect_slides, wippe_slides, tafel_slides, tafel_photos, print_copies, print_duplex, print_color, html_at, pdf_at, render_error, CASE WHEN html IS NULL THEN NULL ELSE '' END AS html, " +
   "release_after, released_at, " +   // Musterlösung einer Selbstlern-Phase (Nachtrag 63)
   "CASE WHEN html IS NOT NULL THEN substr(text, 1, 6000) END AS design_text, cards, card_pages, card_img_at, " +
   // Notizen der Präsentation (Nachtrag 20): nur Zahl und Stand – den Text selbst liefert GET …/notes bzw. …/slides
@@ -135,7 +151,7 @@ const cardsOut = (f) => { const d = cardData(f), v = cardVersion(f);
   return { texts: d.texts, share: d.share, rev: d.rev, pages: f.card_pages || 0, current: f.card_img_at != null && f.card_img_at === v && (f.card_pages || 0) > 0, version: v }; };
 export const fileOut = (f, withText = true) => ({
   id: f.id, area: f.area, kind: f.kind, name: f.name, mime: f.mime, size: f.size, pages: f.pages ?? null, status: f.status, source: f.source || null,
-  fbCode: f.fb_code || null, fbSig: f.fb_sig || null, ...(f.area === "presentation" ? { shownUntil: f.shown_until ?? null, cut: !!f.cut_size, codeSlides: codeSlidesOf(f), phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f), collects: collectSlidesFileOf(f),
+  fbCode: f.fb_code || null, fbSig: f.fb_sig || null, ...(f.area === "presentation" ? { shownUntil: f.shown_until ?? null, cut: !!f.cut_size, codeSlides: codeSlidesOf(f), phases: slidePhasesOf(f), videos: videoSlidesFileOf(f), polls: pollSlidesFileOf(f), collects: collectSlidesFileOf(f), wippes: wippeSlidesFileOf(f),
     // Notizen (nur Zahl und Stand) und die Fassung ohne Notizen für Schüler:innen (cleanNeeded: die hochgeladene PDF trägt Anhänge/Notizen)
     ...(() => { const ni = notesInfo(f); return { notes: ni.n, notesRev: ni.rev, cleanNeeded: f.clean_size != null, cleanReady: f.clean_size > 0 }; })(),
     // Foto vom Tafelbild (Nachtrag 64): Sicherungsfolien und Fotos (ohne Links) – nur, wenn es welche gibt
