@@ -510,7 +510,7 @@ export async function routeCardPrints(c, id) {
 /* Nachbarsitzungen derselben Klasse im selben Fach (nach Datum, bei gleichem Datum nach Anlegezeit) */
 export function previousLesson(db, l) {
   if (!l.lesson_date) return null;
-  return db.prepare("SELECT id, title, lesson_date, portal, portal_version, unit_id, unit_row, terms FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND lesson_date IS NOT NULL AND cancelled=0 " +
+  return db.prepare("SELECT id, title, lesson_date, portal, portal_version, unit_id, unit_row, terms, homework FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND lesson_date IS NOT NULL AND cancelled=0 " +
     "AND (lesson_date < ?4 OR (lesson_date = ?4 AND created_at < ?5)) ORDER BY lesson_date DESC, created_at DESC LIMIT 1").bind(l.subject, l.klass, l.id, l.lesson_date, l.created_at).first();
 }
 // … und die folgende (Gegenstück zu previousLesson) – ob sie schon geplant ist (Eintrag bzw. Verlaufsplan oder ein Stundenentwurf von Claude)
@@ -553,9 +553,11 @@ export async function prevStopInfo(db, l, prev, unit) {
     if (i >= 0) row = { uid: rows[i].uid, n: i + 1, total: rows.length, stundenfrage: rows[i].stundenfrage || "", ablauf: Array.isArray(rows[i].ablauf) ? rows[i].ablauf : [] };
   }
   // note: Vermerk der Stopp-Zeile (Nachtrag 61, „weiter bei Bildkarte 4“) – nur, wenn es einen gibt; openTerms (Nachtrag 65, Gymnasium): Fachbegriffe der vorigen Sitzung,
-  // deren Stelle nach dem Zwischenstopp liegt (den Schüler:innen nicht gezeigt) – nur, wenn es welche gibt
+  // deren Stelle nach dem Zwischenstopp liegt (den Schüler:innen nicht gezeigt) – nur, wenn es welche gibt; homework (Nachtrag 69): die Hausaufgabe der vorigen Sitzung,
+  // wie sie dort eingetragen ist ("" = keine) – Karte „Hinweis: Die letzte Stunde …“, Prompt, get_lesson und Backup-Chat nennen sie
   const openTerms = hasTermCards(l.klass) && prev.terms ? termsOpen(termsRead(prev.terms).items, prev.portal) : [];
   return { id: prev.id, title: prev.title, date: prev.lesson_date, portal: prev.portal, portalVersion: prev.portal_version, done, open, ...(note ? { note } : {}),
+    homework: typeof prev.homework === "string" ? prev.homework.trim() : "",
     ...(openTerms.length ? { openTerms: openTerms.map((x) => ({ term: x.term, definition: x.definition, phase: x.phase, point: x.point })) } : {}),
     unitId: prev.unit_id || null, unitRow: same ? prev.unit_row || null : null, sameUnit: same, unitTitle: !same && u ? u.title || (u.plan && u.plan.titel) || "" : null, row, decision: d, settled: stopSettled(l, d) };
 }

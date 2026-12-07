@@ -605,6 +605,10 @@ main.narrow .homework { background: var(--gelb-t); border-color: color-mix(in sr
 .prevstop h2 { color: var(--err); }
 /* offener Teil und Stand der Entscheidung (mit Claude); der Hinweis nach dem Setzen eines Zwischenstopps (Anforderung 13) */
 .prevstop .stopopen { margin: .7rem 0 0; } .prevstop .stopstate { margin: .45rem 0 0; } .prevstop .stopstate.decided { font-weight: 700; }
+/* Hausaufgabe aus der letzten Stunde (Nachtrag 69): Gymnasium mit Schulportal-Zeichen (Absätze, Aufzählung), Grundschule als Text mit Zeilenumbrüchen */
+.prevstop .stophw { margin: .45rem 0 0; overflow-wrap: anywhere; }
+.prevstop span.stophw-text { white-space: pre-line; }
+.prevstop div.stophw-text { margin: .15rem 0 0; } .prevstop div.stophw-text .pl { margin: 0; } .prevstop div.stophw-text ul { margin: 0; padding-left: 1.2rem; }
 .stopnext { margin: .5rem 0 0; } .stopnext a { font-weight: 700; }
 
 /* ---------- Uploads ---------- */

@@ -5083,3 +5083,26 @@ Gymnasium Jg. 5–13 (`hasKnowledge` = `hasTermCards`: 5–10, E, Q), nie Grunds
   Unterricht“ (`fachwissen-im-unterricht.png`), Podcast-Grundlage, Quelltext und Auftrag, Schüler-Schnittstelle.
 * **Offen:** ob Claude in claude.ai das Fachwissen tatsächlich in der gewünschten Länge und Sachlichkeit schreibt; ob Gemini Notebook mit Fachwissen die 12 bis 15 Minuten
   einhält (die Steueranweisung bittet weiter darum); die Grenze 3 000 Zeichen.
+
+## 4zzq. Hausaufgabe der vorigen Stunde im Hinweis zum Zwischenstopp (Nachtrag 69)
+
+Wunsch der Lehrkraft (07.12.2026), wörtlich: „Wenn eine neue Sitzung geplant wird, steht dort bei der Verwendung eines Zwischenstopps in der vorherigen Sitzung der rote
+Kasten "Hinweis: Die letzte Stunde wurde nicht vollständig beendet". Dort soll auch angezeigt werden, welche Hausaufgabe die Schüler in der letzten Stunde aufbekamen.“
+Antworten auf die Rückfragen: „Kasten + Claude“ (auch im Prompt bzw. in `get_lesson`) und „Beide, „keine“ zeigen“ (Gymnasium und Grundschule, ohne Hausaufgabe „keine eingetragen“).
+
+* **Server** (`worker/lessons.js`): `previousLesson` liest zusätzlich `homework`; `prevStopInfo` liefert `homework` (getrimmt, `""` = keine) – damit auch `GET
+  /api/teacher/lessons/:id` (`previousStop`), `get_lesson` und der Backup-Chat. Keine neue Spalte, keine zusätzliche Abfrage. Die Hausaufgabe steht dort, wie sie in der
+  vorigen Sitzung eingetragen ist (auch der Standardtext einer Selbstlern-Phase unverändert).
+* **Karte** (`prevStopCard` in `public/portalview.js`, Gymnasium `#prevstop`, Grundschule `#gs-prevstop`): nach `#…-open` die Zeile `div.small.stophw#…-hw` mit
+  `STOP_HW_LABEL` „Hausaufgabe aus der letzten Stunde: “ – Gymnasium über `paintPortalPreview` (Schulportal-Zeichen wie überall bei der Hausaufgabe), Grundschule als
+  `span.stophw-text` mit `white-space: pre-line` (die Eltern sehen sie als reinen Text), ohne Hausaufgabe `STOP_HW_EMPTY` „keine eingetragen“, über 1 200 Zeichen gekürzt
+  („…“). Fehlt das Feld (älterer Server), fehlt die Zeile – sie behauptet nie „keine“, ohne es zu wissen. Nur DOM-APIs (`textContent`/`runsNodes`).
+* **Prompt, get_lesson, Backup-Chat** (`public/planning.js`): `stopFacts` (Ich-Form) und `stopFactLines` (sachlich) hängen nach dem nicht geschafften Teil (und Vermerk bzw.
+  Fachbegriffen) `STOP_HW_HEAD` „Hausaufgabe der vorigen Stunde (so in Unterricks eingetragen):“ mit dem Text zwischen `<<<`/`>>>` (2 000 bzw. 3 000 Zeichen) und
+  `STOP_HW_USE` „Berücksichtige sie beim Planen dieser Stunde (z. B. eine kurze Besprechung), soweit sie dazu passt.“ an, ohne Hausaufgabe `STOP_HW_NONE` „Hausaufgabe der
+  vorigen Stunde: keine eingetragen.“ (`stopHomeworkOf`). Ohne Feld (knappe Objekte, älterer Server) byte-gleich wie vorher; ohne Zwischenstopp ändert sich ohnehin nichts
+  (Prompt-Hashes in `zwischenstopp.test.mjs` unverändert).
+* **Tests:** Unit `stophw.test.mjs` (Texte, Karte Gymnasium/Grundschule samt Formatierung, „keine eingetragen“, ohne Feld, Kürzen, kein HTML; Prompt beider Schulformen,
+  `stopLessonLines`, `stopChatSection`; Server über die D1-Nachbildung: GET lesson, `get_lesson`, gelöschte Hausaufgabe, Grundschule). E2E `run.mjs`: Gymnasium – Karte
+  „Hausaufgabe aus der letzten Stunde: Lies M2 und beantworte Aufgabe 3.“ mit fettem „M2“ direkt nach „Nicht geschafft“, Prompt und `get_lesson` mit dem Text;
+  Grundschule – „keine eingetragen“ in Karte und Prompt.

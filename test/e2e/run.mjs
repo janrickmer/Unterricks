@@ -2084,6 +2084,10 @@ async function main() {
       const open = await tp.locator("#prevstop-open").textContent(), state = await tp.locator("#prevstop-state").textContent();
       ok(open.startsWith("Nicht geschafft: 3) Partnerarbeit") && state === "Beim Planen mit Claude („Stunde mit Claude planen“) erklärt Claude, was offen geblieben ist, und fragt Sie, ob es in diese Stunde übernommen oder darauf verzichtet wird. Danach passt Claude die Unterrichtseinheit an.",
         "Karte: „" + open + "“ und was beim Planen mit Claude passiert");
+      // Nachtrag 69: die Hausaufgabe der vorigen Stunde steht in der Karte (Schulportal-Zeichen wie bei der Hausaufgabe: **M2** fett) – direkt nach „Nicht geschafft“
+      ok((await tp.locator("#prevstop-hw").textContent()) === "Hausaufgabe aus der letzten Stunde: Lies M2 und beantworte Aufgabe 3."
+        && (await tp.locator("#prevstop-hw .stophw-text strong").textContent()) === "M2" && await tp.evaluate(() => document.getElementById("prevstop-hw").previousElementSibling.id === "prevstop-open"),
+        "Karte (Nachtrag 69): „Hausaufgabe aus der letzten Stunde: Lies M2 und beantworte Aufgabe 3.“ nach „Nicht geschafft“");
       await tp.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).click();
       const sm = tp.locator(".modal", { hasText: "Welches Sprachmodell?" });
       await sm.waitFor();
@@ -2092,9 +2096,12 @@ async function main() {
       ok(sp2.includes("## Vorige Stunde nicht vollständig beendet") && sp2.includes("Nicht geschafft (nach dem Zwischenstopp):\n<<<\n**3) Partnerarbeit**") && sp2.includes("Geschafft (bis zum Zwischenstopp):\n<<<\n**1) ")
         && sp2.includes("Frage mich, ob du es in diese Stunde einbauen sollst oder ob wir darauf verzichten.") && sp2.includes("\n2. Zur vorigen Stunde (Zwischenstopp, siehe oben)") && sp2.includes("\n3. Frage mich dann nach der Dauer")
         && sp2.includes("genau drei Vorschläge") && sp2.includes("`extend_unit`"), "Prompt der nächsten Sitzung: Geschafft/Nicht geschafft, Frage übernehmen oder verzichten, Einheit danach anpassen");
+      ok(sp2.includes("\nHausaufgabe der vorigen Stunde (so in Unterricks eingetragen):\n<<<\nLies **M2** und beantworte Aufgabe 3.\n>>>\nBerücksichtige sie beim Planen dieser Stunde (z. B. eine kurze Besprechung), soweit sie dazu passt.\n"),
+        "Prompt (Nachtrag 69): Hausaufgabe der vorigen Stunde mit dem Satz an Claude");
       await sm.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
       const gl2 = await tool("get_lesson", { lesson_id: l2.id });
       ok(gl2.content[0].text.includes("## Vorige Stunde nicht vollständig beendet") && gl2.content[0].text.includes("Entscheidung der Lehrkraft: noch nicht entschieden"), "get_lesson: Abschnitt zum offenen Teil (auch für einen Prompt von vorher)");
+      ok(gl2.content[0].text.includes("\nHausaufgabe der vorigen Stunde (so in Unterricks eingetragen):\n<<<\nLies **M2** und beantworte Aufgabe 3.\n>>>\n"), "get_lesson (Nachtrag 69): Hausaufgabe der vorigen Stunde");
       ok(!(await tool("update_lesson", { lesson_id: l2.id, zwischenstopp: "uebernehmen" })).isError, "Claude hält die Entscheidung fest (update_lesson zwischenstopp)");
       await tp.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await tp.locator("#prevstop-state", { hasText: "Der offene Teil wird in dieser Stunde übernommen." }).waitFor({ timeout: 10000 });
@@ -3033,6 +3040,8 @@ async function main() {
         await tp.locator("#gs-prevstop").waitFor({ timeout: 15000 });
         ok(await tp.evaluate(() => { const s = document.querySelector(".gs-session > .stack"); return !!s && s.firstElementChild.id === "gsplan" && s.firstElementChild.nextElementSibling.id === "gs-prevstop"; })
           && (await tp.locator("#gs-prevstop-open").textContent()) === "Nicht geschafft: 4) Rätsel (10 Min., Partnerarbeit)", "nächste Grundschul-Sitzung: Karte direkt unter dem Verlaufsplan, „Nicht geschafft: 4) Rätsel …“");
+        // Nachtrag 69: in der vorigen Sitzung steht (noch) keine Hausaufgabe → „keine eingetragen“
+        ok((await tp.locator("#gs-prevstop-hw").textContent()) === "Hausaufgabe aus der letzten Stunde: keine eingetragen", "Grundschule (Nachtrag 69): „Hausaufgabe aus der letzten Stunde: keine eingetragen“");
         await tp.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).click();
         const gm = tp.locator(".modal", { hasText: "Welches Sprachmodell?" });
         await gm.waitFor();
@@ -3040,6 +3049,7 @@ async function main() {
         const gp = await tp.evaluate(() => navigator.clipboard.readText());
         ok(gp.includes("Nicht geschafft (nach dem Zwischenstopp):\n<<<\n**4) Rätsel (10 Min., Partnerarbeit)**") && gp.includes("„Rätsel Pyramide.pdf“ (file_id " + raeId + ")")
           && gp.includes("Frage mich, ob du es in diese Stunde einbauen sollst oder ob wir darauf verzichten."), "Prompt (Grundschule): offener Teil mit dem Rätsel und seiner file_id, Frage übernehmen oder verzichten");
+        ok(gp.includes("\nHausaufgabe der vorigen Stunde: keine eingetragen.\n"), "Prompt (Grundschule, Nachtrag 69): „Hausaufgabe der vorigen Stunde: keine eingetragen.“");
         { // Nachtrag 27: jede Grundschul-Sitzung mit Konzentrationsaufgabe – Zweck und Regeln im eigenen Abschnitt, Ablage (druck, 5x, beidseitig, sw) vor dem Verlaufsplan
           const { CONC_WHY, concRules, CONC_RED_NOTE } = await import("../../public/gsplanning.js");
           ok(gp.includes("\n## Konzentrationsaufgabe (gehört zu jeder Sitzung)\n" + CONC_WHY) && concRules(2).every((r) => gp.includes("\n- " + r)) && gp.indexOf("## Konzentrationsaufgabe") < gp.indexOf("## Vorgehen")

@@ -1201,6 +1201,25 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
     Unterlagen“ und im Teilen-Ordner (wie die Zusammenfassung – beides ist für Lehrkräfte gedacht), höchstens 3 000 Zeichen, der Hinweis „danach geändert“ wie bei der
     Zusammenfassung, kein Fachwissen in einer Selbstlern-Phase bzw. Vertretung im Podcast (die Sitzung steht dann ohnehin nicht darin).
 
+
+## Nachtrag vom 07.12.2026 (69)
+
+* **Hausaufgabe der letzten Stunde im Hinweis zum Zwischenstopp (Gymnasium und Grundschule):** Ihr Wunsch: „Wenn eine neue Sitzung geplant wird, steht dort bei der
+  Verwendung eines Zwischenstopps in der vorherigen Sitzung der rote Kasten "Hinweis: Die letzte Stunde wurde nicht vollständig beendet". Dort soll auch angezeigt werden,
+  welche Hausaufgabe die Schüler in der letzten Stunde aufbekamen.“
+  * **Im roten Kasten** steht jetzt direkt unter „Nicht geschafft: …“ die Zeile **„Hausaufgabe aus der letzten Stunde: …“** – so, wie sie in der vorigen Sitzung im Feld
+  „Hausaufgabe“ steht (am Gymnasium mit den Schulportal-Zeichen, also z. B. **fett**; in der Grundschule der Text für die Eltern mit seinen Zeilenumbrüchen). War dort keine
+  Hausaufgabe eingetragen, steht **„Hausaufgabe aus der letzten Stunde: keine eingetragen“**. Ändern Sie die Hausaufgabe der vorigen Sitzung, zeigt der Kasten beim nächsten
+  Laden bzw. Zurückkehren in den Tab den neuen Stand.
+  * **Claude erfährt sie beim Planen** (Ihre Antwort „Kasten + Claude“): Im Prompt „Stunde mit Claude planen“ (Abschnitt „Vorige Stunde nicht vollständig beendet“), in
+  `get_lesson` und im Backup-Chat steht nach dem nicht geschafften Teil „Hausaufgabe der vorigen Stunde (so in Unterricks eingetragen):“ mit dem Text und dem Satz
+  „Berücksichtige sie beim Planen dieser Stunde (z. B. eine kurze Besprechung), soweit sie dazu passt.“ – ohne Hausaufgabe „Hausaufgabe der vorigen Stunde: keine
+  eingetragen.“
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): der Wortlaut der Zeile und des Satzes an Claude, ihr Platz direkt nach „Nicht geschafft“,
+  sehr lange Hausaufgaben im Kasten nach 1 200 Zeichen gekürzt (im Prompt nach 2 000, in `get_lesson` nach 3 000 Zeichen), und dass Unterricks die Hausaufgabe nennt, wie sie
+  eingetragen ist – ob sie wegen des Zwischenstopps in der Stunde tatsächlich noch gegeben wurde, weiß Unterricks nicht (am Gymnasium sehen die Schüler:innen sie ab 15
+  Minuten vor dem Ende der Sitzung).
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

@@ -536,6 +536,12 @@ const rowWhich = (r, gs) => "Stunde " + r.n + (gs ? " [uid " + r.uid + "]" : "")
    mehr. Nur eine sachliche Zeile zum Stand; gefragt wird ohnehin nicht erneut (die Entscheidung steht schon fest). */
 const STOP_SETTLED_ICH = "Die Planung dieser Stunde ist danach gespeichert worden.";
 const STOP_SETTLED_LK = "Die Planung dieser Stunde wurde danach gespeichert.";
+/* Nachtrag 69 (Wunsch der Lehrkraft vom 07.12.2026): die Hausaufgabe der vorigen Stunde – ps.homework vom Server (prevStopInfo, "" = keine eingetragen).
+   Fehlt das Feld (älterer Server, knappe Objekte), bleibt alles byte-gleich wie vorher. Dieselben Sätze im Prompt, in get_lesson und im Backup-Chat. */
+export const STOP_HW_HEAD = "Hausaufgabe der vorigen Stunde (so in Unterricks eingetragen):";
+export const STOP_HW_NONE = "Hausaufgabe der vorigen Stunde: keine eingetragen.";
+export const STOP_HW_USE = "Berücksichtige sie beim Planen dieser Stunde (z. B. eine kurze Besprechung), soweit sie dazu passt.";
+export const stopHomeworkOf = (ps) => (ps && typeof ps.homework === "string" ? ps.homework.trim() : null);
 // Was bekannt ist, in der Ich-Form der Lehrkraft (Prompt „Stunde mit Claude planen“)
 function stopFacts(ps, opt) {
   const gs = !!opt.gs, p = stopPartsOf(ps), d = stopDecisionOf(ps), r = ps.row, out = [];
@@ -548,6 +554,8 @@ function stopFacts(ps, opt) {
   out.push("Nicht geschafft (nach dem Zwischenstopp):\n<<<\n" + (p.open ? clip(p.open, 4000) : "(nichts – der Zwischenstopp steht am Ende)") + "\n>>>");
   if (p.note) out.push(stopNoteText(p.note));   // Nachtrag 61: „weiter bei Bildkarte 4“ – ohne Vermerk byte-gleich wie bisher
   if (!gs && termsOpenText(ps.openTerms)) out.push(termsOpenText(ps.openTerms));   // Nachtrag 65: Fachbegriffe der nicht geschafften Phasen – ohne solche byte-gleich
+  const hw = stopHomeworkOf(ps);   // Nachtrag 69: Hausaufgabe der vorigen Stunde
+  if (hw !== null) out.push(hw ? STOP_HW_HEAD + "\n<<<\n" + clip(hw, 2000) + "\n>>>\n" + STOP_HW_USE : STOP_HW_NONE);
   if (gs) out.push((ps.openFiles || []).length ? "Material nach dem Zwischenstopp (schon angelegt – verweise es mit seiner file_id weiter): " + ps.openFiles.map((f) => "„" + str(f.name) + "“ (file_id " + f.id + ")").join(", ") + "."
     : "Material aus dem offenen Teil verweist du weiter mit seiner file_id.");
   out.push(d ? "Stand: Ich habe am " + stopDecidedOn(d) + " entschieden: " + STOP_CHOICE_TEXT[d.choice] + (ps.settled ? " " + STOP_SETTLED_ICH : "")
@@ -566,6 +574,8 @@ function stopFactLines(ps, opt) {
     "Nicht geschafft (nach dem Zwischenstopp):", "<<<", p.open ? clip(p.open, 6000) : "(nichts – der Zwischenstopp steht am Ende)", ">>>");
   if (p.note) out.push(stopNoteText(p.note));   // Nachtrag 61
   if (!gs && termsOpenText(ps.openTerms)) out.push(termsOpenText(ps.openTerms));   // Nachtrag 65
+  const hw = stopHomeworkOf(ps);   // Nachtrag 69
+  if (hw !== null) out.push(...(hw ? [STOP_HW_HEAD, "<<<", clip(hw, 3000), ">>>", STOP_HW_USE] : [STOP_HW_NONE]));
   if (gs) out.push("Material nach dem Zwischenstopp:", ...((ps.openFiles || []).length ? ps.openFiles.map((f) => "- file_id " + f.id + ": „" + str(f.name) + "“ → [[pdf:" + f.id + "]]") : ["(keines)"]));
   out.push("Entscheidung der Lehrkraft: " + (d ? "entschieden am " + stopDecidedOn(d) + ": " + (d.choice === "uebernehmen" ? "übernehmen" : "verzichten") + " – " + STOP_CHOICE_TEXT[d.choice] +
     (ps.settled ? " " + STOP_SETTLED_LK : "") : "noch nicht entschieden"));

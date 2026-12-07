@@ -147,12 +147,17 @@ export function stopOpenSummary(open, { gs = false, nameOf = () => null } = {}) 
   return s.length > 400 ? s.slice(0, 397) + "…" : s;
 }
 /* Karte „Hinweis: Die letzte Stunde wurde nicht vollständig beendet“ (Gymnasium über „Stunde mit Claude planen“, Grundschule unter dem Verlaufsplan):
-   der Eintrag der vorigen Sitzung (preview), „Nicht geschafft:“ und der Stand der Entscheidung. ps = previousStop (GET lesson); opt = {gs, preview, nameOf,
+   der Eintrag der vorigen Sitzung (preview), „Nicht geschafft:“, die Hausaufgabe aus der letzten Stunde (Nachtrag 69; ps.homework, "" = keine – fehlt das Feld
+   bei einem älteren Server, fehlt die Zeile) und der Stand der Entscheidung. ps = previousStop (GET lesson); opt = {gs, preview, nameOf,
    unit (diese Sitzung gehört zu einer Einheit), id, onHide, focusAfter (→ Element für den Fokus nach „Ausblenden“)} */
+// Nachtrag 69 (Wunsch der Lehrkraft vom 07.12.2026): Hausaufgabe aus der letzten Stunde in der Karte – wie sie dort eingetragen ist, sehr lange gekürzt
+export const STOP_HW_LABEL = "Hausaufgabe aus der letzten Stunde: ", STOP_HW_EMPTY = "keine eingetragen";
+const clipHw = (s) => (s.length > 1200 ? s.slice(0, 1199).trimEnd() + "…" : s);
 export function prevStopCard(ps, opt) {
   const gs = !!opt.gs, d = ps.decision && STOP_CHOICE_TEXT[ps.decision.choice] ? ps.decision : null, id = opt.id || "prevstop";
   const sum = stopOpenSummary(ps.open != null ? ps.open : "", { gs, nameOf: opt.nameOf });
   const adjusts = !!(opt.unit || ps.row);
+  const hw = typeof ps.homework === "string" ? ps.homework.trim() : null;
   // Selbstlern-Phase (Nachtrag 29, opt.selbstlern = Text des Knopfs): Claude klärt den offenen Teil beim Überarbeiten der Selbstlern-Phase (Prompt und get_lesson fragen danach)
   const state = d ? "Entschieden am " + stopDecidedOn(d) + ": " + STOP_CHOICE_TEXT[d.choice]
     : (opt.selbstlern ? "Beim Überarbeiten der Selbstlern-Phase mit Claude (Knopf „" + opt.selbstlern + "“) erklärt Claude, was offen geblieben ist, und fragt Sie, ob es als Station übernommen oder darauf verzichtet wird."
@@ -163,6 +168,9 @@ export function prevStopCard(ps, opt) {
     h("p", { class: "small" }, "In der vorigen Sitzung „", h("strong", { text: ps.title }), "“ (" + fmtDay(ps.date) + ") ist ein Zwischenstopp markiert. " + (gs ? "Ihr Verlaufsplan:" : "Ihr Schulportal-Eintrag:")),
     opt.preview,
     h("p", { class: "small stopopen", id: id + "-open" }, h("strong", { text: "Nicht geschafft: " }), sum || "(nach dem Zwischenstopp steht nichts mehr)"),
+    hw === null ? null : h("div", { class: "small stophw", id: id + "-hw" }, h("strong", { text: STOP_HW_LABEL }), !hw ? STOP_HW_EMPTY
+      // Gymnasium: Schulportal-Zeichen wie überall bei der Hausaufgabe (**fett** …); Grundschule (für die Eltern): reiner Text mit Zeilenumbrüchen
+      : gs ? h("span", { class: "stophw-text", text: clipHw(hw) }) : paintPortalPreview(h("div", { class: "stophw-text" }), clipHw(hw))),
     h("p", { class: "small stopstate" + (d ? " decided" : ""), id: id + "-state", text: state }),
     h("div", { class: "row", style: { marginTop: ".6rem" } }, h("a", { class: "btn small", href: "#/lk/s/" + ps.id }, "Vorige Sitzung öffnen"),
       h("button", { class: "btn small ghost", type: "button", onclick: (e) => {

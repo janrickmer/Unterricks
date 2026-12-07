@@ -180,9 +180,10 @@ test("Weitergabe: prevStopInfo.openTerms, get_lesson und Prompt der nächsten St
   const line = TM.termsOpenText(d.previousStop.openTerms);
   const g = (await tool(c, "get_lesson", { lesson_id: n.id })).text;
   const sec = g.slice(g.indexOf("## Vorige Stunde nicht vollständig beendet"));
-  assert.ok(sec.includes(">>>\n" + line + "\nEntscheidung der Lehrkraft: noch nicht entschieden"), sec.slice(0, 1200));
+  // Nachtrag 69: danach die Hausaufgabe der vorigen Stunde (hier keine)
+  assert.ok(sec.includes(">>>\n" + line + "\n" + P.STOP_HW_NONE + "\nEntscheidung der Lehrkraft: noch nicht entschieden"), sec.slice(0, 1200));
   const prompt = P.claudeLessonPrompt({ lessonId: n.id, subject: "powi", klass: "8B", lesson: { title: n.title, durationMin: 90 }, materials: [], sheets: [], messages: [], previousStop: d.previousStop });
-  assert.ok(prompt.includes(">>>\n" + line + "\nStand: Ich habe noch nicht entschieden"), "Prompt „Stunde mit Claude planen“");
+  assert.ok(prompt.includes(">>>\n" + line + "\n" + P.STOP_HW_NONE + "\nStand: Ich habe noch nicht entschieden"), "Prompt „Stunde mit Claude planen“");
   // alle Begriffe vor dem Zwischenstopp bzw. ohne Stellen: kein Satz, previousStop ohne openTerms
   assert.equal((await call(c, L.routeLessonPatch, "PATCH", "/x", { terms: T4.map((x) => ({ term: x.term, definition: x.definition })) }, l.id)).status, 200);
   const d2 = (await call(c, L.routeLessonGet, "GET", "/x", undefined, n.id)).data;
