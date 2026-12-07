@@ -7,14 +7,17 @@
 // Unterricks ab (fb_revisions). Claude liest ihn in claude.ai über den Connector (get_feibeitsblatt_revision), schreibt Checkliste und Lösungsteil und speichert
 // sie (save_feibeitsblatt_revision). Die Lehrkraft prüft sie auf derselben Seite und bestätigt sie – erst dann gehen sie ins Feibeitsblatt (mit ai: true,
 // by: "claude"). Reine Funktionen für Browser und Worker (kein DOM, kein Netz).
-import { FB_CHECK, fbCheckPoints, fbModelSolution, fbSolutionPart, fbCleanLine, fbCleanBlock, fbGrade, formatCode, isValidCode, normalizeCode } from "./shared.js";
+import { FB_CHECK, FB_WIPPE, FB_WIPPE_FIXED, fbCheckPoints, fbModelSolution, fbSolutionPart, fbCleanLine, fbCleanBlock, fbGrade, formatCode, isValidCode, normalizeCode } from "./shared.js";
 
 // Grenzen des Schnappschusses (wie im Feibeitsblatt: Aufgabenstellung 4000, Material 8000, Vorschläge 8000, Lückentext 6000, Infokästen 20 × 4000)
 export const REV = { tasks: 30, title: 200, text: 4000, material: 8000, sugg: 8000, wish: 2000, gap: 6000, columns: 8, column: 60, rows: 30, cell: 200, boxes: 20, boxTitle: 120, box: 4000,
-  bytes: 400000, days: 30 };
-export const REV_TYPES = ["text", "table", "photo", "gap", "map"];
-export const REV_TYPE_NAME = { text: "Textfeld", table: "Tabelle", photo: "Foto oder Zeichnung", gap: "Lückentext", map: "Weltkarte" };
-export const revCheckType = (type) => type === "text" || type === "table" || type === "photo";   // Aufgaben mit Checkliste und Musterlösung
+  q: FB_WIPPE.question, bytes: 400000, days: 30 };
+export const REV_TYPES = ["text", "table", "photo", "gap", "map", "wippe"];
+export const REV_TYPE_NAME = { text: "Textfeld", table: "Tabelle", photo: "Foto oder Zeichnung", gap: "Lückentext", map: "Weltkarte", wippe: "Argumentationswippe" };
+// Aufgaben mit Checkliste (Nachtrag 71: auch die Argumentationswippe – höchstens FB_WIPPE.ownPoints eigene Punkte zu den drei festen) bzw. mit Musterlösung (ohne Wippe)
+export const revCheckType = (type) => type === "text" || type === "table" || type === "photo" || type === "wippe";
+export const revSolType = (type) => type === "text" || type === "table" || type === "photo";
+const revMaxPoints = (type) => (type === "wippe" ? FB_WIPPE.ownPoints : FB_CHECK.points);
 export const revNeedsPoints = (type) => type === "text" || type === "table";   // ohne bestätigte Punkte gibt es dort kein KI-Feedback
 export const REV_STATUS = ["open", "proposed", "done"];
 export const isRevId = (s) => typeof s === "string" && /^[a-f0-9]{16}$/.test(s);
@@ -42,6 +45,7 @@ export function revSnapshot(sheet, checklist, solution, grade = null) {
     const fmt = runsPlain(t && t.textFmt);
     const out = { n: i + 1, type, text: fmt.trim() ? fmt : String((t && t.text) || ""), material: runsPlain(t && t.material), sugg: type === "map" ? "" : String((t && t.solution) || "") };
     if (type === "table" && Array.isArray(a.columns)) { out.columns = a.columns.map(String); if (Array.isArray(a.cells)) out.cells = a.cells; }
+    if (type === "wippe") out.q = String(a.q || "");
     if (type === "gap" && Array.isArray(a.parts) && Array.isArray(a.gaps) && a.parts.length === a.gaps.length + 1)
       out.gap = a.parts.map((p, k) => String(p || "") + (k < a.gaps.length ? "[" + [a.gaps[k] && a.gaps[k].a].concat((a.gaps[k] && a.gaps[k].alts) || []).filter(Boolean).join("|") + "]" : "")).join("");
     const before = boxes(t && t.before);
@@ -77,6 +81,7 @@ export function cleanRevisionData(raw) {
       if (cells.some((r) => r.some(Boolean))) out.cells = cells;
     }
     if (type === "gap") { const g = block(t.gap, REV.gap); if (g) out.gap = g; }
+    if (type === "wippe") out.q = line(t.q, REV.q);
     const before = boxes(t && t.before).slice(0, Math.max(0, REV.boxes - boxN));
     boxN += before.length;
     if (before.length) out.before = before;
@@ -86,12 +91,12 @@ export function cleanRevisionData(raw) {
   const cur = raw.current && typeof raw.current === "object" ? raw.current : {};
   const ck = Array.isArray(cur.checklist) ? tasks.map((t) => {
     const e = cur.checklist.find((x) => x && x.n === t.n);
-    return { n: t.n, points: revCheckType(t.type) && e ? fbCheckPoints(e.points).points : [] };
+    return { n: t.n, points: revCheckType(t.type) && e ? fbCheckPoints(e.points).points.slice(0, revMaxPoints(t.type)) : [] };
   }) : null;
   const so = cur.solution && typeof cur.solution === "object" ? (() => {
     const p = fbSolutionPart(cur.solution.sachlage, cur.solution.terms);
     return { tasks: tasks.map((t) => { const e = Array.isArray(cur.solution.tasks) ? cur.solution.tasks.find((x) => x && x.n === t.n) : null;
-      return { n: t.n, text: revCheckType(t.type) && e ? fbModelSolution(e.text).text : "" }; }), sachlage: p.sachlage, terms: p.terms };
+      return { n: t.n, text: revSolType(t.type) && e ? fbModelSolution(e.text).text : "" }; }), sachlage: p.sachlage, terms: p.terms };
   })() : null;
   const by = (v) => (v === "claude" || v === "ai" || v === "teacher" ? v : "");
   return { v: 1, code, title: line(raw.title, REV.title) || "Feibeitsblatt", grade: fbGrade(ints(raw.grade)), wish: block(raw.wish, REV.wish), tasks, ...(after.length ? { after } : {}),
@@ -114,6 +119,10 @@ export const REV_RULES = [
   "- Verlange nur, was Aufgabenstellung, Operator und Material hergeben – passend zur Jahrgangsstufe, sachlich richtig, nichts zusätzlich.",
   "- Bei einer Foto- oder Zeichenaufgabe beschreiben die Punkte, was auf dem Bild zu sehen sein soll (sie stehen nur in der Lösungs-PDF – das Bild geht nie an eine KI).",
   "- Lückentext und Weltkarte bekommen keine Checkliste und keine Musterlösung (dort prüft das Feibeitsblatt je Lücke bzw. die Karte selbst).",
+  "- Argumentationswippe: Drei Punkte prüft das Feibeitsblatt immer selbst (mindestens zwei Argumente je Seite, jedes Argument auf der passenden Seite) – die persönliche Gewichtung " +
+    "wird nie beurteilt. Du ergänzt höchstens " + FB_WIPPE.ownPoints + " eigene Punkte (z. B. ein Argument, das nicht fehlen sollte; oft keinen) und keine Musterlösung.",
+  "- Bewertungsaufgabe zu einer Argumentationswippe (Operator „bewerten“): Die Punkte nennen die Bestandteile einer Bewertung konkret für diese Urteilsfrage – Einleitung mit der Frage, " +
+    "Kriterien, Abwägung der Argumente beider Seiten, ein begründetes Sachurteil, ein begründetes Werturteil mit offengelegten eigenen Maßstäben, ein Fazit, das die Frage beantwortet.",
   "- Musterlösung: zu jeder Text-, Tabellen- und Foto-Aufgabe, so wie eine gelungene Antwort aussehen könnte – sie erfüllt alle Punkte der Checkliste, ist sachlich richtig, in ganzen Sätzen und " +
     "altersgemäß (meist 40–150 Wörter, höchstens " + FB_CHECK.solution + " Zeichen); bei einer Tabelle je Zeile „Zelle | Zelle“, bei einer Foto-Aufgabe, was ein gelungenes Bild zeigt.",
   "- Informationen zur Sachlage: eine kurze Sachanalyse (etwa 80–150 Wörter, höchstens " + FB_CHECK.sachlage + " Zeichen), mit der die Schüler:innen die Inhalte des Blattes einordnen können.",
@@ -145,7 +154,10 @@ export function revText(id, d, status = "open") {
     }
     if (t.type === "gap") out.push("Lückentext (Lösungen in eckigen Klammern) – keine Checkliste und keine Musterlösung:", quote(t.gap || "(leer)"));
     else if (t.type === "map") out.push("Weltkarten-Zuordnung – keine Checkliste und keine Musterlösung.");
-    else {
+    if (t.type === "wippe") out.push("Argumentationswippe zur Urteilsfrage: " + quote(t.q || "(leer)"),
+      "Diese Punkte prüft das Feibeitsblatt immer selbst:\n" + FB_WIPPE_FIXED.map((p) => "- " + p).join("\n"),
+      "Höchstens " + FB_WIPPE.ownPoints + " eigene Punkte, keine Musterlösung.");
+    if (t.type !== "gap" && t.type !== "map") {
       out.push(t.sugg ? "Vorschläge der Lehrkraft für die Checkliste (alle übernehmen, konkret machen, ergänzen):\n" + quote(t.sugg) : "Vorschläge der Lehrkraft für die Checkliste: keine – leite die Punkte aus Aufgabenstellung und Material ab.");
       const ck = d.current.checklist && d.current.checklist.find((x) => x.n === t.n);
       if (ck && ck.points.length) out.push("Bisher bestätigte Checkliste" + byText(d.current.ckBy) + ":", ck.points.map((p, k) => (k + 1) + ". " + p).join("\n"));
@@ -195,7 +207,7 @@ export function revResult(args, d) {
     if (byN.has(nr)) return { error: "Aufgabe " + nr + " steht zweimal in aufgaben – je Aufgabe genau ein Eintrag." };
     byN.set(nr, x);
   }
-  const tasks = [], skipped = [], vague = [];
+  const tasks = [], skipped = [], vague = [], wippeSol = [];
   for (const t of d.tasks) {
     const x = byN.get(t.n) || {}, where = "Aufgabe " + t.n + ": ";
     if (!revCheckType(t.type)) {
@@ -203,9 +215,13 @@ export function revResult(args, d) {
       tasks.push({ n: t.n, points: [], text: "" });
       continue;
     }
-    const ck = fbCheckPoints(x.checkliste != null ? x.checkliste : [], where), ms = fbModelSolution(x.musterloesung, where);
+    const ck = fbCheckPoints(x.checkliste != null ? x.checkliste : [], where), ms = fbModelSolution(revSolType(t.type) ? x.musterloesung : "", where);
     const errs = ck.errors.concat(ms.errors);
     if (errs.length) return { error: errs[0] };
+    if (t.type === "wippe") {   // Nachtrag 71: wie das Feibeitsblatt (validateChecklist) – höchstens FB_WIPPE.ownPoints eigene Punkte, keine Musterlösung
+      if (ck.points.length > FB_WIPPE.ownPoints) return { error: where + "Zur Argumentationswippe höchstens " + FB_WIPPE.ownPoints + " eigene Punkte – die drei festen prüft das Feibeitsblatt selbst." };
+      if (typeof x.musterloesung === "string" && x.musterloesung.trim()) wippeSol.push(t.n);
+    }
     if (revNeedsPoints(t.type) && !ck.points.length) return { error: where + "Die Checkliste fehlt – zu jeder Text- und Tabellenaufgabe gehören 1 bis 6 konkrete Punkte (ohne sie gibt es dort kein KI-Feedback)." };
     for (const p of ck.points) if (revVague(p)) vague.push("„" + p + "“ (Aufgabe " + t.n + ")");
     tasks.push({ n: t.n, points: ck.points, text: ms.text });
@@ -213,7 +229,8 @@ export function revResult(args, d) {
   const part = fbSolutionPart(a.sachlage, a.fachbegriffe);
   if (part.errors.length) return { error: part.errors[0] };
   if (skipped.length) notes.push("Zu " + listOf(skipped) + " (Lückentext bzw. Weltkarte) gibt es keine Checkliste und keine Musterlösung – das habe ich weggelassen.");
-  const noSol = d.tasks.filter((t) => revCheckType(t.type) && !tasks[t.n - 1].text).map((t) => t.n);
+  if (wippeSol.length) notes.push("Zu " + listOf(wippeSol) + " (Argumentationswippe) gibt es keine Musterlösung – die habe ich weggelassen.");
+  const noSol = d.tasks.filter((t) => revSolType(t.type) && !tasks[t.n - 1].text).map((t) => t.n);
   if (noSol.length) notes.push("Zu " + listOf(noSol) + " fehlt noch eine Musterlösung.");
   if (!part.sachlage) notes.push("Die Informationen zur Sachlage fehlen noch.");
   if (vague.length) notes.push("Diese Punkte klingen allgemein: " + vague.slice(0, 6).join(", ") + (vague.length > 6 ? " …" : "") + " – mach sie konkreter (mit den erwarteten Inhalten), falls möglich, und speichere erneut.");
@@ -225,7 +242,7 @@ export function cleanRevisionResult(raw, d) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.tasks) || !d) return null;
   const tasks = d.tasks.map((t) => {
     const e = raw.tasks.find((x) => x && x.n === t.n) || {};
-    return { n: t.n, points: revCheckType(t.type) ? fbCheckPoints(e.points).points : [], text: revCheckType(t.type) ? fbModelSolution(e.text).text : "" };
+    return { n: t.n, points: revCheckType(t.type) ? fbCheckPoints(e.points).points.slice(0, revMaxPoints(t.type)) : [], text: revSolType(t.type) ? fbModelSolution(e.text).text : "" };
   });
   const p = fbSolutionPart(raw.sachlage, raw.terms);
   return { tasks, sachlage: p.sachlage, terms: p.terms, at: ints(raw.at) };

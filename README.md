@@ -1265,6 +1265,34 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
     andere Seite verschieben, verliert seine Bewertungen; das sichtbare Gruppenergebnis endet mit dem nächsten Folienwechsel; in der Statuszeile der Schüler:innen ein
     Hinweis („Argumentationswippe – erstelle deine Wippe unter der Präsentation“).
 
+## Nachtrag vom 07.12.2026 (71)
+
+* **Argumentationswippe im Feibeitsblatt (Einzelarbeit):** Ihr Wunsch: In einer Stunde, in der die Schüler:innen etwas bewerten und dazu vorher abwägen, kann ein
+  Feibeitsblatt eine Argumentationswippe enthalten, an der jede:r selbst arbeitet – **immer verteilt auf zwei Aufgaben** (davor und danach dürfen weitere stehen). Antworten
+  auf die Rückfragen: Operator **„bewerten“** (Sach- und Werturteil; der Infokasten sagt, was bei „beurteilen“ anders wäre), Infokasten **vorausgefüllt und änderbar**, auch
+  **live in Gruppen**, und in Unterricks **beides** – die Wippe in der Live-Präsentation (Nachtrag 70) und die Wippe im Feibeitsblatt.
+  * **Aufgabe 1 – abwägen:** Antwortart „Argumentationswippe“ mit der Urteilsfrage. Die Schüler:innen sammeln Argumente, legen sie auf Pro oder Contra und gewichten sie
+    (±1 bis ±3) – wie in der Präsentation. Das KI-Feedback prüft immer drei feste Punkte: mindestens zwei Argumente auf der Pro- und zwei auf der Contra-Seite (zählt das
+    Feibeitsblatt selbst) und ob jedes Argument auf der passenden Seite liegt (KI) – **nie die persönliche Gewichtung** (die KI sieht die Gewichte gar nicht). Dazu kommen
+    bis zu 5 eigene Punkte der Checkliste (freiwillig). Eine Musterlösung gibt es nicht. Bei der Abgabe wird die Wippe als Bild gespeichert und steht in der Lösungs-PDF
+    und in Ihrer Ansicht der Abgaben.
+  * **Aufgabe 2 – bewerten:** direkt dahinter eine Textaufgabe zur selben Urteilsfrage mit einem blauen Infokasten **„So bewertest du eine Frage (Operator „bewerten“)“**
+    (Aufbau Einleitung → Kriterien → Abwägung → Sachurteil → Werturteil → Fazit, Sach- und Werturteil erklärt, Tipps, der Unterschied zu „beurteilen“), einer **Waage als
+    Miniatur** und den Bestandteilen einer Bewertung als Checkliste.
+  * **Mit Claude:** `propose_feibeitsblatt` kennt die Antwortart `{"argumentationswippe": "<Urteilsfrage>", "bewertung": {"checkliste": […], "musterloesung": "…"}}` –
+    Unterricks setzt die Bewertungsaufgabe samt Infokasten und Waage selbst dahinter (Claude schreibt nur deren konkrete Checkliste und Musterlösung) und sagt Claude, an
+    welcher Stelle sie steht. „Stunde mit Claude planen“ und der Chat der Plattform nennen die Feibeitsblatt-Wippe neben der Präsentations-Wippe.
+  * **Im Entwurf:** „+ Argumentationswippe“ fragt die Urteilsfrage ab und legt beide Aufgaben an (leere Aufgaben am Ende weichen); die Antwortart „Argumentationswippe“
+    hat das Feld „Urteilsfrage“, die Checkliste den Hinweis auf die drei festen Punkte und höchstens 5 eigene, keine Musterlösung. Die Waage steht unter „Bilder,
+    PDF-Dateien und Videos“ der Bewertungsaufgabe und lässt sich entfernen; beim Anlegen lädt Unterricks sie als Miniatur rechts hoch (Bildbeschreibung „Waage: Zwei Seiten
+    werden gegeneinander abgewogen – die schwerere Seite sinkt.“). Höchstens 3 Wippen je Blatt.
+  * **Weiter:** Checklisten-Editor nach dem Anlegen und „Checkliste und Musterlösungen mit Claude“ kennen die Wippe (höchstens 5 eigene Punkte, keine Musterlösung);
+    „Vorhandenes Feibeitsblatt“ als Entwurf behält Wippe und Waage (keine zweite Bewertungsaufgabe); die Abgaben zeigen die Argumente als Text und das Bild der Wippe
+    („Argumentationswippe speichern“); das Notfall-Feibeitsblatt druckt eine leere Pro/Contra-Tabelle.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die Texte von Aufgaben, Infokasten und Checkliste (gemeinsam mit dem Feibeitsblatt aus
+    dessen Block WIPPE übernommen, `public/fbwippe.js`); die Waage als eigene Zeichnung; ohne Angabe von Claude die allgemeinen Bestandteile einer Bewertung als Checkliste
+    der Bewertungsaufgabe; die Waage nur an einer Textaufgabe und nur, wenn dort noch Platz für ein Bild ist.
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,
