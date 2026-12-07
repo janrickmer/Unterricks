@@ -13,6 +13,7 @@ import { cleanTeacherPlanPhases } from "./teacherplan.js";
 import { cleanTerms } from "./terms.js";
 import { cleanPhaseTexts } from "./phasetexts.js";
 import { KNOWLEDGE_MAX } from "./knowledge.js";
+import { WAAGE_ALT } from "./fbwippe.js";
 
 export const SESSION_FILE = { kind: "unterricks-sitzung", v: 1, json: "sitzung.json" };
 export const SESSION_LIMITS = { files: 60, chat: 200, drafts: 20, text: 200000 };
@@ -48,18 +49,22 @@ export function sheetToDraft(sheet, checks = {}) {
     let antwort = "text";
     if (a.type === "table" && Array.isArray(a.columns)) antwort = { tabelle: a.columns.slice(0, 8), zeilen: a.rows || 3, ...(Array.isArray(a.cells) && a.cells.length ? { vorgaben: a.cells } : {}) };
     else if (a.type === "photo") antwort = "foto";
+    else if (a.type === "wippe") antwort = { type: "wippe", q: String(a.q || "") };   // Nachtrag 71: die Bewertungsaufgabe steht schon im Blatt (keine zweite)
     else if (a.type === "gap" && Array.isArray(a.parts) && Array.isArray(a.gaps) && a.parts.length === a.gaps.length + 1)   // Lückentext: zurück in die Klammer-Schreibweise
       antwort = { lueckentext: a.parts.map((p, k) => String(p || "") + (k < a.gaps.length ? "[" + [a.gaps[k] && a.gaps[k].a].concat((a.gaps[k] && a.gaps[k].alts) || []).filter(Boolean).join("|") + "]" : "")).join(""),
         variante: a.mode === "bank" ? "bausteine" : "frei", ...(a.mode === "bank" && Array.isArray(a.extra) && a.extra.length ? { ablenker: a.extra } : {}) };
     else if (a.type === "map") notes.push("Aufgabe " + (i + 1) + " (Weltkarte) kommt als Textaufgabe – die Karte bitte im Feibeitsblatt selbst neu anlegen.");
-    if (Array.isArray(t && t.images) && t.images.length) notes.push("Aufgabe " + (i + 1) + ": Bilder werden nicht übernommen.");
+    // die Waage neben einer Bewertungsaufgabe (Nachtrag 71) erkennt Unterricks an ihrer Beschreibung und legt sie beim Anlegen wieder an; andere Bilder nicht
+    const imgs = Array.isArray(t && t.images) ? t.images : [], waage = imgs.some((m) => m && m.mode === "thumb" && m.alt === WAAGE_ALT);
+    if (imgs.some((m) => !(m && m.mode === "thumb" && m.alt === WAAGE_ALT))) notes.push("Aufgabe " + (i + 1) + ": Bilder werden nicht übernommen.");
     if (Array.isArray(t && t.files) && t.files.length) notes.push("Aufgabe " + (i + 1) + ": PDF-Dateien werden nicht übernommen.");
     const fmt = runsText(t && t.textFmt);   // formatierte Aufgabenstellung: mit fett und Links (t.text hat keine Adressen)
     // YouTube-Videos (Nachtrag 37) sind nur Kennungen – sie kommen mit; Bilder und PDF-Dateien liegen im Feibeitsblatt, nicht in Unterricks
     const ckOf = (o, key) => { const e = o && Array.isArray(o.tasks) ? o.tasks.find((x) => x && x.n === i + 1) : null; return e ? e[key] : undefined; };
     return { text: fmt.trim() ? fmt : String((t && t.text) || ""), material: runsText(t && t.material), ki_auftrag: String((t && t.solution) || ""), antwort, videos: t && t.videos,
       before: boxesIn(t && t.before),   // Infokästen vor der Aufgabe (Wunsch der Lehrkraft vom 01.12.2026): Text wieder mit **fett** und Links
-      checkliste: ckOf(checks.checklist, "points"), musterloesung: ckOf(checks.solution, "text") };   // Nachtrag 66 (normalizeFbDraft prüft und kappt)
+      checkliste: ckOf(checks.checklist, "points"), musterloesung: ckOf(checks.solution, "text"),   // Nachtrag 66 (normalizeFbDraft prüft und kappt)
+      ...(waage ? { waage: true } : {}) };
   });   // leere Aufgaben fallen in normalizeFbDraft weg – ihre Infokästen rücken vor die nächste
   const all = Array.isArray(sheet && sheet.tasks) ? sheet.tasks.slice(0, 20) : [], last = all[all.length - 1];
   const sol = checks.solution && typeof checks.solution === "object" ? checks.solution : {};

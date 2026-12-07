@@ -124,7 +124,10 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       for (const t of body.tasks) if (t.material && (!Array.isArray(t.material) || t.material.some((para) => !Array.isArray(para)))) return send(res, 400, { ok: false, error: "Material-Format" });
       const code = "MCK" + String(sheets.size + 2).padStart(3, "2").replace(/[01]/g, "9");
       if (body.escape && (!/^[a-z0-9-]{3,60}$/.test(String(body.escape.id || "")) || !body.escape.name)) return send(res, 400, { ok: false, error: "Escape-Kennung ungültig" });
-      if (body.tasks.some((t) => t.answer && !["table", "photo"].includes(t.answer.type))) return send(res, 400, { ok: false, error: "Antwortart ungültig" });
+      // Nachtrag 71: Argumentationswippe wie im Feibeitsblatt (validateAnswerSpec: genau {type:"wippe", q}, q einzeilig 1–240; höchstens 3 je Blatt)
+      if (body.tasks.some((t) => t.answer && !["table", "photo", "wippe"].includes(t.answer.type))) return send(res, 400, { ok: false, error: "Antwortart ungültig" });
+      if (body.tasks.some((t) => t.answer && t.answer.type === "wippe" && (Object.keys(t.answer).join() !== "type,q" || typeof t.answer.q !== "string" || !t.answer.q.trim() || t.answer.q.length > 240 || /\n/.test(t.answer.q)))
+        || body.tasks.filter((t) => t.answer && t.answer.type === "wippe").length > 3) return send(res, 400, { ok: false, error: "Aufgabe: Die Antwortart hat ein ungültiges Format." });
       // Infokästen (Nachtrag 62) wie im Feibeitsblatt (validateBox/attachBoxes, Stand 3e04ecb): before je Aufgabe, after nur bei der letzten (Unterricks schickt es
       // nur dort), {title?, body? (Absätze aus Läufen {t, f?, h?}), color?} ohne weitere Felder, nie leer, Titel ≤ 120, höchstens 20 je Blatt; die Antwort nennt boxCount
       let boxCount = 0;

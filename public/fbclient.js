@@ -3,7 +3,7 @@
 // und HKDF der Anmeldeschlüssel und der Schlüssel zum Öffnen des privaten RSA-Schlüssels abgeleitet. Abgaben werden hier entschlüsselt.
 // Schlüssel liegen im Arbeitsspeicher; auf Wunsch speichert Unterricks den Feibeitsblatt-Schlüssel Ende-zu-Ende verschlüsselt im
 // Benutzerkonto (fblink.js), dann verbindet connectMaster ohne erneute Eingabe.
-import { fbSuggestions, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras, fbBoxes, FB_BOX, fbGrade } from "./shared.js";
+import { fbSuggestions, fbTaskMedia, fbPrefill, fbGapParse, fbGapExtras, fbBoxes, FB_BOX, FB_WIPPE, fbWippeQ, fbGrade } from "./shared.js";
 const subtle = crypto.subtle, te = new TextEncoder(), td = new TextDecoder();
 const b64 = (buf) => { const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s) => { const bin = atob(String(s)); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
@@ -107,12 +107,14 @@ export class FbClient {
   image(code, imageId) { return this.call("GET", "/api/sheet/" + encodeURIComponent(code) + "/images/" + encodeURIComponent(imageId), undefined, false); }
 
   /* Entwurf (Plattform-Format) → Feibeitsblatt anlegen */
-  // Antwortarten: Text, Tabelle, Foto (Foto: {type:"photo"} – das Bild geht nie an eine KI; höchstens 3 je Blatt), Lückentext
+  // Antwortarten: Text, Tabelle, Foto (Foto: {type:"photo"} – das Bild geht nie an eine KI; höchstens 3 je Blatt), Lückentext, Argumentationswippe ({type:"wippe", q}; höchstens 3)
   // solution = „Vorschläge für die Checkliste“ (Nachtrag 67, fbSuggestions): was die Lehrkraft schrieb, sonst die Punkte der Checkliste des Entwurfs; die
   // Jahrgangsstufe geht mit der Checkliste ins Feibeitsblatt (fbTransferChecks), nicht mehr als Absatz in den Vorschlägen
   async createSheet(draft, opt = {}) {
     const photos = draft.tasks.filter((t) => t.answer && t.answer.type === "photo").length;
     if (photos > PHOTO_TASKS_MAX) throw new FbError("Höchstens " + PHOTO_TASKS_MAX + " Aufgaben mit der Antwortart „Foto“ je Feibeitsblatt.", 400, "too_many_photos");
+    const wippen = draft.tasks.filter((t) => t.answer && t.answer.type === "wippe").length;   // Nachtrag 71 (LIMITS.wippeTasks des Feibeitsblatts)
+    if (wippen > FB_WIPPE.tasks) throw new FbError("Höchstens " + FB_WIPPE.tasks + " Argumentationswippen je Feibeitsblatt.", 400, "too_many_wippe");
     const tasks = draft.tasks.map((t, i) => {
       const photo = t.answer && t.answer.type === "photo";
       const task = { text: String(t.text || "").trim(), solution: fbSuggestions(t) };
@@ -123,6 +125,11 @@ export class FbClient {
       const { videos } = fbTaskMedia(t);   // YouTube-Videos (Nachtrag 37) gehen mit dem Blatt; Bilder und PDF-Dateien lädt uploadMedia (fbmedia.js) danach hoch
       if (videos) task.videos = videos;
       if (photo) task.answer = { type: "photo" };
+      else if (t.answer && t.answer.type === "wippe") {   // Argumentationswippe (Nachtrag 71): nur die Urteilsfrage – das Feibeitsblatt kennt keine Lösung
+        const q = fbWippeQ(t.answer.q);
+        if (!q) throw new FbError("Aufgabe " + (i + 1) + ": Bitte tragen Sie bei der Argumentationswippe die Urteilsfrage ein.", 400, "bad_wippe");
+        task.answer = { type: "wippe", q };
+      }
       else if (t.answer && t.answer.type === "table" && Array.isArray(t.answer.columns) && t.answer.columns.length) {
         const columns = t.answer.columns.slice(0, 8), pre = fbPrefill(t.answer.cells, columns.length, Math.min(30, Math.max(1, Number(t.answer.rows) || 3)));   // Vorgaben (für die Schüler:innen gesperrt)
         task.answer = { type: "table", columns, rows: pre.rows, ...(pre.cells ? { cells: pre.cells } : {}) };
@@ -151,6 +158,8 @@ export class FbClient {
     }
     catch (e) {
       // ein Feibeitsblatt ohne die Erweiterung „Foto“ kennt die Antwortart nicht: klar sagen, woran es liegt
+      if (wippen && e.status === 400 && /Antwortart hat ein ungültiges Format/.test(e.message))
+        throw new FbError(e.message + " – Ihr Feibeitsblatt kennt die Argumentationswippe noch nicht (ältere Version des Feibeitsblatts).", 400, "wippe_unsupported");
       if (photos && e.status === 400 && /Antwortart hat ein ungültiges Format/.test(e.message))
         throw new FbError(e.message + " – Ihr Feibeitsblatt kennt die Antwortart „Foto“ noch nicht. Sie kommt mit der Erweiterung des Feibeitsblatts (Zweig claude/foto-antwort); bis sie veröffentlicht ist, bitte die Foto-Aufgabe als Textaufgabe formulieren.", 400, "photo_unsupported");
       throw e;

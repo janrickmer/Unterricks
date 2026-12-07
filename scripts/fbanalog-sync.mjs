@@ -4,8 +4,10 @@
 //
 //   node scripts/fbanalog-sync.mjs <Pfad zu feibeitsblatt/index.html> [Quelle, z. B. Commit]
 //
-// Übernommen werden nur benannte Bausteine (Funktionen, Konstanten und die markierten Blöcke VIDEO, BOX, TABLEPRE, GAP, PDFPLAIN, WORLDMAP); den
+// Übernommen werden nur benannte Bausteine (Funktionen, Konstanten und die markierten Blöcke VIDEO, BOX, TABLEPRE, GAP, WIPPE, PDFPLAIN, WORLDMAP); den
 // QR-Code nimmt fbanalog.js aus public/qr.js (Nachtrag 50 – dort aus dem Block QR des Feibeitsblatts ausgelagert).
+// Nachtrag 71: Den Block WIPPE (Argumentationswippe) schreibt das Skript zusätzlich allein nach public/fbwippe.js – klein genug für Entwurf, Konnektor
+// und Worker (die vorausgefüllte Bewertungsaufgabe, der Infokasten „bewerten“ und die Waage kommen von dort, fbanalog.js ist dafür zu groß).
 // Regel des Feibeitsblatts: Deklarationen beginnen in Spalte 0, ihr Inhalt ist eingerückt, eine Funktion endet mit „}“ in Spalte 0.
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -40,7 +42,7 @@ const parts = [
   decl(/^const FILE_ID_RE = /), decl(/^const FILE_MAX_BYTES = /), decl(/^function safeFileName\(/), decl(/^function cleanFiles\(/),
   marked("VIDEO"),
   marked("BOX"),   // Infokästen vor und hinter Aufgaben (boxGaps, BOX_PDF_RGB) – makeAnalogPdf zeichnet sie
-  decl(/^function cleanImages\(/), decl(/^const ANS_LIMITS = /), decl(/^const ITEM_ID_RE = /), decl(/^const oneLine = /), marked("TABLEPRE"), marked("GAP"), decl(/^function cleanAnswer\(/),
+  decl(/^function cleanImages\(/), decl(/^const ANS_LIMITS = /), decl(/^const ITEM_ID_RE = /), decl(/^const oneLine = /), marked("TABLEPRE"), marked("GAP"), marked("WIPPE"), decl(/^function cleanAnswer\(/),
   decl(/^const PDF_W_REG = /), decl(/^const PDF_W_BOLD = /), marked("PDFPLAIN"),
   decl(/^function pdfBytes\(/), decl(/^function pdfStr\(/), decl(/^const PDF_W_EXTRA = /), decl(/^function pdfWidth\(/), decl(/^function pdfWrap\(/),
   decl(/^const pdfUtf16 = /), decl(/^const latin1 = /),
@@ -67,3 +69,18 @@ export { makeAnalogPdf, pdfJpeg, analogPdfName, cleanImages, cleanAnswer, cleanV
 `;
 writeFileSync(new URL("../public/fbanalog.js", import.meta.url), out);
 console.log("public/fbanalog.js geschrieben:", parts.length, "Bausteine,", Math.round(out.length / 1024), "KB");
+
+// Nachtrag 71: Block WIPPE allein (reine Funktionen und Texte ohne Abhängigkeiten) für shared.js, fbmedia.js und den Worker
+const wippe = `// fbwippe.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, ${origin}). Nicht von Hand ändern:
+// Änderungen gehören ins Feibeitsblatt, danach das Skript erneut ausführen.
+// Inhalt: der Block WIPPE (Argumentationswippe, Nachtrag 71) – Grenzen, Textform, Texte der Wippe, die vorausgefüllte Bewertungsaufgabe samt Infokasten
+// „So bewertest du eine Frage (Operator „bewerten“)“ und die Waage (SVG) als Miniatur. Dieselben Bausteine stecken auch in public/fbanalog.js.
+/* eslint-disable */
+
+${marked("WIPPE")}
+
+export { WIPPE_LIMITS, WIPPE_MIN, WIPPE_FIXED, WIPPE_WEIGHTS, wippeQ, wippeText, wippeItems, WIPPE_SPEC_TEXT, WIPPE_TASK_TEXT, WIPPE_JUDGE_TEXT, WIPPE_JUDGE_POINTS,
+  WIPPE_JUDGE_SOL, WIPPE_BOX_TITLE, WIPPE_BOX, WAAGE_ALT, WAAGE_SVG };
+`;
+writeFileSync(new URL("../public/fbwippe.js", import.meta.url), wippe);
+console.log("public/fbwippe.js geschrieben:", Math.round(wippe.length / 1024), "KB");

@@ -4,6 +4,7 @@
 // noch kein Blatt an –, dann das Blatt anlegen, dann übertragen, nacheinander (die Reihenfolge je Aufgabe ist die des Entwurfs). Die Kennungen im Feibeitsblatt
 // hängen nur an Blatt, Aufgabe, Art und Datei: „Erneut versuchen“ legt nichts doppelt an (das Feibeitsblatt antwortet mit existing).
 import { FB_MEDIA } from "./shared.js";
+import { WAAGE_SVG, WAAGE_ALT } from "./fbwippe.js";
 
 // wie im Feibeitsblatt: IMG_MAX_SIDE, IMG_MAX_BYTES (LIMITS.imageBytes), sheetImageBytes und LIMITS.fileChunk; Eingangsbilder höchstens 40 MB (prepareImage)
 export const FB_IMAGE = { maxSide: 1600, maxBytes: 500 * 1024, sheetBytes: 12 * 1024 * 1024, inputMax: 40 * 1024 * 1024 };
@@ -25,10 +26,16 @@ export function problemOf(kind, f) {
   return "";
 }
 
-/* Bilder und PDF-Dateien des Entwurfs mit den Dateien der Sitzung → [{task (1-basiert), kind: "image"|"file", ref, file, problem}] */
+/* Nachtrag 71: die Waage neben der Bewertungsaufgabe einer Argumentationswippe (Entwurf: waage: true) – kein Bild der Sitzung, sondern eingebaut (Zeichnung aus
+   dem Block WIPPE des Feibeitsblatts, wie dort als Miniatur rechts) */
+export const WAAGE_FILE = Object.freeze({ id: "waage", name: "Waage", builtin: true });
+export const waageBlob = () => new Blob([WAAGE_SVG], { type: "image/svg+xml" });
+
+/* Bilder und PDF-Dateien des Entwurfs mit den Dateien der Sitzung → [{task (1-basiert), kind: "image"|"file", ref, file, problem}] (die Waage zuerst) */
 export function mediaItems(tasks, files) {
   const byId = new Map((files || []).map((f) => [f.id, f])), out = [];
   (tasks || []).forEach((t, i) => {
+    if (t.waage && (t.images || []).length < FB_MEDIA.imagesPerTask) out.push({ task: i + 1, kind: "image", ref: { mode: "thumb", alt: WAAGE_ALT }, file: WAAGE_FILE, problem: "" });
     for (const ref of t.images || []) { const file = byId.get(ref.file) || null; out.push({ task: i + 1, kind: "image", ref, file, problem: problemOf("image", file) }); }
     for (const ref of t.files || []) { const file = byId.get(ref.file) || null; out.push({ task: i + 1, kind: "file", ref, file, problem: problemOf("file", file) }); }
   });
@@ -93,9 +100,9 @@ export async function prepareMedia(items, { blobOf, onStep = () => {} } = {}) {
   let imgBytes = 0, pdfBytes = 0;
   for (const [k, x] of items.entries()) {
     onStep("Bereite " + (k + 1) + " von " + items.length + " vor: „" + x.file.name + "“ …");
-    const blob = await blobOf(x.file);
+    const blob = x.file.builtin ? waageBlob() : await blobOf(x.file);
     if (x.kind === "image") {
-      const prep = await prepareImage(blob, x.file.name);
+      const prep = await prepareImage(blob, x.file.builtin ? "Waage.svg" : x.file.name);
       imgBytes += prep.bytes;
       out.push({ ...x, prep });
     } else {

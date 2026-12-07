@@ -267,11 +267,15 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
       "Folie 4: das Plenum ist bei den Schüler:innen und am Beamer weg; die zweite Wippe erscheint oben (ohne Aufgabe der Lehrkraft: „" + W.WIPPE_TASK_DEFAULT + "“), die erste bleibt mit ihren Bausteinen");
     // zugeklappt, neu geladen: beide Wippen wieder da (die erste zugeklappt), das Plenum nicht
     await s1.locator("details.wippebox").nth(1).locator("summary").click();
+    // das „toggle“-Ereignis (es merkt den zugeklappten Zustand) kommt erst in einer späteren Aufgabe des Browsers – vorher nicht neu laden
+    await s1.evaluate(() => new Promise((r) => setTimeout(r, 150)));
     await s1.reload();
     await s1.locator("details.wippebox").nth(1).waitFor({ timeout: 15000 });
-    ok(await s1.locator("details.wippebox").count() === 2 && !(await s1.locator("details.wippebox").nth(1).evaluate((d) => d.open)) && (await s1.locator("details.wippebox").nth(1).locator(".wippe-block").count()) === 3
-      && await s1.locator(".plenumbox").count() === 0,
-      "neu geladen: beide Wippen wieder da (die erste zugeklappt, wie verlassen, mit ihren drei Bausteinen) – das Plenum nicht");
+    await s1.locator("details.wippebox").nth(1).locator(".wippe-block").nth(2).waitFor({ state: "attached", timeout: 10000 }).catch(() => {});
+    const rl = { n: await s1.locator("details.wippebox").count(), open: await s1.locator("details.wippebox").nth(1).evaluate((d) => d.open),
+      blocks: await s1.locator("details.wippebox").nth(1).locator(".wippe-block").count(), plenum: await s1.locator(".plenumbox").count() };
+    ok(rl.n === 2 && !rl.open && rl.blocks === 3 && rl.plenum === 0,
+      "neu geladen: beide Wippen wieder da (die erste zugeklappt, wie verlassen, mit ihren drei Bausteinen) – das Plenum nicht" + (rl.n === 2 && !rl.open && rl.blocks === 3 && rl.plenum === 0 ? "" : " " + JSON.stringify(rl)));
     const sd = await fetch(BASE + "/api/student/lessons/" + A.id, { headers: { Authorization: "Bearer " + tok1 } }).then((x) => x.json());
     const sent = bodies1.join("\n");
     ok(JSON.stringify((sd.wippes || []).map((x) => [x.n, x.q])) === JSON.stringify([[2, Q], [4, Q2]]) && !JSON.stringify(sd).includes(A3) && !JSON.stringify(sd).includes("Mehrheiten")

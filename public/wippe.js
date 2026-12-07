@@ -623,5 +623,7 @@ export function wippePlanningRule({ analog = false } = {}) {
   if (analog) return null;
   return "- Sollen die Schüler:innen Argumente zu einer Beurteilungsfrage abwägen, nutze die Argumentationswippe in der Live-Präsentation von Unterricks (jede:r erstellt auf dem iPad eine eigene Wippe, danach folgt " +
     "eine Plenumsphase, in der ich die Argumente sammle und der Kurs sie gewichtet). Halte das im Schulportal-Eintrag mit der Beurteilungsfrage fest, z. B. „- Argumente zur Beurteilungsfrage ~~Ist das " +
-    "Bundesverfassungsgericht zu mächtig?~~ auf der Argumentationswippe in der Live-Präsentation festhalten“ – darauf baut der Präsentations-Prompt auf (externe Internetseiten für eine Argumentationswippe brauchst du nicht).";
+    "Bundesverfassungsgericht zu mächtig?~~ auf der Argumentationswippe in der Live-Präsentation festhalten“ – darauf baut der Präsentations-Prompt auf (externe Internetseiten für eine Argumentationswippe brauchst du nicht). " +
+    "Soll jede:r das Abwägen und anschließende Bewerten in Einzelarbeit üben, kann stattdessen oder zusätzlich ein Feibeitsblatt mit Argumentationswippe und Bewertungsaufgabe vorkommen " +
+    "(propose_feibeitsblatt, Antwortart „argumentationswippe“).";
 }
