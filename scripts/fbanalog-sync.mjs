@@ -80,7 +80,7 @@ const wippe = `// fbwippe.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.m
 ${marked("WIPPE")}
 
 export { WIPPE_LIMITS, WIPPE_MIN, WIPPE_FIXED, WIPPE_WEIGHTS, wippeQ, wippeText, wippeItems, WIPPE_SPEC_TEXT, WIPPE_TASK_TEXT, WIPPE_JUDGE_TEXT, WIPPE_JUDGE_POINTS,
-  WIPPE_JUDGE_SOL, WIPPE_BOX_TITLE, WIPPE_BOX, WAAGE_ALT, WAAGE_SVG };
+  WIPPE_JUDGE_SOL, WIPPE_JUDGE_VIDEO, WIPPE_BOX_TITLE, WIPPE_BOX, WAAGE_ALT, WAAGE_SVG };
 `;
 writeFileSync(new URL("../public/fbwippe.js", import.meta.url), wippe);
 console.log("public/fbwippe.js geschrieben:", Math.round(wippe.length / 1024), "KB");

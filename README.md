@@ -1292,6 +1292,10 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
   * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die Texte von Aufgaben, Infokasten und Checkliste (gemeinsam mit dem Feibeitsblatt aus
     dessen Block WIPPE übernommen, `public/fbwippe.js`); die Waage als eigene Zeichnung; ohne Angabe von Claude die allgemeinen Bestandteile einer Bewertung als Checkliste
     der Bewertungsaufgabe; die Waage nur an einer Textaufgabe und nur, wenn dort noch Platz für ein Bild ist.
+  * **Erklärvideo (Wunsch vom 08.12.2026):** In der Bewertungsaufgabe steht außerdem Ihr Video **„Operatoren in der Sekundarstufe II: Bewerten“**
+    (<https://www.youtube.com/watch?v=ET63ODfFmPo>, Titel wie auf YouTube) – bei jedem neu angelegten Paar (Claude über den Konnektor und „+ Argumentationswippe“
+    im Entwurf) unter „Bilder, PDF-Dateien und Videos“, dort entfernbar wie jedes Video; im Feibeitsblatt laden die Schüler:innen es erst mit einem Klick. Schon
+    angelegte Blätter bekommen es nicht nachträglich (dort über „Live bearbeiten“ im Feibeitsblatt ergänzen).
 
 ## Grundschule
 
