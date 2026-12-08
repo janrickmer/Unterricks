@@ -5179,12 +5179,15 @@ steht in dessen CLAUDE.md („Argumentationswippe und Bewertung“).
 
 * **Gemeinsamer Block:** `scripts/fbanalog-sync.mjs` schreibt neben `public/fbanalog.js` (jetzt mit dem Block WIPPE für das Notfall-Feibeitsblatt, `analogWippe`) auch
   `public/fbwippe.js` = Block WIPPE samt `cleanAnswer` mit genau diesen Exporten: `WIPPE_LIMITS`, `WIPPE_MIN`, `WIPPE_FIXED`, `WIPPE_WEIGHTS`, `wippeQ`, `wippeText`,
-  `wippeItems`, `WIPPE_SPEC_TEXT`, `WIPPE_TASK_TEXT`, `WIPPE_JUDGE_TEXT`, `WIPPE_JUDGE_POINTS`, `WIPPE_JUDGE_SOL`, `WIPPE_BOX_TITLE`, `WIPPE_BOX`, `WAAGE_ALT`, `WAAGE_SVG`.
+  `wippeItems`, `WIPPE_SPEC_TEXT`, `WIPPE_TASK_TEXT`, `WIPPE_JUDGE_TEXT`, `WIPPE_JUDGE_POINTS`, `WIPPE_JUDGE_SOL`, `WIPPE_JUDGE_VIDEO` (seit 08.12.2026), `WIPPE_BOX_TITLE`,
+  `WIPPE_BOX`, `WAAGE_ALT`, `WAAGE_SVG`.
   `shared.js` importiert daraus (einzige Abhängigkeit): `FB_WIPPE {question 240, tasks 3, ownPoints 5, args}`, `FB_WIPPE_FIXED`, `fbWippeQ`, `fbWippeBox()` (Infokasten in
   der Form des Entwurfs, `fbRunsMd`: Läufe → `**fett**`), `fbWippePair(q)` (beide Aufgaben für den Editor).
 * **Entwurf (`normalizeFbDraft`):** `antwort: {argumentationswippe, bewertung?}` (Konnektor) bzw. `answer: {type:"wippe", q}` (gespeichert). Nur die Konnektor-Form fügt
   dahinter die Bewertungsaufgabe ein (`flatMap`): `{text: WIPPE_JUDGE_TEXT(q), solution: WIPPE_JUDGE_SOL, answer:{type:"text"}, checklist: bewertung.checkliste ??
-  WIPPE_JUDGE_POINTS, modelSolution?, before:[fbWippeBox()], waage:true}` – ein gespeicherter Entwurf wird nie doppelt erweitert. Ohne Text der Wippe-Aufgabe
+  WIPPE_JUDGE_POINTS, modelSolution?, before:[fbWippeBox()], waage:true, videos:[fbWippeVideo()]}` – ein gespeicherter Entwurf wird nie doppelt erweitert.
+  `fbWippeVideo()` = `{id, title}` aus `WIPPE_JUDGE_VIDEO` (Erklärvideo der Lehrkraft „Operatoren in der Sekundarstufe II: Bewerten“, Wunsch vom 08.12.2026:
+  vorausgefüllt und entfernbar, nur neue Paare – auch in `fbWippePair`; `fbWippeNote` nennt es). Ohne Text der Wippe-Aufgabe
   `WIPPE_TASK_TEXT(q)`. Von KI/Konnektor (`fromAi`) Fehler statt Kürzen: fehlende bzw. zu lange Urteilsfrage, mehr als 3 Wippen, mehr als 20 Aufgaben samt
   Bewertungsaufgaben, mehr als 5 eigene Punkte. `waage: true` bleibt nur an einer Textaufgabe. Checkliste: `fbCheckTask` (alles außer Lückentext), `fbSolTask` (ohne Wippe),
   `fbFeedbackTask` (ohne Lückentext, Foto, Wippe – dort braucht das KI-Feedback keine bestätigte Checkliste), `fbChecklistTasks` kappt Wippen auf 5 Punkte.

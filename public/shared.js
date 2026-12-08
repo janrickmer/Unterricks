@@ -1,7 +1,7 @@
 // shared.js – gemeinsame Logik für Browser und Worker (ES-Modul, keine DOM-Zugriffe; einzige Abhängigkeit: fbwippe.js, ebenfalls ohne Abhängigkeiten).
 // Fächer, Klassen, Sitzungscodes, Schulportal-Format (Schulportal Hessen, Artikel 664) und die festen Prompt-Bausteine.
 // Nachtrag 71: Argumentationswippe im Feibeitsblatt – Grenzen und vorausgefüllte Texte aus dem Block WIPPE des Feibeitsblatts (scripts/fbanalog-sync.mjs)
-import { WIPPE_LIMITS as FBW_LIMITS, WIPPE_FIXED as FBW_FIXED, wippeQ as fbWippeQ, WIPPE_TASK_TEXT, WIPPE_JUDGE_TEXT, WIPPE_JUDGE_POINTS, WIPPE_JUDGE_SOL,
+import { WIPPE_LIMITS as FBW_LIMITS, WIPPE_FIXED as FBW_FIXED, wippeQ as fbWippeQ, WIPPE_TASK_TEXT, WIPPE_JUDGE_TEXT, WIPPE_JUDGE_POINTS, WIPPE_JUDGE_SOL, WIPPE_JUDGE_VIDEO,
   WIPPE_BOX } from "./fbwippe.js";
 
 /* ---------- Fächer und Klassen ---------- */
@@ -1749,17 +1749,21 @@ export const FB_WIPPE_FIXED = FBW_FIXED;
 export { fbWippeQ };   // Urteilsfrage wie im Feibeitsblatt (einzeilig, gekürzt)
 // Entwurfs-Editor („+ Argumentationswippe“): die Wippe-Aufgabe und dahinter die Bewertungsaufgabe – wie „Wippe und Bewertung anlegen“ im Blatt-Editor des Feibeitsblatts
 export const fbWippePair = (q) => [{ text: WIPPE_TASK_TEXT(q), material: "", solution: "", answer: { type: "wippe", q } },
-  { text: WIPPE_JUDGE_TEXT(q), material: "", solution: WIPPE_JUDGE_SOL, answer: { type: "text" }, checklist: WIPPE_JUDGE_POINTS.slice(), before: [fbWippeBox()], waage: true }];
+  { text: WIPPE_JUDGE_TEXT(q), material: "", solution: WIPPE_JUDGE_SOL, answer: { type: "text" }, checklist: WIPPE_JUDGE_POINTS.slice(), before: [fbWippeBox()], waage: true,
+    videos: [fbWippeVideo()] }];
+// Erklärvideo der Lehrkraft zum Operator „bewerten“ in der Bewertungsaufgabe (Wunsch vom 08.12.2026; vorausgefüllt und entfernbar wie jedes Video, Kennung
+// und Titel aus dem Block WIPPE des Feibeitsblatts)
+export const fbWippeVideo = () => ({ id: WIPPE_JUDGE_VIDEO.id, title: WIPPE_JUDGE_VIDEO.title });
 export const FB_WIPPE_PLAN = "Soll jede:r Schüler:in eine Urteilsfrage in Einzelarbeit abwägen und danach bewerten, kann ein Feibeitsblatt eine Argumentationswippe enthalten " +
   "(Antwortart „argumentationswippe“ mit der Urteilsfrage): Die Schüler:innen sammeln Argumente, legen sie auf die Pro- oder Contra-Seite und gewichten sie (1 bis 3); das KI-Feedback " +
   "zählt, ob auf jeder Seite mindestens zwei Argumente liegen, und prüft, ob jedes auf der passenden Seite liegt – nie die persönliche Gewichtung. Eine Musterlösung gibt es dazu nicht; " +
   "mit der Abgabe kommt ein Bild der Wippe. Unterricks setzt direkt dahinter immer eine Bewertungsaufgabe zur selben Urteilsfrage (Operator „bewerten“: Sach- und Werturteil) mit " +
-  "einem Infokasten zum Aufbau einer Bewertung, einer Waage als Miniatur und Vorschlägen für die Checkliste – dazu schreibst du nur deren Checkliste (die Bestandteile einer " +
+  "einem Infokasten zum Aufbau einer Bewertung, einer Waage als Miniatur, dem Erklärvideo „" + WIPPE_JUDGE_VIDEO.title + "“ der Lehrkraft und Vorschlägen für die Checkliste – dazu schreibst du nur deren Checkliste (die Bestandteile einer " +
   "Bewertung – Einleitung, Kriterien, Abwägung, Sachurteil, Werturteil, Fazit –, konkret auf die Urteilsfrage bezogen) und eine Musterlösung („bewertung“). Höchstens " + FBW_LIMITS.tasks + " Wippen je Blatt. Die Argumentationswippe in der Live-Präsentation bleibt der Weg, wenn der Kurs gemeinsam abwägen und im Plenum " +
   "gewichten soll; das Feibeitsblatt, wenn jede:r das Abwägen und Bewerten selbst üben soll – beides lässt sich verbinden.";
 // dasselbe kurz (Werkzeugbeschreibung von propose_feibeitsblatt)
 export const FB_WIPPE_HINT = "Argumentationswippe: {\"argumentationswippe\": \"<Urteilsfrage>\", \"bewertung\": {\"checkliste\": […], \"musterloesung\": \"…\"}} – Unterricks setzt " +
-  "direkt dahinter die Bewertungsaufgabe (Operator „bewerten“) mit Infokasten und Waage; text der Wippe-Aufgabe leer lassen = Standardtext. Zur Wippe selbst höchstens " +
+  "direkt dahinter die Bewertungsaufgabe (Operator „bewerten“) mit Infokasten, Waage und Erklärvideo; text der Wippe-Aufgabe leer lassen = Standardtext. Zur Wippe selbst höchstens " +
   FBW_LIMITS.ownPoints + " eigene Punkte in „checkliste“ (z. B. ein Argument, das nicht fehlen sollte – drei feste Punkte prüft das Feibeitsblatt immer) und keine Musterlösung; " +
   "höchstens " + FBW_LIMITS.tasks + " je Blatt";
 // Infokasten „So bewertest du eine Frage“ in der Form des Entwurfs ({title, text mit **fett**, color}) – aus den Absätzen des Feibeitsblatts
@@ -2571,12 +2575,12 @@ export function normalizeFbDraft(obj, opt = {}) {
     const b = t._pair, where = "Bewertungsaufgabe zur Argumentationswippe in Aufgabe " + (i + 1) + ": ";
     delete t._pair;
     if (!t.answer.q) return [t];
-    // Nachtrag 71: Bewertungsaufgabe (Operator „bewerten“) mit Infokasten davor, Waage als Miniatur und den Bestandteilen einer Bewertung als Vorschläge
+    // Nachtrag 71: Bewertungsaufgabe (Operator „bewerten“) mit Infokasten davor, Waage als Miniatur, Erklärvideo (08.12.2026) und den Bestandteilen einer Bewertung als Vorschläge
     const ck = fbCheckPoints(b.checkliste != null ? b.checkliste : b.checklist != null ? b.checklist : WIPPE_JUDGE_POINTS, where);
     const ms = fbModelSolution(b.musterloesung != null ? b.musterloesung : b.modelSolution, where);
     if (opt.fromAi && ck.errors.concat(ms.errors).length) throw new Error(ck.errors.concat(ms.errors)[0]);
     return [t, { text: WIPPE_JUDGE_TEXT(t.answer.q), material: "", solution: WIPPE_JUDGE_SOL, answer: { type: "text" },
-      ...(ck.points.length ? { checklist: ck.points } : {}), ...(ms.text ? { modelSolution: ms.text } : {}), before: [fbWippeBox()], waage: true }];
+      ...(ck.points.length ? { checklist: ck.points } : {}), ...(ms.text ? { modelSolution: ms.text } : {}), before: [fbWippeBox()], waage: true, videos: [fbWippeVideo()] }];
   });
   const wippeN = all.filter((t) => t.answer.type === "wippe" && t.text.trim()).length;
   if (opt.fromAi && wippeN > FB_WIPPE.tasks) throw new Error("Höchstens " + FB_WIPPE.tasks + " Argumentationswippen je Feibeitsblatt.");

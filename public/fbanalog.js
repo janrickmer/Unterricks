@@ -1,4 +1,4 @@
-// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, janrickmer/Feibeitsblatt@cca1a6e12b02537bbda7fe73b77bcc300f1afc56). Nicht von Hand ändern:
+// fbanalog.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Feibeitsblatt@412c655). Nicht von Hand ändern:
 // Änderungen gehören ins Feibeitsblatt, danach das Skript erneut ausführen.
 // Inhalt: das analoge Arbeitsblatt als PDF (makeAnalogPdf, ohne Bibliothek) mit allen Bausteinen – in Unterricks „Notfall-Feibeitsblatt“.
 /* eslint-disable */
@@ -615,6 +615,9 @@ const WIPPE_JUDGE_POINTS = [
   "Du beantwortest die Urteilsfrage in einem klaren Fazit.",
 ];
 const WIPPE_JUDGE_SOL = WIPPE_JUDGE_POINTS.join("\n");
+// Video zur Bewertungsaufgabe (Wunsch der Lehrkraft vom 08.12.2026: ihr eigenes Erklärvideo, Titel wie auf YouTube) – vorausgefüllt wie Infokasten
+// und Waage, im Blatt-Editor entfernbar; geladen erst nach dem Klick der Schüler:innen (siehe YouTube-Videos)
+const WIPPE_JUDGE_VIDEO = Object.freeze({ id: "ET63ODfFmPo", title: "Operatoren in der Sekundarstufe II: Bewerten" });
 // Infokasten vor der Bewertungsaufgabe (Absätze aus Läufen wie das Material). Belegt: Operatorenliste Landesabitur 2027 (Fachbereich II, Stand
 // 1. August 2025) für „beurteilen“ und „bewerten/Stellung nehmen“; KCGO Politik und Wirtschaft (Stand 21.04.2026): im Urteil deskriptive und
 // normative Argumente verschränken (Sach- und Werturteil), Kategorien wie Legitimität und Effizienz.

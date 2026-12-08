@@ -1581,7 +1581,7 @@ async function callTool(c, name, a) {
 /* Nachtrag 71: wo Unterricks die Bewertungsaufgabe hinter einer Argumentationswippe eingefügt hat (die Nummern der übrigen Aufgaben verschieben sich) */
 function fbWippeNote(d) {
   const at = d.tasks.flatMap((t, i) => (t.answer && t.answer.type === "wippe" && d.tasks[i + 1] && d.tasks[i + 1].waage ? [i + 1] : []));
-  return at.map((n) => " Hinter der Argumentationswippe (Aufgabe " + n + ") steht die Bewertungsaufgabe (Aufgabe " + (n + 1) + ") mit dem Infokasten „So bewertest du eine Frage“ und einer Waage.").join("");
+  return at.map((n) => " Hinter der Argumentationswippe (Aufgabe " + n + ") steht die Bewertungsaufgabe (Aufgabe " + (n + 1) + ") mit dem Infokasten „So bewertest du eine Frage“, einer Waage und dem Video „Operatoren in der Sekundarstufe II: Bewerten“.").join("");
 }
 /* Nachtrag 66: was im Entwurf zu Checkliste und Lösungsteil fehlt – ein Satz für Claude (ohne Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback) */
 function fbCheckNote(d) {
