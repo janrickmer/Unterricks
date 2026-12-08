@@ -1,4 +1,4 @@
-// fbwippe.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Feibeitsblatt@19d3a14 (Branch, vor dem Merge)). Nicht von Hand ändern:
+// fbwippe.js – AUTOMATISCH ERZEUGT von scripts/fbanalog-sync.mjs aus dem Feibeitsblatt (index.html, Feibeitsblatt@412c655). Nicht von Hand ändern:
 // Änderungen gehören ins Feibeitsblatt, danach das Skript erneut ausführen.
 // Inhalt: der Block WIPPE (Argumentationswippe, Nachtrag 71) – Grenzen, Textform, Texte der Wippe, die vorausgefüllte Bewertungsaufgabe samt Infokasten
 // „So bewertest du eine Frage (Operator „bewerten“)“ und die Waage (SVG) als Miniatur. Dieselben Bausteine stecken auch in public/fbanalog.js.
