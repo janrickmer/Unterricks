@@ -3,7 +3,7 @@
 // 2) ein Nachbau der Lehrkraft-Schnittstelle von Feibeitsblatt mit demselben Krypto-Vertrag (PBKDF2 600 000 → HKDF
 //    „feibeitsblatt/enc/v1“ / „feibeitsblatt/auth/v1“, privater RSA-OAEP-3072-Schlüssel AES-GCM-verschlüsselt, Umschläge {v:1, ek, iv, ct}).
 import http from "node:http";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const subtle = globalThis.crypto.subtle, te = new TextEncoder();
 const b64 = (u8) => Buffer.from(u8 instanceof ArrayBuffer ? new Uint8Array(u8) : u8).toString("base64");
@@ -102,11 +102,45 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
   const uploads = [], mediaFail = { image: 0, file: 0 };
   // Nachtrag 62: old.boxes = true spielt ein älteres Feibeitsblatt ohne Infokästen (übergeht before/after still, die Antwort nennt kein boxCount)
   // Nachtrag 67: old.solution = false bietet GET/PUT …/solution an (Vorgabe true: wie ein Feibeitsblatt ohne Lösungsteil – so laufen die älteren Schritte)
-  const old = { boxes: false, solution: true };
+  // Nachtrag 71: old.edit = true spielt ein Feibeitsblatt ohne Live-Bearbeiten (GET ohne version, …/edit und PUT unbekannt)
+  const old = { boxes: false, solution: true, edit: false };
+  // Nachtrag 71: Aufrufe des Live-Bearbeitens (für die Prüfungen): {op: "start"|"cancel"|"publish"|"ck"|"sol", code, token?, version?, force?, status}
+  const edits = [];
   let nextId = 1, finalWaitSec = 60;
   const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS" };
   const send = (res, status, data) => { res.writeHead(status, { "content-type": "application/json", ...cors }); res.end(JSON.stringify(data)); };
   const authed = (req) => { const m = /^Bearer\s+(\S+)$/.exec(req.headers.authorization || ""); return m && createHash("sha256").update(Buffer.from(m[1], "base64")).digest("hex") === teacher.authHash; };
+  // Infokästen (Nachtrag 62) wie im Feibeitsblatt (validateBox/attachBoxes, Stand 3e04ecb): before je Aufgabe, after nur bei der letzten (Unterricks schickt es
+  // nur dort), {title?, body? (Absätze aus Läufen {t, f?, h?}), color?} ohne weitere Felder, nie leer, Titel ≤ 120, höchstens 20 je Blatt → Fehlertext oder boxCount
+  const runsOk = (m) => Array.isArray(m) && m.length > 0 && m.every((para) => Array.isArray(para) && para.every((r) => r && typeof r.t === "string" && Object.keys(r).every((k) => ["t", "f", "h"].includes(k))
+    && (r.f == null || /^b?i?u?$/.test(r.f)) && (r.h == null || /^https?:\/\//.test(r.h))));
+  const boxOk = (b) => b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).every((k) => ["title", "body", "color"].includes(k))
+    && (b.title == null || (typeof b.title === "string" && b.title.length <= 120)) && (b.body == null || runsOk(b.body))
+    && (b.color == null || ["red", "orange", "yellow", "green", "blue"].includes(b.color)) && !!(b.title || b.body);
+  function boxesOf(tasks) {
+    let boxCount = 0;
+    if (old.boxes) for (const t of tasks) { delete t.before; delete t.after; }
+    for (const [i, t] of tasks.entries()) for (const key of ["before", "after"]) {
+      if (t[key] == null) continue;
+      if ((key === "after" && i !== tasks.length - 1) || !Array.isArray(t[key]) || !t[key].length || !t[key].every(boxOk)) return { error: "Infokasten " + key + " bei Aufgabe " + (i + 1) + " ungültig" };
+      boxCount += t[key].length;
+    }
+    return boxCount > 20 ? { error: "Höchstens 20 Infokästen je Feibeitsblatt." } : { boxCount };
+  }
+  const tidsOf = (s) => s.tasks.map((t, i) => (typeof t.tid === "string" ? t.tid : "n" + (i + 1)));
+  // was eine Aufgabe inhaltlich ausmacht (wie taskFingerprint im Feibeitsblatt, vereinfacht: Material als Text der Läufe)
+  const fingerprint = (t) => JSON.stringify([String(t.text || "").trim(), (t.material || []).map((para) => para.map((r) => r.t).join("")).join("\n"), String(t.solution || "").trim(), t.answer || null]);
+  const editing = (s) => !!s.editToken && s.editUntil > Date.now();
+  // Checkliste bzw. Lösungsteil an die neue Reihenfolge anpassen (wie remapTaskRecord): from[j] = bisherige Stelle bzw. -1, stale = neu zu bestätigen
+  function remap(rec, from, redo, blank) {
+    if (!rec || !Array.isArray(rec.tasks)) return rec;
+    const byN = new Map(rec.tasks.map((t) => [t.n, t])), stale = new Set(redo);
+    (rec.stale || []).forEach((n) => { const j = from.indexOf(n - 1); if (j >= 0) stale.add(j + 1); });
+    const out = { ...rec, tasks: from.map((k, j) => ({ ...(k >= 0 ? byN.get(k + 1) || blank : blank), n: j + 1 })) };
+    delete out.stale;
+    if (stale.size) out.stale = [...stale].sort((a, b) => a - b);
+    return out;
+  }
   const srv = http.createServer(async (req, res) => {
     if (req.method === "OPTIONS") { res.writeHead(204, cors); res.end(); return; }
     const u = new URL(req.url, "http://x"), p = u.pathname, raw = await readBody(req), body = raw ? JSON.parse(raw) : {};
@@ -125,39 +159,121 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       const code = "MCK" + String(sheets.size + 2).padStart(3, "2").replace(/[01]/g, "9");
       if (body.escape && (!/^[a-z0-9-]{3,60}$/.test(String(body.escape.id || "")) || !body.escape.name)) return send(res, 400, { ok: false, error: "Escape-Kennung ungültig" });
       if (body.tasks.some((t) => t.answer && !["table", "photo"].includes(t.answer.type))) return send(res, 400, { ok: false, error: "Antwortart ungültig" });
-      // Infokästen (Nachtrag 62) wie im Feibeitsblatt (validateBox/attachBoxes, Stand 3e04ecb): before je Aufgabe, after nur bei der letzten (Unterricks schickt es
-      // nur dort), {title?, body? (Absätze aus Läufen {t, f?, h?}), color?} ohne weitere Felder, nie leer, Titel ≤ 120, höchstens 20 je Blatt; die Antwort nennt boxCount
-      let boxCount = 0;
-      if (old.boxes) for (const t of body.tasks) { delete t.before; delete t.after; }
-      const runsOk = (m) => Array.isArray(m) && m.length > 0 && m.every((para) => Array.isArray(para) && para.every((r) => r && typeof r.t === "string" && Object.keys(r).every((k) => ["t", "f", "h"].includes(k))
-        && (r.f == null || /^b?i?u?$/.test(r.f)) && (r.h == null || /^https?:\/\//.test(r.h))));
-      const boxOk = (b) => b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).every((k) => ["title", "body", "color"].includes(k))
-        && (b.title == null || (typeof b.title === "string" && b.title.length <= 120)) && (b.body == null || runsOk(b.body))
-        && (b.color == null || ["red", "orange", "yellow", "green", "blue"].includes(b.color)) && !!(b.title || b.body);
-      for (const [i, t] of body.tasks.entries()) for (const key of ["before", "after"]) {
-        if (t[key] == null) continue;
-        if ((key === "after" && i !== body.tasks.length - 1) || !Array.isArray(t[key]) || !t[key].length || !t[key].every(boxOk)) return send(res, 400, { ok: false, error: "Infokasten " + key + " bei Aufgabe " + (i + 1) + " ungültig" });
-        boxCount += t[key].length;
-      }
-      if (boxCount > 20) return send(res, 400, { ok: false, error: "Höchstens 20 Infokästen je Feibeitsblatt." });
-      sheets.set(code, { code, title: body.title || "Feibeitsblatt", tasks: body.tasks, createdAt: Date.now(), escape: body.escape ? { id: body.escape.id, name: body.escape.name } : null });
+      // Infokästen (Nachtrag 62): siehe boxesOf; die Antwort nennt boxCount
+      const bx = boxesOf(body.tasks);
+      if (bx.error) return send(res, 400, { ok: false, error: bx.error });
+      const boxCount = bx.boxCount;
+      sheets.set(code, { code, title: body.title || "Feibeitsblatt", tasks: body.tasks, createdAt: Date.now(), escape: body.escape ? { id: body.escape.id, name: body.escape.name } : null, version: 1, editToken: null, editUntil: 0 });
       return send(res, 200, { ok: true, code, title: body.title, createdAt: Date.now(), taskCount: body.tasks.length, ...(old.boxes ? {} : { boxCount }) });
     }
     let m;
-    if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)$/.exec(p))) { const s = sheets.get(m[1]); if (!s) return send(res, 404, { ok: false, error: "weg" }); const { imageData, fileParts, ...rest } = s; return send(res, 200, { ok: true, sheet: { ...rest, submissionCount: 0 } }); }
+    if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)$/.exec(p)) && req.method === "GET") {
+      const s = sheets.get(m[1]);
+      if (!s) return send(res, 404, { ok: false, error: "weg" });
+      const { imageData, fileParts, version, editToken, editUntil, pending, ...rest } = s;
+      const submissionCount = subs.filter((x) => x.code === s.code && x.stage === "final").length;
+      // wie routeSheetGet im Feibeitsblatt (Nachtrag 71): Stand, feste Kennungen der Aufgaben, laufende Bearbeitung
+      return send(res, 200, { ok: true, sheet: { ...rest, submissionCount, ...(old.edit ? {} : { version: version || 1, tids: tidsOf(s), editUntil: editing(s) ? editUntil : null }) } });
+    }
+    // Live-Bearbeiten (Nachtrag 71) wie routeEditStart/routeEditCancel/routeSheetPublish im Feibeitsblatt (Stand nach PR #46)
+    if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)\/edit$/.exec(p)) && !old.edit) {
+      const s = sheets.get(m[1]);
+      if (!s) return send(res, 404, { ok: false, error: "weg", code: "not_found" });
+      const token = typeof body.token === "string" ? body.token.toLowerCase() : "";
+      if (!/^[0-9a-f]{32}$/.test(token)) return send(res, 400, { ok: false, error: "Ungültige Kennung der Bearbeitung.", code: "bad_request" });
+      if (req.method === "POST") {
+        const ver = body.version == null ? 0 : body.version, v = s.version || 1;
+        const free = (!s.editToken || s.editToken === token || !editing(s) || body.force === true) && (!ver || ver === v);
+        if (!free) {
+          edits.push({ op: "start", code: s.code, token, version: ver, force: body.force === true, status: 409 });
+          return ver && ver !== v ? send(res, 409, { ok: false, error: "Das Feibeitsblatt wurde inzwischen geändert.", code: "edit_changed", v })
+            : send(res, 409, { ok: false, error: "Das Feibeitsblatt wird gerade an anderer Stelle bearbeitet.", code: "edit_busy", until: s.editUntil });
+        }
+        if (s.editToken !== token) s.pending = { images: {}, files: {} };   // eine neue Bearbeitung: nie veröffentlichte Uploads weg
+        s.editToken = token; s.editUntil = Date.now() + 120000;
+        edits.push({ op: "start", code: s.code, token, version: ver, force: body.force === true, status: 200 });
+        return send(res, 200, { ok: true, version: v, until: s.editUntil });
+      }
+      if (req.method === "DELETE") {
+        const mine = s.editToken === token;
+        if (mine) { s.editToken = null; s.editUntil = 0; s.pending = { images: {}, files: {} }; }
+        edits.push({ op: "cancel", code: s.code, token, status: 200 });
+        return send(res, 200, { ok: true, released: mine });
+      }
+    }
+    if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)$/.exec(p)) && req.method === "PUT" && !old.edit) {
+      const s = sheets.get(m[1]);
+      if (!s) return send(res, 404, { ok: false, error: "weg", code: "not_found" });
+      const token = typeof body.token === "string" ? body.token.toLowerCase() : "", log = { op: "publish", code: s.code, token, version: body.version, body };
+      edits.push(log);
+      const fail = (status, error, code) => { log.status = status; return send(res, status, { ok: false, error, code }); };
+      if (!/^[0-9a-f]{32}$/.test(token) || !Number.isSafeInteger(body.version)) return fail(400, "Ungültige Anfrage.", "bad_request");
+      if (!Array.isArray(body.tasks) || !body.tasks.length || body.tasks.length > 30 || body.tasks.some((t) => !t || !String(t.text || "").trim())) return fail(400, "Aufgabe fehlt");
+      if (body.tasks.some((t) => t.answer && !["table", "photo", "gap", "map", "wippe"].includes(t.answer.type))) return fail(400, "Antwortart ungültig");
+      const bx = boxesOf(body.tasks);
+      if (bx.error) return fail(400, bx.error);
+      if (s.editToken !== token) return fail(409, "Die Bearbeitung wurde an anderer Stelle übernommen.", "edit_lost");
+      if ((s.version || 1) !== body.version) return fail(409, "Das Feibeitsblatt wurde inzwischen geändert.", "edit_changed");
+      // Bilder und PDF-Dateien: schon veröffentlichte dieses Blattes oder in dieser Bearbeitung hochgeladene
+      const pend = s.pending || { images: {}, files: {} };
+      const imgOf = new Map(s.tasks.flatMap((t) => t.images || []).map((x) => [x.id, x])), fileOf = new Map(s.tasks.flatMap((t) => t.files || []).map((x) => [x.id, x]));
+      const used = new Set(), oldTids = tidsOf(s), known = new Set(oldTids), tids = [];
+      const tasks = [];
+      for (const [i, t] of body.tasks.entries()) {
+        const images = [], files = [];
+        for (const id of t.images || []) {
+          const x = imgOf.get(id) || pend.images[id];
+          if (!x) return fail(400, "Aufgabe " + (i + 1) + ": Ein Bild bzw. eine PDF-Datei fehlt.", "media_missing");
+          if (used.has(id)) return fail(400, "Ein Bild oder eine PDF-Datei steht bei mehreren Aufgaben.");
+          used.add(id); images.push(x);
+        }
+        for (const id of t.files || []) {
+          const x = fileOf.get(id) || pend.files[id];
+          if (!x) return fail(400, "Aufgabe " + (i + 1) + ": Ein Bild bzw. eine PDF-Datei fehlt.", "media_missing");
+          if (used.has(id)) return fail(400, "Ein Bild oder eine PDF-Datei steht bei mehreren Aufgaben.");
+          used.add(id); files.push(x);
+        }
+        if (images.filter((x) => x.mode !== "card").length > 5) return fail(400, "Aufgabe " + (i + 1) + ": Höchstens 5 Bilder je Aufgabe.", "too_many_images");
+        let tid = typeof t.tid === "string" && known.has(t.tid) && !tids.includes(t.tid) ? t.tid : "";
+        while (!tid) { tid = "t" + randomBytes(4).toString("hex"); if (known.has(tid) || tids.includes(tid)) tid = ""; }
+        tids.push(tid);
+        const { images: _i, files: _f, tid: _t, ...rest } = t;
+        tasks.push({ ...rest, tid, images, files });
+      }
+      const oldIdx = new Map(oldTids.map((t, i) => [t, i])), from = tids.map((t) => (oldIdx.has(t) ? oldIdx.get(t) : -1));
+      const added = [], changed = [];
+      tasks.forEach((t, j) => { if (from[j] < 0) added.push(j + 1); else if (fingerprint(s.tasks[from[j]]) !== fingerprint(t)) changed.push(j + 1); });
+      const removed = oldTids.flatMap((t, i) => (tids.includes(t) ? [] : [i + 1]));
+      const redo = [...changed, ...added].sort((a, b) => a - b);
+      s.checklist = remap(s.checklist, from, redo, { points: [] });
+      s.solution = remap(s.solution, from, redo, { text: "" });
+      s.title = String(body.title || s.title); s.tasks = tasks; s.version = (s.version || 1) + 1; s.editToken = null; s.editUntil = 0; s.pending = { images: {}, files: {} };
+      log.status = 200;
+      return send(res, 200, { ok: true, version: s.version, title: s.title, taskCount: tasks.length, tids, added, changed, removed,
+        ckStale: (s.checklist && s.checklist.stale) || [], solStale: (s.solution && s.solution.stale) || [],
+        videoCount: tasks.reduce((k, t) => k + (t.videos ? t.videos.length : 0), 0), boxCount: bx.boxCount });
+    }
     // Bild zu einer Aufgabe wie im Feibeitsblatt (validateImageUpload, routeImageUpload): Kennung, Aufgabe, Anzeige, Base64 eines PNG/JPEG ≤ 500 KB; gleiche Kennung → existing
     if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)\/images$/.exec(p)) && req.method === "POST") {
       const s = sheets.get(m[1]);
       if (!s) return send(res, 404, { ok: false, error: "weg", code: "not_found" });
       const { id, task, mode, alt = "", data } = body;
-      if (!/^[0-9a-f]{16}$/.test(String(id)) || !Number.isInteger(task) || task < 1 || task > s.tasks.length || !["thumb", "inline"].includes(mode) || typeof data !== "string" || typeof alt !== "string" || alt.length > 200)
+      // task 0 = Upload während einer Bearbeitung (Nachtrag 71): nur mit der Kennung der laufenden Bearbeitung, liegt bis zum Veröffentlichen in s.pending
+      if (!/^[0-9a-f]{16}$/.test(String(id)) || !Number.isInteger(task) || task < 0 || task > s.tasks.length || (task === 0 && old.edit) || !["thumb", "inline"].includes(mode) || typeof data !== "string" || typeof alt !== "string" || alt.length > 200)
         return send(res, 400, { ok: false, error: "Ungültige Anfrage." });
+      if (task === 0 && (s.editToken !== String(body.edit || "").toLowerCase() || !editing(s))) return send(res, 409, { ok: false, error: "Die Bearbeitung wurde an anderer Stelle übernommen.", code: "edit_lost" });
       const buf = Buffer.from(data, "base64"), info = imageInfo(buf);
       if (buf.toString("base64") !== data || !info) return send(res, 400, { ok: false, error: "Das Bild konnte nicht gelesen werden (erlaubt sind JPG, PNG und WebP).", code: "bad_image" });
       if (buf.length > 500 * 1024) return send(res, 413, { ok: false, error: "Das Bild ist zu groß.", code: "too_large" });
       s.imageData = s.imageData || {};
       if (s.imageData[id]) return send(res, 200, { ok: true, existing: true, image: { id, task, mode } });
       if (mediaFail.image > 0) { mediaFail.image--; return send(res, 503, { ok: false, error: "Feibeitsblatt ist kurz nicht erreichbar." }); }
+      if (task === 0) {
+        s.imageData[id] = { mime: info.mime, w: info.w, h: info.h, data };
+        s.pending.images[id] = { id, mode, w: info.w, h: info.h, alt };
+        uploads.push({ kind: "image", code: s.code, id, task, mode, alt, mime: info.mime, w: info.w, h: info.h, bytes: buf.length, edit: s.editToken });
+        return send(res, 200, { ok: true, image: { id, task, pos: 0, mode, mime: info.mime, w: info.w, h: info.h, bytes: buf.length, alt } });
+      }
       const t = s.tasks[task - 1];
       if ((t.images || []).length >= 5) return send(res, 400, { ok: false, error: "Höchstens 5 Bilder je Aufgabe.", code: "too_many_images" });
       s.imageData[id] = { mime: info.mime, w: info.w, h: info.h, data };
@@ -170,8 +286,9 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       const s = sheets.get(m[1]), CH = 512 * 1024;
       if (!s) return send(res, 404, { ok: false, error: "weg", code: "not_found" });
       const { id, task, name, bytes, chunks, n, data } = body;
-      if (!/^[0-9a-f]{16}$/.test(String(id)) || !Number.isInteger(task) || task < 1 || task > s.tasks.length || !Number.isInteger(bytes) || bytes < 1 || bytes > 6 * 1024 * 1024
+      if (!/^[0-9a-f]{16}$/.test(String(id)) || !Number.isInteger(task) || task < 0 || task > s.tasks.length || (task === 0 && old.edit) || !Number.isInteger(bytes) || bytes < 1 || bytes > 6 * 1024 * 1024
         || chunks !== Math.ceil(bytes / CH) || !Number.isInteger(n) || n < 0 || n >= chunks || typeof name !== "string" || !name) return send(res, 400, { ok: false, error: "Ungültige Anfrage." });
+      if (task === 0 && (s.editToken !== String(body.edit || "").toLowerCase() || !editing(s))) return send(res, 409, { ok: false, error: "Die Bearbeitung wurde an anderer Stelle übernommen.", code: "edit_lost" });
       const buf = Buffer.from(String(data), "base64");
       if (buf.length !== (n < chunks - 1 ? CH : bytes - n * CH)) return send(res, 400, { ok: false, error: "Teil " + (n + 1) + " der Datei hat nicht die erwartete Größe.", code: "bad_file" });
       if (n === 0 && buf.toString("latin1", 0, 5) !== "%PDF-") return send(res, 400, { ok: false, error: "Das ist keine PDF-Datei.", code: "bad_file" });
@@ -184,9 +301,9 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       const complete = fp.parts.filter(Boolean).length === chunks;
       if (complete && !fp.done) {
         fp.done = true;
-        const t = s.tasks[task - 1];
-        t.files = [...(t.files || []), { id, name, bytes }];
-        uploads.push({ kind: "file", code: s.code, id, task, name, bytes, sha: createHash("sha256").update(Buffer.concat(fp.parts)).digest("hex") });
+        if (task === 0) s.pending.files[id] = { id, name, bytes };
+        else { const t = s.tasks[task - 1]; t.files = [...(t.files || []), { id, name, bytes }]; }
+        uploads.push({ kind: "file", code: s.code, id, task, name, bytes, sha: createHash("sha256").update(Buffer.concat(fp.parts)).digest("hex"), ...(task === 0 ? { edit: s.editToken } : {}) });
       }
       return send(res, 200, { ok: true, ...(existing ? { existing: true } : {}), file: { id, task, n, chunks, complete } });
     }
@@ -198,13 +315,24 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       const s = sheets.get(m[1]);
       if (!s) return send(res, 404, { ok: false, error: "weg" });   // unbekanntes Blatt (z. B. nur in Unterricks verknüpft) – nie die Attrappe abstürzen lassen
       if (req.method === "POST") return send(res, 200, { ok: true, draft: { v: 1, ai: true, tasks: s.tasks.map((t, i) => ({ n: i + 1, points: ["Punkt A" + (i + 1)] })) }, final: null, generated: true });
-      if (req.method === "PUT") { s.checklist = body; return send(res, 200, { ok: true, final: { v: 1, ...body }, updatedAt: Date.now() }); }
+      if (req.method === "PUT") {
+        // sheetVersion (Nachtrag 71): nur, solange das Blatt noch diesen Stand hat – die Nummern gehören zu ihm
+        const { sheetVersion, ...rest } = body;
+        if (sheetVersion != null) edits.push({ op: "ck", code: s.code, version: sheetVersion, body: rest, status: sheetVersion === (s.version || 1) ? 200 : 409 });
+        if (sheetVersion != null && sheetVersion !== (s.version || 1)) return send(res, 409, { ok: false, error: "Das Feibeitsblatt wurde inzwischen geändert.", code: "edit_changed" });
+        s.checklist = rest; return send(res, 200, { ok: true, final: { v: 1, ...rest }, updatedAt: Date.now() });
+      }
       if (req.method === "GET") return send(res, 200, { ok: true, checklist: s.checklist ? { draft: null, final: { v: 1, ...s.checklist }, updatedAt: Date.now() } : null, aiFeedback: true, aiReady: true });
     }
     if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)\/solution$/.exec(p)) && !old.solution) {
       const s = sheets.get(m[1]);
       if (!s) return send(res, 404, { ok: false, error: "weg" });
-      if (req.method === "PUT") { s.solution = body; return send(res, 200, { ok: true, final: { v: 1, ...body }, updatedAt: Date.now() }); }
+      if (req.method === "PUT") {
+        const { sheetVersion, ...rest } = body;
+        if (sheetVersion != null) edits.push({ op: "sol", code: s.code, version: sheetVersion, body: rest, status: sheetVersion === (s.version || 1) ? 200 : 409 });
+        if (sheetVersion != null && sheetVersion !== (s.version || 1)) return send(res, 409, { ok: false, error: "Das Feibeitsblatt wurde inzwischen geändert.", code: "edit_changed" });
+        s.solution = rest; return send(res, 200, { ok: true, final: { v: 1, ...rest }, updatedAt: Date.now() });
+      }
       if (req.method === "GET") return send(res, 200, { ok: true, solution: s.solution ? { draft: null, final: { v: 1, ...s.solution }, updatedAt: Date.now() } : null, aiReady: true,
         checklist: { final: !!s.checklist, grade: (s.checklist && s.checklist.grade) || null } });
     }
@@ -219,7 +347,7 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
     subs.push({ id: nextId++, code, stage: "final", receivedAt: Date.now(), envelope: await makeEnvelope(teacher.publicKey, payload), finalEnv: JSON.stringify(await makeEnvelope(teacher.publicKey, fin)) });
   }
   await new Promise((r) => srv.listen(port, "127.0.0.1", r));
-  return { srv, sheets, addSubmission, uploads, mediaFail, old };
+  return { srv, sheets, addSubmission, uploads, mediaFail, old, edits };
 }
 
 /* ---------- Drucker-Attrappe für Cloudflare Browser Run (Quick Action „pdf“, siehe worker/render.js) ----------

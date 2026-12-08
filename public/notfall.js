@@ -6,8 +6,9 @@ import { makeAnalogPdf, pdfJpeg, cleanImages, cleanAnswer, checkUrlOf, setFeibei
 import { upload } from "./ui.js";
 
 export const NOTFALL_VERSION = 1;
-// Stand der PDF: ändert er sich (Checkliste bestätigt → QR-Code; KI-Dienst eingerichtet → Satz zur KI-Rückmeldung), wird sie erneuert
-export const notfallSig = (hasPoints, aiNote) => "v" + NOTFALL_VERSION + (hasPoints ? "-qr" : "") + (aiNote ? "-ki" : "");
+// Stand der PDF: ändert er sich (Checkliste bestätigt → QR-Code; KI-Dienst eingerichtet → Satz zur KI-Rückmeldung; das Blatt live geändert → Stand „-sN“, Nachtrag 71),
+// wird sie erneuert. Ein nie geändertes Blatt (Stand 1 bzw. ein älteres Feibeitsblatt ohne Stand) behält die bisherige Kennung.
+export const notfallSig = (hasPoints, aiNote, version = 1) => "v" + NOTFALL_VERSION + (Number.isSafeInteger(version) && version > 1 ? "-s" + version : "") + (hasPoints ? "-qr" : "") + (aiNote ? "-ki" : "");
 
 /* Blatt und Checkliste lesen (ohne Bilder): {escape: true} beim Finale eines Escape-Rooms, sonst {sheet, hasPoints, aiNote, sig} */
 export async function notfallInfo(fb, code) {
@@ -17,7 +18,7 @@ export async function notfallInfo(fb, code) {
   const fin = ck && ck.checklist && ck.checklist.final;
   const hasPoints = !!(fin && (fin.tasks || []).some((t) => t && Array.isArray(t.points) && t.points.length));
   const aiNote = !!ck && ck.aiFeedback !== false && ck.aiReady !== false;   // wie im Feibeitsblatt (openAnalog)
-  return { sheet, hasPoints, aiNote, sig: notfallSig(hasPoints, aiNote) };
+  return { sheet, hasPoints, aiNote, sig: notfallSig(hasPoints, aiNote, sheet.version) };
 }
 
 const b64ToBlob = (data, mime) => { const bin = atob(String(data || "")); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: mime }); };

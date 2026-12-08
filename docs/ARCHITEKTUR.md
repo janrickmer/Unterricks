@@ -5168,3 +5168,39 @@ live**, **Vorlage auf Unterricks umstellen** (Schulportal-Vorlage ohne argumenta
 Tests: `wippe`, `wippelive`, `wippeui` (Unit), E2E-Schritt „Argumentationswippe und Plenums-Argumente“ (`test/e2e/wippes.mjs`: Erkennen samt Warnung, Ergänzen auf
 der Sitzungsseite, zwei Schüler-Geräte, Bausteine und Neigung, Bearbeiten, Bild, Plenum per Tastatur, Bewerten, Ergebnis am Beamer mit Live-Aktualisierung,
 Weiterblättern, Neuladen, Ende der Präsentation, nichts an den Server).
+
+## 4zzs. Veröffentlichte Feibeitsblätter mit Claude ändern (Nachtrag 71)
+
+Wunsch der Lehrkraft (08.12.2026): Unterricks soll über den Connector bestehende Feibeitsblätter bearbeiten können – wie das Live-Bearbeiten im Feibeitsblatt
+(dort PR #46: `POST/DELETE …/sheets/:code/edit`, `PUT …/sheets/:code`, Uploads mit `task: 0` und `edit`, `sheetVersion` bei Checkliste und Lösungsteil).
+Rückfragen: **Freigabe nach Klick** (Claude schlägt vor, Unterricks zeigt die Änderungen, die Lehrkraft veröffentlicht), **Seite + Planungschat**, **alles wie die
+Lehrkraft** (Weltkarte und Wippe nur verschieben/entfernen), **Abgaben erlaubt mit Hinweis** („Frühere Antworten“).
+
+**Grundsatz wie 4zzn (Checkliste mit Claude):** Unterricks schreibt nie selbst ins Feibeitsblatt – der Browser der Lehrkraft liest das Blatt (FbClient) und
+veröffentlicht. Der Server hält nur Schnappschuss und Claudes Vorschlag in `fb_revisions` (Modus `edit`).
+* **Kern** `public/fbedit-lib.js` (rein, Unit-Tests `fbedit.test.mjs`, auch gegen `validateSheetEdit` eines Feibeitsblatt-Stands): `EDIT` (Grenzen), Schnappschuss
+  über `revSnapshot(…, "edit")` (Stand `sv`, Kennungen `tid` je Aufgabe, Bilder/Dateien/Videos/Infokästen als Markup, Abgabenzahl `subs`), `cleanEditResult`
+  (gespeicherte Form von Claudes Fassung: je Aufgabe `from` = tid oder neu, nur geänderte Felder), `revEditDiff` (neu/geändert/unverändert, verschoben, entfernt),
+  `revEditConfirm` (wo Checkliste bzw. Lösungsteil neu zu bestätigen sind), `revEditUploads` (neue Bilder/PDF-Dateien aus der Sitzung, Bilder mit neuer Anzeigeart),
+  `revEditBody` (PUT-Rumpf mit `tid`, `before`/`after`, `images`/`files` als Kennungen; Fehler `EditError` mit `edit_changed`/`media_missing`/…), `mergeChecklist`,
+  `mergeSolution`, `revEditPrompt`, `EDIT_LIMITS_TEXT`.
+* **Server:** `worker/fbedit.js` – `EDIT_RULES` und `revEditText` (Text für `get_feibeitsblatt_revision`), `revEditCheck` (prüft `save_feibeitsblatt_edit`: vollständige
+  Fassung mit `bisher`, Grenzen, Medien der Sitzung über `fbFileProblem`, Checkliste/Musterlösung), `saveEditFromClaude`, `requestEditFromClaude`
+  (`request_feibeitsblatt_edit`: Überarbeitung mit status `requested` und `REQUEST_DATA` = Code, Titel, Wunsch, Sitzung; ein älterer `requested` desselben Blattes
+  wird ersetzt), `editSection` (Hinweis in `get_lesson`). `worker/fbrevise.js`: Status `requested → open → proposed → done`; `POST …/fb-revisions/:id/release {data}`
+  (Schnappschuss nach dem Klick), `GET …/fb-revisions/code/:code?mode=check|edit` (`MODE_SQL` trennt beide Arten), `GET /api/teacher/lessons/:id/fb-revisions`
+  (`routeLessonRevisions`: je verknüpftem Blatt die jüngste offene Änderung), `POST …/:id/done {title?}` setzt zusätzlich `fb_sheets.title` (RETURNING statt
+  `meta.changes`).
+* **Browser:** `public/fbedit.js` – Seite `#/lk/feibeitsblatt/<Code>/aendern` (Teil von `fbrevise.js`, `mode` „edit“): Wunsch → Prompt (`claudeHandoff`),
+  „Blatt für Claude freigeben“ (`releaseRevision`), Prüfen (`reviewSection`: Aufgaben mit Badges, entfernte, Abgaben-Hinweis, `checklistFields`/`solutionFields`),
+  **`publishEdit`**: Blatt neu lesen (Stand = `sv`, sonst `edit_changed` ohne Sperre) → Medien vorbereiten (vor der Sperre) → `editStart(code, token, sv)` (bei
+  `edit_busy` Rückfrage, dann `force`) → Lebenszeichen alle 30 s → Uploads mit `task: 0`, `edit: token` (Kennungen per SHA-256 aus Code, Token, Stelle – eine
+  Wiederholung trifft dieselbe) → `PUT` mit `{token, version: sv, title, tasks}` → bei jedem Fehler vorher `editCancel` (beim Schließen des Tabs mit `keepalive`)
+  → Checkliste und Lösungsteil mit `sheetVersion` = neuer Stand (nur, wenn gewünscht, geändert oder vom Feibeitsblatt als `stale` gemeldet). Sitzungsseite
+  (`session.js`): `fbEditLine` (requested/open/proposed), Knopf „Mit Claude ändern“. `fbclient.js`: `editStart`, `editCancel`, `publishSheet`, `sheetVersion` bei
+  `checklistSave`/`solutionSave`. `notfall.js`: `notfallSig` enthält `-s<Stand>` ab Stand 2 – so erneuert sich das Notfall-Feibeitsblatt beim nächsten Öffnen.
+* **Connector:** `request_feibeitsblatt_edit` (nur verknüpfte Blätter, nicht in der Grundschule), `save_feibeitsblatt_edit`, `get_feibeitsblatt_revision` (Modus edit:
+  `revEditText`; `requested` → Hinweis auf die fehlende Freigabe).
+* **Tests:** Unit `fbedit.test.mjs` (Schnappschuss, Diff, Uploads, PUT-Rumpf, Vertrag mit dem Feibeitsblatt, Routen, Connector), `fbrevise.test.mjs`,
+  `fbanalog.test.mjs` (Signatur); E2E-Schritt „Feibeitsblatt mit Claude ändern (Nachtrag 71)“ mit der um das Live-Bearbeiten erweiterten Feibeitsblatt-Attrappe
+  (`test/e2e/mocks.mjs`: Stand, `tids`, Sperre, `task: 0`, PUT mit Neuzuordnung von Checkliste/Lösungsteil, `sheetVersion`, `old.edit`).

@@ -2,7 +2,7 @@
 // um eine schon gehaltene Sitzung in einer anderen Lerngruppe erneut durchzuführen oder leicht abzuändern. Beim Laden kommen Datum, Beginn,
 // Dauer und Fälligkeit aus der geöffneten Sitzung; Datumsangaben in den Texten werden an sie angepasst (adaptDates).
 // Hier nur reine Funktionen (ohne Netz und DOM) – das Herunterladen und Hochladen steuert session.js.
-import { subjectName, subjectShort, groupShort, isIsoDate, isClockTime, cleanWebUrl, cleanCopies, normalizeFbDraft, cleanSlideNotes, NOTES_LIMITS, PHASE_MAX, TEACHER_SUMMARY_MAX, isValidClass, isCourseClass, classShort } from "./shared.js";
+import { subjectName, subjectShort, groupShort, isIsoDate, isClockTime, cleanWebUrl, cleanCopies, normalizeFbDraft, fbRunsMarkup, cleanSlideNotes, NOTES_LIMITS, PHASE_MAX, TEACHER_SUMMARY_MAX, isValidClass, isCourseClass, classShort } from "./shared.js";
 import { cleanBring } from "./bring.js";
 import { cleanVideoSlides } from "./videoslides.js";
 import { cleanPollSlides } from "./polls.js";
@@ -28,20 +28,11 @@ export function sessionFileName({ subject, klass, unitTitle, sessionNo }) {
  * Material und formatierte Aufgabenstellung (textFmt): Läufe → Text mit **fett** und Links als [Linktext](Adresse) bzw. nur der Adresse,
  * wenn sie selbst der Linktext ist – so werden sie beim erneuten Anlegen wieder anklickbar (materialRuns); Antwortarten Text, Tabelle, Foto
  * (Weltkarte wird Textaufgabe). */
-const MD_HREF_RE = /^https?:\/\/[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*$/i;   // so liest materialRuns die Adresse eines [Linktext](Adresse)
-const MD_TEXT_RE = /^(?:[^\[\]\n]|\[[^\[\]\n]*\])*$/;   // … und den Linktext (eckige Klammern nur als Paare, eine Ebene)
 // checks: {checklist, solution} = bestätigte Checkliste ({tasks:[{n, points}]}) und bestätigter Lösungsteil ({tasks:[{n, text}], sachlage, terms}) des Blattes
 // (Nachtrag 66) – sie kommen als checkliste/musterloesung je Aufgabe und sachlage/fachbegriffe in den Entwurf (fehlen sie: ohne)
 export function sheetToDraft(sheet, checks = {}) {
   const notes = [];
-  const runsText = (paras) => (Array.isArray(paras) ? paras : []).map((p) => (Array.isArray(p) ? p : []).map((r) => {
-    const t = String((r && r.t) || ""); if (!t) return "";
-    const b = /b/.test(String((r && r.f) || "")) ? "**" + t + "**" : t;
-    const href = r && typeof r.h === "string" ? r.h : "";
-    if (!href) return b;
-    if (t === href) return b;
-    return !MD_TEXT_RE.test(t) || !MD_HREF_RE.test(href) ? b + " (" + href + ")" : "[" + b + "](" + href + ")";
-  }).join("")).join("\n");
+  const runsText = fbRunsMarkup;
   const boxesIn = (list) => (Array.isArray(list) ? list : []).map((b) => (b && typeof b === "object" ? { title: String(b.title || ""), text: runsText(b.body), color: String(b.color || "") } : null)).filter(Boolean);
   const tasks = (Array.isArray(sheet && sheet.tasks) ? sheet.tasks : []).slice(0, 20).map((t, i) => {
     const a = (t && t.answer) || {};

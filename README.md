@@ -1265,6 +1265,35 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
     andere Seite verschieben, verliert seine Bewertungen; das sichtbare Gruppenergebnis endet mit dem nächsten Folienwechsel; in der Statuszeile der Schüler:innen ein
     Hinweis („Argumentationswippe – erstelle deine Wippe unter der Präsentation“).
 
+## Nachtrag vom 08.12.2026 (71)
+
+* **Veröffentlichte Feibeitsblätter mit Claude ändern:** Ihr Wunsch: Unterricks soll über den Connector auch bestehende Feibeitsblätter bearbeiten können – so, wie Sie
+  es seit Neuestem im Feibeitsblatt selbst können (Live-Bearbeiten). Antworten auf die Rückfragen: Veröffentlicht wird **erst nach Ihrem Klick**, Sie starten **auf
+  einer eigenen Seite oder im Planungschat**, Claude darf **alles wie Sie** ändern, und **Abgaben sind kein Hindernis** – Sie bekommen vorher einen Hinweis.
+  * **Starten auf der Seite:** In der Sitzung steht bei jedem Feibeitsblatt (nicht beim Finale eines Escape-Rooms) der Knopf **„Mit Claude ändern“**; auch die Seite
+    „Checkliste und Musterlösungen mit Claude“ verweist darauf. Die Seite **„Feibeitsblatt mit Claude ändern“** fragt nach Ihrem Wunsch und der Jahrgangsstufe, liest das
+    Blatt aus dem Feibeitsblatt (Aufgaben, Material, Bilder, Videos, Infokästen, Checkliste, Lösungsteil – **keine Abgaben**) und kopiert den Prompt für claude.ai.
+  * **Starten im Planungschat:** Wünschen Sie dort eine Änderung, fragt Claude mit dem neuen Werkzeug `request_feibeitsblatt_edit` die Freigabe an. In der Sitzung steht
+    dann beim Blatt „Claude möchte dieses Blatt ändern: „…““ mit dem Knopf **„Blatt für Claude freigeben“** – erst nach Ihrem Klick liest Ihr Browser das Blatt und gibt es
+    Claude zum Lesen frei (Unterricks selbst kann das Feibeitsblatt nicht lesen). Danach liest Claude es mit `get_feibeitsblatt_revision` und speichert die neue Fassung mit
+    `save_feibeitsblatt_edit`.
+  * **Was Claude ändern kann:** Aufgaben umformulieren, umstellen, ergänzen und entfernen, Titel, Material, Antwortart (Textfeld, Tabelle, Lückentext, Foto), Infokästen,
+    YouTube-Videos, Bilder und PDF-Dateien (aus dem Blatt oder aus einer Sitzung). Weltkarte und Argumentationswippe lassen sich nur verschieben oder entfernen. Zu neuen und
+    inhaltlich geänderten Aufgaben schreibt Claude Checkliste und Musterlösung.
+  * **Prüfen und veröffentlichen:** Hat Claude gespeichert, steht in der Sitzung „Vorschlag prüfen und veröffentlichen“. Die Seite zeigt Aufgabe für Aufgabe, was **neu**,
+    **geändert** (mit der bisherigen Fassung zum Aufklappen), **verschoben** oder **entfernt** ist, dazu Claudes Zusammenfassung, den neuen Titel und die Felder für
+    Checkliste und Lösungsteil (Claudes Punkte für neue und geänderte Aufgaben, sonst die bisher bestätigten). Gibt es schon Abgaben, sagt ein Hinweis, dass Antworten zu
+    entfernten Aufgaben bzw. Aufgaben mit geänderter Antwortart danach unter **„Frühere Antworten“** stehen. Erst **„Änderungen live veröffentlichen“** (mit Rückfrage)
+    ändert das Blatt: Ihr Browser sperrt es für wenige Sekunden, überträgt neue Bilder und PDF-Dateien, veröffentlicht die neue Fassung und bestätigt Checkliste und
+    Lösungsteil zum neuen Stand. Schüler:innen, die das Blatt offen haben, bekommen die neue Fassung, bevor sie KI-Feedback anfordern oder abgeben.
+  * **Sicher:** Vorher ändert sich im Feibeitsblatt nichts. Scheitert etwas, gibt Ihr Browser die Sperre sofort wieder frei (auch beim Schließen des Tabs). Wird das Blatt
+    gerade anderswo bearbeitet, fragt Unterricks „Andere Bearbeitung übernehmen?“; wurde es seit Claudes Vorschlag schon anders geändert, wird nichts veröffentlicht –
+    Claude muss dann neu ändern. Ein älteres Feibeitsblatt ohne Live-Bearbeiten nennt die Seite („bitte aktualisieren Sie das Feibeitsblatt“).
+  * **Danach:** Der neue Titel steht auch in der Sitzung, und das **Notfall-Feibeitsblatt** erneuert Unterricks beim nächsten Öffnen der Sitzung.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die Wortlaute der Seite und der Hinweise; dass ein neuer Wunsch aus dem Planungschat einen
+    noch nicht freigegebenen älteren zum selben Blatt ersetzt; dass „Blatt für Claude freigeben“ die Jahrgangsstufe aus der Lerngruppe der Sitzung nimmt; dass Unterricks
+    kursiven oder unterstrichenen Text in Feldern verliert, die Claude neu schreibt (Claude wird darauf hingewiesen).
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

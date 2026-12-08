@@ -25,12 +25,12 @@ export class FbClient {
   get connected() { return !!(this.authKey && this.priv); }
   disconnect() { this.authKey = null; this.priv = null; if (this.master) this.master.fill(0); this.master = null; }
 
-  async call(method, path, body, auth = true) {
+  async call(method, path, body, auth = true, keepalive = false) {
     const headers = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (auth) { if (!this.authKey) throw new FbError("Bitte zuerst mit Feibeitsblatt verbinden.", 401); headers.Authorization = "Bearer " + this.authKey; }
     let res;
-    try { res = await fetch(this.base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: "omit", cache: "no-store" }); }
+    try { res = await fetch(this.base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: "omit", cache: "no-store", ...(keepalive ? { keepalive: true } : {}) }); }
     catch { throw new FbError("Feibeitsblatt ist nicht erreichbar (" + this.base + ").", 0); }
     let data = null; try { data = await res.json(); } catch {}
     if (!res.ok || !data || data.ok !== true) {
@@ -98,11 +98,24 @@ export class FbClient {
   checklistGet(code) { return this.call("GET", "/api/teacher/sheets/" + encodeURIComponent(code) + "/checklist"); }
   checklistPropose(code, force, grade) { return this.call("POST", sheetPath(code, "checklist"), { ...(force ? { force: true } : {}), ...gradeOf(grade) }); }
   // by: "claude" – die Checkliste geht auf einen Vorschlag von Claude zurück (Nachtrag 67; nur mit ai: true, ein älteres Feibeitsblatt übergeht es)
-  checklistSave(code, ai, tasks, grade, by = "") { return this.call("PUT", sheetPath(code, "checklist"), { ai: !!ai, ...(ai && by === "claude" ? { by } : {}), ...gradeOf(grade), tasks }); }
+  // sheetVersion (Nachtrag 71): Stand des Blattes, zu dem die Nummern gehören – inzwischen anders veröffentlicht → 409 edit_changed (ein älteres Feibeitsblatt übergeht es)
+  checklistSave(code, ai, tasks, grade, by = "", sheetVersion = null) {
+    return this.call("PUT", sheetPath(code, "checklist"), { ai: !!ai, ...(ai && by === "claude" ? { by } : {}), ...gradeOf(grade), tasks, ...(Number.isSafeInteger(sheetVersion) && sheetVersion > 0 ? { sheetVersion } : {}) });
+  }
   solutionGet(code) { return this.call("GET", sheetPath(code, "solution")); }
   solutionPropose(code, force, grade) { return this.call("POST", sheetPath(code, "solution"), { ...(force ? { force: true } : {}), ...gradeOf(grade) }); }
   // part = {tasks: [{n, text}], sachlage, terms: [{t, d}]} (fbSolutionBody)
-  solutionSave(code, ai, part, by = "") { return this.call("PUT", sheetPath(code, "solution"), { ai: !!ai, ...(ai && by === "claude" ? { by } : {}), tasks: part.tasks || [], sachlage: part.sachlage || "", terms: part.terms || [] }); }
+  solutionSave(code, ai, part, by = "", sheetVersion = null) {
+    return this.call("PUT", sheetPath(code, "solution"), { ai: !!ai, ...(ai && by === "claude" ? { by } : {}), tasks: part.tasks || [], sachlage: part.sachlage || "", terms: part.terms || [],
+      ...(Number.isSafeInteger(sheetVersion) && sheetVersion > 0 ? { sheetVersion } : {}) });
+  }
+  /* Live-Bearbeiten eines veröffentlichten Blattes (Feibeitsblatt seit dem 08.12.2026, Nachtrag 71 in Unterricks): Sperre beginnen bzw. verlängern (alle 30 s; force =
+     eine andere, noch laufende Bearbeitung übernehmen; version = nur, solange das Blatt diesen Stand hat), abbrechen (keepalive: auch beim Schließen des Tabs),
+     veröffentlichen ({token, version, title, tasks} → {version, tids, added, changed, removed, ckStale, solStale, …}). Bilder und PDF-Dateien der Bearbeitung gehen mit
+     task 0 und edit = token (uploadImage/uploadFilePart). */
+  editStart(code, token, version, force = false) { return this.call("POST", sheetPath(code, "edit"), { token, ...(version ? { version } : {}), ...(force ? { force: true } : {}) }); }
+  editCancel(code, token, keepalive = false) { return this.call("DELETE", sheetPath(code, "edit"), { token }, true, keepalive); }
+  publishSheet(code, body) { return this.call("PUT", "/api/teacher/sheets/" + encodeURIComponent(code), body); }
   // Bild einer Aufgabe (öffentlich, wie für die Schüler:innen): {mime, w, h, data: Base64} – für das Notfall-Feibeitsblatt
   image(code, imageId) { return this.call("GET", "/api/sheet/" + encodeURIComponent(code) + "/images/" + encodeURIComponent(imageId), undefined, false); }
 
@@ -114,7 +127,6 @@ export class FbClient {
     const photos = draft.tasks.filter((t) => t.answer && t.answer.type === "photo").length;
     if (photos > PHOTO_TASKS_MAX) throw new FbError("Höchstens " + PHOTO_TASKS_MAX + " Aufgaben mit der Antwortart „Foto“ je Feibeitsblatt.", 400, "too_many_photos");
     const tasks = draft.tasks.map((t, i) => {
-      const photo = t.answer && t.answer.type === "photo";
       const task = { text: String(t.text || "").trim(), solution: fbSuggestions(t) };
       const fmt = taskTextFmt(task.text);   // Aufgabenstellung mit Link oder fett: als textFmt (das Feibeitsblatt leitet den reinen Text daraus ab)
       if (fmt) task.textFmt = fmt;
@@ -122,18 +134,8 @@ export class FbClient {
       if (mat.length) task.material = mat;
       const { videos } = fbTaskMedia(t);   // YouTube-Videos (Nachtrag 37) gehen mit dem Blatt; Bilder und PDF-Dateien lädt uploadMedia (fbmedia.js) danach hoch
       if (videos) task.videos = videos;
-      if (photo) task.answer = { type: "photo" };
-      else if (t.answer && t.answer.type === "table" && Array.isArray(t.answer.columns) && t.answer.columns.length) {
-        const columns = t.answer.columns.slice(0, 8), pre = fbPrefill(t.answer.cells, columns.length, Math.min(30, Math.max(1, Number(t.answer.rows) || 3)));   // Vorgaben (für die Schüler:innen gesperrt)
-        task.answer = { type: "table", columns, rows: pre.rows, ...(pre.cells ? { cells: pre.cells } : {}) };
-      } else if (t.answer && t.answer.type === "gap") {   // Lückentext: Klammer-Schreibweise → Abschnitte und Lücken (wie der Blatt-Editor des Feibeitsblatts)
-        const mode = t.answer.mode;
-        if (mode !== "bank" && mode !== "free") throw new FbError("Aufgabe " + (i + 1) + ": Bitte wählen Sie beim Lückentext die Variante – mit Bausteinen oder ohne Vorgaben.", 400, "bad_gap");
-        const r = fbGapParse(t.answer.text, mode === "bank");
-        if (r.error) throw new FbError("Aufgabe " + (i + 1) + ": Lückentext: " + r.error, 400, "bad_gap");
-        const extra = mode === "bank" ? fbGapExtras(t.answer.extra) : [];
-        task.answer = { type: "gap", mode, parts: r.parts, gaps: r.gaps.map((g) => (g.alts.length ? { a: g.a, alts: g.alts } : { a: g.a })), ...(extra.length ? { extra } : {}) };
-      }
+      const answer = fbAnswerOut(t.answer, i);
+      if (answer) task.answer = answer;
       const before = boxesOut(t.before, "vor Aufgabe " + (i + 1));   // Infokästen vor dieser Aufgabe (Wunsch der Lehrkraft vom 01.12.2026)
       if (before.length) task.before = before;
       return task;
@@ -284,7 +286,7 @@ function fixRuns(runs, links, keep) {
 }
 // opt.chars: Zeichengrenze (Material 8000, Aufgabenstellung 4000); opt.breaks: Zeilenumbrüche zählen mit (Aufgabenstellung: das Feibeitsblatt
 // leitet daraus den reinen Text mit „\n“ zwischen den Absätzen ab). → {paras, cut} (cut = Absätze wegen der Zeichengrenze weggelassen)
-function fbParagraphs(text, opt = {}) {
+export function fbParagraphs(text, opt = {}) {
   const max = opt.chars || FB_LIMITS.material, links = [];
   let raw = String(text || "").replace(/\r\n?/g, "\n").split("\n").map((line) => lineRuns(line, links));
   while (raw.length && !raw[0].length) raw.shift();
@@ -345,6 +347,26 @@ export function fbLinksOf(paras) {
   const out = [];
   for (const p of paras || []) p.forEach((r, i) => { if (!r.h) return; if (i && p[i - 1].h === r.h) out[out.length - 1].t += r.t; else out.push({ t: r.t, h: r.h }); });
   return out;
+}
+
+/* Antwortart des Entwurfs ({type: "photo"} | {type: "table", columns, rows, cells?} | {type: "gap", mode, text, extra?}) → answer des Feibeitsblatts oder null (Textfeld);
+   i = Stelle (0-basiert) für Meldungen. Auch beim Ändern eines Blattes mit Claude (Nachtrag 71). */
+export function fbAnswerOut(a, i) {
+  if (!a || typeof a !== "object") return null;
+  if (a.type === "photo") return { type: "photo" };
+  if (a.type === "table" && Array.isArray(a.columns) && a.columns.length) {
+    const columns = a.columns.slice(0, 8), pre = fbPrefill(a.cells, columns.length, Math.min(30, Math.max(1, Number(a.rows) || 3)));   // Vorgaben (für die Schüler:innen gesperrt)
+    return { type: "table", columns, rows: pre.rows, ...(pre.cells ? { cells: pre.cells } : {}) };
+  }
+  if (a.type === "gap") {   // Lückentext: Klammer-Schreibweise → Abschnitte und Lücken (wie der Blatt-Editor des Feibeitsblatts)
+    const mode = a.mode;
+    if (mode !== "bank" && mode !== "free") throw new FbError("Aufgabe " + (i + 1) + ": Bitte wählen Sie beim Lückentext die Variante – mit Bausteinen oder ohne Vorgaben.", 400, "bad_gap");
+    const r = fbGapParse(a.text, mode === "bank");
+    if (r.error) throw new FbError("Aufgabe " + (i + 1) + ": Lückentext: " + r.error, 400, "bad_gap");
+    const extra = mode === "bank" ? fbGapExtras(a.extra) : [];
+    return { type: "gap", mode, parts: r.parts, gaps: r.gaps.map((g) => (g.alts.length ? { a: g.a, alts: g.alts } : { a: g.a })), ...(extra.length ? { extra } : {}) };
+  }
+  return null;
 }
 
 /* Anzeige der Person wie im Feibeitsblatt (Kürzel) */

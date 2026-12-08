@@ -32,7 +32,7 @@ const toLogin = () => { rememberReturn(location.hash); if (location.hash !== "#/
 /* Rücksprung nach der Anmeldung (Nachtrag 64): Die Upload-Seite für ein Foto vom Tafelbild (QR-Code auf der Sicherungsfolie, #/lk/tafel/…) öffnet die Lehrkraft am
    Handy oft ohne Anmeldung – nach der Anmeldung geht es dorthin zurück statt zur Startseite. Nur dieser Weg (je Tab, sessionStorage); der QR-Code trägt kein Geheimnis */
 const RETURN_KEY = "u.after";
-const RETURN_RE = /^#\/lk\/(?:tafel\/[a-f0-9]{16}\/[1-9]\d{0,2}|feibeitsblatt\/[A-Z0-9]{6})$/;   // Nachtrag 67: auch der Knopf „Mit Claude“ im Feibeitsblatt
+const RETURN_RE = /^#\/lk\/(?:tafel\/[a-f0-9]{16}\/[1-9]\d{0,2}|feibeitsblatt\/[A-Z0-9]{6}(?:\/aendern)?)$/;   // Nachtrag 67: auch der Knopf „Mit Claude“ im Feibeitsblatt (Nachtrag 71: „Blatt ändern“)
 function rememberReturn(hash) { if (RETURN_RE.test(String(hash || ""))) { try { sessionStorage.setItem(RETURN_KEY, hash); } catch {} } }
 function takeReturn() { let h0 = null; try { h0 = sessionStorage.getItem(RETURN_KEY); sessionStorage.removeItem(RETURN_KEY); } catch {} return h0 && RETURN_RE.test(h0) ? h0 : null; }
 export async function config() {
@@ -942,7 +942,7 @@ export async function route(hash) {
   if ((m = /^#\/lk\/grundlage\/([a-f0-9]{16})$/.exec(hash))) return (await lazy(import("./bases.js"))).baseDocPage(m[1]);
   if ((m = /^#\/lk\/datei\/([a-f0-9]{16})$/.exec(hash))) return fileOpenPage(m[1]);
   // Nachtrag 67: Checkliste und Musterlösungen eines Feibeitsblatts mit Claude (auch Ziel des Knopfs im Feibeitsblatt)
-  if ((m = /^#\/lk\/feibeitsblatt\/([A-Za-z0-9-]{6,9})$/.exec(hash))) return (await lazy(import("./fbrevise.js"))).fbRevisePage(m[1]);
+  if ((m = /^#\/lk\/feibeitsblatt\/([A-Za-z0-9-]{6,9})(\/aendern)?$/.exec(hash))) return (await lazy(import("./fbrevise.js"))).fbRevisePage(m[1], m[2] ? "edit" : "check");
   // Foto vom Tafelbild (Nachtrag 64): Upload-Seite – Ziel des QR-Codes auf einer Sicherungsfolie
   if ((m = /^#\/lk\/tafel\/([a-f0-9]{16})\/([1-9]\d{0,2})$/.exec(hash))) return (await lazy(import("./tafelbild.js"))).tafelPage(m[1], m[2]);
   if ((m = /^#\/lk\/eltern\/([a-f0-9]{16})(?:\/([a-f0-9]{16}))?$/.exec(hash))) return (await lazy(import("./grundschule.js"))).parentsPreviewPage(m[1], m[2] || null);

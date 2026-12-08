@@ -2461,28 +2461,46 @@ export const fbCheckPlan = (cards = false) => "Lege in `propose_feibeitsblatt` z
   "die erwarteten Inhalte, nicht allgemein – und verlangen nur, was die Aufgabe fordert; Musterlösung, Sachlage und Fachbegriffe sind altersgemäß formuliert. Ich prüfe alles im Entwurf, und Unterricks überträgt es " +
   "beim Anlegen ins Feibeitsblatt.";
 export const FB_CHECK_PLAN = fbCheckPlan(false);
+/* Antwortart aus Entwurf bzw. Konnektor („foto“, {tabelle, zeilen, vorgaben}, {lueckentext, variante, ablenker}) → {type: "text"|"photo"} | {type: "table", columns, rows, cells?}
+   | {type: "gap", mode, text, extra?}; i = Stelle (0-basiert, für Meldungen), opt.fromAi: klare Meldung statt Halbfertigem (auch beim Ändern eines Blattes, Nachtrag 71) */
+export function fbAnswerIn(ans, i, opt = {}) {
+  let answer = { type: "text" };
+  if (ans === "foto" || ans === "photo" || (ans && typeof ans === "object" && (ans.type === "photo" || ans.foto === true))) answer = { type: "photo" };
+  else if (ans && typeof ans === "object" && (typeof ans.lueckentext === "string" || ans.type === "gap")) {   // Lückentext (vom Konnektor „lueckentext“/„variante“/„ablenker“)
+    const v = ans.variante || ans.mode, mode = v === "bausteine" || v === "bank" ? "bank" : v === "frei" || v === "free" ? "free" : "";
+    const text = String(ans.lueckentext != null ? ans.lueckentext : ans.text || "").slice(0, FB_GAP.text + 2000), extra = mode === "bank" ? fbGapExtras(ans.ablenker || ans.extra) : [];
+    if (opt.fromAi) {   // die planende KI bekommt eine klare Meldung (die Lehrkraft darf im Editor auch Halbfertiges speichern)
+      if (!mode) throw new Error("Aufgabe " + (i + 1) + ": Beim Lückentext fehlt die variante („bausteine“ oder „frei“) – wäge sie mit der Lehrkraft ab.");
+      const r = fbGapParse(text, mode === "bank");
+      if (r.error) throw new Error("Aufgabe " + (i + 1) + ": Lückentext: " + r.error);
+    }
+    answer = { type: "gap", mode, text, ...(extra.length ? { extra } : {}) };
+  }
+  else if (ans && typeof ans === "object") {
+    const cols = (ans.tabelle || ans.columns || []).map((c) => String(c || "").slice(0, 60)).filter(Boolean).slice(0, 8);
+    const rows = Math.min(30, Math.max(1, Number(ans.zeilen || ans.rows) || 3));
+    const pre = cols.length ? fbPrefill(ans.vorgaben || ans.cells, cols.length, rows) : null;   // Vorgaben (vom Konnektor „vorgaben“, gespeichert „cells“)
+    if (cols.length) answer = { type: "table", columns: cols, rows: pre.rows, ...(pre.cells ? { cells: pre.cells } : {}) };
+  }
+  return answer;
+}
+/* Läufe des Feibeitsblatts (Absätze aus {t, f?, h?}) → Text mit **fett** und Links als [Linktext](Adresse) bzw. nur der Adresse, wenn sie selbst der Linktext ist –
+   so liest sie materialRuns (fbclient.js) wieder als Links (Sitzungsdatei, Nachtrag 71: Feibeitsblatt mit Claude ändern). Kursiv und unterstrichen gibt es darin nicht
+   (fbRunsIU sagt, ob etwas davon verloren ginge). */
+const FB_MD_HREF_RE = /^https?:\/\/[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*$/i;   // so liest materialRuns die Adresse eines [Linktext](Adresse)
+const FB_MD_TEXT_RE = /^(?:[^\[\]\n]|\[[^\[\]\n]*\])*$/;   // … und den Linktext (eckige Klammern nur als Paare, eine Ebene)
+export const fbRunsMarkup = (paras) => (Array.isArray(paras) ? paras : []).slice(0, 400).map((p) => (Array.isArray(p) ? p : []).slice(0, 600).map((r) => {
+  const t = String((r && r.t) || ""); if (!t) return "";
+  const b = /b/.test(String((r && r.f) || "")) ? "**" + t + "**" : t;
+  const href = r && typeof r.h === "string" ? r.h : "";
+  if (!href || t === href) return b;
+  return !FB_MD_TEXT_RE.test(t) || !FB_MD_HREF_RE.test(href) ? b + " (" + href + ")" : "[" + b + "](" + href + ")";
+}).join("")).join("\n");
+export const fbRunsIU = (paras) => (Array.isArray(paras) ? paras : []).some((p) => Array.isArray(p) && p.some((r) => r && /[iu]/.test(String(r.f || ""))));
 export function normalizeFbDraft(obj, opt = {}) {
   if (!obj || typeof obj !== "object") throw new Error("Der Entwurf ist leer.");
   const all = (Array.isArray(obj.tasks) ? obj.tasks : Array.isArray(obj.aufgaben) ? obj.aufgaben : []).slice(0, 20).map((t, i) => {
-    const ans = t && (t.antwort || t.answer);
-    let answer = { type: "text" };
-    if (ans === "foto" || ans === "photo" || (ans && typeof ans === "object" && (ans.type === "photo" || ans.foto === true))) answer = { type: "photo" };
-    else if (ans && typeof ans === "object" && (typeof ans.lueckentext === "string" || ans.type === "gap")) {   // Lückentext (vom Konnektor „lueckentext“/„variante“/„ablenker“)
-      const v = ans.variante || ans.mode, mode = v === "bausteine" || v === "bank" ? "bank" : v === "frei" || v === "free" ? "free" : "";
-      const text = String(ans.lueckentext != null ? ans.lueckentext : ans.text || "").slice(0, FB_GAP.text + 2000), extra = mode === "bank" ? fbGapExtras(ans.ablenker || ans.extra) : [];
-      if (opt.fromAi) {   // die planende KI bekommt eine klare Meldung (die Lehrkraft darf im Editor auch Halbfertiges speichern)
-        if (!mode) throw new Error("Aufgabe " + (i + 1) + ": Beim Lückentext fehlt die variante („bausteine“ oder „frei“) – wäge sie mit der Lehrkraft ab.");
-        const r = fbGapParse(text, mode === "bank");
-        if (r.error) throw new Error("Aufgabe " + (i + 1) + ": Lückentext: " + r.error);
-      }
-      answer = { type: "gap", mode, text, ...(extra.length ? { extra } : {}) };
-    }
-    else if (ans && typeof ans === "object") {
-      const cols = (ans.tabelle || ans.columns || []).map((c) => String(c || "").slice(0, 60)).filter(Boolean).slice(0, 8);
-      const rows = Math.min(30, Math.max(1, Number(ans.zeilen || ans.rows) || 3));
-      const pre = cols.length ? fbPrefill(ans.vorgaben || ans.cells, cols.length, rows) : null;   // Vorgaben (vom Konnektor „vorgaben“, gespeichert „cells“)
-      if (cols.length) answer = { type: "table", columns: cols, rows: pre.rows, ...(pre.cells ? { cells: pre.cells } : {}) };
-    }
+    const answer = fbAnswerIn(t && (t.antwort || t.answer), i, opt);
     return {
       text: String((t && (t.text || t.aufgabe)) || "").slice(0, 4000),
       material: String((t && t.material) || "").slice(0, 20000),

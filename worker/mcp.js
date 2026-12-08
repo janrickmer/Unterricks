@@ -41,7 +41,8 @@ import { KNOWLEDGE_TITLE, KNOWLEDGE_MAX, KNOWLEDGE_ARG, KNOWLEDGE_ONLY_GYM, hasK
 import { CONTENTS_TITLE, CONTENTS_SOURCE, CONTENTS_OWN, PHASE_TEXTS_TOOL, PHASE_TEXTS_LIMITS, phaseTextsRules, phaseTextsFromArgs, phaseTextsStore, phaseTextsOf, phaseTextsFits, phaseLabels,
   phaseTextsSection, contentsClaudeText, contentsWanted } from "../public/phasetexts.js";
 import { contentsAfterPortal, contentsInfo, contentsInput, syncContents } from "./contents.js";
-import { revisionForClaude, saveRevisionFromClaude } from "./fbrevise.js";
+import { revisionForClaude, saveRevisionFromClaude, saveEditRevision } from "./fbrevise.js";
+import { fbFileProblem, requestEditFromClaude, editSection } from "./fbedit.js";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -349,9 +350,10 @@ const TOOLS = [
       required: ["lesson_id", "code"], additionalProperties: false } },
   // Nachtrag 67: Checkliste und Lösungsteil eines bestehenden Feibeitsblatts mit Claude schreiben (Überarbeitung, angestoßen von der Lehrkraft in Unterricks)
   { name: "get_feibeitsblatt_revision", title: "Feibeitsblatt zur Überarbeitung lesen", annotations: ro,
-    description: "Liest ein bestehendes Feibeitsblatt, zu dem die Lehrkraft in Unterricks „Checkliste und Musterlösungen mit Claude“ gestartet hat (revision_id steht im Prompt der Lehrkraft – " +
-      "nie erfinden): Aufgaben, Material, Antwortarten, ihre Vorschläge für die Checkliste, den bisher bestätigten Stand, ihren Wunsch und die Regeln. Danach schreibst du eine konkrete " +
-      "Checkliste und den Lösungsteil und speicherst sie mit save_feibeitsblatt_revision.",
+    description: "Liest ein bestehendes Feibeitsblatt, zu dem die Lehrkraft in Unterricks eine Überarbeitung mit Claude gestartet hat (revision_id steht in ihrem Prompt bzw. in der Antwort von " +
+      "request_feibeitsblatt_edit – nie erfinden): Aufgaben, Material, Antwortarten, ihre Vorschläge für die Checkliste, den bisher bestätigten Stand, ihren Wunsch und die Regeln. Bei „Checkliste " +
+      "und Musterlösungen“ schreibst du danach Checkliste und Lösungsteil und speicherst sie mit save_feibeitsblatt_revision; bei „Blatt ändern“ (der Text sagt es) änderst du das Blatt nach " +
+      "ihrem Wunsch und speicherst die neue Fassung mit save_feibeitsblatt_edit.",
     inputSchema: { type: "object", properties: { revision_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "Kennung der Überarbeitung aus dem Prompt der Lehrkraft" } },
       required: ["revision_id"], additionalProperties: false } },
   { name: "save_feibeitsblatt_revision", title: "Checkliste und Lösungsteil eines Feibeitsblatts vorschlagen", annotations: wr,
@@ -362,6 +364,47 @@ const TOOLS = [
       aufgaben: { type: "array", maxItems: 30, items: { type: "object", properties: { nr: { type: "integer", minimum: 1, maximum: 30, description: "Nummer der Aufgabe (ab 1, wie in get_feibeitsblatt_revision)" },
         checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA }, required: ["nr"], additionalProperties: false } },
       sachlage: FB_SACHLAGE_SCHEMA, fachbegriffe: FB_TERMS_SCHEMA }, required: ["revision_id", "aufgaben"], additionalProperties: false } },
+  // Nachtrag 71: ein veröffentlichtes Feibeitsblatt ändern (wie das Live-Bearbeiten der Lehrkraft im Feibeitsblatt) – Claude schlägt die neue Fassung vor, die Lehrkraft
+  // prüft sie Aufgabe für Aufgabe in Unterricks und veröffentlicht sie selbst (worker/fbedit.js, public/fbedit-lib.js)
+  { name: "request_feibeitsblatt_edit", title: "Feibeitsblatt ändern (Freigabe anfragen)", annotations: wr,
+    description: "Möchte die Lehrkraft im Planungschat ein schon veröffentlichtes Feibeitsblatt ändern lassen (Aufgaben umformulieren, umstellen, ergänzen oder entfernen, Material, Antwortart, " +
+      "Infokästen, Videos, Bilder), fragst du damit die Freigabe an: Unterricks zeigt ihr in der Sitzung beim Blatt den Knopf „Blatt für Claude freigeben“ – erst dann liest ihr Browser das Blatt " +
+      "aus dem Feibeitsblatt (Unterricks selbst kann es nicht lesen). Danach liest du es mit get_feibeitsblatt_revision, änderst es und speicherst mit save_feibeitsblatt_edit. Nur für Blätter, " +
+      "die mit der Sitzung verknüpft sind (Code aus get_lesson, nie erfinden). Nur nach Rücksprache mit der Lehrkraft.",
+    inputSchema: { type: "object", properties: { lesson_id: ID_ARG, code: { type: "string", maxLength: 9, description: "Code des Feibeitsblatts, z. B. AEH-4VY (aus get_lesson)" },
+      wunsch: { type: "string", maxLength: 2000, description: "was geändert werden soll – so, wie die Lehrkraft es wünscht (steht später beim Blatt)" } },
+      required: ["lesson_id", "code", "wunsch"], additionalProperties: false } },
+  { name: "save_feibeitsblatt_edit", title: "Neue Fassung eines Feibeitsblatts vorschlagen", annotations: wr,
+    description: "Speichert deine neue Fassung eines veröffentlichten Feibeitsblatts (nach get_feibeitsblatt_revision einer Überarbeitung „Blatt ändern“). Die Lehrkraft prüft jede Änderung in " +
+      "Unterricks und veröffentlicht sie selbst live im Feibeitsblatt – Unterricks schreibt nichts selbst hinein. Erneutes Speichern ersetzt die Fassung. aufgaben ist die VOLLSTÄNDIGE neue " +
+      "Fassung in der neuen Reihenfolge: bisherige Aufgaben mit bisher (ihre bisherige Nummer – auch unverändert), neue ohne; fehlt eine bisherige, wird sie entfernt. Weggelassene Felder " +
+      "bleiben unverändert. Weltkarte und Argumentationswippe nur verschieben oder entfernen. Zu jeder neuen oder inhaltlich geänderten Text- und Tabellenaufgabe gehören checkliste und musterloesung.",
+    inputSchema: { type: "object", properties: { revision_id: { type: "string", pattern: "^[a-f0-9]{16}$" },
+      lesson_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "nur für neue Bilder oder PDF-Dateien aus einer Sitzung (file_id): die Sitzung, in der sie liegen – ohne Angabe die Sitzung aus get_feibeitsblatt_revision" },
+      titel: { type: "string", maxLength: 200, description: "neuer Titel (weglassen = unverändert)" },
+      aenderungen: { type: "string", maxLength: 2000, description: "zwei bis fünf Sätze für die Lehrkraft: was du geändert hast und warum" },
+      infokaesten_ende: { type: "array", maxItems: FB_BOX.perSheet, description: "Infokästen nach der letzten Aufgabe (weglassen = unverändert, [] = entfernen)", items: FB_BOX_SCHEMA },
+      sachlage: FB_SACHLAGE_SCHEMA, fachbegriffe: FB_TERMS_SCHEMA,
+      aufgaben: { type: "array", minItems: 1, maxItems: 30, items: { type: "object", properties: {
+        bisher: { type: "integer", minimum: 1, maximum: 30, description: "Nummer der bisherigen Aufgabe (aus get_feibeitsblatt_revision); weglassen = neue Aufgabe" },
+        text: { type: "string", maxLength: 12000, description: "Aufgabenstellung (**fett**, Links als [Linktext](https://…); weglassen = unverändert, Pflicht bei neuen Aufgaben)" },
+        material: { type: "string", maxLength: 24000, description: "Materialtext (**fett**, Links; weglassen = unverändert, \"\" = entfernen)" },
+        antwort: { description: "weglassen = unverändert. \"text\", \"foto\" (" + FB_IMAGE_HINT + "), Tabelle oder Lückentext (" + FB_GAP_HINT + ")", oneOf: [{ type: "string", enum: ["text", "foto"] },
+          { type: "object", properties: { lueckentext: { type: "string", maxLength: 6000 }, variante: { type: "string", enum: ["bausteine", "frei"] }, ablenker: { type: "array", maxItems: 20, items: { type: "string", maxLength: 80 } } },
+            required: ["lueckentext", "variante"], additionalProperties: false },
+          { type: "object", properties: { tabelle: { type: "array", items: { type: "string", maxLength: 60 }, minItems: 1, maxItems: 8 }, zeilen: { type: "integer", minimum: 1, maximum: 30 },
+            vorgaben: { type: "array", maxItems: 30, items: { type: "array", maxItems: 8, items: { type: "string", maxLength: 200 } }, description: "optional: vorgegebene Zellen je Zeile, \"\" = offen" } }, required: ["tabelle"], additionalProperties: false }] },
+        bilder: { type: "array", maxItems: FB_MEDIA.imagesPerTask, description: "Bilder der Aufgabe (weglassen = unverändert, [] = entfernen): Bilder des Blattes mit bild_id, neue aus einer Sitzung mit file_id",
+          items: { type: "object", properties: { bild_id: { type: "string", pattern: "^[a-f0-9]{16}$" }, file_id: { type: "string", pattern: "^[a-f0-9]{16}$" },
+            anzeige: { type: "string", enum: ["gross", "klein"], description: "gross: zwischen Aufgabenstellung und Antwortfeld; klein: Miniatur rechts (weglassen = wie bisher bzw. gross)" },
+            beschreibung: { type: "string", maxLength: FB_MEDIA.imageAlt, description: "kurze Bildbeschreibung (wird für blinde Schüler:innen vorgelesen)" } }, additionalProperties: false } },
+        pdfs: { type: "array", maxItems: FB_MEDIA.filesPerTask, description: "PDF-Dateien zum Herunterladen (weglassen = unverändert, [] = entfernen): des Blattes mit pdf_id, neue aus einer Sitzung mit file_id",
+          items: { type: "object", properties: { pdf_id: { type: "string", pattern: "^[a-f0-9]{16}$" }, file_id: { type: "string", pattern: "^[a-f0-9]{16}$" } }, additionalProperties: false } },
+        videos: { type: "array", maxItems: FB_MEDIA.videosPerTask, description: "YouTube-Videos (weglassen = unverändert, [] = entfernen)",
+          items: { type: "object", properties: { url: { type: "string", maxLength: 2000 }, titel: { type: "string", maxLength: FB_MEDIA.videoTitle } }, required: ["url"], additionalProperties: false } },
+        infokaesten_davor: { type: "array", maxItems: FB_BOX.perSheet, description: "Infokästen vor dieser Aufgabe (weglassen = unverändert, [] = entfernen)", items: FB_BOX_SCHEMA },
+        checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA }, additionalProperties: false } } },
+      required: ["revision_id", "aufgaben", "aenderungen"], additionalProperties: false } },
   { name: "list_units", title: "Unterrichtseinheiten auflisten", annotations: ro,
     description: "Listet die Unterrichtseinheiten, optional nach Fach und Klasse/Kurs bzw. Grundschulkurs.",
     inputSchema: { type: "object", properties: { fach: SUBJECT_ARG, klasse: CLASS_ARG, kurs: KURS_ARG }, additionalProperties: false } },
@@ -581,6 +624,8 @@ async function lessonDump(db, l, now = Date.now()) {
     parts.push("", "## Feibeitsblatt-Entwürfe");
     for (const d of ds) parts.push("- " + d.id + " (" + d.status + (d.sheet_code ? ", Code " + formatCode(d.sheet_code) : "") + "): " + d.data.slice(0, 4000));
   }
+  // Nachtrag 71: Feibeitsblätter dieser Sitzung mit Claude ändern (Hinweis und offene Überarbeitungen)
+  parts.push(...(await editSection(db, ctx.sheets)));
   parts.push(...(await designedSection(db, l.id, (a) => (a === "student" ? "für Schüler:innen" : a === "teacher" ? "nur Lehrkraft" : "zum Ausdrucken"))));
   // Notizen der Lehrkraft zur Präsentation (Nachtrag 20): nur kurz (Zahl), nur in diesem Werkzeug der Lehrkraft
   const pn = await db.prepare("SELECT pages, CASE WHEN json_valid(notes) THEN json_array_length(notes, '$.slides') ELSE 0 END AS n, video_slides, poll_slides, collect_slides, wippe_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(l.id).first();
@@ -1504,6 +1549,16 @@ async function callTool(c, name, a) {
       const r = await saveRevisionFromClaude(c.db, String(a.revision_id || ""), a, c.now);
       return r.error ? toolError(r.error) : toolText(r.text, r.structured);
     }
+    case "save_feibeitsblatt_edit": {
+      const r = await saveEditRevision(c.db, String(a.revision_id || ""), a, c.now);
+      return r.error ? toolError(r.error) : toolText(r.text, r.structured);
+    }
+    case "request_feibeitsblatt_edit": {
+      const l = await getLesson(c.db, a.lesson_id);
+      if (l.subject === GS_SUBJECT) return toolError("In der Grundschule gibt es keine Feibeitsblätter.");
+      const r = await requestEditFromClaude(c.db, l, a, c.now);
+      return r.error ? toolError(r.error) : toolText(r.text, r.structured);
+    }
     case "propose_feibeitsblatt": {
       const l = await getLesson(c.db, a.lesson_id);
       if (l.subject === GS_SUBJECT) return toolError("In der Grundschule gibt es keine Feibeitsblätter.");
@@ -1535,7 +1590,6 @@ function fbCheckNote(d) {
    Schüler:innen, nur für die Lehrkraft (Entscheidung der Lehrkraft: mit Warnhinweis – z. B. ein PDF nur für das Feibeitsblatt) und der Druckliste; nie
    Präsentation, Archiv, Bildkarten, Notizen oder das Notfall-Feibeitsblatt. Gestaltete PDFs dürfen noch auf den Druck warten (die Lehrkraft legt das Blatt
    erst danach an); Größen prüft der Browser beim Anlegen noch einmal (die PDF einer neuen Gestaltung kennt ihre Größe erst nach dem Druck). */
-const FB_MEDIA_AREAS = { student: "für Schüler:innen", teacher: "nur für die Lehrkraft", print: "Druckliste" };
 async function fbDraftMedia(db, l, tasks) {
   const has = (t, k) => t && Array.isArray(t[k]) && t[k].length;
   if (!tasks.some((t) => has(t, "bilder") || has(t, "pdfs") || has(t, "videos"))) return { tasks, notes: [] };
@@ -1550,8 +1604,8 @@ async function fbDraftMedia(db, l, tasks) {
     const fileOf = (id, what) => {
       const f = byId.get(String(id || ""));
       if (!f) return { error: where + what + " " + id + " ist keine Datei dieser Sitzung – nimm die file_id aus get_lesson (Abschnitte „Weitere Dateien der Sitzung“ und „Gestaltete Materialien“)." };
-      if (f.kind !== "file" || !FB_MEDIA_AREAS[f.area] || f.cards != null || f.notes_of || f.source === "notfall")
-        return { error: where + "„" + f.name + "“ lässt sich nicht ins Feibeitsblatt übernehmen (" + (f.kind === "link" ? "ein Link – setze ihn als Link ins Material" : f.kind === "text" ? "Textmaterial – setze den Text ins Material" : f.source === "notfall" ? "Notfall-Feibeitsblatt" : f.area === "presentation" ? "Präsentation der Sitzung" : "weder Material noch Druckdatei") + ")." };
+      const problem = fbFileProblem(f);
+      if (problem) return { error: where + "„" + f.name + "“ lässt sich nicht ins Feibeitsblatt übernehmen (" + problem + ")." };
       if (f.area === "teacher") teacherOnly.add(f.name);
       return { f };
     };

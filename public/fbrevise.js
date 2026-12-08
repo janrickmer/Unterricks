@@ -11,6 +11,7 @@ import { formatCode, normalizeCode, isValidCode, FB_CHECK, fbGrade } from "./sha
 import { revSnapshot, revPrompt, revGradeLabel, REV, revNeedsPoints, REV_TYPE_NAME } from "./fbrevise-lib.js";
 import { checklistFields, solutionFields, fbTaskList } from "./fbcheck.js";
 import { claudeHandoff } from "./claude.js";
+import { EDIT_TITLE, EDIT_INTRO, editSections, editDoneNotice, fbEditHref } from "./fbedit.js";
 
 export const REV_TITLE = "Checkliste und Musterlösungen mit Claude";
 export const REV_INTRO = "Claude schreibt zu Ihrem Feibeitsblatt eine konkrete Checkliste – die Grundlage des KI-Feedbacks (ohne bestätigte Checkliste gibt es zu Text- und " +
@@ -18,11 +19,12 @@ export const REV_INTRO = "Claude schreibt zu Ihrem Feibeitsblatt eine konkrete C
   "bestätigen es; erst dann gilt es im Feibeitsblatt.";
 const errText = (e) => String((e && e.message) || e || "unbekannter Fehler").replace(/[.\s]+$/, "");
 
-export async function fbRevisePage(rawCode) {
-  const code = normalizeCode(String(rawCode || ""));
-  const main = h("main", { class: "narrow fbrev" });
+// mode „edit“ (Nachtrag 71, #/lk/feibeitsblatt/<Code>/aendern): das Blatt selbst mit Claude ändern – Abschnitte in fbedit.js
+export async function fbRevisePage(rawCode, mode = "check") {
+  const code = normalizeCode(String(rawCode || "")), edit = mode === "edit", TITLE = edit ? EDIT_TITLE : REV_TITLE;
+  const main = h("main", { class: "narrow fbrev" + (edit ? " fbedit" : "") });
   render(teacherBar(null), main, teacherFoot());
-  const head = pageHead({ fach: null, crumbs: [["#/lk", "Startseite"], REV_TITLE], title: REV_TITLE, sub: isValidCode(code) ? "Feibeitsblatt " + formatCode(code) : "" });
+  const head = pageHead({ fach: null, crumbs: [["#/lk", "Startseite"], TITLE], title: TITLE, sub: isValidCode(code) ? "Feibeitsblatt " + formatCode(code) : "" });
   const body = h("div", { class: "stack" });
   main.append(head, body);
   if (!isValidCode(code)) { body.append(h("p", { class: "err", text: "Das ist kein gültiger Feibeitsblatt-Code (6 Zeichen, z. B. AEH-4VY)." })); return; }
@@ -44,7 +46,7 @@ export async function fbRevisePage(rawCode) {
     await load(my);
   }
   function connectUi(lk) {
-    const out = [h("p", { class: "small", text: REV_INTRO }), h("div", { class: "notice", text: "Zum Lesen des Blattes und zum Bestätigen braucht diese Seite Ihre Verbindung zu Feibeitsblatt." })];
+    const out = [h("p", { class: "small", text: edit ? EDIT_INTRO : REV_INTRO }), h("div", { class: "notice", text: "Zum Lesen des Blattes und zum " + (edit ? "Veröffentlichen" : "Bestätigen") + " braucht diese Seite Ihre Verbindung zu Feibeitsblatt." })];
     if (lk.state === "locked") {
       const upw = h("input", { type: "password", autocomplete: "current-password", "aria-label": "Ihr Unterricks-Passwort", placeholder: "Unterricks-Passwort" });
       const ubtn = h("button", { class: "btn primary", type: "submit" }, "Entsperren"), umsg = h("p", { class: "err", role: "alert" });
@@ -78,7 +80,7 @@ export async function fbRevisePage(rawCode) {
     stateLine(status, "Lade das Feibeitsblatt …");
     try {
       const [sh, ck, so, rv] = await Promise.all([fb.getSheet(code), fb.checklistGet(code), fb.solutionGet(code).catch((e) => { if (e && e.status === 404) return { solution: null, old: true }; throw e; }),
-        tapi("GET", "/api/teacher/fb-revisions/code/" + code)]);
+        tapi("GET", "/api/teacher/fb-revisions/code/" + code + "?mode=" + (edit ? "edit" : "check"))]);
       if (my !== run || left) return;
       S.sheet = sh.sheet; S.ck = ck.checklist || null; S.sol = so.solution || null; S.solOld = !!so.old;
       S.rev = rv.revision; S.klassGrade = fbGrade(rv.grade); S.klassTitle = rv.title; S.waiting = !!(S.rev && S.rev.status === "open");
@@ -103,7 +105,10 @@ export async function fbRevisePage(rawCode) {
       if (my !== run || left) return;
       const was = S.rev.status;
       S.rev = r.revision;
-      if (S.rev.status === "proposed" && (was !== "proposed" || manual)) { S.waiting = false; paint(true); toast("Claude hat Checkliste und Lösungsteil vorgeschlagen – bitte prüfen und bestätigen.", "ok", 6000); }
+      if (S.rev.status === "proposed" && (was !== "proposed" || manual)) {
+        S.waiting = false; paint(true);
+        toast(edit ? "Claude hat eine neue Fassung vorgeschlagen – bitte prüfen und veröffentlichen." : "Claude hat Checkliste und Lösungsteil vorgeschlagen – bitte prüfen und bestätigen.", "ok", 6000);
+      }
       else if (manual) toast("Claude hat noch nichts gespeichert.", "", 4000);
     } catch (e) { if (manual) errToast(e); }
     finally { refreshing = false; }
@@ -122,10 +127,30 @@ export async function fbRevisePage(rawCode) {
         h("li", { text: S.solOld ? "Ihr Feibeitsblatt kennt den Lösungsteil noch nicht (ältere Version)." : sfin ? "Bestätigter Lösungsteil" + by(sfin) + "." : "Noch kein bestätigter Lösungsteil." })));
   }
   function paint(focusReview = false) {
+    if (edit) {
+      clear(body).append(h("p", { class: "small", text: EDIT_INTRO }), stateBox(), ...editSections(editCtx),
+        h("p", { class: "small" }, "Nur Checkliste und Musterlösungen schreiben lassen: ", h("a", { href: "#/lk/feibeitsblatt/" + code }, REV_TITLE)));
+      if (focusReview) setTimeout(() => { const hd = body.querySelector("#fbedit-review-h"); if (hd && hd.isConnected) hd.focus(); }, 0);
+      return;
+    }
     clear(body).append(h("p", { class: "small", text: REV_INTRO }), stateBox());
     if (S.rev && S.rev.status === "proposed" && S.rev.result) body.append(reviewSection(focusReview));
-    body.append(askSection());
+    body.append(askSection(),
+      h("p", { class: "small" }, "Das Blatt selbst ändern (Aufgaben, Material, Antwortart, Infokästen …): ", h("a", { href: fbEditHref(code), id: "fbrev-edit-link" }, EDIT_TITLE)));
   }
+  // Nachtrag 71: Zugriff der Abschnitte aus fbedit.js auf den Zustand dieser Seite
+  const editCtx = { code, fb, S, paint: (f) => paint(f), reload: () => start(), live: () => !left, refreshRevision: (m) => refreshRevision(m),
+    done: async (out) => {
+      S.rev = null; S.waiting = false;
+      try {
+        const [sh, ck, so] = await Promise.all([fb.getSheet(code), fb.checklistGet(code), S.solOld ? Promise.resolve({ solution: null }) : fb.solutionGet(code)]);
+        S.sheet = sh.sheet; S.ck = ck.checklist || null; S.sol = so.solution || null;
+      } catch {}
+      if (left) return;
+      paint();
+      const n = editDoneNotice(out);
+      body.insertBefore(n, body.firstChild); n.focus();
+    } };
 
   /* „Mit Claude schreiben“: Jahrgangsstufe, Wunsch, Prompt */
   function askSection() {

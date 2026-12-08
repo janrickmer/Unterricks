@@ -9,7 +9,7 @@ import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RU
   withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
   fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove, FB_CHECK, fbCheckPoints, fbCheckIssues, fbCheckOpen, fbHasChecklist, fbHasSolution,
   fbChecklistTasks, fbSolutionBody } from "./shared.js";
-import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO } from "./fbcheck.js";
+import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbEditHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO } from "./fbcheck.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -1112,6 +1112,40 @@ export async function sessionPage(id) {
         onChecklist: () => { ensureNotfall([s.code]); }, onSolution: () => {} })),
       actions: [{ label: "Fertig", class: "primary" }] });
   }
+  // Nachtrag 71: offene Änderungen mit Claude je verknüpftem Blatt – ein Wunsch aus dem Planungschat (request_feibeitsblatt_edit) wartet auf „Blatt für Claude freigeben“
+  let fbRevs = null, fbRevsRun = 0;
+  const fbReleasing = new Set();   // Blätter, die gerade für Claude freigegeben werden – die Liste wird zwischendurch neu gezeichnet (Notfall, Stand), der Knopf bleibt gesperrt
+  onLeave(() => { fbRevsRun++; });
+  function loadFbRevs() {
+    const run = ++fbRevsRun;
+    tapi("GET", "/api/teacher/lessons/" + id + "/fb-revisions").then((r) => { if (run !== fbRevsRun) return; fbRevs = new Map(((r && r.revisions) || []).map((x) => [x.code, x])); paintFb(); })
+      .catch(() => { if (run === fbRevsRun && fbRevs === null) fbRevs = new Map(); });
+  }
+  function fbEditLine(s) {
+    const rv = fbRevs && fbRevs.get(s.code);
+    if (!rv || s.kind === "escape") return null;
+    const page = (label, primary) => h("a", { class: "btn small" + (primary ? " primary" : ""), href: fbEditHref(s.code), target: "_blank", rel: "noopener", "aria-label": label + " – " + s.title }, label);
+    if (rv.status === "requested") {
+      const rel = !fb.connected ? page("Blatt für Claude freigeben", true)
+        : fbReleasing.has(s.code) ? h("button", { class: "btn small primary fbedit-rel", type: "button", disabled: true, "aria-busy": "true", "aria-label": "Blatt für Claude freigeben – " + s.title }, "Lese das Blatt …")
+        : h("button", { class: "btn small primary fbedit-rel", type: "button", "aria-label": "Blatt für Claude freigeben – " + s.title, onclick: (e) => {
+          if (fbReleasing.has(s.code)) return;
+          fbReleasing.add(s.code);
+          return busy(e.currentTarget, async () => {
+            try {
+              const E = await lazy(import("./fbedit.js"));
+              await E.releaseRevision(fb, rv, gradeInfo(L().klass).stufe);
+              toast("Freigegeben – sagen Sie Claude im Chat Bescheid, dann liest Claude das Blatt und schlägt die neue Fassung vor.", "ok", 7000);
+            } catch (err) { errToast(err); }
+            finally { fbReleasing.delete(s.code); loadFbRevs(); }
+          }, "Lese das Blatt …");
+        } }, "Blatt für Claude freigeben");
+      return h("div", { class: "small fbedit-line req" }, h("strong", { text: "Claude möchte dieses Blatt ändern: " }), h("span", { class: "fbedit-wishline", text: "„" + rv.wish + "“" }), " ", rel,
+        h("p", { class: "hint", text: "Erst nach Ihrem Klick liest Claude das Blatt; geändert wird es erst, wenn Sie Claudes Vorschlag geprüft und veröffentlicht haben." }));
+    }
+    if (rv.status === "proposed") return h("div", { class: "small fbedit-line prop" }, h("span", { class: "ok", text: "Claude hat eine neue Fassung vorgeschlagen. " }), page("Vorschlag prüfen und veröffentlichen", true));
+    return h("div", { class: "small fbedit-line open" }, h("span", { class: "muted", text: "Für Claude freigegeben – Claude arbeitet an einer neuen Fassung. " }), page("Ansehen", false));
+  }
   function fbStateLine(s) {
     const fst = fb.connected && fbStates ? fbStates.get(s.code) : null, lines = fbSheetStateLines(fst);
     if (!lines.length) return null;
@@ -1154,10 +1188,11 @@ export async function sessionPage(id) {
       if (fbStates === null && !fbStatesBusy) loadFbStates();   // Nachtrag 66: fehlt einem verknüpften Blatt Checkliste oder Lösungsteil?
     }
     // Blätter der Sitzung
+    if (fbRevs === null && st.sheets.length && fbRevsRun === 0) loadFbRevs();
     const sheetList = h("div", { class: "list" });
     if (!st.sheets.length) sheetList.append(h("p", { class: "muted small", text: "Noch kein Feibeitsblatt in dieser Sitzung." }));
     for (const s of st.sheets) sheetList.append(h("div", { class: "item" }, h("div", { class: "ficon fb", "aria-hidden": "true", text: "FB" }),
-      h("div", { class: "main" }, h("div", { class: "name", text: s.title }), notfallLine(s), fbStateLine(s), h("div", { class: "meta" }, "Code ", h("strong", { class: "mono", text: formatCode(s.code) }), s.kind === "escape" ? " · Finale des Escape-Rooms (Schüler:innen gelangen über den Tunnel dorthin)" : " · für Schüler:innen sichtbar"),
+      h("div", { class: "main" }, h("div", { class: "name", text: s.title }), notfallLine(s), fbStateLine(s), fbEditLine(s), h("div", { class: "meta" }, "Code ", h("strong", { class: "mono", text: formatCode(s.code) }), s.kind === "escape" ? " · Finale des Escape-Rooms (Schüler:innen gelangen über den Tunnel dorthin)" : " · für Schüler:innen sichtbar"),
         // Nachtrag 45: auch mit einer früheren Sitzung des Kurses verknüpft – die Schüler:innen arbeiten mit ihrem Zwischenstand weiter; Nachtrag 59: wer noch
         // keinen hat (z. B. gefehlt hat) oder von vorn beginnen möchte, öffnet es mit dem Code
         s.again && s.kind !== "escape" ? h("div", { class: "meta fbagain-t" }, h("span", { class: "badge again", text: "Wieder gebraucht" }), " auch mit einer früheren Sitzung dieses Kurses verknüpft – die Schüler:innen arbeiten mit ihrer Zwischenstand-PDF weiter oder öffnen es ohne Zwischenstand mit dem Code (z. B. wer gefehlt hat)") : null,
@@ -1166,6 +1201,8 @@ export async function sessionPage(id) {
         h("button", { class: "btn small", type: "button", onclick: async () => toast((await copyText(formatCode(s.code))) ? "Code kopiert." : "Kopieren nicht möglich.", "ok") }, "Code kopieren"),
         // Nachtrag 67: Checkliste und Musterlösungen dieses Blattes mit Claude schreiben bzw. ändern (eigene Seite, neuer Tab)
         h("a", { class: "btn small fbck-claude", href: fbReviseHref(s.code), target: "_blank", rel: "noopener", "aria-label": "Checkliste und Musterlösungen mit Claude – " + s.title }, "Checkliste und Musterlösungen mit Claude"),
+        // Nachtrag 71: das Blatt selbst mit Claude ändern (Live-Bearbeiten im Feibeitsblatt nach Ihrer Prüfung)
+        s.kind === "escape" ? null : h("a", { class: "btn small fbedit-claude", href: fbEditHref(s.code), target: "_blank", rel: "noopener", "aria-label": "Mit Claude ändern – " + s.title }, "Mit Claude ändern"),
         h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Aus der Sitzung entfernen", onclick: async () => {
           if (!(await confirmDialog("Feibeitsblatt entfernen", "„" + s.title + "“ aus dieser Sitzung entfernen? Das Blatt selbst bleibt im Feibeitsblatt erhalten; sein Notfall-Feibeitsblatt verschwindet aus dem Material.", "Entfernen", true))) return;
           try { await tapi("DELETE", "/api/teacher/lessons/" + id + "/sheets/" + s.code); st.sheets = st.sheets.filter((x) => x !== s); st.files = st.files.filter((f) => !(f.fbCode === s.code && f.area !== "archive")); notfall.delete(s.code); paintFb(); paintFiles(); } catch (e) { errToast(e); }
@@ -2081,7 +2118,7 @@ export async function sessionPage(id) {
       }
     } catch {}
   }
-  const onVis = () => { if (document.visibilityState !== "visible") return; refreshLesson(); };
+  const onVis = () => { if (document.visibilityState !== "visible") return; refreshLesson(); if (st.sheets.length && !analog) loadFbRevs(); };
   document.addEventListener("visibilitychange", onVis);
   const beforeUnload = (e) => { if (portal.dirty) { flushPortal(); e.preventDefault(); e.returnValue = ""; } else if (notesDirtyNow()) { e.preventDefault(); e.returnValue = ""; } };
   window.addEventListener("beforeunload", beforeUnload);

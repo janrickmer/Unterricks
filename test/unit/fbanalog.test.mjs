@@ -35,6 +35,8 @@ test("Notfall-Feibeitsblatt: PDF mit Querverweistabelle, Weltkarte, Video-Link, 
 test("Notfall-Feibeitsblatt: Stand (mit/ohne QR-Code, mit/ohne KI-Satz) bestimmt, wann es erneuert wird", () => {
   assert.equal(NOTFALL_VERSION, 1);
   assert.equal(notfallSig(false, false), "v1"); assert.equal(notfallSig(true, false), "v1-qr"); assert.equal(notfallSig(true, true), "v1-qr-ki"); assert.equal(notfallSig(false, true), "v1-ki");
+  // Nachtrag 71: ein live geändertes Blatt (Stand > 1) bekommt ein neues Notfall-Feibeitsblatt, ein nie geändertes behält die bisherige Kennung
+  assert.equal(notfallSig(true, true, 3), "v1-s3-qr-ki"); assert.equal(notfallSig(false, false, 1), "v1"); assert.equal(notfallSig(true, false, undefined), "v1-qr"); assert.equal(notfallSig(false, false, "2"), "v1");
   setFeibeitsblattUrl("javascript:alert(1)");
   assert.equal(checkUrlOf("K457A4"), "https://feibeitsblatt.janrickmer.de/#checkliste=K457A4", "nur https-Adressen werden übernommen");
 });

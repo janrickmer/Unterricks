@@ -992,6 +992,24 @@ body:has(> .presenter) #toasts { top: 1rem; bottom: auto; }   /* im Präsentatio
 .fbck-task { margin: 0 0 .25rem; }
 .fbck-done { margin: .2rem 0 0; }
 .fbck-miss { margin-top: .25rem; }
+/* Feibeitsblatt mit Claude ändern (Nachtrag 71): Aufgaben der neuen Fassung, Wunsch, Zeile beim Blatt in der Sitzung */
+.fbedit-tasks { list-style: none; padding: 0; margin: .4rem 0 0; display: grid; gap: .6rem; }
+.fbedit-task { border: 1px solid var(--line); border-radius: var(--radius-s); padding: .6rem .85rem; background: var(--paper); }
+.fbedit-task.same { background: transparent; }
+.fbedit-head { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }
+.fbedit-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: .35rem 0 0; }
+.fbedit-task p.small { margin: .3rem 0 0; overflow-wrap: anywhere; }
+.badge.fbedit-st.new { background: var(--gruen-t); color: var(--ok); }
+.badge.fbedit-st.chg { background: var(--gelb-t); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gelb-kante) 60%, transparent); }
+.fbedit-old { margin-top: .35rem; }
+.fbedit-old > summary { cursor: pointer; padding: .35rem 0; min-height: 44px; display: flex; align-items: center; }
+blockquote.fbedit-wish { margin: .5rem 0; padding: .55rem .85rem; border-left: 4px solid var(--fach); background: var(--fach-t); border-radius: 0 var(--radius-s) var(--radius-s) 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fbedit-title { margin: .6rem 0; overflow-wrap: anywhere; }
+.fbedit-review h3 { margin: 1.1rem 0 .35rem; }
+.fbedit-removed, .fbedit-subs, .fbedit-sum { margin-top: .6rem; }
+.fbedit-line { margin-top: .4rem; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }
+.fbedit-line .hint { flex-basis: 100%; margin: 0; }
+.fbedit-wishline { overflow-wrap: anywhere; }
 /* Vorgaben einer Tabelle im Feibeitsblatt-Entwurf */
 .fbpre-scroll { overflow-x: auto; }
 .fbpre-table { border-collapse: collapse; min-width: 100%; }

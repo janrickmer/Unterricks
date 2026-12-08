@@ -145,6 +145,8 @@ const ROUTES = [
   ["GET", "/api/teacher/fb-revisions/code/([A-Za-z0-9%-]{1,20})", RV.routeRevisionForCode],
   ["GET", "/api/teacher/fb-revisions/" + ID, RV.routeRevisionGet],
   ["POST", "/api/teacher/fb-revisions/" + ID + "/done", RV.routeRevisionDone],
+  ["POST", "/api/teacher/fb-revisions/" + ID + "/release", RV.routeRevisionRelease],
+  ["GET", "/api/teacher/lessons/" + ID + "/fb-revisions", RV.routeLessonRevisions],
   ["DELETE", "/api/teacher/fb-revisions/" + ID, RV.routeRevisionDelete],
   ["POST", "/api/teacher/lessons/" + ID + "/sheets", L.routeSheetLink],
   ["DELETE", "/api/teacher/lessons/" + ID + "/sheets/([A-Za-z0-9%-]{1,20})", L.routeSheetUnlink],

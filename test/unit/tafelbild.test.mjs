@@ -381,9 +381,9 @@ test("PDF: Foto auf seiner Folie eingesetzt (eingepasst, Text der Seite bleibt),
   assert.ok(t.includes('if (!T.token) { rememberReturn(hash); return go("#/lehrkraft"); }') && t.includes('go(takeReturn() || "#/lk")'), "ohne Anmeldung: Anmeldung, danach zurück zur Upload-Seite");
   // Rücksprung nur zur Upload-Seite und (Nachtrag 67) zur Seite „Checkliste und Musterlösungen mit Claude“ eines Feibeitsblatts
   const RE = new RegExp(t.match(/const RETURN_RE = \/(.+)\/;/)[1]);
-  for (const ok of ["#/lk/tafel/0123456789abcdef/2", "#/lk/tafel/0123456789abcdef/120", "#/lk/feibeitsblatt/K7QM4X"]) assert.ok(RE.test(ok), ok);
+  for (const ok of ["#/lk/tafel/0123456789abcdef/2", "#/lk/tafel/0123456789abcdef/120", "#/lk/feibeitsblatt/K7QM4X", "#/lk/feibeitsblatt/K7QM4X/aendern"]) assert.ok(RE.test(ok), ok);
   for (const no of ["#/lk", "#/lk/einstellungen", "#/lk/tafel/0123456789abcdef/0", "#/lk/feibeitsblatt/k7qm4x", "#/lk/feibeitsblatt/K7Q-M4X", "#/lk/feibeitsblatt/K7QM4X/x",
-    "x#/lk/feibeitsblatt/K7QM4X", "#/lk/feibeitsblatt/K7QM4X\n"]) assert.ok(!RE.test(no), no);
+    "x#/lk/feibeitsblatt/K7QM4X", "#/lk/feibeitsblatt/K7QM4X\n", "#/lk/feibeitsblatt/K7QM4X/aendern/x", "#/lk/feibeitsblatt/K7QM4X/aenderN"]) assert.ok(!RE.test(no), no);
   // Upload-Seite: zwei große Knöpfe (Kamera mit capture, Auswahl ohne), Hinweis zum Datenschutz
   const b = src("public/tafelbild.js");
   assert.ok(b.includes('accept: "image/*", capture: "environment"') && b.includes('const pickIn = h("input", { type: "file", accept: "image/*", hidden: true'));

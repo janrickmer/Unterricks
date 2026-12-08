@@ -1889,6 +1889,192 @@ async function main() {
     ok((await nfOld(oldIds[0])).length === 0 && (await nfOld(oldIds[1])).length === 0, "Blatt entfernt: nachgeholte Notfall-Feibeitsblätter wieder weg");
     await tp.goto(BASE + "/#/lk/s/" + lessonId); await fbSec.waitFor();
 
+    /* ---------- Nachtrag 71: ein veröffentlichtes Feibeitsblatt mit Claude ändern ---------- */
+    step("Feibeitsblatt mit Claude ändern (Nachtrag 71): Wunsch aus dem Planungschat, „Blatt für Claude freigeben“, Claudes neue Fassung prüfen und live veröffentlichen (Sperre, Upload, Stand), andere Bearbeitung übernehmen, inzwischen geändertes Blatt");
+    {
+      fbm.old.solution = false;   // dieses Feibeitsblatt kennt den Lösungsteil
+      const ECODE = "MCKE23", tidA = "ta1b2c3d4", tidB = "tb1b2c3d4", tidC = "tc1b2c3d4", imgA = "1111111111111111", e00 = fbm.edits.length;
+      const pngA = (await tp.screenshot({ type: "png", clip: { x: 0, y: 0, width: 60, height: 40 } })).toString("base64");
+      fbm.sheets.set(ECODE, { code: ECODE, title: "Wahlen in Deutschland", createdAt: Date.now(), escape: null, version: 1, editToken: null, editUntil: 0, tasks: [
+        { tid: tidA, text: "Nenne die Wahlrechtsgrundsätze.", solution: "die fünf Grundsätze aus Art. 38 GG", material: [[{ t: "Art. 38 GG: Die Abgeordneten werden in allgemeiner, unmittelbarer, freier, gleicher und geheimer Wahl gewählt." }]],
+          images: [{ id: imgA, mode: "inline", w: 60, h: 40, alt: "Stimmzettel" }] },
+        { tid: tidB, text: "Erkläre die Fünf-Prozent-Hürde.", solution: "Sperrklausel" },
+        { tid: tidC, text: "Vergleiche Erst- und Zweitstimme.", solution: "", answer: { type: "table", columns: ["Erststimme", "Zweitstimme"], rows: 2 } }],
+        imageData: { [imgA]: { mime: "image/png", w: 60, h: 40, data: pngA } },
+        checklist: { ai: true, by: "claude", grade: 10, tasks: [{ n: 1, points: ["Du nennst die Grundsätze."] }, { n: 2, points: ["Du erklärst die Sperrklausel."] }, { n: 3, points: ["Du vergleichst beide Stimmen."] }] },
+        solution: { ai: true, by: "claude", tasks: [{ n: 1, text: "allgemein, unmittelbar, frei, gleich, geheim" }, { n: 2, text: "Parteien unter fünf Prozent bekommen keine Sitze." }, { n: 3, text: "Erststimme | Zweitstimme\nWahlkreis | Liste" }],
+          sachlage: "Bundestagswahl", terms: [] } });
+      const es = fbm.sheets.get(ECODE);
+      await fbm.addSubmission(ECODE, { vorname: "Lea", nachname: "Lu", geburtsdatum: "--03-04", klasse: "Q2" }, ["allgemein, frei", "Sperrklausel gegen Splitterparteien", "Erststimme | Zweitstimme"]);
+      await T("POST", "/api/teacher/lessons/" + lessonId + "/sheets", { code: ECODE, title: "Wahlen in Deutschland" });
+      // im Planungschat: Claude fragt die Freigabe an – nur für Blätter dieser Sitzung; lesen kann Claude erst nach dem Klick der Lehrkraft
+      const rq0 = await tool("request_feibeitsblatt_edit", { lesson_id: lessonId, code: "MCK-7Q9", wunsch: "Aufgabe 2 streichen." });
+      ok(rq0.isError && rq0.content[0].text.includes("nicht mit dieser Sitzung verknüpft"), "Planungschat: ein nicht verknüpftes Blatt lässt sich nicht zum Ändern anfragen");
+      const rq = await tool("request_feibeitsblatt_edit", { lesson_id: lessonId, code: "MCK-E23", wunsch: "Aufgabe 2 streichen, die Tabelle an den Anfang und eine Aufgabe zur Karikatur ergänzen." });
+      const reqId = rq.structuredContent && rq.structuredContent.revision_id;
+      ok(!rq.isError && /^[a-f0-9]{16}$/.test(reqId || "") && rq.content[0].text.includes("„Blatt für Claude freigeben“"), "Planungschat: Claude fragt die Freigabe an (request_feibeitsblatt_edit) – mit Hinweis auf den Knopf in der Sitzung");
+      const gr0 = await tool("get_feibeitsblatt_revision", { revision_id: reqId });
+      ok(gr0.isError && gr0.content[0].text.includes("noch nicht für dich freigegeben"), "vor der Freigabe liest Claude nichts vom Blatt");
+      await tp.reload();
+      await fbSec.locator(".badge.ok", { hasText: "verbunden" }).first().waitFor({ timeout: 20000 });
+      const eItem = fbSec.locator(".item", { hasText: "Wahlen in Deutschland" });
+      const relBtn = eItem.locator("button.fbedit-rel");
+      await relBtn.waitFor({ timeout: 20000 });
+      ok((await eItem.locator(".fbedit-line.req").textContent()).includes("Claude möchte dieses Blatt ändern: „Aufgabe 2 streichen, die Tabelle an den Anfang") && await relBtn.getAttribute("aria-label") === "Blatt für Claude freigeben – Wahlen in Deutschland"
+        && await eItem.locator("a.fbedit-claude").getAttribute("href") === "#/lk/feibeitsblatt/" + ECODE + "/aendern" && await eItem.locator("a.fbedit-claude").getAttribute("target") === "_blank",
+        "Sitzung: Claudes Wunsch beim Blatt mit „Blatt für Claude freigeben“; daneben „Mit Claude ändern“ (eigene Seite, neuer Tab)");
+      // die Liste der Blätter wird nach dem Laden mehrmals neu gezeichnet (Notfall-Feibeitsblatt, Stand im Feibeitsblatt) – das Foto notfalls wiederholen
+      for (let i = 0; ; i++) {
+        try { await eItem.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-claude-aendern-freigabe.png") }); break; }
+        catch (e) { if (i >= 5 || !/not attached|detached/i.test(e.message)) throw e; await tp.waitForTimeout(400); }
+      }
+      await relBtn.click();
+      await eItem.locator(".fbedit-line.open").waitFor({ timeout: 20000 });
+      ok(fbm.edits.length === e00 && es.version === 1, "„Blatt für Claude freigeben“ liest nur (keine Sperre, nichts geändert)");
+      const g1 = (await tool("get_feibeitsblatt_revision", { revision_id: reqId })).content[0].text;
+      ok(g1.includes("Nenne die Wahlrechtsgrundsätze.") && g1.includes(imgA) && g1.includes("Aufgabe 2 streichen") && g1.includes("save_feibeitsblatt_edit") && g1.includes("lesson_id " + lessonId) && !g1.includes("Splitterparteien"),
+        "nach der Freigabe liest Claude das Blatt: Aufgaben, Bild-Kennung, Wunsch, Regeln, Sitzung – keine Abgaben");
+      const karPng = await tp.screenshot({ type: "png", clip: { x: 0, y: 0, width: 320, height: 200 } });
+      const kar = (await (await fetch(BASE + "/api/teacher/lessons/" + lessonId + "/files?area=student&name=" + encodeURIComponent("Karikatur Wahl.png"),
+        { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "image/png" }, body: karPng })).json()).file;
+      const se = await tool("save_feibeitsblatt_edit", { revision_id: reqId, titel: "Wahlen in Deutschland 2026",
+        aenderungen: "Ich habe die Tabelle nach vorn gestellt, Aufgabe 1 präzisiert, Aufgabe 2 gestrichen und eine Aufgabe zur Karikatur ergänzt.",
+        aufgaben: [{ bisher: 3 }, { bisher: 1, text: "Nenne die fünf Wahlrechtsgrundsätze.", checkliste: ["Du nennst allgemein, unmittelbar, frei, gleich und geheim."], musterloesung: "Allgemein, unmittelbar, frei, gleich und geheim." },
+          { text: "Beschreibe die Karikatur.", bilder: [{ file_id: kar.id, anzeige: "klein", beschreibung: "Karikatur zur Wahl" }], checkliste: ["Du beschreibst, was auf der Karikatur zu sehen ist."], musterloesung: "Die Karikatur zeigt eine Wahlurne." }] });
+      const seT = se.content[0].text;
+      if (se.isError || !seT.startsWith("Neue Fassung gespeichert (3 Aufgaben;") || !seT.includes("neu: 3")) console.log("    save_feibeitsblatt_edit:", seT);
+      ok(!se.isError && seT.startsWith("Neue Fassung gespeichert (3 Aufgaben;") && seT.includes("neu: 3") && seT.includes("geändert: 2") && seT.includes("entfernt: bisherige 2") && seT.includes("neuer Titel „Wahlen in Deutschland 2026“"),
+        "Claude speichert die neue Fassung (save_feibeitsblatt_edit): verschoben, geändert, neu mit Bild aus der Sitzung, entfernt, neuer Titel");
+      ok(es.version === 1 && es.title === "Wahlen in Deutschland" && fbm.edits.length === e00, "… im Feibeitsblatt ändert sich dadurch noch nichts");
+      // die Lehrkraft prüft Aufgabe für Aufgabe und veröffentlicht
+      await tp.reload();
+      await fbSec.locator(".badge.ok", { hasText: "verbunden" }).first().waitFor({ timeout: 20000 });
+      const propLink = eItem.locator(".fbedit-line.prop a", { hasText: "Vorschlag prüfen und veröffentlichen" });
+      await propLink.waitFor({ timeout: 20000 });
+      ok(await propLink.getAttribute("href") === "#/lk/feibeitsblatt/" + ECODE + "/aendern" && await propLink.getAttribute("target") === "_blank", "Sitzung: „Vorschlag prüfen und veröffentlichen“ (Seite zum Ändern, neuer Tab)");
+      const [ep] = await Promise.all([tctx.waitForEvent("page"), propLink.click()]);
+      watch(ep, "Seite Ändern");
+      await ep.locator("#fbedit-review-h").waitFor({ timeout: 20000 });
+      ok(await ep.locator("h1", { hasText: "Feibeitsblatt mit Claude ändern" }).count() === 1, "eigene Seite „Feibeitsblatt mit Claude ändern“ – verbunden ohne erneute Eingabe");
+      const badges = await ep.locator(".fbedit-task .fbedit-st").allTextContents(), itemTxt = await ep.locator(".fbedit-task").allTextContents();
+      if (badges.join() !== "unverändert,geändert,neu") console.log("    Aufgaben:", JSON.stringify(itemTxt));
+      ok(badges.join() === "unverändert,geändert,neu" && itemTxt[0].includes("bisher Aufgabe 3") && itemTxt[1].includes("Nenne die fünf Wahlrechtsgrundsätze.") && await ep.locator(".fbedit-task details.fbedit-old").count() === 1
+        && itemTxt[2].includes("„Karikatur Wahl.png“ aus der Sitzung (klein)"), "Prüfen: Aufgabe für Aufgabe – verschoben, geändert (mit bisheriger Fassung), neu (Bild aus der Sitzung)");
+      ok((await ep.locator(".fbedit-removed").textContent()).includes("bisherige Aufgabe 2 („Erkläre die Fünf-Prozent-Hürde.“") && (await ep.locator(".fbedit-title").textContent()).includes("„Wahlen in Deutschland 2026“")
+        && (await ep.locator(".fbedit-sum").textContent()).includes("Tabelle nach vorn"), "entfernte Aufgabe, neuer Titel und Claudes Zusammenfassung");
+      const subsTxt = await ep.locator(".fbedit-subs").textContent();
+      ok(subsTxt.includes("Es gibt schon eine Abgabe zu diesem Blatt.") && subsTxt.includes("„Frühere Antworten“") && await ep.locator(".fbedit-subs.warn").count() === 1, "Hinweis: Antworten zur entfernten Aufgabe erscheinen danach unter „Frühere Antworten“");
+      const eVals = await ep.locator(".fbedit-review textarea").evaluateAll((els) => els.map((e) => e.value));
+      ok(eVals.some((v) => v.includes("Du vergleichst beide Stimmen.")) && eVals.some((v) => v.includes("Du nennst allgemein, unmittelbar, frei, gleich und geheim.")) && eVals.some((v) => v.includes("Du beschreibst, was auf der Karikatur"))
+        && eVals.some((v) => v.includes("Die Karikatur zeigt eine Wahlurne.")), "Checkliste und Musterlösungen: Claudes für neue und geänderte Aufgaben, die bisherigen für die verschobene");
+      await ep.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-claude-aendern.png"), fullPage: true });
+      const e1 = fbm.edits.length;
+      await ep.locator("#fbedit-publish").click();
+      const pubDlg = ep.locator(".modal", { hasText: "Änderungen live veröffentlichen?" });
+      await pubDlg.waitFor();
+      ok((await pubDlg.textContent()).includes("„Frühere Antworten“"), "Rückfrage vor dem Veröffentlichen – mit Hinweis auf „Frühere Antworten“");
+      await pubDlg.getByRole("button", { name: "Veröffentlichen" }).click();
+      await ep.locator(".fbedit-done").waitFor({ timeout: 30000 });
+      ok((await ep.locator(".fbedit-done").textContent()).includes("Die neue Fassung ist live im Feibeitsblatt (Stand 2).") && await ep.evaluate(() => document.activeElement.classList.contains("fbedit-done")),
+        "veröffentlicht: Erfolgsmeldung mit Stand (Fokus)");
+      const pubs = fbm.edits.slice(e1), st1 = pubs.find((x) => x.op === "start"), pu1 = pubs.find((x) => x.op === "publish");
+      ok(st1 && st1.status === 200 && st1.version === 1 && !st1.force && pu1 && pu1.status === 200 && pu1.token === st1.token && pu1.version === 1 && !pubs.some((x) => x.op === "cancel") && es.editToken === null,
+        "Feibeitsblatt: Bearbeitung mit Stand 1 begonnen und mit derselben Kennung veröffentlicht – die Sperre ist danach weg");
+      ok(es.version === 2 && es.title === "Wahlen in Deutschland 2026" && es.tasks.length === 3 && es.tasks[0].tid === tidC && es.tasks[1].tid === tidA && !es.tasks.some((t) => t.tid === tidB) && ![tidA, tidB, tidC].includes(es.tasks[2].tid),
+        "neue Fassung live: Stand 2, neuer Titel, Tabelle vorn, Aufgabe 2 entfernt, neue Aufgabe mit neuer Kennung");
+      ok(es.tasks[0].answer.type === "table" && es.tasks[1].text === "Nenne die fünf Wahlrechtsgrundsätze." && es.tasks[1].images.length === 1 && es.tasks[1].images[0].id === imgA
+        && es.tasks[1].material[0][0].t.startsWith("Art. 38 GG"), "bisherige Aufgaben behalten Antwortart, Material und Bild");
+      const upE = fbm.uploads.filter((u) => u.code === ECODE);
+      ok(upE.length === 1 && upE[0].task === 0 && upE[0].edit === st1.token && es.tasks[2].images.length === 1 && es.tasks[2].images[0].id === upE[0].id && es.tasks[2].images[0].mode === "thumb" && es.tasks[2].images[0].alt === "Karikatur zur Wahl",
+        "Bild aus der Sitzung: während der Bearbeitung hochgeladen (task 0), dann der neuen Aufgabe zugeordnet (klein, mit Beschreibung)");
+      const ckE = pubs.find((x) => x.op === "ck"), soE = pubs.find((x) => x.op === "sol"), ptsOf = (n) => JSON.stringify(((es.checklist.tasks || []).find((t) => t.n === n) || {}).points);
+      ok(ckE && ckE.version === 2 && ckE.status === 200 && es.checklist.by === "claude" && !es.checklist.stale && ptsOf(1) === JSON.stringify(["Du vergleichst beide Stimmen."])
+        && ptsOf(2) === JSON.stringify(["Du nennst allgemein, unmittelbar, frei, gleich und geheim."]) && ptsOf(3) === JSON.stringify(["Du beschreibst, was auf der Karikatur zu sehen ist."]),
+        "Checkliste zum neuen Stand bestätigt (sheetVersion 2): bisherige Punkte der verschobenen Aufgabe, Claudes für die geänderte und die neue");
+      const solOf = (n) => ((es.solution.tasks || []).find((t) => t.n === n) || {}).text || "";
+      ok(soE && soE.version === 2 && soE.status === 200 && !es.solution.stale && solOf(1).includes("Wahlkreis") && solOf(3) === "Die Karikatur zeigt eine Wahlurne.", "Lösungsteil zum neuen Stand bestätigt");
+      ok((await tool("save_feibeitsblatt_edit", { revision_id: reqId, aenderungen: "noch einmal", aufgaben: [{ bisher: 1 }] })).isError, "nach dem Veröffentlichen: erneutes Speichern abgelehnt");
+      ok(((await T("GET", "/api/teacher/lessons/" + lessonId)).data.sheets || []).some((s) => s.code === ECODE && s.title === "Wahlen in Deutschland 2026"), "der neue Titel steht auch in der Sitzung von Unterricks");
+      await tp.reload();
+      await fbSec.locator(".badge.ok", { hasText: "verbunden" }).first().waitFor({ timeout: 20000 });
+      const nfE = await waitNotfall(ECODE, (fs) => (fs[0].fbSig || "").includes("-s2"));
+      ok(nfE.length === 1 && (nfE[0].fbSig || "").includes("-s2") && nfE[0].name === "Notfall-Feibeitsblatt – Wahlen in Deutschland 2026.pdf" && await eItem.locator(".fbedit-line").count() === 0,
+        "Sitzung: Notfall-Feibeitsblatt beim nächsten Öffnen erneuert (Stand 2, neuer Titel); kein offener Wunsch mehr beim Blatt");
+      // eigener Wunsch auf der Seite; währenddessen bearbeitet die Lehrkraft das Blatt im Feibeitsblatt selbst → Rückfrage „Andere Bearbeitung übernehmen?“
+      ok(await ep.locator("#fbedit-grade").inputValue() === "12", "Seite: Jahrgangsstufe aus der bestätigten Checkliste vorgewählt");
+      await ep.locator("#fbedit-wish").fill("Aufgabe 3 genauer formulieren.");
+      await ep.locator("#fbedit-go").click();
+      const em = ep.locator(".modal", { hasText: "Welches Sprachmodell?" });
+      await em.waitFor();
+      await em.getByRole("button", { name: "Prompt kopieren" }).click();
+      const ePrompt = await ep.evaluate(() => navigator.clipboard.readText());
+      const rev2 = (/revision_id: "([a-f0-9]{16})"/.exec(ePrompt) || [])[1];
+      ok(!!rev2 && ePrompt.includes("save_feibeitsblatt_edit") && ePrompt.includes("„Wahlen in Deutschland 2026“ (MCK-E23)"), "eigener Wunsch auf der Seite → Prompt mit der Kennung der Änderung und save_feibeitsblatt_edit");
+      await em.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
+      await ep.locator("#fbedit-check").waitFor();
+      const g2 = (await tool("get_feibeitsblatt_revision", { revision_id: rev2 })).content[0].text;
+      ok(g2.includes("Aufgabe 3 genauer formulieren.") && g2.includes("Beschreibe die Karikatur."), "Claude liest den neuen Stand des Blattes");
+      ok(!(await tool("save_feibeitsblatt_edit", { revision_id: rev2, aenderungen: "Aufgabe 3 genauer formuliert.", aufgaben: [{ bisher: 1 }, { bisher: 2 },
+        { bisher: 3, text: "Beschreibe die Karikatur genau: Personen, Gegenstände, Text.", checkliste: ["Du nennst Personen, Gegenstände und Text der Karikatur."], musterloesung: "Eine Person wirft einen Stimmzettel in eine Urne." }] })).isError,
+        "Claude speichert die zweite Änderung");
+      es.editToken = "f".repeat(32); es.editUntil = Date.now() + 60000;
+      await ep.reload();
+      await ep.locator("#fbedit-review-h").waitFor({ timeout: 20000 });
+      ok(await ep.locator(".notice.warn", { hasText: "Das Blatt wird gerade im Feibeitsblatt bearbeitet" }).count() === 1, "Hinweis: das Blatt wird gerade im Feibeitsblatt bearbeitet");
+      await ep.locator("#fbedit-publish").click();
+      await ep.locator(".modal", { hasText: "Änderungen live veröffentlichen?" }).getByRole("button", { name: "Veröffentlichen" }).click();
+      const tk = ep.locator(".modal", { hasText: "Andere Bearbeitung übernehmen?" });
+      await tk.waitFor({ timeout: 20000 });
+      await tk.getByRole("button", { name: "Abbrechen" }).click();
+      await ep.locator("#fbedit-stat", { hasText: "Nichts veröffentlicht" }).waitFor({ timeout: 20000 });
+      ok((await ep.locator("#fbedit-stat").textContent()).includes("wird gerade in einem anderen Fenster oder auf einem anderen Gerät bearbeitet") && es.version === 2 && es.editToken === "f".repeat(32),
+        "andere Bearbeitung nicht übernommen: nichts veröffentlicht, ihre Sperre bleibt");
+      await ep.locator("#fbedit-publish").click();
+      await ep.locator(".modal", { hasText: "Änderungen live veröffentlichen?" }).getByRole("button", { name: "Veröffentlichen" }).click();
+      await ep.locator(".modal", { hasText: "Andere Bearbeitung übernehmen?" }).getByRole("button", { name: "Übernehmen" }).click();
+      await ep.locator(".fbedit-done", { hasText: "(Stand 3)" }).waitFor({ timeout: 30000 });
+      ok(es.version === 3 && es.tasks[2].text.startsWith("Beschreibe die Karikatur genau") && es.tasks[2].images.length === 1 && es.editToken === null && fbm.edits.some((x) => x.op === "start" && x.force && x.status === 200),
+        "übernommen (force): Stand 3 – das Bild der Aufgabe bleibt, die Sperre ist danach weg");
+      // Claude schlägt zu Stand 3 vor, im Feibeitsblatt wird das Blatt inzwischen geändert (Stand 4) → nichts veröffentlicht, nicht einmal gesperrt
+      await ep.locator("#fbedit-wish").fill("Den Titel kürzen.");
+      await ep.locator("#fbedit-go").click();
+      await em.waitFor();
+      await em.getByRole("button", { name: "Prompt kopieren" }).click();
+      const rev3 = (/revision_id: "([a-f0-9]{16})"/.exec(await ep.evaluate(() => navigator.clipboard.readText())) || [])[1];
+      await em.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
+      ok(!(await tool("save_feibeitsblatt_edit", { revision_id: rev3, titel: "Wahlen 2026", aenderungen: "Titel gekürzt.", aufgaben: [{ bisher: 1 }, { bisher: 2 }, { bisher: 3 }] })).isError, "Claude schlägt einen kürzeren Titel vor");
+      es.version = 4;
+      const e3 = fbm.edits.length;
+      await ep.locator("#fbedit-check").click();
+      await ep.locator("#fbedit-review-h").waitFor({ timeout: 20000 });
+      await ep.locator("#fbedit-publish").click();
+      await ep.locator(".modal", { hasText: "Änderungen live veröffentlichen?" }).getByRole("button", { name: "Veröffentlichen" }).click();
+      await ep.locator(".toast", { hasText: "Claudes Vorschlag passt nicht mehr" }).waitFor({ timeout: 20000 });
+      await ep.locator("#fbedit-publish[disabled]").waitFor({ timeout: 20000 });
+      ok(await ep.locator(".fbedit-review .notice.warn[role=alert]", { hasText: "seit Claudes Vorschlag geändert" }).count() === 1 && es.title === "Wahlen in Deutschland 2026" && fbm.edits.length === e3,
+        "Blatt inzwischen anders geändert: nichts veröffentlicht (nicht einmal gesperrt), Hinweis, „Änderungen live veröffentlichen“ gesperrt");
+      await ep.getByRole("button", { name: "Vorschlag verwerfen" }).click();
+      await ep.locator(".modal", { hasText: "Vorschlag verwerfen?" }).getByRole("button", { name: "Verwerfen" }).click();
+      await ep.locator("#fbedit-review-h").waitFor({ state: "detached", timeout: 20000 });
+      ok(await ep.locator("#fbedit-wish").count() === 1 && await ep.evaluate(() => document.activeElement && document.activeElement.id === "fbedit-wish"),
+        "Vorschlag verworfen – wieder „Was soll Claude ändern?“ (Fokus im Wunsch)");
+      // ein älteres Feibeitsblatt ohne Live-Bearbeiten: klarer Hinweis statt der Seite
+      fbm.old.edit = true;
+      await ep.goto(BASE + "/#/lk/feibeitsblatt/" + ECODE);
+      await ep.locator("#fbrev-edit-link").waitFor({ timeout: 20000 });
+      ok(await ep.locator("#fbrev-edit-link").getAttribute("href") === "#/lk/feibeitsblatt/" + ECODE + "/aendern" && await ep.locator("#fbrev-review-h").count() === 0,
+        "Seite „Checkliste und Musterlösungen mit Claude“: Link zum Ändern des Blattes (Änderungen erscheinen dort nicht als Überarbeitung)");
+      await ep.locator("#fbrev-edit-link").click();
+      await ep.locator(".notice.warn", { hasText: "kennt das Ändern veröffentlichter Blätter noch nicht" }).waitFor({ timeout: 20000 });
+      ok(await ep.locator("#fbedit-go").count() === 0, "älteres Feibeitsblatt ohne Live-Bearbeiten: Hinweis „bitte aktualisieren“ statt des Formulars");
+      fbm.old.edit = false;
+      await ep.close();
+      await T("DELETE", "/api/teacher/lessons/" + lessonId + "/sheets/" + ECODE);
+      ok((await notfallOf(ECODE)).length === 0, "Blatt wieder aus der Sitzung entfernt (sein Notfall-Feibeitsblatt ist weg)");
+      fbm.old.solution = true;
+      await tp.goto(BASE + "/#/lk/s/" + lessonId); await fbSec.waitFor();
+    }
+
     /* ---------- Datum, Hausaufgabe, Zwischenstopp ---------- */
     step("Datum (änderbar, ohne Verschieben), Hausaufgabe, Zwischenstopp");
     ok((await T("POST", "/api/teacher/lessons", { subject: "powi", klass: "Q2-GK", title: "Ohne Einheit", date: today })).status === 400, "Sitzung ohne Einheit wird abgelehnt");
