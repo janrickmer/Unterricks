@@ -156,7 +156,9 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
     if (p === "/api/teacher/sheets" && req.method === "POST") {
       if (!Array.isArray(body.tasks) || !body.tasks.length || body.tasks.some((t) => !t.text)) return send(res, 400, { ok: false, error: "Aufgabe fehlt" });
       for (const t of body.tasks) if (t.material && (!Array.isArray(t.material) || t.material.some((para) => !Array.isArray(para)))) return send(res, 400, { ok: false, error: "Material-Format" });
-      const code = "MCK" + String(sheets.size + 2).padStart(3, "2").replace(/[01]/g, "9");
+      // aus der Zahl der Blätter – „0“/„1“ werden „9“, dadurch wiederholen sich Codes (z. B. 10 und 19 → MCK299): nie ein vorhandenes Blatt überschreiben
+      let code, k = sheets.size + 2;
+      do code = "MCK" + String(k++).padStart(3, "2").replace(/[01]/g, "9"); while (sheets.has(code));
       if (body.escape && (!/^[a-z0-9-]{3,60}$/.test(String(body.escape.id || "")) || !body.escape.name)) return send(res, 400, { ok: false, error: "Escape-Kennung ungültig" });
       // Nachtrag 71: Argumentationswippe wie im Feibeitsblatt (validateAnswerSpec: genau {type:"wippe", q}, q einzeilig 1–240; höchstens 3 je Blatt)
       if (body.tasks.some((t) => t.answer && !["table", "photo", "wippe"].includes(t.answer.type))) return send(res, 400, { ok: false, error: "Antwortart ungültig" });
