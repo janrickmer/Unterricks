@@ -1911,6 +1911,9 @@ async function main() {
         "zur Wippe keine Musterlösung; die Checkliste nennt die drei festen Punkte");
       ok(await dlg71.locator(".fbbox-edit input").first().inputValue() === "So bewertest du eine Frage (Operator „bewerten“)" && await eds.nth(2).locator(".fbm-waage", { hasText: "Waage" }).count() === 1,
         "Bewertungsaufgabe: Infokasten „So bewertest du eine Frage“ davor, Waage unter „Bilder, PDF-Dateien und Videos“");
+      const vid71 = eds.nth(2).locator(".fbm-item", { hasText: "Operatoren in der Sekundarstufe II: Bewerten" });
+      ok(await vid71.locator(".fbm-yt").count() === 1 && await vid71.locator("a").getAttribute("href") === "https://www.youtube.com/watch?v=ET63ODfFmPo"
+        && await eds.nth(1).locator(".fbm-yt").count() === 0, "Bewertungsaufgabe: Erklärvideo „Operatoren in der Sekundarstufe II: Bewerten“ unter „Bilder, PDF-Dateien und Videos“ (entfernbar), die Wippe ohne Video");
       ok((await eds.nth(2).locator(".fbck-points").inputValue()) === "Du nennst ein Kriterium wie die politische Reife.", "Checkliste der Bewertungsaufgabe von Claude");
       // zweites Paar im Editor
       await dlg71.getByRole("button", { name: "+ Argumentationswippe" }).click();
@@ -1932,6 +1935,8 @@ async function main() {
         && sheet71.tasks[1].answer.q === WQ && sheet71.tasks[3].answer.q === WQ2, "angelegt: zwei Wippen {type:\"wippe\", q} mit je einer Bewertungsaufgabe dahinter");
       ok(sheet71 && [2, 4].every((k) => sheet71.tasks[k].before && sheet71.tasks[k].before[0].title === "So bewertest du eine Frage (Operator „bewerten“)" && sheet71.tasks[k].before[0].color === "blue"),
         "Infokasten (blau) vor jeder Bewertungsaufgabe");
+      ok(sheet71 && [2, 4].every((k) => JSON.stringify(sheet71.tasks[k].videos) === JSON.stringify([{ id: "ET63ODfFmPo", title: "Operatoren in der Sekundarstufe II: Bewerten" }]))
+        && [1, 3].every((k) => !(sheet71.tasks[k].videos || []).length), "Erklärvideo in beiden Bewertungsaufgaben (Kennung und Titel), nicht bei den Wippen");
       const ups71 = sheet71 ? fbm.uploads.filter((u) => u.code === sheet71.code) : [];
       ok(ups71.length === 2 && ups71.every((u) => u.kind === "image" && u.mode === "thumb" && u.alt.startsWith("Waage:") && u.mime === "image/png" && u.w === 400 && u.h === 300)
         && JSON.stringify(ups71.map((u) => u.task)) === JSON.stringify([3, 5]), "Waage als Miniatur (PNG 400 × 300) neben beiden Bewertungsaufgaben");

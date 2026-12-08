@@ -60,12 +60,20 @@ test("Entwurf vom Konnektor: {argumentationswippe, bewertung} → Wippe-Aufgabe 
   assert.equal(jd.before.length, 1);
   assert.equal(jd.before[0].title, W.WIPPE_BOX.title);
   assert.equal(jd.before[0].color, "blue");
+  // Erklärvideo der Lehrkraft zum Operator „bewerten“ (08.12.2026): vorausgefüllt in der Bewertungsaufgabe, nie bei der Wippe selbst
+  assert.deepEqual(jd.videos, [{ id: "ET63ODfFmPo", title: "Operatoren in der Sekundarstufe II: Bewerten" }]);
+  assert.deepEqual(W.WIPPE_JUDGE_VIDEO, { id: "ET63ODfFmPo", title: "Operatoren in der Sekundarstufe II: Bewerten" });
+  assert.ok(!wp.videos, "die Wippe selbst ohne Video");
   assert.equal(last.text, "Fasse zusammen.");
   // gespeicherter Entwurf (Editor, Datenbank): die Wippe bleibt, keine zweite Bewertungsaufgabe
   const again = S.normalizeFbDraft(JSON.parse(JSON.stringify(d)));
   assert.equal(again.tasks.length, 4);
   assert.deepEqual(again.tasks.map((t) => t.answer.type), ["text", "wippe", "text", "text"]);
   assert.equal(again.tasks[2].waage, true);
+  assert.deepEqual(again.tasks[2].videos, jd.videos, "das Video bleibt genau einmal");
+  // entfernt die Lehrkraft das Video im Editor, kommt es beim Speichern nicht wieder
+  const noVid = JSON.parse(JSON.stringify(d)); delete noVid.tasks[2].videos;
+  assert.ok(!S.normalizeFbDraft(noVid).tasks[2].videos);
   // eigene Checkliste und Musterlösung der Bewertungsaufgabe
   const own = S.normalizeFbDraft({ titel: "T", aufgaben: [{ antwort: { argumentationswippe: Q, bewertung: { checkliste: ["Du wägst die Senkung des Wahlalters ab."], musterloesung: "Ich bewerte …" } } }] }, { fromAi: true });
   assert.deepEqual(own.tasks[1].checklist, ["Du wägst die Senkung des Wahlalters ab."]);
@@ -85,6 +93,8 @@ test("Editor: fbWippePair legt dieselben zwei Aufgaben an wie der Konnektor ohne
   const viaAi = S.normalizeFbDraft({ titel: "T", aufgaben: [{ antwort: { argumentationswippe: Q } }] }, { fromAi: true }).tasks;
   const viaEd = S.normalizeFbDraft({ title: "T", tasks: pair }).tasks;
   assert.deepEqual(viaEd, viaAi);
+  assert.deepEqual(viaEd[1].videos, [S.fbWippeVideo()], "mit dem Erklärvideo");
+  assert.notEqual(S.fbWippePair(Q)[1].videos[0], S.fbWippePair(Q)[1].videos[0], "je Paar eine eigene Kopie");
 });
 
 test("Checkliste und Lösungsteil: zur Wippe bis zu 5 eigene Punkte, keine Musterlösung; KI-Feedback auch ohne eigene Punkte", () => {
@@ -204,11 +214,12 @@ test("Connector: propose_feibeitsblatt kennt die Argumentationswippe (Schema, Be
     { text: "", antwort: { argumentationswippe: Q, bewertung: { checkliste: ["Du nennst ein Kriterium wie Reife."], musterloesung: "Ich bewerte …" } } }], sachlage: "S" });
   assert.equal(r.isError, false, r.text);
   assert.match(r.text, /^Entwurf gespeichert \(3 Aufgaben, /);
-  assert.ok(r.text.includes("Hinter der Argumentationswippe (Aufgabe 2) steht die Bewertungsaufgabe (Aufgabe 3) mit dem Infokasten „So bewertest du eine Frage“ und einer Waage."), r.text);
+  assert.ok(r.text.includes("Hinter der Argumentationswippe (Aufgabe 2) steht die Bewertungsaufgabe (Aufgabe 3) mit dem Infokasten „So bewertest du eine Frage“, einer Waage und dem Video „Operatoren in der Sekundarstufe II: Bewerten“."), r.text);
   const row = await c.db.prepare("SELECT data FROM fb_drafts WHERE lesson_id=?1").bind(l.id).first();
   const d = JSON.parse(row.data);
   assert.deepEqual(d.tasks.map((t) => t.answer.type), ["text", "wippe", "text"]);
   assert.equal(d.tasks[2].waage, true);
+  assert.deepEqual(d.tasks[2].videos, [{ id: "ET63ODfFmPo", title: "Operatoren in der Sekundarstufe II: Bewerten" }]);
   const bad = await tool(c, "propose_feibeitsblatt", { lesson_id: l.id, titel: "X", aufgaben: [{ antwort: { argumentationswippe: " " } }] });
   assert.ok(bad.isError && bad.text.includes("Bei der Argumentationswippe fehlt die Urteilsfrage"), bad.text);
 });
