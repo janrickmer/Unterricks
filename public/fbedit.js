@@ -1,4 +1,4 @@
-// fbedit.js – Ein veröffentlichtes Feibeitsblatt mit Claude ändern (Nachtrag 71, Wunsch der Lehrkraft vom 08.12.2026). Seite #/lk/feibeitsblatt/<Code>/aendern
+// fbedit.js – Ein veröffentlichtes Feibeitsblatt mit Claude ändern (Nachtrag 72, Wunsch der Lehrkraft vom 08.12.2026). Seite #/lk/feibeitsblatt/<Code>/aendern
 // (fbrevise.js mit mode „edit“), Freigabe eines Wunsches aus dem Planungschat (auch auf der Sitzungsseite) und das Veröffentlichen im Browser der Lehrkraft:
 //   1. Wunsch → Schnappschuss mode „edit“ (Stand sv) als Überarbeitung, Prompt für claude.ai – oder Claude hat im Planungschat request_feibeitsblatt_edit benutzt
 //      (status „requested“): „Blatt für Claude freigeben“ liest das Blatt und gibt es frei (POST …/release);

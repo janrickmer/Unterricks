@@ -1,5 +1,5 @@
 // fbrevise.js – Überarbeitungen eines bestehenden Feibeitsblatts mit Claude: Checkliste und Lösungsteil (Nachtrag 67; Ablauf in public/fbrevise-lib.js) und – seit
-// Nachtrag 71 – das Blatt selbst ändern (mode „edit“, public/fbedit-lib.js und worker/fbedit.js).
+// Nachtrag 72 – das Blatt selbst ändern (mode „edit“, public/fbedit-lib.js und worker/fbedit.js).
 // Tabelle fb_revisions: Schnappschuss des Blattes (data, vom Browser der Lehrkraft aus dem Feibeitsblatt gelesen), Ergebnis von Claude (result, über den
 // Connector gespeichert), status open → proposed → done; ein Wunsch aus dem Planungschat beginnt als „requested“ (data = nur Code, Titel, Wunsch und Sitzung –
 // das Blatt liest erst der Browser der Lehrkraft nach ihrem Klick auf „Blatt für Claude freigeben“, routeRevisionRelease). Unterricks selbst schreibt nie ins
@@ -90,7 +90,7 @@ export async function routeRevisionForCode(c, raw) {
   const g = l ? gradeInfo(l.klass).stufe : null;
   return json({ ok: true, revision: revisionOut(row), klass: l ? l.klass : null, grade: Number.isInteger(g) ? g : null, title: l ? l.title : null });
 }
-/* POST /api/teacher/fb-revisions/:id/done [{title}] – nach dem Übertragen bzw. Veröffentlichen im Feibeitsblatt; title (Nachtrag 71: der Titel der veröffentlichten neuen
+/* POST /api/teacher/fb-revisions/:id/done [{title}] – nach dem Übertragen bzw. Veröffentlichen im Feibeitsblatt; title (Nachtrag 72: der Titel der veröffentlichten neuen
    Fassung, wie ihn das Feibeitsblatt bestätigt hat) gilt danach auch in allen Sitzungen, mit denen das Blatt verknüpft ist (Liste, Notfall-Feibeitsblatt) */
 export async function routeRevisionDone(c, id) {
   await requireTeacher(c);
@@ -105,7 +105,7 @@ export async function routeRevisionDone(c, id) {
   return json({ ok: true });
 }
 /* GET /api/teacher/lessons/:id/fb-revisions → {revisions: [{id, code, status, mode, wish, title, updatedAt}]} – je mit der Sitzung verknüpftem Blatt die jüngste noch offene
-   Änderung mit Claude (Nachtrag 71: Wunsch aus dem Planungschat, freigegeben oder Vorschlag gespeichert); für die Sitzungsseite („Blatt für Claude freigeben“) */
+   Änderung mit Claude (Nachtrag 72: Wunsch aus dem Planungschat, freigegeben oder Vorschlag gespeichert); für die Sitzungsseite („Blatt für Claude freigeben“) */
 export async function routeLessonRevisions(c, lessonId) {
   await requireTeacher(c);
   if (!isId(lessonId)) throw notFound();

@@ -9,7 +9,7 @@
 //   fbPartFields      Informationen zur Sachlage und 8 Zeilen Fachbegriff + Erklärung (auch im Entwurfs-Editor)
 // Inhalte der Lehrkraft und der KI nur per textContent (h(…, {text}) bzw. value) – nie innerHTML.
 import { h, clear, toast, busy, icon } from "./ui.js";
-import { FB_CHECK, fbCheckPoints, fbModelSolution, fbSolutionPart, fbHasChecklist, fbHasSolution, fbChecklistTasks, fbSolutionBody, fbCheckOpen, fbGrade } from "./shared.js";
+import { FB_CHECK, FB_WIPPE, FB_WIPPE_FIXED, fbCheckPoints, fbModelSolution, fbSolutionPart, fbHasChecklist, fbHasSolution, fbChecklistTasks, fbSolutionBody, fbCheckOpen, fbGrade } from "./shared.js";
 
 // Entwürfe einer KI (Claude über den Konnektor, „Feibeitsblatt-Entwurf aus dem Chat“, Selbstlern-Phase bzw. frühere Vertretung): Checkliste und Lösungsteil gehen
 // mit ai: true ins Feibeitsblatt (die Lösungs-PDF sagt dann, dass sie auf einen Vorschlag einer KI zurückgehen); übernommene (Sitzungsdatei) mit false
@@ -21,7 +21,7 @@ export const FB_CLAUDE_SOURCES = ["claude", "selbstlern"];
 export const fbDraftBy = (source) => (FB_CLAUDE_SOURCES.includes(source) ? "claude" : "");
 // Seite „Checkliste und Musterlösungen mit Claude“ zu einem Blatt (fbrevise.js)
 export const fbReviseHref = (code) => "#/lk/feibeitsblatt/" + String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-// Seite „Feibeitsblatt mit Claude ändern“ (Nachtrag 71, fbedit.js)
+// Seite „Feibeitsblatt mit Claude ändern“ (Nachtrag 72, fbedit.js)
 export const fbEditHref = (code) => fbReviseHref(code) + "/aendern";
 export const FB_CLAUDE_BTN = "Mit Claude schreiben (empfohlen)";
 export const FB_CLAUDE_WHY = "Claude schreibt eine konkrete Checkliste und den Lösungsteil (Musterlösungen, Informationen zur Sachlage, Fachbegriffe); Sie prüfen und bestätigen alles. " +
@@ -85,11 +85,12 @@ function setErr(f, msg) {
 }
 const short = (s, n) => { const t = String(s || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + " …" : t; };
 const CK_TYPES = ["text", "table", "photo", "wippe"];   // Aufgaben mit Checkliste (Lückentext und Weltkarte prüfen sich anders)
-const SOL_TYPES = ["text", "table", "photo"];   // … und mit Musterlösung (die Argumentationswippe hat keine, Nachtrag 71)
-const WIPPE_POINTS = 5;   // = LIMITS.wippeCheckPoints im Feibeitsblatt: eigene Punkte einer Argumentationswippe (drei feste kommen dazu)
-const typeName = (type) => (type === "gap" ? "Lückentext" : type === "map" ? "Weltkarte" : type === "photo" ? "Foto oder Zeichnung" : type === "table" ? "Tabelle" : type === "wippe" ? "Argumentationswippe" : "Textfeld");
-export const FB_CK_WIPPE = "Argumentationswippe: höchstens " + WIPPE_POINTS + " eigene Punkte (z. B. welche Argumente auf welche Seite gehören) – die drei festen Punkte des Feibeitsblatts " +
-  "(zwei Argumente je Seite, passende Seite) kommen von selbst dazu. Ohne eigene Punkte gilt nur das.";
+const SOL_TYPES = ["text", "table", "photo"];   // … und mit Musterlösung (Nachtrag 71: zur Argumentationswippe gibt es keine)
+const typeName = (type) => (type === "gap" ? "Lückentext" : type === "map" ? "Weltkarte" : type === "photo" ? "Foto oder Zeichnung" : type === "table" ? "Tabelle" :
+  type === "wippe" ? "Argumentationswippe" : "Textfeld");
+// Nachtrag 71: die drei festen Punkte der Argumentationswippe prüft das Feibeitsblatt immer; dazu höchstens FB_WIPPE.ownPoints eigene
+export const FB_CK_WIPPE = "Argumentationswippe: Diese drei Punkte prüft das Feibeitsblatt immer – " + FB_WIPPE_FIXED.map((p) => "„" + p + "“").join(" ") +
+  " Hier können Sie bis zu " + FB_WIPPE.ownPoints + " eigene Punkte ergänzen (z. B. ein Argument, das nicht fehlen sollte); die persönliche Gewichtung beurteilt die KI nie. Eine Musterlösung gibt es dazu nicht.";
 
 /* Informationen zur Sachlage und 8 Zeilen Fachbegriff + Erklärung: part = {sachlage, terms: [{t, d}]}, onInput(part) bei jeder Änderung → {el, read()}
    read() → {sachlage, terms, errors, bad} (geprüft wie im Feibeitsblatt; bad = erstes Feld mit Meldung) */
@@ -139,7 +140,8 @@ export function checklistFields(tasks, points) {
     }
     const pts = points.get(n) || [];
     const ta = h("textarea", { rows: String(Math.min(9, Math.max(3, pts.length + 1))), value: pts.join("\n"), class: "fbck-points" });
-    const f = field("Aufgabe " + n + " (" + typeName(t.type) + ") – Punkte der Checkliste, eine Zeile je Punkt", ta, t.type === "photo" ? FB_CK_PHOTO : t.type === "wippe" ? FB_CK_WIPPE : null);
+    const f = field("Aufgabe " + n + " (" + typeName(t.type) + ") – " + (t.type === "wippe" ? "eigene Punkte der Checkliste (freiwillig)" : "Punkte der Checkliste") + ", eine Zeile je Punkt", ta,
+      t.type === "photo" ? FB_CK_PHOTO : t.type === "wippe" ? FB_CK_WIPPE : null);
     if (t.text) f.el.insertBefore(h("p", { class: "small muted fbck-task", text: "„" + short(t.text, 160) + "“" }), ta);
     rows.push({ n, f, type: t.type }); el.append(f.el);
   });
@@ -150,11 +152,12 @@ export function checklistFields(tasks, points) {
       let bad = null;
       for (const { n, f, type } of rows) {
         const r = fbCheckPoints(f.input.value, "Aufgabe " + n + ": ");
-        if (type === "wippe" && r.points.length > WIPPE_POINTS) r.errors.push("Aufgabe " + n + ": Eine Argumentationswippe hat höchstens " + WIPPE_POINTS + " eigene Punkte.");
+        if (type === "wippe" && r.points.length > FB_WIPPE.ownPoints) r.errors.push("Aufgabe " + n + ": höchstens " + FB_WIPPE.ownPoints + " eigene Punkte.");   // wie das Feibeitsblatt
         out[n - 1].points = r.points; setErr(f, r.errors.join(" "));
         if (r.errors.length) { errors.push(...r.errors); bad = bad || f.input; }
       }
-      return { tasks: out, errors, bad, open: rows.filter((r) => (r.type === "text" || r.type === "table") && !out[r.n - 1].points.length).map((r) => r.n) };
+      // Foto: Punkte nur für die Lösungs-PDF; Wippe: KI-Feedback auch ohne eigene Punkte
+      return { tasks: out, errors, bad, open: rows.filter((r) => r.type !== "photo" && r.type !== "wippe" && !out[r.n - 1].points.length).map((r) => r.n) };
     },
   };
 }

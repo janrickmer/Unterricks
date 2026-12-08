@@ -1889,8 +1889,8 @@ async function main() {
     ok((await nfOld(oldIds[0])).length === 0 && (await nfOld(oldIds[1])).length === 0, "Blatt entfernt: nachgeholte Notfall-Feibeitsblätter wieder weg");
     await tp.goto(BASE + "/#/lk/s/" + lessonId); await fbSec.waitFor();
 
-    /* ---------- Nachtrag 71: ein veröffentlichtes Feibeitsblatt mit Claude ändern ---------- */
-    step("Feibeitsblatt mit Claude ändern (Nachtrag 71): Wunsch aus dem Planungschat, „Blatt für Claude freigeben“, Claudes neue Fassung prüfen und live veröffentlichen (Sperre, Upload, Stand), andere Bearbeitung übernehmen, inzwischen geändertes Blatt");
+    /* ---------- Nachtrag 72: ein veröffentlichtes Feibeitsblatt mit Claude ändern ---------- */
+    step("Feibeitsblatt mit Claude ändern (Nachtrag 72): Wunsch aus dem Planungschat, „Blatt für Claude freigeben“, Claudes neue Fassung prüfen und live veröffentlichen (Sperre, Upload, Stand), andere Bearbeitung übernehmen, inzwischen geändertes Blatt");
     {
       fbm.old.solution = false;   // dieses Feibeitsblatt kennt den Lösungsteil
       const ECODE = "MCKE23", tidA = "ta1b2c3d4", tidB = "tb1b2c3d4", tidC = "tc1b2c3d4", imgA = "1111111111111111", e00 = fbm.edits.length;
@@ -2073,6 +2073,57 @@ async function main() {
       ok((await notfallOf(ECODE)).length === 0, "Blatt wieder aus der Sitzung entfernt (sein Notfall-Feibeitsblatt ist weg)");
       fbm.old.solution = true;
       await tp.goto(BASE + "/#/lk/s/" + lessonId); await fbSec.waitFor();
+    }
+
+    // Nachtrag 71: Argumentationswippe im Feibeitsblatt – Claude gibt nur die Wippe an, Unterricks setzt die Bewertungsaufgabe (Infokasten „bewerten“, Waage,
+    // Bestandteile einer Bewertung als Checkliste) dahinter; im Entwurf legt „+ Argumentationswippe“ ein zweites Paar an; beim Anlegen {type:"wippe", q} und die Waage
+    // als Miniatur der Bewertungsaufgabe (eingebaut, kein Bild der Sitzung)
+    {
+      step("Argumentationswippe im Feibeitsblatt: Entwurf von Claude, zweites Paar im Editor, Anlegen mit Waage");
+      const WQ = "Sollte das Wahlalter bei Bundestagswahlen auf 16 Jahre gesenkt werden?", WQ2 = "Sollte es eine Wahlpflicht geben?";
+      const r71 = await tool("propose_feibeitsblatt", { lesson_id: lessonId, titel: "Wahlalter abwägen", aufgaben: [
+        { text: "Lies M1.", checkliste: ["Du nennst die Wahlbeteiligung junger Menschen."], musterloesung: "M1 zeigt …" },
+        { text: "", antwort: { argumentationswippe: WQ, bewertung: { checkliste: ["Du nennst ein Kriterium wie die politische Reife."], musterloesung: "Ich bewerte …" } } }], sachlage: "S" });
+      ok(!r71.isError && r71.content[0].text.includes("Hinter der Argumentationswippe (Aufgabe 2) steht die Bewertungsaufgabe (Aufgabe 3)"), "Connector: Wippe angenommen, die Antwort nennt die eingefügte Bewertungsaufgabe");
+      await tp.reload();
+      await fbSec.locator(".badge.ok", { hasText: "verbunden" }).first().waitFor({ timeout: 20000 });
+      await fbSec.locator(".item", { hasText: "Wahlalter abwägen" }).getByRole("button", { name: "Prüfen und anlegen" }).click();
+      const dlg71 = tp.locator(".modal", { hasText: "Feibeitsblatt prüfen und anlegen" });
+      await dlg71.locator(".task-edit").nth(2).waitFor();
+      const eds = dlg71.locator(".task-edit");
+      ok(await eds.count() === 3 && await eds.nth(1).locator("select").first().inputValue() === "wippe" && await dlg71.locator("#fbwq-1").inputValue() === WQ,
+        "Entwurf: Aufgabe 2 mit Antwortart „Argumentationswippe“ und der Urteilsfrage");
+      ok(await eds.nth(1).locator(".fbms-text").isHidden() && (await eds.nth(1).locator(".hint", { hasText: "Diese drei Punkte prüft das Feibeitsblatt immer" }).count()) === 1,
+        "zur Wippe keine Musterlösung; die Checkliste nennt die drei festen Punkte");
+      ok(await dlg71.locator(".fbbox-edit input").first().inputValue() === "So bewertest du eine Frage (Operator „bewerten“)" && await eds.nth(2).locator(".fbm-waage", { hasText: "Waage" }).count() === 1,
+        "Bewertungsaufgabe: Infokasten „So bewertest du eine Frage“ davor, Waage unter „Bilder, PDF-Dateien und Videos“");
+      ok((await eds.nth(2).locator(".fbck-points").inputValue()) === "Du nennst ein Kriterium wie die politische Reife.", "Checkliste der Bewertungsaufgabe von Claude");
+      // zweites Paar im Editor
+      await dlg71.getByRole("button", { name: "+ Argumentationswippe" }).click();
+      await dlg71.getByRole("button", { name: "Wippe und Bewertung anlegen" }).click();
+      ok(await dlg71.locator("#fbwippe-err", { hasText: "Bitte tragen Sie die Urteilsfrage ein." }).count() === 1, "ohne Urteilsfrage: Meldung");
+      await dlg71.locator("#fbwippe-q").fill(WQ2);
+      await dlg71.locator("#fbwippe-q").press("Enter");
+      await eds.nth(4).waitFor();
+      ok(await eds.count() === 5 && await dlg71.locator("#fbwq-3").inputValue() === WQ2 && await eds.nth(4).locator(".fbm-waage").count() === 1
+        && (await eds.nth(4).locator(".fbck-points").inputValue()).split("\n").length >= 5, "„+ Argumentationswippe“: Wippe und Bewertungsaufgabe (mit Waage und Bestandteilen einer Bewertung) angehängt");
+      await dlg71.screenshot({ ...SHOT, path: join(OUT, "nr71-entwurf-wippe.png") }).catch(() => {});
+      await dlg71.getByRole("button", { name: "Feibeitsblatt jetzt anlegen" }).click();
+      await tp.locator(".modal", { hasText: "erhält einen Code" }).getByRole("button", { name: "Anlegen", exact: true }).click();
+      const done71 = tp.locator(".modal", { hasText: "Feibeitsblatt angelegt" });
+      await done71.waitFor({ timeout: 60000 });
+      const sheet71 = [...fbm.sheets.values()].find((x) => x.title === "Wahlalter abwägen");
+      if (!sheet71) console.log("    Blätter:", JSON.stringify([...fbm.sheets.values()].map((x) => x.title)));
+      ok(sheet71 && JSON.stringify(sheet71.tasks.map((t) => (t.answer ? t.answer.type : "text"))) === JSON.stringify(["text", "wippe", "text", "wippe", "text"])
+        && sheet71.tasks[1].answer.q === WQ && sheet71.tasks[3].answer.q === WQ2, "angelegt: zwei Wippen {type:\"wippe\", q} mit je einer Bewertungsaufgabe dahinter");
+      ok(sheet71 && [2, 4].every((k) => sheet71.tasks[k].before && sheet71.tasks[k].before[0].title === "So bewertest du eine Frage (Operator „bewerten“)" && sheet71.tasks[k].before[0].color === "blue"),
+        "Infokasten (blau) vor jeder Bewertungsaufgabe");
+      const ups71 = sheet71 ? fbm.uploads.filter((u) => u.code === sheet71.code) : [];
+      ok(ups71.length === 2 && ups71.every((u) => u.kind === "image" && u.mode === "thumb" && u.alt.startsWith("Waage:") && u.mime === "image/png" && u.w === 400 && u.h === 300)
+        && JSON.stringify(ups71.map((u) => u.task)) === JSON.stringify([3, 5]), "Waage als Miniatur (PNG 400 × 300) neben beiden Bewertungsaufgaben");
+      ok(sheet71 && sheet71.checklist && sheet71.checklist.tasks[1].points.length === 0 && sheet71.checklist.tasks[2].points[0] === "Du nennst ein Kriterium wie die politische Reife."
+        && sheet71.checklist.tasks[4].points.length >= 5, "Checkliste übertragen (Wippe ohne eigene Punkte, Bewertungsaufgaben mit ihren Punkten)");
+      await done71.getByRole("button", { name: "Fertig" }).click();
     }
 
     /* ---------- Datum, Hausaufgabe, Zwischenstopp ---------- */

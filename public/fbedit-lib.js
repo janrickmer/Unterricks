@@ -1,4 +1,4 @@
-// fbedit-lib.js – Ein veröffentlichtes Feibeitsblatt mit Claude ändern (Nachtrag 71, Wunsch der Lehrkraft vom 08.12.2026: „Unterricks soll mithilfe des Konnektors nun
+// fbedit-lib.js – Ein veröffentlichtes Feibeitsblatt mit Claude ändern (Nachtrag 72, Wunsch der Lehrkraft vom 08.12.2026: „Unterricks soll mithilfe des Konnektors nun
 // auch bestehende Feibeitsblätter bearbeiten können, so wie es eine Lehrkraft seit Neuestem auch kann.“ – Entscheidungen: Claude schlägt vor, die Lehrkraft prüft die
 // Änderungen Aufgabe für Aufgabe und veröffentlicht sie mit einem Klick; Start auf der Seite des Blattes oder aus dem Planungschat; alles änderbar wie im Blatt-Editor
 // (Weltkarte und Argumentationswippe nur verschieben oder entfernen); Abgaben erlaubt, mit Hinweis auf „Frühere Antworten“).

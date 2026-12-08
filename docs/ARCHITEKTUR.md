@@ -5169,7 +5169,43 @@ Tests: `wippe`, `wippelive`, `wippeui` (Unit), E2E-Schritt „Argumentationswipp
 der Sitzungsseite, zwei Schüler-Geräte, Bausteine und Neigung, Bearbeiten, Bild, Plenum per Tastatur, Bewerten, Ergebnis am Beamer mit Live-Aktualisierung,
 Weiterblättern, Neuladen, Ende der Präsentation, nichts an den Server).
 
-## 4zzs. Veröffentlichte Feibeitsblätter mit Claude ändern (Nachtrag 71)
+## 4zzs. Argumentationswippe im Feibeitsblatt (Nachtrag 71)
+
+Wunsch der Lehrkraft (07.12.2026): „… dass im Rahmen einer Unterrichtsstunde, in der die Schüler etwas beurteilen und dazu vorher abwägen sollen, auch ein
+Feibeitsblatt mit Argumentationswippe vorkommen kann, wo jeder Schüler in Einzelarbeit dran arbeiten kann. Dabei soll die Argumentationswippe im Feibeitsblatt immer
+auf zwei Aufgaben verteilt sein …“ Entscheidungen: Operator „bewerten“, Infokasten vorausgefüllt und änderbar, live auch in Gruppen, Präsentations- und
+Feibeitsblatt-Wippe nebeneinander. Das Feibeitsblatt selbst (Antwortart `{type:"wippe", q}`, KI-Feedback mit drei festen Punkten ohne Gewichte, Bild bei der Abgabe)
+steht in dessen CLAUDE.md („Argumentationswippe und Bewertung“).
+
+* **Gemeinsamer Block:** `scripts/fbanalog-sync.mjs` schreibt neben `public/fbanalog.js` (jetzt mit dem Block WIPPE für das Notfall-Feibeitsblatt, `analogWippe`) auch
+  `public/fbwippe.js` = Block WIPPE samt `cleanAnswer` mit genau diesen Exporten: `WIPPE_LIMITS`, `WIPPE_MIN`, `WIPPE_FIXED`, `WIPPE_WEIGHTS`, `wippeQ`, `wippeText`,
+  `wippeItems`, `WIPPE_SPEC_TEXT`, `WIPPE_TASK_TEXT`, `WIPPE_JUDGE_TEXT`, `WIPPE_JUDGE_POINTS`, `WIPPE_JUDGE_SOL`, `WIPPE_BOX_TITLE`, `WIPPE_BOX`, `WAAGE_ALT`, `WAAGE_SVG`.
+  `shared.js` importiert daraus (einzige Abhängigkeit): `FB_WIPPE {question 240, tasks 3, ownPoints 5, args}`, `FB_WIPPE_FIXED`, `fbWippeQ`, `fbWippeBox()` (Infokasten in
+  der Form des Entwurfs, `fbRunsMd`: Läufe → `**fett**`), `fbWippePair(q)` (beide Aufgaben für den Editor).
+* **Entwurf (`normalizeFbDraft`):** `antwort: {argumentationswippe, bewertung?}` (Konnektor) bzw. `answer: {type:"wippe", q}` (gespeichert). Nur die Konnektor-Form fügt
+  dahinter die Bewertungsaufgabe ein (`flatMap`): `{text: WIPPE_JUDGE_TEXT(q), solution: WIPPE_JUDGE_SOL, answer:{type:"text"}, checklist: bewertung.checkliste ??
+  WIPPE_JUDGE_POINTS, modelSolution?, before:[fbWippeBox()], waage:true}` – ein gespeicherter Entwurf wird nie doppelt erweitert. Ohne Text der Wippe-Aufgabe
+  `WIPPE_TASK_TEXT(q)`. Von KI/Konnektor (`fromAi`) Fehler statt Kürzen: fehlende bzw. zu lange Urteilsfrage, mehr als 3 Wippen, mehr als 20 Aufgaben samt
+  Bewertungsaufgaben, mehr als 5 eigene Punkte. `waage: true` bleibt nur an einer Textaufgabe. Checkliste: `fbCheckTask` (alles außer Lückentext), `fbSolTask` (ohne Wippe),
+  `fbFeedbackTask` (ohne Lückentext, Foto, Wippe – dort braucht das KI-Feedback keine bestätigte Checkliste), `fbChecklistTasks` kappt Wippen auf 5 Punkte.
+* **Anlegen:** `FbClient.createSheet` → `{type:"wippe", q}` (Meldung ohne Urteilsfrage bzw. bei mehr als 3; ein älteres Feibeitsblatt → `wippe_unsupported`).
+  `fbmedia.js`: `mediaItems` setzt bei `waage` zuerst `{kind:"image", ref:{mode:"thumb", alt: WAAGE_ALT}, file: WAAGE_FILE}` (eingebaut, `builtin`, feste Kennung
+  „waage“ → `uploadIdOf` stabil), `prepareMedia` nimmt `waageBlob()` (SVG 400 × 300 → PNG wie `prepareImage`), nicht bei schon 5 Bildern.
+* **Oberfläche:** Entwurfs-Editor (`session.js`): Option „Argumentationswippe“ mit `#fbwq-n` (Urteilsfrage), Musterlösung verborgen, Checkliste mit `FB_CK_WIPPE` und
+  höchstens 5 Punkten, Zeile „Waage“ (`.fbm-waage`, „Entfernen“) in `mediaField`, Knopf „+ Argumentationswippe“ mit Feld `#fbwippe-q` und „Wippe und Bewertung anlegen“
+  (`fbWippePair`; leere Aufgaben am Ende weichen; höchstens 3 Wippen, 20 Aufgaben, 20 Infokästen). `fbcheck.js`: `CK_TYPES` mit Wippe, `SOL_TYPES` ohne, Meldung
+  „höchstens 5 eigene Punkte“, Wippe nie in `open`. Abgaben: `wippeOf(a)` → Textform + Bild („Argumentationswippe speichern“, `Wippe-…jpg`). `sessionfile.js`
+  (`sheetToDraft`): `{type:"wippe", q}`, die Waage erkannt an `mode: "thumb"` + `alt === WAAGE_ALT`.
+* **Claude:** `propose_feibeitsblatt`: eigener Zweig im Schema von `antwort` (`argumentationswippe` ≤ 240, `bewertung {checkliste, musterloesung}`), Beschreibung mit
+  `FB_WIPPE_HINT`, Antwort mit `fbWippeNote` („Hinter der Argumentationswippe (Aufgabe n) steht die Bewertungsaufgabe (Aufgabe n+1) …“). `FB_WIPPE_PLAN` in
+  `FEIBEITSBLATT_INFO` (jeder Prompt, der Feibeitsblätter kennt); `wippePlanningRule` und `WIPPE_CHAT_RULE` nennen die Feibeitsblatt-Wippe mit einem Satz. Überarbeitung
+  (`fbrevise-lib.js`): `REV_TYPES` mit „wippe“ (`q` im Schnappschuss), `revCheckType`/`revSolType`, feste Punkte im Text, Regeln für Wippe und Bewertungsaufgabe,
+  `revResult` höchstens 5 Punkte, eine Musterlösung zur Wippe entfällt mit Hinweis.
+
+Tests: `fbwippe.test.mjs` (Block = Feibeitsblatt, wenn beide Repositorys nebeneinander liegen; Texte ohne Wörter zur Tippzeit-Messung; Erweiterung des Entwurfs, kein
+doppeltes Erweitern, Fehler; `fbWippePair` = Konnektor; Checkliste/Lösungsteil; `createSheet`; Waage; `sheetToDraft`; Überarbeitung; Planung; Connector; Notfall-PDF).
+
+## 4zzt. Veröffentlichte Feibeitsblätter mit Claude ändern (Nachtrag 72)
 
 Wunsch der Lehrkraft (08.12.2026): Unterricks soll über den Connector bestehende Feibeitsblätter bearbeiten können – wie das Live-Bearbeiten im Feibeitsblatt
 (dort PR #46: `POST/DELETE …/sheets/:code/edit`, `PUT …/sheets/:code`, Uploads mit `task: 0` und `edit`, `sheetVersion` bei Checkliste und Lösungsteil).
@@ -5202,5 +5238,5 @@ veröffentlicht. Der Server hält nur Schnappschuss und Claudes Vorschlag in `fb
 * **Connector:** `request_feibeitsblatt_edit` (nur verknüpfte Blätter, nicht in der Grundschule), `save_feibeitsblatt_edit`, `get_feibeitsblatt_revision` (Modus edit:
   `revEditText`; `requested` → Hinweis auf die fehlende Freigabe).
 * **Tests:** Unit `fbedit.test.mjs` (Schnappschuss, Diff, Uploads, PUT-Rumpf, Vertrag mit dem Feibeitsblatt, Routen, Connector), `fbrevise.test.mjs`,
-  `fbanalog.test.mjs` (Signatur); E2E-Schritt „Feibeitsblatt mit Claude ändern (Nachtrag 71)“ mit der um das Live-Bearbeiten erweiterten Feibeitsblatt-Attrappe
+  `fbanalog.test.mjs` (Signatur); E2E-Schritt „Feibeitsblatt mit Claude ändern (Nachtrag 72)“ mit der um das Live-Bearbeiten erweiterten Feibeitsblatt-Attrappe
   (`test/e2e/mocks.mjs`: Stand, `tids`, Sperre, `task: 0`, PUT mit Neuzuordnung von Checkliste/Lösungsteil, `sheetVersion`, `old.edit`).

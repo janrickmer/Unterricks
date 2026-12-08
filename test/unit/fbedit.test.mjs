@@ -1,4 +1,4 @@
-// Nachtrag 71 (Wunsch der Lehrkraft vom 08.12.2026): ein veröffentlichtes Feibeitsblatt mit Claude ändern – Schnappschuss mode „edit“ (public/fbrevise-lib.js), gespeicherte Form,
+// Nachtrag 72 (Wunsch der Lehrkraft vom 08.12.2026): ein veröffentlichtes Feibeitsblatt mit Claude ändern – Schnappschuss mode „edit“ (public/fbrevise-lib.js), gespeicherte Form,
 // Vergleich und Aufbau des Live-Bearbeitens (public/fbedit-lib.js), Prüfung von Claudes neuer Fassung, Wunsch aus dem Planungschat und Freigabe (worker/fbedit.js, worker/fbrevise.js),
 // Connector-Werkzeuge request_feibeitsblatt_edit und save_feibeitsblatt_edit. Gegen die echte Prüfung des Feibeitsblatts (validateSheetEdit, taskFingerprint), wenn ihr Quelltext daneben
 // liegt. Frei erfundene Inhalte.
@@ -242,6 +242,7 @@ test("Connector: get_feibeitsblatt_revision (Blatt ändern), save_feibeitsblatt_
   await fail({ aufgaben: [{ material: "x" }] }, /Eine neue Aufgabe \(ohne bisher\) braucht eine Aufgabenstellung/);
   await fail({ aufgaben: [{ bisher: 5, text: "Neue Frage?" }] }, /Argumentationswippe – sie lässt sich hier nur verschieben oder entfernen/);
   await fail({ aufgaben: [{ bisher: 4, bilder: [] }] }, /Weltkarte – sie lässt sich hier nur verschieben/);
+  await fail({ aufgaben: [{ text: "Wäge ab.", antwort: { argumentationswippe: "Wahlpflicht?" }, checkliste: ["Du nennst A."] }] }, /Eine Argumentationswippe legst du hier nicht an/);
   await fail({ aufgaben: [{ bisher: 1, bilder: [{ bild_id: "0".repeat(16) }] }] }, /gibt es in diesem Blatt nicht/);
   await fail({ aufgaben: [{ bisher: 1 }, { text: "Neu", bilder: [{ bild_id: IMG1 }], checkliste: ["Du nennst A."] }] }, /steht bei Aufgabe 1 und 2 der neuen Fassung \(bei Aufgabe 1 unverändert aus der bisherigen Aufgabe 1 – gib dort bilder bzw\. pdfs ohne sie an\)/);
   await fail({ aufgaben: [1, 2, 3, 4].map((k) => ({ text: "Foto " + k, antwort: "foto" })) }, /Höchstens 3 Aufgaben mit der Antwortart Foto/);
@@ -357,6 +358,6 @@ test("Browser (Quelltext): Veröffentlichen mit Sperre, Lebenszeichen, Uploads u
 
 test("Checkliste der Argumentationswippe (fbcheck.js): höchstens 5 eigene Punkte, ohne Musterlösung", () => {
   const f = src("public/fbcheck.js");
-  for (const s of ['const CK_TYPES = ["text", "table", "photo", "wippe"]', 'const SOL_TYPES = ["text", "table", "photo"]', "const WIPPE_POINTS = 5", "export const FB_CK_WIPPE"]) assert.ok(f.includes(s), s);
+  for (const s of ['const CK_TYPES = ["text", "table", "photo", "wippe"]', 'const SOL_TYPES = ["text", "table", "photo"]', "FB_WIPPE.ownPoints", "export const FB_CK_WIPPE"]) assert.ok(f.includes(s), s);
   assert.equal(R.revCkMax("wippe"), 5); assert.equal(R.revSolType("wippe"), false); assert.equal(R.revCheckType("wippe"), true); assert.equal(R.revNeedsPoints("wippe"), false);
 });

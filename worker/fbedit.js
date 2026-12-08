@@ -1,4 +1,4 @@
-// fbedit.js – Ein veröffentlichtes Feibeitsblatt mit Claude ändern (Nachtrag 71; Ablauf und gespeicherte Form in public/fbedit-lib.js).
+// fbedit.js – Ein veröffentlichtes Feibeitsblatt mit Claude ändern (Nachtrag 72; Ablauf und gespeicherte Form in public/fbedit-lib.js).
 // Hier: der Text, den Claude über get_feibeitsblatt_revision liest (revEditText), die Prüfung seiner neuen Fassung aus save_feibeitsblatt_edit (revEditCheck – Reihenfolge,
 // Kennungen, Medien, Infokästen, Checkliste, Musterlösung; Grenzen wie im Feibeitsblatt), das Speichern (saveEditFromClaude) und der Wunsch aus dem Planungschat
 // (requestEditFromClaude, request_feibeitsblatt_edit): Er legt eine Überarbeitung mit status „requested“ an – das Blatt selbst liest erst der Browser der Lehrkraft nach ihrem
@@ -135,6 +135,8 @@ export function revEditCheck(args, d, files, lesson) {
     if (x.antwort != null) {
       try { answer = fbAnswerIn(x.antwort, j, { fromAi: true }); } catch (e) { return { error: where + String(e.message || e).replace(/^Aufgabe \d+:\s*/, "") }; }
       if (answer.type === "table" && !answer.columns.length) return { error: where + "Die Tabelle braucht mindestens eine Spalte (tabelle)." };
+      // eine Argumentationswippe legt die Lehrkraft im Feibeitsblatt selbst an (Entscheidung der Lehrkraft: Weltkarte und Wippe nur verschieben oder entfernen)
+      if (answer.type === "wippe") return { error: where + "Eine Argumentationswippe legst du hier nicht an – das macht die Lehrkraft im Feibeitsblatt selbst. Wähle eine andere Antwortart oder lass antwort weg." };
     }
     // Bilder
     let images = null;

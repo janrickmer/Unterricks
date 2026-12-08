@@ -6,7 +6,7 @@ import { makeAnalogPdf, pdfJpeg, cleanImages, cleanAnswer, checkUrlOf, setFeibei
 import { upload } from "./ui.js";
 
 export const NOTFALL_VERSION = 1;
-// Stand der PDF: ändert er sich (Checkliste bestätigt → QR-Code; KI-Dienst eingerichtet → Satz zur KI-Rückmeldung; das Blatt live geändert → Stand „-sN“, Nachtrag 71),
+// Stand der PDF: ändert er sich (Checkliste bestätigt → QR-Code; KI-Dienst eingerichtet → Satz zur KI-Rückmeldung; das Blatt live geändert → Stand „-sN“, Nachtrag 72),
 // wird sie erneuert. Ein nie geändertes Blatt (Stand 1 bzw. ein älteres Feibeitsblatt ohne Stand) behält die bisherige Kennung.
 export const notfallSig = (hasPoints, aiNote, version = 1) => "v" + NOTFALL_VERSION + (Number.isSafeInteger(version) && version > 1 ? "-s" + version : "") + (hasPoints ? "-qr" : "") + (aiNote ? "-ki" : "");
 

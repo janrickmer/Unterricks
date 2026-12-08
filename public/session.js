@@ -8,14 +8,15 @@ import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RU
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
   withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
   fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove, FB_CHECK, fbCheckPoints, fbCheckIssues, fbCheckOpen, fbHasChecklist, fbHasSolution,
-  fbChecklistTasks, fbSolutionBody } from "./shared.js";
-import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbEditHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO } from "./fbcheck.js";
+  fbChecklistTasks, fbSolutionBody, FB_WIPPE, fbWippeQ, fbWippePair } from "./shared.js";
+import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbEditHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO, FB_CK_WIPPE } from "./fbcheck.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
 import { substituteCards } from "./substitute.js";
 import { SELBSTLERN_HW_WHEN, selbstlernTimesText, SELBSTLERN_AI_LABEL, SELBSTLERN_AI_HINT, SELBSTLERN_BUTTON, youtubeUrl, fmtVideoStart, solutionRelease, solutionBadgeText } from "./selbstlern.js";
 import { mediaItems, problemOf, prepareMedia, uploadMedia, itemName } from "./fbmedia.js";
+import { WAAGE_SVG, WIPPE_SPEC_TEXT } from "./fbwippe.js";
 import { paintPortalPreview, portalPreview, contextMenu, prevStopCard, stopNextHint, prevStopShown, prevStopAfterSave, keepFocusOn, removeKeepingView } from "./portalview.js";
 import { renderMarkdown } from "./markdown.js";
 import { materialBox, dropZone } from "./materialbox.js";
@@ -1112,7 +1113,7 @@ export async function sessionPage(id) {
         onChecklist: () => { ensureNotfall([s.code]); }, onSolution: () => {} })),
       actions: [{ label: "Fertig", class: "primary" }] });
   }
-  // Nachtrag 71: offene Änderungen mit Claude je verknüpftem Blatt – ein Wunsch aus dem Planungschat (request_feibeitsblatt_edit) wartet auf „Blatt für Claude freigeben“
+  // Nachtrag 72: offene Änderungen mit Claude je verknüpftem Blatt – ein Wunsch aus dem Planungschat (request_feibeitsblatt_edit) wartet auf „Blatt für Claude freigeben“
   let fbRevs = null, fbRevsRun = 0;
   const fbReleasing = new Set();   // Blätter, die gerade für Claude freigegeben werden – die Liste wird zwischendurch neu gezeichnet (Notfall, Stand), der Knopf bleibt gesperrt
   onLeave(() => { fbRevsRun++; });
@@ -1201,7 +1202,7 @@ export async function sessionPage(id) {
         h("button", { class: "btn small", type: "button", onclick: async () => toast((await copyText(formatCode(s.code))) ? "Code kopiert." : "Kopieren nicht möglich.", "ok") }, "Code kopieren"),
         // Nachtrag 67: Checkliste und Musterlösungen dieses Blattes mit Claude schreiben bzw. ändern (eigene Seite, neuer Tab)
         h("a", { class: "btn small fbck-claude", href: fbReviseHref(s.code), target: "_blank", rel: "noopener", "aria-label": "Checkliste und Musterlösungen mit Claude – " + s.title }, "Checkliste und Musterlösungen mit Claude"),
-        // Nachtrag 71: das Blatt selbst mit Claude ändern (Live-Bearbeiten im Feibeitsblatt nach Ihrer Prüfung)
+        // Nachtrag 72: das Blatt selbst mit Claude ändern (Live-Bearbeiten im Feibeitsblatt nach Ihrer Prüfung)
         s.kind === "escape" ? null : h("a", { class: "btn small fbedit-claude", href: fbEditHref(s.code), target: "_blank", rel: "noopener", "aria-label": "Mit Claude ändern – " + s.title }, "Mit Claude ändern"),
         h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Aus der Sitzung entfernen", onclick: async () => {
           if (!(await confirmDialog("Feibeitsblatt entfernen", "„" + s.title + "“ aus dieser Sitzung entfernen? Das Blatt selbst bleibt im Feibeitsblatt erhalten; sein Notfall-Feibeitsblatt verschwindet aus dem Material.", "Entfernen", true))) return;
@@ -1287,11 +1288,19 @@ export async function sessionPage(id) {
         if (!t[key].length) delete t[key];
         paintTasks();
         // Fokus: das nächste „Entfernen“ derselben Aufgabe, sonst ihr Materialfeld (nie verloren)
-        const ed = tasksBox.querySelectorAll(".task-edit")[i], next = ed && (ed.querySelectorAll(".fbmedia button")[k] || [...ed.querySelectorAll(".fbmedia button")].pop());
+        const ed = tasksBox.querySelectorAll(".task-edit")[i], btns = ed ? ed.querySelectorAll(".fbmedia button:not(.fbm-waage-x)") : [], next = btns[k] || [...btns].pop();
         (next || (ed && ed.querySelectorAll("textarea")[1]) || tasksBox).focus({ preventScroll: true });
       } }, "Entfernen");
       // Dateien aus „Nur für die Lehrkraft“ (Entscheidung der Lehrkraft: erlaubt, mit Hinweis) – im Feibeitsblatt sehen sie alle mit dem Code
       const warn = (f) => (f && f.area === "teacher" ? h("p", { class: "small warnc", text: "Liegt bei „Nur für die Lehrkraft“ – im Feibeitsblatt sehen alle Schüler:innen mit dem Code diese Datei. Bitte prüfen, dass sie keine Lösung enthält." }) : null);
+      // Nachtrag 71: Waage neben der Bewertungsaufgabe einer Argumentationswippe (eingebaut, kein Bild der Sitzung) – entfernbar
+      if (t.waage) rows.push(h("li", { class: "fbm-item fbm-waage" }, h("img", { class: "fbm-prev", alt: "", width: "64", height: "64", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(WAAGE_SVG) }),
+        h("div", { class: "main" }, h("div", { class: "name", text: "Waage" }), h("div", { class: "small muted", text: "Bild · klein rechts daneben (zeigt das Abwägen zweier Seiten)" })),
+        h("button", { class: "btn small ghost fbm-waage-x", type: "button", "aria-label": "Waage aus Aufgabe " + n + " entfernen", onclick: () => {
+          delete t.waage; paintTasks();
+          const ed = tasksBox.querySelectorAll(".task-edit")[i], next = ed && ed.querySelector(".fbmedia button");
+          (next || (ed && ed.querySelectorAll("textarea")[1]) || tasksBox).focus({ preventScroll: true });
+        } }, "Entfernen")));
       (t.images || []).forEach((m, k) => {
         const f = fileOfId(m.file), prob = problemOf("image", f), name = f ? f.name : "Bild";
         const img = h("img", { class: "fbm-prev", alt: "", width: "64", height: "64" });
@@ -1358,6 +1367,39 @@ export async function sessionPage(id) {
       return wrap;
     };
     const endBoxBtn = h("button", { class: "btn small ghost", type: "button", onclick: () => addBox(data.after || (data.after = [])) }, "+ Infokasten am Ende");
+    // Nachtrag 71: Argumentationswippe und dahinter die Bewertungsaufgabe (Operator „bewerten“, Infokasten, Waage, Bestandteile einer Bewertung als Checkliste) –
+    // wie „+ Argumentationswippe hinzufügen“ im Blatt-Editor des Feibeitsblatts; leere Aufgaben am Ende weichen
+    const wQNew = h("input", { id: "fbwippe-q", maxlength: String(FB_WIPPE.question), placeholder: "z. B. Sollte das Wahlalter bei Bundestagswahlen auf 16 Jahre gesenkt werden?",
+      onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); wippeGo(); } } });
+    const wErr = h("p", { class: "small err", role: "alert", id: "fbwippe-err" });
+    wQNew.setAttribute("aria-describedby", "fbwippe-err");
+    const wippeAdd = h("div", { class: "fbwippe-add field hidden", id: "fbwippe-add" }, h("label", { for: "fbwippe-q", text: "Urteilsfrage der Argumentationswippe" }), wQNew,
+      h("p", { class: "hint", text: "Legt zwei Aufgaben an: die Argumentationswippe (Argumente sammeln, auf Pro und Contra legen, gewichten) und dahinter die Bewertungsaufgabe zur selben Frage " +
+        "(Operator „bewerten“) mit dem Infokasten „So bewertest du eine Frage“, einer Waage als Miniatur und den Bestandteilen einer Bewertung als Checkliste – alles danach änderbar." }),
+      h("div", { class: "row" }, h("button", { class: "btn small primary", type: "button", onclick: () => wippeGo() }, "Wippe und Bewertung anlegen"),
+        h("button", { class: "btn small ghost", type: "button", onclick: () => { wippeAdd.classList.add("hidden"); wippeAddBtn.setAttribute("aria-expanded", "false"); wippeAddBtn.focus(); } }, "Abbrechen")), wErr);
+    const wippeAddBtn = h("button", { class: "btn small ghost", type: "button", "aria-expanded": "false", "aria-controls": "fbwippe-add", onclick: () => {
+      const open = wippeAdd.classList.toggle("hidden") === false;
+      wippeAddBtn.setAttribute("aria-expanded", String(open)); wErr.textContent = "";
+      if (open) wQNew.focus();
+    } }, "+ Argumentationswippe");
+    const wippeGo = () => {
+      const q = fbWippeQ(wQNew.value), wFail = (m) => { wErr.textContent = m; wQNew.setAttribute("aria-invalid", "true"); wQNew.focus(); };
+      if (!q) return wFail("Bitte tragen Sie die Urteilsfrage ein.");
+      if (wQNew.value.replace(/\s+/g, " ").trim().length > FB_WIPPE.question) return wFail("Die Urteilsfrage ist zu lang (höchstens " + FB_WIPPE.question + " Zeichen).");
+      if (data.tasks.filter((x) => x.answer && x.answer.type === "wippe").length >= FB_WIPPE.tasks) return wFail("Höchstens " + FB_WIPPE.tasks + " Argumentationswippen je Feibeitsblatt.");
+      // leere Aufgaben am Ende (ohne Text, Material, Medien, Infokästen) weichen
+      while (data.tasks.length && (() => { const x = data.tasks[data.tasks.length - 1]; return !String(x.text || "").trim() && !String(x.material || "").trim() && !(x.images || []).length &&
+        !(x.files || []).length && !(x.videos || []).length && !(x.before || []).length && !String(x.solution || "").trim(); })()) data.tasks.pop();
+      if (data.tasks.length > 18) return wFail("Für die beiden Aufgaben ist kein Platz mehr (höchstens 20 Aufgaben je Feibeitsblatt).");
+      if (fbBoxCount(data) >= FB_BOX.perSheet) return wFail("Für den Infokasten ist kein Platz mehr (höchstens " + FB_BOX.perSheet + " Infokästen je Feibeitsblatt).");
+      const at = data.tasks.length;
+      data.tasks.push(...fbWippePair(q));
+      wQNew.value = ""; wQNew.removeAttribute("aria-invalid"); wErr.textContent = ""; wippeAdd.classList.add("hidden"); wippeAddBtn.setAttribute("aria-expanded", "false");
+      paintTasks();
+      const ed = tasksBox.querySelectorAll(".task-edit")[at], to = ed && ed.querySelector("textarea"); if (to) to.focus();
+      toast("Argumentationswippe und Bewertungsaufgabe angelegt (Aufgaben " + (at + 1) + " und " + (at + 2) + ").", "ok");
+    };
     // ↑/↓ einer Aufgabe (Nachtrag 62): nur die Aufgaben tauschen – die Infokästen bleiben an ihrer Stelle im Blatt (fbTaskMove); der Fokus bleibt am Pfeil
     // der verschobenen Aufgabe (ganz oben bzw. unten: am anderen Pfeil)
     const moveTask = (i, dir) => {
@@ -1380,7 +1422,13 @@ export async function sessionPage(id) {
         const sol = h("textarea", { rows: "6", value: t.solution || "", oninput: (e) => { t.solution = e.target.value; solWarn.classList.toggle("hidden", !looksLikeSolution(t.solution)); } });
         const typ = h("select", { style: { width: "auto" } }, h("option", { value: "text", selected: t.answer.type === "text" ? true : null }, "Textfeld"), h("option", { value: "table", selected: t.answer.type === "table" ? true : null }, "Tabelle"),
           h("option", { value: "photo", selected: t.answer.type === "photo" ? true : null }, "Foto oder Zeichnung (z. B. Lernprodukt, Schaubild)"),
-          h("option", { value: "gap", selected: t.answer.type === "gap" ? true : null }, "Lückentext"));
+          h("option", { value: "gap", selected: t.answer.type === "gap" ? true : null }, "Lückentext"),
+          h("option", { value: "wippe", selected: t.answer.type === "wippe" ? true : null }, "Argumentationswippe"));
+        // Argumentationswippe (Nachtrag 71): nur die Urteilsfrage – Argumente und Gewichte tragen die Schüler:innen ein
+        const wQ = h("input", { id: "fbwq-" + i, value: t.answer.type === "wippe" ? t.answer.q || "" : "", maxlength: String(FB_WIPPE.question), "aria-label": "Urteilsfrage der Argumentationswippe (Aufgabe " + (i + 1) + ")",
+          placeholder: "z. B. Sollte das Wahlalter bei Bundestagswahlen auf 16 Jahre gesenkt werden?" });
+        const wippeBox = h("div", { class: "field" + (t.answer.type === "wippe" ? "" : " hidden") }, h("label", { for: "fbwq-" + i, text: "Urteilsfrage" }), wQ,
+          h("p", { class: "hint", text: WIPPE_SPEC_TEXT + " Keine Musterlösung. Die Bewertungsaufgabe dazu legt „+ Argumentationswippe“ unten gleich mit an (mit Infokasten „So bewertest du eine Frage“ und Waage)." }));
         // Lückentext (Wunsch der Lehrkraft vom 29.11.2026): Variante je nach Schwierigkeit, Text mit [Lösung|Synonym], Ablenker nur mit Bausteinen
         const gMode = h("select", { style: { width: "auto" }, "aria-label": "Variante des Lückentexts (Aufgabe " + (i + 1) + ")" },
           h("option", { value: "", selected: !t.answer.mode ? true : null }, "– Variante wählen –"),
@@ -1417,29 +1465,34 @@ export async function sessionPage(id) {
         const ckTa = h("textarea", { rows: "4", id: "fbck-" + i, class: "fbck-points", value: (t.checklist || []).join("\n"), "aria-describedby": "fbck-hint-" + i + " fbck-st-" + i,
           placeholder: "z. B. Du nennst zwei Ursachen.", oninput: (e) => { t.checklist = e.target.value.split("\n"); ckCheck(); } });
         const ckCheck = () => {
-          const photo = typ.value === "photo", r = fbCheckPoints(ckTa.value, "");
-          const msg = r.errors.length ? r.errors.join(" ") : r.points.length ? r.points.length + (r.points.length === 1 ? " Punkt" : " Punkte") + "." : photo ? "" : "Noch keine Punkte – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback.";
+          const photo = typ.value === "photo", wippe = typ.value === "wippe", r = fbCheckPoints(ckTa.value, "");
+          if (wippe && r.points.length > FB_WIPPE.ownPoints) r.errors.push("Zur Argumentationswippe höchstens " + FB_WIPPE.ownPoints + " eigene Punkte.");
+          const msg = r.errors.length ? r.errors.join(" ") : r.points.length ? r.points.length + (r.points.length === 1 ? " Punkt" : " Punkte") + "." : photo || wippe ? "" : "Noch keine Punkte – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback.";
           if (ckSt.textContent !== msg) ckSt.textContent = msg;
-          ckSt.classList.toggle("warnc", !!r.errors.length || (!r.points.length && !photo));
+          ckSt.classList.toggle("warnc", !!r.errors.length || (!r.points.length && !photo && !wippe));
           if (r.errors.length) ckTa.setAttribute("aria-invalid", "true"); else ckTa.removeAttribute("aria-invalid");
-          ckHint.textContent = photo ? FB_CK_PHOTO + " Höchstens " + FB_CHECK.points + " Punkte zu je " + FB_CHECK.point + " Zeichen."
+          msBox.classList.toggle("hidden", wippe);   // zur Wippe keine Musterlösung
+          ckHint.textContent = wippe ? FB_CK_WIPPE : photo ? FB_CK_PHOTO + " Höchstens " + FB_CHECK.points + " Punkte zu je " + FB_CHECK.point + " Zeichen."
             : "Grundlage des KI-Feedbacks: Die KI gleicht die Antworten mit diesen Punkten ab (grün = erfüllt, rot = noch nicht) – ohne Checkliste gibt es zu dieser Aufgabe kein KI-Feedback. " +
               "1–6 prüfbare Punkte in Du-Form, z. B. „Du nennst zwei Ursachen.“ (höchstens " + FB_CHECK.points + " zu je " + FB_CHECK.point + " Zeichen). Mit dem Anlegen gilt sie als bestätigt; " +
               "danach ist sie über den QR-Code des Notfall-Feibeitsblatts öffentlich.";
         };
         const msTa = h("textarea", { rows: "4", id: "fbms-" + i, class: "fbms-text", maxlength: String(FB_CHECK.solution), value: t.modelSolution || "", "aria-describedby": "fbms-hint-" + i,
           oninput: (e) => { t.modelSolution = e.target.value; } });
+        const msBox = h("div", { class: "field" + (t.answer.type === "wippe" ? " hidden" : "") }, h("label", { for: "fbms-" + i, text: "Musterlösung" }), msTa,
+            h("p", { class: "hint", id: "fbms-hint-" + i, text: "So könnte eine Antwort aussehen, die die Aufgabe erfüllt und alle Punkte der Checkliste beachtet – altersgemäß. Die Schüler:innen sehen sie erst nach der Abgabe in ihrer Lösungs-PDF (höchstens " + FB_CHECK.solution.toLocaleString("de-DE") + " Zeichen)." }));
         const ckBox = h("div", { class: "fbck-edit" + (t.answer.type === "gap" ? " hidden" : "") },
-          h("div", { class: "field" }, h("label", { for: "fbck-" + i, text: "Checkliste (eine Zeile je Punkt)" }), ckTa, ckHint, ckSt),
-          h("div", { class: "field" }, h("label", { for: "fbms-" + i, text: "Musterlösung" }), msTa,
-            h("p", { class: "hint", id: "fbms-hint-" + i, text: "So könnte eine Antwort aussehen, die die Aufgabe erfüllt und alle Punkte der Checkliste beachtet – altersgemäß. Die Schüler:innen sehen sie erst nach der Abgabe in ihrer Lösungs-PDF (höchstens " + FB_CHECK.solution.toLocaleString("de-DE") + " Zeichen)." })));
+          h("div", { class: "field" }, h("label", { for: "fbck-" + i, text: "Checkliste (eine Zeile je Punkt)" }), ckTa, ckHint, ckSt), msBox);
         const syncAns = () => { t.answer = typ.value === "table" ? { type: "table", columns: cols.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8), rows: Math.min(30, Math.max(1, Number(rows.value) || 3)), cells: cells.slice(0, Math.min(30, Math.max(1, Number(rows.value) || 3))) }   // Vorgaben nur in den Zeilen der Tabelle
             : typ.value === "gap" ? { type: "gap", mode: gMode.value, text: gText.value, ...(gMode.value === "bank" && gExtra.value.trim() ? { extra: gExtra.value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean).slice(0, FB_GAP.extra) } : {}) }
+            : typ.value === "wippe" ? { type: "wippe", q: fbWippeQ(wQ.value) }
             : { type: typ.value === "photo" ? "photo" : "text" };
           tableBox.classList.toggle("hidden", typ.value !== "table"); gapBox.classList.toggle("hidden", typ.value !== "gap"); gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck();
+          wippeBox.classList.toggle("hidden", typ.value !== "wippe");
           solBox.classList.toggle("hidden", typ.value === "photo"); ckBox.classList.toggle("hidden", typ.value === "gap"); ckCheck(); paintPre();
-          if (typ.value === "photo" && data.tasks.filter((x) => x.answer && x.answer.type === "photo").length > PHOTO_TASKS_MAX) toast("Höchstens " + PHOTO_TASKS_MAX + " Foto-Aufgaben je Feibeitsblatt.", "err"); };
-        typ.onchange = syncAns; cols.oninput = syncAns; rows.oninput = syncAns; gMode.onchange = syncAns; gText.oninput = syncAns; gExtra.oninput = syncAns;
+          if (typ.value === "photo" && data.tasks.filter((x) => x.answer && x.answer.type === "photo").length > PHOTO_TASKS_MAX) toast("Höchstens " + PHOTO_TASKS_MAX + " Foto-Aufgaben je Feibeitsblatt.", "err");
+          if (typ.value === "wippe" && data.tasks.filter((x) => x.answer && x.answer.type === "wippe").length > FB_WIPPE.tasks) toast("Höchstens " + FB_WIPPE.tasks + " Argumentationswippen je Feibeitsblatt.", "err"); };
+        typ.onchange = syncAns; cols.oninput = syncAns; rows.oninput = syncAns; gMode.onchange = syncAns; gText.oninput = syncAns; gExtra.oninput = syncAns; wQ.oninput = syncAns;
         gExtra.classList.toggle("hidden", gMode.value !== "bank"); gCheck(); ckCheck();
         paintPre();
         tasksBox.append(h("div", { class: "task-edit" },
@@ -1458,7 +1511,7 @@ export async function sessionPage(id) {
             matLinks.box),
           mediaField(t, i),
           solBox, ckBox,
-          h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox, preBox, gapBox,
+          h("div", { class: "row" }, h("span", { class: "small", text: "Antwort als:" }), typ), tableBox, preBox, gapBox, wippeBox,
           h("p", { class: "hint" + (t.answer.type === "photo" ? "" : " hidden"), text: "Foto oder Zeichnung: Die Schüler:innen fotografieren z. B. ihr Lernprodukt und laden das Bild hoch (auch einen Screenshot) – oder sie zeichnen direkt im Feibeitsblatt auf einer weißen Fläche (z. B. ein Schaubild; am Tablet mit Finger oder Stift, am Laptop mit der Maus). Abgegeben wird genau ein Bild (verkleinert, ohne Ortsdaten, verschlüsselt). Es geht nie an eine KI; die Checkliste darunter beschreibt, was auf dem Bild zu sehen sein soll (sie steht in der Lösungs-PDF)." })));
         solBox.append(h("div", { class: "field" }, h("label", null, "Vorschläge für die Checkliste (optional)"), sol, solWarn,
           h("p", { class: "hint", text: "Was eine gute Antwort enthalten soll – eine Zeile je Punkt. Daraus macht Claude eine konkrete Checkliste (alle Vorschläge übernommen, konkret " +
@@ -1490,7 +1543,8 @@ export async function sessionPage(id) {
       h("div", { class: "field", style: { marginTop: ".6rem" } }, h("label", null, "Titel"), title), tasksBox, mstat,
       h("div", { class: "row", style: { marginTop: ".7rem" } },
         h("button", { class: "btn small", type: "button", onclick: () => { data.tasks.push({ text: "", material: "", solution: "", answer: { type: "text" } }); paintTasks(); } }, "+ Aufgabe"),
-        endBoxBtn),
+        wippeAddBtn, endBoxBtn),
+      wippeAdd,
       h("p", { class: "hint", text: "Infokästen stehen im Feibeitsblatt zwischen den Aufgaben (z. B. Einleitung, Überschrift eines Teils, Hinweis, Schlusswort) – mit großem, fettem Titel und zartem Hintergrund (wie die Aufgaben, rot, orange, gelb, grün oder blau). Die KI liest sie beim Feedback als Zusammenhang mit. Höchstens " + FB_BOX.perSheet + " je Blatt. " +
         "Mit „Stelle“ oder ↑/↓ setzen Sie einen Infokasten an eine andere Stelle; verschieben Sie eine Aufgabe, bleiben die Infokästen, wo sie sind." }), partBox)),
       actions: [
@@ -1572,7 +1626,7 @@ export async function sessionPage(id) {
      ändern, bestätigen) – zuerst die Checkliste, danach den Lösungsteil. chk = {checks (fbTransferChecks), data (Entwurf), ai, by} */
   function afterCreate(r, media = null, chk = null) {
     const d = (chk && chk.data) || { tasks: [] }, c = (chk && chk.checks) || { ck: "none", sol: "none", open: fbCheckOpen(d) };
-    const needCk = d.tasks.some((t) => !(t.answer && (t.answer.type === "gap" || t.answer.type === "photo")));   // Text- oder Tabellenaufgabe (nur dort gibt es KI-Feedback mit Checkliste)
+    const needCk = d.tasks.some((t) => !(t.answer && (t.answer.type === "gap" || t.answer.type === "photo" || t.answer.type === "wippe")));   // Text- oder Tabellenaufgabe (nur dort gibt es KI-Feedback mit Checkliste)
     const ck = c.ck === "ok" ? (c.open.length ? "open" : "ok") : c.ck === "none" && !needCk && chk ? "ok" : c.ck;
     modal({ title: "Feibeitsblatt angelegt", wide: true, onClose: reloadFbStates, body: (el) => {
       el.append(h("div", { class: "code-box" }, h("div", { class: "small muted", text: r.title }), h("div", { class: "code-big", text: formatCode(r.code) })), mediaResult(r, media),
@@ -1616,7 +1670,9 @@ export async function sessionPage(id) {
             const fin = (a && (a.final != null ? a.final : a.first)) || "";
             const fbk = (p.feedback || [])[i], fin2 = s.final && s.final.results ? s.final.results[i] : null;
             box.append(h("details", { open: rows.length <= 6 ? true : null }, h("summary", null, "Aufgabe " + (i + 1) + ": " + String(t.text || "").slice(0, 90)),
-              photoOf(a) ? photoNode(photoOf(a), (drawnOf(a) ? "Zeichnung-" : "Foto-") + sheet.code + "-" + (p.person && p.person.klasse ? p.person.klasse + "-" : "") + personLabel(p.person).replace(/[^\wÄÖÜäöüß-]+/g, "-").slice(0, 40) + "-Aufgabe-" + (i + 1) + ".jpg", drawnOf(a))
+              wippeOf(a) ? h("div", null, h("div", { class: "answer", text: typeof fin === "string" ? fin || "(leer)" : "" }),
+                photoNode(photoOf(a), "Wippe-" + sheet.code + "-" + (p.person && p.person.klasse ? p.person.klasse + "-" : "") + personLabel(p.person).replace(/[^\wÄÖÜäöüß-]+/g, "-").slice(0, 40) + "-Aufgabe-" + (i + 1) + ".jpg", "wippe"))
+              : photoOf(a) ? photoNode(photoOf(a), (drawnOf(a) ? "Zeichnung-" : "Foto-") + sheet.code + "-" + (p.person && p.person.klasse ? p.person.klasse + "-" : "") + personLabel(p.person).replace(/[^\wÄÖÜäöüß-]+/g, "-").slice(0, 40) + "-Aufgabe-" + (i + 1) + ".jpg", drawnOf(a))
                 : t.answer && t.answer.type === "photo" ? h("div", { class: "answer muted", text: s.stage === "final" ? "(kein Bild abgegeben)" : "(Foto bzw. Zeichnung – erst in der Abgabe sichtbar)" })
                 : h("div", { class: "answer", text: typeof fin === "string" ? fin || "(leer)" : JSON.stringify(fin) }),
               a && a.first && a.final && a.first !== a.final ? h("details", { class: "small" }, h("summary", null, "Erste Fassung (vor dem KI-Feedback)"), h("div", { class: "answer", text: a.first })) : null,
@@ -1650,6 +1706,8 @@ export async function sessionPage(id) {
   const photoOf = (a) => (a && typeof a === "object" ? cleanPhoto(a.photo) : null);
   // direkt im Feibeitsblatt gezeichnet (Zeichenfläche der Foto-Aufgabe): answers[i].drawn = true neben dem Bild
   const drawnOf = (a) => !!photoOf(a) && a.drawn === true;
+  // Nachtrag 71: Bild der Argumentationswippe (answers[i].wippe = true neben dem Bild) – die Argumente stehen als Text in final
+  const wippeOf = (a) => !!photoOf(a) && a.wippe === true;
   // eine data:-Adresse öffnen Browser nicht im neuen Tab (Chrome blockiert sie): das Bild in ein leeres Fenster setzen
   function openImage(url, name, what = "Foto") {
     const w = window.open("about:blank", "_blank");
@@ -1662,7 +1720,7 @@ export async function sessionPage(id) {
     d.body.append(img);
   }
   function photoNode(url, name, drawn) {
-    const what = drawn ? "Zeichnung" : "Foto";
+    const what = drawn === "wippe" ? "Argumentationswippe" : drawn ? "Zeichnung" : "Foto";
     const img = h("img", { src: url, alt: what + " der Abgabe", class: "sub-photo", loading: "lazy" });
     return h("div", { class: "answer" }, img, h("div", { class: "row", style: { marginTop: ".3rem" } },
       h("button", { class: "btn small", type: "button", onclick: () => openImage(url, name, what) }, "Groß ansehen"),

@@ -1,5 +1,8 @@
-// shared.js – gemeinsame Logik für Browser und Worker (ES-Modul, keine Abhängigkeiten, keine DOM-Zugriffe).
+// shared.js – gemeinsame Logik für Browser und Worker (ES-Modul, keine DOM-Zugriffe; einzige Abhängigkeit: fbwippe.js, ebenfalls ohne Abhängigkeiten).
 // Fächer, Klassen, Sitzungscodes, Schulportal-Format (Schulportal Hessen, Artikel 664) und die festen Prompt-Bausteine.
+// Nachtrag 71: Argumentationswippe im Feibeitsblatt – Grenzen und vorausgefüllte Texte aus dem Block WIPPE des Feibeitsblatts (scripts/fbanalog-sync.mjs)
+import { WIPPE_LIMITS as FBW_LIMITS, WIPPE_FIXED as FBW_FIXED, wippeQ as fbWippeQ, WIPPE_TASK_TEXT, WIPPE_JUDGE_TEXT, WIPPE_JUDGE_POINTS, WIPPE_JUDGE_SOL,
+  WIPPE_BOX } from "./fbwippe.js";
 
 /* ---------- Fächer und Klassen ---------- */
 export const SUBJECTS = [
@@ -1737,6 +1740,36 @@ export const FB_IMAGE_PLAN = "Für ein Lernprodukt (z. B. ein Plakat) oder eine 
 // dasselbe kurz (Selbstlern-Phase, Werkzeugbeschreibung von propose_feibeitsblatt)
 export const FB_IMAGE_HINT = "„foto“ = genau ein Bild: ein Foto bzw. Screenshot (z. B. eines Lernprodukts) oder eine Zeichnung (z. B. ein Schaubild), die die Schüler:innen " +
   "direkt im Feibeitsblatt anfertigen; nie an eine KI, höchstens 3 je Blatt";
+/* Nachtrag 71 (Wunsch der Lehrkraft vom 07.12.2026): Argumentationswippe im Feibeitsblatt – in Einzelarbeit, immer auf zwei Aufgaben verteilt: die Wippe
+   (Feibeitsblatt answer {type:"wippe", q}) und direkt dahinter die Bewertungsaufgabe (Operator „bewerten“) mit Infokasten und Waage. Claude gibt nur die Wippe
+   an (antwort {argumentationswippe, bewertung?}); die Bewertungsaufgabe setzt normalizeFbDraft dahinter. In jedem Planungs-Prompt, der Feibeitsblätter
+   kennt (über FEIBEITSBLATT_INFO); die Präsentations-Wippe (Nachtrag 70) bleibt der Weg für das gemeinsame Abwägen im Kurs. */
+export const FB_WIPPE = { question: FBW_LIMITS.question, tasks: FBW_LIMITS.tasks, ownPoints: FBW_LIMITS.ownPoints, args: FBW_LIMITS.args };
+export const FB_WIPPE_FIXED = FBW_FIXED;
+export { fbWippeQ };   // Urteilsfrage wie im Feibeitsblatt (einzeilig, gekürzt)
+// Entwurfs-Editor („+ Argumentationswippe“): die Wippe-Aufgabe und dahinter die Bewertungsaufgabe – wie „Wippe und Bewertung anlegen“ im Blatt-Editor des Feibeitsblatts
+export const fbWippePair = (q) => [{ text: WIPPE_TASK_TEXT(q), material: "", solution: "", answer: { type: "wippe", q } },
+  { text: WIPPE_JUDGE_TEXT(q), material: "", solution: WIPPE_JUDGE_SOL, answer: { type: "text" }, checklist: WIPPE_JUDGE_POINTS.slice(), before: [fbWippeBox()], waage: true }];
+export const FB_WIPPE_PLAN = "Soll jede:r Schüler:in eine Urteilsfrage in Einzelarbeit abwägen und danach bewerten, kann ein Feibeitsblatt eine Argumentationswippe enthalten " +
+  "(Antwortart „argumentationswippe“ mit der Urteilsfrage): Die Schüler:innen sammeln Argumente, legen sie auf die Pro- oder Contra-Seite und gewichten sie (1 bis 3); das KI-Feedback " +
+  "zählt, ob auf jeder Seite mindestens zwei Argumente liegen, und prüft, ob jedes auf der passenden Seite liegt – nie die persönliche Gewichtung. Eine Musterlösung gibt es dazu nicht; " +
+  "mit der Abgabe kommt ein Bild der Wippe. Unterricks setzt direkt dahinter immer eine Bewertungsaufgabe zur selben Urteilsfrage (Operator „bewerten“: Sach- und Werturteil) mit " +
+  "einem Infokasten zum Aufbau einer Bewertung, einer Waage als Miniatur und Vorschlägen für die Checkliste – dazu schreibst du nur deren Checkliste (die Bestandteile einer " +
+  "Bewertung – Einleitung, Kriterien, Abwägung, Sachurteil, Werturteil, Fazit –, konkret auf die Urteilsfrage bezogen) und eine Musterlösung („bewertung“). Höchstens " + FBW_LIMITS.tasks + " Wippen je Blatt. Die Argumentationswippe in der Live-Präsentation bleibt der Weg, wenn der Kurs gemeinsam abwägen und im Plenum " +
+  "gewichten soll; das Feibeitsblatt, wenn jede:r das Abwägen und Bewerten selbst üben soll – beides lässt sich verbinden.";
+// dasselbe kurz (Werkzeugbeschreibung von propose_feibeitsblatt)
+export const FB_WIPPE_HINT = "Argumentationswippe: {\"argumentationswippe\": \"<Urteilsfrage>\", \"bewertung\": {\"checkliste\": […], \"musterloesung\": \"…\"}} – Unterricks setzt " +
+  "direkt dahinter die Bewertungsaufgabe (Operator „bewerten“) mit Infokasten und Waage; text der Wippe-Aufgabe leer lassen = Standardtext. Zur Wippe selbst höchstens " +
+  FBW_LIMITS.ownPoints + " eigene Punkte in „checkliste“ (z. B. ein Argument, das nicht fehlen sollte – drei feste Punkte prüft das Feibeitsblatt immer) und keine Musterlösung; " +
+  "höchstens " + FBW_LIMITS.tasks + " je Blatt";
+// Infokasten „So bewertest du eine Frage“ in der Form des Entwurfs ({title, text mit **fett**, color}) – aus den Absätzen des Feibeitsblatts
+export const fbRunsMd = (paras) => (Array.isArray(paras) ? paras : []).map((p) => (Array.isArray(p) ? p : []).map((r) => {
+  const t = String((r && r.t) || "");
+  if (!/b/.test(String((r && r.f) || ""))) return t;
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(t);
+  return m[2] ? m[1] + "**" + m[2] + "**" + m[3] : t;
+}).join("")).join("\n");
+export const fbWippeBox = () => ({ title: WIPPE_BOX.title, text: fbRunsMd(WIPPE_BOX.body), color: WIPPE_BOX.color });
 /* Nachtrag 66 (Wunsch der Lehrkraft vom 02.12.2026, Umbau des Feibeitsblatts): Das KI-Feedback gleicht die Antworten nur noch mit der von der Lehrkraft
    bestätigten Checkliste ab (je Punkt grün/rot, je Aufgabe bis zu fünfmal, Lückentext dreimal), ohne bestätigte Checkliste gibt es zu Text- und
    Tabellenaufgaben keines; eine finale KI-Rückmeldung nach der Abgabe gibt es nicht mehr, dafür eine Lösungs-PDF mit Checkliste, Musterlösung je Aufgabe,
@@ -1752,7 +1785,7 @@ export const FEIBEITSBLATT_INFO = "Feibeitsblatt ist das digitale Arbeitsblatt-W
   "schreiben ihre Antworten (Textfeld oder Tabelle), lassen sie freiwillig je Aufgabe bis zu fünfmal mit der Checkliste abgleichen (auf Wunsch mit ausführlicheren Hinweisen; " +
   "beim Lückentext dreimal, danach wird das richtige Wort vorgesagt), überarbeiten und geben verschlüsselt ab; die Lehrkraft sieht alle Abgaben. Nach der Abgabe gibt es keine " +
   "KI-Rückmeldung mehr, sondern eine Lösungs-PDF mit der Checkliste, einer Musterlösung je Aufgabe, „Informationen zur Sachlage“ und bis zu 8 Fachbegriffen mit kurzer Erklärung " +
-  "(Lösungsteil). Ein Feibeitsblatt ersetzt ein klassisches Arbeitsblatt, besonders bei Schreib-, Analyse- und Urteilsaufgaben. " + FB_GAP_PLAN + " " + FB_LINK_RULE;
+  "(Lösungsteil). Ein Feibeitsblatt ersetzt ein klassisches Arbeitsblatt, besonders bei Schreib-, Analyse- und Urteilsaufgaben. " + FB_GAP_PLAN + " " + FB_WIPPE_PLAN + " " + FB_LINK_RULE;
 
 /* Gestaltungsregeln für Material, das Claude selbst gestaltet (HTML, Unterricks druckt es als PDF – Wunsch der Lehrkraft vom 11.11.2026):
    im Connector-Werkzeug add_material_pdf und in den Prompts „Stunde mit Claude planen“ und Krankheitsvertretung */
@@ -1832,7 +1865,8 @@ export const COLLECT_CHAT_RULE = "Unterricks kann in der Live-Präsentation eine
    in der dritten Person, mit dem Stundenverlauf im Chat. Nicht in Jg. 5/6 (ohne iPads) und nicht in der Grundschule. */
 export const WIPPE_CHAT_RULE = "Sollen die Schüler:innen Argumente zu einer Beurteilungsfrage abwägen, sieht der Stundenverlauf die Argumentationswippe in der Live-Präsentation von Unterricks vor " +
   "(jede:r erstellt auf dem iPad eine eigene Wippe, danach sammelt die Lehrkraft im Plenum Argumente, und der Kurs gewichtet sie), z. B. „Argumente zur Beurteilungsfrage „Ist das Bundesverfassungsgericht zu mächtig?“ " +
-  "auf der Argumentationswippe in der Live-Präsentation festhalten“ – externe Internetseiten für eine Argumentationswippe braucht es nicht.";
+  "auf der Argumentationswippe in der Live-Präsentation festhalten“ – externe Internetseiten für eine Argumentationswippe braucht es nicht. Soll jede:r das Abwägen und anschließende " +
+  "Bewerten in Einzelarbeit üben, kann stattdessen oder zusätzlich ein Feibeitsblatt mit Argumentationswippe und Bewertungsaufgabe vorkommen.";
 
 /* Nachtrag 63 (Wunsch der Lehrkraft vom 02.12.2026, Wortlaut in docs/ARCHITEKTUR.md 4zzj): „Auch wenn ein Feibeitsblatt eigentlich dazu führen sollte, dass eine Art
    Sicherung der korrekten Ergebnisse durch das KI-Feedback gewährleistet ist, sollte die Unterrichtsplanung grundsätzlich vorsehen, dass die Lösungen im Rahmen des
@@ -1918,7 +1952,7 @@ export function portalMessages(ctx, chatText) {
 export function feibeitsblattMessages(ctx, chatText, wish) {
   const system = "Du entwirfst ein Feibeitsblatt für den Unterricht. " + FEIBEITSBLATT_INFO + " " +
     "Antworte ausschließlich mit einem JSON-Objekt der Form {\"title\": \"…\", \"tasks\": [{\"text\": \"Aufgabenstellung\", \"material\": \"optionaler Materialtext oder leer\", " +
-    "\"checkliste\": [\"Du nennst … (konkreter Inhalt)\", \"Du begründest … mit …\"], \"musterloesung\": \"So könnte eine gelungene Antwort lauten …\", \"antwort\": \"text\" oder {\"tabelle\": [\"Spalte 1\", \"Spalte 2\"], \"zeilen\": 3, \"vorgaben\": [[\"schon ausgefüllt\", \"\"]]} oder {\"lueckentext\": \"Text mit [Lösung] in eckigen Klammern\", \"variante\": \"bausteine\" oder \"frei\", \"ablenker\": [\"falsches Wort\"]}, \"infokaesten_davor\": [{\"titel\": \"…\", \"text\": \"…\", \"farbe\": \"blau\"}]}], \"infokaesten_ende\": [{\"titel\": \"…\", \"text\": \"…\"}], " +
+    "\"checkliste\": [\"Du nennst … (konkreter Inhalt)\", \"Du begründest … mit …\"], \"musterloesung\": \"So könnte eine gelungene Antwort lauten …\", \"antwort\": \"text\" oder {\"tabelle\": [\"Spalte 1\", \"Spalte 2\"], \"zeilen\": 3, \"vorgaben\": [[\"schon ausgefüllt\", \"\"]]} oder {\"lueckentext\": \"Text mit [Lösung] in eckigen Klammern\", \"variante\": \"bausteine\" oder \"frei\", \"ablenker\": [\"falsches Wort\"]} oder {\"argumentationswippe\": \"Urteilsfrage\", \"bewertung\": {\"checkliste\": [\"…\"], \"musterloesung\": \"…\"}}, \"infokaesten_davor\": [{\"titel\": \"…\", \"text\": \"…\", \"farbe\": \"blau\"}]}], \"infokaesten_ende\": [{\"titel\": \"…\", \"text\": \"…\"}], " +
     "\"sachlage\": \"Informationen zur Sachlage\", \"fachbegriffe\": [{\"begriff\": \"…\", \"erklaerung\": \"…\"}]} (\"vorgaben\" optional: Zellen, die schon ausgefüllt sein sollen – je Zeile so viele Texte wie Spalten, \"\" = offene Zelle zum Ausfüllen; die Schüler:innen können Vorgaben nicht ändern, mindestens eine Zelle bleibt offen). " + FB_GAP_HINT + " " + FB_BOX_HINT + " " + FB_CHECK_HINT + " " +
     "Regeln: 1–6 Aufgaben mit Operatoren passend zur Jahrgangsstufe; die Punkte der „checkliste“ sind konkret (sie nennen die erwarteten Inhalte), nicht allgemein; " +
     "die Musterlösung gehört in „musterloesung“ (die Schüler:innen sehen sie erst nach der Abgabe). Die Erwartungen passen zur Jahrgangsstufe (siehe Sitzung): " +
@@ -2420,30 +2454,38 @@ export function fbSolutionPart(sachlage, terms) {
   if (out.length > FB_CHECK.terms) errors.push("Höchstens " + FB_CHECK.terms + " Fachbegriffe (es sind " + out.length + ").");
   return { sachlage: s.slice(0, FB_CHECK.sachlage).trim(), terms: out.slice(0, FB_CHECK.terms), errors };
 }
-// Aufgaben mit Checkliste und Musterlösung: Text, Tabelle, Foto (Foto: nur in der Lösungs-PDF – Fotos gehen nie an eine KI); nie der Lückentext
+// Aufgaben mit Checkliste: Text, Tabelle, Foto (Foto: nur in der Lösungs-PDF – Fotos gehen nie an eine KI), Argumentationswippe (eigene Punkte zu den drei
+// festen); nie der Lückentext. Eine Musterlösung haben nur Text, Tabelle und Foto (fbSolTask).
 export const fbCheckTask = (t) => !(t && t.answer && t.answer.type === "gap");
-// KI-Feedback gibt es nur zu Text- und Tabellenaufgaben mit bestätigter Checkliste (der Lückentext hat sein eigenes, Fotos keines)
-const fbFeedbackTask = (t) => !(t && t.answer && (t.answer.type === "gap" || t.answer.type === "photo"));
+export const fbSolTask = (t) => fbCheckTask(t) && !(t && t.answer && t.answer.type === "wippe");
+const fbIsWippe = (t) => !!(t && t.answer && t.answer.type === "wippe");
+// KI-Feedback braucht eine bestätigte Checkliste nur bei Text- und Tabellenaufgaben (Lückentext und Wippe haben ihres immer, Fotos keines)
+const fbFeedbackTask = (t) => !(t && t.answer && (t.answer.type === "gap" || t.answer.type === "photo" || t.answer.type === "wippe"));
 /* Meldungen zu Checkliste und Lösungsteil eines Entwurfs (Editor: vor dem Speichern und Anlegen) – leer = alles in den Grenzen */
 export function fbCheckIssues(d) {
   const out = [];
   ((d && d.tasks) || []).forEach((t, i) => {
     if (!fbCheckTask(t)) return;
-    out.push(...fbCheckPoints(t.checklist, "Aufgabe " + (i + 1) + ": ").errors, ...fbModelSolution(t.modelSolution, "Aufgabe " + (i + 1) + ": ").errors);
+    const where = "Aufgabe " + (i + 1) + ": ", ck = fbCheckPoints(t.checklist, where);
+    if (fbIsWippe(t)) {   // Nachtrag 71: höchstens FB_WIPPE.ownPoints eigene Punkte, keine Musterlösung
+      out.push(...ck.errors, ...(ck.points.length > FB_WIPPE.ownPoints ? [where + "Zur Argumentationswippe höchstens " + FB_WIPPE.ownPoints + " eigene Punkte der Checkliste (drei feste prüft das Feibeitsblatt immer)."] : []));
+      return;
+    }
+    out.push(...ck.errors, ...fbModelSolution(t.modelSolution, where).errors);
   });
   return out.concat(fbSolutionPart(d && d.sachlage, d && d.terms).errors);
 }
 // Nummern (1-basiert) der Text- und Tabellenaufgaben ohne Checklistenpunkt – dort gibt es kein KI-Feedback
 export const fbCheckOpen = (d) => ((d && d.tasks) || []).flatMap((t, i) => (fbFeedbackTask(t) && !fbCheckPoints(t.checklist).points.length ? [i + 1] : []));
 export const fbHasChecklist = (d) => ((d && d.tasks) || []).some((t) => fbCheckTask(t) && fbCheckPoints(t.checklist).points.length > 0);
-export const fbHasSolution = (d) => !!d && (((d.tasks || []).some((t) => fbCheckTask(t) && fbModelSolution(t.modelSolution).text)) || !!fbCleanBlock(d.sachlage || "") ||
+export const fbHasSolution = (d) => !!d && (((d.tasks || []).some((t) => fbSolTask(t) && fbModelSolution(t.modelSolution).text)) || !!fbCleanBlock(d.sachlage || "") ||
   fbSolutionPart("", d.terms).terms.length > 0);
 /* Körper für das Feibeitsblatt: PUT …/checklist {ai, grade?, tasks:[{n, points}]} bzw. PUT …/solution {ai, tasks:[{n, text}], sachlage, terms} – je
    Aufgabe des Blattes ein Eintrag (der Lückentext ohne Punkte und Musterlösung) */
-export const fbChecklistTasks = (d) => d.tasks.map((t, i) => ({ n: i + 1, points: fbCheckTask(t) ? fbCheckPoints(t.checklist).points : [] }));
+export const fbChecklistTasks = (d) => d.tasks.map((t, i) => ({ n: i + 1, points: fbCheckTask(t) ? fbCheckPoints(t.checklist).points.slice(0, fbIsWippe(t) ? FB_WIPPE.ownPoints : FB_CHECK.points) : [] }));
 export function fbSolutionBody(d) {
   const p = fbSolutionPart(d.sachlage, d.terms);
-  return { tasks: d.tasks.map((t, i) => ({ n: i + 1, text: fbCheckTask(t) ? fbModelSolution(t.modelSolution).text : "" })), sachlage: p.sachlage, terms: p.terms };
+  return { tasks: d.tasks.map((t, i) => ({ n: i + 1, text: fbSolTask(t) ? fbModelSolution(t.modelSolution).text : "" })), sachlage: p.sachlage, terms: p.terms };
 }
 // Werkzeugbeschreibung (propose_feibeitsblatt) und „Feibeitsblatt mit KI entwerfen“
 export const FB_CHECK_HINT = "Zu jeder Text-, Tabellen- und Foto-Aufgabe gehören eine Checkliste (\"checkliste\": 1–6 kurze, prüfbare, KONKRETE Punkte in Du-Form, die die erwarteten Inhalte nennen, z. B. „Du nennst den Anstieg der Mieten als Folge.“ statt „Du nennst zwei Folgen.“, " +
@@ -2462,10 +2504,18 @@ export const fbCheckPlan = (cards = false) => "Lege in `propose_feibeitsblatt` z
   "beim Anlegen ins Feibeitsblatt.";
 export const FB_CHECK_PLAN = fbCheckPlan(false);
 /* Antwortart aus Entwurf bzw. Konnektor („foto“, {tabelle, zeilen, vorgaben}, {lueckentext, variante, ablenker}) → {type: "text"|"photo"} | {type: "table", columns, rows, cells?}
-   | {type: "gap", mode, text, extra?}; i = Stelle (0-basiert, für Meldungen), opt.fromAi: klare Meldung statt Halbfertigem (auch beim Ändern eines Blattes, Nachtrag 71) */
+   | {type: "gap", mode, text, extra?}; i = Stelle (0-basiert, für Meldungen), opt.fromAi: klare Meldung statt Halbfertigem (auch beim Ändern eines Blattes, Nachtrag 72) */
 export function fbAnswerIn(ans, i, opt = {}) {
   let answer = { type: "text" };
   if (ans === "foto" || ans === "photo" || (ans && typeof ans === "object" && (ans.type === "photo" || ans.foto === true))) answer = { type: "photo" };
+  else if (ans && typeof ans === "object" && (typeof ans.argumentationswippe === "string" || ans.type === "wippe")) {   // Argumentationswippe (Nachtrag 71)
+    const raw = ans.argumentationswippe != null ? ans.argumentationswippe : ans.q, q = fbWippeQ(raw);
+    if (opt.fromAi) {
+      if (!q) throw new Error("Aufgabe " + (i + 1) + ": Bei der Argumentationswippe fehlt die Urteilsfrage.");
+      if (String(raw).replace(/\s+/g, " ").trim().length > FB_WIPPE.question) throw new Error("Aufgabe " + (i + 1) + ": Die Urteilsfrage der Argumentationswippe ist zu lang (höchstens " + FB_WIPPE.question + " Zeichen).");
+    }
+    answer = { type: "wippe", q };
+  }
   else if (ans && typeof ans === "object" && (typeof ans.lueckentext === "string" || ans.type === "gap")) {   // Lückentext (vom Konnektor „lueckentext“/„variante“/„ablenker“)
     const v = ans.variante || ans.mode, mode = v === "bausteine" || v === "bank" ? "bank" : v === "frei" || v === "free" ? "free" : "";
     const text = String(ans.lueckentext != null ? ans.lueckentext : ans.text || "").slice(0, FB_GAP.text + 2000), extra = mode === "bank" ? fbGapExtras(ans.ablenker || ans.extra) : [];
@@ -2485,7 +2535,7 @@ export function fbAnswerIn(ans, i, opt = {}) {
   return answer;
 }
 /* Läufe des Feibeitsblatts (Absätze aus {t, f?, h?}) → Text mit **fett** und Links als [Linktext](Adresse) bzw. nur der Adresse, wenn sie selbst der Linktext ist –
-   so liest sie materialRuns (fbclient.js) wieder als Links (Sitzungsdatei, Nachtrag 71: Feibeitsblatt mit Claude ändern). Kursiv und unterstrichen gibt es darin nicht
+   so liest sie materialRuns (fbclient.js) wieder als Links (Sitzungsdatei, Nachtrag 72: Feibeitsblatt mit Claude ändern). Kursiv und unterstrichen gibt es darin nicht
    (fbRunsIU sagt, ob etwas davon verloren ginge). */
 const FB_MD_HREF_RE = /^https?:\/\/[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*$/i;   // so liest materialRuns die Adresse eines [Linktext](Adresse)
 const FB_MD_TEXT_RE = /^(?:[^\[\]\n]|\[[^\[\]\n]*\])*$/;   // … und den Linktext (eckige Klammern nur als Paare, eine Ebene)
@@ -2500,17 +2550,38 @@ export const fbRunsIU = (paras) => (Array.isArray(paras) ? paras : []).some((p) 
 export function normalizeFbDraft(obj, opt = {}) {
   if (!obj || typeof obj !== "object") throw new Error("Der Entwurf ist leer.");
   const all = (Array.isArray(obj.tasks) ? obj.tasks : Array.isArray(obj.aufgaben) ? obj.aufgaben : []).slice(0, 20).map((t, i) => {
-    const answer = fbAnswerIn(t && (t.antwort || t.answer), i, opt);
+    const ans = t && (t.antwort || t.answer);
+    const answer = fbAnswerIn(ans, i, opt);
+    // nur vom Konnektor („argumentationswippe“): die Bewertungsaufgabe kommt direkt dahinter (ein gespeicherter Entwurf hat sie schon)
+    const pair = answer.type === "wippe" && ans && typeof ans === "object" && typeof ans.argumentationswippe === "string" ? (ans.bewertung && typeof ans.bewertung === "object" ? ans.bewertung : {}) : null;
+    const text0 = String((t && (t.text || t.aufgabe)) || "").slice(0, 4000);
     return {
-      text: String((t && (t.text || t.aufgabe)) || "").slice(0, 4000),
+      text: answer.type === "wippe" && !text0.trim() && answer.q ? WIPPE_TASK_TEXT(answer.q) : text0,   // Wippe: ohne Text der Standardtext
       material: String((t && t.material) || "").slice(0, 20000),
       solution: answer.type === "photo" ? "" : ((r) => (opt.fromAi ? kiAuftragText(r) : String(r)).slice(0, KI_AUFTRAG_MAX))((t && (t.ki_auftrag || t.solution || t.auftrag)) || ""),   // Fotos ohne KI-Feedback
       answer,
       ...fbTaskMedia(t),   // Bilder, PDF-Dateien, YouTube-Videos (Nachtrag 37)
       ...fbTaskChecks(t, answer, i, opt),   // Checkliste und Musterlösung (Nachtrag 66; nicht beim Lückentext)
       before: fbBoxes(t && (t.infokaesten_davor || t.textfelder_davor || t.before), opt, "vor Aufgabe " + (i + 1)),   // Infokästen vor dieser Aufgabe (textfelder_davor: erster Name, 01.12.2026) (unten zusammengefasst)
+      ...(t && t.waage === true && answer.type === "text" ? { waage: true } : {}),   // Nachtrag 71: Waage als Miniatur (lädt Unterricks beim Anlegen hoch)
+      ...(pair ? { _pair: pair } : {}),
     };
+  }).flatMap((t, i) => {
+    if (!t._pair) return [t];
+    const b = t._pair, where = "Bewertungsaufgabe zur Argumentationswippe in Aufgabe " + (i + 1) + ": ";
+    delete t._pair;
+    if (!t.answer.q) return [t];
+    // Nachtrag 71: Bewertungsaufgabe (Operator „bewerten“) mit Infokasten davor, Waage als Miniatur und den Bestandteilen einer Bewertung als Vorschläge
+    const ck = fbCheckPoints(b.checkliste != null ? b.checkliste : b.checklist != null ? b.checklist : WIPPE_JUDGE_POINTS, where);
+    const ms = fbModelSolution(b.musterloesung != null ? b.musterloesung : b.modelSolution, where);
+    if (opt.fromAi && ck.errors.concat(ms.errors).length) throw new Error(ck.errors.concat(ms.errors)[0]);
+    return [t, { text: WIPPE_JUDGE_TEXT(t.answer.q), material: "", solution: WIPPE_JUDGE_SOL, answer: { type: "text" },
+      ...(ck.points.length ? { checklist: ck.points } : {}), ...(ms.text ? { modelSolution: ms.text } : {}), before: [fbWippeBox()], waage: true }];
   });
+  const wippeN = all.filter((t) => t.answer.type === "wippe" && t.text.trim()).length;
+  if (opt.fromAi && wippeN > FB_WIPPE.tasks) throw new Error("Höchstens " + FB_WIPPE.tasks + " Argumentationswippen je Feibeitsblatt.");
+  if (opt.fromAi && all.filter((t) => t.text.trim()).length > 20) throw new Error("Höchstens 20 Aufgaben je Feibeitsblatt – die Bewertungsaufgaben zu den Argumentationswippen zählen mit.");
+
   // Infokästen einer weggefallenen (leeren) Aufgabe gehören vor die nächste, nach der letzten ans Ende; höchstens FB_BOX.perSheet je Blatt
   const tasks = [];
   let carry = [];
@@ -2522,6 +2593,7 @@ export function normalizeFbDraft(obj, opt = {}) {
     if (b.length) t.before = b;
     tasks.push(t);
   }
+  tasks.splice(20);   // höchstens 20 Aufgaben (vom Konnektor geprüft – dort zählen die Bewertungsaufgaben der Wippen mit)
   let after = carry.concat(fbBoxes(obj.infokaesten_ende || obj.textfelder_ende || obj.after, opt, "nach der letzten Aufgabe"));
   const boxN = tasks.reduce((n, t) => n + (t.before ? t.before.length : 0), 0) + after.length;
   if (opt.fromAi && boxN > FB_BOX.perSheet) throw new Error("Höchstens " + FB_BOX.perSheet + " Infokästen je Feibeitsblatt.");
@@ -2544,6 +2616,15 @@ export function normalizeFbDraft(obj, opt = {}) {
 function fbTaskChecks(t, answer, i, opt) {
   if (!t || answer.type === "gap") return {};
   const where = "Aufgabe " + (i + 1) + ": ";
+  if (answer.type === "wippe") {   // Nachtrag 71: höchstens FB_WIPPE.ownPoints eigene Punkte (drei feste prüft das Feibeitsblatt immer), keine Musterlösung
+    const ck = fbCheckPoints(t.checkliste != null ? t.checkliste : t.checklist, where), ms = t.musterloesung != null ? t.musterloesung : t.modelSolution;
+    if (opt.fromAi) {
+      if (ck.errors.length) throw new Error(ck.errors[0]);
+      if (ck.points.length > FB_WIPPE.ownPoints) throw new Error(where + "Zur Argumentationswippe höchstens " + FB_WIPPE.ownPoints + " eigene Punkte der Checkliste (drei feste prüft das Feibeitsblatt immer).");
+      if (typeof ms === "string" && ms.trim()) throw new Error(where + "Zur Argumentationswippe gibt es keine Musterlösung – die gehört zur Bewertungsaufgabe („bewertung“).");
+    }
+    return ck.points.length ? { checklist: ck.points.slice(0, FB_WIPPE.ownPoints) } : {};
+  }
   const ck = fbCheckPoints(t.checkliste != null ? t.checkliste : t.checklist, where), ms = fbModelSolution(t.musterloesung != null ? t.musterloesung : t.modelSolution, where);
   if (opt.fromAi && ck.errors.concat(ms.errors).length) throw new Error(ck.errors.concat(ms.errors)[0]);
   return { ...(ck.points.length ? { checklist: ck.points } : {}), ...(ms.text ? { modelSolution: ms.text } : {}) };

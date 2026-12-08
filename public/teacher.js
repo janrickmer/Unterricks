@@ -32,7 +32,7 @@ const toLogin = () => { rememberReturn(location.hash); if (location.hash !== "#/
 /* Rücksprung nach der Anmeldung (Nachtrag 64): Die Upload-Seite für ein Foto vom Tafelbild (QR-Code auf der Sicherungsfolie, #/lk/tafel/…) öffnet die Lehrkraft am
    Handy oft ohne Anmeldung – nach der Anmeldung geht es dorthin zurück statt zur Startseite. Nur dieser Weg (je Tab, sessionStorage); der QR-Code trägt kein Geheimnis */
 const RETURN_KEY = "u.after";
-const RETURN_RE = /^#\/lk\/(?:tafel\/[a-f0-9]{16}\/[1-9]\d{0,2}|feibeitsblatt\/[A-Z0-9]{6}(?:\/aendern)?)$/;   // Nachtrag 67: auch der Knopf „Mit Claude“ im Feibeitsblatt (Nachtrag 71: „Blatt ändern“)
+const RETURN_RE = /^#\/lk\/(?:tafel\/[a-f0-9]{16}\/[1-9]\d{0,2}|feibeitsblatt\/[A-Z0-9]{6}(?:\/aendern)?)$/;   // Nachtrag 67: auch der Knopf „Mit Claude“ im Feibeitsblatt (Nachtrag 72: „Blatt ändern“)
 function rememberReturn(hash) { if (RETURN_RE.test(String(hash || ""))) { try { sessionStorage.setItem(RETURN_KEY, hash); } catch {} } }
 function takeReturn() { let h0 = null; try { h0 = sessionStorage.getItem(RETURN_KEY); sessionStorage.removeItem(RETURN_KEY); } catch {} return h0 && RETURN_RE.test(h0) ? h0 : null; }
 export async function config() {

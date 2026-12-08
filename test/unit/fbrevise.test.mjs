@@ -31,7 +31,7 @@ test("Schnappschuss: Aufgaben, Material als Text (Links mit Adresse), Vorschläg
   const d = R.revSnapshot(SHEET, CK, SOL);
   assert.equal(d.code, "K7QM4X"); assert.equal(d.title, "Wahlen in Deutschland"); assert.equal(d.grade, 8, "Jahrgangsstufe aus der bestätigten Checkliste"); assert.equal(d.wish, "");
   assert.deepEqual(d.tasks.map((t) => t.type), ["text", "table", "gap", "map", "photo"]);
-  // seit Nachtrag 71: Aufgabenstellung, Material und Infokästen mit **fett** und [Linktext](Adresse), feste Kennungen (ältere Blätter ohne: n1 …), Farbe der Infokästen
+  // seit Nachtrag 72: Aufgabenstellung, Material und Infokästen mit **fett** und [Linktext](Adresse), feste Kennungen (ältere Blätter ohne: n1 …), Farbe der Infokästen
   assert.deepEqual(d.tasks[0], { n: 1, tid: "n1", type: "text", text: "Nenne zwei Wahlrechtsgrundsätze.", material: "Art. 38 GG – [bpb](https://www.bpb.de/x)\nhttps://x.de/y",
     sugg: "- Grundsätze aus Art. 38 GG\n- mit Erklärung", before: [{ title: "Worum es geht", text: "Lies **M1**.", color: "blue" }] });
   assert.deepEqual(d.tasks[1], { n: 2, tid: "n2", type: "table", text: "Fülle die **Tabelle**.", material: "", sugg: "", columns: ["Grundsatz", "Bedeutung"], rows: 3, cells: [["allgemein", ""], ["", ""]] }, "formatierte Aufgabenstellung mit fett");
@@ -102,7 +102,7 @@ test("Ergebnis von Claude: geprüft gegen das Blatt – Pflicht-Checklisten, Gre
     { n: 2, points: ["Du erklärst „allgemein“: alle Deutschen ab 18 dürfen wählen."], text: "allgemein | alle ab 18" }, { n: 3, points: [], text: "" }, { n: 4, points: [], text: "" },
     { n: 5, points: ["Das Plakat zeigt die Grundsätze allgemein, frei und geheim."], text: "" }]);
   assert.deepEqual([r.result.sachlage, r.result.terms], ["Bundestagswahlen …", [{ t: "Wahlrecht", d: "Das Recht, zu wählen." }]]);
-  assert.deepEqual(r.notes, ["Zu Aufgabe 3 habe ich Checkliste bzw. Musterlösung weggelassen – Lückentext und Weltkarte haben keine, eine Argumentationswippe hat keine Musterlösung.", "Zu Aufgabe 5 fehlt noch eine Musterlösung."]);
+  assert.deepEqual(r.notes, ["Zu Aufgabe 3 (Lückentext bzw. Weltkarte) gibt es keine Checkliste und keine Musterlösung – das habe ich weggelassen.", "Zu Aufgabe 5 fehlt noch eine Musterlösung."]);
   // Fehler: Nummer, doppelt, fehlende Checkliste (Text/Tabelle), zu lang
   assert.match(R.revResult({ aufgaben: [{ nr: 6 }] }, d).error, /^Aufgabe 6: Das Blatt hat 5 Aufgaben – nr muss zwischen 1 und 5 liegen\.$/);
   assert.match(R.revResult({ aufgaben: [{ nr: 1, checkliste: ["a"] }, { nr: 1, checkliste: ["b"] }] }, d).error, /Aufgabe 1 steht zweimal/);
@@ -241,7 +241,7 @@ test("Übertragen: Checkliste und Lösungsteil von Claude mit ai und by: \"claud
   assert.equal(S.withoutAgeExpectation(age), "");
   // die Seite in Unterricks: Route, Rückkehr nach der Anmeldung, Übertragen mit „claude“, erledigt
   const t = src("public/teacher.js"), p = src("public/fbrevise.js");
-  assert.ok(t.includes('(await lazy(import("./fbrevise.js"))).fbRevisePage(m[1], m[2] ? "edit" : "check")'), "Nachtrag 71: …/aendern öffnet die Seite zum Ändern des Blattes");
+  assert.ok(t.includes('(await lazy(import("./fbrevise.js"))).fbRevisePage(m[1], m[2] ? "edit" : "check")'), "Nachtrag 72: …/aendern öffnet die Seite zum Ändern des Blattes");
   for (const s of ['checklistSave(code, true,', 'solutionSave(code, true,', '"claude")', '"/done"', "claudeHandoff(", "revPrompt(", "revSnapshot("]) assert.ok(p.includes(s), s);
   assert.ok(!/\.innerHTML\b|insertAdjacentHTML|outerHTML/.test(p), "nur DOM-APIs");
 });

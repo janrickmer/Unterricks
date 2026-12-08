@@ -19,7 +19,7 @@ import { paramsText, lessonSlots, WEEKDAYS, freeSlots, stopLessonLines, STOP_CHO
 import { insertTextMaterial, insertPrintText, saveDesign, renderDesign, getFile } from "./files.js";
 import { shortImages } from "./render.js";
 import { ESCAPE_FORMAT_HINT, PART_TYPES } from "../public/escape-data.js";
-import { SUBJECTS, ALL_CLASSES, subjectName, gradeInfo, formatCode, normalizeCode, isValidCode, lessonContext, chatTranscript, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, SYSTEM_PROMPT_ROLE, FEIBEITSBLATT_INFO, FB_LINK_HINT, FB_GAP_HINT, FB_IMAGE_HINT, FB_BOX_HINT, FB_BOX, FB_CHECK, FB_CHECK_HINT, fbCheckOpen, fbHasSolution, fbHasChecklist, classShort, fmtDay, materialDesignText, printFileName, printCourse, GS_SUBJECT,
+import { SUBJECTS, ALL_CLASSES, subjectName, gradeInfo, formatCode, normalizeCode, isValidCode, lessonContext, chatTranscript, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, SYSTEM_PROMPT_ROLE, FEIBEITSBLATT_INFO, FB_LINK_HINT, FB_GAP_HINT, FB_WIPPE_HINT, FB_WIPPE, FB_IMAGE_HINT, FB_BOX_HINT, FB_BOX, FB_CHECK, FB_CHECK_HINT, fbCheckOpen, fbHasSolution, fbHasChecklist, classShort, fmtDay, materialDesignText, printFileName, printCourse, GS_SUBJECT,
   STOP_LINE, hasStop, stopNoteOf, stopNoteText, planRefs, pdfRef, PLAN_REF_RE, NOTES_FILE, NOTE_DO_LABEL, TEACHER_SUMMARY_TITLE, TEACHER_SUMMARY_MAX, teacherSummaryRules, summaryHead, summaryOutdated, fmtStampBerlin, addDays, berlinToday, cardPrintsOf, refCardsOf, FB_MEDIA, portalPhases,
   hasTermCards, lessonTimes, fmtClockBerlin, fmtDayBerlin, TERMS_BEFORE_END_MIN, isAnalogClass } from "../public/shared.js";
 import { gsLessonContext, GS_MATERIAL_RULES, CARD_DESIGN_RULES, VERLAUFSPLAN_EXAMPLE, VERLAUFSPLAN_RULES, CONC_TITLE, CONC_PRINT, CONC_PAGES_MAX, isConcName, concTitleOf, concSaveArgs, concSection, concMissingText, concUnplannedText,
@@ -317,7 +317,10 @@ const TOOLS = [
       aufgaben: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: {
         text: { type: "string", description: "Aufgabenstellung. " + FB_LINK_HINT + ".", maxLength: 4000 }, material: { type: "string", description: "optionaler Materialtext (**fett** möglich). " + FB_LINK_HINT + ".", maxLength: 8000 },
         checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA,
-        antwort: { description: "\"text\" (Normalfall), \"foto\" (" + FB_IMAGE_HINT + "), Tabelle oder Lückentext. " + FB_GAP_HINT + " Hat die Lehrkraft die Variante noch nicht gewählt, frag sie, bevor du den Entwurf anlegst.", oneOf: [{ type: "string", enum: ["text", "foto"] },
+        antwort: { description: "\"text\" (Normalfall), \"foto\" (" + FB_IMAGE_HINT + "), Tabelle, Lückentext oder Argumentationswippe. " + FB_GAP_HINT + " Hat die Lehrkraft die Variante noch nicht gewählt, frag sie, bevor du den Entwurf anlegst. " + FB_WIPPE_HINT + ".", oneOf: [{ type: "string", enum: ["text", "foto"] },
+          { type: "object", properties: { argumentationswippe: { type: "string", maxLength: FB_WIPPE.question, description: "Urteilsfrage, z. B. „Sollte das Wahlalter bei Bundestagswahlen auf 16 Jahre gesenkt werden?“" },
+            bewertung: { type: "object", description: "Checkliste und Musterlösung der Bewertungsaufgabe, die Unterricks direkt dahinter einfügt (ohne checkliste: die allgemeinen Bestandteile einer Bewertung)", properties: { checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA }, additionalProperties: false } },
+            required: ["argumentationswippe"], additionalProperties: false },
           { type: "object", properties: { lueckentext: { type: "string", maxLength: 6000, description: "Text mit der Lösung jeder Lücke in eckigen Klammern; bei variante \"frei\" Synonyme mit „|“: „Paris ist eine [Großstadt|Metropole].“" },
             variante: { type: "string", enum: ["bausteine", "frei"], description: "bausteine: vorgegebene Wörter einsetzen (leichter); frei: Wörter selbst finden, Synonyme gelten (schwerer) – mit der Lehrkraft nach der Schwierigkeit abwägen" },
             ablenker: { type: "array", maxItems: 20, items: { type: "string", maxLength: 80 }, description: "nur bei bausteine, optional: falsche Bausteine" } }, required: ["lueckentext", "variante"], additionalProperties: false },
@@ -364,7 +367,7 @@ const TOOLS = [
       aufgaben: { type: "array", maxItems: 30, items: { type: "object", properties: { nr: { type: "integer", minimum: 1, maximum: 30, description: "Nummer der Aufgabe (ab 1, wie in get_feibeitsblatt_revision)" },
         checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA }, required: ["nr"], additionalProperties: false } },
       sachlage: FB_SACHLAGE_SCHEMA, fachbegriffe: FB_TERMS_SCHEMA }, required: ["revision_id", "aufgaben"], additionalProperties: false } },
-  // Nachtrag 71: ein veröffentlichtes Feibeitsblatt ändern (wie das Live-Bearbeiten der Lehrkraft im Feibeitsblatt) – Claude schlägt die neue Fassung vor, die Lehrkraft
+  // Nachtrag 72: ein veröffentlichtes Feibeitsblatt ändern (wie das Live-Bearbeiten der Lehrkraft im Feibeitsblatt) – Claude schlägt die neue Fassung vor, die Lehrkraft
   // prüft sie Aufgabe für Aufgabe in Unterricks und veröffentlicht sie selbst (worker/fbedit.js, public/fbedit-lib.js)
   { name: "request_feibeitsblatt_edit", title: "Feibeitsblatt ändern (Freigabe anfragen)", annotations: wr,
     description: "Möchte die Lehrkraft im Planungschat ein schon veröffentlichtes Feibeitsblatt ändern lassen (Aufgaben umformulieren, umstellen, ergänzen oder entfernen, Material, Antwortart, " +
@@ -624,7 +627,7 @@ async function lessonDump(db, l, now = Date.now()) {
     parts.push("", "## Feibeitsblatt-Entwürfe");
     for (const d of ds) parts.push("- " + d.id + " (" + d.status + (d.sheet_code ? ", Code " + formatCode(d.sheet_code) : "") + "): " + d.data.slice(0, 4000));
   }
-  // Nachtrag 71: Feibeitsblätter dieser Sitzung mit Claude ändern (Hinweis und offene Überarbeitungen)
+  // Nachtrag 72: Feibeitsblätter dieser Sitzung mit Claude ändern (Hinweis und offene Überarbeitungen)
   parts.push(...(await editSection(db, ctx.sheets)));
   parts.push(...(await designedSection(db, l.id, (a) => (a === "student" ? "für Schüler:innen" : a === "teacher" ? "nur Lehrkraft" : "zum Ausdrucken"))));
   // Notizen der Lehrkraft zur Präsentation (Nachtrag 20): nur kurz (Zahl), nur in diesem Werkzeug der Lehrkraft
@@ -1569,12 +1572,17 @@ async function callTool(c, name, a) {
       const d = await insertDraft(c.db, a.lesson_id, { title: a.titel, tasks: media.tasks, infokaesten_ende: a.infokaesten_ende, sachlage: a.sachlage, fachbegriffe: a.fachbegriffe }, "claude", c.now);
       // die Kennung steht im Text (nicht nur in structuredContent): eine Station der Selbstlern-Phase verweist mit entwurf_id darauf (Prüfbefund)
       return toolText("Entwurf gespeichert (" + d.data.tasks.length + (d.data.tasks.length === 1 ? " Aufgabe" : " Aufgaben") + ", entwurf_id " + d.id + "). Die Lehrkraft prüft ihn in der Plattform unter „Feibeitsblatt“ und legt das Blatt dort an." +
-        media.notes.map((x) => " " + x).join("") + fbCheckNote(d.data), { draft_id: d.id });
+        media.notes.map((x) => " " + x).join("") + fbWippeNote(d.data) + fbCheckNote(d.data), { draft_id: d.id });
     }
   }
   return null;
 }
 
+/* Nachtrag 71: wo Unterricks die Bewertungsaufgabe hinter einer Argumentationswippe eingefügt hat (die Nummern der übrigen Aufgaben verschieben sich) */
+function fbWippeNote(d) {
+  const at = d.tasks.flatMap((t, i) => (t.answer && t.answer.type === "wippe" && d.tasks[i + 1] && d.tasks[i + 1].waage ? [i + 1] : []));
+  return at.map((n) => " Hinter der Argumentationswippe (Aufgabe " + n + ") steht die Bewertungsaufgabe (Aufgabe " + (n + 1) + ") mit dem Infokasten „So bewertest du eine Frage“ und einer Waage.").join("");
+}
 /* Nachtrag 66: was im Entwurf zu Checkliste und Lösungsteil fehlt – ein Satz für Claude (ohne Checkliste gibt es zu Text- und Tabellenaufgaben kein KI-Feedback) */
 function fbCheckNote(d) {
   const open = fbCheckOpen(d), sol = fbHasSolution(d), list = (ns) => (ns.length === 1 ? "Aufgabe " + ns[0] : "den Aufgaben " + ns.slice(0, -1).join(", ") + " und " + ns[ns.length - 1]);

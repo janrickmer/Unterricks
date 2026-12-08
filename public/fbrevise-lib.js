@@ -7,19 +7,19 @@
 // Unterricks ab (fb_revisions). Claude liest ihn in claude.ai über den Connector (get_feibeitsblatt_revision), schreibt Checkliste und Lösungsteil und speichert
 // sie (save_feibeitsblatt_revision). Die Lehrkraft prüft sie auf derselben Seite und bestätigt sie – erst dann gehen sie ins Feibeitsblatt (mit ai: true,
 // by: "claude"). Reine Funktionen für Browser und Worker (kein DOM, kein Netz).
-import { FB_CHECK, fbCheckPoints, fbModelSolution, fbSolutionPart, fbCleanLine, fbCleanBlock, fbGrade, formatCode, isValidCode, normalizeCode, fbRunsMarkup, fbRunsIU } from "./shared.js";
+import { FB_CHECK, FB_WIPPE, FB_WIPPE_FIXED, fbCheckPoints, fbModelSolution, fbSolutionPart, fbCleanLine, fbCleanBlock, fbGrade, formatCode, isValidCode, normalizeCode, fbRunsMarkup, fbRunsIU } from "./shared.js";
 
-// Grenzen des Schnappschusses (wie im Feibeitsblatt: Aufgabenstellung 4000, Material 8000, Vorschläge 8000, Lückentext 6000, Infokästen 20 × 4000). Seit Nachtrag 71 stehen
+// Grenzen des Schnappschusses (wie im Feibeitsblatt: Aufgabenstellung 4000, Material 8000, Vorschläge 8000, Lückentext 6000, Infokästen 20 × 4000). Seit Nachtrag 72 stehen
 // Aufgabenstellung, Material und Infokästen mit **fett** und [Linktext](Adresse) im Schnappschuss (fbRunsMarkup) – die Adressen zählen dort mit, daher mehr Zeichen.
 export const REV = { tasks: 30, title: 200, text: 12000, material: 24000, sugg: 8000, wish: 2000, gap: 6000, columns: 8, column: 60, rows: 30, cell: 200, boxes: 20, boxTitle: 120, box: 12000,
-  bytes: 800000, days: 30, images: 5, files: 3, videos: 3, alt: 200, fileName: 120, videoTitle: 120, items: 40, item: 120, question: 240 };
+  bytes: 800000, days: 30, images: 5, files: 3, videos: 3, alt: 200, fileName: 120, videoTitle: 120, items: 40, item: 120, question: FB_WIPPE.question };
 export const REV_TYPES = ["text", "table", "photo", "gap", "map", "wippe"];
 export const REV_TYPE_NAME = { text: "Textfeld", table: "Tabelle", photo: "Foto oder Zeichnung", gap: "Lückentext", map: "Weltkarte", wippe: "Argumentationswippe" };
-// Checkliste: Text, Tabelle, Foto und Argumentationswippe (dort höchstens 5 eigene Punkte – drei feste des Feibeitsblatts kommen dazu, Nachtrag 71); Musterlösung: Text, Tabelle, Foto
+// Checkliste: Text, Tabelle, Foto und Argumentationswippe (dort höchstens 5 eigene Punkte – drei feste des Feibeitsblatts kommen dazu, Nachtrag 72); Musterlösung: Text, Tabelle, Foto
 export const revCheckType = (type) => type === "text" || type === "table" || type === "photo" || type === "wippe";
 export const revSolType = (type) => type === "text" || type === "table" || type === "photo";
 export const revNeedsPoints = (type) => type === "text" || type === "table";   // ohne bestätigte Punkte gibt es dort kein KI-Feedback
-export const REV_WIPPE_POINTS = 5;   // = LIMITS.wippeCheckPoints im Feibeitsblatt
+export const REV_WIPPE_POINTS = FB_WIPPE.ownPoints;   // = LIMITS.wippeCheckPoints im Feibeitsblatt
 export const revCkMax = (type) => (type === "wippe" ? REV_WIPPE_POINTS : FB_CHECK.points);
 export const REV_STATUS = ["requested", "open", "proposed", "done"];
 export const isRevId = (s) => typeof s === "string" && /^[a-f0-9]{16}$/.test(s);
@@ -55,7 +55,7 @@ const videoClean = (v) => (v && typeof v === "object" && typeof v.id === "string
   ...(line(v.title, REV.videoTitle) ? { title: line(v.title, REV.videoTitle) } : {}) } : null);
 
 /* Ein Blatt aus der Lehrkraft-Schnittstelle des Feibeitsblatts (GET /api/teacher/sheets/:code → sheet, GET …/checklist → checklist, GET …/solution → solution)
-   → Schnappschuss für die Überarbeitung (vor dem Senden an Unterricks; der Server prüft ihn mit cleanRevisionData noch einmal). mode „edit“ (Nachtrag 71): Claude
+   → Schnappschuss für die Überarbeitung (vor dem Senden an Unterricks; der Server prüft ihn mit cleanRevisionData noch einmal). mode „edit“ (Nachtrag 72): Claude
    schlägt Änderungen am Blatt selbst vor – dafür trägt der Schnappschuss den Stand des Blattes (sv), die festen Kennungen der Aufgaben (tid), Bilder, PDF-Dateien und
    Videos; Aufgabenstellung, Material und Infokästen stehen in beiden Arten mit **fett** und [Linktext](Adresse). */
 export function revSnapshot(sheet, checklist, solution, grade = null, mode = "check") {
@@ -180,8 +180,10 @@ export const REV_RULES = [
   "- Verlange nur, was Aufgabenstellung, Operator und Material hergeben – passend zur Jahrgangsstufe, sachlich richtig, nichts zusätzlich.",
   "- Bei einer Foto- oder Zeichenaufgabe beschreiben die Punkte, was auf dem Bild zu sehen sein soll (sie stehen nur in der Lösungs-PDF – das Bild geht nie an eine KI).",
   "- Lückentext und Weltkarte bekommen keine Checkliste und keine Musterlösung (dort prüft das Feibeitsblatt je Lücke bzw. die Karte selbst).",
-  "- Eine Argumentationswippe bekommt keine Musterlösung; eine Checkliste ist möglich (höchstens " + REV_WIPPE_POINTS + " eigene Punkte, z. B. welche Argumente auf eine Seite gehören – " +
-    "die drei festen Punkte des Feibeitsblatts, zwei Argumente je Seite und die passende Seite, kommen von selbst dazu).",
+  "- Argumentationswippe: Drei Punkte prüft das Feibeitsblatt immer selbst (mindestens zwei Argumente je Seite, jedes Argument auf der passenden Seite) – die persönliche Gewichtung " +
+    "wird nie beurteilt. Du ergänzt höchstens " + FB_WIPPE.ownPoints + " eigene Punkte (z. B. ein Argument, das nicht fehlen sollte; oft keinen) und keine Musterlösung.",
+  "- Bewertungsaufgabe zu einer Argumentationswippe (Operator „bewerten“): Die Punkte nennen die Bestandteile einer Bewertung konkret für diese Urteilsfrage – Einleitung mit der Frage, " +
+    "Kriterien, Abwägung der Argumente beider Seiten, ein begründetes Sachurteil, ein begründetes Werturteil mit offengelegten eigenen Maßstäben, ein Fazit, das die Frage beantwortet.",
   "- Musterlösung: zu jeder Text-, Tabellen- und Foto-Aufgabe, so wie eine gelungene Antwort aussehen könnte – sie erfüllt alle Punkte der Checkliste, ist sachlich richtig, in ganzen Sätzen und " +
     "altersgemäß (meist 40–150 Wörter, höchstens " + FB_CHECK.solution + " Zeichen); bei einer Tabelle je Zeile „Zelle | Zelle“, bei einer Foto-Aufgabe, was ein gelungenes Bild zeigt.",
   "- Informationen zur Sachlage: eine kurze Sachanalyse (etwa 80–150 Wörter, höchstens " + FB_CHECK.sachlage + " Zeichen), mit der die Schüler:innen die Inhalte des Blattes einordnen können.",
@@ -211,10 +213,12 @@ export function revText(id, d, status = "open") {
       if (t.cells) out.push("Vorgaben der Lehrkraft in der Tabelle (je Zeile; „(offen)“ = füllen die Schüler:innen aus – Punkte nur zu den offenen Zellen):",
         t.cells.map((r) => r.map((c) => c || "(offen)").join(" | ")).join("\n"));
     }
-    if (t.type === "wippe") out.push("Argumentationswippe – Urteilsfrage: " + (t.q || "(leer)") + " (keine Musterlösung; Checkliste möglich, höchstens " + REV_WIPPE_POINTS + " eigene Punkte)");
     if (t.type === "gap") out.push("Lückentext (Lösungen in eckigen Klammern) – keine Checkliste und keine Musterlösung:", quote(t.gap || "(leer)"));
     else if (t.type === "map") out.push("Weltkarten-Zuordnung – keine Checkliste und keine Musterlösung.");
-    else {
+    if (t.type === "wippe") out.push("Argumentationswippe zur Urteilsfrage: " + quote(t.q || "(leer)"),
+      "Diese Punkte prüft das Feibeitsblatt immer selbst:\n" + FB_WIPPE_FIXED.map((p) => "- " + p).join("\n"),
+      "Höchstens " + FB_WIPPE.ownPoints + " eigene Punkte, keine Musterlösung.");
+    if (t.type !== "gap" && t.type !== "map") {
       out.push(t.sugg ? "Vorschläge der Lehrkraft für die Checkliste (alle übernehmen, konkret machen, ergänzen):\n" + quote(t.sugg) : "Vorschläge der Lehrkraft für die Checkliste: keine – leite die Punkte aus Aufgabenstellung und Material ab.");
       const ck = d.current.checklist && d.current.checklist.find((x) => x.n === t.n);
       if (ck && ck.points.length) out.push("Bisher bestätigte Checkliste" + byText(d.current.ckBy) + ":", ck.points.map((p, k) => (k + 1) + ". " + p).join("\n"));
@@ -266,7 +270,7 @@ export function revResult(args, d) {
     if (byN.has(nr)) return { error: "Aufgabe " + nr + " steht zweimal in aufgaben – je Aufgabe genau ein Eintrag." };
     byN.set(nr, x);
   }
-  const tasks = [], skipped = [], vague = [];
+  const tasks = [], skipped = [], vague = [], wippeSol = [];
   for (const t of d.tasks) {
     const x = byN.get(t.n) || {}, where = "Aufgabe " + t.n + ": ";
     if (!revCheckType(t.type)) {
@@ -274,18 +278,21 @@ export function revResult(args, d) {
       tasks.push({ n: t.n, points: [], text: "" });
       continue;
     }
-    const ck = fbCheckPoints(x.checkliste != null ? x.checkliste : [], where), ms = revSolType(t.type) ? fbModelSolution(x.musterloesung, where) : { text: "", errors: [] };
+    const ck = fbCheckPoints(x.checkliste != null ? x.checkliste : [], where), ms = fbModelSolution(revSolType(t.type) ? x.musterloesung : "", where);
     const errs = ck.errors.concat(ms.errors);
     if (errs.length) return { error: errs[0] };
-    if (ck.points.length > revCkMax(t.type)) return { error: where + "Eine Argumentationswippe hat höchstens " + REV_WIPPE_POINTS + " eigene Punkte (die drei festen Punkte des Feibeitsblatts kommen dazu)." };
-    if (!revSolType(t.type) && typeof x.musterloesung === "string" && x.musterloesung.trim()) skipped.push(t.n);
+    if (t.type === "wippe") {   // Nachtrag 71: wie das Feibeitsblatt (validateChecklist) – höchstens FB_WIPPE.ownPoints eigene Punkte, keine Musterlösung
+      if (ck.points.length > FB_WIPPE.ownPoints) return { error: where + "Zur Argumentationswippe höchstens " + FB_WIPPE.ownPoints + " eigene Punkte – die drei festen prüft das Feibeitsblatt selbst." };
+      if (typeof x.musterloesung === "string" && x.musterloesung.trim()) wippeSol.push(t.n);
+    }
     if (revNeedsPoints(t.type) && !ck.points.length) return { error: where + "Die Checkliste fehlt – zu jeder Text- und Tabellenaufgabe gehören 1 bis 6 konkrete Punkte (ohne sie gibt es dort kein KI-Feedback)." };
     for (const p of ck.points) if (revVague(p)) vague.push("„" + p + "“ (Aufgabe " + t.n + ")");
     tasks.push({ n: t.n, points: ck.points, text: ms.text });
   }
   const part = fbSolutionPart(a.sachlage, a.fachbegriffe);
   if (part.errors.length) return { error: part.errors[0] };
-  if (skipped.length) notes.push("Zu " + listOf(skipped) + " habe ich Checkliste bzw. Musterlösung weggelassen – Lückentext und Weltkarte haben keine, eine Argumentationswippe hat keine Musterlösung.");
+  if (skipped.length) notes.push("Zu " + listOf(skipped) + " (Lückentext bzw. Weltkarte) gibt es keine Checkliste und keine Musterlösung – das habe ich weggelassen.");
+  if (wippeSol.length) notes.push("Zu " + listOf(wippeSol) + " (Argumentationswippe) gibt es keine Musterlösung – die habe ich weggelassen.");
   const noSol = d.tasks.filter((t) => revSolType(t.type) && !tasks[t.n - 1].text).map((t) => t.n);
   if (noSol.length) notes.push("Zu " + listOf(noSol) + " fehlt noch eine Musterlösung.");
   if (!part.sachlage) notes.push("Die Informationen zur Sachlage fehlen noch.");

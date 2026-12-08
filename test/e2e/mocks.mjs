@@ -102,9 +102,9 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
   const uploads = [], mediaFail = { image: 0, file: 0 };
   // Nachtrag 62: old.boxes = true spielt ein älteres Feibeitsblatt ohne Infokästen (übergeht before/after still, die Antwort nennt kein boxCount)
   // Nachtrag 67: old.solution = false bietet GET/PUT …/solution an (Vorgabe true: wie ein Feibeitsblatt ohne Lösungsteil – so laufen die älteren Schritte)
-  // Nachtrag 71: old.edit = true spielt ein Feibeitsblatt ohne Live-Bearbeiten (GET ohne version, …/edit und PUT unbekannt)
+  // Nachtrag 72: old.edit = true spielt ein Feibeitsblatt ohne Live-Bearbeiten (GET ohne version, …/edit und PUT unbekannt)
   const old = { boxes: false, solution: true, edit: false };
-  // Nachtrag 71: Aufrufe des Live-Bearbeitens (für die Prüfungen): {op: "start"|"cancel"|"publish"|"ck"|"sol", code, token?, version?, force?, status}
+  // Nachtrag 72: Aufrufe des Live-Bearbeitens (für die Prüfungen): {op: "start"|"cancel"|"publish"|"ck"|"sol", code, token?, version?, force?, status}
   const edits = [];
   let nextId = 1, finalWaitSec = 60;
   const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS" };
@@ -158,7 +158,10 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       for (const t of body.tasks) if (t.material && (!Array.isArray(t.material) || t.material.some((para) => !Array.isArray(para)))) return send(res, 400, { ok: false, error: "Material-Format" });
       const code = "MCK" + String(sheets.size + 2).padStart(3, "2").replace(/[01]/g, "9");
       if (body.escape && (!/^[a-z0-9-]{3,60}$/.test(String(body.escape.id || "")) || !body.escape.name)) return send(res, 400, { ok: false, error: "Escape-Kennung ungültig" });
-      if (body.tasks.some((t) => t.answer && !["table", "photo"].includes(t.answer.type))) return send(res, 400, { ok: false, error: "Antwortart ungültig" });
+      // Nachtrag 71: Argumentationswippe wie im Feibeitsblatt (validateAnswerSpec: genau {type:"wippe", q}, q einzeilig 1–240; höchstens 3 je Blatt)
+      if (body.tasks.some((t) => t.answer && !["table", "photo", "wippe"].includes(t.answer.type))) return send(res, 400, { ok: false, error: "Antwortart ungültig" });
+      if (body.tasks.some((t) => t.answer && t.answer.type === "wippe" && (Object.keys(t.answer).join() !== "type,q" || typeof t.answer.q !== "string" || !t.answer.q.trim() || t.answer.q.length > 240 || /\n/.test(t.answer.q)))
+        || body.tasks.filter((t) => t.answer && t.answer.type === "wippe").length > 3) return send(res, 400, { ok: false, error: "Aufgabe: Die Antwortart hat ein ungültiges Format." });
       // Infokästen (Nachtrag 62): siehe boxesOf; die Antwort nennt boxCount
       const bx = boxesOf(body.tasks);
       if (bx.error) return send(res, 400, { ok: false, error: bx.error });
@@ -172,10 +175,10 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       if (!s) return send(res, 404, { ok: false, error: "weg" });
       const { imageData, fileParts, version, editToken, editUntil, pending, ...rest } = s;
       const submissionCount = subs.filter((x) => x.code === s.code && x.stage === "final").length;
-      // wie routeSheetGet im Feibeitsblatt (Nachtrag 71): Stand, feste Kennungen der Aufgaben, laufende Bearbeitung
+      // wie routeSheetGet im Feibeitsblatt (Nachtrag 72): Stand, feste Kennungen der Aufgaben, laufende Bearbeitung
       return send(res, 200, { ok: true, sheet: { ...rest, submissionCount, ...(old.edit ? {} : { version: version || 1, tids: tidsOf(s), editUntil: editing(s) ? editUntil : null }) } });
     }
-    // Live-Bearbeiten (Nachtrag 71) wie routeEditStart/routeEditCancel/routeSheetPublish im Feibeitsblatt (Stand nach PR #46)
+    // Live-Bearbeiten (Nachtrag 72) wie routeEditStart/routeEditCancel/routeSheetPublish im Feibeitsblatt (Stand nach PR #46)
     if ((m = /^\/api\/teacher\/sheets\/([A-Z0-9]+)\/edit$/.exec(p)) && !old.edit) {
       const s = sheets.get(m[1]);
       if (!s) return send(res, 404, { ok: false, error: "weg", code: "not_found" });
@@ -258,7 +261,7 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       const s = sheets.get(m[1]);
       if (!s) return send(res, 404, { ok: false, error: "weg", code: "not_found" });
       const { id, task, mode, alt = "", data } = body;
-      // task 0 = Upload während einer Bearbeitung (Nachtrag 71): nur mit der Kennung der laufenden Bearbeitung, liegt bis zum Veröffentlichen in s.pending
+      // task 0 = Upload während einer Bearbeitung (Nachtrag 72): nur mit der Kennung der laufenden Bearbeitung, liegt bis zum Veröffentlichen in s.pending
       if (!/^[0-9a-f]{16}$/.test(String(id)) || !Number.isInteger(task) || task < 0 || task > s.tasks.length || (task === 0 && old.edit) || !["thumb", "inline"].includes(mode) || typeof data !== "string" || typeof alt !== "string" || alt.length > 200)
         return send(res, 400, { ok: false, error: "Ungültige Anfrage." });
       if (task === 0 && (s.editToken !== String(body.edit || "").toLowerCase() || !editing(s))) return send(res, 409, { ok: false, error: "Die Bearbeitung wurde an anderer Stelle übernommen.", code: "edit_lost" });
@@ -316,7 +319,7 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
       if (!s) return send(res, 404, { ok: false, error: "weg" });   // unbekanntes Blatt (z. B. nur in Unterricks verknüpft) – nie die Attrappe abstürzen lassen
       if (req.method === "POST") return send(res, 200, { ok: true, draft: { v: 1, ai: true, tasks: s.tasks.map((t, i) => ({ n: i + 1, points: ["Punkt A" + (i + 1)] })) }, final: null, generated: true });
       if (req.method === "PUT") {
-        // sheetVersion (Nachtrag 71): nur, solange das Blatt noch diesen Stand hat – die Nummern gehören zu ihm
+        // sheetVersion (Nachtrag 72): nur, solange das Blatt noch diesen Stand hat – die Nummern gehören zu ihm
         const { sheetVersion, ...rest } = body;
         if (sheetVersion != null) edits.push({ op: "ck", code: s.code, version: sheetVersion, body: rest, status: sheetVersion === (s.version || 1) ? 200 : 409 });
         if (sheetVersion != null && sheetVersion !== (s.version || 1)) return send(res, 409, { ok: false, error: "Das Feibeitsblatt wurde inzwischen geändert.", code: "edit_changed" });

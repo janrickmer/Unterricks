@@ -19,7 +19,7 @@ export const REV_INTRO = "Claude schreibt zu Ihrem Feibeitsblatt eine konkrete C
   "bestätigen es; erst dann gilt es im Feibeitsblatt.";
 const errText = (e) => String((e && e.message) || e || "unbekannter Fehler").replace(/[.\s]+$/, "");
 
-// mode „edit“ (Nachtrag 71, #/lk/feibeitsblatt/<Code>/aendern): das Blatt selbst mit Claude ändern – Abschnitte in fbedit.js
+// mode „edit“ (Nachtrag 72, #/lk/feibeitsblatt/<Code>/aendern): das Blatt selbst mit Claude ändern – Abschnitte in fbedit.js
 export async function fbRevisePage(rawCode, mode = "check") {
   const code = normalizeCode(String(rawCode || "")), edit = mode === "edit", TITLE = edit ? EDIT_TITLE : REV_TITLE;
   const main = h("main", { class: "narrow fbrev" + (edit ? " fbedit" : "") });
@@ -138,7 +138,7 @@ export async function fbRevisePage(rawCode, mode = "check") {
     body.append(askSection(),
       h("p", { class: "small" }, "Das Blatt selbst ändern (Aufgaben, Material, Antwortart, Infokästen …): ", h("a", { href: fbEditHref(code), id: "fbrev-edit-link" }, EDIT_TITLE)));
   }
-  // Nachtrag 71: Zugriff der Abschnitte aus fbedit.js auf den Zustand dieser Seite
+  // Nachtrag 72: Zugriff der Abschnitte aus fbedit.js auf den Zustand dieser Seite
   const editCtx = { code, fb, S, paint: (f) => paint(f), reload: () => start(), live: () => !left, refreshRevision: (m) => refreshRevision(m),
     done: async (out) => {
       S.rev = null; S.waiting = false;
