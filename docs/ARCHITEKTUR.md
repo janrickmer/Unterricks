@@ -5264,3 +5264,41 @@ Eingabe gesperrt wird. Rückfragen: **Beamer = ganze Codefolie**, **iPads = Foli
 * **Tests:** Unit `live.test.mjs` (Ansicht je Rolle, Ergebnisse bleiben, Video endet), `polls`/`collects`/`wippelive`/`tafelbild` (offen unter „Sitzungscode zeigen“,
   Beamer ohne Überlagerung, Schüler:innen ohne neuen Stand); E2E: Hauptlauf (Schüler:in sieht weiter Folie 2) und `collects.mjs` (Wortwolke: Handy schickt während
   des Codes, iPad sieht ihn unter „Alle Begriffe“, Beamerfenster zeigt danach wieder die Wolke; Bildschirmfotos „sitzungscode-wortwolke-*.png“).
+
+## 4zzv. Löschen über den Konnektor mit Papierkorb (Nachtrag 74)
+
+Wunsch der Lehrkraft (09.12.2026): Claude soll über den Konnektor Inhalte löschen können. Rückfragen: **Material einer Sitzung, Feibeitsblatt-Entwürfe und
+-Verknüpfungen, ganze Sitzungen und ganze Unterrichtseinheiten**, abgesichert über einen **Papierkorb (30 Tage, Wiederherstellen mit einem Klick)**. Löschungen der
+Lehrkraft in Unterricks bleiben sofort endgültig.
+* **Daten** (`worker/db.js`): Tabelle `trash(id, kind, title, lesson_id, unit_id, lesson_ids, r2_keys, bytes, place, info, actor, deleted_at)`; `kind` ∈ `material`,
+  `fb_draft`, `fb_link`, `lesson`, `unit`. Der Schnappschuss aller betroffenen Zeilen (unverändert, je Tabelle) liegt als JSON in R2 unter `trash/<id>.json` – ein großer
+  Planungsverlauf passte nicht in eine D1-Zeile.
+* **Löschen** (`worker/trash.js`, `putInTrash`): Zeilen lesen → Schnappschuss nach R2 → ein Batch (eine Transaktion): `INSERT INTO trash … WHERE EXISTS(…)` (gibt es
+  das Gelöschte inzwischen nicht mehr: 404, Schnappschuss wieder weg) und dieselben `DELETE`s wie beim Löschen durch die Lehrkraft. Dateien unter `l/<Sitzung>/` und der
+  Live-Zustand im Durable Object bleiben bis zum endgültigen Löschen; ihre Größe zählt über `trash.bytes` in `FILES_USED_SQL` weiter zum Speicher. `materialProblem`
+  lehnt Präsentation, Anmerkungs-PDF, Notfall-Feibeitsblatt, „Inhalte dieser Sitzung“ und archiviertes Material ab; `trashSheetLink` lehnt das Escape-Room-Finale ab
+  und löscht das Notfall-Feibeitsblatt sofort (`deleteNotfallFiles`, wie `routeSheetUnlink`); `trashLesson`/`trashUnit` lehnen eine laufende Live-Präsentation ab
+  (`LIVE …/state?role=teacher`, ein Fehler gilt als „nein“), `trashUnit` mit Sitzungen nur mit `withLessons` (sonst 409 `has_lessons` mit Hinweis auf `mit_sitzungen`).
+* **Wiederherstellen** (`restoreTrash`): Zeilen mit denselben Kennungen zurück (`INSERT INTO t (…) SELECT json_extract(value,'$."col"') … FROM json_each(?1)`, in
+  Stücken ≤ 1,4 MB, höchstens 45 Anweisungen, ein Batch). Material, Entwurf und Verknüpfung brauchen ihre Sitzung (liegt sie im Papierkorb: 409 `parent_in_trash`;
+  gibt es sie nicht mehr: 410 `gone`). Eine Sitzung mit Einheit kommt in ihre Zeile zurück (`fitLessonIntoUnit`: Zeile weg → 409 `row_gone`, inzwischen andere Sitzung
+  → 409 `row_taken`); eine Einheit samt den mitgelöschten Sitzungen. Eine Verknüpfung, die es inzwischen wieder gibt, bleibt (Hinweis). Das Notfall-Feibeitsblatt
+  entsteht wie bei älteren Sitzungen neu (`routeNotfallList` findet es fehlend).
+* **Endgültig löschen** (`purgeTrash`): nach `TRASH_MS` bzw. auf Wunsch (einzeln, alles); Einträge zu Material/Entwurf/Verknüpfung, deren Sitzung es weder gibt noch im
+  Papierkorb liegt, gehen sofort (`forgetLessonTrash` aus `routeLessonDelete`). Je Aufruf ein Budget an R2-/Durable-Object-Aufrufen (`PURGE_CALLS` 20, Aufräumen 8,
+  „Papierkorb leeren“ 30 – Free-Plan); was nicht fertig wird, bleibt für die nächste Runde. Aufgerufen im 1-%-Aufräumen (`waitUntil`), im `scheduled`-Handler, beim
+  Auflisten (`routeTrashList`) und nach jedem Löschen über den Konnektor. `worker/reset.js` leert den Papierkorb mit (D1, Sitzungs-Präfixe, verwaiste Schnappschüsse
+  älter als 10 Minuten).
+* **Routen:** `GET /api/teacher/trash` → `{days, items, courses}`; `POST /api/teacher/trash/<id>/restore` → `{entry, target, notes}`; `DELETE /api/teacher/trash/<id>`;
+  `DELETE /api/teacher/trash` (leeren, `pending` = Rest). `GET /api/teacher/lessons/<id>` liefert `trash` (Material, Entwürfe, Verknüpfungen dieser Sitzung, ≤ 20).
+* **Konnektor** (`worker/mcp.js`): `delete_material`, `delete_feibeitsblatt` (genau eines von `entwurf_id`/`code`), `delete_lesson`, `delete_unit` (`mit_sitzungen`) mit
+  `destructiveHint: true` und der Regel „Nur, wenn die Lehrkraft es ausdrücklich möchte – nenne ihr vorher genau, was gelöscht wird … und warte auf ihre Bestätigung“
+  in jeder Beschreibung; `list_trash` (nur lesend), `restore_from_trash`. Die `INSTRUCTIONS` bleiben byte-gleich (gekürzte Clients; Unit-Tests prüfen die Prüfsumme).
+  Antworten: `trashLine` aus `public/trashlib.js` + `eintrag_id` + Frist (strukturiert `{eintrag_id, art, titel, wiederherstellbar_bis}`).
+* **Oberfläche:** `public/papierkorb.js` (`#/lk/papierkorb`; Liste `li.trashitem[data-kind]`, „Wiederherstellen“ → Meldung mit „Sitzung öffnen“/„Einheit öffnen“ und Fokus
+  darauf, „Endgültig löschen“/„Papierkorb leeren“ mit Rückfrage, Fokus danach auf den nächsten Eintrag bzw. die Meldung), `public/trashnote.js` (Kasten „Von Claude
+  gelöscht“ auf der Sitzungsseite, Gymnasium und Grundschule), Karte `#trashcard` in den Einstellungen, Satz `.sf-trash` unter der Speicheranzeige.
+  `public/trashlib.js` hält die gemeinsamen Texte (Art, Ort, Umfang, Datum in Europe/Berlin).
+* **Tests:** Unit `trash.test.mjs` (Werkzeuge und Hinweise, Material, Feibeitsblatt, Sitzung, Einheit, Frist, Leeren, Quelltext-Prüfungen); E2E Hauptlauf „Löschen über
+  den Konnektor (Nachtrag 74)“ (Material, Sitzung und Einheit über den Konnektor, Kasten auf der Sitzungsseite, Seite „Papierkorb“: Einheit und Material
+  wiederherstellen, Sitzung endgültig löschen; Bildschirmfotos „lehrkraft-papierkorb.png“, „lehrkraft-von-claude-geloescht.png“).

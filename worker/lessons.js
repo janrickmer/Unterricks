@@ -6,6 +6,7 @@ import { callTask, PROVIDERS } from "./ai.js";
 import { getUnit, unitOut } from "./units.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { deleteNotfallFiles } from "./files.js";
+import { forgetLessonTrash, TRASH_MS } from "./trash.js";
 import { courseSettingsStmt, courseSettingsOut, courseInfo, courseRef } from "./courses.js";
 import { gsCourseStmt, gsCourseOut } from "./gs.js";
 import {
@@ -402,11 +403,14 @@ export async function routeLessonGet(c, id) {
   await requireTeacher(c);
   const l = await getLesson(c.db, id);
   const full = new URL(c.request.url).searchParams.get("full") === "1";   // Sicherung: ganzer Planungsverlauf und alle Entwürfe
-  const [files, sheets, drafts, students] = await c.db.batch([
+  const [files, sheets, drafts, students, trash] = await c.db.batch([
     c.db.prepare("SELECT " + FILE_COLS + " FROM files WHERE lesson_id=?1 ORDER BY created_at").bind(id),
     sheetsAgainStmt(c.db, l),   // mit again (Nachtrag 45): auch mit einer früheren Sitzung des Kurses verknüpft
     c.db.prepare("SELECT * FROM fb_drafts WHERE lesson_id=?1 ORDER BY created_at DESC LIMIT ?2").bind(id, full ? 500 : 50),
     c.db.prepare("SELECT COUNT(*) AS n FROM student_access WHERE lesson_id=?1").bind(id),
+    // Papierkorb (Nachtrag 74): was Claude aus dieser Sitzung gelöscht hat – die Sitzungsseite nennt es mit einem Link zum Papierkorb
+    c.db.prepare("SELECT id, kind, title, deleted_at FROM trash WHERE lesson_id=?1 AND kind IN ('material','fb_draft','fb_link') AND deleted_at>?2 ORDER BY deleted_at DESC LIMIT 20")
+      .bind(id, c.now - TRASH_MS),
   ]);
   const messages = await chatMessages(c.db, id, full ? 5000 : 200);
   // nextDate = Fälligkeit der Hausaufgabe (erstes späteres Datum); next = die folgende Sitzung (gleiches Datum zählt mit) für den Hinweis nach einem Zwischenstopp
@@ -445,7 +449,7 @@ export async function routeLessonGet(c, id) {
     previousStop, unit, course, substitute, ...teacherNext, ...sol, ...gs, messages: messages.map(msgOut),
     nextLesson: next ? { id: next.id, title: next.title, date: next.lesson_date, planned: !!next.planned } : null,
     files: (files.results || []).map((f) => fileOut(f)), sheets: (sheets.results || []).map((s) => ({ code: s.code, title: s.title, kind: s.kind || "", createdAt: s.created_at, ...(s.again ? { again: true } : {}) })),
-    drafts: (drafts.results || []).map(draftOut) });
+    drafts: (drafts.results || []).map(draftOut), trash: (trash.results || []).map((t) => ({ id: t.id, kind: t.kind, title: t.title, deletedAt: t.deleted_at })) });
 }
 
 /* Stand einer Sitzung (Nachtrag 35, Ansicht für den Unterricht): ändert sich mit dem Schulportal-Eintrag bzw. Verlaufsplan, den Sitzungsdaten (Hausaufgabe …),
@@ -778,6 +782,8 @@ export async function routeLessonDelete(c, id) {
     c.db.prepare("DELETE FROM lessons WHERE id=?1").bind(id),
   ]);
   try { await c.env.LIVE.get(c.env.LIVE.idFromName(id)).fetch("https://live/reset?beamers=1", { method: "POST" }); } catch {}   // auch verbundene Beamer trennen
+  // Papierkorb (Nachtrag 74): Material, Entwürfe und Verknüpfungen dieser Sitzung, die Claude gelöscht hatte, sind ohne sie nicht mehr wiederherstellbar
+  try { await forgetLessonTrash(c, id); } catch {}
   return json({ ok: true });
 }
 

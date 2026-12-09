@@ -43,6 +43,8 @@ import { CONTENTS_TITLE, CONTENTS_SOURCE, CONTENTS_OWN, PHASE_TEXTS_TOOL, PHASE_
 import { contentsAfterPortal, contentsInfo, contentsInput, syncContents } from "./contents.js";
 import { revisionForClaude, saveRevisionFromClaude, saveEditRevision } from "./fbrevise.js";
 import { fbFileProblem, requestEditFromClaude, editSection } from "./fbedit.js";
+import { trashMaterial, trashDraft, trashSheetLink, trashLesson, trashUnit, restoreTrash, purgeTrash, trashList, trashOut } from "./trash.js";
+import { TRASH_DAYS, trashLine, trashDay, trashCourse } from "../public/trashlib.js";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -81,6 +83,11 @@ const ro = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const SUMMARY_AFTER_SAVE = "Schreibe danach auch die „" + TEACHER_SUMMARY_TITLE + "“ mit update_lesson (zusammenfassung_lehrkraft) bzw. passe sie an – ebenso den „" + SHARE_TEXT_TITLE + "“ (weitergabe) " +
   "und den „" + TEACHER_PLAN_TITLE + "“ (kurzplan_lehrkraft).";
 const wr = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+// Löschen (Nachtrag 74): nur auf ausdrücklichen Wunsch, alles landet im Papierkorb
+const del = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
+const DELETE_RULE = "Nur, wenn die Lehrkraft es ausdrücklich möchte – nenne ihr vorher genau, was gelöscht wird (Titel und Sitzung bzw. Einheit), und warte auf ihre Bestätigung. ";
+const TRASH_BACK = "Es liegt danach " + TRASH_DAYS + " Tage im Papierkorb von Unterricks: Die Lehrkraft stellt es dort mit einem Klick wieder her (oder du mit " +
+  "restore_from_trash), danach wird es endgültig gelöscht. ";
 
 const T = (d) => ({ type: "string", description: d }), I = (d) => ({ type: "integer", description: d });
 /* Nachtrag 66 (Wunsch der Lehrkraft vom 02.12.2026): Checkliste und Lösungsteil eines Feibeitsblatt-Entwurfs (propose_feibeitsblatt und das Finale eines
@@ -482,6 +489,47 @@ const TOOLS = [
       material: { type: "array", maxItems: SELBSTLERN_LIMITS.material, items: { type: "string", pattern: "^[a-f0-9]{16}$" }, description: "file_id weiterer Dateien der Selbstlern-Phase ohne eigene Station (z. B. Laufzettel, Lösungskontrolle) – sie bleiben sichtbar; nicht die Musterlösung" },
       hinweis_aufsicht: { type: "string", maxLength: SELBSTLERN_LIMITS.note, description: "kurz, was die Aufsicht tun soll (z. B. austeilen, Lösungsblatt auslegen) – nur für die Lehrkraft" } },
       required: ["lesson_id", "stationen"], additionalProperties: false } },
+  // Löschen über den Konnektor (Nachtrag 74): alles landet im Papierkorb von Unterricks (TRASH_DAYS Tage, Wiederherstellen mit einem Klick)
+  { name: "delete_material", title: "Material löschen (Papierkorb)", annotations: del,
+    description: DELETE_RULE + "Legt ein Material einer Sitzung in den Papierkorb – gestaltetes Material, Bildkarten, Textmaterial, Druckvorlagen, Links und hochgeladene Dateien " +
+      "(file_id aus get_lesson). Es verschwindet sofort bei den Schüler:innen, aus der Druckliste und aus „Alle Unterlagen dieser Sitzung“. " + TRASH_BACK +
+      "Nicht möglich für die Präsentation, ihre Anmerkungs-PDF, das Notfall-Feibeitsblatt, „Inhalte dieser Sitzung“ und archiviertes Material einer Selbstlern-Phase. " +
+      "Eine Gestaltung ersetzt du mit add_material_pdf und file_id statt zu löschen und neu anzulegen. Verweisen Schulportal-Eintrag bzw. Verlaufsplan noch darauf, passe sie danach an.",
+    inputSchema: { type: "object", properties: { lesson_id: ID_ARG, file_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "Material der Sitzung (aus get_lesson)" } },
+      required: ["lesson_id", "file_id"], additionalProperties: false } },
+  { name: "delete_feibeitsblatt", title: "Feibeitsblatt-Entwurf oder -Verknüpfung löschen (Papierkorb)", annotations: del,
+    description: DELETE_RULE + "Legt einen Feibeitsblatt-Entwurf (entwurf_id aus get_lesson) in den Papierkorb oder löst die Verknüpfung eines Feibeitsblatts mit der Sitzung " +
+      "(code) – genau eines von beiden. Das Feibeitsblatt selbst, seine Abgaben und sein Code bleiben im Feibeitsblatt unverändert (dort löscht nur die Lehrkraft). Ohne " +
+      "Verknüpfung sehen die Schüler:innen das Blatt nicht mehr unter „Material“, und sein Notfall-Feibeitsblatt verschwindet. " + TRASH_BACK +
+      "Nicht möglich für das Finale des Escape-Rooms einer Selbstlern-Phase.",
+    inputSchema: { type: "object", properties: { lesson_id: ID_ARG,
+      entwurf_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "Feibeitsblatt-Entwurf der Sitzung (aus get_lesson)" },
+      code: { type: "string", maxLength: 9, description: "Code eines mit der Sitzung verknüpften Feibeitsblatts, z. B. AEH-4VY (aus get_lesson) – nie erfinden" } },
+      required: ["lesson_id"], additionalProperties: false } },
+  { name: "delete_lesson", title: "Sitzung löschen (Papierkorb)", annotations: del,
+    description: DELETE_RULE + "Legt eine ganze Sitzung (Gymnasium oder Grundschule, auch einen Ausfall-Eintrag) in den Papierkorb – samt Planung, Planungsverlauf, " +
+      "Schulportal-Eintrag bzw. Verlaufsplan, Material, Präsentation (mit ihren Ergebnissen), Feibeitsblatt-Verknüpfungen und -Entwürfen. Die Schüler:innen erreichen sie " +
+      "danach nicht mehr; ihre Stunde in der Unterrichtseinheit bleibt ohne Sitzung stehen. " + TRASH_BACK + "Sie kommt mit derselben Kennung, demselben Sitzungscode und " +
+      "allem Inhalt zurück. Nicht möglich, solange ihre Live-Präsentation läuft.",
+    inputSchema: { type: "object", properties: { lesson_id: ID_ARG }, required: ["lesson_id"], additionalProperties: false } },
+  { name: "delete_unit", title: "Unterrichtseinheit löschen (Papierkorb)", annotations: del,
+    description: DELETE_RULE + "Legt eine ganze Unterrichtseinheit (Plan und Ablauf-Tabelle) in den Papierkorb. Hat sie Sitzungen, gehen diese nur mit mit_sitzungen: true mit – " +
+      "und nur, wenn die Lehrkraft ausdrücklich auch die Sitzungen löschen möchte (nenne ihr vorher ihre Zahl, z. B. aus get_unit); sonst lehnt Unterricks ab. Ausfall-Einträge " +
+      "der Grundschule gehen immer mit. Einheit und Sitzungen kommen zusammen mit einem Klick zurück. " + TRASH_BACK +
+      "Nicht möglich, solange in einer ihrer heutigen Sitzungen die Live-Präsentation läuft.",
+    inputSchema: { type: "object", properties: { unit_id: UNIT_ID,
+      mit_sitzungen: { type: "boolean", description: "auch alle Sitzungen der Einheit löschen – nur, wenn die Lehrkraft das ausdrücklich möchte" } },
+      required: ["unit_id"], additionalProperties: false } },
+  { name: "list_trash", title: "Papierkorb anzeigen", annotations: ro,
+    description: "Zeigt, was im Papierkorb von Unterricks liegt (Gelöschtes der letzten " + TRASH_DAYS + " Tage): Art, Titel, Ort (Sitzung bzw. Einheit), wann gelöscht und bis " +
+      "wann wiederherstellbar – mit eintrag_id für restore_from_trash.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "restore_from_trash", title: "Aus dem Papierkorb wiederherstellen", annotations: wr,
+    description: "Holt einen Eintrag aus dem Papierkorb zurück (eintrag_id aus list_trash) – nur, wenn die Lehrkraft das möchte. Alles kommt mit denselben Kennungen zurück. " +
+      "Material, Feibeitsblatt-Entwürfe und -Verknüpfungen nur, wenn es ihre Sitzung noch gibt (liegt sie selbst im Papierkorb, stelle zuerst sie bzw. ihre Einheit wieder her); " +
+      "eine Sitzung nur, wenn ihre Stunde in der Einheit noch frei ist.",
+    inputSchema: { type: "object", properties: { eintrag_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "Eintrag im Papierkorb (aus list_trash)" } },
+      required: ["eintrag_id"], additionalProperties: false } },
 ];
 
 const toolText = (text, structured) => ({ content: [{ type: "text", text }], ...(structured ? { structuredContent: structured } : {}) });
@@ -1525,6 +1573,47 @@ async function callTool(c, name, a) {
       return toolText("Druckvorlage gespeichert: „" + o.printName + "“ (Liste „Von der Lehrkraft auszudrucken“" + (conc ? " – nie für Eltern oder Kinder" : "") + ")." +
         (asked ? " (Die " + CONC_TITLE + " legt Unterricks immer so auf die Druckliste: " + CONC_PRINT.copies + "x, beidseitig, schwarz-weiß – die Lehrkraft kann das in der Sitzung ändern.)" : ""),
         { file_id: f.id, file_name: o.printName });
+    }
+    // Löschen über den Konnektor (Nachtrag 74) – alles landet im Papierkorb; Abgelaufenes räumt Unterricks dabei nebenher auf
+    case "delete_material": case "delete_feibeitsblatt": case "delete_lesson": case "delete_unit": {
+      let r, extra = "";
+      if (name === "delete_material") r = await trashMaterial(c, a.lesson_id, String(a.file_id || ""));
+      else if (name === "delete_feibeitsblatt") {
+        const hasDraft = typeof a.entwurf_id === "string" && a.entwurf_id !== "", hasCode = typeof a.code === "string" && a.code.trim() !== "";
+        if (hasDraft === hasCode) return toolError("Gib genau eines an: entwurf_id (Feibeitsblatt-Entwurf) oder code (Verknüpfung eines Feibeitsblatts mit der Sitzung).");
+        r = hasDraft ? await trashDraft(c, a.lesson_id, a.entwurf_id) : await trashSheetLink(c, a.lesson_id, a.code);
+      } else if (name === "delete_lesson") {
+        r = await trashLesson(c, a.lesson_id);
+      } else {
+        if (a.mit_sitzungen != null && typeof a.mit_sitzungen !== "boolean") return toolError("mit_sitzungen ist true oder false.");
+        r = await trashUnit(c, a.unit_id, { withLessons: a.mit_sitzungen === true });
+      }
+      if (c.waitUntil) c.waitUntil(purgeTrash(c, { budget: 8 }).catch(() => {}));
+      const row = await c.db.prepare("SELECT * FROM trash WHERE id=?1").bind(r.id).first(), t = row ? trashOut(row, c.now) : null;
+      const gs = t && t.place && t.place.subject === GS_SUBJECT ? await gsCourseMap(c.db) : null;
+      if (name === "delete_lesson" && t && t.place.unitId) extra = " Ihre Stunde in der Unterrichtseinheit bleibt ohne Sitzung stehen.";
+      return toolText((t ? trashLine(t, (k) => (gs && gs.get(k) ? gs.get(k).short : "")) : "„" + r.title + "“") + " liegt jetzt im Papierkorb von Unterricks (eintrag_id " + r.id + ")." +
+        extra + " Die Lehrkraft kann es bis " + trashDay(r.until) + " unter „Papierkorb“ mit einem Klick wiederherstellen (oder du mit restore_from_trash); danach wird es endgültig gelöscht.",
+        { eintrag_id: r.id, art: r.kind, titel: r.title, wiederherstellbar_bis: new Date(r.until).toISOString() });
+    }
+    case "list_trash": {
+      const list = await trashList(c.db, c.now);
+      const live = list.filter((t) => !t.expired);
+      if (!live.length) return toolText("Der Papierkorb ist leer.", { eintraege: [] });
+      const gs = live.some((t) => t.place && t.place.subject === GS_SUBJECT) ? await gsCourseMap(c.db) : null;
+      const label = (k) => (gs && gs.get(k) ? gs.get(k).short : "");
+      const rows = live.map((t) => ({ eintrag_id: t.id, art: t.kind, titel: t.title, ort: trashLine(t, label), gelöscht: new Date(t.deletedAt).toISOString(),
+        wiederherstellbar_bis: new Date(t.until).toISOString(), sitzung: t.lessonId, einheit: t.unitId }));
+      return toolText("Im Papierkorb von Unterricks (Gelöschtes der letzten " + TRASH_DAYS + " Tage, neueste zuerst):\n" +
+        live.map((t, i) => "- eintrag_id " + t.id + ": " + rows[i].ort + " – gelöscht am " + trashDay(t.deletedAt) + ", wiederherstellbar bis " + trashDay(t.until)).join("\n"),
+        { eintraege: rows });
+    }
+    case "restore_from_trash": {
+      const r = await restoreTrash(c, String(a.eintrag_id || ""));
+      const gs = r.entry.place && r.entry.place.subject === GS_SUBJECT ? await gsCourseMap(c.db) : null;
+      return toolText(trashLine(r.entry, (k) => (gs && gs.get(k) ? gs.get(k).short : "")) + " ist wiederhergestellt." + (r.notes.length ? " " + r.notes.join(" ") : "") +
+        (r.target.lessonId ? " Sitzung: " + r.target.lessonId + " (get_lesson)." : r.target.unitId ? " Einheit: " + r.target.unitId + " (get_unit)." : ""),
+        { eintrag_id: r.entry.id, ...(r.target.lessonId ? { lesson_id: r.target.lessonId } : {}), ...(r.target.unitId ? { unit_id: r.target.unitId } : {}) });
     }
     case "link_feibeitsblatt": {
       const l = await getLesson(c.db, a.lesson_id);

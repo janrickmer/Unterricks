@@ -24,6 +24,7 @@ import * as PC from "./podcast.js";
 import * as FD from "./freedays.js";
 import * as SY from "./schoolyear.js";
 import * as RV from "./fbrevise.js";
+import * as TR from "./trash.js";
 
 export { LiveRoom } from "./live.js";
 
@@ -128,6 +129,11 @@ const ROUTES = [
   ["PATCH", "/api/teacher/lessons/" + ID, L.routeLessonPatch],
   ["POST", "/api/teacher/lessons/" + ID + "/portal-copied", L.routeLessonPortalCopied],
   ["DELETE", "/api/teacher/lessons/" + ID, L.routeLessonDelete],
+  // Papierkorb (Nachtrag 74): was Claude über den Konnektor gelöscht hat – ansehen, wiederherstellen, endgültig löschen, leeren
+  ["GET", "/api/teacher/trash", TR.routeTrashList],
+  ["POST", "/api/teacher/trash/" + ID + "/restore", TR.routeTrashRestore],
+  ["DELETE", "/api/teacher/trash/" + ID, TR.routeTrashDelete],
+  ["DELETE", "/api/teacher/trash", TR.routeTrashEmpty],
   ["PUT", "/api/teacher/lessons/" + ID + "/portal", L.routePortalPut],
   ["PUT", "/api/teacher/lessons/" + ID + "/portal-refs", L.routePortalRefs],   // nur die PDF-Verweise umschreiben (Laden einer Sitzung der Grundschule, Nachtrag 55)
   ["PUT", "/api/teacher/lessons/" + ID + "/card-prints", L.routeCardPrints],   // Druckangaben für Bildkarten anderer Sitzungen (Nachtrag 31b)
@@ -268,6 +274,7 @@ async function handleApi(request, env, ctx, path) {
       if (Math.random() < 0.01) {
         c.waitUntil(env.DB.batch(cleanupStatements(env.DB, c.now)).catch(() => {}));
         c.waitUntil(PC.cleanupPodcasts(c, { sweep: true }).catch(() => {}));   // abgelaufene Podcasts und liegen gebliebene Dateien
+        c.waitUntil(TR.purgeTrash(c, { budget: 8 }).catch(() => {}));   // Papierkorb (Nachtrag 74): nach 30 Tagen endgültig
       }
     }
     return r.handler(c, ...m.slice(1));
@@ -317,6 +324,7 @@ export default {
     await env.DB.batch(cleanupStatements(env.DB, Date.now()));
     try { await R.cleanupRound({ db: env.DB, env, now: Date.now() }); } catch {}   // Dateien nach einem unterbrochenen Zurücksetzen
     try { await PC.cleanupPodcasts({ db: env.DB, env, now: Date.now() }, { sweep: true }); } catch {}   // Podcasts zwei Tage nach dem Unterricht
+    try { await TR.purgeTrash({ db: env.DB, env, now: Date.now() }); } catch {}   // Papierkorb (Nachtrag 74)
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);

@@ -43,8 +43,9 @@ export const tafelKey = (lessonId, fileId, n, v) => "l/" + lessonId + "/t/" + fi
 
 export const storageLimit = (env) => Number(env.STORAGE_LIMIT_BYTES) || 9 * 1024 ** 3;   // unter den 10 GB des kostenlosen R2-Kontingents bleiben
 // Belegte Bytes aller Dateien in R2 (Material, Präsentationen samt gekürzter und bereinigter Fassung, Folien- und Kartenbilder, PDFs der
-// Planungsgrundlagen, Podcasts) – dieselbe Summe für die Grenze beim Hochladen und für die Anzeige in der Fußzeile der Lehrkraft (Nachtrag 30)
-const FILES_USED_SQL = "(SELECT COALESCE(SUM(size),0) + COALESCE(SUM(cut_size),0) + COALESCE(SUM(clean_size),0) + COALESCE(SUM(tafel_size),0) FROM files) + (SELECT COALESCE(SUM(size),0) FROM slides) + (SELECT COALESCE(SUM(pdf_size),0) FROM bases) + (SELECT COALESCE(SUM(size),0) FROM podcasts)";
+// Planungsgrundlagen, Podcasts, Papierkorb) – dieselbe Summe für die Grenze beim Hochladen und für die Anzeige in der Fußzeile der Lehrkraft (Nachtrag 30)
+const FILES_USED_SQL = "(SELECT COALESCE(SUM(size),0) + COALESCE(SUM(cut_size),0) + COALESCE(SUM(clean_size),0) + COALESCE(SUM(tafel_size),0) FROM files) + (SELECT COALESCE(SUM(size),0) FROM slides) + (SELECT COALESCE(SUM(pdf_size),0) FROM bases) + (SELECT COALESCE(SUM(size),0) FROM podcasts)" +
+  " + (SELECT COALESCE(SUM(bytes),0) FROM trash)";   // Papierkorb (Nachtrag 74): seine Dateien liegen bis zum endgültigen Löschen in R2
 export async function checkStorage(c, add) {
   const r = await c.db.prepare("SELECT " + FILES_USED_SQL + " AS used").first();
   const used = Number((r || {}).used) || 0, lim = storageLimit(c.env);

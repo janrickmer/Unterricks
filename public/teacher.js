@@ -11,6 +11,7 @@ import { freeDaysCard } from "./freedays.js";
 import { FbClient } from "./fbclient.js";
 import { storageFoot, resetStorageMemo } from "./storagefoot.js";
 import { deriveLogin, rememberKey, recallKey, forgetKey, sealLink, openLink, linkData, sameApi } from "./fblink.js";
+import { TRASH_DAYS } from "./trashlib.js";
 
 export const T = {
   get token() { return store.get("u.ttoken"); },
@@ -225,7 +226,14 @@ export function teacherBar(active) {
 }
 /* Fußzeile jeder Seite der Lehrkraft (Nachtrag 30): „Speicher: n % belegt“, aufklappbar mit Dateien und Datenbank (public/storagefoot.js) –
    in jedem render() der Lehrkräfteansicht hinter main; nie bei Schüler:innen, Eltern oder am Beamer */
-export const teacherFoot = () => storageFoot((fresh) => tapi("GET", "/api/teacher/storage" + (fresh ? "?fresh=1" : "")));
+export const teacherFoot = () => {
+  const foot = storageFoot((fresh) => tapi("GET", "/api/teacher/storage" + (fresh ? "?fresh=1" : "")));
+  // Papierkorb (Nachtrag 74): was Claude gelöscht hat, belegt Speicher, bis es endgültig gelöscht ist
+  const more = foot.querySelector(".sf-more");
+  if (more) more.append(h("p", { class: "sf-trash small muted" }, "Was Claude gelöscht hat, zählt mit, bis es endgültig aus dem ",
+    h("a", { href: "#/lk/papierkorb", text: "Papierkorb" }), " gelöscht ist."));
+  return foot;
+};
 /* Menüpunkt nachträglich markieren (z. B. Einheiten und Sitzungen der Grundschule: erst nach dem Laden steht fest, wohin sie gehören) */
 export function markNav(key) {
   for (const a of document.querySelectorAll(".topbar nav a[data-nav]")) { if (a.dataset.nav === key) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
@@ -514,7 +522,20 @@ async function settingsPage() {
     lazy(import("./yearbackup.js")).catch(() => null)]); }
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Einstellungen" }));
-  main.append(...nn(freeDaysCard(), aiSection(ai), connectorSection(mcp), accountSection(me), fbSection(), Y ? Y.yearCard() : null, resetSection()));
+  main.append(...nn(freeDaysCard(), aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), fbSection(), Y ? Y.yearCard() : null, resetSection()));
+}
+
+/* ---------- Papierkorb (Nachtrag 74): was Claude über den Konnektor gelöscht hat – Zahl der Einträge im Hintergrund ---------- */
+function trashSection() {
+  const count = h("p", { class: "small", role: "status", id: "trash-count" });
+  tapi("GET", "/api/teacher/trash").then((r) => {
+    const n = (Array.isArray(r.items) ? r.items : []).filter((t) => !t.expired).length;
+    count.textContent = n ? (n === 1 ? "Im Papierkorb liegt ein Eintrag." : "Im Papierkorb liegen " + n + " Einträge.") : "Der Papierkorb ist leer.";
+  }).catch(() => {});
+  return h("section", { class: "card", id: "trashcard" }, h("h2", null, icon("trash"), h("span", { text: "Papierkorb" })),
+    h("p", { class: "small", text: "Claude darf über den Konnektor Material, Feibeitsblatt-Entwürfe und -Verknüpfungen, Sitzungen und Unterrichtseinheiten löschen – " +
+      "nur, wenn Sie es im Chat ausdrücklich möchten. Gelöschtes liegt " + TRASH_DAYS + " Tage im Papierkorb und lässt sich dort mit einem Klick wiederherstellen." }),
+    count, h("div", { class: "row" }, h("a", { class: "btn", href: "#/lk/papierkorb", id: "trash-open" }, "Papierkorb öffnen")));
 }
 
 /* ---------- Unterricks zurücksetzen (Einstellungen, ganz unten) ----------
@@ -523,7 +544,7 @@ async function settingsPage() {
 export const RESET_LABEL = "Alle Unterrichtsinhalte löschen und Unterricks zurücksetzen";
 const ALL_DELETED = "Alle Unterrichtsinhalte sind gelöscht.";   // nur nach dem Zurücksetzen selbst (finishCleanup)
 const DELETED_TEXT = "Gelöscht werden alle Unterrichtseinheiten und Unterrichtssitzungen mit allem, was dazugehört: Rahmendaten, Leupold-Schema und Ablauf, Planung der Sitzungen, " +
-  "Materialien, Präsentationen, Planungsverläufe, Schulportal-Einträge, Hausaufgaben, Drucklisten, Verknüpfungen und Entwürfe von Feibeitsblättern, Vertretungspläne, die Freischaltungen der Schüler:innen sowie in der Grundschule Verlaufspläne, Bildkarten und Elternlinks. Auch die Podcasts für den kommenden Unterricht und die Links für Kolleg:innen werden gelöscht.";
+  "Materialien, Präsentationen, Planungsverläufe, Schulportal-Einträge, Hausaufgaben, Drucklisten, Verknüpfungen und Entwürfe von Feibeitsblättern, Vertretungspläne, die Freischaltungen der Schüler:innen sowie in der Grundschule Verlaufspläne, Bildkarten und Elternlinks. Auch die Podcasts für den kommenden Unterricht, die Links für Kolleg:innen und der Papierkorb werden gelöscht.";
 const KEPT_TEXT = "Es bleiben: Ihr Zugang und Ihr Passwort, die Planungsgrundlagen (mit ihren PDF-Dateien), die Fach-Einstellungen mit den Kursen, die Kurseinstellungen (Stundenplan und Schülerzahl), die Grundschulkurse, die unterrichtsfreien Tage, die KI-Einstellungen, der Claude-Connector, die Feibeitsblatt-Verbindung, " +
   "die angemeldeten Schülergeräte. Die Feibeitsblätter selbst und die Abgaben darin bleiben im Feibeitsblatt.";
 function resetSection() {
@@ -931,6 +952,7 @@ export async function route(hash) {
   if (hash === "#/lk" || hash === "#/lk/") return startPage();
   if (hash === GYM_HOME) return subjectsPage();
   if (hash === "#/lk/einstellungen") return settingsPage();
+  if (hash === "#/lk/papierkorb") return (await lazy(import("./papierkorb.js"))).trashPage();   // Nachtrag 74: was Claude gelöscht hat
   if ((m = /^#\/lk\/f\/([a-z]+)$/.exec(hash))) return classesPage(m[1]);
   if ((m = /^#\/lk\/f\/([a-z]+)\/([A-Z0-9-]{2,5})$/.exec(hash))) return lessonsPage(m[1], m[2]);
   // „/druckliste“ (aus dem Feld „Druckaufträge“ der Startseiten): die Sitzung mit ihrer Druckliste „Von der Lehrkraft auszudrucken“ im Blick

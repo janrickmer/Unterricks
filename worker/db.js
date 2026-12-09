@@ -73,6 +73,13 @@ export const SCHEMA = [
   // eine Anweisung). An diesen Tagen hat die Schule keine Termine (params.schoolBreaks beim Rechnen, nie in units.params gespeichert).
   "CREATE TABLE IF NOT EXISTS free_days (id TEXT PRIMARY KEY, date_from TEXT NOT NULL, date_to TEXT NOT NULL, label TEXT NOT NULL, " +
     "scope TEXT NOT NULL CHECK (scope IN ('gs','gym','both')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  // Papierkorb (Nachtrag 74, worker/trash.js): was Claude über den Konnektor gelöscht hat – kind material | fb_draft | fb_link | lesson | unit; der
+  // Schnappschuss aller Zeilen liegt in R2 unter trash/<id>.json, die Dateien bleiben unter l/<Sitzung>/ liegen (lesson_ids = deren Sitzungen, r2_keys =
+  // Dateien eines Materials, bytes = ihr Platz samt Schnappschuss – zählt zum belegten Speicher). place/info: Anzeige (Titel, Kurs, Datum, Zahlen).
+  // Nach 30 Tagen endgültig gelöscht. Wenige Zeilen, deshalb ohne Index (spart beim Anlegen des Schemas eine Anweisung).
+  "CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, lesson_id TEXT, unit_id TEXT, lesson_ids TEXT NOT NULL DEFAULT '[]', " +
+    "r2_keys TEXT NOT NULL DEFAULT '[]', bytes INTEGER NOT NULL DEFAULT 0, place TEXT NOT NULL DEFAULT '{}', info TEXT NOT NULL DEFAULT '{}', actor TEXT NOT NULL DEFAULT 'claude', " +
+    "deleted_at INTEGER NOT NULL)",
 ];
 
 // Nachträglich ergänzte Spalten (bestehende Datenbanken bekommen sie per ALTER TABLE, nur additiv)

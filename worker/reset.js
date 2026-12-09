@@ -43,6 +43,19 @@ export async function cleanupRound(c, budget = ROUND_CALLS) {
   const q = await c.db.prepare("SELECT lesson_id FROM reset_queue ORDER BY queued_at, lesson_id LIMIT 12").all();
   const done = [];
   let calls = 0;
+  // Schnappschüsse im Papierkorb ohne Eintrag (Nachtrag 74: nach dem Zurücksetzen, oder ein Löschen scheiterte nach dem Ablegen) – nur, solange die
+  // Warteschlange etwas zu tun hat (sonst kostete jede Runde einen Aufruf)
+  if ((q.results || []).length) {
+    const snaps = await c.env.FILES.list({ prefix: "trash/", limit: 200 }); calls++;
+    // erst ab 10 Minuten Alter: beim Löschen entsteht der Schnappschuss kurz vor seinem Eintrag
+    const ids = snaps.objects.filter((o) => !(o.uploaded && +new Date(o.uploaded) > c.now - 10 * 60e3))
+      .map((o) => (/^trash\/([a-f0-9]{16})\.json$/.exec(o.key) || [])[1]).filter(Boolean);
+    if (ids.length) {
+      const have = new Set(((await c.db.prepare("SELECT id FROM trash WHERE id IN (SELECT value FROM json_each(?1))").bind(JSON.stringify(ids)).all()).results || []).map((r) => r.id));
+      const drop = ids.filter((id) => !have.has(id)).map((id) => "trash/" + id + ".json");
+      if (drop.length) { await c.env.FILES.delete(drop); calls++; }
+    }
+  }
   for (const { lesson_id: id } of q.results || []) {
     if (!isId(id)) { done.push(id); continue; }
     let cursor, complete = false;
@@ -104,6 +117,9 @@ export async function routeReset(c) {
     db.prepare("DELETE FROM colleague_links"),
     // Überarbeitungen mit Claude (Nachtrag 67): Schnappschüsse von Feibeitsblättern
     db.prepare("DELETE FROM fb_revisions"),
+    // Papierkorb (Nachtrag 74): die Dateien seiner Sitzungen über die Warteschlange (wie die übrigen), die Schnappschüsse (trash/<id>.json) in den Aufräumrunden
+    db.prepare("INSERT OR IGNORE INTO reset_queue(lesson_id, queued_at) SELECT j.value, ?1 FROM trash t, json_each(t.lesson_ids) j UNION SELECT lesson_id, ?1 FROM trash WHERE lesson_id IS NOT NULL").bind(c.now),
+    db.prepare("DELETE FROM trash"),
   ]);
   const n = (i) => ((res[i].results && res[i].results[0]) || {}).n || 0;
   const pending = await afterDelete(c, (res[10].results || []).map((x) => x.r2_key), 16);

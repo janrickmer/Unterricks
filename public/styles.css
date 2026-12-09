@@ -2633,3 +2633,21 @@ main.colleague { max-width: 60rem; margin-inline: auto; }
 .bm-plenum .plenum-res-h { font-size: .9em; color: #c9d3e4; }
 .bm-plenum .muted { color: #c9d3e4; }
 @media (prefers-reduced-motion: reduce) { .bm-plenum .bpl-card { animation: none; } }
+
+/* Papierkorb (Nachtrag 74): Seite #/lk/papierkorb, Karte in den Einstellungen, Hinweis auf der Sitzungsseite */
+.trashlist { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; }
+.trashitem { display: grid; gap: .35rem; }
+.trashitem p { margin: 0; }
+.trashitem-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .7rem; }
+.trashitem-title { margin: 0; font-size: 1.08rem; line-height: 1.3; overflow-wrap: anywhere; }
+.trashkind { display: inline-block; font-size: .8rem; font-weight: 700; line-height: 1.2; padding: .22rem .65rem; border-radius: 999px; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--line); white-space: nowrap; }
+.trashitem[data-kind="lesson"] .trashkind, .trashitem[data-kind="unit"] .trashkind { background: var(--kupfer-t); }
+.trashitem .row { margin-top: .35rem; }
+.trash-foot { margin-top: 1.4rem; }
+#trash-status:empty { display: none; }
+#trash-status:focus { outline: none; }
+.trashnote h2 { display: flex; align-items: center; gap: .45rem; }
+.trashnote-list { margin: .2rem 0 .5rem; padding-left: 1.2rem; }
+.trashnote-list li { overflow-wrap: anywhere; }
+.sf-trash { margin: .35rem 0 0; }

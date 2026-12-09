@@ -47,6 +47,7 @@ import { collectSlidesOf, collectSlideAt, withoutPollSlides, collectPromptSectio
 import { wippePromptSection } from "./wippe.js";
 import { teacherGate, revealStateKey } from "./reveal.js";
 import { revealBadge } from "./revealui.js";
+import { trashNote } from "./trashnote.js";   // Nachtrag 74: was Claude aus dieser Sitzung gelöscht hat
 
 const MODES = [["planning", "Planung"], ["ideas", "Ideen weiterentwickeln"], ["material", "Material erstellen"]];
 
@@ -2054,7 +2055,7 @@ export async function sessionPage(id) {
   onLeave(() => clearTimeout(contentsT));
   const topRow = h("div", { class: "session-top" }, todoBox, bringTop);
   const grid = h("div", { class: "session-grid" },
-    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, know ? know.el : null, portalHw, filesCard, fbCard, printCard, unitFold, termsFold, contentsFold, chatFold),
+    h("div", { class: "stack" }, tsum.el, presBlock, sub.main, prevEl, planCard, know ? know.el : null, portalHw, trashNote(d.trash), filesCard, fbCard, printCard, unitFold, termsFold, contentsFold, chatFold),
     h("aside", { class: "side" }, codeCard, metaCard, bring.el, sub.side));
   /* ======================= „Ich bin jetzt im Unterricht“ (Nachtrag 35): ganz oben, vor der Zusammenfassung ======================= */
   // kompakte Ansicht (inclass.js, erst bei Bedarf geladen) mit den Wegen dieser Seite; nicht in einer Selbstlern-Phase oder laufenden Vertretung (die

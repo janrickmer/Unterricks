@@ -2079,6 +2079,79 @@ async function main() {
       await tp.goto(BASE + "/#/lk/s/" + lessonId); await fbSec.waitFor();
     }
 
+    /* ---------- Nachtrag 74: Claude löscht über den Konnektor – alles landet im Papierkorb ---------- */
+    step("Löschen über den Konnektor (Nachtrag 74): Material, Sitzung und Einheit in den Papierkorb, Hinweis auf der Sitzungsseite, Seite „Papierkorb“ (wiederherstellen, endgültig löschen)");
+    {
+      const du = (await T("POST", "/api/teacher/units", { subject: "powi", klass: "10F", title: "Papierkorb-Test", params: { start: today, end: addDays(today, 13),
+        weekdays: [1, 2, 3, 4, 5].map((day) => ({ day, minutes: 45, time: "08:00" })) } })).data.unit;
+      await T("PATCH", "/api/teacher/units/" + du.id, { plan: { lernaufgabe: "Plakat", schritte: [] }, rows: [{ stundenfrage: "Erste Stunde", ablauf: ["a"] }, { stundenfrage: "Zweite Stunde", ablauf: ["b"] }], assignDates: true });
+      await T("POST", "/api/teacher/units/" + du.id + "/sessions", {});
+      const dls = (await T("GET", "/api/teacher/units/" + du.id)).data.unit.lessons;
+      const dl1 = dls.find((l) => l.title === "Erste Stunde"), dl2 = dls.find((l) => l.title === "Zweite Stunde");
+      ok(dl1 && dl2, "Einheit mit zwei Sitzungen für den Papierkorb angelegt");
+      const tafel = (await (await fetch(BASE + "/api/teacher/lessons/" + dl1.id + "/files?area=student&name=" + encodeURIComponent("Tafelbild Papierkorb.png"),
+        { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "image/png" }, body: await tp.screenshot({ type: "png", clip: { x: 0, y: 0, width: 80, height: 50 } }) })).json()).file;
+      const tl = (await tool("list_trash", {})).content[0].text;
+      ok(tl === "Der Papierkorb ist leer.", "list_trash: leer");
+      // Material
+      const dm = await tool("delete_material", { lesson_id: dl1.id, file_id: tafel.id });
+      const dmT = dm.content[0].text;
+      ok(!dm.isError && dmT.includes("liegt jetzt im Papierkorb von Unterricks (eintrag_id " + dm.structuredContent.eintrag_id + ")") && dmT.includes("unter „Papierkorb“ mit einem Klick wiederherstellen"),
+        "delete_material: Material im Papierkorb, Antwort mit eintrag_id und Frist (" + dmT.slice(0, 90) + ")");
+      let g1 = (await T("GET", "/api/teacher/lessons/" + dl1.id)).data;
+      ok(!g1.files.some((f) => f.id === tafel.id) && g1.trash.length === 1 && g1.trash[0].kind === "material", "… aus der Sitzung verschwunden, die Sitzung nennt den Eintrag im Papierkorb");
+      await tp.goto(BASE + "/#/lk/s/" + dl1.id);
+      const tn = tp.locator("section.trashnote");
+      await tn.waitFor({ timeout: 20000 });
+      ok((await tn.textContent()).includes("Von Claude gelöscht") && (await tn.textContent()).includes("Tafelbild Papierkorb") && await tn.locator("a", { hasText: "Papierkorb öffnen" }).getAttribute("href") === "#/lk/papierkorb",
+        "Sitzungsseite: Kasten „Von Claude gelöscht“ mit dem Material und „Papierkorb öffnen“");
+      await tn.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-von-claude-geloescht.png") });
+      // Sitzung, dann Einheit (erst ohne, dann mit ihren Sitzungen)
+      const dl = await tool("delete_lesson", { lesson_id: dl2.id });
+      ok(!dl.isError && dl.content[0].text.includes("Ihre Stunde in der Unterrichtseinheit bleibt ohne Sitzung stehen."), "delete_lesson: Sitzung im Papierkorb, die Zeile der Einheit bleibt");
+      const du0 = await tool("delete_unit", { unit_id: du.id });
+      ok(du0.isError && du0.content[0].text.includes("mit_sitzungen: true"), "delete_unit ohne mit_sitzungen: abgelehnt, solange die Einheit Sitzungen hat");
+      const du1 = await tool("delete_unit", { unit_id: du.id, mit_sitzungen: true });
+      ok(!du1.isError && (await T("GET", "/api/teacher/units/" + du.id)).status === 404 && (await T("GET", "/api/teacher/lessons/" + dl1.id)).status === 404,
+        "delete_unit mit mit_sitzungen: Einheit samt Sitzung im Papierkorb");
+      const tl3 = (await tool("list_trash", {})).content[0].text;
+      ok((tl3.match(/^- eintrag_id [a-f0-9]{16}:/gm) || []).length === 3 && tl3.includes("Unterrichtseinheit „Papierkorb-Test“"), "list_trash: drei Einträge (Material, Sitzung, Einheit)");
+      // Einstellungen → Papierkorb
+      await tp.goto(BASE + "/#/lk/einstellungen");
+      await tp.locator("#trash-count", { hasText: "Im Papierkorb liegen 3 Einträge." }).waitFor({ timeout: 20000 });
+      await tp.locator("#trash-open").click();
+      await tp.waitForURL(/#\/lk\/papierkorb$/);
+      const items = tp.locator("li.trashitem");
+      await items.nth(2).waitFor({ timeout: 20000 });
+      const uIt = tp.locator("li.trashitem[data-kind='unit']"), mIt = tp.locator("li.trashitem[data-kind='material']"), lIt = tp.locator("li.trashitem[data-kind='lesson']");
+      ok(await items.count() === 3 && (await uIt.textContent()).includes("Samt einer Sitzung.") && (await mIt.textContent()).includes("Tafelbild Papierkorb") && (await lIt.textContent()).includes("Zweite Stunde")
+        && (await uIt.textContent()).includes("von Claude · wiederherstellbar bis "), "Seite „Papierkorb“: drei Einträge mit Art, Ort, Umfang und Frist");
+      await tp.locator("main.trashpage").screenshot({ ...SHOT, path: join(OUT, "lehrkraft-papierkorb.png") });
+      // Einheit wiederherstellen (bringt die mitgelöschte Sitzung zurück), dann das Material
+      await uIt.getByRole("button", { name: "Wiederherstellen" }).click();
+      await tp.locator("#trash-status a", { hasText: "Einheit öffnen" }).waitFor({ timeout: 20000 });
+      ok((await tp.locator("#trash-status").textContent()).startsWith("Unterrichtseinheit „Papierkorb-Test“ ist wiederhergestellt.")
+        && await tp.evaluate(() => document.activeElement && document.activeElement.textContent === "Einheit öffnen") && await items.count() === 2,
+        "Einheit wiederhergestellt – Meldung mit „Einheit öffnen“ (Fokus darauf)");
+      ok((await T("GET", "/api/teacher/units/" + du.id)).status === 200 && (await T("GET", "/api/teacher/lessons/" + dl1.id)).status === 200, "… Einheit und ihre Sitzung sind wieder da");
+      await mIt.getByRole("button", { name: "Wiederherstellen" }).click();
+      await tp.locator("#trash-status a", { hasText: "Sitzung öffnen" }).waitFor({ timeout: 20000 });
+      g1 = (await T("GET", "/api/teacher/lessons/" + dl1.id)).data;
+      ok(g1.files.some((f) => f.id === tafel.id) && g1.trash.length === 0, "Material wiederhergestellt (dieselbe Kennung), kein Hinweis mehr in der Sitzung");
+      // die Sitzung endgültig löschen
+      await lIt.getByRole("button", { name: "Endgültig löschen" }).click();
+      await tp.locator(".modal", { hasText: "Endgültig löschen?" }).getByRole("button", { name: "Endgültig löschen" }).click();
+      await tp.locator("#trash-none").waitFor({ timeout: 20000 });
+      ok((await tp.locator("#trash-status").textContent()) === "„Zweite Stunde“ ist endgültig gelöscht." && (await T("GET", "/api/teacher/lessons/" + dl2.id)).status === 404
+        && (await tool("list_trash", {})).content[0].text === "Der Papierkorb ist leer.", "Sitzung endgültig gelöscht – Papierkorb leer");
+      await tp.goto(BASE + "/#/lk/s/" + dl1.id);
+      await tp.locator(".item", { hasText: "Tafelbild Papierkorb" }).first().waitFor({ timeout: 20000 });
+      ok(await tp.locator("section.trashnote").count() === 0, "Sitzungsseite: Material wieder da, kein Kasten „Von Claude gelöscht“");
+      await T("DELETE", "/api/teacher/lessons/" + dl1.id);
+      ok((await T("DELETE", "/api/teacher/units/" + du.id)).status === 200, "Testeinheit wieder gelöscht (von der Lehrkraft – ohne Papierkorb)");
+      await tp.goto(BASE + "/#/lk/s/" + lessonId); await fbSec.waitFor();
+    }
+
     // Nachtrag 71: Argumentationswippe im Feibeitsblatt – Claude gibt nur die Wippe an, Unterricks setzt die Bewertungsaufgabe (Infokasten „bewerten“, Waage,
     // Bestandteile einer Bewertung als Checkliste) dahinter; im Entwurf legt „+ Argumentationswippe“ ein zweites Paar an; beim Anlegen {type:"wippe", q} und die Waage
     // als Miniatur der Bewertungsaufgabe (eingebaut, kein Bild der Sitzung)

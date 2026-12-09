@@ -1348,6 +1348,32 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
   * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): Drücken Sie während des Codes „Am Beamer zeigen“, „Ergebnis … zeigen“, „… für alle
     sichtbar machen“ oder „Gruppenergebnis sichtbar machen“, kehrt die Präsentation zuerst zur Folie zurück – sonst sähe die Klasse es nicht; die Wortlaute des Hinweises.
 
+## Nachtrag vom 09.12.2026 (74)
+
+* **Claude darf über den Konnektor löschen – alles landet im Papierkorb:** Ihr Wunsch: Claude soll im Planungschat auch Inhalte in Unterricks löschen können.
+  Antworten auf die Rückfragen: **Material einer Sitzung, Feibeitsblatt-Entwürfe und -Verknüpfungen, ganze Sitzungen und ganze Unterrichtseinheiten**; abgesichert
+  über einen **Papierkorb**, in dem Gelöschtes **30 Tage** liegt und sich mit einem Klick wiederherstellen lässt.
+  * **Neue Werkzeuge im Konnektor:** `delete_material`, `delete_feibeitsblatt` (Entwurf oder Verknüpfung), `delete_lesson`, `delete_unit` sowie `list_trash` und
+    `restore_from_trash`. Jede Beschreibung sagt Claude: nur, wenn Sie es ausdrücklich möchten – vorher genau nennen, was gelöscht wird (Titel und Sitzung bzw.
+    Einheit), und auf Ihre Bestätigung warten. Die allgemeinen Anweisungen des Konnektors bleiben unverändert (manche Clients kürzen sie).
+  * **Eine Einheit mit Sitzungen** löscht Claude nur, wenn Sie das ausdrücklich möchten (`mit_sitzungen`); sonst nennt Unterricks Claude die Zahl der Sitzungen. Eine
+    gelöschte Sitzung lässt ihre Stunde in der Einheit stehen. **Nicht** über den Konnektor: die Präsentation (mit ihr gingen Umfrage- und Wortwolken-Ergebnisse
+    verloren), Anmerkungs-PDF, Notfall-Feibeitsblatt, „Inhalte dieser Sitzung“, das archivierte Material einer Selbstlern-Phase, die Verknüpfung des
+    Escape-Room-Finales – und keine Sitzung, in der gerade die Live-Präsentation läuft. Das Feibeitsblatt selbst und die Abgaben der Schüler:innen bleiben immer im
+    Feibeitsblatt.
+  * **Papierkorb** (*Einstellungen → Papierkorb → „Papierkorb öffnen“*): je Eintrag Art, Titel, Ort (Sitzung bzw. Einheit), Umfang, wann gelöscht und bis wann
+    wiederherstellbar (die letzten drei Tage hervorgehoben); **„Wiederherstellen“** bringt alles mit denselben Kennungen zurück (Links und Verweise gelten wieder) und
+    bietet danach „Sitzung öffnen“ bzw. „Einheit öffnen“ an; **„Endgültig löschen“** und **„Papierkorb leeren“** fragen vorher nach. Liegt Material einer Sitzung im
+    Papierkorb, steht auf der Sitzungsseite der Kasten **„Von Claude gelöscht“** mit Link zum Papierkorb. Eine verknüpfte Sitzung kommt in ihre Stunde der Einheit
+    zurück; ist dort inzwischen eine neue Sitzung, sagt Unterricks das, statt sie zu überschreiben.
+  * **Speicher:** Was im Papierkorb liegt, zählt weiter zum belegten Speicher (Satz in der Fußzeile), bis es endgültig gelöscht ist. Nach 30 Tagen löscht Unterricks
+    es von selbst – beim gelegentlichen Aufräumen, beim Öffnen des Papierkorbs und wenn Claude etwas löscht. „Alle Unterrichtsinhalte löschen und Unterricks
+    zurücksetzen“ leert auch den Papierkorb.
+  * **Wie bisher:** Was Sie selbst in Unterricks löschen, ist sofort endgültig (dort fragt jeweils ein Dialog nach) und landet nicht im Papierkorb.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): was nicht über den Konnektor gelöscht werden kann (siehe oben), die Wortlaute der Seite,
+    des Kastens und der Antworten an Claude; die Verknüpfung eines Feibeitsblatts nimmt beim Löschen ihr Notfall-Feibeitsblatt mit (wie wenn Sie das Blatt aus der
+    Sitzung entfernen) – nach dem Wiederherstellen legt Unterricks es wie gewohnt neu an.
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

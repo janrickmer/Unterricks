@@ -23,6 +23,7 @@ import { freeDateMessage } from "./freedays.js";
 import { lazy } from "./update.js";
 import { inClassToggle, forgetInClass } from "./inclassbar.js";
 import { lessonDocsCard } from "./lessondocs.js";
+import { trashNote } from "./trashnote.js";   // Nachtrag 74: was Claude aus dieser Sitzung gelöscht hat
 
 const isPdf = (f) => !!f && f.kind === "file" && f.mime === "application/pdf" && f.area !== "archive" && f.area !== "presentation";
 const NOT_YET = "„Diese Unterrichtssitzung hat noch nicht stattgefunden.“";
@@ -523,7 +524,7 @@ export async function gsSessionPage(id, d) {
   /* ======================= Sitzung als Datei (Nachtrag 55): herunterladen und eine gesicherte Grundschul-Sitzung hierher laden ======================= */
   const ioCard = gsIoCard({ id, st, L, ta, hwTA, sumTA, noteTA, flushAll: async () => { await flushPlan(); if (metaT) await saveMeta(); await Promise.all([sumF.flush(), hwF.flush(), noteF.flush()]); } });
   const grid = h("div", { class: "session-grid gs-session" },
-    h("div", { class: "stack gs-stack" }, planCard, prevEl, draftCard, unitCard, claudeCard, cardsBox.el, box.filesCard, box.printCard, contentCard, parentsCard, ioCard),
+    h("div", { class: "stack gs-stack" }, planCard, prevEl, draftCard, unitCard, claudeCard, cardsBox.el, trashNote(d.trash), box.filesCard, box.printCard, contentCard, parentsCard, ioCard),
     h("aside", { class: "side" }, metaCard, bring.el, sickCard));
   /* ======================= „Ich bin jetzt im Unterricht“ (Nachtrag 35): ganz oben, vor der Zusammenfassung ======================= */
   // kompakt: Verlaufsplan (mit Zwischenstopp, PDF-Verweise anklickbar), Material samt Druckdateien und Bildkarten, Hausaufgabe – ohne Präsentation und Pfeil
