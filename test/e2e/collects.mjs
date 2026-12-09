@@ -321,8 +321,31 @@ export async function collectsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizon
       && (await pane.locator(".cp-all").textContent()) === C.COLLECT_ALL_OFF && (await pane.locator(".cp-show").textContent()) === "Am Beamer ausblenden" && await bw.locator(".bm-collect.shown").count() === 1
       && (await pane.locator(".pv-msg").textContent()).includes(C.collectAllText(true)),
       "„" + C.COLLECT_ALL_ON + "“: ohne Neuladen erscheint auf iPad und Handy „Alle Begriffe“ – die Wolke ohne den ausgeblendeten Begriff („Demokratie“ größer, " + sizesText(acl) + "); am Beamer bleibt sie; der Knopf heißt jetzt „" + C.COLLECT_ALL_OFF + "“");
-    // die Wolke wächst live: ein weiterer Begriff erscheint sofort am Beamer und auf den Schülergeräten – gleich groß wie die anderen einmal genannten
+    /* ---- Nachtrag 73: „Sitzungscode zeigen“ während der Wortwolke – am Beamer die Codefolie (ohne Wolke darüber), die Schüler:innen sehen weiter die Folie und
+       schreiben weiter, „Alle Begriffe“ bleibt auf ihren Geräten; „Zurück zu Folie 2“ zeigt die Wolke wieder am Beamer ---- */
+    const codeBtnP = pr.getByRole("button", { name: "Sitzungscode zeigen" });
+    await codeBtnP.click();
+    await bw.locator(".codeslide").waitFor({ timeout: 10000 });
+    await bw.locator(".bm-collect").waitFor({ state: "hidden", timeout: 10000 });
+    await sleep(800);   // die Schüler:innen bekommen keinen neuen Stand – kurz warten, ob doch etwas umschaltet
+    const peekMsg = "Am Beamer steht gerade der Sitzungscode – die Schüler:innen schicken auf ihren Geräten weiter Begriffe. Mit „Zurück zu Folie 2“ steht die Folie wieder am Beamer. ";
+    ok(await s2.locator(".live .codeslide").count() === 0 && await s2.locator("section.live:not(.idle) img").count() === 1 && await s2.locator(".live .badge", { hasText: "Folie 2 / 4" }).count() === 1
+      && await s2.locator(".collectbox form").isVisible() && await s2.locator(".collectbox .collect-allbox").isVisible() && await s1.locator(".collectbox .collect-allbox").isVisible()
+      && (await pr.locator(".counter").textContent()) === "Sitzungscode" && await pr.getByRole("button", { name: "Zurück zu Folie 2" }).count() === 1
+      && await pr.evaluate((el) => el.classList.contains("with-collect")) && (await pane.locator(".pv-msg").textContent()).startsWith(peekMsg) && await stageCl.isHidden()
+      && (await liveApi(tok2)).live.view === undefined,
+      "„Sitzungscode zeigen“ während der Wortwolke: am Beamer nur die Codefolie; auf dem Handy weiter Folie 2 mit Eingabefeld und „Alle Begriffe“ (auch über die Schnittstelle keine Codefolie); in der Präsentationsansicht bleibt die Wortwolke mit dem Hinweis „" + peekMsg.trim() + "“");
+    await bw.screenshot({ ...SHOT, path: join(OUT, "sitzungscode-wortwolke-beamer.png") });
+    await s2.screenshot({ ...SHOT, path: join(OUT, "sitzungscode-wortwolke-handy.png") });
+    await p2.screenshot({ ...SHOT, path: join(OUT, "sitzungscode-wortwolke-praesentation.png") });
+    // die Wolke wächst live – auch während der Code am Beamer steht: das Handy schickt „Partizipation“, iPad (alle Begriffe) und Präsentationsansicht bekommen ihn sofort
     await send(s2, "Partizipation", "Angekommen: „Partizipation“.");
+    await pane.locator(".cp-count", { hasText: "5 Begriffe" }).waitFor({ timeout: 10000 });
+    await s1.locator(".collect-allbox .cw-t", { hasText: "Partizipation" }).waitFor({ timeout: 10000 });
+    ok(await bw.locator(".bm-collect").isHidden() && await bw.locator(".codeslide").isVisible(),
+      "… das Handy schickt „Partizipation“ (angekommen): die Präsentationsansicht zählt mit, auf dem iPad erscheint er unter „Alle Begriffe“ – am Beamer bleibt die Codefolie");
+    await pr.getByRole("button", { name: "Zurück zu Folie 2" }).click();
+    // zurück zur Folie: die Wolke steht wieder am Beamer (gezeigt bleibt gezeigt) – gleich groß wie die anderen einmal genannten
     await bw.locator(".bm-collect.shown .cw-t", { hasText: "Partizipation" }).waitFor({ timeout: 10000 });
     bcl = await cloudOf(bw, ".bm-collect.shown");
     ok((await bw.locator(".bm-collect .bcl-n").textContent()) === "4 Begriffe" && bcl.length === 3 && sizesOk(bcl, "Demokratie", ["Grundrechte", "Partizipation"]) && !bcl.some((x) => x.t === "Pressefreiheit"),

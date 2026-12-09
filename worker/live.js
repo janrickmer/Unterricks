@@ -2,7 +2,7 @@
 // WebSocket-Hibernation. Nur die Lehrkraft kann Folien wechseln; Schüler:innen erhalten nur die aktuelle Folie als signierten Link
 // (sie können also nicht vorblättern). Fällt der WebSocket aus, fragt der Browser den Stand alle 2 s über HTTP ab.
 // Codefolie (11.11.2026): Folie 0 = Sitzungscode mit QR-Code vor Folie 1, Platzhalterfolien (codeSlides) und „Sitzungscode zeigen“
-// (codeShown) erscheinen bei allen als Codefolie (view "code" mit code, title, lines) – Code, Titel und Platzhalter schickt die Lehrkraft beim Start.
+// (codeShown; seit Nachtrag 73 nur bei Lehrkraft und Beamer) erscheinen als Codefolie (view "code" mit code, title, lines) – Code, Titel und Platzhalter schickt die Lehrkraft beim Start.
 // Beamergeräte (Nachtrag 15, worker/beamer.js): dritte Rolle „beamer“ – sehen dasselbe wie die Schüler:innen und zusätzlich die nächste Folie
 // zum Vorladen (next), zählen nicht als Schüler:innen (die Lehrkraft bekommt ihre Zahl als beamers) und steuern nichts. Ihre Schlüssel tragen
 // die Generation bgen; „Beamer trennen“ (/beamer-reset) erhöht sie und schließt alle Beamer-Verbindungen (Code 4001). Eine Beamer-Verbindung merkt
@@ -58,7 +58,11 @@ export class LiveRoom extends DurableObject {
   async message(role, st, gone = []) {
     st = st || (await this.state());
     const out = { t: "state", active: !!st.active, slide: st.slide, pages: st.pages, v: st.v, updatedAt: st.updatedAt };
-    const view = liveView(st);   // Folienbild nur für echte Seiten; Codefolie vor Folie 1, an Platzhalterfolien und bei „Sitzungscode zeigen“
+    // Folienbild nur für echte Seiten; Codefolie vor Folie 1, an Platzhalterfolien und bei „Sitzungscode zeigen“ – das nur bei Lehrkraft und Beamer (Nachtrag 73:
+    // die Schüler:innen sehen weiter die Folie und schreiben bzw. stimmen weiter ab)
+    const view = liveView(st, role);
+    // am Beamer steht unter „Sitzungscode zeigen“ nur die Codefolie: keine Umfrage, Sammlung oder Plenum darüber (gezeigte Ergebnisse kommen mit „Zurück zu Folie n“ wieder)
+    const over = !(role === "beamer" && view.code && view.code.codeShown);
     if (view.slide) out.url = await slideUrl(requireSecret(this.env), st.fileId, view.slide, SLIDE_TTL);
     if (view.code) Object.assign(out, { view: "code", ...view.code });
     // Foto vom Tafelbild (Nachtrag 64): nur über einem echten Folienbild (keine Codefolie, nicht unter „Sitzungscode zeigen“)
@@ -76,24 +80,24 @@ export class LiveRoom extends DurableObject {
     // Material freigegeben (Nachtrag 44): nur der Zeitpunkt – für alle Rollen gleich (nie Titel oder Daten des Materials)
     if (st.revealAt > 0) out.revealAt = st.revealAt;
     // Umfrage der aktuellen Folie (Nachtrag 46): je Rolle (pollMessage) – und für alle der Zeitpunkt, zu dem zuletzt eine Umfrage beendet wurde
-    const spec = livePoll(st);
+    const spec = over ? livePoll(st) : null;
     // (Nachtrag 68: pollForAll = vorzeitig für alle sichtbar – dann auch die Schüler:innen mit Zahlen)
     if (spec) out.poll = pollMessage(role, spec, (await this.polls())[spec.k] || null, st.pollShown === spec.n, Date.now(), ((await this.ctx.storage.get("pollr")) || {})[spec.k] || 0,
       st.pollForAll === spec.n);
     if (st.pollAt > 0) out.pollAt = st.pollAt;
     // Wortwolke bzw. Textbündel der aktuellen Folie (Nachtrag 54): je Rolle (collectMessage – Schüler:innen nie Einträge) – und für alle der Zeitpunkt, zu dem
     // zuletzt eine Sammlung beendet, ihr Ergebnis geändert oder gelöscht wurde (die Schüler:innen-Seiten laden dann ihre Daten neu)
-    const cs = liveCollect(st);
+    const cs = over ? liveCollect(st) : null;
     if (cs) {
       const r = ((await this.ctx.storage.get("collectr")) || {})[cs.k] || 0, devices = role === "teacher" ? Object.keys((await this.ctx.storage.get("cv:" + cs.k)) || {}).length : 0;
       out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);   // (Nachtrag 68: collectForAll)
     }
     if (st.collectAt > 0) out.collectAt = st.collectAt;
     // Argumentationswippe (Nachtrag 70): die Wippe der aktuellen Folie schaltet bei allen das Fenster frei (nur Folie, Frage, Aufgabe – die Argumente bleiben auf den Geräten)
-    const wp = liveWippe(st);
+    const wp = over ? liveWippe(st) : null;
     if (wp) out.wippe = wp;
     // Plenums-Argumente der aktuellen Folie: alle die Tabelle; Summen die Lehrkraft immer, Beamer und Schüler:innen nur bei sichtbarem Gruppenergebnis (plenumMessage)
-    const pl = livePlenum(st);
+    const pl = over ? livePlenum(st) : null;
     if (pl) {
       const e = (await this.plenums())[pl.k] || null, shown = st.plenumShown === pl.n;
       out.plenum = plenumMessage(role, pl, e, role === "teacher" || shown ? plenumSums(e, (await this.ctx.storage.get("pr:" + pl.k)) || {}) : null, shown);
@@ -654,10 +658,11 @@ export class LiveRoom extends DurableObject {
       await this.ctx.storage.put("tafel:" + m.fileId, cleanTafelLive(m.tafel, Number.isInteger(m.pages) ? m.pages : 300));
     if (!liveReduce(st, m, now)) return;
     await this.ctx.storage.put("state", st);
-    // Beginn und Ende der Sammlungen: mit dem Folienwechsel bzw. „Präsentation für alle beenden“ – nicht mit „Sitzungscode zeigen“ (das pausiert nur)
+    // Beginn und Ende der Sammlungen: mit dem Folienwechsel bzw. „Präsentation für alle beenden“ – nicht mit „Sitzungscode zeigen“ (das blendet nur den Code ein)
     const ended = m.t === "stop" ? await this.endOpenCollects(now) : m.t === "start" || m.t === "goto" ? await this.collectStep(before, collectSlideOf(st), teacherLid(ws), now) : false;
-    // Video und „Ergebnis am Beamer zeigen“: nur Lehrkraft und Beamer – „für alle sichtbar“ an und aus (Nachtrag 68) auch die Schüler:innen
-    await this.broadcast(st, { students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0 });
+    // Video, „Ergebnis am Beamer zeigen“ und „Sitzungscode zeigen“ (Nachtrag 73: die Schüler:innen sehen dabei weiter die Folie): nur Lehrkraft und Beamer –
+    // „für alle sichtbar“ an und aus (Nachtrag 68) auch die Schüler:innen
+    await this.broadcast(st, { students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect" && m.t !== "code") || forAllKey(st) !== forAll0 });
     if (m.t === "start" || m.t === "goto" || m.t === "code") { await this.markReveal(ws, st); await this.markWippe(ws, st); }   // erst die Folie, dann (falls neu) die Vermerke
     if (ended) await this.settleCollects();   // dann das Ergebnis nach D1 (danach bekommen alle den Stand mit collectAt)
   }

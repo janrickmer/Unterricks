@@ -793,11 +793,15 @@ async function main() {
     ok((await fetch(new URL(src, BASE).href)).status === 200 && (await fetch(new URL(src, BASE).href.replace(/\/(\d+)\?/, "/3?"))).status === 403, "Schüler:innen können nicht vorblättern (Folie 3 gesperrt)");
     await sp.screenshot({ ...SHOT, path: join(OUT, "schueler-live.png") });
     await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-praesentation.png") });
-    // „Sitzungscode zeigen“: Codefolie über Folie 2 – bei allen; die nächste Taste kehrt zurück (nicht weiter)
+    // „Sitzungscode zeigen“: Codefolie über Folie 2 – in der Präsentation und am Beamer; die Schüler:innen sehen weiter die Folie (Nachtrag 73); die nächste Taste kehrt
+    // zurück (nicht weiter)
     await tp.locator(".presenter").getByRole("button", { name: "Sitzungscode zeigen" }).click();
-    await sp.locator(".live .badge", { hasText: "Sitzungscode" }).waitFor({ timeout: 10000 });
-    ok(await sp.locator(".live .codeslide .c", { hasText: codeF }).count() === 1 && await tp.locator(".presenter").getByRole("button", { name: "Zurück zu Folie 2" }).count() === 1
-      && (await tp.locator(".presenter .counter").textContent()) === "Sitzungscode" && await markB.isDisabled(), "„Sitzungscode zeigen“ blendet die Codefolie live bei allen ein");
+    await tp.locator(".presenter .stage .codeslide .c", { hasText: codeF }).waitFor({ timeout: 10000 });
+    await sleep(800);   // die Schüler:innen bekommen keinen neuen Stand – kurz warten, ob doch etwas umschaltet
+    ok(await sp.locator(".live .codeslide").count() === 0 && await sp.locator(".live .badge", { hasText: "Folie 2 / 3" }).count() === 1 && /\/2\?/.test(await sp.locator(".live > img").getAttribute("src"))
+      && await tp.locator(".presenter").getByRole("button", { name: "Zurück zu Folie 2" }).count() === 1
+      && (await tp.locator(".presenter .counter").textContent()) === "Sitzungscode" && await markB.isDisabled(),
+      "„Sitzungscode zeigen“ blendet die Codefolie in der Präsentation ein – die Schüler:innen sehen weiter Folie 2 (Nachtrag 73)");
     ok(await npHead() === "Als Nächstes Zurück zu Folie 2 / 3" && /\/2\?/.test(await tp.locator(".presenter .nextpane .np-frame > img").getAttribute("src")), "… die Vorschau zeigt die Folie darunter (Rückkehr)");
     ok(await tp.evaluate(() => !(document.activeElement && document.activeElement.closest(".presenter .bar"))), "nach dem Mausklick behält der Knopf den Fokus nicht (Leertaste und Presenter blättern weiter)");
     await tp.keyboard.press("Space");   // nach dem Mausklick auf den Knopf blättert die Leertaste (z. B. eines Presenters) weiter

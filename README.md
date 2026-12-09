@@ -95,7 +95,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Materialfolie mit Material aus Unterricks ist eine – mit der Aufforderung und dem Titel des Materials, z. B. dem Namen des
   Feibeitsblatts, als Überschrift über Code und QR-Code (ausgedrucktes Material und Jahrgang 5/6 ohne iPads: gewöhnliche Folie mit
   „(auf Papier)“). Unterricks erkennt diese Folien beim Hochladen (die Meldung nennt sie, im Folienstreifen tragen sie „Code“) und
-  zeigt im Unterricht an ihrer Stelle die Codefolie. „Sitzungscode zeigen“ (Taste C) blendet sie jederzeit ein. Im Präsentationsmodus
+  zeigt im Unterricht an ihrer Stelle die Codefolie. „Sitzungscode zeigen“ (Taste C) blendet sie jederzeit ein (am Beamer; die Schüler:innen sehen
+  dabei weiter die Folie – Nachtrag 73). Im Präsentationsmodus
   sehen Sie groß die aktuelle Folie und daneben kleiner die **nächste** („Als Nächstes“; hochkant darunter). „Vorschau“ (Taste V)
   blendet sie aus und ein – Unterricks merkt sich die Wahl. Ist der Bildschirm auf den Beamer **gespiegelt**, sieht die Klasse die
   Vorschau mit: Blenden Sie sie dann aus, oder richten Sie den Beamer als **erweiterten Bildschirm** ein und öffnen Sie
@@ -1156,7 +1157,8 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
   Schüler:innen unter „Deine Begriffe“ bzw. „Deine Texte“ als **„Alle Begriffe“** (die Wolke) bzw. **„Alle Texte“** – neue Einträge kommen live dazu, ausgeblendete
   erscheinen nirgends. **„Einträge auf den Schülergeräten verbergen“** nimmt sie dort wieder weg; am Beamer bleiben sie, bis Sie „Am Beamer ausblenden“ wählen (das
   nimmt beides zurück).
-  * **Wie bisher:** Die nächste Folie beendet das Zeigen (blättern Sie zurück, ist es wieder verborgen), ebenso „Sitzungscode zeigen“ und „Ergebnis löschen“.
+  * **Wie bisher:** Die nächste Folie beendet das Zeigen (blättern Sie zurück, ist es wieder verborgen), ebenso „Ergebnis löschen“ („Sitzungscode zeigen“ seit
+    Nachtrag 73 nicht mehr).
   Anonym bleibt alles: Die Schüler:innen bekommen nur Zahlen bzw. Einträge, nie, wer was gewählt oder geschickt hat. Vor dem Sichtbarschalten gibt der Server ihnen
   auch über die Schnittstelle nichts davon heraus.
   * **Nebenbei behoben:** Das Eingabefeld der Wortwolke auf den Schülergeräten stand seit Nachtrag 54 ohne seitlichen Rand und zentriert (wie die Wolke selbst) – jetzt
@@ -1326,6 +1328,25 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
   * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): die Wortlaute der Seite und der Hinweise; dass ein neuer Wunsch aus dem Planungschat einen
     noch nicht freigegebenen älteren zum selben Blatt ersetzt; dass „Blatt für Claude freigeben“ die Jahrgangsstufe aus der Lerngruppe der Sitzung nimmt; dass Unterricks
     kursiven oder unterstrichenen Text in Feldern verliert, die Claude neu schreibt (Claude wird darauf hingewiesen).
+
+## Nachtrag vom 09.12.2026 (73)
+
+* **„Sitzungscode zeigen“ sperrt die Eingabe nicht mehr:** Ihr Wunsch: Während einer Wortwolke oder einer anderen Folie, auf der die Schüler:innen etwas eingeben,
+  wollen Sie den Sitzungscode noch einmal zeigen können, ohne dass die Eingabe gesperrt wird. Antworten auf die Rückfragen: **am Beamer die ganze Codefolie** wie
+  bisher, **auf den iPads weiter die Folie mit dem Eingabefeld**, und **gezeigte Ergebnisse bleiben bestehen**.
+  * **Am Beamer** (Beamerfenster, Beamergerät bzw. gespiegelter Bildschirm) steht die große Codefolie mit QR-Code – ohne Wortwolke, Umfrage oder Plenum darüber.
+    „Zurück zu Folie n“ (oder die nächste Taste) zeigt wieder die Folie, und was Sie dort schon gezeigt hatten (Wortwolke, Textbündel, Abstimmungsergebnis,
+    Gruppenergebnis), steht sofort wieder da.
+  * **Auf den Geräten der Schüler:innen** ändert sich nichts: Sie sehen weiter die Folie und schreiben, stimmen ab bzw. bewerten weiter – bei Wortwolke, Textbündel,
+    Umfrage, Argumentationswippe und Plenums-Argumenten. Wer gerade mit dem Code dazukommt, landet direkt bei der Folie mit dem Eingabefeld. Was Sie „für alle
+    sichtbar“ gemacht haben, bleibt auf den Geräten die ganze Zeit sichtbar.
+  * **In der Präsentationsansicht** bleiben Wortwolke, Umfrage und Plenum mit ihren Knöpfen stehen, die Einträge kommen weiter an; ein Hinweis sagt „Am Beamer steht
+    gerade der Sitzungscode – die Schüler:innen schicken auf ihren Geräten weiter Begriffe. Mit „Zurück zu Folie n“ steht die Folie wieder am Beamer.“ (je nach Folie
+    „stimmen … weiter ab“, „bewerten … weiter“ bzw. „lesen … weiter mit“).
+  * **Wie bisher:** Ein laufendes Video endet mit „Sitzungscode zeigen“ (es läuft am Beamer, dort steht jetzt der Code); Folienwechsel beenden Sammlungen und das Zeigen
+    wie gewohnt.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern): Drücken Sie während des Codes „Am Beamer zeigen“, „Ergebnis … zeigen“, „… für alle
+    sichtbar machen“ oder „Gruppenergebnis sichtbar machen“, kehrt die Präsentation zuerst zur Folie zurück – sonst sähe die Klasse es nicht; die Wortlaute des Hinweises.
 
 ## Grundschule
 

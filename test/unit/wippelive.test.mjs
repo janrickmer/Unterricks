@@ -53,7 +53,7 @@ const start = (extra = {}) => ({ t: "start", fileId: FILE, pages: 6, slide: 1, c
   wippeSlides: [...SLIDES, { n: 4, kind: "plenum", q: "Neben der Umfrage?" }, { n: 5, kind: "wippe", q: "Auf der Codefolie?" }, { n: 6, kind: "plenum", q: "Neben der Wortwolke?" }], ...extra });
 
 /* ---------- Zustand der Präsentation ---------- */
-test("Live-Zustand: Wippe bzw. Plenum der aktuellen Folie – nicht auf einer Codefolie, nicht unter „Sitzungscode zeigen“, nie neben einer Umfrage oder Sammlung", () => {
+test("Live-Zustand: Wippe bzw. Plenum der aktuellen Folie – nicht auf einer Codefolie (unter „Sitzungscode zeigen“ schon – Nachtrag 73), nie neben einer Umfrage oder Sammlung", () => {
   const st = { ...LIVE_IDLE };
   assert.deepEqual([st.wippeSlides, st.plenumShown], [[], null]);
   assert.equal(liveWippe(st), null); assert.equal(livePlenum(st), null);
@@ -64,7 +64,7 @@ test("Live-Zustand: Wippe bzw. Plenum der aktuellen Folie – nicht auf einer Co
   assert.deepEqual(liveWippe(st), { k: K2, n: 2, q: Q, task: TASK });
   assert.equal(livePlenum(st), null);
   liveReduce(st, { t: "code", on: true }, 1002);
-  assert.equal(liveWippe(st), null, "unter „Sitzungscode zeigen“ nicht");
+  assert.deepEqual(liveWippe(st), { k: K2, n: 2, q: Q, task: TASK }, "Nachtrag 73: auch unter „Sitzungscode zeigen“");
   liveReduce(st, { t: "code", on: false }, 1003);
   liveReduce(st, { t: "goto", slide: 3 }, 1004);
   assert.deepEqual(livePlenum(st), { k: K3, n: 3, q: Q });
@@ -76,7 +76,7 @@ test("Live-Zustand: Wippe bzw. Plenum der aktuellen Folie – nicht auf einer Co
   liveReduce(st, { ...start({ slide: 3, fileId: FILE2 }), wippeSlides: undefined }, 1101);
   assert.equal(livePlenum(st), null);
 });
-test("Live-Zustand: „Gruppenergebnis sichtbar machen“ nur auf der Plenums-Folie; endet mit dem Folienwechsel und unter „Sitzungscode zeigen“", () => {
+test("Live-Zustand: „Gruppenergebnis sichtbar machen“ nur auf der Plenums-Folie; endet mit dem Folienwechsel, nicht mit „Sitzungscode zeigen“ (Nachtrag 73)", () => {
   const st = { ...LIVE_IDLE };
   liveReduce(st, start({ slide: 2 }), 1000);
   assert.equal(plenumReduce(st, { op: "show", on: true }), false, "auf der Wippe-Folie nicht");
@@ -94,9 +94,10 @@ test("Live-Zustand: „Gruppenergebnis sichtbar machen“ nur auf der Plenums-Fo
   assert.equal(st.plenumShown, null, "zurückgeblättert bleibt es aus");
   liveReduce(st, { t: "plenum", op: "show", on: true }, 1007);
   liveReduce(st, { t: "code", on: true }, 1008);
-  assert.equal(st.plenumShown, null, "„Sitzungscode zeigen“");
+  assert.equal(st.plenumShown, 3, "Nachtrag 73: „Sitzungscode zeigen“ lässt es stehen");
+  assert.deepEqual(livePlenum(st), { k: K3, n: 3, q: Q }, "… und die Schüler:innen bewerten weiter");
   liveReduce(st, { t: "code", on: false }, 1009);
-  liveReduce(st, { t: "plenum", op: "show", on: true }, 1010);
+  assert.equal(st.plenumShown, 3);
   assert.ok(liveReduce(st, { t: "plenum", op: "show", on: false }, 1011));
   assert.equal(st.plenumShown, null);
   liveReduce(st, { t: "plenum", op: "show", on: true }, 1012);
@@ -267,9 +268,15 @@ test("Durable Object: Bewertungen anonym je Gerät und Argument (änderbar, 0 = 
   for (const ws of [t, s, b]) assert.equal(ws.last().plenum.shown, true);
   assert.deepEqual(s.last().plenum.res, [{ id: p1, s: 6, c: 2 }, { id: c1, s: -4, c: 2 }, { id: p2, s: 0, c: 0 }]);
   assert.ok(!JSON.stringify(s.sent).includes(V1) && !JSON.stringify(b.sent).includes(V1), "keine Prüfwerte in den Nachrichten");
+  // „Sitzungscode zeigen“ (Nachtrag 73): am Beamer nur die Codefolie – die Schüler:innen bewerten weiter und sehen das Gruppenergebnis die ganze Zeit
+  await send(room, t, { t: "code", on: true });
+  assert.deepEqual([b.last().view, b.last().plenum], ["code", undefined], "am Beamer nichts über der Codefolie");
+  assert.deepEqual([t.last().view, t.last().plenum.shown], ["code", true]);
   await rateAt(room, K3, p2, 2, V3);
   assert.deepEqual(s.last().plenum.res[2], { id: p2, s: 2, c: 1 }, "live bei den Schüler:innen");
-  assert.deepEqual(b.last().plenum.res[2], { id: p2, s: 2, c: 1 }, "… und am Beamer");
+  assert.equal(b.last().plenum, undefined, "… am Beamer erst nach „Zurück zu Folie n“");
+  await send(room, t, { t: "code", on: false });
+  assert.deepEqual(b.last().plenum.res[2], { id: p2, s: 2, c: 1 }, "… dann wieder mit dem Gruppenergebnis");
   // ein Argument auf die andere Seite: seine Bewertungen gelten nicht mehr; Entfernen ebenso
   await send(room, t, { t: "plenum", op: "edit", id: p1, text: "Pro eins (jetzt Contra)", side: "contra" });
   assert.deepEqual(s.last().plenum.res[0], { id: p1, s: 0, c: 0 });

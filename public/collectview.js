@@ -196,7 +196,7 @@ export function studentCollect({ send, onChange = null }) {
       const had = box.contains(document.activeElement) && document.activeElement !== box;
       if (!p) {
         sentNote = ""; say.textContent = "";
-        // die Folie ist weg (nächste Folie, „Sitzungscode zeigen“), während jemand hier war: das Feld bleibt ohne Eingabe stehen („Gerade wird nichts gesammelt …“),
+        // die Folie ist weg (nächste Folie; „Sitzungscode zeigen“ seit Nachtrag 73 nicht mehr), während jemand hier war: das Feld bleibt ohne Eingabe stehen („Gerade wird nichts gesammelt …“),
         // bis der Fokus es verlässt – sonst fiele er auf die Seite; ein Entwurf im Feld bleibt, falls die Folie gleich wieder gezeigt wird
         if (had && cur && ui) { cur = { ...cur, open: false, locked: false, ended: false, forAll: false }; linger = true; paint(true); paintAll(); changed(); return; }
         cur = null; ident = ""; ui = null; linger = false; clear(box); changed(); return;

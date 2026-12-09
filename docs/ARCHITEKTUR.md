@@ -310,7 +310,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
    sie können nicht vorblättern. **Codefolie** (`public/codeslide.js`, dieselbe wie „Für den Beamer zeigen“): Ein Neustart beginnt mit
    Folie 0 = Codefolie (Titel der Sitzung, Code, QR-Code), → geht zu Folie 1; eine schon laufende Präsentation öffnet an der laufenden
    Stelle. An Codefolien der PDF zeigt der Präsentationsmodus statt des Bildes die Codefolie mit deren Überschrift; „Sitzungscode zeigen“
-   (Taste C) blendet sie über der aktuellen Folie ein, die nächste Bewegung kehrt zurück. Ob eine Präsentation schon läuft, entscheidet
+   (Taste C) blendet sie über der aktuellen Folie ein (seit Nachtrag 73 nur bei Lehrkraft und Beamer, siehe 4zzu), die nächste Bewegung kehrt zurück. Ob eine Präsentation schon läuft, entscheidet
    das Durable Object: `start` trägt `resume: true` – läuft dieselbe Präsentation, bleibt sie an der laufenden Stelle, und die Seite der
    Lehrkraft übernimmt diese einmal (auch wenn sie den Stand nicht abfragen konnte); nach einer Wiederverbindung gilt der Stand der Seite. Die Lehrkraft schickt Code, Titel und
    `codeSlides` im `start` mit (das DO prüft mit `isValidCode`/`cleanCodeSlides`; Folie 0 nur mit Code); `goto` erlaubt 0…Seiten, `code`
@@ -3720,7 +3720,7 @@ ergänzen oder wieder die aus der PDF übernehmen; das Vorschaubild trägt das K
 von Hand festgelegten Umfragefolien (`slidePolls`), nie Zählungen oder Ergebnisse.
 
 **Live.** Die Präsentationsansicht schickt beim Start die geltenden Umfragefolien mit (`pollSlides`, wie `codeSlides`); der Zustand kennt damit die Umfrage der
-aktuellen Folie (`livePoll` in `worker/livestate.js`: nur bei laufender Präsentation, nie auf einer Codefolie oder unter „Sitzungscode zeigen“). Kennung einer
+aktuellen Folie (`livePoll` in `worker/livestate.js`: nur bei laufender Präsentation, nie auf einer Codefolie; seit Nachtrag 73 auch unter „Sitzungscode zeigen“, siehe 4zzu). Kennung einer
 Umfrage: Präsentation (Datei) und Folie – eine neu hochgeladene Präsentation beginnt neu. Jede Nachricht des Durable Objects trägt `poll`, je Rolle
 (`pollMessage`): **Schüler:innen** Frage, Antworten und offen/beendet – nie Zahlen; **Beamer** dazu die Zahl der Antworten und nur nach „Ergebnis am Beamer
 zeigen“ (`{t:"poll", op:"show"}`, im Zustand `pollShown`, endet mit jedem Folienwechsel; **erst nach dem Ende der Abstimmung** – vorher nimmt das Objekt den
@@ -4936,7 +4936,7 @@ Abstimmung weiter**, Beamer (Beamerfenster und Beamergerät) und Schülergeräte
 wachsend; ausgeblendete bleiben überall unsichtbar.
 
 **Zustand** (`worker/livestate.js`): zwei neue Felder neben `pollShown`/`collectShown` – `pollForAll` und `collectForAll` (Folie bzw. `null`). Sie gelten nur
-zusammen mit dem Zeigen am Beamer derselben Folie („für alle“ heißt: auch am Beamer) und enden wie dieses mit jedem Folienwechsel, „Sitzungscode zeigen“, einer anderen
+zusammen mit dem Zeigen am Beamer derselben Folie („für alle“ heißt: auch am Beamer) und enden wie dieses mit jedem Folienwechsel (bis Nachtrag 73 auch mit „Sitzungscode zeigen“), einer anderen
 Präsentation und „Präsentation für alle beenden“; dieselbe Präsentation auf derselben Folie (Wiederverbindung der Lehrkraft, `start` mit `resume`) behält sie. Befehle
 der Lehrkraft (wie „zeigen“: `v` bleibt, das Folienbild lädt nicht neu):
 * `{t:"poll", op:"all", on}` (`pollReduce`): an → `pollShown = pollForAll = n`; aus → beide `null` (vor dem Ende gibt es kein Ergebnis nur am Beamer). Das Durable
@@ -5137,8 +5137,8 @@ live**, **Vorlage auf Unterricks umstellen** (Schulportal-Vorlage ohne argumenta
   Durable Object beim Zeigen der Folie über `updateWippeUnlocks` – bedingt wie `updateCollectResults`; eine ersetzte bzw. gelöschte Präsentation entfernt ihre
   Einträge per `unlockedDrop`). Die Argumente der Wippen liegen **nur** im `localStorage` des Geräts; die Plenums-Tabelle samt Bewertungen nur im Durable Object.
 * **Durable Object** (`worker/livestate.js`, `worker/live.js`): `wippeSlides` im Zustand (beim Start von der Lehrkraft, bei derselben Präsentation behalten),
-  `liveWippe(st)`/`livePlenum(st)` (laufende Präsentation, echte Folie, keine Codefolie, nicht unter „Sitzungscode zeigen“, keine Umfrage bzw. Sammlung auf der
-  Folie), `plenumShown` (endet mit jedem Folienwechsel, mit „Sitzungscode zeigen“, mit „Bewerten beenden“ und „Tabelle leeren“; „sichtbar“ nimmt das Objekt nur in
+  `liveWippe(st)`/`livePlenum(st)` (laufende Präsentation, echte Folie, keine Codefolie – seit Nachtrag 73 auch unter „Sitzungscode zeigen“ –, keine Umfrage bzw. Sammlung auf der
+  Folie), `plenumShown` (endet mit jedem Folienwechsel, mit „Bewerten beenden“ und „Tabelle leeren“; „sichtbar“ nimmt das Objekt nur in
   der Phase „rate“ an), `plenumReduce` für `{t:"plenum", op:"show", on}`. Speicher „plenums“ (Einträge, höchstens `PLENUM_KEEP` 30, die ältesten fallen samt
   Bewertungen weg) und „pr:<k>“ (`{Prüfwert: {Argument: Gewicht}}`, nach Prüfwert geordnet gespeichert – nie in der Reihenfolge des Eingangs). Befehle der Lehrkraft
   `{t:"plenum", op: add|edit|del|phase|clear}` → `plenumCommand`, Fehler nur an die Verbindung der Lehrkraft als `{t:"plenumerr", code, op}`; danach `broadcast` an
@@ -5243,3 +5243,24 @@ veröffentlicht. Der Server hält nur Schnappschuss und Claudes Vorschlag in `fb
 * **Tests:** Unit `fbedit.test.mjs` (Schnappschuss, Diff, Uploads, PUT-Rumpf, Vertrag mit dem Feibeitsblatt, Routen, Connector), `fbrevise.test.mjs`,
   `fbanalog.test.mjs` (Signatur); E2E-Schritt „Feibeitsblatt mit Claude ändern (Nachtrag 72)“ mit der um das Live-Bearbeiten erweiterten Feibeitsblatt-Attrappe
   (`test/e2e/mocks.mjs`: Stand, `tids`, Sperre, `task: 0`, PUT mit Neuzuordnung von Checkliste/Lösungsteil, `sheetVersion`, `old.edit`).
+
+## 4zzu. „Sitzungscode zeigen“ ohne Eingabesperre (Nachtrag 73)
+
+Wunsch der Lehrkraft (09.12.2026): den Sitzungscode während einer Folie mit Eingabe (Wortwolke, Textbündel, Umfrage, Wippe, Plenum) zeigen können, ohne dass die
+Eingabe gesperrt wird. Rückfragen: **Beamer = ganze Codefolie**, **iPads = Folie + Eingabe**, **gezeigte Ergebnisse bleiben**.
+* **Zustand** (`worker/livestate.js`): `liveView(st, role)` – `codeShown` gilt nur für Lehrkraft und Beamer (ohne `role` wie diese); `role "student"` sieht die Folie
+  darunter (Folie 0 und Platzhalterfolien bleiben für alle Codefolien). `onCodeSlide(st)` (= Codefolie für die Schüler:innen) ersetzt in `livePoll`, `liveCollect` und
+  `liveWippeSlide` die bisherige Prüfung `liveView(st).code` – Umfrage, Sammlung, Wippe und Plenum bleiben unter „Sitzungscode zeigen“ offen, das Durable Object nimmt
+  Stimmen, Einträge und Bewertungen weiter an. `{t:"code", on:true}` beendet nur noch das Video (`videoReduce` prüft weiter `liveView(st).code`); `pollShown`,
+  `collectShown`, `pollForAll`, `collectForAll` und `plenumShown` bleiben (auch über `start` mit derselben Präsentation).
+* **Durable Object** (`worker/live.js`): `message(role)` baut die Ansicht je Rolle (`liveView(st, role)`); am Beamer unter „Sitzungscode zeigen“ keine `poll`,
+  `collect`, `wippe` und `plenum` (nichts über der Codefolie – nach „Zurück“ wieder mit dem gezeigten Stand). `{t:"code"}` geht nur an Lehrkraft und Beamer
+  (`broadcast(…, {students: false})` – die Nachricht der Schüler:innen ändert sich nicht; neu Verbundene bekommen über `message("student")` die Folie). Das Foto vom
+  Tafelbild sehen die Schüler:innen weiter über ihrer Folie.
+* **Präsentation** (`public/presenter.js`): `pollNow`/`collectNow`/`plenumNow`/`wPaint` und `setPoll`/`setCollect`/`setPlenum` hängen nicht mehr an `peek`; an das
+  Beamerfenster gehen unter `peek` `poll`/`collect`/`plenum` als `null` (`sendShow`, `send…Win`), die Flächen über der eigenen Folie (`cStage`, `pStage`) bleiben leer.
+  `setPeek` zeichnet die Felder neu; `peekText` steht vorn im Hinweis des Feldes (nur solange etwas eingegeben werden kann). „Am Beamer zeigen“/„für alle“/„Gruppenergebnis
+  sichtbar machen“ (einschalten) rufen vorher `unpeek()`.
+* **Tests:** Unit `live.test.mjs` (Ansicht je Rolle, Ergebnisse bleiben, Video endet), `polls`/`collects`/`wippelive`/`tafelbild` (offen unter „Sitzungscode zeigen“,
+  Beamer ohne Überlagerung, Schüler:innen ohne neuen Stand); E2E: Hauptlauf (Schüler:in sieht weiter Folie 2) und `collects.mjs` (Wortwolke: Handy schickt während
+  des Codes, iPad sieht ihn unter „Alle Begriffe“, Beamerfenster zeigt danach wieder die Wolke; Bildschirmfotos „sitzungscode-wortwolke-*.png“).

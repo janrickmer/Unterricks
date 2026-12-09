@@ -57,6 +57,30 @@ test("Live: „Sitzungscode zeigen“ über der aktuellen Folie, die nächste Be
   assert.equal(st.codeShown, false, "nur on === true schaltet ein");
 });
 
+test("Nachtrag 73: „Sitzungscode zeigen“ gilt nur für Lehrkraft und Beamer – die Schüler:innen sehen weiter die Folie; Codefolien bleiben Codefolien für alle", () => {
+  const st = fresh();
+  liveReduce(st, start({ slide: 2 }), 1);
+  liveReduce(st, { t: "code", on: true }, 2);
+  const code = { code: "K7QM4X", title: "Das Bundesverfassungsgericht", lines: [], codeShown: true };
+  for (const role of ["teacher", "beamer", "", undefined]) assert.deepEqual(liveView(st, role), { slide: 2, code }, "Rolle " + role);
+  assert.deepEqual(liveView(st, "student"), { slide: 2, code: null }, "die Schüler:innen: die Folie darunter");
+  // Platzhalterfolie: für alle die Codefolie (die Schüler:innen mit ihrer Überschrift, Lehrkraft und Beamer ohne)
+  liveReduce(st, { t: "goto", slide: 3 }, 3); liveReduce(st, { t: "code", on: true }, 4);
+  assert.deepEqual(liveView(st, "student").code, { code: "K7QM4X", title: "Das Bundesverfassungsgericht", lines: ["Bearbeitet die Aufgaben.", "Feibeitsblatt: X"], codeShown: false });
+  assert.deepEqual(liveView(st, "beamer").code, code);
+  // Folie 0: für alle die Codefolie
+  liveReduce(st, { t: "goto", slide: 0 }, 5);
+  assert.deepEqual(liveView(st, "student"), { slide: null, code: { ...code, codeShown: false } });
+  // „Sitzungscode zeigen“ beendet das Video (es läuft am Beamer), sonst nichts
+  liveReduce(st, { t: "goto", slide: 2 }, 6);
+  Object.assign(st, { video: { n: 2, id: "dQw4w9WgXcQ", playing: true, pos: 0, at: 6, rev: 1 }, pollShown: 2, collectShown: 2, pollForAll: 2, collectForAll: 2, plenumShown: 2 });
+  liveReduce(st, { t: "code", on: true }, 7);
+  assert.deepEqual([st.video, st.pollShown, st.collectShown, st.pollForAll, st.collectForAll, st.plenumShown], [null, 2, 2, 2, 2, 2]);
+  // Wiederverbindung der Lehrkraft unter „Sitzungscode zeigen“: Ergebnisse bleiben
+  liveReduce(st, { ...start({ slide: 2, codeShown: true }), resume: true }, 8);
+  assert.deepEqual([st.codeShown, st.pollShown, st.collectShown, st.plenumShown], [true, 2, 2, 2]);
+});
+
 test("Live: Beenden setzt zurück, v bleibt monoton; fremde Nachrichten ändern nichts", () => {
   const st = fresh();
   liveReduce(st, start(), 1); liveReduce(st, { t: "goto", slide: 2 }, 2);

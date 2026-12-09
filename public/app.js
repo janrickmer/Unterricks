@@ -532,7 +532,7 @@ async function studentRoom(lessonId) {
       lastV = st.v;
       const my = ++seq;   // ein spät geladenes Folienbild überschreibt nie einen neueren Stand
       clear(status);
-      // Codefolie (Sitzungscode + QR-Code): beim Start vor Folie 1, an Platzhalterfolien und über „Sitzungscode zeigen“ der Lehrkraft
+      // Codefolie (Sitzungscode + QR-Code): beim Start vor Folie 1 und an Platzhalterfolien („Sitzungscode zeigen“ der Lehrkraft seit Nachtrag 73 nur am Beamer)
       const isCode = !!(st.active && st.view === "code" && st.code);
       live.classList.toggle("idle", !(st.active && (st.url || isCode)));
       // ohne Präsentation gibt es im Live-Fenster keinen Knopf mehr: die Ebene über der Seite nicht stehen lassen

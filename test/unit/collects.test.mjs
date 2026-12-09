@@ -275,7 +275,7 @@ test("Ergebnisse in D1: eintragen bzw. ersetzen, entfernen; die Schüler:innen b
 const POLL = { n: 5, q: "Soll das Wahlalter sinken?", options: ["Ja", "Nein"] };
 const start = (extra = {}) => ({ t: "start", fileId: FILE, pages: 5, slide: 1, code: "K7QM4X", title: "Demokratie", codeSlides: [{ n: 3, lines: ["Bearbeitet das Material."] }],
   pollSlides: [POLL], collectSlides: [...SLIDES, { n: 5, kind: "cloud", q: "Auch eine Umfrage?", max: 3 }, { n: 3, kind: "cloud", q: "Auf der Codefolie?", max: 3 }], ...extra });
-test("Live-Zustand: die Sammlung der aktuellen Folie – nicht auf einer Codefolie, nicht unter „Sitzungscode zeigen“ (für Beginn und Ende aber schon), nie neben einer Umfrage", () => {
+test("Live-Zustand: die Sammlung der aktuellen Folie – nicht auf einer Codefolie, auch unter „Sitzungscode zeigen“ (Nachtrag 73), nie neben einer Umfrage", () => {
   const st = { ...LIVE_IDLE };
   assert.deepEqual([st.collectSlides, st.collectShown, st.collectAt], [[], null, 0]);
   assert.equal(liveCollect(st), null);
@@ -285,10 +285,10 @@ test("Live-Zustand: die Sammlung der aktuellen Folie – nicht auf einer Codefol
   liveReduce(st, { t: "goto", slide: 2 }, 2);
   assert.deepEqual(liveCollect(st), { k: K2, n: 2, kind: "cloud", q: Q1, max: 2 });
   liveReduce(st, { t: "code", on: true }, 3);
-  assert.equal(liveCollect(st), null, "unter „Sitzungscode zeigen“ wird nichts angenommen");
-  assert.deepEqual(collectSlideOf(st), { k: K2, n: 2, kind: "cloud", q: Q1, max: 2 }, "… die Sammlung endet dadurch aber nicht");
+  assert.deepEqual(liveCollect(st), { k: K2, n: 2, kind: "cloud", q: Q1, max: 2 }, "Nachtrag 73: auch unter „Sitzungscode zeigen“ wird weiter angenommen");
+  assert.deepEqual(collectSlideOf(st), { k: K2, n: 2, kind: "cloud", q: Q1, max: 2 }, "… und die Sammlung endet dadurch nicht");
   liveReduce(st, { t: "code", on: false }, 4);
-  // „Am Beamer zeigen“: jederzeit auf einer Sammelfolie; v bleibt; der Folienwechsel und „Sitzungscode zeigen“ blenden es aus
+  // „Am Beamer zeigen“: jederzeit auf einer Sammelfolie; v bleibt; der Folienwechsel blendet es aus – „Sitzungscode zeigen“ nicht (Nachtrag 73)
   const v = st.v;
   assert.equal(liveReduce(st, { t: "collect", op: "show", on: true }, 5), true);
   assert.equal(st.collectShown, 2); assert.equal(st.v, v, "v bleibt – das Folienbild lädt nicht neu");
@@ -298,9 +298,9 @@ test("Live-Zustand: die Sammlung der aktuellen Folie – nicht auf einer Codefol
   liveReduce(st, { t: "goto", slide: 2 }, 7);
   assert.equal(st.collectShown, 2, "dieselbe Folie: bleibt");
   liveReduce(st, { t: "code", on: true }, 7);
-  assert.equal(st.collectShown, null);
+  assert.equal(st.collectShown, 2, "Nachtrag 73: „Sitzungscode zeigen“ lässt es stehen (am Beamer wieder nach „Zurück zu Folie n“)");
+  assert.equal(liveReduce(st, { t: "collect", op: "show", on: true }, 7), false, "unverändert");
   liveReduce(st, { t: "code", on: false }, 7);
-  liveReduce(st, { t: "collect", op: "show", on: true }, 7);
   assert.equal(liveReduce(st, { t: "collect", op: "show", on: false }, 8), true);
   assert.equal(st.collectShown, null);
   liveReduce(st, { t: "collect", op: "show", on: true }, 8);
@@ -440,13 +440,20 @@ test("Durable Object: Einträge nur bei offener Sammelfolie und je Gerät höchs
   assert.deepEqual(await addAt(room, K2, "Wahlen", V2), { ok: false, code: "locked", kind: "cloud" });
   await send(room, t, { t: "collect", op: "lock", on: false });
   assert.equal(s.last().collect.open, true);
-  // „Sitzungscode zeigen“: pausiert (nichts angenommen, keine Sammlung in der Nachricht), beendet aber nicht
+  // „Sitzungscode zeigen“ (Nachtrag 73): nur Lehrkraft und Beamer sehen die Codefolie, der Beamer nichts darüber – die Schüler:innen schreiben weiter
+  const ns3 = s.msgs().length;
   await send(room, t, { t: "code", on: true });
-  assert.equal(s.last().collect, undefined);
-  assert.deepEqual(await addAt(room, K2, "Wahlen", V2), { ok: false, code: "not_open", kind: null });
+  assert.equal(s.msgs().length, ns3, "die Schüler:innen bekommen keinen neuen Stand – ihre Folie bleibt");
+  assert.deepEqual([b.last().view, b.last().codeShown, b.last().collect], ["code", true, undefined], "am Beamer nur die Codefolie");
+  assert.deepEqual([t.last().view, t.last().codeShown, t.last().collect.k], ["code", true, K2], "die Lehrkraft sieht die Sammlung weiter");
+  const sm = await room.message("student");
+  assert.deepEqual([sm.view, sm.collect && sm.collect.k], [undefined, K2], "neu verbundene Schüler:innen: die Folie mit dem Eingabefeld");
+  assert.deepEqual(await addAt(room, K2, "Wahlen", V2), { ok: true, used: 2, max: 2, kind: "cloud" });
+  assert.equal(t.last().collect.items.length, 3, "die Lehrkraft bekommt den neuen Eintrag");
+  assert.equal(b.last().collect, undefined, "… der Beamer weiter nichts über der Codefolie");
   assert.equal(room.ctx.data.get("collects")[K2].endedAt, 0);
   await send(room, t, { t: "code", on: false });
-  assert.deepEqual(await addAt(room, K2, "Wahlen", V2), { ok: true, used: 2, max: 2, kind: "cloud" });
+  assert.equal(b.last().collect.k, K2, "zurück zur Folie: der Beamer zeigt die Sammlung wieder");
   // dieselbe Folie erneut (goto) bzw. Neustart mit resume: beendet nicht
   await send(room, t, { t: "goto", slide: 2 });
   await send(room, t, { ...start({ slide: 2 }), resume: true });
@@ -1007,7 +1014,7 @@ test("get_lesson: Abschnitt „Wortwolken- und Textbündelfolien der Präsentati
 test("Quelltext: Einträge und Ergebnisse nur über die vorgesehenen Wege – Schüler:innen bekommen live nie Einträge, Eltern- und Sitzungslisten kennen die Sammlungen nicht", () => {
   const live = src("worker/live.js");
   assert.ok(live.includes("out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);"));
-  assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0'), "„Am Beamer zeigen“ nur an Lehrkraft und Beamer – „für alle sichtbar“ (Nachtrag 68) auch an die Schüler:innen");
+  assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect" && m.t !== "code") || forAllKey(st) !== forAll0'), "„Am Beamer zeigen“ nur an Lehrkraft und Beamer – „für alle sichtbar“ (Nachtrag 68) auch an die Schüler:innen");
   assert.ok(live.includes("await this.broadcast(st, { students: st.collectForAll === spec.n });"), "ein Eintrag geht an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 68)");
   assert.ok(live.includes("async alarm() { await this.settlePolls(); await this.settleCollects(); }"), "ein Wecker für Umfragen und Sammlungen");
   const st = src("worker/student.js");
@@ -1049,8 +1056,9 @@ test("Nachtrag 68 – Live-Zustand: {t:\"collect\", op:\"all\"} zeigt die Eintr�
   liveReduce(st, { ...start({ slide: 2 }), resume: true }, 10);
   assert.deepEqual([st.collectShown, st.collectForAll], [2, 2], "Wiederverbindung der Lehrkraft: bleibt");
   liveReduce(st, { t: "code", on: true }, 11);
-  assert.deepEqual([st.collectShown, st.collectForAll], [null, null], "„Sitzungscode zeigen“: endet");
+  assert.deepEqual([st.collectShown, st.collectForAll], [2, 2], "Nachtrag 73: „Sitzungscode zeigen“ – bleibt (auf den Geräten der Schüler:innen die ganze Zeit)");
   liveReduce(st, { t: "code", on: false }, 12);
+  assert.deepEqual([st.collectShown, st.collectForAll], [2, 2]);
   liveReduce(st, { t: "collect", op: "all", on: true }, 13);
   liveReduce(st, { t: "goto", slide: 4 }, 14);
   assert.deepEqual([st.collectShown, st.collectForAll], [null, null], "eine andere Folie: endet");

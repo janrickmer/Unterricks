@@ -378,7 +378,16 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     codeBtn.textContent = peek ? "Zurück zu Folie " + cur : "Sitzungscode zeigen";
     codeBtn.disabled = !peek && cur === 0;
   }
-  function setPeek(on) { if (on === peek || (on && cur === 0)) return; moved = true; if (on) vEnd({ keep: true, paintNow: false }); peek = on; paint(); live.send({ t: "code", on }); }
+  // Nachtrag 73: „Sitzungscode zeigen“ blendet den Code nur hier und am Beamer ein – Umfrage, Wortwolke, Textbündel, Wippe und Plenum laufen weiter (die Schüler:innen
+  // sehen die Folie und schreiben bzw. stimmen weiter ab), ihre Steuerung bleibt hier sichtbar; gezeigte Ergebnisse stehen nach „Zurück zu Folie n“ wieder am Beamer
+  function setPeek(on) {
+    if (on === peek || (on && cur === 0)) return; moved = true; if (on) vEnd({ keep: true, paintNow: false }); peek = on; paint(); live.send({ t: "code", on });
+    pPaint(); cPaint(); wPaint();
+  }
+  // etwas am Beamer zeigen, während dort der Code steht: erst zurück zur Folie (sonst sähe die Klasse es nicht)
+  const unpeek = () => { if (peek) setPeek(false); };
+  // Hinweis in Umfrage, Wortwolke bzw. Textbündel und Plenum, solange der Code eingeblendet ist (vor allen übrigen Hinweisen des Feldes)
+  const peekText = (doing) => "Am Beamer steht gerade der Sitzungscode – die Schüler:innen " + doing + ". Mit „Zurück zu Folie " + cur + "“ steht die Folie wieder am Beamer. ";
   // Vorschau der nächsten Folie (nur hier, nie im Beamerfenster und nie bei den Schüler:innen) – bei gespiegeltem Bildschirm ausblenden
   const nextBtn = h("button", { class: "btn small", type: "button", "aria-pressed": String(showNext), "aria-label": "Vorschau der nächsten Folie",
     title: "Vorschau der nächsten Folie ein- oder ausblenden (Taste V)", onclick: () => setNext(!showNext) }, "Vorschau");
@@ -454,8 +463,8 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const plShow = h("button", { class: "btn small pp-show", type: "button", "aria-pressed": "false", onclick: () => {
     const p = pollNow();
     if (!p) return;
-    if (p.open) { const on = !p.forAll; live.send({ t: "poll", op: "all", on }); pl = { ...p, shown: on, forAll: on }; }
-    else { const on = !p.shown; live.send({ t: "poll", op: "show", on }); pl = { ...p, shown: on, forAll: on && !!p.forAll }; }
+    if (p.open) { const on = !p.forAll; if (on) unpeek(); live.send({ t: "poll", op: "all", on }); pl = { ...p, shown: on, forAll: on }; }
+    else { const on = !p.shown; if (on) unpeek(); live.send({ t: "poll", op: "show", on }); pl = { ...p, shown: on, forAll: on && !!p.forAll }; }
     pPaint(); sendPollWin();
   } }, "Ergebnis schon jetzt für alle zeigen");
   // „Ergebnis löschen und Umfrage neu öffnen“ (nur nach dem Ende, z. B. nach einem Probelauf zu Hause): zweimal drücken – ein Dialog wäre im Vollbild nicht zu sehen
@@ -476,14 +485,14 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const pollPane = h("section", { class: "pollpane", "aria-label": "Umfrage dieser Folie" },
     h("div", { class: "pv-head" }, icon("chart"), h("p", { class: "pv-title", text: "Umfrage" }), plCount, plLeft), plQ, plBars, h("div", { class: "pv-ctl" }, plShow, plReset), plMsg);
   curCol.insertBefore(pollPane, notesBox);
-  const pollNow = () => { const sp = !peek ? pollOf(cur) : null; return sp ? (pl && pl.n === cur ? pl : { k: pollKey(file.id, cur), n: cur, q: sp.q, options: sp.options, open: true, total: 0, counts: sp.options.map(() => 0), left: null, shown: false }) : null; };
+  const pollNow = () => { const sp = pollOf(cur); return sp ? (pl && pl.n === cur ? pl : { k: pollKey(file.id, cur), n: cur, q: sp.q, options: sp.options, open: true, total: 0, counts: sp.options.map(() => 0), left: null, shown: false }) : null; };
   const pollLeftNow = (p) => (p && p.open && Number.isFinite(p.left) ? Math.max(0, p.left - (performance.now() - plAt)) : null);
   // was das Beamerfenster bekommt: Zahl der Antworten, die Verteilung nur bei „Ergebnis am Beamer zeigen“
   const pollWire = () => { const p = pollNow(); return p ? { k: p.k, n: p.n, q: p.q, options: p.options, open: p.open, total: p.total, shown: !!p.shown, ...(p.shown ? { counts: p.counts } : {}) } : null; };
-  function sendPollWin() { if (bc && beamers.size) try { bc.postMessage({ t: "poll", id: pid, at: claimAt, slide: peek ? null : cur, poll: pollWire() }); } catch {} }
+  function sendPollWin() { if (bc && beamers.size) try { bc.postMessage({ t: "poll", id: pid, at: claimAt, slide: peek ? null : cur, poll: peek ? null : pollWire() }); } catch {} }
   function setPoll(raw) {
     const p = raw ? cleanPollState(raw) : null;
-    pl = p && p.n === cur && !peek && pollOf(cur) ? { counts: p.options.map(() => 0), total: 0, left: null, shown: false, ...p } : null;
+    pl = p && p.n === cur && pollOf(cur) ? { counts: p.options.map(() => 0), total: 0, left: null, shown: false, ...p } : null;
     plAt = performance.now();
     pPaint(); sendPollWin();
   }
@@ -514,7 +523,8 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
         "Etwa 2 Minuten nach der ersten Antwort endet die Abstimmung; dann sehen die Schüler:innen das Ergebnis in ihrer Sitzung, und Sie können es " + (sep ? "am Beamer " : "") + "zeigen." +
         " Mit „" + POLL_ALL_ON + "“ sehen alle die Verteilung schon vorher – die Abstimmung läuft dann weiter." +
         (showBars ? "" : " Die Verteilung steht hier erst, wenn Sie sie zeigen – dieser Bildschirm ist für die Klasse mit zu sehen.");
-    if (plMsg.textContent !== msg) plMsg.textContent = msg;
+    const msgP = peek && p.open && !plNote && !plSure ? peekText("stimmen auf ihren Geräten weiter ab") + msg : msg;
+    if (plMsg.textContent !== msgP) plMsg.textContent = msgP;
     const tick = p.open && left !== null;
     if (tick && !plTick) plTick = setInterval(() => { const q = pollNow(), l = pollLeftNow(q); if (!q || l === null) return; if (l <= 0) { live.hello(); return; } plLeft.textContent = "noch " + fmtLeft(l); }, 500);
     else if (!tick && plTick) { clearInterval(plTick); plTick = null; }
@@ -539,11 +549,13 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     const c = collectNow(); if (!c) return;
     const on = !c.shown;
     // am Beamer ausblenden nimmt auch „für alle sichtbar“ zurück (für alle heißt: auch am Beamer)
+    if (on) unpeek();
     live.send({ t: "collect", op: "show", on }); cl = { ...c, shown: on, forAll: on && !!c.forAll }; cPaint(); sendCollectWin();
   });
   const cpAll = cpBtn(COLLECT_ALL_ON, "cp-all", () => {
     const c = collectNow(); if (!c || c.ended) return;
     const on = !c.forAll;
+    if (on) unpeek();
     live.send({ t: "collect", op: "all", on }); cl = { ...c, forAll: on, shown: on || !!c.shown }; cPaint(); sendCollectWin();
   });
   const cpLock = cpBtn("Eingabe sperren", "cp-lock", () => {
@@ -566,7 +578,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const cStage = beamerCollect();
   stage.append(cStage.el);
   const collectNow = () => {
-    const sp = !peek ? collectOf(cur) : null;
+    const sp = collectOf(cur);
     return sp ? (cl && cl.n === cur ? cl : { k: collectKey(file.id, cur), n: cur, kind: sp.kind, q: sp.q, max: sp.max, open: true, locked: false, ended: false, total: 0, all: 0, devices: 0, shown: false, items: [] }) : null;
   };
   const cIdOf = (c, x) => (c.kind === "cloud" ? x.key || termKey(x.t) : x.id || "");
@@ -579,10 +591,10 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     return { k: c.k, n: c.n, kind: c.kind, q: c.q, max: c.max, open: c.open, locked: c.locked, ended: c.ended, total: cVisible(c), shown: !!c.shown,
       ...(c.shown ? { items: visibleItems({ kind: c.kind, items: c.items }, c.kind === "cloud" ? COLLECT_LIMITS.beamerTerms : COLLECT_LIMITS.beamerTexts) } : {}) };
   };
-  function sendCollectWin() { if (bc && beamers.size) try { bc.postMessage({ t: "collect", id: pid, at: claimAt, slide: peek ? null : cur, collect: collectWire() }); } catch {} }
+  function sendCollectWin() { if (bc && beamers.size) try { bc.postMessage({ t: "collect", id: pid, at: claimAt, slide: peek ? null : cur, collect: peek ? null : collectWire() }); } catch {} }
   function setCollect(raw) {
     const c = raw ? cleanCollectState(raw) : null;
-    cl = c && c.n === cur && !peek && collectOf(cur) ? { total: 0, all: 0, devices: 0, shown: false, items: [], ...c } : null;
+    cl = c && c.n === cur && collectOf(cur) ? { total: 0, all: 0, devices: 0, shown: false, items: [], ...c } : null;
     cPaint(); sendCollectWin();
   }
   // einen Eintrag aus- bzw. einblenden (Prüfliste)
@@ -645,7 +657,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     const c = collectNow(), a = document.activeElement, had = !!a && collectPane.contains(a);
     root.classList.toggle("with-collect", !!c);
     const sep = separate();
-    cStage.set(c && c.shown && !sep ? collectWire() : null);
+    cStage.set(c && c.shown && !sep && !peek ? collectWire() : null);   // nie über der eingeblendeten Codefolie (Nachtrag 73)
     if (!c) { cListKey = ""; cPeek = false; cPeekK = ""; return; }   // Folie verlassen: die aufgeklappte Liste schließt (zurückgeblättert nur nach erneutem Aufklappen)
     if (c.k !== cPeekK) { cPeekK = c.k; cPeek = false; }
     const cloud = c.kind === "cloud", name = COLLECT_NAME[c.kind];
@@ -681,7 +693,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     // für alle sichtbar (Nachtrag 68): was jetzt gilt – vor dem Hinweis zum Ausblenden
     const more = (c.forAll && !c.ended ? " " + collectAllText(sep) : "") + (c.shown ? (vis && c.items.length ? " „Ausblenden“ nimmt einen Eintrag " + (sep ? "vom Beamer und aus dem Ergebnis der Schüler:innen." : "aus der Anzeige und aus dem Ergebnis der Schüler:innen – in dieser Liste steht er dann ohne seinen Text.") : "")
       : sep ? " Am Beamer erscheinen die Einträge erst, wenn Sie sie zeigen." : cPeek ? "" : " Die Einträge stehen hier erst, wenn Sie sie zeigen oder die Liste aufklappen – dieser Bildschirm ist für die Klasse mit zu sehen.");
-    const m = msg + more;
+    const m = (peek && !c.ended && !c.locked ? peekText("schicken auf ihren Geräten weiter " + what) : "") + msg + more;
     if (cpMsg.textContent !== m) cpMsg.textContent = m;   // Statuszeile: nur Änderungen ansagen
     // lag der Fokus auf einem Knopf, der jetzt verborgen ist (z. B. „Wieder öffnen“ nach dem Öffnen): auf den nächsten passenden Knopf im Feld
     if (had && (!a.isConnected || !a.getClientRects().length || a.hidden)) { const f = [cpLock, cpReopen, cpShow].find((b) => !b.hidden); if (f) { try { f.focus({ preventScroll: true }); } catch {} } }
@@ -711,6 +723,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const pmShow = h("button", { class: "btn small pm-show", type: "button", onclick: () => {
     const p = plenumNow(); if (!p || p.phase !== "rate") return;
     const on = !p.shown;
+    if (on) unpeek();
     live.send({ t: "plenum", op: "show", on }); plm = { ...p, shown: on }; pmPaint(); sendPlenumWin();
   } });
   const pmClear = h("button", { class: "btn small pm-clear", type: "button", onclick: () => {
@@ -740,7 +753,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   stage.append(pStage.el);
   const hex8 = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const plenumNow = () => {
-    const sp = !peek ? wippeOf(cur) : null;
+    const sp = wippeOf(cur);
     if (!sp || sp.kind !== "plenum") return null;
     return plm && plm.n === cur ? plm : { k: wippeKey(file.id, cur), n: cur, q: sp.q, phase: "collect", args: [], shown: false, res: [], voters: 0 };
   };
@@ -749,10 +762,10 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     const p = plenumNow();
     return p ? { k: p.k, n: p.n, q: p.q, phase: p.phase, args: p.args, shown: !!p.shown, ...(p.shown ? { res: p.res || [], voters: p.voters || 0 } : {}) } : null;
   };
-  function sendPlenumWin() { if (bc && beamers.size) try { bc.postMessage({ t: "plenum", id: pid, at: claimAt, slide: peek ? null : cur, plenum: plenumWire() }); } catch {} }
+  function sendPlenumWin() { if (bc && beamers.size) try { bc.postMessage({ t: "plenum", id: pid, at: claimAt, slide: peek ? null : cur, plenum: peek ? null : plenumWire() }); } catch {} }
   function setPlenum(raw) {
     const p = raw ? cleanPlenumState(raw) : null;
-    plm = p && p.n === cur && !peek && plenumOf(cur) ? { res: [], voters: 0, ...p } : null;
+    plm = p && p.n === cur && plenumOf(cur) ? { res: [], voters: 0, ...p } : null;
     if (plmEdit && !(plm && plm.args.some((a) => a.id === plmEdit))) plmEdit = null;
     wPaint(); sendPlenumWin();
   }
@@ -832,7 +845,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     const p = plenumNow(), a = document.activeElement, had = !!a && plenumPane.contains(a);
     root.classList.toggle("with-plenum", !!p);
     const sep = separate();
-    pStage.set(p && !sep ? plenumWire() : null);
+    pStage.set(p && !sep && !peek ? plenumWire() : null);
     if (!p) { plmRows = new Map(); plmListKey = ""; for (const sd of SIDES) pmList[sd].replaceChildren(); plmEdit = null; plmSure = ""; plmNote = ""; return; }
     pmQ.textContent = p.q;
     pmState.textContent = p.shown ? PLT.phaseShown : p.phase === "rate" ? PLT.phaseRate : PLT.phaseCollect;
@@ -866,11 +879,12 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
       if (keep && keep.isConnected && document.activeElement !== keep) { try { keep.focus({ preventScroll: true }); } catch {} }
     }
     const msg = plmNote ? plmNote : plmSure === "clear" ? PLT.clearText : p.shown ? PLT.shownText(sep) : p.phase === "rate" ? PLT.rateText(sep) : PLT.collectText(sep);
-    if (pmMsg.textContent !== msg) pmMsg.textContent = msg;
+    const msgP = peek && !plmNote && !plmSure ? peekText(p.phase === "rate" ? "bewerten auf ihren Geräten weiter" : "lesen auf ihren Geräten weiter mit") + msg : msg;
+    if (pmMsg.textContent !== msgP) pmMsg.textContent = msgP;
     if (had && (!a.isConnected || !a.getClientRects().length)) { const f = [pmRate, pmIn.pro].find((b) => b && !b.hidden); if (f) { try { f.focus({ preventScroll: true }); } catch {} } }
   }
   function wPaint() {
-    const w = !peek ? wippeOf(cur) : null;
+    const w = wippeOf(cur);
     root.classList.toggle("with-wippe", !!w && w.kind === "wippe");
     if (w && w.kind === "wippe" && wpQ.textContent !== w.q) wpQ.textContent = w.q;
     pmPaint();
@@ -1319,7 +1333,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (!bc || !beamers.size) return;
     if (nv === undefined) { const nx = nextSlideOf({ cur, n, peek, holders, withCode }); nv = nx.end ? null : viewOf(nx.k, false); }
     const view = cv.kind === "img" ? { kind: "img", src: cv.src, next: nv && nv.kind === "img" ? nv.src : null } : { kind: "code", code: cv.code, title: cv.title, lines: cv.lines };
-    try { bc.postMessage({ t: "show", id: pid, at: claimAt, fach: document.documentElement.dataset.fach || null, view, timer: tb.snapshot(), slide: peek ? null : cur, lead: vLead(), video: vs && vs.target === "window" ? vWire() : null, poll: pollWire(), collect: collectWire(), plenum: plenumWire(), tafel: tafelWire() }); } catch {}
+    try { bc.postMessage({ t: "show", id: pid, at: claimAt, fach: document.documentElement.dataset.fach || null, view, timer: tb.snapshot(), slide: peek ? null : cur, lead: vLead(), video: vs && vs.target === "window" ? vWire() : null, poll: peek ? null : pollWire(), collect: peek ? null : collectWire(), plenum: peek ? null : plenumWire(), tafel: tafelWire() }); } catch {}
   }
   const claim = () => { try { bc.postMessage({ t: "claim", id: pid, at: claimAt }); } catch {} };
   function paintBeam() {

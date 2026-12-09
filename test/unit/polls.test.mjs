@@ -32,7 +32,7 @@ Date.now = () => CLOCK;
 test.after(() => { Date.now = realNow; });
 
 const P = await import("../../public/polls.js");
-const { LIVE_IDLE, liveReduce, livePoll, pollReduce } = await import("../../worker/livestate.js");
+const { LIVE_IDLE, liveReduce, livePoll, pollReduce, liveView } = await import("../../worker/livestate.js");
 const { fakeCtx } = await import("./fake-d1.mjs");
 const { LiveRoom, routeTeacherPolls, routeTeacherPollReset } = await import("../../worker/live.js");
 const { routeStudentLesson, routeStudentPollVote, routeStudentLiveState } = await import("../../worker/student.js");
@@ -132,7 +132,7 @@ test("Ergebnisse in D1: eintragen bzw. ersetzen, entfernen (eine Umfrage bzw. al
 
 /* ---------- Zustand der Präsentation ---------- */
 const start = (extra = {}) => ({ t: "start", fileId: FILE, pages: 5, slide: 1, code: "K7QM4X", title: "Wahlalter", codeSlides: [{ n: 3, lines: ["Bearbeitet das Material."] }], pollSlides: SLIDES, ...extra });
-test("Live-Zustand: die Umfrage der aktuellen Folie – nur bei laufender Präsentation, nicht auf einer Codefolie und nicht unter „Sitzungscode zeigen“", () => {
+test("Live-Zustand: die Umfrage der aktuellen Folie – nur bei laufender Präsentation, nicht auf einer Codefolie (unter „Sitzungscode zeigen“ schon – Nachtrag 73)", () => {
   const st = { ...LIVE_IDLE };
   assert.equal(livePoll(st), null);
   liveReduce(st, start(), 1);
@@ -140,7 +140,9 @@ test("Live-Zustand: die Umfrage der aktuellen Folie – nur bei laufender Präse
   liveReduce(st, { t: "goto", slide: 2 }, 2);
   assert.deepEqual(livePoll(st), { k: K2, n: 2, q: Q, options: OPTS });
   liveReduce(st, { t: "code", on: true }, 3);
-  assert.equal(livePoll(st), null, "unter „Sitzungscode zeigen“ ist die Umfrage zu");
+  assert.deepEqual(livePoll(st), { k: K2, n: 2, q: Q, options: OPTS }, "Nachtrag 73: unter „Sitzungscode zeigen“ bleibt die Umfrage offen");
+  assert.deepEqual([liveView(st, "student").code, liveView(st, "beamer").code.codeShown, liveView(st, "teacher").code.codeShown], [null, true, true],
+    "… die Schüler:innen sehen weiter die Folie, Lehrkraft und Beamer den Code");
   liveReduce(st, { t: "code", on: false }, 4);
   assert.ok(livePoll(st));
   // „Ergebnis am Beamer zeigen“: nur auf einer Umfragefolie; v bleibt; der Folienwechsel blendet es aus
@@ -247,11 +249,16 @@ test("Durable Object: abstimmen nur bei offener Umfragefolie und je Gerät einma
   assert.equal(t.last().poll.left, P.POLL_RESULT_MS - 40e3, "die Restzeit läuft weiter, auch während eine andere Folie gezeigt wird");
   CLOCK += 20e3;
   assert.deepEqual(await voteAt(room, K2, 2, "pruefwert-geraet-drei-xxxxxxxx"), { ok: true });
-  // unter „Sitzungscode zeigen“ und nach „Präsentation für alle beenden“: zu
+  // unter „Sitzungscode zeigen“ (Nachtrag 73): offen – am Beamer nur die Codefolie, keine Umfrage darüber; nach „Präsentation für alle beenden“: zu
+  const nsC = s.msgs().length;
   await room.webSocketMessage(t, JSON.stringify({ t: "code", on: true }));
-  assert.deepEqual(await voteAt(room, K2, 0, "pruefwert-geraet-vier-xxxxxxxx"), { ok: false, code: "not_open" });
+  assert.equal(s.msgs().length, nsC, "die Schüler:innen bekommen keinen neuen Stand – ihre Folie bleibt");
+  assert.deepEqual([b.last().view, b.last().poll], ["code", undefined]);
+  assert.equal(t.last().poll.k, K2, "die Lehrkraft sieht die Umfrage weiter");
+  assert.deepEqual(await voteAt(room, K2, 0, "pruefwert-geraet-vier-xxxxxxxx"), { ok: true });
+  assert.equal(t.last().poll.total, 4);
   await room.webSocketMessage(t, JSON.stringify({ t: "stop" }));
-  assert.deepEqual(await voteAt(room, K2, 0, "pruefwert-geraet-vier-xxxxxxxx"), { ok: false, code: "not_open" });
+  assert.deepEqual(await voteAt(room, K2, 0, "pruefwert-geraet-fuenf-xxxxxxx"), { ok: false, code: "not_open" });
   assert.equal(polRow(c), null, "vor dem Ende steht nichts in D1");
 });
 
@@ -529,7 +536,7 @@ test("Quelltext: Stimme und Ergebnis nur über die vorgesehenen Wege – die Liv
   assert.ok(live.includes('out.poll = pollMessage(role, spec, (await this.polls())[spec.k] || null, st.pollShown === spec.n, Date.now(),'));
   assert.ok(live.includes("st.pollForAll === spec.n);"), "Zahlen für die Schüler:innen nur, wenn die Lehrkraft das Ergebnis für alle sichtbar geschaltet hat (Nachtrag 68)");
   assert.ok(live.includes("await this.broadcast(st, { students: st.pollForAll === spec.n });"), "eine Stimme geht nur an Lehrkraft und Beamer – an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 68)");
-  assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect") || forAllKey(st) !== forAll0'), "„Ergebnis am Beamer zeigen“ ebenso – „für alle sichtbar“ an und aus auch an die Schüler:innen");
+  assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect" && m.t !== "code") || forAllKey(st) !== forAll0'), "„Ergebnis am Beamer zeigen“ ebenso – „für alle sichtbar“ an und aus auch an die Schüler:innen");
   assert.ok(live.includes('if (m.t === "poll" && m.op !== "all" && m.on === true) { const spec = livePoll(st), p = spec ? (await this.polls())[spec.k] : null; if (!p || !pollClosed(p, now)) return; }'),
     "… und am Beamer erst nach dem Ende der Abstimmung – vorher nur ausdrücklich für alle (op „all“, Nachtrag 68)");
   const app = src("public/app.js");
@@ -574,8 +581,9 @@ test("Nachtrag 68 – Live-Zustand: {t:\"poll\", op:\"all\"} schaltet „für al
   assert.deepEqual([st.pollShown, st.pollForAll], [null, null], "zurückgeblättert: wieder verborgen (wie „Ergebnis am Beamer zeigen“)");
   liveReduce(st, { t: "poll", op: "all", on: true }, 14);
   liveReduce(st, { t: "code", on: true }, 15);
-  assert.deepEqual([st.pollShown, st.pollForAll], [null, null], "„Sitzungscode zeigen“: endet");
+  assert.deepEqual([st.pollShown, st.pollForAll], [2, 2], "Nachtrag 73: „Sitzungscode zeigen“ – bleibt");
   liveReduce(st, { t: "code", on: false }, 16);
+  assert.deepEqual([st.pollShown, st.pollForAll], [2, 2]);
   liveReduce(st, { t: "poll", op: "all", on: true }, 17);
   liveReduce(st, { t: "stop" }, 18);
   assert.equal(st.pollForAll, null, "„Präsentation für alle beenden“");

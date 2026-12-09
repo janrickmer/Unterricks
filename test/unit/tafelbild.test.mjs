@@ -276,9 +276,13 @@ test("Server: Upload-Seite (nur Lehrkraft), Hochladen (JPEG, Grenzen, nur Sicher
   assert.equal((await get(st.photo.url)).status, 404, "alter Link liefert nichts mehr");
   assert.equal(c.db.raw.prepare("SELECT tafel_size FROM files WHERE id=?").get(fid).tafel_size, jpg2.length);
   assert.equal(sws.last().photo.v, v2);
-  // auf einer Codefolie bzw. unter „Sitzungscode zeigen“ kein Foto
+  // unter „Sitzungscode zeigen“ (Nachtrag 73): Lehrkraft und Beamer sehen die Codefolie ohne Foto – die Schüler:innen weiter die Folie samt Foto
   await room.webSocketMessage(tws, JSON.stringify({ t: "code", on: true }));
-  assert.equal(sws.last().photo, undefined, "Sitzungscode zeigen: kein Foto");
+  assert.deepEqual([tws.last().view, tws.last().photo, tws.last().tafel], ["code", undefined, undefined], "Sitzungscode zeigen: an der Codefolie kein Foto");
+  assert.equal(sws.last().photo.v, v2, "die Schüler:innen behalten Folie und Foto");
+  assert.equal((await room.message("student")).photo.v, v2, "… auch neu verbundene");
+  await room.webSocketMessage(tws, JSON.stringify({ t: "code", on: false }));
+  assert.equal(tws.last().photo.v, v2);
   await room.webSocketMessage(tws, JSON.stringify({ t: "goto", slide: 1 }));
   assert.deepEqual([sws.last().photo, tws.last().tafel], [undefined, undefined], "andere Folie: nichts");
   await room.webSocketMessage(tws, JSON.stringify({ t: "goto", slide: 2 }));

@@ -19,9 +19,12 @@ import { cleanWippeSlides, wippeKey } from "../public/wippe.js";
 // oder gelöscht (ms; bleibt wie pollAt)
 // pollForAll / collectForAll (Nachtrag 68, Änderung 1) = Folie, deren Ergebnis bzw. Einträge die Lehrkraft vorzeitig für alle sichtbar geschaltet hat – am Beamer und
 // auf den Geräten der Schüler:innen, live mitwachsend. Gilt nur zusammen mit pollShown bzw. collectShown derselben Folie (für alle heißt: auch am Beamer) und endet wie
-// diese mit jedem Folienwechsel, „Sitzungscode zeigen“ und „Präsentation für alle beenden“
+// diese mit jedem Folienwechsel und „Präsentation für alle beenden“ (seit Nachtrag 73 nicht mehr mit „Sitzungscode zeigen“: das blendet nur den Code am Beamer ein)
 // wippeSlides (Nachtrag 70) = Wippe- und Plenums-Folien der laufenden Präsentation [{n, kind, q, task?}] (schickt die Lehrkraft beim Start), plenumShown = Folie, deren
 // Gruppenergebnis gerade sichtbar ist („Gruppenergebnis sichtbar machen“: am Beamer und auf den Geräten der Schüler:innen; endet mit jedem Folienwechsel)
+// Nachtrag 73 (Wunsch der Lehrkraft vom 09.12.2026): „Sitzungscode zeigen“ (codeShown) blendet die Codefolie nur bei Lehrkraft und Beamer ein (liveView je Rolle) –
+// die Schüler:innen sehen weiter die Folie, Umfrage, Wortwolke, Textbündel, Wippe und Plenum bleiben offen, gezeigte Ergebnisse bleiben stehen (am Beamer wieder
+// nach „Zurück zu Folie n“, auf den Geräten der Schüler:innen die ganze Zeit). Nur das Video endet (es läuft am Beamer, dort steht jetzt der Code).
 export const LIVE_IDLE = { active: false, fileId: null, pages: 0, slide: 1, startedAt: null, updatedAt: null, v: 0, code: null, title: "", codeSlides: [], codeShown: false, timer: null, video: null, vrev: 0, revealAt: 0,
   pollSlides: [], pollShown: null, pollAt: 0, collectSlides: [], collectShown: null, collectAt: 0, pollForAll: null, collectForAll: null, wippeSlides: [], plenumShown: null };
 
@@ -41,16 +44,16 @@ export function liveReduce(st, m, now) {
       codeSlides: code ? cleanCodeSlides(m.codeSlides, m.pages) : [], codeShown, video: samePres && st.video && st.video.n === slide && !codeShown ? st.video : null,
       // Umfragefolien (Nachtrag 46): fehlen sie in der Nachricht (ältere, gecachte Seite der Lehrkraft), bleiben die der laufenden Präsentation
       pollSlides: m.pollSlides === undefined && samePres ? st.pollSlides || [] : cleanPollSlides(m.pollSlides, m.pages),
-      pollShown: samePres && st.pollShown === slide && !codeShown ? st.pollShown : null,
+      pollShown: samePres && st.pollShown === slide ? st.pollShown : null,
       // Wortwolken- und Textbündelfolien (Nachtrag 54): ebenso – und „Am Beamer zeigen“ bleibt nur bei derselben Präsentation auf derselben Folie
       collectSlides: m.collectSlides === undefined && samePres ? st.collectSlides || [] : cleanCollectSlides(m.collectSlides, m.pages),
-      collectShown: samePres && st.collectShown === slide && !codeShown ? st.collectShown : null,
+      collectShown: samePres && st.collectShown === slide ? st.collectShown : null,
       // „für alle sichtbar“ (Nachtrag 68): ebenso – nur zusammen mit dem Zeigen am Beamer
-      pollForAll: samePres && st.pollForAll === slide && st.pollShown === slide && !codeShown ? st.pollForAll : null,
-      collectForAll: samePres && st.collectForAll === slide && st.collectShown === slide && !codeShown ? st.collectForAll : null,
+      pollForAll: samePres && st.pollForAll === slide && st.pollShown === slide ? st.pollForAll : null,
+      collectForAll: samePres && st.collectForAll === slide && st.collectShown === slide ? st.collectForAll : null,
       // Wippe- und Plenums-Folien (Nachtrag 70): ebenso – das sichtbare Gruppenergebnis bleibt nur bei derselben Präsentation auf derselben Folie
       wippeSlides: m.wippeSlides === undefined && samePres ? st.wippeSlides || [] : cleanWippeSlides(m.wippeSlides, m.pages),
-      plenumShown: samePres && st.plenumShown === slide && !codeShown ? st.plenumShown : null });
+      plenumShown: samePres && st.plenumShown === slide ? st.plenumShown : null });
   } else if (m.t === "goto" && st.active && Number.isInteger(m.slide)) {
     st.slide = Math.min(Math.max(st.code ? 0 : 1, m.slide), st.pages);
     st.codeShown = false; st.video = null;   // eine andere Folie: das Video endet
@@ -63,7 +66,7 @@ export function liveReduce(st, m, now) {
     const on = m.on === true && st.slide >= 1;
     if (on === !!st.codeShown) return false;
     st.codeShown = on;
-    if (on) { st.video = null; st.pollShown = null; st.collectShown = null; st.pollForAll = null; st.collectForAll = null; st.plenumShown = null; }
+    if (on) st.video = null;   // das Video endet (am Beamer steht jetzt der Code) – Umfrage, Sammlung, Wippe, Plenum und gezeigte Ergebnisse bleiben (Nachtrag 73)
   } else if (m.t === "stop") {
     Object.assign(st, { ...LIVE_IDLE, v: st.v, vrev: st.vrev || 0, revealAt: st.revealAt || 0, pollAt: st.pollAt || 0, collectAt: st.collectAt || 0 });   // v, vrev und revealAt bleiben monoton (die Schüler:innen-Seite überspringt bekannte Stände); der Timer endet mit
   } else if (m.t === "timer") {
@@ -82,13 +85,17 @@ export function liveReduce(st, m, now) {
   return true;
 }
 
-/* Was alle sehen: {slide (für das Folienbild, null = keins), code (Codefolie {code, title, lines, codeShown} oder null)}.
-   Folie 0 hat kein Folienbild; an Platzhalterfolien bleibt es als Rückfall für ältere, gecachte Seiten. */
-export function liveView(st) {
+/* Was eine Rolle sieht: {slide (für das Folienbild, null = keins), code (Codefolie {code, title, lines, codeShown} oder null)}.
+   Folie 0 hat kein Folienbild; an Platzhalterfolien bleibt es als Rückfall für ältere, gecachte Seiten. „Sitzungscode zeigen“ (codeShown) gilt nur für Lehrkraft
+   und Beamer (Nachtrag 73): role "student" sieht weiter die Folie darunter. Ohne role wie Lehrkraft und Beamer. */
+export function liveView(st, role = "") {
+  const peek = !!st.codeShown && role !== "student";
   const slide = st.active && st.fileId && st.slide >= 1 ? st.slide : null;
-  const cs = st.active && isValidCode(st.code) ? (st.slide === 0 || st.codeShown ? { lines: [] } : (st.codeSlides || []).find((x) => x.n === st.slide)) : null;
-  return { slide, code: cs ? { code: st.code, title: st.title || "", lines: cs.lines || [], codeShown: !!st.codeShown } : null };
+  const cs = st.active && isValidCode(st.code) ? (st.slide === 0 || peek ? { lines: [] } : (st.codeSlides || []).find((x) => x.n === st.slide)) : null;
+  return { slide, code: cs ? { code: st.code, title: st.title || "", lines: cs.lines || [], codeShown: peek } : null };
 }
+/* die aktuelle Folie ist selbst eine Codefolie (Folie 0 bzw. Platzhalterfolie) – „Sitzungscode zeigen“ zählt hier nicht (Nachtrag 73) */
+const onCodeSlide = (st) => !!liveView(st, "student").code;
 
 /* Beamergerät (Nachtrag 15): die nächste Folie als Folienbild zum Vorladen – wie die Vorschau der Lehrkraft (nextSlideOf). null, wenn keine
    Folie mehr kommt oder die nächste eine Codefolie ist (kein Bild); bei „Sitzungscode zeigen“ die Folie darunter. */
@@ -170,10 +177,10 @@ export function liveVideo(st, now) {
 }
 
 /* ---------- Umfragefolien (Nachtrag 46 der Lehrkraft vom 24.11.2026) ----------
-   Die Umfrage der aktuellen Folie: nur bei laufender Präsentation, auf einer echten Folie (keine Codefolie, nicht unter „Sitzungscode zeigen“).
+   Die Umfrage der aktuellen Folie: nur bei laufender Präsentation, auf einer echten Folie (keine Codefolie; unter „Sitzungscode zeigen“ läuft sie weiter – Nachtrag 73).
    → {k (Kennung: Datei und Folie), n, q, options} oder null. Gezählt wird im Durable Object (worker/live.js), nicht in diesem Zustand. */
 export function livePoll(st) {
-  if (!st || !st.active || !st.fileId || !(st.slide >= 1) || liveView(st).code) return null;
+  if (!st || !st.active || !st.fileId || !(st.slide >= 1) || onCodeSlide(st)) return null;
   const p = (Array.isArray(st.pollSlides) ? st.pollSlides : []).find((x) => x && x.n === st.slide);
   return p ? { k: pollKey(st.fileId, p.n), n: p.n, q: p.q, options: p.options } : null;
 }
@@ -193,7 +200,7 @@ export function pollReduce(st, m) {
 }
 
 /* ---------- Wortwolke und Textbündel (Nachtrag 54 der Lehrkraft vom 29.11.2026) ----------
-   Die Sammelfolie der aktuellen Folie für Beginn und Ende der Sammlung – auch unter „Sitzungscode zeigen“ (das pausiert nur, es beendet nicht). Nie auf einer
+   Die Sammelfolie der aktuellen Folie für Beginn und Ende der Sammlung – auch unter „Sitzungscode zeigen“ (das beendet nichts). Nie auf einer
    Platzhalterfolie (Codefolie) und nie, wenn dieselbe Folie eine Umfrage trägt (eine Folie ist entweder Umfrage- oder Sammelfolie: die Umfrage gilt).
    → {k (Kennung: Datei und Folie), n, kind, q, max} oder null. Gesammelt wird im Durable Object (worker/live.js), nicht in diesem Zustand. */
 export function collectSlideOf(st) {
@@ -204,11 +211,11 @@ export function collectSlideOf(st) {
   if ((Array.isArray(st.pollSlides) ? st.pollSlides : []).some((p) => p && p.n === st.slide)) return null;
   return { k: collectKey(st.fileId, c.n), n: c.n, kind: c.kind, q: c.q, max: c.max };
 }
-/* Die Sammlung, die gerade live gezeigt wird (wie livePoll: laufende Präsentation, echte Folie, keine Codefolie, nicht unter „Sitzungscode zeigen“) – nur dann
+/* Die Sammlung, die gerade live gezeigt wird (wie livePoll: laufende Präsentation, echte Folie, keine Codefolie – auch unter „Sitzungscode zeigen“) – nur dann
    nimmt das Durable Object Einträge an, und nur dann bekommen alle collect. → wie collectSlideOf oder null */
 export function liveCollect(st) {
   const c = collectSlideOf(st);
-  if (!c || liveView(st).code) return null;
+  if (!c || onCodeSlide(st)) return null;
   const p = livePoll(st);
   return p && p.n === c.n ? null : c;
 }
@@ -228,10 +235,10 @@ export function collectReduce(st, m) {
 }
 
 /* ---------- Argumentationswippe und Plenums-Argumente (Nachtrag 70 der Lehrkraft vom 07.12.2026) ----------
-   Die Wippe- bzw. Plenums-Folie, die gerade live gezeigt wird – wie liveCollect: laufende Präsentation, echte Folie, keine Codefolie, nicht unter „Sitzungscode zeigen“,
+   Die Wippe- bzw. Plenums-Folie, die gerade live gezeigt wird – wie liveCollect: laufende Präsentation, echte Folie, keine Codefolie (auch unter „Sitzungscode zeigen“),
    und nie auf einer Folie, die eine Umfrage oder eine Sammlung trägt (eine Folie ist nur eines: Umfrage und Sammlung gelten). → {k, n, kind, q, task?} oder null */
 function liveWippeSlide(st) {
-  if (!st || !st.active || !st.fileId || !(st.slide >= 1) || liveView(st).code) return null;
+  if (!st || !st.active || !st.fileId || !(st.slide >= 1) || onCodeSlide(st)) return null;
   const w = (Array.isArray(st.wippeSlides) ? st.wippeSlides : []).find((x) => x && x.n === st.slide);
   if (!w || livePoll(st) || collectSlideOf(st)) return null;
   return { k: wippeKey(st.fileId, w.n), ...w };
