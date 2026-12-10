@@ -190,7 +190,7 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
         stat.textContent = "Wird hochgeladen …";
         const r = await upload("/api/teacher/lessons/" + id + "/selbstlern/guide?name=" + encodeURIComponent(file.name), file, T.token,
           (x) => { stat.textContent = "Wird hochgeladen … " + Math.round(x * 100) + " %"; }, "application/pdf");
-        await tapi("PUT", "/api/teacher/lessons/" + id + "/selbstlern/guide", { fileId: r.file.id, pages: info.pages, refs: info.refs });
+        await tapi("PUT", "/api/teacher/lessons/" + id + "/selbstlern/guide", { body: { fileId: r.file.id, pages: info.pages, refs: info.refs } });
         toast("Leitpräsentation hochgeladen – die Schüler:innen sehen sie ganz oben.", "ok");
         await reload(); refocus("sl-guide-h");
       } catch (e) { stat.textContent = ""; errToast(e); }

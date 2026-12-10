@@ -3,7 +3,7 @@
 // selbst durchklicken (Feibeitsblätter erst ab ihrer Folie). Prompt, Zuordnung Folie → Feibeitsblatt, Prüfen der Dateien, Routen, Range-Anfragen. Frei erfundene Inhalte.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { register } from "node:module";
 const { stubs } = await import("./fake-dom.mjs");
 register(stubs);
@@ -289,4 +289,17 @@ test("Schüleransicht und Karte: Leitpräsentation oben, Fortschritt je Gerät, 
   for (const s of ["SUB.routeGuideUpload", "SUB.routeGuidePut", "SUB.routeGuideDelete", "SUB.routeMediaUpload", "SUB.routeMediaDelete"]) assert.ok(idx.includes(s), s);
   // CSP: Video und Audio vom eigenen Server (bzw. vom Worker, wenn die Seite auf GitHub Pages liegt)
   assert.ok(readFileSync(new URL("../../public/_headers", import.meta.url), "utf8").includes("media-src 'self'"));
+});
+
+/* Nachtrag 75 (Prüfung vor dem Push): tapi/api nehmen als drittes Argument Optionen ({body, signal, token, headers, raw}) – ein Objekt mit Feldern des
+   Rumpfes direkt dort kommt nie beim Server an (so scheiterte das Speichern der Leitpräsentation zuerst mit 404). Gilt für alle Seiten. */
+test("tapi/api: Rumpf immer als { body: … } – nie die Felder direkt als Optionen", () => {
+  const OPT = new Set(["body", "signal", "token", "headers", "raw", "timeout", "keepalive"]);
+  const dir = new URL("../../public/", import.meta.url), bad = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".js"))) {
+    const src = readFileSync(new URL(f, dir), "utf8");
+    for (const m of src.matchAll(/\b(?:tapi|api)\("(?:GET|POST|PUT|PATCH|DELETE)",[^;\n]*?,\s*\{\s*([A-Za-z_$][\w$]*)\s*[:,}]/g))
+      if (!OPT.has(m[1])) bad.push(f + ": " + m[0].slice(0, 120));
+  }
+  assert.deepEqual(bad, []);
 });
