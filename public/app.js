@@ -367,7 +367,7 @@ async function studentRoom(lessonId) {
   // Selbstlern-Phase: ganz unten, ab dem Beginn der Sitzung bis zur nächsten Stunde mit der Lehrkraft; dieselbe Einwilligung gilt für den Erklär-Chatbot
   // Selbstlern-Phase: eigene Einwilligung (ihr Text nennt beide Chatbots) – eine Einwilligung aus der normalen Sitzung (nur Begriffshilfe) gilt dort nicht
   const kiBox = h("div"), KI_KEY = "u.kihelp." + (selbst ? "sl." : "") + lessonId;
-  let aiHelp = d.aiHelp, kiChat = [], kiCard = null, slv = null;
+  let aiHelp = d.aiHelp, kiChat = [], kiCard = null, slv = null, matsData = d;   // matsData: zuletzt gezeigte Daten (Nachtrag 75: Feibeitsblatt freigeschaltet → neu zeichnen)
   const kiOpen = () => { const n = Date.now() + offset; return !!aiHelp && n >= aiHelp.start && n <= aiHelp.end; };
   const kiConsent = { ok: () => store.get(KI_KEY) === "1", ask: (opener, after) => askKiConsent(opener, after),
     revoke: () => { store.del(KI_KEY); kiChat = []; paintKi(); if (slv) slv.repaint(); } };
@@ -460,7 +460,7 @@ async function studentRoom(lessonId) {
   if (selbst) {
     // Ablaufplan der Selbstlern-Phase; die Hausaufgabe gleich darunter (von Anfang an sichtbar)
     main.classList.add("slv-room");
-    slv = SV.selbstlernView({ lessonId, d, sapi, now: () => Date.now() + offset, onLeave, consent: kiConsent, fileRow, sheetRow });
+    slv = SV.selbstlernView({ lessonId, d, sapi, now: () => Date.now() + offset, onLeave, consent: kiConsent, fileRow, sheetRow, onUnlock: () => paintMats(matsData) });
     main.append(...slv.sections, hwBox);
   } else if (d.selbstlern) main.append(presRow, kiBox, hwBox);   // Selbstlern-Phase in Jg. 5/6 (auf Papier): kein Live-Fenster – die Lehrkraft ist nicht da
   else startLive();
@@ -732,10 +732,14 @@ async function studentRoom(lessonId) {
   };
   function paintMats(data) {
     const sl = data.selbstlern;
-    // Selbstlern-Phase: Material und Feibeitsblätter der Stationen stehen dort – hier nur das übrige („Weiteres Material“, nur wenn es welches gibt)
+    matsData = data;
+    // Selbstlern-Phase: Material und Feibeitsblätter der Stationen stehen dort – hier nur das übrige („Weiteres Material“, nur wenn es welches gibt);
+    // Nachtrag 75: auch nicht die Leitpräsentation und Feibeitsblätter, bevor ihre Folie erreicht ist (samt ihrem Notfall-Feibeitsblatt)
+    const later = selbst && slv && slv.hidden ? slv.hidden() : new Set();
     const inStation = new Set(selbst && sl && Array.isArray(sl.stationen) ? sl.stationen.flatMap((x) => [x.fileId, x.code]).filter(Boolean) : []);
+    for (const x of later) inStation.add(x);
     const files = data.files || [], sheetsShown = (data.sheets || []).filter((s) => !inStation.has(s.code));
-    const notfallFiles = files.filter((f) => f.notfall), matFiles = files.filter((f) => !f.notfall && !inStation.has(f.id));
+    const notfallFiles = files.filter((f) => f.notfall && !(f.fbCode && later.has(f.fbCode))), matFiles = files.filter((f) => !f.notfall && !inStation.has(f.id));
     const fresh = [], keyOf = (p, x) => p + JSON.stringify(x);
     const rows = fill(matList, [...sheetsShown.map((s) => ({ k: keyOf("s", s), name: s.title, make: () => sheetRow(s) })), ...matFiles.map((f) => ({ k: keyOf("f", f), name: f.name, make: () => fileRow(f) }))], fresh);
     const nfRows = fill(nfList, notfallFiles.map((f) => ({ k: keyOf("n", f), name: f.name, make: () => fileRow(f) })), null);

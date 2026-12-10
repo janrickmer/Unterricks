@@ -10,7 +10,7 @@ import { fmtDayBerlin, fmtClockBerlin } from "./shared.js";
 import { renderMarkdown } from "./markdown.js";
 import { slideViewer } from "./slideviewer.js";
 import { lazy, lazyWorker } from "./update.js";
-import { YT_CONSENT, youtubeUrl, youtubeEmbedUrl, fmtVideoStart, cleanVideo, EXPLAIN_BOT_LIMITS } from "./selbstlern.js";
+import { YT_CONSENT, youtubeUrl, youtubeEmbedUrl, fmtVideoStart, cleanVideo, EXPLAIN_BOT_LIMITS, MEDIA_AI_NOTE, isMediaMime, MEDIA_LINK_TTL_MS } from "./selbstlern.js";
 
 export const SLV_TEXT = {
   introH: "Heute: Selbstlern-Unterricht",
@@ -38,6 +38,16 @@ export const SLV_TEXT = {
   printed: "Das Material zu dieser Station bekommst du ausgedruckt.",
   fbPending: "Dieses Feibeitsblatt legt deine Lehrkraft noch an. Mach mit der nächsten Station weiter und schau später noch einmal nach.",
   escPending: "Das Finale des Escape-Rooms (Feibeitsblatt) richtet deine Lehrkraft noch ein – die Stationen kannst du schon spielen.",
+  // Leitpräsentation und Erklärmedien (Nachtrag 75)
+  guideH: "Schritt für Schritt durch die Stunde",
+  guideHint: "Klicke dich der Reihe nach durch. Die Präsentation sagt dir, wann du was bearbeitest – danach kommst du hierher zurück und klickst weiter. Wie weit du bist, merkt sich dieses Gerät.",
+  guideTitle: "Präsentation für diese Stunde",
+  guideDownload: "Präsentation herunterladen",
+  locked: (n) => "Dieses Feibeitsblatt erscheint, sobald dich die Präsentation oben dorthin schickt (Folie " + n + ").",
+  unlocked: (title, nr) => "Neu freigeschaltet: Feibeitsblatt „" + title + "“" + (nr ? " bei Station " + nr : "") + ".",
+  guideFailOpen: "Weil die Präsentation hier nicht angezeigt werden kann, sind alle Feibeitsblätter schon freigeschaltet.",
+  mediaMissing: "Das Erklärvideo bzw. der Erklär-Podcast fehlt noch. Mach mit der nächsten Station weiter und schau später noch einmal nach.",
+  mediaFail: "Das Erklärvideo bzw. der Erklär-Podcast ließ sich gerade nicht laden. Lade die Seite neu oder mach mit der nächsten Station weiter.",
   escHint: "Sechs Stationen: erst die Bibliothek lesen (Notizen machen!), dann das Rätsel lösen. Am Ende führt dich ein Tunnel ins Feibeitsblatt, wo du abgibst. Neu laden kostet deinen Fortschritt – speichere zwischendurch deinen Zwischenstand.",
 };
 const DONE_KEY = (id) => "u.sl." + id;
@@ -52,6 +62,16 @@ export function readDone(lessonId, ids) {
   return new Set(list.filter((x) => typeof x === "string" && ids.includes(x)));
 }
 function writeDone(lessonId, set) { store.set(DONE_KEY(lessonId), JSON.stringify({ at: Date.now(), done: [...set] })); }
+/* Fortschritt in der Leitpräsentation (Nachtrag 75): nur auf diesem Gerät – bis zu welcher Folie geklickt (seen) und wo zuletzt (n); eine neu hochgeladene
+   Leitpräsentation (andere Datei) beginnt von vorn. app.js räumt „u.sl.…“ nach SLV_KEEP_DAYS weg. */
+const GUIDE_KEY = (id) => "u.sl.g." + id;
+export function readGuide(lessonId, fileId) {
+  let raw = null;
+  try { raw = JSON.parse(store.get(GUIDE_KEY(lessonId)) || "null"); } catch {}
+  const ok = raw && raw.file === fileId, int = (v) => (Number.isInteger(v) && v >= 1 && v <= 1000 ? v : 1);
+  return { seen: ok ? int(raw.seen) : 1, n: ok ? int(raw.n) : 1 };
+}
+function writeGuide(lessonId, fileId, seen, n) { store.set(GUIDE_KEY(lessonId), JSON.stringify({ at: Date.now(), file: fileId, seen, n })); }
 
 /* Fokus erst nach einer Antwort setzen – aber nie, wenn die Person ihn inzwischen woandershin bewegt hat */
 const focusIfIdle = (el, ...also) => { const a = document.activeElement; if (el && el.isConnected && (!a || a === document.body || !a.isConnected || also.includes(a))) el.focus(); };
@@ -105,6 +125,31 @@ export function selbstlernView(o) {
   const done = readDone(o.lessonId, ids), bots = [], cleanup = [];
   o.onLeave(() => { for (const fn of cleanup.splice(0)) { try { fn(); } catch {} } });
 
+  // 0) Leitpräsentation (Nachtrag 75): Feibeitsblätter erscheinen erst ab der Folie, die erstmals ihre Bearbeitung anweist (locks: {CODE: Folie}, vom Server)
+  const gFile = sl.guide && typeof sl.guide.fileId === "string" ? (d.files || []).find((x) => x.id === sl.guide.fileId && x.kind === "file") || null : null;
+  const locks = gFile && sl.guide.locks && typeof sl.guide.locks === "object" ? sl.guide.locks : {};
+  const gp = gFile ? readGuide(o.lessonId, gFile.id) : { seen: 1, n: 1 };
+  let seen = gp.seen, openAll = false;
+  const lockAt = (code) => (!openAll && typeof code === "string" && Number.isInteger(locks[code]) && locks[code] > seen ? locks[code] : 0);
+  const lockedEls = [];   // {code, at, slot, make, title, nr}
+  const unlockSay = h("p", { class: "sr-only", role: "status" });
+  function unlockUpTo() {
+    const fresh = [];
+    for (const x of lockedEls.slice()) {
+      if (lockAt(x.code)) continue;
+      lockedEls.splice(lockedEls.indexOf(x), 1);
+      clear(x.slot).append(x.make()); x.slot.classList.add("slv-new"); fresh.push(x);
+    }
+    if (fresh.length) { unlockSay.textContent = fresh.map((x) => SLV_TEXT.unlocked(x.title, x.nr)).join(" "); if (o.onUnlock) o.onUnlock(); }
+  }
+  const guideSec = gFile ? h("section", { class: "card slv-guide", "aria-labelledby": "slv-guide-h" }, h("h2", { id: "slv-guide-h", text: SLV_TEXT.guideH }),
+    h("p", { class: "hint slv-guidehint", text: SLV_TEXT.guideHint }),
+    pdfBox(gFile, { title: SLV_TEXT.guideTitle, headTag: "h3", headId: "slv-guide-sv-h", downloadText: SLV_TEXT.guideDownload, start: gp.n,
+      onShow: (n) => { if (n > seen) { seen = n; unlockUpTo(); } writeGuide(o.lessonId, gFile.id, seen, n); },
+      // lässt sich die Präsentation hier nicht zeigen, ist nichts mehr gesperrt (lieber zu früh als nie)
+      onFail: (box) => { if (openAll) return; openAll = true; unlockUpTo(); box.append(h("p", { class: "slv-note", text: SLV_TEXT.guideFailOpen })); } }),
+    unlockSay) : null;
+
   // 1) Erklärung ganz oben
   const intro = h("section", { class: "card slv-intro", "aria-labelledby": "slv-intro-h" },
     h("h2", { id: "slv-intro-h", text: SLV_TEXT.introH }),
@@ -154,8 +199,13 @@ export function selbstlernView(o) {
     if (s.typ === "feibeitsblatt") {
       if (!s.code) return h("p", { class: "slv-note", text: SLV_TEXT.fbPending });
       const sheet = (d.sheets || []).find((x) => x.code === s.code) || { code: s.code, title: s.titel };
-      return h("div", { class: "list slv-el" }, o.sheetRow(sheet));
+      const make = () => h("div", { class: "list slv-el" }, o.sheetRow(sheet)), at = lockAt(s.code);
+      if (!at) return make();
+      const slot = h("div", { class: "slv-lockslot" }, h("p", { class: "slv-note slv-locked", text: SLV_TEXT.locked(at) }));
+      lockedEls.push({ code: s.code, at, slot, make, title: sheet.title || s.titel, nr: s.nr });
+      return slot;
     }
+    if (s.typ === "erklaermedium") return media(s);
     if (s.typ === "escape_room") {
       return h("div", { class: "escbox slv-el" },
         sl.escape ? h("p", { class: "slv-esc-name" }, h("strong", { text: "Escape-Room: " + sl.escape.name })) : null,
@@ -175,8 +225,12 @@ export function selbstlernView(o) {
   function presentation(s) {
     const f = s.fileId ? (d.files || []).find((x) => x.id === s.fileId && x.kind === "file") : null;
     if (!f) return h("p", { class: "slv-note", text: SLV_TEXT.missing });
+    return pdfBox(f, { headTag: "h4", headId: "slv-sv-h-" + s.nr, downloadText: SLV_TEXT.presDownload });
+  }
+  /* Folienfenster aus einer PDF (Station „Präsentation“ und Leitpräsentation): o2 = {title?, headTag, headId, downloadText, start? (erste Folie), onShow?(n), onFail?(wrap)} */
+  function pdfBox(f, o2) {
     const wrap = h("div", { class: "slv-el slv-pres" });
-    const name = String(f.name || "Präsentation").replace(/\.pdf$/i, "");
+    const name = o2.title || String(f.name || "Präsentation").replace(/\.pdf$/i, "");
     const download = async () => { const r = await o.sapi("POST", "/api/student/files/" + f.id + "/link"); downloadUrl(r.url, f.name); };
     let viewer = null, slides = null, alive = true;
     cleanup.push(() => { alive = false; if (viewer) viewer.destroy(); if (slides) slides.destroy(); });
@@ -191,11 +245,12 @@ export function selbstlernView(o) {
         const sd = await pdfSlides(bytes);
         if (!alive) { sd.destroy(); return; }
         slides = sd;
-        viewer = slideViewer({ total: sd.total, block: 1, title: name, headTag: "h4", headId: "slv-sv-h-" + s.nr, cls: "slideview slv-slides",
-          downloadText: SLV_TEXT.presDownload,
+        viewer = slideViewer({ total: sd.total, block: 1, title: name, headTag: o2.headTag, headId: o2.headId, cls: "slideview slv-slides",
+          downloadText: o2.downloadText, onShow: o2.onShow,
           fetchSlides: async (from, to) => { const out = []; for (let n = from; n <= to; n++) out.push(await sd.page(n)); return { total: sd.total, slides: out }; },
           download });
         clear(wrap).append(viewer.el);
+        if (o2.start > 1 && o2.start <= sd.total) viewer.go(o2.start);   // Leitpräsentation: dort weiter, wo dieses Gerät zuletzt war
         if (focus) focusIfIdle(viewer.el.querySelector(".sv-frame"), focus);
       } catch (e) {
         if (!alive) return;
@@ -205,6 +260,7 @@ export function selbstlernView(o) {
         retry.addEventListener("click", () => load(retry));
         dl.addEventListener("click", () => busy(dl, async () => { msg.textContent = ""; try { await download(); } catch (err) { msg.textContent = err.message || "Das Herunterladen hat nicht geklappt."; } }, "Lade …"));
         clear(wrap).append(h("p", { class: "slv-note", text: "„" + name + "“: " + SLV_TEXT.presFail + (e && e.message === "too_big" ? " Lade sie dir herunter, um sie durchzusehen." : "") }), h("div", { class: "row" }, retry, dl), msg);
+        if (o2.onFail) o2.onFail(wrap);
         if (focus) focusIfIdle(retry, focus);
       }
     };
@@ -305,8 +361,34 @@ export function selbstlernView(o) {
     return box;
   }
 
+  /* ---------- Erklärvideo bzw. -podcast (Nachtrag 75): aus Unterricks abgespielt (kein Kontakt zu Google), KI-erstellt gekennzeichnet ---------- */
+  function media(s) {
+    const f = s.fileId ? (d.files || []).find((x) => x.id === s.fileId && x.kind === "file" && isMediaMime(x.mime)) : null;
+    if (!f) return h("p", { class: "slv-note", text: SLV_TEXT.mediaMissing });
+    const video = /^video\//.test(f.mime);
+    const player = h(video ? "video" : "audio", { class: video ? "slv-video" : "slv-audio", controls: true, preload: "metadata", playsinline: true,
+      "aria-label": (video ? "Erklärvideo: " : "Erklär-Podcast: ") + s.titel });
+    const msg = h("p", { class: "slv-note", role: "status" });
+    let until = 0, alive = true;
+    const load = async (at) => {
+      const r = await o.sapi("POST", "/api/student/files/" + f.id + "/link");
+      if (!alive) return;
+      until = Date.now() + MEDIA_LINK_TTL_MS;
+      player.src = apiUrl(r.url);
+      if (at) player.addEventListener("loadedmetadata", () => { try { player.currentTime = at; } catch {} }, { once: true });
+    };
+    load(0).catch(() => { msg.textContent = SLV_TEXT.mediaFail; });
+    // abgelaufener Link (Seite stundenlang offen): einmal neu holen und an derselben Stelle weiter
+    player.addEventListener("error", () => { if (Date.now() > until - 60e3) load(player.currentTime || 0).catch(() => { msg.textContent = SLV_TEXT.mediaFail; }); else msg.textContent = SLV_TEXT.mediaFail; });
+    cleanup.push(() => { alive = false; try { player.pause(); player.removeAttribute("src"); player.load(); } catch {} });
+    return h("div", { class: "slv-el slv-media", "data-ai-generated": "true", "data-digital-source-type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia" },
+      h("p", { class: "slv-ainote small", text: MEDIA_AI_NOTE(video) }), player, msg);
+  }
+
   return {
-    sections: [intro, plan],
+    // Codes und Dateien, die „Weiteres Material“ (app.js) noch nicht zeigt: die Leitpräsentation und Feibeitsblätter vor ihrer Folie
+    hidden() { return new Set([...(gFile ? [gFile.id] : []), ...Object.keys(locks).filter((code) => lockAt(code))]); },
+    sections: [...(guideSec ? [guideSec] : []), intro, plan],
     // Einwilligung zurückgenommen bzw. gegeben oder Zeitfenster geändert: Chatbots neu zeichnen (ohne Einwilligung verschwindet das Gespräch)
     repaint() { for (const b of bots) { if (!o.consent.ok()) b.reset(); b.paint(); } },
     update(nd) { d = { ...d, explain: nd.explain, aiHelp: nd.aiHelp }; for (const b of bots) b.paint(); },

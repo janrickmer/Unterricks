@@ -24,6 +24,7 @@ import { printTodayE2E } from "./printtoday.mjs";
 import { storageE2E } from "./storage.mjs";
 import { selbstlernStopE2E } from "./selbstlernstop.mjs";
 import { musterloesungE2E } from "./musterloesung.mjs";
+import { leitpraesentationE2E } from "./leitpraesentation.mjs";
 import { inhalteE2E } from "./inhalte.mjs";
 import { fachwissenE2E } from "./fachwissen.mjs";
 import { phaseStopE2E } from "./phasestop.mjs";
@@ -2538,7 +2539,7 @@ async function main() {
     await hm.getByRole("button", { name: "Prompt kopieren" }).click();
     const slPrompt = await tp.evaluate(() => navigator.clipboard.readText());
     ok(["mindestens drei verschiedene Ideen", "`get_lesson` mit der Sitzungs-ID " + l2.id, "Lerninhalte und Stundenziel der Sitzung bleiben erhalten", "bis ich ihr ausdrücklich zustimme. Vorher speicherst du nichts",
-      "Der Connector kann nichts löschen", "(Titel und Bereich: für Schüler:innen, nur für die Lehrkraft, Druckliste oder Präsentation)", "(`erklaer_chatbot`)", "Erfinde nie eine Video-Adresse", "(`praesentation`)",
+      "löschst du sie mit `delete_material`", "(Titel und Bereich: für Schüler:innen, nur für die Lehrkraft, Druckliste oder Präsentation)", "(`erklaer_chatbot`)", "Erfinde nie eine Video-Adresse", "(`praesentation`)",
       "`save_selbstlern` um (Sitzungs-ID " + l2.id + ")", "~~" + l2.code.slice(0, 3) + "-" + l2.code.slice(3) + "~~"].every((x) => slPrompt.includes(x)), "Prompt: Sitzung lesen, Ziel behalten, mindestens drei Ideen, Freigabe, Hinweis zum Löschen, Methoden, Schulportal mit Code");
     await hm.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
     ok(await tp.evaluate(() => localStorage.getItem("u.claude.effort")) === "max", "Wahl von Modell/Aufwand wird gemerkt");
@@ -2731,6 +2732,9 @@ async function main() {
     /* ---------- Nachtrag 63 (Teil B): Musterlösung einer Selbstlern-Phase – erst ab dem Beginn der folgenden Sitzung bzw. nach „Jetzt freigeben“ ---------- */
     step("Musterlösung einer Selbstlern-Phase (Nachtrag 63): Claude legt sie an, vorher nur der Hinweis (auch nicht über die Schnittstelle), ab dem Beginn der nächsten Sitzung als eigene Karte, „Jetzt freigeben“, get_lesson; 390 und 1280 px, hell und dunkel");
     await musterloesungE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, html: SHEET_HTML, horizontalIssues });
+    /* ---------- Nachtrag 75: Leitpräsentation (Feibeitsblätter erst ab ihrer Folie) und Erklärvideo bzw. -podcast der Selbstlern-Phase ---------- */
+    step("Leitpräsentation und Erklärmedium der Selbstlern-Phase (Nachtrag 75): Hochladen in der Karte, Zuordnung Folie → Feibeitsblatt, Schülerin klickt selbst durch, Freischalten, Range-Anfrage, KI-Kennzeichnung");
+    await leitpraesentationE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, horizontalIssues });
     step("Fachbegriffe je Phase und „Inhalte dieser Sitzung“ (Nachtrag 65): Stellen per Connector, Zwischenstopp → nur erreichte Begriffe und PDF der abgeschlossenen Phasen unter der Präsentation; Ende ohne Zwischenstopp → alle Phasen; 390 und 1280 px, hell und dunkel");
     await inhalteE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch, horizontalIssues });
     step("Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): per Connector gespeichert, get_lesson, aufklappbare Karte der Sitzungsseite (bearbeitbar), zugeklappt in „Ich bin jetzt im Unterricht“, im Podcast-Quelltext mit eigener Steueranweisung; 390 und 1280 px, hell und dunkel");

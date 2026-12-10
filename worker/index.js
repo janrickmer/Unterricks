@@ -119,6 +119,12 @@ const ROUTES = [
   ["POST", "/api/teacher/lessons/" + ID + "/substitute/discard", SUB.routeSubstituteDiscard],
   ["POST", "/api/teacher/lessons/" + ID + "/substitute/restore", SUB.routeSubstituteRestore],
   ["POST", "/api/teacher/lessons/" + ID + "/substitute/transfer", SUB.routeSubstituteTransfer],
+  // Leitpräsentation und Erklärvideo bzw. -podcast einer Selbstlern-Phase (Nachtrag 75)
+  ["POST", "/api/teacher/lessons/" + ID + "/selbstlern/guide", SUB.routeGuideUpload],
+  ["PUT", "/api/teacher/lessons/" + ID + "/selbstlern/guide", SUB.routeGuidePut],
+  ["DELETE", "/api/teacher/lessons/" + ID + "/selbstlern/guide", SUB.routeGuideDelete],
+  ["POST", "/api/teacher/lessons/" + ID + "/selbstlern/media", SUB.routeMediaUpload],
+  ["DELETE", "/api/teacher/lessons/" + ID + "/selbstlern/media", SUB.routeMediaDelete],
   ["GET", "/api/teacher/lessons/" + ID + "/escape", SUB.routeTeacherEscape],
   ["GET", "/api/student/lessons/" + ID + "/escape", SUB.routeStudentEscape],
   // Lehrkraft: Sitzungen

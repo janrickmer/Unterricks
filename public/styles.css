@@ -1327,6 +1327,21 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .slv-lead { font-size: 1.08rem; font-weight: 600; margin: 0; }
 .slv-einl { margin: .55rem 0 0; }
 .card.slv-plan { margin-bottom: 1.15rem; }
+/* Leitpräsentation und Erklärmedien der Selbstlern-Phase (Nachtrag 75) */
+.card.slv-guide { margin-bottom: 1.15rem; }
+.slv-guide h2 { margin-bottom: .3rem; }
+.slv-guidehint { margin: 0 0 .7rem; }
+.slv-locked { border: 1px dashed var(--line-ui); border-radius: var(--radius-s); padding: .6rem .75rem; background: var(--surface-2); }
+.slv-lockslot.slv-new { border-radius: var(--radius-s); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fach) 45%, transparent); }
+@media (prefers-reduced-motion: no-preference) { .slv-lockslot.slv-new { animation: aufdecken .45s var(--ease) both; } }
+.slv-media { display: grid; gap: .45rem; }
+.slv-media video { width: 100%; max-height: 70vh; border-radius: var(--radius-s); background: #000; }
+.slv-media audio { width: 100%; }
+.slv-ainote { margin: 0; color: var(--muted); }
+.sl-guide { margin: .9rem 0 1rem; padding: .7rem .85rem; border: 1px solid var(--line-ui); border-radius: var(--radius-s); background: var(--surface-2); }
+.sl-guide h3 { margin-top: 0; }
+.sl-guide .btn, .sl-media .btn { min-height: 44px; }
+.sl-locks { margin: .3rem 0 .5rem; padding-left: 1.2rem; }
 .slv-planhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .8rem; }
 .slv-planhead h2 { margin: 0; }
 .slv-planhint { margin: .35rem 0 0; }

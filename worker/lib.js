@@ -188,7 +188,22 @@ export function contentDisposition(name, attachment = true) {
   return (attachment ? "attachment" : "inline") + "; filename=\"" + ascii + "\"; filename*=UTF-8''" + encodeURIComponent(safe);
 }
 /* Nur diese Typen dürfen im Browser direkt angezeigt werden (keine HTML/SVG-Ausführung auf unserer Herkunft) */
-export const INLINE_SAFE = /^(application\/pdf|image\/(png|jpeg|gif|webp|avif)|text\/plain)$/i;
+// Video und Audio (Nachtrag 75: Erklärvideo bzw. -podcast der Selbstlern-Phase) – ein <video>/<audio> spielt sie inline ab
+export const INLINE_SAFE = /^(application\/pdf|image\/(png|jpeg|gif|webp|avif)|text\/plain|video\/(mp4|quicktime)|audio\/(mp4|mpeg|aac|wav))$/i;
+/* Range-Kopf (eine Spanne) → {start, end} | null (keiner) | "bad" (unerfüllbar → 416) – für das Abspielen von Audio und Video (Spulen, Safari/iPad) */
+export function parseRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || "").trim());
+  if (!m || (m[1] === "" && m[2] === "")) return null;
+  if (m[1] === "") {
+    const n = Number(m[2]);
+    if (!n || !size) return "bad";
+    return { start: Math.max(0, size - n), end: size - 1 };
+  }
+  const start = Number(m[1]), end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  if (!Number.isSafeInteger(start) || start >= size || end < start) return "bad";
+  return { start, end };
+}
+
 
 /* Die Oberfläche kann auch von GitHub Pages kommen (z. B. https://unterricks.janrickmer.de): Anfragen von dort an /api sind
  * erlaubt (CORS). Angemeldet wird nur über „Authorization: Bearer“, nie über Cookies – fremde Seiten erhalten so nichts. */

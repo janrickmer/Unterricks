@@ -1,6 +1,6 @@
 // files.js – Dateiablage in R2: Material für Schüler:innen, Material nur für die Lehrkraft, Präsentation (PDF + Folienbilder).
 // Downloads und Folienbilder laufen über kurzlebige signierte Links (funktionieren auch beim direkten Öffnen auf dem iPad).
-import { HttpError, bad, json, readJson, randomId, cleanLine, cleanText, isId, requireSecret, signLink, checkLink, contentDisposition, INLINE_SAFE } from "./lib.js";
+import { parseRange, HttpError, bad, json, readJson, randomId, cleanLine, cleanText, isId, requireSecret, signLink, checkLink, contentDisposition, INLINE_SAFE } from "./lib.js";
 import { courseClassSize } from "./courses.js";
 import { requireTeacher } from "./auth.js";
 import { getLesson, fileOut, codeSlidesOf, slidePhasesOf, videoSlidesFileOf, pollSlidesFileOf, collectSlidesFileOf, wippeSlidesFileOf, tafelFileOf, updateCollectResults, updateWippeUnlocks, LIMITS, onPrintList, cardVersion, notesData, PRINT_COURSE_COL, printNameOf, keepEndReleases } from "./lessons.js";
@@ -835,15 +835,19 @@ export async function routeDownload(c, fileId) {
   const f = await getFile(c.db, fileId);
   if (cut && !(f.area === "presentation" && f.shown_until && f.cut_size)) throw new HttpError(404, "not_found", "Die gekürzte Präsentation gibt es nicht (mehr).");
   if (clean && !(f.area === "presentation" && f.clean_size > 0)) throw new HttpError(404, "not_found", "Diese Fassung der Präsentation gibt es nicht (mehr).");
-  const obj = await c.env.FILES.get(cut ? cutKey(f.lesson_id, f.id) : clean ? cleanKey(f.lesson_id, f.id) : fileKey(f.lesson_id, f.id));
-  if (!obj) throw new HttpError(404, "not_found", "Die Datei fehlt im Speicher.");
+  const key = cut ? cutKey(f.lesson_id, f.id) : clean ? cleanKey(f.lesson_id, f.id) : fileKey(f.lesson_id, f.id);
+  // Range-Anfragen (Nachtrag 75): Video und Audio spielt Safari auf dem iPad nur mit 206 Partial Content ab – für die Datei selbst (nicht gekürzte Fassungen)
+  const rg = !cut && !clean && f.size > 0 ? parseRange(c.request.headers.get("range"), Number(f.size)) : null;
   const inline = d === "i" && INLINE_SAFE.test(f.mime);
-  return new Response(obj.body, { headers: {
-    "Content-Type": f.mime || "application/octet-stream", "Content-Length": String(obj.size),
+  const base = { "Content-Type": f.mime || "application/octet-stream", "Accept-Ranges": cut || clean ? "none" : "bytes",
     "Content-Disposition": contentDisposition(cut ? cutName(f) : f.area === "print" || (pr && onPrintList(f)) ? printNameOf(f) : f.name, !inline),
     "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
-    "Referrer-Policy": "no-referrer",
-  } });
+    "Referrer-Policy": "no-referrer" };
+  if (rg === "bad") return new Response(null, { status: 416, headers: { ...base, "Content-Range": "bytes */" + f.size } });
+  const obj = await c.env.FILES.get(key, rg ? { range: { offset: rg.start, length: rg.end - rg.start + 1 } } : undefined);
+  if (!obj) throw new HttpError(404, "not_found", "Die Datei fehlt im Speicher.");
+  if (rg) return new Response(obj.body, { status: 206, headers: { ...base, "Content-Length": String(rg.end - rg.start + 1), "Content-Range": "bytes " + rg.start + "-" + rg.end + "/" + f.size } });
+  return new Response(obj.body, { headers: { ...base, "Content-Length": String(obj.size) } });
 }
 export async function routeSlide(c, fileId, nRaw) {
   const u = new URL(c.request.url), n = Number(nRaw), st = u.searchParams.get("p") === "st";

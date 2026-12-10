@@ -31,7 +31,8 @@ const SWIPE_PX = 40, LOADING_DELAY_MS = 250, EXP_MARGIN_MS = 60e3;
 /* o: { total, cut, fetchSlides(from, to) → { total, slides: [{ n, url, w, h }], exp }, download() → Promise, now() (Uhr des Servers),
         image() → neues Bild (Tests), onStale() (Freigabe, Markierung oder Präsentation hat sich geändert: Seite neu laden),
         – für die Präsentation einer Station der Selbstlern-Phase (Nachtrag 29 Teil B, Folien aus der PDF im Browser): title, headTag, headId,
-        cls (Klassen des Fensters), downloadText, block (Folien je Abruf) – ohne diese Angaben wie bisher }
+        cls (Klassen des Fensters), downloadText, block (Folien je Abruf) – ohne diese Angaben wie bisher;
+        onShow(n) (Nachtrag 75: jede gezeigte Folie – die Leitpräsentation merkt sich den Fortschritt und schaltet Feibeitsblätter frei) }
    Rückgabe: { el, n, total, go(k), update({ total, cut }) (Markierung geändert – Fenster, Fokus und Vollbild bleiben), focus(), destroy() } */
 export function slideViewer(o) {
   const B = Number.isInteger(o.block) && o.block >= 1 ? o.block : STUDENT_SLIDE_BLOCK, now = o.now || (() => Date.now()), makeImage = o.image || (() => new Image());
@@ -135,6 +136,7 @@ export function slideViewer(o) {
     if (fallback) return;
     n = Math.min(Math.max(1, k), total);
     paintBar();
+    if (o.onShow) { try { o.onShow(n); } catch {} }   // Leitpräsentation der Selbstlern-Phase (Nachtrag 75): Fortschritt merken, Feibeitsblätter freischalten
     const my = ++seq, want = n;
     err.hidden = true; paintVideo(null);
     clearTimeout(loadT); loadT = setTimeout(() => { if (my === seq && alive) frame.classList.add("loading"); }, LOADING_DELAY_MS);

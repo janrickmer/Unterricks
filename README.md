@@ -1374,6 +1374,65 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
     des Kastens und der Antworten an Claude; die Verknüpfung eines Feibeitsblatts nimmt beim Löschen ihr Notfall-Feibeitsblatt mit (wie wenn Sie das Blatt aus der
     Sitzung entfernen) – nach dem Wiederherstellen legt Unterricks es wie gewohnt neu an.
 
+## Nachtrag vom 10.12.2026 (75)
+
+* **Selbstlern-Phase mit Leitpräsentation, wenn Sie nicht da sein können:** Ihr Wunsch: Beim Umplanen mit Claude (Knopf „Präsenz der Lehrkraft nicht möglich –
+  Unterricht in Selbstlern-Phase umbauen“) erschließen die Schüler:innen den Inhalt **in Einzelarbeit**. Claude rechnet mit **zwei Dritteln der Zeit** (90 → 60 Minuten),
+  die **Sicherung übernimmt das Feibeitsblatt** (KI-Rückmeldung, Checkliste, Musterlösungen), und die **Methoden wechseln** (z. B. ein Schaubild im Feibeitsblatt zeichnen,
+  ein Erklärvideo oder Erklär-Podcast aus **Gemini Notebook** über Claude in Chrome). Oben in der Schüleransicht führt eine **Leitpräsentation** Schritt für Schritt durch
+  die Stunde; die Aufforderung, zur Präsentation zurückzukommen, steht **rot und fett** auf der Folie. Ein **Feibeitsblatt erscheint erst mit der Folie, die erstmals seine
+  Bearbeitung anweist**. Die Präsentation erstellt Claude **am Ende, nach Ihrer Zustimmung**, und Sie laden sie in Unterricks hoch.
+  * **Prompt der Umplanung:**
+    * Dauer und Ablaufplan rechnen mit zwei Dritteln der Sitzung (gerundet), der Rest ist Puffer.
+    * Einzelarbeit ist feste Vorgabe; Partnerarbeit kommt auch in den Beispielen nicht mehr vor.
+    * Sicherung über das Feibeitsblatt: mindestens ein Blatt mit den zentralen Aufgaben, Checkliste und Musterlösungen besonders sorgfältig – ohne Ihre bestätigte
+      Checkliste gibt es kein KI-Feedback.
+    * Methodenwechsel und die neue Station `erklaermedium` (Erklärvideo bzw. -podcast aus Gemini Notebook, früher NotebookLM): Claude nutzt dafür nur mit Ihrer
+      Zustimmung Claude in Chrome und Ihr eigenes Google-Konto. Als einzige Quelle dient ein Text, den Claude selbst schreibt (keine Angaben über Schüler:innen).
+      Claude prüft das Ergebnis und lädt die Datei herunter; Sie laden sie in der Karte hoch.
+    * Schritt 9: die Leitpräsentation nach festen Regeln – direkt als PDF (16:9, Text als echter Text), je Station Erklärung, Schaubild und Arbeitsfolie. Die rote,
+      fette Zeile lautet „Danach: Komm zurück zu dieser Präsentation und klicke weiter.“ Den Titel eines Feibeitsblatts nennt Claude erst auf der Folie, die seine
+      Bearbeitung anweist.
+    * Schritt 10: die Zusammenfassung.
+    * In Jahrgang 5/6 (auf Papier) gelten zwei Drittel, Einzelarbeit und Methodenwechsel. Leitpräsentation und Erklärvideo gibt es dort nicht (keine iPads).
+  * **Karte „Selbstlern-Phase“ – Abschnitt „Leitpräsentation“:**
+    * Hochladen als PDF, höchstens 40 MB und 120 Folien.
+    * Unterricks liest die Folientexte in Ihrem Browser. Die Karte zeigt je Feibeitsblatt-Station „erscheint ab Folie n“ – oder, dass keine Folie es nennt; dann ist
+      es von Beginn an sichtbar.
+    * Ersetzen und Entfernen.
+    * Knopf „Leitpräsentation mit Claude erstellen“: ein eigener Prompt, z. B. für Sitzungen, die schon vorher umgestellt waren.
+  * **Karte „Selbstlern-Phase“ – Erklärmedium:** Je Station `erklaermedium` laden Sie die Datei hoch: MP4, M4A, MP3, AAC oder WAV, höchstens 95 MB. Unterricks prüft die
+    ersten Bytes der Datei; Ersetzen und Entfernen gehen wie bei der Leitpräsentation.
+  * **Schüleransicht** (gleicher Link, wie bisher ab dem Beginn der Sitzung):
+    * Ganz oben steht „Schritt für Schritt durch die Stunde“ mit der Leitpräsentation zum selbst Durchklicken.
+    * Das Gerät merkt sich, bis zu welcher Folie die Schülerin bzw. der Schüler gekommen ist (nach dem Neuladen geht es dort weiter, ein anderes Gerät beginnt von
+      vorn). Auf dem Server wird dazu nichts gespeichert.
+    * Ein gesperrtes Feibeitsblatt zeigt an seiner Station nur „… erscheint, sobald dich die Präsentation oben dorthin schickt (Folie n)“. Unter „Weiteres Material“
+      steht es dann noch nicht, sein Notfall-Feibeitsblatt auch nicht. Mit dem Erreichen der Folie erscheint es hervorgehoben, mit Ansage für Screenreader.
+    * Das Erklärvideo bzw. der Erklär-Podcast spielt direkt in Unterricks, von unserem Server – die Schüler:innen haben dabei keinen Kontakt zu Google.
+    * Über dem Player steht: „Dieses Erklärvideo hat eine KI erstellt (Gemini Notebook von Google). KI kann sich irren – vergleiche mit deinem Material.“ Das ist die
+      Kennzeichnung nach Art. 50 KI-VO, auch maschinenlesbar.
+  * **Konnektor:**
+    * `save_selbstlern` kennt die Station `erklaermedium`. Erneutes Speichern behält die Leitpräsentation und hochgeladene Dateien.
+    * Die Antwort und `get_lesson` nennen, was Sie noch hochladen müssen und ab welcher Folie welches Blatt erscheint.
+    * Korrektur zu Nachtrag 74: Prompt und Werkzeugbeschreibung sagten noch „Der Connector kann nichts löschen“. Jetzt heißt es dort: nur nach Ihrer ausdrücklichen
+      Zustimmung mit `delete_material` (Papierkorb).
+  * **Technik:** Downloads beantworten Range-Anfragen; ohne sie spielt Safari auf dem iPad keine Videos ab. Ein Link zum Abspielen gilt 6 Stunden.
+  * **Wie bisher:** Ablaufplan und Stationen, Musterlösung (ab der nächsten Sitzung), Hausaufgabe. „Wiederherstellen“ bringt die ursprüngliche Planung samt Ihrer
+    Präsentation zurück und löscht auch Leitpräsentation und Erklärmedien.
+  * **Von Claude so entschieden** (so nicht von Ihnen gesagt, leicht zu ändern):
+    * Die Leitpräsentation hat einen eigenen Bereich in der Karte; Ihre ursprüngliche Präsentation bleibt archiviert.
+    * Gesperrt werden nur Feibeitsblätter; die übrigen Stationen sind sofort sichtbar.
+    * Zugeordnet wird über das Wort „Feibeitsblatt“ zusammen mit dem Titel des Blattes bzw. der Station.
+    * Fehlt eine passende Folie oder lässt sich die Präsentation nicht anzeigen, sind die Blätter sofort sichtbar – lieber zu früh als nie.
+    * Der Fortschritt wird nur auf dem Gerät gespeichert.
+    * Erklärvideo und -podcast liegen als Datei in Unterricks, nicht als Link zu Google (ein Link bräuchte ein Google-Konto).
+    * Dateiformate und Grenzen sowie die Wortlaute.
+  * **Bitte prüfen:**
+    * In welchem Format Gemini Notebook Video- und Audio-Übersichten herunterlädt, nennt Google nicht; Unterricks nimmt MP4, M4A, MP3, AAC und WAV.
+    * Notebooks in Gemini sind laut Google für Workspace-for-Education-Konten nicht verfügbar – deshalb Ihr eigenes Konto.
+    * Nicht geprüft habe ich, ob Googles Bedingungen erlauben, solche Übersichten an Schüler:innen weiterzugeben.
+
 ## Grundschule
 
 Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,

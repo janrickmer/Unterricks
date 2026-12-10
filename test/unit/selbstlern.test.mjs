@@ -34,8 +34,8 @@ test("Prompt Gymnasium: get_lesson, Ziel bleibt, mindestens drei Ideen, Freigabe
   for (const s of ["`get_lesson` mit der Sitzungs-ID " + ID, "`get_unit` mit der ID fedcba9876543210", "Lerninhalte und Stundenziel der Sitzung bleiben erhalten",
     "Entwickle mindestens drei verschiedene Ideen für eine Selbstlern-Sitzung, die vollständig ohne Lehrkraft funktioniert", "nenne deine Empfehlung. Warte auf meine Wahl.",
     "bis ich ihr ausdrücklich zustimme. Vorher speicherst du nichts in Unterricks.",
-    "Der Connector kann nichts löschen.", "nenne mir genau diese Dateien (Titel und Bereich: für Schüler:innen, nur für die Lehrkraft, Druckliste oder Präsentation)",
-    "warte, bis ich bestätige, dass ich sie in der Sitzung gelöscht habe – erst dann legst du neues Material ab",
+    "nenne mir genau diese Dateien (Titel und Bereich: für Schüler:innen, nur für die Lehrkraft, Druckliste oder Präsentation)",
+    "warte auf meine ausdrückliche Zustimmung – dann löschst du sie mit `delete_material` (Papierkorb, 30 Tage wiederherstellbar); erst danach legst du neues Material ab",
     "(`praesentation`)", "@page { size: A4 landscape }", "(`feibeitsblatt`)", "`propose_feibeitsblatt`", "`entwurf_id`", "(`erklaer_chatbot`)", "kritische Rückfragen, die zu einem tieferen Verständnis führen",
     "`kernpunkte`", "`fehlvorstellungen`", "schreib keinen Prompt für ihn", "nur nach Einwilligung der Schüler:innen und ohne Namen", "(`video`)", "Erfinde nie eine Video-Adresse oder -Kennung",
     "lass dir den Link von mir geben", "youtube-nocookie.com", "(`escape_room`, höchstens einer)", "(`material`)", "(`aufgabe`)", "selbstlern: true",
@@ -119,7 +119,7 @@ test("normalizeSelbstlern: gültige Stationen; Fehler mit genauer Stelle; Jg. 5/
   const bad = SL.normalizeSelbstlern({ stationen: [{ titel: "", typ: "quiz", anleitung: "x" }, { titel: "V", typ: "video", anleitung: "x", video_url: "https://vimeo.com/123" },
     { titel: "F", typ: "feibeitsblatt", anleitung: "x", feibeitsblatt_code: "ABC" }, { titel: "B", typ: "erklaer_chatbot", anleitung: "x" }, { titel: "M", typ: "material", anleitung: "" },
     { titel: "E1", typ: "escape_room", anleitung: "x", escape_room: {} }, { titel: "E2", typ: "escape_room", anleitung: "x", escape_room: {} }, { titel: "Z", typ: "aufgabe", anleitung: "x", minuten: 0 }] });
-  for (const s of ["Station 1: titel fehlt.", "Station 1: typ ist einer dieser Werte: praesentation, feibeitsblatt, erklaer_chatbot, video, escape_room, material, aufgabe.",
+  for (const s of ["Station 1: titel fehlt.", "Station 1: typ ist einer dieser Werte: praesentation, feibeitsblatt, erklaer_chatbot, video, erklaermedium, escape_room, material, aufgabe.",
     "Station 2 („V“): video_url – Das ist kein Link zu einem YouTube-Video.", "Erfinde nie eine Video-Adresse", "Station 3 („F“): feibeitsblatt_code ist kein gültiger Code",
     "Station 4 („B“): erklaeren fehlt", "Station 4 („B“): kernpunkte fehlen", "Station 5 („M“): anleitung fehlt", "Station 5 („M“): file_id fehlt", "stationen: höchstens ein Escape-Room je Selbstlern-Phase.",
     "Station 8 („Z“): minuten ist eine ganze Zahl von 1 bis 180."]) assert.ok(bad.errors.some((e) => e.includes(s)), s + "\n" + bad.errors.join("\n"));
@@ -225,7 +225,7 @@ test("save_selbstlern: erst prüfen, dann in einem Schritt umstellen – Archiv,
   assert.ok(c.db.counter.n <= 50, "höchstens 50 D1-Anweisungen (" + c.db.counter.n + ")");
   for (const s of ["Selbstlern-Phase gespeichert – die Sitzung ist umgestellt: 4 Stationen – 1. Präsentation (Präsentation zum Durchklicken, ca. 10 Min.)", "Ursprüngliche Planung archiviert",
     "„Original-Arbeitsblatt.pdf“", "Feibeitsblätter AEH-4VY", "Hausaufgabe (für die Schüler:innen von Anfang an sichtbar): „Erledige alle Stationen dieser Selbstlern-Phase bis zum Beginn der nächsten Unterrichtsstunde mit deiner Lehrkraft (Do, 19.11.2026).",
-    "Station 3 – Feibeitsblatt-Entwurf in Unterricks prüfen und anlegen", "Achtung: Diese Selbstlern-Materialien gehören zu keiner Station und stehen nicht in material: „Übrig.pdf“", "der Connector kann nichts löschen",
+    "Station 3 – Feibeitsblatt-Entwurf in Unterricks prüfen und anlegen", "Achtung: Diese Selbstlern-Materialien gehören zu keiner Station und stehen nicht in material: „Übrig.pdf“", "lösche sie erst nach ihrer ausdrücklichen Zustimmung (delete_material)",
     "Die „" + S.TEACHER_SUMMARY_TITLE + "“ bleibt unverändert"]) assert.ok(r.text.includes(s), s + "\n" + r.text);
   assert.deepEqual(areas(c, l), { ["1".repeat(16)]: "archive", ["2".repeat(16)]: "archive", ["3".repeat(16)]: "archive", ["4".repeat(16)]: "archive",
     ["5".repeat(16)]: "student", ["6".repeat(16)]: "student", ["7".repeat(16)]: "student" });

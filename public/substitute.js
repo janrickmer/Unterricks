@@ -3,16 +3,43 @@
 // vorher erfragt), Karte „Selbstlern-Phase“ mit Stationen, Vorschau dessen, was die Schüler:innen oben sehen, Hausaufgabe, archivierter Planung,
 // „Wiederherstellen“ und Übernahme der ursprünglichen Planung in eine andere Sitzung. Ältere Vertretungen bleiben lesbar (Vorschlag: nur verwerfen;
 // aktiv: wiederherstellen und übernehmen wie bisher).
-import { h, clear, toast, errToast, busy, modal, confirmDialog, fmtTime, nn } from "./ui.js";
-import { tapi } from "./teacher.js";
+import { h, clear, toast, errToast, busy, modal, confirmDialog, fmtTime, nn, upload, fmtBytes } from "./ui.js";
+import { T, tapi } from "./teacher.js";
+import { lazy, lazyWorker } from "./update.js";
 import { go } from "./app.js";
 import { formatCode, fmtDay } from "./shared.js";
 import { claudeHandoff } from "./claude.js";
 import { renderMarkdown } from "./markdown.js";
 import { portalPreview, paintPortalPreview } from "./portalview.js";
 import { SELBSTLERN, SELBSTLERN_BUTTON, SELBSTLERN_INTRO, SELBSTLERN_INTRO_ANALOG, readSelbstlern, stationLabel, claudeSelbstlernPrompt, selbstlernChatName,
-  youtubeUrl, fmtVideoStart, solutionRelease, solutionStateText, SOLUTION_ANALOG_HINT } from "./selbstlern.js";
+  youtubeUrl, fmtVideoStart, solutionRelease, solutionStateText, SOLUTION_ANALOG_HINT, claudeGuidePrompt, GUIDE_LIMITS, guideLocks, sheetTitles, MEDIA_MAX_BYTES, MEDIA_KINDS_TEXT,
+  isMediaMime } from "./selbstlern.js";
 const SL_at = (next) => solutionRelease(next, null, 0).at;   // Beginn der nächsten Sitzung (ms) oder null
+
+/* ---------- Leitpräsentation (Nachtrag 75): Folientexte im Browser der Lehrkraft lesen (PDF.js) – nur Folien, die ein Feibeitsblatt nennen ---------- */
+let pdfjsP = null;
+function pdfjs() {
+  if (!pdfjsP) pdfjsP = lazy(import("/vendor/pdf.min.mjs")).then((m) => { m.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", import.meta.url).href; return m; });
+  return pdfjsP;
+}
+export async function guideTexts(bytes) {
+  const lib = await pdfjs();
+  const doc = await lazyWorker(lib.getDocument({ data: bytes, isEvalSupported: false }).promise);
+  try {
+    const refs = [];
+    for (let n = 1; n <= Math.min(doc.numPages, GUIDE_LIMITS.pages); n++) {
+      const page = await doc.getPage(n), tc = await page.getTextContent();
+      const parts = (tc.items || []).map((it) => (typeof it.str === "string" ? it.str : "")).filter(Boolean);
+      page.cleanup();
+      // Wörter stehen in PDFs mal in einem Stück, mal getrennt: beide Lesarten (mit und ohne Leerzeichen zwischen den Stücken)
+      const text = parts.join(" ") + " | " + parts.join("");
+      if (/feibeitsbl/i.test(text)) refs.push({ n, text: text.slice(0, GUIDE_LIMITS.text) });
+    }
+    return { pages: doc.numPages, refs };
+  } finally { try { doc.destroy(); } catch {} }
+}
+export const GUIDE_CARD_TEXT = "Die Schüler:innen klicken sie ganz oben in ihrer Ansicht selbst durch – dort, wo sonst Ihre Präsentation steht. Ein Feibeitsblatt erscheint bei ihnen erst, " +
+  "wenn sie die Folie erreichen, die das Wort „Feibeitsblatt“ zusammen mit seinem Titel nennt. Claude erstellt sie am Ende der Umplanung als PDF.";
 
 // solutionNext = nächste Sitzung der Lerngruppe ({date, startTime} oder null) – ab ihrem Beginn sehen die Schüler:innen die Musterlösung (Nachtrag 63);
 // onFilesChanged = Materialliste der Sitzung neu zeichnen (nach „Jetzt freigeben“)
@@ -29,7 +56,10 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
       intro: "Claude liest die geplante Sitzung, behält Lerninhalte und Stundenziel und entwickelt mit Ihnen mindestens drei Ideen für eine Selbstlern-Sitzung, die vollständig ohne Lehrkraft funktioniert" +
         (analog ? " – in Jahrgang 5/6 als analoge Stationen auf Papier (Laufzettel, Arbeitsblätter, Lösungskontrolle auf Ihrer Druckliste; die Aufsicht teilt nur aus)."
           : " – als Stationen, z. B. eine selbst erklärende Präsentation, ein Feibeitsblatt, ein KI-Chatbot, dem die Schüler:innen etwas erklären, oder ein YouTube-Video, das Sie freigeben.") +
-        " Erst nach Ihrer ausdrücklichen Zustimmung im Chat baut Claude die Sitzung über den Connector um; muss vorher Material von Hand gelöscht werden, sagt Claude Ihnen genau, welches." +
+        " Erst nach Ihrer ausdrücklichen Zustimmung im Chat baut Claude die Sitzung über den Connector um; muss vorher Material gelöscht werden, sagt Claude Ihnen genau, welches." +
+        // Nachtrag 75
+        " Die Schüler:innen arbeiten allein: Claude plant Arbeitsaufträge für zwei Drittel der Zeit und wechselt die Methoden" + (analog ? "." : "; gesichert wird über das Feibeitsblatt " +
+          "(KI-Rückmeldung, Checkliste, Musterlösungen). Am Ende erstellt Claude eine Leitpräsentation, die die Schüler:innen durch die Stunde führt – Sie laden sie hier in der Karte „Selbstlern-Phase“ hoch.") +
         (active ? " Die Sitzung ist schon eine Selbstlern-Phase – Claude überarbeitet sie mit Ihnen." : ""),
       after: "Wenn Claude die Sitzung mit „save_selbstlern“ umgestellt hat, kommen Sie hierher zurück: Die Karte „Selbstlern-Phase“ oben auf dieser Seite zeigt die Stationen. Feibeitsblätter aus dem Chat legen Sie dort bzw. unter „Feibeitsblatt“ an.",
       chatName: () => selbstlernChatName(ctx()),
@@ -67,6 +97,7 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
     if (s.typ === "video" && s.video) return h("p", { class: "sl-ref small" }, h("strong", { text: "YouTube-Video" + (s.video.start ? " ab " + fmtVideoStart(s.video.start) : "") + ": " }),
       h("a", { href: youtubeUrl(s.video), target: "_blank", rel: "noopener noreferrer" }, "auf YouTube ansehen", h("span", { class: "sr-only", text: " (öffnet in neuem Tab)" })),
       h("span", { class: "muted", text: " – die Schüler:innen laden es erst mit einem Klick (youtube-nocookie.com)." }));
+    if (s.typ === "erklaermedium") return mediaRef(s);
     if (s.typ === "erklaer_chatbot" && s.bot) return h("div", { class: "sl-ref" }, h("p", { class: "small" }, h("strong", { text: "Die Schüler:innen erklären dem Chatbot: " }), s.bot.erklaeren),
       h("details", { class: "box small" }, h("summary", null, "Woran der Chatbot eine gute Erklärung erkennt (nur für Sie)"),
         h("p", { class: "lp-cap", text: "Kernpunkte" }), h("ul", null, s.bot.kernpunkte.map((x) => h("li", { text: x }))),
@@ -82,6 +113,94 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
           !made && dr ? draftButton(dr, "Finale-Feibeitsblatt prüfen und anlegen") : null));
     }
     return null;
+  }
+  /* ---------- Nachtrag 75: Erklärvideo bzw. -podcast je Station und die Leitpräsentation ---------- */
+  const fileInput = (accept, onFile) => {
+    const el = h("input", { type: "file", accept, class: "sr-only", tabindex: "-1", "aria-hidden": "true" });
+    el.addEventListener("change", () => { const f = el.files && el.files[0]; el.value = ""; if (f) onFile(f); });
+    return el;
+  };
+  const refocus = (elId) => { const el = document.getElementById(elId); if (el) el.focus(); };
+  function mediaRef(s) {
+    const f = s.fileId ? fileOf(s.fileId) : null, ok = f && f.area !== "archive" && isMediaMime(f.mime);
+    const stat = h("p", { class: "small sl-media-stat", role: "status" }), btnId = "sl-media-" + s.nr;
+    const input = fileInput("video/mp4,video/quicktime,audio/mp4,audio/mpeg,audio/aac,audio/wav,.mp4,.mov,.m4a,.mp3,.aac,.wav", (file) => uploadMedia(s, file, btn, stat, btnId));
+    const btn = h("button", { class: "btn small" + (ok ? "" : " primary"), type: "button", id: btnId, onclick: () => input.click() }, ok ? "Andere Datei hochladen" : "Erklärvideo oder -podcast hochladen");
+    const del = ok ? h("button", { class: "btn small", type: "button", onclick: (e) => removeMedia(s, f, e.currentTarget, btnId) }, "Datei entfernen") : null;
+    return h("div", { class: "sl-ref sl-media" },
+      ok ? h("p", { class: "small" }, h("strong", { text: "Datei: " }), "„" + f.name + "“ (" + (/^video\//.test(f.mime) ? "Video" : "Audio") + ", " + fmtBytes(f.size) + ")",
+        h("span", { class: "muted", text: " – die Schüler:innen spielen sie in Unterricks ab und sehen, dass eine KI sie erstellt hat." }))
+        : h("p", { class: "small warnc", text: "Noch keine Datei: Laden Sie hier das Erklärvideo bzw. den Erklär-Podcast hoch, den Claude mit Gemini Notebook erstellt hat (" + MEDIA_KINDS_TEXT +
+          ", höchstens " + Math.round(MEDIA_MAX_BYTES / 1e6) + " MB). Bis dahin sehen die Schüler:innen an dieser Station einen Hinweis." }),
+      h("div", { class: "row" }, btn, del), input, stat);
+  }
+  async function uploadMedia(s, file, btn, stat, btnId) {
+    if (file.size > MEDIA_MAX_BYTES) { stat.textContent = "Die Datei ist zu groß (höchstens " + Math.round(MEDIA_MAX_BYTES / 1e6) + " MB) – bitten Sie Claude bzw. Gemini Notebook um eine kürzere Fassung."; return; }
+    await busy(btn, async () => {
+      try {
+        stat.textContent = "Wird hochgeladen …";
+        await upload("/api/teacher/lessons/" + id + "/selbstlern/media?station=" + s.id + "&name=" + encodeURIComponent(file.name), file, T.token,
+          (x) => { stat.textContent = "Wird hochgeladen … " + Math.round(x * 100) + " %"; });
+        toast("„" + file.name + "“ hängt jetzt an Station " + s.nr + ".", "ok");
+        await reload(); refocus(btnId);
+      } catch (e) { stat.textContent = ""; errToast(e); }
+    }, "Lädt …");
+  }
+  async function removeMedia(s, f, btn, btnId) {
+    if (!(await confirmDialog("Datei entfernen?", "„" + f.name + "“ wird gelöscht; die Schüler:innen sehen an Station " + s.nr + " dann einen Hinweis.", "Entfernen"))) return;
+    await busy(btn, async () => {
+      try { await tapi("DELETE", "/api/teacher/lessons/" + id + "/selbstlern/media?station=" + s.id); toast("Datei entfernt.", "ok"); await reload(); refocus(btnId); } catch (e) { errToast(e); }
+    });
+  }
+  const codeOfDraft = (did) => { const dr = draftOf(did); return dr && dr.status === "created" && dr.sheetCode ? dr.sheetCode : null; };
+  function guideNode(d) {
+    if (d.analog) return null;
+    const g = d.guide && fileOf(d.guide.fileId) ? d.guide : null, gf = g ? fileOf(g.fileId) : null;
+    const stat = h("p", { class: "small sl-guide-stat", role: "status" });
+    const input = fileInput("application/pdf,.pdf", (file) => uploadGuide(file, up, stat));
+    const up = h("button", { class: "btn" + (g ? "" : " primary"), type: "button", id: "sl-guide-up", onclick: () => input.click() }, g ? "Andere Leitpräsentation hochladen" : "Leitpräsentation hochladen (PDF)");
+    const del = g ? h("button", { class: "btn", type: "button", onclick: (e) => removeGuide(gf, e.currentTarget) }, "Leitpräsentation entfernen") : null;
+    const ask = h("button", { class: "btn", type: "button", onclick: () => claudeHandoff({ title: "Leitpräsentation mit Claude erstellen",
+      intro: "Claude liest die Stationen dieser Selbstlern-Phase und erstellt eine Präsentation, die die Schüler:innen Schritt für Schritt durch die Stunde führt – erst den Aufbau zum Abstimmen, dann die PDF.",
+      after: "Laden Sie die PDF von Claude hier in der Karte „Selbstlern-Phase“ unter „Leitpräsentation hochladen“ hoch.",
+      chatName: () => selbstlernChatName(ctx()) + " - Leitpräsentation", prompt: () => claudeGuidePrompt(ctx()) }) }, "Leitpräsentation mit Claude erstellen");
+    // Feibeitsblätter der Stationen: ab welcher Folie sie erscheinen (wie bei den Schüler:innen: Titel des Blattes und der Station)
+    const locks = g ? guideLocks(g, sheetTitles(d, st.sheets.concat(st.drafts.filter((x) => x.status === "created" && x.sheetCode).map((x) => ({ code: x.sheetCode, title: (x.data && x.data.title) || "" }))), codeOfDraft)) : {};
+    const fbs = d.stationen.filter((x) => x.typ === "feibeitsblatt");
+    const lockList = g && fbs.length ? h("ul", { class: "small sl-locks" }, fbs.map((x) => {
+      const code = x.code || codeOfDraft(x.draftId);
+      return h("li", null, h("strong", { text: "Station " + x.nr + " („" + x.titel + "“): " }), !code ? "Feibeitsblatt noch nicht angelegt – die Zuordnung zeigt sich danach."
+        : locks[code] ? "erscheint ab Folie " + locks[code] : h("span", { class: "warnc", text: "keine Folie nennt dieses Feibeitsblatt mit seinem Titel – es ist von Beginn an sichtbar." }));
+    })) : null;
+    return h("div", { class: "sl-guide", role: "group", "aria-labelledby": "sl-guide-h" }, h("h3", { id: "sl-guide-h", tabindex: "-1", text: "Leitpräsentation (ganz oben bei den Schüler:innen)" }),
+      h("p", { class: "small", text: GUIDE_CARD_TEXT }),
+      g ? h("p", { class: "small" }, h("strong", { text: "Hochgeladen: " }), "„" + gf.name + "“" + (g.pages ? " – " + g.pages + " Folien" : ""))
+        : h("p", { class: "small warnc", text: "Noch keine Leitpräsentation – bis dahin sehen die Schüler:innen nur den Ablaufplan und alle Feibeitsblätter von Beginn an." }),
+      lockList, h("div", { class: "row" }, up, del, ask), input, stat);
+  }
+  async function uploadGuide(file, btn, stat) {
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { stat.textContent = "Bitte die Leitpräsentation als PDF-Datei wählen."; return; }
+    if (file.size > GUIDE_LIMITS.bytes) { stat.textContent = "Die PDF ist zu groß (höchstens " + Math.round(GUIDE_LIMITS.bytes / 1024 ** 2) + " MB)."; return; }
+    await busy(btn, async () => {
+      try {
+        stat.textContent = "Die Folien werden gelesen …";
+        let info;
+        try { info = await guideTexts(new Uint8Array(await file.arrayBuffer())); } catch { stat.textContent = "Diese PDF ließ sich nicht lesen – ist es die Leitpräsentation von Claude?"; return; }
+        if (info.pages > GUIDE_LIMITS.pages) { stat.textContent = "Die Leitpräsentation hat höchstens " + GUIDE_LIMITS.pages + " Folien."; return; }
+        stat.textContent = "Wird hochgeladen …";
+        const r = await upload("/api/teacher/lessons/" + id + "/selbstlern/guide?name=" + encodeURIComponent(file.name), file, T.token,
+          (x) => { stat.textContent = "Wird hochgeladen … " + Math.round(x * 100) + " %"; }, "application/pdf");
+        await tapi("PUT", "/api/teacher/lessons/" + id + "/selbstlern/guide", { fileId: r.file.id, pages: info.pages, refs: info.refs });
+        toast("Leitpräsentation hochgeladen – die Schüler:innen sehen sie ganz oben.", "ok");
+        await reload(); refocus("sl-guide-h");
+      } catch (e) { stat.textContent = ""; errToast(e); }
+    }, "Lädt …");
+  }
+  async function removeGuide(gf, btn) {
+    if (!(await confirmDialog("Leitpräsentation entfernen?", "„" + gf.name + "“ wird gelöscht. Die Schüler:innen sehen dann nur den Ablaufplan und alle Feibeitsblätter von Beginn an.", "Entfernen"))) return;
+    await busy(btn, async () => {
+      try { await tapi("DELETE", "/api/teacher/lessons/" + id + "/selbstlern/guide"); toast("Leitpräsentation entfernt.", "ok"); await reload(); refocus("sl-guide-up"); } catch (e) { errToast(e); }
+    });
   }
   /* Musterlösung (Nachtrag 63): Name, ab wann die Schüler:innen sie sehen, „Jetzt freigeben“ – ohne Musterlösung nichts (ältere Selbstlern-Phasen bleiben, wie sie waren) */
   let solFocus = null, solTimer = null;   // nach „Jetzt freigeben“ verschwindet der Knopf: der Fokus geht auf den neuen Zustand (nie verloren)
@@ -124,12 +243,13 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
     const total = d.stationen.reduce((n, x) => n + (x.minuten || 0), 0), due = teacherNext();
     const own = st.files.filter((f) => f.source === SELBSTLERN && f.area !== "archive");
     // die Musterlösung (Nachtrag 63) gehört in keine Station – sie steht im eigenen Abschnitt
-    const loose = own.filter((f) => !f.solution && !d.stationen.some((x) => x.fileId === f.id) && !d.material.includes(f.id));
+    const loose = own.filter((f) => !f.solution && f.status !== "processing" && !(d.guide && d.guide.fileId === f.id) && !d.stationen.some((x) => x.fileId === f.id) && !d.material.includes(f.id));
     clear(mainBox).append(h("section", { class: "card substitute selbstlern", "aria-labelledby": "sl-h" },
       h("div", { class: "section-title" }, h("h2", { id: "sl-h", text: "Selbstlern-Phase" }), h("span", { class: "badge ink", text: "seit " + fmtTime(s.confirmedAt || s.updatedAt) })),
       h("p", { class: "small", text: "Sie sind zu dieser Sitzung nicht da: Die Schüler:innen arbeiten die Stationen selbstständig ab. Die ursprüngliche Planung ist archiviert – mit „Wiederherstellen“ wird die Sitzung wieder eine normale Sitzung." }),
       h("h3", { text: "Das sehen die Schüler:innen ganz oben" }),
       h("div", { class: "notice sl-intro" }, h("p", { text: d.analog ? SELBSTLERN_INTRO_ANALOG : SELBSTLERN_INTRO }), d.einleitung ? h("p", { text: d.einleitung }) : null),
+      guideNode(d),   // Nachtrag 75: Leitpräsentation
       h("h3", { text: "Ablaufplan: " + d.stationen.length + (d.stationen.length === 1 ? " Station" : " Stationen") + (total ? " (ca. " + total + " Minuten)" : "") }),
       h("ol", { class: "sub-steps sl-stations" }, d.stationen.map((x) => h("li", null,
         h("div", { class: "row between sl-head" }, h("strong", { text: x.titel }), h("span", { class: "row" }, h("span", { class: "badge sl-typ", text: stationLabel(x.typ) }), x.minuten ? h("span", { class: "badge", text: "ca. " + x.minuten + " min" }) : null)),

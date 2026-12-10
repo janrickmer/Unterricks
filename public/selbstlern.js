@@ -25,6 +25,7 @@ export const STATION_TYPES = {
   feibeitsblatt: { label: "Feibeitsblatt", digital: true },
   erklaer_chatbot: { label: "Dem KI-Chatbot erklären", digital: true },
   video: { label: "Video", digital: true },
+  erklaermedium: { label: "Erklärvideo oder -podcast", digital: true },   // Nachtrag 75: aus Gemini Notebook, die Lehrkraft lädt die Datei in der Karte hoch
   escape_room: { label: "Escape-Room", digital: true },
   material: { label: "Material", digital: false },
   aufgabe: { label: "Arbeitsauftrag", digital: false },
@@ -192,7 +193,11 @@ export function normalizeSelbstlern(raw, opt = {}) {
     if (typ === "praesentation" || typ === "material") {
       if (!FILE_ID_RE.test(fid)) errors.push(where + ": file_id fehlt oder ist ungültig – lege das Material vorher mit add_material_pdf an (selbstlern: true) und nimm die file_id aus der Antwort oder aus get_lesson.");
       else st.fileId = fid;
-    } else if (fid) errors.push(where + ": file_id gehört nur zu den Stationen \"praesentation\" und \"material\".");
+    } else if (typ === "erklaermedium") {
+      // die Datei lädt die Lehrkraft in der Karte hoch (Unterricks hängt sie an die Station); eine schon hochgeladene kann Claude mit ihrer file_id nennen
+      if (fid && !FILE_ID_RE.test(fid)) errors.push(where + ": file_id ist ungültig – lass sie weg; die Lehrkraft lädt das Erklärvideo bzw. den Erklär-Podcast in der Karte „Selbstlern-Phase“ hoch.");
+      else if (fid) st.fileId = fid;
+    } else if (fid) errors.push(where + ": file_id gehört nur zu den Stationen \"praesentation\", \"material\" und \"erklaermedium\".");
     if (typ === "feibeitsblatt") {
       const raw = s.feibeitsblatt_code == null ? "" : String(s.feibeitsblatt_code).trim(), code = normalizeCode(raw), draft = typeof s.entwurf_id === "string" ? s.entwurf_id.trim() : "";
       if (raw && !isValidCode(code)) errors.push(where + ": feibeitsblatt_code ist kein gültiger Code (6 Zeichen, z. B. AEH-4VY) – erfinde keinen; nimm ihn aus get_lesson oder von der Lehrkraft.");
@@ -258,8 +263,90 @@ export function readSelbstlern(raw) {
     material: (Array.isArray(p.material) ? p.material : []).filter((x) => typeof x === "string" && FILE_ID_RE.test(x)).slice(0, L.material),
     hausaufgabe: text(p.hausaufgabe, L.homework), hinweisAufsicht: text(p.hinweisAufsicht, L.note),
     escapeName: p.escape_room && typeof p.escape_room === "object" ? line(p.escape_room.name, 80) : "", escapeDraftId: typeof p.escapeDraftId === "string" && FILE_ID_RE.test(p.escapeDraftId) ? p.escapeDraftId : "",
-    savedAt: Number.isFinite(p.savedAt) ? p.savedAt : null };
+    savedAt: Number.isFinite(p.savedAt) ? p.savedAt : null, guide: readGuide(p.guide) };
 }
+
+/* ---------- Leitpräsentation und Erklärmedien (Nachtrag 75, Wunsch der Lehrkraft vom 10.12.2026) ----------
+ * Leitpräsentation: eine PDF (16:9), die Claude nach der Zustimmung der Lehrkraft erstellt und die Lehrkraft in der Karte „Selbstlern-Phase“ hochlädt. Die
+ * Schüler:innen klicken sie oben in ihrer Ansicht selbst durch; ein Feibeitsblatt erscheint erst ab der ersten Folie, die das Wort „Feibeitsblatt“ zusammen
+ * mit seinem Titel nennt. Die Texte dieser Folien liest der Browser der Lehrkraft beim Hochladen aus (PDF.js) – gespeichert in proposal.guide als
+ * {fileId, pages, refs: [{n, text}], at}; zugeordnet wird beim Lesen (guideLocks), damit ein später angelegtes oder umbenanntes Blatt trotzdem passt. */
+export const GUIDE_LIMITS = { bytes: 40 * 1024 * 1024, pages: 120, refs: 80, text: 1000 };
+export const GUIDE_RETURN = "Danach: Komm zurück zu dieser Präsentation und klicke weiter.";   // rot und fett auf jeder Folie, die zur Arbeit außerhalb schickt
+// Wörter einer Zeile in einer festen Form: klein, NFC, nur Buchstaben und Ziffern, eingerahmt von Leerzeichen (wie normWords in sharelib.js)
+const guideWords = (t) => " " + String(t == null ? "" : t).toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+const isGuideRef = (text) => guideWords(text).includes("feibeitsbl");   // „Feibeitsblatt“, „Feibeitsblatts“, „Feibeitsblätter“ …
+/* Folientexte aus dem Browser (fremd) → [{n, text}]: nur Folien, die ein Feibeitsblatt nennen, je Folie einmal, aufsteigend */
+export function cleanGuideRefs(raw, pages) {
+  const L = GUIDE_LIMITS, max = Number.isInteger(pages) && pages >= 1 ? Math.min(pages, L.pages) : L.pages, seen = new Set(), out = [];
+  for (const r of Array.isArray(raw) ? raw.slice(0, L.pages) : []) {
+    const n = r && typeof r === "object" ? r.n : null, text = r && typeof r === "object" ? line(r.text, L.text) : "";
+    if (!Number.isInteger(n) || n < 1 || n > max || seen.has(n) || !isGuideRef(text)) continue;
+    seen.add(n); out.push({ n, text });
+  }
+  return out.sort((a, b) => a.n - b.n).slice(0, L.refs);
+}
+function readGuide(g) {
+  if (!g || typeof g !== "object" || typeof g.fileId !== "string" || !FILE_ID_RE.test(g.fileId)) return null;
+  const pages = Number.isInteger(g.pages) && g.pages >= 1 && g.pages <= GUIDE_LIMITS.pages ? g.pages : null;
+  return { fileId: g.fileId, pages, refs: cleanGuideRefs(g.refs, pages || GUIDE_LIMITS.pages), at: Number.isFinite(g.at) ? g.at : null };
+}
+/* Nennt die Folie dieses Feibeitsblatt? Der Titel steht dort wörtlich (mindestens 4 Zeichen) oder alle seine Wörter mit mindestens 3 Buchstaben (mindestens 2) */
+export function guideNames(text, title) {
+  const k = guideWords(text), t = guideWords(title).trim();
+  if (!t) return false;
+  if (t.length >= 4 && k.includes(" " + t + " ")) return true;
+  const ws = t.split(" ").filter((w) => w.length >= 3 && w !== "feibeitsblatt");
+  return ws.length >= 2 && ws.every((w) => k.includes(" " + w + " "));
+}
+/* Ab welcher Folie erscheinen die Feibeitsblätter? guide = readGuide(…), sheets = [{code, titles: [Titel …]}] → {CODE: Folie} (ohne passende Folie fehlt der
+   Code: das Blatt ist von Beginn an sichtbar – lieber zu früh als nie) */
+export function guideLocks(guide, sheets) {
+  const out = {};
+  if (!guide || !guide.refs || !guide.refs.length) return out;
+  for (const s of Array.isArray(sheets) ? sheets : []) {
+    if (!s || typeof s.code !== "string" || out[s.code]) continue;
+    const titles = (Array.isArray(s.titles) ? s.titles : []).map((t) => line(t, 200)).filter(Boolean);
+    const hit = guide.refs.find((r) => titles.some((t) => guideNames(r.text, t)));
+    if (hit) out[s.code] = hit.n;
+  }
+  return out;
+}
+/* Nachtrag 75: Feibeitsblätter der Sitzung mit den Titeln, unter denen eine Folie der Leitpräsentation sie nennen kann – ihr Titel und der Titel ihrer Station.
+   sheets = [{code, title}], codeOfDraft(id) → Code des angelegten Entwurfs oder null */
+export function sheetTitles(p, sheets, codeOfDraft) {
+  const m = new Map(), add = (code, t) => { if (!code) return; if (!m.has(code)) m.set(code, []); if (t) m.get(code).push(t); };
+  for (const sh of Array.isArray(sheets) ? sheets : []) if (sh) add(sh.code, sh.title);
+  for (const st of p.stationen || []) if (st.typ === "feibeitsblatt") add(st.code || (st.draftId ? codeOfDraft(st.draftId) : null), st.titel);
+  return [...m].map(([code, titles]) => ({ code, titles }));
+}
+/* Erklärvideo bzw. -podcast (Station erklaermedium): Art der Datei aus ihren ersten Bytes (nie aus dem Namen allein) – nur, was ein iPad (Safari) abspielt */
+export const MEDIA_MAX_BYTES = 95_000_000;   // Cloudflare Free: höchstens 100 MB je Anfrage (wie der Podcast)
+export const MEDIA_KINDS_TEXT = "MP4, M4A, MP3, AAC oder WAV";
+export function mediaKind(bytes, name = "") {
+  const b = bytes instanceof Uint8Array ? bytes : bytes ? new Uint8Array(bytes) : null;
+  if (!b || b.length < 12) return null;
+  const at = (i, s) => [...s].every((ch, k) => b[i + k] === ch.charCodeAt(0));
+  if (at(4, "ftyp")) {
+    const brand = String.fromCharCode(b[8], b[9], b[10], b[11]);
+    if (/^(heic|heix|hevc|hevx|heim|heis|mif1|msf1|avif|avis|crx |jp2 |jpm |jpx )$/.test(brand)) return null;   // Bilder im selben Behälterformat
+    if (/^M4[ABP] $/.test(brand) || /\.m4a$/i.test(String(name))) return { mime: "audio/mp4", video: false, label: "M4A" };
+    if (brand === "qt  ") return { mime: "video/quicktime", video: true, label: "MOV" };
+    return { mime: "video/mp4", video: true, label: "MP4" };
+  }
+  if (at(0, "RIFF") && at(8, "WAVE")) return { mime: "audio/wav", video: false, label: "WAV" };
+  if (at(0, "ID3")) return { mime: "audio/mpeg", video: false, label: "MP3" };
+  if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) {
+    const version = (b[1] >> 3) & 3, layer = (b[1] >> 1) & 3, rate = (b[2] >> 4) & 15;
+    if (layer !== 0 && version !== 1 && rate !== 0 && rate !== 15) return { mime: "audio/mpeg", video: false, label: "MP3" };   // MPEG-Rahmen
+    if ((b[1] & 0xf6) === 0xf0) return { mime: "audio/aac", video: false, label: "AAC" };                                        // ADTS
+  }
+  return null;
+}
+export const MEDIA_LINK_TTL_MS = 6 * 3600e3;   // signierter Link zum Abspielen: der Player holt die Datei in Stücken, solange er spielt
+export const isMediaMime = (m) => /^(video\/(mp4|quicktime)|audio\/(mp4|mpeg|aac|wav))$/.test(String(m || ""));
+// KI-Kennzeichnung (Art. 50 KI-VO) in der Schüleransicht – sichtbar über dem Player
+export const MEDIA_AI_NOTE = (video) => (video ? "Dieses Erklärvideo" : "Diesen Erklär-Podcast") + " hat eine KI erstellt (Gemini Notebook von Google). KI kann sich irren – vergleiche mit deinem Material.";
 
 /* ---------- Prompt für Claude (Knopf SELBSTLERN_BUTTON) ----------
  * ctx = { lessonId, code, subject, klass, lesson: {title, topic, durationMin, date, startTime}, unit, row, unitText, classSize, teacherNextDate (nächste Sitzung
@@ -270,6 +357,12 @@ const BOT_TEXT = "Die Schüler:innen erklären einem KI-Chatbot, was sie vorher 
   "Setze ihn hinter die Station, in der die Inhalte erarbeitet werden.";
 const VIDEO_TEXT = "wird erst nach einem Klick der Schüler:innen eingebettet (youtube-nocookie.com, dazu „Video in neuem Tab öffnen“). Nur Videos, die ich kenne und freigebe: " +
   "Erfinde nie eine Video-Adresse oder -Kennung – schlage höchstens vor, wonach ich suchen kann, und lass dir den Link von mir geben (`video_url`; eine Startzeit wie &t=90 bleibt erhalten).";
+/* Nachtrag 75: Erklärvideo bzw. -podcast mit Gemini Notebook (früher NotebookLM) über Claude in Chrome – die Datei lädt die Lehrkraft in der Karte hoch */
+const MEDIA_TEXT = "Gemini Notebook (früher NotebookLM) von Google erstellt aus Quellen eine Video-Übersicht (Erklärvideo) oder eine Audio-Übersicht (Erklär-Podcast). Nur, wenn ich zustimme und du in diesem Chat Claude in Chrome nutzen kannst: " +
+  "Öffne in meinem Chrome Gemini Notebook (mit meinem eigenen Google-Konto), lege ein neues Notizbuch an und füge als einzige Quelle einen Text ein, den du für diese Stunde selbst schreibst – keine Angaben über Schüler:innen, " +
+  "keine fremden geschützten Texte. Lass eine kurze Video- bzw. Audio-Übersicht auf Deutsch erstellen, die zur Altersgruppe passt, sieh sie dir an bzw. hör sie dir an, prüfe sie auf fachliche Fehler und lade die Datei herunter. " +
+  "Ich lade sie danach in der Karte „Selbstlern-Phase“ bei dieser Station hoch (" + MEDIA_KINDS_TEXT + ", höchstens 95 MB): Die Schüler:innen spielen sie direkt in Unterricks ab, ohne Kontakt zu Google, und sehen, dass eine KI sie erstellt hat. " +
+  "In der Station gibst du keine file_id an. Geht es nicht (kein Claude in Chrome, Gemini Notebook in meinem Konto nicht verfügbar, die Datei hat ein anderes Format), sag es mir und wähle eine andere Methode.";
 export function selbstlernChatName(ctx) {
   const L = (ctx && ctx.lesson) || {}, rows = (ctx && ctx.unit && ctx.unit.rows) || [];
   const i = ctx && ctx.row ? rows.findIndex((r) => r && r.uid === ctx.row.uid) : -1;
@@ -279,8 +372,24 @@ export function selbstlernChatName(ctx) {
 // Planungsgrundlagen im Wortlaut (Nachtrag 56, Prüfung): in den Jahrgängen 5–10 das Schulcurriculum und das Kerncurriculum Sekundarstufe I (ein KCGO gibt es
 // dort nicht), in der Oberstufe wie bisher Schulcurriculum und KCGO – wie basisKindsText in planning.js („Stunde mit Claude planen“)
 export const selbstlernBasisText = (klass) => (isSek1Class(klass) ? "Schulcurriculum und Kerncurriculum Sekundarstufe I" : "Schulcurriculum, KCGO");
+/* Nachtrag 75 (Wunsch der Lehrkraft vom 10.12.2026): Die Schüler:innen arbeiten allein und langsam – Arbeitsaufträge nur für zwei Drittel der Sitzung (90 → 60 Minuten) */
+export const selbstlernWorkMinutes = (minutes) => Math.max(5, Math.round((Number(minutes) || 45) * 2 / 3));
+/* Regeln der Leitpräsentation (Nachtrag 75) – im Prompt der Selbstlern-Phase (Schritt 9) und im Prompt des Knopfs in der Karte (claudeGuidePrompt) */
+export const GUIDE_RULES = [
+  "- Format: direkt eine **PDF-Datei** im Querformat 16:9 (z. B. 33,867 × 19,05 cm), eine Seite je Folie, Text als echter Text (nicht als Bild) – eine PowerPoint-Datei brauche ich nicht. " +
+    "Ich lade die PDF in Unterricks in der Karte „Selbstlern-Phase“ unter „Leitpräsentation hochladen“ hoch.",
+  "- Die Schüler:innen klicken sie ganz oben in ihrer Ansicht selbst durch – dort, wo sonst meine Präsentation steht. Sie führt sie Schritt für Schritt durch die ganze Stunde, in der Reihenfolge der Stationen, ohne Lehrkraft verständlich.",
+  "- Aufbau: eine Startfolie (Thema, Ziel der Stunde, wie die Schüler:innen heute arbeiten), je Station kurze Erklärungen, Beispiele und Schaubilder (als Grafik gezeichnet, gut lesbar), dann die Arbeitsfolie mit Auftrag und Zeit; " +
+    "zum Schluss eine Folie mit dem, was bis wann erledigt sein muss (Hausaufgabe).",
+  "- Wenig Text je Folie, große Schrift, kurze Sätze in der Du-Form, passend zur Altersgruppe.",
+  "- Arbeitsfolie: Muss außerhalb der Präsentation gearbeitet werden (Feibeitsblatt, Erklärvideo oder -podcast, Erklär-Chatbot, Material …), sagt die Folie genau, was zu tun ist – z. B. „Bearbeite jetzt Aufgabe 1 bis 3 im Feibeitsblatt „Titel“ (unten auf dieser Seite).“ –, " +
+    "und als letzte Zeile steht in roter, fetter Schrift: „" + GUIDE_RETURN + "“",
+  "- Ein Feibeitsblatt erscheint für die Schüler:innen erst, wenn sie die erste Folie erreichen, die das Wort „Feibeitsblatt“ zusammen mit seinem Titel nennt (genau so, wie es in Unterricks heißt). " +
+    "Nenne den Titel deshalb erst auf der Folie, die seine Bearbeitung anweist – nicht schon in einer Übersicht davor (dort z. B. nur „Station 3: Feibeitsblatt“).",
+  "- Nicht in die Leitpräsentation: die Lösungen der Feibeitsblätter (die bekommen die Schüler:innen nach der Abgabe), die Musterlösung, Namen von Schüler:innen, erfundene Codes, Links oder Videos.",
+];
 export function claudeSelbstlernPrompt(ctx) {
-  const L = ctx.lesson || {}, id = ctx.lessonId, analog = isAnalogClass(ctx.klass), minutes = L.durationMin || (ctx.row && ctx.row.minutes) || 45;
+  const L = ctx.lesson || {}, id = ctx.lessonId, analog = isAnalogClass(ctx.klass), minutes = L.durationMin || (ctx.row && ctx.row.minutes) || 45, work = selbstlernWorkMinutes(minutes);
   const code = ctx.code ? formatCode(ctx.code) : "", n = Number.isInteger(ctx.classSize) ? ctx.classSize : null, chatName = selbstlernChatName(ctx);
   const hw = selbstlernHomework(ctx.teacherNextDate || null, analog);
   // Zwischenstopp der vorigen Sitzung (Anforderung 13, Nachtrag 26), noch nicht erledigt: Claude klärt ihn in diesem Chat – save_selbstlern speichert die Planung
@@ -292,26 +401,27 @@ export function claudeSelbstlernPrompt(ctx) {
       "Halte meine Antwort mit `update_lesson` fest, bevor du die Ideen entwickelst; für die Einheit gelten die Regeln in `get_lesson`.";
   const methods = analog ? [
     "- Arbeitsblatt bzw. Station auf Papier (`material`): je Station ein Arbeitsblatt mit einem klaren Auftrag, Hilfen (z. B. Satzanfänge, ein Beispiel) und Platz zum Schreiben – `file_id` in der Station.",
-    "- Arbeitsauftrag ohne eigenes Blatt (`aufgabe`), z. B. etwas ins Heft schreiben oder mit dem Sitznachbarn vergleichen.",
+    "- Arbeitsauftrag ohne eigenes Blatt (`aufgabe`), z. B. etwas ins Heft schreiben, zeichnen oder mit der Lösungskontrolle vergleichen.",
     "- Dazu immer ein Laufzettel (die Stationen in der richtigen Reihenfolge mit Kästchen zum Abhaken, Zeit je Station und was am Ende abgegeben wird) und eine Lösungskontrolle (Lösungsblatt zur Selbstkontrolle, das die Aufsicht z. B. vorne auslegt) – beide gehören in `material`.",
     "- In den Jahrgängen 5 und 6 gibt es keine iPads: kein Chatbot, kein Video, keine digitale Präsentation, kein Feibeitsblatt und kein Escape-Room.",
   ] : [
-    "- Selbst durchklickbare, erklärende Präsentation (`praesentation`): Folien, die ohne Lehrkraft verständlich sind – kurze Erklärtexte, Beispiele, Schaubilder, Merksätze und Kontrollfragen mit der Lösung auf der nächsten Folie. " +
+    "- Selbst durchklickbare, erklärende Präsentation als Station (`praesentation`), nur für einen längeren Lernteil – kurze Erklärungen und Schaubilder gehören in die Leitpräsentation (Schritt 9): Folien, die ohne Lehrkraft verständlich sind – kurze Erklärtexte, Beispiele, Schaubilder, Merksätze und Kontrollfragen mit der Lösung auf der nächsten Folie. " +
       "Gestalte sie als HTML-Seite im Querformat (eine Seite = eine Folie, @page { size: A4 landscape }) und lege sie mit `add_material_pdf` an (bereich \"schueler\", selbstlern: true); in der Station steht ihre `file_id`.",
     "- Feibeitsblatt (`feibeitsblatt`): " + FEIBEITSBLATT_INFO + " Lege den Entwurf mit `propose_feibeitsblatt` an – ich lege das Blatt in Unterricks an; in der Station verweist du mit `entwurf_id` auf den Entwurf " +
       "(oder mit `feibeitsblatt_code`, wenn ich dir einen Code nenne – erfinde keinen). Für ein Lernprodukt (z. B. ein Plakat) oder eine bildliche Antwort (z. B. ein Schaubild) kann eine Aufgabe die Antwortart „foto“ haben (" + FB_IMAGE_HINT + "). " + FB_BOX_PLAN + " " + FB_CHECK_PLAN,   // Infokästen (Nachtrag 62), Checkliste und Lösungsteil (Nachtrag 66)
     "- Einem KI-Chatbot etwas erklären (`erklaer_chatbot`): " + BOT_TEXT,
     "- YouTube-Video (`video`): " + VIDEO_TEXT,
+    "- Erklärvideo oder Erklär-Podcast aus Gemini Notebook (`erklaermedium`): " + MEDIA_TEXT,
     "- Escape-Room (`escape_room`, höchstens einer): nach der Vorlage der Plattform mit Feibeitsblatt-Finale; den vollständigen Inhalt lieferst du im Feld `escape_room` der Station. " + ESCAPE_FORMAT_HINT.replace(/\n/g, " ") +
       " Plane ca. 5–8 Minuten je Station des Escape-Rooms. Das Finale-Feibeitsblatt lege ich danach in Unterricks an.",
     "- Material (`material`): ein Arbeitsblatt, ein Text oder ein Schaubild als PDF (`add_material_pdf`, bereich \"schueler\", selbstlern: true) – `file_id` in der Station. Vorhandenes Material der Sitzung kannst du mit seiner file_id wiederverwenden.",
-    "- Arbeitsauftrag ohne eigenes Material (`aufgabe`), z. B. eine Schreibaufgabe im Heft oder Vergleichen mit einem Partner.",
+    "- Arbeitsauftrag ohne eigenes Material (`aufgabe`), z. B. eine Schreibaufgabe oder ein Schaubild im Heft.",
   ];
   return [
     "Ich kann bei der folgenden Unterrichtssitzung nicht anwesend sein (Präsenz der Lehrkraft nicht möglich). Baue sie mit mir in eine Selbstlern-Phase um, die vollständig ohne Lehrkraft funktioniert: " +
       (analog ? "Die Schüler:innen arbeiten selbstständig an analogen Stationen auf Papier (Jahrgang 5/6, keine iPads); eine Aufsicht teilt die Ausdrucke nur aus und erklärt nichts."
         : "Die Schüler:innen arbeiten selbstständig in meiner Unterrichtsplattform „Unterricks“; eine Aufsicht ist höchstens anwesend und erklärt nichts.") +
-      " Lerninhalte und Stundenziel der Sitzung bleiben erhalten. Über den Connector „Unterricks“ liest du die Sitzung und baust sie nach meiner Freigabe um. Arbeite gründlich, fachlich korrekt und dialogisch: Warte an den markierten Stellen auf meine Antwort.",
+      " Weil ich nicht da bin, erschließen die Schüler:innen die Inhalte in Einzelarbeit. Lerninhalte und Stundenziel der Sitzung bleiben erhalten. Über den Connector „Unterricks“ liest du die Sitzung und baust sie nach meiner Freigabe um. Arbeite gründlich, fachlich korrekt und dialogisch: Warte an den markierten Stellen auf meine Antwort.",
     "",
     "## Die Sitzung (von der Plattform übermittelt)",
     "- Sitzungs-ID: " + id,
@@ -320,7 +430,7 @@ export function claudeSelbstlernPrompt(ctx) {
     n ? "- Schülerzahl laut Kurseinstellungen: " + n : null,
     "- Sitzung: " + (L.title || "(ohne Titel)") + (L.date ? " am " + fmtDay(L.date) + (L.startTime ? ", Beginn " + L.startTime + " Uhr" : "") : ""),
     L.topic && L.topic !== L.title ? "- Thema: " + L.topic : null,
-    "- Dauer: " + minutes + " Minuten",
+    "- Dauer: " + minutes + " Minuten – plane Arbeitsaufträge für " + work + " Minuten (zwei Drittel, siehe „Feste Vorgaben“)",
     code ? "- Sitzungscode für die Schüler:innen: " + code : null,
     "- Nächste Sitzung mit mir (für die Hausaufgabe): " + (ctx.teacherNextDate ? fmtDay(ctx.teacherNextDate) : "noch nicht bekannt"),
     ctx.active ? "- Diese Sitzung ist schon eine Selbstlern-Phase (Stationen in `get_lesson`): Überarbeite sie mit mir – die ursprüngliche Planung bleibt archiviert und steht ebenfalls in `get_lesson`." : null,
@@ -331,6 +441,8 @@ export function claudeSelbstlernPrompt(ctx) {
       : "- Ganz oben erklärt Unterricks den Schüler:innen, dass ich zu dieser Sitzung nicht da sein kann und deshalb ein Selbstlern-Unterricht bereitsteht (diesen Text setzt Unterricks; mit `einleitung` kannst du einen eigenen Satz ergänzen, z. B. zum Ziel der Stunde).",
     analog ? "- In der Sitzung in Unterricks stehen dieselben Stationen als Ablaufplan (für Schüler:innen, die zu Hause nachsehen); mit `einleitung` kannst du einen eigenen Satz zur Erklärung ergänzen."
       : "- Darunter steht der Ablaufplan: die Stationen in der richtigen Reihenfolge, je mit Titel, Methode, Arbeitsauftrag (`anleitung`, Du-Form) und ungefähren Minuten.",
+    analog ? null : "- Ganz oben, wo sonst meine Präsentation steht, klicken sich die Schüler:innen selbst durch die Leitpräsentation (Schritt 9): Sie führt sie Schritt für Schritt durch die Stunde. " +
+      "Ein Feibeitsblatt erscheint erst, wenn sie die Folie erreichen, die erstmals seine Bearbeitung anweist.",
     "- Im Hausaufgabenfeld steht von Anfang an, dass alle Stationen bis zum Beginn der nächsten Sitzung mit mir erledigt sein müssen.",
     // Nachtrag 63: Musterlösung – für die Schüler:innen erst ab dem Beginn der folgenden Sitzung
     "- Die Musterlösung (Schritt 6) sehen die Schüler:innen erst ab dem Beginn der nächsten Sitzung dieser Lerngruppe: Dann gibt Unterricks sie von selbst frei und zeigt sie in dieser Sitzung als „Musterlösung“" +
@@ -342,7 +454,15 @@ export function claudeSelbstlernPrompt(ctx) {
     "",
     "## Feste Vorgaben",
     "- Alles muss ohne Lehrkraft funktionieren: Die Aufträge sind eindeutig, sagen, wo das Material liegt, und enthalten Hilfen sowie Möglichkeiten zur Selbstkontrolle" + (analog ? " (Lösungskontrolle)." : " (z. B. Lösungen auf einer späteren Folie, die Rückmeldung im Feibeitsblatt)."),
-    "- Die Minuten aller Stationen ergeben zusammen ungefähr die Dauer der Sitzung (" + minutes + " Minuten).",
+    "- Die Schüler:innen arbeiten allein und meist langsamer als geplant: Plane die Arbeitsaufträge nur für zwei Drittel der Sitzung – die Minuten aller Stationen ergeben zusammen ungefähr " + work +
+      " Minuten (zwei Drittel von " + minutes + " Minuten). Der Rest der Zeit ist Puffer, kein zusätzliches Material.",
+    "- Einzelarbeit: Jede Schülerin und jeder Schüler erschließt die Inhalte allein – keine Partner- oder Gruppenarbeit, es ist niemand da, der sie organisiert.",
+    analog ? null : "- Sicherung: Eine Sicherung im Plenum ist nicht möglich – diese Rolle übernimmt das Feibeitsblatt: Die Schüler:innen holen sich die KI-Rückmeldung (sie gleicht ihre Antworten mit der Checkliste ab), überarbeiten, " +
+      "geben ab und bekommen danach die Lösungs-PDF mit Checkliste und Musterlösungen. Plane deshalb mindestens ein Feibeitsblatt mit den zentralen Aufgaben der Stunde und schreibe Checkliste, Musterlösungen, Sachlage und Fachbegriffe " +
+      "besonders sorgfältig – sie ersetzen meine Erklärung. Ohne eine von mir bestätigte Checkliste gibt es kein KI-Feedback (ich bestätige sie beim Anlegen des Feibeitsblattes).",
+    analog ? "- Methodenwechsel: Lange Einzelarbeit ist anstrengend – wechsle die Arbeitsformen (lesen, markieren, zeichnen, zuordnen, schreiben)."
+      : "- Methodenwechsel: Lange Einzelarbeit ist anstrengend – wechsle Methoden und Antwortformen, nicht überall nur Text schreiben: z. B. ein Schaubild im Feibeitsblatt zeichnen (Antwortart „foto“: die Schüler:innen zeichnen direkt auf einer weißen Fläche), " +
+        "eine Tabelle, ein Lückentext oder eine Argumentationswippe, ein Erklärvideo oder Erklär-Podcast (`erklaermedium`), der Erklär-Chatbot.",
     "- Operatoren und Anforderungen passen zu Fach und Jahrgangsstufe; die Schüler:innen werden geduzt.",
     "- Erfinde keine Quellen, Links oder Videos; kennzeichne Vorschläge, die ich prüfen sollte.",
     "",
@@ -350,19 +470,21 @@ export function claudeSelbstlernPrompt(ctx) {
     materialDesignText(),
     analog ? "- Diese Lerngruppe ist " + gradeInfo(ctx.klass).text + ": Grundschrift mindestens 13 pt, große Schreiblinien (10–11 mm), viel Weißraum, kurze Sätze." : null,
     "",
+    ...(analog ? [] : ["## Leitpräsentation (erst nach meiner Zustimmung, Schritt 9)", ...GUIDE_RULES, ""]),
     "## Vorgehen",
     "0. Dieser Chat soll „" + chatName + "“ heißen. Beginne deine erste Antwort mit der Zeile „Chat-Name: " + chatName + "“ (umbenennen kann ich den Chat in claude.ai nur selbst).",
     "1. Rufe zuerst mit dem Connector „Unterricks“ `get_lesson` mit der Sitzungs-ID " + id + " auf: Dort stehen Thema, Stundenfrage bzw. Stundenziel, der geplante Inhalt (Schulportal-Eintrag, Planungsverlauf, Zusammenfassung), alle vorhandenen Materialien und die Zeile der Unterrichtseinheit." +
       (ctx.unit && ctx.unit.id ? " Die ganze Einheit liefert `get_unit` mit der ID " + ctx.unit.id + "." : "") + " Vorgaben im Wortlaut (" + selbstlernBasisText(ctx.klass) + ") liefert `get_planning_basis`.",
     "2. Nenne mir kurz die Lerninhalte und das Stundenziel der geplanten Sitzung (Stundenfrage, Kompetenz). Sie bleiben in der Selbstlern-Phase erhalten." + stopLine,
     "3. Entwickle mindestens drei verschiedene Ideen für eine Selbstlern-Sitzung, die vollständig ohne Lehrkraft funktioniert. Jede Idee " + (analog ? "besteht aus analogen Stationen" : "kombiniert die Methoden oben zu Stationen") +
-      " in sinnvoller Reihenfolge – mit Minuten je Station, wie die Schüler:innen das Stundenziel erreichen und woran sie merken, dass sie es erreicht haben. Stelle mir die Ideen mit Vor- und Nachteilen vor und nenne deine Empfehlung. Warte auf meine Wahl.",
+      " in sinnvoller Reihenfolge – mit Minuten je Station (zusammen ca. " + work + " Minuten), wie die Schüler:innen das Stundenziel erreichen und woran sie merken, dass sie es erreicht haben. Stelle mir die Ideen mit Vor- und Nachteilen vor und nenne deine Empfehlung. Warte auf meine Wahl.",
     "4. Passe die gewählte Idee nach meinen Wünschen an, bis ich ihr ausdrücklich zustimme. Vorher speicherst du nichts in Unterricks.",
     "5. Bevor du etwas ablegst, prüfe die vorhandenen Materialien aus `get_lesson`. `save_selbstlern` archiviert die ursprüngliche Planung (Schulportal-Eintrag, Hausaufgabe, Material und Feibeitsblätter) automatisch – die Schüler:innen sehen sie dann nicht mehr, " +
-      "mit „Wiederherstellen“ kehrt sie zurück; Material, auf das eine Station verweist, bleibt sichtbar. Der Connector kann nichts löschen. Muss vorhandenes Material von Hand gelöscht werden (z. B. eine frühere Fassung von Selbstlern-Material oder etwas, das endgültig verschwinden soll), " +
-      "nenne mir genau diese Dateien (Titel und Bereich: für Schüler:innen, nur für die Lehrkraft, Druckliste oder Präsentation) und warte, bis ich bestätige, dass ich sie in der Sitzung gelöscht habe – erst dann legst du neues Material ab. Muss nichts gelöscht werden, sage mir das kurz.",
+      "mit „Wiederherstellen“ kehrt sie zurück; Material, auf das eine Station verweist, bleibt sichtbar. Muss vorhandenes Material gelöscht werden (z. B. eine frühere Fassung von Selbstlern-Material oder etwas, das endgültig verschwinden soll), " +
+      "nenne mir genau diese Dateien (Titel und Bereich: für Schüler:innen, nur für die Lehrkraft, Druckliste oder Präsentation) und warte auf meine ausdrückliche Zustimmung – dann löschst du sie mit `delete_material` (Papierkorb, 30 Tage wiederherstellbar); " +
+      "erst danach legst du neues Material ab. Muss nichts gelöscht werden, sage mir das kurz.",
     "6. Lege dann das Material an: `add_material_pdf` mit selbstlern: true – " + (analog ? "bereich \"druck\" mit anzahl" + (n ? " " + n + " (Schülerzahl)" : " = Schülerzahl (frag mich danach, wenn sie fehlt)") + " für Laufzettel und Arbeitsblätter, die Lösungskontrolle in wenigen Exemplaren"
-      : "die Schüler:innen sehen es erst, wenn die Sitzung umgestellt ist") + "; „Wiederherstellen“ entfernt es wieder." + (analog ? "" : " Feibeitsblatt-Entwürfe legst du mit `propose_feibeitsblatt` an.") +
+      : "die Schüler:innen sehen es erst, wenn die Sitzung umgestellt ist") + "; „Wiederherstellen“ entfernt es wieder." + (analog ? "" : " Feibeitsblatt-Entwürfe legst du mit `propose_feibeitsblatt` an. Für eine Station `erklaermedium` erstellst du das Erklärvideo bzw. den Erklär-Podcast jetzt mit Gemini Notebook (siehe „Methoden“) – nur mit meiner Zustimmung.") +
       // Nachtrag 63: Musterlösung – „sobald die danach folgende Sitzung startet“ (Wortlaut der Lehrkraft)
       " Lege außerdem eine Musterlösung an – Pflicht, wenn die Stationen Aufgaben mit Lösungen haben: `add_material_pdf` mit selbstlern: true, musterloesung: true und bereich \"schueler\"" +
       (analog ? " (auch in Jahrgang 5/6 – nicht auf die Druckliste)" : "") + ". Inhalt: die Lösungen der Stationen bzw. Aufgaben, leicht gekürzt und teilweise exemplarisch, wo das sinnvoll ist" +
@@ -372,11 +494,38 @@ export function claudeSelbstlernPrompt(ctx) {
       " und nennt die Stationen. Schulportal-Zeichen: " + PORTAL_RULES.join("; ") + ". Aufbau wie in diesem Beispiel:\n" + PORTAL_EXAMPLE + "\n" + PORTAL_TEACHER_RULE,
     "8. Stelle die Sitzung mit `save_selbstlern` um (Sitzungs-ID " + id + "): `stationen` in der richtigen Reihenfolge, `schulportal`, `hausaufgabe` (Vorschlag: „" + hw + "“), optional `einleitung`, " +
       "`material` (weitere Dateien ohne eigene Station, z. B. " + (analog ? "Laufzettel und Lösungskontrolle" : "einen Laufzettel") + " – nicht die Musterlösung) und `hinweis_aufsicht` (kurz, was die Aufsicht tun soll). Die Antwort nennt, was archiviert ist, ob Material ohne Station übrig ist und ab wann die Schüler:innen die Musterlösung sehen.",
-    "9. Sage mir zum Schluss kurz, was du gespeichert hast und was ich noch tun muss" + (analog ? " (z. B. die Ausdrucke der Druckliste)." : " (z. B. Feibeitsblätter bzw. das Finale des Escape-Rooms in Unterricks anlegen).") +
+    analog ? null : "9. Erst wenn die Sitzung umgestellt ist: Erstelle die Leitpräsentation nach dem Abschnitt „Leitpräsentation“ – direkt als PDF-Datei zum Herunterladen. Ich lade sie in Unterricks hoch; " +
+      "die Karte zeigt mir dann, ab welcher Folie welches Feibeitsblatt erscheint.",
+    (analog ? "9" : "10") + ". Sage mir zum Schluss kurz, was du gespeichert hast und was ich noch tun muss" + (analog ? " (z. B. die Ausdrucke der Druckliste)."
+      : " (z. B. Feibeitsblätter bzw. das Finale des Escape-Rooms in Unterricks anlegen, die Leitpräsentation und ein Erklärvideo bzw. einen Erklär-Podcast in der Karte „Selbstlern-Phase“ hochladen).") +
       " Die „" + TEACHER_SUMMARY_TITLE + "“ änderst du dabei nicht – sie beschreibt die ursprüngliche Planung.",
     "",
     "Falls der Connector „Unterricks“ in diesem Chat nicht verfügbar ist, sage es mir sofort (beim ersten Mal muss er im Chat verbunden und sein Zugriff erlaubt werden). Entwickle die Ideen dann mit den Angaben oben und gib mir am Ende Stationen, Material und Schulportal-Eintrag zum Kopieren aus.",
   ].filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n");
+}
+/* Knopf „Leitpräsentation mit Claude erstellen“ in der Karte (Nachtrag 75) – für eine schon gespeicherte Selbstlern-Phase (z. B. vor Nachtrag 75 umgestellt) */
+export function claudeGuidePrompt(ctx) {
+  const L = ctx.lesson || {}, id = ctx.lessonId, minutes = L.durationMin || 45;
+  return [
+    "Die folgende Unterrichtssitzung ist in meiner Unterrichtsplattform „Unterricks“ schon eine Selbstlern-Phase (ich kann nicht da sein; die Schüler:innen arbeiten allein, in Einzelarbeit). " +
+      "Erstelle dazu die Leitpräsentation, die sie Schritt für Schritt durch die Stunde führt. Über den Connector „Unterricks“ liest du die Sitzung.",
+    "",
+    "## Die Sitzung",
+    "- Sitzungs-ID: " + id,
+    "- Fach: " + subjectName(ctx.subject),
+    "- Klasse/Kurs: " + classShort(ctx.klass) + " – " + gradeInfo(ctx.klass).text,
+    "- Sitzung: " + (L.title || "(ohne Titel)") + (L.date ? " am " + fmtDay(L.date) : "") + ", " + minutes + " Minuten (Arbeitsaufträge für etwa " + selbstlernWorkMinutes(minutes) + " Minuten)",
+    "",
+    "## Regeln der Leitpräsentation",
+    ...GUIDE_RULES,
+    "",
+    "## Vorgehen",
+    "1. Rufe mit dem Connector „Unterricks“ `get_lesson` mit der Sitzungs-ID " + id + " auf: Dort stehen die Stationen der Selbstlern-Phase (Reihenfolge, Arbeitsaufträge, Minuten), die Titel der Feibeitsblätter und das Material.",
+    "2. Zeige mir den Aufbau Folie für Folie (Überschrift und Inhalt in Stichworten) und warte auf meine Zustimmung. Ändere nichts in Unterricks.",
+    "3. Erstelle dann die PDF-Datei zum Herunterladen.",
+    "",
+    "Falls der Connector „Unterricks“ in diesem Chat nicht verfügbar ist, sage es mir sofort.",
+  ].join("\n");
 }
 
 /* ---------- Erklär-Chatbot (System-Prompt, nur auf dem Worker aus gespeicherten Daten) ----------

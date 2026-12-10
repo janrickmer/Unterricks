@@ -5,17 +5,17 @@
 // Material der Selbstlern-Phase (source 'selbstlern'). Gespeichert wird in substitutes mit status 'selbstlern' (proposal = Daten der Selbstlern-Phase,
 // archive = ursprüngliche Planung) – so gelten Löschen der Sitzung, Zurücksetzen und „leere Sitzung“ unverändert.
 // Ältere Vertretungen bleiben lesbar: 'vorschlag' (nicht mehr bestätigbar, nur verwerfen) und 'aktiv' (Wiederherstellen, Übernehmen, Escape-Room).
-import { HttpError, bad, json, readJson, randomId, isId, cleanText } from "./lib.js";
+import { HttpError, bad, json, readJson, randomId, isId, cleanText, cleanLine } from "./lib.js";
 import { requireTeacher } from "./auth.js";
 import { requireAccess } from "./student.js";
 import { normalizeEscapeRoom } from "../public/escape-data.js";
 import { getLesson, savePortal, LIMITS, nextTeacherLessonDate, planSavedAt, nextSession } from "./lessons.js";
 import { contentsAfterPortal } from "./contents.js";
 import { CONTENTS_SOURCE } from "../public/phasetexts.js";
-import { fileKey, checkStorage, deleteNotfallFiles, deleteFileObjects } from "./files.js";
+import { fileKey, checkStorage, deleteNotfallFiles, deleteFileObjects, uploadLength } from "./files.js";
 import { isAnalogClass, subjectName, classShort, GS_SUBJECT, normalizeFbDraft, formatCode, fmtDay, TEACHER_SUMMARY_TITLE } from "../public/shared.js";
 import { SELBSTLERN, SELBSTLERN_INTRO, SELBSTLERN_INTRO_ANALOG, normalizeSelbstlern, readSelbstlern, stationLabel, selbstlernHomework, selbstlernHomeworkNow, fmtVideoStart,
-  solutionClaudeText } from "../public/selbstlern.js";
+  solutionClaudeText, GUIDE_LIMITS, cleanGuideRefs, guideLocks, sheetTitles, mediaKind, isMediaMime, MEDIA_MAX_BYTES, MEDIA_KINDS_TEXT } from "../public/selbstlern.js";
 
 export const ESCAPE_ROOMS_AVAILABLE = true;   // Escape-Room-Vorlage der Plattform (public/escape.js, Finale im Feibeitsblatt)
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -65,6 +65,8 @@ export async function saveSelbstlern(c, lessonId, raw) {
       // Musterlösung (Nachtrag 63): die Schüler:innen sehen sie erst ab dem Beginn der nächsten Sitzung – an einer Station stünde sie schon heute
       else if (f.release_after) errors.push(where(s) + ": " + solutionNotHere(f));
       else if (s.typ === "praesentation" && (area !== "student" || f.kind !== "file" || f.mime !== "application/pdf")) errors.push(where(s) + ": Die Präsentation ist eine PDF für die Schüler:innen – lege sie mit add_material_pdf an (bereich \"schueler\", selbstlern: true).");
+      // Nachtrag 75: nur ein Erklärvideo bzw. -podcast, den die Lehrkraft in der Karte hochgeladen hat
+      else if (s.typ === "erklaermedium" && !(f.source === SELBSTLERN && area === "student" && isMediaMime(f.mime))) errors.push(where(s) + ": „" + f.name + "“ ist kein Erklärvideo bzw. -podcast, den die Lehrkraft in der Karte „Selbstlern-Phase“ hochgeladen hat – lass file_id weg.");
       else if (s.typ === "material" && area === "teacher") errors.push(where(s) + ": „" + f.name + "“ liegt nur bei der Lehrkraft – die Schüler:innen sähen es nicht. Lege es mit add_material_pdf (bereich \"" + (analog ? "druck" : "schueler") + "\", selbstlern: true) an.");
       else if (s.typ === "material" && analog && area !== "print" && !(f.kind === "file" && f.mime === "application/pdf")) errors.push(where(s) + ": In Jg. 5/6 bekommen die Schüler:innen alles auf Papier – lege das Arbeitsblatt mit add_material_pdf (bereich \"druck\", selbstlern: true) an.");
     }
@@ -122,6 +124,7 @@ export async function saveSelbstlern(c, lessonId, raw) {
   if (prevEsc && !room && prevEsc.status === "draft") stmts.push(db.prepare("DELETE FROM fb_drafts WHERE id=?1 AND status='draft'").bind(prevEsc.id));
   const { schulportal, ...rest } = data;
   const stored = { ...rest, hausaufgabe, stationen: data.stationen.map((s) => ({ ...s, id: randomId(4) })), escape_room: room, escapeDraftId, savedAt: now };
+  keepUploads(was, stored, byId);   // Nachtrag 75: Leitpräsentation und hochgeladene Erklärmedien bleiben beim Überarbeiten
   if (new TextEncoder().encode(JSON.stringify(stored) + JSON.stringify(archiveRec)).length > 1_900_000) throw bad("Die Selbstlern-Phase ist zu groß (vor allem der Escape-Room). Bitte die Texte kürzen.");
   if (toArchive.length) stmts.push(db.prepare("UPDATE files SET area='archive', updated_at=?2 WHERE lesson_id=?1 AND id IN (SELECT value FROM json_each(?3))").bind(lessonId, now, JSON.stringify(toArchive.map((f) => f.id))));
   for (const area of ["student", "teacher", "print"]) {
@@ -149,6 +152,23 @@ export async function saveSelbstlern(c, lessonId, raw) {
   // Musterlösung (Nachtrag 63): ab dem Beginn der nächsten Sitzung der Lerngruppe für die Schüler:innen – die Antwort nennt den Termin (nur mit Musterlösung eine Abfrage mehr)
   const solNext = files.some((f) => f.release_after && f.area !== "archive") ? await nextSession(db, l) : null;
   return { first, stored, archiveRec, toArchive, toRestore, files, drafts, hausaufgabe, homeworkDate, analog, unlink: unlink.filter((x) => origCodes.has(x)), linked, solNext, now };
+}
+
+/* Nachtrag 75: Was die Lehrkraft in der Karte hochgeladen hat, überlebt ein erneutes save_selbstlern – die Leitpräsentation (solange ihre Datei da ist) und je
+   Station erklaermedium ohne file_id die Datei der früheren Station mit demselben Titel (sonst bei gleicher Zahl solcher Stationen die an derselben Stelle) */
+function keepUploads(was, stored, byId) {
+  if (!was) return;
+  const ok = (id) => typeof id === "string" && byId.has(id) && byId.get(id).source === SELBSTLERN;
+  if (was.guide && ok(was.guide.fileId)) stored.guide = was.guide;
+  const norm = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const olds = (Array.isArray(was.stationen) ? was.stationen : []).filter((x) => x && x.typ === "erklaermedium" && ok(x.fileId) && isMediaMime(byId.get(x.fileId).mime));
+  const news = stored.stationen.filter((x) => x.typ === "erklaermedium");
+  const taken = new Set(news.map((x) => x.fileId).filter(Boolean));
+  news.forEach((x, i) => {
+    if (x.fileId) return;
+    const o = olds.find((y) => norm(y.titel) === norm(x.titel) && !taken.has(y.fileId)) || (olds.length === news.length && !taken.has(olds[i].fileId) ? olds[i] : null);
+    if (o) { x.fileId = o.fileId; taken.add(o.fileId); }
+  });
 }
 
 /* Die nächste Sitzung MIT der Lehrkraft nach einer oder mehreren Selbstlern-Phasen (Abschlussprüfung Nr. 27–30): Deren Hausaufgabe („alle Stationen bis zum
@@ -208,10 +228,15 @@ export function selbstlernReply(r) {
   if (pending.length) out.push("Noch zu tun für die Lehrkraft: " + pending.map((x) => "Station " + x.nr + " – Feibeitsblatt-Entwurf in Unterricks prüfen und anlegen").join("; ") + " (Abschnitt „Feibeitsblatt“ bzw. Karte „Selbstlern-Phase“ der Sitzung).");
   if (s.escape_room) out.push("Escape-Room „" + s.escape_room.name + "“ mit Lösungswort " + s.escape_room.wort + (r.drafts.get(s.escapeDraftId) && r.drafts.get(s.escapeDraftId).status === "created"
     ? " – das Finale-Feibeitsblatt ist schon angelegt und bleibt unverändert." : " – das Finale-Feibeitsblatt legt die Lehrkraft in Unterricks an (Karte „Selbstlern-Phase“); erst dann führt der Tunnel ins Feibeitsblatt."));
-  const used = new Set([...s.stationen.filter((x) => x.fileId).map((x) => x.fileId), ...s.material]);
-  const loose = r.files.filter((f) => f.source === SELBSTLERN && !used.has(f.id) && f.area !== "archive" && !f.release_after);   // die Musterlösung gehört in keine Station (Nachtrag 63)
+  const used = new Set([...s.stationen.filter((x) => x.fileId).map((x) => x.fileId), ...s.material, ...(s.guide ? [s.guide.fileId] : [])]);   // Leitpräsentation (Nachtrag 75)
+  const loose = r.files.filter((f) => f.source === SELBSTLERN && !used.has(f.id) && f.area !== "archive" && !f.release_after && f.status !== "processing");   // die Musterlösung gehört in keine Station (Nachtrag 63)
   if (loose.length) out.push("Achtung: Diese Selbstlern-Materialien gehören zu keiner Station und stehen nicht in material: " + loose.map((f) => "„" + f.name + "“ (file_id " + f.id + ")").join(", ") +
-    " – die Schüler:innen sehen sie trotzdem. Werden sie nicht gebraucht, sage der Lehrkraft genau, welche sie in der Sitzung löschen soll (der Connector kann nichts löschen).");
+    " – die Schüler:innen sehen sie trotzdem. Werden sie nicht gebraucht, nenne sie der Lehrkraft und lösche sie erst nach ihrer ausdrücklichen Zustimmung (delete_material).");
+  // Nachtrag 75: was die Lehrkraft noch hochladen muss
+  const media = s.stationen.filter((x) => x.typ === "erklaermedium" && !x.fileId);
+  if (media.length) out.push("Noch hochzuladen (Lehrkraft, Karte „Selbstlern-Phase“): " + media.map((x) => "Station " + x.nr + " – Erklärvideo bzw. -podcast aus Gemini Notebook").join("; ") + ".");
+  if (!r.analog) out.push(s.guide ? "Leitpräsentation: hochgeladen (" + (s.guide.pages || "?") + " Folien) – bei Änderungen an den Stationen erstelle sie neu; die Lehrkraft lädt sie dann erneut hoch."
+    : "Leitpräsentation: noch keine – erstelle sie jetzt (Schritt 9: PDF zum Herunterladen); die Lehrkraft lädt sie in der Karte „Selbstlern-Phase“ hoch.");
   const notOwn = [...used].filter((id) => { const f = byId.get(id); return f && f.source !== SELBSTLERN; });
   if (notOwn.length) out.push("Hinweis: " + notOwn.map(name).join(", ") + (notOwn.length === 1 ? " gehört" : " gehören") + " nicht zum Material der Selbstlern-Phase (ohne selbstlern: true angelegt bzw. ursprüngliches Material) und " +
     (notOwn.length === 1 ? "bleibt" : "bleiben") + " nach „Wiederherstellen“ in der Sitzung.");
@@ -241,7 +266,19 @@ export function selbstlernLines(sub, files, drafts, sheets, nextDate, solNext = 
     if (s.video) out.push("   YouTube-Video " + s.video.id + (s.video.start ? " ab " + fmtVideoStart(s.video.start) : ""));
     if (s.bot) out.push("   Erklären: " + s.bot.erklaeren, "   Kernpunkte: " + s.bot.kernpunkte.join(" | "), ...(s.bot.fehlvorstellungen.length ? ["   Fehlvorstellungen: " + s.bot.fehlvorstellungen.join(" | ")] : []));
     if (s.escape && raw.escape_room) { const d = dById.get(raw.escapeDraftId); out.push("   Escape-Room „" + raw.escape_room.name + "“, Lösungswort " + raw.escape_room.wort + (d && d.status === "created" && d.sheet_code ? " – Finale angelegt (Code " + formatCode(d.sheet_code) + ")" : " – das Finale-Feibeitsblatt ist noch nicht angelegt")); }
+    if (s.typ === "erklaermedium" && !s.fileId) out.push("   Datei: noch nicht hochgeladen (die Lehrkraft lädt das Erklärvideo bzw. den Erklär-Podcast in der Karte „Selbstlern-Phase“ hoch)");
     out.push("   anleitung: " + s.anleitung.replace(/\n/g, " / "));
+  }
+  // Nachtrag 75: Leitpräsentation oben in der Schüleransicht – und ab welcher Folie welches Feibeitsblatt erscheint
+  if (!p.analog) {
+    const g = p.guide && byId.has(p.guide.fileId) ? p.guide : null;
+    if (!g) out.push("Leitpräsentation: noch keine – erstelle sie als PDF zum Herunterladen (Regeln im Prompt der Plattform bzw. im Knopf „Leitpräsentation mit Claude erstellen“); die Lehrkraft lädt sie in der Karte „Selbstlern-Phase“ hoch.");
+    else {
+      const locks = Object.entries(guideLocks(g, sheetTitles(p, sheets, (id) => { const d = dById.get(id); return d && d.status === "created" ? d.sheet_code : null; })));
+      out.push("Leitpräsentation: " + fname(g.fileId) + ", " + (g.pages || "?") + " Folien (die Schüler:innen klicken sie oben selbst durch). " + (locks.length
+        ? "Feibeitsblätter erscheinen erst ab ihrer Folie: " + locks.map(([code, n]) => formatCode(code) + " ab Folie " + n).join(", ") + "."
+        : "Keine Folie nennt ein Feibeitsblatt mit seinem Titel – alle Feibeitsblätter sind von Beginn an sichtbar."));
+    }
   }
   if (p.material.length) out.push("Weiteres Material der Selbstlern-Phase: " + p.material.map(fname).join(", "));
   out.push(...solutionLines(files, solNext, now));   // Nachtrag 63
@@ -375,13 +412,121 @@ export async function routeSubstituteTransfer(c, lessonId) {
   return json({ ok: true, copied: ins.length, next, target: target.id });
 }
 
+/* ======================= Leitpräsentation und Erklärmedien (Nachtrag 75) =======================
+ * Die Lehrkraft lädt in der Karte „Selbstlern-Phase“ hoch: die Leitpräsentation (PDF von Claude) – erst „processing“, dann mit den Folientexten aus ihrem
+ * Browser (PUT) „ready“ und in proposal.guide – und je Station erklaermedium ein Erklärvideo bzw. -podcast (Datei geht ohne Zwischenspeicher nach R2, danach
+ * prüft der Server die ersten Bytes). Alles ist Material der Selbstlern-Phase (source 'selbstlern', Bereich Schüler:innen): „Wiederherstellen“ löscht es. */
+async function selbstlernOf(c, lessonId) {
+  const l = await getLesson(c.db, lessonId);
+  const s = await getSubstitute(c.db, lessonId);
+  if (!s || s.status !== SELBSTLERN) throw new HttpError(409, "not_selbstlern", "Diese Sitzung ist keine Selbstlern-Phase (mehr) – bitte die Seite neu laden.");
+  if (isAnalogClass(l.klass)) throw bad("In den Jahrgängen 5 und 6 gibt es keine iPads – dort gibt es keine Leitpräsentation und kein Erklärvideo.");
+  return { s, p: parseJ(s.proposal, {}) };
+}
+// die Daten der Selbstlern-Phase ändern – nur, solange niemand sie inzwischen neu gespeichert hat (save_selbstlern, ein zweites Fenster)
+async function writeProposal(c, lessonId, s, p) {
+  const r = await c.db.prepare("UPDATE substitutes SET proposal=?2, updated_at=?3 WHERE lesson_id=?1 AND status='selbstlern' AND updated_at=?4").bind(lessonId, JSON.stringify(p), Math.max(c.now, (s.updated_at || 0) + 1), s.updated_at).run();
+  if (!r.meta || !r.meta.changes) throw new HttpError(409, "changed", "Die Selbstlern-Phase wurde inzwischen geändert – bitte die Seite neu laden und noch einmal hochladen.");
+}
+async function dropOwnFiles(c, lessonId, ids) {
+  const list = [...new Set(ids)].filter(isId);
+  if (!list.length) return;
+  try { await c.env.FILES.delete(list.map((id) => fileKey(lessonId, id))); } catch {}
+  await c.db.prepare("DELETE FROM files WHERE lesson_id=?1 AND source='selbstlern' AND id IN (SELECT value FROM json_each(?2))").bind(lessonId, JSON.stringify(list)).run();
+}
+// Rumpf der Anfrage → R2 (ohne Zwischenspeicher) und die ersten Bytes zurück
+async function putUpload(c, lessonId, max) {
+  const len = uploadLength(c, max);
+  await checkStorage(c, len);
+  const id = randomId(8), key = fileKey(lessonId, id);
+  await c.env.FILES.put(key, c.request.body, { httpMetadata: { contentType: "application/octet-stream" } });
+  let head = null;
+  try { const o = await c.env.FILES.get(key, { range: { offset: 0, length: 64 } }); if (o) head = new Uint8Array(await o.arrayBuffer()); } catch {}
+  return { id, key, len, head };
+}
+const PDF_HEAD = (b) => !!b && b.length >= 5 && String.fromCharCode(...b.slice(0, 5)) === "%PDF-";
+/* POST /api/teacher/lessons/:id/selbstlern/guide?name=… – Rumpf = die PDF → {file: {id, name, size}} (noch nicht sichtbar, bis PUT die Folientexte bringt) */
+export async function routeGuideUpload(c, lessonId) {
+  await requireTeacher(c);
+  await selbstlernOf(c, lessonId);
+  const name = cleanLine(new URL(c.request.url).searchParams.get("name"), 200) || "Leitpräsentation.pdf";
+  const up = await putUpload(c, lessonId, GUIDE_LIMITS.bytes);
+  if (!PDF_HEAD(up.head)) { try { await c.env.FILES.delete(up.key); } catch {} throw new HttpError(415, "not_pdf", "Das ist keine PDF-Datei. Bitte die Leitpräsentation als PDF hochladen (Claude liefert sie laut Prompt direkt als PDF)."); }
+  await c.db.prepare("INSERT INTO files(id, lesson_id, area, kind, name, mime, size, status, source, created_at, updated_at) VALUES(?1, ?2, 'student', 'file', ?3, 'application/pdf', ?4, 'processing', 'selbstlern', ?5, ?5)")
+    .bind(up.id, lessonId, /\.pdf$/i.test(name) ? name : name + ".pdf", up.len, c.now).run();
+  return json({ ok: true, file: { id: up.id, name, size: up.len } });
+}
+/* PUT /api/teacher/lessons/:id/selbstlern/guide {fileId, pages, refs: [{n, text}]} – die Folientexte aus dem Browser (nur Folien mit „Feibeitsblatt“) → {guide} */
+export async function routeGuidePut(c, lessonId) {
+  await requireTeacher(c);
+  const { s, p } = await selbstlernOf(c, lessonId);
+  const body = await readJson(c.request, 300_000);
+  const f = isId(body.fileId) ? await c.db.prepare("SELECT id, source, mime FROM files WHERE id=?1 AND lesson_id=?2").bind(body.fileId, lessonId).first() : null;
+  if (!f || f.source !== SELBSTLERN || f.mime !== "application/pdf") throw new HttpError(404, "not_found", "Die hochgeladene Leitpräsentation fehlt – bitte noch einmal hochladen.");
+  const pages = Number(body.pages);
+  if (!Number.isInteger(pages) || pages < 1 || pages > GUIDE_LIMITS.pages) throw bad("Die Leitpräsentation hat höchstens " + GUIDE_LIMITS.pages + " Folien.");
+  const old = p.guide && p.guide.fileId !== f.id ? p.guide.fileId : null;
+  p.guide = { fileId: f.id, pages, refs: cleanGuideRefs(body.refs, pages), at: c.now };
+  try { await writeProposal(c, lessonId, s, p); } catch (e) { await dropOwnFiles(c, lessonId, [f.id]); throw e; }
+  await c.db.prepare("UPDATE files SET status='ready', pages=?3, updated_at=?4 WHERE id=?1 AND lesson_id=?2").bind(f.id, lessonId, pages, c.now).run();
+  // die vorige Leitpräsentation und nie fertig gewordene Hochladeversuche
+  const stale = await c.db.prepare("SELECT id FROM files WHERE lesson_id=?1 AND source='selbstlern' AND status='processing' AND id<>?2").bind(lessonId, f.id).all();
+  await dropOwnFiles(c, lessonId, [...(old ? [old] : []), ...(stale.results || []).map((x) => x.id)]);
+  return json({ ok: true, guide: p.guide });
+}
+/* DELETE /api/teacher/lessons/:id/selbstlern/guide – die Leitpräsentation entfernen (die Feibeitsblätter sind dann von Beginn an sichtbar) */
+export async function routeGuideDelete(c, lessonId) {
+  await requireTeacher(c);
+  const { s, p } = await selbstlernOf(c, lessonId);
+  const old = p.guide && p.guide.fileId;
+  if (!old) return json({ ok: true, deleted: 0 });
+  p.guide = null;
+  await writeProposal(c, lessonId, s, p);
+  await dropOwnFiles(c, lessonId, [old]);
+  return json({ ok: true, deleted: 1 });
+}
+const mediaStation = (p, sid) => (typeof sid === "string" && /^[a-f0-9]{8}$/.test(sid) && Array.isArray(p.stationen) ? p.stationen.find((x) => x && x.id === sid && x.typ === "erklaermedium") : null) || null;
+const NO_MEDIA_STATION = "Diese Station gibt es nicht (mehr) – bitte die Seite neu laden.";
+/* POST /api/teacher/lessons/:id/selbstlern/media?station=<id>&name=… – Rumpf = Video bzw. Audio (höchstens 95 MB) → {file: {id, name, mime, size}} */
+export async function routeMediaUpload(c, lessonId) {
+  await requireTeacher(c);
+  const { s, p } = await selbstlernOf(c, lessonId);
+  const u = new URL(c.request.url), st = mediaStation(p, u.searchParams.get("station"));
+  if (!st) throw new HttpError(404, "not_found", NO_MEDIA_STATION);
+  const name = cleanLine(u.searchParams.get("name"), 200) || "Erklärvideo";
+  const up = await putUpload(c, lessonId, MEDIA_MAX_BYTES);
+  const kind = mediaKind(up.head, name);
+  if (!kind) { try { await c.env.FILES.delete(up.key); } catch {} throw new HttpError(415, "not_media", "Das ist kein Video bzw. keine Audiodatei, die ein iPad abspielen kann (erlaubt: " + MEDIA_KINDS_TEXT + ")."); }
+  await c.db.prepare("INSERT INTO files(id, lesson_id, area, kind, name, mime, size, status, source, created_at, updated_at) VALUES(?1, ?2, 'student', 'file', ?3, ?4, ?5, 'ready', 'selbstlern', ?6, ?6)")
+    .bind(up.id, lessonId, name, kind.mime, up.len, c.now).run();
+  const old = st.fileId && st.fileId !== up.id ? st.fileId : null;
+  st.fileId = up.id;
+  try { await writeProposal(c, lessonId, s, p); } catch (e) { await dropOwnFiles(c, lessonId, [up.id]); throw e; }
+  if (old && !p.stationen.some((x) => x && x.fileId === old) && !(p.guide && p.guide.fileId === old)) await dropOwnFiles(c, lessonId, [old]);
+  return json({ ok: true, file: { id: up.id, name, mime: kind.mime, size: up.len, video: kind.video } });
+}
+/* DELETE /api/teacher/lessons/:id/selbstlern/media?station=<id> */
+export async function routeMediaDelete(c, lessonId) {
+  await requireTeacher(c);
+  const { s, p } = await selbstlernOf(c, lessonId);
+  const st = mediaStation(p, new URL(c.request.url).searchParams.get("station"));
+  if (!st) throw new HttpError(404, "not_found", NO_MEDIA_STATION);
+  const old = st.fileId;
+  if (!old) return json({ ok: true, deleted: 0 });
+  delete st.fileId;
+  await writeProposal(c, lessonId, s, p);
+  if (!p.stationen.some((x) => x && x.fileId === old)) await dropOwnFiles(c, lessonId, [old]);
+  return json({ ok: true, deleted: 1 });
+}
+
 /* ======================= Schüler:innen ======================= */
 /* Feibeitsblatt der Station: Code der Station oder der des angelegten Entwurfs (noch nicht angelegt → null) */
 const draftSheet = (drafts, id) => { const d = drafts.find((x) => x.id === id); return d && d.status === "created" && d.sheet_code ? d.sheet_code : null; };
 /* Daten für die Schüleransicht (routeStudentLesson): Selbstlern-Phase vollständig für die Ansicht (Teil B) – nie die Kriterien des Erklär-Chatbots, nie
    Hinweise an die Aufsicht – und zusätzlich in der Form der älteren Vertretung (Hinweis + Schritte), damit die bisherige Ansicht sie schon zeigt.
    drafts = Entwürfe der Sitzung (id, status, sheet_code) – nur bei einer Selbstlern-Phase nötig. */
-export function studentSubstitute(s, drafts = []) {
+/* sheets (Nachtrag 75) = verknüpfte Feibeitsblätter der Sitzung [{code, title}] – für die Folien der Leitpräsentation */
+export function studentSubstitute(s, drafts = [], sheets = []) {
   if (!s || !isAbsent(s.status)) return { substitute: null, selbstlern: null };
   const raw = parseJ(s.proposal, {});
   if (s.status !== SELBSTLERN) return { substitute: substituteForStudents(s), selbstlern: null };
@@ -399,8 +544,10 @@ export function studentSubstitute(s, drafts = []) {
   });
   const intro = p.analog ? SELBSTLERN_INTRO_ANALOG : SELBSTLERN_INTRO;
   const escape = raw.escape_room ? { name: raw.escape_room.name, titel: raw.escape_room.titel, untertitel: raw.escape_room.untertitel, ready: !!escSheet } : null;
+  // Nachtrag 75: Leitpräsentation {fileId, pages, locks: {CODE: Folie}} – ein Feibeitsblatt erscheint erst ab seiner Folie (ohne passende Folie sofort)
+  const guide = p.guide && !p.analog ? { fileId: p.guide.fileId, pages: p.guide.pages, locks: guideLocks(p.guide, sheetTitles(p, sheets, (id) => draftSheet(drafts, id))) } : null;
   return {
-    selbstlern: { intro, einleitung: p.einleitung, analog: p.analog, stationen, material: p.material, ...(escape ? { escape } : {}) },
+    selbstlern: { intro, einleitung: p.einleitung, analog: p.analog, stationen, material: p.material, ...(escape ? { escape } : {}), ...(guide ? { guide } : {}) },
     // bisherige Ansicht (bis Teil B die eigene baut): Hinweis und Schritte
     substitute: { hinweis: intro + (p.einleitung ? " " + p.einleitung : ""), schritte: stationen.map((x) => ({ titel: x.titel + " (" + x.label + ")", anleitung: x.anleitung, minuten: x.minuten, abgabe: false })), abgabe: "", escape },
   };

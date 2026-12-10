@@ -460,8 +460,8 @@ const TOOLS = [
       begruendung: { type: "string", maxLength: 1000 } }, required: ["unit_id", "base_version", "termine"], additionalProperties: false } },
   { name: "save_selbstlern", title: "Sitzung in eine Selbstlern-Phase umbauen", annotations: { ...wr, destructiveHint: true },
     description: "Nur Gymnasium und erst nach der ausdrücklichen Zustimmung der Lehrkraft im Chat: stellt eine Sitzung, zu der die Lehrkraft nicht da sein kann, in einem Schritt auf eine Selbstlern-Phase um, die ohne Lehrkraft funktioniert. " +
-      "Unterricks archiviert dabei die ursprüngliche Planung (Schulportal-Eintrag, Hausaufgabe, Material und Feibeitsblätter, auf die keine Station verweist) – für die Schüler:innen unsichtbar; die Lehrkraft holt sie in der Sitzung mit „Wiederherstellen“ zurück. Löschen kann der Connector nichts: " +
-      "Muss etwas von Hand gelöscht werden, nennst du der Lehrkraft vorher genau die Dateien (Titel und Bereich) und wartest auf ihre Bestätigung. " +
+      "Unterricks archiviert dabei die ursprüngliche Planung (Schulportal-Eintrag, Hausaufgabe, Material und Feibeitsblätter, auf die keine Station verweist) – für die Schüler:innen unsichtbar; die Lehrkraft holt sie in der Sitzung mit „Wiederherstellen“ zurück. Muss etwas gelöscht werden, " +
+      "nennst du der Lehrkraft vorher genau die Dateien (Titel und Bereich) und löschst sie erst nach ihrer ausdrücklichen Zustimmung (delete_material). " +
       "Die Schüler:innen sehen oben eine Erklärung (einleitung ergänzt sie), darunter die stationen in dieser Reihenfolge und von Anfang an die hausaufgabe: alle Stationen bis zum Beginn der nächsten Sitzung mit der Lehrkraft (get_lesson nennt den Termin; ohne hausaufgabe setzt Unterricks diesen Satz selbst). " +
       "Lege Material vorher mit add_material_pdf und selbstlern: true an (die Schüler:innen sehen es erst nach dem Umstellen), Feibeitsblatt-Entwürfe mit propose_feibeitsblatt. Den Erklär-Chatbot baut Unterricks aus erklaeren, kernpunkte und fehlvorstellungen – schreib keinen Prompt für ihn. " +
       "Jahrgang 5/6: nur analoge Stationen (material auf der Druckliste, aufgabe), Laufzettel und Lösungskontrolle in material. Erneut aufgerufen ersetzt es die Selbstlern-Phase (das Archiv bleibt). " +
@@ -472,11 +472,11 @@ const TOOLS = [
       stationen: { type: "array", minItems: 1, maxItems: SELBSTLERN_LIMITS.stations, description: "die Stationen in der Reihenfolge der Bearbeitung", items: { type: "object", properties: {
         titel: { type: "string", maxLength: SELBSTLERN_LIMITS.title },
         typ: { type: "string", enum: Object.keys(STATION_TYPES), description: "praesentation (selbst durchklickbare, erklärende Präsentation als PDF: file_id), feibeitsblatt (entwurf_id oder feibeitsblatt_code), " +
-          "erklaer_chatbot (die Schüler:innen erklären dem Chatbot, was sie erarbeitet haben; er fragt kritisch nach: erklaeren, kernpunkte, fehlvorstellungen), video (video_url), escape_room (escape_room, höchstens einer), " +
+          "erklaer_chatbot (die Schüler:innen erklären dem Chatbot, was sie erarbeitet haben; er fragt kritisch nach: erklaeren, kernpunkte, fehlvorstellungen), video (video_url), erklaermedium (Erklärvideo oder -podcast aus Gemini Notebook – die Datei lädt die Lehrkraft in der Karte hoch), escape_room (escape_room, höchstens einer), " +
           "material (Arbeitsblatt, Text: file_id), aufgabe (Arbeitsauftrag ohne Material). Jg. 5/6 nur material und aufgabe." },
         anleitung: { type: "string", maxLength: SELBSTLERN_LIMITS.instruction, description: "Arbeitsauftrag für die Schüler:innen in der Du-Form: was genau zu tun ist, wo das Material liegt, woran sie merken, dass sie fertig sind" },
         minuten: { type: "integer", minimum: 1, maximum: SELBSTLERN_LIMITS.minutes, description: "ungefähre Bearbeitungszeit" },
-        file_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "praesentation, material: Datei dieser Sitzung (add_material_pdf mit selbstlern: true oder vorhandenes Material aus get_lesson)" },
+        file_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "praesentation, material: Datei dieser Sitzung (add_material_pdf mit selbstlern: true oder vorhandenes Material aus get_lesson); erklaermedium: nur eine schon hochgeladene Datei aus get_lesson, sonst weglassen" },
         entwurf_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "feibeitsblatt: Entwurf aus propose_feibeitsblatt (die Lehrkraft legt das Blatt in Unterricks an)" },
         feibeitsblatt_code: { type: "string", maxLength: 9, description: "feibeitsblatt: Code eines schon angelegten Blattes, z. B. AEH-4VY – nie erfinden" },
         video_url: { type: "string", maxLength: 2000, description: "video: Link zu einem YouTube-Video (youtube.com, youtu.be), das die Lehrkraft kennt und freigibt – nie erfinden; gespeichert werden nur Kennung und Startzeit" },
@@ -707,11 +707,13 @@ async function lessonDump(db, l, now = Date.now()) {
   parts.push(...(await otherFilesSection(db, l.id)));
   parts.push(...(await earlierSheetsSection(db, l)));
   if (sub) {
-    const [fr, dr] = sub.status === SELBSTLERN ? await db.batch([db.prepare("SELECT id, name, area, kind, status, release_after, released_at FROM files WHERE lesson_id=?1 ORDER BY created_at").bind(l.id),
-      db.prepare("SELECT id, status, sheet_code FROM fb_drafts WHERE lesson_id=?1").bind(l.id)]) : [{ results: [] }, { results: [] }];
+    // fb_sheets (Nachtrag 75): Titel der Feibeitsblätter – ab welcher Folie der Leitpräsentation sie erscheinen
+    const [fr, dr, shr] = sub.status === SELBSTLERN ? await db.batch([db.prepare("SELECT id, name, area, kind, status, release_after, released_at FROM files WHERE lesson_id=?1 ORDER BY created_at").bind(l.id),
+      db.prepare("SELECT id, status, sheet_code FROM fb_drafts WHERE lesson_id=?1").bind(l.id), db.prepare("SELECT code, title FROM fb_sheets WHERE lesson_id=?1").bind(l.id)])
+      : [{ results: [] }, { results: [] }, { results: [] }];
     // Musterlösung (Nachtrag 63): ab dem Beginn der nächsten Sitzung für die Schüler:innen – nur mit Musterlösung eine Abfrage mehr
     const solNext = (fr.results || []).some((f) => f.release_after) ? await nextSession(db, l) : null;
-    parts.push(...selbstlernLines(sub, fr.results || [], dr.results || [], [], slNext, solNext, now));
+    parts.push(...selbstlernLines(sub, fr.results || [], dr.results || [], shr.results || [], slNext, solNext, now));
   }
   // Jahrgänge 5–10 (Nachtrag 56): die Planungsgrundlagen dort sind Schulcurriculum und Kerncurriculum Sekundarstufe I – sonst bleibt die Zeile wie bisher
   if (l.unit_id) parts.push("", "Unterrichtseinheit: " + l.unit_id + " (Details mit get_unit; Planungsgrundlagen" + (isSek1Class(l.klass) ? " – Schulcurriculum und Kerncurriculum Sekundarstufe I –" : "") + " mit get_planning_basis)");

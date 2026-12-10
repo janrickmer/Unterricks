@@ -7,7 +7,7 @@ import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLim
 import { nextLessonDate, nextTeacherLesson, sheetsAgainStmt, nextSessionStmt, nextSessionOf } from "./lessons.js";
 import { getSubstitute, studentSubstitute } from "./substitute.js";
 import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE,
-  solutionRelease } from "../public/selbstlern.js";
+  solutionRelease, isMediaMime, MEDIA_LINK_TTL_MS } from "../public/selbstlern.js";
 import { liveTicket, liveState, stub } from "./live.js";
 import { pollResultsForStudents, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
 import { collectResultsForStudents, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
@@ -219,7 +219,9 @@ export async function routeStudentLesson(c, lessonId) {
   // Selbstlern-Phase bzw. ältere Vertretung: die Ansicht der Stationen (Feibeitsblätter aus Entwürfen über ihren Code) – sonst keine Abfrage mehr
   const sub = lesson.sub_status === "aktiv" || selbst ? await getSubstitute(c.db, lessonId) : null;
   const drafts = selbst ? ((await c.db.prepare("SELECT id, status, sheet_code FROM fb_drafts WHERE lesson_id=?1").bind(lessonId).all()).results || []) : [];
-  const shown = studentSubstitute(sub, drafts);
+  const shown = studentSubstitute(sub, drafts, sheets.results || []);
+  // Leitpräsentation (Nachtrag 75) nur, wenn ihre Datei da ist (sonst wären Feibeitsblätter gesperrt, ohne dass eine Folie sie freigibt)
+  if (shown.selbstlern && shown.selbstlern.guide && !(files0.results || []).some((f) => f.id === shown.selbstlern.guide.fileId && f.mime === "application/pdf")) delete shown.selbstlern.guide;
   const upTo = p && p.shown_until && p.shown_until < p.pages ? p.shown_until : null;
   // nächste Sitzung mit der Lehrkraft: Fälligkeit der Hausaufgabe und Ende der KI-Chatbots (eine Abfrage)
   const nextT = selbst ? await nextTeacherLesson(c.db, lesson) : null;
@@ -283,7 +285,7 @@ export async function routeStudentLesson(c, lessonId) {
 
 /* Datei der Liste für die Schüler:innen (auch die freigegebene Musterlösung) */
 const studentFileOut = (f) => ({ id: f.id, kind: f.kind, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, ...(f.kind === "text" ? { text: f.text || "" } : {}),
-  ...(f.kind === "link" ? { url: cleanWebUrl(f.text) || "" } : {}), ...(f.source === "notfall" ? { notfall: true } : {}) });
+  ...(f.kind === "link" ? { url: cleanWebUrl(f.text) || "" } : {}), ...(f.source === "notfall" ? { notfall: true, ...(f.fb_code ? { fbCode: f.fb_code } : {}) } : {}) });
 /* Musterlösung einer Selbstlern-Phase (Nachtrag 63): welche schon frei sind (ab dem Beginn der nächsten Sitzung next bzw. von Hand) und wie viele noch warten.
    sols = Dateien mit release_after; ohne sie null → {open, pending, at (Beginn der nächsten Sitzung in ms oder null), next} */
 export function solutionView(sols, next, now) {
@@ -301,7 +303,9 @@ export async function routeStudentFileLink(c, fileId) {
   if (f.release_after && !solutionRelease(nextSessionOf(await nextSessionStmt(c.db, lesson).first()), f.released_at, c.now).released) throw new HttpError(404, "not_found", "Datei nicht gefunden.");
   // wartet die Datei noch auf ihre Materialfolie (Nachtrag 44), gibt es auch über diesen Weg nichts (eine Abfrage mehr nur mit Präsentation)
   if (await fileWaits(c, lesson, f)) throw new HttpError(404, "not_found", "Datei nicht gefunden.");
-  return json({ ok: true, url: await downloadUrl(requireSecret(c.env), f, false, 10 * 60e3, c.now) });
+  // Erklärvideo bzw. -podcast (Nachtrag 75): inline zum Abspielen und länger gültig – der Player holt die Datei in Stücken, solange er spielt
+  const media = isMediaMime(f.mime);
+  return json({ ok: true, url: await downloadUrl(requireSecret(c.env), f, media, media ? MEDIA_LINK_TTL_MS : 10 * 60e3, c.now) });
 }
 
 /* Wartet die Datei (bzw. ihr Feibeitsblatt) noch auf ihre Materialfolie? Ohne Beginn bzw. Dauer, in Jg. 5/6 und ohne die Lehrkraft (Selbstlern-Phase, Vertretung)

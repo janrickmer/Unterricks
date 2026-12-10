@@ -5302,3 +5302,34 @@ Lehrkraft in Unterricks bleiben sofort endgültig.
 * **Tests:** Unit `trash.test.mjs` (Werkzeuge und Hinweise, Material, Feibeitsblatt, Sitzung, Einheit, Frist, Leeren, Quelltext-Prüfungen); E2E Hauptlauf „Löschen über
   den Konnektor (Nachtrag 74)“ (Material, Sitzung und Einheit über den Konnektor, Kasten auf der Sitzungsseite, Seite „Papierkorb“: Einheit und Material
   wiederherstellen, Sitzung endgültig löschen; Bildschirmfotos „lehrkraft-papierkorb.png“, „lehrkraft-von-claude-geloescht.png“).
+
+## 4zzw. Selbstlern-Phase mit Leitpräsentation und Erklärmedium (Nachtrag 75)
+
+Wunsch der Lehrkraft (10.12.2026): Beim Umplanen einer Sitzung, zu der die Lehrkraft nicht da sein kann, erschließen die Schüler:innen den Inhalt in Einzelarbeit;
+Claude rechnet mit zwei Dritteln der Zeit, die Sicherung übernimmt das Feibeitsblatt (KI-Rückmeldung, Checkliste, Musterlösungen), die Methoden wechseln (Zeichnung,
+Erklärvideo bzw. -podcast aus Gemini Notebook über Claude in Chrome). Eine Leitpräsentation führt oben in der Schüleransicht durch die Stunde; ein Feibeitsblatt
+erscheint erst mit der Folie, die erstmals seine Bearbeitung anweist; die Präsentation erstellt Claude nach der Zustimmung, die Lehrkraft lädt sie hoch.
+* **Prompt** (`public/selbstlern.js`): `selbstlernWorkMinutes` (zwei Drittel, gerundet, mindestens 5), Feste Vorgaben (Zeit, Einzelarbeit, Sicherung, Methodenwechsel),
+  `MEDIA_TEXT` (Station `erklaermedium`), `GUIDE_RULES` (Abschnitt „Leitpräsentation“, Schritt 9 nach `save_selbstlern`, Zusammenfassung jetzt Schritt 10; Jg. 5/6 ohne
+  beides) und `claudeGuidePrompt` (Knopf in der Karte). Schritt 5 und die Werkzeugbeschreibung nennen `delete_material` statt „Der Connector kann nichts löschen“
+  (überholt seit Nachtrag 74). Die `INSTRUCTIONS` des Konnektors bleiben unverändert.
+* **Daten:** `proposal.guide = {fileId, pages, refs: [{n, text}], at}` – `refs` nur Folien, deren Text „Feibeitsblatt“ enthält (`cleanGuideRefs`, ≤ 80 × 1000 Zeichen);
+  die Zuordnung entsteht beim Lesen (`guideLocks` mit `sheetTitles`: Titel des Blattes aus `fb_sheets` und Titel der Station; `guideNames`: Titel wörtlich ab 4 Zeichen
+  oder alle Wörter ab 3 Buchstaben, mindestens 2). Station `erklaermedium` mit optionalem `fileId`. Dateien sind Material der Selbstlern-Phase (`source 'selbstlern'`,
+  Bereich Schüler:innen) – „Wiederherstellen“ löscht sie mit. `keepUploads` überträgt beim erneuten `save_selbstlern` Leitpräsentation und Medien (gleicher Titel,
+  sonst gleiche Stelle bei gleicher Zahl solcher Stationen).
+* **Routen** (`worker/substitute.js`): `POST /api/teacher/lessons/<id>/selbstlern/guide?name=` (roher PDF-Rumpf ≤ 40 MB nach R2, `%PDF-` geprüft, Zeile `processing`),
+  `PUT …/selbstlern/guide {fileId, pages, refs}` (Folientexte aus dem Browser der Lehrkraft, PDF.js in `public/substitute.js` `guideTexts` – beide Lesarten, Stücke mit
+  und ohne Leerzeichen; dann `ready`, vorige Leitpräsentation und liegengebliebene Versuche gelöscht), `DELETE …/selbstlern/guide`, `POST …/selbstlern/media?station=&name=`
+  (≤ 95 MB, `mediaKind` aus den ersten 64 Bytes: MP4/MOV/M4A/MP3/AAC/WAV, sonst 415 und gelöscht), `DELETE …/selbstlern/media?station=`. `proposal` wird nur geschrieben,
+  wenn `updated_at` noch stimmt (sonst 409 `changed`, die neue Datei wieder weg). Jg. 5/6: 400.
+* **Schüler:innen** (`worker/student.js`, `studentSubstitute`): `selbstlern.guide = {fileId, pages, locks: {CODE: Folie}}` nur, wenn die PDF bereitliegt; Notfall-PDFs tragen
+  `fbCode`. Der Link für ein Erklärmedium ist inline und 6 h gültig (`MEDIA_LINK_TTL_MS`); `routeDownload` beantwortet Range-Anfragen (`parseRange`, jetzt in `lib.js`,
+  206/416, `Accept-Ranges`) und liefert Audio/Video inline (`INLINE_SAFE`).
+* **Oberfläche:** Karte `.sl-guide` (Hochladen, Zuordnung `.sl-locks`, Entfernen, Claude-Knopf) und `.sl-media` je Station (`public/substitute.js`); Schüleransicht
+  `section.slv-guide` als erste Karte (`pdfBox` gemeinsam mit der Station „Präsentation“, `slideViewer` mit neuem `onShow`), Fortschritt `u.sl.g.<Sitzung>` =
+  `{at, file, seen, n}` (aufgeräumt wie die Häkchen), gesperrte Blätter `.slv-lockslot` → `.slv-new` + Ansage, `hidden()` für „Weiteres Material“ (`app.js`, auch
+  Notfall-PDFs), scheitert die PDF: alles frei. Player `audio.slv-audio`/`video.slv-video` mit `MEDIA_AI_NOTE` und `data-ai-generated`.
+* **Tests:** Unit `leitpraesentation.test.mjs` (Prompt, Zuordnung, Dateiprüfung, Range, Routen samt erneutem Speichern und Wiederherstellen, Jg. 5/6, Quelltext);
+  E2E `test/e2e/leitpraesentation.mjs` (Kurs PoWi 9D: Hochladen in der Karte, Zuordnung, Schülerin klickt bis Folie 3, Freischalten, Neuladen, zweites Gerät, Range 206,
+  KI-Kennzeichnung, ohne Leitpräsentation; Bildschirmfotos „leitpraesentation-karte.png“, „leitpraesentation-schueler-vorher.png“, „…-frei.png“).

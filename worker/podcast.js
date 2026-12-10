@@ -2,7 +2,7 @@
 // Zusammenfassung bzw. Ersatz aus der Planung), Ablage der Audiodatei aus Gemini Notebook in R2 (ein Podcast je Unterrichtstag), Abspielen über
 // einen signierten Link mit Range-Anfragen (Spulen, Safari), Löschen von Hand und automatisch zwei Tage nach dem Unterrichtstag.
 // Die Folge selbst erstellt Claude in Chrome in Gemini Notebook (Auftrag aus public/podcastlib.js); Unterricks spricht nie mit Google.
-import { HttpError, bad, json, randomId, isId, requireSecret, signLink, checkLink, contentDisposition } from "./lib.js";
+import { HttpError, bad, json, randomId, isId, requireSecret, signLink, checkLink, contentDisposition, parseRange } from "./lib.js";
 import { requireTeacher } from "./auth.js";
 import { checkStorage } from "./files.js";
 import { nextTeachingDay, sessionOrder } from "./printjobs.js";
@@ -177,18 +177,7 @@ export async function routePodcastDelete(c, id) {
 
 /* Range-Kopf „bytes=a-b“, „bytes=a-“, „bytes=-n“ → {start, end} (beide einschließlich), null (kein bzw. nicht unterstützter Bereich – dann die ganze
    Datei, wie es RFC 9110 erlaubt, z. B. mehrere Bereiche) oder "bad" (nicht erfüllbar → 416) */
-export function parseRange(header, size) {
-  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || "").trim());
-  if (!m || (m[1] === "" && m[2] === "")) return null;
-  if (m[1] === "") {
-    const n = Number(m[2]);
-    if (!n || !size) return "bad";
-    return { start: Math.max(0, size - n), end: size - 1 };
-  }
-  const start = Number(m[1]), end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
-  if (!Number.isSafeInteger(start) || start >= size || end < start) return "bad";
-  return { start, end };
-}
+export { parseRange };   // seit Nachtrag 75 in lib.js (auch für /api/dl: Erklärvideos der Selbstlern-Phase)
 
 /* GET/HEAD /api/podcast/<id>?e=…&s=… – Abspielen über den signierten Link (ein <audio> kann keinen Authorization-Kopf senden), mit Range-Anfragen
    (206 Partial Content, 416 bei unerfüllbarem Bereich) – Spulen und Safari/iPad brauchen sie. Nur bis delete_after. */
