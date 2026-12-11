@@ -11,11 +11,13 @@
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs && wrangler dev --local --var SETTINGS_SECRET:nur-lokal-entwicklung",
     "test": "node --test \"test/unit/*.test.mjs\"",
-    "test:e2e": "node test/e2e/run.mjs"
+    "test:e2e": "node test/e2e/run.mjs",
+    "test:kurz": "node --test --test-reporter=./test/kurz-reporter.mjs \"test/unit/*.test.mjs\""
   },
   "devDependencies": {
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "5.7.284",
+    "playwright": "1.63.0",
     "wrangler": "4.145.0"
   }
 }
