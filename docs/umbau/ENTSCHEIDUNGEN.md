@@ -25,6 +25,7 @@ fortlaufender Nummer und der Kennung der Sitzung. Bau-Sitzungen lesen hier, schr
 | E15 | 11.12.2026 (0.H4) | **Zuteilung änderbar:** In den Einstellungen von Unterricks wählt die Lehrkraft je KI-Aufgabe ein Modell aus der OVH-Liste, mit Kostenschätzung je Modell. Vorgabe ist die Zuteilung aus E13/E14; ein Knopf stellt sie wieder her. |
 | E16 | 11.12.2026 (0.H4) | **20-€-Grenze (F17):** 20 € brutto (inkl. 19 % USt., wie auf der Rechnung) je Kalendermonat, fest im Code. Ab 15 € zeigt Unterricks eine Warnung. Erreicht der Zähler die Grenze, sperrt Unterricks OVHcloud bis zum Monatsende und nutzt die Ausweich-KI. Am 1. des Monats ist OVHcloud wieder frei. Unterricks zählt selbst, weil OVHcloud keine harte Ausgabengrenze anbietet. |
 | E17 | 11.12.2026 (0.H4) | **Ausweich-KI:** frei wählbar, ohne Vorgabe – ein OpenAI-kompatibler Dienst mit Basis-Adresse, Schlüssel und Modell, den die Lehrkraft in den Einstellungen einträgt. Sie springt ein, wenn OVHcloud an der Grenze gesperrt ist oder nicht antwortet. (Recherche 0.H4: Regolo.ai und Scaleway nehmen laut AGB Privatpersonen an und rechnen in der EU; die Mistral-API nur Geschäftskunden.) |
+| E18 | 11.12.2026 (0.H4) | **OVHcloud-Konto und Haftpflicht (F18):** Das Privatkonto genügt. Die AGB der OVH GmbH gelten für Verbraucher wie für Gewerbetreibende; wer Verbraucher ist, bestimmt das deutsche Recht (AGB 14.1), also § 13 BGB – danach bleibt eine angestellte oder verbeamtete Lehrkraft Verbraucher, auch wenn sie etwas für ihren Beruf nutzt. Nur die Anleitung zur Kontoerstellung ist enger gefasst („für ihren privaten Bedarf“); eine schriftliche Nachfrage bei OVHcloud ist freiwillig, im ungünstigsten Fall wäre die Kontoart zu ändern. Die nach AGB 10.6 bei beruflicher Nutzung verlangte Haftpflichtversicherung besteht als Diensthaftpflicht der Lehrkraft (Grenze für Vermögensschäden nicht geprüft). Land und Auftragsverarbeitung: siehe E12. Wer datenschutzrechtlich verantwortlich ist, bleibt Teil der Datenschutz-Klärung mit der Schule (0.H3, E6). |
 
 Aus dem Auftrag vom 11.12.2026 folgen außerdem diese festen Rahmenbedingungen (Einzelheiten in `ARBEITSWEISE.md`):
 
@@ -92,14 +93,9 @@ und neuer Nummer nach oben; hier bleibt dann nur ein Verweis.
 - **F15** Farbe bei genau 2,0 und genau 3,0 („über 3“ grün, „zwischen 2 und 3“ hellgrün, „unter 2“ rot).
 - **F16** Hellgrün als Schriftfarbe und Lesbarkeit (WCAG AA, auch im Dunkelmodus).
 
-### Wunsch 13 – KI über OVHcloud (Recherche 0.H4, Bau 5.H1; E11–E17)
+### Wunsch 13 – KI über OVHcloud (Recherche 0.H4, Bau 5.H1; E11–E18)
 
-- F17 → E16 · F19 → E13, E14, E15, E17.
-- **F18** teilweise beantwortet (E12): Die Modelle laufen in Frankreich (EU), die Auftragsverarbeitung gehört automatisch zum
-  Vertrag. Offen: ob das Privatkonto die unentgeltliche Unterrichtsplattform abdeckt – die Lehrkraft fragt schriftlich bei
-  OVHcloud nach (die AGB nehmen Verbraucher an; „für ihren privaten Bedarf“ steht nur in der Anleitung zur Kontoerstellung;
-  AGB 10.6 verlangt bei beruflicher Nutzung eine Haftpflichtversicherung). Wer Verantwortliche:r ist, gehört in die
-  Datenschutz-Klärung mit der Schule (0.H3, E6).
+- F17 → E16 · F18 → E18 · F19 → E13, E14, E15, E17.
 
 ## Vorgemerkt für später
 
