@@ -9,9 +9,9 @@ Du führst Tests im Repository Unterricks aus und berichtest knapp. Du änderst 
 
 Befehle:
 - Abhängigkeiten fehlen (`node_modules/` gibt es nicht): einmal `npm ci`.
-- Unit-Tests: steht in `package.json` das Skript `test:kurz`, dann `npm run test:kurz`; sonst `node --test --test-reporter=dot "test/unit/*.test.mjs"` und bei Fehlschlägen die betroffene Datei einzeln mit `node --test <datei>` für die Meldung.
+- Unit-Tests: `npm run test:kurz` (bei Fehlschlägen die betroffene Datei einzeln mit `node --test <datei>`).
 - Einzelne Testdatei: `node --test test/unit/<name>.test.mjs`.
-- E2E: nur die Schritte, die dir genannt werden – mit dem Schrittfilter, wie ihn `docs/umbau/LANDKARTE.md` (Abschnitt Tests) beschreibt. Die volle E2E-Suite (etwa 30 Minuten) startest du nur, wenn der Auftrag es ausdrücklich verlangt.
+- E2E: nur die Schritte, die dir genannt werden: `npm run test:e2e -- --nur <name>[,<name>…] --kurz` (Namen mit `npm run test:e2e -- --liste`; das ganze Protokoll steht in `test-results/e2e.log`). Die volle E2E-Suite (etwa 30 Minuten, ohne `--nur`) startest du nur, wenn der Auftrag es ausdrücklich verlangt. Die Ports sind fest: nie zwei E2E-Läufe gleichzeitig.
 - Schreibe lange Ausgaben in eine Datei im Notizordner der Sitzung (nicht ins Repository) und lies daraus nur die Fehlschläge.
 
 Regeln:

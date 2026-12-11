@@ -50,7 +50,8 @@ System liegt auf dem Branch `ccr-a0b9567a-04ain7` – **jeder Push dorthin verö
 
 ## Befehle
 
-- `npm ci` · `npm run build` · `npm test` (Unit, rund 1 240 Tests) · `npm run test:e2e` (volle Suite, etwa 30 Minuten –
-  in der Sitzung nur gefilterte Schritte, siehe LANDKARTE Abschnitt 13) · Node ab 22.
+- `npm ci` · `npm run build` · `npm test` (Unit, rund 1 240 Tests) · `npm run test:kurz` (Unit, knappe Ausgabe) · Node ab 22.
+- E2E: `npm run test:e2e -- --liste` (Schritte) · `-- --nur polls,wippes --kurz` (gefiltert, knapp) · ohne Filter die volle Suite
+  (etwa 30 Minuten, läuft als CI bei jedem PR); Protokoll in `test-results/e2e.log`. Siehe LANDKARTE Abschnitt 13.
 - Playwright ist in Cloud-Sitzungen vorinstalliert: nie `playwright install` ausführen.
 - Vor jedem Push den Zielbranch ausschreiben: `git push -u origin <branch>`.

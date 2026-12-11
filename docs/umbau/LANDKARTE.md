@@ -11,11 +11,11 @@ Einzelheiten stehen in `docs/ARCHITEKTUR.md` (rund 5 300 Zeilen – nie ganz les
 | `public/` | 130 Dateien (121 Text), rund 39 100 Zeilen | Oberfläche ohne Framework: ES-Module, eine `styles.css`, `fonts/` |
 | `worker/` | 31 Dateien, rund 11 900 Zeilen | Server (Cloudflare Worker): Routen, Datenbank, Live-Raum, KI, Konnektor |
 | `test/unit/` | 114 Testdateien + 3 Hilfsdateien, rund 35 700 Zeilen | `node --test`, rund 1 240 Tests |
-| `test/e2e/` | `run.mjs` (4 862 Zeilen) + 35 Module, rund 13 200 Zeilen | Playwright gegen `wrangler dev --local`, etwa 30 Minuten |
+| `test/e2e/` | `run.mjs` (rund 5 000 Zeilen) + Module, `schritte.mjs`, `filter.mjs`, rund 13 200 Zeilen | Playwright gegen `wrangler dev --local`, etwa 30 Minuten |
 | `scripts/`, `docs/` | `build.mjs`, `fbanalog-sync.mjs`; `ARCHITEKTUR.md`, `umbau/` | dazu `README.md` (rund 1 600 Zeilen), `DESIGN.md` (rund 980), `PRODUCT.md` |
 
 Befehle: `npm run build` · `npm test` (Unit) · `npm run test:e2e` · `npm run dev` (lokal mit wrangler). Node ab 22.
-`wrangler` ist auf 4.145.0 festgelegt. Playwright steht **nicht** in `package.json` (`run.mjs:47` lädt es per `require`).
+`wrangler` ist auf 4.145.0 festgelegt. Playwright steht seit Paket 0.H2 mit `1.63.0` in `package.json`.
 
 ## 2 Bindungen und Umgebungswerte (`wrangler.jsonc`)
 
@@ -182,16 +182,16 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 
 ## 13 Tests
 
-- **Unit:** `npm test` = `node --test "test/unit/*.test.mjs"`. Hilfsdateien: `fake-d1.mjs` (`fakeD1()` auf
-  `node:sqlite` mit dem echten Schema, `fakeR2()` auf einer Map, `fakeCtx()`), `fake-dom.mjs`, `stop-fixtures.mjs`.
-  `fake-d1.mjs` ist der Ausgangspunkt für den Datenbank-Adapter der neuen Laufzeit (Leitplanke L1).
-- **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794,
-  Pages-Nachbau 8792) und `wrangler dev --local` (8787), dann Chromium. **Ein fest verketteter Ablauf ohne Schrittfilter**
-  (`step()` gibt nur Überschriften aus; die Module werden der Reihe nach als `await xyzE2E({…})` aufgerufen). Stellen mit
-  Cloudflare-Werkzeugen: `wrangler d1 execute` (`run.mjs:4021`, `:4074`, `:4738`, `:4835`), `wrangler r2 object get`
-  (`:4073`), eigener `wrangler dev` in `update.mjs:418`.
-- In Cloud-Sitzungen ist Playwright 1.63.0 mit passendem Chromium vorinstalliert (`PLAYWRIGHT_BROWSERS_PATH`); nie
-  `playwright install` ausführen. Paket 0.H2 richtet Schrittfilter, knappe Ausgabe und CI ein.
+- **Unit:** `npm test` = `node --test "test/unit/*.test.mjs"`; knapp: `npm run test:kurz` (`test/kurz-reporter.mjs`, bei Erfolg eine Zeile). Hilfen:
+  `fake-d1.mjs` (`fakeD1()` auf `node:sqlite` mit echtem Schema – Ausgangspunkt für den Adapter der neuen Laufzeit, L1), `fakeR2()`, `fake-dom.mjs`.
+- **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794, Pages 8792) und `wrangler dev --local` (8787), dann Chromium. Jeder Schritt beginnt mit `if (await gate("name", "Überschrift")) {`; Name, Art und `braucht`
+  stehen in `schritte.mjs`, die Auswahl in `filter.mjs` (Unit-Test `e2efilter.test.mjs`). `-- --liste` zeigt alle Schritte; `-- --nur polls,wippes`
+  führt Grundlauf (`dienste`, `zugang`, `ki-connector`), Auswahl und ihr `braucht` in der alten Reihenfolge aus (unbekannter Name → Exit 2, kein
+  Server); „braucht: alles davor“ = nicht einzeln geprüft. Neuer Schritt: `gate` **und** Tabelle (gleiche Reihenfolge). Zustand für spätere Schritte
+  steht als `let` oben im `try`. `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
+  fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`. Für 1.H5 gekapselt: `startServer`, `dbQuery`, `fileExists` (+ `update.mjs:418`).
+  `E2E_CHROMIUM` = anderer Chromium-Pfad (nur falls der vorinstallierte nicht passt).
+- **CI:** `ci.yml` bei jedem PR gegen `umbau`: Job `unit` und Job `e2e` (volle Suite, `--kurz`). `playwright` `1.63.0` in `package.json` (= Cloud-Sitzungen).
 
 ## 14 Veröffentlichung heute (Altsystem)
 
