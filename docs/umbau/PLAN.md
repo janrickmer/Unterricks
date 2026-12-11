@@ -22,9 +22,11 @@ Zeitfenster (E2): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umsch
 | 0.H2 | Test-Werkzeug: E2E-Schrittfilter, knappe Testausgabe, CI mit Unit und E2E bei jedem PR gegen `umbau`, Cloud-Umgebung mit Setup-Skript | sonnet |
 | 0.H3 | Einseiter für die Schule (Datenschutz-Klärung) | sonnet |
 | 0.H4 | KI-Recherche und Modellvorschlag für Wunsch 13; schreibt danach die Pakete 5-H1 und 5-H2 | opus |
+| 0.H5 | Entscheidung nachtragen (E11): KI-Dienst statt IONOS AI Model Hub, Favorit OVHcloud AI Endpoints; nur Dokumente | sonnet |
 
-Am PC (`0.P…`): 0.P1 Standard-Branch auf `umbau` · IONOS-Steckbrief (Tarif, Kerne, RAM, Platte, Image) · KI-Verbrauch der
-Vergangenheit ablesen · DNS-Einträge für unterricks.de · Zugang zum AI Model Hub · Absender-Postfach noreply@unterricks.de.
+Am PC (`0.P…`): 0.P1 Standard-Branch auf `umbau` · 0.P2 IONOS-Steckbrief (Tarif, Kerne, RAM, Platte, Image) · 0.P3 KI-Verbrauch der
+Vergangenheit ablesen · 0.P4 DNS-Einträge für unterricks.de · 0.P5 Zugang zum KI-Dienst (OVHcloud AI Endpoints) · 0.P6 Absender-Postfach
+noreply@unterricks.de.
 Nur ich: Geräte einrichten · Datenschutz-Klärung mit der Schule anstoßen · KI-Schlüssel bereitlegen.
 
 **Tor 0:** `umbau` ist Standard-Branch, CI läuft bei PRs gegen `umbau`, der IONOS-Steckbrief liegt vor.
@@ -79,7 +81,7 @@ Nur ich: Geräte einrichten · Datenschutz-Klärung mit der Schule anstoßen · 
 
 Spätestens hier steht die KI-Entscheidung der Lehrkraft aus 0.H4 (F19).
 
-## 5 KI über IONOS (Wunsch 13)
+## 5 KI-Dienst aus der EU (Wunsch 13)
 
 | Kennung | Inhalt | Modell |
 |---|---|---|

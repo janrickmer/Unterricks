@@ -12,12 +12,13 @@ fortlaufender Nummer und der Kennung der Sitzung. Bau-Sitzungen lesen hier, schr
 | E2 | 11.12.2026 | **Zeitfenster:** Die Vorarbeit (Abschnitt 0) darf ab dem 11.12.2026 laufen; die Hauptphase beginnt am 18.12.2026, Ziel ist der 10.01.2027. Unterricht ist bis einschließlich 22.12.2026 und wieder ab 13.01.2027 – bis zum Umschalten bleibt das heutige System ungestört. Umschalten frühestens nach Unterrichtsschluss am 22.12.2026, spätestens am 06.01.2027. |
 | E3 | 11.12.2026 | **Altes Feibeitsblatt:** Das eigenständige Feibeitsblatt (eigenes Repository, Cloudflare) bleibt unverändert bestehen und wird nicht abgeschaltet; ob es später umzieht, ist offen. Unterricks behandelt es als Auslaufmodell: Sobald Unterricks-Feibeitsblatt abgenommen ist, speichert Unterricks dort nichts Neues mehr. Bis dahin muss die heutige Anbindung weiter funktionieren. |
 | E4 | 11.12.2026 | **Arbeitsplatz der Lehrkraft:** am PC nur Chrome mit der Claude-Erweiterung – kein Terminal, keine Desktop-App. Alles Serverseitige muss ohne SSH vom Rechner der Lehrkraft auskommen. |
-| E5 | 11.12.2026 | **KI:** Die Planung von Einheiten und Sitzungen bleibt bei Claude über den Konnektor. Andere KI-Aufgaben sollen später über den IONOS AI Model Hub laufen (Wunsch 13) – erst nach der Modellentscheidung der Lehrkraft. |
+| E5 | 11.12.2026 | **KI:** Die Planung von Einheiten und Sitzungen bleibt bei Claude über den Konnektor. Andere KI-Aufgaben sollen später über den IONOS AI Model Hub laufen (Wunsch 13) – erst nach der Modellentscheidung der Lehrkraft. *Der Teil zum IONOS AI Model Hub ist überholt durch E11; der Rest gilt weiter.* |
 | E6 | 11.12.2026 | **Schülerkonten** sind freiwillig und kommen ohne Klarnamen aus (Wunsch 10). Gebaut wird hinter einem Schalter; eingeschaltet wird erst nach der Datenschutz-Klärung mit der Schule. |
 | E7 | 11.12.2026 | **Sprachregelung:** „Feibeitsblatt“ meint in diesem Umbau immer Unterricks-Feibeitsblatt, außer es steht „altes Feibeitsblatt“ da. |
 | E8 | 11.12.2026 | **Konto-ID (Wunsch 10):** Sie wird aus Kürzel und Geburtstag berechnet. Nur wenn für zwei verschiedene Konten dieselbe ID herauskäme, wird eine zufällige Zahl ergänzt. Die ID ist damit vorhersagbar: Sie ist nie ein Geheimnis und nie allein der Zugang. |
 | E9 | 11.12.2026 | **Quiz (Wunsch 10):** 30 Sekunden je Frage (nicht 20). Eine Runde endet sofort, wenn alle noch mitspielenden Spieler:innen geantwortet haben, spätestens nach 30 Sekunden. |
 | E10 | 11.12.2026 | **Stufen 1–4 der Abgaben (Wunsch 11):** Sie werden ohne KI aus den gespeicherten Schritten berechnet (bearbeitet, KI-Feedback angefordert, danach überarbeitet). Zeigt das Konzept in 7.H1, dass das nicht reicht, entscheidet die Lehrkraft neu. |
+| E11 | 11.12.2026 (0.H5) | **KI-Dienst (Wunsch 13):** Der IONOS AI Model Hub scheidet aus, weil sich das Angebot der IONOS Cloud nur an Gewerbetreibende richtet und die Lehrkraft Privatperson ist. Die KI-Aufgaben außer der Planung (siehe E5) laufen später über einen europäischen KI-Dienst mit OpenAI-kompatibler Schnittstelle, der Privatpersonen annimmt. Favorit ist OVHcloud AI Endpoints; endgültig wählt die Lehrkraft nach der Recherche 0.H4. Der Rest von Wunsch 13 bleibt: Vorschläge und Kostentabelle zuerst, Kostenzähler in Euro, 20-Euro-Sperre, Ausweich-KI. Der IONOS VPS (E1) ist davon nicht berührt. |
 
 Aus dem Auftrag vom 11.12.2026 folgen außerdem diese festen Rahmenbedingungen (Einzelheiten in `ARBEITSWEISE.md`):
 
@@ -85,8 +86,8 @@ und neuer Nummer nach oben; hier bleibt dann nur ein Verweis.
 - **F15** Farbe bei genau 2,0 und genau 3,0 („über 3“ grün, „zwischen 2 und 3“ hellgrün, „unter 2“ rot).
 - **F16** Hellgrün als Schriftfarbe und Lesbarkeit (WCAG AA, auch im Dunkelmodus).
 
-### Wunsch 13 – KI über IONOS (Recherche 0.H4, Bau 5.H1)
+### Wunsch 13 – KI-Dienst aus der EU (Recherche 0.H4, Bau 5.H1; E11)
 
 - **F17** Gilt die 20-Euro-Grenze pro Monat?
-- **F18** Braucht der AI Model Hub einen eigenen IONOS-Cloud-Zugang (getrennt vom VPS-Vertrag)? Prüfen.
+- **F18** Deckt das OVH-Konto für Privatpersonen („für ihren privaten Bedarf“) meine unentgeltliche Unterrichtsplattform ab? In welchem Land laufen die Modelle? Auftragsverarbeitung mit dem KI-Dienst.
 - **F19** Modellentscheidung der Lehrkraft nach dem Vorschlag aus 0.H4 (spätestens in Abschnitt 4).
