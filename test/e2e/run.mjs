@@ -79,12 +79,17 @@ if (argv.includes("--liste")) {
 let WANTED;
 try { WANTED = new Set(selectSteps(SCHRITTE, nurArgs)); } catch (e) { console.error("Fehler: " + e.message); process.exit(2); }
 const FILTERED = parseNur(nurArgs).length > 0;
+if (nurArgs.length && !FILTERED) { console.error("Fehler: --nur braucht mindestens einen Schrittnamen (Liste: --liste)."); process.exit(2); }
+const unknownFlags = argv.filter((a, i) => a.startsWith("--") && !["--kurz", "--liste", "--nur"].includes(a) && !a.startsWith("--nur=") && argv[i - 1] !== "--nur");
+if (unknownFlags.length) { console.error("Fehler: unbekannter Schalter " + unknownFlags.join(", ") + " (gültig: --liste, --nur, --kurz)."); process.exit(2); }
 const T_START = Date.now();
 const mmss = (ms) => { const t = Math.round(ms / 1000); return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
 // Das vollständige Protokoll geht immer nach test-results/e2e.log; auf dem Bildschirm steht es nur ohne --kurz
 const LOG = join(OUT, "e2e.log"); writeFileSync(LOG, "");
 const rawLog = console.log.bind(console);
 console.log = (...a) => { const t = format(...a); appendFileSync(LOG, t + "\n"); if (!KURZ) rawLog(t); };
+const rawError = console.error.bind(console);
+console.error = (...a) => { appendFileSync(LOG, format(...a) + "\n"); rawError(...a); };
 const say = (t) => { appendFileSync(LOG, t + "\n"); rawLog(t); };   // immer sichtbar (Kurzmeldungen, Schlusszeile)
 
 let failures = 0, checks = 0, skipped = 0, curStep = null, curTitle = "", stepT0 = 0, stepChecks = 0, stepFails = 0;
@@ -4988,6 +4993,7 @@ async function main() {
     writeFileSync(join(OUT, "wrangler.log"), wlog);   // immer (auch bei einem Abbruch durch eine Ausnahme)
   }
   endStep();
+  curStep = "abschluss"; curTitle = "Fehler in den Seiten";
   ok(pageErrors.length === 0, "keine JavaScript-Fehler in den Seiten" + (pageErrors.length ? ": " + pageErrors.join(" | ") : ""));
   console.log("\n" + (failures ? "✗ " + failures + " Prüfung(en) fehlgeschlagen" : "✓ alle Prüfungen bestanden"));
   say(summaryLine());

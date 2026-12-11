@@ -61,6 +61,7 @@ test("Schritt-Tabelle von run.mjs: eindeutige Namen, jeder gate()-Name steht gen
   const src = readFileSync(new URL("../e2e/run.mjs", import.meta.url), "utf8");
   const used = [...src.matchAll(/\bgate\("([a-z0-9-]+)"/g)].map((m) => m[1]);
   assert.deepEqual(used, names);
+  for (const s of SCHRITTE.filter((x) => x.art !== "basis")) assert.match(src, new RegExp('if \\(await gate\\("' + s.name + '"'), s.name + " muss in einer if-Hülle stehen");
   assert.doesNotMatch(src, /\bstep\("/, "Schritte laufen über gate(), nicht über step()");
   // die Tabelle selbst ist als Auswahl gültig (Voraussetzungen existieren und stehen davor)
   assert.deepEqual(selectSteps(SCHRITTE, []), names);
