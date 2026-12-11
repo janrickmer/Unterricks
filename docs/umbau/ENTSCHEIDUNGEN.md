@@ -1,7 +1,7 @@
 # Entscheidungen zum Umbau
 
 Hier steht, was die Lehrkraft entschieden hat. Wo eine Entscheidung der Wunschliste (`WUENSCHE.md`) widerspricht oder sie
-genauer fasst, **gilt die Entscheidung**. Neue Entscheidungen tragen nur Klärungsrunden ein (Kennung `<n>.H1`) – mit Datum,
+genauer fasst, **gilt die Entscheidung**. Neue Entscheidungen tragen nur Klärungsrunden ein (Kennung `<n>.H1`; für Wunsch 13 auch 0.H4 und 0.H5) – mit Datum,
 fortlaufender Nummer und der Kennung der Sitzung. Bau-Sitzungen lesen hier, schreiben hier aber nicht.
 
 ## Feststehend
@@ -19,6 +19,12 @@ fortlaufender Nummer und der Kennung der Sitzung. Bau-Sitzungen lesen hier, schr
 | E9 | 11.12.2026 | **Quiz (Wunsch 10):** 30 Sekunden je Frage (nicht 20). Eine Runde endet sofort, wenn alle noch mitspielenden Spieler:innen geantwortet haben, spätestens nach 30 Sekunden. |
 | E10 | 11.12.2026 | **Stufen 1–4 der Abgaben (Wunsch 11):** Sie werden ohne KI aus den gespeicherten Schritten berechnet (bearbeitet, KI-Feedback angefordert, danach überarbeitet). Zeigt das Konzept in 7.H1, dass das nicht reicht, entscheidet die Lehrkraft neu. |
 | E11 | 11.12.2026 (0.H5) | **KI-Dienst (Wunsch 13):** Der IONOS AI Model Hub scheidet aus, weil sich das Angebot der IONOS Cloud nur an Gewerbetreibende richtet und die Lehrkraft Privatperson ist. Die KI-Aufgaben außer der Planung (siehe E5) laufen später über einen europäischen KI-Dienst mit OpenAI-kompatibler Schnittstelle, der Privatpersonen annimmt. Favorit ist OVHcloud AI Endpoints; endgültig wählt die Lehrkraft nach der Recherche 0.H4. Der Rest von Wunsch 13 bleibt: Vorschläge und Kostentabelle zuerst, Kostenzähler in Euro, 20-Euro-Sperre, Ausweich-KI. Der IONOS VPS (E1) ist davon nicht berührt. |
+| E12 | 11.12.2026 (0.H4) | **KI-Dienst endgültig (E11):** OVHcloud AI Endpoints (OpenAI-kompatibel, `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1`, Abrechnung je Token). Alle KI-Aufgaben außer der Planung über den Konnektor laufen über diesen **einen** Dienst. Rechenzentrum laut Katalog in Frankreich, vertraglich in der EU; Ein- und Ausgaben werden laut Vertrag nicht gespeichert und nicht zum Training genutzt; der Vertrag zur Auftragsverarbeitung gehört automatisch zum Vertrag. Konto: Privatkonto mit Public-Cloud-Projekt (0.P5); siehe V1. |
+| E13 | 11.12.2026 (0.H4) | **Modellzuteilung (F19):** `DeepSeek-V4.1-Flash-1017` für Prüfung gegen die Checkliste, ausführlichere Hinweise, Erklär-Chatbot, Lösungs- und Checklisten-Vorschlag; `gemma-4-26b-a4b` für die KI-Begriffshilfe. Denkmodus aus. Grund: Die drei besten Modelle für Deutsch (DeepSeek-V4.1-Flash, Qwen3.5-397B, Qwen3.8-27B) liegen in unabhängigen Tests gleichauf, DeepSeek ist von ihnen das günstigste; für kurze Begriffserklärungen reicht das schnellere Gemma 4. Geschätzt 0,93 € brutto im Monat beim bisherigen Verbrauch, 9,30 € beim zehnfachen. Vor dem Einsatz bei Schüler:innen vergleicht 5.H2 jede Aufgabe mit der Stufe tiefer und höher. |
+| E14 | 11.12.2026 (0.H4) | **Planungs-Knöpfe in Unterricks** (Planungs-Chat, Schulportal-Eintrag und Feibeitsblatt-Entwurf aus dem Chat) laufen ebenfalls über OVHcloud, mit `DeepSeek-V4.1-Flash-1017`. Die kostenlosen US-Dienste (Groq, Gemini, Cerebras, OpenRouter) und Workers AI entfallen in Unterricks. Das alte Feibeitsblatt behält seine eigene KI-Einstellung (E3). |
+| E15 | 11.12.2026 (0.H4) | **Zuteilung änderbar:** In den Einstellungen von Unterricks wählt die Lehrkraft je KI-Aufgabe ein Modell aus der OVH-Liste, mit Kostenschätzung je Modell. Vorgabe ist die Zuteilung aus E13/E14; ein Knopf stellt sie wieder her. |
+| E16 | 11.12.2026 (0.H4) | **20-€-Grenze (F17):** 20 € brutto (inkl. 19 % USt., wie auf der Rechnung) je Kalendermonat, fest im Code. Ab 15 € zeigt Unterricks eine Warnung. Erreicht der Zähler die Grenze, sperrt Unterricks OVHcloud bis zum Monatsende und nutzt die Ausweich-KI. Am 1. des Monats ist OVHcloud wieder frei. Unterricks zählt selbst, weil OVHcloud keine harte Ausgabengrenze anbietet. |
+| E17 | 11.12.2026 (0.H4) | **Ausweich-KI:** frei wählbar, ohne Vorgabe – ein OpenAI-kompatibler Dienst mit Basis-Adresse, Schlüssel und Modell, den die Lehrkraft in den Einstellungen einträgt. Sie springt ein, wenn OVHcloud an der Grenze gesperrt ist oder nicht antwortet. (Recherche 0.H4: Regolo.ai und Scaleway nehmen laut AGB Privatpersonen an und rechnen in der EU; die Mistral-API nur Geschäftskunden.) |
 
 Aus dem Auftrag vom 11.12.2026 folgen außerdem diese festen Rahmenbedingungen (Einzelheiten in `ARBEITSWEISE.md`):
 
@@ -62,7 +68,7 @@ und neuer Nummer nach oben; hier bleibt dann nur ein Verweis.
 
 - **F1** Sicherungsziel außerhalb des Servers: wohin gehen die täglichen verschlüsselten Sicherungen?
 - **F2** Testserver mit echter Datenkopie (test.unterricks.de): braucht er zusätzlichen Schutz?
-- **F3** Welcher KI-Anbieter gilt direkt nach dem Umschalten (Workers AI entfällt)?
+- **F3** Welcher KI-Anbieter gilt direkt nach dem Umschalten (Workers AI entfällt)? *(Ziel ab 5.H1: OVHcloud, E12–E14; offen ist nur die Zeit bis dahin.)*
 - **F4** Soll im alten Feibeitsblatt eine Zeile geändert werden, damit es unterricks.de als Absender akzeptiert
   (`UNTERRICKS_ORIGINS` in dessen `index.html`)? Davon hängt Paket 2.H2 ab.
 - **F5** Zeitpunkt des Umschaltens (Fenster laut E2: nach Unterrichtsschluss am 22.12.2026 bis spätestens 06.01.2027).
@@ -86,8 +92,19 @@ und neuer Nummer nach oben; hier bleibt dann nur ein Verweis.
 - **F15** Farbe bei genau 2,0 und genau 3,0 („über 3“ grün, „zwischen 2 und 3“ hellgrün, „unter 2“ rot).
 - **F16** Hellgrün als Schriftfarbe und Lesbarkeit (WCAG AA, auch im Dunkelmodus).
 
-### Wunsch 13 – KI-Dienst aus der EU (Recherche 0.H4, Bau 5.H1; E11)
+### Wunsch 13 – KI über OVHcloud (Recherche 0.H4, Bau 5.H1; E11–E17)
 
-- **F17** Gilt die 20-Euro-Grenze pro Monat?
-- **F18** Deckt das OVH-Konto für Privatpersonen („für ihren privaten Bedarf“) meine unentgeltliche Unterrichtsplattform ab? In welchem Land laufen die Modelle? Auftragsverarbeitung mit dem KI-Dienst.
-- **F19** Modellentscheidung der Lehrkraft nach dem Vorschlag aus 0.H4 (spätestens in Abschnitt 4).
+- F17 → E16 · F19 → E13, E14, E15, E17.
+- **F18** teilweise beantwortet (E12): Die Modelle laufen in Frankreich (EU), die Auftragsverarbeitung gehört automatisch zum
+  Vertrag. Offen: ob das Privatkonto die unentgeltliche Unterrichtsplattform abdeckt – die Lehrkraft fragt schriftlich bei
+  OVHcloud nach (die AGB nehmen Verbraucher an; „für ihren privaten Bedarf“ steht nur in der Anleitung zur Kontoerstellung;
+  AGB 10.6 verlangt bei beruflicher Nutzung eine Haftpflichtversicherung). Wer Verantwortliche:r ist, gehört in die
+  Datenschutz-Klärung mit der Schule (0.H3, E6).
+
+## Vorgemerkt für später
+
+Punkte, an die Claude die Lehrkraft erinnert, sobald der Anlass eintritt – auch außerhalb des Umbaus.
+
+| Nr. | Datum | Vormerkung |
+|---|---|---|
+| V1 | 11.12.2026 | **Gewerbliches Angebot:** Sobald Unterricks gewerblich angeboten werden soll, erinnert Claude die Lehrkraft zuerst daran, dass der KI-Dienst umgebaut werden muss. Grund: Das Konto beim gewählten KI-Dienst OVHcloud (E12) ist ein Privatkonto – laut OVHcloud nur „für ihren privaten Bedarf“, außerhalb einer beruflichen Tätigkeit. Als Gewerbetreibende:r kann die Lehrkraft dann den IONOS AI Model Hub nutzen, den Wunsch 13 bevorzugt – IONOS bietet ihn nur Gewerbetreibenden an. Dabei auch alles prüfen, was auf dem privaten, unentgeltlichen Angebot beruht: Verträge (OVHcloud-Konto mit Auftragsverarbeitung, Ausweich-KI), Impressum und Datenschutzhinweis. |
