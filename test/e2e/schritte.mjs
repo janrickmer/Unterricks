@@ -15,7 +15,7 @@ export const SCHRITTE = [
   W("planung-chat", PLAN),
   W("schulportal", [...PLAN, "planung-chat"]),
   W("claude-hauptweg", [...PLAN, "planung-chat", "schulportal"]),
-  W("material-hochladen", PLAN),
+  W("material-hochladen", [...PLAN, "planung-chat"]),
   W("druckliste", [...PLAN, "material-hochladen"]),
   W("praesentation-hochladen", PLAN),
   W("student", [...PLAN, "material-hochladen", "druckliste", "praesentation-hochladen"]),
