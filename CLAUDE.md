@@ -47,6 +47,8 @@ System liegt auf dem Branch `ccr-a0b9567a-04ain7` – **jeder Push dorthin verö
    das Paket es verlangt (die E2E-Tests hängen daran).
 10. **Nie einen Test abschalten oder überspringen, um grün zu werden.** Kein Force-Push auf `umbau`.
 11. „Feibeitsblatt“ meint Unterricks-Feibeitsblatt, außer es steht „altes Feibeitsblatt“ da (eigenes Repository, bleibt).
+12. **Vormerkung V1:** Soll Unterricks gewerblich angeboten werden, zuerst daran erinnern, dass der KI-Dienst umgebaut
+    werden muss (OVHcloud-Privatkonto → IONOS AI Model Hub) – samt Verträgen, Impressum, Datenschutzhinweis.
 
 ## Befehle
 

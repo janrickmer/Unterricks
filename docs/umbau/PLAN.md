@@ -79,13 +79,13 @@ Nur ich: Geräte einrichten · Datenschutz-Klärung mit der Schule anstoßen · 
 | 4.H7 | Wunsch 9 (Datenschutz und Impressum) | sonnet |
 | 4.F | Abnahme am Testserver, danach Freigabe-Sitzung | – |
 
-Spätestens hier steht die KI-Entscheidung der Lehrkraft aus 0.H4 (F19).
+Die KI-Entscheidung der Lehrkraft aus 0.H4 steht schon fest (E12–E17).
 
-## 5 KI-Dienst aus der EU (Wunsch 13)
+## 5 KI über OVHcloud (Wunsch 13, E11–E17)
 
 | Kennung | Inhalt | Modell |
 |---|---|---|
-| 5.H1 | Anbindung, Kostenzähler in Euro, 20-Euro-Sperre, Ausweich-KI | opus |
+| 5.H1 | Anbindung OVHcloud, Zuteilung je Aufgabe, Kostenzähler in Euro, 20-€-Sperre, Ausweich-KI | opus |
 | 5.H2 | Qualitätsvergleich an festen Beispielen | sonnet |
 | 5.F | Abnahme am Testserver, danach Freigabe-Sitzung | – |
 
@@ -107,7 +107,7 @@ Spätestens hier steht die KI-Entscheidung der Lehrkraft aus 0.H4 (F19).
 | 7.H2 | Kern I: Server und Datenmodell | opus |
 | 7.H3 | Kern II: Bearbeiten, automatisch speichern, abgeben | opus |
 | 7.H4 | Kern III: Lehrkraft – anlegen, freigeben, Kursübersicht, live bearbeiten | opus |
-| 7.H5 | KI-Feedback, Checkliste, Musterlösungen, Lösungsdatei mit Abwahl | opus |
+| 7.H5 | KI-Feedback, Checkliste, Musterlösungen, Lösungsdatei mit Abwahl (KI-Aufgaben `fb_*` aus 5.H1; Vergleich aus 5.H2 erneut laufen lassen) | opus |
 | 7.H6 | Aufgaben-Datenbank, Wochen-Auswertung, „Abgaben der Schüler“, Zuordnen | sonnet |
 | 7.H7 | Planung und Konnektor auf Unterricks-Feibeitsblatt umstellen, altes Feibeitsblatt nur noch lesen | opus |
 | 7.F | Abnahme am Testserver, danach Freigabe-Sitzung | – |
