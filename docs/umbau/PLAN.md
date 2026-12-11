@@ -79,9 +79,9 @@ Nur ich: Geräte einrichten · Datenschutz-Klärung mit der Schule anstoßen · 
 | 4.H7 | Wunsch 9 (Datenschutz und Impressum) | sonnet |
 | 4.F | Abnahme am Testserver, danach Freigabe-Sitzung | – |
 
-Die KI-Entscheidung der Lehrkraft aus 0.H4 steht schon fest (E12–E17).
+Die KI-Entscheidung der Lehrkraft aus 0.H4 steht schon fest (E12–E18).
 
-## 5 KI über OVHcloud (Wunsch 13, E11–E17)
+## 5 KI über OVHcloud (Wunsch 13, E11–E18)
 
 | Kennung | Inhalt | Modell |
 |---|---|---|
