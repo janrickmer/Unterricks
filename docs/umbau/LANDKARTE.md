@@ -1,0 +1,200 @@
+# Landkarte: wo liegt was
+
+Stand 11.12.2026 (Commit `de7c2f1`, Nachtrag 75), stichprobenhaft am Code geprüft. Zeilenangaben sind Einstiegspunkte und
+verschieben sich – im Zweifel sucht der Agent `sucher`. Wer einen Bereich umbaut, aktualisiert hier seinen Abschnitt.
+Einzelheiten stehen in `docs/ARCHITEKTUR.md` (rund 5 300 Zeilen – nie ganz lesen, gezielt über den Agenten `leser`).
+
+## 1 Überblick
+
+| Ordner | Umfang | Inhalt |
+|---|---|---|
+| `public/` | 130 Dateien (121 Text), rund 39 100 Zeilen | Oberfläche ohne Framework: ES-Module, eine `styles.css`, `fonts/` |
+| `worker/` | 31 Dateien, rund 11 900 Zeilen | Server (Cloudflare Worker): Routen, Datenbank, Live-Raum, KI, Konnektor |
+| `test/unit/` | 114 Testdateien + 3 Hilfsdateien, rund 35 700 Zeilen | `node --test`, rund 1 240 Tests |
+| `test/e2e/` | `run.mjs` (4 862 Zeilen) + 35 Module, rund 13 200 Zeilen | Playwright gegen `wrangler dev --local`, etwa 30 Minuten |
+| `scripts/`, `docs/` | `build.mjs`, `fbanalog-sync.mjs`; `ARCHITEKTUR.md`, `umbau/` | dazu `README.md` (rund 1 600 Zeilen), `DESIGN.md` (rund 980), `PRODUCT.md` |
+
+Befehle: `npm run build` · `npm test` (Unit) · `npm run test:e2e` · `npm run dev` (lokal mit wrangler). Node ab 22.
+`wrangler` ist auf 4.145.0 festgelegt. Playwright steht **nicht** in `package.json` (`run.mjs:47` lädt es per `require`).
+
+## 2 Bindungen und Umgebungswerte (`wrangler.jsonc`)
+
+| Name | Art | Benutzt in | Benutzte Methoden |
+|---|---|---|---|
+| `ASSETS` | statische Dateien aus `dist/` | `index.js:354`, `render.js:106` (Schriften) | `fetch` |
+| `DB` | D1 `unterricks-db` | überall über `c.db`; direkt in `index.js`, `live.js` | `prepare`/`bind`/`first`/`all`/`run`/`batch`, `meta.changes`, `meta.size_after` (`files.js:57–65`); kein `exec`, kein `last_row_id` |
+| `FILES` | R2 `unterricks-files` (EU) | `files`, `podcast`, `trash`, `substitute`, `bases`, `cards`, `reset`, `lessons`, `gs` | `put` (immer mit `httpMetadata.contentType`), `get` (auch mit `range`), `delete` (auch Listen bis 1 000), `list` (`prefix`, `cursor`, `limit`); kein `head`, kein `customMetadata` |
+| `LIVE` | Durable Object `LiveRoom` (SQLite-Klasse) | `live.js:757` (`stub`), dazu `files`, `lessons`, `reset`, `student`, `trash`, `beamer` | `idFromName(lessonId)` → `get` → `fetch("https://live/…")` |
+| `AI` | Workers AI | `ai.js:198–204` | `run(model, inputs, {signal})` |
+| `BROWSER` | Cloudflare Browser Run | `render.js:191`, `:288` | `quickAction("pdf", body)` |
+
+Variablen: `FEIBEITSBLATT_API` (`index.js:268`; nur für `/api/config` und CSP), `FEIBEITSBLATT_URL` (`index.js:40`,
+`student.js:282`, `substitute.js:576`), `PAGES_ORIGINS` (`lib.js:211`, CORS für GitHub Pages). Secrets: `SETTINGS_SECRET`
+(`lib.js:103`, Pflicht: signiert Links, versiegelt KI-Schlüssel und Eltern-/Kollegiums-Token; nicht auslesbar),
+`SETUP_CODE` (optional). Tests/Feinsteuerung: `RENDER_MOCK_URL`, `RENDER_GAP_MS`, `STORAGE_LIMIT_BYTES`, `DB_LIMIT_BYTES`, `DEV_*`.
+
+## 3 Server: Einstieg und Routen (`worker/index.js`)
+
+- `export default { scheduled, fetch }` (`:327–357`); `LiveRoom` wird aus `live.js` re-exportiert (`:29`).
+- `fetch`: `/mcp` und `/mcp/<token>` → `mcp.js` · `/api/*` → CORS, dann `handleApi` (`:270–290`) · alles andere →
+  `env.ASSETS.fetch` plus Sicherheits-Kopfzeilen samt CSP (`:308–325`).
+- **Eine zentrale Tabelle `ROUTES`** (`:37–266`, rund 225 Einträge `[Methode, Regex, Handler, {noDb}]`), linear
+  durchsucht; Pfad passt, Methode nicht → 405, sonst 404. Vor jeder Route mit Datenbank läuft `ensureSchema`.
+- `scheduled` (`:328–334`): `cleanupStatements` (`db.js:288`), `cleanupRound` (`reset.js`), `cleanupPodcasts`,
+  `purgeTrash` – läuft heute nie (kein Cron eingetragen). Stattdessen räumt jede hundertste `/api`-Anfrage auf
+  (`:280–284`, ohne `cleanupRound`). Protokolle bei Cloudflare sind aus (Adressen enthalten signierte Links).
+
+Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
+
+- `auth.js`: `teacher/{status,salt,setup,login,logout,me,password,verify-password,devices/forget,fb-link}`,
+  `student/{login,profile}` · `student.js`: übrige `student/*` · `index.js`: `health`, `config`
+- `lessons.js`: `teacher/lessons*` (Kern, Chat, Schulportal, `fb-drafts`, `sheets`, `reveal`, Import) · `units.js`:
+  `teacher/units*`, `teacher/schedule` · `gs.js`: `teacher/gs/courses*`, Ausfall (`…/cancel`) · `courses.js`:
+  `teacher/course-settings` · `freedays.js`: `teacher/free-days*` · `schoolyear.js`: `teacher/schoolyears*`
+- `files.js`: `teacher/files/*`, `…/{files,texts,links,print,designs,presentation,tafel}`, `render`, `storage`, öffentlich
+  `dl`, `slide`, `tafel` · `cards.js`: `…/cards*`, `card/…` · `bases.js`: `subjects`, `teacher/subjects*`, `bases*`,
+  `base/<id>` · `printjobs.js`: `teacher/print-next` · `podcast.js`: `teacher/podcast*`, `podcast/<id>`
+- `live.js`: `…/{live-ticket,live,polls*,collects*}`, `live/<id>` · `beamer.js`: `…/beamer*`, `beamer/*` ·
+  `substitute.js`: `…/substitute/*`, `…/selbstlern/*`, `…/escape`
+- `parents.js`: `…/parent-link`, `…/parents*`, `eltern/*` · `colleagues.js`: `teacher/colleague-links*`, `kollegium/*`
+- `ai.js`: `teacher/ai*` · `mcp.js`: `teacher/mcp` · `fbrevise.js`: `teacher/fb-revisions*` · `trash.js`:
+  `teacher/trash*` · `reset.js`: `teacher/reset*`, `backup` · `render.js`: `health/pdf`
+
+Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, CORS), `db.js`, `contents.js` (Phasentexte),
+`fbedit.js`, `gssteps.js`, `livestate.js`.
+
+## 4 Datenbank (`worker/db.js`)
+
+- `SCHEMA` (`:2 ff.`, `CREATE TABLE/INDEX IF NOT EXISTS`), `COLUMNS` (`:86 ff.`, nachträgliche Spalten), `INDEXES`
+  (`:230 ff.`), `ensureSchema` (`:246–274`, einmal je Laufzeit-Instanz). Keine Migrationsdateien: fehlende Spalten ergänzt
+  ein Batch `ALTER TABLE … ADD COLUMN` nach `PRAGMA table_info` – Schemaänderungen nur additiv.
+- 28 Tabellen. Zugang: `settings`, `teacher`, `teacher_tokens`, `trusted_devices`, `locks` · Unterricht: `lessons`, `chat`,
+  `files`, `slides`, `units`, `substitutes`, `course_settings`, `gs_courses`, `free_days` · Schüler:innen:
+  `student_devices`, `student_access` · altes Feibeitsblatt: `fb_sheets`, `fb_drafts`, `fb_revisions` · Grundlagen:
+  `bases`, `base_pages` · Betrieb: `reset_queue`, `render_gate`, `render_usage`, `beamer_pairs`, `podcasts`,
+  `colleague_links`, `trash`.
+- SQL, das ein Ersatz für D1 können muss: `RETURNING`, `ON CONFLICT … DO UPDATE/NOTHING`, `INSERT OR IGNORE`,
+  `json_each`/`json_extract`/`json_valid`/`json_object`, ein partieller Index. Nicht benutzt: Fensterfunktionen, FTS, Trigger.
+- `settings` (`getSetting`/`setSetting`, `db.js:276–283`, Wert als JSON): `ai` (`ai.js:60`, `:297`), `subjects`
+  (`bases.js`), `mcp` (`mcp.js:1784 ff.`), `fb_link` (`auth.js:182 ff.`), `storage_used` (`files.js:63–73`).
+- Für die Wünsche wichtig: Am Gymnasium gibt es **keine Kurs-Tabelle** (Klassen ergeben sich aus den Fach-Einstellungen
+  `subjects`); die Grundschule hat `gs_courses`. `units.rows` ist JSON (je Zeile u. a. `uid`, `date`, `minutes`, `time`);
+  Wochentage stehen in `course_settings.weekdays` (`db.js:51`, `courses.js:28–36`) und in `units.params.weekdays`. Eine
+  gespeicherte laufende Sitzungsnummer und ein Kompetenzfeld je Zeile gibt es nicht.
+
+## 5 Dateien (R2, `worker/files.js`)
+
+Schlüssel: `l/<sitzung>/f/<datei>` (Varianten `-bis`, `-ohne-notizen`), `l/<sitzung>/p/<datei>/<n>.img` (Folien,
+Bildkarten), `l/<sitzung>/t/<datei>/<n>-<v>.jpg` (Tafelfoto) – alle `files.js:37–42` · `b/<id>.pdf` (Planungsgrundlagen,
+`bases.js:78`) · `podcast/<id>` (`podcast.js:14`) · `trash/<id>.json` (`trash.js:28`). Ausgeliefert wird über signierte
+Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:110–114`). Speichergrenze und Zähler:
+`files.js:44–73`.
+
+## 6 Anmeldung
+
+- **Lehrkraft** (`auth.js`): PBKDF2 im Browser (600 000 Iterationen); der Server speichert nur den SHA-256 des
+  abgeleiteten Schlüssels. Sitzungstoken 30 Tage als Hash in `teacher_tokens`, nur als `Authorization: Bearer` (keine
+  Cookies). Sperre nach Fehlversuchen je Gerät (`:80–96`).
+- **Schüler:innen** (`auth.js:207–233`, `student.js:96–177`): ohne Passwort; Geräte-Token (`student_devices`), Zugang zu
+  einer Sitzung über Sitzungscode oder Schüler-Link (`student_access`). Startsperre: frei erst ab Beginn der Stunde
+  (`started()`, `student.js:99`; 403 `not_started`, `:174`).
+- **Eltern** (Grundschule, `parents.js`) und **Kollegium** (`colleagues.js`): geheimes Token, gespeichert als Hash plus
+  versiegelte Kopie. Elternvorschau der Lehrkraft: `routeTeacherParentPreview` (`parents.js:211`), `#/lk/eltern/<id>`.
+
+## 7 Live-Raum (`worker/live.js`, `worker/livestate.js`, `worker/beamer.js`)
+
+- `class LiveRoom extends DurableObject` (`live.js:52`), **ein Raum je Sitzung** (`idFromName(lessonId)`, `:757`).
+  `livestate.js` enthält die reinen Zustandsfunktionen (`liveReduce`, `timerReduce`, `videoReduce`, `pollReduce`,
+  `collectReduce`, `plenumReduce`) – ohne Cloudflare-Bezug.
+- Benutzte Durable-Object-Schnittstellen: `storage.get`/`put`/`delete` (einzeln und als Objekt bzw. Liste),
+  `storage.list({prefix})`, `setAlarm` und `alarm()` (`:158`, `:188`), schlafende WebSockets mit
+  `acceptWebSocket(server, [rolle])` (Tags `teacher`/`student`/`beamer`, `:431`), `getWebSockets(tag)`, `getTags`,
+  `serializeAttachment`/`deserializeAttachment`, `setWebSocketAutoResponse` (`:55`), `webSocketMessage`/`Close`/`Error`.
+  Nicht benutzt: `storage.sql`, `deleteAll`, `getAlarm`, `deleteAlarm`, `blockConcurrencyWhile`.
+- Interne Pfade (`stub.fetch("https://live/…")`): `/ws`, `/state`, `/reset`, `/reveal`, `/beamer-gen`, `/beamer-reset`,
+  `/polls`, `/poll-vote`, `/poll-reset`, `/collects`, `/collect-add`, `/collect-hide`, `/collect-reset`, `/plenum-rate`,
+  `/tafel`.
+- Der Raum schreibt selbst in die Datenbank (`this.env.DB`: Umfragen, Sammlungen, Wippe-Freischaltungen, „gesehen“), aber
+  nicht in die Dateiablage.
+- Browser: `public/presenter.js` (Präsentation zeigen, „Bis hier gezeigt“ `:355`), `public/beamer.js`, `public/inclass.js`,
+  `public/collects.js`, `public/wippe.js` (Schüler-Wippen liegen bisher nur im Browser der Schüler:innen).
+
+## 8 KI-Schicht (`worker/ai.js`)
+
+- Anbieter (`PROVIDERS`, `:9–22`): `gemini`, `groq`, `cerebras`, `openrouter`, `custom` – alle OpenAI-kompatibel über
+  `fetch(base + "/chat/completions")` (`:213`) – und `cloudflare` (Bindung `env.AI`, ohne Schlüssel). Claude ist hier
+  nicht angebunden; Claude arbeitet über den Konnektor.
+- Aufgaben (`TASKS`, `:35–42`): `planning`, `ideas`, `material`, `portal`, `feibeitsblatt`, `erklaeren` (erbt von
+  `planning`). Aufrufer von `callTask` (`:235`): `lessons.js:950` (Schulportal), `:983` (Chat), `:1038` (Feibeitsblatt-
+  Entwurf), `student.js:420`, `:463` (Begriffshilfe).
+- Einstellungen: `settings.ai` = `{keys, custom, tasks, fallbacks}`; Schlüssel versiegelt mit `sealSecret`/`openSecret`
+  (`lib.js:92–97`, AES-GCM aus `SETTINGS_SECRET`). **Kein Verbrauchs- oder Kostenzähler.**
+
+## 9 PDF-Druck (`worker/render.js`) und Druckaufträge
+
+- `renderPdf(c, html, {waitMs})` (`render.js:196`): Kontingent, Zeitfenster (`render_gate`, rund 10 s Abstand), Verbrauch
+  (`render_usage`). Drucker: `callPrinter` (`:185`) – mit `RENDER_MOCK_URL` die Attrappe, sonst `env.BROWSER.quickAction`.
+- Einziger Aufrufer: `renderDesign` (`files.js:310`), benutzt von `POST /api/teacher/files/<id>/render`, den Phasentexten
+  (`contents.js:80`) und dem Konnektor (`mcp.js`, `add_material_pdf`). Selbsttest: `GET /api/health/pdf`.
+- `GET /api/teacher/print-next` (`printjobs.js:113`): `{today, candidate, date, sessions, todaySessions, now, refreshAt}`,
+  je Sitzung Druckliste (`files`) und Mitbringliste (`bring`). Browser: `public/printnext.js`.
+
+## 10 Konnektor (`worker/mcp.js`)
+
+- Kein OAuth: Schlüssel in der Adresse (`/mcp/<token>`) oder als Bearer; geprüft als `sha256("mcp|" + token)` gegen
+  `settings.mcp.hash` (`checkToken`, `:1781`), mit IP-Sperre. Verwaltung: `/api/teacher/mcp`.
+- Werkzeuge (`TOOLS`, `:146 ff.`, 35 Stück) – Sitzungen: `list_lessons`, `list_gs_courses`, `get_lesson`,
+  `update_lesson`, `save_weitergabe`, `save_planning_result`, `save_schulportal_entry`, `save_verlaufsplan`,
+  `save_phasentexte`, `save_unterrichtsablauf` (Namen als Konstanten in `public/`), `delete_lesson` · Material: `add_material_pdf`, `add_picture_cards`,
+  `set_picture_card_texts`, `get_material`, `add_text_material`, `add_print_material`, `delete_material` · Einheiten:
+  `list_units`, `get_unit`, `get_planning_basis`, `save_unit_plan`, `update_unit_row`, `extend_unit`, `delete_unit` ·
+  Selbstlern: `save_selbstlern` · Papierkorb: `list_trash`, `restore_from_trash` · altes Feibeitsblatt (7):
+  `propose_feibeitsblatt`, `link_feibeitsblatt`, `get_feibeitsblatt_revision`, `save_feibeitsblatt_revision`,
+  `request_feibeitsblatt_edit`, `save_feibeitsblatt_edit`, `delete_feibeitsblatt`.
+
+## 11 Anbindung des alten Feibeitsblatts
+
+- **Der Worker ruft das alte Feibeitsblatt nie auf – nur der Browser.** (`FEIBEITSBLATT_API`: nur `/api/config`, CSP.)
+- Browser (11 Module): `fbclient.js` (Lehrkraft-API des Feibeitsblatts, PBKDF2 im Browser), `fblink.js` (Verbindung
+  verschlüsselt speichern), `fbcheck.js`, `fbrevise.js` + `fbrevise-lib.js` (Checkliste und Musterlösungen mit Claude),
+  `fbedit.js` + `fbedit-lib.js` (veröffentlichtes Blatt ändern), `fbmedia.js`, `fbagain.js` (Zwischenstand übergeben,
+  `#von-unterricks`), `fbanalog.js` und `fbwippe.js` (**erzeugt** von `scripts/fbanalog-sync.mjs` – nicht von Hand ändern).
+- Server: `fbedit.js`, `fbrevise.js`, Tabellen `fb_sheets`, `fb_drafts`, `fb_revisions`, die 7 Konnektor-Werkzeuge.
+- Das alte Feibeitsblatt akzeptiert Unterricks nur von festen Adressen (`UNTERRICKS_ORIGINS` in dessen `index.html`:
+  unterricks.janrickmer.de und unterricks.feindt.workers.dev) – siehe offene Frage F4.
+
+## 12 Oberfläche (`public/`)
+
+- Einstieg `index.html` → `app.js` (Router `ROUTES`, `:829–845`; Schüleransicht). Lehrkraft: `teacher.js` (`route()`,
+  `:946–974`). Server-Adresse: `ui.js:44–49` (gleiche Herkunft; auf GitHub Pages aus `<meta name="unterricks-api">`).
+- Routen: `#/`, `#/schueler…` → `app.js` · `#/schueler/escape/<id>` → `escape.js` · `#/eltern/<32>` → `parents.js` ·
+  `#/kollegium/<32>` → `colleague.js` · `#/beamer` → `beamer.js` · `#/lk`, `#/lk/gymnasium`, `#/lk/einstellungen`,
+  `#/lk/f/<fach>[/<klasse>]` → `teacher.js` · `#/lk/s/<id>` → `session.js` · `#/lk/u/<id>` → `units.js` ·
+  `#/lk/grundschule…`, `#/lk/eltern/<id>` → `grundschule.js` · `#/lk/grundlagen…` → `bases.js` · `#/lk/papierkorb`,
+  `#/lk/feibeitsblatt/<Code>` (`fbrevise.js`), `#/lk/tafel/…` (`tafelbild.js`).
+- Große Module: `shared.js` (2 635 Zeilen, Logik für Browser **und** Worker), `session.js` (2 187; `markedDialog` `:440`),
+  `presenter.js` (1 501), `planning.js` (853, Claude-Prompts), `selbstlern.js` (613), `units.js` (`leupoldView` `:20`).
+- Startseite: `hometop.js` bindet den Wochenkalender `weekcal.js` (`weekCard`, Daten aus `GET /api/teacher/schedule`)
+  ein. Podcast: `podcast.js`, `podcastlib.js` (Löschfrist `podcastDeleteAfter`, `:33`: 0 Uhr am übernächsten Tag) und
+  `worker/podcast.js` (`cleanupPodcasts`, `:60`). Kerncurriculum erkennen: `bases-detect.js`.
+- Build (`scripts/build.mjs`): Stand = 12 Hex-Zeichen (SHA-256 über `public/` und Bibliotheken); Module unter
+  `/v/<Stand>/`, in der Wurzel `boot.js`, `app.js`, Platzhalter, `version.json`. `dist/` (Worker); mit `PAGES_API` `dist-pages/`.
+
+## 13 Tests
+
+- **Unit:** `npm test` = `node --test "test/unit/*.test.mjs"`. Hilfsdateien: `fake-d1.mjs` (`fakeD1()` auf
+  `node:sqlite` mit dem echten Schema, `fakeR2()` auf einer Map, `fakeCtx()`), `fake-dom.mjs`, `stop-fixtures.mjs`.
+  `fake-d1.mjs` ist der Ausgangspunkt für den Datenbank-Adapter der neuen Laufzeit (Leitplanke L1).
+- **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794,
+  Pages-Nachbau 8792) und `wrangler dev --local` (8787), dann Chromium. **Ein fest verketteter Ablauf ohne Schrittfilter**
+  (`step()` gibt nur Überschriften aus; die Module werden der Reihe nach als `await xyzE2E({…})` aufgerufen). Stellen mit
+  Cloudflare-Werkzeugen: `wrangler d1 execute` (`run.mjs:4021`, `:4074`, `:4738`, `:4835`), `wrangler r2 object get`
+  (`:4073`), eigener `wrangler dev` in `update.mjs:418`.
+- In Cloud-Sitzungen ist Playwright 1.63.0 mit passendem Chromium vorinstalliert (`PLAYWRIGHT_BROWSERS_PATH`); nie
+  `playwright install` ausführen. Paket 0.H2 richtet Schrittfilter, knappe Ausgabe und CI ein.
+
+## 14 Veröffentlichung heute (Altsystem)
+
+Branch `ccr-a0b9567a-04ain7`: `.github/workflows/deploy.yml` läuft bei **jedem Push** (und von Hand): Unit-Tests, Build,
+`wrangler deploy` (unterricks.feindt.workers.dev – Server und Konnektor), danach `dist-pages/` nach GitHub Pages
+(unterricks.janrickmer.de). Branch `umbau`: **kein** Deploy-Workflow, bis Paket 1.H6 das Ausrollen einrichtet.
