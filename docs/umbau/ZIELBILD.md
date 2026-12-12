@@ -127,7 +127,7 @@ bleiben.
   www.unterricks.de → Umleitung auf unterricks.de, test.unterricks.de → Instanz „test“, **system.unterricks.de** →
   die Systemseiten `/freigabe/` und `/wiederherstellung/` (eigener Name, also eigene Herkunft im Browser: Eine
   Skript-Lücke in der Anwendung auf unterricks.de kann diese Seiten weder fernsteuern noch mitlesen). Die Statusseite liefert Caddy
-  selbst aus (`/status/` auf beiden Namen), damit sie auch antwortet, wenn eine Instanz steht. **Kein
+  selbst aus (`/status/` auf unterricks.de und test.unterricks.de, nicht auf system.unterricks.de), damit sie auch antwortet, wenn eine Instanz steht. **Kein
   Zugriffsprotokoll** – Adressen enthalten signierte Links und den Konnektor-Schlüssel (wie heute bei Cloudflare);
   auch das Fehlerprotokoll schreibt weder Adresse noch IP (bei jedem Neustart einer Instanz entstünden sonst
   Einträge mit `/mcp/<Schlüssel>`). Die Verwaltungsschnittstelle von Caddy ist abgeschaltet.
