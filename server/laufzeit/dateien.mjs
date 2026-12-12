@@ -12,8 +12,9 @@
 // Zwischendatei gelöscht – weder Datei noch Listeneintrag bleiben. Ersetzte und gelöschte Fassungen werden im selben Schritt wie das Austragen
 // in der Tabelle „entsorgen“ vorgemerkt und nach dem Nachlauf (NACHLAUF_MS) gelöscht – nach einem harten Abbruch beim nächsten Öffnen, nie
 // liegen gelassen. Beim Öffnen außerdem: Zwischendateien löschen; Inhalte ohne Indexeintrag (Upload brach zwischen Umbenennen und Eintragen ab,
-// oder der Index ist älter als die Inhalte) nach verwaist/ verschieben, dort nach VERWAIST_MS (14 Tage) gelöscht. Der Index trägt die Markierung
-// „angelegt“: fehlt der Index oder ist er unmarkiert und leer, während es Inhalte gibt (halbe Wiederherstellung), öffnet sich die Ablage nicht.
+// oder der Index ist älter als die Inhalte) nach verwaist/ verschieben, dort nach VERWAIST_MS (14 Tage) gelöscht – geprüft beim Öffnen und
+// täglich. Sind es mehr als VERWAIST_START_MAX auf einmal (eher eine halbe Wiederherstellung als abgebrochene Uploads), öffnet sich die Ablage
+// nicht. Der Index trägt die Markierung „angelegt“: fehlt der Index oder ist er unmarkiert und leer, während es Inhalte gibt, ebenso.
 // Für eine Sicherung (Paket 1.H6): erst den Index (SQLite-Sicherung), dann die darin genannten Inhalte kopieren.
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
@@ -64,9 +65,11 @@ async function* stuecke(v) {
 export const NACHLAUF_MS = 60e3;
 export const NACHLAUF_MAX_BYTES = 512 * 1024 * 1024;
 export const VERWAIST_MS = 14 * 24 * 3600e3;
+export const VERWAIST_START_MAX = 20;
+const VERWAIST_RE = /^(\d{1,16})-[0-9a-f]{34}$/;   // <Zeitpunkt>-<Blob>; nur solche Dateien löscht die Frist (nie von Hand Abgelegtes)
 
 /** Öffnet die Dateiablage im Verzeichnis dir (wird angelegt). nachlaufMs: siehe NACHLAUF_MS (0 = sofort löschen); jetzt: Uhr (Tests). */
-export function oeffneDateien(dir, { aufraeumen = true, nachlaufMs = NACHLAUF_MS, nachlaufMaxBytes = NACHLAUF_MAX_BYTES, jetzt: uhr = Date.now } = {}) {
+export function oeffneDateien(dir, { aufraeumen = true, nachlaufMs = NACHLAUF_MS, nachlaufMaxBytes = NACHLAUF_MAX_BYTES, jetzt: uhr = Date.now, log = console.error } = {}) {
   const objDir = join(dir, "objekte"), tmpDir = join(dir, "tmp");
   for (const d of [dir, objDir, tmpDir]) mkdirSync(d, { recursive: true, mode: 0o700 });
   // Inhalte ohne Index: nicht öffnen (der neue, leere Index ließe sie alle als verwaist erscheinen)
@@ -102,16 +105,17 @@ export function oeffneDateien(dir, { aufraeumen = true, nachlaufMs = NACHLAUF_MS
   // vorgemerkte alte Fassungen nach dem Nachlauf löschen (beim Schließen sofort); die Vormerkung im Index geht mit
   const spaeter = new Map();   // Pfad → {t, groesse, datei}, in der Reihenfolge des Vormerkens
   let imNachlauf = 0;
+  // gelöscht (oder schon weg)? Nur dann geht die Vormerkung – sonst versucht es der nächste Start noch einmal
+  const loesche = (p) => { try { unlinkSync(p); return true; } catch (e) { return e.code === "ENOENT"; } };
   const endgueltig = (p) => {
     const x = spaeter.get(p);
     if (x) { clearTimeout(x.t); spaeter.delete(p); imNachlauf -= x.groesse; }
-    try { unlinkSync(p); } catch {}
-    if (x && offen) { try { q.entsorgt.run(x.datei); } catch {} }
+    if (loesche(p) && x && offen) { try { q.entsorgt.run(x.datei); } catch {} }
   };
   const entsorgen = async (datei, groesse) => {
     const p = pfad(datei);
     if (!p) { q.entsorgt.run(datei); return; }
-    if (!(nachlaufMs > 0)) { try { await unlink(p); } catch {} q.entsorgt.run(datei); return; }
+    if (!(nachlaufMs > 0)) { let ok = true; try { await unlink(p); } catch (e) { ok = e.code === "ENOENT"; } if (ok) q.entsorgt.run(datei); return; }
     const t = setTimeout(() => endgueltig(p), nachlaufMs);
     if (t.unref) t.unref();
     spaeter.set(p, { t, groesse: Number(groesse) || 0, datei });
@@ -125,25 +129,36 @@ export function oeffneDateien(dir, { aufraeumen = true, nachlaufMs = NACHLAUF_MS
     const bekannt = new Set(db.prepare("SELECT datei FROM objekte").all().map((r) => r.datei));
     for (const r of db.prepare("SELECT datei FROM entsorgen").all()) {
       const p = pfad(r.datei);
-      if (p && !bekannt.has(r.datei)) rmSync(p, { force: true });   // nie eine Datei, die (noch) im Index steht
+      if (!p || bekannt.has(r.datei) || loesche(p)) q.entsorgt.run(r.datei);   // nie eine Datei, die (noch) im Index steht
     }
-    db.exec("DELETE FROM entsorgen");
     for (const f of readdirSync(tmpDir)) rmSync(join(tmpDir, f), { force: true, recursive: true });
     const verwaist = inhalte().filter((d) => !bekannt.has(d));
-    const ziel = join(dir, "verwaist"), jetzt = uhr();
+    if (verwaist.length > VERWAIST_START_MAX) {
+      db.close();
+      throw new Error("Die Dateiablage " + dir + " enthält " + verwaist.length + " Inhalte ohne Eintrag im Verzeichnis (verzeichnis.sqlite) – " +
+        "eher eine unvollständige Wiederherstellung als abgebrochene Uploads. Start verweigert, damit nichts verloren geht: die Sicherung " +
+        "vollständig wiederherstellen (Verzeichnis und Inhalte aus demselben Stand).");
+    }
     if (verwaist.length) {
+      const ziel = join(dir, "verwaist"), jetzt = uhr();
       mkdirSync(ziel, { recursive: true, mode: 0o700 });
       for (const d of verwaist) renameSync(join(objDir, d), join(ziel, jetzt + "-" + d.replace("/", "")));
-    }
-    if (existsSync(ziel)) {
-      for (const f of readdirSync(ziel)) {
-        const m = /^(\d{1,16})-/.exec(f);
-        let seit = m ? Number(m[1]) : 0;
-        if (!m) { try { seit = lstatSync(join(ziel, f)).mtimeMs; } catch {} }
-        if (jetzt - seit > VERWAIST_MS) rmSync(join(ziel, f), { force: true, recursive: true });
-      }
+      log("Dateiablage: " + verwaist.length + " Inhalt(e) ohne Eintrag nach verwaist/ verschoben (nach 14 Tagen gelöscht).");
     }
   }
+  // verwaist/ nach der Frist leeren – beim Öffnen und täglich (ein Dienst läuft oft wochenlang ohne Neustart)
+  const fristPruefen = () => {
+    const ziel = join(dir, "verwaist"), jetzt = uhr();
+    let namen = [];
+    try { namen = readdirSync(ziel); } catch { return; }
+    for (const f of namen) {
+      const m = VERWAIST_RE.exec(f);
+      if (m && jetzt - Number(m[1]) > VERWAIST_MS) { try { unlinkSync(join(ziel, f)); } catch {} }
+    }
+  };
+  if (aufraeumen) fristPruefen();
+  const taeglich = setInterval(fristPruefen, 24 * 3600e3);
+  if (taeglich.unref) taeglich.unref();
 
   const objekt = (r) => ({
     key: r.key, version: r.datei.replace("/", ""), size: Number(r.groesse), etag: r.etag, httpEtag: '"' + r.etag + '"',
@@ -291,7 +306,8 @@ export function oeffneDateien(dir, { aufraeumen = true, nachlaufMs = NACHLAUF_MS
   const close = () => {
     if (!offen) return;
     offen = false;
-    for (const p of [...spaeter.keys()]) { const x = spaeter.get(p); clearTimeout(x.t); try { unlinkSync(p); } catch {} try { q.entsorgt.run(x.datei); } catch {} spaeter.delete(p); }
+    clearInterval(taeglich);
+    for (const p of [...spaeter.keys()]) { const x = spaeter.get(p); clearTimeout(x.t); if (loesche(p)) { try { q.entsorgt.run(x.datei); } catch {} } spaeter.delete(p); }
     imNachlauf = 0;
     try { db.close(); } catch {}
   };

@@ -256,7 +256,7 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   `--port` (`UNTERRICKS_PORT`, Vorgabe 8787, nur an 127.0.0.1), `--oberflaeche` (`UNTERRICKS_OBERFLAECHE`, Vorgabe `dist/`), `--umgebung`
   (`UNTERRICKS_UMGEBUNG`, Datei mit `NAME=Wert`), `--serverbetrieb` (`UNTERRICKS_SERVERBETRIEB=1`) + `--socket` (`UNTERRICKS_SOCKET`).
   Werte für den Worker (`WORKER_WERTE` in `laufzeit/einstellungen.mjs`): erst aus der Umgebung des Prozesses, dann aus der Umgebungsdatei; andere
-  Namen in der Datei → Hinweis, `UNTERRICKS_…` in der Datei → kein Start (wirkten dort nicht). Ohne `SETTINGS_SECRET` (≥ 16 Zeichen) kein Start (Code 2, Meldung ohne Wert).
+  Namen in der Datei → Hinweis, `UNTERRICKS_…` (gleich welche Schreibweise) in der Datei → kein Start (wirkten dort nicht). Ohne `SETTINGS_SECRET` (≥ 16 Zeichen) kein Start (Code 2, Meldung ohne Wert).
 - **Server-Betrieb** (Schalter; `UNTERRICKS_SERVERBETRIEB` nur `1/ja/true` bzw. `0/nein/false`, sonst kein Start): nur Unix-Socket (Rechte
   0660; die Gruppe des Proxys setzt 1.H6; ein alter Socket wird nur ersetzt, wenn dort niemand lauscht – antwortet ein Prozess oder lässt
   sich das nicht sicher prüfen (Rechte, 2 s ohne Antwort) → kein Start), ein Port → kein Start; `SETUP_CODE` Pflicht
@@ -264,14 +264,15 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   sein; nicht als root. **Ohne Schalter** (Tests, Entwicklung): nur Port an 127.0.0.1, `SETUP_CODE` freiwillig wie bei wrangler. Immer:
   `umask 077`, Sperrdatei `laeuft.pid` im Datenverzeichnis mit Prozessnummer und Startzeit des Prozesses (`/proc/<pid>/stat`; ein zweiter
   Prozess auf denselben Daten startet nicht; die eines abgebrochenen Prozesses – auch bei inzwischen wiederverwendeter Prozessnummer – wird
-  übernommen; angelegt in einem Schritt per `link`).
+  übernommen – erst beiseitegezogen, dann geprüft; angelegt in einem Schritt per `link`).
 - **Dateien** in `laufzeit/`: `einstellungen.mjs` (Parameter, Umgebungsdatei, Prüfungen), `laufzeit.mjs` (lädt den Worker – über `haken.mjs` wird
   `cloudflare:workers` auf `cloudflare-workers.mjs` umgelenkt –, baut `env`, lauscht, `beenden`), `einstieg.mjs` (HTTP ↔ Fetch), `datenbank.mjs`
   (`env.DB`), `dateien.mjs` (`env.FILES`), `statisch.mjs` (`env.ASSETS`).
 - **Datenverzeichnis:** `db.sqlite` (+ `-wal`, `-shm`; WAL, `synchronous=FULL`) und `dateien/` mit `verzeichnis.sqlite` (Schlüssel → Blob-Name,
   Größe, Typ, ETag), `objekte/<ab>/<32 Hex>` (Inhalte unter Zufallsnamen – ein Schlüssel wird nie zum Pfad), `tmp/` (halbe Uploads, beim Start
-  gelöscht) und `verwaist/` (Inhalte ohne Indexeintrag nach einem harten Abbruch, Name `<Zeitpunkt>-<Blob>`; nach `VERWAIST_MS` = 14 Tagen beim
-  Start gelöscht). Der Index trägt die Markierung „angelegt“ (Tabelle `meta`): Inhalte, aber kein Index oder ein unmarkierter leerer → kein
+  gelöscht) und `verwaist/` (Inhalte ohne Indexeintrag nach einem harten Abbruch, Name `<Zeitpunkt>-<Blob>`; nach `VERWAIST_MS` = 14 Tagen
+  gelöscht – geprüft beim Start und täglich; von Hand Abgelegtes nie). Mehr als `VERWAIST_START_MAX` (20) solcher Inhalte auf einmal → kein
+  Start (eher eine unvollständige Wiederherstellung). Der Index trägt die Markierung „angelegt“ (Tabelle `meta`): Inhalte, aber kein Index oder ein unmarkierter leerer → kein
   Start (halbe Wiederherstellung). Ersetzte und gelöschte Fassungen werden im selben Schritt wie das Austragen in der Tabelle `entsorgen`
   vorgemerkt und bleiben `NACHLAUF_MS` (60 s) liegen, damit ein gerade beginnender Download sie noch ganz bekommt (höchstens
   `NACHLAUF_MAX_BYTES` = 512 MiB, sonst die ältesten sofort); nach einem harten Abbruch löscht sie der nächste Start. Sicherung (1.H6): erst beide SQLite-Dateien (Online-Backup), dann `objekte/`.

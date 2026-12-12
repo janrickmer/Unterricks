@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, chownSync, statSync, rmSync, existsSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, chownSync, statSync, rmSync, existsSync, readFileSync, readdirSync, utimesSync } from "node:fs";
 import { tmpdir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { request as httpRequest } from "node:http";
@@ -86,7 +86,7 @@ test("Einstellungen: SETTINGS_SECRET Pflicht, Port-Vorgabe, Umgebungsdatei gewin
   assert.equal(b.workerEnv.PUBLIC_URL, "https://unterricks.de", "klein, ohne Schrägstrich am Ende");
   assert.deepEqual(b.warnungen, ["Unbekannter Eintrag in der Umgebungsdatei wird nicht weitergegeben: FREMD"]);
   // Einstellungen der Laufzeit in der Umgebungsdatei wirkten nicht (z. B. der Schalter für den Server-Betrieb) – deshalb ein Fehler, keine Warnung
-  for (const zeile of ["UNTERRICKS_SERVERBETRIEB=1", "UNTERRICKS_SOCKET=/run/u.sock"]) {
+  for (const zeile of ["UNTERRICKS_SERVERBETRIEB=1", "UNTERRICKS_SOCKET=/run/u.sock", "unterricks_serverbetrieb=1"]) {
     assert.throws(() => e(["--daten", "/x", "--umgebung", "/env"], { SETTINGS_SECRET: GEHEIM }, { leseDatei: datei(zeile + "\n") }),
       new RegExp("enthält " + zeile.split("=")[0] + " .*Befehlszeile oder die Umgebung des Prozesses"));
   }
@@ -183,11 +183,14 @@ test("Eine Sperrdatei eines nicht mehr laufenden Prozesses (harter Abbruch) wird
   for (const inhalt of faelle) {
     const d = neuesVerzeichnis();
     writeFileSync(join(d, "laeuft.pid"), inhalt);
+    // Zwischendateien eines früheren Starts: alte werden weggeräumt, eine frische (ein Start, der gerade anlegt) bleibt
+    writeFileSync(join(d, "laeuft.pid.aaaaaaaaaaaa"), "alt"); utimesSync(join(d, "laeuft.pid.aaaaaaaaaaaa"), new Date(0), new Date(0));
+    writeFileSync(join(d, "laeuft.pid.bbbbbbbbbbbb"), "frisch");
     const p = starte(["--daten", d, "--port", "0", "--oberflaeche", UI], { SETTINGS_SECRET: GEHEIM });
     try {
       await p.wartenAuf(/läuft \(ohne Server-Betrieb\)/);
       assert.match(readFileSync(join(d, "laeuft.pid"), "utf8"), new RegExp("^" + p.kind.pid + " (\\d+|-)\n$"), "Prozessnummer und Startzeit");
-      assert.deepEqual(readdirSync(d).filter((f) => f.startsWith("laeuft.pid.")), [], "keine Zwischendatei");
+      assert.deepEqual(readdirSync(d).filter((f) => f.startsWith("laeuft.pid.")), ["laeuft.pid.bbbbbbbbbbbb"], "keine eigene, keine alte Zwischendatei");
       p.kind.kill("SIGTERM");
       assert.equal(await p.fertig, 0, p.ausgabe());
     } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }

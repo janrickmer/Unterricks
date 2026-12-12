@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, readdirSync, writeFileSync, mkdirSync, existsSync,
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { oeffneDateien, dateiVorhanden, VERWAIST_MS } from "../../server/laufzeit/dateien.mjs";
+import { oeffneDateien, dateiVorhanden, VERWAIST_MS, VERWAIST_START_MAX } from "../../server/laufzeit/dateien.mjs";
 import { fakeR2 } from "./fake-d1.mjs";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "unterricks-dateien-"));
@@ -140,16 +140,19 @@ test("Dateiablage (Dateisystem): beim Öffnen werden Zwischendateien gelöscht u
     writeFileSync(join(d, "tmp", "abcdef"), "halb geschrieben");
     mkdirSync(join(d, "objekte", "ff"), { recursive: true });
     writeFileSync(join(d, "objekte", "ff", "f".repeat(32)), "ohne Eintrag");
-    f = oeffneDateien(d, { jetzt: () => T });
+    const meldungen = [];
+    f = oeffneDateien(d, { jetzt: () => T, log: (m) => meldungen.push(m) });
+    assert.deepEqual(meldungen, ["Dateiablage: 1 Inhalt(e) ohne Eintrag nach verwaist/ verschoben (nach 14 Tagen gelöscht)."], "laut, ohne Schlüssel");
     assert.deepEqual(readdirSync(join(d, "tmp")), []);
     assert.ok(!existsSync(join(d, "objekte", "ff", "f".repeat(32))));
     assert.equal(readFileSync(join(d, "verwaist", T + "-ff" + "f".repeat(32)), "utf8"), "ohne Eintrag", "beiseitegelegt, mit Zeitpunkt im Namen");
     f.close();
-    // kurz vor der Frist bleibt es, danach ist es weg
+    writeFileSync(join(d, "verwaist", "notiz.txt"), "von Hand abgelegt");
+    // kurz vor der Frist bleibt es, danach ist es weg – von Hand Abgelegtes nie
     f = oeffneDateien(d, { jetzt: () => T + VERWAIST_MS - 1000 }); f.close();
-    assert.equal(readdirSync(join(d, "verwaist")).length, 1);
+    assert.equal(readdirSync(join(d, "verwaist")).length, 2);
     f = oeffneDateien(d, { jetzt: () => T + VERWAIST_MS + 1000 });
-    assert.deepEqual(readdirSync(join(d, "verwaist")), [], "nach 14 Tagen gelöscht");
+    assert.deepEqual(readdirSync(join(d, "verwaist")), ["notiz.txt"], "nach 14 Tagen gelöscht");
     assert.equal(await (await f.get("l/a/f/bleibt")).text(), "x");
     assert.equal(dateiVorhanden(d, "l/a/f/bleibt"), true);
     assert.equal(dateiVorhanden(d, "l/a/f/fehlt"), false);
@@ -182,6 +185,27 @@ test("Dateiablage (Dateisystem): Inhalte ohne bzw. mit leerem Verzeichnis (halbe
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
+test("Dateiablage (Dateisystem): viele Inhalte ohne Eintrag (eher eine unvollständige Wiederherstellung) – die Ablage öffnet sich nicht, nichts wird verschoben", async () => {
+  for (const mitEintrag of [false, true]) {
+    const d = tmp();
+    try {
+      let f = oeffneDateien(d);
+      if (mitEintrag) await f.put("l/a/f/alt", strom(["aus der Sicherung"]));   // älterer Index, neuere Inhalte
+      f.close();
+      mkdirSync(join(d, "objekte", "cd"), { recursive: true });
+      for (let i = 0; i <= VERWAIST_START_MAX; i++) writeFileSync(join(d, "objekte", "cd", i.toString(16).padStart(32, "0")), "Upload " + i);
+      assert.throws(() => oeffneDateien(d), new RegExp("enthält " + (VERWAIST_START_MAX + 1) + " Inhalte ohne Eintrag.*Start verweigert"));
+      assert.equal(readdirSync(join(d, "objekte", "cd")).length, VERWAIST_START_MAX + 1);
+      assert.ok(!existsSync(join(d, "verwaist")));
+      // höchstens VERWAIST_START_MAX (abgebrochene Uploads): öffnet sich
+      rmSync(join(d, "objekte", "cd", "0".repeat(32)));
+      f = oeffneDateien(d, { log: () => {} });
+      assert.equal(readdirSync(join(d, "verwaist")).length, VERWAIST_START_MAX);
+      f.close();
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
+});
+
 test("Dateiablage (Dateisystem): ein angelegter, leerer Index (harter Abbruch beim ersten Hochladen) öffnet sich – der Inhalt ohne Eintrag kommt nach verwaist/", async () => {
   const d = tmp();
   try {
@@ -189,7 +213,7 @@ test("Dateiablage (Dateisystem): ein angelegter, leerer Index (harter Abbruch be
     f.close();
     mkdirSync(join(d, "objekte", "ab"), { recursive: true });
     writeFileSync(join(d, "objekte", "ab", "a".repeat(32)), "nie eingetragen");
-    f = oeffneDateien(d, { jetzt: () => 5 });
+    f = oeffneDateien(d, { jetzt: () => 5, log: () => {} });
     assert.equal(readFileSync(join(d, "verwaist", "5-ab" + "a".repeat(32)), "utf8"), "nie eingetragen");
     f.close();
   } finally { rmSync(d, { recursive: true, force: true }); }

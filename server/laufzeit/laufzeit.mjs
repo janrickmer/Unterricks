@@ -4,7 +4,7 @@
 // (scheduled), Drucker und KI-Bindung (env.BROWSER und env.AI fehlen; der Druck geht über RENDER_MOCK_URL, wenn gesetzt).
 import { createServer } from "node:http";
 import { register } from "node:module";
-import { mkdirSync, lstatSync, statSync, unlinkSync, chmodSync, openSync, writeSync, closeSync, readFileSync, linkSync } from "node:fs";
+import { mkdirSync, lstatSync, statSync, unlinkSync, chmodSync, openSync, writeSync, closeSync, readFileSync, linkSync, renameSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -62,6 +62,11 @@ function sperre(daten) {
     try { writeSync(fd, meins); } finally { closeSync(fd); }
     try {
       linkSync(zw, p);
+      // liegen gebliebene Zwischendateien früherer Starts (Abbruch zwischen Anlegen und Löschen) wegräumen – nur ältere als eine Minute
+      for (const f of readdirSync(daten)) {
+        if (!/^laeuft\.pid\.[0-9a-f]{12}$/.test(f)) continue;
+        try { if (Date.now() - lstatSync(join(daten, f)).mtimeMs > 60e3) unlinkSync(join(daten, f)); } catch {}
+      }
       return () => { try { if (readFileSync(p, "utf8") === meins) unlinkSync(p); } catch {} };
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
@@ -77,8 +82,18 @@ function sperre(daten) {
         throw new Error("Mit diesem Datenverzeichnis läuft schon eine Laufzeit (Prozess " + pid + "). Läuft sie nicht mehr, die Datei " + p + " löschen.");
       }
     }
-    // verwaist: nur löschen, wenn sie noch dieselbe ist (sonst hat inzwischen ein anderer Start sie angelegt – neu prüfen)
-    try { if (readFileSync(p, "utf8") === inhalt) unlinkSync(p); } catch (e) { if (e.code !== "ENOENT") throw e; }
+    // verwaist: erst beiseiteziehen (ein Schritt), dann nachsehen, ob es wirklich die geprüfte war – hat inzwischen ein anderer Start seine
+    // eigene angelegt, kommt sie zurück und dieser Start bricht ab (nie zwei Prozesse auf denselben Daten)
+    const weg = p + "." + randomBytes(6).toString("hex");
+    try { renameSync(p, weg); } catch (e) { if (e.code === "ENOENT") continue; throw e; }
+    let gezogen = null;
+    try { gezogen = readFileSync(weg, "utf8"); } catch {}
+    if (gezogen !== inhalt) {
+      try { linkSync(weg, p); } catch {}
+      try { unlinkSync(weg); } catch {}
+      throw new Error("Mit diesem Datenverzeichnis startet gerade eine andere Laufzeit. Läuft keine, die Datei " + p + " löschen.");
+    }
+    unlinkSync(weg);
   }
   throw new Error("Die Sperrdatei " + p + " ließ sich nicht anlegen.");
 }
@@ -108,7 +123,7 @@ export async function starteLaufzeit(e, { log = console.error } = {}) {
   const { worker, HttpError } = await ladeWorker(publicUrl);
   const frei = sperre(e.daten);
   let db, files;
-  try { db = oeffneDatenbank(join(e.daten, "db.sqlite")); files = oeffneDateien(join(e.daten, "dateien")); }
+  try { db = oeffneDatenbank(join(e.daten, "db.sqlite")); files = oeffneDateien(join(e.daten, "dateien"), { log }); }
   catch (err) { if (db) db.close(); frei(); throw err; }
   const env = { ...e.workerEnv, DB: db, FILES: files, ASSETS: assets, LIVE: liveNochNicht(HttpError) };
   const nacharbeiten = erzeugeNacharbeiten(log), laufend = new Set();
@@ -131,7 +146,7 @@ export async function starteLaufzeit(e, { log = console.error } = {}) {
           throw new Error(sock.grund ? "Der Socket " + e.socket + " ließ sich nicht sicher prüfen (" + sock.grund + ") – Start verweigert."
             : "Am Socket " + e.socket + " antwortet schon ein anderer Prozess – Start verweigert.");
         }
-        unlinkSync(e.socket);
+        try { unlinkSync(e.socket); } catch (err) { if (err.code !== "ENOENT") throw err; }
       }
       await new Promise((ok, nein) => { server.once("error", nein); server.listen(e.socket, () => { server.off("error", nein); ok(); }); });
       chmodSync(e.socket, 0o660);   // nur Eigentümer und Gruppe (der Proxy) dürfen ihn öffnen – die Gruppe setzt die Einrichtung (Paket 1.H6)
