@@ -7,8 +7,10 @@ seiner Paketdatei (`pakete/<Abschnitt>-<Kennung>.md`, z. B. `pakete/1-H2.md`) �
 Kennungen: `H` = Sitzung mit Claude Code (läuft im Hintergrund, vom Handy anstoßbar) · `P` = Schritt am PC (Chrome mit
 Claude-Erweiterung) · `F` = Freigabe-Sitzung nach der Abnahme der Lehrkraft · „nur ich“ = erledigt die Lehrkraft allein.
 
-Die Tore der Abschnitte 0–2 unten sind Vorschläge aus 0.H1; die Klärungsrunde 1.H1 legt sie fest. Ab Abschnitt 3 ist das
-Tor immer die Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F`).
+Die Tore der Abschnitte 0–2 hat die Klärungsrunde 1.H1 am 12.12.2026 festgelegt. Ab Abschnitt 3 ist das Tor immer die
+Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F`): Sie bereitet den Pull Request
+`umbau` → `live` vor; ausgerollt wird, wenn die Lehrkraft ihn mergt (E21). Wie der Server gebaut ist, steht in
+`ZIELBILD.md`.
 
 Zeitfenster (E2): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umschalten zwischen Unterrichtsschluss am
 22.12.2026 und dem 06.01.2027 · Ziel 10.01.2027 · Unterricht wieder ab 13.01.2027.
@@ -24,12 +26,14 @@ Zeitfenster (E2): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umsch
 | 0.H4 | KI-Recherche und Modellvorschlag für Wunsch 13; schreibt danach die Pakete 5-H1 und 5-H2 | opus |
 | 0.H5 | Entscheidung nachtragen (E11): KI-Dienst statt IONOS AI Model Hub, Favorit OVHcloud AI Endpoints; nur Dokumente | sonnet |
 
-Am PC (`0.P…`): 0.P1 Standard-Branch auf `umbau` · 0.P2 IONOS-Steckbrief (Tarif, Kerne, RAM, Platte, Image) · 0.P3 KI-Verbrauch der
-Vergangenheit ablesen · 0.P4 DNS-Einträge für unterricks.de · 0.P5 Zugang zum KI-Dienst (OVHcloud AI Endpoints) · 0.P6 Absender-Postfach
-noreply@unterricks.de.
+Am PC (`0.P…`): 0.P1 Standard-Branch auf `umbau` · 0.P2 IONOS-Steckbrief (erledigt, E19) · 0.P3 KI-Verbrauch der
+Vergangenheit ablesen · 0.P4 DNS-Einträge für unterricks.de: A-Einträge für `@`, `www` und `test` auf 87.106.167.184, **die
+AAAA-Einträge löschen** (der Server hat keine IPv6-Adresse), MX-Einträge lassen · 0.P5 Zugang zum KI-Dienst (OVHcloud AI
+Endpoints) · 0.P6 Absender-Postfach noreply@unterricks.de.
 Nur ich: Geräte einrichten · Datenschutz-Klärung mit der Schule anstoßen · KI-Schlüssel bereitlegen.
 
-**Tor 0:** `umbau` ist Standard-Branch, CI läuft bei PRs gegen `umbau`, der IONOS-Steckbrief liegt vor.
+**Tor 0:** `umbau` ist Standard-Branch, CI läuft bei PRs gegen `umbau`, der IONOS-Steckbrief liegt vor (E19), die
+DNS-Einträge aus 0.P4 zeigen auf den Server.
 
 ## 1 Neuer Server
 
@@ -40,20 +44,43 @@ Nur ich: Geräte einrichten · Datenschutz-Klärung mit der Schule anstoßen · 
 | 1.H3 | Laufzeit II: Live-Raum, Zeitgeber | opus |
 | 1.H4 | PDF-Druck und KI-Anbieter ohne Cloudflare-Bindungen, Auftragsliste sofort/nachts | sonnet |
 | 1.H5 | Komplette E2E-Suite auf der neuen Laufzeit grün | sonnet |
-| 1.H6 | Server-Einrichtung, Ausrollen, Statusseite, Sicherung | opus |
+| 1.H6 | Server-Einrichtung, Ausrollen, Statusseite, Wächter, Sicherung – Teil A baut, Teil B nimmt nach 1.P2 in Betrieb | opus |
 | 1.H7 | Daten-Umzug: Export, Import, Prüfbericht | opus |
 | 1.H8 | Probe-Umzug und Drehbuch fürs Umschalten | opus |
 
-**Tor 1:** test.unterricks.de läuft mit einer Probe-Kopie der Daten, der Prüfbericht ist ohne Abweichung, das Drehbuch steht.
+Am PC (`1.P…`), Anleitung je Schritt in `abnahme/1.md`:
+
+| Kennung | Inhalt | Wann |
+|---|---|---|
+| 1.P1 | IONOS: Vertrag zur Auftragsverarbeitung abschließen; Firewall-Richtlinie auf die Ports 80 und 443 beschränken (E20). IONOS und GitHub: Zwei-Faktor-Anmeldung prüfen bzw. einschalten; GitHub-Repository auf „Issues beobachten“ stellen (Wächter) | jederzeit, spätestens vor 1.P2 |
+| 1.P2 | IONOS „Image neu installieren“: Ubuntu 26.04, „Benutzerdaten“ aus `server/benutzerdaten.yaml` (E19) | nach 1.H6 Teil A |
+| 1.P3 | GitHub-Regel für den Branch `live` einschalten (E21), **danach** den Server noch einmal neu installieren wie in 1.P2 – erst diese Installation bekommt echte Daten (Zielbild 4.3) | nach 1.H6 Teil B, vor 1.H7 |
+| 1.P4 | Probe-Umzug freigeben: den vorbereiteten Pull Request nach `live` mergen | in 1.H8 |
+| 1.P5 | Abnahme 1 am Testserver (`abnahme/1.md`) – dabei einmal den Testzugang anlegen (E28) | nach 1.H8 |
+
+**Tor 1:** test.unterricks.de läuft mit einer entschärften Probe-Kopie der Daten (E22), der Prüfbericht ist ohne
+Abweichung, eine heruntergeladene Übungssicherung hat die „Probe“ auf der Seite zur Wiederherstellung bestanden, der Schutz von
+`live` ist an,
+das Drehbuch steht, und die Lehrkraft hat Abnahme 1 bestanden gemeldet.
 
 ## 2 Umschalten
 
 | Kennung | Inhalt | Modell |
 |---|---|---|
 | 2.H1 | Umschalten nach Drehbuch (nur mit ausdrücklicher Freigabe im Prompt) | opus |
-| 2.H2 | Altes Feibeitsblatt: neue Adresse erlauben – nur wenn F4 so entschieden ist | sonnet |
+| 2.H2 | Altes Feibeitsblatt: unterricks.de als Unterricks-Adresse erlauben (E25; nur mit ausdrücklicher Freigabe im Prompt) | sonnet |
 
-**Tor 2:** unterricks.de ist das laufende System, alte Adressen leiten um, der Konnektor ist neu verbunden.
+Am PC (`2.P…`), Anleitung in `DREHBUCH.md` (schreibt 1.H8) und `abnahme/2.md`:
+
+| Kennung | Inhalt | Wann |
+|---|---|---|
+| 2.P1 | Termin nennen (F5 ist vertagt) und 2.H1 mit der ausdrücklichen Freigabe starten | nach Tor 1 |
+| 2.P2 | Am Umschalttag die vorbereiteten Pull Requests nach `live` mergen (endgültiger Import, Vordertür) | in 2.H1 |
+| 2.P3 | Konnektor in claude.ai neu verbinden; OVHcloud-Schlüssel eintragen (E24); Verbindung zum alten Feibeitsblatt neu einrichten; Wiederherstellungsschlüssel erzeugen und erste Sicherung herunterladen (E23) | in 2.H1 |
+| 2.P4 | Abnahme 2 auf unterricks.de (`abnahme/2.md`) | nach 2.H1 und 2.H2 |
+
+**Tor 2:** unterricks.de ist das laufende System, die alten Adressen leiten samt Pfad und #-Teil um, der Konnektor ist
+neu verbunden, die erste Sicherung ist heruntergeladen, und die Lehrkraft hat Abnahme 2 bestanden gemeldet.
 
 ## 3 Klassen, Einheiten, Startseite
 
