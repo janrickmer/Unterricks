@@ -4,7 +4,8 @@
 // (scheduled), Drucker und KI-Bindung (env.BROWSER und env.AI fehlen; der Druck geht über RENDER_MOCK_URL, wenn gesetzt).
 import { createServer } from "node:http";
 import { register } from "node:module";
-import { mkdirSync, lstatSync, statSync, unlinkSync, chmodSync, openSync, writeSync, closeSync, readFileSync } from "node:fs";
+import { mkdirSync, lstatSync, statSync, unlinkSync, chmodSync, openSync, writeSync, closeSync, readFileSync, linkSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { oeffneDatenbank } from "./datenbank.mjs";
@@ -38,32 +39,59 @@ export function liveNochNicht(HttpError) {
   };
 }
 
-/* Sperrdatei im Datenverzeichnis: nie zwei Prozesse auf denselben Daten (der zweite würde halbe Uploads des ersten wegräumen). Eine Datei eines
-   nicht mehr laufenden Prozesses (harter Abbruch) wird übernommen. → Funktion zum Freigeben */
+/* Sperrdatei im Datenverzeichnis: nie zwei Prozesse auf denselben Daten (der zweite würde halbe Uploads des ersten wegräumen). Inhalt: Prozessnummer
+   und Startzeit des Prozesses (Feld 22 aus /proc/<pid>/stat, „-“ ohne /proc) – so gilt eine nach einem Neustart wiederverwendete Prozessnummer
+   nicht als laufende Laufzeit. Angelegt wird sie vollständig beschrieben in einem Schritt (Zwischendatei + link, das scheitert, wenn es sie
+   schon gibt). Eine Datei eines nicht mehr laufenden Prozesses (harter Abbruch) wird übernommen – gelöscht nur, wenn sie beim Löschen noch
+   genau so aussieht wie beim Prüfen. → Funktion zum Freigeben */
 export const SPERRDATEI = "laeuft.pid";
+export function prozessStart(pid) {
+  try {
+    const stat = readFileSync("/proc/" + pid + "/stat", "utf8");
+    const feld = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];   // Feld 22 (starttime); Felder 1–2 stehen vor „) “
+    return /^\d+$/.test(feld || "") ? feld : null;
+  } catch { return null; }
+}
+const prozessLebt = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 function sperre(daten) {
   const p = join(daten, SPERRDATEI);
-  for (let versuch = 0; versuch < 2; versuch++) {
+  const meins = process.pid + " " + (prozessStart(process.pid) || "-") + "\n";
+  for (let versuch = 0; versuch < 3; versuch++) {
+    const zw = p + "." + randomBytes(6).toString("hex");
+    const fd = openSync(zw, "wx", 0o600);
+    try { writeSync(fd, meins); } finally { closeSync(fd); }
     try {
-      const fd = openSync(p, "wx", 0o600);
-      writeSync(fd, String(process.pid) + "\n"); closeSync(fd);
-      return () => { try { if (readFileSync(p, "utf8").trim() === String(process.pid)) unlinkSync(p); } catch {} };
+      linkSync(zw, p);
+      return () => { try { if (readFileSync(p, "utf8") === meins) unlinkSync(p); } catch {} };
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
-      const pid = Number(readFileSync(p, "utf8").trim());
-      let lebt = false;
-      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) { try { process.kill(pid, 0); lebt = true; } catch (e) { lebt = e.code === "EPERM"; } }
-      if (lebt) throw new Error("Mit diesem Datenverzeichnis läuft schon eine Laufzeit (Prozess " + pid + "). Läuft sie nicht mehr, die Datei " + p + " löschen.");
-      unlinkSync(p);
+    } finally { try { unlinkSync(zw); } catch {} }
+    let inhalt;
+    try { inhalt = readFileSync(p, "utf8"); } catch (e) { if (e.code === "ENOENT") continue; throw e; }
+    const [pidText, start] = inhalt.trim().split(/\s+/);
+    const pid = Number(pidText);
+    if (Number.isInteger(pid) && pid > 0 && prozessLebt(pid)) {
+      const jetzt = prozessStart(pid);
+      // dieselbe Laufzeit, wenn die Startzeit passt – oder wenn sich das nicht prüfen lässt (im Zweifel: läuft)
+      if (!start || start === "-" || jetzt === null || jetzt === start) {
+        throw new Error("Mit diesem Datenverzeichnis läuft schon eine Laufzeit (Prozess " + pid + "). Läuft sie nicht mehr, die Datei " + p + " löschen.");
+      }
     }
+    // verwaist: nur löschen, wenn sie noch dieselbe ist (sonst hat inzwischen ein anderer Start sie angelegt – neu prüfen)
+    try { if (readFileSync(p, "utf8") === inhalt) unlinkSync(p); } catch (e) { if (e.code !== "ENOENT") throw e; }
   }
   throw new Error("Die Sperrdatei " + p + " ließ sich nicht anlegen.");
 }
-/* Antwortet an diesem Socket noch ein Prozess? (dann nie ersetzen) */
-const socketLebt = (pfad) => new Promise((ok) => {
+/* Antwortet an diesem Socket noch ein Prozess? „tot“ nur, wenn niemand lauscht (ECONNREFUSED) oder die Datei weg ist; jede andere Antwort
+   (Rechte, Zeitüberschreitung nach 2 s) → „unklar“: dann nie ersetzen */
+const socketPruefen = (pfad) => new Promise((ok) => {
   const c = connect(pfad);
-  c.once("connect", () => { c.destroy(); ok(true); });
-  c.once("error", () => ok(false));
+  const t = setTimeout(() => { c.destroy(); ok({ lebt: true, grund: "keine Antwort binnen 2 s" }); }, 2000);
+  c.once("connect", () => { clearTimeout(t); c.destroy(); ok({ lebt: true }); });
+  c.once("error", (err) => {
+    clearTimeout(t);
+    ok(err.code === "ECONNREFUSED" || err.code === "ENOENT" ? { lebt: false } : { lebt: true, grund: err.code || "unbekannter Fehler" });
+  });
 });
 
 /**
@@ -71,6 +99,7 @@ const socketLebt = (pfad) => new Promise((ok) => {
  * adresse: {port} bzw. {socket}. beenden: keine neuen Anfragen, laufende und Nacharbeiten kurz abwarten, Datenbank und Ablage schließen.
  */
 export async function starteLaufzeit(e, { log = console.error } = {}) {
+  if (e.serverbetrieb) process.umask(0o077);   // auch ohne start.mjs: alles Angelegte nur für den Benutzer der Instanz
   mkdirSync(e.daten, { recursive: true, mode: 0o700 });
   // im Server-Betrieb: das Datenverzeichnis ist nur für die Instanz (Datenbank mit Abgaben und Prüfwerten, ZIELBILD 4.1)
   if (e.serverbetrieb && statSync(e.daten).mode & 0o077) throw new Error("Das Datenverzeichnis " + e.daten + " ist für Gruppe oder andere zugänglich – im Server-Betrieb nicht erlaubt (chmod 700).");
@@ -97,7 +126,11 @@ export async function starteLaufzeit(e, { log = console.error } = {}) {
       try { st = lstatSync(e.socket); } catch (err) { if (err.code !== "ENOENT") throw err; }
       if (st) {
         if (!st.isSocket()) throw new Error("An " + e.socket + " liegt schon eine Datei, die kein Socket ist.");
-        if (await socketLebt(e.socket)) throw new Error("Am Socket " + e.socket + " antwortet schon ein anderer Prozess – Start verweigert.");
+        const sock = await socketPruefen(e.socket);
+        if (sock.lebt) {
+          throw new Error(sock.grund ? "Der Socket " + e.socket + " ließ sich nicht sicher prüfen (" + sock.grund + ") – Start verweigert."
+            : "Am Socket " + e.socket + " antwortet schon ein anderer Prozess – Start verweigert.");
+        }
         unlinkSync(e.socket);
       }
       await new Promise((ok, nein) => { server.once("error", nein); server.listen(e.socket, () => { server.off("error", nein); ok(); }); });

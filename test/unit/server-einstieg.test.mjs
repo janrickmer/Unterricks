@@ -236,6 +236,9 @@ test("Adresse am Port: immer die der Verbindung – gefälschtes CF-Connecting-I
     assert.equal(new URL(seen[1].url).host, "localhost", "ein ungültiger Host wird nicht übernommen");
   } finally { await s.close(); }
   assert.equal(ipNorm("::ffff:127.0.0.1"), "127.0.0.1");
+  // jede Schreibweise einer IPv4-Adresse in IPv6 ergibt dieselbe IPv4-Adresse (sonst je Schreibweise ein eigener Zähler)
+  for (const a of ["::FFFF:1.2.3.4", "::ffff:102:304", "0:0:0:0:0:ffff:0102:0304", "0000:0000:0000:0000:0000:ffff:1.2.3.4"]) assert.equal(ipNorm(a), "1.2.3.4", a);
+  assert.equal(ipNorm("::ffff:0:1.2.3.4"), "0:0:0:0:ffff:0:102:304", "eine andere Adresse (IPv4-übersetzt) bleibt IPv6");
   assert.equal(ipNorm("2001:DB8::1"), "2001:db8:0:0:0:0:0:1", "IPv6 ausgeschrieben");
   assert.equal(ipNorm("fe80::1%eth0"), "fe80:0:0:0:0:0:0:1");
   assert.equal(ipNorm("64:ff9b::192.0.2.1"), "64:ff9b:0:0:0:0:c000:201");
@@ -289,9 +292,9 @@ test("Liest der Worker den Anfragekörper nicht (z. B. 401 bei einem Upload), wi
     c.on("data", (d) => { st.text += d; }); c.on("error", () => {}); c.on("close", () => { st.zu = true; });
     return st;
   };
-  const sende = (st, path, mb) => new Promise((ok) => {
+  const sende = (st, path, mb, methode = "POST") => new Promise((ok) => {
     const gesamt = mb * 1024 * 1024, block = Buffer.alloc(256 * 1024, 1);
-    st.c.write("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + gesamt + "\r\n\r\n");
+    st.c.write(methode + " " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + gesamt + "\r\n\r\n");
     let n = 0;
     const weiter = () => { while (n < gesamt) { n += block.length; if (!st.c.write(block)) { st.c.once("drain", weiter); return; } } ok(true); };
     st.c.once("close", () => ok(n >= gesamt));
@@ -312,6 +315,13 @@ test("Liest der Worker den Anfragekörper nicht (z. B. 401 bei einem Upload), wi
     await mitFrist(sende(b, "/halb", 6), 8000, "angefangener Körper");
     assert.ok(await warte(() => b.zu), "nach der Antwort getrennt");
     assert.match(b.text, /^HTTP\/1\.1 200 OK[\s\S]*halb gelesen\r\n0\r\n\r\n$/, "die ganze Antwort, dann getrennt");
+    // eine Anfrage, aus der sich kein Request bauen lässt (TRACE mit Körper): 400, der Körper wird verworfen, die Verbindung bleibt nutzbar
+    const t = verbindung();
+    assert.equal(await mitFrist(sende(t, "/x", 6, "TRACE"), 8000, "TRACE mit Körper ganz gesendet"), true);
+    assert.ok(await warte(() => t.text.split("HTTP/1.1 400").length === 2), "400");
+    assert.equal(await mitFrist(sende(t, "/upload", 1), 8000, "danach auf derselben Verbindung"), true);
+    assert.ok(await warte(() => t.text.includes("HTTP/1.1 401")), "die nächste Anfrage wird beantwortet");
+    t.c.destroy();
   } finally { await s.close(); }
 });
 

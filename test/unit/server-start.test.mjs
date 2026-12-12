@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, chownSync, statSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, chownSync, statSync, rmSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { request as httpRequest } from "node:http";
@@ -12,6 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { erzeugeEinstellungen, leseUmgebungsdatei, EinstellungsFehler, WORKER_WERTE, SETUP_CODE_MIN } from "../../server/laufzeit/einstellungen.mjs";
 import { signLink } from "../../worker/lib.js";
+import { prozessStart } from "../../server/laufzeit/laufzeit.mjs";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
 const START = join(ROOT, "server", "start.mjs");
@@ -84,6 +85,11 @@ test("Einstellungen: SETTINGS_SECRET Pflicht, Port-Vorgabe, Umgebungsdatei gewin
   assert.ok(!("SETUP_CODE" in b.workerEnv), "ein leerer Eintrag zählt als nicht gesetzt");
   assert.equal(b.workerEnv.PUBLIC_URL, "https://unterricks.de", "klein, ohne Schrägstrich am Ende");
   assert.deepEqual(b.warnungen, ["Unbekannter Eintrag in der Umgebungsdatei wird nicht weitergegeben: FREMD"]);
+  // Einstellungen der Laufzeit in der Umgebungsdatei wirkten nicht (z. B. der Schalter für den Server-Betrieb) – deshalb ein Fehler, keine Warnung
+  for (const zeile of ["UNTERRICKS_SERVERBETRIEB=1", "UNTERRICKS_SOCKET=/run/u.sock"]) {
+    assert.throws(() => e(["--daten", "/x", "--umgebung", "/env"], { SETTINGS_SECRET: GEHEIM }, { leseDatei: datei(zeile + "\n") }),
+      new RegExp("enthält " + zeile.split("=")[0] + " .*Befehlszeile oder die Umgebung des Prozesses"));
+  }
   assert.throws(() => e(["--daten", "/x"], { SETTINGS_SECRET: GEHEIM, PUBLIC_URL: "http://unterricks.de" }), /PUBLIC_URL/);
   assert.throws(() => e(["--daten", "/x"], { SETTINGS_SECRET: GEHEIM, PUBLIC_URL: "https://unterricks.de/pfad" }), /PUBLIC_URL/);
   // Meldungen nennen nie einen Wert
@@ -167,17 +173,34 @@ test("Ohne Server-Betrieb: Port nur an 127.0.0.1, Einrichtung ohne Code wie bish
   } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }
 });
 
-test("Eine Sperrdatei eines nicht mehr laufenden Prozesses (harter Abbruch) wird übernommen", async () => {
-  const d = neuesVerzeichnis();
+test("Eine Sperrdatei eines nicht mehr laufenden Prozesses (harter Abbruch) wird übernommen – auch, wenn die Prozessnummer inzwischen ein anderer Prozess hat", async () => {
   const tot = spawn(process.execPath, ["-e", ""]);
   await new Promise((ok) => tot.on("exit", ok));
-  writeFileSync(join(d, "laeuft.pid"), String(tot.pid) + "\n");
-  const p = starte(["--daten", d, "--port", "0", "--oberflaeche", UI], { SETTINGS_SECRET: GEHEIM });
-  try {
-    await p.wartenAuf(/läuft \(ohne Server-Betrieb\)/);
-    p.kind.kill("SIGTERM");
-    assert.equal(await p.fertig, 0, p.ausgabe());
-  } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }
+  const eigeneStart = prozessStart(process.pid);
+  const faelle = [String(tot.pid) + "\n", String(tot.pid) + " 123\n"];
+  // Prozessnummer lebt (dieser Testprozess), aber mit anderer Startzeit: wiederverwendete Nummer nach einem Neustart
+  if (eigeneStart) faelle.push(process.pid + " " + (Number(eigeneStart) + 1) + "\n");
+  for (const inhalt of faelle) {
+    const d = neuesVerzeichnis();
+    writeFileSync(join(d, "laeuft.pid"), inhalt);
+    const p = starte(["--daten", d, "--port", "0", "--oberflaeche", UI], { SETTINGS_SECRET: GEHEIM });
+    try {
+      await p.wartenAuf(/läuft \(ohne Server-Betrieb\)/);
+      assert.match(readFileSync(join(d, "laeuft.pid"), "utf8"), new RegExp("^" + p.kind.pid + " (\\d+|-)\n$"), "Prozessnummer und Startzeit");
+      assert.deepEqual(readdirSync(d).filter((f) => f.startsWith("laeuft.pid.")), [], "keine Zwischendatei");
+      p.kind.kill("SIGTERM");
+      assert.equal(await p.fertig, 0, p.ausgabe());
+    } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }
+  }
+  // dieselbe Prozessnummer mit passender Startzeit: läuft noch – nicht übernehmen
+  if (eigeneStart) {
+    const d = neuesVerzeichnis();
+    writeFileSync(join(d, "laeuft.pid"), process.pid + " " + eigeneStart + "\n");
+    const p = starte(["--daten", d, "--port", "0", "--oberflaeche", UI], { SETTINGS_SECRET: GEHEIM });
+    assert.equal(await p.fertig, 1, p.ausgabe());
+    assert.match(p.ausgabe(), /läuft schon eine Laufzeit/);
+    assert.equal(readFileSync(join(d, "laeuft.pid"), "utf8"), process.pid + " " + eigeneStart + "\n", "unverändert");
+  }
 });
 
 test("Server-Betrieb: nur am Unix-Socket (Rechte 0660), Adresse vom Proxy, Lehrkraft-Zugang einer leeren Instanz nur mit dem Einrichtungscode", async () => {

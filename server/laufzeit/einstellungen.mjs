@@ -84,6 +84,8 @@ export function erzeugeEinstellungen({ argv = [], umgebung = {}, leseDatei, uid 
     const werte = leseUmgebungsdatei(d.text);
     for (const [k, v] of Object.entries(werte)) {
       if (WORKER_WERTE.includes(k)) workerEnv[k] = v;
+      // Einstellungen der Laufzeit (z. B. UNTERRICKS_SERVERBETRIEB) wirken nur aus Befehlszeile und Umgebung – hier stünden sie wirkungslos
+      else if (/^UNTERRICKS_/.test(k)) throw fehler("Die Umgebungsdatei enthält " + k + " – Einstellungen der Laufzeit gehören in die Befehlszeile oder die Umgebung des Prozesses (z. B. die Unit-Datei), nicht in diese Datei.");
       else warnungen.push("Unbekannter Eintrag in der Umgebungsdatei wird nicht weitergegeben: " + k);
     }
   }

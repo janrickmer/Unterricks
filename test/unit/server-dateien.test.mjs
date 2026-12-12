@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, readdirSync, writeFileSync, mkdirSync, existsSync,
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { oeffneDateien, dateiVorhanden } from "../../server/laufzeit/dateien.mjs";
+import { oeffneDateien, dateiVorhanden, VERWAIST_MS } from "../../server/laufzeit/dateien.mjs";
 import { fakeR2 } from "./fake-d1.mjs";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "unterricks-dateien-"));
@@ -131,19 +131,25 @@ test("Dateiablage (Dateisystem): Schlüssel mit „..“, absolutem Pfad oder St
   } finally { f.close(); rmSync(oben, { recursive: true, force: true }); }
 });
 
-test("Dateiablage (Dateisystem): beim Öffnen werden Zwischendateien gelöscht und Inhalte ohne Indexeintrag (harter Abbruch) nach verwaist/ verschoben; dateiVorhanden für die E2E-Tests", async () => {
-  const d = tmp();
+test("Dateiablage (Dateisystem): beim Öffnen werden Zwischendateien gelöscht und Inhalte ohne Indexeintrag (harter Abbruch) nach verwaist/ verschoben – dort nach 14 Tagen gelöscht; dateiVorhanden für die E2E-Tests", async () => {
+  const d = tmp(), T = 1_800_000_000_000;
   try {
-    let f = oeffneDateien(d);
+    let f = oeffneDateien(d, { jetzt: () => T });
     await f.put("l/a/f/bleibt", strom(["x"]));
     f.close();
     writeFileSync(join(d, "tmp", "abcdef"), "halb geschrieben");
     mkdirSync(join(d, "objekte", "ff"), { recursive: true });
     writeFileSync(join(d, "objekte", "ff", "f".repeat(32)), "ohne Eintrag");
-    f = oeffneDateien(d);
+    f = oeffneDateien(d, { jetzt: () => T });
     assert.deepEqual(readdirSync(join(d, "tmp")), []);
     assert.ok(!existsSync(join(d, "objekte", "ff", "f".repeat(32))));
-    assert.equal(readFileSync(join(d, "verwaist", "ff" + "f".repeat(32)), "utf8"), "ohne Eintrag", "nie gelöscht, nur beiseitegelegt");
+    assert.equal(readFileSync(join(d, "verwaist", T + "-ff" + "f".repeat(32)), "utf8"), "ohne Eintrag", "beiseitegelegt, mit Zeitpunkt im Namen");
+    f.close();
+    // kurz vor der Frist bleibt es, danach ist es weg
+    f = oeffneDateien(d, { jetzt: () => T + VERWAIST_MS - 1000 }); f.close();
+    assert.equal(readdirSync(join(d, "verwaist")).length, 1);
+    f = oeffneDateien(d, { jetzt: () => T + VERWAIST_MS + 1000 });
+    assert.deepEqual(readdirSync(join(d, "verwaist")), [], "nach 14 Tagen gelöscht");
     assert.equal(await (await f.get("l/a/f/bleibt")).text(), "x");
     assert.equal(dateiVorhanden(d, "l/a/f/bleibt"), true);
     assert.equal(dateiVorhanden(d, "l/a/f/fehlt"), false);
@@ -167,11 +173,63 @@ test("Dateiablage (Dateisystem): Inhalte ohne bzw. mit leerem Verzeichnis (halbe
     assert.throws(() => oeffneDateien(d), /kein Verzeichnis.*Start verweigert/);
     assert.deepEqual(inhalte(), vorher);
     assert.ok(!existsSync(join(d, "verzeichnis.sqlite")), "auch kein neuer, leerer Index");
-    // leerer Index (z. B. eine leere Datei aus einer halben Sicherung)
+    // leerer Index (z. B. eine leere Datei aus einer halben Sicherung) – ohne die Markierung „angelegt“
     new DatabaseSync(join(d, "verzeichnis.sqlite")).close();
     assert.throws(() => oeffneDateien(d), /ein leeres Verzeichnis/);
+    assert.throws(() => oeffneDateien(d), /ein leeres Verzeichnis/, "auch beim zweiten Versuch");
     assert.deepEqual(inhalte(), vorher);
     assert.ok(!existsSync(join(d, "verwaist")));
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("Dateiablage (Dateisystem): ein angelegter, leerer Index (harter Abbruch beim ersten Hochladen) öffnet sich – der Inhalt ohne Eintrag kommt nach verwaist/", async () => {
+  const d = tmp();
+  try {
+    let f = oeffneDateien(d);
+    f.close();
+    mkdirSync(join(d, "objekte", "ab"), { recursive: true });
+    writeFileSync(join(d, "objekte", "ab", "a".repeat(32)), "nie eingetragen");
+    f = oeffneDateien(d, { jetzt: () => 5 });
+    assert.equal(readFileSync(join(d, "verwaist", "5-ab" + "a".repeat(32)), "utf8"), "nie eingetragen");
+    f.close();
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("Dateiablage (Dateisystem): ersetzte und gelöschte Fassungen sind im Index vorgemerkt – nach einem harten Abbruch im Nachlauf löscht das nächste Öffnen sie (nicht nach verwaist/)", async () => {
+  const d = tmp();
+  try {
+    const f = oeffneDateien(d);                    // Nachlauf 60 s
+    await f.put("l/a/f/x", strom(["alt"]));
+    await f.put("l/a/f/x", strom(["neu"]));
+    await f.put("l/a/f/weg", strom(["geloescht"]));
+    await f.delete("l/a/f/weg");
+    assert.equal(alleDateien(join(d, "objekte")).length, 3);
+    const idx = new DatabaseSync(join(d, "verzeichnis.sqlite"), { readOnly: true });
+    assert.equal(idx.prepare("SELECT COUNT(*) AS n FROM entsorgen").get().n, 2, "beide im selben Schritt wie das Austragen vorgemerkt");
+    idx.close();
+    // „Absturz“: die Instanz wird nicht geschlossen, eine neue öffnet dasselbe Verzeichnis
+    const g = oeffneDateien(d);
+    assert.equal(alleDateien(join(d, "objekte")).length, 1);
+    assert.ok(!existsSync(join(d, "verwaist")), "nichts beiseitegelegt");
+    assert.equal(await (await g.get("l/a/f/x")).text(), "neu");
+    f.close(); g.close();
+    assert.equal(alleDateien(join(d, "objekte")).length, 1);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("Dateiablage (Dateisystem): liegt mehr als die Obergrenze im Nachlauf, werden die ältesten Fassungen sofort gelöscht", async () => {
+  const d = tmp();
+  try {
+    const f = oeffneDateien(d, { nachlaufMaxBytes: 10 });
+    for (const v of ["12345678", "abcdefgh", "ABCDEFGH", "zuletzt"]) await f.put("l/a/f/x", strom([v]));
+    // im Nachlauf: höchstens 10 Bytes – also nur die zuletzt ersetzte Fassung (8 Bytes) neben der aktuellen
+    assert.equal(alleDateien(join(d, "objekte")).length, 2);
+    const idx = new DatabaseSync(join(d, "verzeichnis.sqlite"), { readOnly: true });
+    assert.equal(idx.prepare("SELECT COUNT(*) AS n FROM entsorgen").get().n, 1);
+    idx.close();
+    assert.equal(await (await f.get("l/a/f/x")).text(), "zuletzt");
+    f.close();
+    assert.equal(alleDateien(join(d, "objekte")).length, 1);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 

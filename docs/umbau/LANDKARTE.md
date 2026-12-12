@@ -256,21 +256,25 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   `--port` (`UNTERRICKS_PORT`, Vorgabe 8787, nur an 127.0.0.1), `--oberflaeche` (`UNTERRICKS_OBERFLAECHE`, Vorgabe `dist/`), `--umgebung`
   (`UNTERRICKS_UMGEBUNG`, Datei mit `NAME=Wert`), `--serverbetrieb` (`UNTERRICKS_SERVERBETRIEB=1`) + `--socket` (`UNTERRICKS_SOCKET`).
   Werte für den Worker (`WORKER_WERTE` in `laufzeit/einstellungen.mjs`): erst aus der Umgebung des Prozesses, dann aus der Umgebungsdatei; andere
-  Namen in der Datei → Hinweis. Ohne `SETTINGS_SECRET` (≥ 16 Zeichen) kein Start (Code 2, Meldung ohne Wert).
+  Namen in der Datei → Hinweis, `UNTERRICKS_…` in der Datei → kein Start (wirkten dort nicht). Ohne `SETTINGS_SECRET` (≥ 16 Zeichen) kein Start (Code 2, Meldung ohne Wert).
 - **Server-Betrieb** (Schalter; `UNTERRICKS_SERVERBETRIEB` nur `1/ja/true` bzw. `0/nein/false`, sonst kein Start): nur Unix-Socket (Rechte
-  0660; die Gruppe des Proxys setzt 1.H6; antwortet am Pfad schon ein Prozess → kein Start), ein Port → kein Start; `SETUP_CODE` Pflicht
+  0660; die Gruppe des Proxys setzt 1.H6; ein alter Socket wird nur ersetzt, wenn dort niemand lauscht – antwortet ein Prozess oder lässt
+  sich das nicht sicher prüfen (Rechte, 2 s ohne Antwort) → kein Start), ein Port → kein Start; `SETUP_CODE` Pflicht
   (≥ 12 Zeichen); keine `DEV_*`-Werte; Umgebungsdatei und Datenverzeichnis dürfen für „andere“ (Verzeichnis: auch Gruppe) nicht zugänglich
   sein; nicht als root. **Ohne Schalter** (Tests, Entwicklung): nur Port an 127.0.0.1, `SETUP_CODE` freiwillig wie bei wrangler. Immer:
-  `umask 077`, Sperrdatei `laeuft.pid` im Datenverzeichnis (ein zweiter Prozess auf denselben Daten startet nicht; die eines abgebrochenen
-  Prozesses wird übernommen).
+  `umask 077`, Sperrdatei `laeuft.pid` im Datenverzeichnis mit Prozessnummer und Startzeit des Prozesses (`/proc/<pid>/stat`; ein zweiter
+  Prozess auf denselben Daten startet nicht; die eines abgebrochenen Prozesses – auch bei inzwischen wiederverwendeter Prozessnummer – wird
+  übernommen; angelegt in einem Schritt per `link`).
 - **Dateien** in `laufzeit/`: `einstellungen.mjs` (Parameter, Umgebungsdatei, Prüfungen), `laufzeit.mjs` (lädt den Worker – über `haken.mjs` wird
   `cloudflare:workers` auf `cloudflare-workers.mjs` umgelenkt –, baut `env`, lauscht, `beenden`), `einstieg.mjs` (HTTP ↔ Fetch), `datenbank.mjs`
   (`env.DB`), `dateien.mjs` (`env.FILES`), `statisch.mjs` (`env.ASSETS`).
 - **Datenverzeichnis:** `db.sqlite` (+ `-wal`, `-shm`; WAL, `synchronous=FULL`) und `dateien/` mit `verzeichnis.sqlite` (Schlüssel → Blob-Name,
   Größe, Typ, ETag), `objekte/<ab>/<32 Hex>` (Inhalte unter Zufallsnamen – ein Schlüssel wird nie zum Pfad), `tmp/` (halbe Uploads, beim Start
-  gelöscht) und `verwaist/` (Inhalte ohne Indexeintrag nach einem harten Abbruch – verschoben, nie gelöscht). Inhalte, aber kein oder ein leerer
-  Index → kein Start (halbe Wiederherstellung). Ersetzte und gelöschte Fassungen bleiben `NACHLAUF_MS` (60 s) liegen, damit ein gerade
-  beginnender Download sie noch ganz bekommt. Sicherung (1.H6): erst beide SQLite-Dateien (Online-Backup), dann `objekte/`.
+  gelöscht) und `verwaist/` (Inhalte ohne Indexeintrag nach einem harten Abbruch, Name `<Zeitpunkt>-<Blob>`; nach `VERWAIST_MS` = 14 Tagen beim
+  Start gelöscht). Der Index trägt die Markierung „angelegt“ (Tabelle `meta`): Inhalte, aber kein Index oder ein unmarkierter leerer → kein
+  Start (halbe Wiederherstellung). Ersetzte und gelöschte Fassungen werden im selben Schritt wie das Austragen in der Tabelle `entsorgen`
+  vorgemerkt und bleiben `NACHLAUF_MS` (60 s) liegen, damit ein gerade beginnender Download sie noch ganz bekommt (höchstens
+  `NACHLAUF_MAX_BYTES` = 512 MiB, sonst die ältesten sofort); nach einem harten Abbruch löscht sie der nächste Start. Sicherung (1.H6): erst beide SQLite-Dateien (Online-Backup), dann `objekte/`.
 - **`env.DB`:** D1-Verhalten auf `node:sqlite`: `prepare/bind/first/all/run/raw`, `batch` = **eine Transaktion** (`BEGIN IMMEDIATE`, bei
   Fehler `ROLLBACK`), `meta.changes` (auch im Stapel), `meta.size_after`, Zeilen als einfache Objekte, Fehler `D1_ERROR: … SQLITE_…`
   (→ `errorResponse` 503 `db_unavailable`), `undefined` wird `NULL`.
@@ -285,7 +289,8 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   Anfrage > `MAX_ANFRAGE` (100 MiB + 1 MiB) → 413, Fehler im Worker → 500 `server_error` ohne Stapelspur; protokolliert wird nie eine Adresse.
   **`CF-Connecting-IP` setzt immer die Laufzeit** (mitgeschickte `cf-*`-Kopfzeilen fallen weg): am Port die Adresse der Verbindung (auch von
   127.0.0.1 wird keiner Proxy-Kopfzeile geglaubt), am Socket der letzte Eintrag von `X-Forwarded-For` (vom Proxy angehängt; fehlt er → 400).
-  IPv6 wird dabei ausgeschrieben (acht Gruppen) – `clientIp` bündelt sonst bei verkürzter Schreibweise nicht auf /64. Liest der Worker einen
+  IPv6 wird dabei ausgeschrieben (acht Gruppen) – `clientIp` bündelt sonst bei verkürzter Schreibweise nicht auf /64; IPv4 in IPv6 wird in
+  jeder Schreibweise (`::ffff:1.2.3.4`, `::ffff:102:304` …) zur IPv4-Adresse. Liest der Worker einen
   Anfragekörper nicht (z. B. 401 beim Upload), verwirft die Laufzeit den Rest; angefangen und liegen gelassen → nach der Antwort getrennt.
   `ctx.waitUntil` → Nacharbeiten, beim Beenden kurz abgewartet.
 - **Öffentliche Adresse:** Umgebungswert `PUBLIC_URL` (https, ohne Pfad); die Laufzeit setzt `globalThis.UNTERRICKS_PUBLIC_URL` vor dem Laden

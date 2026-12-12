@@ -31,13 +31,18 @@ function ipv6Lang(ip) {
   const gruppen = i < 0 ? vorn : [...vorn, ...Array(8 - vorn.length - hinten.length).fill("0"), ...hinten];
   return gruppen.length === 8 ? gruppen.map((g) => parseInt(g, 16).toString(16)).join(":") : null;
 }
-/* Adresse vereinheitlichen: IPv4 in IPv6 („::ffff:1.2.3.4“) → 1.2.3.4, IPv6 ausgeschrieben; ungültig → null */
+/* Adresse vereinheitlichen: IPv4 in IPv6 (jede Schreibweise von ::ffff:a.b.c.d, auch „::ffff:102:304“ oder ausgeschrieben) → a.b.c.d,
+   IPv6 ausgeschrieben; ungültig → null. Sonst bekäme dieselbe IPv4-Adresse je Schreibweise einen eigenen Zähler. */
 export function ipNorm(s) {
-  let ip = String(s || "").trim();
-  const m = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
-  if (m) ip = m[1];
+  const ip = String(s || "").trim();
   const art = isIP(ip);
-  return art === 4 ? ip : art === 6 ? ipv6Lang(ip) : null;
+  if (art === 4) return ip;
+  if (art !== 6) return null;
+  const lang = ipv6Lang(ip);
+  const m = lang && /^0:0:0:0:0:ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lang);
+  if (!m) return lang;
+  const a = parseInt(m[1], 16), b = parseInt(m[2], 16);
+  return [a >> 8, a & 255, b >> 8, b & 255].join(".");
 }
 /* Adresse des Aufrufers: am Port die der Verbindung; am Socket der letzte Eintrag von X-Forwarded-For (vom Proxy angehängt) */
 export function aufruferIp(req, modus) {
@@ -136,7 +141,7 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
     let request;
     try {
       request = new Request(proto + "://" + host + url, { method, headers, body, duplex: body ? "half" : undefined, signal: ac.signal, redirect: "manual" });
-    } catch { return antworte(res, 400, "Ungültige Anfrage."); }
+    } catch { antworte(res, 400, "Ungültige Anfrage."); restVerwerfen(); return; }
 
     let antwort;
     try {
@@ -162,7 +167,11 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
     if (cookies.length) out["set-cookie"] = cookies;
     const leer = method === "HEAD" || antwort.status === 204 || antwort.status === 304 || (antwort.status >= 100 && antwort.status < 200);
     try { res.writeHead(antwort.status, antwort.statusText || undefined, out); }
-    catch (e) { log("Antwort ungültig:", e && e.message ? e.message : String(e)); if (antwort.body) antwort.body.cancel().catch(() => {}); return antworte(res, 500, FEHLER_500, "application/json; charset=utf-8"); }
+    catch (e) {
+      log("Antwort ungültig:", e && e.message ? e.message : String(e));
+      if (antwort.body) antwort.body.cancel().catch(() => {});
+      antworte(res, 500, FEHLER_500, "application/json; charset=utf-8"); restVerwerfen(); return;
+    }
     if (leer || !antwort.body) {
       if (antwort.body) antwort.body.cancel().catch(() => {});
       fertig = true; res.end(); restVerwerfen(); return;
