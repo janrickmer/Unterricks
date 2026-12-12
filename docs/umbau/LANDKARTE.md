@@ -223,8 +223,8 @@ Was die Klärungsrunde am Code geprüft hat; Zielbild: `ZIELBILD.md`. Zeilennumm
   `lessons.parent_sealed` (`db.js:110`) und `colleague_links.sealed` (`db.js:67`). Kein Hash in der Datenbank hängt davon
   ab – ein neues Geheimnis je Instanz ist möglich, wenn der Import diese drei Stellen übersetzt. **Aber:** Im
   Raum-Speicher ist die Kennung `voter` offener Umfragen, Sammlungen und Plenumsrunden ein HMAC mit dem Geheimnis
-  (`student.js:480/497/512`), ebenso kurzlebige Signaturen der Begriffshilfe (`student.js:412–466`) – mit neuem
-  Geheimnis erkennt eine offene Runde ein Gerät nicht wieder. Der Konnektor-Schlüssel
+  (`student.js:480/497/512`) – mit neuem Geheimnis erkennt eine offene Runde ein Gerät nicht wieder. Die Signaturen
+  der Begriffshilfe (`student.js:412–466`) liegen nur im Browser und verfallen mit dem Gespräch. Der Konnektor-Schlüssel
   liegt nur als `sha256("mcp|" + Token)` vor (`mcp.js:1785`).
 - **GitHub:** Sitzungen handeln unter dem Konto der Inhaberin (Pull Requests und Merges erscheinen als ihre) – eine
   GitHub-Regel kann beide nicht verlässlich trennen; deshalb die Freigabe auf dem Server (E29).

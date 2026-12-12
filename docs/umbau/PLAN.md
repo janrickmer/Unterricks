@@ -9,7 +9,7 @@ Claude-Erweiterung) · `F` = Freigabe-Sitzung nach der Abnahme der Lehrkraft · 
 
 Die Tore der Abschnitte 0–2 hat die Klärungsrunde 1.H1 am 12.12.2026 festgelegt. Ab Abschnitt 3 ist das Tor immer die
 Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F`): Sie bringt den Stand nach
-`live`; ausgerollt wird er erst, wenn die Lehrkraft ihn auf `https://unterricks.de/freigabe/` mit ihrem
+`live`; ausgerollt wird er erst, wenn die Lehrkraft ihn auf `https://system.unterricks.de/freigabe/` mit ihrem
 Freigabe-Passwort bestätigt (E21, E29). Wie der Server gebaut ist, steht in
 `ZIELBILD.md`.
 
@@ -28,7 +28,7 @@ Zeitfenster (E2): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umsch
 | 0.H5 | Entscheidung nachtragen (E11): KI-Dienst statt IONOS AI Model Hub, Favorit OVHcloud AI Endpoints; nur Dokumente | sonnet |
 
 Am PC (`0.P…`): 0.P1 Standard-Branch auf `umbau` · 0.P2 IONOS-Steckbrief (erledigt, E19) · 0.P3 KI-Verbrauch der
-Vergangenheit ablesen · 0.P4 DNS-Einträge für unterricks.de: A-Einträge für `@`, `www` und `test` auf 87.106.167.184, **die
+Vergangenheit ablesen · 0.P4 DNS-Einträge für unterricks.de: A-Einträge für `@`, `www`, `test` und `system` auf 87.106.167.184, **die
 AAAA-Einträge löschen** (der Server hat keine IPv6-Adresse), MX-Einträge lassen · 0.P5 Zugang zum KI-Dienst (OVHcloud AI
 Endpoints) · 0.P6 Absender-Postfach noreply@unterricks.de.
 Nur ich: Geräte einrichten · Datenschutz-Klärung mit der Schule anstoßen · KI-Schlüssel bereitlegen.
@@ -54,8 +54,8 @@ Am PC (`1.P…`), Anleitung je Schritt in `abnahme/1.md`:
 | Kennung | Inhalt | Wann |
 |---|---|---|
 | 1.P1 | IONOS: Vertrag zur Auftragsverarbeitung abschließen; Firewall-Richtlinie auf die Ports 80 und 443 beschränken (E20). IONOS und GitHub: Zwei-Faktor-Anmeldung prüfen bzw. einschalten; GitHub-Repository auf „Issues beobachten“ stellen (Wächter) | jederzeit, spätestens vor 1.P2 |
-| 1.P2 | IONOS „Image neu installieren“: Ubuntu 26.04, „Benutzerdaten“ aus `server/benutzerdaten.yaml` (E19). Gleich danach auf `https://unterricks.de/freigabe/` mit dem Systemcode aus der Remotekonsole das **Freigabe-Passwort** festlegen (E29) | nach 1.H6 Teil A |
-| 1.P3 | Stände freigeben, die 1.H6 Teil B und 1.H7 vorlegen: Kennung auf `/freigabe/` mit der aus der Abschlussnachricht vergleichen, Freigabe-Passwort eintippen | immer wenn eine Sitzung darum bittet |
+| 1.P2 | IONOS „Image neu installieren“: Ubuntu 26.04, „Benutzerdaten“ aus `server/benutzerdaten.yaml` (E19). Gleich danach auf `https://system.unterricks.de/freigabe/` mit dem Systemcode aus der Remotekonsole das **Freigabe-Passwort** festlegen (E29) | nach 1.H6 Teil A |
+| 1.P3 | Stände freigeben, die 1.H6 Teil B vorlegt: Kennung auf `https://system.unterricks.de/freigabe/` mit der aus der Abschlussnachricht vergleichen, Freigabe-Passwort eintippen | immer wenn eine Sitzung darum bittet |
 | 1.P4 | Probe-Umzug freigeben (wie 1.P3; der Stand enthält den Auftrag „Probe-Umzug“) | in 1.H8 |
 | 1.P5 | Abnahme 1 am Testserver (`abnahme/1.md`) – dabei einmal den Testzugang anlegen (E28) | nach 1.H8 |
 
@@ -76,7 +76,7 @@ Am PC (`2.P…`), Anleitung in `DREHBUCH.md` (schreibt 1.H8) und `abnahme/2.md`:
 | Kennung | Inhalt | Wann |
 |---|---|---|
 | 2.P1 | Termin nennen (F5 ist vertagt) und 2.H1 mit der ausdrücklichen Freigabe starten | nach Tor 1 |
-| 2.P2 | Am Umschalttag die vorgelegten Stände auf `/freigabe/` bestätigen (endgültiger Import, Vordertür) | in 2.H1 |
+| 2.P2 | Am Umschalttag die vorgelegten Stände auf `https://system.unterricks.de/freigabe/` bestätigen (endgültiger Import, Vordertür) | in 2.H1 |
 | 2.P3 | Konnektor in claude.ai neu verbinden; OVHcloud-Schlüssel eintragen (E24); Verbindung zum alten Feibeitsblatt neu einrichten; Wiederherstellungsschlüssel erzeugen und erste Sicherung herunterladen (E23) | in 2.H1 |
 | 2.P4 | Abnahme 2 auf unterricks.de (`abnahme/2.md`) | nach 2.H1 und 2.H2 |
 

@@ -124,14 +124,20 @@ bleiben.
 
 - **Ubuntu 26.04** ohne Docker. Automatische Sicherheits-Updates; Neustarts dafür nur nachts (Abschnitt 11).
 - **Vorne Caddy** (TLS mit Let's Encrypt, automatische Erneuerung): unterricks.de → Instanz „live“,
-  www.unterricks.de → Umleitung auf unterricks.de, test.unterricks.de → Instanz „test“. Die Statusseite liefert Caddy
+  www.unterricks.de → Umleitung auf unterricks.de, test.unterricks.de → Instanz „test“, **system.unterricks.de** →
+  die Systemseiten `/freigabe/` und `/wiederherstellung/` (eigener Name, also eigene Herkunft im Browser: Eine
+  Skript-Lücke in der Anwendung auf unterricks.de kann diese Seiten weder fernsteuern noch mitlesen). Die Statusseite liefert Caddy
   selbst aus (`/status/` auf beiden Namen), damit sie auch antwortet, wenn eine Instanz steht. **Kein
   Zugriffsprotokoll** – Adressen enthalten signierte Links und den Konnektor-Schlüssel (wie heute bei Cloudflare);
   auch das Fehlerprotokoll schreibt weder Adresse noch IP (bei jedem Neustart einer Instanz entstünden sonst
   Einträge mit `/mcp/<Schlüssel>`). Die Verwaltungsschnittstelle von Caddy ist abgeschaltet.
 - **Dienste**, jeder unter einem eigenen Benutzer ohne Anmeldung: `unterricks-live`, `unterricks-test`, je Instanz
-  ein Drucker, dazu Caddy. Jede Instanz darf nur ihr eigenes Datenverzeichnis schreiben und das der anderen nicht
-  lesen; kein Dienst läuft mit Systemrechten.
+  ein Drucker, der Dienst der Systemseiten, dazu Caddy. Jede Instanz darf nur ihr eigenes Datenverzeichnis
+  schreiben und das der anderen nicht lesen; **kein Dienst, der Anfragen aus dem Netz annimmt, läuft mit
+  Systemrechten**. Der Dienst der Systemseiten prüft Passwort und Codes und legt dann nur einen Vermerk ab („Stand
+  X freigegeben“, „Ernstfall mit Datei Y“); ausgeführt wird er vom Zeitgeber des Systems, der den Vermerk gegen eine
+  feste Form prüft. Hochgeladene Sicherungen öffnet ein weiterer Benutzer ohne Zugriff auf Daten, Schlüssel und
+  Sicherungen von „live“ (Abschnitt 8).
 - **Der eigene Rechner ist keine Vertrauensgrenze:** Die Instanzen lauschen nur auf Unix-Sockets, die allein Caddy
   öffnen darf. Regeln je Benutzer sorgen dafür, dass der Benutzer der Testinstanz weder die Live-Instanz noch deren
   Drucker erreicht.
@@ -173,15 +179,17 @@ Belegung warnen Statusseite und Lehrkraft-Ansicht.
 
 1. Die Lehrkraft wählt im IONOS-Panel „Image neu installieren“ → Ubuntu 26.04 (ohne Docker) → „Benutzerdaten“,
    Skripttyp „Cloud Config“, und fügt den Inhalt von `server/benutzerdaten.yaml` ein (Schritt 1.P2). Die Datei ist
-   öffentlich und enthält **kein Geheimnis**: Sie holt das Repository an **genau dem Stand, den die Datei nennt** (fest eingetragene Stand-Kennung – was bei
-   der Installation mit Systemrechten läuft, steht damit fest), und startet `server/einrichten.sh`.
+   öffentlich und enthält **kein Geheimnis**: Sie holt das Repository an **genau dem Stand, den die Datei nennt** (der volle Hash eines früheren Commits steht
+   fest in der Datei – was bei der Installation mit Systemrechten läuft, steht damit fest; die Datei selbst liegt in
+   einem späteren Commit, der nur diese Zeile nachzieht), und startet `server/einrichten.sh`.
 2. `einrichten.sh` ist wiederholbar: Pakete, Benutzer, Node und Caddy (festgelegte Versionen mit Prüfsumme),
    Chromium samt Bibliotheken, Verzeichnisse, Dienste, Zeitgeber, Firewall, SSH aus, Auslagerungsdatei.
-   **Geheimnisse entstehen dabei auf dem Server** (Abschnitt 7) und werden nie ausgegeben.
+   **Geheimnisse entstehen dabei auf dem Server** (Abschnitt 7) und werden nie ausgegeben – mit einer Ausnahme:
+   Drei Codes erscheinen auf dem Bildschirm der Remotekonsole (Abschnitt 7).
 3. Danach hält sich der Server selbst aktuell (Abschnitt 5). Die Statusseite zeigt, wie weit die Einrichtung ist –
    und eine **Installationskennung** (zufällig, je Neuinstallation neu; kein Geheimnis).
 4. **Freigabe-Passwort festlegen** (gleich nach der Einrichtung, Schritt 1.P2): Auf
-   `https://unterricks.de/freigabe/` gibt die Lehrkraft den Systemcode aus der Remotekonsole ein und legt ihr
+   `https://system.unterricks.de/freigabe/` gibt die Lehrkraft den Systemcode aus der Remotekonsole ein und legt ihr
    Freigabe-Passwort fest. Ab der ersten Minute übernimmt der Server nichts Neues ohne dieses Passwort
    (Abschnitt 5) – eine zweite Neuinstallation ist deshalb nicht nötig.
 
@@ -205,11 +213,13 @@ automatisch aus `umbau`, wäre jeder dieser Merges ein Root-Zugang zum Server mi
 `umbau` nur den Benutzer der Instanz „test“.
 
 **Freigabe auf dem Server (E29):** Der Branch `live` ist nur ein **Vorschlag**. Der Server holt ihn, übernimmt aber
-nichts davon, bevor die Lehrkraft den Stand auf `https://unterricks.de/freigabe/` mit ihrem **Freigabe-Passwort**
+nichts davon, bevor die Lehrkraft den Stand auf `https://system.unterricks.de/freigabe/` mit ihrem **Freigabe-Passwort**
 bestätigt hat. Die Seite gehört zur Systemebene (Code aus dem zuletzt freigegebenen Stand) und zeigt: die Kennung
 des wartenden Stands (zwölf Zeichen), ob er die Systemebene ändert, welche Aufträge er enthält (Art und Nummer) und
 einen Link zum Vergleich auf GitHub. Die Lehrkraft vergleicht die Kennung mit der aus der Abschlussnachricht der
-Sitzung und tippt das Passwort ein. Fehlversuche werden gebremst (wenige je Viertelstunde, unabhängig von der IP).
+Sitzung und tippt das Passwort ein. Fehlversuche werden gebremst: je IP wenige je Viertelstunde, dazu eine Obergrenze für alle zusammen. Ist die
+Obergrenze erreicht (jemand probiert von vielen Adressen), geht die Freigabe weiter mit Passwort **und** Systemcode
+zusammen – niemand kann die Lehrkraft aussperren.
 
 - **Warum nicht eine GitHub-Regel** (so war E21 zuerst gedacht): Sitzungen handeln auf GitHub unter dem Konto der
   Lehrkraft – ein Merge durch eine Sitzung sieht dort aus wie ihrer (am 12.12.2026 an den bisherigen Pull Requests
@@ -217,10 +227,12 @@ Sitzung und tippt das Passwort ein. Fehlversuche werden gebremst (wenige je Vier
   nur die Lehrkraft; es steht nirgends im Repository und kommt in keiner Sitzung vor.
 - **Wer `live` bewegt:** eine Sitzung, deren Prompt die ausdrückliche Freigabe der Lehrkraft enthält (wie bisher in
   `ARBEITSWEISE.md`). Wirksam wird der Stand erst mit dem Passwort.
-- **Nur auf unterricks.de:** Die Seiten `/freigabe/` und `/wiederherstellung/` gibt es nicht auf
-  test.unterricks.de – dort läuft nicht abgenommener Code, der eine täuschend ähnliche Seite zeigen könnte. Das
-  Freigabe-Passwort wird nur auf `https://unterricks.de/freigabe/` eingegeben, nirgends sonst.
-- **Vergessen:** Mit dem Systemcode aus der Remotekonsole lässt sich ein neues Freigabe-Passwort festlegen.
+- **Nur auf system.unterricks.de:** Die Seiten `/freigabe/` und `/wiederherstellung/` gibt es weder auf
+  test.unterricks.de (dort läuft nicht abgenommener Code, der eine täuschend ähnliche Seite zeigen könnte) noch auf
+  unterricks.de (dort läuft die Anwendung, die auch Schüler:innen öffnen). Das
+  Freigabe-Passwort wird nur auf `https://system.unterricks.de/freigabe/` eingegeben, nirgends sonst.
+- **Vergessen:** Mit dem Systemcode lässt sich ein neues Freigabe-Passwort festlegen. Der Systemcode steht nach
+  jedem Neustart wieder auf dem Bildschirm der Remotekonsole – dauerhaft, er lässt sich dort nicht abschalten.
 
 **Aufträge:** Ein Auftrag ist eine kleine Datei mit fester Art aus einer festen Liste; der Server führt jede Nummer
 genau einmal aus und schreibt das Ergebnis (ohne Inhalte) auf die Statusseite. Freie Befehle gibt es nicht. Jeder
@@ -296,8 +308,8 @@ Statuscode, damit Browser sie sich nicht merken).
 | `SETTINGS_SECRET` (je Instanz eines) | bei der Einrichtung, zufällig | `/etc/unterricks/` | nur in der verschlüsselten Sicherung |
 | Zwei Umzugs-Schlüsselpaare (eines signiert die Abfragen an das Altsystem, eines öffnet die wenigen verschlüsselten Werte) | bei der Einrichtung | privater Teil nur auf dem Server; öffentlicher Teil auf der Statusseite und im Altsystem | nein; wird mit Paket 9.H3 gelöscht |
 | Wiederherstellungsschlüssel der Sicherung | auf Anforderung der angemeldeten Lehrkraft (nach erneuter Passwort-Eingabe) | der Server behält nur den öffentlichen Teil | **einmalig angezeigt** – die Lehrkraft verwahrt ihn (Passwort-Manager oder Ausdruck) |
-| **Freigabe-Passwort** (E29; bestätigt jeden neuen Stand von `live` und die „Probe“ einer Sicherung) | die Lehrkraft legt es auf `/freigabe/` fest | auf dem Server nur als langsamer Hash, lesbar allein für den Dienst der Freigabe-Seite | nein – nur die Lehrkraft kennt es |
-| **Systemcode** (lang; legt das Freigabe-Passwort fest oder neu fest und erlaubt den „Ernstfall“ der Wiederherstellung) | bei der Einrichtung | als Hash beim Dienst der Systemseiten; **angezeigt nur auf dem Bildschirm der Remotekonsole** (ein Dienst der Systemebene schreibt ihn dorthin; keine Datei, die andere Benutzer lesen können) | nein |
+| **Freigabe-Passwort** (E29; bestätigt jeden neuen Stand von `live` und die „Probe“ einer Sicherung) | die Lehrkraft legt es auf `https://system.unterricks.de/freigabe/` fest | auf dem Server nur als langsamer Hash, lesbar allein für den Dienst der Freigabe-Seite | nein – nur die Lehrkraft kennt es |
+| **Systemcode** (lang; legt das Freigabe-Passwort fest oder neu fest und erlaubt den „Ernstfall“ der Wiederherstellung) | bei der Einrichtung | im Klartext in einer Datei, die nur Root lesen kann (sonst ließe er sich nicht wieder anzeigen); der Dienst der Systemseiten kennt nur den Hash. **Angezeigt nur auf dem Bildschirm der Remotekonsole**, nach jedem Neustart wieder (ein Dienst der Systemebene schreibt ihn dorthin) | nein |
 | **Einrichtungscode je Instanz** (`SETUP_CODE`; zwei verschiedene; schützt das Anlegen des Lehrkraft-Zugangs auf einer leeren Instanz) | bei der Einrichtung | in der Umgebungsdatei der jeweiligen Instanz; angezeigt wie der Systemcode | nein. Die Testinstanz kennt nur ihren eigenen Code – er öffnet weder „live“ noch eine Systemseite |
 | TLS-Schlüssel | Caddy | Caddy | nein |
 | OVHcloud-Schlüssel (E24) | bei OVHcloud | versiegelt in der Datenbank | die Lehrkraft tippt ihn in die Einstellungen von Unterricks |
@@ -336,11 +348,14 @@ selbst bleiben gültig (geprüft wird der Hash).
   einer gescheiterten Sicherung.
 - **Wiederherstellen** läuft in der Systemebene (Code nur von `live`), **nie** im Prozess einer Instanz und nie über
   die Testinstanz – eine Sicherung enthält unentschärfte Daten und das `SETTINGS_SECRET` von „live“. Eine eigene
-  kleine Seite (`https://unterricks.de/wiederherstellung/`; „Schlüssel prüfen“ und „Probe“ mit dem
+  kleine Seite (`https://system.unterricks.de/wiederherstellung/`; „Schlüssel prüfen“ und „Probe“ mit dem
   Freigabe-Passwort, der „Ernstfall“ auf einem frisch eingerichteten Server mit dem Systemcode aus der
   Remotekonsole) bietet: „Schlüssel prüfen“
   (passt der eingegebene Schlüssel zum hinterlegten?), „Probe“ (Datei hochladen, in einen Wegwerf-Bereich
   zurückspielen, Zählungen und Prüfsumme vergleichen, wieder löschen) und „Ernstfall“ (in die leere Instanz „live“).
+  Eine hochgeladene Datei gilt als fremde Eingabe – eine Übungssicherung stammt von nicht abgenommenem Code: Sie
+  wird unter einem eigenen Benutzer ohne Zugriff auf „live“ geöffnet, Pfade und Größen werden geprüft, die Datenbank
+  nur lesend und nach einer Unversehrtheitsprüfung benutzt.
   In die Instanz „test“ wird nie etwas eingespielt.
 - **Geübt wird dreifach:** (1) Monatlich spielt der Server die jüngste Sicherung in einen Wegwerf-Bereich zurück;
   das Ergebnis steht auf der Statusseite. (2) In Abnahme 1 und 2 macht die Lehrkraft die „Probe“ mit einer
@@ -425,10 +440,10 @@ entstanden ist, ginge dabei verloren; deshalb entscheidet die Lehrkraft am Umsch
 dem neuen Server behoben. Das Altsystem bleibt eingefroren stehen, bis Paket 9.H3 es frühestens vier Wochen später
 stilllegt.
 
-**DNS** (Schritt 0.P4): A-Einträge für `@`, `www` und `test` auf 87.106.167.184. Die **AAAA-Einträge müssen weg** –
+**DNS** (Schritt 0.P4): A-Einträge für `@`, `www`, `test` und `system` auf 87.106.167.184. Die **AAAA-Einträge müssen weg** –
 der Server hat keine IPv6-Adresse, und der heutige AAAA-Eintrag zeigt auf eine IONOS-Platzhalterseite; damit schlüge
 die Ausstellung der Zertifikate fehl und Geräte mit IPv6 landeten auf der falschen Seite. Die MX-Einträge bleiben.
-Weitere Namen braucht der Umzug nicht.
+`system` ist der eigene Name der Systemseiten (Abschnitte 4.1 und 5); weitere Namen braucht der Umzug nicht.
 
 **HSTS:** zunächst kurz (ein Tag), nach Abnahme 2 lang; ohne `includeSubDomains` und ohne Vorab-Liste.
 
@@ -474,7 +489,7 @@ Weitere Namen braucht der Umzug nicht.
 | R20 | Bösartiges HTML im Druck liest Dateien oder ruft Adressen auf | doppelte Abschottung (3.2); Test mit `@import`, `url(http…)`, `file:`-Verweisen | 1.H4 |
 | R21 | Der Export im Altsystem öffnet eine neue Tür zu allen Daten | nur signierte Abfragen, nur lesend, Signatur vor jedem Datenbankzugriff, Ablaufdatum im Code; der Fingerabdruck im Diff muss dem auf der Statusseite gleichen; `sicherheit` liest den Diff | 1.H7 |
 | R22 | Dienste auf demselben Rechner erreichen einander (Testinstanz → Live-Instanz, Drucker, Caddy-Verwaltung) | Unix-Sockets mit Dateirechten, Regeln je Benutzer, Caddy-Verwaltung aus; Test: als Benutzer der Testinstanz scheitert jede dieser Verbindungen | 1.H6 |
-| R23 | Die erste Installation läuft mit Systemrechten, bevor es ein Freigabe-Passwort gibt | die Datei „Benutzerdaten“ nennt den Stand fest; die Statusseite zeigt ihn; ab dann gilt die Freigabe. Die Lehrkraft gibt das Freigabe-Passwort nur auf `https://unterricks.de/freigabe/` ein (Täuschung durch eine nachgemachte Seite auf „test“) | 1.H6, 1.P2 |
+| R23 | Die erste Installation läuft mit Systemrechten, bevor es ein Freigabe-Passwort gibt; das Passwort wird abgefischt | die Datei „Benutzerdaten“ nennt den Stand fest; die Statusseite zeigt ihn; ab dann gilt die Freigabe. Die Systemseiten haben einen eigenen Namen (weder Anwendung noch Testinstanz können sie mitlesen); die Lehrkraft tippt die Adresse selbst | 1.H6, 1.P2 |
 | R24 | Ein neu aufgesetzter Server führt alte Aufträge erneut aus | Installationskennung und Ablaufdatum je Auftrag; Import ersetzt kein nicht leeres Ziel ohne ausdrückliches Feld | 1.H6, 1.H7 |
 | R25 | Konten bei IONOS und GitHub sind die Wurzel des Vertrauens (Remotekonsole, Neuinstallation, `live`) | Zwei-Faktor-Anmeldung bei beiden (1.P1) | 1.P1 |
 | R26 | Mehrfache Neuinstallation stößt an die Grenze von Let’s Encrypt (höchstens fünf gleiche Zertifikate je Woche) | Neuinstallationen zählen (1.H6 nennt die Zahl); Caddy weicht von selbst auf einen zweiten Aussteller aus; notfalls eine Woche warten | 1.H6 |
