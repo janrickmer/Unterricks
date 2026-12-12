@@ -257,15 +257,20 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   (`UNTERRICKS_UMGEBUNG`, Datei mit `NAME=Wert`), `--serverbetrieb` (`UNTERRICKS_SERVERBETRIEB=1`) + `--socket` (`UNTERRICKS_SOCKET`).
   Werte für den Worker (`WORKER_WERTE` in `laufzeit/einstellungen.mjs`): erst aus der Umgebung des Prozesses, dann aus der Umgebungsdatei; andere
   Namen in der Datei → Hinweis. Ohne `SETTINGS_SECRET` (≥ 16 Zeichen) kein Start (Code 2, Meldung ohne Wert).
-- **Server-Betrieb** (Schalter): nur Unix-Socket (Rechte 0660; die Gruppe des Proxys setzt 1.H6), ein Port → kein Start; `SETUP_CODE` Pflicht
-  (≥ 12 Zeichen); keine `DEV_*`-Werte; die Umgebungsdatei darf für „andere“ nicht lesbar sein; nicht als root. **Ohne Schalter** (Tests,
-  Entwicklung): nur Port an 127.0.0.1, `SETUP_CODE` freiwillig wie bei wrangler.
+- **Server-Betrieb** (Schalter; `UNTERRICKS_SERVERBETRIEB` nur `1/ja/true` bzw. `0/nein/false`, sonst kein Start): nur Unix-Socket (Rechte
+  0660; die Gruppe des Proxys setzt 1.H6; antwortet am Pfad schon ein Prozess → kein Start), ein Port → kein Start; `SETUP_CODE` Pflicht
+  (≥ 12 Zeichen); keine `DEV_*`-Werte; Umgebungsdatei und Datenverzeichnis dürfen für „andere“ (Verzeichnis: auch Gruppe) nicht zugänglich
+  sein; nicht als root. **Ohne Schalter** (Tests, Entwicklung): nur Port an 127.0.0.1, `SETUP_CODE` freiwillig wie bei wrangler. Immer:
+  `umask 077`, Sperrdatei `laeuft.pid` im Datenverzeichnis (ein zweiter Prozess auf denselben Daten startet nicht; die eines abgebrochenen
+  Prozesses wird übernommen).
 - **Dateien** in `laufzeit/`: `einstellungen.mjs` (Parameter, Umgebungsdatei, Prüfungen), `laufzeit.mjs` (lädt den Worker – über `haken.mjs` wird
   `cloudflare:workers` auf `cloudflare-workers.mjs` umgelenkt –, baut `env`, lauscht, `beenden`), `einstieg.mjs` (HTTP ↔ Fetch), `datenbank.mjs`
   (`env.DB`), `dateien.mjs` (`env.FILES`), `statisch.mjs` (`env.ASSETS`).
 - **Datenverzeichnis:** `db.sqlite` (+ `-wal`, `-shm`; WAL, `synchronous=FULL`) und `dateien/` mit `verzeichnis.sqlite` (Schlüssel → Blob-Name,
-  Größe, Typ, ETag), `objekte/<ab>/<32 Hex>` (Inhalte unter Zufallsnamen – ein Schlüssel wird nie zum Pfad) und `tmp/` (halbe Uploads, beim Start
-  geräumt, ebenso Blobs ohne Eintrag). Sicherung (1.H6): erst beide SQLite-Dateien (Online-Backup), dann `objekte/`.
+  Größe, Typ, ETag), `objekte/<ab>/<32 Hex>` (Inhalte unter Zufallsnamen – ein Schlüssel wird nie zum Pfad), `tmp/` (halbe Uploads, beim Start
+  gelöscht) und `verwaist/` (Inhalte ohne Indexeintrag nach einem harten Abbruch – verschoben, nie gelöscht). Inhalte, aber kein oder ein leerer
+  Index → kein Start (halbe Wiederherstellung). Ersetzte und gelöschte Fassungen bleiben `NACHLAUF_MS` (60 s) liegen, damit ein gerade
+  beginnender Download sie noch ganz bekommt. Sicherung (1.H6): erst beide SQLite-Dateien (Online-Backup), dann `objekte/`.
 - **`env.DB`:** D1-Verhalten auf `node:sqlite`: `prepare/bind/first/all/run/raw`, `batch` = **eine Transaktion** (`BEGIN IMMEDIATE`, bei
   Fehler `ROLLBACK`), `meta.changes` (auch im Stapel), `meta.size_after`, Zeilen als einfache Objekte, Fehler `D1_ERROR: … SQLITE_…`
   (→ `errorResponse` 503 `db_unavailable`), `undefined` wird `NULL`.
@@ -274,12 +279,14 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   `limit` ≤ 1 000, `cursor`, `truncated`, Reihenfolge nach UTF-8-Bytes; `delimiter` nicht – der Worker nutzt ihn nicht).
 - **`env.ASSETS`:** aus `--oberflaeche`; Kopfzeilen aus `_headers` wie Cloudflare (zusammengeführt, `! Name` entfernt), ETag + Last-Modified,
   304; `/v/<12 Hex>/…` (vorhandene Dateien) dauerhaft zwischenspeicherbar, sonst `max-age=0, must-revalidate`; unbekannte Pfade →
-  `index.html` (200); `/api`, `/mcp`, versteckte Dateien, `_headers` → nie eine Datei. Mit `PUBLIC_URL` bekommt `index.html`
+  `index.html` (200); `/api`, `/mcp`, versteckte Dateien, `_headers`, Verweise (auch als Verzeichnis im Pfad) → nie eine Datei. Mit `PUBLIC_URL` bekommt `index.html`
   `<meta name="unterricks-public-url">`.
 - **Einstieg:** Körper als Datenstrom in beide Richtungen, `content-length` bleibt, `HEAD`, Abbruch des Aufrufers bricht Signal und Antwort ab,
   Anfrage > `MAX_ANFRAGE` (100 MiB + 1 MiB) → 413, Fehler im Worker → 500 `server_error` ohne Stapelspur; protokolliert wird nie eine Adresse.
   **`CF-Connecting-IP` setzt immer die Laufzeit** (mitgeschickte `cf-*`-Kopfzeilen fallen weg): am Port die Adresse der Verbindung (auch von
   127.0.0.1 wird keiner Proxy-Kopfzeile geglaubt), am Socket der letzte Eintrag von `X-Forwarded-For` (vom Proxy angehängt; fehlt er → 400).
+  IPv6 wird dabei ausgeschrieben (acht Gruppen) – `clientIp` bündelt sonst bei verkürzter Schreibweise nicht auf /64. Liest der Worker einen
+  Anfragekörper nicht (z. B. 401 beim Upload), verwirft die Laufzeit den Rest; angefangen und liegen gelassen → nach der Antwort getrennt.
   `ctx.waitUntil` → Nacharbeiten, beim Beenden kurz abgewartet.
 - **Öffentliche Adresse:** Umgebungswert `PUBLIC_URL` (https, ohne Pfad); die Laufzeit setzt `globalThis.UNTERRICKS_PUBLIC_URL` vor dem Laden
   des Workers und das `<meta>` in `index.html` – `public/shared.js` (`configuredPublicUrl`) liest einen der beiden, sonst die Vorgabe

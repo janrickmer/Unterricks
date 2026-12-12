@@ -47,7 +47,8 @@ export function leseBefehlszeile(argv) {
     const a = argv[i];
     if (a === "--serverbetrieb") { out.serverbetrieb = true; continue; }
     const m = /^--([a-z]+)(?:=(.*))?$/.exec(a);
-    if (!m || !mitWert.has(m[1])) throw fehler("Unbekannter Parameter: " + a + " (erlaubt: --daten, --oberflaeche, --port, --socket, --umgebung, --serverbetrieb)");
+    // nur den Namen nennen, nie einen Wert (ein versehentlich übergebenes Geheimnis landete sonst im Protokoll)
+    if (!m || !mitWert.has(m[1])) throw fehler("Unbekannter Parameter: " + (/^--[A-Za-z][\w-]{0,30}/.exec(a) || ["(ein Wert ohne Parameternamen)"])[0] + " (erlaubt: --daten, --oberflaeche, --port, --socket, --umgebung, --serverbetrieb)");
     const v = m[2] !== undefined ? m[2] : argv[++i];
     if (v === undefined || v === "") throw fehler("Parameter --" + m[1] + " braucht einen Wert.");
     out[m[1]] = v;
@@ -62,7 +63,10 @@ export function leseBefehlszeile(argv) {
 export function erzeugeEinstellungen({ argv = [], umgebung = {}, leseDatei, uid = null } = {}) {
   const cli = leseBefehlszeile(argv);
   const wert = (k, envName) => (cli[k] !== undefined ? cli[k] : umgebung[envName] !== undefined && umgebung[envName] !== "" ? umgebung[envName] : undefined);
-  const sb = cli.serverbetrieb === true || /^(1|ja|true)$/i.test(String(umgebung.UNTERRICKS_SERVERBETRIEB || ""));
+  // der Schalter muss eindeutig sein: ein Tippfehler fiele sonst still in den Entwicklungsmodus (Port, SETUP_CODE freiwillig)
+  const sbRoh = String(umgebung.UNTERRICKS_SERVERBETRIEB || "").trim();
+  if (sbRoh && !/^(1|ja|true|0|nein|false)$/i.test(sbRoh)) throw fehler("UNTERRICKS_SERVERBETRIEB muss 1, ja, true (an) bzw. 0, nein, false (aus) sein.");
+  const sb = cli.serverbetrieb === true || /^(1|ja|true)$/i.test(sbRoh);
   const daten = wert("daten", "UNTERRICKS_DATEN");
   if (!daten) throw fehler("Das Datenverzeichnis fehlt (--daten oder UNTERRICKS_DATEN).");
   const oberflaeche = resolve(wert("oberflaeche", "UNTERRICKS_OBERFLAECHE") || resolve(REPO, "dist"));

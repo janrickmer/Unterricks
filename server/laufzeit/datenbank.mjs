@@ -35,7 +35,7 @@ function wert(v) {
   if (typeof v === "number" || typeof v === "string" || typeof v === "bigint") return v;
   if (v instanceof ArrayBuffer) return new Uint8Array(v);
   if (ArrayBuffer.isView(v)) return v;
-  throw new Error("D1_TYPE_ERROR: Type '" + typeof v + "' not supported for value '" + String(v).slice(0, 40) + "'");
+  throw new Error("D1_TYPE_ERROR: Type '" + typeof v + "' not supported");   // nie den Wert: die Meldung landet im Protokoll
 }
 const zeile = (r) => (r ? { ...r } : null);   // node:sqlite liefert Objekte ohne Prototyp – D1 einfache Objekte
 

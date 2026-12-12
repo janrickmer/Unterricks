@@ -236,7 +236,15 @@ test("Adresse am Port: immer die der Verbindung – gefälschtes CF-Connecting-I
     assert.equal(new URL(seen[1].url).host, "localhost", "ein ungültiger Host wird nicht übernommen");
   } finally { await s.close(); }
   assert.equal(ipNorm("::ffff:127.0.0.1"), "127.0.0.1");
-  assert.equal(ipNorm("2001:DB8::1"), "2001:db8::1");
+  assert.equal(ipNorm("2001:DB8::1"), "2001:db8:0:0:0:0:0:1", "IPv6 ausgeschrieben");
+  assert.equal(ipNorm("fe80::1%eth0"), "fe80:0:0:0:0:0:0:1");
+  assert.equal(ipNorm("64:ff9b::192.0.2.1"), "64:ff9b:0:0:0:0:c000:201");
+  // worker/lib.js bündelt IPv6 über die ersten vier Teile auf /64 – mit verkürzter Schreibweise stünden dort Host-Bits (eigener Zähler je Adresse)
+  const bucket = (ip) => clientIp(new Request("http://x/", { headers: { "cf-connecting-ip": ipNorm(ip) } }));
+  assert.equal(bucket("2a01:db8::a:b:c:d"), bucket("2a01:db8::e:f:1:2"));
+  assert.equal(bucket("2a01:db8::a:b:c:d"), "2a01:db8:0:0::/64");
+  assert.equal(bucket("2001:db8::1"), bucket("2001:db8::2"));
+  assert.notEqual(bucket("2001:db8:0:1::1"), bucket("2001:db8:0:2::1"));
   assert.equal(ipNorm("keine"), null);
   assert.equal(aufruferIp({ socket: { remoteAddress: "::ffff:10.1.2.3" }, headers: { "x-forwarded-for": "9.9.9.9" } }, "port"), "10.1.2.3");
 });
@@ -251,7 +259,7 @@ test("Adresse am Unix-Socket: die vom Proxy angehängte (letzter Eintrag von X-F
     assert.equal(r.status, 200);
     assert.equal(seen[0].ip, "198.51.100.7", "nur der Eintrag des Proxys zählt, nicht ein vom Aufrufer mitgeschickter davor");
     assert.equal(seen[0].url, "https://unterricks.de/x", "hinter dem Proxy: https");
-    r = await anfrage(s.ziel, { path: "/x", headers: { "X-Forwarded-For": "2001:db8:1:2:3:4:5:6", "x-forwarded-proto": "http" } });
+    r = await anfrage(s.ziel, { path: "/x", headers: { "X-Forwarded-For": "2001:0db8:1:2:3:4:5:6", "x-forwarded-proto": "http" } });
     assert.equal(seen[1].raw, "2001:db8:1:2:3:4:5:6");
     assert.equal(seen[1].ip, "2001:db8:1:2::/64", "IPv6 wie bisher auf /64 gekürzt");
     assert.ok(seen[1].url.startsWith("http://"));
@@ -262,6 +270,49 @@ test("Adresse am Unix-Socket: die vom Proxy angehängte (letzter Eintrag von X-F
     assert.equal(r.status, 400);
     assert.equal(seen.length, n, "der Worker sieht abgelehnte Anfragen nie");
   } finally { await s.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("Liest der Worker den Anfragekörper nicht (z. B. 401 bei einem Upload), wird der Rest verworfen – die Verbindung hängt nicht; angefangen und liegen gelassen → getrennt", async () => {
+  const worker = {
+    async fetch(request) {
+      const p = new URL(request.url).pathname;
+      if (p === "/halb") { const r = request.body.getReader(); await r.read(); return new Response("halb gelesen"); }
+      return new Response(JSON.stringify({ ok: false, code: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
+    },
+  };
+  const s = await starte(worker);
+  // rohe TCP-Verbindung: der HTTP-Client von Node hört nach einer vollständigen Antwort selbst auf zu senden und taugte hier nicht als Aufrufer
+  const { connect } = await import("node:net");
+  const verbindung = () => {
+    const c = connect(s.ziel.port, "127.0.0.1");
+    const st = { text: "", zu: false, c };
+    c.on("data", (d) => { st.text += d; }); c.on("error", () => {}); c.on("close", () => { st.zu = true; });
+    return st;
+  };
+  const sende = (st, path, mb) => new Promise((ok) => {
+    const gesamt = mb * 1024 * 1024, block = Buffer.alloc(256 * 1024, 1);
+    st.c.write("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + gesamt + "\r\n\r\n");
+    let n = 0;
+    const weiter = () => { while (n < gesamt) { n += block.length; if (!st.c.write(block)) { st.c.once("drain", weiter); return; } } ok(true); };
+    st.c.once("close", () => ok(n >= gesamt));
+    weiter();
+  });
+  const warte = async (pruef, ms = 5000) => { const ende = Date.now() + ms; while (Date.now() < ende) { if (pruef()) return true; await sleep(20); } return false; };
+  try {
+    const a = verbindung();
+    assert.equal(await mitFrist(sende(a, "/upload", 6), 8000, "6 MB nach früher Antwort ganz gesendet"), true, "der Rest wird gelesen und verworfen");
+    assert.ok(await warte(() => a.text.split("HTTP/1.1 401").length === 2));
+    // dieselbe Verbindung bleibt nutzbar
+    assert.equal(await mitFrist(sende(a, "/upload", 2), 8000, "zweite Anfrage"), true);
+    assert.ok(await warte(() => a.text.split("HTTP/1.1 401").length === 3), "zweite Antwort auf derselben Verbindung");
+    assert.equal(a.zu, false);
+    a.c.destroy();
+    // angefangen und liegen gelassen: Antwort kommt ganz, danach wird getrennt
+    const b = verbindung();
+    await mitFrist(sende(b, "/halb", 6), 8000, "angefangener Körper");
+    assert.ok(await warte(() => b.zu), "nach der Antwort getrennt");
+    assert.match(b.text, /^HTTP\/1\.1 200 OK[\s\S]*halb gelesen\r\n0\r\n\r\n$/, "die ganze Antwort, dann getrennt");
+  } finally { await s.close(); }
 });
 
 test("Worker unverändert: kein Import aus server/ im Worker", () => {

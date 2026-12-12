@@ -17,12 +17,27 @@ const HOP = new Set(["connection", "keep-alive", "proxy-connection", "transfer-e
 const HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
 const FEHLER_500 = JSON.stringify({ ok: false, error: "Interner Fehler. Bitte erneut versuchen.", code: "server_error" });
 
-/* Adresse vereinheitlichen: IPv4 in IPv6 („::ffff:1.2.3.4“) → 1.2.3.4; ungültig → null */
+/* IPv6 ausgeschrieben (acht Gruppen ohne führende Nullen, klein, ohne Zone): worker/lib.js bündelt IPv6 über die ersten vier Teile auf /64 – mit
+   verkürzter Schreibweise („2001:db8::a:b:c:d“) stünden dort schon Host-Bits, und jede Adresse eines /64 bekäme einen eigenen Zähler */
+function ipv6Lang(ip) {
+  let s = ip.toLowerCase();
+  const zone = s.indexOf("%");
+  if (zone >= 0) s = s.slice(0, zone);
+  const v4 = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (v4) { const b = v4.slice(1).map(Number); s = s.slice(0, v4.index) + ((b[0] << 8) | b[1]).toString(16) + ":" + ((b[2] << 8) | b[3]).toString(16); }
+  const i = s.indexOf("::");
+  const vorn = (i < 0 ? s : s.slice(0, i)).split(":").filter((g) => g !== "");
+  const hinten = i < 0 ? [] : s.slice(i + 2).split(":").filter((g) => g !== "");
+  const gruppen = i < 0 ? vorn : [...vorn, ...Array(8 - vorn.length - hinten.length).fill("0"), ...hinten];
+  return gruppen.length === 8 ? gruppen.map((g) => parseInt(g, 16).toString(16)).join(":") : null;
+}
+/* Adresse vereinheitlichen: IPv4 in IPv6 („::ffff:1.2.3.4“) → 1.2.3.4, IPv6 ausgeschrieben; ungültig → null */
 export function ipNorm(s) {
   let ip = String(s || "").trim();
   const m = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
   if (m) ip = m[1];
-  return isIP(ip) ? ip.toLowerCase() : null;
+  const art = isIP(ip);
+  return art === 4 ? ip : art === 6 ? ipv6Lang(ip) : null;
 }
 /* Adresse des Aufrufers: am Port die der Verbindung; am Socket der letzte Eintrag von X-Forwarded-For (vom Proxy angehängt) */
 export function aufruferIp(req, modus) {
@@ -92,7 +107,7 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
     if (laenge !== null && laenge > maxAnfrage) { res.setHeader("connection", "close"); req.resume(); return antworte(res, 413, JSON.stringify({ ok: false, error: "Die Anfrage ist zu groß.", code: "too_large" }), "application/json; charset=utf-8"); }
 
     const ac = new AbortController();
-    let zuGross = false, fertig = false, leser = null;
+    let zuGross = false, fertig = false, leser = null, gelesen = false;
     res.on("close", () => { if (!fertig) { ac.abort(new Error("Der Aufrufer hat die Verbindung beendet.")); if (leser) leser.cancel().catch(() => {}); } });
 
     let body = null;
@@ -107,8 +122,16 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
           if (n > maxAnfrage) { zuGross = true; c.error(new Error("Die Anfrage ist zu groß.")); req.destroy(); return; }
           c.enqueue(chunk);
         },
+        flush() { gelesen = true; },
       }));
     } else req.resume();
+    // Hat der Worker den Körper nicht (ganz) gelesen (z. B. 401 bei einem Upload ohne Anmeldung), hielte der Rückstau die Verbindung fest:
+    // wie Node selbst den Rest lesen und verwerfen (zählt weiter gegen die Obergrenze); angefangen und liegen gelassen → nach der Antwort trennen
+    const restVerwerfen = () => {
+      if (!body || gelesen || zuGross) return;
+      if (!body.locked) { body.pipeTo(new WritableStream()).catch(() => {}); return; }
+      if (res.writableFinished) req.destroy(); else res.once("finish", () => req.destroy());
+    };
 
     let request;
     try {
@@ -123,11 +146,12 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
       if (zuGross) return antworte(res, 413, JSON.stringify({ ok: false, error: "Die Anfrage ist zu groß.", code: "too_large" }), "application/json; charset=utf-8");
       if (ac.signal.aborted) { res.destroy(); return; }
       log("Fehler im Worker:", e && e.message ? e.message : String(e));
-      return antworte(res, 500, FEHLER_500, "application/json; charset=utf-8");
+      antworte(res, 500, FEHLER_500, "application/json; charset=utf-8"); restVerwerfen(); return;
     }
     if (zuGross && !res.headersSent) { antwort.body && antwort.body.cancel().catch(() => {}); return antworte(res, 413, JSON.stringify({ ok: false, error: "Die Anfrage ist zu groß.", code: "too_large" }), "application/json; charset=utf-8"); }
     if (antwort.status === 101 || antwort.webSocket) {   // WebSockets: Paket 1.H3
-      return antworte(res, 501, JSON.stringify({ ok: false, error: "Live-Verbindungen sind in dieser Laufzeit noch nicht verfügbar.", code: "live_unavailable" }), "application/json; charset=utf-8");
+      antworte(res, 501, JSON.stringify({ ok: false, error: "Live-Verbindungen sind in dieser Laufzeit noch nicht verfügbar.", code: "live_unavailable" }), "application/json; charset=utf-8");
+      restVerwerfen(); return;
     }
     if (res.destroyed) { antwort.body && antwort.body.cancel().catch(() => {}); return; }
 
@@ -141,7 +165,7 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
     catch (e) { log("Antwort ungültig:", e && e.message ? e.message : String(e)); if (antwort.body) antwort.body.cancel().catch(() => {}); return antworte(res, 500, FEHLER_500, "application/json; charset=utf-8"); }
     if (leer || !antwort.body) {
       if (antwort.body) antwort.body.cancel().catch(() => {});
-      fertig = true; res.end(); return;
+      fertig = true; res.end(); restVerwerfen(); return;
     }
     leser = antwort.body.getReader();
     try {
@@ -153,6 +177,7 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
       }
       fertig = true;
       res.end();
+      restVerwerfen();
     } catch (e) {
       // der Datenstrom ist mittendrin abgebrochen: Status und Kopf sind schon gesendet – Verbindung beenden, damit der Aufrufer es merkt
       if (!res.destroyed) log("Antwort abgebrochen:", e && e.message ? e.message : String(e));

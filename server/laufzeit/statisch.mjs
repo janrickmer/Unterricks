@@ -6,11 +6,11 @@
 //   /v/<Stand>/<Datei>     → dauerhaft zwischenspeicherbar (Inhalt hängt am Stand); sonst „public, max-age=0, must-revalidate“ wie bei Cloudflare
 //   dist/_headers          → Kopfzeilen wie bei Cloudflare (Muster mit * und :name, „! Name“ entfernt, mehrfach gesetzte Werte mit „, “ verbunden)
 //   ETag (SHA-256 des Inhalts) und Last-Modified; If-None-Match bzw. If-Modified-Since → 304
-// Versteckte Dateien (Punkt am Anfang), _headers/_redirects/_routes.json und Verweise (Symlinks) werden nie ausgeliefert.
+// Versteckte Dateien (Punkt am Anfang), _headers/_redirects/_routes.json und Verweise (Symlinks – auch als Verzeichnis im Pfad) werden nie ausgeliefert.
 // Mit publicUrl (Einstellung PUBLIC_URL, ZIELBILD 3.1) bekommt index.html <meta name="unterricks-public-url" content="…"> – daraus liest
 // public/shared.js die öffentliche Adresse dieser Instanz.
 import { createHash } from "node:crypto";
-import { readFileSync, existsSync, lstatSync, createReadStream } from "node:fs";
+import { readFileSync, existsSync, lstatSync, realpathSync, createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { join, sep, resolve, extname } from "node:path";
 
@@ -77,6 +77,7 @@ export function erzeugeAssets(dir, { publicUrl = "" } = {}) {
   const root = resolve(dir);
   const indexPfad = join(root, "index.html");
   if (!existsSync(indexPfad)) throw new Error("In " + root + " fehlt index.html – bitte zuerst „npm run build“ ausführen.");
+  const echteWurzel = realpathSync(root);
   if (publicUrl && !PUBLIC_URL_RE.test(publicUrl)) throw new Error("PUBLIC_URL ist keine gültige Adresse (https://name ohne Pfad).");
   const regeln = existsSync(join(root, "_headers")) ? leseKopfRegeln(readFileSync(join(root, "_headers"), "utf8")) : [];
   const MARKE = '<meta charset="utf-8">';
@@ -114,7 +115,8 @@ export function erzeugeAssets(dir, { publicUrl = "" } = {}) {
     if (teile.length === 1 && VERBOTEN.has(teile[0])) return null;
     const abs = join(root, ...teile);
     if (!abs.startsWith(root + sep)) return null;
-    try { const st = lstatSync(abs); return st.isFile() ? abs : null; } catch { return null; }
+    // die Datei selbst kein Verweis, und auch kein Verzeichnis auf dem Weg dorthin (realpath muss in der Wurzel bleiben)
+    try { const st = lstatSync(abs); return st.isFile() && realpathSync(abs) === join(echteWurzel, ...teile) ? abs : null; } catch { return null; }
   };
 
   const passt = (req, i) => {

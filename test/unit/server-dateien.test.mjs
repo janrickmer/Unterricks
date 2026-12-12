@@ -3,7 +3,8 @@
 // Schlüssel mit „..“ oder absolutem Pfad, Aufräumen nach einem harten Abbruch.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readdirSync, writeFileSync, mkdirSync, existsSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, readdirSync, writeFileSync, mkdirSync, existsSync, statSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { oeffneDateien, dateiVorhanden } from "../../server/laufzeit/dateien.mjs";
@@ -108,7 +109,7 @@ test("Dateiablage (Dateisystem): ein abgebrochenes put hinterlässt weder Datei 
 });
 
 test("Dateiablage (Dateisystem): Schlüssel mit „..“, absolutem Pfad oder Steuerzeichen landen nie außerhalb des Verzeichnisses", async () => {
-  const oben = tmp(), d = join(oben, "dateien"), f = oeffneDateien(d);
+  const oben = tmp(), d = join(oben, "dateien"), f = oeffneDateien(d, { nachlaufMs: 0 });
   try {
     const boese = ["../ausbruch", "../../etc/passwd", "/etc/passwd", "/tmp/x", "a/../../b", "..", ".", "C:\\Windows\\x", "x\u0000y", "l/../../../../../../tmp/z"];
     for (const k of boese) {
@@ -130,7 +131,7 @@ test("Dateiablage (Dateisystem): Schlüssel mit „..“, absolutem Pfad oder St
   } finally { f.close(); rmSync(oben, { recursive: true, force: true }); }
 });
 
-test("Dateiablage (Dateisystem): beim Öffnen werden Zwischendateien und Inhalte ohne Indexeintrag (harter Abbruch) entfernt; dateiVorhanden für die E2E-Tests", async () => {
+test("Dateiablage (Dateisystem): beim Öffnen werden Zwischendateien gelöscht und Inhalte ohne Indexeintrag (harter Abbruch) nach verwaist/ verschoben; dateiVorhanden für die E2E-Tests", async () => {
   const d = tmp();
   try {
     let f = oeffneDateien(d);
@@ -142,12 +143,60 @@ test("Dateiablage (Dateisystem): beim Öffnen werden Zwischendateien und Inhalte
     f = oeffneDateien(d);
     assert.deepEqual(readdirSync(join(d, "tmp")), []);
     assert.ok(!existsSync(join(d, "objekte", "ff", "f".repeat(32))));
+    assert.equal(readFileSync(join(d, "verwaist", "ff" + "f".repeat(32)), "utf8"), "ohne Eintrag", "nie gelöscht, nur beiseitegelegt");
     assert.equal(await (await f.get("l/a/f/bleibt")).text(), "x");
     assert.equal(dateiVorhanden(d, "l/a/f/bleibt"), true);
     assert.equal(dateiVorhanden(d, "l/a/f/fehlt"), false);
     await f.put("l/a/f/leer", new Uint8Array(0));
     assert.equal(dateiVorhanden(d, "l/a/f/leer"), false, "wie wrangler r2 object get: leer zählt nicht");
     assert.equal(statSync(join(d, "verzeichnis.sqlite")).isFile(), true);
+    f.close();
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("Dateiablage (Dateisystem): Inhalte ohne bzw. mit leerem Verzeichnis (halbe Wiederherstellung) – die Ablage öffnet sich nicht, nichts wird angefasst", async () => {
+  const d = tmp();
+  try {
+    let f = oeffneDateien(d);
+    await f.put("l/a/f/eins", strom(["1"])); await f.put("l/a/f/zwei", strom(["2"]));
+    f.close();
+    const inhalte = () => readdirSync(join(d, "objekte")).flatMap((ab) => readdirSync(join(d, "objekte", ab)));
+    const vorher = inhalte();
+    assert.equal(vorher.length, 2);
+    for (const n of ["verzeichnis.sqlite", "verzeichnis.sqlite-wal", "verzeichnis.sqlite-shm"]) rmSync(join(d, n), { force: true });
+    assert.throws(() => oeffneDateien(d), /kein Verzeichnis.*Start verweigert/);
+    assert.deepEqual(inhalte(), vorher);
+    assert.ok(!existsSync(join(d, "verzeichnis.sqlite")), "auch kein neuer, leerer Index");
+    // leerer Index (z. B. eine leere Datei aus einer halben Sicherung)
+    new DatabaseSync(join(d, "verzeichnis.sqlite")).close();
+    assert.throws(() => oeffneDateien(d), /ein leeres Verzeichnis/);
+    assert.deepEqual(inhalte(), vorher);
+    assert.ok(!existsSync(join(d, "verwaist")));
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test("Dateiablage (Dateisystem): ein Download, der beim Ersetzen oder Löschen gerade beginnt, bekommt die ganze alte Fassung; alte Fassungen verschwinden nach dem Nachlauf bzw. beim Schließen", async () => {
+  const d = tmp();
+  try {
+    let f = oeffneDateien(d);
+    const gross = "a".repeat(600 * 1024);
+    await f.put("l/a/f/x", strom([gross]));
+    const alt = await f.get("l/a/f/x");           // Kopf schon da, Körper noch nicht gelesen
+    await f.put("l/a/f/x", strom(["neu"]));       // ersetzt
+    assert.equal(await alt.text(), gross, "die alte Fassung ganz");
+    assert.equal(await (await f.get("l/a/f/x")).text(), "neu");
+    const vorLoeschen = await f.get("l/a/f/x");
+    await f.delete("l/a/f/x");
+    assert.equal(await f.get("l/a/f/x"), null);
+    assert.equal(await vorLoeschen.text(), "neu", "auch nach dem Löschen noch ganz");
+    assert.equal(alleDateien(join(d, "objekte")).length, 2, "beide Fassungen liegen noch im Nachlauf");
+    f.close();
+    assert.deepEqual(alleDateien(join(d, "objekte")), [], "beim Schließen sofort gelöscht");
+    f = oeffneDateien(d, { nachlaufMs: 30 });
+    await f.put("l/a/f/y", strom(["1"])); await f.put("l/a/f/y", strom(["2"]));
+    assert.equal(alleDateien(join(d, "objekte")).length, 2);
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(alleDateien(join(d, "objekte")).length, 1, "nach dem Nachlauf ist die alte Fassung weg");
     f.close();
   } finally { rmSync(d, { recursive: true, force: true }); }
 });

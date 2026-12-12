@@ -73,6 +73,10 @@ test("Einstellungen: SETTINGS_SECRET Pflicht, Port-Vorgabe, Umgebungsdatei gewin
   assert.equal(e([], { SETTINGS_SECRET: GEHEIM, UNTERRICKS_DATEN: "/y", UNTERRICKS_PORT: "9000" }).port, 9000);
   assert.throws(() => e(["--daten", "/x", "--port", "70000"], { SETTINGS_SECRET: GEHEIM }), /Port/);
   assert.throws(() => e(["--daten", "/x", "--gibtsnicht"], { SETTINGS_SECRET: GEHEIM }), /Unbekannter Parameter/);
+  // nur der Name eines unbekannten Parameters, nie sein Wert (ein versehentlich übergebenes Geheimnis landete sonst im Protokoll)
+  for (const a of ["--setupcode=GEHEIM-WERT-1", "GEHEIM-WERT-1"]) {
+    try { e(["--daten", "/x", a], { SETTINGS_SECRET: GEHEIM }); assert.fail(); } catch (err) { assert.match(err.message, /Unbekannter Parameter/); assert.ok(!err.message.includes("GEHEIM-WERT"), err.message); }
+  }
   assert.throws(() => e(["--daten", "/x", "--socket", "/tmp/s"], { SETTINGS_SECRET: GEHEIM }), /nur im Server-Betrieb/);
   const b = e(["--daten", "/x", "--umgebung", "/env"], { SETTINGS_SECRET: "aus-der-umgebung-1234567890", SETUP_CODE: "alt" },
     { leseDatei: datei("# Kommentar\nSETTINGS_SECRET=\"aus-der-datei-1234567890\"\nSETUP_CODE=\nFREMD=1\nPUBLIC_URL=https://Unterricks.de/\n") });
@@ -96,6 +100,9 @@ test("Einstellungen im Server-Betrieb: nur Unix-Socket, kein Port, SETUP_CODE Pf
   assert.equal(erzeugeEinstellungen({ argv: ["--daten", "/x"], umgebung: { SETTINGS_SECRET: GEHEIM, SETUP_CODE: code, UNTERRICKS_SERVERBETRIEB: "1", UNTERRICKS_SOCKET: "/s" }, uid: 1000 }).serverbetrieb, true);
   assert.throws(() => e(["--socket", "/s", "--port", "8787"], { SETUP_CODE: code }), /nur an einem Unix-Socket/);
   assert.throws(() => e([], { SETUP_CODE: code, UNTERRICKS_PORT: "8787" }), /Port ist nicht erlaubt/);
+  // der Schalter muss eindeutig sein – ein Tippfehler fällt nie still in den Entwicklungsmodus
+  for (const v of ["yes", "on", "wahr", "2"]) assert.throws(() => erzeugeEinstellungen({ argv: ["--daten", "/x"], umgebung: { SETTINGS_SECRET: GEHEIM, UNTERRICKS_SERVERBETRIEB: v }, uid: 1000 }), /UNTERRICKS_SERVERBETRIEB/, v);
+  for (const v of ["0", "nein", "false", ""]) assert.equal(erzeugeEinstellungen({ argv: ["--daten", "/x"], umgebung: { SETTINGS_SECRET: GEHEIM, UNTERRICKS_SERVERBETRIEB: v }, uid: 1000 }).serverbetrieb, false, v);
   assert.throws(() => e([], { SETUP_CODE: code }), /Unix-Socket/);
   assert.throws(() => e(["--socket", "/s"], {}), /SETUP_CODE Pflicht/);
   assert.throws(() => e(["--socket", "/s"], { SETUP_CODE: "zu-kurz" }), /SETUP_CODE Pflicht/);
@@ -138,6 +145,13 @@ test("Ohne Server-Betrieb: Port nur an 127.0.0.1, Einrichtung ohne Code wie bish
     const s = await anfrage(ziel, { method: "POST", path: "/api/teacher/setup", body: einrichtung() });
     assert.equal(s.status, 200, s.text);
     assert.ok(JSON.parse(s.text).token);
+    // was die Laufzeit anlegt, ist nur für ihren Benutzer (umask 077)
+    for (const f of ["db.sqlite", "laeuft.pid", "dateien/verzeichnis.sqlite"]) assert.equal(statSync(join(d, f)).mode & 0o777, 0o600, f);
+    // ein zweiter Prozess auf demselben Datenverzeichnis startet nicht (er räumte sonst halbe Uploads des ersten weg)
+    const zweit = starte(["--daten", d, "--port", "0", "--oberflaeche", UI], { SETTINGS_SECRET: GEHEIM });
+    assert.equal(await zweit.fertig, 1, zweit.ausgabe());
+    assert.match(zweit.ausgabe(), /läuft schon eine Laufzeit \(Prozess \d+\)/);
+    assert.equal((await anfrage(ziel, { path: "/api/health" })).status, 200, "der erste läuft weiter");
     // von einer anderen Adresse des Rechners nicht erreichbar
     const fremd = Object.values(networkInterfaces()).flat().find((i) => i && !i.internal && i.family === "IPv4");
     if (fremd) await assert.rejects(anfrage({ host: fremd.address, port: Number(port) }, { path: "/api/health" }), /ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT/);
@@ -145,10 +159,24 @@ test("Ohne Server-Betrieb: Port nur an 127.0.0.1, Einrichtung ohne Code wie bish
     p.kind.kill("SIGTERM");
     assert.equal(await p.fertig, 0);
     assert.match(p.ausgabe(), /beendet sich \(SIGTERM\)/);
+    assert.ok(!existsSync(join(d, "laeuft.pid")), "die Sperrdatei ist beim Beenden weg");
     // die Datenbank ist danach ganz in Ordnung und enthält die Lehrkraft
     const db = new DatabaseSync(join(d, "db.sqlite"));
     try { assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok"); assert.equal(db.prepare("SELECT COUNT(*) AS n FROM teacher").get().n, 1); }
     finally { db.close(); }
+  } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }
+});
+
+test("Eine Sperrdatei eines nicht mehr laufenden Prozesses (harter Abbruch) wird übernommen", async () => {
+  const d = neuesVerzeichnis();
+  const tot = spawn(process.execPath, ["-e", ""]);
+  await new Promise((ok) => tot.on("exit", ok));
+  writeFileSync(join(d, "laeuft.pid"), String(tot.pid) + "\n");
+  const p = starte(["--daten", d, "--port", "0", "--oberflaeche", UI], { SETTINGS_SECRET: GEHEIM });
+  try {
+    await p.wartenAuf(/läuft \(ohne Server-Betrieb\)/);
+    p.kind.kill("SIGTERM");
+    assert.equal(await p.fertig, 0, p.ausgabe());
   } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }
 });
 
@@ -174,6 +202,18 @@ test("Server-Betrieb: nur am Unix-Socket (Rechte 0660), Adresse vom Proxy, Lehrk
     assert.equal(r.status, 200, r.text);
     r = await anfrage(ziel, { method: "POST", path: "/api/teacher/setup", headers: proxy, body: einrichtung({ setupCode: CODE }) });
     assert.equal(r.status, 409, "danach nie wieder");
+    // ein zweiter Prozess (anderes Datenverzeichnis) übernimmt den Socket eines laufenden nie
+    const d2 = neuesVerzeichnis(owner);
+    const zweit = starte(["--serverbetrieb", "--daten", d2, "--socket", socket, "--umgebung", envDatei, "--oberflaeche", UI], {}, { alsNobody: ALS_ROOT });
+    assert.equal(await zweit.fertig, 1, zweit.ausgabe());
+    assert.match(zweit.ausgabe(), /antwortet schon ein anderer Prozess/);
+    assert.equal((await anfrage(ziel, { path: "/api/health", headers: proxy })).status, 200, "der erste antwortet weiter");
+    // ein Datenverzeichnis, das Gruppe oder andere lesen dürfen, ist im Server-Betrieb nicht erlaubt
+    const d3 = neuesVerzeichnis(owner); chmodSync(d3, 0o755);
+    const offen = starte(["--serverbetrieb", "--daten", d3, "--socket", join(d3, "s.sock"), "--umgebung", envDatei, "--oberflaeche", UI], {}, { alsNobody: ALS_ROOT });
+    assert.equal(await offen.fertig, 1, offen.ausgabe());
+    assert.match(offen.ausgabe(), /für Gruppe oder andere zugänglich/);
+    assert.ok(!existsSync(join(d3, "db.sqlite")), "nichts angelegt");
     const ui = await anfrage(ziel, { path: "/", headers: proxy });
     assert.ok(ui.text.includes('<meta name="unterricks-public-url" content="https://test.unterricks.de">'), "öffentliche Adresse für den Browser");
     p.kind.kill("SIGTERM");

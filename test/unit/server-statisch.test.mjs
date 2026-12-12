@@ -23,6 +23,8 @@ mkdirSync(join(out, "mcp"), { recursive: true }); writeFileSync(join(out, "mcp",
 writeFileSync(join(out, ".versteckt"), "VERSTECKT");
 writeFileSync(join(tmp, "draussen.txt"), "DRAUSSEN");
 try { symlinkSync(join(tmp, "draussen.txt"), join(out, "verweis.txt")); } catch {}
+mkdirSync(join(tmp, "aussen")); writeFileSync(join(tmp, "aussen", "x.txt"), "AUSSEN");
+try { symlinkSync(join(tmp, "aussen"), join(out, "verweisdir")); } catch {}
 const INDEX = readFileSync(join(out, "index.html"), "utf8");
 const assets = erzeugeAssets(out);
 const env = { SETTINGS_SECRET: "statisch-geheimnis-1234567890", DB: fakeD1(), FILES: fakeR2(), ASSETS: assets };
@@ -46,7 +48,7 @@ test("/ → index.html mit den Sicherheits-Kopfzeilen samt CSP wie heute (der Wo
 });
 
 test("SPA-Rückfall: unbekannte Pfade und /v/<alter Stand>/… → index.html mit 200; /index.html direkt", async () => {
-  for (const p of ["/irgendwas", "/v/000000000000/x.js", "/lk/sitzung/abc", "/%2e%2e/package.json", "/..%2f..%2fetc%2fpasswd", "/_headers", "/.versteckt", "/verweis.txt", "/v/" + built.id + "/"]) {
+  for (const p of ["/irgendwas", "/v/000000000000/x.js", "/lk/sitzung/abc", "/%2e%2e/package.json", "/..%2f..%2fetc%2fpasswd", "/_headers", "/.versteckt", "/verweis.txt", "/verweisdir/x.txt", "/v/" + built.id + "/"]) {
     const r = await hol(p);
     assert.equal(r.status, 200, p);
     assert.match(r.headers.get("content-type"), /^text\/html/, p);

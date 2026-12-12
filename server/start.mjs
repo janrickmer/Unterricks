@@ -7,6 +7,8 @@ import { readFileSync, statSync } from "node:fs";
 import { erzeugeEinstellungen, EinstellungsFehler } from "./laufzeit/einstellungen.mjs";
 import { starteLaufzeit } from "./laufzeit/laufzeit.mjs";
 
+// alles, was die Laufzeit anlegt (Datenbank, Dateien, Sperrdatei), nur für den eigenen Benutzer; den Socket stellt sie danach auf 0660
+process.umask(0o077);
 const leseDatei = (p) => ({ text: readFileSync(p, "utf8"), mode: statSync(p).mode });
 let e;
 try {
