@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// start.mjs – startet Unterricks als Node-Prozess (Paket 1.H2; ZIELBILD 3): node server/start.mjs --daten <Verzeichnis> [--port 8787] [--oberflaeche dist]
+// [--umgebung <Datei>] bzw. im Server-Betrieb --serverbetrieb --socket <Pfad> (Einzelheiten: server/laufzeit/einstellungen.mjs, LANDKARTE 16).
+// Ohne gültige Einstellungen (z. B. SETTINGS_SECRET fehlt) endet der Prozess mit Code 2 und einer Meldung – nie mit dem Wert eines Geheimnisses.
+// SIGTERM/SIGINT: keine neuen Anfragen, laufende und Nacharbeiten kurz abwarten, Datenbank schließen, Code 0.
+import { readFileSync, statSync } from "node:fs";
+import { erzeugeEinstellungen, EinstellungsFehler } from "./laufzeit/einstellungen.mjs";
+import { starteLaufzeit } from "./laufzeit/laufzeit.mjs";
+
+const leseDatei = (p) => ({ text: readFileSync(p, "utf8"), mode: statSync(p).mode });
+let e;
+try {
+  e = erzeugeEinstellungen({ argv: process.argv.slice(2), umgebung: process.env, leseDatei, uid: typeof process.getuid === "function" ? process.getuid() : null });
+} catch (err) {
+  console.error("Unterricks startet nicht: " + (err instanceof EinstellungsFehler ? err.message : "Einstellungen nicht lesbar."));
+  process.exit(2);
+}
+for (const w of e.warnungen) console.error("Hinweis: " + w);
+
+let lauf;
+try { lauf = await starteLaufzeit(e); }
+catch (err) { console.error("Unterricks startet nicht: " + (err && err.message ? err.message : String(err))); process.exit(1); }
+
+const wo = lauf.adresse.socket ? "Unix-Socket " + lauf.adresse.socket : "http://127.0.0.1:" + lauf.adresse.port;
+console.log("Unterricks läuft (" + (e.serverbetrieb ? "Server-Betrieb" : "ohne Server-Betrieb") + "): " + wo);
+
+let ende = false;
+const beenden = async (signal) => {
+  if (ende) return;
+  ende = true;
+  console.log("Unterricks beendet sich (" + signal + ") …");
+  try { await lauf.beenden(10e3); } catch (err) { console.error("Beim Beenden: " + (err && err.message ? err.message : String(err))); process.exit(1); }
+  process.exit(0);
+};
+process.on("SIGTERM", () => beenden("SIGTERM"));
+process.on("SIGINT", () => beenden("SIGINT"));

@@ -1,4 +1,4 @@
-// shared.js – gemeinsame Logik für Browser und Worker (ES-Modul, keine DOM-Zugriffe; einzige Abhängigkeit: fbwippe.js, ebenfalls ohne Abhängigkeiten).
+// shared.js – gemeinsame Logik für Browser und Worker (ES-Modul, keine DOM-Zugriffe außer dem Lesen der öffentlichen Adresse – PUBLIC_URL; einzige Abhängigkeit: fbwippe.js, ebenfalls ohne Abhängigkeiten).
 // Fächer, Klassen, Sitzungscodes, Schulportal-Format (Schulportal Hessen, Artikel 664) und die festen Prompt-Bausteine.
 // Nachtrag 71: Argumentationswippe im Feibeitsblatt – Grenzen und vorausgefüllte Texte aus dem Block WIPPE des Feibeitsblatts (scripts/fbanalog-sync.mjs)
 import { WIPPE_LIMITS as FBW_LIMITS, WIPPE_FIXED as FBW_FIXED, wippeQ as fbWippeQ, WIPPE_TASK_TEXT, WIPPE_JUDGE_TEXT, WIPPE_JUDGE_POINTS, WIPPE_JUDGE_SOL, WIPPE_JUDGE_VIDEO,
@@ -1073,8 +1073,25 @@ export function normTimerMin(v) {
   return Number.isInteger(n) && n >= 1 && n <= TIMER_MAX_MIN ? n : null;
 }
 
-/* Öffentliche Adresse der Oberfläche (GitHub Pages mit eigener Domain) – für Hinweise im Schulportal */
-export const PUBLIC_URL = "https://unterricks.janrickmer.de";
+/* Öffentliche Adresse der Oberfläche – für Schüler-Link, Codefolie, Kollegiums- und Tafel-Link und Hinweise im Schulportal. Vorgabe: GitHub Pages mit
+   eigener Domain. Auf dem eigenen Server je Instanz einstellbar (Paket 1.H2, Einstellung PUBLIC_URL, server/laufzeit): der Worker liest
+   globalThis.UNTERRICKS_PUBLIC_URL (setzt die Node-Laufzeit vor dem Laden dieses Moduls), der Browser <meta name="unterricks-public-url"> in
+   index.html (fügt die Laufzeit beim Ausliefern ein) – so sehen beide denselben Wert. Nur https://Name[:Port] ohne Pfad zählt, sonst die Vorgabe;
+   dieselbe Regel prüft server/laufzeit/statisch.mjs (Unit-Test vergleicht). Die einzige Stelle in diesem Modul, die nach globalThis.document sieht. */
+export const PUBLIC_URL_DEFAULT = "https://unterricks.janrickmer.de";
+export const PUBLIC_URL_META = "unterricks-public-url";
+export const PUBLIC_URL_RE = /^https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/;
+export const publicUrlOf = (v) => (typeof v === "string" && v.length <= 300 && PUBLIC_URL_RE.test(v) ? v : "");
+export function configuredPublicUrl(g = globalThis) {
+  try {
+    const own = publicUrlOf(g.UNTERRICKS_PUBLIC_URL);
+    if (own) return own;
+    const d = g.document;
+    const m = d && typeof d.querySelector === "function" ? d.querySelector('meta[name="' + PUBLIC_URL_META + '"]') : null;
+    return publicUrlOf(m && typeof m.getAttribute === "function" ? m.getAttribute("content") : null) || PUBLIC_URL_DEFAULT;
+  } catch { return PUBLIC_URL_DEFAULT; }
+}
+export const PUBLIC_URL = configuredPublicUrl();
 export const subjectShort = (id) => (SUBJECTS.find((s) => s.id === id) || {}).short || "";
 /* Lerngruppe kurz (Chat-Namen): Sek. I – Klasse oder Kurs – „Jg. 8“, E-Phase „E-Phase“, Qualifikationsphase „Q2 GK“ */
 export function groupShort(k) {
