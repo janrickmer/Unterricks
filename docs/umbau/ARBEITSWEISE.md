@@ -92,7 +92,7 @@ Nennt ein Prompt eine Paketliste (z. B. „Pakete 1-H2, 1-H3, 1-H4“), dann gil
 |---|---|
 | Push auf `umbau` und auf Arbeitsbranches `umbau-…` | jede Umbau-Sitzung |
 | Mergen eines PR nach `umbau` | eine Sitzung, deren Prompt es erlaubt – nach grüner Suite und ohne „Muss“-Befund |
-| Zeiger `live` bewegen (→ unterricks.de und alles, was auf dem Server mit Systemrechten läuft) | **nur die Lehrkraft selbst**: Sie mergt den Pull Request `umbau` → `live`, den eine Sitzung vorbereitet (E21; GitHub erzwingt das ab Schritt 1.P3). Vorher nur eine Sitzung, deren Prompt es **ausdrücklich** erlaubt |
+| Zeiger `live` bewegen (→ unterricks.de und alles, was auf dem Server mit Systemrechten läuft) | nur eine Sitzung, deren Prompt die **ausdrückliche Freigabe der Lehrkraft** enthält. Wirksam wird der Stand auf dem Server erst, wenn die Lehrkraft ihn auf `https://unterricks.de/freigabe/` mit ihrem Freigabe-Passwort bestätigt (E29) – die Sitzung nennt ihr dafür die Stand-Kennung |
 | Änderung am Altsystem (Branch `ccr-a0b9567a-04ain7`, veröffentlicht bei jedem Push sofort) | nur nach ausdrücklicher Freigabe im Prompt – und immer auch nach `umbau` übertragen |
 | Änderung am alten Feibeitsblatt (eigenes Repository) | nur nach ausdrücklicher Freigabe im Prompt (E3) |
 | Cloudflare, IONOS, DNS, Konnektor-Verbindung | nur laut Paketdatei und Drehbuch; nichts „nebenbei“ |

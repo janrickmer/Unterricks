@@ -205,8 +205,8 @@ Was die Klärungsrunde am Code geprüft hat; Zielbild: `ZIELBILD.md`. Zeilennumm
 
 - **Cloudflare-Fläche im Worker ist klein:** `worker/live.js:36` (`import { DurableObject } from "cloudflare:workers"`),
   `:55` (`WebSocketRequestResponsePair`), `:430` (`WebSocketPair`), `:440` (Antwort 101 mit `webSocket`); `waitUntil` an
-  rund einem Dutzend Stellen (`index.js`, `auth.js`, `lessons.js`, `colleagues.js`, `contents.js`, `mcp.js`,
-  `podcast.js`); die IP des Aufrufers **nur** aus `CF-Connecting-IP` (`lib.js:131`, Rückfall `"local"`) – die Laufzeit
+  16 Stellen in acht Dateien (`index.js`, `auth.js`, `lessons.js`, `colleagues.js`, `contents.js`, `mcp.js`,
+  `podcast.js`, `render.js`); die IP des Aufrufers **nur** aus `CF-Connecting-IP` (`lib.js:131`, Rückfall `"local"`) – die Laufzeit
   muss den Kopf immer selbst setzen.
 - **D1:** `test/unit/fake-d1.mjs:25` führt einen `batch` Anweisung für Anweisung aus (keine Transaktion); der Worker
   verlässt sich an mehreren Stellen darauf, dass ein Stapel ganz oder gar nicht gilt. Genutzt werden außerdem
@@ -220,9 +220,14 @@ Was die Klärungsrunde am Code geprüft hat; Zielbild: `ZIELBILD.md`. Zeilennumm
   `await`s (u. a. Umfrage-Stimme, Sammlung, Plenum, `webSocketMessage`) – auf dem Server braucht jeder Raum eine
   Warteschlange. Die Raum-Attrappe der Unit-Tests heißt `roomCtx()` (acht Testdateien).
 - **`SETTINGS_SECRET`** (`lib.js:104`, mindestens 16 Zeichen) versiegelt nur `settings.ai.keys`,
-  `lessons.parent_sealed` (`db.js:110`) und `colleague_links.sealed` (`db.js:67`). Kein gespeicherter Hash hängt davon
-  ab – ein neues Geheimnis je Instanz ist möglich, wenn der Import diese drei Stellen übersetzt. Der Konnektor-Schlüssel
+  `lessons.parent_sealed` (`db.js:110`) und `colleague_links.sealed` (`db.js:67`). Kein Hash in der Datenbank hängt davon
+  ab – ein neues Geheimnis je Instanz ist möglich, wenn der Import diese drei Stellen übersetzt. **Aber:** Im
+  Raum-Speicher ist die Kennung `voter` offener Umfragen, Sammlungen und Plenumsrunden ein HMAC mit dem Geheimnis
+  (`student.js:480/497/512`), ebenso kurzlebige Signaturen der Begriffshilfe (`student.js:412–466`) – mit neuem
+  Geheimnis erkennt eine offene Runde ein Gerät nicht wieder. Der Konnektor-Schlüssel
   liegt nur als `sha256("mcp|" + Token)` vor (`mcp.js:1785`).
+- **GitHub:** Sitzungen handeln unter dem Konto der Inhaberin (Pull Requests und Merges erscheinen als ihre) – eine
+  GitHub-Regel kann beide nicht verlässlich trennen; deshalb die Freigabe auf dem Server (E29).
 - **Anmeldung:** `SETUP_CODE` ist heute freiwillig (`auth.js:48`); die Tabelle `locks` enthält ungesalzene Prüfwerte
   von IP-Adressen.
 - **Druck:** Auftrag an den Drucker in `render.js:73–81` (`html`, `setJavaScriptEnabled:false`,

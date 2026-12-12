@@ -2,7 +2,7 @@
 
 Geschrieben von der Klärungsrunde 1.H1 am 12.12.2026. Grundlage: der IONOS-Steckbrief aus 0.P2, die Prüfung der
 Leitplanken L1–L7 am Code (Agenten `sucher` und `leser`, Stand `umbau` = Commit `9363935`) und die Antworten der
-Lehrkraft (E19–E28 in `ENTSCHEIDUNGEN.md`). Gegengelesen vom Agenten `sicherheit` (Abschnitt 15).
+Lehrkraft (E19–E29 in `ENTSCHEIDUNGEN.md`). Gegengelesen vom Agenten `sicherheit` (Abschnitt 15).
 
 Dieses Dokument sagt, **wie** der Umzug gebaut wird. Was die Lehrkraft entschieden hat, steht in `ENTSCHEIDUNGEN.md` und
 geht vor. Die Pakete 1.H2–1.H8, 2.H1 und 2.H2 verweisen hierher; wo ein Paket von diesem Zielbild abweichen muss, hält
@@ -23,7 +23,7 @@ zur Auftragsverarbeitung ist noch nicht abgeschlossen (Schritt 1.P1).
 **Was die Prüfung am Code ergeben hat** (Einzelheiten in der LANDKARTE, Abschnitt 15):
 
 - Die Cloudflare-Fläche im Worker ist klein: ein Import (`cloudflare:workers` in `live.js`), `WebSocketPair` und die
-  Antwort 101 mit `webSocket`, `waitUntil` an elf Stellen, die IP des Aufrufers nur aus der Kopfzeile
+  Antwort 101 mit `webSocket`, `waitUntil` an 16 Stellen in acht Dateien, die IP des Aufrufers nur aus der Kopfzeile
   `CF-Connecting-IP`. Kein `request.cf`, kein `caches`, kein `HTMLRewriter`. Zur Laufzeit braucht der Server heute kein
   einziges npm-Paket.
 - Die Datenbank-Attrappe der Tests (`fake-d1.mjs`) führt einen Stapel (`batch`) **nicht** als Transaktion aus; der
@@ -47,7 +47,7 @@ zur Auftragsverarbeitung ist noch nicht abgeschlossen (Schritt 1.P1).
 | | Ergebnis | Begründung und Änderung |
 |---|---|---|
 | L1 Verträglichkeits-Schicht | **übernommen**, ergänzt | Trägt: Die Fläche ist klein. Ergänzt: Stapel als Transaktion, eine Warteschlange je Live-Raum (ersetzt die Cloudflare-Garantie „eins nach dem anderen“), die IP setzt die Laufzeit selbst, die öffentliche Adresse wird je Instanz einstellbar. Abschnitt 3. |
-| L2 Ausrollen ohne SSH | **geändert** | Der Server holt sich den Stand selbst – aber alles mit Systemrechten kommt **nur** vom Branch `live`, nie automatisch aus `umbau` (sonst wäre jeder Merge nach `umbau` ein Root-Zugang). `live` ist technisch geschützt: Nur die Lehrkraft bewegt ihn per Klick (E21). Abschnitt 5. |
+| L2 Ausrollen ohne SSH | **geändert** | Der Server holt sich den Stand selbst – aber alles mit Systemrechten kommt **nur** vom Branch `live`, nie automatisch aus `umbau` (sonst wäre jeder Merge nach `umbau` ein Root-Zugang). Wirksam wird ein Stand von `live` erst, wenn die Lehrkraft ihn auf dem Server mit ihrem Freigabe-Passwort bestätigt (E21, E29). Abschnitt 5. |
 | L3 Ersteinrichtung | **übernommen**, genauer | „Image neu installieren“ mit Cloud Config im Feld „Benutzerdaten“; Rückfall „Remotekonsole“. Nur die Ports 80 und 443 sind offen, SSH ist abgeschaltet (E19, E20). Abschnitt 4. |
 | L4 Daten-Umzug | **geändert** | Der Export braucht keine Verschlüsselung der ganzen Antwort: Er nimmt nur Abfragen an, die der neue Server **signiert** hat, und liefert über TLS. Zusätzlich verschlüsselt werden nur die wenigen geöffneten Geheimnisse. Grund: Der Worker hat im kostenlosen Tarif 10 ms Rechenzeit je Anfrage – große Dateien lassen sich dort nicht verschlüsseln. KI-Schlüssel ziehen nicht um (E24). Abschnitt 9. |
 | L5 Alte Adressen | **übernommen**, genauer | Der alte Worker leitet selbst um (echte Umleitung samt Pfad; den #-Teil behält der Browser); GitHub Pages bekommt eine Umleitungs-Seite. Kein Eingriff in die DNS-Einträge von janrickmer.de. Abschnitt 10. |
@@ -72,7 +72,7 @@ bleiben, bis auf die in Abschnitt 13 genannten Stellen, wie sie sind.
 | `env.BROWSER` (Browser Run) | entfällt; `RENDER_MOCK_URL` zeigt auf den lokalen Drucker | Abschnitt 3.2. |
 | `env.AI` (Workers AI) | entfällt | Der Anbieter `cloudflare` verschwindet aus Vorgaben, Rückfallkette und Oberfläche; gespeicherte Einträge mit `cloudflare` werden still übergangen (Paket 1.H4). |
 | `CF-Connecting-IP` | setzt die Laufzeit | Die Laufzeit **überschreibt** die Kopfzeile immer: mit der Adresse, die der Proxy meldet – und der glaubt sie nur am Unix-Socket des Proxys; an einem Port zählt die Adresse der Verbindung selbst. Ein von außen mitgeschickter Wert zählt nie (sonst ließen sich die Sperren je IP umgehen). Die Instanz nimmt Anfragen **nur über einen Unix-Socket** an, den allein der Proxy öffnen darf – „kommt vom Proxy“ ist damit eine Dateiberechtigung und keine Annahme über 127.0.0.1 (dort könnte auch der Benutzer der Testinstanz anklopfen). |
-| Variablen, Secrets | Umgebungsdatei je Instanz | `SETTINGS_SECRET` (neu erzeugt, je Instanz ein eigenes), **`SETUP_CODE` (Pflicht – der Einrichtungscode; ohne ihn startet die Laufzeit nicht, sonst könnte auf einer leeren Instanz jede:r den Lehrkraft-Zugang anlegen)**, `FEIBEITSBLATT_API`, `FEIBEITSBLATT_URL`, die öffentliche Adresse; `PAGES_ORIGINS` leer (alles liegt unter einer Herkunft). |
+| Variablen, Secrets | Umgebungsdatei je Instanz | `SETTINGS_SECRET` (neu erzeugt, je Instanz ein eigenes), **`SETUP_CODE` (auf dem Server Pflicht, je Instanz ein eigener Einrichtungscode; ohne ihn startet die Laufzeit dort nicht, sonst könnte auf einer leeren Instanz jede:r den Lehrkraft-Zugang anlegen)**, `FEIBEITSBLATT_API`, `FEIBEITSBLATT_URL`, die öffentliche Adresse; `PAGES_ORIGINS` leer (alles liegt unter einer Herkunft). |
 
 **Ein Prozess, ein Kern.** Je Instanz genau ein Node-Prozess (Datenbank und Live-Räume gehören zusammen in einen
 Prozess). Bei dieser Größe – eine Lehrkraft, eine Klasse gleichzeitig – reicht das; lange Abfragen blockieren kurz,
@@ -173,17 +173,17 @@ Belegung warnen Statusseite und Lehrkraft-Ansicht.
 
 1. Die Lehrkraft wählt im IONOS-Panel „Image neu installieren“ → Ubuntu 26.04 (ohne Docker) → „Benutzerdaten“,
    Skripttyp „Cloud Config“, und fügt den Inhalt von `server/benutzerdaten.yaml` ein (Schritt 1.P2). Die Datei ist
-   öffentlich und enthält **kein Geheimnis**: Sie holt das Repository am Branch `live` und startet
-   `server/einrichten.sh`.
+   öffentlich und enthält **kein Geheimnis**: Sie holt das Repository an **genau dem Stand, den die Datei nennt** (fest eingetragene Stand-Kennung – was bei
+   der Installation mit Systemrechten läuft, steht damit fest), und startet `server/einrichten.sh`.
 2. `einrichten.sh` ist wiederholbar: Pakete, Benutzer, Node und Caddy (festgelegte Versionen mit Prüfsumme),
    Chromium samt Bibliotheken, Verzeichnisse, Dienste, Zeitgeber, Firewall, SSH aus, Auslagerungsdatei.
    **Geheimnisse entstehen dabei auf dem Server** (Abschnitt 7) und werden nie ausgegeben.
 3. Danach hält sich der Server selbst aktuell (Abschnitt 5). Die Statusseite zeigt, wie weit die Einrichtung ist –
    und eine **Installationskennung** (zufällig, je Neuinstallation neu; kein Geheimnis).
-4. **Zweimal einrichten:** Bis die Einrichtung rund läuft, darf eine Sitzung `live` bewegen (Abschnitt 5). Was in
-   dieser Zeit mit Systemrechten lief, könnte Spuren außerhalb des Repositorys hinterlassen haben. Deshalb: erst den
-   Schutz von `live` einschalten (1.P3), dann den Server **noch einmal** neu installieren (1.P2, zweiter Durchgang).
-   Erst diese Installation erzeugt den Umzugs-Schlüssel, und erst auf ihr landen echte Daten.
+4. **Freigabe-Passwort festlegen** (gleich nach der Einrichtung, Schritt 1.P2): Auf
+   `https://unterricks.de/freigabe/` gibt die Lehrkraft den Systemcode aus der Remotekonsole ein und legt ihr
+   Freigabe-Passwort fest. Ab der ersten Minute übernimmt der Server nichts Neues ohne dieses Passwort
+   (Abschnitt 5) – eine zweite Neuinstallation ist deshalb nicht nötig.
 
 Rückfall, falls „Benutzerdaten“ nicht greift: „Remotekonsole öffnen“, als Root anmelden, eine Zeile eintippen
 (steht in `docs/umbau/abnahme/1.md`). Dieselben Schritte bauen den Server nach einem Totalausfall neu auf; die Daten
@@ -196,20 +196,31 @@ Der Server liest das öffentliche Repository anonym über HTTPS; auf dem Server 
 | Was | Quelle | Wer löst es aus |
 |---|---|---|
 | Anwendung auf test.unterricks.de | Branch `umbau` | jeder Merge nach `umbau` |
-| Anwendung auf unterricks.de | Branch `live` | die Lehrkraft, per „Merge“ eines Pull Requests `umbau` → `live` |
-| **Systemebene** (Einrichtung, Zeitgeber, Caddy, Drucker-Dienst, Sicherung, Umzugs-Werkzeug) | Branch `live` | die Lehrkraft, wie oben |
-| Aufträge an die Systemebene (Probe-Umzug, endgültiger Import, Vordertür umschalten, Testdaten auffrischen) | Dateien `server/auftraege/<nummer>-<art>.json` auf `live` | die Lehrkraft, wie oben |
+| Anwendung auf unterricks.de | Branch `live` | die Lehrkraft: **Freigabe auf dem Server** (unten) |
+| **Systemebene** (Einrichtung, Zeitgeber, Caddy, Drucker-Dienst, Sicherung, Umzugs-Werkzeug, Seiten zur Freigabe und Wiederherstellung) | Branch `live` | die Lehrkraft, wie oben |
+| Aufträge an die Systemebene (Probe-Umzug, endgültiger Import, Vordertür umschalten, Testdaten auffrischen, Lasttest) | Dateien `server/auftraege/<nummer>-<art>.json` auf `live` | die Lehrkraft, wie oben |
 
 **Warum die Systemebene nur von `live` kommt:** Sitzungen dürfen nach `umbau` mergen. Kämen Skripte mit Systemrechten
 automatisch aus `umbau`, wäre jeder dieser Merges ein Root-Zugang zum Server mit den echten Daten. So erreicht Code aus
 `umbau` nur den Benutzer der Instanz „test“.
 
-**Schutz von `live`:** Eine GitHub-Regel (Ruleset) lässt Änderungen an `live` nur durch die Inhaberin des Repositorys
-zu – auch kein Löschen und kein Überschreiben der Geschichte, ohne Ausnahme für Apps oder Actions; Sitzungen können
-den Branch nicht bewegen. Eine Freigabe-Sitzung bereitet den Pull Request vor und beschreibt, was
-er ausrollt; die Lehrkraft klickt „Merge“. Der Schutz wird **vor dem ersten Import echter Daten** eingeschaltet
-(Schritt 1.P3); bis dahin – solange auf dem Server nichts Echtes liegt – darf eine Sitzung `live` bewegen, wenn ihr
-Prompt es ausdrücklich erlaubt (nötig, um die Einrichtung in Betrieb zu nehmen).
+**Freigabe auf dem Server (E29):** Der Branch `live` ist nur ein **Vorschlag**. Der Server holt ihn, übernimmt aber
+nichts davon, bevor die Lehrkraft den Stand auf `https://unterricks.de/freigabe/` mit ihrem **Freigabe-Passwort**
+bestätigt hat. Die Seite gehört zur Systemebene (Code aus dem zuletzt freigegebenen Stand) und zeigt: die Kennung
+des wartenden Stands (zwölf Zeichen), ob er die Systemebene ändert, welche Aufträge er enthält (Art und Nummer) und
+einen Link zum Vergleich auf GitHub. Die Lehrkraft vergleicht die Kennung mit der aus der Abschlussnachricht der
+Sitzung und tippt das Passwort ein. Fehlversuche werden gebremst (wenige je Viertelstunde, unabhängig von der IP).
+
+- **Warum nicht eine GitHub-Regel** (so war E21 zuerst gedacht): Sitzungen handeln auf GitHub unter dem Konto der
+  Lehrkraft – ein Merge durch eine Sitzung sieht dort aus wie ihrer (am 12.12.2026 an den bisherigen Pull Requests
+  geprüft). Eine Regel „nur die Inhaberin“ könnte beide nicht verlässlich unterscheiden. Das Freigabe-Passwort kennt
+  nur die Lehrkraft; es steht nirgends im Repository und kommt in keiner Sitzung vor.
+- **Wer `live` bewegt:** eine Sitzung, deren Prompt die ausdrückliche Freigabe der Lehrkraft enthält (wie bisher in
+  `ARBEITSWEISE.md`). Wirksam wird der Stand erst mit dem Passwort.
+- **Nur auf unterricks.de:** Die Seiten `/freigabe/` und `/wiederherstellung/` gibt es nicht auf
+  test.unterricks.de – dort läuft nicht abgenommener Code, der eine täuschend ähnliche Seite zeigen könnte. Das
+  Freigabe-Passwort wird nur auf `https://unterricks.de/freigabe/` eingegeben, nirgends sonst.
+- **Vergessen:** Mit dem Systemcode aus der Remotekonsole lässt sich ein neues Freigabe-Passwort festlegen.
 
 **Aufträge:** Ein Auftrag ist eine kleine Datei mit fester Art aus einer festen Liste; der Server führt jede Nummer
 genau einmal aus und schreibt das Ergebnis (ohne Inhalte) auf die Statusseite. Freie Befehle gibt es nicht. Jeder
@@ -221,7 +232,9 @@ das nicht ausdrücklich sagt, und jeder Import-Auftrag nennt das Datum des Vertr
 **Ablauf je Instanz:** neuen Stand in ein eigenes Verzeichnis holen → `npm ci --omit=dev --ignore-scripts` → Build mit
 der öffentlichen Adresse der Instanz (beides unter einem **eigenen Bau-Benutzer** ohne Zugriff auf Geheimnisse, Daten
 und Sicherungen – der Zeitgeber hat Systemrechte, der Code aus `umbau` bekommt sie nie; welche Node-Version läuft,
-bestimmt allein `live`) → Probestart auf einem freien Port (`/api/health`, Startseite, `version.json`) →
+bestimmt allein `live`) → Probestart unter dem Benutzer der Instanz an einem eigenen Socket und mit einem **leeren Wegwerf-Datenverzeichnis** –
+nie mit den Daten der Instanz, es läuft also nie ein zweiter Prozess auf derselben Datenbank (`/api/health`,
+Startseite, `version.json`) →
 vor dem Umschalten der Instanz „live“ eine Sicherung der Datenbank → Verweis `aktuell` umlegen, Dienst neu starten
 (Unterbrechung im Sekundenbereich; offene Live-Verbindungen bauen sich neu auf) → Nachprüfung → bei Fehlschlag zurück
 auf den vorigen Stand. Schemaänderungen sind nur additiv (`ensureSchema`), deshalb verträgt der vorige Stand die neue
@@ -230,23 +243,24 @@ Datenbank. Die Oberfläche bemerkt den neuen Stand über `version.json` und läd
 
 **Statusseite** (`/status/`, öffentlich): je Instanz Stand (Commit), Zeitpunkt, „läuft“ oder „zurückgerollt“; letzte
 Sicherung und letzter Download (nur Zeitpunkte); letzte Probe-Wiederherstellung; Belegung der Platte in Prozent;
-Ablauf des Zertifikats; Ergebnis des letzten Auftrags und Prüfberichte (Zählungen und **eine** Gesamt-Prüfsumme – keine Prüfwerte einzelner
+Ablauf des Zertifikats; der Stand, der auf Freigabe wartet;
+Ergebnis des letzten Auftrags und Prüfberichte (Zählungen und **eine** Gesamt-Prüfsumme – keine Prüfwerte einzelner
 Dateien, mit denen sich nachweisen ließe, dass eine bestimmte Datei gespeichert ist); die Installationskennung; die
 öffentlichen Umzugs-Schlüssel mit Fingerabdruck. **Nie:** Inhalte, Namen, Adressen mit Schlüsseln, IP-Adressen, Ausgaben von
 Befehlen. Der Inhalt entsteht aus einer festen Liste von Feldern, nicht aus Protokollen.
 
-**Wächter:** Ein zeitgesteuerter Workflow in GitHub Actions ruft alle 30 Minuten `/api/health` beider Namen und die
-Statusseite ab. Bei Ausfall öffnet er ein Issue (ohne Inhalte), bei Erholung schließt er es. Die Lehrkraft stellt das
+**Wächter:** Ein zeitgesteuerter Workflow in GitHub Actions ruft alle 30 Minuten `/api/health` und die Statusseite ab –
+bis zum Umschalten nur für test.unterricks.de, danach für beide Namen. Bei Ausfall öffnet er ein Issue (ohne Inhalte), bei Erholung schließt er es. Die Lehrkraft stellt das
 Repository auf „Issues beobachten“ und bekommt dann eine E-Mail von GitHub (Schritt 1.P1).
 
 ## 6 Test- und Live-Instanz (E22)
 
-Beide Instanzen laufen auf demselben Server, getrennt nach Benutzer, Datenverzeichnis, Geheimnis und Port.
+Beide Instanzen laufen auf demselben Server, getrennt nach Benutzer, Datenverzeichnis, Geheimnissen und Socket.
 
 - **test.unterricks.de** läuft immer mit dem neuesten Stand von `umbau` – auch mit noch nicht abgenommenem Code. Dort
   liegt eine **entschärfte Kopie** der echten Daten (E22, E28). Beim Import nach „test“
   - wird der **Zugang der Lehrkraft nicht übernommen**: Die Testinstanz hat einen eigenen Testzugang mit eigenem
-    Passwort, den die Lehrkraft einmal mit dem Einrichtungscode anlegt und der Auffrischungen übersteht. Grund: Code
+    Passwort, den die Lehrkraft einmal mit dem Einrichtungscode der Testinstanz anlegt und der Auffrischungen übersteht. Grund: Code
     auf „test“ sieht das Passwort, das dort eingetippt wird – mit dem echten käme man auf unterricks.de hinein und an
     die Verbindung zum alten Feibeitsblatt;
   - werden gelöscht: die gespeicherte Verbindung zum alten Feibeitsblatt (`fb_link`), Eltern- und Kollegiums-Zugänge,
@@ -258,14 +272,16 @@ Beide Instanzen laufen auf demselben Server, getrennt nach Benutzer, Datenverzei
 
   Suchmaschinen sind ausgesperrt (`X-Robots-Tag`, `robots.txt`). Die Oberfläche zeigt deutlich „Testserver“. Auf dem
   Testserver verbindet die Lehrkraft weder das alte Feibeitsblatt noch den Konnektor ihres echten Claude-Kontos mit
-  echten Schlüsseln; der OVHcloud-Schlüssel darf dort eingetragen werden (begrenzter Schaden, E16).
+  echten Schlüsseln; auch den OVHcloud-Schlüssel trägt sie dort erst ein, wenn Zähler und Sperre aus Paket 5.H1 gebaut sind (vorher
+  wäre der Schaden nicht begrenzt).
 - **Maßstab:** Die Kopie auf „test“ ist für jeden lesbar, der Code nach `umbau` bringen kann – eine Sperre für
   ausgehende Verbindungen hülfe nicht, weil solcher Code auch eine Route ergänzen könnte. Deshalb enthält die Kopie
   nur, was für Probe-Umzug und Abnahmen nötig ist, und sie **verfällt**: 30 Tage nach dem Import löscht der Server sie
   (ein neuer Auftrag frischt sie auf).
-- **unterricks.de** läuft nur mit dem, was die Lehrkraft nach `live` freigegeben hat.
-- **Auffrischen der Testdaten:** vor dem Umschalten aus dem Altsystem (Probe-Umzug), danach als Kopie der Instanz
-  „live“ – jeweils als Auftrag über `live`, also nur mit Klick der Lehrkraft, und immer entschärft.
+- **unterricks.de** läuft nur mit dem, was die Lehrkraft auf dem Server freigegeben hat (Abschnitt 5).
+- **Auffrischen der Testdaten:** vor dem Umschalten aus dem Altsystem (Auftrag `umzug-probe`), danach als Kopie der
+  Instanz „live“ (Auftrag `testdaten-auffrischen`, gebaut in 1.H7) – jeweils als Auftrag über `live`, also nur mit
+  Freigabe der Lehrkraft, und immer entschärft.
 - **Grenze dieser Trennung:** Wer nach `umbau` schreiben kann, kann Code auf die entschärfte Kopie loslassen (Risiko
   R9). Ab Abschnitt 6 (Schülerkonten) und 7 (Abgaben) entscheidet die jeweilige Klärungsrunde neu, welche Tabellen die
   Kopie noch enthalten darf.
@@ -278,9 +294,11 @@ Statuscode, damit Browser sie sich nicht merken).
 | Geheimnis | Entsteht | Liegt | Verlässt den Server? |
 |---|---|---|---|
 | `SETTINGS_SECRET` (je Instanz eines) | bei der Einrichtung, zufällig | `/etc/unterricks/` | nur in der verschlüsselten Sicherung |
-| Zwei Umzugs-Schlüsselpaare (eines signiert die Abfragen an das Altsystem, eines öffnet die wenigen verschlüsselten Werte) | bei der zweiten, endgültigen Einrichtung (4.3) – nur wenn `live` in diesem Augenblick geschützt ist | privater Teil nur auf dem Server; öffentlicher Teil auf der Statusseite und im Altsystem | nein; wird mit Paket 9.H3 gelöscht |
+| Zwei Umzugs-Schlüsselpaare (eines signiert die Abfragen an das Altsystem, eines öffnet die wenigen verschlüsselten Werte) | bei der Einrichtung | privater Teil nur auf dem Server; öffentlicher Teil auf der Statusseite und im Altsystem | nein; wird mit Paket 9.H3 gelöscht |
 | Wiederherstellungsschlüssel der Sicherung | auf Anforderung der angemeldeten Lehrkraft (nach erneuter Passwort-Eingabe) | der Server behält nur den öffentlichen Teil | **einmalig angezeigt** – die Lehrkraft verwahrt ihn (Passwort-Manager oder Ausdruck) |
-| Einrichtungscode (lang; schützt das Anlegen eines Lehrkraft-Zugangs auf einer leeren Instanz – als `SETUP_CODE` – und die Seite zur Wiederherstellung; Fehlversuche werden gebremst) | bei der Einrichtung | auf dem Server; sichtbar nur in der Remotekonsole | nein |
+| **Freigabe-Passwort** (E29; bestätigt jeden neuen Stand von `live` und die „Probe“ einer Sicherung) | die Lehrkraft legt es auf `/freigabe/` fest | auf dem Server nur als langsamer Hash, lesbar allein für den Dienst der Freigabe-Seite | nein – nur die Lehrkraft kennt es |
+| **Systemcode** (lang; legt das Freigabe-Passwort fest oder neu fest und erlaubt den „Ernstfall“ der Wiederherstellung) | bei der Einrichtung | als Hash beim Dienst der Systemseiten; **angezeigt nur auf dem Bildschirm der Remotekonsole** (ein Dienst der Systemebene schreibt ihn dorthin; keine Datei, die andere Benutzer lesen können) | nein |
+| **Einrichtungscode je Instanz** (`SETUP_CODE`; zwei verschiedene; schützt das Anlegen des Lehrkraft-Zugangs auf einer leeren Instanz) | bei der Einrichtung | in der Umgebungsdatei der jeweiligen Instanz; angezeigt wie der Systemcode | nein. Die Testinstanz kennt nur ihren eigenen Code – er öffnet weder „live“ noch eine Systemseite |
 | TLS-Schlüssel | Caddy | Caddy | nein |
 | OVHcloud-Schlüssel (E24) | bei OVHcloud | versiegelt in der Datenbank | die Lehrkraft tippt ihn in die Einstellungen von Unterricks |
 | Passwort der Lehrkraft | – | nur als Hash (zieht nach „live“ mit um, nie nach „test“ – E28) | – |
@@ -291,7 +309,11 @@ Nichts davon steht je im Chat, im Repository oder in Actions-Protokollen. Die Ei
 Protokolle des Systems enthalten keine Adressen mit Schlüsseln. Auf dem Server liegt kein Zugang zu GitHub, Cloudflare
 oder IONOS.
 
-**Warum ein neues `SETTINGS_SECRET`:** Das alte lässt sich bei Cloudflare nicht auslesen, und kein Hash hängt daran.
+**Warum ein neues `SETTINGS_SECRET`:** Das alte lässt sich bei Cloudflare nicht auslesen, und kein Hash in der
+Datenbank hängt daran. (Im Speicher der Live-Räume schon: Die Kennung, mit der eine offene Umfrage, Sammlung oder
+Plenumsrunde ein Gerät wiedererkennt, ist mit dem Geheimnis gebildet – `worker/student.js:480/497/512`. In Runden,
+die beim Umschalten noch offen sind, könnte ein Gerät danach ein zweites Mal abstimmen. Deshalb zählt der
+Prüfbericht offene Runden, und das Drehbuch lässt die Lehrkraft sie vorher schließen.)
 Versiegelt sind nur KI-Schlüssel (ziehen nicht um, E24) und die Anzeige-Kopien der Eltern- und Kollegiums-Links: Diese
 öffnet der Export im Altsystem, verschlüsselt sie für den neuen Server, und der Import versiegelt sie neu. Die Links
 selbst bleiben gültig (geprüft wird der Hash).
@@ -314,7 +336,9 @@ selbst bleiben gültig (geprüft wird der Hash).
   einer gescheiterten Sicherung.
 - **Wiederherstellen** läuft in der Systemebene (Code nur von `live`), **nie** im Prozess einer Instanz und nie über
   die Testinstanz – eine Sicherung enthält unentschärfte Daten und das `SETTINGS_SECRET` von „live“. Eine eigene
-  kleine Seite (`/wiederherstellung/`, nur mit dem Einrichtungscode aus der Remotekonsole) bietet: „Schlüssel prüfen“
+  kleine Seite (`https://unterricks.de/wiederherstellung/`; „Schlüssel prüfen“ und „Probe“ mit dem
+  Freigabe-Passwort, der „Ernstfall“ auf einem frisch eingerichteten Server mit dem Systemcode aus der
+  Remotekonsole) bietet: „Schlüssel prüfen“
   (passt der eingegebene Schlüssel zum hinterlegten?), „Probe“ (Datei hochladen, in einen Wegwerf-Bereich
   zurückspielen, Zählungen und Prüfsumme vergleichen, wieder löschen) und „Ernstfall“ (in die leere Instanz „live“).
   In die Instanz „test“ wird nie etwas eingespielt.
@@ -378,11 +402,12 @@ Drehbuch nennt, was davor zu tun ist. Das Umschalten liegt in den Ferien.
 
 Das genaue Drehbuch schreibt Paket 1.H8 (`docs/umbau/DREHBUCH.md`); der Termin steht noch nicht fest (F5). Gerüst:
 
-1. Vorher: Abnahme 1 bestanden, Schutz von `live` an, jüngster Probe-Umzug ohne Abweichung.
+1. Vorher: Abnahme 1 bestanden, jüngster Probe-Umzug ohne Abweichung, offene Umfragen, Sammlungen und
+   Plenumsrunden im Altsystem geschlossen (Abschnitt 7, letzter Absatz).
 2. **Altsystem einfrieren** (Änderung am Altsystem, nur mit Freigabe im Prompt von 2.H1): `/api/*` antwortet mit einer
    klaren Meldung „Unterricks ist umgezogen“, nur `/api/umzug/*` bleibt; `/mcp*` meldet dem Konnektor die neue Adresse.
-3. **Endgültiger Import** nach „live“ (Auftrag über `live`), Prüfbericht ohne Abweichung.
-4. **Vordertür umschalten** (Auftrag über `live`): unterricks.de liefert die Instanz „live“ aus.
+3. **Endgültiger Import** nach „live“ (Auftrag über `live`, Freigabe der Lehrkraft), Prüfbericht ohne Abweichung.
+4. **Vordertür umschalten** (Auftrag über `live`, Freigabe der Lehrkraft): unterricks.de liefert die Instanz „live“ aus.
 5. **Alte Adressen leiten um:** Der alte Worker antwortet auf alles außer `/api/umzug/*`, `/api/*` und `/mcp*` mit
    einer Umleitung auf `https://unterricks.de` samt Pfad und Abfrage-Teil – **vorläufig** (Browser merken sie sich
    nicht), solange der Rückweg offen ist, und erst nach bestandener Abnahme 2 **dauerhaft**. `/mcp/<Schlüssel>` wird
@@ -431,10 +456,10 @@ Weitere Namen braucht der Umzug nicht.
 | R2 | D1 verhält sich anders als SQLite hinter dem Adapter (Stapel, Fehlertexte, Zahlen) | Vertrags-Tests des Adapters, darunter „Stapel scheitert → nichts geschrieben“; `fake-d1` bekommt dasselbe Verhalten | 1.H2 |
 | R3 | Live-Raum ohne die Garantien von Cloudflare (Reihenfolge, Schlafen, Wecker) | Warteschlange je Raum; Tests mit gleichzeitigen Stimmen; Neustart mitten in einer offenen Umfrage; die Live-Schritte der E2E-Suite | 1.H3 |
 | R4 | Chromium auf Ubuntu 26.04: Start, Sandbox, 2 GB RAM | `GET /api/health/pdf` auf dem Server; fünf Drucke hintereinander während einer Live-Präsentation; ohne Sandbox wird nicht gedruckt | 1.H4, 1.H6, 1.H8 |
-| R5 | Ein Kern: Ausrollen oder Druck bremst den Unterricht | niedrige Priorität für Ausrollen und „test“; Messung beim Probe-Umzug; nach „live“ rollt nur der Klick der Lehrkraft aus | 1.H6, 1.H8 |
+| R5 | Ein Kern: Ausrollen oder Druck bremst den Unterricht | niedrige Priorität für Ausrollen und „test“; Messung beim Probe-Umzug; nach „live“ rollt nur die Freigabe der Lehrkraft aus | 1.H6, 1.H8 |
 | R6 | Grenzen des kostenlosen Workers beim Export (10 ms Rechenzeit, 100 000 Anfragen am Tag) | kleine Seiten, fortsetzbarer und sparsamer Import; `stand` nennt vorab die Zahl der Dateien; Messung im ersten Probe-Lauf | 1.H7, 1.H8 |
 | R7 | Datenverlust zwischen zwei Downloads der Sicherung | wöchentliche Erinnerung, Zeitpunkt auf der Statusseite; Vormerkung V2 (vor Schülerkonten neu entscheiden) | 1.H6 |
-| R8 | Gekaperter GitHub-Zugang oder fehlgeleitete Sitzung bringt Code auf den Server | Schutz von `live`, Systemebene nur von `live`, Zwei-Faktor-Anmeldung bei GitHub (1.P1), festgelegte Abhängigkeiten ohne Installations-Skripte | 1.H6 |
+| R8 | Gekaperter GitHub-Zugang oder fehlgeleitete Sitzung bringt Code auf den Server | Freigabe-Passwort auf dem Server (E29): ohne es wird kein Stand von `live` wirksam; Systemebene nur von `live`; Zwei-Faktor-Anmeldung bei GitHub (1.P1); festgelegte Abhängigkeiten ohne Installations-Skripte. Test: ein bewegter `live` ohne Freigabe ändert nichts | 1.H6 |
 | R9 | Nicht abgenommener Code läuft auf „test“ mit einer Kopie echter Daten – lesbar für jeden, der Code nach `umbau` bringen kann | Kopie entschärft und verfällt nach 30 Tagen; eigener Testzugang statt des echten Passworts (E28); eigener Benutzer, der „live“ weder lesen noch erreichen kann; ab Abschnitt 6 neu entscheiden | 1.H6, 1.H7 |
 | R10 | DNS und Zertifikate (AAAA-Eintrag, Reihenfolge, Grenzen von Let's Encrypt) | Statusseite zeigt Zertifikate; Einrichtung fordert Zertifikate erst an, wenn der Name auf den Server zeigt | 1.H6 |
 | R11 | Wechsel der Herkunft: Browser-Daten weg, Übergabe ans alte Feibeitsblatt | Liste im Drehbuch; Umschalten in den Ferien; Abnahme 2 prüft Eltern-Link, Schüler-Zugang, Feibeitsblatt | 1.H8, 2.H1, 2.H2 |
@@ -449,7 +474,7 @@ Weitere Namen braucht der Umzug nicht.
 | R20 | Bösartiges HTML im Druck liest Dateien oder ruft Adressen auf | doppelte Abschottung (3.2); Test mit `@import`, `url(http…)`, `file:`-Verweisen | 1.H4 |
 | R21 | Der Export im Altsystem öffnet eine neue Tür zu allen Daten | nur signierte Abfragen, nur lesend, Signatur vor jedem Datenbankzugriff, Ablaufdatum im Code; der Fingerabdruck im Diff muss dem auf der Statusseite gleichen; `sicherheit` liest den Diff | 1.H7 |
 | R22 | Dienste auf demselben Rechner erreichen einander (Testinstanz → Live-Instanz, Drucker, Caddy-Verwaltung) | Unix-Sockets mit Dateirechten, Regeln je Benutzer, Caddy-Verwaltung aus; Test: als Benutzer der Testinstanz scheitert jede dieser Verbindungen | 1.H6 |
-| R23 | Was vor dem Schutz von `live` mit Systemrechten lief, bleibt auf dem Server | zweite Neuinstallation nach 1.P3; erst danach Umzugs-Schlüssel und echte Daten | 1.P2, 1.P3 |
+| R23 | Die erste Installation läuft mit Systemrechten, bevor es ein Freigabe-Passwort gibt | die Datei „Benutzerdaten“ nennt den Stand fest; die Statusseite zeigt ihn; ab dann gilt die Freigabe. Die Lehrkraft gibt das Freigabe-Passwort nur auf `https://unterricks.de/freigabe/` ein (Täuschung durch eine nachgemachte Seite auf „test“) | 1.H6, 1.P2 |
 | R24 | Ein neu aufgesetzter Server führt alte Aufträge erneut aus | Installationskennung und Ablaufdatum je Auftrag; Import ersetzt kein nicht leeres Ziel ohne ausdrückliches Feld | 1.H6, 1.H7 |
 | R25 | Konten bei IONOS und GitHub sind die Wurzel des Vertrauens (Remotekonsole, Neuinstallation, `live`) | Zwei-Faktor-Anmeldung bei beiden (1.P1) | 1.P1 |
 | R26 | Mehrfache Neuinstallation stößt an die Grenze von Let’s Encrypt (höchstens fünf gleiche Zertifikate je Woche) | Neuinstallationen zählen (1.H6 nennt die Zahl); Caddy weicht von selbst auf einen zweiten Aussteller aus; notfalls eine Woche warten | 1.H6 |
@@ -497,7 +522,7 @@ Systemebene nur von `live`, Geheimnisse entstehen auf dem Server, kein Zugriffsp
 | Auf „test“ sähe nicht abgenommener Code das echte Passwort; damit ließen sich unterricks.de und die Verbindung zum alten Feibeitsblatt öffnen | eigener Testzugang, `fb_link` gelöscht – Entscheidung der Lehrkraft E28; Abschnitt 6 |
 | 127.0.0.1 ist keine Grenze: Testinstanz erreichte Live-Instanz, Drucker und Caddy-Verwaltung, könnte die IP-Kopfzeile fälschen | Unix-Sockets, Regeln je Benutzer, Verwaltung aus; Abschnitte 3 und 4.1, R22 |
 | Build und Probestart mit Systemrechten wären ein Root-Zugang für jeden Merge nach `umbau` | eigener Bau-Benutzer; Abschnitt 5 |
-| Was vor dem Schutz von `live` als Root lief, bliebe bestehen | zweite Neuinstallation nach 1.P3; Abschnitt 4.3, R23 |
+| Was vor dem Schutz von `live` als Root lief, bliebe bestehen | hinfällig: Von der ersten Minute an gilt die Freigabe auf dem Server (E29); die Installation nimmt einen fest genannten Stand; Abschnitte 4.3 und 5, R23 |
 | Ein neu aufgesetzter Server führte „endgültiger Import“ erneut aus | Installationskennung und Ablaufdatum; Abschnitt 5, R24 |
 | Wiederherstellung auf „test“ brächte Schlüssel, `SETTINGS_SECRET` und unentschärfte Daten in nicht abgenommenen Code | Wiederherstellung nur in der Systemebene, „Probe“ in einen Wegwerf-Bereich; Abschnitt 8 |
 | Ohne `SETUP_CODE` könnte jede:r auf einer leeren Instanz den Lehrkraft-Zugang anlegen | Pflicht; Abschnitt 3 |
@@ -517,6 +542,13 @@ Tafelbilder dort nicht abnehmen); der Einwand ist mit dem Maßstab und dem Verfa
 
 Offen geblieben (nicht Sache des Zielbilds): der Datenschutzhinweis vor dem Umschalten und die Frage der
 Verantwortlichkeit – Abschnitt 14.
+
+**Nachtrag nach dem Gegenlesen durch `pruefer`** (12.12.2026): (1) Der Einrichtungscode war zugleich `SETUP_CODE`
+der Testinstanz und Schlüssel zur Wiederherstellung – nicht abgenommener Code hätte ihn lesen können. Jetzt gibt es
+getrennte Codes (Abschnitt 7). (2) Sitzungen handeln auf GitHub unter dem Konto der Lehrkraft; die geplante
+GitHub-Regel für `live` hätte sie nicht verlässlich ausgesperrt. Die Lehrkraft hat sich für das Freigabe-Passwort auf
+dem Server entschieden (E29, Abschnitt 5). (3) Die Aussage „kein Hash hängt am `SETTINGS_SECRET`“ galt nicht für den
+Speicher der Live-Räume (Abschnitt 7). `sicherheit` liest die geänderte Fassung mit dem Diff von 1.H6 erneut.
 
 Der Agent hat nicht geprüft: die GitHub-Einstellungen selbst, das Verhalten des IONOS-Panels, den Inhalt des
 Raum-Speichers und das Verhalten von Caddy auf dem Server. Jeder Diff der Pakete 1.H6, 1.H7 und 2.H1 geht erneut an ihn.

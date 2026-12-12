@@ -8,8 +8,9 @@ Kennungen: `H` = Sitzung mit Claude Code (läuft im Hintergrund, vom Handy ansto
 Claude-Erweiterung) · `F` = Freigabe-Sitzung nach der Abnahme der Lehrkraft · „nur ich“ = erledigt die Lehrkraft allein.
 
 Die Tore der Abschnitte 0–2 hat die Klärungsrunde 1.H1 am 12.12.2026 festgelegt. Ab Abschnitt 3 ist das Tor immer die
-Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F`): Sie bereitet den Pull Request
-`umbau` → `live` vor; ausgerollt wird, wenn die Lehrkraft ihn mergt (E21). Wie der Server gebaut ist, steht in
+Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F`): Sie bringt den Stand nach
+`live`; ausgerollt wird er erst, wenn die Lehrkraft ihn auf `https://unterricks.de/freigabe/` mit ihrem
+Freigabe-Passwort bestätigt (E21, E29). Wie der Server gebaut ist, steht in
 `ZIELBILD.md`.
 
 Zeitfenster (E2): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umschalten zwischen Unterrichtsschluss am
@@ -53,14 +54,14 @@ Am PC (`1.P…`), Anleitung je Schritt in `abnahme/1.md`:
 | Kennung | Inhalt | Wann |
 |---|---|---|
 | 1.P1 | IONOS: Vertrag zur Auftragsverarbeitung abschließen; Firewall-Richtlinie auf die Ports 80 und 443 beschränken (E20). IONOS und GitHub: Zwei-Faktor-Anmeldung prüfen bzw. einschalten; GitHub-Repository auf „Issues beobachten“ stellen (Wächter) | jederzeit, spätestens vor 1.P2 |
-| 1.P2 | IONOS „Image neu installieren“: Ubuntu 26.04, „Benutzerdaten“ aus `server/benutzerdaten.yaml` (E19) | nach 1.H6 Teil A |
-| 1.P3 | GitHub-Regel für den Branch `live` einschalten (E21), **danach** den Server noch einmal neu installieren wie in 1.P2 – erst diese Installation bekommt echte Daten (Zielbild 4.3) | nach 1.H6 Teil B, vor 1.H7 |
-| 1.P4 | Probe-Umzug freigeben: den vorbereiteten Pull Request nach `live` mergen | in 1.H8 |
+| 1.P2 | IONOS „Image neu installieren“: Ubuntu 26.04, „Benutzerdaten“ aus `server/benutzerdaten.yaml` (E19). Gleich danach auf `https://unterricks.de/freigabe/` mit dem Systemcode aus der Remotekonsole das **Freigabe-Passwort** festlegen (E29) | nach 1.H6 Teil A |
+| 1.P3 | Stände freigeben, die 1.H6 Teil B und 1.H7 vorlegen: Kennung auf `/freigabe/` mit der aus der Abschlussnachricht vergleichen, Freigabe-Passwort eintippen | immer wenn eine Sitzung darum bittet |
+| 1.P4 | Probe-Umzug freigeben (wie 1.P3; der Stand enthält den Auftrag „Probe-Umzug“) | in 1.H8 |
 | 1.P5 | Abnahme 1 am Testserver (`abnahme/1.md`) – dabei einmal den Testzugang anlegen (E28) | nach 1.H8 |
 
 **Tor 1:** test.unterricks.de läuft mit einer entschärften Probe-Kopie der Daten (E22), der Prüfbericht ist ohne
-Abweichung, eine heruntergeladene Übungssicherung hat die „Probe“ auf der Seite zur Wiederherstellung bestanden, der Schutz von
-`live` ist an,
+Abweichung, eine heruntergeladene Übungssicherung hat die „Probe“ auf der Seite zur Wiederherstellung bestanden, das
+Freigabe-Passwort ist festgelegt,
 das Drehbuch steht, und die Lehrkraft hat Abnahme 1 bestanden gemeldet.
 
 ## 2 Umschalten
@@ -75,7 +76,7 @@ Am PC (`2.P…`), Anleitung in `DREHBUCH.md` (schreibt 1.H8) und `abnahme/2.md`:
 | Kennung | Inhalt | Wann |
 |---|---|---|
 | 2.P1 | Termin nennen (F5 ist vertagt) und 2.H1 mit der ausdrücklichen Freigabe starten | nach Tor 1 |
-| 2.P2 | Am Umschalttag die vorbereiteten Pull Requests nach `live` mergen (endgültiger Import, Vordertür) | in 2.H1 |
+| 2.P2 | Am Umschalttag die vorgelegten Stände auf `/freigabe/` bestätigen (endgültiger Import, Vordertür) | in 2.H1 |
 | 2.P3 | Konnektor in claude.ai neu verbinden; OVHcloud-Schlüssel eintragen (E24); Verbindung zum alten Feibeitsblatt neu einrichten; Wiederherstellungsschlüssel erzeugen und erste Sicherung herunterladen (E23) | in 2.H1 |
 | 2.P4 | Abnahme 2 auf unterricks.de (`abnahme/2.md`) | nach 2.H1 und 2.H2 |
 
