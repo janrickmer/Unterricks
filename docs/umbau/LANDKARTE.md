@@ -198,3 +198,48 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 Branch `ccr-a0b9567a-04ain7`: `.github/workflows/deploy.yml` läuft bei **jedem Push** (und von Hand): Unit-Tests, Build,
 `wrangler deploy` (unterricks.feindt.workers.dev – Server und Konnektor), danach `dist-pages/` nach GitHub Pages
 (unterricks.janrickmer.de). Branch `umbau`: **kein** Deploy-Workflow, bis Paket 1.H6 das Ausrollen einrichtet.
+
+## 15 Befunde für den Umzug (1.H1, 12.12.2026)
+
+Was die Klärungsrunde am Code geprüft hat; Zielbild: `ZIELBILD.md`. Zeilennummern Stand `9363935`.
+
+- **Cloudflare-Fläche im Worker ist klein:** `worker/live.js:36` (`import { DurableObject } from "cloudflare:workers"`),
+  `:55` (`WebSocketRequestResponsePair`), `:430` (`WebSocketPair`), `:440` (Antwort 101 mit `webSocket`); `waitUntil` an
+  16 Stellen in acht Dateien (`index.js`, `auth.js`, `lessons.js`, `colleagues.js`, `contents.js`, `mcp.js`,
+  `podcast.js`, `render.js`); die IP des Aufrufers **nur** aus `CF-Connecting-IP` (`lib.js:131`, Rückfall `"local"`) – die Laufzeit
+  muss den Kopf immer selbst setzen.
+- **D1:** `test/unit/fake-d1.mjs:25` führt einen `batch` Anweisung für Anweisung aus (keine Transaktion); der Worker
+  verlässt sich an mehreren Stellen darauf, dass ein Stapel ganz oder gar nicht gilt. Genutzt werden außerdem
+  `meta.changes`, `meta.size_after`, `RETURNING`, `ON CONFLICT`, `json_each`, ein partieller Index und
+  `PRAGMA table_info` über `all()`.
+- **Öffentliche Adresse fest im Code:** `public/shared.js:1077` (`PUBLIC_URL`), benutzt in `shared.js:155`
+  (`sessionLink`), `codeslide.js:28`, `presenter.js:300`, `session.js:1764`, außerdem `colleagues.js` und
+  `tafellib.js`. Der Konnektor baut seine Adresse aus der Herkunft der Anfrage (`mcp.js`, bei `:1813`).
+- **Live-Raum:** Speicher-Schlüssel `state`, `polls`, `pv:<k>`, `pollr`, `collects`, `cv:<k>`, `collectr`, `plenums`,
+  `pr:<k>`, `tafel:<fileId>`, `tgone`, `bgen`; heute kein Weg, sie roh auszulesen. Zwischen Lesen und Schreiben liegen
+  `await`s (u. a. Umfrage-Stimme, Sammlung, Plenum, `webSocketMessage`) – auf dem Server braucht jeder Raum eine
+  Warteschlange. Die Raum-Attrappe der Unit-Tests heißt `roomCtx()` (acht Testdateien).
+- **`SETTINGS_SECRET`** (`lib.js:104`, mindestens 16 Zeichen) versiegelt nur `settings.ai.keys`,
+  `lessons.parent_sealed` (`db.js:110`) und `colleague_links.sealed` (`db.js:67`). Kein Hash in der Datenbank hängt davon
+  ab – ein neues Geheimnis je Instanz ist möglich, wenn der Import diese drei Stellen übersetzt. **Aber:** Im
+  Raum-Speicher ist die Kennung `voter` offener Umfragen, Sammlungen und Plenumsrunden ein HMAC mit dem Geheimnis
+  (`student.js:480/497/512`) – mit neuem Geheimnis erkennt eine offene Runde ein Gerät nicht wieder. Die Signaturen
+  der Begriffshilfe (`student.js:412–466`) liegen nur im Browser und verfallen mit dem Gespräch. Der Konnektor-Schlüssel
+  liegt nur als `sha256("mcp|" + Token)` vor (`mcp.js:1785`).
+- **GitHub:** Sitzungen handeln unter dem Konto der Inhaberin (Pull Requests und Merges erscheinen als ihre) – eine
+  GitHub-Regel kann beide nicht verlässlich trennen; deshalb die Freigabe auf dem Server (E29).
+- **Anmeldung:** `SETUP_CODE` ist heute freiwillig (`auth.js:48`); die Tabelle `locks` enthält ungesalzene Prüfwerte
+  von IP-Adressen.
+- **Druck:** Auftrag an den Drucker in `render.js:73–81` (`html`, `setJavaScriptEnabled:false`,
+  `rejectRequestPattern`, `gotoOptions`, `pdfOptions`); `RENDER_MOCK_URL` muss auf den eigenen Rechner zeigen
+  (`render.js:188`); nach einem 400 wiederholt `render.js` den Auftrag ohne das JavaScript-Feld (bei `:249`);
+  `RENDER_GAP_MS` 10 500 (`:160`). `cleanDesignHtml` hält CSS-`@import` und `url(http…)` nicht auf – die Sperre muss
+  der Drucker leisten.
+- **KI:** Anbieter `cloudflare` in `ai.js` als Vorgabe und letzter Rückfall; Sätze dazu in `public/teacher.js` und
+  `public/session.js`; `custom` („eigener Dienst“) reicht für OVHcloud ohne neuen Code. `public/storagefoot.js:51`
+  nennt das „kostenlose Angebot von Cloudflare“.
+- **Nur im Browser** (gehen beim Wechsel der Adresse verloren): `localStorage`-Schlüssel `u.*`, IndexedDB `unterricks`
+  (Schlüssel der Feibeitsblatt-Verbindung) und `unterricks-einheiten` (Wartendes).
+- **Unterricks hat heute keinen Datenschutzhinweis** (nur KI-Hinweise in `public/app.js`); er entsteht mit 4.H7.
+- **Altes Feibeitsblatt:** `index.html:6279` (`UNTERRICKS_ORIGINS`), `:14406` (`claudeUrlOf` nimmt den ersten Eintrag),
+  Test `test/unit/unterricks.test.mjs:13`.

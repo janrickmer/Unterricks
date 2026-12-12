@@ -209,6 +209,7 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     await inCon.fill(A3); await inCon.press("Enter");
     await pb.locator(".plenum-col.contra .plenum-arg-t", { hasText: A3 }).waitFor({ timeout: 10000 });
     await bpl.locator(".plenum-col.contra .plenum-arg-t", { hasText: A3 }).waitFor({ timeout: 10000 });
+    await s2.locator(".plenumbox .plenum-arg-t", { hasText: A3 }).waitFor({ timeout: 10000 });   // auch das zweite Gerät abwarten (sonst Wettlauf)
     ok(JSON.stringify(await pb.locator(".plenum-col.pro .plenum-arg-t").allTextContents()) === JSON.stringify(["Schützt die Grundrechte – gerade gegen Mehrheiten"])
       && JSON.stringify(await pb.locator(".plenum-col.contra .plenum-arg-t").allTextContents()) === JSON.stringify([A2, A3]) && await pb.locator("select, input, textarea").count() === 0
       && await s2.locator(".plenumbox .plenum-arg").count() === 3 && await bpl.locator(".plenum-arg").count() === 3 && await s1.evaluate(() => window.__same === 1),
