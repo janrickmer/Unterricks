@@ -201,7 +201,8 @@ export async function videoSlidesE2E({ browser, tctx, tp, BASE, T, ok, OUT, SHOT
   await tp.screenshot({ ...SHOT, path: join(OUT, "nr38-praesentation-video-hier.png") });
   await pr.getByRole("button", { name: "Pause" }).click();
   await waitMsg("Pausiert.");
-  ok((await cmdsOf(frame)).includes("pauseVideo") && (await pr.locator(".pv-play").textContent()) === "Weiter abspielen", "Pause: Befehl an den Player, Knopf „Weiter abspielen“");
+  // auch hier: der Befehl geht per postMessage an das Player-iframe (fremde Herkunft, eigener Prozess) und kommt erst nach „Pausiert.“ an
+  ok((await cmdsUntil(frame, "pauseVideo")).includes("pauseVideo") && (await pr.locator(".pv-play").textContent()) === "Weiter abspielen", "Pause: Befehl an den Player, Knopf „Weiter abspielen“");
   await pr.getByRole("button", { name: "10 Sekunden vor" }).click();
   await sleep(400);
   const seek = (await cmdsOf(frame)).filter((c) => c.startsWith("seekTo")).pop() || "";

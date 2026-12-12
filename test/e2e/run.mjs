@@ -28,6 +28,9 @@ import { musterloesungE2E } from "./musterloesung.mjs";
 import { leitpraesentationE2E } from "./leitpraesentation.mjs";
 import { inhalteE2E } from "./inhalte.mjs";
 import { fachwissenE2E } from "./fachwissen.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { WORKER_WERTE } from "../../server/laufzeit/einstellungen.mjs";
+import { dateiVorhanden } from "../../server/laufzeit/dateien.mjs";
 import { phaseStopE2E } from "./phasestop.mjs";
 import { videoSlidesE2E, PLAYER_FAKE } from "./videoslides.mjs";
 import { tafelbildE2E } from "./tafelbild.mjs";
@@ -214,13 +217,35 @@ function startStatic(dir, port) {
   return new Promise((resolve) => srv.listen(port, () => resolve(srv)));
 }
 
+// Paket 1.H2: E2E_LAUFZEIT=node startet statt wrangler dev die Node-Laufzeit des eigenen Servers (server/start.mjs, LANDKARTE 16) mit denselben
+// Werten; Datenbank und Dateien liegen dann in <persist>/db.sqlite bzw. <persist>/dateien. Vorgabe bleibt wrangler. Live-Raum, Drucker-Bindung und
+// KI-Bindung bringt die Node-Laufzeit erst mit den Paketen 1.H3/1.H4 – Schritte, die sie brauchen, laufen bis dahin nur mit wrangler.
+const LAUFZEIT = process.env.E2E_LAUFZEIT || "wrangler";
+if (LAUFZEIT !== "wrangler" && LAUFZEIT !== "node") throw new Error("E2E_LAUFZEIT muss „wrangler“ oder „node“ sein.");
 function startServer(persist) {
+  if (LAUFZEIT === "node") {
+    // dieselben Werte wie die --var unten; aus der Umgebung des Aufrufers nichts, was der Worker sähe (wie wrangler dev, das nur die --var-Werte kennt)
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !WORKER_WERTE.includes(k) && !k.startsWith("UNTERRICKS_")));
+    Object.assign(env, { SETTINGS_SECRET: "e2e-geheimnis-1234567890", DEV_ALLOW_HTTP_AI: "1", DEV_IGNORE_START_GATE: "1", RENDER_MOCK_URL: "http://127.0.0.1:" + PRINT_PORT + "/pdf",
+      RENDER_GAP_MS: "0", FEIBEITSBLATT_API: FB, FEIBEITSBLATT_URL: FB + "/", PAGES_ORIGINS: PAGES });
+    return spawn(process.execPath, ["server/start.mjs", "--daten", persist, "--port", String(PORT), "--oberflaeche", join(ROOT, "dist")], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  }
   return spawn("npx", ["wrangler", "dev", "--local", "--port", String(PORT), "--persist-to", persist, "--var", "SETTINGS_SECRET:e2e-geheimnis-1234567890",
     "--var", "DEV_ALLOW_HTTP_AI:1", "--var", "DEV_IGNORE_START_GATE:1", "--var", "RENDER_MOCK_URL:http://127.0.0.1:" + PRINT_PORT + "/pdf", "--var", "RENDER_GAP_MS:0", "--var", "FEIBEITSBLATT_API:" + FB, "--var", "FEIBEITSBLATT_URL:" + FB + "/", "--var", "PAGES_ORIGINS:" + PAGES], { cwd: ROOT, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"], detached: true });
 }
-// Zugriffe auf die lokale Datenbank (D1) und den Dateispeicher (R2) des gestarteten Servers
-const dbQuery = (persist, sql) => execFileSync("npx", ["wrangler", "d1", "execute", "unterricks-db", "--local", "--persist-to", persist, "--command", sql], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
-const fileExists = (persist, key) => { try { return execFileSync("npx", ["wrangler", "r2", "object", "get", "unterricks-files/" + key, "--local", "--persist-to", persist, "--pipe"], { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, WRANGLER_SEND_METRICS: "false" } }).length > 0; } catch { return false; } };
+// Zugriffe auf die lokale Datenbank (D1) und den Dateispeicher (R2) des gestarteten Servers – nur schreibende Befehle bzw. „gibt es die Datei?“
+const dbQuery = (persist, sql) => {
+  if (LAUFZEIT === "node") {
+    const db = new DatabaseSync(join(persist, "db.sqlite"));
+    try { db.exec("PRAGMA busy_timeout = 5000"); db.exec(sql); } finally { db.close(); }
+    return Buffer.alloc(0);
+  }
+  return execFileSync("npx", ["wrangler", "d1", "execute", "unterricks-db", "--local", "--persist-to", persist, "--command", sql], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
+};
+const fileExists = (persist, key) => {
+  if (LAUFZEIT === "node") return dateiVorhanden(join(persist, "dateien"), key);
+  try { return execFileSync("npx", ["wrangler", "r2", "object", "get", "unterricks-files/" + key, "--local", "--persist-to", persist, "--pipe"], { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, WRANGLER_SEND_METRICS: "false" } }).length > 0; } catch { return false; }
+};
 
 async function main() {
   await gate("dienste", "Bauen und Dienste starten");

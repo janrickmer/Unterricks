@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { fakeD1 } from "./fake-d1.mjs";
 import * as R from "../../worker/render.js";
 import { SCHEMA, COLUMNS, INDEXES, setSetting } from "../../worker/db.js";
 import { saveDesign, renderDesign, designOutdated } from "../../worker/files.js";
@@ -15,22 +15,7 @@ const { routeMcp } = await import("../../worker/mcp.js");
 import { sha256Hex } from "../../worker/lib.js";
 import { MATERIAL_DESIGN_RULES } from "../../public/shared.js";
 
-/* ---------- D1 auf SQLite (nur, was der Worker braucht) ---------- */
-function fakeD1() {
-  const db = new DatabaseSync(":memory:");
-  const vals = (a) => a.map((v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v));
-  const plain = (r) => (r ? { ...r } : null);
-  const stmt = (sql, args = []) => ({
-    bind: (...a) => stmt(sql, a),
-    first: async (col) => { const r = plain(db.prepare(sql).get(...vals(args))); return r && col ? r[col] : r; },
-    all: async () => ({ results: db.prepare(sql).all(...vals(args)).map(plain) }),
-    run: async () => {
-      if (/\bRETURNING\b/i.test(sql)) { const rows = db.prepare(sql).all(...vals(args)); return { results: rows.map(plain), meta: { changes: rows.length } }; }
-      const r = db.prepare(sql).run(...vals(args)); return { meta: { changes: Number(r.changes) } };
-    },
-  });
-  return { raw: db, prepare: (sql) => stmt(sql), batch: async (list) => { const out = []; for (const s of list) out.push(await s.all()); return out; } };
-}
+/* ---------- D1: der Adapter der Node-Laufzeit (über test/unit/fake-d1.mjs – eine Umsetzung, Paket 1.H2) ---------- */
 function fakeR2() {
   const m = new Map();
   return { m, put: async (k, v) => { m.set(k, v instanceof Uint8Array ? v : new Uint8Array(await new Response(v).arrayBuffer())); }, get: async (k) => (m.has(k) ? { body: m.get(k) } : null),

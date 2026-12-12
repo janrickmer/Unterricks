@@ -1,40 +1,51 @@
-// D1 und R2 auf SQLite bzw. einer Map für Unit-Tests des Workers (Kopie der Nachbildung aus render.test.mjs, nur was der Worker braucht).
-// Keine *.test-Datei: wird von den Tests importiert. countD1 zählt die Anweisungen (eine Anweisung in einem batch zählt einzeln).
-import { DatabaseSync } from "node:sqlite";
+// D1 und R2 für Unit-Tests des Workers. D1 ist der Adapter der Node-Laufzeit (server/laufzeit/datenbank.mjs, Paket 1.H2) mit einer Datenbank im
+// Arbeitsspeicher – dieselbe Umsetzung wie auf dem Server (Stapel als Transaktion, meta.changes, meta.size_after, Fehlertexte wie D1).
+// Keine *.test-Datei: wird von den Tests importiert. counter.n zählt die Anweisungen (eine Anweisung in einem batch zählt einzeln);
+// counter.sizeAfter = Zahl setzt meta.size_after fest (z. B. eine fast volle Datenbank), null lässt es weg (ältere Laufzeit ohne das Feld).
 import { SCHEMA, COLUMNS, INDEXES } from "../../worker/db.js";
+import { oeffneDatenbank } from "../../server/laufzeit/datenbank.mjs";
 
 export function fakeD1() {
-  const db = new DatabaseSync(":memory:");
-  const vals = (a) => a.map((v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v));
-  const plain = (r) => (r ? { ...r } : null);
-  const counter = { n: 0 };
-  // wie D1: meta.size_after = Größe der Datenbank nach der Anweisung in Byte (die Speicheranzeige der Lehrkraft liest sie, Nachtrag 30);
-  // sizeAfter = Zahl setzt sie fest (z. B. eine fast volle Datenbank), null lässt sie weg (ältere Laufzeit ohne das Feld)
-  const size = () => (counter.sizeAfter !== undefined ? counter.sizeAfter : Number(db.prepare("PRAGMA page_count").get().page_count) * Number(db.prepare("PRAGMA page_size").get().page_size));
-  const meta = (m) => { const n = size(); return n === null ? m : { ...m, size_after: n }; };
-  const stmt = (sql, args = []) => ({
-    bind: (...a) => stmt(sql, a),
-    first: async (col) => { counter.n++; const r = plain(db.prepare(sql).get(...vals(args))); return r && col ? r[col] : r; },
-    all: async () => { counter.n++; const results = db.prepare(sql).all(...vals(args)).map(plain); return { results, meta: meta({}) }; },
-    run: async () => {
-      counter.n++;
-      if (/\bRETURNING\b/i.test(sql)) { const rows = db.prepare(sql).all(...vals(args)); return { results: rows.map(plain), meta: meta({ changes: rows.length }) }; }
-      const r = db.prepare(sql).run(...vals(args)); return { meta: meta({ changes: Number(r.changes) }) };
-    },
-  });
-  return { raw: db, counter, prepare: (sql) => stmt(sql), batch: async (list) => { const out = []; for (const s of list) out.push(await s.all()); return out; } };
+  return oeffneDatenbank(":memory:", { zaehler: { n: 0 } });
 }
 
+/* R2 im Arbeitsspeicher (m: Schlüssel → Bytes, at: Zeitpunkt des Hochladens, ct: Inhaltstyp). Erfüllt denselben Vertrag wie der Datei-Adapter der
+   Node-Laufzeit (server/laufzeit/dateien.mjs) – test/unit/server-dateien.test.mjs prüft beide gegen dieselben Erwartungen: Körper als Datenstrom,
+   size = ganze Größe auch mit range, list mit prefix/limit/cursor/truncated in der Reihenfolge der UTF-8-Bytes. */
 export function fakeR2() {
-  const m = new Map(), at = new Map();   // at: Zeitpunkt des Hochladens (für list → uploaded)
-  // get(k, {range}) wie R2: Ausschnitt, size, text()
-  const obj = (b) => ({ body: b, size: b.length, text: async () => new TextDecoder().decode(b), arrayBuffer: async () => b.slice().buffer });
-  return { m, at, put: async (k, v) => { m.set(k, v instanceof Uint8Array ? v : new Uint8Array(await new Response(v).arrayBuffer())); at.set(k, Date.now()); },
-    get: async (k, o) => { if (!m.has(k)) return null; const b = m.get(k), r = o && o.range; return obj(r ? b.slice(r.offset || 0, (r.offset || 0) + (r.length ?? b.length)) : b); },
-    delete: async (k) => { for (const x of Array.isArray(k) ? k : [k]) { m.delete(x); at.delete(x); } },
-    list: async ({ prefix = "", limit = 1000 } = {}) => {
-      const objects = [...m.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit).map((k) => ({ key: k, size: m.get(k).length, uploaded: new Date(at.get(k) || 0) }));
-      return { objects, truncated: false };
+  const m = new Map(), at = new Map(), ct = new Map();
+  const bytesOf = async (v) => (v instanceof Uint8Array ? v : v == null ? new Uint8Array(0) : new Uint8Array(await new Response(v).arrayBuffer()));
+  const meta = (k) => { const b = m.get(k), t = ct.get(k); return { key: k, size: b.length, uploaded: new Date(at.get(k) || 0), httpMetadata: t ? { contentType: t } : {}, customMetadata: {} }; };
+  const stream = (b) => new ReadableStream({ start(c) { if (b.length) c.enqueue(b.slice()); c.close(); } });
+  const byteOrder = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+  return { m, at, ct,
+    put: async (k, v, o) => {
+      const b = await bytesOf(v);
+      m.set(k, b); at.set(k, Date.now());
+      const t = o && o.httpMetadata && o.httpMetadata.contentType;
+      if (t) ct.set(k, t); else ct.delete(k);
+      return meta(k);
+    },
+    get: async (k, o) => {
+      if (!m.has(k)) return null;
+      const all = m.get(k), r = o && o.range;
+      let part = all, range;
+      if (r) {
+        if (r.suffix !== undefined) { part = all.slice(Math.max(0, all.length - r.suffix)); range = { suffix: r.suffix }; }
+        else { const off = r.offset || 0; if (off > all.length) throw new RangeError("Ungültiger Bereich."); part = all.slice(off, off + (r.length ?? all.length)); range = { offset: off, length: part.length }; }
+      }
+      let used = false;
+      const read = async () => { if (used) throw new TypeError("Der Körper wurde schon gelesen."); used = true; return part.slice(); };
+      return { ...meta(k), body: stream(part), range, get bodyUsed() { return used; },
+        text: async () => new TextDecoder().decode(await read()), arrayBuffer: async () => (await read()).buffer, bytes: read, json: async () => JSON.parse(new TextDecoder().decode(await read())) };
+    },
+    head: async (k) => (m.has(k) ? meta(k) : null),
+    delete: async (k) => { for (const x of Array.isArray(k) ? k : [k]) { m.delete(x); at.delete(x); ct.delete(x); } },
+    list: async ({ prefix = "", limit = 1000, cursor } = {}) => {
+      const after = cursor ? Buffer.from(String(cursor), "base64url").toString("utf8") : null;
+      const keys = [...m.keys()].filter((k) => k.startsWith(prefix) && (after === null || byteOrder(k, after) > 0)).sort(byteOrder);
+      const n = Math.min(1000, Math.max(1, limit)), objects = keys.slice(0, n).map(meta), truncated = keys.length > n;
+      return { objects, truncated, delimitedPrefixes: [], ...(truncated ? { cursor: Buffer.from(objects[objects.length - 1].key, "utf8").toString("base64url") } : {}) };
     } };
 }
 

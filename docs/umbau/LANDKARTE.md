@@ -10,11 +10,13 @@ Einzelheiten stehen in `docs/ARCHITEKTUR.md` (rund 5 300 Zeilen – nie ganz les
 |---|---|---|
 | `public/` | 130 Dateien (121 Text), rund 39 100 Zeilen | Oberfläche ohne Framework: ES-Module, eine `styles.css`, `fonts/` |
 | `worker/` | 31 Dateien, rund 11 900 Zeilen | Server (Cloudflare Worker): Routen, Datenbank, Live-Raum, KI, Konnektor |
+| `server/` | `start.mjs` + `laufzeit/` (8 Dateien, rund 900 Zeilen) | Node-Laufzeit für den eigenen Server (seit 1.H2, Abschnitt 16) |
 | `test/unit/` | 114 Testdateien + 3 Hilfsdateien, rund 35 700 Zeilen | `node --test`, rund 1 240 Tests |
 | `test/e2e/` | `run.mjs` (rund 5 000 Zeilen) + Module, `schritte.mjs`, `filter.mjs`, rund 13 200 Zeilen | Playwright gegen `wrangler dev --local`, etwa 30 Minuten |
 | `scripts/`, `docs/` | `build.mjs`, `fbanalog-sync.mjs`; `ARCHITEKTUR.md`, `umbau/` | dazu `README.md` (rund 1 600 Zeilen), `DESIGN.md` (rund 980), `PRODUCT.md` |
 
-Befehle: `npm run build` · `npm test` (Unit) · `npm run test:e2e` · `npm run dev` (lokal mit wrangler). Node ab 22.
+Befehle: `npm run build` · `npm test` (Unit) · `npm run test:e2e` · `npm run dev` (lokal mit wrangler) · `npm run start` (Node-Laufzeit,
+Abschnitt 16). Node ab 22.
 `wrangler` ist auf 4.145.0 festgelegt. Playwright steht seit Paket 0.H2 mit `1.63.0` in `package.json`.
 
 ## 2 Bindungen und Umgebungswerte (`wrangler.jsonc`)
@@ -183,13 +185,15 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 ## 13 Tests
 
 - **Unit:** `npm test` = `node --test "test/unit/*.test.mjs"`; knapp: `npm run test:kurz` (`test/kurz-reporter.mjs`, bei Erfolg eine Zeile). Hilfen:
-  `fake-d1.mjs` (`fakeD1()` auf `node:sqlite` mit echtem Schema – Ausgangspunkt für den Adapter der neuen Laufzeit, L1), `fakeR2()`, `fake-dom.mjs`.
+  `fake-d1.mjs` (`fakeD1()` = Datenbank-Adapter der Node-Laufzeit im Arbeitsspeicher, `batch` als Transaktion – eine Umsetzung seit 1.H2; `fakeR2()`
+  mit R2-Verhalten, Vertrags-Test gemeinsam mit dem Datei-Adapter), `fake-dom.mjs`.
 - **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794, Pages 8792) und `wrangler dev --local` (8787), dann Chromium. Jeder Schritt beginnt mit `if (await gate("name", "Überschrift")) {`; Name, Art und `braucht`
   stehen in `schritte.mjs`, die Auswahl in `filter.mjs` (Unit-Test `e2efilter.test.mjs`). `-- --liste` zeigt alle Schritte; `-- --nur polls,wippes`
   führt Grundlauf (`dienste`, `zugang`, `ki-connector`), Auswahl und ihr `braucht` in der alten Reihenfolge aus (unbekannter Name → Exit 2, kein
   Server); „braucht: alles davor“ = nicht einzeln geprüft. Neuer Schritt: `gate` **und** Tabelle (gleiche Reihenfolge). Zustand für spätere Schritte
   steht als `let` oben im `try`. `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
-  fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`. Für 1.H5 gekapselt: `startServer`, `dbQuery`, `fileExists` (+ `update.mjs:418`).
+  fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`. Für 1.H5 gekapselt: `startServer`, `dbQuery`, `fileExists` (+ `update.mjs:418`);
+  `E2E_LAUFZEIT=node` stellt die drei auf die Node-Laufzeit um (Abschnitt 16), Vorgabe bleibt `wrangler`.
   `E2E_CHROMIUM` = anderer Chromium-Pfad (nur falls der vorinstallierte nicht passt).
 - **CI:** `ci.yml` bei jedem PR gegen `umbau`: Job `unit` und Job `e2e` (volle Suite, `--kurz`). `playwright` `1.63.0` in `package.json` (= Cloud-Sitzungen).
 
@@ -208,11 +212,11 @@ Was die Klärungsrunde am Code geprüft hat; Zielbild: `ZIELBILD.md`. Zeilennumm
   16 Stellen in acht Dateien (`index.js`, `auth.js`, `lessons.js`, `colleagues.js`, `contents.js`, `mcp.js`,
   `podcast.js`, `render.js`); die IP des Aufrufers **nur** aus `CF-Connecting-IP` (`lib.js:131`, Rückfall `"local"`) – die Laufzeit
   muss den Kopf immer selbst setzen.
-- **D1:** `test/unit/fake-d1.mjs:25` führt einen `batch` Anweisung für Anweisung aus (keine Transaktion); der Worker
+- **D1** (erledigt in 1.H2 – `fake-d1` nutzt jetzt den Adapter mit Transaktion): `test/unit/fake-d1.mjs:25` führte einen `batch` Anweisung für Anweisung aus (keine Transaktion); der Worker
   verlässt sich an mehreren Stellen darauf, dass ein Stapel ganz oder gar nicht gilt. Genutzt werden außerdem
   `meta.changes`, `meta.size_after`, `RETURNING`, `ON CONFLICT`, `json_each`, ein partieller Index und
   `PRAGMA table_info` über `all()`.
-- **Öffentliche Adresse fest im Code:** `public/shared.js:1077` (`PUBLIC_URL`), benutzt in `shared.js:155`
+- **Öffentliche Adresse fest im Code** (seit 1.H2 je Instanz einstellbar, Abschnitt 16): `public/shared.js:1077` (`PUBLIC_URL`), benutzt in `shared.js:155`
   (`sessionLink`), `codeslide.js:28`, `presenter.js:300`, `session.js:1764`, außerdem `colleagues.js` und
   `tafellib.js`. Der Konnektor baut seine Adresse aus der Herkunft der Anfrage (`mcp.js`, bei `:1813`).
 - **Live-Raum:** Speicher-Schlüssel `state`, `polls`, `pv:<k>`, `pollr`, `collects`, `cv:<k>`, `collectr`, `plenums`,
@@ -243,3 +247,57 @@ Was die Klärungsrunde am Code geprüft hat; Zielbild: `ZIELBILD.md`. Zeilennumm
 - **Unterricks hat heute keinen Datenschutzhinweis** (nur KI-Hinweise in `public/app.js`); er entsteht mit 4.H7.
 - **Altes Feibeitsblatt:** `index.html:6279` (`UNTERRICKS_ORIGINS`), `:14406` (`claudeUrlOf` nimmt den ersten Eintrag),
   Test `test/unit/unterricks.test.mjs:13`.
+
+## 16 Laufzeit auf dem Server (`server/`, seit 1.H2)
+
+Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt die Bindungen selbst bereit (ZIELBILD 3). Kein npm-Paket zur Laufzeit.
+
+- **Start:** `node server/start.mjs` bzw. `npm run start -- …`. Parameter (oder Umgebungswerte): `--daten` (`UNTERRICKS_DATEN`, Pflicht),
+  `--port` (`UNTERRICKS_PORT`, Vorgabe 8787, nur an 127.0.0.1), `--oberflaeche` (`UNTERRICKS_OBERFLAECHE`, Vorgabe `dist/`), `--umgebung`
+  (`UNTERRICKS_UMGEBUNG`, Datei mit `NAME=Wert`), `--serverbetrieb` (`UNTERRICKS_SERVERBETRIEB=1`) + `--socket` (`UNTERRICKS_SOCKET`).
+  Werte für den Worker (`WORKER_WERTE` in `laufzeit/einstellungen.mjs`): erst aus der Umgebung des Prozesses, dann aus der Umgebungsdatei; andere
+  Namen in der Datei → Hinweis, `UNTERRICKS_…` (gleich welche Schreibweise) in der Datei → kein Start (wirkten dort nicht). Ohne `SETTINGS_SECRET` (≥ 16 Zeichen) kein Start (Code 2, Meldung ohne Wert).
+- **Server-Betrieb** (Schalter; `UNTERRICKS_SERVERBETRIEB` nur `1/ja/true` bzw. `0/nein/false`, sonst kein Start): nur Unix-Socket (Rechte
+  0660; die Gruppe des Proxys setzt 1.H6; ein alter Socket wird nur ersetzt, wenn dort niemand lauscht – antwortet ein Prozess oder lässt
+  sich das nicht sicher prüfen (Rechte, 2 s ohne Antwort) → kein Start), ein Port → kein Start; `SETUP_CODE` Pflicht
+  (≥ 12 Zeichen); keine `DEV_*`-Werte; Umgebungsdatei und Datenverzeichnis dürfen für „andere“ (Verzeichnis: auch Gruppe) nicht zugänglich
+  sein; nicht als root. **Ohne Schalter** (Tests, Entwicklung): nur Port an 127.0.0.1, `SETUP_CODE` freiwillig wie bei wrangler. Immer:
+  `umask 077`, Sperrdatei `laeuft.pid` im Datenverzeichnis mit Prozessnummer und Startzeit des Prozesses (`/proc/<pid>/stat`; ein zweiter
+  Prozess auf denselben Daten startet nicht; die eines abgebrochenen Prozesses – auch bei inzwischen wiederverwendeter Prozessnummer – wird
+  übernommen – erst beiseitegezogen, dann geprüft; angelegt in einem Schritt per `link`).
+- **Dateien** in `laufzeit/`: `einstellungen.mjs` (Parameter, Umgebungsdatei, Prüfungen), `laufzeit.mjs` (lädt den Worker – über `haken.mjs` wird
+  `cloudflare:workers` auf `cloudflare-workers.mjs` umgelenkt –, baut `env`, lauscht, `beenden`), `einstieg.mjs` (HTTP ↔ Fetch), `datenbank.mjs`
+  (`env.DB`), `dateien.mjs` (`env.FILES`), `statisch.mjs` (`env.ASSETS`).
+- **Datenverzeichnis:** `db.sqlite` (+ `-wal`, `-shm`; WAL, `synchronous=FULL`) und `dateien/` mit `verzeichnis.sqlite` (Schlüssel → Blob-Name,
+  Größe, Typ, ETag), `objekte/<ab>/<32 Hex>` (Inhalte unter Zufallsnamen – ein Schlüssel wird nie zum Pfad), `tmp/` (halbe Uploads, beim Start
+  gelöscht) und `verwaist/` (Inhalte ohne Indexeintrag nach einem harten Abbruch, Name `<Zeitpunkt>-<Blob>`; nach `VERWAIST_MS` = 14 Tagen
+  gelöscht – geprüft beim Start und täglich; von Hand Abgelegtes nie). Mehr als `VERWAIST_START_MAX` (20) solcher Inhalte auf einmal → kein
+  Start (eher eine unvollständige Wiederherstellung). Der Index trägt die Markierung „angelegt“ (Tabelle `meta`): Inhalte, aber kein Index oder ein unmarkierter leerer → kein
+  Start (halbe Wiederherstellung). Ersetzte und gelöschte Fassungen werden im selben Schritt wie das Austragen in der Tabelle `entsorgen`
+  vorgemerkt und bleiben `NACHLAUF_MS` (60 s) liegen, damit ein gerade beginnender Download sie noch ganz bekommt (höchstens
+  `NACHLAUF_MAX_BYTES` = 512 MiB, sonst die ältesten sofort); nach einem harten Abbruch löscht sie der nächste Start. Sicherung (1.H6): erst beide SQLite-Dateien (Online-Backup), dann `objekte/`.
+- **`env.DB`:** D1-Verhalten auf `node:sqlite`: `prepare/bind/first/all/run/raw`, `batch` = **eine Transaktion** (`BEGIN IMMEDIATE`, bei
+  Fehler `ROLLBACK`), `meta.changes` (auch im Stapel), `meta.size_after`, Zeilen als einfache Objekte, Fehler `D1_ERROR: … SQLITE_…`
+  (→ `errorResponse` 503 `db_unavailable`), `undefined` wird `NULL`.
+- **`env.FILES`:** `put` (Datenstrom, `httpMetadata.contentType`; erst `tmp/`, `fsync`, dann umbenennen und eintragen – ein Abbruch hinterlässt
+  nichts), `get` (ganz oder `range`, Körper als Datenstrom, `size` = ganze Datei), `head`, `delete` (auch Listen bis 1 000), `list` (`prefix`,
+  `limit` ≤ 1 000, `cursor`, `truncated`, Reihenfolge nach UTF-8-Bytes; `delimiter` nicht – der Worker nutzt ihn nicht).
+- **`env.ASSETS`:** aus `--oberflaeche`; Kopfzeilen aus `_headers` wie Cloudflare (zusammengeführt, `! Name` entfernt), ETag + Last-Modified,
+  304; `/v/<12 Hex>/…` (vorhandene Dateien) dauerhaft zwischenspeicherbar, sonst `max-age=0, must-revalidate`; unbekannte Pfade →
+  `index.html` (200); `/api`, `/mcp`, versteckte Dateien, `_headers`, Verweise (auch als Verzeichnis im Pfad) → nie eine Datei. Mit `PUBLIC_URL` bekommt `index.html`
+  `<meta name="unterricks-public-url">`.
+- **Einstieg:** Körper als Datenstrom in beide Richtungen, `content-length` bleibt, `HEAD`, Abbruch des Aufrufers bricht Signal und Antwort ab,
+  Anfrage > `MAX_ANFRAGE` (100 MiB + 1 MiB) → 413, Fehler im Worker → 500 `server_error` ohne Stapelspur; protokolliert wird nie eine Adresse.
+  **`CF-Connecting-IP` setzt immer die Laufzeit** (mitgeschickte `cf-*`-Kopfzeilen fallen weg): am Port die Adresse der Verbindung (auch von
+  127.0.0.1 wird keiner Proxy-Kopfzeile geglaubt), am Socket der letzte Eintrag von `X-Forwarded-For` (vom Proxy angehängt; fehlt er → 400).
+  IPv6 wird dabei ausgeschrieben (acht Gruppen) – `clientIp` bündelt sonst bei verkürzter Schreibweise nicht auf /64; IPv4 in IPv6 wird in
+  jeder Schreibweise (`::ffff:1.2.3.4`, `::ffff:102:304` …) zur IPv4-Adresse. Liest der Worker einen
+  Anfragekörper nicht (z. B. 401 beim Upload), verwirft die Laufzeit den Rest; angefangen und liegen gelassen → nach der Antwort getrennt.
+  `ctx.waitUntil` → Nacharbeiten, beim Beenden kurz abgewartet.
+- **Öffentliche Adresse:** Umgebungswert `PUBLIC_URL` (https, ohne Pfad); die Laufzeit setzt `globalThis.UNTERRICKS_PUBLIC_URL` vor dem Laden
+  des Workers und das `<meta>` in `index.html` – `public/shared.js` (`configuredPublicUrl`) liest einen der beiden, sonst die Vorgabe
+  `https://unterricks.janrickmer.de`. `public/qr-unterricks.svg` ist fest zur Vorgabe erzeugt und wird von keiner Seite benutzt.
+- **Noch nicht** (1.H3/1.H4): `env.LIVE` antwortet mit 503 `live_unavailable` (Stellen mit `try` laufen weiter wie ohne Raum), kein
+  WebSocket (501), kein Zeitgeber (`scheduled`), kein `env.AI` und kein `env.BROWSER` (Druck nur über `RENDER_MOCK_URL`).
+- **Tests:** `test/unit/server-*.test.mjs` (Adapter-Verträge, Einstieg, statische Auslieferung, Einstellungen, Start als Kindprozess,
+  öffentliche Adresse); E2E mit `E2E_LAUFZEIT=node`.

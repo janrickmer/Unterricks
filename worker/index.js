@@ -292,7 +292,7 @@ async function handleApi(request, env, ctx, path) {
 function errorResponse(e) {
   if (e instanceof HttpError) return fail(e.status, e.code, e.message, e.extra || {});
   console.error("Fehler", e && e.stack ? e.stack.split("\n").slice(0, 3).join(" ") : String(e));
-  if (/D1|SQLITE|too many|limit/i.test(String(e && e.message))) return fail(503, "db_unavailable", "Die Datenbank ist gerade nicht erreichbar oder das Tageskontingent ist erschöpft. Bitte später erneut versuchen.");
+  if (/D1|SQLITE|too many|limit/i.test(String(e && e.message))) return fail(503, "db_unavailable", "Die Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.");
   return fail(500, "server_error", "Interner Fehler. Bitte erneut versuchen.");
 }
 
