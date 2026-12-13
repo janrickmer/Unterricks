@@ -1,7 +1,7 @@
-// laufzeit.mjs – baut die Node-Laufzeit zusammen (Paket 1.H2, ZIELBILD 3): lädt den unveränderten Worker (worker/index.js), stellt die Bindungen
-// bereit (DB → datenbank.mjs, FILES → dateien.mjs, ASSETS → statisch.mjs) und lauscht an einem Port (nur 127.0.0.1) oder – im Server-Betrieb –
-// an einem Unix-Socket. Noch nicht hier (Pakete 1.H3/1.H4): Live-Räume (env.LIVE beantwortet jede Anfrage mit einem klaren Fehler), Zeitgeber
-// (scheduled), Drucker und KI-Bindung (env.BROWSER und env.AI fehlen; der Druck geht über RENDER_MOCK_URL, wenn gesetzt).
+// laufzeit.mjs – baut die Node-Laufzeit zusammen (Pakete 1.H2/1.H3, ZIELBILD 3): lädt den unveränderten Worker (worker/index.js), stellt die
+// Bindungen bereit (DB → datenbank.mjs, FILES → dateien.mjs, ASSETS → statisch.mjs, LIVE → raeume.mjs mit WebSockets aus ws.mjs) und lauscht an
+// einem Port (nur 127.0.0.1) oder – im Server-Betrieb – an einem Unix-Socket. Der Zeitgeber (zeitgeber.mjs) ruft scheduled einmal je Nacht.
+// Noch nicht hier (Paket 1.H4): Drucker und KI-Bindung (env.BROWSER und env.AI fehlen; der Druck geht über RENDER_MOCK_URL, wenn gesetzt).
 import { createServer } from "node:http";
 import { register } from "node:module";
 import { mkdirSync, lstatSync, statSync, unlinkSync, chmodSync, openSync, writeSync, closeSync, readFileSync, linkSync, renameSync, readdirSync } from "node:fs";
@@ -11,7 +11,10 @@ import { join } from "node:path";
 import { oeffneDatenbank } from "./datenbank.mjs";
 import { oeffneDateien } from "./dateien.mjs";
 import { erzeugeAssets } from "./statisch.mjs";
-import { erzeugeEinstieg, erzeugeNacharbeiten } from "./einstieg.mjs";
+import { erzeugeEinstieg, erzeugeUpgrade, erzeugeNacharbeiten } from "./einstieg.mjs";
+import { installiereGlobale, erzeugeWs } from "./ws.mjs";
+import { erzeugeRaeume } from "./raeume.mjs";
+import { erzeugeZeitgeber, merkenIn } from "./zeitgeber.mjs";
 
 let geladen = null;
 /* Worker laden: erst die öffentliche Adresse für public/shared.js setzen und „cloudflare:workers“ umlenken, dann importieren (einmal je Prozess) */
@@ -21,22 +24,13 @@ export async function ladeWorker(publicUrl = "") {
     return geladen;
   }
   if (publicUrl) globalThis.UNTERRICKS_PUBLIC_URL = publicUrl;
+  installiereGlobale();   // WebSocketPair, WebSocketRequestResponsePair, Response mit Status 101 (worker/live.js)
   register(new URL("./haken.mjs", import.meta.url));
   const [mod, lib, shared] = await Promise.all([import("../../worker/index.js"), import("../../worker/lib.js"), import("../../public/shared.js")]);
   // Browser und Worker sehen denselben Wert: wurde shared.js vorher schon geladen, gälte die Vorgabe – dann lieber nicht starten
   if (publicUrl && shared.PUBLIC_URL !== publicUrl) throw new Error("Die öffentliche Adresse ließ sich für den Worker nicht setzen (public/shared.js war schon geladen).");
-  geladen = { worker: mod.default, HttpError: lib.HttpError, publicUrl, PUBLIC_URL: shared.PUBLIC_URL };
+  geladen = { worker: mod.default, LiveRoom: mod.LiveRoom, HttpError: lib.HttpError, publicUrl, PUBLIC_URL: shared.PUBLIC_URL };
   return geladen;
-}
-
-/* env.LIVE bis Paket 1.H3: jede Anfrage an einen Live-Raum endet mit 503 und einer klaren Meldung (Stellen mit try/catch laufen weiter wie ohne Raum) */
-export function liveNochNicht(HttpError) {
-  const fehlt = () => { throw new HttpError(503, "live_unavailable", "Die Live-Funktionen (Präsentation, Beamer, Umfragen) sind auf diesem Server noch nicht verfügbar."); };
-  return {
-    idFromName: (name) => ({ name: String(name), toString: () => String(name) }),
-    idFromString: (s) => ({ name: String(s), toString: () => String(s) }),
-    get: () => ({ fetch: async () => fehlt() }),
-  };
 }
 
 /* Sperrdatei im Datenverzeichnis: nie zwei Prozesse auf denselben Daten (der zweite würde halbe Uploads des ersten wegräumen). Inhalt: Prozessnummer
@@ -110,28 +104,42 @@ const socketPruefen = (pfad) => new Promise((ok) => {
 });
 
 /**
- * Startet die Laufzeit mit Einstellungen aus einstellungen.mjs. → {server, adresse, env, beenden(ms)}.
- * adresse: {port} bzw. {socket}. beenden: keine neuen Anfragen, laufende und Nacharbeiten kurz abwarten, Datenbank und Ablage schließen.
+ * Startet die Laufzeit mit Einstellungen aus einstellungen.mjs. → {server, adresse, env, raeume, zeitgeber, beenden(ms)}.
+ * adresse: {port} bzw. {socket}. beenden: keine neuen Anfragen und Verbindungen; offene WebSockets mit 1012 schließen (der Browser verbindet sich
+ * neu), laufende Anfragen, Raum-Arbeit, den Zeitgeber und Nacharbeiten kurz abwarten, dann Datenbanken und Ablage schließen.
+ * optionen (Tests): schlafNachMs (Räume entlassen), herzschlagMs (WebSocket-Ping), zeitgeber: false (kein Takt), jetzt (Uhr von Wecker und Zeitgeber).
  */
-export async function starteLaufzeit(e, { log = console.error } = {}) {
+export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10e3, herzschlagMs = 30e3, zeitgeber: mitZeitgeber = true, jetzt = () => Date.now() } = {}) {
   if (e.serverbetrieb) process.umask(0o077);   // auch ohne start.mjs: alles Angelegte nur für den Benutzer der Instanz
   mkdirSync(e.daten, { recursive: true, mode: 0o700 });
   // im Server-Betrieb: das Datenverzeichnis ist nur für die Instanz (Datenbank mit Abgaben und Prüfwerten, ZIELBILD 4.1)
   if (e.serverbetrieb && statSync(e.daten).mode & 0o077) throw new Error("Das Datenverzeichnis " + e.daten + " ist für Gruppe oder andere zugänglich – im Server-Betrieb nicht erlaubt (chmod 700).");
   const publicUrl = e.workerEnv.PUBLIC_URL || "";
   const assets = erzeugeAssets(e.oberflaeche, { publicUrl });   // prüft index.html, bevor irgendetwas geöffnet wird
-  const { worker, HttpError } = await ladeWorker(publicUrl);
+  const { worker, LiveRoom } = await ladeWorker(publicUrl);
   const frei = sperre(e.daten);
-  let db, files;
-  try { db = oeffneDatenbank(join(e.daten, "db.sqlite")); files = oeffneDateien(join(e.daten, "dateien"), { log }); }
-  catch (err) { if (db) db.close(); frei(); throw err; }
-  const env = { ...e.workerEnv, DB: db, FILES: files, ASSETS: assets, LIVE: liveNochNicht(HttpError) };
-  const nacharbeiten = erzeugeNacharbeiten(log), laufend = new Set();
-  const einstieg = erzeugeEinstieg({ worker, env, modus: e.socket ? "socket" : "port", nacharbeiten, log, laufend });
+  const nacharbeiten = erzeugeNacharbeiten(log), laufend = new Set(), upgrades = new Set();
+  let db, files, raeume;
+  try {
+    db = oeffneDatenbank(join(e.daten, "db.sqlite"));
+    files = oeffneDateien(join(e.daten, "dateien"), { log });
+  } catch (err) { if (db) db.close(); frei(); throw err; }
+  const env = { ...e.workerEnv, DB: db, FILES: files, ASSETS: assets };
+  try { raeume = erzeugeRaeume({ Klasse: LiveRoom, env, speicher: join(e.daten, "raeume.sqlite"), log, schlafNachMs, nacharbeiten, jetzt }); }
+  catch (err) { db.close(); files.close(); frei(); throw err; }
+  env.LIVE = raeume;
+  const ws = erzeugeWs({ herzschlagMs, log });
+  const modus = e.socket ? "socket" : "port";
+  const einstieg = erzeugeEinstieg({ worker, env, modus, nacharbeiten, log, laufend, ws });
+  const upgrade = erzeugeUpgrade({ worker, env, modus, nacharbeiten, ws, log, offen: upgrades });
   const server = createServer({ requestTimeout: 30 * 60e3, headersTimeout: 60e3, keepAliveTimeout: 5e3 }, (req, res) => {
     einstieg(req, res).catch((err) => { log("Fehler im Einstieg:", err && err.message ? err.message : String(err)); try { res.destroy(); } catch {} });
   });
+  server.on("upgrade", (req, socket, kopf) => {
+    upgrade(req, socket, kopf).catch((err) => { log("Fehler beim Upgrade:", err && err.message ? err.message : String(err)); try { socket.destroy(); } catch {} });
+  });
   server.on("clientError", (err, sock) => { try { sock.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); } catch {} });
+  const schliessen = () => { ws.beenden(); raeume.beenden(); db.close(); files.close(); };
 
   let adresse;
   try {
@@ -155,18 +163,26 @@ export async function starteLaufzeit(e, { log = console.error } = {}) {
       await new Promise((ok, nein) => { server.once("error", nein); server.listen(e.port, "127.0.0.1", () => { server.off("error", nein); ok(); }); });
       adresse = { port: server.address().port, host: server.address().address };
     }
-  } catch (err) { db.close(); files.close(); frei(); throw err; }
+  } catch (err) { schliessen(); frei(); throw err; }
+
+  // erst jetzt: gespeicherte Wecker neu stellen (überfällige feuern sofort) und den nächtlichen Zeitgeber starten
+  raeume.starte();
+  const zeitgeber = erzeugeZeitgeber({ worker, env, nacharbeiten, merken: merkenIn(raeume.db), log, jetzt, starten: mitZeitgeber });
 
   let beendet = null;
   const beenden = (ms = 10e3) => beendet || (beendet = (async () => {
     const ende = Date.now() + ms;
+    const rest = () => Math.max(500, ende - Date.now());
+    raeume.verbindungenSchliessen(1012, "Neustart");   // Code 1012: der Browser verbindet sich neu (nicht 4001 = Beamer getrennt)
     await new Promise((ok) => { server.close(() => ok()); server.closeIdleConnections(); setTimeout(ok, ms).unref(); });
     while (laufend.size && Date.now() < ende) await new Promise((r) => setTimeout(r, 50));
     server.closeAllConnections();
+    await Promise.all([raeume.abwarten(Math.min(5e3, rest())), zeitgeber.beenden(Math.min(5e3, rest()))]);
     await nacharbeiten.abwarten(Math.max(500, Math.min(5e3, ende - Date.now())));
-    db.close(); files.close();
+    for (const s of upgrades) { try { s.destroy(); } catch {} }
+    schliessen();
     if (e.socket) { try { unlinkSync(e.socket); } catch {} }
     frei();
   })());
-  return { server, adresse, env, nacharbeiten, beenden };
+  return { server, adresse, env, raeume, zeitgeber, nacharbeiten, beenden };
 }

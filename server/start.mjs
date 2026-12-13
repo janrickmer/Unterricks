@@ -2,7 +2,8 @@
 // start.mjs – startet Unterricks als Node-Prozess (Paket 1.H2; ZIELBILD 3): node server/start.mjs --daten <Verzeichnis> [--port 8787] [--oberflaeche dist]
 // [--umgebung <Datei>] bzw. im Server-Betrieb --serverbetrieb --socket <Pfad> (Einzelheiten: server/laufzeit/einstellungen.mjs, LANDKARTE 16).
 // Ohne gültige Einstellungen (z. B. SETTINGS_SECRET fehlt) endet der Prozess mit Code 2 und einer Meldung – nie mit dem Wert eines Geheimnisses.
-// SIGTERM/SIGINT: keine neuen Anfragen, laufende und Nacharbeiten kurz abwarten, Datenbank schließen, Code 0.
+// SIGTERM/SIGINT: keine neuen Anfragen und Verbindungen, offene WebSockets mit 1012 schließen (der Browser verbindet sich neu), laufende Anfragen,
+// Raum-Arbeit, Zeitgeber und Nacharbeiten kurz abwarten, Datenbanken schließen, Code 0 (Paket 1.H3).
 import { readFileSync, statSync } from "node:fs";
 import { erzeugeEinstellungen, EinstellungsFehler } from "./laufzeit/einstellungen.mjs";
 import { starteLaufzeit } from "./laufzeit/laufzeit.mjs";
