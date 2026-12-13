@@ -76,3 +76,11 @@ test("KI ohne env.AI (eigener Server): kein Anbieter „cloudflare“ in der Aus
   const mit = await loadAiConfig(c.db, { AI: { run() {} } });
   assert.equal(routeFor(mit, "planning").at(-1).provider, "cloudflare");
 });
+
+test("Einstellungen speichern: das Laufzeitwissen „cf“ (env.AI vorhanden) landet nicht in settings.ai", async () => {
+  const c = fakeCtx(), TOKEN = "lehrkraft-token-ki-cf";
+  c.now = Date.UTC(2026, 11, 13, 9, 0);
+  await c.db.prepare("INSERT INTO teacher_tokens(token_hash, device_hash, created_at, expires_at, last_used) VALUES(?1, 'd', ?2, ?3, ?2)").bind(await sha256Hex(TOKEN), c.now, c.now + 3600e3).run();
+  await routeAiPut({ ...c, request: new Request("https://unterricks.test/api/teacher/ai", { method: "PUT", headers: { Authorization: "Bearer " + TOKEN, "content-type": "application/json" }, body: JSON.stringify({ fallbacks: [] }) }), waitUntil: () => {} });
+  assert.ok(!("cf" in (await getSetting(c.db, "ai"))));
+});

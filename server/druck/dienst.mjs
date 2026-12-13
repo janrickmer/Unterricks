@@ -4,12 +4,12 @@
 //   200 + PDF-Bytes (Kopf x-browser-ms-used) · 429 + retry-after („besetzt“) · 4xx (unbrauchbarer Auftrag) · 5xx (Absturz, Zeitgrenze, Chromium startet nicht).
 // Abschottung (unabhängig vom Auftrag):
 //   - JavaScript ist IMMER aus (das Feld setJavaScriptEnabled des Auftrags wird ignoriert, fehlt es oder steht es auf true, ändert das nichts);
-//   - jede Anfrage an http:, https:, ws:, wss:, ftp:, file: wird abgewiesen (page.route) – dazu alles, was auf rejectRequestPattern passt; Namen löst Chromium nicht auf;
+//   - Erlaubnisliste: nur data:, about:, blob: dürfen angefragt werden, alles andere (http, https, ws, wss, ftp, file, …) weist page.route ab; Namen löst Chromium nicht auf, DNS-Prefetch aus;
 //   - je Auftrag ein eigener Chromium-Prozess, gesteuert über eine Leitung (--remote-debugging-pipe, kein Port), mit eigenem Wegwerf-Ordner;
 //   - Chromium-Sandbox immer an (kein --no-sandbox): startet Chromium nicht mit Sandbox, antwortet der Dienst mit 503 – es wird nie ohne gedruckt.
 // Je Instanz ein Drucker: Port und Wegwerf-Ordner sind Parameter (--port, --ordner); zwei Dienste nebeneinander sehen sich nicht.
 // Ein Auftrag zur Zeit; höchstens einer wartet (bis wartenMs), jeder weitere bekommt sofort 429. Zeitgrenzen: Seitenaufbau 30 s, PDF 60 s (aus dem Auftrag,
-// nie länger), insgesamt gesamtMs; danach endet Chromium und der Auftrag mit 504.
+// nie länger; Überschreitung = 422 wie bei Browser Run), insgesamt gesamtMs; danach endet Chromium und der Auftrag mit 504.
 // Aufruf: node server/druck/dienst.mjs --port 8791 --ordner <Wegwerf-Ordner> [--chromium <Pfad>]   (npm run druck -- …)
 import http from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, existsSync, readdirSync } from "node:fs";
@@ -18,10 +18,10 @@ import { pathToFileURL } from "node:url";
 
 export const BODY_MAX = 24 * 1024 * 1024;
 export const GRENZEN = { aufbauMs: 30000, pdfMs: 60000, startMs: 20000, gesamtMs: 125000, wartenMs: 20000 };
-const URL_VERBOTEN = /^(https?|wss?|ftp|file):/i;
+const URL_ERLAUBT = /^(data|about|blob):/i;   // Erlaubnisliste: alles andere (http, https, ws, wss, ftp, file, …) wird abgewiesen
 const CHROMIUM_ARGS = ["--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
   "--disable-sync", "--disable-component-update", "--disable-domain-reliability", "--disable-breakpad", "--mute-audio", "--hide-scrollbars",
-  "--host-resolver-rules=MAP * ~NOTFOUND",   // Chromium löst keine Namen auf (die Netzsperre des Systems kommt zusätzlich, 1.H6)
+  "--dns-prefetch-disable", "--host-resolver-rules=MAP * ~NOTFOUND",   // Chromium löst keine Namen auf (die Netzsperre des Systems kommt zusätzlich, 1.H6)
   "--disable-features=Translate,MediaRouter,OptimizationHints,InterestFeedContentSuggestions"];
 
 class Abbruch extends Error { constructor(status, text, kopf = {}) { super(text); this.status = status; this.kopf = kopf; } }
@@ -40,18 +40,17 @@ const zahl = (v, min, max, vor) => (Number.isFinite(Number(v)) && v !== null && 
 export function pruefeAuftrag(body, g) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Abbruch(400, "Der Auftrag ist kein JSON-Objekt.");
   if (typeof body.html !== "string" || !body.html.trim()) throw new Abbruch(400, "Der Auftrag enthält kein HTML.");
-  const muster = [];
   if (body.rejectRequestPattern !== undefined) {
     if (!Array.isArray(body.rejectRequestPattern) || body.rejectRequestPattern.length > 50) throw new Abbruch(400, "rejectRequestPattern ist unbrauchbar.");
     for (const p of body.rejectRequestPattern) {
       if (typeof p !== "string" || p.length > 300) throw new Abbruch(400, "rejectRequestPattern ist unbrauchbar.");
-      try { muster.push(new RegExp(p)); } catch { throw new Abbruch(400, "rejectRequestPattern enthält einen ungültigen Ausdruck."); }
+      try { new RegExp(p); } catch { throw new Abbruch(400, "rejectRequestPattern enthält einen ungültigen Ausdruck."); }
     }
   }
   const gt = body.gotoOptions && typeof body.gotoOptions === "object" ? body.gotoOptions : {}, po = body.pdfOptions && typeof body.pdfOptions === "object" ? body.pdfOptions : {};
   const waitUntil = ["load", "domcontentloaded", "networkidle", "commit"].includes(gt.waitUntil) ? gt.waitUntil : "load";
   const format = ["a4", "a3", "a5", "letter", "legal"].includes(String(po.format || "a4").toLowerCase()) ? String(po.format || "a4").toLowerCase() : "a4";
-  return { html: body.html, muster, waitUntil, aufbauMs: zahl(gt.timeout, 1, g.aufbauMs, g.aufbauMs),
+  return { html: body.html, waitUntil, aufbauMs: zahl(gt.timeout, 1, g.aufbauMs, g.aufbauMs),
     pdf: { format, printBackground: po.printBackground !== false, preferCSSPageSize: po.preferCSSPageSize !== false, landscape: po.landscape === true }, pdfMs: zahl(po.timeout, 1, g.pdfMs, g.pdfMs) };
 }
 
@@ -71,7 +70,8 @@ async function drucke(pc, pfad, ordner, a, g, abgewiesen) {
       const ctx = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false, bypassCSP: false, offline: false });
       await ctx.route("**/*", (route) => {
         const u = route.request().url();
-        if (URL_VERBOTEN.test(u) || a.muster.some((p) => p.test(u))) { if (abgewiesen.length < 20) abgewiesen.push(u.slice(0, 200)); return route.abort("blockedbyclient"); }
+        // rejectRequestPattern des Auftrags wird nur der Form nach geprüft, nicht ausgeführt (die Erlaubnisliste gilt ohnehin)
+        if (!URL_ERLAUBT.test(u)) { if (abgewiesen.length < 20) abgewiesen.push(u.slice(0, 200)); return route.abort("blockedbyclient"); }
         return route.continue();
       });
       const page = await ctx.newPage();
@@ -83,7 +83,9 @@ async function drucke(pc, pfad, ordner, a, g, abgewiesen) {
   } catch (e) {
     if (e instanceof Abbruch) throw e;
     const m = String((e && e.message) || e);
-    throw new Abbruch(/Timeout|timed out/i.test(m) ? 504 : 500, (/Timeout|timed out/i.test(m) ? "Zeitgrenze überschritten: " : "Druckfehler: ") + m.split("\n")[0].slice(0, 200));
+    // Zeitgrenze beim Seitenaufbau oder bei der PDF = Ablehnung des Materials (422, wie Browser Run: „Navigation timeout“): ein neuer Versuch ändert nichts,
+    // renderPdf/renderDesign merken es (render_error) und der Nachdruck hängt nicht daran fest. Gesamtgrenze und Abstürze bleiben 5xx.
+    throw new Abbruch(/Timeout|timed out/i.test(m) ? 422 : 500, (/Timeout|timed out/i.test(m) ? "Zeitgrenze überschritten: " : "Druckfehler: ") + m.split("\n")[0].slice(0, 200));
   } finally {
     for (const f of a.aufraeumen) { try { f(); } catch {} }
     if (browser) { await Promise.race([browser.close().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000).unref())]); }
@@ -162,7 +164,7 @@ export async function starteDrucker({ port, ordner, chromium = "", grenzen = {},
       senden(500, "Der Drucker-Dienst ist abgestürzt.");
     }
   });
-  server.requestTimeout = 0; server.headersTimeout = 30000; server.keepAliveTimeout = 5000;
+  server.requestTimeout = 60000; server.headersTimeout = 30000; server.keepAliveTimeout = 5000;
   await new Promise((ok, nein) => { server.once("error", nein); server.listen(port || 0, "127.0.0.1", ok); });
   return {
     server, port: server.address().port, chromium: pfad,
@@ -193,9 +195,11 @@ function argumente(argv) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.umask(0o077);
   let d;
+  // Playwright legt Profil und Zwischendateien unter os.tmpdir() an: in den Wegwerf-Ordner (nach dem Lesen der Angaben)
   try {
     const o = argumente(process.argv.slice(2));
     if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535 || !o.ordner) throw new Error("Aufruf: node server/druck/dienst.mjs --port <Port> --ordner <Wegwerf-Ordner> [--chromium <Pfad>]");
+    mkdirSync(o.ordner, { recursive: true, mode: 0o700 }); process.env.TMPDIR = resolve(o.ordner);
     d = await starteDrucker(o);
   } catch (e) { console.error("Drucker-Dienst startet nicht: " + (e && e.message ? e.message : String(e))); process.exit(2); }
   console.log("Drucker-Dienst läuft: http://127.0.0.1:" + d.port);

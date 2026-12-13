@@ -245,3 +245,14 @@ test("Server: ohne size_after (ältere Laufzeit) ist die Größe der Datenbank n
   assert.equal(SF.storageView(s.data).label, "Speicher: 96" + NB + "% belegt – fast voll");
   delete c.db.counter.sizeAfter;
 });
+
+test("Speicher-Erklärung: mit der Bindung BROWSER wie bisher (Cloudflare genannt), ohne sie (eigener Server) ohne Cloudflare und ohne Tageskontingent", async () => {
+  const c = fakeCtx(); c.now = Date.now();
+  const ohne = await F.storageUsage(c, true);
+  assert.equal(ohne.cloudflare, false);
+  c.env.BROWSER = { quickAction: async () => new Response("") };
+  const mit = await F.storageUsage(c, true);
+  assert.ok(!("cloudflare" in mit), "mit der Bindung wie bisher");
+  assert.match(SF.STORAGE_EXPLAIN, /Cloudflare/);
+  assert.ok(!/Cloudflare/.test(SF.STORAGE_EXPLAIN_EIGEN) && /Sie/.test(SF.STORAGE_EXPLAIN_EIGEN) === false && /Ihres Servers/.test(SF.STORAGE_EXPLAIN_EIGEN));
+});

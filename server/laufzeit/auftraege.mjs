@@ -12,6 +12,7 @@ export const VERSUCHE = 3;
 export const NACHTFENSTER = { von: 1 * 60, bis: 5 * 60 };   // Minuten seit Mitternacht Ortszeit: 01:00–05:00
 export const PAUSE_MS = { sofort: 2 * 60e3, nachts: 30 * 60e3 };
 export const AUFBEWAHREN_MS = 3 * 24 * 3600e3;
+export const GRENZE_MS = 10 * 60e3;   // Zeitgrenze je Auftrag: danach zählt er als gescheitert und die Liste läuft weiter
 
 export const imNachtfenster = (ms, zone = ZEITZONE) => { const { minuten } = ortszeit(ms, zone); return minuten >= NACHTFENSTER.von && minuten < NACHTFENSTER.bis; };
 const klasse = (e) => String((e && (e.code || e.name)) || "Fehler").replace(/[^\w.-]/g, "").slice(0, 40) || "Fehler";
@@ -20,7 +21,7 @@ const klasse = (e) => String((e && (e.code || e.name)) || "Fehler").replace(/[^\
  * db: node:sqlite-Adapter der Raum-Datenbank (prepare(sql).get/all/run); arten: { name: { wann: "sofort"|"nachts", lauf: async (auftrag) => any, alleMs?, taeglich? } }
  * → { einreihen(art, {wann?, nichtVor?}) → id, pruefe() → Promise<{art, ergebnis: "fertig"|"fehler"|"nochmal"} | null>, liste(), beenden(ms), get laeuft }
  */
-export function erzeugeAuftraege({ db, arten, log = console.error, jetzt = () => Date.now(), taktMs = 15e3, starten = true, zone = ZEITZONE }) {
+export function erzeugeAuftraege({ db, arten, log = console.error, jetzt = () => Date.now(), taktMs = 15e3, starten = true, zone = ZEITZONE, grenzeMs = GRENZE_MS }) {
   db.exec("CREATE TABLE IF NOT EXISTS auftraege (id INTEGER PRIMARY KEY AUTOINCREMENT, art TEXT NOT NULL, wann TEXT NOT NULL, zustand TEXT NOT NULL, versuche INTEGER NOT NULL DEFAULT 0, " +
     "fehlerklasse TEXT, erstellt INTEGER NOT NULL, nicht_vor INTEGER NOT NULL DEFAULT 0, zuletzt INTEGER)");
   db.exec("CREATE INDEX IF NOT EXISTS auftraege_zustand ON auftraege(zustand, id)");
@@ -73,7 +74,11 @@ export function erzeugeAuftraege({ db, arten, log = console.error, jetzt = () =>
     lauf = (async () => {
       try {
         if (!a) throw Object.assign(new Error("Art nicht registriert"), { code: "ArtFehlt" });
-        await a.lauf({ id: dran.id, art: dran.art, wann: dran.wann, versuche });
+        let z;
+        try {
+          await Promise.race([Promise.resolve().then(() => a.lauf({ id: dran.id, art: dran.art, wann: dran.wann, versuche })),
+            new Promise((_, nein) => { z = setTimeout(() => nein(Object.assign(new Error("Zeitgrenze"), { code: "Zeitgrenze" })), grenzeMs); })]);
+        } finally { clearTimeout(z); }
         q.setze.run(dran.id, "fertig", versuche, null, dran.nicht_vor, jetzt());
         return { art: dran.art, ergebnis: "fertig" };
       } catch (e) {

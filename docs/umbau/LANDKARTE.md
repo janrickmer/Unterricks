@@ -321,7 +321,7 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   Grenzen (über Cloudflare hinaus, gegen Überlast): ≤ 300 WebSockets je Raum und ≤ 2 000 insgesamt (sonst 503), > 200 Nachrichten in 10 s oder
   > 4 MiB ungelesener Sendepuffer → getrennt (für den Raum ein Abbruch 1006), ≤ 1 000 wartende Ereignisse je Raum (weitere Nachrichten verworfen),
   ohne Handschlag nach 30 s abgebrochen; eine gewöhnliche Antwort auf eine Upgrade-Anfrage über 64 KiB → 426.
-- **Auftragsliste (`auftraege.mjs`, seit 1.H4; ersetzt den Zeitgeber – `zeitgeber.mjs` liefert nur noch `ortszeit`/`ZEITZONE`):** Tabelle `auftraege`
+- **Auftragsliste (`auftraege.mjs`, seit 1.H4; ersetzt den Zeitgeber – `zeitgeber.mjs` wird nur noch für `ortszeit`/`ZEITZONE` gebraucht; `erzeugeZeitgeber`/`merkenIn` darin sind ungenutzt):** Tabelle `auftraege`
   in `raeume.sqlite` (Art, `sofort`/`nachts`, Zustand `offen|laeuft|fertig|fehler`, Versuche, Fehlerklasse – nie der Fehlertext). Ein Auftrag zur Zeit,
   übersteht den Neustart (ein beim Absturz laufender zählt als Versuch), höchstens 3 Versuche mit Pause (sofort 2 min, nachts 30 min), danach `fehler`;
   „nachts“ nur 01:00–05:00 deutscher Ortszeit. Arten registriert `laufzeit.mjs` (`arten`): `aufraeumen` (nachts, `taeglich`: einer je Ortstag → `worker.scheduled`) und

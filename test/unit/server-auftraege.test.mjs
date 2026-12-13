@@ -105,3 +105,12 @@ test("beenden wartet auf den laufenden Auftrag", async () => {
   const b = a.beenden(2000); frei(); assert.equal(await b, true); await l;
   assert.equal(await a.pruefe(), null, "nach dem Beenden startet nichts mehr");
 });
+
+test("ein hängender Auftrag blockiert die Liste nicht: Zeitgrenze je Auftrag, danach gilt er als gescheitert (Klasse „Zeitgrenze“)", async () => {
+  const db = new DatabaseSync(":memory:");
+  const a = erzeugeAuftraege({ db, log: stumm, starten: false, grenzeMs: 30, arten: { haengt: { wann: "sofort", lauf: () => new Promise(() => {}) }, gut: { wann: "sofort", lauf: async () => {} } } });
+  a.einreihen("haengt"); a.einreihen("gut");
+  assert.deepEqual(await a.pruefe(), { art: "haengt", ergebnis: "nochmal" });
+  assert.deepEqual(await a.pruefe(), { art: "gut", ergebnis: "fertig" });
+  assert.equal(a.liste().find((r) => r.art === "haengt").fehlerklasse, "Zeitgrenze");
+});

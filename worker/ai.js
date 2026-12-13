@@ -299,7 +299,8 @@ export async function routeAiPut(c) {
     if (body.tasks[id] === null) delete cfg.tasks[id]; else cfg.tasks[id] = choice(body.tasks[id]);
   }
   if (Array.isArray(body.fallbacks)) cfg.fallbacks = body.fallbacks.slice(0, 3).map(choice);
-  await setSetting(c.db, "ai", cfg);
+  const { cf: _cf, ...gespeichert } = cfg;   // cf (Bindung env.AI vorhanden) ist Laufzeitwissen, nicht Einstellung
+  await setSetting(c.db, "ai", gespeichert);
   return json({ ok: true, ...publicConfig(cfg) });
 }
 // Verfügbare Modelle beim Anbieter abfragen (OpenRouter: nur kostenlose)

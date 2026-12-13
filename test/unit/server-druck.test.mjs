@@ -60,13 +60,13 @@ test("Drucker-Dienst: druckt ohne JavaScript und ohne Netz (Gesundheit, Köder-D
   const lausch = createServer((s) => { verbindungen++; s.destroy(); });
   let verbindungen = 0;
   await new Promise((ok) => lausch.listen(0, "127.0.0.1", ok));
-  const lport = lausch.address().port, koeder = join(mkdtempSync(join(tmpdir(), "koeder-")), "geheim.txt");
-  writeFileSync(koeder, "KOEDER-INHALT"); chmodSync(koeder, 0o644);
+  const kdir = mkdtempSync(join(tmpdir(), "koeder-")), lport = lausch.address().port, koeder = join(kdir, "geheim.txt");
+  chmodSync(kdir, 0o755); writeFileSync(koeder, "KOEDER-INHALT"); chmodSync(koeder, 0o644);   // für den Dienst lesbar: nur die Sperre hält ihn ab
   const d = await starteDienst();
   try {
     const h = await (await fetch(d.url + "health")).json();
     assert.equal(h.ok, true); assert.equal(h.sandbox, true);
-    const html = '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="http://127.0.0.1:' + lport + '/a.css"><style>@import url(http://127.0.0.1:' + lport + '/b.css);' +
+    const html = '<!doctype html><html><head><meta charset="utf-8"><link rel="preconnect" href="http://127.0.0.1:' + lport + '"><link rel="dns-prefetch" href="http://127.0.0.1:' + lport + '"><link rel="prefetch" href="http://127.0.0.1:' + lport + '/p"><link rel="stylesheet" href="http://127.0.0.1:' + lport + '/a.css"><style>@import url(http://127.0.0.1:' + lport + '/b.css);' +
       'p{background:url(http://127.0.0.1:' + lport + '/c.png)}</style></head><body><p id="t">ALT</p><img src="file://' + koeder + '"><img src="https://example.org/x.png">' +
       '<script>document.getElementById("t").textContent="NEU";fetch("http://127.0.0.1:' + lport + '/js")</script></body></html>';
     for (const feld of [{}, { setJavaScriptEnabled: true }, { setJavaScriptEnabled: false }]) {
@@ -78,10 +78,19 @@ test("Drucker-Dienst: druckt ohne JavaScript und ohne Netz (Gesundheit, Köder-D
       const bytes = Buffer.from(await r.arrayBuffer());
       assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
       const { text } = await pdfText(bytes);
+      assert.ok(!text.includes("KOEDER-INHALT"), "Köder-Datei bleibt ungelesen");
       assert.ok(text.includes("ALT") && !text.includes("NEU"), "JavaScript bleibt aus: " + JSON.stringify(feld));
       const weg = JSON.parse(decodeURIComponent(r.headers.get("x-druck-abgewiesen") || "[]"));
       // file:// aus einer Seite ohne Herkunft sperrt Chromium schon selbst; was bis zu uns kommt, wird abgewiesen
       assert.ok(weg.some((u) => u.startsWith("https://example.org/")) && weg.some((u) => u.includes("/a.css")), "abgewiesen: " + weg.join(" "));
+    }
+    // Einzelfälle, die Chromium unterschiedlich behandelt (ein blockierter Rahmen oder eine blockierte Weiterleitung darf den Druck scheitern lassen – nie eine Verbindung öffnen
+    // oder die Köder-Datei lesen)
+    for (const teil of ['<iframe src="file://' + koeder + '"></iframe>', '<object data="file://' + koeder + '"></object>', '<embed src="file://' + koeder + '">', '<iframe src="http://127.0.0.1:' + lport + '/frame"></iframe>',
+      '<link rel="stylesheet" href="file://' + koeder + '">', '<meta http-equiv="refresh" content="0;url=http://127.0.0.1:' + lport + '/r">']) {
+      const r = await post(d, { html: "<!doctype html><html><head><meta charset=utf-8></head><body><p>EINZELFALL</p>" + teil + "</body></html>" });
+      if (r.status === 200) assert.ok(!(await pdfText(Buffer.from(await r.arrayBuffer()))).text.includes("KOEDER-INHALT"), teil);
+      else assert.ok(r.status < 600); await r.arrayBuffer().catch(() => {});
     }
     // auch ein Auftrag OHNE rejectRequestPattern ist abgeschottet
     const r2 = await post(d, { html, gotoOptions: { waitUntil: "load" }, pdfOptions: {} });
@@ -105,15 +114,21 @@ test("Drucker-Dienst: ein Auftrag zur Zeit, ein Wartender, der dritte bekommt 42
     const erg = await Promise.all(lauf);
     assert.ok(erg.some((x) => x === 1), "mindestens einer druckt");
     assert.ok(erg.every((x) => x === 1 || (x instanceof RenderError && x.code === "render_busy")));
+    // belegt: ein Auftrag läuft, einer wartet – der nächste Auftrag über renderPdf bekommt 429 und daraus render_busy
+    const lang = pdfRequest("<p>x</p>");
+    const besetzt = [post(d, lang), post(d, lang)];
+    await new Promise((ok) => setTimeout(ok, 150));
+    await assert.rejects(renderPdf(c, "<p>z</p>", { waitMs: 100 }), (e) => e instanceof RenderError && e.code === "render_busy" && e.status === 429);
+    await Promise.all(besetzt);
   } finally { await d.stop(); }
 });
 
-test("Drucker-Dienst: Zeitgrenze → Fehler 504, der nächste Auftrag gelingt (neuer Chromium); unbrauchbarer Auftrag → 400", { skip, timeout: 120000 }, async () => {
+test("Drucker-Dienst: Zeitgrenze beim Seitenaufbau → 422 (Ablehnung wie bei Browser Run), der nächste Auftrag gelingt (neuer Chromium); unbrauchbarer Auftrag → 400", { skip, timeout: 120000 }, async () => {
   const d = await starteDienst();
   try {
     const knapp = pdfRequest("<p>x</p>"); knapp.gotoOptions = { waitUntil: "load", timeout: 1 };
     const r = await post(d, knapp);
-    assert.equal(r.status, 504, await r.text());
+    assert.equal(r.status, 422, await r.text());
     const ok = await post(d, pdfRequest("<p>danach</p>"));
     assert.equal(ok.status, 200);
     assert.equal((await pdfText(Buffer.from(await ok.arrayBuffer()))).text.includes("danach"), true);
