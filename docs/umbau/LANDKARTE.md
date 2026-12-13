@@ -269,7 +269,7 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   übernommen – erst beiseitegezogen, dann geprüft; angelegt in einem Schritt per `link`).
 - **Dateien** in `laufzeit/`: `einstellungen.mjs` (Parameter, Umgebungsdatei, Prüfungen), `laufzeit.mjs` (lädt den Worker – über `haken.mjs` wird
   `cloudflare:workers` auf `cloudflare-workers.mjs` umgelenkt –, baut `env`, lauscht, `beenden`), `einstieg.mjs` (HTTP ↔ Fetch, Upgrade), `datenbank.mjs`
-  (`env.DB`), `dateien.mjs` (`env.FILES`), `statisch.mjs` (`env.ASSETS`), `raeume.mjs` (`env.LIVE`), `ws.mjs` (WebSockets), `zeitgeber.mjs` (`scheduled`).
+  (`env.DB`), `dateien.mjs` (`env.FILES`), `statisch.mjs` (`env.ASSETS`), `raeume.mjs` (`env.LIVE`), `ws.mjs` (WebSockets), `auftraege.mjs` (`scheduled`, Nachdrucken).
 - **Datenverzeichnis:** `db.sqlite` (+ `-wal`, `-shm`; WAL, `synchronous=FULL`), `raeume.sqlite` (Speicher und Wecker der Live-Räume, ebenso) und `dateien/` mit `verzeichnis.sqlite` (Schlüssel → Blob-Name,
   Größe, Typ, ETag), `objekte/<ab>/<32 Hex>` (Inhalte unter Zufallsnamen – ein Schlüssel wird nie zum Pfad), `tmp/` (halbe Uploads, beim Start
   gelöscht) und `verwaist/` (Inhalte ohne Indexeintrag nach einem harten Abbruch, Name `<Zeitpunkt>-<Blob>`; nach `VERWAIST_MS` = 14 Tagen
@@ -321,12 +321,22 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   Grenzen (über Cloudflare hinaus, gegen Überlast): ≤ 300 WebSockets je Raum und ≤ 2 000 insgesamt (sonst 503), > 200 Nachrichten in 10 s oder
   > 4 MiB ungelesener Sendepuffer → getrennt (für den Raum ein Abbruch 1006), ≤ 1 000 wartende Ereignisse je Raum (weitere Nachrichten verworfen),
   ohne Handschlag nach 30 s abgebrochen; eine gewöhnliche Antwort auf eine Upgrade-Anfrage über 64 KiB → 426.
-- **Zeitgeber (`zeitgeber.mjs`):** `scheduled` einmal je Nacht ab 02:30 bis 05:00 deutscher Ortszeit (`Europe/Berlin`, unabhängig von der Zeitzone des Prozesses) (Nachtfenster, ZIELBILD 11), geprüft jede Minute; Tag
-  des letzten Laufs in `raeume.sqlite` (`meta`), ein Neustart im Fenster wiederholt ihn nicht; scheitert er: protokolliert, nach 30 min erneut,
-  höchstens 3 Versuche je Nacht, der Prozess läuft weiter. Die Auftragsliste (L6) übernimmt das mit 1.H4.
+- **Auftragsliste (`auftraege.mjs`, seit 1.H4; ersetzt den Zeitgeber – `zeitgeber.mjs` wird nur noch für `ortszeit`/`ZEITZONE` gebraucht; `erzeugeZeitgeber`/`merkenIn` darin sind ungenutzt):** Tabelle `auftraege`
+  in `raeume.sqlite` (Art, `sofort`/`nachts`, Zustand `offen|laeuft|fertig|fehler`, Versuche, Fehlerklasse – nie der Fehlertext). Ein Auftrag zur Zeit,
+  übersteht den Neustart (ein beim Absturz laufender zählt als Versuch), höchstens 3 Versuche mit Pause (sofort 2 min, nachts 30 min), danach `fehler`;
+  „nachts“ nur 01:00–05:00 deutscher Ortszeit. Arten registriert `laufzeit.mjs` (`arten`): `aufraeumen` (nachts, `taeglich`: einer je Ortstag → `worker.scheduled`) und
+  `nachdrucken` (sofort, alle 3 min neu eingereiht → `worker.nachdrucken` = `printPendingDesigns` in `worker/files.js`, gleiche Auswahl wie `routeRenderUsage`).
+  Neue Art = Eintrag in `arten`. `lauf.auftraege.pruefe()` führt in Tests den nächsten fälligen Auftrag aus.
+- **Drucker-Dienst (`server/druck/dienst.mjs`, `npm run druck -- --port <P> --ordner <Wegwerf-Ordner>`):** eigener Prozess, nur `127.0.0.1`, nimmt den Auftrag von
+  `pdfRequest` an (POST; `GET /health`). `RENDER_MOCK_URL` der Laufzeit zeigt auf ihn. JavaScript immer aus, jede Anfrage an http(s)/ws(s)/ftp/file abgewiesen
+  (Kopf `x-druck-abgewiesen`), je Auftrag ein eigener Chromium (Leitung, Sandbox immer an; ohne Sandbox 503 – nie ohne drucken), ein Auftrag zur Zeit + ein Wartender, sonst 429.
+  Als root startet Chromium nicht mit Sandbox: Tests und E2E starten den Dienst dann als Benutzer 65534. E2E: `E2E_DRUCKER=dienst` reicht die Aufträge der Attrappe an ihn weiter.
+- **Ohne Cloudflare-Bindungen:** ohne `env.BROWSER` kein Tageskontingent (`renderUsage(db, now, false)`: `limitMs`/`quotaUntil` null, keine Sperre bis 0:00 UTC);
+  `/api/teacher/storage` meldet `cloudflare: false` (Fußzeile ohne Cloudflare-Satz). Ohne `env.AI` (`loadAiConfig(db, env)`: `cf = false`) gibt es den Anbieter `cloudflare` nicht
+  (nicht in `publicConfig`, nicht als Vorgabe oder Rückfall); ganz ohne Anbieter wirft `callTask` 503 `ai_not_configured`.
 - **Beenden (SIGTERM/SIGINT):** keine neuen Verbindungen (Upgrade → 503), offene WebSockets mit **1012 „Neustart“** schließen (der Browser verbindet
-  sich neu; nicht 4001 = Beamer getrennt), laufende Anfragen, Raum-Arbeit und den Zeitgeber kurz abwarten, dann alles schließen.
-- **Noch nicht** (1.H4): kein `env.AI` und kein `env.BROWSER` (Druck nur über `RENDER_MOCK_URL`).
+  sich neu; nicht 4001 = Beamer getrennt), laufende Anfragen, Raum-Arbeit und die Auftragsliste kurz abwarten, dann alles schließen.
+- Kein `env.AI` und kein `env.BROWSER` (der Druck geht über `RENDER_MOCK_URL` an den Drucker-Dienst; KI nur über „eigenen Dienst“).
 - **Tests:** `test/unit/server-*.test.mjs` (Adapter-Verträge, Einstieg, statische Auslieferung, Einstellungen, Start als Kindprozess,
   öffentliche Adresse; `server-raum` = Warteschlange, Speicher, Wecker, Schlafen, Leitung, Zeitgeber; `server-raum-live` = der echte `LiveRoom` über
   `env.LIVE` und echte WebSockets, Gleichheit mit der Attrappe, 30 gleichzeitige Stimmen/Beiträge, Neustart in offener Umfrage, SIGTERM);

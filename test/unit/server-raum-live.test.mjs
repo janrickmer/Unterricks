@@ -350,7 +350,7 @@ test("Upgrade: falsches Ticket → 403, ohne „Upgrade“ → 426; ein WebSocke
   } finally { await lauf.beenden(3000); }
 });
 
-test("Laufzeit neu gestartet: der Stand der Präsentation ist da; der nächtliche Zeitgeber ruft scheduled (vorgestellte Uhr)", async () => {
+test("Laufzeit neu gestartet: der Stand der Präsentation ist da; die nächtliche Auftragsliste ruft scheduled (vorgestellte Uhr)", async () => {
   const d = neuesVerzeichnis();
   let { lauf, port } = await laufzeit(d);
   const lk = await oeffne(await ticket(port, "teacher", "t"));
@@ -363,8 +363,9 @@ test("Laufzeit neu gestartet: der Stand der Präsentation ist da; der nächtlich
   try {
     const st = await (await lauf.env.LIVE.get(lauf.env.LIVE.idFromName(LESSON)).fetch("https://live/state?role=teacher")).json();
     assert.equal(st.active, true); assert.equal(st.slide, 3); assert.equal(st.fileId, FILE);
-    assert.equal(await lauf.zeitgeber.pruefe(), "lief", "scheduled lief mit der echten Datenbank");
-    assert.equal(await lauf.zeitgeber.pruefe(), "nichts");
+    assert.deepEqual(await lauf.auftraege.pruefe(), { art: "aufraeumen", ergebnis: "fertig" }, "scheduled lief mit der echten Datenbank");
+    assert.deepEqual(await lauf.auftraege.pruefe(), { art: "nachdrucken", ergebnis: "fertig" });
+    assert.equal(await lauf.auftraege.pruefe(), null);
   } finally { await lauf.beenden(3000); }
 });
 

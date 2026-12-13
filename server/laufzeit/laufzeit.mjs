@@ -1,7 +1,8 @@
 // laufzeit.mjs – baut die Node-Laufzeit zusammen (Pakete 1.H2/1.H3, ZIELBILD 3): lädt den unveränderten Worker (worker/index.js), stellt die
 // Bindungen bereit (DB → datenbank.mjs, FILES → dateien.mjs, ASSETS → statisch.mjs, LIVE → raeume.mjs mit WebSockets aus ws.mjs) und lauscht an
-// einem Port (nur 127.0.0.1) oder – im Server-Betrieb – an einem Unix-Socket. Der Zeitgeber (zeitgeber.mjs) ruft scheduled einmal je Nacht.
-// Noch nicht hier (Paket 1.H4): Drucker und KI-Bindung (env.BROWSER und env.AI fehlen; der Druck geht über RENDER_MOCK_URL, wenn gesetzt).
+// einem Port (nur 127.0.0.1) oder – im Server-Betrieb – an einem Unix-Socket. Die Auftragsliste (auftraege.mjs, Paket 1.H4) ruft scheduled einmal je Nacht
+// und druckt ausstehende Gestaltungen nach. Drucker und KI-Bindung (env.BROWSER, env.AI) gibt es hier nicht: der Druck geht über RENDER_MOCK_URL
+// (der Drucker-Dienst, server/druck/), die KI über „eigenen Dienst“.
 import { createServer } from "node:http";
 import { register } from "node:module";
 import { mkdirSync, lstatSync, statSync, unlinkSync, chmodSync, openSync, writeSync, closeSync, readFileSync, linkSync, renameSync, readdirSync } from "node:fs";
@@ -14,7 +15,7 @@ import { erzeugeAssets } from "./statisch.mjs";
 import { erzeugeEinstieg, erzeugeUpgrade, erzeugeNacharbeiten } from "./einstieg.mjs";
 import { installiereGlobale, erzeugeWs } from "./ws.mjs";
 import { erzeugeRaeume } from "./raeume.mjs";
-import { erzeugeZeitgeber, merkenIn } from "./zeitgeber.mjs";
+import { erzeugeAuftraege } from "./auftraege.mjs";
 
 let geladen = null;
 /* Worker laden: erst die öffentliche Adresse für public/shared.js setzen und „cloudflare:workers“ umlenken, dann importieren (einmal je Prozess) */
@@ -39,6 +40,7 @@ export async function ladeWorker(publicUrl = "") {
    schon gibt). Eine Datei eines nicht mehr laufenden Prozesses (harter Abbruch) wird übernommen – gelöscht nur, wenn sie beim Löschen noch
    genau so aussieht wie beim Prüfen. → Funktion zum Freigeben */
 export const SPERRDATEI = "laeuft.pid";
+export const NACHDRUCKEN_ALLE_MS = 3 * 60e3;   // ausstehende PDFs werden höchstens alle drei Minuten nachgedruckt
 export function prozessStart(pid) {
   try {
     const stat = readFileSync("/proc/" + pid + "/stat", "utf8");
@@ -167,7 +169,11 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
 
   // erst jetzt: gespeicherte Wecker neu stellen (überfällige feuern sofort) und den nächtlichen Zeitgeber starten
   raeume.starte();
-  const zeitgeber = erzeugeZeitgeber({ worker, env, nacharbeiten, merken: merkenIn(raeume.db), log, jetzt, starten: mitZeitgeber });
+  const ctx = { waitUntil: (p) => nacharbeiten.waitUntil(p), passThroughOnException() {}, props: {} };
+  const auftraege = erzeugeAuftraege({ db: raeume.db, log, jetzt, starten: mitZeitgeber, arten: {
+    aufraeumen: { wann: "nachts", taeglich: true, lauf: () => worker.scheduled({ scheduledTime: jetzt(), cron: "nachts", noRetry() {} }, env, ctx) },
+    nachdrucken: { wann: "sofort", alleMs: NACHDRUCKEN_ALLE_MS, lauf: () => worker.nachdrucken(env) },
+  } });
 
   let beendet = null;
   const beenden = (ms = 10e3) => beendet || (beendet = (async () => {
@@ -181,12 +187,12 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
     await new Promise((ok) => { server.close(() => ok()); server.closeIdleConnections(); setTimeout(ok, ms).unref(); });
     while (laufend.size && Date.now() < ende) await new Promise((r) => setTimeout(r, 50));
     server.closeAllConnections();
-    await Promise.all([raeume.abwarten(Math.min(5e3, rest())), zeitgeber.beenden(Math.min(5e3, rest()))]);
+    await Promise.all([raeume.abwarten(Math.min(5e3, rest())), auftraege.beenden(Math.min(5e3, rest()))]);
     await nacharbeiten.abwarten(Math.max(500, Math.min(5e3, ende - Date.now())));
     for (const s of upgrades) { try { s.destroy(); } catch {} }
     schliessen();
     if (e.socket) { try { unlinkSync(e.socket); } catch {} }
     frei();
   })());
-  return { server, adresse, env, raeume, zeitgeber, nacharbeiten, beenden };
+  return { server, adresse, env, raeume, auftraege, nacharbeiten, beenden };
 }

@@ -224,7 +224,7 @@ export async function sessionPage(id) {
   }
   sendBtn.addEventListener("click", send);
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-  const routeHint = h("p", { class: "hint", text: "Fach, Klasse, Sitzungsdaten, Materialien und Schulportal-Eintrag werden automatisch mitgeschickt. Ist das Kontingent eines Dienstes erschöpft, wechselt die Plattform von selbst zum nächsten (zuletzt Cloudflare Workers AI)." });
+  const routeHint = h("p", { class: "hint", text: "Fach, Klasse, Sitzungsdaten, Materialien und Schulportal-Eintrag werden automatisch mitgeschickt. Ist das Kontingent eines Dienstes erschöpft, wechselt die Plattform von selbst zum nächsten." });
   const chatCard = h("section", { class: "card", id: "backupchat" },
     h("div", { class: "section-title" }, h("h2", { text: "Backup: Planung mit kostenloser KI" }),
       h("button", { class: "btn small ghost", type: "button", onclick: async () => {

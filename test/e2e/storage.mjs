@@ -36,7 +36,7 @@ export async function storageE2E({ browser, tp, sp, BASE, T, ok, OUT, SHOT, gymL
   await btn.click();
   const vals = (await tp.locator("#storage-more .sf-vals").textContent()).replace(/ /g, " ");
   ok(await btn.getAttribute("aria-expanded") === "true" && await btn.getAttribute("aria-controls") === "storage-more" && await more.isVisible()
-    && /^Dateien: [\d,]+( MB)? von 9 GB · Datenbank: [\d,]+ von 500 MB$/.test(vals) && (await tp.locator("#storage-more .sf-expl").textContent()).includes("kostenlosen Angebot von Cloudflare"),
+    && /^Dateien: [\d,]+( MB)? von 9 GB · Datenbank: [\d,]+ von 500 MB$/.test(vals) && /kostenlosen Angebot von Cloudflare|schützen den Speicherplatz Ihres Servers/.test(await tp.locator("#storage-more .sf-expl").textContent()),
     "Klick: aufgeklappt – „" + vals + "“");
   await btn.focus(); await tp.keyboard.press("Enter");
   const closed = await btn.getAttribute("aria-expanded") === "false" && await more.isHidden();

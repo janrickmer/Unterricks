@@ -27,6 +27,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # Drucker-Dienst-Tests (1.H4) brauchen echtes Chromium MIT Sandbox; Ubuntu 24.04 sperrt unprivilegierte User-Namespaces per AppArmor (nur auf dem Testrechner gelockert)
+      - run: npx playwright install --with-deps chromium
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm run test:kurz
 
   e2e:

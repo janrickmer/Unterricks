@@ -177,9 +177,11 @@ export async function quotaUntil(db, now) {
   const q = await db.prepare("SELECT until FROM render_gate WHERE k='quota'").first();
   return q && Number(q.until) > now ? Number(q.until) : null;
 }
-export async function renderUsage(db, now) {
+export const hasBrowser = (env) => !!(env && env.BROWSER && typeof env.BROWSER.quickAction === "function");
+/* Tageskontingent (10 Minuten) und Sperre bis 0:00 UTC gelten nur mit der Bindung BROWSER (Cloudflare Browser Run); sonst limitMs/quotaUntil null */
+export async function renderUsage(db, now, cloudflare = true) {
   const r = await db.prepare("SELECT ms, n FROM render_usage WHERE day=?1").bind(utcDay(now)).first();
-  return { day: utcDay(now), ms: r ? Number(r.ms) || 0 : 0, n: r ? Number(r.n) || 0 : 0, limitMs: 600000, quotaUntil: await quotaUntil(db, now) };
+  return { day: utcDay(now), ms: r ? Number(r.ms) || 0 : 0, n: r ? Number(r.n) || 0 : 0, limitMs: cloudflare ? 600000 : null, quotaUntil: cloudflare ? await quotaUntil(db, now) : null };
 }
 
 async function callPrinter(env, body) {
@@ -189,13 +191,13 @@ async function callPrinter(env, body) {
     return fetch(mock, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   }
   if (env && env.BROWSER && typeof env.BROWSER.quickAction === "function") return env.BROWSER.quickAction("pdf", body);
-  throw new RenderError("config", "Der PDF-Druck ist auf dem Server nicht eingerichtet (Cloudflare Browser Run fehlt in der Konfiguration).");
+  throw new RenderError("config", "Der PDF-Druck ist auf dem Server nicht eingerichtet (es ist kein Drucker-Dienst eingetragen: RENDER_MOCK_URL fehlt).");
 }
 
 /* HTML → {bytes, pages, ms}. c = {db, env}; wartet höchstens waitMs auf einen freien Platz beim Drucker (sonst busy mit retryAfter) */
 export async function renderPdf(c, html, { waitMs = 25000 } = {}) {
   const db = c.db, env = c.env;
-  const now0 = Date.now(), q = await quotaUntil(db, now0);
+  const now0 = Date.now(), cf = hasBrowser(env), q = cf ? await quotaUntil(db, now0) : null;
   if (q) throw new RenderError("quota", QUOTA_TEXT);
   const fonts = await fontCss(env);
   let body = pdfRequest(html, fonts, jsFieldRejected), noJsTried = false;
@@ -231,7 +233,7 @@ export async function renderPdf(c, html, { waitMs = 25000 } = {}) {
       return { bytes: u8, pages, ms: used || null };
     }
     const text = (await r.text().catch(() => "")).slice(0, 400);
-    if (r.status === 429 && /time limit|browser time|for today/i.test(text)) {
+    if (cf && r.status === 429 && /time limit|browser time|for today/i.test(text)) {
       try { await db.prepare("INSERT INTO render_gate(k, until) VALUES('quota', ?1) ON CONFLICT(k) DO UPDATE SET until = MAX(render_gate.until, ?1)").bind(nextUtcMidnight(Date.now())).run(); } catch {}
       throw new RenderError("quota", QUOTA_TEXT);
     }
@@ -270,7 +272,7 @@ export async function routeHealthPdf(c) {
     .bind(now + 3600e3, now).first();
   if (!lock) {
     const g = await c.db.prepare("SELECT until FROM render_gate WHERE k='health'").first();
-    return json({ ok: true, skipped: true, nextAt: g ? Number(g.until) : null, usage: await renderUsage(c.db, now) }, 200, { "Cache-Control": "no-store" });
+    return json({ ok: true, skipped: true, nextAt: g ? Number(g.until) : null, usage: await renderUsage(c.db, now, hasBrowser(c.env)) }, 200, { "Cache-Control": "no-store" });
   }
   const t0 = Date.now();
   try {

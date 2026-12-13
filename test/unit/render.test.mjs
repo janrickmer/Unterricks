@@ -133,6 +133,7 @@ test("Drucken: Erfolg mit Verbrauch; „ausgelastet“ wird über die Warteschla
   try { assert.equal((await R.renderPdf(c, "<p>y</p>")).pages, 1); assert.equal(p.calls.length, 2); } finally { p.restore(); }
   p = printer([() => new Response("<html>kaputt</html>")]);
   try { await assert.rejects(R.renderPdf(c, "<p>y</p>"), (e) => e.code === "render_failed" && /keine PDF/.test(e.message)); } finally { p.restore(); }
+  c.env.BROWSER = { quickAction: async () => new Response("unbenutzt") };   // das Tageskontingent gilt nur mit der Bindung (Cloudflare)
   p = printer([() => new Response("Error processing the request: Unable to create new browser: code: 429: message: Browser time limit exceeded for today", { status: 429 })]);
   try {
     await assert.rejects(R.renderPdf(c, "<p>z</p>"), (e) => e.code === "render_quota" && e.status === 503);
@@ -277,4 +278,36 @@ test("Connector: add_material_pdf legt an und druckt (Seitenzahl in der Antwort)
   assert.match(r.content[0].text, /„14x - sw - einseitig - PoWi8 - Kärtchen\.pdf“/);
   r = await call("tools/call", { name: "add_material_pdf", arguments: { lesson_id: L, titel: "x", html: "<p>x</p>" } });
   assert.ok(r.isError && /bereich/.test(r.content[0].text));
+});
+
+test("Drucken ohne die Bindung BROWSER (eigener Server): kein Tageskontingent, keine Sperre bis 0 Uhr UTC, Verbrauch ohne Grenze; Meldung nennt Cloudflare nicht", async () => {
+  const c = await ctx();
+  assert.equal(c.env.BROWSER, undefined);
+  const u = await R.renderUsage(c.db, Date.now(), false);
+  assert.equal(u.limitMs, null); assert.equal(u.quotaUntil, null);
+  assert.equal((await R.renderUsage(c.db, Date.now())).limitMs, 600000, "mit der Bindung wie bisher");
+  const p = printer([() => new Response("Browser time limit exceeded for today", { status: 429 })]);
+  try {
+    await assert.rejects(R.renderPdf(c, "<p>z</p>", { waitMs: 100 }), (e) => e.code === "render_busy");
+    assert.equal(await R.quotaUntil(c.db, Date.now()), null, "keine Tagessperre ohne die Bindung");
+  } finally { p.restore(); }
+  await c.db.prepare("DELETE FROM render_gate").run();
+  c.env.RENDER_MOCK_URL = "";
+  await assert.rejects(R.renderPdf(c, "<p>x</p>"), (e) => e.code === "render_config" && !/Cloudflare/.test(e.message));
+});
+
+test("Nachdrucken ohne offene Lehrkraft-Seite (Auftrag „nachdrucken“): ausstehende Gestaltungen werden gedruckt, ohne Drucker geschieht nichts", async () => {
+  const { printPendingDesigns } = await import("../../worker/files.js");
+  const c = await ctx();
+  const ins = (id, html, pdfAt) => c.db.prepare("INSERT INTO files(id, lesson_id, area, kind, name, mime, size, status, html, html_at, pdf_at, created_at, updated_at) VALUES(?1, 'lesson1', 'student', 'file', ?1, 'application/pdf', 0, 'pending', ?2, 100, ?3, 1, 1)").bind(id, html, pdfAt).run();
+  await ins("aaaaaaaaaaaaaaa1", "<p>neu</p>", null); await ins("aaaaaaaaaaaaaaa2", "<p>veraltet</p>", 50); await ins("aaaaaaaaaaaaaaa3", "<p>aktuell</p>", 100);
+  const p = printer([() => new Response(PDF(1)), () => new Response(PDF(2))]);
+  try {
+    const r = await printPendingDesigns(c.env, { max: 5 });
+    assert.deepEqual([r.printed, p.calls.length], [2, 2]);
+    const rows = (await c.db.prepare("SELECT id, status, pdf_at FROM files ORDER BY id").all()).results;
+    assert.deepEqual(rows.map((x) => [x.id.slice(-1), x.status, x.pdf_at]), [["1", "ready", 100], ["2", "ready", 100], ["3", "pending", 100]]);
+    assert.deepEqual(await printPendingDesigns(c.env), { printed: 0, pending: 0 }, "nichts mehr offen");
+  } finally { p.restore(); }
+  assert.deepEqual(await printPendingDesigns({ ...c.env, RENDER_MOCK_URL: "" }), { printed: 0, pending: 0, skipped: true }, "ohne Drucker: nichts");
 });
