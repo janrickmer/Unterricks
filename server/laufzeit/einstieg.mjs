@@ -77,10 +77,6 @@ const antworte = (res, status, text, typ = "text/plain; charset=utf-8") => {
   res.end(text);
 };
 
-/**
- * Erzeugt den Request-Handler für node:http. worker: {fetch(request, env, ctx)}; modus: "port" | "socket";
- * nacharbeiten: aus erzeugeNacharbeiten(); maxAnfrage: Obergrenze des Körpers in Bytes.
- */
 /* Gemeinsam für Anfragen und Upgrades: Adresse des Aufrufers, Ziel-Adresse und Kopfzeilen → {url, headers} | {fehler: Text}.
    Verbindungs-Kopfzeilen und alles mit „cf-“ fallen weg (ein mitgeschicktes CF-Connecting-IP zählt nie), dann die eigene Adresse; bei einem
    WebSocket-Upgrade bleibt „Upgrade: websocket“ (der Worker und der Raum prüfen ihn – wie bei Cloudflare). */
@@ -105,6 +101,10 @@ function anfrageKopf(req, modus, upgrade = false) {
   return { url: proto + "://" + host + url, headers };
 }
 
+/**
+ * Erzeugt den Request-Handler für node:http. worker: {fetch(request, env, ctx)}; modus: "port" | "socket";
+ * nacharbeiten: aus erzeugeNacharbeiten(); maxAnfrage: Obergrenze des Körpers in Bytes.
+ */
 export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, maxAnfrage = MAX_ANFRAGE, log = console.error, laufend = null, ws = null }) {
   const ctx = { waitUntil: (p) => nacharbeiten.waitUntil(p), passThroughOnException() {}, props: {} };
   return async function einstieg(req, res) {

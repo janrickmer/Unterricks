@@ -156,7 +156,7 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
     nochmal: db.prepare("UPDATE wecker SET zeit=?, versuche=? WHERE raum=? AND zeit=?"),
     alle: db.prepare("SELECT raum, zeit FROM wecker"),
   };
-  let zu = false, keineVerbindungen = false;
+  let zu = false, keineVerbindungen = false, weckerAus = false;   // weckerAus: beim Beenden feuern keine neuen Wecker mehr (sie bleiben gespeichert)
   const fehlerText = (e) => String(e && e.message ? e.message : e).slice(0, 300);   // gekappt: eine Meldung soll nie lange Inhalte ins Protokoll tragen
 
   function raumFuer(hex, name = null) {
@@ -256,7 +256,7 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
   function weckerLoeschen(r) { w.loeschen.run(r.id); if (r.weckerT) { clearTimeout(r.weckerT); r.weckerT = null; } vergessen(r); }
   function weckerPlanen(r) {
     if (r.weckerT) { clearTimeout(r.weckerT); r.weckerT = null; }
-    if (zu) return;
+    if (zu || weckerAus) return;
     const z = w.lesen.get(r.id);
     if (!z) { vergessen(r); return; }
     const warte = Math.max(0, Math.min(WECKER_SPANNE, Number(z.zeit) - jetzt()));
@@ -264,6 +264,7 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
     r.weckerT.unref();
   }
   function weckerFaellig(r) {
+    if (zu || weckerAus) return;
     const z = w.lesen.get(r.id);
     if (!z) { vergessen(r); return; }
     const zeit = Number(z.zeit), versuche = Number(z.versuche);
@@ -317,6 +318,9 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
     /* Beenden, Schritt 1: keine neuen Verbindungen; offene mit code schließen (der Browser verbindet sich neu) */
     verbindungenSchliessen(code = 1012, grund = "Neustart") {
       keineVerbindungen = true;
+      // keine neuen Wecker mehr: ein alarm() soll nicht starten, während die Laufzeit abschaltet (der Wecker bleibt gespeichert und feuert nach dem Start)
+      weckerAus = true;
+      for (const r of raeume.values()) if (r.weckerT) { clearTimeout(r.weckerT); r.weckerT = null; }
       for (const r of raeume.values()) for (const s of [...r.sockets]) {
         const l = leitungVon(s);
         if (l && l.zustand !== "zu") schliessenDurchLaufzeit(s, code, grund);

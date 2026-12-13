@@ -111,11 +111,11 @@ test("Warteschlange: 50 gleichzeitige Anfragen mit Lesen – Warten – Schreibe
 
 test("Warteschlange: verschiedene Räume blockieren einander nicht; ein Fehler beendet nur sein Ereignis", async () => {
   const env = neuesEnv(), ns = raeumeMit(env);
-  const t0 = Date.now();
-  const lang = stub(ns, "raum-a").fetch("https://live/lang");
+  let langFertig = false;
+  const lang = stub(ns, "raum-a").fetch("https://live/lang").then((r) => { langFertig = true; return r; });
   const kurz = await holen(ns, "raum-b", "/n");
   assert.equal(kurz.n, 0);
-  assert.ok(Date.now() - t0 < 200, "Raum B wartet nicht auf Raum A");
+  assert.equal(langFertig, false, "Raum B wartet nicht auf Raum A (ohne Zeitmessung – unabhängig von der Last des Rechners)");
   await lang;
   assert.equal(env.gebaut, 2);
   await assert.rejects(stub(ns, "raum-a").fetch("https://live/fehler"), /absichtlich/);
@@ -196,6 +196,19 @@ test("Wecker: setAlarm ersetzt den vorigen; er feuert einmal und ist danach gel�
   assert.deepEqual(env.alarme[0].info, { retryCount: 0, isRetry: false });
   assert.equal(ns.db.prepare("SELECT COUNT(*) AS n FROM wecker").get().n, 0);
   ns.beenden();
+});
+
+test("Wecker: beim Beenden feuert keiner mehr – er bleibt gespeichert und feuert nach dem nächsten Start", async () => {
+  const datei = neueDatei(), env = neuesEnv(), ns = raeumeMit(env, { speicher: oeffneRaumSpeicher(datei) });
+  await holen(ns, "raum-w", "/wecker?t=" + (Date.now() + 60));
+  ns.verbindungenSchliessen();
+  await sleep(150);
+  assert.equal(env.alarme.length, 0, "kein alarm() während des Abschaltens");
+  ns.db.close(); ns.beenden();
+  const env2 = neuesEnv(), ns2 = raeumeMit(env2, { speicher: oeffneRaumSpeicher(datei) });
+  ns2.starte();
+  assert.ok(await bis(() => env2.alarme.length === 1), "nach dem Start feuert der überfällige Wecker");
+  ns2.db.close(); ns2.beenden();
 });
 
 test("Wecker: nach einem Neustart neu gestellt; ein überfälliger feuert sofort; ein in alarm() gestellter bleibt", async () => {
