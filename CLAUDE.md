@@ -60,6 +60,6 @@ System liegt auf dem Branch `ccr-a0b9567a-04ain7` – **jeder Push dorthin verö
   (etwa 30 Minuten, läuft als CI bei jedem PR); Protokoll in `test-results/e2e.log`. Läuft gegen die Node-Laufzeit (`server/`) samt echtem
   Drucker-Dienst; `E2E_LAUFZEIT=wrangler` fährt den alten Weg (nur Vergleich). Siehe LANDKARTE Abschnitt 13.
 - Dauerlauf (nicht in der CI): `npm run test:last` – 30 Schüler-Verbindungen, 60 Folienwechsel, drei Umfragen, fünf PDF-Drucke; misst Arbeitsspeicher
-  und längste Antwort. Startet Laufzeit und Drucker selbst (vorher `npm run build`) oder läuft mit `-- --adresse …`/`--socket …` gegen einen Server.
+  und längste Antwort. Startet Laufzeit und Drucker selbst (vorher `npm run build`) oder läuft mit `-- --adresse … --wegwerf-instanz` bzw. `--socket …` gegen eine Wegwerf-Instanz (legt Konto und Daten an, räumt nicht auf).
 - Playwright ist in Cloud-Sitzungen vorinstalliert: nie `playwright install` ausführen.
 - Vor jedem Push den Zielbranch ausschreiben: `git push -u origin <branch>`.

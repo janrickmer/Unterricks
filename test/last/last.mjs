@@ -17,7 +17,9 @@
 //     was für den Arbeitsspeicher gemessen wird; ohne sie meldet das Skript „nicht gemessen“.
 //     Das Konto legt das Skript neu an (erste Einrichtung der Instanz; mit SETUP_CODE: --setup-code oder LAST_SETUP_CODE). Gibt es schon ein
 //     Konto, melden LAST_BENUTZER und LAST_PASSWORT dieses an (Umgebungswerte, nie als Parameter – sie stünden in der Prozessliste).
-// Weitere Parameter: --schueler 30 --wechsel 60 --umfragen 3 --drucke 5 · --grenze-speicher-mib 1228 · --grenze-antwort-ms 2000 · --json (nur die Zahlen)
+//     --wegwerf-instanz ist dabei Pflicht: das Skript legt ein Konto, eine Einheit und eine Sitzung an und räumt sie NICHT wieder auf – nur gegen eine Instanz, die
+//     danach weggeworfen wird (Auftrag `lasttest`, 1.H6), nie gegen den echten Server mit den Daten der Lehrkraft.
+// Weitere Parameter: --schueler 30 --wechsel 60 --umfragen 3 --drucke 5 · --grenze-speicher-mib 1144 · --grenze-antwort-ms 2000 · --json (nur die Zahlen)
 // Rückgabe: 0 = durchgelaufen, Grenzen eingehalten · 1 = Lauf fehlgeschlagen oder eine Grenze gerissen · 2 = falscher Aufruf.
 import http from "node:http";
 import net from "node:net";
@@ -34,7 +36,7 @@ const jetzt = () => performance.now();
 
 /* ---------- Parameter ---------- */
 function liesArgumente(argv) {
-  const o = { schueler: 30, wechsel: 60, umfragen: 3, drucke: 5, grenzeSpeicherMiB: 1228, grenzeAntwortMs: 2000, json: false };
+  const o = { schueler: 30, wechsel: 60, umfragen: 3, drucke: 5, grenzeSpeicherMiB: 1144, grenzeAntwortMs: 2000, json: false };
   const wert = (i, name) => { if (i + 1 >= argv.length) throw new Error(name + " braucht einen Wert."); return argv[i + 1]; };
   const zahl = (s, name, min, max) => { const n = Number(s); if (!Number.isInteger(n) || n < min || n > max) throw new Error(name + " muss eine ganze Zahl von " + min + " bis " + max + " sein."); return n; };
   for (let i = 0; i < argv.length; i++) {
@@ -53,8 +55,10 @@ function liesArgumente(argv) {
     else if (k === "--grenze-speicher-mib") o.grenzeSpeicherMiB = zahl(wert(i++, k), k, 1, 1e6);
     else if (k === "--grenze-antwort-ms") o.grenzeAntwortMs = zahl(wert(i++, k), k, 1, 1e6);
     else if (k === "--json") o.json = true;
+    else if (k === "--wegwerf-instanz") o.wegwerf = true;
     else throw new Error("Unbekannter Parameter: " + k);
   }
+  if ((o.adresse || o.socket) && !o.wegwerf) throw new Error("Gegen einen laufenden Server nur mit --wegwerf-instanz: Das Skript legt Konto, Einheit und Sitzung an und räumt sie nicht auf.");
   if (o.adresse && o.socket) throw new Error("--adresse und --socket schließen sich aus.");
   if (o.adresse) { const u = new URL(o.adresse); if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("--adresse muss mit http:// oder https:// beginnen."); }
   if (o.wechsel < 3 * o.umfragen + 3) throw new Error("--wechsel ist zu klein für die Umfragen.");
@@ -289,7 +293,7 @@ async function lauf(o, V, messung) {
   sende({ t: "start", fileId, pages: seiten, slide: 1, resume: false, pollSlides: umfrageFolien });
   await Promise.race([erst, sleep(10000).then(() => { throw new Error("Nach dem Start kam der Stand nicht bei allen " + N + " Schüler:innen an."); })]);
 
-  /* Ping/Pong: alle 2 s von einer Schülerin, reihum */
+  /* Ping/Pong: jede Sekunde von einer Schülerin, reihum */
   let pingNr = 0;
   const pingTimer = setInterval(() => { const x = schueler[pingNr++ % N]; if (x.ws.readyState === 1) { x.pingT0 = jetzt(); x.ws.send("ping"); } }, 1000); pingTimer.unref();
 
@@ -394,7 +398,7 @@ async function main() {
     speicherArt: gemessen ? { laufzeit: quellen.laufzeit ? quellen.laufzeit.art : null, drucker: quellen.drucker ? quellen.drucker.art : null } : null,
   };
   const grenzen = [];
-  if (gemessen && mib(sp.zusammen) > o.grenzeSpeicherMiB) grenzen.push("Arbeitsspeicher " + mib(sp.zusammen) + " MiB > " + o.grenzeSpeicherMiB + " MiB");
+  if (gemessen && mib(sp.zusammen) >= o.grenzeSpeicherMiB) grenzen.push("Arbeitsspeicher " + mib(sp.zusammen) + " MiB > " + o.grenzeSpeicherMiB + " MiB");
   const langsam = Math.max(antwort.wechsel, antwort.ping, antwort.stimme);
   if (langsam > o.grenzeAntwortMs) grenzen.push("längste Antwort " + rund(langsam) + " ms > " + o.grenzeAntwortMs + " ms");
   zahlen.grenzenGerissen = grenzen;

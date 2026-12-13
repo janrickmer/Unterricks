@@ -27,7 +27,7 @@ import { WORKER_WERTE } from "../../server/laufzeit/einstellungen.mjs";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const edit = (f, fn) => writeFileSync(f, fn(readFileSync(f, "utf8")));
-export const UPDATE_PORT = 8795;   // eigener Worker für Teil 6
+export const UPDATE_PORT = 8795;   // eigener Server für Teil 6
 
 /* Nachbau von GitHub Pages: Datei aus root (Abfrage ignoriert), Cache-Control: max-age=600 wie dort; index/version ersetzen einzelne Antworten */
 function pagesServer(port) {

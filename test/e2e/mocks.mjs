@@ -358,7 +358,7 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
 /* ---------- Drucker-Attrappe für Cloudflare Browser Run (Quick Action „pdf“, siehe worker/render.js) ----------
  * Nimmt denselben Auftrag an (html, rejectRequestPattern, gotoOptions, pdfOptions) und druckt mit dem Chromium von Playwright.
  * mode: "ok" | "busy" (503) | "rate" (429 ein Mal, dann ok) | "fail" (422) | "quota" (Tageskontingent aufgebraucht) */
-export function startMockPrinter(port, browser, { weiter = "" } = {}) {   // weiter: Adresse des echten Drucker-Dienstes (server/druck) – E2E_DRUCKER=dienst
+export function startMockPrinter(port, browser, { weiter = "" } = {}) {   // weiter: Adresse des echten Drucker-Dienstes (server/druck) – unter Node Vorgabe (E2E_DRUCKER=attrappe schaltet ab)
   const st = { calls: [], blocked: [], mode: "ok" };
   const srv = http.createServer(async (req, res) => {
     if (req.method !== "POST") { res.writeHead(405); res.end(); return; }

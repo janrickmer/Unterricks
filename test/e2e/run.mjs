@@ -224,6 +224,7 @@ function startStatic(dir, port) {
 const LAUFZEIT = process.env.E2E_LAUFZEIT || "node";
 if (LAUFZEIT !== "wrangler" && LAUFZEIT !== "node") throw new Error("E2E_LAUFZEIT muss „wrangler“ oder „node“ sein.");
 const DRUCKER = process.env.E2E_DRUCKER || (LAUFZEIT === "node" ? "dienst" : "attrappe");
+if (DRUCKER !== "dienst" && DRUCKER !== "attrappe") throw new Error("E2E_DRUCKER muss „dienst“ oder „attrappe“ sein.");
 function startServer(persist) {
   if (LAUFZEIT === "node") {
     // dieselben Werte wie die --var unten; aus der Umgebung des Aufrufers nichts, was der Worker sähe (wie wrangler dev, das nur die --var-Werte kennt)
@@ -4033,11 +4034,13 @@ async function main() {
       // Abfragen des Tests verschwinden können. Jeder Aufruf der Schnittstelle bekommt hier die Verzögerung eines echten Netzes (150 ms), damit der Zwischenstand sichtbar bleibt.
       const verzoegern = async (route) => { await sleep(150); await route.continue(); };
       await tp.route("**/api/**", verzoegern);
-      await allBtn.click();
-      await pnStatus.filter({ hasText: /^Packe 1 von / }).waitFor({ timeout: 10000 });
-      const during = await allBtn.getAttribute("aria-disabled");
-      await pnStatus.filter({ hasText: /^Fertig/ }).waitFor({ timeout: 90000 });
-      await tp.unroute("**/api/**", verzoegern);
+      let during;
+      try {
+        await allBtn.click();
+        await pnStatus.filter({ hasText: /^Packe 1 von / }).waitFor({ timeout: 10000 });
+        during = await allBtn.getAttribute("aria-disabled");
+        await pnStatus.filter({ hasText: /^Fertig/ }).waitFor({ timeout: 90000 });
+      } finally { await tp.unroute("**/api/**", verzoegern); }
       await tp.waitForTimeout(500);
       tp.off("download", onDl);
       // Chromium dieser Testumgebung (ohne UTF-8-Locale) speichert Namen mit Umlauten als „download“ – „Druckaufträge - … .zip“ darf so heißen
