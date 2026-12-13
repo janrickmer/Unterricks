@@ -12,7 +12,7 @@
 //      lässt sich gar nichts laden, erklärt die Startdatei ruhig.
 //   4./5. Nie von selbst neu laden mit offenem Dialog oder laufender Präsentation (Lehrkraft) bzw. Live-Präsentation (Schüler:in); ein Programmteil,
 //      der dann fehlt, zeigt den Dialog „Unterricks wurde aktualisiert“ (Sie bzw. du) statt der technischen Meldung.
-//   6. Dasselbe am Worker (eigener wrangler dev auf UPDATE_PORT, Neustart mit Stand B wie ein Deploy): Kopfzeilen und Neuladen.
+//   6. Dasselbe am Server (eigene Node-Laufzeit auf UPDATE_PORT, mit E2E_LAUFZEIT=wrangler eigener wrangler dev; Neustart mit Stand B wie ein Deploy): Kopfzeilen und Neuladen.
 // Mit shots (UPDATE_SHOTS=1) Bildschirmfotos des Dialogs und der Hinweisseite: Laptop und iPad hochkant (Lehrkraft), iPad (Schüler:in), hell und dunkel.
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { buildSite, VENDOR, BUILD_RE } from "../../scripts/build.mjs";
 import { PDFDocument } from "pdf-lib";
 import { studentEnter } from "./student.mjs";
+import { WORKER_WERTE } from "../../server/laufzeit/einstellungen.mjs";
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -408,18 +409,23 @@ export async function updateE2E({ browser, devices, ROOT, BASE, FB, PAGES, PAGES
     await S.close();
   }
 
-  /* ---------- 6. Worker (wrangler dev mit eigenem Speicher, Neustart mit Stand B wie ein Deploy) ---------- */
+  /* ---------- 6. Server (eigene Laufzeit mit eigenem Speicher, Neustart mit Stand B wie ein Deploy) ---------- */
   {
     const WA = await buildSite({ src: srcA, out: join(tmp, "WA"), fbApi: FB }), WB = await buildSite({ src: srcB, out: join(tmp, "WB"), fbApi: FB });
     const W = "http://localhost:" + UPDATE_PORT, persist = join(tmp, "wd");
     let wd = null, wlog = "";
     const startW = async (dir) => {
       for (let i = 0; i < 20; i++) { try { await fetch(W + "/api/health"); await sleep(500); } catch { break; } }
-      wd = spawn("npx", ["wrangler", "dev", "--local", "--port", String(UPDATE_PORT), "--persist-to", persist, "--assets", dir, "--var", "SETTINGS_SECRET:e2e-update-1234567890"],
+      if ((process.env.E2E_LAUFZEIT || "node") === "wrangler") wd = spawn("npx", ["wrangler", "dev", "--local", "--port", String(UPDATE_PORT), "--persist-to", persist, "--assets", dir, "--var", "SETTINGS_SECRET:e2e-update-1234567890"],
         { cwd: ROOT, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      else {   // Paket 1.H5: Node-Laufzeit (Vorgabe); aus der Umgebung des Aufrufers nichts, was der Worker sähe
+        const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !WORKER_WERTE.includes(k) && !k.startsWith("UNTERRICKS_")));
+        env.SETTINGS_SECRET = "e2e-update-1234567890";
+        wd = spawn(process.execPath, ["server/start.mjs", "--daten", persist, "--port", String(UPDATE_PORT), "--oberflaeche", dir], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      }
       wd.stdout.on("data", (d) => (wlog += d)); wd.stderr.on("data", (d) => (wlog += d));
       for (let i = 0; i < 60; i++) { try { if ((await fetch(W + "/api/health")).ok) return; } catch {} await sleep(500); }
-      throw new Error("wrangler dev (Teil 6) startet nicht: " + wlog.slice(-500));
+      throw new Error("Server (Teil 6) startet nicht: " + wlog.slice(-500));
     };
     const stopW = async () => { if (!wd) return; const p = wd; wd = null; try { process.kill(-p.pid, "SIGTERM"); } catch {} for (let i = 0; i < 40; i++) { try { await fetch(W + "/api/health"); await sleep(250); } catch { return; } } };
     try {
