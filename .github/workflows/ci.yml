@@ -1,4 +1,5 @@
-# Prüfung bei jedem Pull Request gegen den Branch „umbau“: Unit-Tests und die komplette E2E-Suite.
+# Prüfung bei jedem Pull Request gegen den Branch „umbau“: Unit-Tests und die komplette E2E-Suite gegen die Node-Laufzeit des eigenen
+# Servers samt Drucker-Dienst (seit 1.H5; wrangler wird nicht mehr gestartet).
 # Keine Secrets, nur lesender Zugriff; die Protokolle sind öffentlich (nur erfundene Testdaten).
 name: CI
 on:
@@ -13,9 +14,6 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  WRANGLER_SEND_METRICS: "false"
-
 jobs:
   unit:
     runs-on: ubuntu-latest
@@ -26,9 +24,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      # nur die Abhängigkeiten der Laufzeit (ohne „dev“): wrangler gehört bis 9.H2 zu den Entwicklungs-Abhängigkeiten und wird in der CI nicht mehr installiert; was Tests brauchen, muss unter „dependencies“ stehen
+      - run: npm ci --omit=dev --no-audit --no-fund
       # Drucker-Dienst-Tests (1.H4) brauchen echtes Chromium MIT Sandbox; Ubuntu 24.04 sperrt unprivilegierte User-Namespaces per AppArmor (nur auf dem Testrechner gelockert)
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright-core install --with-deps chromium
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm run test:kurz
 
@@ -41,8 +40,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      # nur die Abhängigkeiten der Laufzeit (ohne „dev“): wrangler gehört bis 9.H2 zu den Entwicklungs-Abhängigkeiten und wird in der CI nicht mehr installiert; was Tests brauchen, muss unter „dependencies“ stehen
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npx playwright-core install --with-deps chromium
+      # der Drucker-Dienst startet Chromium mit Sandbox (wie im Job unit; nur auf dem Testrechner gelockert)
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: sudo apt-get install -y --no-install-recommends poppler-utils   # pdftoppm (Schritt share)
       - run: npm run build
+      # Vorgabe: Node-Laufzeit (server/start.mjs) + echter Drucker-Dienst (server/druck/dienst.mjs)
       - run: npm run test:e2e -- --kurz

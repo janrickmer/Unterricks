@@ -1,4 +1,4 @@
-// End-to-End-Test: baut die Seite, startet den Worker lokal (wrangler dev: D1, R2, Durable Objects lokal), eine Mock-KI und einen
+// End-to-End-Test: baut die Seite, startet die Node-Laufzeit des eigenen Servers (server/start.mjs; Vorgabe seit 1.H5, „wrangler dev“ nur mit E2E_LAUFZEIT=wrangler) samt Drucker-Dienst, eine Mock-KI und einen
 // Nachbau der Feibeitsblatt-Schnittstelle und spielt die Abläufe mit Chromium durch (Lehrkraft am Laptop, Schüler:in am iPad).
 // Aufruf: npm run test:e2e   (Screenshots landen in test-results/)
 import { spawn, execFileSync } from "node:child_process";
@@ -50,11 +50,12 @@ import { SCHRITTE } from "./schritte.mjs";
 import { selectSteps, parseNur, listLines } from "./filter.mjs";
 
 const require = createRequire(import.meta.url);
-const { chromium, devices } = require("playwright");
+const { chromium, devices } = require("playwright-core");   // seit 1.H5 playwright-core (Laufzeit-Abhängigkeit, gleiche Schnittstelle): die CI installiert nur die Abhängigkeiten ohne „dev“ (kein wrangler)
 const ROOT = new URL("../..", import.meta.url).pathname;
 const PORT = 8787, AI_PORT = 8790, FB_PORT = 8788, BASE = "http://localhost:" + PORT, FB = "http://localhost:" + FB_PORT;
 const PAGES_PORT = 8792, PAGES = "http://localhost:" + PAGES_PORT;   // Nachbau von GitHub Pages: andere Herkunft, keine eigenen Header
 const PRINT_PORT = 8794;   // Drucker-Attrappe für Cloudflare Browser Run (Chromium von Playwright)
+const DRUCK_PORT = 8796;   // echter Drucker-Dienst (server/druck/dienst.mjs, seit 1.H5 Vorgabe unter Node); 8795 gehört dem Server in update.mjs (Teil 6)
 // ein von „Claude“ gestaltetes Arbeitsblatt (HTML mit eigenem CSS, SVG, Schreiblinien, Umlaute, Griechisch; versucht ein Bild aus dem Netz zu laden)
 const SHEET_HTML = '<!doctype html><html lang="de"><head><meta charset="utf-8"><style>@page{size:A4;margin:16mm}body{font-family:"Atkinson Hyperlegible Next";font-size:12pt}' +
   'h1{font-size:20pt}.kopf{display:flex;gap:8mm}.kopf span{flex:1;border-bottom:.6pt solid #555}.aufgabe{break-inside:avoid;margin:5mm 0}' +
@@ -217,11 +218,13 @@ function startStatic(dir, port) {
   return new Promise((resolve) => srv.listen(port, () => resolve(srv)));
 }
 
-// Paket 1.H2: E2E_LAUFZEIT=node startet statt wrangler dev die Node-Laufzeit des eigenen Servers (server/start.mjs, LANDKARTE 16) mit denselben
-// Werten; Datenbank und Dateien liegen dann in <persist>/db.sqlite bzw. <persist>/dateien. Vorgabe bleibt wrangler. Live-Raum, Drucker-Bindung und
-// KI-Bindung bringt die Node-Laufzeit erst mit den Paketen 1.H3/1.H4 – Schritte, die sie brauchen, laufen bis dahin nur mit wrangler.
-const LAUFZEIT = process.env.E2E_LAUFZEIT || "wrangler";
+// Paket 1.H5: Vorgabe ist die Node-Laufzeit des eigenen Servers (server/start.mjs, LANDKARTE 16) – Datenbank und Dateien liegen in <persist>/db.sqlite
+// bzw. <persist>/dateien. Der Weg über „wrangler dev“ bleibt mit E2E_LAUFZEIT=wrangler erreichbar (Vergleichsläufe), die CI fährt ihn nicht mehr.
+// Der Druck läuft unter Node gegen den echten Drucker-Dienst (server/druck/dienst.mjs; E2E_DRUCKER=attrappe schaltet das ab).
+const LAUFZEIT = process.env.E2E_LAUFZEIT || "node";
 if (LAUFZEIT !== "wrangler" && LAUFZEIT !== "node") throw new Error("E2E_LAUFZEIT muss „wrangler“ oder „node“ sein.");
+const DRUCKER = process.env.E2E_DRUCKER || (LAUFZEIT === "node" ? "dienst" : "attrappe");
+if (DRUCKER !== "dienst" && DRUCKER !== "attrappe") throw new Error("E2E_DRUCKER muss „dienst“ oder „attrappe“ sein.");
 function startServer(persist) {
   if (LAUFZEIT === "node") {
     // dieselben Werte wie die --var unten; aus der Umgebung des Aufrufers nichts, was der Worker sähe (wie wrangler dev, das nur die --var-Werte kennt)
@@ -256,8 +259,8 @@ async function main() {
   for (let i = 0; i < 20; i++) { try { await fetch(BASE + "/api/health"); await sleep(1000); } catch { break; } }
   const persist = mkdtempSync(join(process.env.E2E_TMP || tmpdir(), "unterricks-e2e-"));
   const wd = startServer(persist);
-  const stopWrangler = () => { try { process.kill(-wd.pid, "SIGTERM"); } catch {} };
-  process.on("exit", stopWrangler);
+  const stopLaufzeit = () => { try { process.kill(-wd.pid, "SIGTERM"); } catch {} };
+  process.on("exit", stopLaufzeit);
   let wlog = ""; wd.stdout.on("data", (d) => (wlog += d)); wd.stderr.on("data", (d) => (wlog += d));
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + "/api/health")).ok) break; } catch {} await sleep(1000); }
   const browser = await chromium.launch(process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {});   // E2E_CHROMIUM: Pfad zu einem anderen Chromium
@@ -281,17 +284,18 @@ async function main() {
     });
     return ctx;
   };
-  // E2E_DRUCKER=dienst (Paket 1.H4): die Attrappe reicht jeden Auftrag an den echten Drucker-Dienst (server/druck/dienst.mjs) weiter; als root unter „nobody“
+  // Drucker-Dienst (Pakete 1.H4/1.H5; Vorgabe unter Node, E2E_DRUCKER=attrappe schaltet ihn ab): die Attrappe reicht jeden Auftrag, der keinen Fehler-Modus
+  // (busy, rate, fail, quota) braucht, an den echten Drucker-Dienst (server/druck/dienst.mjs) weiter; als root unter „nobody“
   let druckDienst = null;
-  if (process.env.E2E_DRUCKER === "dienst") {
+  if (DRUCKER === "dienst") {
     const dd = mkdtempSync(join(tmpdir(), "e2e-druck-"));
     const root = typeof process.getuid === "function" && process.getuid() === 0;
     if (root) execFileSync("chmod", ["777", dd]);
-    druckDienst = spawn(process.execPath, [join(ROOT, "server/druck/dienst.mjs"), "--port", String(PRINT_PORT + 1), "--ordner", join(dd, "druck")],
-      { stdio: ["ignore", "pipe", "inherit"], ...(root ? { uid: 65534, gid: 65534 } : {}), env: { PATH: process.env.PATH, HOME: process.env.HOME || dd, ...(process.env.DRUCK_CHROMIUM ? { DRUCK_CHROMIUM: process.env.DRUCK_CHROMIUM } : {}) } });
+    druckDienst = spawn(process.execPath, [join(ROOT, "server/druck/dienst.mjs"), "--port", String(DRUCK_PORT), "--ordner", join(dd, "druck")],
+      { stdio: ["ignore", "pipe", "inherit"], ...(root ? { uid: 65534, gid: 65534 } : {}), env: { PATH: process.env.PATH, HOME: process.env.HOME || dd, ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}), ...(process.env.DRUCK_CHROMIUM ? { DRUCK_CHROMIUM: process.env.DRUCK_CHROMIUM } : {}) } });
     await new Promise((ok, nein) => { druckDienst.stdout.on("data", (d) => /läuft/.test(String(d)) && ok()); druckDienst.once("exit", (c) => nein(new Error("Drucker-Dienst endete mit " + c))); setTimeout(() => nein(new Error("Drucker-Dienst startet nicht")), 20000).unref(); });
   }
-  const printer = await startMockPrinter(PRINT_PORT, browser, druckDienst ? { weiter: "http://127.0.0.1:" + (PRINT_PORT + 1) + "/" } : {});
+  const printer = await startMockPrinter(PRINT_PORT, browser, druckDienst ? { weiter: "http://127.0.0.1:" + DRUCK_PORT + "/" } : {});
   const pageErrors = [];
   const watch = (p, who) => { p.on("pageerror", (e) => pageErrors.push(who + ": " + e.message)); };
   try {
@@ -4026,10 +4030,17 @@ async function main() {
       got = [], onDl = (d) => got.push(d);
       tp.on("download", onDl);
       const allBtn = card.locator('button.pn-all[data-day="' + cand + '"]'), pnStatus = card.locator('.pn-status[data-day="' + cand + '"]');   // während des Laufs heißt der Knopf „Packe die Dateien …“
-      await allBtn.click();
-      await pnStatus.filter({ hasText: /^Packe 1 von / }).waitFor({ timeout: 10000 });
-      const during = await allBtn.getAttribute("aria-disabled");
-      await pnStatus.filter({ hasText: /^Fertig/ }).waitFor({ timeout: 90000 });
+      // Paket 1.H5: Die Node-Laufzeit liefert die fertigen PDFs in wenigen Millisekunden – so schnell, dass „Packe 1 von …“ und der gesperrte Knopf zwischen zwei
+      // Abfragen des Tests verschwinden können. Jeder Aufruf der Schnittstelle bekommt hier die Verzögerung eines echten Netzes (150 ms), damit der Zwischenstand sichtbar bleibt.
+      const verzoegern = async (route) => { await sleep(150); await route.continue(); };
+      await tp.route("**/api/**", verzoegern);
+      let during;
+      try {
+        await allBtn.click();
+        await pnStatus.filter({ hasText: /^Packe 1 von / }).waitFor({ timeout: 10000 });
+        during = await allBtn.getAttribute("aria-disabled");
+        await pnStatus.filter({ hasText: /^Fertig/ }).waitFor({ timeout: 90000 });
+      } finally { await tp.unroute("**/api/**", verzoegern); }
       await tp.waitForTimeout(500);
       tp.off("download", onDl);
       // Chromium dieser Testumgebung (ohne UTF-8-Locale) speichert Namen mit Umlauten als „download“ – „Druckaufträge - … .zip“ darf so heißen
@@ -5026,8 +5037,8 @@ async function main() {
     await browser.close();
     if (druckDienst) druckDienst.kill("SIGTERM");
     ai.srv.close(); fbm.srv.close();
-    stopWrangler();
-    writeFileSync(join(OUT, "wrangler.log"), wlog);   // immer (auch bei einem Abbruch durch eine Ausnahme)
+    stopLaufzeit();
+    writeFileSync(join(OUT, "laufzeit.log"), wlog);   // immer (auch bei einem Abbruch durch eine Ausnahme)
   }
   endStep();
   curStep = "abschluss"; curTitle = "Fehler in den Seiten";

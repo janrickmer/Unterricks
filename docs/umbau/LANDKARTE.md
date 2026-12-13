@@ -188,15 +188,23 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 - **Unit:** `npm test` = `node --test "test/unit/*.test.mjs"`; knapp: `npm run test:kurz` (`test/kurz-reporter.mjs`, bei Erfolg eine Zeile). Hilfen:
   `fake-d1.mjs` (`fakeD1()` = Datenbank-Adapter der Node-Laufzeit im Arbeitsspeicher, `batch` als Transaktion – eine Umsetzung seit 1.H2; `fakeR2()`
   mit R2-Verhalten, Vertrags-Test gemeinsam mit dem Datei-Adapter), `fake-dom.mjs`.
-- **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794, Pages 8792) und `wrangler dev --local` (8787), dann Chromium. Jeder Schritt beginnt mit `if (await gate("name", "Überschrift")) {`; Name, Art und `braucht`
+- **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794, Pages 8792), die **Node-Laufzeit** (`server/start.mjs`, Port 8787,
+  Abschnitt 16) und – als Vorgabe seit 1.H5 – den echten Drucker-Dienst (`server/druck/dienst.mjs`, Port 8796; die Attrappe auf 8794 reicht jeden Druckauftrag
+  weiter und bedient selbst nur die Fehler-Modi `busy`, `rate`, `fail`, `quota`), dann Chromium. `E2E_LAUFZEIT=wrangler` startet statt der Laufzeit `wrangler dev --local` (nur für
+  Vergleichsläufe; die CI fährt es nicht), `E2E_DRUCKER=attrappe` druckt mit der Attrappe selbst. Jeder Schritt beginnt mit `if (await gate("name", "Überschrift")) {`; Name, Art und `braucht`
   stehen in `schritte.mjs`, die Auswahl in `filter.mjs` (Unit-Test `e2efilter.test.mjs`). `-- --liste` zeigt alle Schritte; `-- --nur polls,wippes`
   führt Grundlauf (`dienste`, `zugang`, `ki-connector`), Auswahl und ihr `braucht` in der alten Reihenfolge aus (unbekannter Name → Exit 2, kein
   Server); „braucht: alles davor“ = nicht einzeln geprüft. Neuer Schritt: `gate` **und** Tabelle (gleiche Reihenfolge). Zustand für spätere Schritte
   steht als `let` oben im `try`. `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
-  fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`. Für 1.H5 gekapselt: `startServer`, `dbQuery`, `fileExists` (+ `update.mjs:418`);
-  `E2E_LAUFZEIT=node` stellt die drei auf die Node-Laufzeit um (Abschnitt 16), Vorgabe bleibt `wrangler`.
+  fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`, Ausgabe des Servers in `test-results/laufzeit.log`. Gekapselt in `run.mjs`: `startServer`, `dbQuery`,
+  `fileExists`; `update.mjs` Teil 6 startet seine eigene Laufzeit auf 8795 (`UPDATE_PORT`).
   `E2E_CHROMIUM` = anderer Chromium-Pfad (nur falls der vorinstallierte nicht passt).
-- **CI:** `ci.yml` bei jedem PR gegen `umbau`: Job `unit` und Job `e2e` (volle Suite, `--kurz`). `playwright` `1.63.0` in `package.json` (= Cloud-Sitzungen).
+- **Dauerlauf (`test/last/last.mjs`, `npm run test:last`, nicht in der CI; seit 1.H5):** ohne Entwicklungs-Abhängigkeiten (nur Node und `ws`). Ohne Parameter startet er Laufzeit und
+  Drucker-Dienst selbst (Wegwerf-Ordner, freie Ports, vorher `npm run build`), sonst `--adresse http://127.0.0.1:<Port>` oder `--socket <Pfad>` – nur mit `--wegwerf-instanz`, weil er Konto, Einheit und Sitzung anlegt und nicht aufräumt (+ `--pid-laufzeit`/`--pid-drucker`
+  oder `--cgroup-laufzeit`/`--cgroup-drucker` für den Arbeitsspeicher; am Socket setzt er je Teilnehmer ein eigenes `X-Forwarded-For`). Legt Konto, Einheit (heute 00:00), Sitzung selbst an;
+  30 Schüler-Verbindungen, 60 Folienwechsel, drei Umfragen mit 30 Stimmen, fünf PDF-Drucke nacheinander, nebenläufig zu den Folienwechseln; meldet höchsten Speicher (PSS samt Unterprozessen) und längste Antwort;
+  Rückgabe 1 bei Fehler oder gerissener Grenze (1,2 GB = 1 144 MiB, 2 s). `--json` gibt nur die Zahlen aus.
+- **CI:** (installiert nur `dependencies` – `npm ci --omit=dev`; Test-Pakete gehören dorthin, `wrangler` nicht mehr) `ci.yml` bei jedem PR gegen `umbau`: Job `unit` und Job `e2e` (volle Suite, `--kurz`). `playwright` `1.63.0` in `package.json` (= Cloud-Sitzungen).
 
 ## 14 Veröffentlichung heute (Altsystem)
 
@@ -330,7 +338,7 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
 - **Drucker-Dienst (`server/druck/dienst.mjs`, `npm run druck -- --port <P> --ordner <Wegwerf-Ordner>`):** eigener Prozess, nur `127.0.0.1`, nimmt den Auftrag von
   `pdfRequest` an (POST; `GET /health`). `RENDER_MOCK_URL` der Laufzeit zeigt auf ihn. JavaScript immer aus, jede Anfrage an http(s)/ws(s)/ftp/file abgewiesen
   (Kopf `x-druck-abgewiesen`), je Auftrag ein eigener Chromium (Leitung, Sandbox immer an; ohne Sandbox 503 – nie ohne drucken), ein Auftrag zur Zeit + ein Wartender, sonst 429.
-  Als root startet Chromium nicht mit Sandbox: Tests und E2E starten den Dienst dann als Benutzer 65534. E2E: `E2E_DRUCKER=dienst` reicht die Aufträge der Attrappe an ihn weiter.
+  Als root startet Chromium nicht mit Sandbox: Tests und E2E starten den Dienst dann als Benutzer 65534. E2E (unter Node Vorgabe seit 1.H5, `E2E_DRUCKER=attrappe` schaltet es ab): die Attrappe reicht die Aufträge an ihn weiter.
 - **Ohne Cloudflare-Bindungen:** ohne `env.BROWSER` kein Tageskontingent (`renderUsage(db, now, false)`: `limitMs`/`quotaUntil` null, keine Sperre bis 0:00 UTC);
   `/api/teacher/storage` meldet `cloudflare: false` (Fußzeile ohne Cloudflare-Satz). Ohne `env.AI` (`loadAiConfig(db, env)`: `cf = false`) gibt es den Anbieter `cloudflare` nicht
   (nicht in `publicConfig`, nicht als Vorgabe oder Rückfall); ganz ohne Anbieter wirft `callTask` 503 `ai_not_configured`.
