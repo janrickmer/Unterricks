@@ -77,35 +77,44 @@ const antworte = (res, status, text, typ = "text/plain; charset=utf-8") => {
   res.end(text);
 };
 
+/* Gemeinsam für Anfragen und Upgrades: Adresse des Aufrufers, Ziel-Adresse und Kopfzeilen → {url, headers} | {fehler: Text}.
+   Verbindungs-Kopfzeilen und alles mit „cf-“ fallen weg (ein mitgeschicktes CF-Connecting-IP zählt nie), dann die eigene Adresse; bei einem
+   WebSocket-Upgrade bleibt „Upgrade: websocket“ (der Worker und der Raum prüfen ihn – wie bei Cloudflare). */
+function anfrageKopf(req, modus, upgrade = false) {
+  const ip = aufruferIp(req, modus);
+  if (!ip) return { fehler: "Ungültige Anfrage: Der Proxy meldet keine Adresse des Aufrufers." };
+  const url = String(req.url || "");
+  if (!url.startsWith("/")) return { fehler: "Ungültige Anfrage." };
+  const hostRoh = String(req.headers.host || "");
+  const port = /:(\d{1,5})$/.exec(hostRoh);
+  const host = HOST_RE.test(hostRoh) && !(port && Number(port[1]) > 65535) ? hostRoh.toLowerCase() : "localhost";
+  const fp = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
+  const proto = modus === "socket" ? (fp === "http" ? "http" : "https") : "http";
+  const headers = new Headers();
+  const raw = req.rawHeaders || [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const n = raw[i].toLowerCase();
+    if ((HOP.has(n) && !(upgrade && n === "upgrade")) || n.startsWith("cf-") || n.startsWith(":")) continue;
+    try { headers.append(n, raw[i + 1]); } catch {}
+  }
+  headers.set("cf-connecting-ip", ip);
+  return { url: proto + "://" + host + url, headers };
+}
+
 /**
  * Erzeugt den Request-Handler für node:http. worker: {fetch(request, env, ctx)}; modus: "port" | "socket";
  * nacharbeiten: aus erzeugeNacharbeiten(); maxAnfrage: Obergrenze des Körpers in Bytes.
  */
-export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, maxAnfrage = MAX_ANFRAGE, log = console.error, laufend = null }) {
+export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, maxAnfrage = MAX_ANFRAGE, log = console.error, laufend = null, ws = null }) {
   const ctx = { waitUntil: (p) => nacharbeiten.waitUntil(p), passThroughOnException() {}, props: {} };
   return async function einstieg(req, res) {
     if (laufend) laufend.add(res);
     res.on("close", () => { if (laufend) laufend.delete(res); });
-    const ip = aufruferIp(req, modus);
-    if (!ip) { req.resume(); return antworte(res, 400, "Ungültige Anfrage: Der Proxy meldet keine Adresse des Aufrufers."); }
-    const url = String(req.url || "");
-    if (!url.startsWith("/")) { req.resume(); return antworte(res, 400, "Ungültige Anfrage."); }
-    const hostRoh = String(req.headers.host || "");
-    const host = HOST_RE.test(hostRoh) ? hostRoh.toLowerCase() : "localhost";
-    const fp = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
-    const proto = modus === "socket" ? (fp === "http" ? "http" : "https") : "http";
+    const kopf = anfrageKopf(req, modus);
+    if (kopf.fehler) { req.resume(); return antworte(res, 400, kopf.fehler); }
+    const headers = kopf.headers;
     const method = String(req.method || "GET").toUpperCase();
     const ohneKoerper = method === "GET" || method === "HEAD";
-
-    // Kopfzeilen: Verbindungs-Kopfzeilen und alles mit „cf-“ weg (ein mitgeschicktes CF-Connecting-IP zählt nie), dann die eigene Adresse
-    const headers = new Headers();
-    const raw = req.rawHeaders || [];
-    for (let i = 0; i + 1 < raw.length; i += 2) {
-      const n = raw[i].toLowerCase();
-      if (HOP.has(n) || n.startsWith("cf-") || n.startsWith(":")) continue;
-      try { headers.append(n, raw[i + 1]); } catch {}
-    }
-    headers.set("cf-connecting-ip", ip);
 
     const laenge = req.headers["content-length"] !== undefined ? Number(req.headers["content-length"]) : null;
     if (laenge !== null && (!Number.isSafeInteger(laenge) || laenge < 0)) { req.resume(); return antworte(res, 400, "Ungültige Anfrage."); }
@@ -140,7 +149,7 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
 
     let request;
     try {
-      request = new Request(proto + "://" + host + url, { method, headers, body, duplex: body ? "half" : undefined, signal: ac.signal, redirect: "manual" });
+      request = new Request(kopf.url, { method, headers, body, duplex: body ? "half" : undefined, signal: ac.signal, redirect: "manual" });
     } catch { antworte(res, 400, "Ungültige Anfrage."); restVerwerfen(); return; }
 
     let antwort;
@@ -154,8 +163,9 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
       antworte(res, 500, FEHLER_500, "application/json; charset=utf-8"); restVerwerfen(); return;
     }
     if (zuGross && !res.headersSent) { antwort.body && antwort.body.cancel().catch(() => {}); return antworte(res, 413, JSON.stringify({ ok: false, error: "Die Anfrage ist zu groß.", code: "too_large" }), "application/json; charset=utf-8"); }
-    if (antwort.status === 101 || antwort.webSocket) {   // WebSockets: Paket 1.H3
-      antworte(res, 501, JSON.stringify({ ok: false, error: "Live-Verbindungen sind in dieser Laufzeit noch nicht verfügbar.", code: "live_unavailable" }), "application/json; charset=utf-8");
+    if (antwort.status === 101 || antwort.webSocket) {   // ein WebSocket ohne Upgrade-Anfrage (kommt über den Upgrade-Weg, erzeugeUpgrade): der Raum erfährt es als Abbruch
+      if (ws && antwort.webSocket) ws.abbrechen(antwort.webSocket);
+      antworte(res, 426, JSON.stringify({ ok: false, error: "WebSocket erwartet.", code: "upgrade_required" }), "application/json; charset=utf-8");
       restVerwerfen(); return;
     }
     if (res.destroyed) { antwort.body && antwort.body.cancel().catch(() => {}); return; }
@@ -194,3 +204,74 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
     }
   };
 }
+
+/**
+ * Handler für das Ereignis „upgrade“ von node:http (WebSockets, Paket 1.H3): dieselbe Aufbereitung wie eine Anfrage, dann worker.fetch. Antwortet der
+ * Worker mit 101 und einem WebSocket aus ws.mjs, schließt ws.annehmen den Handschlag ab; jede andere Antwort (z. B. 403 bei einem ungültigen Ticket)
+ * geht als gewöhnliche HTTP-Antwort zurück, danach wird die Verbindung beendet. Ein Fehler im Worker → 500 ohne Stapelspur.
+ */
+export const VERBINDUNGEN_MAX = 2000;   // offene WebSockets der ganzen Laufzeit; mehr → 503 (vor dem Worker)
+export function erzeugeUpgrade({ worker, env, modus = "port", nacharbeiten, ws, log = console.error, offen = null, verbindungenMax = VERBINDUNGEN_MAX }) {
+  const ctx = { waitUntil: (p) => nacharbeiten.waitUntil(p), passThroughOnException() {}, props: {} };
+  const roh = (socket, status, text, typ = "text/plain; charset=utf-8", kopf = {}) => {
+    if (socket.destroyed) return;
+    const b = Buffer.isBuffer(text) ? text : Buffer.from(text);
+    const zeilen = ["HTTP/1.1 " + status + " " + (STATUS_TEXT[status] || "Fehler"), "content-type: " + typ, "content-length: " + b.length, "cache-control: no-store",
+      "x-content-type-options: nosniff", "connection: close"];
+    for (const [n, v] of Object.entries(kopf)) if (!/^(content-type|content-length|connection|transfer-encoding|cache-control|x-content-type-options)$/.test(n)) zeilen.push(n + ": " + String(v).replace(/[\r\n]/g, ""));
+    socket.end(zeilen.join("\r\n") + "\r\n\r\n" + b.toString("latin1"), "latin1");
+  };
+  return async function upgrade(req, socket, kopfBytes) {
+    if (offen) { offen.add(socket); socket.once("close", () => offen.delete(socket)); }
+    socket.on("error", () => {});
+    const kopf = anfrageKopf(req, modus, true);
+    if (kopf.fehler) return roh(socket, 400, kopf.fehler);
+    if (String(req.method || "").toUpperCase() !== "GET") return roh(socket, 400, "Ungültige Anfrage.");
+    if (ws.anzahl >= verbindungenMax) return roh(socket, 503, JSON.stringify({ ok: false, error: "Der Server ist gerade ausgelastet. Bitte gleich erneut versuchen.", code: "busy" }), "application/json; charset=utf-8");
+    const ac = new AbortController();
+    socket.once("close", () => ac.abort(new Error("Der Aufrufer hat die Verbindung beendet.")));
+    // eigener Schritt ohne Protokoll: die Meldung einer ungültigen Adresse enthielte die ganze Adresse samt Ticket
+    let anfrage;
+    try { anfrage = new Request(kopf.url, { method: "GET", headers: kopf.headers, signal: ac.signal, redirect: "manual" }); }
+    catch { return roh(socket, 400, "Ungültige Anfrage."); }
+    let antwort;
+    try {
+      antwort = await worker.fetch(anfrage, env, ctx);
+      if (!(antwort instanceof Response)) throw new Error("Der Worker hat keine Response geliefert.");
+    } catch (e) {
+      if (ac.signal.aborted) { socket.destroy(); return; }
+      log("Fehler im Worker:", e && e.message ? e.message : String(e));
+      return roh(socket, 500, FEHLER_500, "application/json; charset=utf-8");
+    }
+    if (antwort.status === 101 && antwort.webSocket) {
+      if (socket.destroyed) { ws.abbrechen(antwort.webSocket); return; }
+      await ws.annehmen(req, socket, kopfBytes, antwort.webSocket);
+      return;
+    }
+    if (antwort.webSocket) ws.abbrechen(antwort.webSocket);
+    // eine gewöhnliche Antwort auf eine Upgrade-Anfrage (Fehlermeldung, sonst eine Seite): höchstens UPGRADE_KOERPER_MAX Bytes – bei mehr 426
+    // (eine Upgrade-Anfrage auf eine große Datei soll den Speicher nicht füllen); die Bytes bleiben unverändert
+    const teile = [];
+    let laenge = 0, zuViel = false;
+    if (antwort.body) {
+      const leser = antwort.body.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await leser.read();
+          if (done) break;
+          laenge += value.byteLength;
+          if (laenge > UPGRADE_KOERPER_MAX) { zuViel = true; await leser.cancel().catch(() => {}); break; }
+          teile.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+        }
+      } catch { zuViel = true; }
+    }
+    const k = {};
+    for (const [n, v] of antwort.headers) if (n !== "set-cookie" && !HOP.has(n)) k[n] = v;
+    if (zuViel) return roh(socket, 426, JSON.stringify({ ok: false, error: "WebSocket erwartet.", code: "upgrade_required" }), "application/json; charset=utf-8");
+    const status = antwort.status >= 200 && antwort.status <= 599 ? antwort.status : 500;
+    roh(socket, status, Buffer.concat(teile), antwort.headers.get("content-type") || "text/plain; charset=utf-8", k);
+  };
+}
+const UPGRADE_KOERPER_MAX = 64 * 1024;
+const STATUS_TEXT = { 200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 410: "Gone", 426: "Upgrade Required",
+  429: "Too Many Requests", 500: "Internal Server Error", 501: "Not Implemented", 503: "Service Unavailable" };

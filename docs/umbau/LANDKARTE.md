@@ -10,8 +10,8 @@ Einzelheiten stehen in `docs/ARCHITEKTUR.md` (rund 5 300 Zeilen – nie ganz les
 |---|---|---|
 | `public/` | 130 Dateien (121 Text), rund 39 100 Zeilen | Oberfläche ohne Framework: ES-Module, eine `styles.css`, `fonts/` |
 | `worker/` | 31 Dateien, rund 11 900 Zeilen | Server (Cloudflare Worker): Routen, Datenbank, Live-Raum, KI, Konnektor |
-| `server/` | `start.mjs` + `laufzeit/` (8 Dateien, rund 900 Zeilen) | Node-Laufzeit für den eigenen Server (seit 1.H2, Abschnitt 16) |
-| `test/unit/` | 114 Testdateien + 3 Hilfsdateien, rund 35 700 Zeilen | `node --test`, rund 1 240 Tests |
+| `server/` | `start.mjs` + `laufzeit/` (11 Dateien, rund 1 850 Zeilen) | Node-Laufzeit für den eigenen Server (seit 1.H2/1.H3, Abschnitt 16) |
+| `test/unit/` | 116 Testdateien + 3 Hilfsdateien, rund 36 300 Zeilen | `node --test`, rund 1 320 Tests |
 | `test/e2e/` | `run.mjs` (rund 5 000 Zeilen) + Module, `schritte.mjs`, `filter.mjs`, rund 13 200 Zeilen | Playwright gegen `wrangler dev --local`, etwa 30 Minuten |
 | `scripts/`, `docs/` | `build.mjs`, `fbanalog-sync.mjs`; `ARCHITEKTUR.md`, `umbau/` | dazu `README.md` (rund 1 600 Zeilen), `DESIGN.md` (rund 980), `PRODUCT.md` |
 
@@ -118,6 +118,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   `/tafel`.
 - Der Raum schreibt selbst in die Datenbank (`this.env.DB`: Umfragen, Sammlungen, Wippe-Freischaltungen, „gesehen“), aber
   nicht in die Dateiablage.
+- Auf dem eigenen Server (seit 1.H3) stellt `server/laufzeit/raeume.mjs` `env.LIVE` bereit (Abschnitt 16); `live.js` bleibt unverändert.
 - Browser: `public/presenter.js` (Präsentation zeigen, „Bis hier gezeigt“ `:355`), `public/beamer.js`, `public/inclass.js`,
   `public/collects.js`, `public/wippe.js` (Schüler-Wippen liegen bisher nur im Browser der Schüler:innen).
 
@@ -222,7 +223,8 @@ Was die Klärungsrunde am Code geprüft hat; Zielbild: `ZIELBILD.md`. Zeilennumm
 - **Live-Raum:** Speicher-Schlüssel `state`, `polls`, `pv:<k>`, `pollr`, `collects`, `cv:<k>`, `collectr`, `plenums`,
   `pr:<k>`, `tafel:<fileId>`, `tgone`, `bgen`; heute kein Weg, sie roh auszulesen. Zwischen Lesen und Schreiben liegen
   `await`s (u. a. Umfrage-Stimme, Sammlung, Plenum, `webSocketMessage`) – auf dem Server braucht jeder Raum eine
-  Warteschlange. Die Raum-Attrappe der Unit-Tests heißt `roomCtx()` (acht Testdateien).
+  Warteschlange (seit 1.H3: `raeume.mjs`, Abschnitt 16). Die Raum-Attrappe der Unit-Tests heißt `roomCtx()` (acht Testdateien; in `beamer`,
+  `reveal` und `videoslides` mit dem Speicher-Nachbau `raumSpeicher`, in den übrigen – sie lesen den Speicher direkt als `Map` – unverändert).
 - **`SETTINGS_SECRET`** (`lib.js:104`, mindestens 16 Zeichen) versiegelt nur `settings.ai.keys`,
   `lessons.parent_sealed` (`db.js:110`) und `colleague_links.sealed` (`db.js:67`). Kein Hash in der Datenbank hängt davon
   ab – ein neues Geheimnis je Instanz ist möglich, wenn der Import diese drei Stellen übersetzt. **Aber:** Im
@@ -266,9 +268,9 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   Prozess auf denselben Daten startet nicht; die eines abgebrochenen Prozesses – auch bei inzwischen wiederverwendeter Prozessnummer – wird
   übernommen – erst beiseitegezogen, dann geprüft; angelegt in einem Schritt per `link`).
 - **Dateien** in `laufzeit/`: `einstellungen.mjs` (Parameter, Umgebungsdatei, Prüfungen), `laufzeit.mjs` (lädt den Worker – über `haken.mjs` wird
-  `cloudflare:workers` auf `cloudflare-workers.mjs` umgelenkt –, baut `env`, lauscht, `beenden`), `einstieg.mjs` (HTTP ↔ Fetch), `datenbank.mjs`
-  (`env.DB`), `dateien.mjs` (`env.FILES`), `statisch.mjs` (`env.ASSETS`).
-- **Datenverzeichnis:** `db.sqlite` (+ `-wal`, `-shm`; WAL, `synchronous=FULL`) und `dateien/` mit `verzeichnis.sqlite` (Schlüssel → Blob-Name,
+  `cloudflare:workers` auf `cloudflare-workers.mjs` umgelenkt –, baut `env`, lauscht, `beenden`), `einstieg.mjs` (HTTP ↔ Fetch, Upgrade), `datenbank.mjs`
+  (`env.DB`), `dateien.mjs` (`env.FILES`), `statisch.mjs` (`env.ASSETS`), `raeume.mjs` (`env.LIVE`), `ws.mjs` (WebSockets), `zeitgeber.mjs` (`scheduled`).
+- **Datenverzeichnis:** `db.sqlite` (+ `-wal`, `-shm`; WAL, `synchronous=FULL`), `raeume.sqlite` (Speicher und Wecker der Live-Räume, ebenso) und `dateien/` mit `verzeichnis.sqlite` (Schlüssel → Blob-Name,
   Größe, Typ, ETag), `objekte/<ab>/<32 Hex>` (Inhalte unter Zufallsnamen – ein Schlüssel wird nie zum Pfad), `tmp/` (halbe Uploads, beim Start
   gelöscht) und `verwaist/` (Inhalte ohne Indexeintrag nach einem harten Abbruch, Name `<Zeitpunkt>-<Blob>`; nach `VERWAIST_MS` = 14 Tagen
   gelöscht – geprüft beim Start und täglich; von Hand Abgelegtes nie). Mehr als `VERWAIST_START_MAX` (20) solcher Inhalte auf einmal → kein
@@ -297,7 +299,36 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
 - **Öffentliche Adresse:** Umgebungswert `PUBLIC_URL` (https, ohne Pfad); die Laufzeit setzt `globalThis.UNTERRICKS_PUBLIC_URL` vor dem Laden
   des Workers und das `<meta>` in `index.html` – `public/shared.js` (`configuredPublicUrl`) liest einen der beiden, sonst die Vorgabe
   `https://unterricks.janrickmer.de`. `public/qr-unterricks.svg` ist fest zur Vorgabe erzeugt und wird von keiner Seite benutzt.
-- **Noch nicht** (1.H3/1.H4): `env.LIVE` antwortet mit 503 `live_unavailable` (Stellen mit `try` laufen weiter wie ohne Raum), kein
-  WebSocket (501), kein Zeitgeber (`scheduled`), kein `env.AI` und kein `env.BROWSER` (Druck nur über `RENDER_MOCK_URL`).
+- **`env.LIVE` (seit 1.H3, `raeume.mjs`):** der unveränderte `LiveRoom` im selben Prozess. `idFromName` → Kennung = SHA-256 von
+  `"unterricks-live|" + Name` (64 Hex, Name bleibt in `raeume.raeume` stehen – für den Umzug 1.H7); `get(id).fetch(...)`. **Eine Instanz je Raum**,
+  **Warteschlange je Raum**: `fetch`, `webSocketMessage`, `webSocketClose`, `webSocketError`, `alarm` laufen strikt nacheinander, auch über
+  `await` (verschiedene Räume parallel; ein Fehler beendet nur sein Ereignis – bei `fetch` geht er an den Aufrufer, sonst ins Protokoll).
+  `ctx.storage`: `get/put/delete` (einzeln, Objekt bzw. Liste), `list({prefix, start, startAfter, end, limit, reverse})`, `setAlarm/getAlarm/deleteAlarm`,
+  `deleteAll`; Werte per `node:v8` kopiert (nie geteilt), sofort in `raeume.sqlite` (Tabellen `raeume`, `werte`, `wecker`, `meta`); `put`/`delete`
+  mit mehreren Schlüsseln = eine Transaktion; Schlüssel ≤ 2 048 Bytes, `undefined` abgelehnt. **Wecker:** einer je Raum, gespeichert, beim Start
+  (`starte()`) neu gestellt, überfällig → sofort; scheitert `alarm()`: neuer Versuch nach 2, 4, 8 … s (`retryCount`), nach 6 Wiederholungen
+  verworfen; einzelne Wartezeit höchstens 6 h (dann neu gerechnet). **Schlafen:** ohne laufende oder wartende Arbeit wird die Instanz nach
+  `schlafNachMs` (10 s) entlassen; Verbindungen, Marken, Anhänge, Wecker und die automatische Antwort bleiben, beim nächsten Ereignis läuft der
+  Konstruktor neu (`schlafen()` erzwingt es, für Tests). Protokolliert werden nie Raum-Namen oder Inhalte.
+- **WebSockets (`ws.mjs`, Paket `ws` 8.21.0, einzige Laufzeit-Abhängigkeit neben `pdf-lib`/`pdfjs-dist`):** `installiereGlobale()` (vor dem Laden des
+  Workers) setzt `WebSocketPair`, `WebSocketRequestResponsePair` und eine Unterklasse von `Response`, die Status 101 mit `webSocket` erlaubt
+  (`instanceof` erkennt weiter alle Antworten). Ablauf: `server.on("upgrade")` → `erzeugeUpgrade` (dieselbe Aufbereitung wie eine Anfrage, samt
+  `CF-Connecting-IP`; „Upgrade: websocket“ bleibt) → Worker → Raum `/ws` → 101 mit Kunde → `ws` schließt den Handschlag ab; jede andere Antwort
+  (403 bei falschem Ticket …) geht als HTTP-Antwort zurück. Was der Raum vor dem Handschlag sendet, wartet im Puffer. Raum-Seite: `send`, `close`
+  (1000–4999 außer 1004/1005/1006/1015 wie workerd), `serializeAttachment` (≤ 2 048 Bytes, Kopie). „ping“ → „pong“ beantwortet die Leitung selbst, ohne
+  den Raum zu wecken. Schließt der Browser oder bricht die Verbindung ab (Herzschlag: Protokoll-Ping alle 30 s, ohne Antwort getrennt) →
+  `webSocketClose` (die Verbindung fehlt dabei schon in `getWebSockets`); schließt der Raum selbst, kein `webSocketClose`. Nachrichten ≤ 1 MiB.
+  Grenzen (über Cloudflare hinaus, gegen Überlast): ≤ 300 WebSockets je Raum und ≤ 2 000 insgesamt (sonst 503), > 200 Nachrichten in 10 s oder
+  > 4 MiB ungelesener Sendepuffer → getrennt (für den Raum ein Abbruch 1006), ≤ 1 000 wartende Ereignisse je Raum (weitere Nachrichten verworfen),
+  ohne Handschlag nach 30 s abgebrochen; eine gewöhnliche Antwort auf eine Upgrade-Anfrage über 64 KiB → 426.
+- **Zeitgeber (`zeitgeber.mjs`):** `scheduled` einmal je Nacht ab 02:30 bis 05:00 deutscher Ortszeit (`Europe/Berlin`, unabhängig von der Zeitzone des Prozesses) (Nachtfenster, ZIELBILD 11), geprüft jede Minute; Tag
+  des letzten Laufs in `raeume.sqlite` (`meta`), ein Neustart im Fenster wiederholt ihn nicht; scheitert er: protokolliert, nach 30 min erneut,
+  höchstens 3 Versuche je Nacht, der Prozess läuft weiter. Die Auftragsliste (L6) übernimmt das mit 1.H4.
+- **Beenden (SIGTERM/SIGINT):** keine neuen Verbindungen (Upgrade → 503), offene WebSockets mit **1012 „Neustart“** schließen (der Browser verbindet
+  sich neu; nicht 4001 = Beamer getrennt), laufende Anfragen, Raum-Arbeit und den Zeitgeber kurz abwarten, dann alles schließen.
+- **Noch nicht** (1.H4): kein `env.AI` und kein `env.BROWSER` (Druck nur über `RENDER_MOCK_URL`).
 - **Tests:** `test/unit/server-*.test.mjs` (Adapter-Verträge, Einstieg, statische Auslieferung, Einstellungen, Start als Kindprozess,
-  öffentliche Adresse); E2E mit `E2E_LAUFZEIT=node`.
+  öffentliche Adresse; `server-raum` = Warteschlange, Speicher, Wecker, Schlafen, Leitung, Zeitgeber; `server-raum-live` = der echte `LiveRoom` über
+  `env.LIVE` und echte WebSockets, Gleichheit mit der Attrappe, 30 gleichzeitige Stimmen/Beiträge, Neustart in offener Umfrage, SIGTERM);
+  E2E mit `E2E_LAUFZEIT=node`. Mehrere Laufzeiten in einem Testprozess: `worker/db.js` merkt sich das angelegte Schema je Prozess – Tests legen es
+  dann vorab an.

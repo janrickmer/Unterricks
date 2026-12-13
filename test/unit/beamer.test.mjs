@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
+import { raumSpeicher, oeffneRaumSpeicher } from "../../server/laufzeit/raeume.mjs";
 // Durable Object aus „cloudflare:workers“: Attrappe, die ctx und env übernimmt (wie die echte Basisklasse)
 register("data:text/javascript," + encodeURIComponent('export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript," + encodeURIComponent("export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }"), shortCircuit: true } : n(s, c); }'));
 
@@ -36,9 +37,9 @@ const { BEAMER_PAIR_TTL_MS, BEAMER_PAIR_KEEP_MS, cleanupStatements } = await imp
 
 /* ctx des Durable Objects: Speicher, Verbindungen mit Tags; webSocketClose entfernt sie (wie die Laufzeit), ws.close allein nicht */
 function roomCtx() {
-  const data = new Map(), socks = [];
-  return { socks, data,
-    storage: { get: async (k) => (data.has(k) ? structuredClone(data.get(k)) : undefined), put: async (k, v) => { data.set(k, structuredClone(v)); } },
+  const socks = [];
+  return { socks,
+    storage: raumSpeicher(oeffneRaumSpeicher(":memory:"), "0".repeat(64)),   // Speicher-Nachbau der Node-Laufzeit (Paket 1.H3)
     acceptWebSocket(ws, tags) { socks.push({ ws, tags, gone: false }); },
     getWebSockets(tag) { return socks.filter((s) => !s.gone && (!tag || s.tags.includes(tag))).map((s) => s.ws); },
     getTags(ws) { const s = socks.find((x) => x.ws === ws); return s ? s.tags : []; },
