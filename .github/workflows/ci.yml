@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # nur die Abhängigkeiten der Laufzeit (ohne „dev“): wrangler gehört bis 9.H2 zu den Entwicklungs-Abhängigkeiten und wird in der CI nicht mehr installiert
+      # nur die Abhängigkeiten der Laufzeit (ohne „dev“): wrangler gehört bis 9.H2 zu den Entwicklungs-Abhängigkeiten und wird in der CI nicht mehr installiert; was Tests brauchen, muss unter „dependencies“ stehen
       - run: npm ci --omit=dev --no-audit --no-fund
       # Drucker-Dienst-Tests (1.H4) brauchen echtes Chromium MIT Sandbox; Ubuntu 24.04 sperrt unprivilegierte User-Namespaces per AppArmor (nur auf dem Testrechner gelockert)
       - run: npx playwright-core install --with-deps chromium
@@ -40,7 +40,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # nur die Abhängigkeiten der Laufzeit (ohne „dev“): wrangler gehört bis 9.H2 zu den Entwicklungs-Abhängigkeiten und wird in der CI nicht mehr installiert
+      # nur die Abhängigkeiten der Laufzeit (ohne „dev“): wrangler gehört bis 9.H2 zu den Entwicklungs-Abhängigkeiten und wird in der CI nicht mehr installiert; was Tests brauchen, muss unter „dependencies“ stehen
       - run: npm ci --omit=dev --no-audit --no-fund
       - run: npx playwright-core install --with-deps chromium
       # der Drucker-Dienst startet Chromium mit Sandbox (wie im Job unit; nur auf dem Testrechner gelockert)

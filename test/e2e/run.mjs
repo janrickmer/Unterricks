@@ -292,7 +292,7 @@ async function main() {
     const root = typeof process.getuid === "function" && process.getuid() === 0;
     if (root) execFileSync("chmod", ["777", dd]);
     druckDienst = spawn(process.execPath, [join(ROOT, "server/druck/dienst.mjs"), "--port", String(DRUCK_PORT), "--ordner", join(dd, "druck")],
-      { stdio: ["ignore", "pipe", "inherit"], ...(root ? { uid: 65534, gid: 65534 } : {}), env: { PATH: process.env.PATH, HOME: process.env.HOME || dd, ...(process.env.DRUCK_CHROMIUM ? { DRUCK_CHROMIUM: process.env.DRUCK_CHROMIUM } : {}) } });
+      { stdio: ["ignore", "pipe", "inherit"], ...(root ? { uid: 65534, gid: 65534 } : {}), env: { PATH: process.env.PATH, HOME: process.env.HOME || dd, ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}), ...(process.env.DRUCK_CHROMIUM ? { DRUCK_CHROMIUM: process.env.DRUCK_CHROMIUM } : {}) } });
     await new Promise((ok, nein) => { druckDienst.stdout.on("data", (d) => /läuft/.test(String(d)) && ok()); druckDienst.once("exit", (c) => nein(new Error("Drucker-Dienst endete mit " + c))); setTimeout(() => nein(new Error("Drucker-Dienst startet nicht")), 20000).unref(); });
   }
   const printer = await startMockPrinter(PRINT_PORT, browser, druckDienst ? { weiter: "http://127.0.0.1:" + DRUCK_PORT + "/" } : {});

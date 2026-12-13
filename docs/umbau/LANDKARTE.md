@@ -204,7 +204,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   oder `--cgroup-laufzeit`/`--cgroup-drucker` für den Arbeitsspeicher; am Socket setzt er je Teilnehmer ein eigenes `X-Forwarded-For`). Legt Konto, Einheit (heute 00:00), Sitzung selbst an;
   30 Schüler-Verbindungen, 60 Folienwechsel, drei Umfragen mit 30 Stimmen, fünf PDF-Drucke nacheinander, nebenläufig zu den Folienwechseln; meldet höchsten Speicher (PSS samt Unterprozessen) und längste Antwort;
   Rückgabe 1 bei Fehler oder gerissener Grenze (1,2 GB = 1 144 MiB, 2 s). `--json` gibt nur die Zahlen aus.
-- **CI:** `ci.yml` bei jedem PR gegen `umbau`: Job `unit` und Job `e2e` (volle Suite, `--kurz`). `playwright` `1.63.0` in `package.json` (= Cloud-Sitzungen).
+- **CI:** (installiert nur `dependencies` – `npm ci --omit=dev`; Test-Pakete gehören dorthin, `wrangler` nicht mehr) `ci.yml` bei jedem PR gegen `umbau`: Job `unit` und Job `e2e` (volle Suite, `--kurz`). `playwright` `1.63.0` in `package.json` (= Cloud-Sitzungen).
 
 ## 14 Veröffentlichung heute (Altsystem)
 

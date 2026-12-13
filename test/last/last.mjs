@@ -15,7 +15,7 @@
 //   node test/last/last.mjs --socket /run/unterricks/unterricks.sock [--pid-laufzeit N] [--pid-drucker N]
 //     gegen einen laufenden Server: die Prozessnummern (oder --cgroup-laufzeit/--cgroup-drucker = Verzeichnis mit memory.peak) bestimmen,
 //     was für den Arbeitsspeicher gemessen wird; ohne sie meldet das Skript „nicht gemessen“.
-//     Das Konto legt das Skript neu an (erste Einrichtung der Instanz; mit SETUP_CODE: --setup-code oder LAST_SETUP_CODE). Gibt es schon ein
+//     Das Konto legt das Skript neu an (erste Einrichtung der Instanz; mit SETUP_CODE: Umgebungswert LAST_SETUP_CODE). Gibt es schon ein
 //     Konto, melden LAST_BENUTZER und LAST_PASSWORT dieses an (Umgebungswerte, nie als Parameter – sie stünden in der Prozessliste).
 //     --wegwerf-instanz ist dabei Pflicht: das Skript legt ein Konto, eine Einheit und eine Sitzung an und räumt sie NICHT wieder auf – nur gegen eine Instanz, die
 //     danach weggeworfen wird (Auftrag `lasttest`, 1.H6), nie gegen den echten Server mit den Daten der Lehrkraft.
@@ -47,7 +47,6 @@ function liesArgumente(argv) {
     else if (k === "--pid-drucker") o.pidDrucker = zahl(wert(i++, k), k, 1, 4194304);
     else if (k === "--cgroup-laufzeit") o.cgroupLaufzeit = wert(i++, k);
     else if (k === "--cgroup-drucker") o.cgroupDrucker = wert(i++, k);
-    else if (k === "--setup-code") o.setupCode = wert(i++, k);
     else if (k === "--schueler") o.schueler = zahl(wert(i++, k), k, 1, 250);
     else if (k === "--wechsel") o.wechsel = zahl(wert(i++, k), k, 3, 250);
     else if (k === "--umfragen") o.umfragen = zahl(wert(i++, k), k, 0, 6);
@@ -60,7 +59,7 @@ function liesArgumente(argv) {
   }
   if ((o.adresse || o.socket) && !o.wegwerf) throw new Error("Gegen einen laufenden Server nur mit --wegwerf-instanz: Das Skript legt Konto, Einheit und Sitzung an und räumt sie nicht auf.");
   if (o.adresse && o.socket) throw new Error("--adresse und --socket schließen sich aus.");
-  if (o.adresse) { const u = new URL(o.adresse); if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("--adresse muss mit http:// oder https:// beginnen."); }
+  if (o.adresse) { const u = new URL(o.adresse); if (u.protocol !== "http:") throw new Error("--adresse muss mit http:// beginnen (Port der Laufzeit oder Socket, kein Proxy mit TLS)."); }
   if (o.wechsel < 3 * o.umfragen + 3) throw new Error("--wechsel ist zu klein für die Umfragen.");
   return o;
 }
@@ -207,8 +206,8 @@ async function lauf(o, V, messung) {
   let tToken;
   if (!st.setup) {
     const benutzer = "last" + randomBytes(4).toString("hex"), passwort = randomBytes(18).toString("base64url"), salt = randomBytes(16).toString("base64url");
-    const code = o.setupCode || process.env.LAST_SETUP_CODE;
-    muss(!st.setupCodeRequired || code, "Der Server verlangt einen Einrichtungscode: --setup-code oder LAST_SETUP_CODE angeben.");
+    const code = process.env.LAST_SETUP_CODE;
+    muss(!st.setupCodeRequired || code, "Der Server verlangt einen Einrichtungscode: LAST_SETUP_CODE (Umgebungswert) angeben.");
     const r = await A("POST", "/api/teacher/setup", { body: { username: benutzer, salt, iterations: 600000, authKey: authKeyAus(passwort, salt), deviceId, ...(code ? { setupCode: code } : {}) } });
     muss(r.status === 200 && r.json && r.json.token, "Einrichtung abgelehnt (Status " + r.status + ").");
     tToken = r.json.token;
@@ -398,7 +397,7 @@ async function main() {
     speicherArt: gemessen ? { laufzeit: quellen.laufzeit ? quellen.laufzeit.art : null, drucker: quellen.drucker ? quellen.drucker.art : null } : null,
   };
   const grenzen = [];
-  if (gemessen && mib(sp.zusammen) >= o.grenzeSpeicherMiB) grenzen.push("Arbeitsspeicher " + mib(sp.zusammen) + " MiB > " + o.grenzeSpeicherMiB + " MiB");
+  if (gemessen && mib(sp.zusammen) >= o.grenzeSpeicherMiB) grenzen.push("Arbeitsspeicher " + mib(sp.zusammen) + " MiB ≥ " + o.grenzeSpeicherMiB + " MiB");
   const langsam = Math.max(antwort.wechsel, antwort.ping, antwort.stimme);
   if (langsam > o.grenzeAntwortMs) grenzen.push("längste Antwort " + rund(langsam) + " ms > " + o.grenzeAntwortMs + " ms");
   zahlen.grenzenGerissen = grenzen;
