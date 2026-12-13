@@ -90,7 +90,8 @@ function anfrageKopf(req, modus, upgrade = false) {
   const url = String(req.url || "");
   if (!url.startsWith("/")) return { fehler: "Ungültige Anfrage." };
   const hostRoh = String(req.headers.host || "");
-  const host = HOST_RE.test(hostRoh) ? hostRoh.toLowerCase() : "localhost";
+  const port = /:(\d{1,5})$/.exec(hostRoh);
+  const host = HOST_RE.test(hostRoh) && !(port && Number(port[1]) > 65535) ? hostRoh.toLowerCase() : "localhost";
   const fp = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
   const proto = modus === "socket" ? (fp === "http" ? "http" : "https") : "http";
   const headers = new Headers();
@@ -209,7 +210,8 @@ export function erzeugeEinstieg({ worker, env, modus = "port", nacharbeiten, max
  * Worker mit 101 und einem WebSocket aus ws.mjs, schließt ws.annehmen den Handschlag ab; jede andere Antwort (z. B. 403 bei einem ungültigen Ticket)
  * geht als gewöhnliche HTTP-Antwort zurück, danach wird die Verbindung beendet. Ein Fehler im Worker → 500 ohne Stapelspur.
  */
-export function erzeugeUpgrade({ worker, env, modus = "port", nacharbeiten, ws, log = console.error, offen = null }) {
+export const VERBINDUNGEN_MAX = 2000;   // offene WebSockets der ganzen Laufzeit; mehr → 503 (vor dem Worker)
+export function erzeugeUpgrade({ worker, env, modus = "port", nacharbeiten, ws, log = console.error, offen = null, verbindungenMax = VERBINDUNGEN_MAX }) {
   const ctx = { waitUntil: (p) => nacharbeiten.waitUntil(p), passThroughOnException() {}, props: {} };
   const roh = (socket, status, text, typ = "text/plain; charset=utf-8", kopf = {}) => {
     if (socket.destroyed) return;
@@ -225,11 +227,16 @@ export function erzeugeUpgrade({ worker, env, modus = "port", nacharbeiten, ws, 
     const kopf = anfrageKopf(req, modus, true);
     if (kopf.fehler) return roh(socket, 400, kopf.fehler);
     if (String(req.method || "").toUpperCase() !== "GET") return roh(socket, 400, "Ungültige Anfrage.");
+    if (ws.anzahl >= verbindungenMax) return roh(socket, 503, JSON.stringify({ ok: false, error: "Der Server ist gerade ausgelastet. Bitte gleich erneut versuchen.", code: "busy" }), "application/json; charset=utf-8");
     const ac = new AbortController();
     socket.once("close", () => ac.abort(new Error("Der Aufrufer hat die Verbindung beendet.")));
+    // eigener Schritt ohne Protokoll: die Meldung einer ungültigen Adresse enthielte die ganze Adresse samt Ticket
+    let anfrage;
+    try { anfrage = new Request(kopf.url, { method: "GET", headers: kopf.headers, signal: ac.signal, redirect: "manual" }); }
+    catch { return roh(socket, 400, "Ungültige Anfrage."); }
     let antwort;
     try {
-      antwort = await worker.fetch(new Request(kopf.url, { method: "GET", headers: kopf.headers, signal: ac.signal, redirect: "manual" }), env, ctx);
+      antwort = await worker.fetch(anfrage, env, ctx);
       if (!(antwort instanceof Response)) throw new Error("Der Worker hat keine Response geliefert.");
     } catch (e) {
       if (ac.signal.aborted) { socket.destroy(); return; }
@@ -242,7 +249,7 @@ export function erzeugeUpgrade({ worker, env, modus = "port", nacharbeiten, ws, 
       return;
     }
     if (antwort.webSocket) ws.abbrechen(antwort.webSocket);
-    // eine gewöhnliche Antwort auf eine Upgrade-Anfrage (Fehlermeldung, sonst eine Seite): höchstens UPGRADE_KOERPER_MAX Bytes – mehr wird verworfen
+    // eine gewöhnliche Antwort auf eine Upgrade-Anfrage (Fehlermeldung, sonst eine Seite): höchstens UPGRADE_KOERPER_MAX Bytes – bei mehr 426
     // (eine Upgrade-Anfrage auf eine große Datei soll den Speicher nicht füllen); die Bytes bleiben unverändert
     const teile = [];
     let laenge = 0, zuViel = false;
@@ -260,8 +267,9 @@ export function erzeugeUpgrade({ worker, env, modus = "port", nacharbeiten, ws, 
     }
     const k = {};
     for (const [n, v] of antwort.headers) if (n !== "set-cookie" && !HOP.has(n)) k[n] = v;
+    if (zuViel) return roh(socket, 426, JSON.stringify({ ok: false, error: "WebSocket erwartet.", code: "upgrade_required" }), "application/json; charset=utf-8");
     const status = antwort.status >= 200 && antwort.status <= 599 ? antwort.status : 500;
-    roh(socket, status, zuViel ? Buffer.alloc(0) : Buffer.concat(teile), antwort.headers.get("content-type") || "text/plain; charset=utf-8", k);
+    roh(socket, status, Buffer.concat(teile), antwort.headers.get("content-type") || "text/plain; charset=utf-8", k);
   };
 }
 const UPGRADE_KOERPER_MAX = 64 * 1024;

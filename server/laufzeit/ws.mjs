@@ -16,9 +16,13 @@ import { WebSocketServer } from "ws";
 
 export const ANHANG_MAX = 2048;          // Bytes je Anhang (Cloudflare: 2 048)
 export const NACHRICHT_MAX = 1 << 20;    // Bytes je Nachricht (Cloudflare: 1 MiB)
+export const SENDEPUFFER_MAX = 4 << 20;  // Bytes, die für ein Gerät höchstens ungesendet warten (liest es nicht mehr, wird getrennt)
+export const FLUT = { fensterMs: 10e3, max: 200 };   // eingehende Nachrichten je Verbindung (auch „ping“); mehr → getrennt (der Raum erfährt es als Abbruch)
+export const WARTEND_MS = 30e3;          // so lange darf eine angenommene Verbindung auf den Handschlag warten, dann gilt sie als abgebrochen
 const L = new WeakMap();                 // Socket (Kunde oder Raum-Seite) → gemeinsame Leitung (nicht als Eigenschaft – Object.values(pair) bleibt [Kunde, Raum-Seite])
 
-const istCodeErlaubt = (c) => c === 1000 || (c >= 3000 && c <= 4999);
+// wie workerd auf der Server-Seite: 1000–4999 außer den reservierten 1004, 1005, 1006, 1015 (live.js schließt nach einem Fehler mit 1011)
+const istCodeErlaubt = (c) => Number.isInteger(c) && c >= 1000 && c <= 4999 && c !== 1004 && c !== 1005 && c !== 1006 && c !== 1015;
 const grundOk = (g) => Buffer.byteLength(g) <= 123;
 
 class RaumSocket {
@@ -28,8 +32,9 @@ class RaumSocket {
     const l = L.get(this);
     if (l.zustand === "zu" || l.zustand === "schliesst") throw new TypeError("Die WebSocket-Verbindung ist geschlossen.");
     const d = typeof daten === "string" ? daten : daten instanceof ArrayBuffer ? Buffer.from(daten) : ArrayBuffer.isView(daten) ? Buffer.from(daten.buffer, daten.byteOffset, daten.byteLength) : String(daten);
-    if (l.zustand === "wartend") l.puffer.push(d);
-    else l.echt.send(d);
+    if (l.zustand === "wartend") { l.puffer.push(d); return; }
+    if (l.echt.bufferedAmount > SENDEPUFFER_MAX) { try { l.echt.terminate(); } catch {} return; }   // das Gerät liest nicht mehr
+    l.echt.send(d);
   }
   close(code, grund) {
     const c = code === undefined ? 1000 : code, g = grund === undefined ? "" : String(grund);
@@ -44,7 +49,7 @@ class RaumSocket {
   }
   deserializeAttachment() { const b = L.get(this).anhang; return b ? deserialize(b) : null; }
 }
-/* vom Server schließen (Raum oder Laufzeit – die Laufzeit darf auch 1012 „Neustart“, der Raum wie bei Cloudflare nur 1000 und 3000–4999) */
+/* vom Server schließen (Raum oder Laufzeit; Raum und Laufzeit dürfen dieselben Codes – die Laufzeit nimmt 1012 „Neustart“) */
 function schliessen(l, c, g) {
   if (l.zustand === "zu" || l.zustand === "schliesst") return;
   if (l.zustand === "wartend") { l.schliessen = { code: c, grund: g }; l.zustand = "schliesst"; return; }
@@ -52,6 +57,15 @@ function schliessen(l, c, g) {
   l.vomRaum = true;
   try { l.echt.close(c, g); } catch { try { l.echt.terminate(); } catch {} }
 }
+/* Der Kunde kommt nie zum Browser (Handschlag gescheitert, Aufrufer weg, Antwort an eine Anfrage ohne Upgrade, nach WARTEND_MS noch kein
+   Handschlag): für den Raum wie ein Abbruch (1006) – nur, solange die Verbindung noch „wartend“ ist */
+function abbrechenLeitung(l) {
+  if (!l || l.zustand === "zu" || l.echt) return;
+  const melden = l.zustand === "wartend";   // „schliesst“: der Raum hatte schon selbst geschlossen
+  l.zustand = "zu"; l.puffer = [];
+  if (l.raum) l.raum.zu(l.server, 1006, "", false, melden);
+}
+export function abbrechenWennWartend(server) { if (server instanceof RaumSocket) abbrechenLeitung(L.get(server)); }
 /* für die Laufzeit beim Beenden (raeume.mjs): Code 1012, damit der Browser sich neu verbindet */
 export function schliessenDurchLaufzeit(server, code = 1012, grund = "Neustart") { const l = server instanceof RaumSocket ? L.get(server) : null; if (l) schliessen(l, code, grund); }
 class KundenSocket {
@@ -149,8 +163,12 @@ export function erzeugeWs({ herzschlagMs = 30e3, log = console.error } = {}) {
     echt._unterricksLebt = true;
     offen.add(echt);
     echt.on("pong", () => { echt._unterricksLebt = true; });
+    let fenster = 0, zahl = 0;
     echt.on("message", (daten, binaer) => {
       echt._unterricksLebt = true;
+      const nun = Date.now();
+      if (nun - fenster > FLUT.fensterMs) { fenster = nun; zahl = 0; }
+      if (++zahl > FLUT.max) { try { echt.terminate(); } catch {} return; }   // Nachrichtenflut: trennen
       const raum = l.raum;
       if (!binaer) {
         const text = daten.toString("utf8");
@@ -177,27 +195,12 @@ export function erzeugeWs({ herzschlagMs = 30e3, log = console.error } = {}) {
     l.zustand = "offen";
     for (const d of l.puffer.splice(0)) { try { echt.send(d); } catch {} }
   }
-  /* Der Kunde kommt nie zum Browser (Handschlag gescheitert, Aufrufer weg, Antwort an eine Anfrage ohne Upgrade): für den Raum wie ein Abbruch (1006) */
-  function abbrechen(kunde) {
-    const l = L.get(kunde);
-    if (!l || l.zustand === "zu") return;
-    const melden = l.zustand === "wartend";   // „schliesst“: der Raum hatte schon selbst geschlossen
-    l.zustand = "zu"; l.puffer = [];
-    if (l.raum) l.raum.zu(l.server, 1006, "", false, melden);
-  }
-  /* Laufzeit endet: alle offenen Verbindungen mit code schließen (vom Server – der Raum bekommt kein webSocketClose, wie bei Cloudflare) */
-  function alleSchliessen(code = 1012, grund = "Neustart") {
-    for (const echt of [...offen]) {
-      const l = echt._unterricksLeitung;
-      if (l && l.zustand === "offen") { l.zustand = "schliesst"; l.vomRaum = true; }
-      try { echt.close(code, grund); } catch { try { echt.terminate(); } catch {} }
-    }
-  }
+  const abbrechen = (kunde) => abbrechenLeitung(L.get(kunde));
   function beenden() {
     clearInterval(takt);
     for (const echt of [...offen]) { try { echt.terminate(); } catch {} }
   }
   /* nur für Tests: eine nachgebildete Verbindung (EventEmitter mit send, close, terminate, ping) an den Kunden hängen */
   const verbinden = (kunde, echt) => verbinde(L.get(kunde), echt);
-  return { annehmen, abbrechen, alleSchliessen, beenden, verbinden, get anzahl() { return offen.size; } };
+  return { annehmen, abbrechen, beenden, verbinden, get anzahl() { return offen.size; } };
 }

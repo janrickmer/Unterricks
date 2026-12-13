@@ -174,6 +174,10 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
     const ende = Date.now() + ms;
     const rest = () => Math.max(500, ende - Date.now());
     raeume.verbindungenSchliessen(1012, "Neustart");   // Code 1012: der Browser verbindet sich neu (nicht 4001 = Beamer getrennt)
+    // wer den Schließ-Rahmen nicht beantwortet, wird nach kurzer Zeit getrennt (sonst wartete server.close das ganze Zeitbudget)
+    const trennenBis = Date.now() + Math.min(1500, ms / 4);
+    while (ws.anzahl && Date.now() < trennenBis) await new Promise((r) => setTimeout(r, 25));
+    ws.beenden();
     await new Promise((ok) => { server.close(() => ok()); server.closeIdleConnections(); setTimeout(ok, ms).unref(); });
     while (laufend.size && Date.now() < ende) await new Promise((r) => setTimeout(r, 50));
     server.closeAllConnections();

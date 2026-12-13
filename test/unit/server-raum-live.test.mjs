@@ -232,7 +232,8 @@ test("Neustart mitten in einer offenen Umfrage: Stand ist da, und sie endet zur 
   for (let i = 0; i < 200 && !ok; i++) { await tick(); ok = !!env.DB.raw.prepare("SELECT polls FROM lessons WHERE id=?").get(LESSON).polls; }
   assert.ok(ok, "der neu gestellte Wecker schließt die Umfrage zur vorgesehenen Zeit ab");
   const res = JSON.parse(env.DB.raw.prepare("SELECT polls FROM lessons WHERE id=?").get(LESSON).polls);
-  assert.equal(JSON.stringify(res).includes('"total":3') || JSON.stringify(res).includes("3"), true);
+  assert.equal(res.list.length, 1); assert.equal(res.list[0].total, 3, "alle drei Stimmen von vor dem Neustart sind im Ergebnis");
+  assert.equal(res.list[0].counts.reduce((a, b) => a + b, 0), 3);
   const q = (await (await raum().fetch("https://live/polls")).json()).polls[0];
   assert.equal(q.open, false);
   assert.equal(ns.db.prepare("SELECT COUNT(*) AS n FROM wecker").get().n, 0);
@@ -322,8 +323,14 @@ test("Schlafen zwischen zwei Nachrichten: danach stimmen Rollen-Marken und Anhä
   } finally { await lauf.beenden(3000); }
 });
 
+const rohUpgrade = (port, pfad, host = "127.0.0.1") => new Promise((ok) => {
+  const s = connect(port, "127.0.0.1", () => s.write("GET " + pfad + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"));
+  let t = ""; s.on("data", (x) => { t += x.toString("latin1"); }); s.on("close", () => ok(t));
+});
+
 test("Upgrade: falsches Ticket → 403, ohne „Upgrade“ → 426; ein WebSocket ohne Upgrade-Anfrage wird abgebrochen", async () => {
-  const { lauf, port } = await laufzeit();
+  const meldungen = [];
+  const { lauf, port } = await laufzeit(undefined, { log: (...a) => meldungen.push(a.join(" ")) });
   try {
     await assert.rejects(oeffne("ws://127.0.0.1:" + port + "/api/live/" + LESSON + "?r=teacher&u=t&e=1&s=x"), (e) => e.status === 403 && /bad_ticket/.test(e.text));
     const r = await fetch((await ticket(port, "teacher", "t")).replace("ws://", "http://"));
@@ -334,7 +341,11 @@ test("Upgrade: falsches Ticket → 403, ohne „Upgrade“ → 426; ein WebSocke
       const s = connect(port, "127.0.0.1", () => s.write("GET /gross.bin HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"));
       let t = ""; s.on("data", (x) => { t += x.toString("latin1"); }); s.on("close", () => ok(t));
     });
-    assert.match(roh, /^HTTP\/1\.1 200 OK\r\n/); assert.match(roh, /content-length: 0\r\n/i); assert.ok(roh.length < 2000);
+    assert.match(roh, /^HTTP\/1\.1 426 /, "über 64 KiB wird nichts ausgeliefert"); assert.ok(roh.length < 2000);
+    // ein Host mit unmöglichem Port: keine Ausnahme, und nichts von der Adresse (samt Ticket) im Protokoll
+    const roh2 = await rohUpgrade(port, "/api/live/" + LESSON + "?r=teacher&u=t&e=1&s=GEHEIMESTICKET", "127.0.0.1:99999");
+    assert.match(roh2, /^HTTP\/1\.1 (400|403) /);
+    assert.ok(!meldungen.some((m) => m.includes("GEHEIMESTICKET")), "das Ticket steht nie im Protokoll");
     assert.equal(lauf.raeume.info().verbindungen, 0);
   } finally { await lauf.beenden(3000); }
 });
@@ -347,7 +358,7 @@ test("Laufzeit neu gestartet: der Stand der Präsentation ist da; der nächtlich
   assert.ok(await bis(() => lk.letzte().active && lk.letzte().slide === 3));
   await lauf.beenden(3000);
   assert.equal((await lk.w.zu).code, 1012, "beim Beenden: Code 1012 (der Browser verbindet sich neu)");
-  const nachts = new Date(2026, 11, 14, 2, 45).getTime();
+  const nachts = Date.UTC(2026, 11, 14, 1, 45);   // 02:45 deutscher Ortszeit
   ({ lauf, port } = await laufzeit(d, { jetzt: () => nachts }));
   try {
     const st = await (await lauf.env.LIVE.get(lauf.env.LIVE.idFromName(LESSON)).fetch("https://live/state?role=teacher")).json();

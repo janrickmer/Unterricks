@@ -19,10 +19,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { serialize, deserialize } from "node:v8";
 import { createHash } from "node:crypto";
-import { leitungVon, schliessenDurchLaufzeit } from "./ws.mjs";
+import { leitungVon, schliessenDurchLaufzeit, abbrechenWennWartend, WARTEND_MS } from "./ws.mjs";
 
 export const SCHLUESSEL_MAX = 2048;
 export const WECKER_VERSUCHE = 6;
+export const RAUM_VERBINDUNGEN_MAX = 300;   // offene WebSockets je Raum (eine Klasse samt Beamern und Wiederverbindungen); mehr → 503
+export const SCHLANGE_MAX = 1000;           // wartende Ereignisse je Raum, ab denen weitere WebSocket-Nachrichten verworfen werden
 const ID_RE = /^[0-9a-f]{64}$/;
 const WECKER_SPANNE = 6 * 3600e3;   // längstes einzelnes setTimeout; danach neu gerechnet (Uhr verstellt, Ruhezustand)
 
@@ -155,7 +157,7 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
     alle: db.prepare("SELECT raum, zeit FROM wecker"),
   };
   let zu = false, keineVerbindungen = false;
-  const fehlerText = (e) => (e && e.message ? e.message : String(e));
+  const fehlerText = (e) => String(e && e.message ? e.message : e).slice(0, 300);   // gekappt: eine Meldung soll nie lange Inhalte ins Protokoll tragen
 
   function raumFuer(hex, name = null) {
     let r = raeume.get(hex);
@@ -183,7 +185,10 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
         if (!Array.isArray(marken) || marken.length > 10 || marken.some((m) => typeof m !== "string" || m.length > 256)) throw new TypeError("Ungültige Marken (höchstens 10 Texte).");
         l.marken = [...marken];
         l.raum = {
-          nachricht: (s, d) => ereignis(r, "webSocketMessage", (inst) => inst.webSocketMessage && inst.webSocketMessage(s, d)).catch(() => {}),
+          nachricht: (s, d) => {
+            if (r.wartend >= SCHLANGE_MAX) { log("Live-Raum: Warteschlange voll – WebSocket-Nachricht verworfen."); return; }
+            ereignis(r, "webSocketMessage", (inst) => inst.webSocketMessage && inst.webSocketMessage(s, d)).catch(() => {});
+          },
           fehler: (s, err) => ereignis(r, "webSocketError", (inst) => inst.webSocketError && inst.webSocketError(s, err)).catch(() => {}),
           zu: (s, code, grund, sauber, melden) => {
             const weg = () => { const i = r.sockets.indexOf(s); if (i >= 0) r.sockets.splice(i, 1); vergessen(r); };
@@ -193,6 +198,8 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
           autoAntwort: () => r.auto,
         };
         r.sockets.push(server);
+        // kommt der Handschlag nie (der Raum oder der Worker scheiterte nach dem Annehmen), zählt die Verbindung nicht ewig mit
+        setTimeout(() => abbrechenWennWartend(server), WARTEND_MS).unref();
       },
       getWebSockets(marke) {
         return r.sockets.filter((s) => { const l = leitungVon(s); return l.zustand !== "zu" && (marke === undefined || marke === null || l.marken.includes(marke)); });
@@ -295,9 +302,10 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
         name,
         fetch: async (eingabe, init) => {
           const request = eingabe instanceof Request && init === undefined ? eingabe : new Request(eingabe, init);
-          if (keineVerbindungen && (request.headers.get("upgrade") || "").toLowerCase() === "websocket")
-            return new Response("Der Server startet neu.", { status: 503 });
+          const upgrade = (request.headers.get("upgrade") || "").toLowerCase() === "websocket";
+          if (upgrade && keineVerbindungen) return new Response("Der Server startet neu.", { status: 503 });
           const r = raumFuer(hex, name);
+          if (upgrade && r.sockets.length >= RAUM_VERBINDUNGEN_MAX) { vergessen(r); return new Response("Zu viele Verbindungen zu diesem Raum.", { status: 503 }); }
           return ereignis(r, "fetch", (inst) => inst.fetch(request));
         },
       };

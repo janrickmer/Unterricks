@@ -7,8 +7,8 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { erzeugeRaeume, oeffneRaumSpeicher, raumSpeicher, SCHLUESSEL_MAX, WECKER_VERSUCHE } from "../../server/laufzeit/raeume.mjs";
-import { installiereGlobale, erzeugeWs, WebSocketPair, WebSocketRequestResponsePair, istKunde, ANHANG_MAX } from "../../server/laufzeit/ws.mjs";
+import { erzeugeRaeume, oeffneRaumSpeicher, raumSpeicher, SCHLUESSEL_MAX, WECKER_VERSUCHE, RAUM_VERBINDUNGEN_MAX } from "../../server/laufzeit/raeume.mjs";
+import { installiereGlobale, erzeugeWs, WebSocketPair, WebSocketRequestResponsePair, istKunde, ANHANG_MAX, FLUT, SENDEPUFFER_MAX } from "../../server/laufzeit/ws.mjs";
 import { erzeugeZeitgeber, merkenIn, laufTag, VERSUCHE, NOCHMAL_MS } from "../../server/laufzeit/zeitgeber.mjs";
 
 installiereGlobale();
@@ -301,7 +301,7 @@ test("Schließen: der Browser schließt → webSocketClose (Code, Grund) und dan
   wsl.beenden(); ns.beenden();
 });
 
-test("Anhang: Kopie, höchstens " + ANHANG_MAX + " Bytes; Schließcodes wie Cloudflare", () => {
+test("Anhang: Kopie, höchstens " + ANHANG_MAX + " Bytes; Schließcodes wie workerd (1000–4999 außer 1004/1005/1006/1015)", () => {
   const [, server] = Object.values(new WebSocketPair());
   assert.equal(server.deserializeAttachment(), null);
   const a = { lid: "0123456789abcdef" };
@@ -309,16 +309,43 @@ test("Anhang: Kopie, höchstens " + ANHANG_MAX + " Bytes; Schließcodes wie Clou
   assert.deepEqual(server.deserializeAttachment(), { lid: "0123456789abcdef" });
   assert.throws(() => server.serializeAttachment("x".repeat(ANHANG_MAX)), RangeError);
   assert.throws(() => server.close(1005), TypeError);
-  assert.throws(() => server.close(2000), TypeError);
+  for (const c of [999, 1004, 1006, 1015, 5000, 1.5]) assert.throws(() => server.close(c), TypeError);
   server.close(4001, "abgelaufen");
   assert.throws(() => server.send("x"), TypeError);
+  const [, s2] = Object.values(new WebSocketPair());
+  s2.close(1011, "Fehler");   // so schließt live.js nach webSocketError
+});
+
+test("Grenzen: Nachrichtenflut und ein Gerät, das nicht mehr liest, werden getrennt; höchstens " + RAUM_VERBINDUNGEN_MAX + " Verbindungen je Raum", async () => {
+  const env = neuesEnv(), ns = raeumeMit(env), wsl = erzeugeWs();
+  const lk = await verbinde(ns, wsl, "raum-g", "lehrkraft", 1), sus = await verbinde(ns, wsl, "raum-g", "schueler", 2);
+  for (let i = 0; i <= FLUT.max; i++) sus.browser("ping");
+  assert.equal(sus.zu && sus.zu.code, 1006, "mehr als " + FLUT.max + " Nachrichten in " + FLUT.fensterMs / 1000 + " s → getrennt");
+  assert.ok(await bis(() => env.zu.some((z) => z.code === 1006)), "der Raum erfährt es als Abbruch");
+  lk.bufferedAmount = SENDEPUFFER_MAX + 1;
+  sus.zu = null;   // (nur damit verbinde unten nichts merkt)
+  const s3 = await verbinde(ns, wsl, "raum-g", "schueler", 3);
+  s3.browser("an alle");
+  assert.ok(await bis(() => lk.zu && lk.zu.code === 1006), "die Lehrkraft-Seite liest nicht mehr → getrennt statt endlos puffern");
+  // Obergrenze je Raum (Verbindungen ohne Handschlag zählen mit)
+  const ns2 = raeumeMit(neuesEnv());
+  for (let i = 0; i < RAUM_VERBINDUNGEN_MAX; i++) assert.equal((await stub(ns2, "voll").fetch("https://live/ws?rolle=x", { headers: { Upgrade: "websocket" } })).status, 101);
+  assert.equal((await stub(ns2, "voll").fetch("https://live/ws?rolle=x", { headers: { Upgrade: "websocket" } })).status, 503);
+  assert.equal((await stub(ns2, "anderer").fetch("https://live/ws?rolle=x", { headers: { Upgrade: "websocket" } })).status, 101, "andere Räume nicht betroffen");
+  wsl.beenden(); ns.beenden(); ns2.beenden();
 });
 
 /* ---------- Zeitgeber ---------- */
 test("Zeitgeber: einmal je Nacht ab 02:30 Ortszeit; ein Fehler wird protokolliert, später erneut versucht, der Prozess läuft weiter", async () => {
-  const lokal = (t, h, m) => new Date(2026, 11, t, h, m).getTime();
+  // deutsche Ortszeit, gleich in welcher Zeitzone der Testprozess läuft: im Dezember UTC+1, im Juli UTC+2
+  const lokal = (t, h, m) => Date.UTC(2026, 11, t, h - 1, m);
   assert.equal(laufTag(lokal(14, 2, 29)), null); assert.equal(laufTag(lokal(14, 2, 30)), "2026-12-14"); assert.equal(laufTag(lokal(14, 4, 59)), "2026-12-14");
   assert.equal(laufTag(lokal(14, 5, 0)), null); assert.equal(laufTag(lokal(14, 14, 0)), null);
+  assert.equal(laufTag(Date.UTC(2026, 11, 14, 2, 30)), "2026-12-14", "02:30 UTC = 03:30 Ortszeit");
+  assert.equal(laufTag(Date.UTC(2026, 11, 14, 4, 30)), null, "04:30 UTC = 05:30 Ortszeit – nicht mehr im Fenster");
+  assert.equal(laufTag(Date.UTC(2026, 6, 14, 0, 45)), "2026-07-14", "Sommerzeit: 00:45 UTC = 02:45 Ortszeit");
+  assert.equal(laufTag(Date.UTC(2026, 6, 14, 4, 40)), null, "Sommerzeit: 04:40 UTC = 06:40 Ortszeit – kurz vor dem Unterricht nie");
+  assert.equal(laufTag(Date.UTC(2026, 6, 14, 0, 45), "UTC"), null, "eine andere Zone verschiebt das Fenster");
   const db = oeffneRaumSpeicher(":memory:");
   let uhr = lokal(14, 1, 0), wirft = 0;
   const laeufe = [], meldungen = [];
@@ -357,7 +384,7 @@ test("Zeitgeber: einmal je Nacht ab 02:30 Ortszeit; ein Fehler wird protokollier
 test("Zeitgeber: ein Fehler beim Merken (Speicher zu) bricht den Takt nicht ab", async () => {
   const meldungen = [];
   const zg = erzeugeZeitgeber({ worker: { scheduled: async () => {} }, env: {}, merken: { lesen() { throw new Error("Speicher zu"); }, schreiben() {} },
-    log: (...a) => meldungen.push(a.join(" ")), jetzt: () => new Date(2026, 11, 14, 3, 0).getTime(), taktMs: 10 });
+    log: (...a) => meldungen.push(a.join(" ")), jetzt: () => Date.UTC(2026, 11, 14, 2, 0), taktMs: 10 });
   assert.ok(await bis(() => meldungen.length >= 2, 1000), "der Takt läuft weiter und meldet");
   assert.match(meldungen[0], /Zeitgeber: Speicher zu/);
   await zg.beenden();

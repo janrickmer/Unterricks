@@ -315,10 +315,13 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   (`instanceof` erkennt weiter alle Antworten). Ablauf: `server.on("upgrade")` → `erzeugeUpgrade` (dieselbe Aufbereitung wie eine Anfrage, samt
   `CF-Connecting-IP`; „Upgrade: websocket“ bleibt) → Worker → Raum `/ws` → 101 mit Kunde → `ws` schließt den Handschlag ab; jede andere Antwort
   (403 bei falschem Ticket …) geht als HTTP-Antwort zurück. Was der Raum vor dem Handschlag sendet, wartet im Puffer. Raum-Seite: `send`, `close`
-  (nur 1000 und 3000–4999 wie Cloudflare), `serializeAttachment` (≤ 2 048 Bytes, Kopie). „ping“ → „pong“ beantwortet die Leitung selbst, ohne
+  (1000–4999 außer 1004/1005/1006/1015 wie workerd), `serializeAttachment` (≤ 2 048 Bytes, Kopie). „ping“ → „pong“ beantwortet die Leitung selbst, ohne
   den Raum zu wecken. Schließt der Browser oder bricht die Verbindung ab (Herzschlag: Protokoll-Ping alle 30 s, ohne Antwort getrennt) →
   `webSocketClose` (die Verbindung fehlt dabei schon in `getWebSockets`); schließt der Raum selbst, kein `webSocketClose`. Nachrichten ≤ 1 MiB.
-- **Zeitgeber (`zeitgeber.mjs`):** `scheduled` einmal je Nacht ab 02:30 Ortszeit bis 05:00 (Nachtfenster, ZIELBILD 11), geprüft jede Minute; Tag
+  Grenzen (über Cloudflare hinaus, gegen Überlast): ≤ 300 WebSockets je Raum und ≤ 2 000 insgesamt (sonst 503), > 200 Nachrichten in 10 s oder
+  > 4 MiB ungelesener Sendepuffer → getrennt (für den Raum ein Abbruch 1006), ≤ 1 000 wartende Ereignisse je Raum (weitere Nachrichten verworfen),
+  ohne Handschlag nach 30 s abgebrochen; eine gewöhnliche Antwort auf eine Upgrade-Anfrage über 64 KiB → 426.
+- **Zeitgeber (`zeitgeber.mjs`):** `scheduled` einmal je Nacht ab 02:30 bis 05:00 deutscher Ortszeit (`Europe/Berlin`, unabhängig von der Zeitzone des Prozesses) (Nachtfenster, ZIELBILD 11), geprüft jede Minute; Tag
   des letzten Laufs in `raeume.sqlite` (`meta`), ein Neustart im Fenster wiederholt ihn nicht; scheitert er: protokolliert, nach 30 min erneut,
   höchstens 3 Versuche je Nacht, der Prozess läuft weiter. Die Auftragsliste (L6) übernimmt das mit 1.H4.
 - **Beenden (SIGTERM/SIGINT):** keine neuen Verbindungen (Upgrade → 503), offene WebSockets mit **1012 „Neustart“** schließen (der Browser verbindet
