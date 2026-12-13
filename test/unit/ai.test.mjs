@@ -1,7 +1,7 @@
 // Reihenfolge der kostenlosen KI je Aufgabe
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routeFor, TASKS, PROVIDER_WHO, PROVIDERS, CF_RETIRED, liveModel, loadAiConfig, routeAiGet, routeAiPut, callOne } from "../../worker/ai.js";
+import { callTask, routeFor, TASKS, PROVIDER_WHO, PROVIDERS, CF_RETIRED, liveModel, loadAiConfig, routeAiGet, routeAiPut, callOne } from "../../worker/ai.js";
 import { getSetting, setSetting } from "../../worker/db.js";
 import { sha256Hex } from "../../worker/lib.js";
 import { fakeCtx } from "./fake-d1.mjs";
@@ -23,6 +23,7 @@ test("Workers AI: Qwen3-30B ist seit dem 20.11.2026 abgeschaltet – nicht mehr 
   assert.deepEqual([liveModel("cloudflare", QWEN), liveModel("cloudflare", GLM), liveModel("custom", QWEN)], [GEMMA, GLM, QWEN], "nur bei Workers AI");
   // gespeicherte Einstellungen (Aufgabe und Ausweichliste) nennen das Modell noch
   const c = fakeCtx(), TOKEN = "lehrkraft-token-ki";
+  c.env.AI = { run: async () => ({ response: "Bereit" }) };   // mit der Bindung gilt alles wie bisher
   c.now = Date.UTC(2026, 10, 20, 9, 0);
   await c.db.prepare("INSERT INTO teacher_tokens(token_hash, device_hash, created_at, expires_at, last_used) VALUES(?1, 'd', ?2, ?3, ?2)").bind(await sha256Hex(TOKEN), c.now, c.now + 3600e3).run();
   await setSetting(c.db, "ai", { keys: {}, custom: { base: "" }, tasks: { planning: cf(QWEN), portal: cf(GLM) }, fallbacks: [cf(QWEN), cf(GLM)] });
@@ -49,4 +50,29 @@ test("Workers AI: Qwen3-30B ist seit dem 20.11.2026 abgeschaltet – nicht mehr 
   assert.deepEqual(runs, [GEMMA]);
   assert.equal(r.model, GEMMA);
   assert.equal(r.text, "Bereit");
+});
+
+test("KI ohne env.AI (eigener Server): kein Anbieter „cloudflare“ in der Auswahl, als Vorgabe oder Rückfall; gespeicherte Einträge werden still übergangen; ohne Dienst „nicht eingerichtet“", async () => {
+  const cf = (model) => ({ provider: "cloudflare", model });
+  const c = fakeCtx(), TOKEN = "lehrkraft-token-ki-ohne";
+  c.now = Date.UTC(2026, 11, 13, 9, 0);
+  await c.db.prepare("INSERT INTO teacher_tokens(token_hash, device_hash, created_at, expires_at, last_used) VALUES(?1, 'd', ?2, ?3, ?2)").bind(await sha256Hex(TOKEN), c.now, c.now + 3600e3).run();
+  const req = (method, body) => ({ ...c, request: new Request("https://unterricks.test/api/teacher/ai", { method, headers: { Authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined }), waitUntil: () => {} });
+  await setSetting(c.db, "ai", { keys: {}, custom: { base: "" }, tasks: { planning: cf("x") }, fallbacks: [cf("y")] });
+  // ganz ohne Anbieter: kein Fehler beim Anzeigen, leere Reihenfolge, „nicht eingerichtet“ beim Aufruf
+  const got = await (await routeAiGet(req("GET"))).json();
+  assert.ok(!got.providers.some((p) => p.id === "cloudflare"));
+  assert.equal(got.cloudflare, false);
+  assert.deepEqual(got.fallbacks, []);
+  assert.deepEqual(got.tasks.find((t) => t.id === "planning").route, []);
+  await assert.rejects(callTask(c.env, c.db, "planning", [{ role: "user", content: "Hallo" }]), (e) => e.status === 503 && e.code === "ai_not_configured" && /nicht eingerichtet|kein KI-Dienst eingerichtet/.test(e.message));
+  // ein „eigener Dienst“ trägt alle Aufgaben; Cloudflare erscheint auch als Rückfall nie
+  c.env.DEV_ALLOW_HTTP_AI = "1";
+  await routeAiPut({ ...req("PUT", { key: { provider: "custom", apiKey: "geheimer-schluessel-1", base: "http://127.0.0.1:9/v1" } }), env: { ...c.env, SETTINGS_SECRET: "test-secret-fuer-ki" } });
+  const cfg = await loadAiConfig(c.db, c.env);
+  for (const id of Object.keys(TASKS)) assert.deepEqual(routeFor(cfg, id).map((x) => x.provider), ["custom"], id);
+  // mit der Bindung: wie bisher (Vorgabe und letzter Rückfall)
+  const mit = await loadAiConfig(c.db, { AI: { run() {} } });
+  assert.equal(routeFor(mit, "planning").at(-1).provider, "cloudflare");
 });

@@ -751,6 +751,7 @@ function aiSection(ai) {
     // Modell je Aufgabe
     const tasks = h("div", { class: "list" });
     for (const t of cfg.tasks) {
+      if (!t.choice) t.choice = { provider: "", model: "" };   // ohne Bindung und ohne Schlüssel: noch kein Dienst
       const sel = h("select", { "aria-label": "Anbieter für " + t.label }, providerOptions(cfg.providers, t.choice.provider));
       const dl = h("datalist", { id: "dl-" + t.id });
       const model = h("input", { value: t.choice.model || "", list: "dl-" + t.id, "aria-label": "Modell für " + t.label, placeholder: "Modell-ID" });
@@ -782,7 +783,7 @@ function aiSection(ai) {
       if (rows.length < 3) fbRows.append(h("button", { class: "btn small", type: "button", onclick: () => { rows.push({ provider: "groq", model: "openai/gpt-oss-120b" }); paintFb(); } }, "+ Ausweichmodell"));
     };
     paintFb();
-    box.append(h("h3", { style: { marginTop: "1rem" }, text: "Ausweichmodelle" }), h("p", { class: "hint", text: "Ist ein Kontingent erschöpft oder ein Modell nicht erreichbar, versucht die Plattform diese der Reihe nach; ganz zuletzt Cloudflare Workers AI." }), fbRows,
+    box.append(h("h3", { style: { marginTop: "1rem" }, text: "Ausweichmodelle" }), h("p", { class: "hint", text: "Ist ein Kontingent erschöpft oder ein Modell nicht erreichbar, versucht die Plattform diese der Reihe nach" + (cfg.cloudflare === false ? "." : "; ganz zuletzt Cloudflare Workers AI.") }), fbRows,
       h("div", { class: "row end" }, h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => { try { paint(await tapi("PUT", "/api/teacher/ai", { body: { fallbacks: rows } })); toast("Gespeichert.", "ok"); } catch (err) { errToast(err); } }) }, "Ausweichmodelle speichern")));
   };
   paint(ai);

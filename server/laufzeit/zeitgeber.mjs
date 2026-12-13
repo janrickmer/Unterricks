@@ -13,7 +13,7 @@ export const VERSUCHE = 3;
 
 export const ZEITZONE = "Europe/Berlin";   // das Fenster gilt in deutscher Ortszeit, gleich in welcher Zeitzone der Prozess läuft (Server: UTC)
 const teile = new Map();
-function ortszeit(ms, zone) {
+export function ortszeit(ms, zone = ZEITZONE) {
   let f = teile.get(zone);
   if (!f) { f = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }); teile.set(zone, f); }
   const o = {};

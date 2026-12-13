@@ -230,7 +230,7 @@ export async function routeStudentLesson(c, lessonId) {
   const win = sd ? selbstWindow(lesson, nextT) : null;
   const hasBot = sd && !!shown.selbstlern && shown.selbstlern.stationen.some((x) => x.typ === "erklaer_chatbot");
   const aiOn = sd ? !!win && lesson.student_ai !== 0 && c.now <= win.end : !!times && lesson.student_ai !== 0 && c.now <= times.end;
-  const providers = aiOn || hasBot ? await taskProviders(c.db, "erklaeren") : null;
+  const providers = aiOn || hasBot ? await taskProviders(c.db, "erklaeren", c.env) : null;
   // Material mit eigener Materialfolie erst, wenn die Folie live gezeigt bzw. das Material freigegeben wurde (Nachtrag 44) – wartendes erscheint gar nicht
   // (kein Titel, kein Code, kein Link), sein Notfall-Feibeitsblatt auch nicht; revealAt vergleicht die Seite mit dem Stand des Durable Objects
   const gate = studentGate(lesson, (pres.results || [])[0] || null, files.results || [], sheets.results || [], c.now);

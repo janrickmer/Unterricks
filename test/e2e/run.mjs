@@ -281,7 +281,17 @@ async function main() {
     });
     return ctx;
   };
-  const printer = await startMockPrinter(PRINT_PORT, browser);
+  // E2E_DRUCKER=dienst (Paket 1.H4): die Attrappe reicht jeden Auftrag an den echten Drucker-Dienst (server/druck/dienst.mjs) weiter; als root unter „nobody“
+  let druckDienst = null;
+  if (process.env.E2E_DRUCKER === "dienst") {
+    const dd = mkdtempSync(join(tmpdir(), "e2e-druck-"));
+    const root = typeof process.getuid === "function" && process.getuid() === 0;
+    if (root) execFileSync("chmod", ["777", dd]);
+    druckDienst = spawn(process.execPath, [join(ROOT, "server/druck/dienst.mjs"), "--port", String(PRINT_PORT + 1), "--ordner", join(dd, "druck")],
+      { stdio: ["ignore", "pipe", "inherit"], ...(root ? { uid: 65534, gid: 65534 } : {}), env: { PATH: process.env.PATH, HOME: dd, ...(process.env.DRUCK_CHROMIUM ? { DRUCK_CHROMIUM: process.env.DRUCK_CHROMIUM } : {}) } });
+    await new Promise((ok, nein) => { druckDienst.stdout.on("data", (d) => /läuft/.test(String(d)) && ok()); druckDienst.once("exit", (c) => nein(new Error("Drucker-Dienst endete mit " + c))); setTimeout(() => nein(new Error("Drucker-Dienst startet nicht")), 20000).unref(); });
+  }
+  const printer = await startMockPrinter(PRINT_PORT, browser, druckDienst ? { weiter: "http://127.0.0.1:" + (PRINT_PORT + 1) + "/" } : {});
   const pageErrors = [];
   const watch = (p, who) => { p.on("pageerror", (e) => pageErrors.push(who + ": " + e.message)); };
   try {
@@ -624,7 +634,7 @@ async function main() {
     if (await gate("claude-hauptweg", "Hauptweg „Stunde mit Claude planen“: Prompt, Claude speichert über den Connector, Seite übernimmt es beim Zurückkehren")) {
     ok(await tp.locator(".claudeplan").evaluate((el) => el.compareDocumentPosition(document.querySelector("#backupchat")) & Node.DOCUMENT_POSITION_FOLLOWING) > 0
       && (await tp.locator("#backupchat h2").textContent()).startsWith("Backup"), "Claude-Karte steht vor dem Chat der Plattform (Backup)");
-    await tp.locator("#backupchat .hint", { hasText: "Reihenfolge der kostenlosen KI: Anderer OpenAI-kompatibler Dienst → Cloudflare Workers AI" }).waitFor({ timeout: 10000 });
+    await tp.locator("#backupchat .hint", { hasText: "Reihenfolge der kostenlosen KI: Anderer OpenAI-kompatibler Dienst" + (LAUFZEIT === "node" ? "" : " → Cloudflare Workers AI") }).waitFor({ timeout: 10000 });
     ok(true, "Backup nennt die Reihenfolge der kostenlosen KI aus den Einstellungen");
     await tp.evaluate(() => window.scrollTo(0, 0)); await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-sitzung-oben.png") });
     {
@@ -2358,7 +2368,8 @@ async function main() {
     await tp.locator("#ai-order li").first().waitFor({ timeout: 10000 });
     await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-einstellungen.png") });
     const order = await tp.locator("#ai-order li").allTextContents();
-    ok(order.length === 3 && order[0].startsWith("Claude") && order[1].startsWith("Anderer OpenAI-kompatibler Dienst") && order[2].startsWith("Cloudflare Workers AI"), "Einstellungen: Reihenfolge Claude → kostenlose KI → Cloudflare Workers AI");
+    // eigener Server (Node-Laufzeit): ohne die Bindung env.AI gibt es Workers AI nicht (Paket 1.H4, E24) – die Reihenfolge endet beim eigenen Dienst
+    ok(order.length === (LAUFZEIT === "node" ? 2 : 3) && order[0].startsWith("Claude") && order[1].startsWith("Anderer OpenAI-kompatibler Dienst") && (LAUFZEIT === "node" || order[2].startsWith("Cloudflare Workers AI")), "Einstellungen: Reihenfolge Claude → kostenlose KI" + (LAUFZEIT === "node" ? "" : " → Cloudflare Workers AI"));
     await tp.goto(BASE + "/#/lk/s/" + lessonId);
     await tp.locator("#hw").fill("Lies **M2** und beantworte Aufgabe 3.");
     await tp.locator('.homework .save-state[data-state="ok"]', { hasText: /^Gespeichert$/ }).waitFor({ timeout: 10000 });
@@ -2395,7 +2406,7 @@ async function main() {
     const km = sp.locator(".modal", { hasText: "KI-Begriffshilfe nutzen?" });
     await km.waitFor();
     const kmTxt = await km.textContent();
-    ok(kmTxt.includes("datenschutzrechtlich nicht für die Schule vorgesehen") && kmTxt.includes("freiwillig") && kmTxt.includes("Cloudflare (USA)") && kmTxt.includes("keine persönlichen Daten"), "Einwilligung: freiwillig, nicht für die Schule vorgesehen, Dienste genannt, keine persönlichen Daten");
+    ok(kmTxt.includes("datenschutzrechtlich nicht für die Schule vorgesehen") && kmTxt.includes("freiwillig") && (LAUFZEIT === "node" || kmTxt.includes("Cloudflare (USA)")) && kmTxt.includes("keine persönlichen Daten"), "Einwilligung: freiwillig, nicht für die Schule vorgesehen, Dienste genannt, keine persönlichen Daten");
     await km.getByRole("button", { name: "Einwilligen und starten" }).click();
     ok(await km.isVisible(), "ohne Haken keine Einwilligung");
     await km.locator("#ki-ok").check(); await km.getByRole("button", { name: "Einwilligen und starten" }).click();
@@ -5013,6 +5024,7 @@ async function main() {
     }
   } finally {
     await browser.close();
+    if (druckDienst) druckDienst.kill("SIGTERM");
     ai.srv.close(); fbm.srv.close();
     stopWrangler();
     writeFileSync(join(OUT, "wrangler.log"), wlog);   // immer (auch bei einem Abbruch durch eine Ausnahme)

@@ -49,6 +49,8 @@ export function storageView(d) {
 }
 export const STORAGE_EXPLAIN = "Zu den Dateien zählen Material, Präsentationen, Bildkarten, PDFs der Planungsgrundlagen und Podcasts, zur Datenbank " +
   "Sitzungen, Einheiten, Texte und Chats. Mit diesen Grenzen bleibt Unterricks im kostenlosen Angebot von Cloudflare.";
+export const STORAGE_EXPLAIN_EIGEN = "Zu den Dateien zählen Material, Präsentationen, Bildkarten, PDFs der Planungsgrundlagen und Podcasts, zur Datenbank " +
+  "Sitzungen, Einheiten, Texte und Chats. Diese Grenzen schützen den Speicherplatz Ihres Servers.";
 
 /* ---------- Stand im Tab merken: eine Anfrage für alle Seiten, die in STORAGE_MEMO_MS gezeichnet werden ---------- */
 let memo = null, inflight = null, gen = 0;   // memo = {got: tick(), data}; gen steigt beim Abmelden (späte Antworten zählen dann nicht)
@@ -87,7 +89,7 @@ export function storageFoot(load) {
     fill.style.width = Math.min(100, Math.max(v.ratio > 0 ? 2 : 0, v.ratio * 100)) + "%";
     clear(vals).append(h("span", { class: "sf-v", text: v.files }), h("span", { class: "sf-sep", text: " · " }), h("span", { class: "sf-v", text: v.db }));   // am Handy untereinander
     note.textContent = v.note; note.className = "sf-note" + (v.note ? (v.level === "warn" ? " warnc" : " err") : " hidden");
-    expl.textContent = STORAGE_EXPLAIN + (Number.isFinite(d.at) ? " Stand: " + fmtClock(d.at) + " Uhr." : "");
+    expl.textContent = (d.cloudflare === false ? STORAGE_EXPLAIN_EIGEN : STORAGE_EXPLAIN) + (Number.isFinite(d.at) ? " Stand: " + fmtClock(d.at) + " Uhr." : "");
     btn.hidden = false;
   }
   btn.addEventListener("click", () => {

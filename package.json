@@ -13,11 +13,13 @@
     "start": "node server/start.mjs",
     "test": "node --test \"test/unit/*.test.mjs\"",
     "test:e2e": "node test/e2e/run.mjs",
-    "test:kurz": "node --test --test-reporter=./test/kurz-reporter.mjs \"test/unit/*.test.mjs\""
+    "test:kurz": "node --test --test-reporter=./test/kurz-reporter.mjs \"test/unit/*.test.mjs\"",
+    "druck": "node server/druck/dienst.mjs"
   },
   "dependencies": {
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "5.7.284",
+    "playwright-core": "1.63.0",
     "ws": "8.21.0"
   },
   "devDependencies": {

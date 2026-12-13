@@ -358,7 +358,7 @@ export async function startMockFeibeitsblatt(port, password, doorCode = "1104") 
 /* ---------- Drucker-Attrappe für Cloudflare Browser Run (Quick Action „pdf“, siehe worker/render.js) ----------
  * Nimmt denselben Auftrag an (html, rejectRequestPattern, gotoOptions, pdfOptions) und druckt mit dem Chromium von Playwright.
  * mode: "ok" | "busy" (503) | "rate" (429 ein Mal, dann ok) | "fail" (422) | "quota" (Tageskontingent aufgebraucht) */
-export function startMockPrinter(port, browser) {
+export function startMockPrinter(port, browser, { weiter = "" } = {}) {   // weiter: Adresse des echten Drucker-Dienstes (server/druck) – E2E_DRUCKER=dienst
   const st = { calls: [], blocked: [], mode: "ok" };
   const srv = http.createServer(async (req, res) => {
     if (req.method !== "POST") { res.writeHead(405); res.end(); return; }
@@ -370,6 +370,16 @@ export function startMockPrinter(port, browser) {
     if (mode === "rate") { res.writeHead(429); res.end("Too many requests"); return; }
     if (mode === "fail") { res.writeHead(422); res.end("Unprocessable: Navigation timeout of 30000 ms exceeded"); return; }
     if (mode === "quota") { res.writeHead(429); res.end("Error processing the request: Unable to create new browser: code: 429: message: Browser time limit exceeded for today"); return; }
+    if (weiter) {   // echter Drucker-Dienst: Auftrag weiterreichen (Aufruf und Abweisungen bleiben hier sichtbar)
+      try {
+        const r = await fetch(weiter, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const ab = r.headers.get("x-druck-abgewiesen");
+        if (ab) { try { st.blocked.push(...JSON.parse(decodeURIComponent(ab))); } catch {} }
+        const h = {}; for (const k of ["content-type", "x-browser-ms-used", "retry-after"]) if (r.headers.get(k)) h[k] = r.headers.get(k);
+        res.writeHead(r.status, h); res.end(Buffer.from(await r.arrayBuffer()));
+      } catch (e) { res.writeHead(503); res.end("Drucker-Dienst nicht erreichbar: " + String(e && e.message)); }
+      return;
+    }
     const t0 = Date.now(), ctx = await browser.newContext();
     try {
       const page = await ctx.newPage();

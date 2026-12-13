@@ -3,9 +3,10 @@
 import { parseRange, HttpError, bad, json, readJson, randomId, cleanLine, cleanText, isId, requireSecret, signLink, checkLink, contentDisposition, INLINE_SAFE } from "./lib.js";
 import { courseClassSize } from "./courses.js";
 import { requireTeacher } from "./auth.js";
+import { ensureSchema } from "./db.js";
 import { getLesson, fileOut, codeSlidesOf, slidePhasesOf, videoSlidesFileOf, pollSlidesFileOf, collectSlidesFileOf, wippeSlidesFileOf, tafelFileOf, updateCollectResults, updateWippeUnlocks, LIMITS, onPrintList, cardVersion, notesData, PRINT_COURSE_COL, printNameOf, keepEndReleases } from "./lessons.js";
 import { normalizeCode, isValidCode, cleanWebUrl, slidesUpTo, cleanCopies, isAnalogClass, cleanCodeSlides, GS_SUBJECT, cleanSlideNotes, annotatedName, CARD_PRINT, printTitleOf, cleanSlidePhases, PHASE_MAX } from "../public/shared.js";
-import { cleanDesignHtml, renderPdf, htmlText, keepImages, shortImages, HTML_MAX, RenderError, renderUsage, printerConfigured } from "./render.js";
+import { cleanDesignHtml, renderPdf, htmlText, keepImages, shortImages, HTML_MAX, RenderError, renderUsage, printerConfigured, hasBrowser } from "./render.js";
 import { cleanVideoSlides, videoSlidesStore, VIDEO_LIMITS } from "../public/videoslides.js";
 import { CONTENTS_SOURCE, CONTENTS_OWN } from "../public/phasetexts.js";
 import { cleanPollSlides, pollSlidesStore, pollResultsDrop, POLL_LIMITS } from "../public/polls.js";
@@ -75,7 +76,7 @@ export async function storageUsage(c, fresh = false) {
     cached = { at: Number(v.at), used: Number(v.used) || 0 };
     db = sizeAfter(res) ?? db;
   }
-  return { files: { used: cached.used, limit: storageLimit(c.env) }, db: { used: db, limit: dbLimit(c.env) }, at: cached.at };
+  return { files: { used: cached.used, limit: storageLimit(c.env) }, db: { used: db, limit: dbLimit(c.env) }, at: cached.at, ...(hasBrowser(c.env) ? {} : { cloudflare: false }) };
 }
 export async function routeStorage(c) {
   await requireTeacher(c);
@@ -358,12 +359,28 @@ export async function routeDesignCreate(c, lessonId) {
 }
 /* Verbrauch des Druckers heute und Materialien, die noch (neu) gedruckt werden müssen – die Startseite der Lehrkraft druckt sie nach,
    auch wenn ihre Sitzung gerade niemand geöffnet hat (z. B. Vertretungsmaterial nach dem Bestätigen, Material von Claude bei vollem Drucker) */
+const PENDING_SQL = "SELECT id, lesson_id, name, area, status, html_at, pdf_at FROM files WHERE html IS NOT NULL AND area<>'archive' AND render_error IS NULL " +
+  "AND (pdf_at IS NULL OR COALESCE(html_at,0) > pdf_at) ORDER BY updated_at LIMIT ?1";
+/* Ausstehende Gestaltungen ohne offene Lehrkraft-Seite nachdrucken (Auftrag „nachdrucken“ der Laufzeit, Paket 1.H4 C): dieselbe Auswahl wie routeRenderUsage,
+   nacheinander, höchstens max je Lauf; bricht beim ersten „besetzt/nicht eingerichtet“ ab (der nächste Lauf versucht es erneut). → {printed, pending} */
+export async function printPendingDesigns(env, { max = 5, now = Date.now() } = {}) {
+  if (!printerConfigured(env)) return { printed: 0, pending: 0, skipped: true };
+  await ensureSchema(env.DB);
+  const c = { db: env.DB, env, now };
+  const rows = (await c.db.prepare(PENDING_SQL).bind(40).all()).results || [];
+  let printed = 0, lastErr = null;
+  for (const f of rows.slice(0, max)) {
+    try { await renderDesign({ ...c, now: Date.now() }, f.id, { waitMs: 25000 }); printed++; }
+    catch (e) { lastErr = e; if (!(e instanceof RenderError) || e.renderCode !== "failed") break; }   // „abgelehnt“ steht in render_error – weiter mit dem Nächsten
+  }
+  if (lastErr && !printed) throw lastErr;
+  return { printed, pending: Math.max(0, rows.length - printed) };
+}
 export async function routeRenderUsage(c) {
   await requireTeacher(c);
-  const r = await c.db.prepare("SELECT id, lesson_id, name, area, status, html_at, pdf_at FROM files WHERE html IS NOT NULL AND area<>'archive' AND render_error IS NULL " +
-    "AND (pdf_at IS NULL OR COALESCE(html_at,0) > pdf_at) ORDER BY updated_at LIMIT 40").all();
+  const r = await c.db.prepare(PENDING_SQL).bind(40).all();
   const pending = (r.results || []).map((f) => ({ id: f.id, lessonId: f.lesson_id, name: f.name, area: f.area, status: f.status, design: { outdated: true, error: null, htmlAt: f.html_at || null, pdfAt: f.pdf_at || null } }));
-  return json({ ok: true, usage: await renderUsage(c.db, c.now), configured: printerConfigured(c.env), pending });
+  return json({ ok: true, usage: await renderUsage(c.db, c.now, hasBrowser(c.env)), configured: printerConfigured(c.env), pending });
 }
 /* Claudes Gestaltung lesen (Sicherung der Sitzung; mit short=1 eingebettete Bilder als Platzhalter) */
 export async function routeFileHtml(c, fileId) {

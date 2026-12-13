@@ -43,8 +43,8 @@ export const TASKS = {
 /* Wer die Fragen der Schüler:innen bekommt (Einwilligungstext der KI-Begriffshilfe) */
 export const PROVIDER_WHO = { gemini: "Google (USA)", groq: "Groq (USA)", cerebras: "Cerebras (USA)", openrouter: "OpenRouter (USA) und der jeweilige Modellanbieter",
   cloudflare: "Cloudflare (USA)", custom: "ein weiterer KI-Dienst, den deine Lehrkraft eingerichtet hat" };
-export async function taskProviders(db, task) {
-  const route = routeFor(await loadAiConfig(db), task);
+export async function taskProviders(db, task, env) {
+  const route = routeFor(await loadAiConfig(db, env), task);
   return [...new Set(route.map((x) => PROVIDER_WHO[x.provider] || x.provider))];
 }
 const TASK_IDS = Object.keys(TASKS);
@@ -56,26 +56,29 @@ export class AIError extends Error {
 
 /* ---------- Konfiguration (settings.ai) ---------- */
 // { keys: {provider: sealed}, custom: {base}, tasks: {task: {provider, model}}, fallbacks: [{provider, model}] }
-export async function loadAiConfig(db) {
+// env (wenn angegeben): ohne die Bindung env.AI gibt es den Anbieter „cloudflare“ nicht (cf = false) – ohne env gilt er wie bisher (Tests, ältere Aufrufer)
+export async function loadAiConfig(db, env) {
   const s = (await getSetting(db, "ai")) || {};
   // abgeschaltete Workers-AI-Modelle (CF_RETIRED) gelten als Vorgabe – Anzeige, Reihenfolge und das nächste Speichern sehen dasselbe
   const tasks = isObj(s.tasks) ? Object.fromEntries(Object.entries(s.tasks).map(([k, v]) => [k, liveChoice(v)])) : {};
-  return { keys: isObj(s.keys) ? s.keys : {}, custom: isObj(s.custom) ? s.custom : { base: "" }, tasks, fallbacks: Array.isArray(s.fallbacks) ? s.fallbacks.map(liveChoice) : [] };
+  return { keys: isObj(s.keys) ? s.keys : {}, custom: isObj(s.custom) ? s.custom : { base: "" }, tasks, fallbacks: Array.isArray(s.fallbacks) ? s.fallbacks.map(liveChoice) : [],
+    cf: env === undefined ? true : !!(env && env.AI) };
 }
-const usable = (cfg, p) => !!PROVIDERS[p] && (PROVIDERS[p].keyless ? true : !!cfg.keys[p]) && (p !== "custom" || !!cfg.custom.base);
+const cfOk = (cfg) => cfg.cf !== false;
+const usable = (cfg, p) => !!PROVIDERS[p] && (p === "cloudflare" ? cfOk(cfg) : PROVIDERS[p].keyless ? true : !!cfg.keys[p]) && (p !== "custom" || !!cfg.custom.base);
 /* Reihenfolge der Lehrkraft: Claude (claude.ai, Connector) → Groq → Cloudflare Workers AI. Unter den kostenlosen Diensten steht Groq deshalb vorn. */
 export const DEFAULT_ORDER = ["groq", "gemini", "cerebras", "openrouter", "custom"];
 function defaultChoice(cfg) {
   for (const p of DEFAULT_ORDER) if (usable(cfg, p)) return { provider: p, model: PROVIDERS[p].defaultModel || "" };
-  return { provider: "cloudflare", model: PROVIDERS.cloudflare.defaultModel };
+  return cfOk(cfg) ? { provider: "cloudflare", model: PROVIDERS.cloudflare.defaultModel } : null;   // ohne Bindung und ohne Schlüssel: kein Anbieter
 }
 // Aufgaben ohne eigene Einstellung übernehmen die einer verwandten Aufgabe (z. B. hat ein eigener Dienst kein Standardmodell)
 const TASK_LIKE = { erklaeren: "planning" };
 export function routeFor(cfg, task) {
   const saved = (t) => (t && isObj(cfg.tasks[t]) && usable(cfg, cfg.tasks[t].provider) ? cfg.tasks[t] : null);
   const first = saved(task) || saved(TASK_LIKE[task]) || defaultChoice(cfg);
-  const list = [first, ...cfg.fallbacks.filter((f) => isObj(f) && usable(cfg, f.provider))];
-  if (!list.some((x) => x.provider === "cloudflare")) list.push({ provider: "cloudflare", model: PROVIDERS.cloudflare.defaultModel });   // letzter Rückfall ohne Schlüssel
+  const list = [first, ...cfg.fallbacks.filter((f) => isObj(f) && usable(cfg, f.provider))].filter(Boolean);
+  if (cfOk(cfg) && !list.some((x) => x.provider === "cloudflare")) list.push({ provider: "cloudflare", model: PROVIDERS.cloudflare.defaultModel });   // letzter Rückfall ohne Schlüssel
   const seen = new Set();
   return list.filter((x) => { const k = x.provider + "|" + (x.model || ""); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
 }
@@ -233,8 +236,9 @@ export async function callOne(env, cfg, choice, messages, o = {}) {
 /* Anfrage mit Ausweichliste: weiche Fehler (Kontingent, Modell, Zeit) → nächster Eintrag.
  * Vorher wird beim selben Dienst noch höchstens zweimal nachgebessert (zu große Anfrage verkleinern, kurze Wartezeit abwarten). */
 export async function callTask(env, db, task, messages, o = {}) {
-  const cfg = await loadAiConfig(db);
+  const cfg = await loadAiConfig(db, env);
   const route = routeFor(cfg, task), errors = [];
+  if (!route.length) throw new HttpError(503, "ai_not_configured", "Es ist noch kein KI-Dienst eingerichtet. Bitte in den Einstellungen unter „KI“ einen Dienst mit Schlüssel eintragen.");
   for (const choice of route) {
     let opt = { maxTokens: TASKS[task].maxTokens, ...o, stream: o.stream && !PROVIDERS[choice.provider].keyless }, last = null;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -256,20 +260,21 @@ export async function callTask(env, db, task, messages, o = {}) {
 /* ---------- Einstellungen (Lehrkraft) ---------- */
 function publicConfig(cfg) {
   return {
-    providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, keyless: !!p.keyless, hasKey: p.keyless ? true : !!cfg.keys[id],
+    providers: Object.entries(PROVIDERS).filter(([id]) => id !== "cloudflare" || cfOk(cfg)).map(([id, p]) => ({ id, label: p.label, keyless: !!p.keyless, hasKey: p.keyless ? true : !!cfg.keys[id],
       defaultModel: p.defaultModel, keyUrl: p.keyUrl || "", note: p.note || "", models: p.models || null, base: id === "custom" ? str(cfg.custom.base) : undefined })),
-    tasks: TASK_IDS.map((id) => { const route = routeFor(cfg, id); return { id, label: TASKS[id].label, choice: route[0], route, saved: isObj(cfg.tasks[id]) }; }),
-    fallbacks: cfg.fallbacks,
+    tasks: TASK_IDS.map((id) => { const route = routeFor(cfg, id); return { id, label: TASKS[id].label, choice: route[0] || null, route, saved: isObj(cfg.tasks[id]) }; }),
+    fallbacks: cfg.fallbacks.filter((f) => !(isObj(f) && f.provider === "cloudflare" && !cfOk(cfg))),
+    cloudflare: cfOk(cfg),
   };
 }
 export async function routeAiGet(c) {
   await requireTeacher(c);
-  return json({ ok: true, ...publicConfig(await loadAiConfig(c.db)) });
+  return json({ ok: true, ...publicConfig(await loadAiConfig(c.db, c.env)) });
 }
 export async function routeAiPut(c) {
   await requireTeacher(c);
   const body = await readJson(c.request, 50000);
-  const cfg = await loadAiConfig(c.db);
+  const cfg = await loadAiConfig(c.db, c.env);
   if (isObj(body.key)) {
     const p = body.key.provider;
     if (!PROVIDERS[p] || PROVIDERS[p].keyless) throw bad("Unbekannter Anbieter.");
@@ -301,7 +306,7 @@ export async function routeAiPut(c) {
 export async function routeAiModels(c) {
   await requireTeacher(c);
   const body = await readJson(c.request, 10000);
-  const cfg = await loadAiConfig(c.db), p = PROVIDERS[body.provider];
+  const cfg = await loadAiConfig(c.db, c.env), p = PROVIDERS[body.provider];
   if (!p) throw bad("Unbekannter Anbieter.");
   if (p.keyless) return json({ ok: true, models: p.models });
   if (!usable(cfg, body.provider)) throw bad("Bitte zuerst einen Schlüssel für " + p.label + " speichern.");
@@ -317,7 +322,7 @@ export async function routeAiModels(c) {
 export async function routeAiTest(c) {
   await requireTeacher(c);
   const body = await readJson(c.request, 10000);
-  const cfg = await loadAiConfig(c.db);
+  const cfg = await loadAiConfig(c.db, c.env);
   if (!PROVIDERS[body.provider]) throw bad("Unbekannter Anbieter.");
   const t0 = Date.now();
   try {

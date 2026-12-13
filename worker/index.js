@@ -325,6 +325,8 @@ function securityHeaders(res, request, env) {
 }
 
 export default {
+  /* Auftrag „nachdrucken“ der Laufzeit des eigenen Servers (Paket 1.H4 C); bei Cloudflare nie aufgerufen */
+  async nachdrucken(env, opts) { return F.printPendingDesigns(env, opts); },
   async scheduled(controller, env) {
     await ensureSchema(env.DB);
     await env.DB.batch(cleanupStatements(env.DB, Date.now()));
