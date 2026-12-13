@@ -33,7 +33,7 @@ async function starteDienst(extra = []) {
   const ordner = mkdtempSync(join(tmpdir(), "druck-test-"));
   if (istRoot) chmodSync(ordner, 0o777);
   const kind = spawn(process.execPath, [DIENST, "--port", String(await freierPort()), "--ordner", join(ordner, "druck"), ...(chromiumPfad ? ["--chromium", chromiumPfad] : []), ...extra],
-    { stdio: ["ignore", "pipe", "pipe"], ...(istRoot ? { uid: 65534, gid: 65534 } : {}), env: { PATH: process.env.PATH, HOME: ordner } });
+    { stdio: ["ignore", "pipe", "pipe"], ...(istRoot ? { uid: 65534, gid: 65534 } : {}), env: { PATH: process.env.PATH, HOME: process.env.HOME || ordner, ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}) } });   // HOME: Playwright sucht den Browser unter ~/.cache/ms-playwright (Chromium bekommt sein eigenes HOME vom Dienst)
   // der Port steht in der Ausgabe
   let aus = "", fehler = "";
   kind.stderr.on("data", (d) => { fehler += d; });
