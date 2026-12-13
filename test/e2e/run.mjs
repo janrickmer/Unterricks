@@ -50,7 +50,7 @@ import { SCHRITTE } from "./schritte.mjs";
 import { selectSteps, parseNur, listLines } from "./filter.mjs";
 
 const require = createRequire(import.meta.url);
-const { chromium, devices } = require("playwright");
+const { chromium, devices } = require("playwright-core");   // seit 1.H5 playwright-core (Laufzeit-Abhängigkeit, gleiche Schnittstelle): die CI installiert nur die Abhängigkeiten ohne „dev“ (kein wrangler)
 const ROOT = new URL("../..", import.meta.url).pathname;
 const PORT = 8787, AI_PORT = 8790, FB_PORT = 8788, BASE = "http://localhost:" + PORT, FB = "http://localhost:" + FB_PORT;
 const PAGES_PORT = 8792, PAGES = "http://localhost:" + PAGES_PORT;   // Nachbau von GitHub Pages: andere Herkunft, keine eigenen Header
