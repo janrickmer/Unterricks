@@ -3,8 +3,8 @@
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const REPO = "https://github.com/janrickmer/Unterricks";
 
-export const STIL = `:root{color-scheme:light dark;--t:#1b1c1f;--h:#fff;--f:#f3f4f6;--r:#8a8d94;--a:#0b57d0;--ok:#0a6b2e;--warn:#9a3412;--fokus:#0b57d0}
-@media (prefers-color-scheme:dark){:root{--t:#f1f2f4;--h:#141518;--f:#1f2125;--r:#7c8088;--a:#9cc0ff;--ok:#7ad69a;--warn:#ffb38a;--fokus:#9cc0ff}}
+export const STIL = `:root{color-scheme:light dark;--t:#1b1c1f;--h:#fff;--f:#f3f4f6;--r:#8a8d94;--a:#0b57d0;--ok:#0a6b2e;--warn:#9a3412;--fehler:#b3261e;--fokus:#0b57d0}
+@media (prefers-color-scheme:dark){:root{--t:#f1f2f4;--h:#141518;--f:#1f2125;--r:#7c8088;--a:#9cc0ff;--ok:#7ad69a;--warn:#ffb38a;--fehler:#ffb4ab;--fokus:#9cc0ff}}
 *{box-sizing:border-box}body{margin:0;background:var(--h);color:var(--t);font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:44rem;margin:0 auto;padding:1.25rem}h1{font-size:1.6rem;margin:.5rem 0 1rem}h2{font-size:1.25rem;margin:2rem 0 .5rem}
 section{background:var(--f);border:1px solid var(--r);border-radius:12px;padding:1rem 1.25rem;margin:1rem 0}
@@ -12,7 +12,7 @@ label{display:block;font-weight:600;margin:.9rem 0 .3rem}input[type=password],in
 border:2px solid var(--r);border-radius:8px;background:var(--h);color:var(--t)}textarea{width:100%;font:inherit;min-height:5rem;padding:.6rem;border:2px solid var(--r);border-radius:8px;background:var(--h);color:var(--t)}
 button{font:inherit;font-weight:600;margin-top:1rem;min-height:48px;padding:.6rem 1.2rem;border-radius:8px;border:2px solid var(--a);background:var(--a);color:var(--h);cursor:pointer}
 a{color:var(--a)}:focus-visible{outline:3px solid var(--fokus);outline-offset:3px}.kennung{font:700 1.5rem/1.3 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.05em}
-.hinweis{border-left:5px solid var(--a);padding:.5rem .9rem}.ok{border-left:5px solid var(--ok);padding:.5rem .9rem}.warn{border-left:5px solid var(--warn);padding:.5rem .9rem}
+.hinweis{border-left:5px solid var(--a);padding:.5rem .9rem}.ok{border-left:5px solid var(--ok);padding:.5rem .9rem}.warn{border-left:5px solid var(--warn);padding:.5rem .9rem}.fehler{border-left:5px solid var(--fehler);padding:.5rem .9rem;font-weight:600}
 .klein{font-size:.95rem}dl{display:grid;grid-template-columns:max-content 1fr;gap:.3rem 1rem}dt{font-weight:600}dd{margin:0}
 `;
 
@@ -20,7 +20,8 @@ const rahmen = (titel, pfad, inhalt) => "<!DOCTYPE html>\n<html lang=\"de\"><hea
   "<meta name=\"robots\" content=\"noindex\"><title>" + esc(titel) + " – Unterricks</title><link rel=\"stylesheet\" href=\"/" + pfad + "/stil.css\"></head><body><main>" +
   "<h1>" + esc(titel) + "</h1>" + inhalt + "</main></body></html>\n";
 
-const meldung = (m) => (m ? "<p class=\"" + esc(m.art || "hinweis") + "\" role=\"status\">" + esc(m.text) + "</p>" : "");
+// Fehler werden sofort angesagt (role="alert"), alles andere höflich (role="status")
+const meldung = (m) => (m ? "<p class=\"" + esc(m.art || "hinweis") + "\" role=\"" + (m.art === "fehler" ? "alert" : "status") + "\">" + esc(m.text) + "</p>" : "");
 // je Formular eigene Kennungen (f = Präfix), Namen der Felder gleich
 const pw = (f, name, text, auto = "current-password") => "<label for=\"" + f + "-" + name + "\">" + esc(text) + "</label>" +
   "<input type=\"password\" id=\"" + f + "-" + name + "\" name=\"" + name + "\" autocomplete=\"" + auto + "\" required>";
@@ -42,7 +43,7 @@ export function freigabeSeite(z) {
     const auftraege = (w.auftraege || []).length ? "<ul>" + w.auftraege.map((a) => "<li>" + esc(a.art || "unbekannte Art") + ", Nummer " + esc(a.nummer) + "</li>").join("") + "</ul>" : "keine";
     const vergleich = w.freigegeben ? REPO + "/compare/" + w.freigegeben + "..." + w.stand : REPO + "/commit/" + w.stand;
     teile.push("<section><h2>Wartender Stand</h2><p>Vergleichen Sie die Kennung mit der aus der Abschlussnachricht der Sitzung.</p>" +
-      "<p>Kennung: <span class=\"kennung\">" + esc(w.stand.slice(0, 12)) + "</span></p><dl><dt>Ändert die Systemebene</dt><dd>" + (w.systemebene ? "ja" : "nein") + "</dd>" +
+      "<p>Kennung: <span class=\"kennung\">" + esc(w.stand.slice(0, 12)) + "</span></p><p class=\"klein\">Vollständig: <code>" + esc(w.stand) + "</code></p><dl><dt>Ändert die Systemebene</dt><dd>" + (w.systemebene ? "ja" : "nein") + "</dd>" +
       "<dt>Enthaltene Aufträge</dt><dd>" + auftraege + "</dd></dl><p><a href=\"" + esc(vergleich) + "\" rel=\"noopener noreferrer\" target=\"_blank\">Änderungen auf GitHub ansehen (neuer Tab)</a></p>" +
       "<form method=\"post\" action=\"/freigabe/bestaetigen\"><input type=\"hidden\" name=\"stand\" value=\"" + esc(w.stand) + "\">" + pw("fb", "passwort", "Freigabe-Passwort") +
       (z.obergrenze ? "<p class=\"warn\">Es gab in der letzten Stunde viele Fehlversuche. Bitte geben Sie zusätzlich den Systemcode ein.</p>" + code("fb") : "") +

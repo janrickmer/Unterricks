@@ -1,14 +1,27 @@
 // schreiben.mjs – sammelt die Rohwerte der Systemebene aus ihren Zustandsdateien und schreibt die Statusseite (status.json und index.html)
 // über die feste Feldliste (felder.mjs). Läuft als root am Ende jedes Laufs des Zeitgebers „Ausrollen“ (alle zwei Minuten).
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, statfsSync, statSync, lstatSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, statfsSync, statSync, lstatSync, openSync, fstatSync, readSync, closeSync, constants } from "node:fs";
 import { join } from "node:path";
 import { X509Certificate, randomBytes } from "node:crypto";
 import { erzeugeStatus, statusHtml, verboteneFunde, summen } from "./felder.mjs";
 import { NAMEN } from "../system/pfade.mjs";
 
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
-/** Kleine Datei aus einem Ordner, in den ein anderer Benutzer schreibt: nur echte Dateien (kein Verweis, keine Pipe), höchstens max Bytes */
-export const leseFremd = (p, max = 4096) => { try { const st = lstatSync(p); return st.isFile() && st.size <= max ? JSON.parse(readFileSync(p, "utf8")) : null; } catch { return null; } };
+/**
+ * Kleine JSON-Datei aus einem Ordner, in den ein anderer Benutzer schreibt: geöffnet ohne einem Verweis zu folgen und ohne auf eine Pipe zu
+ * warten; nur echte Dateien (geprüft am offenen Deskriptor – kein Austausch zwischen Prüfen und Lesen), höchstens max Bytes. → Wert oder null
+ */
+export const leseFremd = (p, max = 4096) => {
+  let fd = null;
+  try {
+    fd = openSync(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > max) return null;
+    const puffer = Buffer.alloc(max + 1);
+    const n = readSync(fd, puffer, 0, max + 1, 0);
+    return n > max ? null : JSON.parse(puffer.subarray(0, n).toString("utf8"));
+  } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch {} }
+};
 export function schreibeAtomar(p, inhalt, mode = 0o644) {
   const t = p + "." + randomBytes(6).toString("hex");
   writeFileSync(t, inhalt, { mode, flag: "wx" });   // nie einem vorhandenen Verweis folgen

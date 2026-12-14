@@ -11,6 +11,7 @@ import { join, basename, dirname } from "node:path";
 import { request } from "node:http";
 import { randomBytes } from "node:crypto";
 import { BENUTZER, NAMEN, DRUCK_PORT } from "../system/pfade.mjs";
+import { leseFremd } from "../status/schreiben.mjs";
 
 export const SYSTEM_PFADE = ["server/", "package.json", "package-lock.json"];
 export const BEHALTEN = 3;
@@ -37,7 +38,7 @@ export function holeUeberSocket(socket, pfad, { timeoutMs = 10e3 } = {}) {
 /** Läuft unter dem Socket eine gesunde Laufzeit mit genau dieser Oberfläche? (wartet bis bisMs) */
 export async function pruefeLaufzeit(socket, dist, { bisMs = 60e3, warte = (ms) => new Promise((r) => setTimeout(r, ms)), http = holeUeberSocket } = {}) {
   const ende = Date.now() + bisMs;
-  const erwartet = leseJson(join(dist, "version.json"));
+  const erwartet = leseFremd(join(dist, "version.json"), 65536);   // aus einem gebauten Stand: nichts verfolgen, auf nichts warten
   for (;;) {
     const h = await http(socket, "/api/health");
     if (h.status === 200) {
@@ -72,19 +73,29 @@ export function holen(sys, P, url) {
 }
 
 export const nodeAus = (P, stand) => {
-  const v = leseJson(join(stand, "server", "versionen.json"));
+  const v = leseFremd(join(stand, "server", "versionen.json"), 65536);
   return v && /^\d+\.\d+\.\d+$/.test(v.node?.version || "") ? join(P.node, v.node.version, "bin", "node") : null;
 };
 const npmCli = (node) => join(node, "..", "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
 
-/* Eigenschaften für den Bau-Benutzer: ohne Zugriff auf Geheimnisse, Daten, Sicherungen, Sockets; niedrige Priorität (R5) */
-const bauEigenschaften = (P, schreibbar, node) => [
+/*
+ * Eigenschaften für den Bau-Benutzer: ohne Zugriff auf Geheimnisse, Daten, Sicherungen, Sockets; niedrige Priorität (R5). Jeder Bau bekommt ein
+ * eigenes, frisches HOME samt npm-Cache (danach gelöscht) und liest keine npm-Konfiguration aus HOME oder /etc: Ein Build aus `umbau` kann so
+ * nichts für einen späteren Build (etwa den freigegebenen Stand von „live“) hinterlassen. /dev/shm ist je Bau leer.
+ */
+const bauEigenschaften = (P, schreibbar, node, heim, { ohneNetz = false } = {}) => [
   "ReadWritePaths=" + schreibbar.join(" "),
   "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen, P.sockets, P.zustand].join(" "),
+  "TemporaryFileSystem=/dev/shm:mode=1777",
+  ...(ohneNetz ? ["PrivateNetwork=yes"] : []),
   "Nice=19", "CPUWeight=20", "IOWeight=20", "MemoryMax=900M", "RuntimeMaxSec=1500",
   // PATH mit dem Ordner von Node: „npm run build“ startet „node …“ über die Shell
-  "Environment=HOME=" + join(P.srv, ".bau") + " npm_config_cache=" + join(P.srv, ".bau", "npm") + " npm_config_update_notifier=false CI=1 PATH=" + dirname(node) + ":/usr/bin:/bin",
+  "Environment=HOME=" + heim + " npm_config_cache=" + join(heim, "npm") + " npm_config_userconfig=/dev/null npm_config_globalconfig=/dev/null" +
+    " npm_config_update_notifier=false CI=1 PATH=" + dirname(node) + ":/usr/bin:/bin",
 ];
+
+/* Gerätedateien, Pipes und Sockets aus einem gebauten Baum entfernen (root liest danach Dateien daraus, etwa dist/version.json) */
+const nurDateienUndVerweise = (sys, dir) => sys.befehl("find", [dir, "(", "-type", "p", "-o", "-type", "s", "-o", "-type", "b", "-o", "-type", "c", ")", "-delete"]).code === 0;
 
 /**
  * Einen Stand gebaut bereitstellen: srv/<instanz>/staende/<stand>/ (Stand + node_modules + dist), root gehörend, für alle lesbar.
@@ -93,36 +104,48 @@ const bauEigenschaften = (P, schreibbar, node) => [
 export function baueStand({ sys, P, ordner, stand, node, mitBuild = true }) {
   if (!HASH.test(stand)) throw new Schritt(10, "stand_ungueltig");
   const ziel = join(ordner, stand);
-  if (existsSync(join(ziel, ".fertig"))) return ziel;
+  if (istFertig(ziel)) return ziel;
   mkdirSync(ordner, { recursive: true, mode: 0o755 });
   const neu = join(ordner, ".neu-" + stand), tar = join(ordner, ".archiv-" + stand + ".tar");
   rmSync(neu, { recursive: true, force: true }); rmSync(tar, { force: true });
+  // HOME des Baus: im root-eigenen Ordner .bau (Reste früherer Läufe weg), je Bau ein neuer Unterordner
+  const bauWurzel = join(P.srv, ".bau");
+  rmSync(bauWurzel, { recursive: true, force: true });
+  mkdirSync(bauWurzel, { recursive: true, mode: 0o755 });
+  const heim = join(bauWurzel, randomBytes(8).toString("hex"));
   try {
     if (sys.git(P.repo, ["archive", "--format=tar", "-o", tar, stand]).code !== 0) throw new Schritt(10, "archiv");
     chmodSync(tar, 0o644);
     mkdirSync(neu, { mode: 0o755 });
     if (sys.chown(neu, BENUTZER.bau, BENUTZER.bau, false) !== 0) throw new Schritt(11, "rechte");
-    mkdirSync(join(P.srv, ".bau"), { recursive: true, mode: 0o700 });
-    sys.chown(join(P.srv, ".bau"), BENUTZER.bau);
-    const als = (args, nummer, klasse, cmd = node) => {
-      const r = sys.alsBenutzer({ benutzer: BENUTZER.bau, befehl: cmd, args, arbeitsverzeichnis: neu, eigenschaften: bauEigenschaften(P, [neu, join(P.srv, ".bau")], node) });
+    mkdirSync(heim, { mode: 0o700 });
+    sys.chown(heim, BENUTZER.bau);
+    const als = (args, nummer, klasse, cmd = node, o = {}) => {
+      const r = sys.alsBenutzer({ benutzer: BENUTZER.bau, befehl: cmd, args, arbeitsverzeichnis: neu, eigenschaften: bauEigenschaften(P, [neu, heim], node, heim, o) });
       if (r.code !== 0) throw new Schritt(nummer, klasse);
     };
     als(["-xf", tar, "-C", neu, "--no-same-owner", "--no-same-permissions"], 11, "entpacken", "/usr/bin/tar");
     als([npmCli(node), "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], 12, "npm_ci");
-    if (mitBuild) als([npmCli(node), "run", "build"], 13, "build");
+    if (mitBuild) als([npmCli(node), "run", "build"], 13, "build", node, { ohneNetz: true });   // der Build braucht kein Netz
     // danach gehört alles root: weder der Bau-Benutzer noch eine Instanz kann den Stand verändern
     if (sys.chown(neu, "root", "root") !== 0) throw new Schritt(13, "rechte");
     if (sys.befehl("chmod", ["-R", "u+rwX,go+rX,go-w", neu]).code !== 0) throw new Schritt(13, "rechte");
-    writeFileSync(join(neu, ".fertig"), JSON.stringify({ stand, zeit: Date.now() }) + "\n", { mode: 0o644 });
+    if (!nurDateienUndVerweise(sys, neu)) throw new Schritt(13, "rechte");
+    // Die Marke „fertig“: root schreibt nie durch etwas, das der Bau angelegt hat – ein vorhandener Eintrag (auch ein Verweis) wird entfernt,
+    // dann exklusiv neu angelegt (O_EXCL folgt keinem Verweis)
+    rmSync(join(neu, ".fertig"), { recursive: true, force: true });
+    writeFileSync(join(neu, ".fertig"), JSON.stringify({ stand, zeit: Date.now() }) + "\n", { mode: 0o644, flag: "wx" });
     rmSync(ziel, { recursive: true, force: true });
     renameSync(neu, ziel);
     return ziel;
   } catch (e) {
     rmSync(neu, { recursive: true, force: true });
     throw e instanceof Schritt ? e : new Schritt(10, "unbekannt");
-  } finally { rmSync(tar, { force: true }); }
+  } finally { rmSync(tar, { force: true }); rmSync(bauWurzel, { recursive: true, force: true }); }
 }
+
+/** Ist der Stand fertig gebaut? Nur eine echte Datei „.fertig“ zählt (kein Verweis) */
+export const istFertig = (dir) => { try { return lstatSync(join(dir, ".fertig")).isFile(); } catch { return false; } };
 
 const zufallsCode = () => randomBytes(18).toString("base64url");
 
@@ -131,10 +154,11 @@ export async function probestart({ sys, P, instanz, dir, node, pruefe = pruefeLa
   const einheit = "unterricks-probe-" + instanz, benutzer = BENUTZER[instanz];
   const pd = join(P.daten, "probe-" + instanz), rd = join(P.sockets, "probe-" + instanz);
   sys.systemctl("stop", einheit); sys.befehl("systemctl", ["reset-failed", einheit]);
-  for (const d of [pd, rd]) { rmSync(d, { recursive: true, force: true }); mkdirSync(d, { mode: 0o700 }); sys.chown(d, benutzer); }
+  for (const d of [pd, rd]) { rmSync(d, { recursive: true, force: true }); mkdirSync(d, { mode: 0o700 }); }
+  // die Umgebung schreibt root, solange der Ordner noch root gehört (exklusiv); erst danach gehören die Ordner der Instanz
   const umgebung = join(rd, "umgebung");
-  writeFileSync(umgebung, "SETTINGS_SECRET=" + zufallsCode() + "\nSETUP_CODE=" + zufallsCode() + "\nPUBLIC_URL=https://" + NAMEN[instanz] + "\n", { mode: 0o600 });
-  sys.chown(umgebung, benutzer, benutzer, false);
+  writeFileSync(umgebung, "SETTINGS_SECRET=" + zufallsCode() + "\nSETUP_CODE=" + zufallsCode() + "\nPUBLIC_URL=https://" + NAMEN[instanz] + "\n", { mode: 0o600, flag: "wx" });
+  for (const d of [pd, rd]) sys.chown(d, benutzer);
   const socket = join(rd, "s.sock");
   try {
     const code = sys.starteEinheit({ benutzer, einheit, befehl: node, args: [join(dir, "server", "start.mjs"), "--serverbetrieb", "--daten", pd, "--socket", socket, "--umgebung", umgebung, "--oberflaeche", join(dir, "dist")],
@@ -191,7 +215,7 @@ export async function rolleAus({ sys, P, instanz, stand, node, alt = {}, vorSich
     return { stand, zeit: jetzt(), zustand: "läuft" };
   }
   // Nachprüfung gescheitert → zurück auf den vorigen Stand
-  if (vorher && existsSync(join(ordner, vorher, ".fertig"))) {
+  if (vorher && istFertig(join(ordner, vorher))) {
     umlegen(P, instanz, vorher);
     sys.systemctl("restart", "unterricks-" + instanz);
     const zurueck = await pruefe(join(P.sockets, instanz, instanz + ".sock"), join(ordner, vorher, "dist"));
@@ -210,9 +234,9 @@ export function leseVermerke(ordner, { live, wartend }) {
   for (const f of readdirSync(ordner)) {
     const p = join(ordner, f);
     try {
-      const st = lstatSync(p);   // der Ordner gehört uk-system: keinem Verweis folgen, keine Pipe öffnen
-      if (!VERMERK_RE.test(f) || !st.isFile() || st.size > 512) continue;
-      const v = JSON.parse(readFileSync(p, "utf8"));
+      if (!VERMERK_RE.test(f)) continue;
+      const v = leseFremd(p, 512);   // der Ordner gehört uk-system: keinem Verweis folgen, keine Pipe öffnen
+      if (!v || typeof v !== "object") continue;
       const schluessel = Object.keys(v).sort().join(",");
       if (v.art === "freigabe" && schluessel === "art,stand,zeit" && HASH.test(v.stand)) {
         // gilt nur für genau den Stand, der jetzt an `live` liegt und als wartend angezeigt wurde

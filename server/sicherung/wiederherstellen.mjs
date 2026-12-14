@@ -114,11 +114,11 @@ export async function spieleEin(klartext, ziel, { maxGesamt = MAX_GESAMT, erwart
 /** Nach dem Einspielen der ganzen Kette: unbenutzte Dateien entfernen, Datenbanken auf Unversehrtheit prüfen (erst danach – und nur lesend – öffnen),
     jede Datei gegen das Verzeichnis prüfen, zählen → {zaehlungen, pruefsumme}; wirft „pruefung“ */
 export async function pruefeZiel(ziel) {
-  entferneUnbenutzte(ziel);
   for (const d of DATENBANKEN) {
     const p = join(ziel, d.name);
     if (existsSync(p) && !datenbankHeil(p)) throw fehler("pruefung", "Eine Datenbank in der Sicherung ist beschädigt (Unversehrtheitsprüfung).");
   }
+  entferneUnbenutzte(ziel);   // erst nach bestandener Prüfung (öffnet das Verzeichnis nur lesend)
   if (!existsSync(join(ziel, "db.sqlite"))) throw fehler("pruefung", "Die Sicherung enthält keine Datenbank.");
   const z = await zaehleDaten(ziel);
   if (z.fehler.length) throw fehler("pruefung", "Die Dateien der Sicherung passen nicht zu ihrem Verzeichnis (" + [...new Set(z.fehler)].join(", ") + ").");

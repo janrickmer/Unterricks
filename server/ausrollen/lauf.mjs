@@ -17,9 +17,33 @@ import { caddyfile, aktiveNamen } from "../system/caddy.mjs";
 
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 
-/** Ist die Instanz „live“ leer (kein Lehrkraft-Zugang, keine Dateien)? Nur dann darf der Ernstfall einspielen. */
+/*
+ * Gescheiterter Stand: nicht alle zwei Minuten neu versuchen, aber auch nicht für immer aufgeben (ein Aussetzer der Paketquelle ist kein Fehler
+ * des Stands). Bis zu VERSUCHE Mal, frühestens WIEDERHOLEN_MS nach dem letzten Versuch. nurBau: nur wiederholen, wenn es beim Bauen scheiterte
+ * (Schritte 10–13) – für „live“, wo ein späterer Fehlschlag einen Neustart der Instanz bedeutet hätte.
+ */
+export const WIEDERHOLEN_MS = 3600e3, VERSUCHE = 3;
+export function versuchen(x, stand, jetzt, { nurBau = false } = {}) {
+  if (!x || x.gescheitert !== stand) return true;
+  if ((x.versuche || 1) >= VERSUCHE) return false;
+  if (nurBau && !(x.fehlschritt?.nummer < 20)) return false;
+  return jetzt - (x.gescheitertZeit || 0) >= WIEDERHOLEN_MS;
+}
+/* Ergebnis eines Versuchs: Zahl der Versuche und Zeitpunkt mitführen */
+const vermerkeVersuch = (neu, alt, stand, zeit) => (neu.gescheitert === stand ? { ...neu, gescheitertZeit: zeit, versuche: (alt?.gescheitert === stand ? alt.versuche || 1 : 0) + 1 } : neu);
+
+/**
+ * Ist die Instanz „live“ leer (kein Lehrkraft-Zugang, keine Dateien)? Nur dann darf der Ernstfall einspielen. Leer heißt: Datei fehlt, Tabelle
+ * fehlt oder die Zählung ergibt 0 – jeder andere Lesefehler (beschädigte Datenbank …) gilt als „nicht leer“.
+ */
 export function instanzLeer(daten) {
-  const zaehle = (p, sql) => { if (!existsSync(p)) return 0; const db = new DatabaseSync(p, { readOnly: true }); try { return Number(db.prepare(sql).get().n) || 0; } catch { return 0; } finally { db.close(); } };
+  const zaehle = (p, sql) => {
+    if (!existsSync(p)) return 0;
+    try {
+      const db = new DatabaseSync(p, { readOnly: true });
+      try { return Number(db.prepare(sql).get().n); } catch (e) { return /no such table/i.test(String(e?.message)) ? 0 : NaN; } finally { db.close(); }
+    } catch { return NaN; }
+  };
   const lehrkraft = zaehle(join(daten, "db.sqlite"), "SELECT COUNT(*) AS n FROM teacher");
   const dateien = zaehle(join(daten, "dateien", "verzeichnis.sqlite"), "SELECT COUNT(*) AS n FROM objekte");
   return lehrkraft === 0 && dateien === 0;
@@ -46,9 +70,9 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   speichern();
 
   // 2. Systemebene auf den freigegebenen Stand (danach endet dieser Lauf – der nächste läuft schon mit dem neuen Code)
-  if (z.freigegeben && z.system?.stand !== z.freigegeben && z.system?.gescheitert !== z.freigegeben) {
+  if (z.freigegeben && z.system?.stand !== z.freigegeben && versuchen(z.system, z.freigegeben, jetzt())) {
     const r = await systemAktualisieren({ sys, P, stand: z.freigegeben });
-    z.system = r.ok ? { stand: z.freigegeben, zeit: jetzt() } : { ...(z.system || {}), fehlschritt: r.fehlschritt, gescheitert: z.freigegeben };
+    z.system = r.ok ? { stand: z.freigegeben, zeit: jetzt() } : vermerkeVersuch({ ...(z.system || {}), fehlschritt: r.fehlschritt, gescheitert: z.freigegeben }, z.system, z.freigegeben, jetzt());
     speichern();
     if (r.ok) { schreibeStatus(P, { jetzt: jetzt() }); return z; }
   }
@@ -68,14 +92,17 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   if (v.ernstfall) z.ernstfall = ernstfall({ sys, P, id: v.ernstfall.id, jetzt });
 
   // 5. Instanz „live“: nur der freigegebene Stand; vorher eine Sicherung der Daten
-  if (z.freigegeben && z.instanzen.live?.stand !== z.freigegeben && z.instanzen.live?.gescheitert !== z.freigegeben) {
+  if (z.freigegeben && z.instanzen.live?.stand !== z.freigegeben && versuchen(z.instanzen.live, z.freigegeben, jetzt(), { nurBau: true })) {
+    const alt = z.instanzen.live;
     z.instanzen.live = await rolle({ sys, P, instanz: "live", stand: z.freigegeben, node, alt: z.instanzen.live || {}, jetzt,
       vorSicherung: existsSync(join(P.daten, "live", "db.sqlite")) ? async () => { await sichere({ daten: join(P.daten, "live"), ziel: P.sicherungen, art: "vor-ausrollen", jetzt: jetzt() }); aufbewahren(P.sicherungen, jetzt()); } : null });
+    z.instanzen.live = vermerkeVersuch(z.instanzen.live, alt, z.freigegeben, jetzt());
     speichern();
   }
   // 6. Instanz „test“: Stand von `umbau` (ohne Freigabe – fremder Code läuft dort nur als Benutzer der Testinstanz)
-  if (kopf.umbau && z.instanzen.test?.stand !== kopf.umbau && z.instanzen.test?.gescheitert !== kopf.umbau) {
-    z.instanzen.test = await rolle({ sys, P, instanz: "test", stand: kopf.umbau, node, alt: z.instanzen.test || {}, jetzt });
+  if (kopf.umbau && z.instanzen.test?.stand !== kopf.umbau && versuchen(z.instanzen.test, kopf.umbau, jetzt())) {
+    const alt = z.instanzen.test;
+    z.instanzen.test = vermerkeVersuch(await rolle({ sys, P, instanz: "test", stand: kopf.umbau, node, alt: z.instanzen.test || {}, jetzt }), alt, kopf.umbau, jetzt());
     speichern();
   }
 
@@ -171,7 +198,9 @@ function nurDateien(dir) {
  */
 export function ernstfall({ sys, P, id, jetzt }) {
   const quelle = join(P.oeffner, "ernstfall", id), ziel = join(P.daten, "live");
-  const ende = (ergebnis, klasse) => { rmSync(quelle, { recursive: true, force: true }); return { id, zeit: jetzt(), ergebnis, klasse }; };
+  // der Öffner steht während der Übergabe still: nichts kann den geprüften Ordner zwischen Prüfen und Umbenennen austauschen
+  sys.systemctl("stop", "unterricks-oeffner");
+  const ende = (ergebnis, klasse) => { rmSync(quelle, { recursive: true, force: true }); sys.systemctl("start", "unterricks-oeffner"); return { id, zeit: jetzt(), ergebnis, klasse }; };
   if (!/^[0-9a-f]{24}$/.test(id) || !existsSync(join(quelle, "db.sqlite")) || !existsSync(join(quelle, "umgebung.json"))) return ende("fehler", "nicht_bereit");
   if (!nurDateien(quelle)) return ende("fehler", "nicht_bereit");   // der Ordner gehört uk-oeffner: keine Verweise, Pipes, Geräte
   if (!instanzLeer(ziel)) return ende("abgelehnt", "nicht_leer");
@@ -199,7 +228,7 @@ export function ernstfall({ sys, P, id, jetzt }) {
     return ende("fehler", "einspielen");
   }
   sys.systemctl("start", "unterricks-live");
-  rmSync(beiseite, { recursive: true, force: true });
+  // der beiseitegelegte (leere) Bestand bleibt, bis die nächste Nachtsicherung gelungen ist (sicherung/lauf.mjs räumt ihn dann weg)
   return ende("erledigt", null);
 }
 

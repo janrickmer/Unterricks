@@ -12,7 +12,7 @@ import { pfade, BENUTZER, NAMEN, DRUCK_PORT, INSTANZEN } from "./pfade.mjs";
 import { erzeugeSys } from "./sys.mjs";
 import { systemDateien } from "./einheiten.mjs";
 import { caddyfile, aktiveNamen } from "./caddy.mjs";
-import { erzeugeCode, hashe, normalisiereCode } from "../freigabe/geheim.mjs";
+import { erzeugeCode, hasheCode } from "../freigabe/geheim.mjs";
 import { fingerabdruck } from "../sicherung/format.mjs";
 import { schreibeAtomar, schreibeStatus } from "../status/schreiben.mjs";
 import { baueStand, Schritt, nodeAus } from "../ausrollen/ausrollen.mjs";
@@ -65,7 +65,7 @@ export async function geheimnisse({ P, sys }) {
     } else { chmodSync(envP, 0o640); sys.chown(envP, "root", BENUTZER[i], false); }
   }
   const scP = join(P.systemDienst, "systemcode.json");
-  if (!existsSync(scP)) sichereDatei(sys, scP, JSON.stringify(await hashe(normalisiereCode(codes.system))) + "\n", "root", BENUTZER.system, 0o640);
+  if (!existsSync(scP)) sichereDatei(sys, scP, JSON.stringify(hasheCode(codes.system)) + "\n", "root", BENUTZER.system, 0o640);
   // zwei Umzugs-Schlüsselpaare (1.H7): privater Teil nur hier, öffentlicher auf der Statusseite
   const umzug = [];
   for (const [zweck, typ] of [["signatur", "ed25519"], ["verschluesselung", "x25519"]]) {

@@ -2,12 +2,12 @@
 // Kette, nächtliche Sicherung (Stimmigkeit beim Schreiben, Aufbewahrung, Probe mit beschädigtem Stand). Alles gegen Wegwerf-Verzeichnisse.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, createWriteStream, writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync, statSync, openSync, writeSync, closeSync } from "node:fs";
+import { mkdtempSync, rmSync, createWriteStream, writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync, statSync, openSync, writeSync, closeSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { erzeugeSchluessel, leseSchluessel, verschluessele, entschluessele, schreibeArchiv, leseArchiv, pruefeName, fingerabdruck, SicherungsFehler } from "../../server/sicherung/format.mjs";
 import { erzeugeSicherung } from "../../server/sicherung/instanz.mjs";
@@ -242,6 +242,27 @@ test("Nacht: unveränderte Dateien nur einmal (harte Verweise), Probe erkennt ei
     assert.equal(kaputt2.ok, false);
     files.close(); db.close();
   } finally { rmSync(d, { recursive: true, force: true }); rmSync(z, { recursive: true, force: true }); }
+});
+
+test("Nacht: Dateinamen aus der Datenbank der Instanz werden geprüft, Verweise in der Ablage nicht verfolgt", async () => {
+  const { d, db, files } = instanzDaten();
+  const z = wegwerf(), aussen = wegwerf();
+  const klasse = async (p) => { try { await p; } catch (e) { return e.klasse; } return "kein Fehler"; };
+  try {
+    await files.put("a.bin", new Uint8Array(100).fill(5));
+    writeFileSync(join(aussen, "geheim.txt"), "erfundenes Geheimnis");
+    const v = new DatabaseSync(join(d, "dateien", "verzeichnis.sqlite"));
+    const { datei } = v.prepare("SELECT datei FROM objekte").get();
+    // 1. Verweis statt Datei
+    rmSync(join(d, "dateien", "objekte", datei)); symlinkSync(join(aussen, "geheim.txt"), join(d, "dateien", "objekte", datei));
+    assert.equal(await klasse(sichere({ daten: d, ziel: z, jetzt: Date.UTC(2026, 11, 1, 2) })), "geaendert");
+    // 2. Name zeigt hinaus
+    v.prepare("UPDATE objekte SET datei = ?").run("../../../" + aussen.slice(1) + "/geheim.txt"); v.close();
+    assert.equal(await klasse(sichere({ daten: d, ziel: z, jetzt: Date.UTC(2026, 11, 1, 2) })), "geaendert");
+    assert.deepEqual(readdirSync(z).filter((n) => !n.startsWith(".")), [], "kein Stand angelegt");
+    const gefunden = spawnSync("grep", ["-r", "-l", "erfundenes Geheimnis", z], { encoding: "utf8" }).stdout;
+    assert.equal(gefunden, "", "nichts von außen kopiert");
+  } finally { db.close(); rmSync(d, { recursive: true, force: true }); rmSync(z, { recursive: true, force: true }); rmSync(aussen, { recursive: true, force: true }); }
 });
 
 test("Nacht: nach 30 gestellten Tagen höchstens 14 tägliche und 8 wöchentliche Stände", async () => {

@@ -4,12 +4,13 @@
 // auf Geheimnisse; Ernstfall nur in eine leere Instanz „live“. Befehle des Systems (systemctl, chown, systemd-run) sind Attrappen, git ist echt.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync, symlinkSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { lauf, ernstfall, instanzLeer } from "../../server/ausrollen/lauf.mjs";
+import { lauf, ernstfall, instanzLeer, versuchen, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
+import { leseFremd } from "../../server/status/schreiben.mjs";
 import { rolleAus, baueStand, leseVermerke, Schritt } from "../../server/ausrollen/ausrollen.mjs";
 import { erzeugeSys } from "../../server/system/sys.mjs";
 import { pfade, BENUTZER } from "../../server/system/pfade.mjs";
@@ -153,6 +154,85 @@ test("baueStand: npm ci ohne Installations-Skripte unter dem Bau-Benutzer, ohne 
     assert.ok(als.some((x) => x.includes("build")), "Build als Bau-Benutzer");
     assert.ok(sys.aufrufe.some((x) => x[0] === "chown" && x[1] === dir.replace(/\/[^/]+$/, "/.neu-" + c1) && x[2] === "root"), "danach root");
     assert.throws(() => baueStand({ sys, P, ordner: join(P.srv, "test", "staende"), stand: "../x", node: "n" }), (e) => e instanceof Schritt);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("baueStand: ein präparierter Build kann weder root durch einen Verweis schreiben lassen noch etwas für den nächsten Bau hinterlassen", async () => {
+  const { w, P, quelle, c1, c2 } = umgebung();
+  try {
+    execFileSync("git", ["--git-dir=" + P.repo, "fetch", "-q", quelle, "+refs/heads/*:refs/heads/*"]);
+    const opfer = join(w, "opfer.txt");
+    writeFileSync(opfer, "unverändert\n");
+    const heime = [], eigenschaften = [];
+    const sys = fakeSys();
+    const alsEcht = sys.alsBenutzer;
+    sys.alsBenutzer = (o) => {
+      const env = o.eigenschaften.find((x) => x.startsWith("Environment="));
+      const heim = /HOME=(\S+)/.exec(env)[1];
+      if (o.args.includes("build")) {
+        eigenschaften.push(o.eigenschaften);
+        heime.push(heim);
+        // „Build“ aus `umbau`: Verweis als Marke, Pipe im Baum, Konfiguration für den nächsten Bau im HOME
+        symlinkSync(opfer, join(o.arbeitsverzeichnis, ".fertig"));
+        mkdirSync(join(o.arbeitsverzeichnis, "dist"), { recursive: true });
+        spawnSync("mkfifo", [join(o.arbeitsverzeichnis, "dist", "version.json")]);
+        writeFileSync(join(heim, ".npmrc"), "script-shell=/tmp/erfunden\n");
+      }
+      return alsEcht(o);
+    };
+    const ordner = join(P.srv, "test", "staende");
+    const dir = baueStand({ sys, P, ordner, stand: c2, node: "/opt/node/bin/node" });
+    assert.equal(readFileSync(opfer, "utf8"), "unverändert\n", "root schreibt nicht durch den Verweis");
+    assert.ok(lstatSync(join(dir, ".fertig")).isFile(), "die Marke ist eine echte Datei");
+    assert.ok(!existsSync(join(dir, "dist", "version.json")), "Pipe entfernt");
+    assert.ok(!existsSync(join(P.srv, ".bau")), "HOME des Baus ist danach weg");
+    baueStand({ sys, P, ordner: join(P.srv, "live", "staende"), stand: c1, node: "/opt/node/bin/node" });
+    assert.equal(heime.length, 2); assert.notEqual(heime[0], heime[1], "jeder Bau hat ein eigenes HOME");
+    for (const e of eigenschaften) {
+      const env = e.find((x) => x.startsWith("Environment="));
+      assert.ok(env.includes("npm_config_userconfig=/dev/null") && env.includes("npm_config_globalconfig=/dev/null"), "keine npm-Konfiguration von außen");
+      assert.ok(e.includes("PrivateNetwork=yes"), "Build ohne Netz");
+      assert.ok(e.some((x) => x.startsWith("TemporaryFileSystem=/dev/shm")), "eigenes /dev/shm");
+    }
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Gescheiterter Stand: höchstens drei Versuche, frühestens nach einer Stunde; „live“ nur nach einem Fehler beim Bauen", () => {
+  const s = "e".repeat(40), t = 1_800_000_000_000;
+  assert.equal(versuchen(undefined, s, t), true);
+  assert.equal(versuchen({ gescheitert: "f".repeat(40) }, s, t), true);
+  const x = { gescheitert: s, gescheitertZeit: t, versuche: 1, fehlschritt: { nummer: 12, klasse: "npm_ci" } };
+  assert.equal(versuchen(x, s, t + 60e3), false, "nicht alle zwei Minuten");
+  assert.equal(versuchen(x, s, t + WIEDERHOLEN_MS), true, "nach einer Stunde wieder");
+  assert.equal(versuchen({ ...x, versuche: VERSUCHE }, s, t + 10 * WIEDERHOLEN_MS), false, "irgendwann ist Schluss");
+  assert.equal(versuchen(x, s, t + WIEDERHOLEN_MS, { nurBau: true }), true);
+  assert.equal(versuchen({ ...x, fehlschritt: { nummer: 50, klasse: "health" } }, s, t + WIEDERHOLEN_MS, { nurBau: true }), false, "„live“: kein zweiter Neustart");
+});
+
+test("instanzLeer: nur fehlende Datei, fehlende Tabelle oder Zählung 0 gelten als leer – eine beschädigte Datenbank nicht", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-leer-"));
+  try {
+    assert.equal(instanzLeer(w), true);
+    let db = new DatabaseSync(join(w, "db.sqlite")); db.exec("CREATE TABLE andere(x)"); db.close();
+    assert.equal(instanzLeer(w), true, "Tabelle fehlt");
+    db = new DatabaseSync(join(w, "db.sqlite")); db.exec("CREATE TABLE teacher(id INTEGER PRIMARY KEY)"); db.close();
+    assert.equal(instanzLeer(w), true, "Zählung 0");
+    writeFileSync(join(w, "db.sqlite"), Buffer.alloc(8192, 7));
+    assert.equal(instanzLeer(w), false, "beschädigt → nicht leer");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("leseFremd: folgt keinem Verweis, wartet auf keine Pipe, liest höchstens max Bytes", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-fremd-"));
+  try {
+    writeFileSync(join(w, "a.json"), "{\"x\":1}");
+    assert.deepEqual(leseFremd(join(w, "a.json")), { x: 1 });
+    symlinkSync(join(w, "a.json"), join(w, "v.json"));
+    assert.equal(leseFremd(join(w, "v.json")), null);
+    spawnSync("mkfifo", [join(w, "p.json")]);
+    assert.equal(leseFremd(join(w, "p.json")), null);
+    writeFileSync(join(w, "g.json"), JSON.stringify({ x: "y".repeat(5000) }));
+    assert.equal(leseFremd(join(w, "g.json"), 4096), null);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 

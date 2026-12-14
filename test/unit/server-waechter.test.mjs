@@ -16,7 +16,7 @@ function netz(zustand) {
 }
 function issues() {
   const liste = []; let n = 0;
-  return { liste, offene: async () => liste.filter((i) => i.state === "open"), oeffne: async (title, body) => { liste.push({ number: ++n, title, body, state: "open" }); },
+  return { liste, offene: async () => liste.filter((i) => i.state === "open"), oeffne: async (title, body) => { liste.push({ number: ++n, title, body, state: "open", user: { login: "github-actions[bot]" } }); },
     schliesse: async (nr) => { liste.find((i) => i.number === nr).state = "closed"; } };
 }
 
@@ -35,6 +35,12 @@ test("Ausfall → genau ein Issue; Erholung → geschlossen; Protokoll nur Namen
   // fremdes offenes Issue bleibt unberührt
   api.liste.push({ number: 99, title: "Etwas anderes", state: "open" });
   assert.equal(await lauf(), "unverändert"); assert.equal(api.liste.find((i) => i.number === 99).state, "open");
+  // ein fremdes Issue mit demselben Titel unterdrückt die eigene Meldung nicht und wird nicht geschlossen
+  api.liste.push({ number: 98, title: TITEL, state: "open", user: { login: "jemand-fremdes" } });
+  z.aus = true;
+  assert.equal(await lauf(), "geöffnet");
+  z.aus = false;
+  assert.equal(await lauf(), "geschlossen"); assert.equal(api.liste.find((i) => i.number === 98).state, "open");
   for (const zeile of log) assert.match(zeile, /^(test\.unterricks\.de \/(api\/health|status\/status\.json) (\d{3}|keine Antwort)( aktuell| veraltet)?|Issue geöffnet|Issue geschlossen|alles in Ordnung|Issue ist schon offen)$/, zeile);
   assert.ok(!log.join("\n").includes("203.0.113.9") && !log.join("\n").includes("geheim"));
 });

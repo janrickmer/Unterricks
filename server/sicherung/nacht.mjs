@@ -6,12 +6,12 @@
 //
 // Namen: taeglich-JJJJ-MM-TT (nächtlich) und vor-ausrollen-JJJJMMTTThhmmss (vor jedem Ausrollen nach „live“). Aufbewahrung: die 14 jüngsten
 // Tage und von den 8 jüngsten Wochen je der jüngste Stand; von „vor-ausrollen“ die 3 jüngsten, keiner älter als 14 Tage.
-import { mkdirSync, readdirSync, renameSync, rmSync, existsSync, statSync, linkSync, readFileSync, writeFileSync, createReadStream, createWriteStream, statfsSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, existsSync, statSync, lstatSync, lchownSync, linkSync, readFileSync, writeFileSync, createReadStream, createWriteStream, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { DatabaseSync } from "node:sqlite";
-import { abzugDatenbank, datenbankHeil, zaehle, DATENBANKEN } from "./abzug.mjs";
+import { abzugDatenbank, datenbankHeil, zaehle, DATENBANKEN, objektPfad, leseStromSicher } from "./abzug.mjs";
 
 export const NAME_RE = /^(taeglich-\d{4}-\d{2}-\d{2}|vor-ausrollen-\d{8}T\d{6})$/;
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
@@ -24,8 +24,14 @@ const shaDatei = (p) => new Promise((ok, nein) => {
 });
 async function kopiereMitSha(von, nach) {
   const h = createHash("sha256");
-  await pipeline(createReadStream(von), async function* (q) { for await (const b of q) { h.update(b); yield b; } }, createWriteStream(nach, { flags: "wx", mode: 0o600 }));
+  await pipeline(leseStromSicher(von), async function* (q) { for await (const b of q) { h.update(b); yield b; } }, createWriteStream(nach, { flags: "wx", mode: 0o600 }));
   return h.digest("hex");
+}
+
+/* Legt SQLite beim Lesen als root -wal/-shm neben der Datenbank der Instanz an (Instanz gerade aus), gehören sie danach wieder der Instanz */
+function gehoertDerInstanz(db) {
+  let st; try { st = statSync(db); } catch { return; }
+  for (const ext of ["-wal", "-shm"]) { try { const x = lstatSync(db + ext); if (x.isFile() && (x.uid !== st.uid || x.gid !== st.gid)) lchownSync(db + ext, st.uid, st.gid); } catch {} }
 }
 
 /** Stände im Ziel, neueste zuerst → [{name, art, zeit}] */
@@ -58,6 +64,7 @@ export async function sichere({ daten, ziel, art = "taeglich", jetzt = Date.now(
       for (const db of DATENBANKEN) {
         if (!existsSync(join(daten, db.name))) continue;
         abzugDatenbank(join(daten, db.name), join(neu, db.name), { ohne: db.ohne });
+        gehoertDerInstanz(join(daten, db.name));
         liste.push({ name: db.name, groesse: statSync(join(neu, db.name)).size, sha256: await shaDatei(join(neu, db.name)) });
       }
     } catch { throw new NachtFehler("abzug"); }
@@ -69,6 +76,8 @@ export async function sichere({ daten, ziel, art = "taeglich", jetzt = Date.now(
     try { const f = statfsSync(ziel); if (f.bavail * f.bsize < brauche + freiMin) throw new NachtFehler("platte"); } catch (e) { if (e instanceof NachtFehler) throw e; }
     let neuKopiert = 0, bytes = 0;
     for (const o of objekte) {
+      const quelle = objektPfad(daten, o.datei);   // Name aus der Datenbank der Instanz: geprüft, kein Verweis im Pfad
+      if (!quelle) throw new NachtFehler("geaendert");
       const rel = "dateien/objekte/" + o.datei, z = join(neu, rel);
       mkdirSync(join(neu, "dateien", "objekte", o.datei.slice(0, 2)), { recursive: true, mode: 0o700 });
       const alt = vorSha.get(rel);
@@ -77,7 +86,7 @@ export async function sichere({ daten, ziel, art = "taeglich", jetzt = Date.now(
         liste.push(alt);
       } else {
         let sha;
-        try { sha = await kopiereMitSha(join(daten, "dateien", "objekte", o.datei), z); } catch { throw new NachtFehler("geaendert"); }
+        try { sha = await kopiereMitSha(quelle, z); } catch { throw new NachtFehler("geaendert"); }
         if (statSync(z).size !== Number(o.groesse)) throw new NachtFehler("geaendert");
         liste.push({ name: rel, groesse: Number(o.groesse), sha256: sha });
         neuKopiert++;

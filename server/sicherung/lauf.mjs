@@ -1,6 +1,6 @@
 // lauf.mjs – Zeitgeber „Sicherung“ (Paket 1.H6; als root, täglich im Nachtfenster): Stand der Instanz „live“ anlegen, Aufbewahrung anwenden,
 // einmal im Monat die Probe-Wiederherstellung; Ergebnis (nur Zeitpunkte, Fehlerklassen, Zählungen) für die Statusseite.
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sichere, aufbewahren, probe, NachtFehler } from "./nacht.mjs";
@@ -20,6 +20,8 @@ export async function nachtlauf({ P = pfade(), jetzt = () => Date.now() } = {}) 
     try { await sichere({ daten, ziel: P.sicherungen, jetzt: jetzt() }); aufbewahren(P.sicherungen, jetzt()); letzte = { zeit: jetzt(), ok: true }; }
     catch (e) { letzte = { zeit: jetzt(), ok: false, klasse: e instanceof NachtFehler ? e.klasse : "unbekannt" }; }
   }
+  // nach einer gelungenen Sicherung: den beim Ernstfall beiseitegelegten (leeren) Bestand von „live“ entfernen
+  if (letzte?.ok) for (const n of readdirSync(P.daten)) if (/^live\.leer-\d+$/.test(n)) rmSync(join(P.daten, n), { recursive: true, force: true });
   const s = leseJson(sp) || {};
   if (letzte) s.letzte = letzte;
   schreibeAtomar(sp, JSON.stringify(s) + "\n", 0o600);

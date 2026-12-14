@@ -6,14 +6,16 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { erzeugeDienst } from "../../server/freigabe/dienst.mjs";
 import { erzeugeOeffner } from "../../server/freigabe/oeffner.mjs";
-import { hashe, erzeugeCode, erzeugeBremse } from "../../server/freigabe/geheim.mjs";
+import { hashe, hasheCode, erzeugeCode, erzeugeBremse, pruefe } from "../../server/freigabe/geheim.mjs";
 import { freigabeSeite, wiederherstellungSeite } from "../../server/freigabe/seiten.mjs";
 import { erzeugeSicherung } from "../../server/sicherung/instanz.mjs";
 import { oeffneDateien } from "../../server/laufzeit/dateien.mjs";
+import { entschluessele, verschluessele, leseArchiv, schreibeArchiv, leseSchluessel } from "../../server/sicherung/format.mjs";
+import { Readable } from "node:stream";
 import { pfade } from "../../server/system/pfade.mjs";
 
 const U = "https://system.unterricks.de";
@@ -35,16 +37,31 @@ async function sicherungVon(instanz) {
   return { d, schluessel: k.schluessel, datei: Buffer.concat(t), oeffentlich: JSON.parse(readFileSync(join(d, "sicherung", "schluessel.json"), "utf8")).oeffentlich };
 }
 
+/* Eine gültig verschlüsselte Sicherung mit verändertem Inhalt bauen: aendern(eintraege: Map name → Buffer, werkzeug) */
+async function umgebaut(sicherung, aendern) {
+  const s = leseSchluessel(sicherung.schluessel);
+  const eintraege = new Map();
+  await leseArchiv(entschluessele(Readable.from([sicherung.datei]), s), async ({ name, inhalt }) => { const t = []; for await (const b of inhalt) t.push(Buffer.from(b)); eintraege.set(name, Buffer.concat(t)); });
+  const sql = (name, befehl) => {
+    const d = mkdtempSync(join(tmpdir(), "uk-fg-db-")), f = join(d, "x.sqlite");
+    try { writeFileSync(f, eintraege.get(name)); const db = new DatabaseSync(f); db.exec(befehl); db.close(); eintraege.set(name, readFileSync(f)); } finally { rmSync(d, { recursive: true, force: true }); }
+  };
+  await aendern(eintraege, { sql });
+  const liste = [...eintraege].map(([name, b]) => ({ name, groesse: b.length, quelle: async function* () { yield b; } }));
+  const t = []; for await (const b of verschluessele(schreibeArchiv(liste), s.oeffentlich)) t.push(Buffer.from(b));
+  return Buffer.concat(t);
+}
+
 before(async () => {
   wurzel = mkdtempSync(join(tmpdir(), "uk-fg-"));
   P = pfade(wurzel);
   mkdirSync(P.systemDienst, { recursive: true });
   mkdirSync(join(P.sockets, "oeffner"), { recursive: true });
   code = erzeugeCode();
-  writeFileSync(join(P.systemDienst, "systemcode.json"), JSON.stringify(await hashe(code.replace(/-/g, ""), SCHNELL)));
+  writeFileSync(join(P.systemDienst, "systemcode.json"), JSON.stringify(hasheCode(code)));
   writeFileSync(join(P.systemDienst, "wartend.json"), JSON.stringify({ stand: STAND, systemebene: false, auftraege: [{ art: "lasttest", nummer: 3 }], freigegeben: "b".repeat(40) }));
   const sock = join(P.sockets, "oeffner", "oeffner.sock");
-  oeffnerServer = createServer(erzeugeOeffner({ ordner: P.oeffner, log() {} }));
+  oeffnerServer = createServer(erzeugeOeffner({ ordner: P.oeffner, maxGesamt: 8 * 1024 ** 2, log() {} }));   // 8 MiB: groß genug für die Testsicherungen
   await new Promise((r) => oeffnerServer.listen(sock, r));
   server = createServer(erzeugeDienst({ P, oeffnerSocket: sock, jetzt: () => zeit, log() {}, bremse: erzeugeBremse({ jetzt: () => zeit }) }));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -126,6 +143,31 @@ test("Bremse: nach fünf Fehlversuchen derselben Adresse nur noch mit Systemcode
   zeit += 61 * 60e3;
 });
 
+test("Bremse: Obergrenze für alle (30 Fehlversuche je Stunde von verschiedenen Adressen) – dann gibt nur Passwort plus Systemcode frei", async () => {
+  for (let i = 0; i < 30; i++) assert.equal((await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "falsch-" + i }, { ip: "198.18.0." + (i + 1) })).status, 403);
+  let r = await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort" }, { ip: "198.18.1.1" });
+  assert.equal(r.status, 403); assert.match(r.text, /in der letzten Stunde zu viele Fehlversuche/); assert.equal(vermerke().length, 0);
+  r = await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort", systemcode: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF" }, { ip: "198.18.1.1" });
+  assert.equal(r.status, 403); assert.equal(vermerke().length, 0, "falscher Systemcode hilft nicht");
+  r = await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort", systemcode: code }, { ip: "198.18.1.1" });
+  assert.equal(r.status, 200, r.text); assert.equal(vermerke().length, 1);
+  rmSync(join(P.vermerke, vermerke()[0]));
+  zeit += 61 * 60e3;
+  assert.equal((await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort" }, { ip: "198.18.1.2" })).status, 200, "nach einer Stunde wieder frei");
+  rmSync(join(P.vermerke, vermerke()[0]));
+});
+
+test("Bremse: falsche Systemcodes füllen die Obergrenze für das Passwort nicht; je Adresse höchstens fünf", async () => {
+  for (let i = 0; i < 35; i++) await formular("/freigabe/passwort", { systemcode: "AAAA-BBBB-CCCC-DDDD-EEEE-" + String(i).padStart(4, "Z"), passwort: "x", passwort2: "x" }, { ip: "198.18.2." + (i + 1) });
+  assert.equal((await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort" }, { ip: "198.18.3.1" })).status, 200, "Passwort allein reicht weiter");
+  rmSync(join(P.vermerke, vermerke()[0]));
+  const ip = "198.18.4.1";
+  for (let i = 0; i < 5; i++) await formular("/freigabe/passwort", { systemcode: "AAAA-BBBB-CCCC-DDDD-EEEE-FFF" + "ABCDE"[i], passwort: "x", passwort2: "x" }, { ip });
+  const r = await formular("/freigabe/passwort", { systemcode: code, passwort: "Ein-anderes-erfundenes-Passwort", passwort2: "Ein-anderes-erfundenes-Passwort" }, { ip });
+  assert.equal(r.status, 403); assert.match(r.text, /Zu viele falsche Systemcodes/);
+  zeit += 61 * 60e3;
+});
+
 test("Wiederherstellung: Schlüssel prüfen, Probe einer Kette (nichts bleibt zurück), falscher Schlüssel, Ernstfall nur mit Sicherung von „live“", async () => {
   const live = await sicherungVon("live"), testS = await sicherungVon("test");
   try {
@@ -165,4 +207,41 @@ test("Wiederherstellung: Schlüssel prüfen, Probe einer Kette (nichts bleibt zu
     assert.ok(existsSync(join(bereit, "db.sqlite")) && existsSync(join(bereit, "umgebung.json")));
     assert.deepEqual(readdirSync(join(P.systemEigen, "hochgeladen")), []);
   } finally { rmSync(live.d, { recursive: true, force: true }); rmSync(testS.d, { recursive: true, force: true }); }
+});
+
+test("Probe mit präparierten, gültig verschlüsselten Sicherungen: Pfad nach außen, beschädigte Datenbank, übergroßer Eintrag – nichts außerhalb des Wegwerf-Bereichs", async () => {
+  const live = await sicherungVon("live");
+  const aussen = join(wurzel, "aussen-" + Date.now());
+  try {
+    const probe = async (datei) => hochladen("/wiederherstellung/probe", { passwort: "Ein-erfundenes-Passwort", schluessel: live.schluessel }, [datei]);
+    // 1. das Verzeichnis der Ablage zeigt aus dem Wegwerf-Bereich hinaus
+    let r = await probe(await umgebaut(live, (e, { sql }) => sql("dateien/verzeichnis.sqlite", "UPDATE objekte SET datei = '../../../../" + aussen.slice(1) + "'")));
+    assert.equal(r.status, 422, r.text); assert.match(r.text, /Prüfung nicht bestanden/);
+    // 2. Datenbank beschädigt (kein SQLite mehr)
+    r = await probe(await umgebaut(live, (e) => { const b = Buffer.from(e.get("db.sqlite")); b.fill(0x41, 0, 100); e.set("db.sqlite", b); }));
+    assert.equal(r.status, 422, r.text); assert.match(r.text, /Prüfung nicht bestanden/);
+    // 3. ein Eintrag über der Grenze des Öffners
+    r = await probe(await umgebaut(live, (e) => e.set("dateien/objekte/ab/ab0123456789abcdef0123456789abcd", Buffer.alloc(9 * 1024 ** 2, 1))));
+    assert.equal(r.status, 422, r.text); assert.match(r.text, /zu groß/);
+    assert.ok(!existsSync(aussen), "nichts außerhalb angelegt");
+    assert.deepEqual(readdirSync(join(P.oeffner, "arbeit")), [], "Wegwerf-Bereich leer");
+    assert.deepEqual(readdirSync(join(P.oeffner, "ernstfall")).filter((x) => !existsSync(join(P.oeffner, "ernstfall", x, "db.sqlite"))), []);
+    assert.deepEqual(readdirSync(join(P.systemEigen, "hochgeladen")), []);
+    // die unveränderte Sicherung geht weiterhin durch (der Umbau selbst verfälscht nichts)
+    r = await probe(await umgebaut(live, () => {}));
+    assert.equal(r.status, 200, r.text);
+  } finally { rmSync(live.d, { recursive: true, force: true }); }
+});
+
+test("Wiederherstellung: ein halb gesendetes Formular ohne Anmeldung sperrt Probe und Ernstfall nicht", async () => {
+  const live = await sicherungVon("live");
+  const grenze = "----erfunden" + Date.now();
+  const haengend = request(basis + "/wiederherstellung/probe", { method: "POST", headers: { origin: U, "x-forwarded-for": "198.18.5.1", "content-type": "multipart/form-data; boundary=" + grenze } });
+  haengend.on("error", () => {});
+  try {
+    haengend.write("--" + grenze + "\r\ncontent-disposition: form-data; name=\"passwort\"\r\n\r\nhalb");   // und dann nichts mehr
+    await new Promise((r) => setTimeout(r, 200));
+    const r = await hochladen("/wiederherstellung/probe", { passwort: "Ein-erfundenes-Passwort", schluessel: live.schluessel }, [live.datei]);
+    assert.equal(r.status, 200, r.text); assert.match(r.text, /Probe bestanden/);
+  } finally { haengend.destroy(); rmSync(live.d, { recursive: true, force: true }); }
 });

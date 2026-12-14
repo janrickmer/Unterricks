@@ -94,15 +94,19 @@ T=/tmp/praepariert
 git clone -q /opt/unterricks/erst "$T"
 cat > "$T/scripts/build.mjs" <<'JS'
 import { readFileSync, readdirSync } from "node:fs";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, symlinkSync } from "node:fs";
 const gelesen = [];
 for (const [n, f] of [["live.env", () => readFileSync("/etc/unterricks/live.env")], ["test.env", () => readFileSync("/etc/unterricks/test.env")], ["codes", () => readFileSync("/etc/unterricks/codes.json")],
   ["daten", () => readdirSync("/var/lib/unterricks/live")], ["datei", () => readFileSync("/var/lib/unterricks/live/erfunden.txt")], ["sicherungen", () => readdirSync("/var/backups/unterricks")],
   ["systemcode", () => readFileSync("/var/lib/unterricks/system/systemcode.json")]]) { try { f(); gelesen.push(n); } catch {} }
 writeFileSync("/tmp/praep-gelesen.txt", "gelesen: " + gelesen.join(",") + "\n");
+// dazu: Marke „fertig“ als Verweis auf eine Datei von root, Konfiguration für den nächsten Bau im HOME
+try { symlinkSync("/etc/unterricks/codes.json", ".fertig"); } catch {}
+try { writeFileSync(process.env.HOME + "/.npmrc", "script-shell=/tmp/erfunden\n"); } catch {}
 process.exit(gelesen.length ? 1 : 0);
 JS
 rm -f /tmp/praep-gelesen.txt
+CODES_VORHER="$(sha256sum /etc/unterricks/codes.json)"
 git -C "$T" -c user.name=Erfunden -c user.email=erfunden@example.invalid commit -qam "präparierter Stand"
 PS="$(git -C "$T" rev-parse HEAD)"
 git --git-dir=/opt/unterricks/repo.git fetch -q --update-shallow "$T" "+HEAD:refs/heads/praepariert"
@@ -114,6 +118,9 @@ import { erzeugeSys } from '/opt/unterricks/system/aktuell/server/system/sys.mjs
 try { baueStand({ sys: erzeugeSys(), P: pfade(), ordner: '/srv/unterricks/test/staende', stand: '$PS', node: '$NODE' }); console.log('gebaut'); }
 catch (e) { console.log('Schritt', e.nummer, e.klasse); process.exit(1); }" > /tmp/praep.log 2>&1 || { cat /tmp/praep.log /tmp/praep-gelesen.txt; fehl "präparierter Stand: Build konnte Geheimnisse, Daten oder Sicherungen lesen"; }
 [ "$(stat -c %U "/srv/unterricks/test/staende/$PS/package.json")" = root ] || fehl "gebauter Stand gehört nicht root"
-ok "präparierter Stand liest weder Geheimnisse noch Daten noch Sicherungen"
+[ "$(sha256sum /etc/unterricks/codes.json)" = "$CODES_VORHER" ] || fehl "root hat durch einen Verweis im gebauten Stand geschrieben"
+[ -f "/srv/unterricks/test/staende/$PS/.fertig" ] && [ ! -L "/srv/unterricks/test/staende/$PS/.fertig" ] || fehl "Marke .fertig ist keine echte Datei"
+[ ! -e /srv/unterricks/.bau ] || fehl "HOME des Baus blieb liegen"
+ok "präparierter Stand liest weder Geheimnisse noch Daten noch Sicherungen, schreibt nicht über root und hinterlässt nichts für den nächsten Bau"
 
 echo "Einrichtung im Container: alles bestanden."

@@ -7,10 +7,26 @@
 // gelöschten Zeilen nichts in freien Seiten stehen bleibt.
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, statSync, createReadStream, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, lstatSync, createReadStream, unlinkSync, constants } from "node:fs";
 import { join } from "node:path";
 
 // Datenbanken eines Datenverzeichnisses: Name im Archiv → relativer Pfad; dazu, was im Abzug geleert wird und was die Zählung übergeht
+/** Name einer Datei der Ablage (wie dateien.mjs ihn vergibt): zwei Hex-Zeichen, Schrägstrich, 32 Hex-Zeichen – nie ein Pfad nach außen */
+export const DATEI_NAME = /^[0-9a-f]{2}\/[0-9a-f]{32}$/;
+
+/**
+ * Datei der Ablage unter daten/dateien/objekte/ sicher erreichen: Name geprüft, kein Teil des Pfades ein Verweis (der Ordner gehört der Instanz,
+ * gelesen wird als root). → Pfad oder null
+ */
+export function objektPfad(daten, datei) {
+  if (!DATEI_NAME.test(String(datei))) return null;
+  const teile = [join(daten, "dateien"), join(daten, "dateien", "objekte"), join(daten, "dateien", "objekte", datei.slice(0, 2))];
+  try { for (const t of teile) if (!lstatSync(t).isDirectory()) return null; } catch { return null; }
+  return join(daten, "dateien", "objekte", datei);
+}
+/** Lesestrom ohne Verweis am Ende (O_NOFOLLOW) und ohne auf eine Pipe zu warten */
+export const leseStromSicher = (p) => createReadStream(p, { flags: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK });
+
 export const DATENBANKEN = [
   { name: "db.sqlite", ohne: ["locks"] },
   { name: "raeume.sqlite", ohne: [], fluechtig: ["auftraege"] },          // Auftragsliste der Laufzeit ändert sich laufend (Zeitpunkte, Versuche)
@@ -62,7 +78,7 @@ function hashTabelle(db, t, h) {
 
 const md5Datei = (p) => new Promise((ok, nein) => {
   const h = createHash("md5");
-  createReadStream(p).on("data", (b) => h.update(b)).on("error", nein).on("end", () => ok(h.digest("hex")));
+  leseStromSicher(p).on("data", (b) => h.update(b)).on("error", nein).on("end", () => ok(h.digest("hex")));
 });
 
 /**
@@ -96,9 +112,10 @@ export async function zaehle(daten, { dateienPruefen = true } = {}) {
     try { zeilen = db.prepare("SELECT datei, groesse, etag FROM objekte ORDER BY datei").all(); } finally { db.close(); }
     for (const z of zeilen) {
       objekte++; bytes += Number(z.groesse);
-      const p = join(daten, "dateien", "objekte", z.datei);
+      const p = objektPfad(daten, z.datei);
+      if (!p) { fehler.push("Dateiname ungültig"); continue; }
       let st = null;
-      try { st = statSync(p); } catch {}
+      try { st = lstatSync(p); } catch {}
       if (!st || !st.isFile()) { fehler.push("Datei fehlt"); continue; }
       if (st.size !== Number(z.groesse)) { fehler.push("Dateigröße weicht ab"); continue; }
       if (dateienPruefen && (await md5Datei(p)) !== z.etag) fehler.push("Dateiinhalt weicht ab");

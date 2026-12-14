@@ -14,7 +14,7 @@ import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { freigabeSeite, wiederherstellungSeite, STIL } from "./seiten.mjs";
-import { hashe, pruefe, normalisiereCode, erzeugeBremse, PASSWORT_MIN } from "./geheim.mjs";
+import { hashe, pruefe, normalisiereCode, erzeugeBremse, PASSWORT_MIN, Ausgelastet } from "./geheim.mjs";
 import { teile, grenzeAus, FormFehler } from "./multipart.mjs";
 import { leseSchluessel, entschluessele, kopfPasst, fingerabdruck, KOPF_LAENGE, MAX_GESAMT, SicherungsFehler } from "../sicherung/format.mjs";
 import { ordneKette } from "../sicherung/wiederherstellen.mjs";
@@ -23,6 +23,7 @@ import { pfade, NAMEN } from "../system/pfade.mjs";
 const HASH = /^[0-9a-f]{40}$/;
 const MAX_DATEIEN = 60;
 const RESERVE = 2 * 1024 ** 3;   // so viel Platz bleibt beim Hochladen immer frei
+const VOR_ANMELDUNG_MS = 30e3;   // so lange darf das Hochladen bis zur Anmeldung (Textfelder) dauern
 
 const leseFremd = (p, max = 8192) => { try { const st = lstatSync(p); return st.isFile() && st.size <= max ? JSON.parse(readFileSync(p, "utf8")) : null; } catch { return null; } };
 function schreibe(p, wert, mode = 0o600) { const t = p + "." + randomBytes(6).toString("hex"); writeFileSync(t, JSON.stringify(wert) + "\n", { mode, flag: "wx" }); renameSync(t, p); }
@@ -47,19 +48,21 @@ const FEHLERTEXT = {
 };
 
 /**
- * Erzeugt den Anfrage-Behandler. o: {P, oeffnerSocket, ursprung, jetzt, log, bremse}
+ * Erzeugt den Anfrage-Behandler. o: {P, oeffnerSocket, ursprung, jetzt, log, bremse (Freigabe-Passwort), codeBremse (Systemcode, nur je Adresse)}
  * P: pfade(); ursprung: erlaubter Origin (https://system.unterricks.de).
  */
-export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "oeffner.sock"), ursprung = "https://" + NAMEN.system, jetzt = Date.now, log = console.error, bremse = erzeugeBremse({ jetzt }) } = {}) {
+export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "oeffner.sock"), ursprung = "https://" + NAMEN.system, jetzt = Date.now, log = console.error, bremse = erzeugeBremse({ jetzt }), codeBremse = erzeugeBremse({ jetzt, gesamt: Infinity }) } = {}) {
   for (const d of [P.systemEigen, P.vermerke, join(P.systemEigen, "hochgeladen")]) mkdirSync(d, { recursive: true, mode: 0o700 });
   rmSync(join(P.systemEigen, "hochgeladen"), { recursive: true, force: true });   // Reste eines Abbruchs
   mkdirSync(join(P.systemEigen, "hochgeladen"), { mode: 0o700 });
   let belegt = false;
+  const freierPlatz = () => { try { const f = statfsSync(P.systemEigen); return f.bavail * f.bsize; } catch { return 0; } };
 
   const passwortEintrag = () => leseFremd(join(P.systemEigen, "passwort.json"));
   const systemcodeEintrag = () => leseFremd(join(P.systemDienst, "systemcode.json"));
   const wartend = () => leseFremd(join(P.systemDienst, "wartend.json"), 65536) || {};
-  const merkeFehlversuch = (ip) => { bremse.fehlversuch(ip); try { schreibe(join(P.systemEigen, "fehlversuche.json"), { stunde: bremse.anzahlStunde() }, 0o640); } catch {} };
+  // Fehlversuche zählen (Passwort und Systemcode getrennt); die Statusseite zeigt die Summe der letzten Stunde
+  const merkeFehlversuch = (ip, b = bremse) => { b.fehlversuch(ip); try { schreibe(join(P.systemEigen, "fehlversuche.json"), { stunde: bremse.anzahlStunde() + codeBremse.anzahlStunde() }, 0o640); } catch {} };
   const vermerk = (inhalt) => schreibe(join(P.vermerke, String(jetzt()).padStart(13, "0") + "-" + randomBytes(6).toString("hex") + ".json"), inhalt, 0o600);
 
   /* Antworten */
@@ -85,32 +88,42 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
 
   /**
    * Anmeldung prüfen. art: "passwort" (Freigabe-Passwort; bei Bremse zusätzlich Systemcode) oder "code" (nur Systemcode).
-   * → null (in Ordnung) oder {meldung, obergrenze}
+   * Der Systemcode (120 Bit Zufall) wird schnell geprüft und zuerst; Fehlversuche mit ihm zählen getrennt (nur je Adresse) – so kann niemand ohne
+   * Anmeldung die Obergrenze für das Passwort füllen oder Rechenzeit binden. scrypt läuft nur begrenzt oft gleichzeitig (geheim.mjs).
+   * → null (in Ordnung) oder {text, obergrenze}
    */
   async function anmelden(ip, art, felder) {
     const codeEingabe = normalisiereCode(felder.systemcode);
-    const gesperrt = bremse.gesperrt(ip);
-    const codeOk = async () => { const e = systemcodeEintrag(); return !!e && codeEingabe.length > 0 && codeEingabe.length <= 64 && (await pruefe(codeEingabe, e)); };
-    if (art === "code") {
-      if (gesperrt && !codeEingabe) return { text: "Zu viele Fehlversuche. Bitte warten Sie 15 Minuten." };
-      if (await codeOk()) return null;
+    const codeRichtig = async () => {
+      if (codeBremse.gesperrt(ip)) return "gesperrt";
+      const e = systemcodeEintrag();
+      if (e && codeEingabe.length > 0 && codeEingabe.length <= 64 && (await pruefe(codeEingabe, e))) return "ok";
+      merkeFehlversuch(ip, codeBremse);
+      return "falsch";
+    };
+    const codeText = { gesperrt: "Zu viele falsche Systemcodes von Ihrem Anschluss. Bitte warten Sie 15 Minuten.", falsch: "Der Systemcode stimmt nicht." };
+    try {
+      if (art === "code") { const c = await codeRichtig(); return c === "ok" ? null : { text: codeText[c] }; }
+      const pw = passwortEintrag();
+      if (!pw) return { text: "Es ist noch kein Freigabe-Passwort festgelegt." };
+      const passwort = String(felder.passwort || "");
+      const gesperrt = bremse.gesperrt(ip);
+      if (gesperrt || codeEingabe) {
+        // mit Bremse nur zusammen mit dem Systemcode (der immer durchkommt, wenn beides stimmt)
+        if (!codeEingabe) return { text: gesperrt === "gesamt" ? "Es gab in der letzten Stunde zu viele Fehlversuche. Bitte geben Sie zusätzlich den Systemcode ein." : "Zu viele Fehlversuche von Ihrem Anschluss. Bitte warten Sie 15 Minuten oder geben Sie zusätzlich den Systemcode ein.", obergrenze: true };
+        const c = await codeRichtig();
+        if (c !== "ok") return { text: codeText[c], obergrenze: true };
+        if (passwort.length <= 1024 && (await pruefe(passwort, pw))) return null;
+        merkeFehlversuch(ip);
+        return { text: "Das Freigabe-Passwort stimmt nicht.", obergrenze: true };
+      }
+      if (passwort.length <= 1024 && (await pruefe(passwort, pw))) return null;
       merkeFehlversuch(ip);
-      return { text: "Der Systemcode stimmt nicht." };
+      return { text: "Das Freigabe-Passwort stimmt nicht.", obergrenze: !!bremse.gesperrt(ip) };
+    } catch (e) {
+      if (e instanceof Ausgelastet) return { text: "Der Server prüft gerade zu viele Anmeldungen. Bitte versuchen Sie es in einer Minute erneut." };
+      throw e;
     }
-    const pw = passwortEintrag();
-    if (!pw) return { text: "Es ist noch kein Freigabe-Passwort festgelegt." };
-    const passwort = String(felder.passwort || "");
-    if (gesperrt || codeEingabe) {
-      // mit Bremse nur zusammen mit dem Systemcode (der immer durchkommt, wenn beides stimmt)
-      if (!codeEingabe) return { text: gesperrt === "gesamt" ? "Es gab in der letzten Stunde zu viele Fehlversuche. Bitte geben Sie zusätzlich den Systemcode ein." : "Zu viele Fehlversuche von Ihrem Anschluss. Bitte warten Sie 15 Minuten oder geben Sie zusätzlich den Systemcode ein.", obergrenze: true };
-      const [a, b] = await Promise.all([pruefe(passwort, pw), codeOk()]);
-      if (a && b) return null;
-      merkeFehlversuch(ip);
-      return { text: "Freigabe-Passwort oder Systemcode stimmen nicht.", obergrenze: true };
-    }
-    if (passwort.length <= 1024 && (await pruefe(passwort, pw))) return null;
-    merkeFehlversuch(ip);
-    return { text: "Das Freigabe-Passwort stimmt nicht.", obergrenze: !!bremse.gesperrt(ip) };
   }
 
   /* Formular (application/x-www-form-urlencoded) lesen, höchstens 16 KiB */
@@ -159,14 +172,19 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
     } catch (e) { await oeffner("/verwerfen?id=" + id).catch(() => {}); throw e; }
   }
 
-  /* Hochladen (multipart): Textfelder zuerst, dann Anmeldung, dann Dateien verschlüsselt auf die Platte → {felder, dateien, ordner} */
-  async function hochladen(req, art, ip) {
+  /*
+   * Hochladen (multipart): Textfelder zuerst, dann Anmeldung, dann Dateien verschlüsselt auf die Platte → {felder, dateien, ordner}.
+   * Bis zur bestandenen Anmeldung höchstens VOR_ANMELDUNG_MS (danach wird die Verbindung getrennt); belegt wird erst nach der Anmeldung –
+   * ein Fremder kann Probe und Ernstfall also nicht sperren. sperre: {nehmen() → bool}
+   */
+  async function hochladen(req, art, ip, sperre) {
     const grenze = grenzeAus(req.headers["content-type"]);
     if (!grenze) throw new FormFehler("format");
     const laenge = Number(req.headers["content-length"]) || 0;
     const ordner = join(P.systemEigen, "hochgeladen", randomBytes(8).toString("hex"));
     const felder = {}, dateien = [];
-    let angemeldet = false, s = null, summe = 0;
+    let angemeldet = false, s = null, summe = 0, seitPruefung = 0;
+    const frist = setTimeout(() => req.destroy(new FormFehler("zeit")), VOR_ANMELDUNG_MS);
     try {
       for await (const teil of teile(req, grenze, { maxTeile: MAX_DATEIEN + 6 })) {
         if (teil.name !== "datei") {
@@ -177,9 +195,10 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
         if (!angemeldet) {
           const fehler = await anmelden(ip, art, felder);
           if (fehler) return { abbruch: fehler };
+          clearTimeout(frist);
+          if (!sperre.nehmen()) return { abbruch: { text: FEHLERTEXT.belegt } };
           try { s = leseSchluessel(felder.schluessel); } catch (e) { return { abbruch: { text: FEHLERTEXT.schluessel_ungueltig } }; }
-          const frei = (() => { try { const f = statfsSync(P.systemEigen); return f.bavail * f.bsize; } catch { return 0; } })();
-          if (laenge && laenge > frei - RESERVE) return { abbruch: { text: FEHLERTEXT.platz } };
+          if (laenge && laenge > freierPlatz() - RESERVE) return { abbruch: { text: FEHLERTEXT.platz } };
           mkdirSync(ordner, { mode: 0o700 });
           angemeldet = true;
         }
@@ -189,8 +208,10 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
         let kopf = Buffer.alloc(0);
         const pruefend = async function* (q) {
           for await (const b of q) {
-            summe += b.length;
+            summe += b.length; seitPruefung += b.length;
             if (summe > MAX_GESAMT) throw new SicherungsFehler("zu_gross");
+            // auch ohne (oder mit falscher) Längenangabe: regelmäßig nachsehen, ob die Reserve bleibt
+            if (seitPruefung > 64 * 1024 ** 2) { seitPruefung = 0; if (freierPlatz() < RESERVE) throw new SicherungsFehler("platz"); }
             if (kopf.length < KOPF_LAENGE) {
               kopf = Buffer.concat([kopf, b]).subarray(0, KOPF_LAENGE);
               if (kopf.length === KOPF_LAENGE && !kopfPasst(kopf, s.oeffentlich)) throw new SicherungsFehler("falscher_schluessel");
@@ -209,6 +230,7 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
       if (!dateien.length) throw new SicherungsFehler("keine_datei");
       return { felder, dateien, ordner, s };
     } catch (e) { rmSync(ordner, { recursive: true, force: true }); throw e; }
+    finally { clearTimeout(frist); }
   }
 
   async function behandle(req, res) {
@@ -261,13 +283,12 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
       if (passt.includes("test")) return wh(200, "warn", "Der Schlüssel passt nur zu den Übungssicherungen des Testservers – nicht zu unterricks.de.");
       return wh(200, "warn", "Der Schlüssel passt zu keinem hinterlegten Schlüssel. Er öffnet vermutlich nur ältere Sicherungen. Erzeugen Sie in Unterricks einen neuen und laden Sie danach eine ganze Sicherung herunter.");
     }
-    // Probe und Ernstfall
-    if (belegt) { for await (const b of req) void b; return wh(409, "fehler", FEHLERTEXT.belegt); }
-    belegt = true;
+    // Probe und Ernstfall (belegt erst nach bestandener Anmeldung)
+    const sperre = { meine: false, nehmen() { if (belegt) return false; belegt = true; this.meine = true; return true; } };
     let ordner = null;
     try {
       const modus = pfad === "/wiederherstellung/probe" ? "probe" : "ernstfall";
-      const h = await hochladen(req, modus === "probe" ? "passwort" : "code", ip);
+      const h = await hochladen(req, modus === "probe" ? "passwort" : "code", ip, sperre);
       if (h.abbruch) { req.resume(); return wh(403, "fehler", h.abbruch.text, { obergrenze: h.abbruch.obergrenze || bremse.obergrenzeErreicht() }); }
       ordner = h.ordner;
       const { id, bericht } = await pruefeKette(h.dateien, h.s, modus);
@@ -282,7 +303,7 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
       return wh(e instanceof FormFehler ? 400 : 422, "fehler", FEHLERTEXT[code] || "Die Dateien konnten nicht verarbeitet werden.");
     } finally {
       if (ordner) rmSync(ordner, { recursive: true, force: true });
-      belegt = false;
+      if (sperre.meine) belegt = false;
     }
   }
 

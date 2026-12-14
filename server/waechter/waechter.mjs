@@ -31,7 +31,8 @@ export async function pruefeZiele({ ziele, holen = fetch, jetzt = Date.now(), ti
 export async function waechter({ ziele, api, holen, jetzt, log = console.log }) {
   const r = await pruefeZiele({ ziele, holen, jetzt });
   for (const z of r.zeilen) log(z);
-  const offen = (await api.offene()).filter((i) => i.title === TITEL && !i.pull_request);
+  // nur eigene Issues (vom Actions-Bot): ein fremdes mit demselben Titel unterdrückt die Meldung nicht und wird nicht geschlossen
+  const offen = (await api.offene()).filter((i) => i.title === TITEL && !i.pull_request && i.user?.login === "github-actions[bot]");
   if (!r.ok && offen.length === 0) { await api.oeffne(TITEL, TEXT); log("Issue geöffnet"); return "geöffnet"; }
   if (r.ok && offen.length) { for (const i of offen) await api.schliesse(i.number); log("Issue geschlossen"); return "geschlossen"; }
   log(r.ok ? "alles in Ordnung" : "Issue ist schon offen");

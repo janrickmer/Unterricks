@@ -26,7 +26,7 @@ export function erzeugeOeffner({ ordner, maxGesamt = MAX_GESAMT, log = console.e
   for (const d of [ordner, arbeit, bereit]) mkdirSync(d, { recursive: true, mode: 0o700 });
   for (const f of readdirSync(arbeit)) rmSync(join(arbeit, f), { recursive: true, force: true });   // Reste eines Abbruchs
   const kette = new Map();   // id → {glieder, instanz, letzteId, umgebung, seit}
-  let belegt = false;
+  // belegt, solange eine Kette offen ist (Verwerfen und Aufräumen geben den Öffner damit von selbst wieder frei)
 
   async function behandle(req, res) {
     const url = new URL(req.url, "http://oeffner");
@@ -56,9 +56,9 @@ export function erzeugeOeffner({ ordner, maxGesamt = MAX_GESAMT, log = console.e
       if (!ID.test(String(m))) return json(res, 400, { fehler: "m" });
       let k = kette.get(id);
       if (!k) {
-        if (belegt || existsSync(ziel)) return json(res, 409, { fehler: "belegt" });
+        if (kette.size > 0 || existsSync(ziel)) return json(res, 409, { fehler: "belegt" });
         mkdirSync(ziel, { mode: 0o700 });
-        k = { glieder: 0, seit: Date.now() }; kette.set(id, k); belegt = true;
+        k = { glieder: 0, seit: Date.now() }; kette.set(id, k);
       }
       try {
         const r = await spieleEin(req, ziel, { maxGesamt, erwartet: { id: m } });
@@ -68,14 +68,14 @@ export function erzeugeOeffner({ ordner, maxGesamt = MAX_GESAMT, log = console.e
         if (r.umgebung) k.umgebung = r.umgebung;
         return json(res, 200, { ok: true });
       } catch (e) {
-        kette.delete(id); belegt = false; rmSync(ziel, { recursive: true, force: true });
+        kette.delete(id); rmSync(ziel, { recursive: true, force: true });
         return json(res, 422, { fehler: e instanceof SicherungsFehler ? e.code : "fehler" });
       }
     }
     if (url.pathname === "/abschluss") {
       const k = kette.get(id), modus = url.searchParams.get("modus");
       if (!k || !k.glieder) return json(res, 409, { fehler: "keine_kette" });
-      kette.delete(id); belegt = false;
+      kette.delete(id);
       try {
         const z = await pruefeZiel(ziel);
         const s = summen(z.zaehlungen);
