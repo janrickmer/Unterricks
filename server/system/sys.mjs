@@ -20,6 +20,7 @@ export function erzeugeSys({ log = () => {} } = {}) {
       if (!existsSync("/run/systemd/system")) {
         // nur im Container-Test der Einrichtung (ohne systemd): Benutzerwechsel ohne neue Rechte, Umgebung nur aus den Eigenschaften
         const env = { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" };
+        for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS"]) if (process.env[k]) env[k] = process.env[k];
         for (const e of eigenschaften) if (e.startsWith("Environment=")) for (const kv of e.slice(12).split(" ")) { const i = kv.indexOf("="); if (i > 0) env[kv.slice(0, i)] = kv.slice(i + 1); }
         return befehl("setpriv", ["--reuid=" + benutzer, "--regid=" + benutzer, "--init-groups", "--no-new-privs", "--", cmd, ...args], { timeoutMs, env, cwd: arbeitsverzeichnis });
       }

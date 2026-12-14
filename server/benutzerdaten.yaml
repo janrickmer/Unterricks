@@ -1,0 +1,25 @@
+#cloud-config
+# Unterricks – Benutzerdaten für „Image neu installieren“ (IONOS, Skripttyp „Cloud Config“; Paket 1.H6, ZIELBILD 4.3).
+# Öffentlich, ohne Geheimnis. Holt das Repository an genau dem Stand unten (voller Hash), prüft ihn und startet server/einrichten.sh.
+# Dieser Stand gilt als erster freigegebener; alles Spätere übernimmt der Server nur mit Ihrer Freigabe.
+#
+# Rückfall, falls diese Datei nicht greift – in der Remotekonsole als root diese eine Zeile eintippen:
+# S=2bbbe323046b93dd4f2a6177caf96578f9d188bb; apt-get update && apt-get install -y git && rm -rf /opt/unterricks/erst && git clone -q https://github.com/janrickmer/Unterricks.git /opt/unterricks/erst && git -C /opt/unterricks/erst checkout -q --detach $S && bash /opt/unterricks/erst/server/einrichten.sh --stand $S
+package_update: true
+packages:
+  - git
+  - ca-certificates
+runcmd:
+  - - bash
+    - -c
+    - |
+      set -eu
+      S=2bbbe323046b93dd4f2a6177caf96578f9d188bb
+      D=/opt/unterricks/erst
+      mkdir -p /opt/unterricks
+      rm -rf "$D"
+      git init -q "$D"
+      git -C "$D" fetch -q --no-tags https://github.com/janrickmer/Unterricks.git "$S"
+      git -C "$D" checkout -q --detach FETCH_HEAD
+      test "$(git -C "$D" rev-parse HEAD)" = "$S"
+      bash "$D/server/einrichten.sh" --stand "$S"
