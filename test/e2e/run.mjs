@@ -38,6 +38,7 @@ import { newerE2E } from "./newer.mjs";
 import { shareE2E, shareE2Epart2 } from "./share.mjs";
 import { motionE2E } from "./motion.mjs";
 import { lessonZipE2E } from "./lessonzip.mjs";
+import { sicherungE2E } from "./sicherung.mjs";
 import { inClassE2E } from "./inclass.mjs";
 import { gsStepsE2E } from "./gssteps.mjs";
 import { revealE2E } from "./reveal.mjs";
@@ -5032,6 +5033,11 @@ async function main() {
       const TS = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined })
         .then(async (x) => ({ status: x.status, data: await x.json().catch(() => null) }));
       await lessonZipE2E({ tp, BASE, T: TS, tool, ok, OUT, SHOT });
+    }
+    // Paket 1.H6: Abschnitt „Sicherung“ gegen eine eigene Laufzeit (Port 8797, Test-Schalter UNTERRICKS_INSTANZ/UNTERRICKS_STATUS) – Schlüssel, Download (ganz,
+    // abgebrochen, nur Neues), Wiederherstellen der Kette in ein leeres Verzeichnis und Anmeldung auf einer dritten Laufzeit (Port 8798)
+    if (await gate("sicherung", "Sicherung (Paket 1.H6): Wiederherstellungsschlüssel (Passwort erneut, einmalige Anzeige), abgebrochener Download zählt nicht, „Sicherung herunterladen“ und „Nur Neues seit dem letzten Download“, Kette wiederhergestellt (Zählungen und Prüfsumme gleich, falscher Schlüssel öffnet nichts), Anmeldung auf der wiederhergestellten Instanz, Kennzeichnung „Testserver“")) {
+      await sicherungE2E({ browser, ROOT, ok, watch, OUT, SHOT, T_PW });
     }
   } finally {
     await browser.close();

@@ -1,0 +1,88 @@
+// arten.mjs – die feste Liste der Auftragsarten (Paket 1.H6). Jede Art ist eine Funktion mit festem Ablauf; Parameter aus der Auftragsdatei
+// gibt es nicht. Die Arten für den Umzug kommen mit 1.H7, „vordertuer“ mit 2.H1. sys: Befehle des Systems (server/system/sys.mjs).
+import { readdirSync, rmSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { probe } from "../sicherung/nacht.mjs";
+
+export class AuftragsFehler extends Error { constructor(klasse, bericht) { super(klasse); this.klasse = klasse; this.bericht = bericht; } }
+
+/** Lasttest: Messwerte aus der JSON-Zeile von test/last/last.mjs und der Zusammenfassung von systemd-run → Bericht (nur Zahlen) */
+export function lasttestBericht(stdout, stderr = "") {
+  const zeile = String(stdout).trim().split("\n").reverse().find((z) => z.startsWith("{"));
+  let z = null;
+  try { z = zeile ? JSON.parse(zeile) : null; } catch {}
+  if (!z) return null;
+  const a = z.laengsteAntwortMs || {};
+  const sp = z.speicherSpitzeMiB && typeof z.speicherSpitzeMiB === "object" ? Number(z.speicherSpitzeMiB.zusammenZurGleichenZeit) || 0 : 0;
+  const m = /Memory peak:\s*([\d.]+)([KMG])/.exec(String(stderr));
+  const peak = m ? Number(m[1]) * ({ K: 1 / 1024, M: 1, G: 1024 })[m[2]] : 0;
+  return {
+    speicherMiB: Math.round(Math.max(sp, peak)),
+    antwortMs: Math.max(0, ...Object.values(a).map((x) => Number(x) || 0)),
+    fehler: z.ok ? 0 : 1,
+    drucke: Number(z.drucke) || 0,
+    verbindungen: Number(z.schueler) || 0,
+    dauerS: Number(z.dauerSekunden) || 0,
+  };
+}
+
+/** Wie viele Dienste hat das System beendet (Speicher)? */
+function beendeteDienste(sys, einheiten) {
+  let n = 0;
+  for (const e of einheiten) {
+    const r = sys.befehl("systemctl", ["show", e, "-p", "Result", "--value"], { timeoutMs: 10e3 });
+    if (r.code === 0 && /oom-kill/.test(r.stdout)) n++;
+  }
+  return n;
+}
+
+export const DIENSTE = ["unterricks-live", "unterricks-test", "unterricks-druck-live", "unterricks-druck-test", "unterricks-system", "unterricks-oeffner", "unterricks-caddy"];
+
+export function erzeugeArten({ sys, P, node }) {
+  return {
+    /** Daten der Instanz „test“ leeren: Dienst anhalten, Datenverzeichnis leeren (bleibt bestehen), wieder starten */
+    "testdaten-loeschen": {
+      async lauf() {
+        const dir = join(P.daten, "test");
+        if (sys.befehl("systemctl", ["stop", "unterricks-test"], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("anhalten");
+        let n = 0;
+        if (existsSync(dir)) for (const f of readdirSync(dir)) { rmSync(join(dir, f), { recursive: true, force: true }); n++; }
+        if (sys.befehl("systemctl", ["start", "unterricks-test"], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("starten", { geloescht: n });
+        return { geloescht: n };
+      },
+    },
+    /** Probe-Wiederherstellung sofort (sonst monatlich) */
+    "wiederherstellung-proben": {
+      async lauf({ speichereProbe }) {
+        const r = await probe({ ziel: P.sicherungen, arbeit: join(P.zustand, "probe") });
+        speichereProbe?.(r);
+        if (!r.ok) throw new AuftragsFehler(r.fehlerklasse || "probe");
+        return { fehler: 0 };
+      },
+    },
+    /**
+     * Lasttest: dritte, kurzlebige Instanz mit eigenem (vorübergehendem) Benutzer, Wegwerf-Ordnern, erfundenen Daten und ohne Netz nach außen;
+     * fährt den Dauerlauf aus 1.H5 (30 Verbindungen, Folienwechsel, Umfragen, fünf PDF-Drucke) mit dem freigegebenen Stand der Instanz „live“.
+     * Nach dem Lauf gibt es weder Benutzer noch Dateien (systemd: DynamicUser, PrivateTmp, --collect).
+     */
+    lasttest: {
+      async lauf({ nummer }) {
+        const stand = join(P.srv, "live", "aktuell");
+        if (!existsSync(join(stand, "test", "last", "last.mjs"))) throw new AuftragsFehler("kein_stand");
+        const einheit = "unterricks-lasttest-" + nummer;
+        const r = sys.befehl("systemd-run", ["--wait", "--pipe", "--collect", "--unit=" + einheit,
+          "-p", "DynamicUser=yes", "-p", "PrivateNetwork=yes", "-p", "PrivateTmp=yes", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
+          "-p", "NoNewPrivileges=yes", "-p", "MemoryMax=1300M", "-p", "CPUWeight=50", "-p", "RuntimeMaxSec=900",
+          "-p", "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen].join(" "),
+          "-p", "WorkingDirectory=" + stand, "-p", "Environment=PLAYWRIGHT_BROWSERS_PATH=" + P.chromium + " HOME=/tmp",
+          node, "test/last/last.mjs", "--json"], { timeoutMs: 1000e3 });
+        const bericht = lasttestBericht(r.stdout, r.stderr);
+        if (!bericht) throw new AuftragsFehler("keine_messwerte");
+        bericht.beendet = beendeteDienste(sys, DIENSTE);
+        if (r.code !== 0 || bericht.fehler) throw new AuftragsFehler("lauf", bericht);
+        return bericht;
+      },
+    },
+  };
+}
+

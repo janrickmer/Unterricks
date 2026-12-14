@@ -81,4 +81,5 @@ export const SCHRITTE = [
   W("share", []),
   W("motion", "davor", KETTE),
   W("lessonzip", "davor", KETTE),
+  W("sicherung", []),
 ];

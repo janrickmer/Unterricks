@@ -1,0 +1,168 @@
+// Systemseiten und Öffner (Paket 1.H6, E29): Freigabe-Passwort festlegen (nur mit Systemcode), Freigabe bestätigen (Vermerk fester Form),
+// falsches Passwort, Bremse, fremder Ursprung, Schlüssel prüfen, Probe einer hochgeladenen Kette (nichts bleibt zurück), Ernstfall nur mit
+// Sicherung von „live“. Alles gegen Wegwerf-Verzeichnisse, erfundene Daten.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { erzeugeDienst } from "../../server/freigabe/dienst.mjs";
+import { erzeugeOeffner } from "../../server/freigabe/oeffner.mjs";
+import { hashe, erzeugeCode, erzeugeBremse } from "../../server/freigabe/geheim.mjs";
+import { freigabeSeite, wiederherstellungSeite } from "../../server/freigabe/seiten.mjs";
+import { erzeugeSicherung } from "../../server/sicherung/instanz.mjs";
+import { oeffneDateien } from "../../server/laufzeit/dateien.mjs";
+import { pfade } from "../../server/system/pfade.mjs";
+
+const U = "https://system.unterricks.de";
+const STAND = "a".repeat(40);
+let wurzel, P, code, server, oeffnerServer, basis, zeit = 1_800_000_000_000;
+const SCHNELL = { N: 2 ** 14, r: 8, p: 1, laenge: 32 };   // schneller Hash im Test (geprüft werden N 2^14 … 2^17)
+
+async function sicherungVon(instanz) {
+  const d = mkdtempSync(join(tmpdir(), "uk-fg-daten-"));
+  const db = new DatabaseSync(join(d, "db.sqlite"));
+  db.exec("CREATE TABLE teacher(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO teacher(name) VALUES ('Erfundene Lehrkraft'); CREATE TABLE einheiten(id INTEGER PRIMARY KEY, titel TEXT); INSERT INTO einheiten(titel) VALUES ('Erfunden')");
+  db.close();
+  const files = oeffneDateien(join(d, "dateien"), { log() {} });
+  await files.put("erfunden/a.txt", Buffer.from("Erfundener Inhalt"), {});
+  const s = erzeugeSicherung({ instanz, daten: d, geheimnis: "g".repeat(40), statusDatei: join(d, "fehlt.json") });
+  const k = await s.schluesselErzeugen();
+  const r = await s.download({ art: "ganz" });
+  const t = []; for await (const b of r.strom) t.push(Buffer.from(b));
+  return { d, schluessel: k.schluessel, datei: Buffer.concat(t), oeffentlich: JSON.parse(readFileSync(join(d, "sicherung", "schluessel.json"), "utf8")).oeffentlich };
+}
+
+before(async () => {
+  wurzel = mkdtempSync(join(tmpdir(), "uk-fg-"));
+  P = pfade(wurzel);
+  mkdirSync(P.systemDienst, { recursive: true });
+  mkdirSync(join(P.sockets, "oeffner"), { recursive: true });
+  code = erzeugeCode();
+  writeFileSync(join(P.systemDienst, "systemcode.json"), JSON.stringify(await hashe(code.replace(/-/g, ""), SCHNELL)));
+  writeFileSync(join(P.systemDienst, "wartend.json"), JSON.stringify({ stand: STAND, systemebene: false, auftraege: [{ art: "lasttest", nummer: 3 }], freigegeben: "b".repeat(40) }));
+  const sock = join(P.sockets, "oeffner", "oeffner.sock");
+  oeffnerServer = createServer(erzeugeOeffner({ ordner: P.oeffner, log() {} }));
+  await new Promise((r) => oeffnerServer.listen(sock, r));
+  server = createServer(erzeugeDienst({ P, oeffnerSocket: sock, jetzt: () => zeit, log() {}, bremse: erzeugeBremse({ jetzt: () => zeit }) }));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  basis = "http://127.0.0.1:" + server.address().port;
+});
+after(() => { server?.close(); oeffnerServer?.close(); rmSync(wurzel, { recursive: true, force: true }); });
+
+const formular = (pfad, felder, { ip = "198.51.100.7", origin = U } = {}) =>
+  fetch(basis + pfad, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "10.0.0.1, " + ip, ...(origin ? { origin } : {}) }, body: new URLSearchParams(felder).toString() })
+    .then(async (r) => ({ status: r.status, text: await r.text() }));
+const hochladen = (pfad, felder, dateien, { ip = "198.51.100.8" } = {}) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(felder)) f.append(k, v);
+  for (const [i, d] of dateien.entries()) f.append("datei", new Blob([d]), "sicherung-" + i + ".uksich");
+  return fetch(basis + pfad, { method: "POST", headers: { origin: U, "x-forwarded-for": ip }, body: f }).then(async (r) => ({ status: r.status, text: await r.text() }));
+};
+const vermerke = () => (existsSync(P.vermerke) ? readdirSync(P.vermerke) : []);
+
+test("Seiten: eindeutige Kennungen, Wartender Stand mit Kennung, ohne Passwort nur „festlegen“", async () => {
+  for (const html of [freigabeSeite({ passwortGesetzt: true, wartend: { stand: STAND, auftraege: [] }, obergrenze: true }), wiederherstellungSeite({ passwortGesetzt: true, obergrenze: true, bericht: { instanz: "live", glieder: 1, tabellen: 2, zeilen: 3, objekte: 1, pruefsumme: "f".repeat(64) } })]) {
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(new Set(ids).size, ids.length, "Kennungen doppelt");
+    for (const f of html.matchAll(/<label for="([^"]+)"/g)) assert.ok(ids.includes(f[1]), "Beschriftung ohne Feld: " + f[1]);
+    assert.ok(!/<script/i.test(html));
+  }
+  const r = await fetch(basis + "/freigabe/");
+  const t = await r.text();
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.match(t, /Freigabe-Passwort festlegen/);
+  assert.ok(!t.includes("Diesen Stand freigeben"), "ohne Passwort keine Freigabe");
+  assert.equal((await fetch(basis + "/sonstwas")).status, 404);
+  assert.equal((await fetch(basis + "/freigabe/stil.css")).headers.get("content-type"), "text/css; charset=utf-8");
+});
+
+test("Passwort festlegen nur mit Systemcode; fremder Ursprung wird abgewiesen", async () => {
+  assert.equal((await formular("/freigabe/passwort", { systemcode: code, passwort: "Ein-erfundenes-Passwort", passwort2: "Ein-erfundenes-Passwort" }, { origin: "https://boese.example" })).status, 403);
+  const ohne = await fetch(basis + "/freigabe/passwort", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "systemcode=x" });
+  assert.equal(ohne.status, 403, "weder Origin noch Sec-Fetch-Site");
+  let r = await formular("/freigabe/passwort", { systemcode: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", passwort: "Ein-erfundenes-Passwort", passwort2: "Ein-erfundenes-Passwort" });
+  assert.equal(r.status, 403); assert.match(r.text, /Systemcode stimmt nicht/);
+  r = await formular("/freigabe/passwort", { systemcode: code, passwort: "zu kurz", passwort2: "zu kurz" });
+  assert.equal(r.status, 400);
+  r = await formular("/freigabe/passwort", { systemcode: code.toLowerCase(), passwort: "Ein-erfundenes-Passwort", passwort2: "Ein-erfundenes-Passwort" });
+  assert.equal(r.status, 200); assert.match(r.text, /ist festgelegt/);
+  const e = JSON.parse(readFileSync(join(P.systemEigen, "passwort.json"), "utf8"));
+  assert.ok(!JSON.stringify(e).includes("erfundenes"), "nur der Hash");
+  assert.equal(JSON.parse(readFileSync(join(P.systemEigen, "fehlversuche.json"), "utf8")).stunde, 1);
+});
+
+test("Freigabe: falsches Passwort → kein Vermerk; richtiges → Vermerk fester Form; anderer Stand → abgelehnt", async () => {
+  let r = await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "falsch-falsch-falsch" });
+  assert.equal(r.status, 403); assert.equal(vermerke().length, 0);
+  r = await formular("/freigabe/bestaetigen", { stand: "c".repeat(40), passwort: "Ein-erfundenes-Passwort" });
+  assert.equal(r.status, 409); assert.equal(vermerke().length, 0);
+  r = await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort" });
+  assert.equal(r.status, 200); assert.match(r.text, /aaaaaaaaaaaa ist freigegeben/);
+  const v = vermerke();
+  assert.equal(v.length, 1); assert.match(v[0], /^[0-9]{13}-[0-9a-f]{12}\.json$/);
+  assert.deepEqual(JSON.parse(readFileSync(join(P.vermerke, v[0]), "utf8")), { art: "freigabe", stand: STAND, zeit });
+  rmSync(join(P.vermerke, v[0]));
+});
+
+test("Bremse: nach fünf Fehlversuchen derselben Adresse nur noch mit Systemcode – mit Passwort und Systemcode geht es immer", async () => {
+  const ip = "203.0.113.50";
+  for (let i = 0; i < 5; i++) assert.equal((await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "falsch-" + i }, { ip })).status, 403);
+  let r = await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort" }, { ip });
+  assert.equal(r.status, 403); assert.match(r.text, /Systemcode/); assert.equal(vermerke().length, 0);
+  assert.match(r.text, /id="fb-systemcode"/, "Feld für den Systemcode erscheint");
+  r = await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort", systemcode: code }, { ip });
+  assert.equal(r.status, 200); assert.equal(vermerke().length, 1);
+  rmSync(join(P.vermerke, vermerke()[0]));
+  // andere Adresse ist nicht betroffen
+  assert.equal((await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort" }, { ip: "203.0.113.51" })).status, 200);
+  rmSync(join(P.vermerke, vermerke()[0]));
+  zeit += 16 * 60e3;   // nach 15 Minuten wieder frei
+  assert.equal((await formular("/freigabe/bestaetigen", { stand: STAND, passwort: "Ein-erfundenes-Passwort" }, { ip })).status, 200);
+  rmSync(join(P.vermerke, vermerke()[0]));
+  zeit += 61 * 60e3;
+});
+
+test("Wiederherstellung: Schlüssel prüfen, Probe einer Kette (nichts bleibt zurück), falscher Schlüssel, Ernstfall nur mit Sicherung von „live“", async () => {
+  const live = await sicherungVon("live"), testS = await sicherungVon("test");
+  try {
+    writeFileSync(join(P.systemDienst, "schluessel.json"), JSON.stringify({ live: { oeffentlich: live.oeffentlich }, test: { oeffentlich: testS.oeffentlich } }));
+    let r = await formular("/wiederherstellung/pruefen", { passwort: "Ein-erfundenes-Passwort", schluessel: live.schluessel });
+    assert.match(r.text, /passt zu den Sicherungen von unterricks\.de/);
+    r = await formular("/wiederherstellung/pruefen", { passwort: "Ein-erfundenes-Passwort", schluessel: testS.schluessel });
+    assert.match(r.text, /nur zu den Übungssicherungen/);
+    r = await formular("/wiederherstellung/pruefen", { passwort: "falsch-falsch-falsch", schluessel: live.schluessel });
+    assert.equal(r.status, 403);
+
+    r = await hochladen("/wiederherstellung/probe", { passwort: "Ein-erfundenes-Passwort", schluessel: live.schluessel }, [live.datei]);
+    assert.equal(r.status, 200, r.text); assert.match(r.text, /Probe bestanden/); assert.match(r.text, /<dt>Instanz<\/dt><dd>live<\/dd>/);
+    assert.deepEqual(readdirSync(join(P.oeffner, "arbeit")), [], "Wegwerf-Bereich leer");
+    assert.deepEqual(readdirSync(join(P.systemEigen, "hochgeladen")), [], "Hochgeladenes gelöscht");
+
+    r = await hochladen("/wiederherstellung/probe", { passwort: "Ein-erfundenes-Passwort", schluessel: testS.schluessel }, [live.datei]);
+    assert.equal(r.status, 422); assert.match(r.text, /anderen Wiederherstellungsschlüssel/);
+    r = await hochladen("/wiederherstellung/probe", { passwort: "falsch-falsch-falsch", schluessel: live.schluessel }, [live.datei]);
+    assert.equal(r.status, 403);
+    const kaputt = Buffer.from(live.datei); kaputt[kaputt.length - 40] ^= 1;
+    r = await hochladen("/wiederherstellung/probe", { passwort: "Ein-erfundenes-Passwort", schluessel: live.schluessel }, [kaputt]);
+    assert.equal(r.status, 422); assert.match(r.text, /beschädigt/);
+    assert.deepEqual(readdirSync(join(P.oeffner, "arbeit")), []);
+
+    r = await hochladen("/wiederherstellung/ernstfall", { systemcode: code, schluessel: testS.schluessel }, [testS.datei]);
+    assert.equal(r.status, 422); assert.match(r.text, /vom Testserver/);
+    assert.equal(vermerke().length, 0);
+    r = await hochladen("/wiederherstellung/ernstfall", { systemcode: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", schluessel: live.schluessel }, [live.datei]);
+    assert.equal(r.status, 403); assert.equal(vermerke().length, 0);
+    r = await hochladen("/wiederherstellung/ernstfall", { systemcode: code, schluessel: live.schluessel }, [live.datei]);
+    assert.equal(r.status, 200, r.text);
+    const v = vermerke(); assert.equal(v.length, 1);
+    const inhalt = JSON.parse(readFileSync(join(P.vermerke, v[0]), "utf8"));
+    assert.deepEqual(Object.keys(inhalt).sort(), ["art", "id", "zeit"]); assert.equal(inhalt.art, "ernstfall");
+    const bereit = join(P.oeffner, "ernstfall", inhalt.id);
+    assert.ok(existsSync(join(bereit, "db.sqlite")) && existsSync(join(bereit, "umgebung.json")));
+    assert.deepEqual(readdirSync(join(P.systemEigen, "hochgeladen")), []);
+  } finally { rmSync(live.d, { recursive: true, force: true }); rmSync(testS.d, { recursive: true, force: true }); }
+});

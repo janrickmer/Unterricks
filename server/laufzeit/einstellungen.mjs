@@ -7,6 +7,9 @@
 //   --socket <Pfad>              UNTERRICKS_SOCKET        nur im Server-Betrieb (Pflicht): Unix-Socket, den allein der Proxy öffnen darf
 //   --umgebung <Datei>           UNTERRICKS_UMGEBUNG      Umgebungsdatei (Zeilen NAME=Wert, # Kommentar) mit den Werten für den Worker
 //   --serverbetrieb              UNTERRICKS_SERVERBETRIEB=1   ausdrücklicher Schalter für den Betrieb auf dem Server (ZIELBILD 4.1)
+//   --instanz live|test          UNTERRICKS_INSTANZ       welche Instanz (Paket 1.H6): schaltet env.SICHERUNG ein (Sicherung herunterladen, Hinweise);
+//                                                         „test“ = Übungssicherung und Kennzeichnung „Testserver“. Ohne Server-Betrieb = Test-Schalter (E2E).
+//   --status <Datei>             UNTERRICKS_STATUS        status.json der Systemebene (Vorgabe /var/lib/unterricks/status/status.json)
 // Werte für den Worker (aus der Umgebung, die Umgebungsdatei gewinnt): nur die Namen in WORKER_WERTE.
 // Server-Betrieb: nur Unix-Socket, kein Port; SETUP_CODE Pflicht (mindestens 12 Zeichen); keine DEV_-Schalter; die Umgebungsdatei darf für andere
 // nicht lesbar sein; nicht als root. Ohne Schalter (Tests, Entwicklung): Port nur an 127.0.0.1, SETUP_CODE freiwillig wie bisher.
@@ -42,13 +45,13 @@ export function leseUmgebungsdatei(text) {
 /* Befehlszeile → {name: wert}; Schalter ohne Wert: --serverbetrieb */
 export function leseBefehlszeile(argv) {
   const out = {};
-  const mitWert = new Set(["daten", "oberflaeche", "port", "socket", "umgebung"]);
+  const mitWert = new Set(["daten", "oberflaeche", "port", "socket", "umgebung", "instanz", "status"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--serverbetrieb") { out.serverbetrieb = true; continue; }
     const m = /^--([a-z]+)(?:=(.*))?$/.exec(a);
     // nur den Namen nennen, nie einen Wert (ein versehentlich übergebenes Geheimnis landete sonst im Protokoll)
-    if (!m || !mitWert.has(m[1])) throw fehler("Unbekannter Parameter: " + (/^--[A-Za-z][\w-]{0,30}/.exec(a) || ["(ein Wert ohne Parameternamen)"])[0] + " (erlaubt: --daten, --oberflaeche, --port, --socket, --umgebung, --serverbetrieb)");
+    if (!m || !mitWert.has(m[1])) throw fehler("Unbekannter Parameter: " + (/^--[A-Za-z][\w-]{0,30}/.exec(a) || ["(ein Wert ohne Parameternamen)"])[0] + " (erlaubt: --daten, --oberflaeche, --port, --socket, --umgebung, --instanz, --status, --serverbetrieb)");
     const v = m[2] !== undefined ? m[2] : argv[++i];
     if (v === undefined || v === "") throw fehler("Parameter --" + m[1] + " braucht einen Wert.");
     out[m[1]] = v;
@@ -73,6 +76,9 @@ export function erzeugeEinstellungen({ argv = [], umgebung = {}, leseDatei, uid 
   const portRoh = wert("port", "UNTERRICKS_PORT"), socket = wert("socket", "UNTERRICKS_SOCKET");
   const datei = wert("umgebung", "UNTERRICKS_UMGEBUNG");
   const warnungen = [];
+  const instanz = wert("instanz", "UNTERRICKS_INSTANZ") || null;
+  if (instanz !== null && instanz !== "live" && instanz !== "test") throw fehler("UNTERRICKS_INSTANZ muss „live“ oder „test“ sein.");
+  const statusDatei = resolve(wert("status", "UNTERRICKS_STATUS") || "/var/lib/unterricks/status/status.json");
 
   // Werte für den Worker: erst die Umgebung (nur bekannte Namen), dann die Umgebungsdatei
   const workerEnv = {};
@@ -111,5 +117,6 @@ export function erzeugeEinstellungen({ argv = [], umgebung = {}, leseDatei, uid 
     port = portRoh === undefined ? STANDARD_PORT : Number(portRoh);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw fehler("Ungültiger Port.");
   }
-  return { daten: resolve(daten), oberflaeche, port, socket: socket ? resolve(socket) : null, serverbetrieb: sb, umgebungsdatei: datei ? resolve(datei) : null, workerEnv, warnungen };
+  return { daten: resolve(daten), oberflaeche, port, socket: socket ? resolve(socket) : null, serverbetrieb: sb, umgebungsdatei: datei ? resolve(datei) : null, workerEnv, warnungen,
+    instanz, statusDatei };
 }
