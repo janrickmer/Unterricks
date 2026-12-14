@@ -11,7 +11,7 @@ STAND="$(git rev-parse HEAD)"
 ZUSATZ=()
 # hinter einem Proxy (Cloud-Sitzung): Proxy und Zertifikate durchreichen
 if [ -n "${HTTPS_PROXY:-}" ]; then
-  ZUSATZ+=(--network host -e "HTTPS_PROXY=$HTTPS_PROXY" -e "HTTP_PROXY=${HTTP_PROXY:-$HTTPS_PROXY}" -e "https_proxy=$HTTPS_PROXY" -e "http_proxy=${HTTP_PROXY:-$HTTPS_PROXY}" -e "NO_PROXY=${NO_PROXY:-}")
+  ZUSATZ+=(--network host -e "HTTPS_PROXY=$HTTPS_PROXY" -e "https_proxy=$HTTPS_PROXY" -e "NO_PROXY=${NO_PROXY:-}")
   if [ -n "${PROXY_CA:-}" ]; then ZUSATZ+=(-v "$PROXY_CA:/usr/local/share/ca-certificates/proxy.crt:ro" -e "PROXY_CA=1"); fi
 fi
 docker run --rm --cap-add NET_ADMIN "${ZUSATZ[@]}" -v "$PWD:/quelle:ro" -e "STAND=$STAND" "$BILD" bash /quelle/test/system/einrichten-innen.sh

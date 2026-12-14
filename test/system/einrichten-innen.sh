@@ -6,10 +6,14 @@ fehl() { echo "FEHLER: $*" >&2; exit 1; }
 ok() { echo "ok – $*"; }
 
 if [ -n "${PROXY_CA:-}" ]; then
-  apt-get -o Acquire::https::Verify-Peer=true update -qq > /dev/null 2>&1 || true
+  # nur hinter dem Proxy einer Cloud-Sitzung (er kann nur HTTPS): Quellen auf https, Zertifikat des Proxys
+  sed -i 's|http://\(archive\|security\).ubuntu.com|https://\1.ubuntu.com|' /etc/apt/sources.list.d/*.sources
+  printf 'Acquire::https::CaInfo "/usr/local/share/ca-certificates/proxy.crt";\n' > /etc/apt/apt.conf.d/99proxy-ca
+  unset HTTP_PROXY http_proxy
+  apt-get update -qq > /dev/null
   apt-get install -y -qq ca-certificates > /dev/null
-  update-ca-certificates > /dev/null
-  export NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/proxy.crt GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt
+  update-ca-certificates > /dev/null 2>&1
+  export NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/proxy.crt
 fi
 apt-get update -qq > /dev/null && apt-get install -y -qq git ca-certificates > /dev/null
 git config --global --add safe.directory '*'
