@@ -7,7 +7,7 @@
 // Schritte je Instanz (die Nummer steht bei einem Fehlschlag auf der Statusseite): 10 Archiv holen · 11 Entpacken · 12 npm ci · 13 Build ·
 // 20 Probestart · 30 Sicherung vor dem Ausrollen (nur „live“) · 40 Umlegen und Neustart · 50 Nachprüfung · 60 Zurückrollen.
 import { existsSync, mkdirSync, rmSync, readFileSync, writeFileSync, renameSync, readlinkSync, symlinkSync, readdirSync, statSync, lstatSync, chmodSync } from "node:fs";
-import { join, basename } from "node:path";
+import { join, basename, dirname } from "node:path";
 import { request } from "node:http";
 import { randomBytes } from "node:crypto";
 import { BENUTZER, NAMEN, DRUCK_PORT } from "../system/pfade.mjs";
@@ -78,11 +78,12 @@ export const nodeAus = (P, stand) => {
 const npmCli = (node) => join(node, "..", "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
 
 /* Eigenschaften für den Bau-Benutzer: ohne Zugriff auf Geheimnisse, Daten, Sicherungen, Sockets; niedrige Priorität (R5) */
-const bauEigenschaften = (P, schreibbar) => [
+const bauEigenschaften = (P, schreibbar, node) => [
   "ReadWritePaths=" + schreibbar.join(" "),
   "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen, P.sockets, P.zustand].join(" "),
   "Nice=19", "CPUWeight=20", "IOWeight=20", "MemoryMax=900M", "RuntimeMaxSec=1500",
-  "Environment=HOME=" + join(P.srv, ".bau") + " npm_config_cache=" + join(P.srv, ".bau", "npm") + " npm_config_update_notifier=false CI=1",
+  // PATH mit dem Ordner von Node: „npm run build“ startet „node …“ über die Shell
+  "Environment=HOME=" + join(P.srv, ".bau") + " npm_config_cache=" + join(P.srv, ".bau", "npm") + " npm_config_update_notifier=false CI=1 PATH=" + dirname(node) + ":/usr/bin:/bin",
 ];
 
 /**
@@ -104,7 +105,7 @@ export function baueStand({ sys, P, ordner, stand, node, mitBuild = true }) {
     mkdirSync(join(P.srv, ".bau"), { recursive: true, mode: 0o700 });
     sys.chown(join(P.srv, ".bau"), BENUTZER.bau);
     const als = (args, nummer, klasse, cmd = node) => {
-      const r = sys.alsBenutzer({ benutzer: BENUTZER.bau, befehl: cmd, args, arbeitsverzeichnis: neu, eigenschaften: bauEigenschaften(P, [neu, join(P.srv, ".bau")]) });
+      const r = sys.alsBenutzer({ benutzer: BENUTZER.bau, befehl: cmd, args, arbeitsverzeichnis: neu, eigenschaften: bauEigenschaften(P, [neu, join(P.srv, ".bau")], node) });
       if (r.code !== 0) throw new Schritt(nummer, klasse);
     };
     als(["-xf", tar, "-C", neu, "--no-same-owner", "--no-same-permissions"], 11, "entpacken", "/usr/bin/tar");

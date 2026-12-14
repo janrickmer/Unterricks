@@ -23,28 +23,28 @@ Abschnitt 16). Node ab 22.
 
 | Name | Art | Benutzt in | Benutzte Methoden |
 |---|---|---|---|
-| `ASSETS` | statische Dateien aus `dist/` | `index.js:354`, `render.js:106` (Schriften) | `fetch` |
+| `ASSETS` | statische Dateien aus `dist/` | `index.js:360`, `render.js:106` (Schriften) | `fetch` |
 | `DB` | D1 `unterricks-db` | überall über `c.db`; direkt in `index.js`, `live.js` | `prepare`/`bind`/`first`/`all`/`run`/`batch`, `meta.changes`, `meta.size_after` (`files.js:57–65`); kein `exec`, kein `last_row_id` |
 | `FILES` | R2 `unterricks-files` (EU) | `files`, `podcast`, `trash`, `substitute`, `bases`, `cards`, `reset`, `lessons`, `gs` | `put` (immer mit `httpMetadata.contentType`), `get` (auch mit `range`), `delete` (auch Listen bis 1 000), `list` (`prefix`, `cursor`, `limit`); kein `head`, kein `customMetadata` |
 | `LIVE` | Durable Object `LiveRoom` (SQLite-Klasse) | `live.js:757` (`stub`), dazu `files`, `lessons`, `reset`, `student`, `trash`, `beamer` | `idFromName(lessonId)` → `get` → `fetch("https://live/…")` |
 | `AI` | Workers AI | `ai.js:198–204` | `run(model, inputs, {signal})` |
 | `BROWSER` | Cloudflare Browser Run | `render.js:191`, `:288` | `quickAction("pdf", body)` |
 
-Variablen: `FEIBEITSBLATT_API` (`index.js:268`; nur für `/api/config` und CSP), `FEIBEITSBLATT_URL` (`index.js:40`,
+Variablen: `FEIBEITSBLATT_API` (`index.js:274`; nur für `/api/config` und CSP), `FEIBEITSBLATT_URL` (`index.js:41`,
 `student.js:282`, `substitute.js:576`), `PAGES_ORIGINS` (`lib.js:211`, CORS für GitHub Pages). Secrets: `SETTINGS_SECRET`
 (`lib.js:103`, Pflicht: signiert Links, versiegelt KI-Schlüssel und Eltern-/Kollegiums-Token; nicht auslesbar),
 `SETUP_CODE` (optional). Tests/Feinsteuerung: `RENDER_MOCK_URL`, `RENDER_GAP_MS`, `STORAGE_LIMIT_BYTES`, `DB_LIMIT_BYTES`, `DEV_*`.
 
 ## 3 Server: Einstieg und Routen (`worker/index.js`)
 
-- `export default { scheduled, fetch }` (`:327–357`); `LiveRoom` wird aus `live.js` re-exportiert (`:29`).
-- `fetch`: `/mcp` und `/mcp/<token>` → `mcp.js` · `/api/*` → CORS, dann `handleApi` (`:270–290`) · alles andere →
-  `env.ASSETS.fetch` plus Sicherheits-Kopfzeilen samt CSP (`:308–325`).
-- **Eine zentrale Tabelle `ROUTES`** (`:37–266`, rund 225 Einträge `[Methode, Regex, Handler, {noDb}]`), linear
+- `export default { scheduled, fetch }` (`:333–363`); `LiveRoom` wird aus `live.js` re-exportiert (`:30`).
+- `fetch`: `/mcp` und `/mcp/<token>` → `mcp.js` · `/api/*` → CORS, dann `handleApi` (`:276–296`) · alles andere →
+  `env.ASSETS.fetch` plus Sicherheits-Kopfzeilen samt CSP (`:314–331`).
+- **Eine zentrale Tabelle `ROUTES`** (`:38–272`, rund 225 Einträge `[Methode, Regex, Handler, {noDb}]`), linear
   durchsucht; Pfad passt, Methode nicht → 405, sonst 404. Vor jeder Route mit Datenbank läuft `ensureSchema`.
-- `scheduled` (`:328–334`): `cleanupStatements` (`db.js:288`), `cleanupRound` (`reset.js`), `cleanupPodcasts`,
+- `scheduled` (`:334–340`): `cleanupStatements` (`db.js:288`), `cleanupRound` (`reset.js`), `cleanupPodcasts`,
   `purgeTrash` – läuft heute nie (kein Cron eingetragen). Stattdessen räumt jede hundertste `/api`-Anfrage auf
-  (`:280–284`, ohne `cleanupRound`). Protokolle bei Cloudflare sind aus (Adressen enthalten signierte Links).
+  (`:286–290`, ohne `cleanupRound`). Protokolle bei Cloudflare sind aus (Adressen enthalten signierte Links).
 
 Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
 
@@ -60,7 +60,8 @@ Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
   `substitute.js`: `…/substitute/*`, `…/selbstlern/*`, `…/escape`
 - `parents.js`: `…/parent-link`, `…/parents*`, `eltern/*` · `colleagues.js`: `teacher/colleague-links*`, `kollegium/*`
 - `ai.js`: `teacher/ai*` · `mcp.js`: `teacher/mcp` · `fbrevise.js`: `teacher/fb-revisions*` · `trash.js`:
-  `teacher/trash*` · `reset.js`: `teacher/reset*`, `backup` · `render.js`: `health/pdf`
+  `teacher/trash*` · `reset.js`: `teacher/reset*`, `backup` · `render.js`: `health/pdf` · `sicherung.js` (1.H6): `teacher/sicherung*`,
+  `sicherung/download` – nur mit `env.SICHERUNG` der Laufzeit, sonst 404
 
 Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, CORS), `db.js`, `contents.js` (Phasentexte),
 `fbedit.js`, `gssteps.js`, `livestate.js`.
@@ -335,6 +336,9 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   „nachts“ nur 01:00–05:00 deutscher Ortszeit. Arten registriert `laufzeit.mjs` (`arten`): `aufraeumen` (nachts, `taeglich`: einer je Ortstag → `worker.scheduled`) und
   `nachdrucken` (sofort, alle 3 min neu eingereiht → `worker.nachdrucken` = `printPendingDesigns` in `worker/files.js`, gleiche Auswahl wie `routeRenderUsage`).
   Neue Art = Eintrag in `arten`. `lauf.auftraege.pruefe()` führt in Tests den nächsten fälligen Auftrag aus.
+- **Instanz (seit 1.H6):** `--instanz live|test` (`UNTERRICKS_INSTANZ`) schaltet `env.SICHERUNG` ein (`server/sicherung/instanz.mjs`: Schlüssel,
+  Download als Datenstrom, Zustand aus `--status`, Vorgabe `/var/lib/unterricks/status/status.json`); `test` setzt `<meta name="unterricks-instanz" content="test">`
+  (Band „Testserver“). Der Drucker nimmt mit `--systemd-socket` statt `--port` den Socket von systemd (Dienst ohne Netz).
 - **Drucker-Dienst (`server/druck/dienst.mjs`, `npm run druck -- --port <P> --ordner <Wegwerf-Ordner>`):** eigener Prozess, nur `127.0.0.1`, nimmt den Auftrag von
   `pdfRequest` an (POST; `GET /health`). `RENDER_MOCK_URL` der Laufzeit zeigt auf ihn. JavaScript immer aus, jede Anfrage an http(s)/ws(s)/ftp/file abgewiesen
   (Kopf `x-druck-abgewiesen`), je Auftrag ein eigener Chromium (Leitung, Sandbox immer an; ohne Sandbox 503 – nie ohne drucken), ein Auftrag zur Zeit + ein Wartender, sonst 429.
@@ -350,3 +354,49 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
   `env.LIVE` und echte WebSockets, Gleichheit mit der Attrappe, 30 gleichzeitige Stimmen/Beiträge, Neustart in offener Umfrage, SIGTERM);
   E2E mit `E2E_LAUFZEIT=node`. Mehrere Laufzeiten in einem Testprozess: `worker/db.js` merkt sich das angelegte Schema je Prozess – Tests legen es
   dann vorab an.
+
+## 17 Server und Betrieb (seit 1.H6)
+
+Einrichtung, Ausrollen, Statusseite, Wächter, Sicherung und Systemseiten des eigenen Servers (ZIELBILD 4–8, 11). Orte und Benutzer stehen
+an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel>)` herein).
+
+- **Orte:** `/opt/unterricks/` (`repo.git` Spiegel, `system/<hash>` + `aktuell` = freigegebene Stände der Systemebene, `node/<version>`,
+  `caddy/<version>` + `aktuell`, `chromium/`, `erst/` Kopie der Benutzerdaten) · `/srv/unterricks/<instanz>/staende/<hash>`, `aktuell` (die
+  letzten drei bleiben), `.bau/` (Bau-Benutzer) · `/var/lib/unterricks/<instanz>/` Daten (0700) · `…/zustand/` (root: `ausrollen.json`,
+  `einrichtung.json`, `auftraege.json`, `sicherung.json`, `umzug.json`) · `…/status/` (Statusseite, Caddy liest) · `…/system/` (root:uk-system:
+  `wartend.json`, `schluessel.json`, `systemcode.json`; darin `dienst/` und `vermerke/` von uk-system) · `…/oeffner/` · `installation.json` ·
+  `/var/backups/unterricks/` (nächtliche Stände) · `/etc/unterricks/` (`live.env`, `test.env` je root:<Dienst> 0640, `codes.json` 0600,
+  `umzug/*.pem`, `Caddyfile`) · `/run/unterricks/{live,test,system,oeffner}/` (Sockets, setgid auf die Gruppe des Lesenden).
+- **Benutzer:** `uk-live`, `uk-test`, `uk-druck-live`, `uk-druck-test`, `uk-system` (Systemseiten), `uk-oeffner` (hochgeladene Sicherungen),
+  `uk-bau` (npm ci und Build, ohne Zugriff auf Geheimnisse, Daten, Sicherungen), `uk-caddy`; alle ohne Anmeldung.
+- **Einrichtung:** `server/benutzerdaten.yaml` (Cloud Config, ein voller Hash, Rückfall-Zeile im Kopf) → `server/einrichten.sh --stand <hash>`
+  (Schritte 10–80: Pakete, Auslagerung, Benutzer, Node und Caddy aus `server/versionen.json` mit Prüfsumme, Repository) →
+  `server/system/einrichten.mjs` (100 Verzeichnisse und Installationskennung, 110 Geheimnisse – nur was fehlt –, 120 Systemstand, 130
+  Systemdateien aus `einheiten.mjs`, 140 Caddyfile aus `caddy.mjs`, 150 Chromium, 160 laden (Firewall `nftables.d/unterricks.nft`, AppArmor
+  `unterricks-chromium`, SSH maskiert), 170 starten). Fehler: `zustand/einrichtung.json` `{zustand, fehlschritt: {nummer, klasse}}`.
+  `--container-probe` (CI-Job `einrichtung`, `test/system/einrichten-container.sh`): ohne systemd; `sys.alsBenutzer` nimmt dann `setpriv`.
+- **Dienste** (`einheiten.mjs`): `unterricks-live|test` (Socket `/run/unterricks/<i>/<i>.sock`), `unterricks-druck-<i>.socket` (127.0.0.1:8801/8802)
+  + `.service` (`PrivateNetwork`), `unterricks-system` (`server/freigabe/dienst.mjs`), `unterricks-oeffner` (`server/freigabe/oeffner.mjs`),
+  `unterricks-caddy`, Zeitgeber `unterricks-ausrollen` (2 min, `server/ausrollen/lauf.mjs`), `unterricks-sicherung` (01:30 Europe/Berlin,
+  `server/sicherung/lauf.mjs`), `unterricks-codes` (`server/system/konsole.mjs`, nur `/dev/tty1`).
+- **Caddy** (`caddy.mjs`): Blöcke nur für Namen, deren A-Eintrag auf den Server zeigt (`aktiveNamen`; das Ausrollen erzeugt die Datei bei jedem
+  Lauf neu und startet Caddy bei einer Änderung neu); `admin off`, kein Zugriffsprotokoll, `http.log.error` aus, Felder mit Anfrage/IP gelöscht;
+  unterricks.de → 302 auf `https://unterricks.janrickmer.de/` (bis 2.H1) außer `/status/`; `/freigabe*` und `/wiederherstellung*` nur im Block
+  von system.unterricks.de. Test mit echtem Caddy: `test/unit/server-caddy.test.mjs` (`CADDY=<Pfad>`; die CI lädt ihn mit Prüfsumme).
+- **Ausrollen** (`server/ausrollen/`): `lauf.mjs` holen → Vermerke → Systemebene (`aktualisiereSystem`: Stand ohne Build, dann dessen
+  `einrichten.sh --aktualisieren`) → Aufträge (`server/auftraege/`) → Ernstfall → live (nur freigegeben, vorher Sicherung) → test (`umbau`) →
+  wartender Stand → `teileMitDienst` → Caddy → Statusseite. `ausrollen.mjs`: `baueStand` (git archive, Entpacken, `npm ci --omit=dev
+  --ignore-scripts`, Build als `uk-bau` über `systemd-run`), `probestart` (leeres Wegwerf-Verzeichnis, eigener Socket), `umlegen`,
+  `rolleAus` (Fehlschritte 10–13, 20, 30, 50, 60), `leseVermerke` (nur feste Form, `lstat`).
+- **Systemseiten** (`server/freigabe/`): `dienst.mjs` (GET/POST `/freigabe/…`, `/wiederherstellung/…`; Origin-Prüfung, Bremse aus
+  `geheim.mjs` (scrypt, 5 je IP/15 min, 30/h gesamt; mit Systemcode immer), Vermerke `<13 Ziffern>-<12 hex>.json`), `seiten.mjs` (HTML ohne
+  Skript), `multipart.mjs` (Datenstrom), `oeffner.mjs` (`/manifest`, `/einspielen`, `/abschluss`, `/verwerfen`; entschlüsselt wird im Dienst,
+  der Öffner sieht nur Klartext-Archive und nie den Schlüssel).
+- **Statusseite** (`server/status/`): `felder.mjs` (feste Feldliste `FELDER`, `statusHtml`, `verboteneFunde`), `schreiben.mjs` (`sammle`,
+  `schreibeStatus`, `leseFremd` für Dateien anderer Benutzer).
+- **Sicherung** (`server/sicherung/`): `format.mjs` (Schlüssel `UKS1-…`, X25519 + AES-256-GCM in 1-MiB-Blöcken, Archiv `UKARCH01`), `abzug.mjs`
+  (stimmiger Abzug ohne `locks`), `instanz.mjs` (`env.SICHERUNG`), `wiederherstellen.mjs` (Kette, `pruefeZiel`), `nacht.mjs` (Stände mit
+  Hardlinks, 14 täglich + 8 wöchentlich, Probe), `lauf.mjs` (Zeitgeber). Oberfläche: `public/sicherung.js`, Routen `worker/sicherung.js`.
+- **Wächter:** `.github/workflows/waechter.yml` + `server/waechter/waechter.mjs`; eingeschaltet über `server/waechter/ziele.json` (`aktiv`).
+- **Tests:** `test/unit/server-{sicherung,sicherung-ui,freigabe,caddy,ausrollen,status-auftraege,einrichtung,waechter}.test.mjs`,
+  E2E-Schritt `sicherung` (`test/e2e/sicherung.mjs`), Container-Lauf `test/system/`.

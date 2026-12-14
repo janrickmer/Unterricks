@@ -105,7 +105,7 @@ JS
 rm -f /tmp/praep-gelesen.txt
 git -C "$T" -c user.name=Erfunden -c user.email=erfunden@example.invalid commit -qam "präparierter Stand"
 PS="$(git -C "$T" rev-parse HEAD)"
-git --git-dir=/opt/unterricks/repo.git fetch -q "$T" "+HEAD:refs/heads/praepariert"
+git --git-dir=/opt/unterricks/repo.git fetch -q --update-shallow "$T" "+HEAD:refs/heads/praepariert"
 NODE="/opt/unterricks/node/$(jq -r .node.version /opt/unterricks/system/aktuell/server/versionen.json)/bin/node"
 "$NODE" --input-type=module -e "
 import { baueStand } from '/opt/unterricks/system/aktuell/server/ausrollen/ausrollen.mjs';
