@@ -16,6 +16,7 @@ import { erzeugeEinstieg, erzeugeUpgrade, erzeugeNacharbeiten } from "./einstieg
 import { installiereGlobale, erzeugeWs } from "./ws.mjs";
 import { erzeugeRaeume } from "./raeume.mjs";
 import { erzeugeAuftraege } from "./auftraege.mjs";
+import { erzeugeSicherung } from "../sicherung/instanz.mjs";
 
 let geladen = null;
 /* Worker laden: erst die öffentliche Adresse für public/shared.js setzen und „cloudflare:workers“ umlenken, dann importieren (einmal je Prozess) */
@@ -117,7 +118,7 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
   // im Server-Betrieb: das Datenverzeichnis ist nur für die Instanz (Datenbank mit Abgaben und Prüfwerten, ZIELBILD 4.1)
   if (e.serverbetrieb && statSync(e.daten).mode & 0o077) throw new Error("Das Datenverzeichnis " + e.daten + " ist für Gruppe oder andere zugänglich – im Server-Betrieb nicht erlaubt (chmod 700).");
   const publicUrl = e.workerEnv.PUBLIC_URL || "";
-  const assets = erzeugeAssets(e.oberflaeche, { publicUrl });   // prüft index.html, bevor irgendetwas geöffnet wird
+  const assets = erzeugeAssets(e.oberflaeche, { publicUrl, instanz: e.instanz || "" });   // prüft index.html, bevor irgendetwas geöffnet wird
   const { worker, LiveRoom } = await ladeWorker(publicUrl);
   const frei = sperre(e.daten);
   const nacharbeiten = erzeugeNacharbeiten(log), laufend = new Set(), upgrades = new Set();
@@ -127,6 +128,8 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
     files = oeffneDateien(join(e.daten, "dateien"), { log });
   } catch (err) { if (db) db.close(); frei(); throw err; }
   const env = { ...e.workerEnv, DB: db, FILES: files, ASSETS: assets };
+  // Sicherung herunterladen (Paket 1.H6): nur mit bekannter Instanz – auf dem Server oder mit dem Test-Schalter (E2E)
+  if (e.instanz) env.SICHERUNG = erzeugeSicherung({ instanz: e.instanz, daten: e.daten, geheimnis: e.workerEnv.SETTINGS_SECRET, statusDatei: e.statusDatei, jetzt, log });
   try { raeume = erzeugeRaeume({ Klasse: LiveRoom, env, speicher: join(e.daten, "raeume.sqlite"), log, schlafNachMs, nacharbeiten, jetzt }); }
   catch (err) { db.close(); files.close(); frei(); throw err; }
   env.LIVE = raeume;

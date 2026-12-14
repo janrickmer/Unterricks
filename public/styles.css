@@ -2666,3 +2666,32 @@ main.colleague { max-width: 60rem; margin-inline: auto; }
 .trashnote-list { margin: .2rem 0 .5rem; padding-left: 1.2rem; }
 .trashnote-list li { overflow-wrap: anywhere; }
 .sf-trash { margin: .35rem 0 0; }
+
+/* Sicherung (Paket 1.H6): Abschnitt in den Einstellungen, Hinweise auf der Startseite, einmalige Anzeige des Wiederherstellungsschlüssels */
+.sicherung[hidden] { display: none; }
+.sicherung .sich-line { margin: .4rem 0; }
+.sicherung .sich-line.err { font-weight: 400; } .sicherung .sich-line.err strong { color: var(--err); }
+.sicherung .sich-uebung { margin: .2rem 0 .8rem; font-weight: 700; }
+.sicherung .sich-actions { margin-top: .9rem; }
+.sicherung .sich-fp, .sich-key { font-family: var(--mono); overflow-wrap: anywhere; word-break: break-all; }
+.sicherung .sich-fp { font-size: .95rem; background: var(--surface-2); padding: .1rem .4rem; border-radius: 6px; }
+.sich-key-label { display: block; margin-top: .9rem; font-weight: 700; font-size: .95rem; }
+textarea.sich-key { display: block; width: 100%; min-height: 0; margin: .35rem 0 .9rem; padding: .9rem 1rem; font-size: clamp(1rem, 2.6vw, 1.25rem); line-height: 1.6;
+  letter-spacing: .04em; color: var(--text); background: var(--surface-2); border: 1px solid var(--line-ui); border-radius: var(--radius-s); resize: none; field-sizing: content; }
+textarea.sich-key:focus-visible { outline: 3px solid var(--ring, var(--fach-text)); outline-offset: 2px; }
+.sich-hinweise { display: grid; gap: .6rem; margin: 0 0 1.1rem; }
+.sich-hinweise .notice a { font-weight: 700; display: inline-block; min-height: 24px; }
+
+/* Kennzeichnung „Testserver“ (Paket 1.H6): Die Laufzeit setzt <meta name="unterricks-instanz" content="test"> – dann steht auf jeder Seite (Lehrkraft und
+   Schüler:innen) oben ein Band in Tinte; keine Warnfarbe (DESIGN: Warnungen haben keine eigene Farbe). Hell #fff auf #13213b (15,9 : 1), dunkel #13213b auf
+   #e8edf6 (14,2 : 1). Der Präsentationsmodus liegt als feste Ebene darüber; am Beamer und im Druck entfällt das Band (es verschöbe Folien bzw. Seiten). */
+:root:has(meta[name="unterricks-instanz"][content="test" i]) body::before {
+  content: "Testserver"; display: block; padding: .3rem 1rem; text-align: center; font-weight: 800; font-size: .95rem; line-height: 1.4; letter-spacing: .02em;
+  background: var(--ink); color: #fff; border-bottom: 1px solid var(--line-ui);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):has(meta[name="unterricks-instanz"][content="test" i]) body::before { background: #e8edf6; color: #13213b; }
+}
+:root:has(meta[name="unterricks-instanz"][content="test" i]):has(main.beamer) body::before { display: none; }
+@media print { :root:has(meta[name="unterricks-instanz"]) body::before { display: none; } }
+@media (forced-colors: active) { :root:has(meta[name="unterricks-instanz"][content="test" i]) body::before { border-bottom: 2px solid CanvasText; } }

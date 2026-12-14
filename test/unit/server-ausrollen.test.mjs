@@ -1,0 +1,278 @@
+// Ausrollen (Paket 1.H6, ZIELBILD 5, E29): zwei Branches in einem Wegwerf-Repository; Systemebene nie aus `umbau`; ein neuer Stand an `live`
+// wartet auf Freigabe (mehrere Läufe, nichts übernommen); Vermerke nur mit Passwort und nur für den angezeigten Stand; Probestart scheitert →
+// alter Stand bleibt; Nachprüfung scheitert → zurückgerollt (Statusseite); Bau unter dem Bau-Benutzer ohne Installations-Skripte und ohne Zugriff
+// auf Geheimnisse; Ernstfall nur in eine leere Instanz „live“. Befehle des Systems (systemctl, chown, systemd-run) sind Attrappen, git ist echt.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync, symlinkSync, lstatSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { lauf, ernstfall, instanzLeer, versuchen, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
+import { leseFremd } from "../../server/status/schreiben.mjs";
+import { rolleAus, baueStand, leseVermerke, Schritt } from "../../server/ausrollen/ausrollen.mjs";
+import { erzeugeSys } from "../../server/system/sys.mjs";
+import { pfade, BENUTZER } from "../../server/system/pfade.mjs";
+
+const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "Erfunden", GIT_AUTHOR_EMAIL: "erfunden@example.invalid", GIT_COMMITTER_NAME: "Erfunden", GIT_COMMITTER_EMAIL: "erfunden@example.invalid" } }).trim();
+
+function fakeSys() {
+  const echt = erzeugeSys();
+  const aufrufe = [];
+  return {
+    ...echt, aufrufe,
+    systemctl: (...a) => { aufrufe.push(["systemctl", ...a]); return 0; },
+    chown: (...a) => { aufrufe.push(["chown", ...a]); return 0; },
+    alsBenutzer: (o) => {
+      aufrufe.push(["alsBenutzer", o.benutzer, o.befehl, ...o.args, "|", ...o.eigenschaften]);
+      if (o.befehl === "/usr/bin/tar") return echt.befehl("tar", o.args.filter((x) => x !== "--no-same-owner" && x !== "--no-same-permissions"));
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    starteEinheit: (o) => { aufrufe.push(["starteEinheit", o.benutzer, o.einheit]); return 0; },
+  };
+}
+
+function umgebung() {
+  const w = mkdtempSync(join(tmpdir(), "uk-aus-"));
+  const P = pfade(w);
+  const quelle = join(w, "quelle");
+  mkdirSync(join(quelle, "server", "auftraege"), { recursive: true });
+  git(w, "init", "-q", "-b", "live", quelle);
+  writeFileSync(join(quelle, "server", "einrichten.sh"), "echo erfunden\n");
+  writeFileSync(join(quelle, "README.md"), "erfunden\n");
+  git(quelle, "add", "-A"); git(quelle, "commit", "-q", "-m", "c1");
+  const c1 = git(quelle, "rev-parse", "HEAD");
+  git(quelle, "checkout", "-q", "-b", "umbau");
+  writeFileSync(join(quelle, "server", "einrichten.sh"), "echo NEU aus umbau\n");
+  git(quelle, "commit", "-q", "-am", "c2 (umbau ändert die Systemebene)");
+  const c2 = git(quelle, "rev-parse", "HEAD");
+  git(quelle, "checkout", "-q", "live");
+  mkdirSync(P.zustand, { recursive: true }); mkdirSync(P.systemDienst, { recursive: true }); mkdirSync(P.status, { recursive: true });
+  execFileSync("git", ["init", "-q", "--bare", P.repo]);
+  writeFileSync(P.installation, JSON.stringify({ kennung: "abcd-efgh-2345", stand: c1, eingerichtet: 1_800_000_000_000 }));
+  return { w, P, quelle, c1, c2 };
+}
+
+test("zwei Branches: Systemebene nur vom freigegebenen Stand, nie aus `umbau`; neuer Stand an `live` wartet auf Freigabe", async () => {
+  const { w, P, quelle, c1, c2 } = umgebung();
+  try {
+    const sys = fakeSys();
+    const system = [], rollen = [];
+    let t = 1_800_000_000_000;
+    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {},
+      systemAktualisieren: async ({ stand }) => { system.push(stand); return { ok: true }; },
+      rolle: async ({ instanz, stand }) => { rollen.push([instanz, stand]); return { stand, zeit: t, zustand: "läuft" }; } };
+    let z = await lauf(o);   // 1. Lauf: Systemebene auf den Stand der Einrichtung
+    assert.deepEqual(system, [c1]);
+    z = await lauf(o);
+    assert.deepEqual(rollen, [["live", c1], ["test", c2]]);
+    assert.equal(z.wartend, undefined);
+    assert.deepEqual(system, [c1], "nie aus umbau");
+
+    // live bewegen: neuer Stand ändert die Systemebene – ohne Freigabe geschieht nichts
+    writeFileSync(join(quelle, "server", "einrichten.sh"), "echo neu an live\n");
+    writeFileSync(join(quelle, "server", "auftraege", "7-lasttest.json"), JSON.stringify({ nummer: 7, art: "lasttest", installation: "abcd-efgh-2345", ablauf: "2099-01-01" }));
+    git(quelle, "add", "-A"); git(quelle, "commit", "-q", "-m", "c3");
+    const c3 = git(quelle, "rev-parse", "HEAD");
+    for (let i = 0; i < 3; i++) z = await lauf({ ...o, arten: { lasttest: async () => { throw new Error("darf nicht laufen"); } } });
+    assert.deepEqual(system, [c1]); assert.deepEqual(rollen.filter(([i]) => i === "live"), [["live", c1]]);
+    assert.equal(z.wartend.stand, c3); assert.equal(z.wartend.systemebene, true);
+    assert.deepEqual(z.wartend.auftraege, [{ nummer: 7, art: "lasttest" }]);
+    const status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
+    assert.equal(status.freigabe.wartend.stand, c3); assert.equal(status.freigabe.passwort, "fehlt");
+    assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /wartet auf Freigabe/i);
+    const wartend = JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8"));
+    assert.equal(wartend.stand, c3);
+
+    // Vermerk ohne festgelegtes Passwort → nichts
+    mkdirSync(P.vermerke, { recursive: true });
+    const vermerk = (inhalt) => writeFileSync(join(P.vermerke, String(t).padStart(13, "0") + "-" + "0123456789ab" + ".json"), JSON.stringify(inhalt));
+    vermerk({ art: "freigabe", stand: c3, zeit: t });
+    z = await lauf(o);
+    assert.notEqual(z.freigegeben, c3); assert.deepEqual(readdirSync(P.vermerke), [], "Vermerk verbraucht");
+    // mit Passwort, aber für einen anderen Stand → nichts
+    mkdirSync(P.systemEigen, { recursive: true });
+    writeFileSync(join(P.systemEigen, "passwort.json"), JSON.stringify({ v: 1 }));
+    vermerk({ art: "freigabe", stand: c2, zeit: t });
+    z = await lauf(o);
+    assert.notEqual(z.freigegeben, c3);
+    // falsche Form (Zusatzfeld) → nichts
+    vermerk({ art: "freigabe", stand: c3, zeit: t, befehl: "x" });
+    z = await lauf(o);
+    assert.notEqual(z.freigegeben, c3);
+    // richtig → Systemebene, danach live
+    vermerk({ art: "freigabe", stand: c3, zeit: t });
+    z = await lauf(o);
+    assert.equal(z.freigegeben, c3); assert.deepEqual(system, [c1, c3]);
+    z = await lauf(o);
+    assert.deepEqual(rollen.filter(([i]) => i === "live").at(-1), ["live", c3]);
+    assert.ok(!system.includes(c2), "nie aus umbau");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("rolleAus: Probestart scheitert → alter Stand bleibt; Nachprüfung scheitert → zurückgerollt", async () => {
+  const { w, P } = umgebung();
+  try {
+    const sys = fakeSys();
+    const a = "a".repeat(40), b = "b".repeat(40);
+    for (const s of [a, b]) { mkdirSync(join(P.srv, "live", "staende", s, "dist"), { recursive: true }); writeFileSync(join(P.srv, "live", "staende", s, ".fertig"), "{}"); }
+    let r = await rolleAus({ sys, P, instanz: "live", stand: a, node: "node", probe: async () => null, pruefe: async () => null });
+    assert.equal(r.zustand, "läuft"); assert.equal(readlinkSync(join(P.srv, "live", "aktuell")), join("staende", a));
+    // Probestart scheitert
+    r = await rolleAus({ sys, P, instanz: "live", stand: b, node: "node", alt: r, probe: async () => "health", pruefe: async () => null });
+    assert.equal(r.stand, a); assert.equal(r.fehlschritt.nummer, 20); assert.equal(r.gescheitert, b);
+    assert.equal(readlinkSync(join(P.srv, "live", "aktuell")), join("staende", a), "nicht umgelegt");
+    // Nachprüfung scheitert nur für b
+    r = await rolleAus({ sys, P, instanz: "live", stand: b, node: "node", alt: { stand: a, zustand: "läuft" }, probe: async () => null,
+      pruefe: async (sock, dist) => (dist.includes(b) ? "health" : null) });
+    assert.equal(r.zustand, "zurückgerollt"); assert.equal(r.stand, a);
+    assert.equal(readlinkSync(join(P.srv, "live", "aktuell")), join("staende", a));
+    writeFileSync(join(P.zustand, "ausrollen.json"), JSON.stringify({ instanzen: { live: r } }));
+    const { schreibeStatus } = await import("../../server/status/schreiben.mjs");
+    schreibeStatus(P, { jetzt: 1_800_000_000_000, platte: 10 });
+    assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /zurückgerollt/);
+    // vor dem Ausrollen nach live: scheitert die Sicherung, wird nicht umgelegt
+    r = await rolleAus({ sys, P, instanz: "live", stand: b, node: "node", alt: { stand: a }, probe: async () => null, pruefe: async () => null, vorSicherung: async () => { throw new Error("voll"); } });
+    assert.equal(r.fehlschritt.nummer, 30); assert.equal(readlinkSync(join(P.srv, "live", "aktuell")), join("staende", a));
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("baueStand: npm ci ohne Installations-Skripte unter dem Bau-Benutzer, ohne Zugriff auf Geheimnisse, Daten, Sicherungen; Ergebnis gehört root", async () => {
+  const { w, P, quelle, c1 } = umgebung();
+  try {
+    execFileSync("git", ["--git-dir=" + P.repo, "fetch", "-q", quelle, "+refs/heads/*:refs/heads/*"]);
+    const sys = fakeSys();
+    const dir = baueStand({ sys, P, ordner: join(P.srv, "test", "staende"), stand: c1, node: "/opt/node/bin/node" });
+    assert.ok(existsSync(join(dir, ".fertig")) && existsSync(join(dir, "server", "einrichten.sh")));
+    const als = sys.aufrufe.filter((x) => x[0] === "alsBenutzer");
+    assert.ok(als.every((x) => x[1] === BENUTZER.bau), "nur als Bau-Benutzer");
+    const npm = als.find((x) => x.includes("ci"));
+    assert.ok(npm.includes("--ignore-scripts") && npm.includes("--omit=dev"));
+    const sperre = npm.find((x) => String(x).startsWith("InaccessiblePaths="));
+    for (const p of [P.etc, P.daten, P.sicherungen]) assert.ok(sperre.split(/[= ]/).includes(p), "gesperrt: " + p);
+    assert.ok(als.some((x) => x.includes("build")), "Build als Bau-Benutzer");
+    assert.ok(sys.aufrufe.some((x) => x[0] === "chown" && x[1] === dir.replace(/\/[^/]+$/, "/.neu-" + c1) && x[2] === "root"), "danach root");
+    assert.throws(() => baueStand({ sys, P, ordner: join(P.srv, "test", "staende"), stand: "../x", node: "n" }), (e) => e instanceof Schritt);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("baueStand: ein präparierter Build kann weder root durch einen Verweis schreiben lassen noch etwas für den nächsten Bau hinterlassen", async () => {
+  const { w, P, quelle, c1, c2 } = umgebung();
+  try {
+    execFileSync("git", ["--git-dir=" + P.repo, "fetch", "-q", quelle, "+refs/heads/*:refs/heads/*"]);
+    const opfer = join(w, "opfer.txt");
+    writeFileSync(opfer, "unverändert\n");
+    const heime = [], eigenschaften = [];
+    const sys = fakeSys();
+    const alsEcht = sys.alsBenutzer;
+    sys.alsBenutzer = (o) => {
+      const env = o.eigenschaften.find((x) => x.startsWith("Environment="));
+      const heim = /HOME=(\S+)/.exec(env)[1];
+      if (o.args.includes("build")) {
+        eigenschaften.push(o.eigenschaften);
+        heime.push(heim);
+        // „Build“ aus `umbau`: Verweis als Marke, Pipe im Baum, Konfiguration für den nächsten Bau im HOME
+        symlinkSync(opfer, join(o.arbeitsverzeichnis, ".fertig"));
+        mkdirSync(join(o.arbeitsverzeichnis, "dist"), { recursive: true });
+        spawnSync("mkfifo", [join(o.arbeitsverzeichnis, "dist", "version.json")]);
+        writeFileSync(join(heim, ".npmrc"), "script-shell=/tmp/erfunden\n");
+      }
+      return alsEcht(o);
+    };
+    const ordner = join(P.srv, "test", "staende");
+    const dir = baueStand({ sys, P, ordner, stand: c2, node: "/opt/node/bin/node" });
+    assert.equal(readFileSync(opfer, "utf8"), "unverändert\n", "root schreibt nicht durch den Verweis");
+    assert.ok(lstatSync(join(dir, ".fertig")).isFile(), "die Marke ist eine echte Datei");
+    assert.ok(!existsSync(join(dir, "dist", "version.json")), "Pipe entfernt");
+    assert.ok(!existsSync(join(P.srv, ".bau")), "HOME des Baus ist danach weg");
+    baueStand({ sys, P, ordner: join(P.srv, "live", "staende"), stand: c1, node: "/opt/node/bin/node" });
+    assert.equal(heime.length, 2); assert.notEqual(heime[0], heime[1], "jeder Bau hat ein eigenes HOME");
+    for (const e of eigenschaften) {
+      const env = e.find((x) => x.startsWith("Environment="));
+      assert.ok(env.includes("npm_config_userconfig=/dev/null"), "keine npm-Konfiguration aus HOME");
+      assert.ok(e.includes("PrivateNetwork=yes"), "Build ohne Netz");
+      assert.ok(e.some((x) => x.startsWith("TemporaryFileSystem=/dev/shm")), "eigenes /dev/shm");
+    }
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Gescheiterter Stand: höchstens drei Versuche, frühestens nach einer Stunde; „live“ nur nach einem Fehler beim Bauen", () => {
+  const s = "e".repeat(40), t = 1_800_000_000_000;
+  assert.equal(versuchen(undefined, s, t), true);
+  assert.equal(versuchen({ gescheitert: "f".repeat(40) }, s, t), true);
+  const x = { gescheitert: s, gescheitertZeit: t, versuche: 1, fehlschritt: { nummer: 12, klasse: "npm_ci" } };
+  assert.equal(versuchen(x, s, t + 60e3), false, "nicht alle zwei Minuten");
+  assert.equal(versuchen(x, s, t + WIEDERHOLEN_MS), true, "nach einer Stunde wieder");
+  assert.equal(versuchen({ ...x, versuche: VERSUCHE }, s, t + 10 * WIEDERHOLEN_MS), false, "irgendwann ist Schluss");
+  assert.equal(versuchen(x, s, t + WIEDERHOLEN_MS, { nurBau: true }), true);
+  assert.equal(versuchen({ ...x, fehlschritt: { nummer: 50, klasse: "health" } }, s, t + WIEDERHOLEN_MS, { nurBau: true }), false, "„live“: kein zweiter Neustart");
+});
+
+test("instanzLeer: nur fehlende Datei, fehlende Tabelle oder Zählung 0 gelten als leer – eine beschädigte Datenbank nicht", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-leer-"));
+  try {
+    assert.equal(instanzLeer(w), true);
+    let db = new DatabaseSync(join(w, "db.sqlite")); db.exec("CREATE TABLE andere(x)"); db.close();
+    assert.equal(instanzLeer(w), true, "Tabelle fehlt");
+    db = new DatabaseSync(join(w, "db.sqlite")); db.exec("CREATE TABLE teacher(id INTEGER PRIMARY KEY)"); db.close();
+    assert.equal(instanzLeer(w), true, "Zählung 0");
+    writeFileSync(join(w, "db.sqlite"), Buffer.alloc(8192, 7));
+    assert.equal(instanzLeer(w), false, "beschädigt → nicht leer");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("leseFremd: folgt keinem Verweis, wartet auf keine Pipe, liest höchstens max Bytes", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-fremd-"));
+  try {
+    writeFileSync(join(w, "a.json"), "{\"x\":1}");
+    assert.deepEqual(leseFremd(join(w, "a.json")), { x: 1 });
+    symlinkSync(join(w, "a.json"), join(w, "v.json"));
+    assert.equal(leseFremd(join(w, "v.json")), null);
+    spawnSync("mkfifo", [join(w, "p.json")]);
+    assert.equal(leseFremd(join(w, "p.json")), null);
+    writeFileSync(join(w, "g.json"), JSON.stringify({ x: "y".repeat(5000) }));
+    assert.equal(leseFremd(join(w, "g.json"), 4096), null);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Vermerke: nur feste Form, nur reguläre kleine Dateien, Verweise werden nicht verfolgt", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-verm-"));
+  try {
+    const s = "c".repeat(40);
+    writeFileSync(join(w, "1800000000000-0123456789ab.json"), JSON.stringify({ art: "freigabe", stand: s, zeit: 1 }));
+    writeFileSync(join(w, "kaputt.json"), JSON.stringify({ art: "freigabe", stand: s, zeit: 1 }));
+    spawnSync("ln", ["-s", "/etc/passwd", join(w, "1800000000001-0123456789ab.json")]);
+    assert.deepEqual(leseVermerke(w, { live: s, wartend: s }), { freigabe: s, ernstfall: null });
+    writeFileSync(join(w, "1800000000002-0123456789ab.json"), JSON.stringify({ art: "freigabe", stand: s, zeit: 1 }));
+    assert.equal(leseVermerke(w, { live: s, wartend: "d".repeat(40) }).freigabe, null, "nur der angezeigte Stand");
+    assert.ok(existsSync("/etc/passwd"));
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Ernstfall: nur in eine leere Instanz „live“, Verweise im bereitgelegten Ordner werden abgewiesen", () => {
+  const { w, P } = umgebung();
+  try {
+    const sys = fakeSys();
+    const bereit = (id, mitVerweis = false) => {
+      const q = join(P.oeffner, "ernstfall", id); mkdirSync(join(q, "dateien"), { recursive: true });
+      const db = new DatabaseSync(join(q, "db.sqlite")); db.exec("CREATE TABLE teacher(id INTEGER); INSERT INTO teacher VALUES (1)"); db.close();
+      writeFileSync(join(q, "umgebung.json"), JSON.stringify({ SETTINGS_SECRET: "erfundenes-geheimnis-0123456789" }));
+      if (mitVerweis) spawnSync("ln", ["-s", "/etc/shadow", join(q, "dateien", "x")]);
+    };
+    mkdirSync(P.etc, { recursive: true }); writeFileSync(join(P.etc, "live.env"), "SETTINGS_SECRET=alt-alt-alt-alt-alt\nSETUP_CODE=erfunden-erfunden\n");
+    const id1 = "1".repeat(24), id2 = "2".repeat(24), id3 = "3".repeat(24);
+    bereit(id3, true);
+    assert.equal(ernstfall({ sys, P, id: id3, jetzt: () => 1 }).klasse, "nicht_bereit");
+    bereit(id1);
+    const r = ernstfall({ sys, P, id: id1, jetzt: () => 1 });
+    assert.equal(r.ergebnis, "erledigt");
+    assert.ok(!instanzLeer(join(P.daten, "live")));
+    assert.match(readFileSync(join(P.etc, "live.env"), "utf8"), /^SETTINGS_SECRET=erfundenes-geheimnis-0123456789$/m);
+    assert.match(readFileSync(join(P.etc, "live.env"), "utf8"), /^SETUP_CODE=erfunden-erfunden$/m);
+    bereit(id2);
+    assert.deepEqual([ernstfall({ sys, P, id: id2, jetzt: () => 1 }).ergebnis], ["abgelehnt"], "nicht in eine volle Instanz");
+    assert.ok(!existsSync(join(P.oeffner, "ernstfall", id2)), "Bereitgelegtes gelöscht");
+    assert.ok(!existsSync(join(P.daten, "test", "db.sqlite")), "nie nach test");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});

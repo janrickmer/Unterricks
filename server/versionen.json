@@ -1,0 +1,17 @@
+{
+  "hinweis": "Paket 1.H6: genau festgelegte Versionen der Systemebene. Welche Node-Version läuft, bestimmt allein diese Datei am Branch live. Prüfsummen selbst nachgerechnet (Herunterladen und sha256sum).",
+  "node": {
+    "version": "22.24.0",
+    "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz",
+    "sha256": "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2"
+  },
+  "caddy": {
+    "version": "2.11.9",
+    "url": "https://dl.cloudsmith.io/public/caddy/stable/deb/debian/pool/any-version/main/c/ca/caddy_2.11.9/caddy_2.11.9_linux_amd64.deb",
+    "sha256": "bbea4aeaadc86b233c168cc33bad9daa1cbce756dc08949b783b45398f8e65cb"
+  },
+  "chromium": {
+    "ueber": "playwright-core",
+    "version": "1.63.0"
+  }
+}

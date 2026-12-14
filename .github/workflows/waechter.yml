@@ -1,0 +1,32 @@
+# Wächter (Paket 1.H6, ZIELBILD 5): prüft alle 30 Minuten /api/health und das Alter der Statusseite des Servers. Bei Ausfall ein Issue mit
+# festem Titel und festem Text (kein zweites, solange eines offen ist), bei Erholung wird es geschlossen. Nur Leserechte plus Issues; das
+# Protokoll ist öffentlich und enthält nur Namen und Statuscodes. Eingeschaltet wird er in server/waechter/ziele.json (Teil B, nach 1.P2).
+name: Wächter
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: waechter
+  cancel-in-progress: false
+
+jobs:
+  waechter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: server/waechter
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: node server/waechter/waechter.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

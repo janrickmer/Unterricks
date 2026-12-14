@@ -25,6 +25,7 @@ import * as FD from "./freedays.js";
 import * as SY from "./schoolyear.js";
 import * as RV from "./fbrevise.js";
 import * as TR from "./trash.js";
+import * as SI from "./sicherung.js";
 
 export { LiveRoom } from "./live.js";
 
@@ -52,6 +53,11 @@ const ROUTES = [
   ["POST", "/api/teacher/reset", R.routeReset],
   ["POST", "/api/teacher/reset/cleanup", R.routeResetCleanup],
   ["GET", "/api/teacher/backup", R.routeBackupIndex],
+  // Abschnitt „Sicherung“ (Paket 1.H6): nur mit env.SICHERUNG der Laufzeit des eigenen Servers, sonst 404 wie eine unbekannte Route
+  ["GET", "/api/teacher/sicherung", SI.routeSicherungZustand],
+  ["POST", "/api/teacher/sicherung/schluessel", SI.routeSicherungSchluessel],
+  ["POST", "/api/teacher/sicherung/ticket", SI.routeSicherungTicket],
+  ["GET", "/api/sicherung/download", SI.routeSicherungDownload, { noDb: true }],
   // Bisheriges Schuljahr sichern und löschen (Nachtrag 55): Schuljahre mit Einträgen, Übersicht für die Sicherung eines Schuljahres, Löschen
   ["GET", "/api/teacher/schoolyears", SY.routeSchoolYears],
   ["GET", "/api/teacher/schoolyears/" + YEAR + "/index", SY.routeSchoolYearIndex],

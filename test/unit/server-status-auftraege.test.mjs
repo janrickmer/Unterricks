@@ -1,0 +1,125 @@
+// Statusseite und Aufträge (Paket 1.H6): nur Felder der festen Liste; die Ausgabe enthält keine Geheimnisse, Adressen mit Schlüssel, IPs oder
+// Pfade – auch wenn der Zustand sie enthält; ein Auftrag läuft genau einmal; unbekannte Art → Fehler auf der Statusseite; fremde
+// Installationskennung oder abgelaufenes Datum → nicht ausgeführt (auch auf einem frisch eingerichteten Server mit allen alten Dateien);
+// Lasttest unter vorübergehendem Benutzer ohne Netz; Messwerte nur als Zahlen.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { erzeugeStatus, statusHtml, verboteneFunde, FELDER } from "../../server/status/felder.mjs";
+import { schreibeStatus, sammle } from "../../server/status/schreiben.mjs";
+import { fuehreAus, pruefeAuftrag, ortsdatum } from "../../server/auftraege/auftraege.mjs";
+import { erzeugeArten, lasttestBericht } from "../../server/auftraege/arten.mjs";
+import { pfade } from "../../server/system/pfade.mjs";
+
+const JETZT = Date.parse("2027-01-15T08:00:00Z");
+const STAND = "e".repeat(40);
+
+test("Statusseite: nur Felder der festen Liste – Fremdes, Freitext, Schlüssel, IPs und Pfade im Zustand erscheinen nicht", () => {
+  const roh = {
+    erzeugt: JETZT, geheim: "SETTINGS_SECRET=abc",
+    installation: { kennung: "abcd-efgh-2345", stand: STAND, eingerichtet: JETZT, einrichtung: "gescheitert", fehlschritt: { nummer: 60, klasse: "node", ausgabe: "curl: (6) /etc/unterricks/live.env 203.0.113.5" } },
+    freigabe: { passwort: "festgelegt", fehlversuche: 3, freigegeben: STAND, wartend: { stand: STAND, systemebene: true, auftraege: [{ nummer: 2, art: "lasttest", text: "/mcp/geheim" }] } },
+    instanzen: { live: { stand: STAND, zeit: JETZT, zustand: "zurückgerollt", fehlschritt: { nummer: 50, klasse: "Bitte /mcp/k3y0123456789 öffnen" } }, test: { zustand: "irgendwas" }, dritte: { stand: STAND } },
+    sicherung: { letzte: { zeit: JETZT, ok: false, klasse: "platte_voll" }, probe: { zeit: JETZT, ok: true, zaehlungen: { objekte: 3, bytes: 10, tabellen: 4, zeilen: 99 }, pruefsumme: "f".repeat(64) } },
+    platte: { prozent: 81 }, zertifikate: [{ name: "unterricks.de", ablauf: JETZT }, { name: "boese.example", ablauf: JETZT }],
+    auftraege: { liste: [{ nummer: 1, art: "lasttest", ergebnis: "erledigt", zeit: JETZT, bericht: { speicherMiB: 812, antwortMs: 340, fehler: 0, notiz: "Lehrkraft Erika Mustermann" } }] },
+    umzug: { schluessel: [{ zweck: "signatur", oeffentlich: "A".repeat(43) + "=", fingerabdruck: "abcd ef01 2345 6789" }] },
+  };
+  const s = erzeugeStatus(roh);
+  const text = JSON.stringify(s), html = statusHtml(s);
+  for (const t of [text, html]) {
+    assert.deepEqual(verboteneFunde(t), [], "verbotene Funde");
+    for (const x of ["SETTINGS_SECRET", "203.0.113.5", "/mcp/", "k3y0123", "Mustermann", "boese.example", "irgendwas", "dritte", "ausgabe", "/etc/"]) assert.ok(!t.includes(x), x);
+  }
+  assert.equal(s.installation.fehlschritt.nummer, 60); assert.equal(s.installation.fehlschritt.klasse, "node");
+  assert.equal(s.instanzen.live.fehlschritt.klasse, undefined, "Freitext als Klasse verworfen");
+  assert.equal(s.instanzen.live.zustand, "zurückgerollt");
+  assert.deepEqual(Object.keys(s).filter((k) => !(k in FELDER)), []);
+  assert.match(html, /zurückgerollt/); assert.match(html, /abcd-efgh-2345/);
+  assert.ok(!/<script/i.test(html));
+  // verboteneFunde findet, was es finden soll
+  for (const x of ["https://test.unterricks.de/mcp/abc123", "?key=abc", "10.0.0.1", "2001:db8::1", "/var/lib/unterricks/live", "SETTINGS_SECRET=x"]) assert.notDeepEqual(verboteneFunde(x), [], x);
+});
+
+test("schreibeStatus: liest Zustand und Fehlversuche, schreibt status.json und index.html (öffentlich lesbar)", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-stat-"));
+  try {
+    const P = pfade(w);
+    for (const d of [P.zustand, P.status, P.systemEigen]) mkdirSync(d, { recursive: true });
+    writeFileSync(P.installation, JSON.stringify({ kennung: "abcd-efgh-2345", stand: STAND, eingerichtet: JETZT }));
+    writeFileSync(join(P.zustand, "einrichtung.json"), JSON.stringify({ zustand: "abgeschlossen" }));
+    writeFileSync(join(P.systemEigen, "fehlversuche.json"), JSON.stringify({ stunde: 7 }));
+    schreibeStatus(P, { jetzt: JETZT, platte: 12 });
+    const s = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
+    assert.equal(s.installation.einrichtung, "abgeschlossen"); assert.equal(s.freigabe.fehlversuche, 7); assert.equal(s.freigabe.passwort, "fehlt");
+    assert.equal(sammle(P, { jetzt: JETZT, platte: 12 }).platte.prozent, 12);
+    assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Einrichtung/);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+const KENNUNG = "abcd-efgh-2345";
+const auftrag = (nummer, art, o = {}) => JSON.stringify({ nummer, art, installation: KENNUNG, ablauf: "2027-02-01", ...o });
+
+test("Aufträge: jede Nummer genau einmal; unbekannte Art abgelehnt; keine freien Befehle; fremde Kennung und Ablauf → verfallen", async () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-auf-"));
+  try {
+    const ordner = join(w, "auftraege"); mkdirSync(ordner);
+    writeFileSync(join(ordner, "1-lasttest.json"), auftrag(1, "lasttest"));
+    writeFileSync(join(ordner, "2-befehl.json"), JSON.stringify({ nummer: 2, art: "befehl", installation: KENNUNG, ablauf: "2027-02-01", befehl: "rm -rf /" }));
+    writeFileSync(join(ordner, "3-lasttest.json"), auftrag(3, "lasttest", { befehl: "curl …" }));
+    writeFileSync(join(ordner, "4-lasttest.json"), auftrag(4, "lasttest", { installation: "zzzz-zzzz-zzzz" }));
+    writeFileSync(join(ordner, "5-lasttest.json"), auftrag(5, "lasttest", { ablauf: "2027-01-14" }));
+    writeFileSync(join(ordner, "6-testdaten-loeschen.json"), auftrag(6, "lasttest"));
+    let laeufe = 0;
+    const arten = { lasttest: { async lauf() { laeufe++; return { speicherMiB: 700, antwortMs: 120, fehler: 0 }; } }, "testdaten-loeschen": { async lauf() { throw new Error("nein"); } } };
+    const zustand = { erledigt: {} };
+    for (let i = 0; i < 3; i++) await fuehreAus({ ordner, zustand, speichern() {}, arten, kennung: KENNUNG, jetzt: () => JETZT });
+    assert.equal(laeufe, 1, "genau einmal");
+    const e = zustand.erledigt;
+    assert.equal(e[1].ergebnis, "erledigt");
+    assert.deepEqual([e[2].ergebnis, e[2].klasse], ["abgelehnt", "unbekannte_art"]);
+    assert.deepEqual([e[3].ergebnis, e[3].klasse], ["abgelehnt", "unbekanntes_feld"]);
+    assert.deepEqual([e[4].ergebnis, e[4].klasse], ["verfallen", "andere_installation"]);
+    assert.deepEqual([e[5].ergebnis, e[5].klasse], ["verfallen", "abgelaufen"]);
+    assert.deepEqual([e[6].ergebnis, e[6].klasse], ["abgelehnt", "passt_nicht_zum_namen"]);
+    // frisch eingerichteter Server (neue Kennung, leerer Zustand) findet alle alten Dateien vor: keiner läuft
+    const neu = { erledigt: {} };
+    await fuehreAus({ ordner, zustand: neu, speichern() {}, arten, kennung: "nnnn-nnnn-2222", jetzt: () => JETZT });
+    assert.equal(laeufe, 1);
+    assert.ok(Object.values(neu.erledigt).every((x) => x.ergebnis !== "erledigt"));
+    // ein abgebrochener Lauf („läuft“ beim Start) wird als Fehler gemeldet, nicht wiederholt
+    const halb = { erledigt: { 1: { art: "lasttest", ergebnis: "läuft", zeit: JETZT } } };
+    await fuehreAus({ ordner, zustand: halb, speichern() {}, arten, kennung: KENNUNG, jetzt: () => JETZT });
+    assert.deepEqual([halb.erledigt[1].ergebnis, halb.erledigt[1].klasse], ["fehler", "abgebrochen"]); assert.equal(laeufe, 1);
+    // auf der Statusseite: unbekannte Art als abgelehnt, ohne Inhalt der Datei
+    const s = erzeugeStatus({ auftraege: { liste: Object.entries(e).map(([n, x]) => ({ nummer: Number(n), ...x })) } });
+    const html = statusHtml(s);
+    assert.match(html, /abgelehnt/); assert.ok(!html.includes("rm -rf")); assert.ok(!html.includes("curl"));
+    assert.equal(ortsdatum(Date.parse("2027-01-14T23:30:00Z")), "2027-01-15", "Ablauf nach Ortszeit");
+    assert.equal(pruefeAuftrag("1-lasttest.json", "x".repeat(5000), { arten, kennung: KENNUNG, jetzt: JETZT }).klasse, "zu_gross");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Lasttest: vorübergehender Benutzer, kein Netz, keine Daten; Bericht nur aus Zahlen", async () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-last-"));
+  try {
+    const P = pfade(w);
+    mkdirSync(join(P.srv, "live", "aktuell", "test", "last"), { recursive: true });
+    writeFileSync(join(P.srv, "live", "aktuell", "test", "last", "last.mjs"), "");
+    const aufrufe = [];
+    const sys = { befehl: (cmd, args) => {
+      aufrufe.push([cmd, ...args]);
+      if (cmd === "systemd-run") return { code: 0, stdout: "Fortschritt …\n" + JSON.stringify({ ok: true, schueler: 30, drucke: 5, dauerSekunden: 140, laengsteAntwortMs: { folie: 210, druck: 4100 }, speicherSpitzeMiB: { zusammenZurGleichenZeit: 640 } }) + "\n", stderr: "Memory peak: 702.4M\n" };
+      return { code: 0, stdout: "success\n", stderr: "" };
+    } };
+    const b = await erzeugeArten({ sys, P, node: "/opt/node" }).lasttest.lauf({ nummer: 9 });
+    assert.deepEqual(b, { speicherMiB: 702, antwortMs: 4100, fehler: 0, drucke: 5, verbindungen: 30, dauerS: 140, beendet: 0 });
+    const run = aufrufe.find((x) => x[0] === "systemd-run");
+    for (const p of ["DynamicUser=yes", "PrivateNetwork=yes", "PrivateTmp=yes", "NoNewPrivileges=yes"]) assert.ok(run.includes(p), p);
+    assert.ok(run.includes("--collect"), "nichts bleibt zurück");
+    assert.ok(run.find((x) => x.startsWith("InaccessiblePaths=")).includes(join(P.daten)), "keine Daten von live und test");
+    assert.equal(lasttestBericht("kein json"), null);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});

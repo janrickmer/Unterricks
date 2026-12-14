@@ -73,7 +73,8 @@ export const PUBLIC_URL_RE = /^https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-
  * env.ASSETS für das Verzeichnis dir (gebaute Oberfläche). publicUrl: geprüfte öffentliche Adresse oder "" (dann bleibt index.html unverändert).
  * Wirft beim Erzeugen, wenn index.html fehlt oder sich die Adresse nicht eintragen lässt.
  */
-export function erzeugeAssets(dir, { publicUrl = "" } = {}) {
+export const INSTANZ_META = "unterricks-instanz";   // nur auf der Testinstanz: „test“ → die Oberfläche zeigt „Testserver“ (Paket 1.H6)
+export function erzeugeAssets(dir, { publicUrl = "", instanz = "" } = {}) {
   const root = resolve(dir);
   const indexPfad = join(root, "index.html");
   if (!existsSync(indexPfad)) throw new Error("In " + root + " fehlt index.html – bitte zuerst „npm run build“ ausführen.");
@@ -81,11 +82,13 @@ export function erzeugeAssets(dir, { publicUrl = "" } = {}) {
   if (publicUrl && !PUBLIC_URL_RE.test(publicUrl)) throw new Error("PUBLIC_URL ist keine gültige Adresse (https://name ohne Pfad).");
   const regeln = existsSync(join(root, "_headers")) ? leseKopfRegeln(readFileSync(join(root, "_headers"), "utf8")) : [];
   const MARKE = '<meta charset="utf-8">';
+  if (instanz && instanz !== "live" && instanz !== "test") throw new Error("Unbekannte Instanz.");
+  const metas = (publicUrl ? '\n  <meta name="' + PUBLIC_URL_META + '" content="' + publicUrl + '">' : "") + (instanz === "test" ? '\n  <meta name="' + INSTANZ_META + '" content="test">' : "");
   const einsetzen = (html) => {
-    if (!publicUrl) return html;
+    if (!metas) return html;
     const i = html.indexOf(MARKE);
     if (i < 0 || html.indexOf(MARKE, i + 1) >= 0) throw new Error("index.html: die Stelle für die öffentliche Adresse (" + MARKE + ") fehlt oder ist nicht eindeutig.");
-    return html.slice(0, i + MARKE.length) + '\n  <meta name="' + PUBLIC_URL_META + '" content="' + publicUrl + '">' + html.slice(i + MARKE.length);
+    return html.slice(0, i + MARKE.length) + metas + html.slice(i + MARKE.length);
   };
   einsetzen(readFileSync(indexPfad, "utf8"));   // früh scheitern, nicht erst bei der ersten Anfrage
 

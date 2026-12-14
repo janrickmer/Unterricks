@@ -96,7 +96,7 @@ async function drucke(pc, pfad, ordner, a, g, abgewiesen) {
 /**
  * starte({port, ordner, chromium, grenzen}) → {server, port, beenden()}. port 0 = freier Port (Tests).
  */
-export async function starteDrucker({ port, ordner, chromium = "", grenzen = {}, log = console.error } = {}) {
+export async function starteDrucker({ port, fd, ordner, chromium = "", grenzen = {}, log = console.error } = {}) {
   if (!ordner) throw new Error("Der Drucker-Dienst braucht einen Wegwerf-Ordner (--ordner).");
   const g = { ...GRENZEN, ...grenzen };
   ordner = resolve(ordner);
@@ -165,9 +165,10 @@ export async function starteDrucker({ port, ordner, chromium = "", grenzen = {},
     }
   });
   server.requestTimeout = 60000; server.headersTimeout = 30000; server.keepAliveTimeout = 5000;
-  await new Promise((ok, nein) => { server.once("error", nein); server.listen(port || 0, "127.0.0.1", ok); });
+  // fd: von systemd übergebener Socket (Socket-Aktivierung; der Dienst selbst läuft dann ohne Netz, Paket 1.H6)
+  await new Promise((ok, nein) => { server.once("error", nein); if (Number.isInteger(fd)) server.listen({ fd }, ok); else server.listen(port || 0, "127.0.0.1", ok); });
   return {
-    server, port: server.address().port, chromium: pfad,
+    server, port: server.address()?.port, chromium: pfad,
     async beenden(ms = 10e3) {
       aus = true;
       if (wartet) { const w = wartet; wartet = null; clearTimeout(w.t); w.ab(); }
@@ -186,6 +187,7 @@ function argumente(argv) {
     if (k === "--port") o.port = Number(argv[++i]);
     else if (k === "--ordner") o.ordner = argv[++i];
     else if (k === "--chromium") o.chromium = argv[++i];
+    else if (k === "--systemd-socket") o.fd = 3;   // LISTEN_FDS=1: der erste übergebene Socket
     else if (k === "--gesamt-ms") o.grenzen = { ...(o.grenzen || {}), gesamtMs: Number(argv[++i]) };   // nur für Tests
     else throw new Error("Unbekannte Angabe: " + k);
   }
@@ -198,11 +200,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Playwright legt Profil und Zwischendateien unter os.tmpdir() an: in den Wegwerf-Ordner (nach dem Lesen der Angaben)
   try {
     const o = argumente(process.argv.slice(2));
-    if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535 || !o.ordner) throw new Error("Aufruf: node server/druck/dienst.mjs --port <Port> --ordner <Wegwerf-Ordner> [--chromium <Pfad>]");
+    if (o.fd === 3 && (process.env.LISTEN_FDS !== "1" || Number(process.env.LISTEN_PID) !== process.pid)) throw new Error("--systemd-socket ohne übergebenen Socket (LISTEN_FDS)");
+    if ((o.fd !== 3 && (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535)) || !o.ordner) throw new Error("Aufruf: node server/druck/dienst.mjs (--port <Port> | --systemd-socket) --ordner <Wegwerf-Ordner> [--chromium <Pfad>]");
     mkdirSync(o.ordner, { recursive: true, mode: 0o700 }); process.env.TMPDIR = resolve(o.ordner);
     d = await starteDrucker(o);
   } catch (e) { console.error("Drucker-Dienst startet nicht: " + (e && e.message ? e.message : String(e))); process.exit(2); }
-  console.log("Drucker-Dienst läuft: http://127.0.0.1:" + d.port);
+  console.log(d.port ? "Drucker-Dienst läuft: http://127.0.0.1:" + d.port : "Drucker-Dienst läuft (Socket von systemd).");
   let ende = false;
   const beenden = async (s) => { if (ende) return; ende = true; console.log("Drucker-Dienst beendet sich (" + s + ") …"); await d.beenden(10e3); process.exit(0); };
   process.on("SIGTERM", () => beenden("SIGTERM")); process.on("SIGINT", () => beenden("SIGINT"));

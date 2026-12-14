@@ -1,0 +1,5 @@
+{
+  "hinweis": "Paket 1.H6: Wächter (.github/workflows/waechter.yml). „aktiv“ schaltet erst Teil B ein, sobald die Statusseite des eingerichteten Servers antwortet – vorher gäbe es nur Fehlalarme. Vor dem Umschalten (2.H1) nur test.unterricks.de.",
+  "aktiv": false,
+  "ziele": ["test.unterricks.de"]
+}

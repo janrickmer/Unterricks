@@ -1,0 +1,137 @@
+// Einrichtung (Paket 1.H6): Benutzerdaten nennen einen Vorfahren mit einrichten.sh und enthalten kein Geheimnis; versionen.json legt Node und
+// Caddy mit Prüfsumme fest; Dienste ohne Systemrechte mit Sandbox; Drucker ohne Netz; Firewall nur 80/443 und je Benutzer; Geheimnisse
+// entstehen einmal, werden nie überschrieben und liegen nur für root und ihren Dienst lesbar; die Testinstanz kennt nur ihren Code.
+// (Der Lauf in Ubuntu 26.04 selbst: test/system/einrichten-container.sh, Job „einrichtung“ der CI.)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { systemDateien, firewall } from "../../server/system/einheiten.mjs";
+import { geheimnisse, neueKennung, verzeichnisse } from "../../server/system/einrichten.mjs";
+import { konsolenText } from "../../server/system/konsole.mjs";
+import { pfade, BENUTZER } from "../../server/system/pfade.mjs";
+import { pruefe, normalisiereCode } from "../../server/freigabe/geheim.mjs";
+
+const REPO = new URL("../..", import.meta.url).pathname;
+const lies = (p) => readFileSync(join(REPO, p), "utf8");
+
+test("Benutzerdaten: Cloud Config, genau ein voller Hash, Vorfahr dieses Stands und mit einrichten.sh; Rückfall-Zeile mit demselben Hash; kein Geheimnis", () => {
+  const t = lies("server/benutzerdaten.yaml");
+  assert.match(t, /^#cloud-config\n/);
+  const hashes = [...new Set(t.match(/\b[0-9a-f]{40}\b/g))];
+  assert.equal(hashes.length, 1, "genau ein Stand");
+  const s = hashes[0];
+  assert.match(t, new RegExp("^# Rückfall", "m"));
+  assert.match(t, new RegExp("^# S=" + s + "; .*einrichten\\.sh --stand \\$S$", "m"));
+  assert.match(t, /test "\$\(git -C "\$D" rev-parse HEAD\)" = "\$S"/, "Hash nach dem Holen geprüft");
+  assert.ok(!/SECRET|PASSWOR|TOKEN|ssh_authorized_keys|password:/i.test(t), "kein Geheimnis");
+  const a = spawnSync("git", ["-C", REPO, "merge-base", "--is-ancestor", s, "HEAD"]);
+  assert.equal(a.status, 0, "der genannte Stand ist ein Vorfahr (CI: fetch-depth 0)");
+  const datei = spawnSync("git", ["-C", REPO, "cat-file", "-e", s + ":server/einrichten.sh"]);
+  assert.equal(datei.status, 0, "der Stand enthält einrichten.sh");
+});
+
+test("versionen.json: Node und Caddy genau festgelegt, https, sha256", () => {
+  const v = JSON.parse(lies("server/versionen.json"));
+  for (const k of ["node", "caddy"]) {
+    assert.match(v[k].version, /^\d+\.\d+\.\d+$/);
+    assert.match(v[k].url, /^https:\/\//); assert.ok(v[k].url.includes(v[k].version));
+    assert.match(v[k].sha256, /^[0-9a-f]{64}$/);
+  }
+  assert.equal(v.node.version.split(".")[0], "22");
+  const pkg = JSON.parse(lies("package.json"));
+  assert.equal(v.chromium.version, pkg.dependencies["playwright-core"], "Chromium aus derselben Version von playwright-core");
+});
+
+test("einrichten.sh: nummerierte Schritte, bricht bei Fehlern ab, gibt keine Geheimnisse aus", () => {
+  const t = lies("server/einrichten.sh");
+  assert.match(t, /^set -Eeuo pipefail$/m);
+  for (const n of [10, 20, 30, 40, 50, 60, 70, 80, 100]) assert.match(t, new RegExp("^schritt " + n + " ", "m"));
+  assert.match(t, /sha256sum --check/);
+  assert.ok(!/echo[^\n]*(SECRET|SETUP_CODE|codes\.json|\.env)/.test(t), "keine Ausgabe von Geheimnissen");
+  assert.ok(!/\/etc\/issue/.test(t));
+});
+
+test("Dienste: keiner, der Anfragen annimmt, als root; Sandbox; Drucker und Systemseiten ohne Netz; test sieht live nicht", () => {
+  const P = pfade();
+  const f = systemDateien({ P, node: "/opt/unterricks/node/22.24.0/bin/node" });
+  const netz = ["live", "test", "druck-live", "druck-test", "system", "oeffner", "caddy"].map((n) => f["systemd/system/unterricks-" + n + ".service"]);
+  for (const e of netz) {
+    assert.match(e, /^User=uk-[a-z-]+$/m); assert.ok(!/^User=root/m.test(e));
+    for (const z of ["NoNewPrivileges=yes", "ProtectSystem=strict", "PrivateTmp=yes", "ProtectHome=yes"]) assert.ok(e.includes("\n" + z + "\n"), z);
+    assert.match(e, /^MemoryMax=\d+M$/m);
+  }
+  for (const n of ["druck-live", "druck-test", "system", "oeffner"]) assert.match(f["systemd/system/unterricks-" + n + ".service"], /^PrivateNetwork=yes$/m, n);
+  assert.match(f["systemd/system/unterricks-druck-live.service"], /--systemd-socket/);
+  assert.match(f["systemd/system/unterricks-druck-live.socket"], /^ListenStream=127\.0\.0\.1:8801$/m);
+  const test_ = f["systemd/system/unterricks-test.service"];
+  const sperre = test_.split("\n").find((z) => z.startsWith("InaccessiblePaths="));
+  for (const p of ["/var/lib/unterricks/live", "/run/unterricks/live", "/etc/unterricks/live.env", "/etc/unterricks/codes.json", "/var/backups/unterricks", "/var/lib/unterricks/system", "/var/lib/unterricks/oeffner"]) assert.ok(sperre.includes("-" + p), p);
+  assert.match(test_, /^ReadWritePaths=\/var\/lib\/unterricks\/test \/run\/unterricks\/test$/m);
+  assert.match(f["systemd/system/unterricks-caddy.service"], /^AmbientCapabilities=CAP_NET_BIND_SERVICE$/m);
+  assert.match(f["systemd/system/unterricks-sicherung.timer"], /^OnCalendar=\*-\*-\* 01:30:00 Europe\/Berlin$/m);
+  assert.match(f["systemd/system/unterricks-ausrollen.timer"], /^OnUnitInactiveSec=2min$/m);
+  assert.match(f["systemd/system/unterricks-codes.service"], /^StandardOutput=null$/m, "Codes nicht ins Journal");
+  assert.match(f["tmpfiles.d/unterricks.conf"], /^d \/run\/unterricks\/live 2750 uk-live uk-caddy -$/m);
+  assert.match(f["systemd/journald.conf.d/unterricks.conf"], /MaxRetentionSec=14day/);
+  assert.match(f["apparmor.d/unterricks-chromium"], /userns,/);
+});
+
+test("Firewall: eingehend nur 80/443; jede Instanz am eigenen Rechner nur der eigene Drucker; Drucker, Systemseiten, Öffner gar nicht", () => {
+  const t = firewall();
+  assert.match(t, /policy drop;/); assert.match(t, /tcp dport \{ 80, 443 \} accept/);
+  assert.ok(!/dport 22\b/.test(t));
+  assert.match(t, /meta skuid "uk-test" fib daddr type local tcp dport 8802 accept\n\t\tmeta skuid "uk-test" fib daddr type local counter reject/);
+  assert.match(t, /meta skuid "uk-live" fib daddr type local tcp dport 8801 accept/);
+  assert.ok(!/skuid "uk-test"[^\n]*8801/.test(t), "test nie zum Drucker von live");
+  assert.match(t, /meta skuid \{ "uk-druck-live", "uk-druck-test", "uk-system", "uk-oeffner" \} counter reject/);
+});
+
+test("Geheimnisse: drei verschiedene Codes, test kennt nur den eigenen, nichts wird überschrieben, Rechte nur für root und Dienst", async () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-geh-"));
+  try {
+    const P = pfade(w);
+    for (const [p] of verzeichnisse(P)) mkdirSync(p, { recursive: true });
+    const eigentum = {};
+    const sys = { chown: (p, b, g) => { eigentum[p] = b + ":" + g; return 0; } };
+    await geheimnisse({ P, sys });
+    const codes = JSON.parse(readFileSync(join(P.etc, "codes.json"), "utf8"));
+    assert.equal(new Set(Object.values(codes)).size, 3);
+    for (const c of Object.values(codes)) assert.ok(c.replace(/-/g, "").length >= 20);
+    const te = readFileSync(join(P.etc, "test.env"), "utf8"), le = readFileSync(join(P.etc, "live.env"), "utf8");
+    assert.match(te, new RegExp("^SETUP_CODE=" + codes.test + "$", "m"));
+    assert.ok(!te.includes(codes.live) && !te.includes(codes.system) && !le.includes(codes.system));
+    assert.notEqual(/SETTINGS_SECRET=(.*)/.exec(te)[1], /SETTINGS_SECRET=(.*)/.exec(le)[1]);
+    assert.ok(/SETTINGS_SECRET=(.*)/.exec(le)[1].length >= 40);
+    const modus = (p) => statSync(p).mode & 0o777;
+    assert.equal(modus(join(P.etc, "codes.json")), 0o600); assert.equal(eigentum[join(P.etc, "codes.json")], "root:root");
+    assert.equal(modus(join(P.etc, "test.env")), 0o640); assert.equal(eigentum[join(P.etc, "test.env")], "root:" + BENUTZER.test);
+    assert.equal(modus(join(P.etc, "umzug", "signatur.pem")), 0o600);
+    const sc = JSON.parse(readFileSync(join(P.systemDienst, "systemcode.json"), "utf8"));
+    assert.ok(!JSON.stringify(sc).includes(normalisiereCode(codes.system)));
+    assert.equal(await pruefe(normalisiereCode(codes.system), sc), true);
+    assert.equal(eigentum[join(P.systemDienst, "systemcode.json")], "root:" + BENUTZER.system);
+    const umzug = JSON.parse(readFileSync(join(P.zustand, "umzug.json"), "utf8"));
+    assert.deepEqual(umzug.schluessel.map((x) => x.zweck), ["signatur", "verschluesselung"]);
+    // zweiter Lauf: nichts ändert sich
+    const vorher = ["codes.json", "live.env", "test.env", "umzug/signatur.pem", "umzug/verschluesselung.pem"].map((f) => readFileSync(join(P.etc, f), "utf8"));
+    await geheimnisse({ P, sys });
+    assert.deepEqual(["codes.json", "live.env", "test.env", "umzug/signatur.pem", "umzug/verschluesselung.pem"].map((f) => readFileSync(join(P.etc, f), "utf8")), vorher);
+    // eine unlesbare Datei der Codes wird nicht ersetzt
+    writeFileSync(join(P.etc, "codes.json"), "kaputt");
+    await assert.rejects(geheimnisse({ P, sys }), (e) => e.klasse === "codes_unlesbar");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Konsole: drei beschriftete Codes; Installationskennung im festen Format", () => {
+  const t = konsolenText({ system: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", test: "GGGG-HHHH-JJJJ-KKKK-LLLL-MMMM", live: "NNNN-PPPP-QQQQ-RRRR-SSSS-TTTT" });
+  assert.match(t, /Systemcode: +AAAA-/); assert.match(t, /Einrichtung test: +GGGG-/); assert.match(t, /Einrichtung live: +NNNN-/);
+  for (let i = 0; i < 20; i++) assert.match(neueKennung(), /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+});
+
+test("shellcheck (wenn vorhanden; in der CI im Job „einrichtung“)", { skip: spawnSync("shellcheck", ["--version"]).status !== 0 ? "shellcheck fehlt hier" : false }, () => {
+  const r = spawnSync("shellcheck", ["-x", "server/einrichten.sh", "test/system/einrichten-container.sh", "test/system/einrichten-innen.sh"], { cwd: REPO, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout);
+});

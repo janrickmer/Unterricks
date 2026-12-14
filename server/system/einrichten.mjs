@@ -1,0 +1,206 @@
+// einrichten.mjs – zweiter Teil der Einrichtung (Paket 1.H6, ZIELBILD 4.3/7). Wird von server/einrichten.sh als root gestartet, nachdem Pakete,
+// Benutzer, Node und Caddy da sind. Wiederholbar: Nichts Vorhandenes – kein Geheimnis, kein Datenverzeichnis, keine Installationskennung – wird
+// überschrieben. Geheimnisse entstehen hier aus dem Zufallsgenerator des Systems und werden nie ausgegeben; Ausgaben nennen nur Schritte.
+//
+//   node einrichten.mjs --stand <hash> [--aktualisieren] [--container-probe]
+// Schritte 100–190; bei einem Fehler steht in zustand/einrichtung.json {zustand: "gescheitert", fehlschritt: {nummer, klasse}}, Ende mit Code 3.
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync } from "node:fs";
+import { join, dirname, basename } from "node:path";
+import { randomBytes, generateKeyPairSync, randomInt } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import { pfade, BENUTZER, NAMEN, DRUCK_PORT, INSTANZEN } from "./pfade.mjs";
+import { erzeugeSys } from "./sys.mjs";
+import { systemDateien } from "./einheiten.mjs";
+import { caddyfile, aktiveNamen } from "./caddy.mjs";
+import { erzeugeCode, hasheCode } from "../freigabe/geheim.mjs";
+import { fingerabdruck } from "../sicherung/format.mjs";
+import { schreibeAtomar, schreibeStatus } from "../status/schreiben.mjs";
+import { baueStand, Schritt, nodeAus } from "../ausrollen/ausrollen.mjs";
+
+const HASH = /^[0-9a-f]{40}$/;
+const KENNUNG_ZEICHEN = "abcdefghijkmnpqrstuvwxyz23456789";
+const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
+
+/** zufällige Installationskennung „xxxx-xxxx-xxxx“ (kein Geheimnis) */
+export const neueKennung = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => KENNUNG_ZEICHEN[randomInt(KENNUNG_ZEICHEN.length)]).join("")).join("-");
+
+/** Verzeichnisse: [Pfad, Eigentümer, Gruppe, Modus]. Datenverzeichnisse werden angelegt, nie geleert. */
+export function verzeichnisse(P) {
+  return [
+    [P.system, "root", "root", 0o755], [P.node, "root", "root", 0o755], [P.caddy, "root", "root", 0o755], [P.chromium, "root", "root", 0o755],
+    [P.srv, "root", "root", 0o755], [join(P.srv, "live"), "root", "root", 0o755], [join(P.srv, "test"), "root", "root", 0o755], [join(P.srv, ".bau"), BENUTZER.bau, BENUTZER.bau, 0o700],
+    [P.daten, "root", "root", 0o755], [join(P.daten, "live"), BENUTZER.live, BENUTZER.live, 0o700], [join(P.daten, "test"), BENUTZER.test, BENUTZER.test, 0o700],
+    [P.zustand, "root", "root", 0o700], [P.status, "root", "root", 0o755],
+    [P.systemDienst, "root", BENUTZER.system, 0o750], [P.systemEigen, BENUTZER.system, BENUTZER.system, 0o700], [P.vermerke, BENUTZER.system, BENUTZER.system, 0o700],
+    [P.oeffner, BENUTZER.oeffner, BENUTZER.oeffner, 0o700], [P.sicherungen, "root", "root", 0o700],
+    [P.etc, "root", "root", 0o751], [join(P.etc, "umzug"), "root", "root", 0o700], [P.caddyDaten, BENUTZER.caddy, BENUTZER.caddy, 0o700],
+  ];
+}
+
+function sichereDatei(sys, p, inhalt, besitzer, gruppe, modus) {
+  schreibeAtomar(p, inhalt, modus);
+  chmodSync(p, modus);
+  if (sys.chown(p, besitzer, gruppe, false) !== 0) throw new Schritt(110, "rechte");
+}
+
+/** Geheimnisse (Schritt 110): nur anlegen, was fehlt. → nichts (wirft Schritt) */
+export async function geheimnisse({ P, sys }) {
+  const codesP = join(P.etc, "codes.json");
+  let codes = leseJson(codesP);
+  if (!codes) {
+    if (existsSync(codesP)) throw new Schritt(110, "codes_unlesbar");   // nie überschreiben
+    const c = new Set();
+    while (c.size < 3) c.add(erzeugeCode());
+    const [system, live, test] = [...c];
+    codes = { system, live, test };
+    sichereDatei(sys, codesP, JSON.stringify(codes) + "\n", "root", "root", 0o600);
+  }
+  if (new Set([codes.system, codes.live, codes.test]).size !== 3 || ![codes.system, codes.live, codes.test].every((x) => typeof x === "string" && x.replace(/-/g, "").length >= 20)) throw new Schritt(110, "codes_ungueltig");
+  for (const i of INSTANZEN) {
+    const envP = join(P.etc, i + ".env");
+    if (!existsSync(envP)) {
+      const inhalt = "# Umgebung der Instanz " + i + " (Paket 1.H6) – Geheimnisse, nur für root und " + BENUTZER[i] + " lesbar.\n" +
+        "SETTINGS_SECRET=" + randomBytes(32).toString("base64url") + "\nSETUP_CODE=" + codes[i] + "\nPUBLIC_URL=https://" + NAMEN[i] + "\nRENDER_MOCK_URL=http://127.0.0.1:" + DRUCK_PORT[i] + "\n";
+      sichereDatei(sys, envP, inhalt, "root", BENUTZER[i], 0o640);
+    } else { chmodSync(envP, 0o640); sys.chown(envP, "root", BENUTZER[i], false); }
+  }
+  const scP = join(P.systemDienst, "systemcode.json");
+  if (!existsSync(scP)) sichereDatei(sys, scP, JSON.stringify(hasheCode(codes.system)) + "\n", "root", BENUTZER.system, 0o640);
+  // zwei Umzugs-Schlüsselpaare (1.H7): privater Teil nur hier, öffentlicher auf der Statusseite
+  const umzug = [];
+  for (const [zweck, typ] of [["signatur", "ed25519"], ["verschluesselung", "x25519"]]) {
+    const pem = join(P.etc, "umzug", zweck + ".pem");
+    if (!existsSync(pem)) {
+      const { privateKey } = generateKeyPairSync(typ);
+      sichereDatei(sys, pem, privateKey.export({ type: "pkcs8", format: "pem" }), "root", "root", 0o600);
+    }
+    const { createPrivateKey, createPublicKey } = await import("node:crypto");
+    const roh = Buffer.from(createPublicKey(createPrivateKey(readFileSync(pem))).export({ format: "jwk" }).x, "base64url");
+    umzug.push({ zweck, oeffentlich: roh.toString("base64"), fingerabdruck: fingerabdruck(roh) });
+  }
+  schreibeAtomar(join(P.zustand, "umzug.json"), JSON.stringify({ schluessel: umzug }) + "\n", 0o600);
+}
+
+const verweis = (link, ziel) => {
+  let jetzt = null; try { jetzt = readlinkSync(link); } catch {}
+  if (jetzt === ziel) return;
+  const tmp = join(dirname(link), "." + basename(link) + "-" + randomBytes(4).toString("hex"));
+  symlinkSync(ziel, tmp); renameSync(tmp, link);
+};
+
+/** ganze zweite Hälfte der Einrichtung */
+export async function einrichten({ P = pfade(), sys = erzeugeSys(), stand, aktualisieren = false, containerProbe = false, jetzt = Date.now, namen = null } = {}) {
+  if (!HASH.test(String(stand))) throw new Schritt(100, "stand_ungueltig");
+  const node = nodeAus(P, join(P.system, stand)) || process.execPath;
+  let schritt = 100;
+  const s = async (nummer, klasse, f) => { schritt = nummer; try { return await f(); } catch (e) { throw e instanceof Schritt ? e : new Schritt(nummer, klasse); } };
+
+  await s(100, "verzeichnisse", () => {
+    for (const [p, b, g, m] of verzeichnisse(P)) {
+      if (!existsSync(p)) mkdirSync(p, { recursive: true, mode: m });
+      if (!lstatSync(p).isDirectory()) throw new Schritt(100, "kein_ordner");
+      chmodSync(p, m);
+      if (sys.chown(p, b, g, false) !== 0) throw new Schritt(100, "rechte");
+    }
+    if (!existsSync(P.installation)) {
+      schreibeAtomar(P.installation, JSON.stringify({ kennung: neueKennung(), stand, eingerichtet: jetzt() }) + "\n", 0o644);
+    }
+  });
+  await s(110, "geheimnisse", () => geheimnisse({ P, sys }));
+  await s(120, "systemstand", () => {
+    const dir = baueStand({ sys, P, ordner: P.system, stand, node, mitBuild: false });
+    verweis(join(P.system, "aktuell"), basename(dir));
+  });
+  await s(130, "systemdateien", () => {
+    const etc = join(P.wurzel || "/", "etc");
+    for (const [rel, inhalt] of Object.entries(systemDateien({ P, node }))) {
+      const p = join(etc, rel);
+      mkdirSync(dirname(p), { recursive: true, mode: 0o755 });
+      if (existsSync(p) && readFileSync(p, "utf8") === inhalt) continue;
+      schreibeAtomar(p, inhalt, 0o644);
+    }
+  });
+  await s(140, "caddy", async () => {
+    const aktiv = namen || (containerProbe ? new Set() : await aktiveNamen());
+    const text = caddyfile({ namen: aktiv, P });
+    if (!existsSync(P.caddyfile) || readFileSync(P.caddyfile, "utf8") !== text) schreibeAtomar(P.caddyfile, text, 0o644);
+  });
+  if (!containerProbe) {
+    await s(150, "chromium", () => {
+      const sysDir = join(P.system, "aktuell");
+      const cli = join(sysDir, "node_modules", "playwright-core", "cli.js");
+      const env = { PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", LANG: "C.UTF-8", PLAYWRIGHT_BROWSERS_PATH: P.chromium, DEBIAN_FRONTEND: "noninteractive" };
+      // Bibliotheken über apt (root), den Browser selbst lädt der Bau-Benutzer
+      if (sys.befehl(node, [cli, "install-deps", "chromium"], { env, timeoutMs: 1800e3 }).code !== 0) throw new Schritt(150, "bibliotheken");
+      sys.chown(P.chromium, BENUTZER.bau);
+      const r = sys.alsBenutzer({ benutzer: BENUTZER.bau, befehl: node, args: [cli, "install", "chromium"], arbeitsverzeichnis: P.chromium,
+        eigenschaften: ["ReadWritePaths=" + P.chromium, "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen].join(" "), "Environment=PLAYWRIGHT_BROWSERS_PATH=" + P.chromium + " HOME=" + P.chromium] });
+      sys.chown(P.chromium, "root", "root");
+      sys.befehl("chmod", ["-R", "u+rwX,go+rX,go-w", P.chromium]);
+      if (r.code !== 0) throw new Schritt(150, "browser");
+    });
+    await s(160, "laden", () => {
+      const pruefe = (r, klasse) => { if ((typeof r === "number" ? r : r.code) !== 0) throw new Schritt(160, klasse); };
+      pruefe(sys.systemctl("daemon-reload"), "daemon_reload");
+      pruefe(sys.befehl("systemd-tmpfiles", ["--create", join(P.wurzel || "/", "etc", "tmpfiles.d", "unterricks.conf")]), "tmpfiles");
+      pruefe(sys.befehl("nft", ["-f", join(P.wurzel || "/", "etc", "nftables.d", "unterricks.nft")]), "firewall");
+      pruefe(sys.befehl("apparmor_parser", ["-r", "-W", join(P.wurzel || "/", "etc", "apparmor.d", "unterricks-chromium")]), "apparmor");
+      sys.systemctl("restart", "systemd-journald");
+      // SSH aus und gesperrt (E20)
+      sys.systemctl("disable", "--now", "ssh.socket", "ssh.service");
+      sys.systemctl("mask", "ssh.socket", "ssh.service");
+      // Firewall nach jedem Neustart: nftables lädt /etc/nftables.conf – unsere Regeln dort einbinden
+      const conf = join(P.wurzel || "/", "etc", "nftables.conf");
+      const zeile = "include \"/etc/nftables.d/unterricks.nft\"\n";
+      const alt = existsSync(conf) ? readFileSync(conf, "utf8") : "#!/usr/sbin/nft -f\n";
+      if (!alt.includes(zeile)) writeFileSync(conf, alt.replace(/\n?$/, "\n") + zeile, { mode: 0o755 });
+      pruefe(sys.systemctl("enable", "nftables.service"), "firewall");
+    });
+    await s(170, "starten", () => {
+      const ein = ["unterricks-caddy.service", "unterricks-oeffner.service", "unterricks-system.service", "unterricks-druck-live.socket", "unterricks-druck-test.socket",
+        "unterricks-ausrollen.timer", "unterricks-sicherung.timer", "unterricks-codes.service", "unterricks-live.service", "unterricks-test.service"];
+      if (sys.systemctl("enable", ...ein) !== 0) throw new Schritt(170, "aktivieren");
+      for (const e of ["unterricks-oeffner.service", "unterricks-system.service", "unterricks-caddy.service"]) if (sys.systemctl("restart", e) !== 0) throw new Schritt(170, e.replace(/^unterricks-|\.service$/g, ""));
+      for (const e of ["unterricks-druck-live.socket", "unterricks-druck-test.socket", "unterricks-ausrollen.timer", "unterricks-sicherung.timer"]) if (sys.systemctl("start", e) !== 0) throw new Schritt(170, "zeitgeber");
+      // laufende Drucker und Instanzen mit der (vielleicht neuen) Node-Version neu starten; fehlt ein Stand, baut ihn das Ausrollen
+      for (const i of INSTANZEN) {
+        sys.systemctl("try-restart", "unterricks-druck-" + i + ".service");
+        if (existsSync(join(P.srv, i, "aktuell", "server", "start.mjs"))) sys.systemctl("restart", "unterricks-" + i + ".service");
+      }
+      if (!aktualisieren) { sys.systemctl("start", "--no-block", "unterricks-ausrollen.service"); sys.systemctl("restart", "--no-block", "unterricks-codes.service"); }
+    });
+  }
+  return schritt;
+}
+
+function argumente(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--stand") o.stand = argv[++i];
+    else if (argv[i] === "--aktualisieren") o.aktualisieren = true;
+    else if (argv[i] === "--container-probe") o.containerProbe = true;
+    else throw new Error("Unbekannte Angabe");
+  }
+  return o;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.umask(0o022);
+  const P = pfade();
+  const zP = join(P.zustand, "einrichtung.json");
+  const merke = (w) => { try { mkdirSync(P.zustand, { recursive: true, mode: 0o700 }); schreibeAtomar(zP, JSON.stringify(w) + "\n", 0o600); } catch {} };
+  let o;
+  try { o = argumente(process.argv.slice(2)); } catch { console.error("Aufruf: node einrichten.mjs --stand <hash> [--aktualisieren] [--container-probe]"); process.exit(2); }
+  try {
+    await einrichten({ P, ...o });
+    merke({ zustand: "abgeschlossen", zeit: Date.now() });
+    try { schreibeStatus(P); } catch {}
+    console.log("Einrichtung: Schritte 100–170 abgeschlossen.");
+  } catch (e) {
+    const f = e instanceof Schritt ? { nummer: e.nummer, klasse: e.klasse } : { nummer: 100, klasse: "unbekannt" };
+    merke({ zustand: "gescheitert", fehlschritt: f, zeit: Date.now() });
+    try { schreibeStatus(P); } catch {}
+    console.error("Einrichtung gescheitert bei Schritt " + f.nummer + " (" + f.klasse + ").");
+    process.exit(3);
+  }
+}

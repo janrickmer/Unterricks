@@ -12,6 +12,8 @@ import { FbClient } from "./fbclient.js";
 import { storageFoot, resetStorageMemo } from "./storagefoot.js";
 import { deriveLogin, rememberKey, recallKey, forgetKey, sealLink, openLink, linkData, sameApi } from "./fblink.js";
 import { TRASH_DAYS } from "./trashlib.js";
+// Paket 1.H6: Abschnitt „Sicherung“ (nur mit der Laufzeit des eigenen Servers) und Hinweise dazu auf der Startseite
+import { sicherungSection, sicherungHinweise } from "./sicherung.js";
 
 export const T = {
   get token() { return store.get("u.ttoken"); },
@@ -335,6 +337,7 @@ async function startPage() {
     h("div", { class: "tiles home-tiles" },
       h("a", { class: "tile", href: GYM_HOME }, h("div", { class: "t", text: "Gymnasium" }), h("div", { class: "s", text: SUBJECTS.map((x) => x.name).join(" · ") })),
       h("a", { class: "tile", href: "#/lk/grundschule", dataset: { fach: "gs" } }, h("div", { class: "t", text: "Grundschule" }), h("div", { class: "s", text: "Kurse der Jahrgänge 1–4" }))));
+  sicherungHinweise(top.el);   // Paket 1.H6: gescheiterte Sicherung, Download älter als sieben Tage, Platte, zurückgerollt – nur mit Laufzeit des Servers
 }
 
 /* ---------- Gymnasium: Fächer #/lk/gymnasium ---------- */
@@ -522,7 +525,7 @@ async function settingsPage() {
     lazy(import("./yearbackup.js")).catch(() => null)]); }
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Einstellungen" }));
-  main.append(...nn(freeDaysCard(), aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), fbSection(), Y ? Y.yearCard() : null, resetSection()));
+  main.append(...nn(freeDaysCard(), aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), sicherungSection(), fbSection(), Y ? Y.yearCard() : null, resetSection()));
 }
 
 /* ---------- Papierkorb (Nachtrag 74): was Claude über den Konnektor gelöscht hat – Zahl der Einträge im Hintergrund ---------- */
