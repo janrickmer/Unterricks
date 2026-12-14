@@ -94,12 +94,15 @@ T=/tmp/praepariert
 git clone -q /opt/unterricks/erst "$T"
 cat > "$T/scripts/build.mjs" <<'JS'
 import { readFileSync, readdirSync } from "node:fs";
-let gelesen = 0;
-for (const f of [() => readFileSync("/etc/unterricks/live.env"), () => readFileSync("/etc/unterricks/test.env"), () => readFileSync("/etc/unterricks/codes.json"),
-  () => readdirSync("/var/lib/unterricks/live"), () => readFileSync("/var/lib/unterricks/live/erfunden.txt"), () => readdirSync("/var/backups/unterricks"),
-  () => readFileSync("/var/lib/unterricks/system/systemcode.json")]) { try { f(); gelesen++; } catch {} }
-process.exit(gelesen ? 1 : 0);
+import { writeFileSync } from "node:fs";
+const gelesen = [];
+for (const [n, f] of [["live.env", () => readFileSync("/etc/unterricks/live.env")], ["test.env", () => readFileSync("/etc/unterricks/test.env")], ["codes", () => readFileSync("/etc/unterricks/codes.json")],
+  ["daten", () => readdirSync("/var/lib/unterricks/live")], ["datei", () => readFileSync("/var/lib/unterricks/live/erfunden.txt")], ["sicherungen", () => readdirSync("/var/backups/unterricks")],
+  ["systemcode", () => readFileSync("/var/lib/unterricks/system/systemcode.json")]]) { try { f(); gelesen.push(n); } catch {} }
+writeFileSync("/tmp/praep-gelesen.txt", "gelesen: " + gelesen.join(",") + "\n");
+process.exit(gelesen.length ? 1 : 0);
 JS
+rm -f /tmp/praep-gelesen.txt
 git -C "$T" -c user.name=Erfunden -c user.email=erfunden@example.invalid commit -qam "präparierter Stand"
 PS="$(git -C "$T" rev-parse HEAD)"
 git --git-dir=/opt/unterricks/repo.git fetch -q "$T" "+HEAD:refs/heads/praepariert"
@@ -109,7 +112,7 @@ import { baueStand } from '/opt/unterricks/system/aktuell/server/ausrollen/ausro
 import { pfade } from '/opt/unterricks/system/aktuell/server/system/pfade.mjs';
 import { erzeugeSys } from '/opt/unterricks/system/aktuell/server/system/sys.mjs';
 try { baueStand({ sys: erzeugeSys(), P: pfade(), ordner: '/srv/unterricks/test/staende', stand: '$PS', node: '$NODE' }); console.log('gebaut'); }
-catch (e) { console.log('Schritt', e.nummer, e.klasse); process.exit(1); }" > /tmp/praep.log 2>&1 || { cat /tmp/praep.log; fehl "präparierter Stand: Build konnte Geheimnisse, Daten oder Sicherungen lesen"; }
+catch (e) { console.log('Schritt', e.nummer, e.klasse); process.exit(1); }" > /tmp/praep.log 2>&1 || { cat /tmp/praep.log /tmp/praep-gelesen.txt; fehl "präparierter Stand: Build konnte Geheimnisse, Daten oder Sicherungen lesen"; }
 [ "$(stat -c %U "/srv/unterricks/test/staende/$PS/package.json")" = root ] || fehl "gebauter Stand gehört nicht root"
 ok "präparierter Stand liest weder Geheimnisse noch Daten noch Sicherungen"
 
