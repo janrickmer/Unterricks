@@ -242,7 +242,8 @@ export async function sicherungE2E({ browser, ROOT, ok, watch, OUT, SHOT, T_PW }
     await q.getByRole("button", { name: "Anmelden" }).click();
     await q.waitForFunction(() => location.hash === "#/lk" && !!document.querySelector(".tiles .tile"), null, { timeout: 60000 });
     const T2 = api(C.base, await q.evaluate(() => localStorage.getItem("u.ttoken")));
-    const units = ((await T2("GET", "/api/teacher/units")).data || {}).units || [];
+    const units = [];   // die Liste gibt es je Fach und Klasse
+    for (const k of ["8A", "8B"]) units.push(...(((await T2("GET", "/api/teacher/units?subject=powi&klass=" + k)).data || {}).units || []));
     ok(["Sicherungsprobe Wahlen", "Sicherungsprobe Nachtrag"].every((t) => units.some((u) => u.title === t)), "Anmeldung mit dem alten Passwort; beide erfundenen Einheiten sind da");
     const bytesOf = async (f) => { const l = await T2("POST", "/api/teacher/files/" + f.id + "/link", {}); return Buffer.from(await (await fetch(C.base + l.data.url)).arrayBuffer()); };
     ok(sha(await bytesOf(e1.file)) === sha(klein) && sha(await bytesOf(gr)) === sha(gross) && sha(await bytesOf(e2.file)) === sha(neuBytes),
