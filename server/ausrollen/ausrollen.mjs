@@ -80,7 +80,7 @@ const npmCli = (node) => join(node, "..", "..", "lib", "node_modules", "npm", "b
 
 /*
  * Eigenschaften für den Bau-Benutzer: ohne Zugriff auf Geheimnisse, Daten, Sicherungen, Sockets; niedrige Priorität (R5). Jeder Bau bekommt ein
- * eigenes, frisches HOME samt npm-Cache (danach gelöscht) und liest keine npm-Konfiguration aus HOME oder /etc: Ein Build aus `umbau` kann so
+ * eigenes, frisches HOME samt npm-Cache (danach gelöscht) und liest keine npm-Konfiguration aus HOME (die globale gehört root): Ein Build aus `umbau` kann so
  * nichts für einen späteren Build (etwa den freigegebenen Stand von „live“) hinterlassen. /dev/shm ist je Bau leer.
  */
 const bauEigenschaften = (P, schreibbar, node, heim, { ohneNetz = false } = {}) => [
@@ -90,7 +90,7 @@ const bauEigenschaften = (P, schreibbar, node, heim, { ohneNetz = false } = {}) 
   ...(ohneNetz ? ["PrivateNetwork=yes"] : []),
   "Nice=19", "CPUWeight=20", "IOWeight=20", "MemoryMax=900M", "RuntimeMaxSec=1500",
   // PATH mit dem Ordner von Node: „npm run build“ startet „node …“ über die Shell
-  "Environment=HOME=" + heim + " npm_config_cache=" + join(heim, "npm") + " npm_config_userconfig=/dev/null npm_config_globalconfig=/dev/null" +
+  "Environment=HOME=" + heim + " npm_config_cache=" + join(heim, "npm") + " npm_config_userconfig=/dev/null" +
     " npm_config_update_notifier=false CI=1 PATH=" + dirname(node) + ":/usr/bin:/bin",
 ];
 

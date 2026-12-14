@@ -190,7 +190,7 @@ test("baueStand: ein präparierter Build kann weder root durch einen Verweis sch
     assert.equal(heime.length, 2); assert.notEqual(heime[0], heime[1], "jeder Bau hat ein eigenes HOME");
     for (const e of eigenschaften) {
       const env = e.find((x) => x.startsWith("Environment="));
-      assert.ok(env.includes("npm_config_userconfig=/dev/null") && env.includes("npm_config_globalconfig=/dev/null"), "keine npm-Konfiguration von außen");
+      assert.ok(env.includes("npm_config_userconfig=/dev/null"), "keine npm-Konfiguration aus HOME");
       assert.ok(e.includes("PrivateNetwork=yes"), "Build ohne Netz");
       assert.ok(e.some((x) => x.startsWith("TemporaryFileSystem=/dev/shm")), "eigenes /dev/shm");
     }
