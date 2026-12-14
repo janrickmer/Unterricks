@@ -1,4 +1,4 @@
-# Prüfung bei jedem Pull Request gegen den Branch „umbau“: Unit-Tests und die komplette E2E-Suite gegen die Node-Laufzeit des eigenen
+# Prüfung bei jedem Pull Request gegen den Branch „umbau“: Unit-Tests, Einrichtung im Container (1.H6) und die komplette E2E-Suite gegen die Node-Laufzeit des eigenen
 # Servers samt Drucker-Dienst (seit 1.H5; wrangler wird nicht mehr gestartet).
 # Keine Secrets, nur lesender Zugriff; die Protokolle sind öffentlich (nur erfundene Testdaten).
 name: CI
@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # der Test der Benutzerdaten prüft, dass ihr Stand ein Vorfahr ist (1.H6)
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -29,7 +31,26 @@ jobs:
       # Drucker-Dienst-Tests (1.H4) brauchen echtes Chromium MIT Sandbox; Ubuntu 24.04 sperrt unprivilegierte User-Namespaces per AppArmor (nur auf dem Testrechner gelockert)
       - run: npx playwright-core install --with-deps chromium
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      # Caddy genau aus server/versionen.json (Prüfsumme) – für den Test der Wege und des Fehlerprotokolls (1.H6)
+      - name: Caddy laden
+        run: |
+          url="$(jq -r .caddy.url server/versionen.json)"; summe="$(jq -r .caddy.sha256 server/versionen.json)"
+          curl -fsSL --proto '=https' -o /tmp/caddy.deb "$url"
+          echo "$summe  /tmp/caddy.deb" | sha256sum --check --status
+          dpkg-deb -x /tmp/caddy.deb /tmp/caddy
+          echo "CADDY=/tmp/caddy/usr/bin/caddy" >> "$GITHUB_ENV"
       - run: npm run test:kurz
+
+  # Einrichtung des Servers ohne Server (1.H6): Shell-Skripte bestehen shellcheck; einrichten.sh läuft in Ubuntu 26.04 zweimal durch
+  einrichtung:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: shellcheck -x server/einrichten.sh test/system/*.sh
+      - run: bash test/system/einrichten-container.sh
 
   e2e:
     runs-on: ubuntu-latest

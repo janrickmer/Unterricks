@@ -13,6 +13,7 @@ import { schreibeStatus, schreibeAtomar, leseFremd } from "../status/schreiben.m
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
 import { pfade, REPO_URL, BENUTZER } from "../system/pfade.mjs";
 import { erzeugeSys } from "../system/sys.mjs";
+import { caddyfile, aktiveNamen } from "../system/caddy.mjs";
 
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 
@@ -28,7 +29,7 @@ export function instanzLeer(daten) {
  * Ein Lauf. P: Pfade; sys: Befehle; jetzt; url: Repository. Optionen für Tests: rolle (rolleAus), systemAktualisieren, arten.
  * → neuer Zustand (ausrollen.json)
  */
-export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null } = {}) {
+export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, caddy = caddyAktualisieren } = {}) {
   mkdirSync(P.zustand, { recursive: true, mode: 0o700 });
   const zPfad = join(P.zustand, "ausrollen.json");
   const z = leseJson(zPfad) || {};
@@ -84,8 +85,19 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   } else delete z.wartend;
   speichern();
   teileMitDienst(sys, P, z);
+  // 8. Caddy: ein Name, der inzwischen auf den Server zeigt, bekommt seinen Block (erst dann fordert Caddy ein Zertifikat an)
+  if (caddy) { try { await caddy({ sys, P }); } catch {} }
   schreibeStatus(P, { jetzt: jetzt() });
   return z;
+}
+
+/** Caddyfile neu erzeugen; nur bei einer Änderung schreiben und Caddy neu starten (die Verwaltungsschnittstelle ist aus) */
+export async function caddyAktualisieren({ sys, P, namen = aktiveNamen }) {
+  const text = caddyfile({ namen: await namen(), P });
+  if (existsSync(P.caddyfile) && readFileSync(P.caddyfile, "utf8") === text) return false;
+  schreibeAtomar(P.caddyfile, text, 0o644);
+  sys.systemctl("restart", "unterricks-caddy.service");
+  return true;
 }
 
 /* Aufträge im wartenden Stand (Art und Nummer), noch nicht erledigt */
@@ -107,7 +119,7 @@ function teileMitDienst(sys, P, z) {
   sys.chown(ziel, "root", BENUTZER.system, false);
   const schluessel = {};
   for (const i of ["live", "test"]) {
-    const s = leseJson(join(P.daten, i, "sicherung", "schluessel.json"));
+    const s = leseFremd(join(P.daten, i, "sicherung", "schluessel.json"));   // gehört der Instanz
     if (s && typeof s.oeffentlich === "string" && /^[A-Za-z0-9+/]{43}=$/.test(s.oeffentlich)) schluessel[i] = { oeffentlich: s.oeffentlich };
   }
   const sz = join(P.systemDienst, "schluessel.json");

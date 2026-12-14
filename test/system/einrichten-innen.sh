@@ -50,7 +50,7 @@ grep -q "^SETUP_CODE=${CODES[2]}$" /etc/unterricks/test.env || fehl "Einrichtung
 ! grep -qF "${CODES[0]}" /etc/unterricks/test.env || fehl "Systemcode in test.env"
 ! grep -qF "${CODES[1]}" /etc/unterricks/test.env || fehl "Code live in test.env"
 ! grep -qF "${CODES[0]}" /etc/unterricks/live.env || fehl "Systemcode in live.env"
-for s in $(grep -h '^SETTINGS_SECRET=' /etc/unterricks/*.env | cut -d= -f2); do ! grep -qF "$s" "$LOG1" "$LOG2" || fehl "SETTINGS_SECRET in der Ausgabe"; done
+while read -r s; do ! grep -qF "$s" "$LOG1" "$LOG2" || fehl "SETTINGS_SECRET in der Ausgabe"; done < <(grep -h '^SETTINGS_SECRET=' /etc/unterricks/*.env | cut -d= -f2)
 ok "Codes"
 
 # Rechte: was die Testinstanz nicht lesen darf
@@ -89,4 +89,28 @@ for i in live test; do grep -q "^User=uk-$i$" "/etc/systemd/system/unterricks-$i
 jq -e '.zustand == "abgeschlossen"' /var/lib/unterricks/zustand/einrichtung.json > /dev/null || fehl "einrichtung.json"
 jq -e '.installation.kennung | test("^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$")' /var/lib/unterricks/status/status.json > /dev/null || fehl "Statusseite ohne Installationskennung"
 ok "erzeugte Dateien"
+# präparierter Stand: sein Build versucht Geheimnisse, Daten und Sicherungen zu lesen – das muss scheitern (der Build endet nur dann mit 0)
+T=/tmp/praepariert
+git clone -q /opt/unterricks/erst "$T"
+cat > "$T/scripts/build.mjs" <<'JS'
+import { readFileSync, readdirSync } from "node:fs";
+let gelesen = 0;
+for (const f of [() => readFileSync("/etc/unterricks/live.env"), () => readFileSync("/etc/unterricks/test.env"), () => readFileSync("/etc/unterricks/codes.json"),
+  () => readdirSync("/var/lib/unterricks/live"), () => readFileSync("/var/lib/unterricks/live/erfunden.txt"), () => readdirSync("/var/backups/unterricks"),
+  () => readFileSync("/var/lib/unterricks/system/systemcode.json")]) { try { f(); gelesen++; } catch {} }
+process.exit(gelesen ? 1 : 0);
+JS
+git -C "$T" -c user.name=Erfunden -c user.email=erfunden@example.invalid commit -qam "präparierter Stand"
+PS="$(git -C "$T" rev-parse HEAD)"
+git --git-dir=/opt/unterricks/repo.git fetch -q "$T" "+HEAD:refs/heads/praepariert"
+NODE="/opt/unterricks/node/$(jq -r .node.version /opt/unterricks/system/aktuell/server/versionen.json)/bin/node"
+"$NODE" --input-type=module -e "
+import { baueStand } from '/opt/unterricks/system/aktuell/server/ausrollen/ausrollen.mjs';
+import { pfade } from '/opt/unterricks/system/aktuell/server/system/pfade.mjs';
+import { erzeugeSys } from '/opt/unterricks/system/aktuell/server/system/sys.mjs';
+try { baueStand({ sys: erzeugeSys(), P: pfade(), ordner: '/srv/unterricks/test/staende', stand: '$PS', node: '$NODE' }); console.log('gebaut'); }
+catch (e) { console.log('Schritt', e.nummer, e.klasse); process.exit(1); }" > /tmp/praep.log 2>&1 || { cat /tmp/praep.log; fehl "präparierter Stand: Build konnte Geheimnisse, Daten oder Sicherungen lesen"; }
+[ "$(stat -c %U "/srv/unterricks/test/staende/$PS/package.json")" = root ] || fehl "gebauter Stand gehört nicht root"
+ok "präparierter Stand liest weder Geheimnisse noch Daten noch Sicherungen"
+
 echo "Einrichtung im Container: alles bestanden."
