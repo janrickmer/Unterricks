@@ -150,7 +150,8 @@ test("baueStand: npm ci ohne Installations-Skripte unter dem Bau-Benutzer, ohne 
     const npm = als.find((x) => x.includes("ci"));
     assert.ok(npm.includes("--ignore-scripts") && npm.includes("--omit=dev"));
     const sperre = npm.find((x) => String(x).startsWith("InaccessiblePaths="));
-    for (const p of [P.etc, P.daten, P.sicherungen]) assert.ok(sperre.split(/[= ]/).includes(p), "gesperrt: " + p);
+    // "-" vor jedem Pfad: fehlt er, soll die Einheit trotzdem starten (siehe bauEigenschaften)
+    for (const p of [P.etc, P.daten, P.sicherungen]) assert.ok(sperre.split(/[= ]/).includes("-" + p), "gesperrt: " + p);
     assert.ok(als.some((x) => x.includes("build")), "Build als Bau-Benutzer");
     assert.ok(sys.aufrufe.some((x) => x[0] === "chown" && x[1] === dir.replace(/\/[^/]+$/, "/.neu-" + c1) && x[2] === "root"), "danach root");
     assert.throws(() => baueStand({ sys, P, ordner: join(P.srv, "test", "staende"), stand: "../x", node: "n" }), (e) => e instanceof Schritt);
