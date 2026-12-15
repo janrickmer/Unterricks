@@ -85,7 +85,9 @@ const npmCli = (node) => join(node, "..", "..", "lib", "node_modules", "npm", "b
  */
 const bauEigenschaften = (P, schreibbar, node, heim, { ohneNetz = false } = {}) => [
   "ReadWritePaths=" + schreibbar.join(" "),
-  "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen, P.sockets, P.zustand].join(" "),
+  // "-" vor jedem Pfad: fehlt er (etwa P.sockets beim allerersten Einrichten, bevor ein Dienst sein Laufzeitverzeichnis unter
+  // /run angelegt hat), lässt systemd die Einheit sonst gar nicht erst starten – und baueStand bricht schon vor dem Entpacken ab.
+  "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen, P.sockets, P.zustand].map((pfad) => "-" + pfad).join(" "),
   "TemporaryFileSystem=/dev/shm:mode=1777",
   ...(ohneNetz ? ["PrivateNetwork=yes"] : []),
   "Nice=19", "CPUWeight=20", "IOWeight=20", "MemoryMax=900M", "RuntimeMaxSec=1500",
@@ -162,7 +164,9 @@ export async function probestart({ sys, P, instanz, dir, node, pruefe = pruefeLa
   const socket = join(rd, "s.sock");
   try {
     const code = sys.starteEinheit({ benutzer, einheit, befehl: node, args: [join(dir, "server", "start.mjs"), "--serverbetrieb", "--daten", pd, "--socket", socket, "--umgebung", umgebung, "--oberflaeche", join(dir, "dist")],
-      eigenschaften: ["ReadWritePaths=" + pd + " " + rd, "InaccessiblePaths=" + [join(P.daten, instanz), P.etc, P.sicherungen].join(" "), "MemoryMax=400M", "Nice=10", "RuntimeMaxSec=300"] });
+      eigenschaften: ["ReadWritePaths=" + pd + " " + rd,
+        // "-" vor jedem Pfad: fehlt er, startet die Einheit sonst gar nicht erst (siehe bauEigenschaften in diesem Modul)
+        "InaccessiblePaths=" + [join(P.daten, instanz), P.etc, P.sicherungen].map((pfad) => "-" + pfad).join(" "), "MemoryMax=400M", "Nice=10", "RuntimeMaxSec=300"] });
     if (code !== 0) return "start";
     return await pruefe(socket, join(dir, "dist"));
   } finally {

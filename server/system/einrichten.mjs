@@ -134,7 +134,9 @@ export async function einrichten({ P = pfade(), sys = erzeugeSys(), stand, aktua
       if (sys.befehl(node, [cli, "install-deps", "chromium"], { env, timeoutMs: 1800e3 }).code !== 0) throw new Schritt(150, "bibliotheken");
       sys.chown(P.chromium, BENUTZER.bau);
       const r = sys.alsBenutzer({ benutzer: BENUTZER.bau, befehl: node, args: [cli, "install", "chromium"], arbeitsverzeichnis: P.chromium,
-        eigenschaften: ["ReadWritePaths=" + P.chromium, "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen].join(" "), "Environment=PLAYWRIGHT_BROWSERS_PATH=" + P.chromium + " HOME=" + P.chromium] });
+        eigenschaften: ["ReadWritePaths=" + P.chromium,
+          // "-" vor jedem Pfad: fehlt er, startet die Einheit sonst gar nicht erst (siehe bauEigenschaften in ausrollen.mjs)
+          "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen].map((pfad) => "-" + pfad).join(" "), "Environment=PLAYWRIGHT_BROWSERS_PATH=" + P.chromium + " HOME=" + P.chromium] });
       sys.chown(P.chromium, "root", "root");
       sys.befehl("chmod", ["-R", "u+rwX,go+rX,go-w", P.chromium]);
       if (r.code !== 0) throw new Schritt(150, "browser");

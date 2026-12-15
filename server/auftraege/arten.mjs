@@ -73,7 +73,8 @@ export function erzeugeArten({ sys, P, node }) {
         const r = sys.befehl("systemd-run", ["--wait", "--pipe", "--collect", "--unit=" + einheit,
           "-p", "DynamicUser=yes", "-p", "PrivateNetwork=yes", "-p", "PrivateTmp=yes", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
           "-p", "NoNewPrivileges=yes", "-p", "MemoryMax=1300M", "-p", "CPUWeight=50", "-p", "RuntimeMaxSec=900",
-          "-p", "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen].join(" "),
+          // "-" vor jedem Pfad: fehlt er, startet die Einheit sonst gar nicht erst (siehe bauEigenschaften in ausrollen.mjs)
+          "-p", "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen].map((pfad) => "-" + pfad).join(" "),
           "-p", "WorkingDirectory=" + stand, "-p", "Environment=PLAYWRIGHT_BROWSERS_PATH=" + P.chromium + " HOME=/tmp",
           node, "test/last/last.mjs", "--json"], { timeoutMs: 1000e3 });
         const bericht = lasttestBericht(r.stdout, r.stderr);
