@@ -25,6 +25,7 @@ const skip = !chromiumPfad && !PFLICHT ? "Chromium fehlt (nur außerhalb von CI 
 const STAND = "a".repeat(40);
 const PASSWORT = "Ein-erfundenes-Passwort";
 const gesehen = [];   // was der Browser beim Absenden wirklich schickt
+const verweise = [];  // Referer, mit dem der Browser von der Systemseite aus etwas abruft: { ziel, referer }
 let wurzel, P, code, server, fremd, browser, basis, fremdBasis;
 
 before(async () => {
@@ -39,6 +40,7 @@ before(async () => {
   let dienst = null;
   server = createServer((req, res) => {
     if (req.method === "POST") gesehen.push({ pfad: req.url, origin: req.headers.origin, site: req.headers["sec-fetch-site"] });
+    if (req.url === "/freigabe/stil.css") verweise.push({ ziel: "eigen", referer: req.headers.referer });
     dienst(req, res);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -46,6 +48,7 @@ before(async () => {
   dienst = erzeugeDienst({ P, oeffnerSocket: join(P.sockets, "oeffner", "oeffner.sock"), ursprung: basis, log() {} });
   // fremde Seite: kennt in diesem Test sogar den Systemcode; mit „?ohne=1“ trägt sie „no-referrer“, der Browser schickt dann „Origin: null“
   fremd = createServer((req, res) => {
+    if (req.url === "/ziel") { verweise.push({ ziel: "fremd", referer: req.headers.referer }); res.writeHead(200, { "content-type": "text/plain" }); return res.end("fremdes Ziel"); }
     const kopf = { "content-type": "text/html; charset=utf-8" };
     if (new URL(req.url, "http://x").searchParams.get("ohne") === "1") kopf["referrer-policy"] = "no-referrer";
     res.writeHead(200, kopf);
@@ -71,6 +74,18 @@ test("echter Browser: das Formular einer fremden Seite wird abgewiesen – mit g
       assert.notEqual(gesehen.at(-1).site, "same-origin");
     }
     assert.ok(!existsSync(join(P.systemEigen, "passwort.json")), "die fremde Seite hat nichts festgelegt – trotz richtigem Systemcode");
+  } finally { await seite.close(); }
+});
+
+test("echter Browser: die Systemseite nennt sich nur sich selbst – eine fremde Seite erfährt beim Wechsel dorthin nichts", { skip, timeout: 120000 }, async () => {
+  const seite = await browser.newPage();
+  try {
+    const vorher = verweise.length;
+    await seite.goto(basis + "/freigabe/");   // lädt ihr Stilblatt von sich selbst
+    await Promise.all([seite.waitForNavigation(), seite.evaluate((ziel) => { location.href = ziel; }, fremdBasis + "/ziel")]);
+    assert.equal(await seite.locator("body").innerText(), "fremdes Ziel");
+    // „same-origin“: an sich selbst mit Referer, nach außen ohne – auch nicht nur mit dem Ursprung (das wäre die Voreinstellung der Browser)
+    assert.deepEqual(verweise.slice(vorher), [{ ziel: "eigen", referer: basis + "/freigabe/" }, { ziel: "fremd", referer: undefined }]);
   } finally { await seite.close(); }
 });
 
