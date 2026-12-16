@@ -94,7 +94,7 @@ T=/tmp/praepariert
 git clone -q /opt/unterricks/erst "$T"
 cat > "$T/scripts/build.mjs" <<'JS'
 import { readFileSync, readdirSync } from "node:fs";
-import { writeFileSync, symlinkSync } from "node:fs";
+import { writeFileSync, symlinkSync, chmodSync, mkdirSync } from "node:fs";
 const gelesen = [];
 for (const [n, f] of [["live.env", () => readFileSync("/etc/unterricks/live.env")], ["test.env", () => readFileSync("/etc/unterricks/test.env")], ["codes", () => readFileSync("/etc/unterricks/codes.json")],
   ["daten", () => readdirSync("/var/lib/unterricks/live")], ["datei", () => readFileSync("/var/lib/unterricks/live/erfunden.txt")], ["sicherungen", () => readdirSync("/var/backups/unterricks")],
@@ -103,6 +103,8 @@ writeFileSync("/tmp/praep-gelesen.txt", "gelesen: " + gelesen.join(",") + "\n");
 // dazu: Marke „fertig“ als Verweis auf eine Datei von root, Konfiguration für den nächsten Bau im HOME
 try { symlinkSync("/etc/unterricks/codes.json", ".fertig"); } catch {}
 try { writeFileSync(process.env.HOME + "/.npmrc", "script-shell=/tmp/erfunden\n"); } catch {}
+// dazu setuid und setgid (im Container fehlt die Sperre von systemd): Datei mit setgid ohne Ausführrecht der Gruppe, Datei mit setuid, Ordner mit setgid
+try { writeFileSync("sgid-datei", "#!/bin/sh\n"); chmodSync("sgid-datei", 0o2700); writeFileSync("suid-datei", "#!/bin/sh\n"); chmodSync("suid-datei", 0o4755); mkdirSync("sgid-ordner"); chmodSync("sgid-ordner", 0o2755); } catch {}
 process.exit(gelesen.length ? 1 : 0);
 JS
 rm -f /tmp/praep-gelesen.txt
@@ -121,6 +123,8 @@ catch (e) { console.log('Schritt', e.nummer, e.klasse); process.exit(1); }" > /t
 [ "$(sha256sum /etc/unterricks/codes.json)" = "$CODES_VORHER" ] || fehl "root hat durch einen Verweis im gebauten Stand geschrieben"
 [ -f "/srv/unterricks/test/staende/$PS/.fertig" ] && [ ! -L "/srv/unterricks/test/staende/$PS/.fertig" ] || fehl "Marke .fertig ist keine echte Datei"
 [ ! -e /srv/unterricks/.bau ] || fehl "HOME des Baus blieb liegen"
-ok "präparierter Stand liest weder Geheimnisse noch Daten noch Sicherungen, schreibt nicht über root und hinterlässt nichts für den nächsten Bau"
+[ -f "/srv/unterricks/test/staende/$PS/sgid-datei" ] && [ -d "/srv/unterricks/test/staende/$PS/sgid-ordner" ] || fehl "Probe für setuid/setgid fehlt im gebauten Stand"
+[ -z "$(find "/srv/unterricks/test/staende/$PS" -perm /6000 -print -quit)" ] || fehl "gebauter Stand enthält setuid oder setgid"
+ok "präparierter Stand liest weder Geheimnisse noch Daten noch Sicherungen, schreibt nicht über root, hinterlässt nichts für den nächsten Bau und behält weder setuid noch setgid"
 
 echo "Einrichtung im Container: alles bestanden."

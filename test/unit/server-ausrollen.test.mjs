@@ -4,7 +4,7 @@
 // auf Geheimnisse; Ernstfall nur in eine leere Instanz „live“. Befehle des Systems (systemctl, chown, systemd-run) sind Attrappen, git ist echt.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync, symlinkSync, lstatSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync, symlinkSync, lstatSync, chmodSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -153,10 +153,12 @@ test("baueStand: npm ci ohne Installations-Skripte unter dem Bau-Benutzer, ohne 
     // "-" vor jedem Pfad: fehlt er, soll die Einheit trotzdem starten (siehe bauEigenschaften)
     for (const p of [P.etc, P.daten, P.sicherungen]) assert.ok(sperre.split(/[= ]/).includes("-" + p), "gesperrt: " + p);
     assert.ok(als.some((x) => x.includes("build")), "Build als Bau-Benutzer");
-    // tar öffnet mit openat2(), das RestrictSUIDSGID= von systemd ganz sperrt: nur fürs Entpacken ist die Sperre aufgehoben – und zwar nach den
-    // Angaben aus SANDBOX (die spätere Angabe gilt); tar läuft ohne -p, npm und Build behalten die Sperre
+    // tar öffnet mit openat2(), das RestrictSUIDSGID= von systemd ganz sperrt: nur fürs Entpacken ist die Sperre aufgehoben (sys.alsBenutzer
+    // reicht diese Angaben nach SANDBOX weiter, die spätere gilt – das sieht diese Attrappe nicht); tar läuft ohne -p und ohne Netz, npm und
+    // Build behalten die Sperre
     const tarAufruf = als.find((x) => x[2] === "/usr/bin/tar");
     assert.ok(tarAufruf.includes("RestrictSUIDSGID=no"), "Entpacken ohne die Sperre");
+    assert.ok(tarAufruf.includes("PrivateNetwork=yes"), "Entpacken ohne Netz");
     const tarAngaben = tarAufruf.slice(3, tarAufruf.indexOf("|"));
     assert.ok(tarAngaben.includes("--no-same-permissions") && !tarAngaben.some((x) => /^-[a-zA-Z]*p[a-zA-Z]*$|^--(preserve|same)-permissions$/.test(String(x))), "tar ohne -p");
     for (const x of als.filter((y) => y[2] !== "/usr/bin/tar")) assert.ok(!x.some((e) => String(e).startsWith("RestrictSUIDSGID=")), "npm und Build mit der Sperre aus SANDBOX");
@@ -171,7 +173,7 @@ test("baueStand: ein präparierter Build kann weder root durch einen Verweis sch
     execFileSync("git", ["--git-dir=" + P.repo, "fetch", "-q", quelle, "+refs/heads/*:refs/heads/*"]);
     const opfer = join(w, "opfer.txt");
     writeFileSync(opfer, "unverändert\n");
-    const heime = [], eigenschaften = [];
+    const heime = [], eigenschaften = [], gesetzt = [];
     const sys = fakeSys();
     const alsEcht = sys.alsBenutzer;
     sys.alsBenutzer = (o) => {
@@ -185,6 +187,13 @@ test("baueStand: ein präparierter Build kann weder root durch einen Verweis sch
         mkdirSync(join(o.arbeitsverzeichnis, "dist"), { recursive: true });
         spawnSync("mkfifo", [join(o.arbeitsverzeichnis, "dist", "version.json")]);
         writeFileSync(join(heim, ".npmrc"), "script-shell=/tmp/erfunden\n");
+        // dazu setuid und setgid: eine Datei mit setgid ohne Ausführrecht der Gruppe (chown ließe das Bit stehen), eine mit setuid, ein Ordner
+        for (const [name, modus] of [["sgid-datei", 0o2700], ["suid-datei", 0o4755], ["sgid-ordner", 0o2755]]) {
+          const p = join(o.arbeitsverzeichnis, "dist", name);
+          if (name.endsWith("ordner")) mkdirSync(p); else writeFileSync(p, "#!/bin/sh\n");
+          chmodSync(p, modus);
+          if (statSync(p).mode & 0o6000) gesetzt.push(name);   // verweigert das Dateisystem die Bits, gibt es hier nichts zu prüfen
+        }
       }
       return alsEcht(o);
     };
@@ -193,6 +202,8 @@ test("baueStand: ein präparierter Build kann weder root durch einen Verweis sch
     assert.equal(readFileSync(opfer, "utf8"), "unverändert\n", "root schreibt nicht durch den Verweis");
     assert.ok(lstatSync(join(dir, ".fertig")).isFile(), "die Marke ist eine echte Datei");
     assert.ok(!existsSync(join(dir, "dist", "version.json")), "Pipe entfernt");
+    assert.ok(gesetzt.length > 0, "Probe gelegt: setuid/setgid ließ sich setzen");
+    for (const name of gesetzt) assert.equal(statSync(join(dir, "dist", name)).mode & 0o6000, 0, name + ": im fertigen Stand weder setuid noch setgid");
     assert.ok(!existsSync(join(P.srv, ".bau")), "HOME des Baus ist danach weg");
     baueStand({ sys, P, ordner: join(P.srv, "live", "staende"), stand: c1, node: "/opt/node/bin/node" });
     assert.equal(heime.length, 2); assert.notEqual(heime[0], heime[1], "jeder Bau hat ein eigenes HOME");

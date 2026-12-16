@@ -94,7 +94,8 @@ const bauEigenschaften = (P, schreibbar, node, heim, { ohneNetz = false, entpack
   // diesen Aufruf nicht prüfen und beantwortet ihn deshalb immer mit „gibt es nicht“ – tar legt dann unterhalb der obersten Ebene nichts an
   // (Ubuntu 26.04: „Cannot open: Function not implemented“, Ende mit Code 2). Die spätere Angabe hebt die aus SANDBOX (sys.mjs) für diesen einen
   // Aufruf auf. Es geht nichts verloren: Ohne -p übernimmt tar nie setuid/setgid aus einem Archiv, ein Archiv von git kennt solche Rechte nicht,
-  // und am Ende gehört der Baum root (chown nimmt Dateien diese Bits). npm und der Build laufen weiter mit der Sperre.
+  // und am Ende nimmt chmod beide Bits im ganzen Baum weg (baueStand). Die Ausnahme gilt nur für tar und darf nie auf npm ci oder den Build
+  // übergehen: npm reicht Rechte aus Paketarchiven bis zum Anlegen der Datei durch – dort hält allein die Sperre.
   ...(entpacken ? ["RestrictSUIDSGID=no"] : []),
   "Nice=19", "CPUWeight=20", "IOWeight=20", "MemoryMax=900M", "RuntimeMaxSec=1500",
   // PATH mit dem Ordner von Node: „npm run build“ startet „node …“ über die Shell
@@ -132,12 +133,13 @@ export function baueStand({ sys, P, ordner, stand, node, mitBuild = true }) {
       const r = sys.alsBenutzer({ benutzer: BENUTZER.bau, befehl: cmd, args, arbeitsverzeichnis: neu, eigenschaften: bauEigenschaften(P, [neu, heim], node, heim, o) });
       if (r.code !== 0) throw new Schritt(nummer, klasse);
     };
-    als(["-xf", tar, "-C", neu, "--no-same-owner", "--no-same-permissions"], 11, "entpacken", "/usr/bin/tar", { entpacken: true });
+    als(["-xf", tar, "-C", neu, "--no-same-owner", "--no-same-permissions"], 11, "entpacken", "/usr/bin/tar", { entpacken: true, ohneNetz: true });   // tar braucht kein Netz
     als([npmCli(node), "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], 12, "npm_ci");
     if (mitBuild) als([npmCli(node), "run", "build"], 13, "build", node, { ohneNetz: true });   // der Build braucht kein Netz
-    // danach gehört alles root: weder der Bau-Benutzer noch eine Instanz kann den Stand verändern
+    // danach gehört alles root: weder der Bau-Benutzer noch eine Instanz kann den Stand verändern. „ug-s“: chown nimmt Dateien setuid, setgid
+    // aber nur zusammen mit dem Ausführrecht der Gruppe, und Ordnern keins von beiden – im fertigen Stand soll es weder setuid noch setgid geben.
     if (sys.chown(neu, "root", "root") !== 0) throw new Schritt(13, "rechte");
-    if (sys.befehl("chmod", ["-R", "u+rwX,go+rX,go-w", neu]).code !== 0) throw new Schritt(13, "rechte");
+    if (sys.befehl("chmod", ["-R", "u+rwX,go+rX,go-w,ug-s", neu]).code !== 0) throw new Schritt(13, "rechte");
     if (!nurDateienUndVerweise(sys, neu)) throw new Schritt(13, "rechte");
     // Die Marke „fertig“: root schreibt nie durch etwas, das der Bau angelegt hat – ein vorhandener Eintrag (auch ein Verweis) wird entfernt,
     // dann exklusiv neu angelegt (O_EXCL folgt keinem Verweis)
