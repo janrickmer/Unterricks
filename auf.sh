@@ -2,7 +2,7 @@
 # Wegwerf-Hilfe: räumt die Reste der Fehlersuche weg – nur die unten genannten Pfade, nichts von Unterricks selbst.
 #   bash /root/diag/auf.sh          Reste entfernen, Hilfen behalten
 #   bash /root/diag/auf.sh alles    danach auch /root/diag selbst entfernen
-# Entfernt: Probe-Archive und Probe-Ordner der Fehlersuche, die drei Systemstände der Zwischenschritte (nur wenn „aktuell“ nicht auf sie
+# Entfernt: Probe-Archive und Probe-Ordner der Fehlersuche, die vier Systemstände der Zwischenschritte (nur wenn „aktuell“ nicht auf sie
 # zeigt und kein Prozess aus ihnen läuft). Die Stände der Instanzen räumt das Ausrollen selbst auf.
 set -uo pipefail
 main() {
@@ -11,7 +11,7 @@ main() {
     if [ -e "$p" ] || [ -L "$p" ]; then rm -rf --one-file-system -- "$p" && { echo "entfernt: $p"; weg=$((weg + 1)); }; fi
   done
   ziel="$(readlink "$S/aktuell" 2> /dev/null || true)"
-  for h in 2d24124644ec5c9840962eb86b207528096f6bed 5153c21d24c3d27141d058179aa335f2d7c5fc93 889271bfc5caec5e60e7e9805c8d8f33a672f551; do
+  for h in 2d24124644ec5c9840962eb86b207528096f6bed 5153c21d24c3d27141d058179aa335f2d7c5fc93 889271bfc5caec5e60e7e9805c8d8f33a672f551 0b0e21430d0bf46512e3fd50a3153542aeb169ab; do
     [ -d "$S/$h" ] || continue
     if [ "$(basename "$ziel")" = "$h" ]; then echo "bleibt (aktuell): $S/$h"; continue; fi
     if pgrep -f "$S/$h/" > /dev/null 2>&1; then echo "bleibt (Prozess läuft daraus): $S/$h"; continue; fi
