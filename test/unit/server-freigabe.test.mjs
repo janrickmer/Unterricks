@@ -91,6 +91,10 @@ test("Seiten: eindeutige Kennungen, Wartender Stand mit Kennung, ohne Passwort n
   const t = await r.text();
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  // nicht „no-referrer“: damit schickt jeder Browser beim Absenden eines Formulars „Origin: null“, und die Seite wiese jede Eingabe ab
+  // (so geschehen auf dem echten Server; server-systemseiten-browser.test.mjs sendet die Formulare mit einem echten Browser ab)
+  assert.equal(r.headers.get("referrer-policy"), "same-origin");
+  assert.equal((await fetch(basis + "/wiederherstellung/")).headers.get("referrer-policy"), "same-origin");
   assert.match(t, /Freigabe-Passwort festlegen/);
   assert.ok(!t.includes("Diesen Stand freigeben"), "ohne Passwort keine Freigabe");
   assert.equal((await fetch(basis + "/sonstwas")).status, 404);
@@ -101,6 +105,10 @@ test("Passwort festlegen nur mit Systemcode; fremder Ursprung wird abgewiesen", 
   assert.equal((await formular("/freigabe/passwort", { systemcode: code, passwort: "Ein-erfundenes-Passwort", passwort2: "Ein-erfundenes-Passwort" }, { origin: "https://boese.example" })).status, 403);
   const ohne = await fetch(basis + "/freigabe/passwort", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "systemcode=x" });
   assert.equal(ohne.status, 403, "weder Origin noch Sec-Fetch-Site");
+  // „Origin: null“ (abgeschotteter Rahmen, fremde Seite mit „no-referrer“) gilt als fremd – auch mit richtigem Systemcode
+  const leer = await formular("/freigabe/passwort", { systemcode: code, passwort: "Ein-erfundenes-Passwort", passwort2: "Ein-erfundenes-Passwort" }, { origin: "null" });
+  assert.equal(leer.status, 403); assert.match(leer.text, /nicht von der Seite selbst/);
+  assert.ok(!existsSync(join(P.systemEigen, "passwort.json")), "abgewiesene Anfragen legen nichts fest");
   let r = await formular("/freigabe/passwort", { systemcode: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", passwort: "Ein-erfundenes-Passwort", passwort2: "Ein-erfundenes-Passwort" });
   assert.equal(r.status, 403); assert.match(r.text, /Systemcode stimmt nicht/);
   r = await formular("/freigabe/passwort", { systemcode: code, passwort: "zu kurz", passwort2: "zu kurz" });

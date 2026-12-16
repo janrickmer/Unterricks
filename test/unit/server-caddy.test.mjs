@@ -34,6 +34,9 @@ test("Konfiguration: nur aktive Namen, Systemseiten nur im eigenen Block, Verwal
   const sys = bloecke.find((b) => b.startsWith(NAMEN.system + " "));
   assert.match(sys, /reverse_proxy unix\/\/run\/unterricks\/system\/system\.sock/);
   assert.match(sys, /frame-ancestors 'none'/);
+  // wie im Dienst: „same-origin“ – mit „no-referrer“ käme jedes Formular der Systemseiten mit „Origin: null“ an und würde abgewiesen
+  assert.match(sys, /^\t\tReferrer-Policy same-origin$/m);
+  assert.ok(!/no-referrer/.test(sys), "Systemseiten ohne no-referrer");
   for (const b of bloecke.filter((b) => b !== sys)) assert.ok(!/system\.sock/.test(b), "Systemseiten nur auf system.unterricks.de");
   const nurTest = caddyfile({ namen: new Set([NAMEN.test]), P: P0 });
   assert.ok(!nurTest.includes("\n" + NAMEN.live + " {") && !nurTest.includes(NAMEN.system + " {"));
@@ -54,7 +57,7 @@ before(async () => {
   writeFileSync(join(P.status, "index.html"), "<p>Status (erfunden)</p>");
   writeFileSync(join(P.status, "status.json"), "{}");
   for (const d of ["system", "test"]) mkdirSync(join(P.sockets, d), { recursive: true });
-  systemDienst = createServer((req, res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("Systemseite " + req.url); });
+  systemDienst = createServer((req, res) => { res.writeHead(200, { "content-type": "text/plain", "referrer-policy": "same-origin" }); res.end("Systemseite " + req.url); });   // Kopf wie der echte Dienst
   await new Promise((r) => systemDienst.listen(join(P.sockets, "system", "system.sock"), r));
   port = await freierPort();
   const datei = join(wurzel, "Caddyfile");
@@ -83,6 +86,8 @@ test("mit echtem Caddy: Wege je Name", { skip: !CADDY && !process.env.CI ? "CADD
   }
   r = await hole(NAMEN.system, "/freigabe/"); assert.equal(r.status, 200); assert.equal(r.text, "Systemseite /freigabe/");
   assert.match(r.kopf["content-security-policy"], /frame-ancestors 'none'/);
+  // was beim Browser ankommt (Caddy und der Dienst setzen den Kopf beide): nichts außer „same-origin“
+  assert.deepEqual([...new Set(String(r.kopf["referrer-policy"]).split(",").map((x) => x.trim()))], ["same-origin"]);
   r = await hole(NAMEN.system, "/wiederherstellung/"); assert.equal(r.status, 200);
   for (const p of ["/status/", "/", "/api/health", "/mcp/x"]) { r = await hole(NAMEN.system, p); assert.equal(r.status, 404, "system" + p); }
 });
