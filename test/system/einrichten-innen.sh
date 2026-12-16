@@ -94,7 +94,7 @@ T=/tmp/praepariert
 git clone -q /opt/unterricks/erst "$T"
 cat > "$T/scripts/build.mjs" <<'JS'
 import { readFileSync, readdirSync } from "node:fs";
-import { writeFileSync, symlinkSync, chmodSync, mkdirSync } from "node:fs";
+import { writeFileSync, symlinkSync, chmodSync, mkdirSync, statSync } from "node:fs";
 const gelesen = [];
 for (const [n, f] of [["live.env", () => readFileSync("/etc/unterricks/live.env")], ["test.env", () => readFileSync("/etc/unterricks/test.env")], ["codes", () => readFileSync("/etc/unterricks/codes.json")],
   ["daten", () => readdirSync("/var/lib/unterricks/live")], ["datei", () => readFileSync("/var/lib/unterricks/live/erfunden.txt")], ["sicherungen", () => readdirSync("/var/backups/unterricks")],
@@ -103,11 +103,16 @@ writeFileSync("/tmp/praep-gelesen.txt", "gelesen: " + gelesen.join(",") + "\n");
 // dazu: Marke „fertig“ als Verweis auf eine Datei von root, Konfiguration für den nächsten Bau im HOME
 try { symlinkSync("/etc/unterricks/codes.json", ".fertig"); } catch {}
 try { writeFileSync(process.env.HOME + "/.npmrc", "script-shell=/tmp/erfunden\n"); } catch {}
-// dazu setuid und setgid (im Container fehlt die Sperre von systemd): Datei mit setgid ohne Ausführrecht der Gruppe, Datei mit setuid, Ordner mit setgid
-try { writeFileSync("sgid-datei", "#!/bin/sh\n"); chmodSync("sgid-datei", 0o2700); writeFileSync("suid-datei", "#!/bin/sh\n"); chmodSync("suid-datei", 0o4755); mkdirSync("sgid-ordner"); chmodSync("sgid-ordner", 0o2755); } catch {}
+// dazu setuid und setgid (im Container fehlt die Sperre von systemd): Datei mit setgid ohne Ausführrecht der Gruppe, Datei mit setuid, Ordner mit setgid.
+// Was davon beim Bau wirklich gesetzt war, steht in /tmp/praep-bits.txt – sonst bewiese die Suche unten nichts.
+const bits = [];
+for (const [name, modus, ordner] of [["sgid-datei", 0o2700, false], ["suid-datei", 0o4755, false], ["sgid-ordner", 0o2755, true]]) {
+  try { if (ordner) mkdirSync(name); else writeFileSync(name, "#!/bin/sh\n"); chmodSync(name, modus); if ((statSync(name).mode & 0o7000) === (modus & 0o7000)) bits.push(name); } catch {}
+}
+try { writeFileSync("/tmp/praep-bits.txt", bits.join(",") + "\n"); } catch {}
 process.exit(gelesen.length ? 1 : 0);
 JS
-rm -f /tmp/praep-gelesen.txt
+rm -f /tmp/praep-gelesen.txt /tmp/praep-bits.txt
 CODES_VORHER="$(sha256sum /etc/unterricks/codes.json)"
 git -C "$T" -c user.name=Erfunden -c user.email=erfunden@example.invalid commit -qam "präparierter Stand"
 PS="$(git -C "$T" rev-parse HEAD)"
@@ -123,7 +128,8 @@ catch (e) { console.log('Schritt', e.nummer, e.klasse); process.exit(1); }" > /t
 [ "$(sha256sum /etc/unterricks/codes.json)" = "$CODES_VORHER" ] || fehl "root hat durch einen Verweis im gebauten Stand geschrieben"
 [ -f "/srv/unterricks/test/staende/$PS/.fertig" ] && [ ! -L "/srv/unterricks/test/staende/$PS/.fertig" ] || fehl "Marke .fertig ist keine echte Datei"
 [ ! -e /srv/unterricks/.bau ] || fehl "HOME des Baus blieb liegen"
-[ -f "/srv/unterricks/test/staende/$PS/sgid-datei" ] && [ -d "/srv/unterricks/test/staende/$PS/sgid-ordner" ] || fehl "Probe für setuid/setgid fehlt im gebauten Stand"
+[ "$(cat /tmp/praep-bits.txt 2> /dev/null)" = "sgid-datei,suid-datei,sgid-ordner" ] || fehl "Probe für setuid/setgid: beim Bau war nicht alles gesetzt ($(cat /tmp/praep-bits.txt 2> /dev/null))"
+for n in sgid-datei suid-datei sgid-ordner; do [ -e "/srv/unterricks/test/staende/$PS/$n" ] || fehl "Probe für setuid/setgid fehlt im gebauten Stand: $n"; done
 [ -z "$(find "/srv/unterricks/test/staende/$PS" -perm /6000 -print -quit)" ] || fehl "gebauter Stand enthält setuid oder setgid"
 ok "präparierter Stand liest weder Geheimnisse noch Daten noch Sicherungen, schreibt nicht über root, hinterlässt nichts für den nächsten Bau und behält weder setuid noch setgid"
 
