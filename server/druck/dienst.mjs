@@ -14,7 +14,7 @@
 import http from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { istHauptmodul } from "../system/hauptmodul.mjs";
 
 export const BODY_MAX = 24 * 1024 * 1024;
 export const GRENZEN = { aufbauMs: 30000, pdfMs: 60000, startMs: 20000, gesamtMs: 125000, wartenMs: 20000 };
@@ -194,7 +194,7 @@ function argumente(argv) {
   return o;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (istHauptmodul(import.meta.url)) {
   process.umask(0o077);
   let d;
   // Playwright legt Profil und Zwischendateien unter os.tmpdir() an: in den Wegwerf-Ordner (nach dem Lesen der Angaben)

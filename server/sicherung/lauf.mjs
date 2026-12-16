@@ -2,7 +2,7 @@
 // einmal im Monat die Probe-Wiederherstellung; Ergebnis (nur Zeitpunkte, Fehlerklassen, Zählungen) für die Statusseite.
 import { readFileSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { istHauptmodul } from "../system/hauptmodul.mjs";
 import { sichere, aufbewahren, probe, NachtFehler } from "./nacht.mjs";
 import { schreibeStatus, schreibeAtomar } from "../status/schreiben.mjs";
 import { speichereProbe } from "../ausrollen/lauf.mjs";
@@ -31,7 +31,7 @@ export async function nachtlauf({ P = pfade(), jetzt = () => Date.now() } = {}) 
   schreibeStatus(P, { jetzt: jetzt() });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (istHauptmodul(import.meta.url)) {
   process.umask(0o077);
   try { await nachtlauf(); } catch (e) { console.error("Sicherung: Lauf abgebrochen (" + (e && e.code ? e.code : "Fehler") + ")"); process.exit(1); }
 }

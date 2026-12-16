@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { randomBytes, generateKeyPairSync, randomInt } from "node:crypto";
-import { pathToFileURL } from "node:url";
+import { istHauptmodul } from "./hauptmodul.mjs";
 import { pfade, BENUTZER, NAMEN, DRUCK_PORT, INSTANZEN } from "./pfade.mjs";
 import { erzeugeSys } from "./sys.mjs";
 import { systemDateien } from "./einheiten.mjs";
@@ -186,7 +186,7 @@ function argumente(argv) {
   return o;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (istHauptmodul(import.meta.url)) {
   process.umask(0o022);
   const P = pfade();
   const zP = join(P.zustand, "einrichtung.json");

@@ -1,7 +1,7 @@
 // konsole.mjs – schreibt die drei Codes beschriftet auf den Bildschirm der Konsole (Paket 1.H6, ZIELBILD 7): nur dorthin – nicht nach
 // /etc/issue, nicht ins Journal (die Einheit verwirft Ausgaben), nicht auf die Statusseite. Läuft nach jedem Neustart (unterricks-codes.service).
 import { readFileSync, openSync, writeSync, closeSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { istHauptmodul } from "./hauptmodul.mjs";
 import { join } from "node:path";
 import { pfade, NAMEN } from "./pfade.mjs";
 
@@ -16,7 +16,7 @@ export function konsolenText(codes) {
     "=====================================================\n\n";
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (istHauptmodul(import.meta.url)) {
   const P = pfade();
   const codes = JSON.parse(readFileSync(join(P.etc, "codes.json"), "utf8"));
   for (const gerät of ["/dev/tty1"]) {
