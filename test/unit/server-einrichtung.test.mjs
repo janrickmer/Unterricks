@@ -79,7 +79,7 @@ test("Dienste: keiner, der Anfragen annimmt, als root; Sandbox; Drucker und Syst
   assert.match(f["apparmor.d/unterricks-chromium"], /userns,/);
 });
 
-test("Firewall: eingehend nur 80/443; jede Instanz am eigenen Rechner nur der eigene Drucker; Drucker, Systemseiten, Öffner gar nicht", () => {
+test("Firewall: eingehend nur 80/443; jede Instanz am eigenen Rechner nur der eigene Drucker und die Namensauflösung; Drucker, Systemseiten, Öffner gar nicht", () => {
   const t = firewall();
   assert.match(t, /policy drop;/); assert.match(t, /tcp dport \{ 80, 443 \} accept/);
   assert.ok(!/dport 22\b/.test(t));
@@ -87,6 +87,13 @@ test("Firewall: eingehend nur 80/443; jede Instanz am eigenen Rechner nur der ei
   assert.match(t, /meta skuid "uk-live" fib daddr type local tcp dport 8801 accept/);
   assert.ok(!/skuid "uk-test"[^\n]*8801/.test(t), "test nie zum Drucker von live");
   assert.match(t, /meta skuid \{ "uk-druck-live", "uk-druck-test", "uk-system", "uk-oeffner" \} counter reject/);
+  // Namensauflösung: Ubuntu fragt systemd-resolved am eigenen Rechner (127.0.0.53). Wer nach draußen muss – Instanzen (KI-Dienst), Bau-Benutzer
+  // (npm ci), Caddy (Zertifikate) –, darf dorthin; die Ausnahme steht vor jeder Sperre. Drucker, Systemseiten und Öffner brauchen keine Namen.
+  for (const protokoll of ["udp", "tcp"]) {
+    assert.ok(t.includes("meta skuid { \"uk-live\", \"uk-test\", \"uk-bau\", \"uk-caddy\" } fib daddr type local " + protokoll + " dport 53 accept\n"), protokoll);
+  }
+  assert.ok(t.lastIndexOf("dport 53 accept") < t.indexOf("reject"), "Namensauflösung vor allen Sperren");
+  assert.ok(!t.split("\n").some((z) => z.includes("dport 53") && /uk-(druck-live|druck-test|system|oeffner)/.test(z)), "nur für die, die nach draußen müssen");
 });
 
 test("Geheimnisse: drei verschiedene Codes, test kennt nur den eigenen, nichts wird überschrieben, Rechte nur für root und Dienst", async () => {
