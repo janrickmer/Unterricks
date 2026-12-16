@@ -11,6 +11,7 @@ D=/var/lib/unterricks
   echo "== Dienste:"
   systemctl list-units 'unterricks-*' --all --no-legend --plain --no-pager 2>&1 | awk '{printf "   %-36s %-10s %-10s\n", $1, $3, $4}' | head -n 16
   echo "== Namen im Caddyfile: $(grep -cE '^[a-z.]*unterricks\.de' /etc/unterricks/Caddyfile 2>/dev/null) | Namensauflösung: test $(getent hosts test.unterricks.de | cut -d' ' -f1) system $(getent hosts system.unterricks.de | cut -d' ' -f1) live $(getent hosts unterricks.de | cut -d' ' -f1)"
+  echo "== Caddy-Speicher: $(ls /var/lib/unterricks-caddy/ 2>&1 | tr '\n' ' ') | Zertifikate: $(ls -d /var/lib/unterricks-caddy/certificates/*/*/ 2>/dev/null | sed 's#/var/lib/unterricks-caddy/certificates/##' | tr '\n' ' ' | cut -c1-200)"
   echo "== von außen: test/status $(curl -s -o /dev/null -m 8 -w '%{http_code}' https://test.unterricks.de/status/ 2>&1) | test/health $(curl -s -m 8 https://test.unterricks.de/api/health 2>&1 | cut -c1-60)"
 } > /root/diag/kurz.txt 2>&1
 clear
