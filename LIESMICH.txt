@@ -3,3 +3,4 @@ Kein Teil von Unterricks, enthält kein Geheimnis und keine Daten. Wird nach der
 
   diag.sh / entpacken.mjs   stellt den Aufruf aus baueStand nach, zeigt die Ausgabe von tar, lässt Eigenschaften einzeln weg
   lauf.sh / shim.mjs        startet server/einrichten.sh und schreibt fehlgeschlagene Befehle samt Ausgabe nach /root/diag/befehle.log
+  auf.sh                    räumt die Reste der Fehlersuche weg (mit „alles“ auch /root/diag selbst)
