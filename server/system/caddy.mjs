@@ -47,8 +47,10 @@ export function caddyfile({ namen, P, ports = null, ohneTls = false }) {
       "\timport instanz " + s("test") + "\n}\n");
   }
   if (namen.has(NAMEN.system)) {
+    // Referrer-Policy wie im Dienst selbst (freigabe/dienst.mjs): „same-origin“. Mit „no-referrer“ schickt jeder Browser beim Absenden eines
+    // Formulars „Origin: null“ – auch von der eigenen Seite –, und die Systemseiten wiesen jede Eingabe ab.
     g.push(adr(NAMEN.system) + " {\n\theader {\n\t\tStrict-Transport-Security \"max-age=86400\"\n\t\tContent-Security-Policy \"default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\"\n" +
-      "\t\tX-Frame-Options DENY\n\t\tX-Robots-Tag \"noindex, nofollow\"\n\t\tReferrer-Policy no-referrer\n\t\t-Server\n\t}\n" +
+      "\t\tX-Frame-Options DENY\n\t\tX-Robots-Tag \"noindex, nofollow\"\n\t\tReferrer-Policy same-origin\n\t\t-Server\n\t}\n" +
       "\t@seiten path /freigabe /freigabe/* /wiederherstellung /wiederherstellung/*\n\thandle @seiten {\n\t\trequest_body {\n\t\t\tmax_size " + MAX_SICHERUNG + "\n\t\t}\n" +
       "\t\treverse_proxy unix/" + join(P.sockets, "system", "system.sock") + "\n\t}\n\thandle {\n\t\trespond 404\n\t}\n}\n");
   }

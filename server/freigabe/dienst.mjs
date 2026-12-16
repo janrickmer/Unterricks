@@ -65,9 +65,13 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
   const merkeFehlversuch = (ip, b = bremse) => { b.fehlversuch(ip); try { schreibe(join(P.systemEigen, "fehlversuche.json"), { stunde: bremse.anzahlStunde() + codeBremse.anzahlStunde() }, 0o640); } catch {} };
   const vermerk = (inhalt) => schreibe(join(P.vermerke, String(jetzt()).padStart(13, "0") + "-" + randomBytes(6).toString("hex") + ".json"), inhalt, 0o600);
 
-  /* Antworten */
+  /*
+   * Antworten. Referrer-Policy „same-origin“, nicht „no-referrer“: Mit „no-referrer“ schickt jeder Browser beim Absenden eines Formulars
+   * „Origin: null“ (Fetch-Standard) – auch von dieser Seite selbst –, und gleicherUrsprung() wiese jede Eingabe ab. Mit „same-origin“ nennt der
+   * Browser den Ursprung bei Anfragen an diese Seite und schweigt gegenüber allen anderen. Dasselbe steht im Block von Caddy (system/caddy.mjs).
+   */
   const KOPF = {
-    "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
+    "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
     "content-security-policy": "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   };
   const sende = (res, status, typ, text) => { if (res.headersSent) return; res.writeHead(status, { ...KOPF, "content-type": typ }); res.end(text); };
