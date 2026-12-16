@@ -28,10 +28,14 @@ export function schreibeAtomar(p, inhalt, mode = 0o644) {
   renameSync(t, p);
 }
 
-/* Ablauf der Zertifikate aus dem Speicher von Caddy (…/certificates/<Aussteller>/<Name>/<Name>.crt) */
+/*
+ * Ablauf der Zertifikate aus dem Speicher von Caddy. Das Caddyfile legt ihn mit „storage file_system <caddyDaten>“ fest (system/caddy.mjs): Die
+ * Zertifikate liegen unter <caddyDaten>/certificates/<Aussteller>/<Name>/<Name>.crt – nicht im Unterordner „caddy“, den Caddy daneben für
+ * anderes anlegt (dort suchte diese Funktion zuerst, und die Statusseite zeigte auf dem Server für jeden Namen „noch keines“).
+ */
 export function zertifikate(caddyDaten, namen = Object.values(NAMEN)) {
   const gefunden = new Map();
-  const wurzel = join(caddyDaten, "caddy", "certificates");
+  const wurzel = join(caddyDaten, "certificates");
   if (existsSync(wurzel)) {
     for (const aussteller of readdirSync(wurzel)) for (const n of namen) {
       const p = join(wurzel, aussteller, n, n + ".crt");

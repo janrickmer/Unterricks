@@ -4,7 +4,7 @@
 // der Freigabe-Seite bestätigt hat (E29); bis dahin steht er als „wartet auf Freigabe“ auf der Statusseite.
 import { readFileSync, existsSync, mkdirSync, rmSync, renameSync, readdirSync, writeFileSync, lstatSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { istHauptmodul } from "../system/hauptmodul.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { holen, aendertSystemebene, baueStand, rolleAus, leseVermerke, nodeAus, Schritt } from "./ausrollen.mjs";
 import { fuehreAus, DATEI_RE } from "../auftraege/auftraege.mjs";
@@ -232,7 +232,7 @@ export function ernstfall({ sys, P, id, jetzt }) {
   return ende("erledigt", null);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (istHauptmodul(import.meta.url)) {
   process.umask(0o022);
   try { await lauf(); }
   catch (e) { console.error("Ausrollen: Lauf abgebrochen (" + (e && e.klasse ? e.klasse : e && e.code ? e.code : "Fehler") + ")"); process.exit(1); }

@@ -118,9 +118,13 @@ export function systemDateien({ P, node }) {
 /**
  * Firewall des Servers (nftables): eingehend nur 80 und 443 (und Antworten); je Benutzer: Instanzen erreichen am eigenen Rechner nur den
  * Port ihres Druckers, Drucker gar nichts (sie laufen ohnehin ohne Netz), Systemseiten und Öffner nichts, Caddy nur seine Ziele draußen.
+ * Wer nach draußen muss (Instanzen, Bau-Benutzer, Caddy), darf am eigenen Rechner außerdem die Namensauflösung fragen: Ubuntu löst Namen über
+ * systemd-resolved auf 127.0.0.53 auf. Ohne diese Ausnahme träfe ihn die Sperre „am eigenen Rechner nichts“ – npm ci fände die Paketquelle
+ * nicht mehr (kein Stand ließe sich nach der Ersteinrichtung bauen), Caddy bekäme kein Zertifikat, die Instanzen erreichten keinen KI-Dienst.
  */
 export function firewall() {
   const lokal = "fib daddr type local";
+  const namen = (protokoll) => "\t\tmeta skuid { \"" + [BENUTZER.live, BENUTZER.test, BENUTZER.bau, BENUTZER.caddy].join("\", \"") + "\" } " + lokal + " " + protokoll + " dport 53 accept\n";
   const nur = (benutzer, port) => "\t\tmeta skuid \"" + benutzer + "\" " + lokal + " tcp dport " + port + " accept\n\t\tmeta skuid \"" + benutzer + "\" " + lokal + " counter reject\n";
   return "#!/usr/sbin/nft -f\n" + HINWEIS + "table inet unterricks\ndelete table inet unterricks\ntable inet unterricks {\n" +
     "\tchain eingang {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tct state established,related accept\n\t\tct state invalid drop\n\t\tiif \"lo\" accept\n" +
@@ -128,6 +132,7 @@ export function firewall() {
     "\t\tip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept\n" +
     "\t\ttcp dport { 80, 443 } accept\n\t\tudp dport 443 accept\n\t}\n" +
     "\tchain ausgang {\n\t\ttype filter hook output priority filter; policy accept;\n\t\tct state established,related accept\n" +
+    namen("udp") + namen("tcp") +   // vor allen Sperren
     nur(BENUTZER.live, DRUCK_PORT.live) + nur(BENUTZER.test, DRUCK_PORT.test) +
     "\t\tmeta skuid { \"" + [BENUTZER.druckLive, BENUTZER.druckTest, BENUTZER.system, BENUTZER.oeffner, BENUTZER.bau].join("\", \"") + "\" } " + lokal + " counter reject\n" +
     "\t\tmeta skuid { \"" + [BENUTZER.druckLive, BENUTZER.druckTest, BENUTZER.system, BENUTZER.oeffner].join("\", \"") + "\" } counter reject\n" +

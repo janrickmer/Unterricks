@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
-import { pathToFileURL } from "node:url";
+import { istHauptmodul } from "../system/hauptmodul.mjs";
 import { freigabeSeite, wiederherstellungSeite, STIL } from "./seiten.mjs";
 import { hashe, pruefe, normalisiereCode, erzeugeBremse, PASSWORT_MIN, Ausgelastet } from "./geheim.mjs";
 import { teile, grenzeAus, FormFehler } from "./multipart.mjs";
@@ -314,7 +314,7 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (istHauptmodul(import.meta.url)) {
   process.umask(0o077);
   const P = pfade();
   const sock = join(P.sockets, "system", "system.sock");

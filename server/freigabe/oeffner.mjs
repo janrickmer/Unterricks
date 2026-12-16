@@ -12,7 +12,7 @@
 import { createServer } from "node:http";
 import { mkdirSync, rmSync, existsSync, readdirSync, renameSync, writeFileSync, chmodSync, unlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { istHauptmodul } from "../system/hauptmodul.mjs";
 import { leseArchiv, SicherungsFehler, MAX_GESAMT } from "../sicherung/format.mjs";
 import { spieleEin, pruefeZiel } from "../sicherung/wiederherstellen.mjs";
 import { summen } from "../status/felder.mjs";
@@ -99,7 +99,7 @@ export function erzeugeOeffner({ ordner, maxGesamt = MAX_GESAMT, log = console.e
   return (req, res) => behandle(req, res).catch((e) => { log("Öffner: Fehler (" + (e && e.code ? e.code : "unbekannt") + ")"); try { json(res, 500, { fehler: "fehler" }); } catch {} });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (istHauptmodul(import.meta.url)) {
   process.umask(0o077);
   const P = pfade();
   const sock = join(P.sockets, "oeffner", "oeffner.sock");
