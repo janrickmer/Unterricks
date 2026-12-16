@@ -113,3 +113,22 @@ test("echter Browser: Freigabe-Passwort festlegen und den wartenden Stand bestä
     assert.deepEqual(gesehen.slice(vorher), [{ pfad: "/freigabe/passwort", origin: basis, site: "same-origin" }, { pfad: "/freigabe/bestaetigen", origin: basis, site: "same-origin" }]);
   } finally { await seite.close(); }
 });
+
+test("echter Browser: auch die Wiederherstellungs-Seite kommt an – „Schlüssel prüfen“ scheitert am Schlüssel, nicht am Ursprung", { skip, timeout: 120000 }, async () => {
+  assert.ok(existsSync(join(P.systemEigen, "passwort.json")), "der Test davor hat das Freigabe-Passwort festgelegt");
+  const seite = await browser.newPage();
+  try {
+    const vorher = gesehen.length;
+    await seite.goto(basis + "/wiederherstellung/");
+    const pruefen = seite.locator("form[action=\"/wiederherstellung/pruefen\"]");
+    await pruefen.locator("input[name=passwort]").fill(PASSWORT);
+    await pruefen.locator("[name=schluessel]").fill("UKS1-kein-echter-Schluessel");
+    const [antwort] = await Promise.all([seite.waitForNavigation(), pruefen.locator("button[type=submit]").click()]);
+    const text = await seite.locator("body").innerText();
+    // das richtige Passwort, ein unbrauchbarer Schlüssel: Die Anfrage ist durch die Ursprungsprüfung und die Anmeldung gekommen (kein Fehlversuch)
+    assert.equal(antwort.status(), 400, text);
+    assert.match(text, /Der Wiederherstellungsschlüssel ist ungültig/);
+    assert.ok(!/nicht von der Seite selbst/.test(text));
+    assert.deepEqual(gesehen.slice(vorher), [{ pfad: "/wiederherstellung/pruefen", origin: basis, site: "same-origin" }]);
+  } finally { await seite.close(); }
+});
