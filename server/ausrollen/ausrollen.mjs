@@ -83,13 +83,19 @@ const npmCli = (node) => join(node, "..", "..", "lib", "node_modules", "npm", "b
  * eigenes, frisches HOME samt npm-Cache (danach gelöscht) und liest keine npm-Konfiguration aus HOME (die globale gehört root): Ein Build aus `umbau` kann so
  * nichts für einen späteren Build (etwa den freigegebenen Stand von „live“) hinterlassen. /dev/shm ist je Bau leer.
  */
-const bauEigenschaften = (P, schreibbar, node, heim, { ohneNetz = false } = {}) => [
+const bauEigenschaften = (P, schreibbar, node, heim, { ohneNetz = false, entpacken = false } = {}) => [
   "ReadWritePaths=" + schreibbar.join(" "),
   // "-" vor jedem Pfad: fehlt er (etwa P.sockets beim allerersten Einrichten, bevor ein Dienst sein Laufzeitverzeichnis unter
   // /run angelegt hat), lässt systemd die Einheit sonst gar nicht erst starten – und baueStand bricht schon vor dem Entpacken ab.
   "InaccessiblePaths=" + [P.etc, P.daten, P.sicherungen, P.sockets, P.zustand].map((pfad) => "-" + pfad).join(" "),
   "TemporaryFileSystem=/dev/shm:mode=1777",
   ...(ohneNetz ? ["PrivateNetwork=yes"] : []),
+  // Nur fürs Entpacken: tar öffnet (seit seinem Schutz gegen Verweise aus dem Archiv) mit openat2(). Die Sperre RestrictSUIDSGID= von systemd kann
+  // diesen Aufruf nicht prüfen und beantwortet ihn deshalb immer mit „gibt es nicht“ – tar legt dann unterhalb der obersten Ebene nichts an
+  // (Ubuntu 26.04: „Cannot open: Function not implemented“, Ende mit Code 2). Die spätere Angabe hebt die aus SANDBOX (sys.mjs) für diesen einen
+  // Aufruf auf. Es geht nichts verloren: Ohne -p übernimmt tar nie setuid/setgid aus einem Archiv, ein Archiv von git kennt solche Rechte nicht,
+  // und am Ende gehört der Baum root (chown nimmt Dateien diese Bits). npm und der Build laufen weiter mit der Sperre.
+  ...(entpacken ? ["RestrictSUIDSGID=no"] : []),
   "Nice=19", "CPUWeight=20", "IOWeight=20", "MemoryMax=900M", "RuntimeMaxSec=1500",
   // PATH mit dem Ordner von Node: „npm run build“ startet „node …“ über die Shell
   "Environment=HOME=" + heim + " npm_config_cache=" + join(heim, "npm") + " npm_config_userconfig=/dev/null" +
@@ -126,7 +132,7 @@ export function baueStand({ sys, P, ordner, stand, node, mitBuild = true }) {
       const r = sys.alsBenutzer({ benutzer: BENUTZER.bau, befehl: cmd, args, arbeitsverzeichnis: neu, eigenschaften: bauEigenschaften(P, [neu, heim], node, heim, o) });
       if (r.code !== 0) throw new Schritt(nummer, klasse);
     };
-    als(["-xf", tar, "-C", neu, "--no-same-owner", "--no-same-permissions"], 11, "entpacken", "/usr/bin/tar");
+    als(["-xf", tar, "-C", neu, "--no-same-owner", "--no-same-permissions"], 11, "entpacken", "/usr/bin/tar", { entpacken: true });
     als([npmCli(node), "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], 12, "npm_ci");
     if (mitBuild) als([npmCli(node), "run", "build"], 13, "build", node, { ohneNetz: true });   // der Build braucht kein Netz
     // danach gehört alles root: weder der Bau-Benutzer noch eine Instanz kann den Stand verändern

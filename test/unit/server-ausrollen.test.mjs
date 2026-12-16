@@ -153,6 +153,13 @@ test("baueStand: npm ci ohne Installations-Skripte unter dem Bau-Benutzer, ohne 
     // "-" vor jedem Pfad: fehlt er, soll die Einheit trotzdem starten (siehe bauEigenschaften)
     for (const p of [P.etc, P.daten, P.sicherungen]) assert.ok(sperre.split(/[= ]/).includes("-" + p), "gesperrt: " + p);
     assert.ok(als.some((x) => x.includes("build")), "Build als Bau-Benutzer");
+    // tar öffnet mit openat2(), das RestrictSUIDSGID= von systemd ganz sperrt: nur fürs Entpacken ist die Sperre aufgehoben – und zwar nach den
+    // Angaben aus SANDBOX (die spätere Angabe gilt); tar läuft ohne -p, npm und Build behalten die Sperre
+    const tarAufruf = als.find((x) => x[2] === "/usr/bin/tar");
+    assert.ok(tarAufruf.includes("RestrictSUIDSGID=no"), "Entpacken ohne die Sperre");
+    const tarAngaben = tarAufruf.slice(3, tarAufruf.indexOf("|"));
+    assert.ok(tarAngaben.includes("--no-same-permissions") && !tarAngaben.some((x) => /^-[a-zA-Z]*p[a-zA-Z]*$|^--(preserve|same)-permissions$/.test(String(x))), "tar ohne -p");
+    for (const x of als.filter((y) => y[2] !== "/usr/bin/tar")) assert.ok(!x.some((e) => String(e).startsWith("RestrictSUIDSGID=")), "npm und Build mit der Sperre aus SANDBOX");
     assert.ok(sys.aufrufe.some((x) => x[0] === "chown" && x[1] === dir.replace(/\/[^/]+$/, "/.neu-" + c1) && x[2] === "root"), "danach root");
     assert.throws(() => baueStand({ sys, P, ordner: join(P.srv, "test", "staende"), stand: "../x", node: "n" }), (e) => e instanceof Schritt);
   } finally { rmSync(w, { recursive: true, force: true }); }
