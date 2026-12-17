@@ -142,7 +142,9 @@ export async function pruefeDienste({ sys, P, jetzt = () => Date.now(), http = h
   const antwort = {};
   for (const i of ["live", "test"]) {
     let ok = false;
-    try { const h = await http(join(P.sockets, i, i + ".sock"), "/api/health", { timeoutMs: 5e3 }); ok = h.status === 200 && JSON.parse(h.text).ok === true; } catch {}
+    // nur ein echter Socket (kein Verweis – der Ordner gehört der Instanz, root folgte sonst etwa auf den Socket von live)
+    const sock = join(P.sockets, i, i + ".sock");
+    try { if (lstatSync(sock).isSocket()) { const h = await http(sock, "/api/health", { timeoutMs: 5e3 }); ok = h.status === 200 && JSON.parse(h.text).ok === true; } } catch {}
     antwort[i] = ok;
   }
   return { zeit: jetzt(), inaktiv, antwort };

@@ -20,17 +20,21 @@ export class Schritt extends Error { constructor(nummer, klasse) { super(klasse)
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 const HASH = /^[0-9a-f]{40}$/;
 
-/** GET über einen Unix-Socket → {status, text} (Zeitgrenze) */
+/** GET über einen Unix-Socket → {status, text}. Harte Gesamtfrist (nicht nur Leerlauf): Eine Instanz, die tröpfelnd antwortet, hält den Lauf
+ * höchstens timeoutMs auf; mehr als 1 MB Antwort bricht ab (Sicherheitsprüfung zum Abschluss-PR von 1.H6). */
 export function holeUeberSocket(socket, pfad, { timeoutMs = 10e3 } = {}) {
   return new Promise((ok) => {
+    let fertig = false;
+    const ende = (r) => { if (fertig) return; fertig = true; clearTimeout(frist); ok(r); };
     const req = request({ socketPath: socket, path: pfad, method: "GET", headers: { host: "probe.invalid", "x-forwarded-for": "192.0.2.1" }, timeout: timeoutMs }, (res) => {
       const teile = []; let n = 0;
-      res.on("data", (b) => { n += b.length; if (n < 1e6) teile.push(b); });
-      res.on("end", () => ok({ status: res.statusCode, text: Buffer.concat(teile).toString("utf8") }));
-      res.on("error", () => ok({ status: 0, text: "" }));
+      res.on("data", (b) => { n += b.length; if (n > 1e6) { req.destroy(); ende({ status: 0, text: "" }); } else teile.push(b); });
+      res.on("end", () => ende({ status: res.statusCode, text: Buffer.concat(teile).toString("utf8") }));
+      res.on("error", () => ende({ status: 0, text: "" }));
     });
-    req.on("timeout", () => { req.destroy(); ok({ status: 0, text: "" }); });
-    req.on("error", () => ok({ status: 0, text: "" }));
+    const frist = setTimeout(() => { req.destroy(); ende({ status: 0, text: "" }); }, timeoutMs);
+    req.on("timeout", () => { req.destroy(); ende({ status: 0, text: "" }); });
+    req.on("error", () => ende({ status: 0, text: "" }));
     req.end();
   });
 }

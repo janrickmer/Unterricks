@@ -15,6 +15,8 @@ BASIS="${UBUNTU_BILD:-ubuntu:26.04}"
 BILD="uk-systemd-test:26.04"
 NAME="uk-systemd-test"
 STAND="$(git rev-parse HEAD)"
+# In der CI muss die Instanz „test“ den Stand dieses PRs bauen – das geht nur aus einem vollständigen Klon (sonst baute sie still `umbau` von GitHub)
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$(git rev-parse --is-shallow-repository)" != false ]; then echo "FEHLER: flacher Klon in der CI (fetch-depth: 0 fehlt)" >&2; exit 1; fi
 ZUSATZ_BAU=() ZUSATZ=() WEITER_PID=""
 
 aufraeumen() {

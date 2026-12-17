@@ -399,7 +399,7 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   Hardlinks, 14 täglich + 8 wöchentlich, Probe), `lauf.mjs` (Zeitgeber). Oberfläche: `public/sicherung.js`, Routen `worker/sicherung.js`.
 - **Wächter:** `.github/workflows/waechter.yml` + `server/waechter/waechter.mjs`; eingeschaltet über `server/waechter/ziele.json` (`aktiv`, seit 1.H6
   Teil B). **Ports prüfen:** `.github/workflows/ports.yml`, nur von Hand (alle TCP-Ports, bekannte UDP-Ports; erlaubt sind 80 und 443).
-- **Dienste:** am Ende jedes Laufs `pruefeDienste` (`ausrollen/lauf.mjs`): die Einheiten aus `DIENSTE` (`system/pfade.mjs`) aktiv? `live`/`test`
+- **Dienste:** am Ende jedes vollständigen Laufs (nicht nach einer Aktualisierung der Systemebene) `pruefeDienste` (`ausrollen/lauf.mjs`): die Einheiten aus `DIENSTE` (`system/pfade.mjs`) aktiv? `live`/`test`
   antworten über ihren Socket auf `/api/health`? → Statusseite „Dienste“ und „Antwortet gerade“ (`dienste`).
 - **Freigabe:** nur Nachfahren des freigegebenen Stands werden als „wartend“ angeboten (`istNachfahre` in `ausrollen/lauf.mjs`); ein anderer Kopf
   von `live` steht auf der Statusseite unter „Nicht freigebbar“ (`freigabe.verworfen`).
