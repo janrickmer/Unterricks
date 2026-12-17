@@ -24,9 +24,8 @@ let lauf;
 try { lauf = await starteLaufzeit(e); }
 catch (err) { console.error("Unterricks startet nicht: " + (err && err.message ? err.message : String(err))); process.exit(1); }
 
-const wo = lauf.adresse.socket ? "Unix-Socket " + lauf.adresse.socket : "http://127.0.0.1:" + lauf.adresse.port;
-console.log("Unterricks läuft (" + (e.serverbetrieb ? "Server-Betrieb" : "ohne Server-Betrieb") + "): " + wo);
-
+// Die Handler stehen vor der Meldung „läuft“: Ein SIGTERM, das gleich nach der Meldung kommt (Tests, systemd), träfe sonst einen Prozess ohne
+// Handler – er endete hart durch das Signal, ohne sauberes Beenden.
 let ende = false;
 const beenden = async (signal) => {
   if (ende) return;
@@ -37,3 +36,6 @@ const beenden = async (signal) => {
 };
 process.on("SIGTERM", () => beenden("SIGTERM"));
 process.on("SIGINT", () => beenden("SIGINT"));
+
+const wo = lauf.adresse.socket ? "Unix-Socket " + lauf.adresse.socket : "http://127.0.0.1:" + lauf.adresse.port;
+console.log("Unterricks läuft (" + (e.serverbetrieb ? "Server-Betrieb" : "ohne Server-Betrieb") + "): " + wo);
