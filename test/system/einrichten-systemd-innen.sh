@@ -66,6 +66,7 @@ einrichten)
   # Ausrollen ohne GitHub: In einem eigenen Ablageort zeigen live und umbau auf genau diesen Stand, und git holt jede Adresse des Repositorys
   # von dort. So baut auch die Instanz „test“ den Stand dieses PRs – ein kaputter umbau auf GitHub macht nicht jeden PR rot (Gegenlesen von #26).
   rm -rf /srv/quelle.git; git init -q --bare /srv/quelle.git
+  git -C /srv/quelle.git config receive.shallowUpdate true   # eine Cloud-Sitzung hat nur einen flachen Klon (die CI holt alles)
   git -C "$D" push -q /srv/quelle.git "$STAND:refs/heads/live" "$STAND:refs/heads/umbau"
   git config --system url."file:///srv/quelle.git".insteadOf "https://github.com/janrickmer/Unterricks.git"
   # eine Auslagerungsdatei lässt sich auf dem Dateisystem des Containers nicht einschalten: vorhanden = Schritt 30 übersprungen
