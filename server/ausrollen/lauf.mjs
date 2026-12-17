@@ -151,7 +151,8 @@ function wartendeAuftraege(sys, P, stand, az, arten) {
 /* Was der Dienst der Systemseiten lesen darf: der wartende Stand (zur Anzeige) und die öffentlichen Wiederherstellungsschlüssel */
 function teileMitDienst(sys, P, z) {
   mkdirSync(P.systemDienst, { recursive: true });
-  const w = z.wartend ? { stand: z.wartend.stand, systemebene: z.wartend.systemebene, auftraege: z.wartend.auftraege, freigegeben: z.freigegeben || null } : { stand: null, freigegeben: z.freigegeben || null };
+  const w = z.wartend ? { stand: z.wartend.stand, systemebene: z.wartend.systemebene, auftraege: z.wartend.auftraege, freigegeben: z.freigegeben || null }
+    : { stand: null, freigegeben: z.freigegeben || null, verworfen: z.verworfen ? { stand: z.verworfen.stand } : undefined };   // Grund für die Freigabe-Seite
   const ziel = join(P.systemDienst, "wartend.json");
   schreibeAtomar(ziel, JSON.stringify(w) + "\n", 0o640);
   sys.chown(ziel, "root", BENUTZER.system, false);

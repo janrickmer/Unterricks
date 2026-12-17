@@ -277,3 +277,11 @@ test("Seiten: jedes Feld für das Freigabe-Passwort trägt den Hinweis gegen aut
   assert.ok(felder >= 8);
   assert.ok(!/autocomplete="off"[^>]*type="password"|type="password"[^>]*autocomplete="off"/.test(seiten.join("")), "Passwortfelder behalten ihre Angabe");
 });
+
+test("Freigabe-Seite: ein Stand an live, der nicht auf dem freigegebenen aufbaut, wird nicht angeboten – die Seite nennt den Grund", () => {
+  const html = freigabeSeite({ passwortGesetzt: true, wartend: null, freigegeben: "b".repeat(40), verworfen: "c".repeat(40) });
+  assert.match(html, /Kein wartender Stand/);
+  assert.match(html, /cccccccccccc<\/span> an <code>live<\/code> baut nicht auf dem freigegebenen Stand auf/);
+  assert.doesNotMatch(html, /Diesen Stand freigeben/);
+  assert.doesNotMatch(freigabeSeite({ passwortGesetzt: true, wartend: null, freigegeben: "b".repeat(40) }), /baut nicht auf/);
+});

@@ -35,7 +35,7 @@ const pw = (f, name, text, auto = "current-password", hinweis = true) => "<label
 const code = (f) => "<label for=\"" + f + "-systemcode\">Systemcode</label><p class=\"klein\" id=\"" + f + "-systemcode-h\">Er steht auf dem Bildschirm der Remotekonsole im IONOS-Panel (Bindestriche sind egal).</p>" +
   "<input type=\"text\" id=\"" + f + "-systemcode\" name=\"systemcode\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" required aria-describedby=\"" + f + "-systemcode-h\">";
 
-/** Freigabe-Seite. z: {passwortGesetzt, wartend: {stand, systemebene, auftraege, freigegeben}|null, obergrenze, meldung} */
+/** Freigabe-Seite. z: {passwortGesetzt, wartend: {stand, systemebene, auftraege, freigegeben}|null, freigegeben, verworfen (Kennung)|null, obergrenze, meldung} */
 export function freigabeSeite(z) {
   const teile = [meldung(z.meldung)];
   if (!z.passwortGesetzt) {
@@ -56,7 +56,9 @@ export function freigabeSeite(z) {
       (z.obergrenze ? "<p class=\"warn\">Es gab in der letzten Stunde viele Fehlversuche. Bitte geben Sie zusätzlich den Systemcode ein.</p>" + code("fb") : "") +
       "<button type=\"submit\">Diesen Stand freigeben</button></form></section>");
   } else {
-    teile.push("<section><h2>Kein wartender Stand</h2><p>Zurzeit wartet kein neuer Stand auf Ihre Freigabe." + (z.freigegeben ? " Zuletzt freigegeben: <span class=\"kennung\">" + esc(z.freigegeben.slice(0, 12)) + "</span>" : "") + "</p></section>");
+    teile.push("<section><h2>Kein wartender Stand</h2><p>Zurzeit wartet kein neuer Stand auf Ihre Freigabe." + (z.freigegeben ? " Zuletzt freigegeben: <span class=\"kennung\">" + esc(z.freigegeben.slice(0, 12)) + "</span>" : "") + "</p>" +
+      (z.verworfen ? "<p>Der Stand <span class=\"kennung\">" + esc(z.verworfen.slice(0, 12)) + "</span> an <code>live</code> baut nicht auf dem freigegebenen Stand auf und " +
+        "kann deshalb nicht freigegeben werden. Einen Stand zurücknehmen geht über einen neuen Stand, der die Änderung rückgängig macht.</p>" : "") + "</section>");
   }
   teile.push("<section><h2>Freigabe-Passwort neu festlegen</h2><p>Falls Sie es vergessen haben: Mit dem Systemcode legen Sie ein neues fest.</p>" +
     "<form method=\"post\" action=\"/freigabe/passwort\">" + code("fn") + pw("fn", "passwort", "Neues Freigabe-Passwort (mindestens 12 Zeichen)", "new-password") +

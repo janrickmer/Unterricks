@@ -78,7 +78,11 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
   const html = (res, status, text) => sende(res, status, "text/html; charset=utf-8", text);
   const nicht = (res) => sende(res, 404, "text/plain; charset=utf-8", "Nicht gefunden.\n");
 
-  const freigabeZ = (extra = {}) => { const w = wartend(); return { passwortGesetzt: !!passwortEintrag(), wartend: w.stand ? w : null, freigegeben: w.freigegeben || null, obergrenze: bremse.obergrenzeErreicht(), ...extra }; };
+  const freigabeZ = (extra = {}) => {
+    const w = wartend();
+    const verworfen = !w.stand && w.verworfen && typeof w.verworfen.stand === "string" && /^[0-9a-f]{40}$/.test(w.verworfen.stand) ? w.verworfen.stand : null;
+    return { passwortGesetzt: !!passwortEintrag(), wartend: w.stand ? w : null, freigegeben: w.freigegeben || null, verworfen, obergrenze: bremse.obergrenzeErreicht(), ...extra };
+  };
   const wiederZ = (extra = {}) => ({ passwortGesetzt: !!passwortEintrag(), obergrenze: bremse.obergrenzeErreicht(), ...extra });
 
   /** Client-Adresse: Caddy setzt X-Forwarded-For (der letzte Eintrag ist der, den Caddy gesehen hat) */

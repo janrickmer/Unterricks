@@ -63,6 +63,11 @@ einrichten)
   rm -rf "$D"; mkdir -p /opt/unterricks
   git clone -q /quelle "$D"; git -C "$D" checkout -q --detach "$STAND"
   [ "$(git -C "$D" rev-parse HEAD)" = "$STAND" ] || fehl "Stand"
+  # Ausrollen ohne GitHub: In einem eigenen Ablageort zeigen live und umbau auf genau diesen Stand, und git holt jede Adresse des Repositorys
+  # von dort. So baut auch die Instanz „test“ den Stand dieses PRs – ein kaputter umbau auf GitHub macht nicht jeden PR rot (Gegenlesen von #26).
+  rm -rf /srv/quelle.git; git init -q --bare /srv/quelle.git
+  git -C "$D" push -q /srv/quelle.git "$STAND:refs/heads/live" "$STAND:refs/heads/umbau"
+  git config --system url."file:///srv/quelle.git".insteadOf "https://github.com/janrickmer/Unterricks.git"
   # eine Auslagerungsdatei lässt sich auf dem Dateisystem des Containers nicht einschalten: vorhanden = Schritt 30 übersprungen
   touch /swapfile
   bash "$D/server/einrichten.sh" --stand "$STAND" > /tmp/einrichten1.log 2>&1 || { grep -iE "^Schritt|gescheitert|fehler|error|apparmor|nft" /tmp/einrichten1.log | tail -20; cat "$Z/einrichtung.json" 2>/dev/null; fehl "Einrichtung"; }
@@ -73,7 +78,7 @@ einrichten)
   [ "$(systemctl is-enabled ssh.service 2>&1 || true)" = masked ] || fehl "SSH nicht gesperrt"
   ok "SSH gesperrt"
 
-  # Ausrollen: die Instanz „live“ mit genau diesem Stand (Probestart unter dem Benutzer der Instanz, Umlegen, Nachprüfung), „test“ mit `umbau`
+  # Ausrollen: die Instanz „live“ mit genau diesem Stand (Probestart unter dem Benutzer der Instanz, Umlegen, Nachprüfung), „test“ mit `umbau` (hier derselbe Stand)
   liveDa() { jq -e --arg s "$STAND" '.instanzen.live.stand == $s and .instanzen.live.zustand == "läuft" and .instanzen.test.zustand == "läuft"' "$Z/ausrollen.json" > /dev/null 2>&1; }
   gescheitert() { jq -e '(.instanzen.live.fehlschritt // .instanzen.test.fehlschritt // .system.fehlschritt) != null' "$Z/ausrollen.json" > /dev/null 2>&1; }
   bis=$(( $(date +%s) + 2400 ))
@@ -82,7 +87,8 @@ einrichten)
     [ "$(date +%s)" -lt "$bis" ] || { jq -c . "$Z/ausrollen.json" 2>/dev/null; fehl "Ausrollen nach 40 Minuten nicht fertig"; }
     sleep 15
   done
-  ok "Ausrollen: Systemebene, live (${STAND:0:12}) und test laufen"
+  jq -e --arg s "$STAND" '.instanzen.test.stand == $s' "$Z/ausrollen.json" > /dev/null || fehl "test läuft nicht mit dem Stand dieses Laufs"
+  ok "Ausrollen: Systemebene, live und test (je ${STAND:0:12}) laufen"
 
   # zweite Einrichtung, wie das Ausrollen sie für einen neu freigegebenen Stand aufruft – mit Umgebungsdateien im alten Stand (Drucker-Adresse
   # ohne Pfad, so auf dem Server bis 1.H6 Teil B): nur diese Zeile wird angeglichen, kein Geheimnis ändert sich, die Instanzen starten neu

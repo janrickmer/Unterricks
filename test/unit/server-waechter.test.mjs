@@ -46,9 +46,11 @@ test("Ausfall → genau ein Issue; Erholung → geschlossen; Protokoll nur Namen
 });
 
 test("veraltete Statusseite zählt als Ausfall", async () => {
-  const r = await pruefeZiele({ ziele: ["test.unterricks.de"], holen: netz({ erzeugt: JETZT - 31 * 60e3 }), jetzt: JETZT });
+  const r = await pruefeZiele({ ziele: ["test.unterricks.de"], holen: netz({ erzeugt: JETZT - 61 * 60e3 }), jetzt: JETZT });
   assert.equal(r.ok, false); assert.ok(r.zeilen.includes("test.unterricks.de /status/status.json 200 veraltet"));
   assert.equal((await pruefeZiele({ ziele: ["test.unterricks.de"], holen: netz({}), jetzt: JETZT })).ok, true);
+  // ein langer Lauf des Ausrollens (Systemebene, Lasttest) ist kein Ausfall
+  assert.equal((await pruefeZiele({ ziele: ["test.unterricks.de"], holen: netz({ erzeugt: JETZT - 45 * 60e3 }), jetzt: JETZT })).ok, true);
   await assert.rejects(pruefeZiele({ ziele: ["x/../y"], holen: netz({}), jetzt: JETZT }));
 });
 

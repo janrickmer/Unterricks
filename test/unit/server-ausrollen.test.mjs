@@ -144,7 +144,8 @@ test("live nicht als Nachfahre des freigegebenen Stands: nicht freigebbar, kein 
     let status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
     assert.deepEqual(status.freigabe.verworfen, { stand: c1, klasse: "kein_nachfahre" }); assert.equal(status.freigabe.wartend, undefined);
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Nicht freigebbar.*baut nicht auf dem freigegebenen Stand auf/);
-    assert.equal(JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8")).stand, null, "die Freigabe-Seite bietet nichts an");
+    const wj = JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8"));
+    assert.equal(wj.stand, null, "die Freigabe-Seite bietet nichts an"); assert.deepEqual(wj.verworfen, { stand: c1 }, "… nennt aber den Grund");
     // fremde Linie (umbau, c2 – kein Nachfahre von c3) ebenso
     git(quelle, "update-ref", "refs/heads/live", c2);
     z = await lauf(o);
@@ -157,6 +158,7 @@ test("live nicht als Nachfahre des freigegebenen Stands: nicht freigebbar, kein 
     assert.equal(z.wartend.stand, c4); assert.equal(z.verworfen, undefined);
     status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
     assert.equal(status.freigabe.verworfen, undefined); assert.equal(status.freigabe.wartend.stand, c4);
+    assert.equal(JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8")).verworfen, undefined);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 

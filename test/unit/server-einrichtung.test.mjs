@@ -186,7 +186,14 @@ test("Firewall: geprüft mit nft -c vor dem Ablegen; ungültig → Schritt 130, 
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 
-test("nft -c an den erzeugten Regeln (wenn nft und Rechte da sind; in der CI im Container-Lauf)", { skip: spawnSync("nft", ["-c", "-f", "/dev/null"]).status !== 0 ? "nft fehlt hier oder darf nicht prüfen" : false }, () => {
+// Übersprungen, wenn nft fehlt, nicht prüfen darf oder ein Benutzer aus den Regeln (meta skuid "uk-…") hier nicht existiert – dann scheiterte
+// „nft -c“ am Rechner, nicht an den Regeln (Gegenlesen von #26)
+const nftGrund = () => {
+  if (spawnSync("nft", ["-c", "-f", "/dev/null"]).status !== 0) return "nft fehlt hier oder darf nicht prüfen";
+  const fehlt = [...new Set([...firewall().matchAll(/skuid "([a-z0-9-]+)"/g)].map((m) => m[1]))].filter((b) => spawnSync("getent", ["passwd", b]).status !== 0);
+  return fehlt.length ? "Benutzer fehlen hier: " + fehlt.join(", ") : false;
+};
+test("nft -c an den erzeugten Regeln (wenn nft, Rechte und die Benutzer da sind; in der CI im Container-Lauf)", { skip: nftGrund() }, () => {
   const w = mkdtempSync(join(tmpdir(), "uk-nft-"));
   try {
     pruefeFirewall({ sys: { befehl: (cmd, args) => ({ code: spawnSync(cmd, args).status }) }, P: pfade(w), inhalt: firewall() });
