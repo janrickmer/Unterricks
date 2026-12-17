@@ -55,6 +55,8 @@ jobs:
   # Einrichtung mit echtem systemd (1.H6 Teil B): Ubuntu 26.04 mit systemd als PID 1 in einem privilegierten Container – volle Einrichtung samt
   # Ausrollen, zweite Einrichtung mit --aktualisieren, PDF über die Instanz mit Chromium-Sandbox, Firewall je Benutzer, Neustart des Containers.
   # Die Fehler der Ersteinrichtung (#23, #24, #25) lagen alle dort, wo der Container-Lauf ohne systemd nicht hinsieht.
+  # Läuft privilegiert mit Code aus dem PR – nur auf den Wegwerf-Runnern von GitHub, nur mit `pull_request` (nie `pull_request_target`, nie
+  # auf einem eigenen Runner), ohne Secrets.
   einrichtung-systemd:
     runs-on: ubuntu-latest
     timeout-minutes: 75

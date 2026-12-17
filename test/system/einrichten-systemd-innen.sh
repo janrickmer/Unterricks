@@ -90,6 +90,11 @@ einrichten)
   done
   jq -e --arg s "$STAND" '.instanzen.test.stand == $s' "$Z/ausrollen.json" > /dev/null || fehl "test läuft nicht mit dem Stand dieses Laufs"
   ok "Ausrollen: Systemebene, live und test (je ${STAND:0:12}) laufen"
+  # … und am Ablageort vorbei: Der Server muss GitHub über HTTPS erreichen (wie der Zeitgeber „Ausrollen“: eigene Einheit als root, unter der
+  # geladenen Firewall). Sonst bliebe die CI grün, wenn eine Regel den Abruf sperrt, und der Server holte keine Stände mehr.
+  systemd-run --wait --pipe --quiet -E GIT_CONFIG_NOSYSTEM=1 git ls-remote --exit-code https://github.com/janrickmer/Unterricks.git refs/heads/umbau > /dev/null \
+    || fehl "GitHub über HTTPS nicht erreichbar (Abruf wie beim Ausrollen)"
+  ok "GitHub über HTTPS erreichbar (wie beim Ausrollen)"
 
   # zweite Einrichtung, wie das Ausrollen sie für einen neu freigegebenen Stand aufruft – mit Umgebungsdateien im alten Stand (Drucker-Adresse
   # ohne Pfad, so auf dem Server bis 1.H6 Teil B): nur diese Zeile wird angeglichen, kein Geheimnis ändert sich, die Instanzen starten neu
