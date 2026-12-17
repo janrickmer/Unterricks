@@ -1,9 +1,15 @@
 # Ports prüfen (Paket 1.H6 Teil B, Kriterium 19): Von außen dürfen beim Server nur die TCP-Ports 80 und 443 erreichbar sein. Startet nur von
 # Hand (Actions → „Ports prüfen“ → „Run workflow“) – kein regelmäßiger Scan. Alle TCP-Ports einmal; UDP nur die bekannten Ports
-# (443 = HTTP/3 ist erlaubt). Das Protokoll ist öffentlich und nennt nur den Namen, Ports und Zustände – keine Adresse.
+# (443 = HTTP/3 ist erlaubt). Gescannt wird nur, wenn unter der Adresse die Statusseite mit der eingegebenen Installationskennung antwortet.
+# Das Protokoll ist öffentlich und nennt nur Namen, Ports und Zustände – keine Adresse. IPv6 prüft der Workflow nicht (Runner ohne IPv6).
 name: Ports prüfen
 on:
   workflow_dispatch:
+    inputs:
+      kennung:
+        description: "Installationskennung des Servers (Statusseite, „Kennung“, z. B. 4niv-irj9-axv8) – gescannt wird nur, wenn sie passt"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,16 +22,25 @@ jobs:
       - name: nmap installieren
         run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nmap > /dev/null
       - name: Von außen prüfen
+        env:
+          KENNUNG: ${{ inputs.kennung }}
         run: |
           set -euo pipefail
+          [[ "$KENNUNG" =~ ^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$ ]] || { echo "::error::Die Kennung hat nicht die Form xxxx-xxxx-xxxx"; exit 1; }
           ip="$(getent ahostsv4 unterricks.de | awk 'NR==1 { print $1 }')"
           [ -n "$ip" ] || { echo "::error::unterricks.de hat keine IPv4-Adresse"; exit 1; }
           for n in www.unterricks.de test.unterricks.de system.unterricks.de; do
-            [ "$(getent ahostsv4 "$n" | awk 'NR==1 { print $1 }')" = "$ip" ] && echo "$n: dieselbe Adresse wie unterricks.de" || echo "$n: andere oder keine Adresse"
+            [ "$(getent ahostsv4 "$n" | awk 'NR==1 { print $1 }')" = "$ip" ] || { echo "::error::$n zeigt nicht auf dieselbe Adresse wie unterricks.de – kein Scan"; exit 1; }
           done
+          # Nur den eigenen Server scannen: Unter genau dieser Adresse muss die Statusseite mit der angegebenen Kennung antworten (sonst zeigt der Name
+          # gerade woanders hin – kein Scan eines fremden Rechners)
+          k="$(curl -fsS --max-time 20 --resolve "test.unterricks.de:443:$ip" https://test.unterricks.de/status/status.json 2> /dev/null | jq -r '.installation.kennung // empty' || true)"
+          [ "$k" = "$KENNUNG" ] || { echo "::error::Unter der Adresse von unterricks.de antwortet nicht der Server mit dieser Kennung – kein Scan"; exit 1; }
+          echo "Ziel ist der eigene Server (Kennung passt); www, test und system zeigen auf dieselbe Adresse"
           getent ahostsv6 unterricks.de > /dev/null 2>&1 && echo "::warning::unterricks.de hat eine IPv6-Adresse – sie wird hier nicht geprüft"
-          sudo nmap -Pn -sS -p- -T4 --max-retries 2 -oG tcp.txt "$ip" > /dev/null
-          sudo nmap -Pn -sU -p 53,67,69,111,123,137,161,443,500,1900,4500,5353,11211,51820 --max-retries 2 -oG udp.txt "$ip" > /dev/null
+          # nmap nennt die Adresse auch in Warnungen: Ausgabe und Fehlerausgabe verwerfen, ausgewertet wird nur die Datei
+          sudo nmap -Pn -sS -p- -T4 --max-retries 2 -oG tcp.txt "$ip" > /dev/null 2>&1 || { echo "::error::nmap (TCP) gescheitert"; exit 1; }
+          sudo nmap -Pn -sU -p 53,67,69,111,123,137,161,443,500,1900,4500,5353,11211,51820 --max-retries 2 -oG udp.txt "$ip" > /dev/null 2>&1 || { echo "::error::nmap (UDP) gescheitert"; exit 1; }
           offenTcp="$(grep -o '[0-9]*/open/tcp' tcp.txt | cut -d/ -f1 | sort -n | tr '\n' ' ' || true)"
           offenUdp="$(grep -o '[0-9]*/open/udp' udp.txt | cut -d/ -f1 | sort -n | tr '\n' ' ' || true)"
           echo "unterricks.de – offen (TCP): ${offenTcp:-keiner}"

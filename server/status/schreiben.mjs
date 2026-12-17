@@ -1,6 +1,6 @@
 // schreiben.mjs – sammelt die Rohwerte der Systemebene aus ihren Zustandsdateien und schreibt die Statusseite (status.json und index.html)
 // über die feste Feldliste (felder.mjs). Läuft als root am Ende jedes Laufs des Zeitgebers „Ausrollen“ (alle zwei Minuten).
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, statfsSync, statSync, lstatSync, openSync, fstatSync, readSync, closeSync, constants } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, opendirSync, statfsSync, statSync, lstatSync, openSync, fstatSync, readSync, closeSync, constants } from "node:fs";
 import { join } from "node:path";
 import { X509Certificate, randomBytes } from "node:crypto";
 import { erzeugeStatus, statusHtml, verboteneFunde, summen } from "./felder.mjs";
@@ -45,14 +45,19 @@ export function schreibeAtomar(p, inhalt, mode = 0o644) {
  * Der Ordner gehört uk-caddy, gelesen wird als root: nur echte Ordner (kein Verweis), höchstens AUSSTELLER_MAX Aussteller, jede Datei über
  * leseFremdRoh (kein Verweis, keine Pipe, höchstens ZERTIFIKAT_MAX Bytes). Was nicht passt, gilt als „noch keines“ – nie ein Abbruch.
  */
-export const AUSSTELLER_MAX = 20, ZERTIFIKAT_MAX = 64 * 1024;
+export const AUSSTELLER_MAX = 20, EINTRAEGE_MAX = 200, ZERTIFIKAT_MAX = 64 * 1024;
 const echterOrdner = (p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 export function zertifikate(caddyDaten, namen = Object.values(NAMEN)) {
   const gefunden = new Map();
   try {
     const wurzel = join(caddyDaten, "certificates");
     if (echterOrdner(caddyDaten) && echterOrdner(wurzel)) {
-      const aussteller = readdirSync(wurzel, { withFileTypes: true }).filter((e) => e.isDirectory()).slice(0, AUSSTELLER_MAX);
+      // Einträge einzeln lesen und nach EINTRAEGE_MAX aufhören – ein übernommener Caddy könnte sonst mit sehr vielen Einträgen jeden Lauf bremsen
+      const aussteller = [];
+      const dir = opendirSync(wurzel);
+      try {
+        for (let i = 0, e; i < EINTRAEGE_MAX && aussteller.length < AUSSTELLER_MAX && (e = dir.readSync()); i++) if (e.isDirectory()) aussteller.push(e);
+      } finally { dir.closeSync(); }
       for (const a of aussteller) for (const n of namen) {
         const ordner = join(wurzel, a.name, n);
         if (!echterOrdner(ordner)) continue;

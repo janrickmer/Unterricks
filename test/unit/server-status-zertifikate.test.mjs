@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { X509Certificate } from "node:crypto";
-import { zertifikate, leseFremd, leseFremdRoh, ZERTIFIKAT_MAX } from "../../server/status/schreiben.mjs";
+import { zertifikate, leseFremd, leseFremdRoh, ZERTIFIKAT_MAX, EINTRAEGE_MAX, AUSSTELLER_MAX } from "../../server/status/schreiben.mjs";
 import { caddyfile } from "../../server/system/caddy.mjs";
 import { pfade } from "../../server/system/pfade.mjs";
 
@@ -106,5 +106,18 @@ test("leseFremd: der Puffer folgt der Größe der Datei, nicht der Obergrenze; D
     assert.ok(process.memoryUsage().arrayBuffers - vorher < 64 * 1024 ** 2, "kein Puffer in Größe der Obergrenze");
     assert.equal(leseFremd(join(w, "a.json"), 5), null);
     assert.equal(leseFremdRoh(join(w, "fehlt"), 10), null);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("zertifikate: sehr viele Einträge im Ordner der Zertifikate – gelesen wird nur bis zur Obergrenze, kein Abbruch", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-zert-viele-"));
+  try {
+    assert.ok(EINTRAEGE_MAX >= AUSSTELLER_MAX);
+    mkdirSync(join(w, "certificates"), { recursive: true });
+    for (let i = 0; i < EINTRAEGE_MAX * 3; i++) writeFileSync(join(w, "certificates", "datei-" + i), "");
+    for (let i = 0; i < 5; i++) mkdirSync(join(w, "certificates", "aussteller-" + i));
+    const t0 = Date.now();
+    assert.deepEqual(zertifikate(w, ["test.unterricks.de"]), [{ name: "test.unterricks.de", ablauf: null }]);
+    assert.ok(Date.now() - t0 < 2000);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
