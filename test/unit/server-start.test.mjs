@@ -206,6 +206,22 @@ test("Eine Sperrdatei eines nicht mehr laufenden Prozesses (harter Abbruch) wird
   }
 });
 
+test("SIGTERM gleich nach der Meldung „läuft“ beendet sauber – die Handler stehen schon vor der Meldung", async () => {
+  // Hält den Prozess direkt nach der Meldung an, wie ein ausgelasteter Rechner, der ihn genau dort unterbricht. Standen die Handler erst danach,
+  // traf ein SIGTERM in dieser Lücke einen Prozess ohne Handler: Er endete hart durch das Signal (so in der CI am 17.12.2026 gesehen).
+  const bremse = join(tmp, "bremse-nach-meldung.cjs");
+  writeFileSync(bremse, "const log = console.log;\nconsole.log = (...a) => { log(...a); if (/l\\u00e4uft \\(/.test(String(a[0]))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800); };\n");
+  const d = neuesVerzeichnis();
+  const p = starte(["--daten", d, "--port", "0", "--oberflaeche", UI], { SETTINGS_SECRET: GEHEIM, NODE_OPTIONS: "--require=" + bremse });
+  try {
+    await p.wartenAuf(/läuft \(ohne Server-Betrieb\)/);
+    p.kind.kill("SIGTERM");
+    assert.equal(await p.fertig, 0, p.ausgabe());
+    assert.match(p.ausgabe(), /beendet sich \(SIGTERM\)/);
+    assert.ok(!existsSync(join(d, "laeuft.pid")), "die Sperrdatei ist beim Beenden weg");
+  } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }
+});
+
 test("Server-Betrieb: nur am Unix-Socket (Rechte 0660), Adresse vom Proxy, Lehrkraft-Zugang einer leeren Instanz nur mit dem Einrichtungscode", async () => {
   const owner = ALS_ROOT ? NOBODY : null;
   const d = neuesVerzeichnis(owner), socket = join(d, "unterricks.sock"), envDatei = join(d, "umgebung");
