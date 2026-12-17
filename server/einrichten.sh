@@ -138,7 +138,7 @@ if [ ! -x "$CADDY_DIR/caddy" ]; then
   install -m 755 -o root -g root "$tmp/x/usr/bin/caddy" "$CADDY_DIR/caddy.neu"
   mv -f "$CADDY_DIR/caddy.neu" "$CADDY_DIR/caddy"; rm -rf "$tmp"
 fi
-"$CADDY_DIR/caddy" version | grep -q "^v$CADDY_V "
+grep -q "^v$CADDY_V " <<< "$("$CADDY_DIR/caddy" version)"
 ln -sfn "$CADDY_V" "/opt/unterricks/caddy/aktuell"
 
 # ---------- 80 Repository (öffentlich, anonym; nur Lesen) ----------

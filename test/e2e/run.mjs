@@ -4666,6 +4666,8 @@ async function main() {
       const start = berlinAt(Date.now() + 70 * 86400e3).date, end = berlinAt(Date.now() + 160 * 86400e3).date;
       const nu = (await T("POST", "/api/teacher/units", { subject: "powi", klass: "Q2-GK", title: "Wiederverwendet", params: { weekdays: [{ day: 3, minutes: 90, time: "09:45" }], start, end } })).data.unit;
       await tp.goto(BASE + "/#/lk/u/" + nu.id); await tp.locator("#unitio").waitFor({ timeout: 15000 });
+      // erst auf den Knopf warten, dann zählen (im ersten E2E-Lauf zu #25 war er beim sofortigen Zählen noch nicht da)
+      await tp.getByRole("button", { name: "Gesicherte Einheit laden" }).first().waitFor({ timeout: 15000 }).catch(() => {});
       ok(await tp.getByRole("button", { name: "Gesicherte Einheit laden" }).count() === 1, "neue Einheit: in „Planung mit Claude“ auch „Gesicherte Einheit laden“");
       await tp.locator("#unitio input[type=file]").setInputFiles(ufile);
       const um = tp.locator(".modal", { hasText: "Einheit aus Datei laden?" }); await um.waitFor({ timeout: 20000 });

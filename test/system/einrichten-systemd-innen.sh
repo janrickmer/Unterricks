@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# einrichten-systemd-innen.sh – läuft im Container mit systemd (siehe einrichten-systemd.sh). Erfundene Umgebung, keine echten Daten.
+#   einrichten      volle Einrichtung, Warten aufs Ausrollen, zweite Einrichtung mit --aktualisieren (Umgebungsdatei mit alter Drucker-Adresse),
+#                   Dienste, PDF über beide Instanzen mit Chromium-Sandbox, Firewall je Benutzer, Codes nicht im Journal
+#   nach-neustart   nach `docker restart`: Dienste, Zeitgeber, Firewall, Drucker und Instanzen kommen von selbst wieder
+#
+# Was auch dieser Test nicht sieht (bleibt für den echten Server): Kernel-Neustart und Nachtfenster der Updates, Zertifikate (kein Name zeigt auf den
+# Container), Codes auf /dev/tty1 (es gibt keine Konsole), Speichergrenzen auf Rechnern mit cgroup v1, Firewall von außen (Ports 80/443).
+set -Eeuo pipefail
+export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+fehl() { echo "FEHLER: $*" >&2; exit 1; }
+ok() { echo "ok – $*"; }
+D=/opt/unterricks/erst
+Z=/var/lib/unterricks/zustand
+SOCK=/run/unterricks
+alsBenutzer() { local b="$1"; shift; setpriv --reuid="$b" --regid="$b" --init-groups --no-new-privs -- "$@"; }
+# Anfrage an eine Instanz über ihren Socket, wie Caddy sie stellt (Adresse des Aufrufers im Kopf)
+instanz() { curl -sS --max-time 120 --unix-socket "$SOCK/$1/$1.sock" -H "Host: $2" -H "X-Forwarded-For: 192.0.2.10" -H "X-Forwarded-Proto: https" "http://localhost$3" "${@:4}"; }
+warte() { local bis=$(( $(date +%s) + $1 )); shift; until "$@"; do [ "$(date +%s)" -lt "$bis" ] || return 1; sleep 5; done; }
+AKTIV=(unterricks-system.service unterricks-oeffner.service unterricks-caddy.service unterricks-druck-live.socket unterricks-druck-test.socket
+       unterricks-ausrollen.timer unterricks-sicherung.timer unterricks-live.service unterricks-test.service)
+
+hochgefahren() { local s; s="$(systemctl is-system-running 2> /dev/null || true)"; [ "$s" = running ] || [ "$s" = degraded ]; }
+warte 120 hochgefahren || fehl "systemd fährt nicht hoch ($(systemctl is-system-running 2>&1 || true))"
+
+if [ "${LOKAL:-}" = 1 ]; then
+  # nur hinter dem Proxy einer Cloud-Sitzung: alle Dienste und apt über die Weiterleitung (siehe einrichten-systemd.sh)
+  mkdir -p /etc/systemd/system.conf.d
+  printf '[Manager]\nDefaultEnvironment="HTTPS_PROXY=%s" "https_proxy=%s" "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt"\n' "$PX" "$PX" > /etc/systemd/system.conf.d/proxy.conf
+  systemctl daemon-reexec
+  printf 'Acquire::https::Proxy "%s";\nAcquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";\n' "$PX" > /etc/apt/apt.conf.d/99proxy
+  export HTTPS_PROXY="$PX" https_proxy="$PX" NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+  # dieser Rechner hat kein AppArmor im Kernel: das Laden des Profils wäre dort ein Fehler der Umgebung, nicht der Einrichtung
+  if [ ! -d /sys/module/apparmor ]; then printf '#!/bin/sh\nexit 0\n' > /usr/local/sbin/apparmor_parser; chmod 755 /usr/local/sbin/apparmor_parser; fi
+fi
+NAMEN_AUFLOESBAR=0
+getent ahosts registry.npmjs.org > /dev/null 2>&1 && NAMEN_AUFLOESBAR=1
+
+pruefeDienste() {
+  for e in "${AKTIV[@]}"; do systemctl is-active -q "$e" || fehl "$e nicht aktiv ($(systemctl is-active "$e" 2>&1 || true))"; done
+  ok "Dienste, Drucker-Sockets und Zeitgeber aktiv"
+  nft list table inet unterricks > /dev/null 2>&1 || fehl "Firewall-Tabelle nicht geladen"
+  ok "Firewall geladen"
+}
+gesund() { instanz "$1" "$2" /api/health 2> /dev/null | jq -e '.ok == true' > /dev/null 2>&1; }
+pruefeGesund() {
+  local i h
+  for i in live test; do
+    h="$( [ "$i" = live ] && echo unterricks.de || echo test.unterricks.de )"
+    # ein gerade (neu) gestarteter Dienst lauscht erst nach einigen Sekunden
+    warte 120 gesund "$i" "$h" || { instanz "$i" "$h" /api/health || true; fehl "Instanz $i: /api/health"; }
+  done
+  ok "beide Instanzen antworten über ihren Socket"
+  for p in 8801 8802; do
+    curl -sS --max-time 90 "http://127.0.0.1:$p/health" | jq -e '.ok == true and .sandbox == true' > /dev/null || fehl "Drucker $p ohne Chromium-Sandbox"
+  done
+  ok "beide Drucker mit Chromium-Sandbox"
+}
+
+case "${1:-}" in
+einrichten)
+  git config --global --add safe.directory '*'
+  rm -rf "$D"; mkdir -p /opt/unterricks
+  git clone -q /quelle "$D"; git -C "$D" checkout -q --detach "$STAND"
+  [ "$(git -C "$D" rev-parse HEAD)" = "$STAND" ] || fehl "Stand"
+  # eine Auslagerungsdatei lässt sich auf dem Dateisystem des Containers nicht einschalten: vorhanden = Schritt 30 übersprungen
+  touch /swapfile
+  bash "$D/server/einrichten.sh" --stand "$STAND" > /tmp/einrichten1.log 2>&1 || { grep -E "^Schritt|gescheitert" /tmp/einrichten1.log | tail -5; cat "$Z/einrichtung.json" 2>/dev/null; fehl "Einrichtung"; }
+  jq -e '.zustand == "abgeschlossen"' "$Z/einrichtung.json" > /dev/null || fehl "einrichtung.json"
+  ok "Einrichtung mit systemd abgeschlossen (Schritte 10–170)"
+  for e in "${AKTIV[@]}" unterricks-codes.service nftables.service; do systemctl is-enabled -q "$e" || fehl "$e startet nicht beim Systemstart"; done
+  ok "alles für den Systemstart eingeschaltet"
+  [ "$(systemctl is-enabled ssh.service 2>&1 || true)" = masked ] || fehl "SSH nicht gesperrt"
+  ok "SSH gesperrt"
+
+  # Ausrollen: die Instanz „live“ mit genau diesem Stand (Probestart unter dem Benutzer der Instanz, Umlegen, Nachprüfung), „test“ mit `umbau`
+  liveDa() { jq -e --arg s "$STAND" '.instanzen.live.stand == $s and .instanzen.live.zustand == "läuft" and .instanzen.test.zustand == "läuft"' "$Z/ausrollen.json" > /dev/null 2>&1; }
+  gescheitert() { jq -e '(.instanzen.live.fehlschritt // .instanzen.test.fehlschritt // .system.fehlschritt) != null' "$Z/ausrollen.json" > /dev/null 2>&1; }
+  bis=$(( $(date +%s) + 2400 ))
+  until liveDa; do
+    if gescheitert; then jq -c '{system: .system, live: .instanzen.live, test: .instanzen.test}' "$Z/ausrollen.json"; fehl "Ausrollen gescheitert"; fi
+    [ "$(date +%s)" -lt "$bis" ] || { jq -c . "$Z/ausrollen.json" 2>/dev/null; fehl "Ausrollen nach 40 Minuten nicht fertig"; }
+    sleep 15
+  done
+  ok "Ausrollen: Systemebene, live (${STAND:0:12}) und test laufen"
+
+  # zweite Einrichtung, wie das Ausrollen sie für einen neu freigegebenen Stand aufruft – mit Umgebungsdateien im alten Stand (Drucker-Adresse
+  # ohne Pfad, so auf dem Server bis 1.H6 Teil B): nur diese Zeile wird angeglichen, kein Geheimnis ändert sich, die Instanzen starten neu
+  systemctl stop unterricks-ausrollen.timer
+  ausrollenRuht() { ! systemctl is-active -q unterricks-ausrollen.service; }
+  warte 1800 ausrollenRuht || fehl "Ausrollen endet nicht"
+  geheim() { grep -v '^RENDER_MOCK_URL=' "$1" | sha256sum; }
+  for i in live test; do sed -i 's|^RENDER_MOCK_URL=.*|RENDER_MOCK_URL=http://127.0.0.1:880'"$([ "$i" = live ] && echo 1 || echo 2)"'|' "/etc/unterricks/$i.env"; done
+  VORHER="$(geheim /etc/unterricks/live.env; geheim /etc/unterricks/test.env; sha256sum /etc/unterricks/codes.json /var/lib/unterricks/installation.json)"
+  bash /opt/unterricks/system/aktuell/server/einrichten.sh --stand "$STAND" --aktualisieren > /tmp/einrichten2.log 2>&1 || { grep -E "^Schritt|gescheitert" /tmp/einrichten2.log | tail -5; fehl "zweite Einrichtung (--aktualisieren)"; }
+  [ "$VORHER" = "$(geheim /etc/unterricks/live.env; geheim /etc/unterricks/test.env; sha256sum /etc/unterricks/codes.json /var/lib/unterricks/installation.json)" ] || fehl "Geheimnisse überschrieben"
+  grep -qx 'RENDER_MOCK_URL=http://127.0.0.1:8801/pdf' /etc/unterricks/live.env || fehl "Drucker-Adresse von live nicht angeglichen"
+  grep -qx 'RENDER_MOCK_URL=http://127.0.0.1:8802/pdf' /etc/unterricks/test.env || fehl "Drucker-Adresse von test nicht angeglichen"
+  [ "$(stat -c '%U:%G %a' /etc/unterricks/test.env)" = "root:uk-test 640" ] || fehl "Rechte der Umgebungsdatei"
+  ok "zweite Einrichtung: Drucker-Adresse angeglichen, Geheimnisse unverändert"
+  instanzenAktiv() { systemctl is-active -q unterricks-live.service && systemctl is-active -q unterricks-test.service; }
+  warte 120 instanzenAktiv || fehl "Instanzen nach der zweiten Einrichtung"
+  pruefeDienste
+  pruefeGesund
+
+  # PDF über die Instanz (so wie /api/health/pdf auf dem Server): test liefert die PDF selbst – mit eingebetteten Schriften –, live die Auskunft
+  instanz test test.unterricks.de "/api/health/pdf?pdf=1" -o /tmp/test.pdf -w '%{http_code}' > /tmp/code.txt
+  [ "$(cat /tmp/code.txt)" = 200 ] || { head -c 300 /tmp/test.pdf; echo; fehl "PDF über die Instanz test (HTTP $(cat /tmp/code.txt))"; }
+  [ "$(head -c 5 /tmp/test.pdf)" = "%PDF-" ] || fehl "keine PDF"
+  pdffonts /tmp/test.pdf | awk 'NR>2' > /tmp/schriften.txt
+  [ -s /tmp/schriften.txt ] || fehl "PDF ohne Schriften"
+  awk '{ if ($(NF-4) != "yes") exit 1 }' /tmp/schriften.txt || { cat /tmp/schriften.txt; fehl "nicht alle Schriften eingebettet"; }
+  ok "PDF über die Instanz test: $(wc -l < /tmp/schriften.txt) Schriften, alle eingebettet"
+  instanz live unterricks.de /api/health/pdf | jq -e '.ok == true and .pages >= 1' > /dev/null || fehl "PDF über die Instanz live"
+  ok "PDF über die Instanz live"
+
+  # Firewall je Benutzer und Rechte (ZIELBILD 4.2, R22)
+  alsBenutzer uk-test curl -sS --max-time 60 -o /dev/null http://127.0.0.1:8802/health || fehl "test erreicht den eigenen Drucker nicht"
+  ! alsBenutzer uk-test curl -sS --max-time 10 -o /dev/null http://127.0.0.1:8801/health 2> /dev/null || fehl "test erreicht den Drucker von live"
+  ! alsBenutzer uk-test curl -sS --max-time 10 -o /dev/null http://127.0.0.1:2019/ 2> /dev/null || fehl "test erreicht Port 2019"
+  ! alsBenutzer uk-test curl -sS --max-time 10 -o /dev/null --unix-socket "$SOCK/live/live.sock" http://localhost/api/health 2> /dev/null || fehl "test erreicht den Socket von live"
+  ! alsBenutzer uk-test cat /etc/unterricks/live.env > /dev/null 2>&1 || fehl "test liest die Umgebung von live"
+  ! alsBenutzer uk-test ls /var/lib/unterricks/live > /dev/null 2>&1 || fehl "test liest die Daten von live"
+  ! alsBenutzer uk-druck-test curl -sS --max-time 10 -o /dev/null http://127.0.0.1:8802/health 2> /dev/null || fehl "ein Drucker-Benutzer erreicht den eigenen Rechner"
+  ok "Firewall und Rechte je Benutzer"
+  if [ "$NAMEN_AUFLOESBAR" = 1 ]; then
+    for b in uk-bau uk-test uk-live uk-caddy; do alsBenutzer "$b" getent ahosts registry.npmjs.org > /dev/null || fehl "$b kann keine Namen auflösen (127.0.0.53)"; done
+    ! alsBenutzer uk-druck-test getent ahosts registry.npmjs.org > /dev/null 2>&1 || fehl "ein Drucker-Benutzer löst Namen auf"
+    ok "Namensauflösung über 127.0.0.53 für Bau, Instanzen und Caddy – nicht für die Drucker"
+  else
+    echo "Hinweis: hier lassen sich keine Namen auflösen – Prüfung der Namensauflösung je Benutzer übersprungen"
+  fi
+
+  # die Codes stehen nirgends im Journal und in keiner Ausgabe der Einrichtung
+  journalctl --no-pager -o cat > /tmp/journal.txt 2> /dev/null || true
+  for c in $(jq -r '.system, .live, .test' /etc/unterricks/codes.json); do
+    ! grep -qF "$c" /tmp/journal.txt || fehl "ein Code steht im Journal"
+    ! grep -qF "$c" /tmp/einrichten1.log /tmp/einrichten2.log || fehl "ein Code steht in der Ausgabe der Einrichtung"
+  done
+  rm -f /tmp/journal.txt
+  ok "Codes weder im Journal noch in der Ausgabe"
+  # Sicherung: der Dienst des Zeitgebers einmal von Hand. Endet er still (z. B. weil die Hauptmodul-Prüfung wieder „nein“ sagt, Hinweis aus #24),
+  # fehlen Sicherung und Probe – das fällt hier auf statt erst nachts auf dem Server.
+  systemctl start unterricks-sicherung.service || fehl "Sicherung: Dienst gescheitert"
+  jq -e '.letzte.ok == true and .probe.ok == true' /var/lib/unterricks/zustand/sicherung.json > /dev/null || fehl "Sicherung: kein gelungener Lauf samt Probe"
+  [ -n "$(find /var/backups/unterricks -mindepth 1 -maxdepth 2 -print -quit)" ] || fehl "Sicherung: nichts abgelegt"
+  [ "$(stat -c %U /var/backups/unterricks)" = root ] && [ "$(stat -c %a /var/backups/unterricks)" = 700 ] || fehl "Sicherung: Rechte des Ordners"
+  ok "Sicherung samt Probe-Wiederherstellung"
+  jq -e '.installation.einrichtung == "abgeschlossen" and .instanzen.live.zustand == "läuft" and .sicherung.letzte.ok == true and .sicherung.probe.ok == true' \
+    /var/lib/unterricks/status/status.json > /dev/null || fehl "Statusseite"
+  ok "Statusseite"
+  date +%s > /var/lib/unterricks/test-vor-neustart
+  ;;
+
+nach-neustart)
+  VOR="$(cat /var/lib/unterricks/test-vor-neustart)"
+  alleAktiv() { local e; for e in "${AKTIV[@]}"; do systemctl is-active -q "$e" || return 1; done; }
+  warte 240 alleAktiv || true
+  pruefeDienste
+  pruefeGesund
+  # die Statusseite erneuert sich nach dem Start von selbst (Zeitgeber „Ausrollen“, erster Lauf eine Minute nach dem Start)
+  frisch() { jq -e --argjson v "$VOR" '.erzeugt > ($v * 1000)' /var/lib/unterricks/status/status.json > /dev/null 2>&1; }
+  warte 300 frisch || fehl "Statusseite nach dem Neustart nicht erneuert"
+  ok "Statusseite nach dem Neustart erneuert"
+  ;;
+*) echo "Aufruf: $0 einrichten|nach-neustart" >&2; exit 2 ;;
+esac
