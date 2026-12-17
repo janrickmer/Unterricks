@@ -1,12 +1,12 @@
 #cloud-config
 # Unterricks – Benutzerdaten für „Image neu installieren“ (IONOS, Skripttyp „Cloud Config“; Paket 1.H6, ZIELBILD 4.3).
 # Öffentlich, ohne Geheimnis. Holt das Repository an genau dem Stand unten (voller Hash), prüft ihn und startet server/einrichten.sh.
-# Dieser Stand gilt als erster freigegebener; alles Spätere übernimmt der Server nur mit Ihrer Freigabe. Genannt ist der Stand, mit dem der
-# Server am 16.12.2026 nachweislich vollständig eingerichtet wurde (Statusseite „Eingerichtet mit Stand“); nach einer Neuinstallation zeigt
-# die Freigabe-Seite den neuesten Stand von `live` zur Bestätigung an.
+# Dieser Stand gilt als erster freigegebener; alles Spätere übernimmt der Server nur mit Ihrer Freigabe. Genannt ist der Merge von #26 – am
+# 17.12.2026 freigegeben und auf dem Server übernommen, in der CI frisch auf Ubuntu 26.04 mit echtem systemd eingerichtet; nach einer
+# Neuinstallation zeigt die Freigabe-Seite den neuesten Stand von `live` zur Bestätigung an.
 #
 # Rückfall, falls diese Datei nicht greift – in der Remotekonsole als root diese eine Zeile eintippen:
-# S=e6c65dc763e9acfa86aba942355e651912b1be56; apt-get update && apt-get install -y git && rm -rf /opt/unterricks/erst && git clone -q https://github.com/janrickmer/Unterricks.git /opt/unterricks/erst && git -C /opt/unterricks/erst checkout -q --detach $S && bash /opt/unterricks/erst/server/einrichten.sh --stand $S
+# S=2e70cf40356feb54c3cdec33b63be43502e78843; apt-get update && apt-get install -y git && rm -rf /opt/unterricks/erst && git clone -q https://github.com/janrickmer/Unterricks.git /opt/unterricks/erst && git -C /opt/unterricks/erst checkout -q --detach $S && bash /opt/unterricks/erst/server/einrichten.sh --stand $S
 package_update: true
 packages:
   - git
@@ -16,7 +16,7 @@ runcmd:
     - -c
     - |
       set -eu
-      S=e6c65dc763e9acfa86aba942355e651912b1be56
+      S=2e70cf40356feb54c3cdec33b63be43502e78843
       D=/opt/unterricks/erst
       mkdir -p /opt/unterricks
       rm -rf "$D"

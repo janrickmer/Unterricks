@@ -157,3 +157,17 @@ test("Auftragsdateien im Repository: feste Form, bekannte Art, jede Nummer einma
     assert.ok(!nummern.has(p.nummer), f + ": Nummer doppelt"); nummern.add(p.nummer);
   }
 });
+
+// Kriterium 22 (1.H6 Teil B): „läuft“ hieß nur „zuletzt gelungen ausgerollt“. Jetzt sieht das Ausrollen bei jedem Lauf nach, ob die Dienste aktiv
+// sind und die Instanzen über ihren Socket antworten – nach einem Neustart oder Absturz zeigt die Statusseite das.
+test("Statusseite: Dienste und Antwort der Instanzen – nur bekannte Namen, ja/nein je Instanz", () => {
+  const s = erzeugeStatus({ dienste: { zeit: JETZT, inaktiv: ["unterricks-test.service", "fremd.service", "/etc/unterricks/live.env"], antwort: { live: true, test: false, dritte: true } },
+    instanzen: { live: { stand: STAND, zustand: "läuft" }, test: { stand: STAND, zustand: "läuft" } } });
+  assert.deepEqual(s.dienste, { zeit: JETZT, inaktiv: ["unterricks-test.service"], antwort: { live: true, test: false } });
+  const html = statusHtml(s);
+  assert.match(html, /Dienste<\/th><td><strong>nicht aktiv:<\/strong> unterricks-test\.service \(geprüft 15\.01\.2027, 09:00 Uhr\)/);
+  assert.match(html, /Instanz „live“<\/h2><table><tr><th scope="row">Zustand<\/th><td>läuft<\/td><\/tr><tr><th scope="row">Antwortet gerade<\/th><td>ja</);
+  assert.match(html, /Instanz „test“<\/h2><table><tr><th scope="row">Zustand<\/th><td>läuft<\/td><\/tr><tr><th scope="row">Antwortet gerade<\/th><td><strong>nein<\/strong>/);
+  assert.match(statusHtml(erzeugeStatus({ dienste: { zeit: JETZT, inaktiv: [], antwort: { live: true, test: true } } })), /Dienste<\/th><td>alle 10 aktiv \(geprüft/);
+  assert.deepEqual(verboteneFunde(JSON.stringify(s) + html), []);
+});

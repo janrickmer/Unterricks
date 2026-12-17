@@ -2,6 +2,7 @@
 // diesen Feldern, jeder Wert wird gegen seinen Typ geprüft (Hash, Zeitpunkt, Zahl, Wert aus fester Liste …) – was nicht passt, fällt weg.
 // Freie Texte, Befehlsausgaben, Adressen mit Schlüsseln, IP-Adressen und Pfade können so nie auf die Seite gelangen (R12).
 import { createHash } from "node:crypto";
+import { DIENSTE } from "../system/pfade.mjs";
 
 export const REPO_URL = "https://github.com/janrickmer/Unterricks";
 const HASH = /^[0-9a-f]{40}$/;
@@ -42,6 +43,7 @@ export const FELDER = {
   erzeugt: T.zeit,
   installation: { kennung: T.kennung, eingerichtet: T.zeit, stand: T.hash, einrichtung: T.liste(EINRICHTUNG), fehlschritt },
   server: { gestartet: T.zeit },
+  dienste: { zeit: T.zeit, inaktiv: [T.liste(DIENSTE)], antwort: { live: T.bool, test: T.bool } },
   freigabe: {
     passwort: T.liste(["festgelegt", "fehlt"]), fehlversuche: T.zahl, freigegeben: T.hash,
     wartend: { stand: T.hash, systemebene: T.bool, auftraege: [{ nummer: T.nummer, art: T.liste(AUFTRAG_ARTEN) }] },
@@ -100,6 +102,8 @@ export function statusHtml(s) {
   teile.push("<h2>Server</h2><table>" + zeile("Installationskennung", esc(i.kennung || "–")) + zeile("Eingerichtet", zeit(i.eingerichtet)) +
     zeile("Eingerichtet mit Stand", "<code>" + esc(kurz(i.stand)) + "</code>") + zeile("Einrichtung", esc(i.einrichtung || "–")) +
     zeile("Zuletzt gestartet", zeit(s.server?.gestartet)) +
+    zeile("Dienste", s.dienste ? (s.dienste.inaktiv ? "<strong>nicht aktiv:</strong> " + s.dienste.inaktiv.map(esc).join(", ") : "alle " + DIENSTE.length + " aktiv") +
+      " (geprüft " + zeit(s.dienste.zeit) + ")" : "–") +
     (i.fehlschritt ? zeile("Einrichtung gescheitert an", fs(i.fehlschritt)) : "") +
     zeile("Belegung der Platte", s.platte ? esc(s.platte.prozent) + " %" + (s.platte.prozent >= 80 ? " – <strong>Achtung: über 80 %</strong>" : "") : "–") + "</table>");
   teile.push("<h2>Freigabe</h2><table>" + zeile("Freigabe-Passwort", f.passwort === "festgelegt" ? "festgelegt" : "<strong>noch nicht festgelegt</strong> – bis dahin wird nichts Neues übernommen") +
@@ -109,7 +113,8 @@ export function statusHtml(s) {
     (f.verworfen ? zeile("Nicht freigebbar", "<code>" + esc(kurz(f.verworfen.stand)) + "</code> – " +
       (f.verworfen.klasse === "kein_nachfahre" ? "baut nicht auf dem freigegebenen Stand auf" : esc(f.verworfen.klasse || "unbekannt"))) : "") +
     zeile("Systemebene", "<code>" + esc(kurz(sy.stand)) + "</code>, seit " + zeit(sy.zeit) + (sy.fehlschritt ? " · gescheitert an " + fs(sy.fehlschritt) : "")) + "</table>");
-  const inst = (n, x) => "<h2>Instanz „" + n + "“</h2><table>" + (x ? zeile("Zustand", esc(x.zustand || "–")) + zeile("Stand", "<code>" + esc(kurz(x.stand)) + "</code>") +
+  const antwortet = (n) => { const a = s.dienste?.antwort?.[n]; return a === true ? "ja" : a === false ? "<strong>nein</strong>" : "–"; };
+  const inst = (n, x) => "<h2>Instanz „" + n + "“</h2><table>" + (x ? zeile("Zustand", esc(x.zustand || "–")) + zeile("Antwortet gerade", antwortet(n)) + zeile("Stand", "<code>" + esc(kurz(x.stand)) + "</code>") +
     zeile("Seit", zeit(x.zeit)) + (x.fehlschritt ? zeile("Zuletzt gescheitert an", fs(x.fehlschritt)) : "") : zeile("Zustand", "noch nicht ausgerollt")) + "</table>";
   teile.push(inst("live", s.instanzen?.live), inst("test", s.instanzen?.test));
   const pr = si.probe;

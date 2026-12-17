@@ -10,7 +10,7 @@ function netz(zustand) {
   return async (url) => {
     if (zustand.aus) throw new Error("ECONNREFUSED 203.0.113.9:443 geheim");
     if (url.endsWith("/api/health")) return { status: zustand.health ?? 200 };
-    if (url.endsWith("/status/status.json")) return { status: 200, json: async () => ({ erzeugt: zustand.erzeugt ?? JETZT - 60e3, geheim: "x" }) };
+    if (url.endsWith("/status/status.json")) return { status: 200, json: async () => ({ erzeugt: zustand.erzeugt ?? JETZT - 60e3, geheim: "x", ...(zustand.dienste ? { dienste: zustand.dienste } : {}) }) };
     return { status: 404 };
   };
 }
@@ -52,6 +52,26 @@ test("veraltete Statusseite zählt als Ausfall", async () => {
   // ein langer Lauf des Ausrollens (Systemebene, Lasttest) ist kein Ausfall
   assert.equal((await pruefeZiele({ ziele: ["test.unterricks.de"], holen: netz({ erzeugt: JETZT - 45 * 60e3 }), jetzt: JETZT })).ok, true);
   await assert.rejects(pruefeZiele({ ziele: ["x/../y"], holen: netz({}), jetzt: JETZT }));
+});
+
+test("Dienste: inaktive Einheit oder nicht antwortende Instanz zählt als Ausfall – das Protokoll nennt keine Einheiten", async () => {
+  const z = (d) => pruefeZiele({ ziele: ["test.unterricks.de"], holen: netz({ dienste: d }), jetzt: JETZT });
+  const gut = await z({ zeit: JETZT, inaktiv: null, antwort: { live: true, test: true } });
+  assert.equal(gut.ok, true); assert.ok(gut.zeilen.includes("test.unterricks.de Dienste in Ordnung"));
+  for (const d of [{ zeit: JETZT, inaktiv: ["unterricks-live.service"], antwort: { live: true, test: true } }, { zeit: JETZT, inaktiv: null, antwort: { live: false, test: true } },
+    { zeit: JETZT, inaktiv: null, antwort: { live: true, test: false } }]) {
+    const r = await z(d);
+    assert.equal(r.ok, false); assert.ok(r.zeilen.includes("test.unterricks.de Dienste nicht in Ordnung"));
+    assert.ok(!r.zeilen.join("\n").includes("unterricks-live"));
+  }
+  // frische Statusseite (z. B. von der Sicherung erneuert), aber altes Feld: ein Stillstand des Ausrollens fällt trotzdem auf
+  const alt1 = await z({ zeit: JETZT - 61 * 60e3, inaktiv: null, antwort: { live: true, test: true } });
+  assert.equal(alt1.ok, false); assert.ok(alt1.zeilen.includes("test.unterricks.de Dienste veraltet"));
+  assert.equal((await z({ inaktiv: null, antwort: { live: true, test: true } })).ok, false);
+  assert.equal((await z({ zeit: JETZT - 45 * 60e3, inaktiv: null, antwort: { live: true, test: true } })).ok, true);
+  // ältere Statusseite ohne das Feld: kein Urteil, keine Zeile
+  const alt = await pruefeZiele({ ziele: ["test.unterricks.de"], holen: netz({}), jetzt: JETZT });
+  assert.equal(alt.ok, true); assert.ok(!alt.zeilen.some((x) => x.includes("Dienste")));
 });
 
 test("Workflow: alle 30 Minuten, nur Leserechte plus Issues, keine Geheimnisse", () => {

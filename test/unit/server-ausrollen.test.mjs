@@ -9,11 +9,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { lauf, ernstfall, instanzLeer, versuchen, istNachfahre, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
+import net from "node:net";
+import { lauf, ernstfall, instanzLeer, versuchen, istNachfahre, pruefeDienste, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
 import { leseFremd } from "../../server/status/schreiben.mjs";
-import { rolleAus, baueStand, leseVermerke, Schritt } from "../../server/ausrollen/ausrollen.mjs";
+import { rolleAus, baueStand, leseVermerke, Schritt, holeUeberSocket } from "../../server/ausrollen/ausrollen.mjs";
 import { erzeugeSys } from "../../server/system/sys.mjs";
-import { pfade, BENUTZER } from "../../server/system/pfade.mjs";
+import { pfade, BENUTZER, DIENSTE } from "../../server/system/pfade.mjs";
 
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "Erfunden", GIT_AUTHOR_EMAIL: "erfunden@example.invalid", GIT_COMMITTER_NAME: "Erfunden", GIT_COMMITTER_EMAIL: "erfunden@example.invalid" } }).trim();
 
@@ -60,7 +61,7 @@ test("zwei Branches: Systemebene nur vom freigegebenen Stand, nie aus `umbau`; n
     const sys = fakeSys();
     const system = [], rollen = [];
     let t = 1_800_000_000_000;
-    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {},
+    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {}, dienstPauseMs: 0,
       systemAktualisieren: async ({ stand }) => { system.push(stand); return { ok: true }; },
       rolle: async ({ instanz, stand }) => { rollen.push([instanz, stand]); return { stand, zeit: t, zustand: "läuft" }; } };
     let z = await lauf(o);   // 1. Lauf: Systemebene auf den Stand der Einrichtung
@@ -119,7 +120,7 @@ test("live nicht als Nachfahre des freigegebenen Stands: nicht freigebbar, kein 
     const sys = fakeSys();
     const system = [];
     let t = 1_800_000_000_000;
-    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {},
+    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {}, dienstPauseMs: 0,
       systemAktualisieren: async ({ stand }) => { system.push(stand); return { ok: true }; },
       rolle: async ({ stand }) => ({ stand, zeit: t, zustand: "läuft" }) };
     mkdirSync(P.systemEigen, { recursive: true });
@@ -142,6 +143,8 @@ test("live nicht als Nachfahre des freigegebenen Stands: nicht freigebbar, kein 
     vermerk(c1); z = await lauf(o);
     assert.equal(z.freigegeben, c3); assert.deepEqual(system, [c1, c3], "Systemebene nicht zurückgebaut");
     let status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
+    // jeder Lauf sieht nach Diensten und Instanzen (hier gibt es keine Sockets: beide antworten nicht)
+    assert.deepEqual(z.dienste.antwort, { live: false, test: false }); assert.deepEqual(status.dienste.antwort, { live: false, test: false });
     assert.deepEqual(status.freigabe.verworfen, { stand: c1, klasse: "kein_nachfahre" }); assert.equal(status.freigabe.wartend, undefined);
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Nicht freigebbar.*baut nicht auf dem freigegebenen Stand auf/);
     const wj = JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8"));
@@ -345,4 +348,59 @@ test("Ernstfall: nur in eine leere Instanz „live“, Verweise im bereitgelegte
     assert.ok(!existsSync(join(P.oeffner, "ernstfall", id2)), "Bereitgelegtes gelöscht");
     assert.ok(!existsSync(join(P.daten, "test", "db.sqlite")), "nie nach test");
   } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("pruefeDienste: inaktive Dienste aus der festen Liste, Antwort von live und test über den Socket (Fehler, Verweis, Zeitgrenze = nein)", async () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-dienste-"));
+  const server = [];
+  try {
+    const P = pfade(w);
+    for (const i of ["live", "test"]) {
+      mkdirSync(join(P.sockets, i), { recursive: true });
+      const srv = net.createServer((c) => c.end()); await new Promise((r) => srv.listen(join(P.sockets, i, i + ".sock"), r)); server.push(srv);
+    }
+    const sys = { systemctl: (...a) => (a[2] === "unterricks-oeffner.service" ? 3 : a[2] === "unterricks-caddy.service" ? { code: 0 } : 0) };
+    const gefragt = [];
+    const http = async (socket, pfad) => {
+      gefragt.push([socket, pfad]);
+      if (socket.endsWith("/live/live.sock")) return { status: 200, text: JSON.stringify({ ok: true }) };
+      throw new Error("keine Verbindung");
+    };
+    const r = await pruefeDienste({ sys, P, jetzt: () => 42, http, pauseMs: 0 });
+    assert.deepEqual(r, { zeit: 42, inaktiv: ["unterricks-oeffner.service"], antwort: { live: true, test: false } });
+    // test antwortet nicht → nach der Pause ein zweiter Versuch, nur für test
+    assert.deepEqual(gefragt, [[join(P.sockets, "live", "live.sock"), "/api/health"], [join(P.sockets, "test", "test.sock"), "/api/health"], [join(P.sockets, "test", "test.sock"), "/api/health"]]);
+    // eine Instanz, die gerade (neu) startet, und ein Dienst, der gerade anläuft: im zweiten Versuch in Ordnung – kein Ausfall
+    let versuch = 0, aktivNachPause = false;
+    const startend = await pruefeDienste({ sys: { systemctl: (...a) => (a[2] === "unterricks-live.service" && !aktivNachPause ? 3 : 0) }, P, jetzt: () => 7, pauseMs: 20,
+      http: async (socket) => { if (socket.endsWith("/test/test.sock") && versuch++ === 0) { aktivNachPause = true; throw new Error("startet gerade"); } return { status: 200, text: JSON.stringify({ ok: true }) }; } });
+    assert.deepEqual(startend, { zeit: 7, inaktiv: [], antwort: { live: true, test: true } });
+    // kaputte Antwort, falscher Status, systemctl wirft
+    const r2 = await pruefeDienste({ sys: { systemctl: () => { throw new Error("x"); } }, P, jetzt: () => 1, http: async () => ({ status: 200, text: "kein json" }), pauseMs: 0 });
+    assert.equal(r2.inaktiv.length, DIENSTE.length); assert.deepEqual(r2.antwort, { live: false, test: false });
+    const r3 = await pruefeDienste({ sys: { systemctl: () => 0 }, P, jetzt: () => 1, http: async () => ({ status: 503, text: JSON.stringify({ ok: true }) }), pauseMs: 0 });
+    assert.deepEqual(r3, { zeit: 1, inaktiv: [], antwort: { live: false, test: false } });
+    // test.sock als Verweis auf den Socket von live: root folgt ihm nicht (der Ordner gehört der Testinstanz)
+    server[1].close(); rmSync(join(P.sockets, "test", "test.sock"), { force: true });
+    symlinkSync(join(P.sockets, "live", "live.sock"), join(P.sockets, "test", "test.sock"));
+    const r4 = await pruefeDienste({ sys: { systemctl: () => 0 }, P, jetzt: () => 1, http: async () => ({ status: 200, text: JSON.stringify({ ok: true }) }), pauseMs: 0 });
+    assert.deepEqual(r4.antwort, { live: true, test: false });
+  } finally { for (const srv of server) srv.close(); rmSync(w, { recursive: true, force: true }); }
+});
+
+test("holeUeberSocket: harte Gesamtfrist – eine tröpfelnde Antwort hält den Lauf nicht auf", async () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-tropfen-"));
+  const sock = join(w, "x.sock");
+  const zeitgeber = [];
+  const srv = net.createServer((c) => {
+    c.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n");
+    const t = setInterval(() => { try { c.write("1\r\n \r\n"); } catch {} }, 100); zeitgeber.push(t);
+    c.on("error", () => {}); c.on("close", () => clearInterval(t));
+  });
+  try {
+    await new Promise((r) => srv.listen(sock, r));
+    const t0 = Date.now();
+    const r = await holeUeberSocket(sock, "/api/health", { timeoutMs: 800 });
+    assert.equal(r.status, 0); assert.ok(Date.now() - t0 < 3000, "nach der Frist abgebrochen, nicht erst bei Leerlauf");
+  } finally { for (const t of zeitgeber) clearInterval(t); srv.close(); rmSync(w, { recursive: true, force: true }); }
 });

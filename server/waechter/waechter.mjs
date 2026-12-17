@@ -1,5 +1,5 @@
 // waechter.mjs – der Wächter (Paket 1.H6, ZIELBILD 5): läuft alle 30 Minuten in GitHub Actions, prüft /api/health und das Alter der
-// Statusseite. Bei Ausfall öffnet er ein Issue mit festem Titel und festem Text (ohne Inhalte vom Server) – kein zweites, solange eines offen
+// Statusseite samt dem Feld „Dienste“. Bei Ausfall öffnet er ein Issue mit festem Titel und festem Text (ohne Inhalte vom Server) – kein zweites, solange eines offen
 // ist – und schließt es bei Erholung. Sein Protokoll enthält nur Namen und Statuscodes (die Protokolle von Actions sind öffentlich).
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -19,10 +19,22 @@ export async function pruefeZiele({ ziele, holen = fetch, jetzt = Date.now(), ti
     zeilen.push(name + " /api/health " + (h ? h.status : "keine Antwort"));
     if (!h || h.status !== 200) ok = false;
     const s = await hole("https://" + name + "/status/status.json");
-    let frisch = false;
-    if (s && s.status === 200) { try { const j = await s.json(); frisch = Number.isFinite(j.erzeugt) && jetzt - j.erzeugt <= MAX_ALTER_MS && j.erzeugt <= jetzt + 5 * 60e3; } catch {} }
+    let frisch = false, dienste = null;
+    if (s && s.status === 200) {
+      try {
+        const j = await s.json(); frisch = Number.isFinite(j.erzeugt) && jetzt - j.erzeugt <= MAX_ALTER_MS && j.erzeugt <= jetzt + 5 * 60e3;
+        // „Dienste“ (seit #28): das Ausrollen fragt systemd und beide Instanzen über ihren Socket – so meldet der Wächter auch eine Instanz „live“, die nicht antwortet
+        // Die Seite erneuern auch die Sicherung und ein Lauf, der die Systemebene aktualisiert – das Feld selbst muss deshalb ebenfalls frisch sein.
+        const d = j.dienste;
+        if (d && typeof d === "object") {
+          if (!Number.isFinite(d.zeit) || jetzt - d.zeit > MAX_ALTER_MS) dienste = "veraltet";
+          else dienste = !(Array.isArray(d.inaktiv) && d.inaktiv.length) && d.antwort?.live !== false && d.antwort?.test !== false ? "in Ordnung" : "nicht in Ordnung";
+        }
+      } catch {}
+    }
     zeilen.push(name + " /status/status.json " + (s ? s.status : "keine Antwort") + (s && s.status === 200 ? (frisch ? " aktuell" : " veraltet") : ""));
     if (!frisch) ok = false;
+    if (frisch && dienste !== null) { zeilen.push(name + " Dienste " + dienste); if (dienste !== "in Ordnung") ok = false; }
   }
   return { ok, zeilen };
 }

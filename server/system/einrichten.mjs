@@ -196,7 +196,9 @@ export async function einrichten({ P = pfade(), sys = erzeugeSys(), stand, aktua
       const zeile = "include \"/etc/nftables.d/unterricks.nft\"\n";
       const alt = existsSync(conf) ? readFileSync(conf, "utf8") : "#!/usr/sbin/nft -f\n";
       if (!alt.includes(zeile)) writeFileSync(conf, alt.replace(/\n?$/, "\n") + zeile, { mode: 0o755 });
-      pruefe(sys.systemctl("enable", "nftables.service"), "firewall");
+      // … und gleich starten: sonst stünde nftables.service bis zum ersten Neustart als „nicht aktiv“ auf der Statusseite (die Regeln sind oben schon
+      // geladen; der Start lädt /etc/nftables.conf samt unserer Regeln – derselbe Zustand wie nach einem Neustart; läuft er schon, ändert --now nichts)
+      pruefe(sys.systemctl("enable", "--now", "nftables.service"), "firewall");
     });
     await s(170, "starten", () => {
       const ein = ["unterricks-caddy.service", "unterricks-oeffner.service", "unterricks-system.service", "unterricks-druck-live.socket", "unterricks-druck-test.socket",
