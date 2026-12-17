@@ -72,6 +72,14 @@ else
   ZUSATZ+=(--cgroupns=host -v /sys/fs/cgroup/unified/uk-systemd-test:/sys/fs/cgroup:rw)
 fi
 
+# AppArmor: Hat der Rechner es (GitHub-Runner mit Ubuntu), bekommt der Container das Dateisystem dafür – die Einrichtung lädt das Profil für
+# Chromium dann echt (in den Kern des Rechners, der nach dem Lauf verworfen wird). Ohne AppArmor (Cloud-Sitzung) ersetzt das Skript im Container
+# apparmor_parser durch einen leeren Befehl.
+if [ -d /sys/kernel/security/apparmor ]; then
+  ZUSATZ+=(-v /sys/kernel/security:/sys/kernel/security:rw)
+  echo "AppArmor des Rechners: das Profil wird echt geladen"
+fi
+
 docker run -d --name "$NAME" --privileged --tmpfs /run --tmpfs /run/lock --dns 127.0.0.53 --hostname uk-systemd-test \
   "${ZUSATZ[@]}" -v "$PWD:/quelle:ro" -e "STAND=$STAND" "$BILD" /sbin/init > /dev/null
 

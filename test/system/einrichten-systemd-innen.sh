@@ -31,7 +31,7 @@ if [ "${LOKAL:-}" = 1 ]; then
   printf 'Acquire::https::Proxy "%s";\nAcquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";\n' "$PX" > /etc/apt/apt.conf.d/99proxy
   export HTTPS_PROXY="$PX" https_proxy="$PX" NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
   # dieser Rechner hat kein AppArmor im Kernel: das Laden des Profils wäre dort ein Fehler der Umgebung, nicht der Einrichtung
-  if [ ! -d /sys/module/apparmor ]; then printf '#!/bin/sh\nexit 0\n' > /usr/local/sbin/apparmor_parser; chmod 755 /usr/local/sbin/apparmor_parser; fi
+  if [ ! -d /sys/kernel/security/apparmor ]; then printf '#!/bin/sh\nexit 0\n' > /usr/local/sbin/apparmor_parser; chmod 755 /usr/local/sbin/apparmor_parser; fi
 fi
 NAMEN_AUFLOESBAR=0
 getent ahosts registry.npmjs.org > /dev/null 2>&1 && NAMEN_AUFLOESBAR=1
@@ -65,7 +65,7 @@ einrichten)
   [ "$(git -C "$D" rev-parse HEAD)" = "$STAND" ] || fehl "Stand"
   # eine Auslagerungsdatei lässt sich auf dem Dateisystem des Containers nicht einschalten: vorhanden = Schritt 30 übersprungen
   touch /swapfile
-  bash "$D/server/einrichten.sh" --stand "$STAND" > /tmp/einrichten1.log 2>&1 || { grep -E "^Schritt|gescheitert" /tmp/einrichten1.log | tail -5; cat "$Z/einrichtung.json" 2>/dev/null; fehl "Einrichtung"; }
+  bash "$D/server/einrichten.sh" --stand "$STAND" > /tmp/einrichten1.log 2>&1 || { grep -iE "^Schritt|gescheitert|fehler|error|apparmor|nft" /tmp/einrichten1.log | tail -20; cat "$Z/einrichtung.json" 2>/dev/null; fehl "Einrichtung"; }
   jq -e '.zustand == "abgeschlossen"' "$Z/einrichtung.json" > /dev/null || fehl "einrichtung.json"
   ok "Einrichtung mit systemd abgeschlossen (Schritte 10–170)"
   for e in "${AKTIV[@]}" unterricks-codes.service nftables.service; do systemctl is-enabled -q "$e" || fehl "$e startet nicht beim Systemstart"; done
