@@ -184,10 +184,12 @@ export async function renderUsage(db, now, cloudflare = true) {
   return { day: utcDay(now), ms: r ? Number(r.ms) || 0 : 0, n: r ? Number(r.n) || 0 : 0, limitMs: cloudflare ? 600000 : null, quotaUntil: cloudflare ? await quotaUntil(db, now) : null };
 }
 
+/* Drucker-Dienst nur am eigenen Rechner (Node-Laufzeit des eigenen Servers, lokale Tests): http://127.0.0.1:<Port>/… – mit Pfad */
+export const printerUrlOk = (u) => /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(String(u || ""));
 async function callPrinter(env, body) {
   const mock = String((env && env.RENDER_MOCK_URL) || "");
   if (mock) {
-    if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(mock)) throw new RenderError("config", "RENDER_MOCK_URL ist nur für lokale Tests gedacht.");
+    if (!printerUrlOk(mock)) throw new RenderError("config", "RENDER_MOCK_URL ist nur für lokale Tests gedacht.");
     return fetch(mock, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   }
   if (env && env.BROWSER && typeof env.BROWSER.quickAction === "function") return env.BROWSER.quickAction("pdf", body);

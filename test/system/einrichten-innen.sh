@@ -82,7 +82,9 @@ ok "Systemstand"
 # erzeugte Dateien gültig
 /opt/unterricks/caddy/aktuell/caddy validate --config /etc/unterricks/Caddyfile --adapter caddyfile > /dev/null 2>&1 || fehl "Caddyfile"
 grep -q "^\s*admin off" /etc/unterricks/Caddyfile || fehl "admin off"
-if nft -c -f /etc/nftables.d/unterricks.nft 2> /tmp/nft.err; then ok "Firewall-Regeln gültig"; else echo "Hinweis: nft -c im Container nicht prüfbar ($(head -c 200 /tmp/nft.err))"; fi
+# Pflicht (seit 1.H6 Teil B): einrichten.mjs prüft die Regeln selbst vor dem Ablegen; der Container hat dafür NET_ADMIN
+nft -c -f /etc/nftables.d/unterricks.nft 2> /tmp/nft.err || fehl "Firewall-Regeln ungültig ($(head -c 200 /tmp/nft.err))"
+ok "Firewall-Regeln gültig"
 for e in /etc/systemd/system/unterricks-*.service; do grep -q "^NoNewPrivileges=yes" "$e" || grep -q "^Type=oneshot" "$e" || fehl "$e ohne NoNewPrivileges"; done
 for i in live test; do grep -q "^User=uk-$i$" "/etc/systemd/system/unterricks-$i.service" || fehl "Benutzer der Instanz $i"; done
 ! grep -q "^User=root" /etc/systemd/system/unterricks-{live,test,druck-live,druck-test,system,oeffner,caddy}.service || fehl "Dienst als root"

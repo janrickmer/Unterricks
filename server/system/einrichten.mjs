@@ -4,11 +4,11 @@
 //
 //   node einrichten.mjs --stand <hash> [--aktualisieren] [--container-probe]
 // Schritte 100–190; bei einem Fehler steht in zustand/einrichtung.json {zustand: "gescheitert", fehlschritt: {nummer, klasse}}, Ende mit Code 3.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync, rmSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { randomBytes, generateKeyPairSync, randomInt } from "node:crypto";
 import { istHauptmodul } from "./hauptmodul.mjs";
-import { pfade, BENUTZER, NAMEN, DRUCK_PORT, INSTANZEN } from "./pfade.mjs";
+import { pfade, BENUTZER, NAMEN, INSTANZEN, druckerAdresse } from "./pfade.mjs";
 import { erzeugeSys } from "./sys.mjs";
 import { systemDateien } from "./einheiten.mjs";
 import { caddyfile, aktiveNamen } from "./caddy.mjs";
@@ -37,6 +37,26 @@ export function verzeichnisse(P) {
   ];
 }
 
+/*
+ * Umgebungsdatei einer Instanz: die Zeile RENDER_MOCK_URL ist kein Geheimnis, sondern folgt aus dem Port ihres Druckers. Eine vorhandene Datei
+ * behält jede andere Zeile (SETTINGS_SECRET, SETUP_CODE …) Byte für Byte; nur die Drucker-Zeile wird auf die gültige Adresse gesetzt (bis 1.H6
+ * Teil B stand dort die Adresse ohne Pfad, und jeder Druck scheiterte). → neuer Text oder null, wenn nichts zu ändern ist
+ */
+export function umgebungAngleichen(text, instanz) {
+  const soll = "RENDER_MOCK_URL=" + druckerAdresse(instanz);
+  const zeilen = String(text).split("\n");
+  let gefunden = false;
+  const neu = [];
+  for (const z of zeilen) {
+    if (!z.startsWith("RENDER_MOCK_URL=")) { neu.push(z); continue; }
+    if (!gefunden) neu.push(soll);   // eine zweite Drucker-Zeile entfällt
+    gefunden = true;
+  }
+  if (!gefunden) { if (neu.length && neu[neu.length - 1] === "") neu.splice(neu.length - 1, 0, soll); else neu.push(soll, ""); }
+  const ergebnis = neu.join("\n");
+  return ergebnis === text ? null : ergebnis;
+}
+
 function sichereDatei(sys, p, inhalt, besitzer, gruppe, modus) {
   schreibeAtomar(p, inhalt, modus);
   chmodSync(p, modus);
@@ -60,9 +80,15 @@ export async function geheimnisse({ P, sys }) {
     const envP = join(P.etc, i + ".env");
     if (!existsSync(envP)) {
       const inhalt = "# Umgebung der Instanz " + i + " (Paket 1.H6) – Geheimnisse, nur für root und " + BENUTZER[i] + " lesbar.\n" +
-        "SETTINGS_SECRET=" + randomBytes(32).toString("base64url") + "\nSETUP_CODE=" + codes[i] + "\nPUBLIC_URL=https://" + NAMEN[i] + "\nRENDER_MOCK_URL=http://127.0.0.1:" + DRUCK_PORT[i] + "\n";
+        "SETTINGS_SECRET=" + randomBytes(32).toString("base64url") + "\nSETUP_CODE=" + codes[i] + "\nPUBLIC_URL=https://" + NAMEN[i] + "\nRENDER_MOCK_URL=" + druckerAdresse(i) + "\n";
       sichereDatei(sys, envP, inhalt, "root", BENUTZER[i], 0o640);
-    } else { chmodSync(envP, 0o640); sys.chown(envP, "root", BENUTZER[i], false); }
+    } else {
+      // vorhandene Datei: nur die Drucker-Zeile angleichen (Schritt 170 startet die Instanz danach ohnehin neu)
+      if (!lstatSync(envP).isFile()) throw new Schritt(110, "umgebung");
+      const neu = umgebungAngleichen(readFileSync(envP, "utf8"), i);
+      if (neu !== null) sichereDatei(sys, envP, neu, "root", BENUTZER[i], 0o640);
+      else { chmodSync(envP, 0o640); sys.chown(envP, "root", BENUTZER[i], false); }
+    }
   }
   const scP = join(P.systemDienst, "systemcode.json");
   if (!existsSync(scP)) sichereDatei(sys, scP, JSON.stringify(hasheCode(codes.system)) + "\n", "root", BENUTZER.system, 0o640);
@@ -87,6 +113,18 @@ const verweis = (link, ziel) => {
   const tmp = join(dirname(link), "." + basename(link) + "-" + randomBytes(4).toString("hex"));
   symlinkSync(ziel, tmp); renameSync(tmp, link);
 };
+
+export const FIREWALL_DATEI = "nftables.d/unterricks.nft";
+/** Regeln mit „nft -c“ prüfen, bevor sie an ihren Ort kommen (Prüfdatei im Zustand der Systemebene, nur root). Wirft Schritt 130. */
+export function pruefeFirewall({ sys, P, inhalt }) {
+  mkdirSync(P.zustand, { recursive: true, mode: 0o700 });
+  const tmp = join(P.zustand, "firewall-pruefen-" + randomBytes(4).toString("hex") + ".nft");
+  try {
+    writeFileSync(tmp, inhalt, { mode: 0o600, flag: "wx" });
+    const r = sys.befehl("nft", ["-c", "-f", tmp], { timeoutMs: 60e3 });
+    if (r.code !== 0) throw new Schritt(130, "firewall_ungueltig");
+  } finally { try { rmSync(tmp, { force: true }); } catch {} }
+}
 
 /** ganze zweite Hälfte der Einrichtung */
 export async function einrichten({ P = pfade(), sys = erzeugeSys(), stand, aktualisieren = false, containerProbe = false, jetzt = Date.now, namen = null } = {}) {
@@ -117,6 +155,8 @@ export async function einrichten({ P = pfade(), sys = erzeugeSys(), stand, aktua
       const p = join(etc, rel);
       mkdirSync(dirname(p), { recursive: true, mode: 0o755 });
       if (existsSync(p) && readFileSync(p, "utf8") === inhalt) continue;
+      // Firewall: erst prüfen, dann ablegen – eine ungültige Datei an ihrem Ort ließe nftables beim nächsten Neustart ganz ohne Regeln starten
+      if (rel === FIREWALL_DATEI) pruefeFirewall({ sys, P, inhalt });
       schreibeAtomar(p, inhalt, 0o644);
     }
   });

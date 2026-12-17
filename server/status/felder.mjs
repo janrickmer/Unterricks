@@ -41,9 +41,11 @@ const auftrag = { nummer: T.nummer, art: T.liste(AUFTRAG_ARTEN), ergebnis: T.lis
 export const FELDER = {
   erzeugt: T.zeit,
   installation: { kennung: T.kennung, eingerichtet: T.zeit, stand: T.hash, einrichtung: T.liste(EINRICHTUNG), fehlschritt },
+  server: { gestartet: T.zeit },
   freigabe: {
     passwort: T.liste(["festgelegt", "fehlt"]), fehlversuche: T.zahl, freigegeben: T.hash,
     wartend: { stand: T.hash, systemebene: T.bool, auftraege: [{ nummer: T.nummer, art: T.liste(AUFTRAG_ARTEN) }] },
+    verworfen: { stand: T.hash, klasse: T.klasse },
   },
   system: { stand: T.hash, zeit: T.zeit, fehlschritt },
   instanzen: { live: instanz, test: instanz },
@@ -97,12 +99,15 @@ export function statusHtml(s) {
   const teile = [];
   teile.push("<h2>Server</h2><table>" + zeile("Installationskennung", esc(i.kennung || "–")) + zeile("Eingerichtet", zeit(i.eingerichtet)) +
     zeile("Eingerichtet mit Stand", "<code>" + esc(kurz(i.stand)) + "</code>") + zeile("Einrichtung", esc(i.einrichtung || "–")) +
+    zeile("Zuletzt gestartet", zeit(s.server?.gestartet)) +
     (i.fehlschritt ? zeile("Einrichtung gescheitert an", fs(i.fehlschritt)) : "") +
     zeile("Belegung der Platte", s.platte ? esc(s.platte.prozent) + " %" + (s.platte.prozent >= 80 ? " – <strong>Achtung: über 80 %</strong>" : "") : "–") + "</table>");
   teile.push("<h2>Freigabe</h2><table>" + zeile("Freigabe-Passwort", f.passwort === "festgelegt" ? "festgelegt" : "<strong>noch nicht festgelegt</strong> – bis dahin wird nichts Neues übernommen") +
     zeile("Fehlversuche (letzte Stunde)", esc(f.fehlversuche ?? 0)) + zeile("Zuletzt freigegeben", "<code>" + esc(kurz(f.freigegeben)) + "</code>") +
     zeile("Wartet auf Freigabe", f.wartend ? "<code>" + esc(kurz(f.wartend.stand)) + "</code> · Systemebene: " + (f.wartend.systemebene ? "ja" : "nein") +
       (f.wartend.auftraege ? " · Aufträge: " + f.wartend.auftraege.map((a) => esc(a.art) + " Nr. " + esc(a.nummer)).join(", ") : "") : "nichts") +
+    (f.verworfen ? zeile("Nicht freigebbar", "<code>" + esc(kurz(f.verworfen.stand)) + "</code> – " +
+      (f.verworfen.klasse === "kein_nachfahre" ? "baut nicht auf dem freigegebenen Stand auf" : esc(f.verworfen.klasse || "unbekannt"))) : "") +
     zeile("Systemebene", "<code>" + esc(kurz(sy.stand)) + "</code>, seit " + zeit(sy.zeit) + (sy.fehlschritt ? " · gescheitert an " + fs(sy.fehlschritt) : "")) + "</table>");
   const inst = (n, x) => "<h2>Instanz „" + n + "“</h2><table>" + (x ? zeile("Zustand", esc(x.zustand || "–")) + zeile("Stand", "<code>" + esc(kurz(x.stand)) + "</code>") +
     zeile("Seit", zeit(x.zeit)) + (x.fehlschritt ? zeile("Zuletzt gescheitert an", fs(x.fehlschritt)) : "") : zeile("Zustand", "noch nicht ausgerollt")) + "</table>";
