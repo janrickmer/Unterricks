@@ -516,7 +516,8 @@ wird auf `umbau` aber nicht mehr geprüft.
 
 ## 14 Offen
 
-- **F5 – Termin des Umschaltens:** von der Lehrkraft vertagt. Das Fenster aus E2 gilt; den Termin nennt sie im Prompt
+- **F5 – Termin des Umschaltens:** von der Lehrkraft vertagt. Das Fenster aus E2 in der Fassung von E30 gilt (nach
+  Unterrichtsschluss am 18.12.2026 bis spätestens 06.01.2027); den Termin nennt sie im Prompt
   von 2.H1. Kein Paket von Abschnitt 1 wartet darauf.
 - **Datenschutzhinweis:** Unterricks hat heute keinen eigenen Datenschutzhinweis; er entsteht mit Wunsch 9 (Paket
   4.H7) und muss dann IONOS, OVHcloud, die Sicherungen, die Testkopie und – bis 9.H3 – den Altbestand bei Cloudflare
