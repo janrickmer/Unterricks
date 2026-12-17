@@ -65,10 +65,16 @@ einrichten)
   [ "$(git -C "$D" rev-parse HEAD)" = "$STAND" ] || fehl "Stand"
   # Ausrollen ohne GitHub: In einem eigenen Ablageort zeigen live und umbau auf genau diesen Stand, und git holt jede Adresse des Repositorys
   # von dort. So baut auch die Instanz „test“ den Stand dieses PRs – ein kaputter umbau auf GitHub macht nicht jeden PR rot (Gegenlesen von #26).
-  rm -rf /srv/quelle.git; git init -q --bare /srv/quelle.git
-  git -C /srv/quelle.git config receive.shallowUpdate true   # eine Cloud-Sitzung hat nur einen flachen Klon (die CI holt alles)
-  git -C "$D" push -q /srv/quelle.git "$STAND:refs/heads/live" "$STAND:refs/heads/umbau"
-  git config --system url."file:///srv/quelle.git".insteadOf "https://github.com/janrickmer/Unterricks.git"
+  # Nur mit vollständigem Klon (CI): Aus einem flachen Klon (Cloud-Sitzung) nähme das Ausrollen die Stände nicht an – dann baut test `umbau` von GitHub.
+  EIGEN=0
+  if [ "$(git -C "$D" rev-parse --is-shallow-repository)" = false ]; then
+    EIGEN=1
+    rm -rf /srv/quelle.git; git init -q --bare /srv/quelle.git
+    git -C "$D" push -q /srv/quelle.git "$STAND:refs/heads/live" "$STAND:refs/heads/umbau"
+    git config --system url."file:///srv/quelle.git".insteadOf "https://github.com/janrickmer/Unterricks.git"
+  else
+    echo "Hinweis: flacher Klon – die Instanz test baut umbau von GitHub"
+  fi
   # eine Auslagerungsdatei lässt sich auf dem Dateisystem des Containers nicht einschalten: vorhanden = Schritt 30 übersprungen
   touch /swapfile
   bash "$D/server/einrichten.sh" --stand "$STAND" > /tmp/einrichten1.log 2>&1 || { grep -iE "^Schritt|gescheitert|fehler|error|apparmor|nft" /tmp/einrichten1.log | tail -20; cat "$Z/einrichtung.json" 2>/dev/null; fehl "Einrichtung"; }
@@ -88,8 +94,12 @@ einrichten)
     [ "$(date +%s)" -lt "$bis" ] || { jq -c . "$Z/ausrollen.json" 2>/dev/null; fehl "Ausrollen nach 40 Minuten nicht fertig"; }
     sleep 15
   done
-  jq -e --arg s "$STAND" '.instanzen.test.stand == $s' "$Z/ausrollen.json" > /dev/null || fehl "test läuft nicht mit dem Stand dieses Laufs"
-  ok "Ausrollen: Systemebene, live und test (je ${STAND:0:12}) laufen"
+  if [ "$EIGEN" = 1 ]; then
+    jq -e --arg s "$STAND" '.instanzen.test.stand == $s' "$Z/ausrollen.json" > /dev/null || fehl "test läuft nicht mit dem Stand dieses Laufs"
+    ok "Ausrollen: Systemebene, live und test (je ${STAND:0:12}) laufen"
+  else
+    ok "Ausrollen: Systemebene, live (${STAND:0:12}) und test (umbau) laufen"
+  fi
   # … und am Ablageort vorbei: Der Server muss GitHub über HTTPS erreichen (wie der Zeitgeber „Ausrollen“: eigene Einheit als root, unter der
   # geladenen Firewall). Sonst bliebe die CI grün, wenn eine Regel den Abruf sperrt, und der Server holte keine Stände mehr.
   systemd-run --wait --pipe --quiet -E GIT_CONFIG_NOSYSTEM=1 git ls-remote --exit-code https://github.com/janrickmer/Unterricks.git refs/heads/umbau > /dev/null \
@@ -174,6 +184,13 @@ nach-neustart)
   frisch() { jq -e --argjson v "$VOR" '.erzeugt > ($v * 1000)' /var/lib/unterricks/status/status.json > /dev/null 2>&1; }
   warte 300 frisch || fehl "Statusseite nach dem Neustart nicht erneuert"
   ok "Statusseite nach dem Neustart erneuert"
+  # … und sie sagt es selbst: alle Dienste aktiv, beide Instanzen antworten (das Ausrollen sieht bei jedem Lauf nach – so belegt die Statusseite
+  # auf dem Server einen Neustart auch für „live“, das von außen nicht erreichbar ist)
+  gesehen() { jq -e --argjson v "$VOR" '.dienste.zeit > ($v * 1000) and .dienste.inaktiv == null and .dienste.antwort.live == true and .dienste.antwort.test == true' \
+    /var/lib/unterricks/status/status.json > /dev/null 2>&1; }
+  warte 300 gesehen || { jq -c '.dienste' /var/lib/unterricks/status/status.json; fehl "Statusseite: Dienste bzw. Antwort der Instanzen nach dem Neustart"; }
+  grep -q 'alle 10 aktiv' /var/lib/unterricks/status/index.html || fehl "Statusseite (HTML): Dienste"
+  ok "Statusseite nach dem Neustart: alle Dienste aktiv, beide Instanzen antworten"
   ;;
 *) echo "Aufruf: $0 einrichten|nach-neustart" >&2; exit 2 ;;
 esac

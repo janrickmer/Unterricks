@@ -6,12 +6,12 @@ import { readFileSync, existsSync, mkdirSync, rmSync, renameSync, readdirSync, w
 import { join } from "node:path";
 import { istHauptmodul } from "../system/hauptmodul.mjs";
 import { DatabaseSync } from "node:sqlite";
-import { holen, aendertSystemebene, baueStand, rolleAus, leseVermerke, nodeAus, Schritt } from "./ausrollen.mjs";
+import { holen, aendertSystemebene, baueStand, rolleAus, leseVermerke, nodeAus, Schritt, holeUeberSocket } from "./ausrollen.mjs";
 import { fuehreAus, DATEI_RE } from "../auftraege/auftraege.mjs";
 import { erzeugeArten } from "../auftraege/arten.mjs";
 import { schreibeStatus, schreibeAtomar, leseFremd } from "../status/schreiben.mjs";
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
-import { pfade, REPO_URL, BENUTZER } from "../system/pfade.mjs";
+import { pfade, REPO_URL, BENUTZER, DIENSTE } from "../system/pfade.mjs";
 import { erzeugeSys } from "../system/sys.mjs";
 import { caddyfile, aktiveNamen } from "../system/caddy.mjs";
 
@@ -53,7 +53,7 @@ export function instanzLeer(daten) {
  * Ein Lauf. P: Pfade; sys: Befehle; jetzt; url: Repository. Optionen für Tests: rolle (rolleAus), systemAktualisieren, arten.
  * → neuer Zustand (ausrollen.json)
  */
-export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, caddy = caddyAktualisieren } = {}) {
+export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, caddy = caddyAktualisieren, http = holeUeberSocket } = {}) {
   mkdirSync(P.zustand, { recursive: true, mode: 0o700 });
   const zPfad = join(P.zustand, "ausrollen.json");
   const z = leseJson(zPfad) || {};
@@ -119,6 +119,10 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   teileMitDienst(sys, P, z);
   // 8. Caddy: ein Name, der inzwischen auf den Server zeigt, bekommt seinen Block (erst dann fordert Caddy ein Zertifikat an)
   if (caddy) { try { await caddy({ sys, P }); } catch {} }
+  // 9. Laufen die Dienste, antworten die Instanzen? „läuft“ heißt sonst nur „zuletzt gelungen ausgerollt“ – nach einem Neustart oder Absturz
+  // stünde es weiter da (1.H6 Teil B, Kriterium 22)
+  z.dienste = await pruefeDienste({ sys, P, jetzt, http });
+  speichern();
   schreibeStatus(P, { jetzt: jetzt() });
   return z;
 }
@@ -130,6 +134,18 @@ export async function caddyAktualisieren({ sys, P, namen = aktiveNamen }) {
   schreibeAtomar(P.caddyfile, text, 0o644);
   sys.systemctl("restart", "unterricks-caddy.service");
   return true;
+}
+
+/** Dienste aus DIENSTE aktiv? Antworten live und test über ihren Socket auf /api/health? → {zeit, inaktiv: [Name], antwort: {live, test}} */
+export async function pruefeDienste({ sys, P, jetzt = () => Date.now(), http = holeUeberSocket }) {
+  const inaktiv = DIENSTE.filter((e) => { try { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) !== 0; } catch { return true; } });
+  const antwort = {};
+  for (const i of ["live", "test"]) {
+    let ok = false;
+    try { const h = await http(join(P.sockets, i, i + ".sock"), "/api/health", { timeoutMs: 5e3 }); ok = h.status === 200 && JSON.parse(h.text).ok === true; } catch {}
+    antwort[i] = ok;
+  }
+  return { zeit: jetzt(), inaktiv, antwort };
 }
 
 /** Ist nach ein Nachfahre von von (oder derselbe Stand)? Bei einem Fehler von git: nein (im Zweifel nichts zur Freigabe anbieten). */

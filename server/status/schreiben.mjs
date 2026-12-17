@@ -103,6 +103,7 @@ export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel
     },
     system: aus.system,
     instanzen: aus.instanzen,
+    dienste: aus.dienste,
     sicherung: {
       letzte: si.letzte,
       letzterDownload: dl && dl.zeit,

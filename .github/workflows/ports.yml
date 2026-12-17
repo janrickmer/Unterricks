@@ -37,7 +37,8 @@ jobs:
           k="$(curl -fsS --max-time 20 --resolve "test.unterricks.de:443:$ip" https://test.unterricks.de/status/status.json 2> /dev/null | jq -r '.installation.kennung // empty' || true)"
           [ "$k" = "$KENNUNG" ] || { echo "::error::Unter der Adresse von unterricks.de antwortet nicht der Server mit dieser Kennung – kein Scan"; exit 1; }
           echo "Ziel ist der eigene Server (Kennung passt); www, test und system zeigen auf dieselbe Adresse"
-          getent ahostsv6 unterricks.de > /dev/null 2>&1 && echo "::warning::unterricks.de hat eine IPv6-Adresse – sie wird hier nicht geprüft"
+          # getent ahostsv6 liefert ohne AAAA-Eintrag IPv4-Adressen in IPv6-Schreibweise (::ffff:…) – die zählen nicht
+          if grep -qvE '^(::ffff:|$)' <<< "$(getent ahostsv6 unterricks.de 2> /dev/null | awk '{ print $1 }')"; then echo "::warning::unterricks.de hat eine IPv6-Adresse – sie wird hier nicht geprüft"; fi
           # nmap nennt die Adresse auch in Warnungen: Ausgabe und Fehlerausgabe verwerfen, ausgewertet wird nur die Datei
           sudo nmap -Pn -sS -p- -T4 --max-retries 2 -oG tcp.txt "$ip" > /dev/null 2>&1 || { echo "::error::nmap (TCP) gescheitert"; exit 1; }
           sudo nmap -Pn -sU -p 53,67,69,111,123,137,161,443,500,1900,4500,5353,11211,51820 --max-retries 2 -oG udp.txt "$ip" > /dev/null 2>&1 || { echo "::error::nmap (UDP) gescheitert"; exit 1; }

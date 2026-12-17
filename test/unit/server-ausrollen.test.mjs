@@ -9,11 +9,11 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { lauf, ernstfall, instanzLeer, versuchen, istNachfahre, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
+import { lauf, ernstfall, instanzLeer, versuchen, istNachfahre, pruefeDienste, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
 import { leseFremd } from "../../server/status/schreiben.mjs";
 import { rolleAus, baueStand, leseVermerke, Schritt } from "../../server/ausrollen/ausrollen.mjs";
 import { erzeugeSys } from "../../server/system/sys.mjs";
-import { pfade, BENUTZER } from "../../server/system/pfade.mjs";
+import { pfade, BENUTZER, DIENSTE } from "../../server/system/pfade.mjs";
 
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "Erfunden", GIT_AUTHOR_EMAIL: "erfunden@example.invalid", GIT_COMMITTER_NAME: "Erfunden", GIT_COMMITTER_EMAIL: "erfunden@example.invalid" } }).trim();
 
@@ -142,6 +142,8 @@ test("live nicht als Nachfahre des freigegebenen Stands: nicht freigebbar, kein 
     vermerk(c1); z = await lauf(o);
     assert.equal(z.freigegeben, c3); assert.deepEqual(system, [c1, c3], "Systemebene nicht zurückgebaut");
     let status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
+    // jeder Lauf sieht nach Diensten und Instanzen (hier gibt es keine Sockets: beide antworten nicht)
+    assert.deepEqual(z.dienste.antwort, { live: false, test: false }); assert.deepEqual(status.dienste.antwort, { live: false, test: false });
     assert.deepEqual(status.freigabe.verworfen, { stand: c1, klasse: "kein_nachfahre" }); assert.equal(status.freigabe.wartend, undefined);
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Nicht freigebbar.*baut nicht auf dem freigegebenen Stand auf/);
     const wj = JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8"));
@@ -345,4 +347,23 @@ test("Ernstfall: nur in eine leere Instanz „live“, Verweise im bereitgelegte
     assert.ok(!existsSync(join(P.oeffner, "ernstfall", id2)), "Bereitgelegtes gelöscht");
     assert.ok(!existsSync(join(P.daten, "test", "db.sqlite")), "nie nach test");
   } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("pruefeDienste: inaktive Dienste aus der festen Liste, Antwort von live und test über den Socket (Fehler und Zeitgrenze = nein)", async () => {
+  const P = pfade("/tmp/uk-gibt-es-nicht");
+  const sys = { systemctl: (...a) => (a[2] === "unterricks-oeffner.service" ? 3 : a[2] === "unterricks-caddy.service" ? { code: 0 } : 0) };
+  const gefragt = [];
+  const http = async (socket, pfad) => {
+    gefragt.push([socket, pfad]);
+    if (socket.endsWith("/live/live.sock")) return { status: 200, text: JSON.stringify({ ok: true }) };
+    throw new Error("keine Verbindung");
+  };
+  const r = await pruefeDienste({ sys, P, jetzt: () => 42, http });
+  assert.deepEqual(r, { zeit: 42, inaktiv: ["unterricks-oeffner.service"], antwort: { live: true, test: false } });
+  assert.deepEqual(gefragt, [[join(P.sockets, "live", "live.sock"), "/api/health"], [join(P.sockets, "test", "test.sock"), "/api/health"]]);
+  // kaputte Antwort, falscher Status, systemctl wirft
+  const r2 = await pruefeDienste({ sys: { systemctl: () => { throw new Error("x"); } }, P, jetzt: () => 1, http: async () => ({ status: 200, text: "kein json" }) });
+  assert.equal(r2.inaktiv.length, DIENSTE.length); assert.deepEqual(r2.antwort, { live: false, test: false });
+  const r3 = await pruefeDienste({ sys: { systemctl: () => 0 }, P, jetzt: () => 1, http: async () => ({ status: 503, text: JSON.stringify({ ok: true }) }) });
+  assert.deepEqual(r3, { zeit: 1, inaktiv: [], antwort: { live: false, test: false } });
 });

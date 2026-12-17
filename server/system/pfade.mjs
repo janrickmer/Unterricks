@@ -12,6 +12,9 @@ export const DRUCK_PORT = { live: 8801, test: 8802 };
 /* Adresse des Druckers für die Instanz (RENDER_MOCK_URL in ihrer Umgebungsdatei). Mit Pfad: worker/render.js nimmt nur http://127.0.0.1:<Port>/… an
    (printerUrlOk) – ohne Pfad lehnte die Laufzeit jeden Druck mit „nur für lokale Tests“ ab (so bis 1.H6 Teil B auf dem Server). */
 export const druckerAdresse = (instanz) => "http://127.0.0.1:" + DRUCK_PORT[instanz] + "/pdf";
+/** Dienste, die laufen sollen – das Ausrollen sieht bei jedem Lauf nach (Statusseite „Dienste“; nach einem Neustart kommen sie von selbst wieder) */
+export const DIENSTE = ["unterricks-live.service", "unterricks-test.service", "unterricks-druck-live.socket", "unterricks-druck-test.socket", "unterricks-system.service",
+  "unterricks-oeffner.service", "unterricks-caddy.service", "unterricks-ausrollen.timer", "unterricks-sicherung.timer", "nftables.service"];
 
 export function pfade(wurzel = "") {
   const p = (x) => wurzel + x;
