@@ -24,13 +24,17 @@ export async function pruefeZiele({ ziele, holen = fetch, jetzt = Date.now(), ti
       try {
         const j = await s.json(); frisch = Number.isFinite(j.erzeugt) && jetzt - j.erzeugt <= MAX_ALTER_MS && j.erzeugt <= jetzt + 5 * 60e3;
         // „Dienste“ (seit #28): das Ausrollen fragt systemd und beide Instanzen über ihren Socket – so meldet der Wächter auch eine Instanz „live“, die nicht antwortet
+        // Die Seite erneuern auch die Sicherung und ein Lauf, der die Systemebene aktualisiert – das Feld selbst muss deshalb ebenfalls frisch sein.
         const d = j.dienste;
-        if (d && typeof d === "object") dienste = !(Array.isArray(d.inaktiv) && d.inaktiv.length) && d.antwort?.live !== false && d.antwort?.test !== false;
+        if (d && typeof d === "object") {
+          if (!Number.isFinite(d.zeit) || jetzt - d.zeit > MAX_ALTER_MS) dienste = "veraltet";
+          else dienste = !(Array.isArray(d.inaktiv) && d.inaktiv.length) && d.antwort?.live !== false && d.antwort?.test !== false ? "in Ordnung" : "nicht in Ordnung";
+        }
       } catch {}
     }
     zeilen.push(name + " /status/status.json " + (s ? s.status : "keine Antwort") + (s && s.status === 200 ? (frisch ? " aktuell" : " veraltet") : ""));
     if (!frisch) ok = false;
-    if (frisch && dienste !== null) { zeilen.push(name + " Dienste " + (dienste ? "in Ordnung" : "nicht in Ordnung")); if (!dienste) ok = false; }
+    if (frisch && dienste !== null) { zeilen.push(name + " Dienste " + dienste); if (dienste !== "in Ordnung") ok = false; }
   }
   return { ok, zeilen };
 }

@@ -64,6 +64,11 @@ test("Dienste: inaktive Einheit oder nicht antwortende Instanz zählt als Ausfal
     assert.equal(r.ok, false); assert.ok(r.zeilen.includes("test.unterricks.de Dienste nicht in Ordnung"));
     assert.ok(!r.zeilen.join("\n").includes("unterricks-live"));
   }
+  // frische Statusseite (z. B. von der Sicherung erneuert), aber altes Feld: ein Stillstand des Ausrollens fällt trotzdem auf
+  const alt1 = await z({ zeit: JETZT - 61 * 60e3, inaktiv: null, antwort: { live: true, test: true } });
+  assert.equal(alt1.ok, false); assert.ok(alt1.zeilen.includes("test.unterricks.de Dienste veraltet"));
+  assert.equal((await z({ inaktiv: null, antwort: { live: true, test: true } })).ok, false);
+  assert.equal((await z({ zeit: JETZT - 45 * 60e3, inaktiv: null, antwort: { live: true, test: true } })).ok, true);
   // ältere Statusseite ohne das Feld: kein Urteil, keine Zeile
   const alt = await pruefeZiele({ ziele: ["test.unterricks.de"], holen: netz({}), jetzt: JETZT });
   assert.equal(alt.ok, true); assert.ok(!alt.zeilen.some((x) => x.includes("Dienste")));

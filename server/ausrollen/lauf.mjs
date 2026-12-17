@@ -53,7 +53,7 @@ export function instanzLeer(daten) {
  * Ein Lauf. P: Pfade; sys: Befehle; jetzt; url: Repository. Optionen für Tests: rolle (rolleAus), systemAktualisieren, arten.
  * → neuer Zustand (ausrollen.json)
  */
-export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, caddy = caddyAktualisieren, http = holeUeberSocket } = {}) {
+export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, caddy = caddyAktualisieren, http = holeUeberSocket, dienstPauseMs = 5e3 } = {}) {
   mkdirSync(P.zustand, { recursive: true, mode: 0o700 });
   const zPfad = join(P.zustand, "ausrollen.json");
   const z = leseJson(zPfad) || {};
@@ -121,7 +121,7 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   if (caddy) { try { await caddy({ sys, P }); } catch {} }
   // 9. Laufen die Dienste, antworten die Instanzen? „läuft“ heißt sonst nur „zuletzt gelungen ausgerollt“ – nach einem Neustart oder Absturz
   // stünde es weiter da (1.H6 Teil B, Kriterium 22)
-  z.dienste = await pruefeDienste({ sys, P, jetzt, http });
+  z.dienste = await pruefeDienste({ sys, P, jetzt, http, pauseMs: dienstPauseMs });
   speichern();
   schreibeStatus(P, { jetzt: jetzt() });
   return z;
@@ -137,15 +137,20 @@ export async function caddyAktualisieren({ sys, P, namen = aktiveNamen }) {
 }
 
 /** Dienste aus DIENSTE aktiv? Antworten live und test über ihren Socket auf /api/health? → {zeit, inaktiv: [Name], antwort: {live, test}} */
-export async function pruefeDienste({ sys, P, jetzt = () => Date.now(), http = holeUeberSocket }) {
-  const inaktiv = DIENSTE.filter((e) => { try { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) !== 0; } catch { return true; } });
-  const antwort = {};
-  for (const i of ["live", "test"]) {
-    let ok = false;
+export async function pruefeDienste({ sys, P, jetzt = () => Date.now(), http = holeUeberSocket, pauseMs = 5e3 }) {
+  const aktiv = (e) => { try { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) === 0; } catch { return false; } };
+  const gesund = async (i) => {
     // nur ein echter Socket (kein Verweis – der Ordner gehört der Instanz, root folgte sonst etwa auf den Socket von live)
     const sock = join(P.sockets, i, i + ".sock");
-    try { if (lstatSync(sock).isSocket()) { const h = await http(sock, "/api/health", { timeoutMs: 5e3 }); ok = h.status === 200 && JSON.parse(h.text).ok === true; } } catch {}
-    antwort[i] = ok;
+    try { if (!lstatSync(sock).isSocket()) return false; const h = await http(sock, "/api/health", { timeoutMs: 5e3 }); return h.status === 200 && JSON.parse(h.text).ok === true; } catch { return false; }
+  };
+  // ein zweiter Versuch nach kurzer Pause: eine Instanz, die gerade (neu) startet (Ernstfall, Restart=always), ist kein Ausfall für den Wächter
+  let inaktiv = DIENSTE.filter((e) => !aktiv(e));
+  const antwort = { live: await gesund("live"), test: await gesund("test") };
+  if (inaktiv.length || !antwort.live || !antwort.test) {
+    await new Promise((r) => setTimeout(r, pauseMs));
+    inaktiv = inaktiv.filter((e) => !aktiv(e));
+    for (const i of ["live", "test"]) if (!antwort[i]) antwort[i] = await gesund(i);
   }
   return { zeit: jetzt(), inaktiv, antwort };
 }

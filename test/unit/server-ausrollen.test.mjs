@@ -61,7 +61,7 @@ test("zwei Branches: Systemebene nur vom freigegebenen Stand, nie aus `umbau`; n
     const sys = fakeSys();
     const system = [], rollen = [];
     let t = 1_800_000_000_000;
-    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {},
+    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {}, dienstPauseMs: 0,
       systemAktualisieren: async ({ stand }) => { system.push(stand); return { ok: true }; },
       rolle: async ({ instanz, stand }) => { rollen.push([instanz, stand]); return { stand, zeit: t, zustand: "läuft" }; } };
     let z = await lauf(o);   // 1. Lauf: Systemebene auf den Stand der Einrichtung
@@ -120,7 +120,7 @@ test("live nicht als Nachfahre des freigegebenen Stands: nicht freigebbar, kein 
     const sys = fakeSys();
     const system = [];
     let t = 1_800_000_000_000;
-    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {},
+    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {}, dienstPauseMs: 0,
       systemAktualisieren: async ({ stand }) => { system.push(stand); return { ok: true }; },
       rolle: async ({ stand }) => ({ stand, zeit: t, zustand: "läuft" }) };
     mkdirSync(P.systemEigen, { recursive: true });
@@ -366,18 +366,24 @@ test("pruefeDienste: inaktive Dienste aus der festen Liste, Antwort von live und
       if (socket.endsWith("/live/live.sock")) return { status: 200, text: JSON.stringify({ ok: true }) };
       throw new Error("keine Verbindung");
     };
-    const r = await pruefeDienste({ sys, P, jetzt: () => 42, http });
+    const r = await pruefeDienste({ sys, P, jetzt: () => 42, http, pauseMs: 0 });
     assert.deepEqual(r, { zeit: 42, inaktiv: ["unterricks-oeffner.service"], antwort: { live: true, test: false } });
-    assert.deepEqual(gefragt, [[join(P.sockets, "live", "live.sock"), "/api/health"], [join(P.sockets, "test", "test.sock"), "/api/health"]]);
+    // test antwortet nicht → nach der Pause ein zweiter Versuch, nur für test
+    assert.deepEqual(gefragt, [[join(P.sockets, "live", "live.sock"), "/api/health"], [join(P.sockets, "test", "test.sock"), "/api/health"], [join(P.sockets, "test", "test.sock"), "/api/health"]]);
+    // eine Instanz, die gerade (neu) startet, und ein Dienst, der gerade anläuft: im zweiten Versuch in Ordnung – kein Ausfall
+    let versuch = 0, aktivNachPause = false;
+    const startend = await pruefeDienste({ sys: { systemctl: (...a) => (a[2] === "unterricks-live.service" && !aktivNachPause ? 3 : 0) }, P, jetzt: () => 7, pauseMs: 20,
+      http: async (socket) => { if (socket.endsWith("/test/test.sock") && versuch++ === 0) { aktivNachPause = true; throw new Error("startet gerade"); } return { status: 200, text: JSON.stringify({ ok: true }) }; } });
+    assert.deepEqual(startend, { zeit: 7, inaktiv: [], antwort: { live: true, test: true } });
     // kaputte Antwort, falscher Status, systemctl wirft
-    const r2 = await pruefeDienste({ sys: { systemctl: () => { throw new Error("x"); } }, P, jetzt: () => 1, http: async () => ({ status: 200, text: "kein json" }) });
+    const r2 = await pruefeDienste({ sys: { systemctl: () => { throw new Error("x"); } }, P, jetzt: () => 1, http: async () => ({ status: 200, text: "kein json" }), pauseMs: 0 });
     assert.equal(r2.inaktiv.length, DIENSTE.length); assert.deepEqual(r2.antwort, { live: false, test: false });
-    const r3 = await pruefeDienste({ sys: { systemctl: () => 0 }, P, jetzt: () => 1, http: async () => ({ status: 503, text: JSON.stringify({ ok: true }) }) });
+    const r3 = await pruefeDienste({ sys: { systemctl: () => 0 }, P, jetzt: () => 1, http: async () => ({ status: 503, text: JSON.stringify({ ok: true }) }), pauseMs: 0 });
     assert.deepEqual(r3, { zeit: 1, inaktiv: [], antwort: { live: false, test: false } });
     // test.sock als Verweis auf den Socket von live: root folgt ihm nicht (der Ordner gehört der Testinstanz)
     server[1].close(); rmSync(join(P.sockets, "test", "test.sock"), { force: true });
     symlinkSync(join(P.sockets, "live", "live.sock"), join(P.sockets, "test", "test.sock"));
-    const r4 = await pruefeDienste({ sys: { systemctl: () => 0 }, P, jetzt: () => 1, http: async () => ({ status: 200, text: JSON.stringify({ ok: true }) }) });
+    const r4 = await pruefeDienste({ sys: { systemctl: () => 0 }, P, jetzt: () => 1, http: async () => ({ status: 200, text: JSON.stringify({ ok: true }) }), pauseMs: 0 });
     assert.deepEqual(r4.antwort, { live: true, test: false });
   } finally { for (const srv of server) srv.close(); rmSync(w, { recursive: true, force: true }); }
 });

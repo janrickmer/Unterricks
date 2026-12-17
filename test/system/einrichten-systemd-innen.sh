@@ -18,7 +18,7 @@ alsBenutzer() { local b="$1"; shift; setpriv --reuid="$b" --regid="$b" --init-gr
 instanz() { curl -sS --max-time 120 --unix-socket "$SOCK/$1/$1.sock" -H "Host: $2" -H "X-Forwarded-For: 192.0.2.10" -H "X-Forwarded-Proto: https" "http://localhost$3" "${@:4}"; }
 warte() { local bis=$(( $(date +%s) + $1 )); shift; until "$@"; do [ "$(date +%s)" -lt "$bis" ] || return 1; sleep 5; done; }
 AKTIV=(unterricks-system.service unterricks-oeffner.service unterricks-caddy.service unterricks-druck-live.socket unterricks-druck-test.socket
-       unterricks-ausrollen.timer unterricks-sicherung.timer unterricks-live.service unterricks-test.service)
+       unterricks-ausrollen.timer unterricks-sicherung.timer unterricks-live.service unterricks-test.service nftables.service)
 
 hochgefahren() { local s; s="$(systemctl is-system-running 2> /dev/null || true)"; [ "$s" = running ] || [ "$s" = degraded ]; }
 warte 120 hochgefahren || fehl "systemd fährt nicht hoch ($(systemctl is-system-running 2>&1 || true))"
@@ -80,7 +80,7 @@ einrichten)
   bash "$D/server/einrichten.sh" --stand "$STAND" > /tmp/einrichten1.log 2>&1 || { grep -iE "^Schritt|gescheitert|fehler|error|apparmor|nft" /tmp/einrichten1.log | tail -20; cat "$Z/einrichtung.json" 2>/dev/null; fehl "Einrichtung"; }
   jq -e '.zustand == "abgeschlossen"' "$Z/einrichtung.json" > /dev/null || fehl "einrichtung.json"
   ok "Einrichtung mit systemd abgeschlossen (Schritte 10–170)"
-  for e in "${AKTIV[@]}" unterricks-codes.service nftables.service; do systemctl is-enabled -q "$e" || fehl "$e startet nicht beim Systemstart"; done
+  for e in "${AKTIV[@]}" unterricks-codes.service; do systemctl is-enabled -q "$e" || fehl "$e startet nicht beim Systemstart"; done
   ok "alles für den Systemstart eingeschaltet"
   [ "$(systemctl is-enabled ssh.service 2>&1 || true)" = masked ] || fehl "SSH nicht gesperrt"
   ok "SSH gesperrt"
@@ -171,6 +171,10 @@ einrichten)
   jq -e '.installation.einrichtung == "abgeschlossen" and .instanzen.live.zustand == "läuft" and .sicherung.letzte.ok == true and .sicherung.probe.ok == true' \
     /var/lib/unterricks/status/status.json > /dev/null || fehl "Statusseite"
   ok "Statusseite"
+  # schon vor dem ersten Neustart: alle Dienste aktiv (auch nftables.service – Befund des Gegenlesens zu #28), beide Instanzen antworten
+  dienstGut() { jq -e '.dienste.inaktiv == null and .dienste.antwort.live == true and .dienste.antwort.test == true' /var/lib/unterricks/status/status.json > /dev/null 2>&1; }
+  warte 300 dienstGut || { jq -c '.dienste' /var/lib/unterricks/status/status.json; fehl "Statusseite: Dienste vor dem Neustart"; }
+  ok "Statusseite: alle Dienste aktiv, beide Instanzen antworten"
   date +%s > /var/lib/unterricks/test-vor-neustart
   ;;
 
