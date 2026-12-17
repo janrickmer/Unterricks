@@ -13,8 +13,8 @@ Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F
 Freigabe-Passwort bestätigt (E21, E29). Wie der Server gebaut ist, steht in
 `ZIELBILD.md`.
 
-Zeitfenster (E2): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umschalten zwischen Unterrichtsschluss am
-22.12.2026 und dem 06.01.2027 · Ziel 10.01.2027 · Unterricht wieder ab 13.01.2027.
+Zeitfenster (E2, E30): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umschalten zwischen Unterrichtsschluss am
+18.12.2026 und dem 06.01.2027 · Ziel 10.01.2027 · Unterricht wieder ab 13.01.2027.
 
 ## 0 Vorab und Fundament (darf vor dem 18.12. laufen)
 
