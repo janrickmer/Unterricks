@@ -23,19 +23,26 @@ const rahmen = (titel, pfad, inhalt) => "<!DOCTYPE html>\n<html lang=\"de\"><hea
 // Fehler werden sofort angesagt (role="alert"), alles andere höflich (role="status")
 const meldung = (m) => (m ? "<p class=\"" + esc(m.art || "hinweis") + "\" role=\"" + (m.art === "fehler" ? "alert" : "status") + "\">" + esc(m.text) + "</p>" : "");
 // je Formular eigene Kennungen (f = Präfix), Namen der Felder gleich
-const pw = (f, name, text, auto = "current-password") => "<label for=\"" + f + "-" + name + "\">" + esc(text) + "</label>" +
-  "<input type=\"password\" id=\"" + f + "-" + name + "\" name=\"" + name + "\" autocomplete=\"" + auto + "\" required>";
+// Hinweis aus der Sicherheitsprüfung von #25: Füllt der Browser das Freigabe-Passwort selbst aus und steuert jemand diesen Browser – etwa eine
+// KI-Sitzung –, ließe sich ein Stand ohne die Lehrkraft freigeben. „autocomplete=off“ hilft dagegen nicht (Chrome und Firefox füllen Passwortfelder
+// trotzdem) und nähme Hilfsmitteln die Angabe nach WCAG 1.3.5; deshalb ein sichtbarer Hinweis an jedem Feld für das Freigabe-Passwort.
+export const PW_HINWEIS = "Tippen Sie das Freigabe-Passwort jedes Mal selbst ein. Lassen Sie es nicht vom Browser speichern oder automatisch ausfüllen " +
+  "(fragt der Browser „Passwort speichern?“, wählen Sie „Nie“): Wer Ihren Browser steuern kann – etwa eine KI-Sitzung –, könnte sonst ohne Sie einen Stand freigeben.";
+const pw = (f, name, text, auto = "current-password", hinweis = true) => "<label for=\"" + f + "-" + name + "\">" + esc(text) + "</label>" +
+  (hinweis ? "<p class=\"klein\" id=\"" + f + "-" + name + "-h\">" + esc(PW_HINWEIS) + "</p>" : "") +
+  "<input type=\"password\" id=\"" + f + "-" + name + "\" name=\"" + name + "\" autocomplete=\"" + auto + "\" required" +
+  (hinweis ? " aria-describedby=\"" + f + "-" + name + "-h\"" : "") + ">";
 const code = (f) => "<label for=\"" + f + "-systemcode\">Systemcode</label><p class=\"klein\" id=\"" + f + "-systemcode-h\">Er steht auf dem Bildschirm der Remotekonsole im IONOS-Panel (Bindestriche sind egal).</p>" +
   "<input type=\"text\" id=\"" + f + "-systemcode\" name=\"systemcode\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" required aria-describedby=\"" + f + "-systemcode-h\">";
 
-/** Freigabe-Seite. z: {passwortGesetzt, wartend: {stand, systemebene, auftraege, freigegeben}|null, obergrenze, meldung} */
+/** Freigabe-Seite. z: {passwortGesetzt, wartend: {stand, systemebene, auftraege, freigegeben}|null, freigegeben, verworfen (Kennung)|null, obergrenze, meldung} */
 export function freigabeSeite(z) {
   const teile = [meldung(z.meldung)];
   if (!z.passwortGesetzt) {
     teile.push("<section><h2>Freigabe-Passwort festlegen</h2><p>Solange kein Freigabe-Passwort festgelegt ist, übernimmt der Server nichts Neues. " +
       "Das Passwort kennen nur Sie; geben Sie es nur auf dieser Seite ein (<strong>system.unterricks.de</strong>).</p>" +
       "<form method=\"post\" action=\"/freigabe/passwort\">" + code("fp") + pw("fp", "passwort", "Neues Freigabe-Passwort (mindestens 12 Zeichen)", "new-password") +
-      pw("fp", "passwort2", "Freigabe-Passwort wiederholen", "new-password") + "<button type=\"submit\">Freigabe-Passwort festlegen</button></form></section>");
+      pw("fp", "passwort2", "Freigabe-Passwort wiederholen", "new-password", false) + "<button type=\"submit\">Freigabe-Passwort festlegen</button></form></section>");
     return rahmen("Freigabe", "freigabe", teile.join(""));
   }
   const w = z.wartend;
@@ -49,11 +56,13 @@ export function freigabeSeite(z) {
       (z.obergrenze ? "<p class=\"warn\">Es gab in der letzten Stunde viele Fehlversuche. Bitte geben Sie zusätzlich den Systemcode ein.</p>" + code("fb") : "") +
       "<button type=\"submit\">Diesen Stand freigeben</button></form></section>");
   } else {
-    teile.push("<section><h2>Kein wartender Stand</h2><p>Zurzeit wartet kein neuer Stand auf Ihre Freigabe." + (z.freigegeben ? " Zuletzt freigegeben: <span class=\"kennung\">" + esc(z.freigegeben.slice(0, 12)) + "</span>" : "") + "</p></section>");
+    teile.push("<section><h2>Kein wartender Stand</h2><p>Zurzeit wartet kein neuer Stand auf Ihre Freigabe." + (z.freigegeben ? " Zuletzt freigegeben: <span class=\"kennung\">" + esc(z.freigegeben.slice(0, 12)) + "</span>" : "") + "</p>" +
+      (z.verworfen ? "<p>Der Stand <span class=\"kennung\">" + esc(z.verworfen.slice(0, 12)) + "</span> an <code>live</code> baut nicht auf dem freigegebenen Stand auf und " +
+        "kann deshalb nicht freigegeben werden. Einen Stand zurücknehmen geht über einen neuen Stand, der die Änderung rückgängig macht.</p>" : "") + "</section>");
   }
   teile.push("<section><h2>Freigabe-Passwort neu festlegen</h2><p>Falls Sie es vergessen haben: Mit dem Systemcode legen Sie ein neues fest.</p>" +
     "<form method=\"post\" action=\"/freigabe/passwort\">" + code("fn") + pw("fn", "passwort", "Neues Freigabe-Passwort (mindestens 12 Zeichen)", "new-password") +
-    pw("fn", "passwort2", "Freigabe-Passwort wiederholen", "new-password") + "<button type=\"submit\">Neu festlegen</button></form></section>");
+    pw("fn", "passwort2", "Freigabe-Passwort wiederholen", "new-password", false) + "<button type=\"submit\">Neu festlegen</button></form></section>");
   teile.push("<p class=\"klein\"><a href=\"/wiederherstellung/\">Zur Seite der Wiederherstellung</a></p>");
   return rahmen("Freigabe", "freigabe", teile.join(""));
 }

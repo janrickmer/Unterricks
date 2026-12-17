@@ -4,12 +4,15 @@
 // (Der Lauf in Ubuntu 26.04 selbst: test/system/einrichten-container.sh, Job „einrichtung“ der CI.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync, writeFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { systemDateien, firewall } from "../../server/system/einheiten.mjs";
-import { geheimnisse, neueKennung, verzeichnisse } from "../../server/system/einrichten.mjs";
+import { geheimnisse, neueKennung, verzeichnisse, umgebungAngleichen, pruefeFirewall, FIREWALL_DATEI } from "../../server/system/einrichten.mjs";
+import { readdirSync } from "node:fs";
+import { printerUrlOk } from "../../worker/render.js";
+import { druckerAdresse, DRUCK_PORT } from "../../server/system/pfade.mjs";
 import { konsolenText } from "../../server/system/konsole.mjs";
 import { pfade, BENUTZER } from "../../server/system/pfade.mjs";
 import { pruefe, normalisiereCode } from "../../server/freigabe/geheim.mjs";
@@ -126,9 +129,75 @@ test("Geheimnisse: drei verschiedene Codes, test kennt nur den eigenen, nichts w
     const vorher = ["codes.json", "live.env", "test.env", "umzug/signatur.pem", "umzug/verschluesselung.pem"].map((f) => readFileSync(join(P.etc, f), "utf8"));
     await geheimnisse({ P, sys });
     assert.deepEqual(["codes.json", "live.env", "test.env", "umzug/signatur.pem", "umzug/verschluesselung.pem"].map((f) => readFileSync(join(P.etc, f), "utf8")), vorher);
+    // Drucker-Adresse: genau die, die die Laufzeit annimmt – je Instanz der eigene Drucker
+    for (const [i, t] of [["live", le], ["test", te]]) {
+      const url = /^RENDER_MOCK_URL=(.*)$/m.exec(t)[1];
+      assert.equal(url, druckerAdresse(i)); assert.ok(printerUrlOk(url), "die Laufzeit nimmt " + url + " an");
+      assert.equal(new URL(url).port, String(DRUCK_PORT[i]));
+    }
+    // eine Umgebungsdatei mit der alten Adresse (ohne Pfad, so bis 1.H6 Teil B): nur diese Zeile wird angeglichen, Geheimnisse bleiben, Rechte bleiben
+    const alt = le.replace(/^RENDER_MOCK_URL=.*$/m, "RENDER_MOCK_URL=http://127.0.0.1:8801");
+    assert.ok(!printerUrlOk("http://127.0.0.1:8801"), "die alte Adresse nahm die Laufzeit nicht an");
+    writeFileSync(join(P.etc, "live.env"), alt, { mode: 0o640 });
+    delete eigentum[join(P.etc, "live.env")];
+    await geheimnisse({ P, sys });
+    const neu = readFileSync(join(P.etc, "live.env"), "utf8");
+    assert.equal(neu, le, "nur die Drucker-Zeile geändert");
+    assert.equal(modus(join(P.etc, "live.env")), 0o640); assert.equal(eigentum[join(P.etc, "live.env")], "root:" + BENUTZER.live);
+    // eine Umgebungsdatei, die kein normales File ist, wird nicht angefasst
+    rmSync(join(P.etc, "test.env")); symlinkSync(join(P.etc, "live.env"), join(P.etc, "test.env"));
+    await assert.rejects(geheimnisse({ P, sys }), (e) => e.klasse === "umgebung");
+    assert.equal(readFileSync(join(P.etc, "live.env"), "utf8"), le);
     // eine unlesbare Datei der Codes wird nicht ersetzt
     writeFileSync(join(P.etc, "codes.json"), "kaputt");
     await assert.rejects(geheimnisse({ P, sys }), (e) => e.klasse === "codes_unlesbar");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Umgebungsdatei angleichen: nur die Drucker-Zeile, jede andere Zeile Byte für Byte; ohne Änderung null", () => {
+  const soll = "RENDER_MOCK_URL=" + druckerAdresse("test");
+  const t = "# Kopf\nSETTINGS_SECRET=geheim-erfunden\nSETUP_CODE=AAAA-BBBB\nPUBLIC_URL=https://test.unterricks.de\nRENDER_MOCK_URL=http://127.0.0.1:8802\n";
+  assert.equal(umgebungAngleichen(t, "test"), t.replace("RENDER_MOCK_URL=http://127.0.0.1:8802", soll));
+  assert.equal(umgebungAngleichen(t.replace("http://127.0.0.1:8802", druckerAdresse("test")), "test"), null);
+  // fehlt die Zeile: vor dem abschließenden Zeilenumbruch ergänzt; doppelte Zeilen: nur eine bleibt
+  assert.equal(umgebungAngleichen("A=1\n", "test"), "A=1\n" + soll + "\n");
+  assert.equal(umgebungAngleichen("A=1", "test"), "A=1\n" + soll + "\n");
+  assert.equal(umgebungAngleichen("RENDER_MOCK_URL=x\nB=2\nRENDER_MOCK_URL=y\n", "test"), soll + "\nB=2\n");
+  // der Drucker von live steht nie in der Datei von test
+  assert.ok(!umgebungAngleichen(t, "test").includes(":" + DRUCK_PORT.live));
+});
+
+// Soll aus der Sicherheitsprüfung von #24: die Regeldatei kam an ihren Ort, bevor sie geprüft war – eine ungültige ließe nftables beim nächsten
+// Neustart ohne jede Regel starten. Jetzt: erst „nft -c“ auf eine Prüfdatei (nur root), dann ablegen.
+test("Firewall: geprüft mit nft -c vor dem Ablegen; ungültig → Schritt 130, Prüfdatei weg", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-nft-"));
+  try {
+    const P = pfade(w), aufrufe = [];
+    const sys = (code) => ({ befehl: (cmd, args) => { aufrufe.push([cmd, ...args]); assert.equal(readFileSync(args[2], "utf8"), firewall()); assert.equal(statSync(args[2]).mode & 0o777, 0o600); return { code }; } });
+    pruefeFirewall({ sys: sys(0), P, inhalt: firewall() });
+    assert.deepEqual(aufrufe.map((a) => a.slice(0, 3)), [["nft", "-c", "-f"]]);
+    assert.throws(() => pruefeFirewall({ sys: sys(1), P, inhalt: firewall() }), (e) => e.nummer === 130 && e.klasse === "firewall_ungueltig");
+    assert.deepEqual(readdirSync(P.zustand), [], "keine Prüfdatei bleibt liegen");
+    // in Schritt 130 steht die Prüfung vor dem Ablegen, nur für die Regeldatei
+    const quelle = readFileSync(new URL("../../server/system/einrichten.mjs", import.meta.url), "utf8");
+    const schritt = quelle.slice(quelle.indexOf('await s(130, "systemdateien"'), quelle.indexOf('await s(140, "caddy"'));
+    assert.ok(schritt.indexOf("pruefeFirewall(") > 0 && schritt.indexOf("pruefeFirewall(") < schritt.indexOf("schreibeAtomar("));
+    assert.ok(Object.hasOwn(systemDateien({ P, node: "/usr/bin/node" }), FIREWALL_DATEI));
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// Übersprungen, wenn nft fehlt, nicht prüfen darf oder ein Benutzer aus den Regeln (meta skuid "uk-…") hier nicht existiert – dann scheiterte
+// „nft -c“ am Rechner, nicht an den Regeln (Gegenlesen von #26)
+const nftGrund = () => {
+  if (spawnSync("nft", ["-c", "-f", "/dev/null"]).status !== 0) return "nft fehlt hier oder darf nicht prüfen";
+  const fehlt = [...new Set([...firewall().matchAll(/skuid "([a-z0-9-]+)"/g)].map((m) => m[1]))].filter((b) => spawnSync("getent", ["passwd", b]).status !== 0);
+  return fehlt.length ? "Benutzer fehlen hier: " + fehlt.join(", ") : false;
+};
+test("nft -c an den erzeugten Regeln (wenn nft, Rechte und die Benutzer da sind; in der CI im Container-Lauf)", { skip: nftGrund() }, () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-nft-"));
+  try {
+    pruefeFirewall({ sys: { befehl: (cmd, args) => ({ code: spawnSync(cmd, args).status }) }, P: pfade(w), inhalt: firewall() });
+    assert.throws(() => pruefeFirewall({ sys: { befehl: (cmd, args) => ({ code: spawnSync(cmd, args).status }) }, P: pfade(w), inhalt: firewall().replace("policy drop;", "policy kaputt;") }), (e) => e.klasse === "firewall_ungueltig");
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 

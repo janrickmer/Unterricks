@@ -397,6 +397,12 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
 - **Sicherung** (`server/sicherung/`): `format.mjs` (Schlüssel `UKS1-…`, X25519 + AES-256-GCM in 1-MiB-Blöcken, Archiv `UKARCH01`), `abzug.mjs`
   (stimmiger Abzug ohne `locks`), `instanz.mjs` (`env.SICHERUNG`), `wiederherstellen.mjs` (Kette, `pruefeZiel`), `nacht.mjs` (Stände mit
   Hardlinks, 14 täglich + 8 wöchentlich, Probe), `lauf.mjs` (Zeitgeber). Oberfläche: `public/sicherung.js`, Routen `worker/sicherung.js`.
-- **Wächter:** `.github/workflows/waechter.yml` + `server/waechter/waechter.mjs`; eingeschaltet über `server/waechter/ziele.json` (`aktiv`).
+- **Wächter:** `.github/workflows/waechter.yml` + `server/waechter/waechter.mjs`; eingeschaltet über `server/waechter/ziele.json` (`aktiv`, seit 1.H6
+  Teil B). **Ports prüfen:** `.github/workflows/ports.yml`, nur von Hand (alle TCP-Ports, bekannte UDP-Ports; erlaubt sind 80 und 443).
+- **Freigabe:** nur Nachfahren des freigegebenen Stands werden als „wartend“ angeboten (`istNachfahre` in `ausrollen/lauf.mjs`); ein anderer Kopf
+  von `live` steht auf der Statusseite unter „Nicht freigebbar“ (`freigabe.verworfen`).
 - **Tests:** `test/unit/server-{sicherung,sicherung-ui,freigabe,caddy,ausrollen,status-auftraege,einrichtung,waechter}.test.mjs`,
-  E2E-Schritt `sicherung` (`test/e2e/sicherung.mjs`), Container-Lauf `test/system/`.
+  E2E-Schritt `sicherung` (`test/e2e/sicherung.mjs`), Container-Lauf `test/system/einrichten-container.sh` (ohne systemd) und
+  `test/system/einrichten-systemd.sh` (CI-Job `einrichtung-systemd`: Ubuntu 26.04 mit echtem systemd im privilegierten Container – Einrichtung,
+  Ausrollen beider Instanzen, zweite Einrichtung mit `--aktualisieren`, Firewall je Benutzer, PDF mit Chromium-Sandbox, Sicherung samt Probe,
+  Neustart; lokal mit Docker, in einer Cloud-Sitzung über deren Proxy: `PROXY_CA=<CA-Datei>`).

@@ -1,4 +1,4 @@
-# Prüfung bei jedem Pull Request gegen den Branch „umbau“: Unit-Tests, Einrichtung im Container (1.H6) und die komplette E2E-Suite gegen die Node-Laufzeit des eigenen
+# Prüfung bei jedem Pull Request gegen den Branch „umbau“: Unit-Tests, Einrichtung im Container – ohne und mit systemd (1.H6) – und die komplette E2E-Suite gegen die Node-Laufzeit des eigenen
 # Servers samt Drucker-Dienst (seit 1.H5; wrangler wird nicht mehr gestartet).
 # Keine Secrets, nur lesender Zugriff; die Protokolle sind öffentlich (nur erfundene Testdaten).
 name: CI
@@ -51,6 +51,20 @@ jobs:
           fetch-depth: 0
       - run: shellcheck -x server/einrichten.sh test/system/*.sh
       - run: bash test/system/einrichten-container.sh
+
+  # Einrichtung mit echtem systemd (1.H6 Teil B): Ubuntu 26.04 mit systemd als PID 1 in einem privilegierten Container – volle Einrichtung samt
+  # Ausrollen, zweite Einrichtung mit --aktualisieren, PDF über die Instanz mit Chromium-Sandbox, Firewall je Benutzer, Neustart des Containers.
+  # Die Fehler der Ersteinrichtung (#23, #24, #25) lagen alle dort, wo der Container-Lauf ohne systemd nicht hinsieht.
+  # Läuft privilegiert mit Code aus dem PR – nur auf den Wegwerf-Runnern von GitHub, nur mit `pull_request` (nie `pull_request_target`, nie
+  # auf einem eigenen Runner), ohne Secrets.
+  einrichtung-systemd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: bash test/system/einrichten-systemd.sh
 
   e2e:
     runs-on: ubuntu-latest

@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { erzeugeDienst } from "../../server/freigabe/dienst.mjs";
 import { erzeugeOeffner } from "../../server/freigabe/oeffner.mjs";
 import { hashe, hasheCode, erzeugeCode, erzeugeBremse, pruefe } from "../../server/freigabe/geheim.mjs";
-import { freigabeSeite, wiederherstellungSeite } from "../../server/freigabe/seiten.mjs";
+import { freigabeSeite, wiederherstellungSeite, PW_HINWEIS } from "../../server/freigabe/seiten.mjs";
 import { erzeugeSicherung } from "../../server/sicherung/instanz.mjs";
 import { oeffneDateien } from "../../server/laufzeit/dateien.mjs";
 import { entschluessele, verschluessele, leseArchiv, schreibeArchiv, leseSchluessel } from "../../server/sicherung/format.mjs";
@@ -252,4 +252,36 @@ test("Wiederherstellung: ein halb gesendetes Formular ohne Anmeldung sperrt Prob
     const r = await hochladen("/wiederherstellung/probe", { passwort: "Ein-erfundenes-Passwort", schluessel: live.schluessel }, [live.datei]);
     assert.equal(r.status, 200, r.text); assert.match(r.text, /Probe bestanden/);
   } finally { haengend.destroy(); rmSync(live.d, { recursive: true, force: true }); }
+});
+
+// Hinweis aus der Sicherheitsprüfung von #25 (automatisches Ausfüllen): an jedem Feld, das das Freigabe-Passwort verlangt oder festlegt, ein
+// sichtbarer Hinweis, per aria-describedby verbunden; das Feld behält seine Angabe nach WCAG 1.3.5 (current-password bzw. new-password).
+test("Seiten: jedes Feld für das Freigabe-Passwort trägt den Hinweis gegen automatisches Ausfüllen", () => {
+  const seiten = [
+    freigabeSeite({ passwortGesetzt: false }),
+    freigabeSeite({ passwortGesetzt: true, wartend: { stand: "a".repeat(40), systemebene: true, auftraege: [], freigegeben: "b".repeat(40) } }),
+    freigabeSeite({ passwortGesetzt: true, wartend: null, freigegeben: "b".repeat(40) }),
+    wiederherstellungSeite({}),
+  ];
+  const text = PW_HINWEIS;   // ohne Zeichen, die esc() ersetzt
+  let felder = 0;
+  for (const html of seiten) {
+    for (const m of html.matchAll(/<input type="password" id="([a-z]+-passwort2?)" name="(passwort2?)" autocomplete="(current-password|new-password)" required( aria-describedby="([a-z-]+)")?>/g)) {
+      felder++;
+      if (m[2] === "passwort2") continue;   // die Wiederholung steht direkt darunter
+      assert.equal(m[5], m[1] + "-h", "Feld " + m[1] + " mit Hinweis verbunden");
+      assert.ok(html.includes("<p class=\"klein\" id=\"" + m[1] + "-h\">" + text + "</p>"), "Hinweis bei " + m[1]);
+    }
+    assert.equal((html.match(/type="password"/g) || []).length, [...html.matchAll(/<input type="password" id="[a-z]+-passwort2?"/g)].length, "kein Passwortfeld ohne Prüfung");
+  }
+  assert.ok(felder >= 8);
+  assert.ok(!/autocomplete="off"[^>]*type="password"|type="password"[^>]*autocomplete="off"/.test(seiten.join("")), "Passwortfelder behalten ihre Angabe");
+});
+
+test("Freigabe-Seite: ein Stand an live, der nicht auf dem freigegebenen aufbaut, wird nicht angeboten – die Seite nennt den Grund", () => {
+  const html = freigabeSeite({ passwortGesetzt: true, wartend: null, freigegeben: "b".repeat(40), verworfen: "c".repeat(40) });
+  assert.match(html, /Kein wartender Stand/);
+  assert.match(html, /cccccccccccc<\/span> an <code>live<\/code> baut nicht auf dem freigegebenen Stand auf/);
+  assert.doesNotMatch(html, /Diesen Stand freigeben/);
+  assert.doesNotMatch(freigabeSeite({ passwortGesetzt: true, wartend: null, freigegeben: "b".repeat(40) }), /baut nicht auf/);
 });

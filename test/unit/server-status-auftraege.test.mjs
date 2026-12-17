@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { erzeugeStatus, statusHtml, verboteneFunde, FELDER } from "../../server/status/felder.mjs";
-import { schreibeStatus, sammle } from "../../server/status/schreiben.mjs";
+import { schreibeStatus, sammle, startzeit } from "../../server/status/schreiben.mjs";
 import { fuehreAus, pruefeAuftrag, ortsdatum } from "../../server/auftraege/auftraege.mjs";
 import { erzeugeArten, lasttestBericht } from "../../server/auftraege/arten.mjs";
 import { pfade } from "../../server/system/pfade.mjs";
@@ -51,8 +51,11 @@ test("schreibeStatus: liest Zustand und Fehlversuche, schreibt status.json und i
     writeFileSync(P.installation, JSON.stringify({ kennung: "abcd-efgh-2345", stand: STAND, eingerichtet: JETZT }));
     writeFileSync(join(P.zustand, "einrichtung.json"), JSON.stringify({ zustand: "abgeschlossen" }));
     writeFileSync(join(P.systemEigen, "fehlversuche.json"), JSON.stringify({ stunde: 7 }));
-    schreibeStatus(P, { jetzt: JETZT, platte: 12 });
+    schreibeStatus(P, { jetzt: JETZT, platte: 12, gestartet: JETZT - 3600e3 });
     const s = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
+    // letzter Systemstart (1.H6 Teil B, Kriterium 22: ein Neustart lässt sich so von außen belegen)
+    assert.equal(s.server.gestartet, JETZT - 3600e3);
+    assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Zuletzt gestartet<\/th><td>15\.01\.2027, 08:00 Uhr/);
     assert.equal(s.installation.einrichtung, "abgeschlossen"); assert.equal(s.freigabe.fehlversuche, 7); assert.equal(s.freigabe.passwort, "fehlt");
     assert.equal(sammle(P, { jetzt: JETZT, platte: 12 }).platte.prozent, 12);
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Einrichtung/);
@@ -122,4 +125,35 @@ test("Lasttest: vorübergehender Benutzer, kein Netz, keine Daten; Bericht nur a
     assert.ok(run.find((x) => x.startsWith("InaccessiblePaths=")).includes(join(P.daten)), "keine Daten von live und test");
     assert.equal(lasttestBericht("kein json"), null);
   } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("startzeit: btime aus /proc/stat (Sekunden) → ms; ohne Zeile oder Datei: null", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-start-"));
+  try {
+    writeFileSync(join(w, "stat"), "cpu  1 2 3\nbtime 1797505637\nprocesses 9\n");
+    assert.equal(startzeit(join(w, "stat")), 1797505637000);
+    writeFileSync(join(w, "stat"), "cpu 1\nbtime x\n");
+    assert.equal(startzeit(join(w, "stat")), null);
+    assert.equal(startzeit(join(w, "fehlt")), null);
+    const echt = startzeit();
+    if (echt !== null) assert.ok(echt > 1.6e12 && echt <= Date.now());
+    // auf der Statusseite nur als Zeitpunkt; ein Unsinnswert fällt weg
+    assert.equal(erzeugeStatus({ server: { gestartet: "gestern" } }).server, undefined);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// Die Auftragsdateien im Repository (Teil B von 1.H6 und später): jede gültig in ihrer Form, jede Nummer genau einmal, keine Art außerhalb der Liste.
+// Ob die Installationskennung zum Server passt, entscheidet erst der Server (R24) – hier zählt nur die Form.
+test("Auftragsdateien im Repository: feste Form, bekannte Art, jede Nummer einmal", async () => {
+  const { readdirSync } = await import("node:fs");
+  const ordner = new URL("../../server/auftraege/", import.meta.url).pathname;
+  const arten = erzeugeArten({ sys: {}, P: pfade("/x"), node: "/x" });
+  const nummern = new Set();
+  for (const f of readdirSync(ordner).filter((x) => x.endsWith(".json"))) {
+    const text = readFileSync(join(ordner, f), "utf8");
+    const a = JSON.parse(text);
+    const p = pruefeAuftrag(f, text, { arten, kennung: a.installation, jetzt: Date.parse(a.ablauf + "T00:00:00Z") - 86400e3 });
+    assert.equal(p.ergebnis, "ausfuehren", f + ": " + p.klasse);
+    assert.ok(!nummern.has(p.nummer), f + ": Nummer doppelt"); nummern.add(p.nummer);
+  }
 });

@@ -193,9 +193,11 @@ test("Dateiablage (Dateisystem): viele Inhalte ohne Eintrag (eher eine unvollst�
       if (mitEintrag) await f.put("l/a/f/alt", strom(["aus der Sicherung"]));   // älterer Index, neuere Inhalte
       f.close();
       mkdirSync(join(d, "objekte", "cd"), { recursive: true });
+      // der zufällige Name des Inhalts aus der Sicherung beginnt manchmal selbst mit „cd“ (etwa jeder 256. Lauf) – nur die eigenen Dateien zählen
+      const da = readdirSync(join(d, "objekte", "cd")).length;
       for (let i = 0; i <= VERWAIST_START_MAX; i++) writeFileSync(join(d, "objekte", "cd", i.toString(16).padStart(32, "0")), "Upload " + i);
       assert.throws(() => oeffneDateien(d), new RegExp("enthält " + (VERWAIST_START_MAX + 1) + " Inhalte ohne Eintrag.*Start verweigert"));
-      assert.equal(readdirSync(join(d, "objekte", "cd")).length, VERWAIST_START_MAX + 1);
+      assert.equal(readdirSync(join(d, "objekte", "cd")).length, da + VERWAIST_START_MAX + 1);
       assert.ok(!existsSync(join(d, "verwaist")));
       // höchstens VERWAIST_START_MAX (abgebrochene Uploads): öffnet sich
       rmSync(join(d, "objekte", "cd", "0".repeat(32)));

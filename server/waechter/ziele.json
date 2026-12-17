@@ -1,5 +1,7 @@
 {
-  "hinweis": "Paket 1.H6: Wächter (.github/workflows/waechter.yml). „aktiv“ schaltet erst Teil B ein, sobald die Statusseite des eingerichteten Servers antwortet – vorher gäbe es nur Fehlalarme. Vor dem Umschalten (2.H1) nur test.unterricks.de.",
-  "aktiv": false,
-  "ziele": ["test.unterricks.de"]
+  "hinweis": "Paket 1.H6: Wächter (.github/workflows/waechter.yml). Seit Teil B (17.12.2026) eingeschaltet – die Statusseite des eingerichteten Servers antwortet. Vor dem Umschalten (2.H1) nur test.unterricks.de.",
+  "aktiv": true,
+  "ziele": [
+    "test.unterricks.de"
+  ]
 }

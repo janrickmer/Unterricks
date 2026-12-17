@@ -106,9 +106,14 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
     speichern();
   }
 
-  // 7. Wartender Stand für Freigabe-Seite und Statusseite
+  // 7. Wartender Stand für Freigabe-Seite und Statusseite – nur ein Nachfahre des freigegebenen Stands (Sicherheitsprüfung zu #25): Ein älterer
+  // oder fremder Stand an `live` baute die Systemebene sonst auf eine frühere Fassung zurück (bis hin zu einer Freigabe-Seite, die nicht mehr
+  // funktioniert – dann hülfe nur eine Neuinstallation). Er steht als „nicht freigebbar“ auf der Statusseite; zurück geht es nur vorwärts
+  // (ein Commit, der die Änderung rückgängig macht).
+  delete z.verworfen;
   if (kopf.live && kopf.live !== z.freigegeben) {
-    z.wartend = { stand: kopf.live, systemebene: aendertSystemebene(sys, P, z.freigegeben, kopf.live), auftraege: wartendeAuftraege(sys, P, kopf.live, az, artenObj) };
+    if (z.freigegeben && !istNachfahre(sys, P, z.freigegeben, kopf.live)) { delete z.wartend; z.verworfen = { stand: kopf.live, klasse: "kein_nachfahre" }; }
+    else z.wartend = { stand: kopf.live, systemebene: aendertSystemebene(sys, P, z.freigegeben, kopf.live), auftraege: wartendeAuftraege(sys, P, kopf.live, az, artenObj) };
   } else delete z.wartend;
   speichern();
   teileMitDienst(sys, P, z);
@@ -127,6 +132,12 @@ export async function caddyAktualisieren({ sys, P, namen = aktiveNamen }) {
   return true;
 }
 
+/** Ist nach ein Nachfahre von von (oder derselbe Stand)? Bei einem Fehler von git: nein (im Zweifel nichts zur Freigabe anbieten). */
+export function istNachfahre(sys, P, von, nach) {
+  if (!/^[0-9a-f]{40}$/.test(String(von)) || !/^[0-9a-f]{40}$/.test(String(nach))) return false;
+  return sys.git(P.repo, ["merge-base", "--is-ancestor", von, nach]).code === 0;
+}
+
 /* Aufträge im wartenden Stand (Art und Nummer), noch nicht erledigt */
 function wartendeAuftraege(sys, P, stand, az, arten) {
   const r = sys.git(P.repo, ["ls-tree", "--name-only", stand, "server/auftraege/"]);
@@ -140,7 +151,8 @@ function wartendeAuftraege(sys, P, stand, az, arten) {
 /* Was der Dienst der Systemseiten lesen darf: der wartende Stand (zur Anzeige) und die öffentlichen Wiederherstellungsschlüssel */
 function teileMitDienst(sys, P, z) {
   mkdirSync(P.systemDienst, { recursive: true });
-  const w = z.wartend ? { stand: z.wartend.stand, systemebene: z.wartend.systemebene, auftraege: z.wartend.auftraege, freigegeben: z.freigegeben || null } : { stand: null, freigegeben: z.freigegeben || null };
+  const w = z.wartend ? { stand: z.wartend.stand, systemebene: z.wartend.systemebene, auftraege: z.wartend.auftraege, freigegeben: z.freigegeben || null }
+    : { stand: null, freigegeben: z.freigegeben || null, verworfen: z.verworfen ? { stand: z.verworfen.stand } : undefined };   // Grund für die Freigabe-Seite
   const ziel = join(P.systemDienst, "wartend.json");
   schreibeAtomar(ziel, JSON.stringify(w) + "\n", 0o640);
   sys.chown(ziel, "root", BENUTZER.system, false);

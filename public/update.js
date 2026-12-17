@@ -12,6 +12,8 @@
 //     (Aktion auf der Seite) bzw. als Seite (Seitenwechsel); von selbst neu geladen wird höchstens einmal je Stand (Merker in sessionStorage,
 //     gemeinsam mit boot.js) und nur, wenn tatsächlich ein neuer Stand ausgeliefert wird.
 // Ohne Stand in der Adresse (Unit-Tests lesen public/) prüft es nichts.
+// Auf dem eigenen Server holt das Ausrollen jeden Merge nach umbau binnen weniger Minuten nach test.unterricks.de; ein dort offener Tab lädt dann
+// beim nächsten Seitenwechsel bzw. beim Zurückkehren in den Tab neu (Kriterium 17 von 1.H6 prüft das dort).
 import { h, nn, modal, openLayerCount, workPending } from "./ui.js";
 
 export const BUILD_RE = /^[a-f0-9]{12}$/;

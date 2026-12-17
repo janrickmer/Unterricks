@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 export const TITEL = "Wächter: Server nicht erreichbar";
 export const TEXT = "Der Wächter hat bemerkt, dass der Server nicht wie erwartet antwortet. Bitte sehen Sie auf der Statusseite nach: " +
   "https://test.unterricks.de/status/ – dieses Issue schließt sich von selbst, sobald der Server wieder antwortet.";
-export const MAX_ALTER_MS = 30 * 60e3;   // die Statusseite erneuert sich etwa alle zwei Minuten
+export const MAX_ALTER_MS = 60 * 60e3;   // die Statusseite erneuert sich etwa alle zwei Minuten; ein langer Lauf (Systemebene, Lasttest) darf sie bis zu einer Stunde liegen lassen
 
 /** Ziele prüfen → {ok, zeilen} (Zeilen nur mit Namen, Pfad und Statuscode bzw. „veraltet“) */
 export async function pruefeZiele({ ziele, holen = fetch, jetzt = Date.now(), timeoutMs = 20e3 }) {

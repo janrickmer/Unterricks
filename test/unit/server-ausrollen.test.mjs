@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { lauf, ernstfall, instanzLeer, versuchen, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
+import { lauf, ernstfall, instanzLeer, versuchen, istNachfahre, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
 import { leseFremd } from "../../server/status/schreiben.mjs";
 import { rolleAus, baueStand, leseVermerke, Schritt } from "../../server/ausrollen/ausrollen.mjs";
 import { erzeugeSys } from "../../server/system/sys.mjs";
@@ -108,6 +108,57 @@ test("zwei Branches: Systemebene nur vom freigegebenen Stand, nie aus `umbau`; n
     z = await lauf(o);
     assert.deepEqual(rollen.filter(([i]) => i === "live").at(-1), ["live", c3]);
     assert.ok(!system.includes(c2), "nie aus umbau");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// Sicherheitsprüfung zu #25: Ein Stand an `live`, der nicht auf dem freigegebenen aufbaut (älter oder fremde Linie), wird nicht zur Freigabe
+// angeboten – sonst baute eine Bestätigung die Systemebene zurück (bis zu einer Freigabe-Seite, die nicht mehr funktioniert).
+test("live nicht als Nachfahre des freigegebenen Stands: nicht freigebbar, kein Vermerk wirkt; ein Nachfahre wartet wieder", async () => {
+  const { w, P, quelle, c1, c2 } = umgebung();
+  try {
+    const sys = fakeSys();
+    const system = [];
+    let t = 1_800_000_000_000;
+    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {},
+      systemAktualisieren: async ({ stand }) => { system.push(stand); return { ok: true }; },
+      rolle: async ({ stand }) => ({ stand, zeit: t, zustand: "läuft" }) };
+    mkdirSync(P.systemEigen, { recursive: true });
+    writeFileSync(join(P.systemEigen, "passwort.json"), JSON.stringify({ v: 1 }));
+    // c3 auf live, freigegeben
+    writeFileSync(join(quelle, "README.md"), "c3\n"); git(quelle, "commit", "-q", "-am", "c3");
+    const c3 = git(quelle, "rev-parse", "HEAD");
+    let z = await lauf(o); z = await lauf(o);
+    assert.equal(z.wartend.stand, c3);
+    mkdirSync(P.vermerke, { recursive: true });
+    const vermerk = (stand) => writeFileSync(join(P.vermerke, String(t).padStart(13, "0") + "-0123456789ab.json"), JSON.stringify({ art: "freigabe", stand, zeit: t }));
+    vermerk(c3); z = await lauf(o); z = await lauf(o);
+    assert.equal(z.freigegeben, c3); assert.equal(z.wartend, undefined);
+    assert.equal(istNachfahre(sys, P, c1, c3), true); assert.equal(istNachfahre(sys, P, c3, c1), false); assert.equal(istNachfahre(sys, P, c3, c3), true);
+    assert.equal(istNachfahre(sys, P, c3, "e".repeat(40)), false, "unbekannter Stand: nein"); assert.equal(istNachfahre(sys, P, "kein hash", c3), false);
+    // live zurück auf c1 (älter) – nicht freigebbar, auch nicht mit Vermerk
+    git(quelle, "branch", "-f", "live-alt", c1); git(quelle, "update-ref", "refs/heads/live", c1); git(quelle, "checkout", "-q", "-f", "live");
+    z = await lauf(o);
+    assert.equal(z.wartend, undefined); assert.deepEqual(z.verworfen, { stand: c1, klasse: "kein_nachfahre" });
+    vermerk(c1); z = await lauf(o);
+    assert.equal(z.freigegeben, c3); assert.deepEqual(system, [c1, c3], "Systemebene nicht zurückgebaut");
+    let status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
+    assert.deepEqual(status.freigabe.verworfen, { stand: c1, klasse: "kein_nachfahre" }); assert.equal(status.freigabe.wartend, undefined);
+    assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Nicht freigebbar.*baut nicht auf dem freigegebenen Stand auf/);
+    const wj = JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8"));
+    assert.equal(wj.stand, null, "die Freigabe-Seite bietet nichts an"); assert.deepEqual(wj.verworfen, { stand: c1 }, "… nennt aber den Grund");
+    // fremde Linie (umbau, c2 – kein Nachfahre von c3) ebenso
+    git(quelle, "update-ref", "refs/heads/live", c2);
+    z = await lauf(o);
+    assert.deepEqual(z.verworfen, { stand: c2, klasse: "kein_nachfahre" });
+    // ein Nachfahre von c3 (Rückgängig-Commit) wartet wieder, „nicht freigebbar“ verschwindet
+    git(quelle, "update-ref", "refs/heads/live", c3); git(quelle, "checkout", "-q", "-f", "live");
+    git(quelle, "revert", "--no-edit", "HEAD");
+    const c4 = git(quelle, "rev-parse", "HEAD");
+    z = await lauf(o);
+    assert.equal(z.wartend.stand, c4); assert.equal(z.verworfen, undefined);
+    status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
+    assert.equal(status.freigabe.verworfen, undefined); assert.equal(status.freigabe.wartend.stand, c4);
+    assert.equal(JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8")).verworfen, undefined);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 
