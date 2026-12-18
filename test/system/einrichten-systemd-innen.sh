@@ -184,14 +184,14 @@ einrichten)
   ! nsenter -t "$PID" -m -- setpriv --reuid=uk-test --regid=uk-test --init-groups --no-new-privs -- ln -sfn ../live/live.sock "$SOCK/test/test.sock" 2> /dev/null \
     || fehl "aus dem Dienst test heraus ein Verweis im Socket-Ordner"
   [ "$(stat -c '%i %F %U' "$SOCK/test/test.sock")" = "$INODE socket root" ] || fehl "test.sock verändert"
-  [ "$(ls -A "$SOCK/test")" = test.sock ] || fehl "im Socket-Ordner von test liegt mehr als test.sock"
+  [ "$(find "$SOCK/test" -mindepth 1 -printf '%f\n')" = test.sock ] || fehl "im Socket-Ordner von test liegt mehr als test.sock"
   ok "uk-test kann im Socket-Ordner nichts anlegen, löschen oder ersetzen – weder unmittelbar noch aus dem Dienst heraus"
 
   # Caddy: Im Container zeigt kein Name auf den Rechner, die erzeugte Konfiguration hat deshalb keinen Block für test.unterricks.de. Für diese
   # Prüfung ein Block ohne TLS an einem eigenen Port (aus caddy.mjs der Systemebene), danach wieder die erzeugte Konfiguration.
   systemctl stop unterricks-ausrollen.timer
   warte 1800 ausrollenRuht || fehl "Ausrollen endet nicht"
-  NODE="$(ls -d /opt/unterricks/node/*/bin/node | head -1)"
+  NODE="$(find /opt/unterricks/node -mindepth 3 -maxdepth 3 -path '*/bin/node' | head -1)"
   cp -p /etc/unterricks/Caddyfile /tmp/Caddyfile.vorher
   "$NODE" --input-type=module -e '
     const { caddyfile } = await import("/opt/unterricks/system/aktuell/server/system/caddy.mjs");
@@ -236,9 +236,9 @@ JS
       pruefe: (s, d) => a.pruefeLaufzeit(s, d, { bisMs: 20e3 }) });
     process.stdout.write(String(r));' "$FALSCH")"
   [ -n "$ERG" ] && [ "$ERG" != null ] || fehl "Probestart: ein Verweis auf den Socket von live ließ einen präparierten Stand bestehen"
-  probeLog() { journalctl -u unterricks-probe-test.service -o cat --no-pager 2> /dev/null | grep -q "Verweis gescheitert"; }
+  probeLog() { grep -q "Verweis gescheitert" < <(journalctl -u unterricks-probe-test.service -o cat --no-pager 2> /dev/null); }
   warte 30 probeLog || { journalctl -u unterricks-probe-test.service -o cat --no-pager -n 20 || true; fehl "Probestart: der präparierte Stand lief nicht"; }
-  ! journalctl -u unterricks-probe-test.service -o cat --no-pager 2> /dev/null | grep -q "Verweis gelegt" || fehl "Probestart: Verweis im Socket-Ordner der Probe gelegt"
+  ! grep -q "Verweis gelegt" < <(journalctl -u unterricks-probe-test.service -o cat --no-pager 2> /dev/null) || fehl "Probestart: Verweis im Socket-Ordner der Probe gelegt"
   for p in /run/unterricks/probe-test /var/lib/unterricks/probe-test /var/lib/unterricks/probe-test.env; do [ ! -e "$p" ] || fehl "Probestart: $p nicht weggeräumt"; done
   rm -rf "$FALSCH"
   systemctl start unterricks-ausrollen.timer
