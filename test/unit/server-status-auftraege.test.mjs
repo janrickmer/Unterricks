@@ -4,7 +4,7 @@
 // Lasttest unter vorübergehendem Benutzer ohne Netz; Messwerte nur als Zahlen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { erzeugeStatus, statusHtml, verboteneFunde, FELDER } from "../../server/status/felder.mjs";
@@ -168,6 +168,26 @@ test("Statusseite: Dienste und Antwort der Instanzen – nur bekannte Namen, ja/
   assert.match(html, /Dienste<\/th><td><strong>nicht aktiv:<\/strong> unterricks-test\.service \(geprüft 15\.01\.2027, 09:00 Uhr\)/);
   assert.match(html, /Instanz „live“<\/h2><table><tr><th scope="row">Zustand<\/th><td>läuft<\/td><\/tr><tr><th scope="row">Antwortet gerade<\/th><td>ja</);
   assert.match(html, /Instanz „test“<\/h2><table><tr><th scope="row">Zustand<\/th><td>läuft<\/td><\/tr><tr><th scope="row">Antwortet gerade<\/th><td><strong>nein<\/strong>/);
-  assert.match(statusHtml(erzeugeStatus({ dienste: { zeit: JETZT, inaktiv: [], antwort: { live: true, test: true } } })), /Dienste<\/th><td>alle 10 aktiv \(geprüft/);
+  assert.match(statusHtml(erzeugeStatus({ dienste: { zeit: JETZT, inaktiv: [], antwort: { live: true, test: true } } })), /Dienste<\/th><td>alle 12 aktiv \(geprüft/);
+  // 1.H6C: die Sockets der Instanzen (von systemd) zählen mit
+  const mitSocket = erzeugeStatus({ dienste: { zeit: JETZT, inaktiv: ["unterricks-test.socket"], antwort: { live: true, test: false } } });
+  assert.deepEqual(mitSocket.dienste.inaktiv, ["unterricks-test.socket"]);
   assert.deepEqual(verboteneFunde(JSON.stringify(s) + html), []);
+});
+
+// 1.H6C, Kriterium 7: Socket und Dienst gemeinsam anhalten – sonst startete eine Anfrage über den Socket von systemd den Dienst mitten im Leeren
+test("Auftrag „testdaten-loeschen“: Socket und Dienst von test gemeinsam anhalten, Daten leeren, beide wieder starten", async () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-td-"));
+  try {
+    const P = pfade(w);
+    mkdirSync(join(P.daten, "test", "dateien"), { recursive: true }); writeFileSync(join(P.daten, "test", "db.sqlite"), "erfunden");
+    mkdirSync(join(P.daten, "live"), { recursive: true }); writeFileSync(join(P.daten, "live", "db.sqlite"), "erfunden");
+    const aufrufe = [];
+    const sys = { befehl: (c, a) => { aufrufe.push([c, ...a]); return { code: 0, stdout: "", stderr: "" }; } };
+    const r = await erzeugeArten({ sys, P, node: "/x" })["testdaten-loeschen"].lauf();
+    assert.equal(r.geloescht, 2);
+    assert.deepEqual(aufrufe, [["systemctl", "stop", "unterricks-test.socket", "unterricks-test.service"], ["systemctl", "start", "unterricks-test.socket", "unterricks-test.service"]]);
+    assert.deepEqual(readdirSync(join(P.daten, "test")), []);
+    assert.deepEqual(readdirSync(join(P.daten, "live")), ["db.sqlite"], "live unberührt");
+  } finally { rmSync(w, { recursive: true, force: true }); }
 });

@@ -5,7 +5,7 @@
 // (der Drucker-Dienst, server/druck/), die KI über „eigenen Dienst“.
 import { createServer } from "node:http";
 import { register } from "node:module";
-import { mkdirSync, lstatSync, statSync, unlinkSync, chmodSync, openSync, writeSync, closeSync, readFileSync, linkSync, renameSync, readdirSync } from "node:fs";
+import { mkdirSync, lstatSync, statSync, fstatSync, unlinkSync, chmodSync, openSync, writeSync, closeSync, readFileSync, linkSync, renameSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -107,13 +107,30 @@ const socketPruefen = (pfad) => new Promise((ok) => {
 });
 
 /**
+ * Socket von systemd übernehmen (--systemd-socket; Paket 1.H6C, E31): nur genau ein übergebener Deskriptor (LISTEN_FDS=1) für genau diesen Prozess
+ * (LISTEN_PID), und Deskriptor 3 muss ein Socket sein. Entfernt LISTEN_* aus der Umgebung, damit kein Kindprozess sie erbt. → 3; wirft sonst.
+ * Ob es ein Unix-Socket ist, zeigt sich erst beim Lauschen (starteLaufzeit).
+ */
+export function systemdSocket({ umgebung = process.env, pid = process.pid, fstat = fstatSync } = {}) {
+  if (umgebung.LISTEN_FDS !== "1" || umgebung.LISTEN_PID !== String(pid)) {
+    throw new Error("--systemd-socket, aber systemd hat diesem Prozess keinen Socket übergeben (LISTEN_FDS/LISTEN_PID) – Start verweigert.");
+  }
+  let st = null;
+  try { st = fstat(3); } catch {}
+  if (!st || !st.isSocket()) throw new Error("--systemd-socket, aber Deskriptor 3 ist kein Socket – Start verweigert.");
+  for (const k of ["LISTEN_FDS", "LISTEN_PID", "LISTEN_FDNAMES"]) delete umgebung[k];
+  return 3;
+}
+
+/**
  * Startet die Laufzeit mit Einstellungen aus einstellungen.mjs. → {server, adresse, env, raeume, zeitgeber, beenden(ms)}.
- * adresse: {port} bzw. {socket}. beenden: keine neuen Anfragen und Verbindungen; offene WebSockets mit 1012 schließen (der Browser verbindet sich
+ * adresse: {port}, {socket} bzw. {systemd: true} (Socket von systemd). beenden: keine neuen Anfragen und Verbindungen; offene WebSockets mit 1012 schließen (der Browser verbindet sich
  * neu), laufende Anfragen, Raum-Arbeit, den Zeitgeber und Nacharbeiten kurz abwarten, dann Datenbanken und Ablage schließen.
  * optionen (Tests): schlafNachMs (Räume entlassen), herzschlagMs (WebSocket-Ping), zeitgeber: false (kein Takt), jetzt (Uhr von Wecker und Zeitgeber).
  */
 export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10e3, herzschlagMs = 30e3, zeitgeber: mitZeitgeber = true, jetzt = () => Date.now() } = {}) {
   if (e.serverbetrieb) process.umask(0o077);   // auch ohne start.mjs: alles Angelegte nur für den Benutzer der Instanz
+  const fdSystemd = e.systemdSocket ? systemdSocket() : null;   // früh: ohne übergebenen Socket wird gar nichts geöffnet
   mkdirSync(e.daten, { recursive: true, mode: 0o700 });
   // im Server-Betrieb: das Datenverzeichnis ist nur für die Instanz (Datenbank mit Abgaben und Prüfwerten, ZIELBILD 4.1)
   if (e.serverbetrieb && statSync(e.daten).mode & 0o077) throw new Error("Das Datenverzeichnis " + e.daten + " ist für Gruppe oder andere zugänglich – im Server-Betrieb nicht erlaubt (chmod 700).");
@@ -134,7 +151,8 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
   catch (err) { db.close(); files.close(); frei(); throw err; }
   env.LIVE = raeume;
   const ws = erzeugeWs({ herzschlagMs, log });
-  const modus = e.socket ? "socket" : "port";
+  // am Unix-Socket (eigener oder von systemd) steht davor immer der Proxy: Adresse des Aufrufers aus X-Forwarded-For (LANDKARTE 16)
+  const modus = e.socket || e.systemdSocket ? "socket" : "port";
   const einstieg = erzeugeEinstieg({ worker, env, modus, nacharbeiten, log, laufend, ws });
   const upgrade = erzeugeUpgrade({ worker, env, modus, nacharbeiten, ws, log, offen: upgrades });
   const server = createServer({ requestTimeout: 30 * 60e3, headersTimeout: 60e3, keepAliveTimeout: 5e3 }, (req, res) => {
@@ -164,6 +182,16 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
       await new Promise((ok, nein) => { server.once("error", nein); server.listen(e.socket, () => { server.off("error", nein); ok(); }); });
       chmodSync(e.socket, 0o660);   // nur Eigentümer und Gruppe (der Proxy) dürfen ihn öffnen – die Gruppe setzt die Einrichtung (Paket 1.H6)
       adresse = { socket: e.socket };
+    } else if (e.systemdSocket) {
+      // den Socket legt systemd an (Ordner und Datei gehören root, Paket 1.H6C): hier wird an ihm nichts angelegt, geändert oder gelöscht
+      await new Promise((ok, nein) => { server.once("error", nein); server.listen({ fd: fdSystemd }, () => { server.off("error", nein); ok(); }); });
+      // nur ein Unix-Socket (Adresse null bzw. Pfad): An einem TCP-Socket glaubte die Laufzeit im Modus „socket“ jedem X-Forwarded-For
+      const a = server.address();
+      if (a !== null && typeof a === "object") {
+        await new Promise((ok) => server.close(() => ok()));
+        throw new Error("--systemd-socket, aber der übergebene Socket ist kein Unix-Socket – Start verweigert.");
+      }
+      adresse = { systemd: true };
     } else {
       await new Promise((ok, nein) => { server.once("error", nein); server.listen(e.port, "127.0.0.1", () => { server.off("error", nein); ok(); }); });
       adresse = { port: server.address().port, host: server.address().address };

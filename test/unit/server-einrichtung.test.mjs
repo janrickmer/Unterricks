@@ -8,8 +8,9 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync, writeFileSync, 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { systemDateien, firewall } from "../../server/system/einheiten.mjs";
-import { geheimnisse, neueKennung, verzeichnisse, umgebungAngleichen, pruefeFirewall, FIREWALL_DATEI } from "../../server/system/einrichten.mjs";
+import { systemDateien, firewall, socketPfad } from "../../server/system/einheiten.mjs";
+import { geheimnisse, neueKennung, verzeichnisse, umgebungAngleichen, pruefeFirewall, FIREWALL_DATEI, instanzSockets } from "../../server/system/einrichten.mjs";
+import { Schritt } from "../../server/ausrollen/ausrollen.mjs";
 import { readdirSync } from "node:fs";
 import { printerUrlOk } from "../../worker/render.js";
 import { druckerAdresse, DRUCK_PORT } from "../../server/system/pfade.mjs";
@@ -71,15 +72,94 @@ test("Dienste: keiner, der Anfragen annimmt, als root; Sandbox; Drucker und Syst
   assert.match(f["systemd/system/unterricks-druck-live.socket"], /^ListenStream=127\.0\.0\.1:8801$/m);
   const test_ = f["systemd/system/unterricks-test.service"];
   const sperre = test_.split("\n").find((z) => z.startsWith("InaccessiblePaths="));
-  for (const p of ["/var/lib/unterricks/live", "/run/unterricks/live", "/etc/unterricks/live.env", "/etc/unterricks/codes.json", "/var/backups/unterricks", "/var/lib/unterricks/system", "/var/lib/unterricks/oeffner"]) assert.ok(sperre.includes("-" + p), p);
-  assert.match(test_, /^ReadWritePaths=\/var\/lib\/unterricks\/test \/run\/unterricks\/test$/m);
+  for (const p of ["/var/lib/unterricks/live", "/run/unterricks", "/etc/unterricks/live.env", "/etc/unterricks/codes.json", "/var/backups/unterricks", "/var/lib/unterricks/system", "/var/lib/unterricks/oeffner"]) assert.ok(sperre.includes("-" + p), p);
+  assert.match(test_, /^ReadWritePaths=\/var\/lib\/unterricks\/test$/m, "unter /run/unterricks nichts (1.H6C)");
   assert.match(f["systemd/system/unterricks-caddy.service"], /^AmbientCapabilities=CAP_NET_BIND_SERVICE$/m);
   assert.match(f["systemd/system/unterricks-sicherung.timer"], /^OnCalendar=\*-\*-\* 01:30:00 Europe\/Berlin$/m);
   assert.match(f["systemd/system/unterricks-ausrollen.timer"], /^OnUnitInactiveSec=2min$/m);
   assert.match(f["systemd/system/unterricks-codes.service"], /^StandardOutput=null$/m, "Codes nicht ins Journal");
-  assert.match(f["tmpfiles.d/unterricks.conf"], /^d \/run\/unterricks\/live 2750 uk-live uk-caddy -$/m);
+  assert.match(f["tmpfiles.d/unterricks.conf"], /^d \/run\/unterricks\/live 0750 root uk-caddy -$/m);
   assert.match(f["systemd/journald.conf.d/unterricks.conf"], /MaxRetentionSec=14day/);
   assert.match(f["apparmor.d/unterricks-chromium"], /userns,/);
+});
+
+// Paket 1.H6C (E31), Kriterien 1–3: Den Socket einer Instanz legt systemd an – Ordner und Socket gehören root, nur die Gruppe von Caddy darf ihn
+// öffnen; die Instanz bekommt ihn als Deskriptor und erreicht /run/unterricks gar nicht (kein Verweis auf den Socket von „live“ möglich).
+test("Sockets der Instanzen: Socket-Einheiten von systemd, Dienste hängen daran, Ordner gehören root (1.H6C)", () => {
+  const P = pfade();
+  const f = systemDateien({ P, node: "/opt/unterricks/node/22.24.0/bin/node" });
+  for (const i of ["live", "test"]) {
+    const sock = f["systemd/system/unterricks-" + i + ".socket"], dienst = f["systemd/system/unterricks-" + i + ".service"];
+    assert.ok(sock, i + ": Socket-Einheit");
+    assert.equal(socketPfad(P, i), "/run/unterricks/" + i + "/" + i + ".sock");
+    for (const z of ["ListenStream=/run/unterricks/" + i + "/" + i + ".sock", "SocketUser=root", "SocketGroup=uk-caddy", "SocketMode=0660",
+      "ConditionPathExists=/srv/unterricks/" + i + "/aktuell/server/start.mjs", "Service=unterricks-" + i + ".service", "WantedBy=sockets.target"]) {
+      assert.ok(sock.split("\n").includes(z), i + ": " + z);
+    }
+    assert.ok(!/^Accept=yes$/m.test(sock), "ein Dienst für alle Verbindungen");
+    for (const z of ["Sockets=unterricks-" + i + ".socket", "Requires=unterricks-" + i + ".socket"]) assert.ok(dienst.split("\n").includes(z), i + ": " + z);
+    assert.match(dienst, new RegExp("^After=.*\\bunterricks-" + i + "\\.socket\\b", "m"));
+    const start = dienst.split("\n").find((z) => z.startsWith("ExecStart="));
+    assert.match(start, / --systemd-socket( |$)/); assert.ok(!/ --socket\b/.test(start), i + ": kein eigener Socket-Pfad mehr");
+    const schreibbar = dienst.split("\n").filter((z) => z.startsWith("ReadWritePaths="));
+    assert.deepEqual(schreibbar, ["ReadWritePaths=/var/lib/unterricks/" + i], i + ": nur das Datenverzeichnis schreibbar");
+    const sperre = dienst.split("\n").find((z) => z.startsWith("InaccessiblePaths="));
+    assert.ok(sperre.split(" ").map((x) => x.replace(/^InaccessiblePaths=/, "")).includes("-/run/unterricks"), i + ": /run/unterricks unzugänglich");
+    for (const z of ["NoNewPrivileges=yes", "ProtectSystem=strict", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "User=uk-" + i]) assert.ok(dienst.split("\n").includes(z), i + ": " + z);
+  }
+  const tmp = f["tmpfiles.d/unterricks.conf"].split("\n");
+  for (const i of ["live", "test"]) assert.ok(tmp.includes("d /run/unterricks/" + i + " 0750 root uk-caddy -"), i + ": Ordner gehört root");
+  assert.ok(tmp.includes("d /run/unterricks/system 2750 uk-system uk-caddy -"), "Systemseiten unverändert");
+  assert.ok(tmp.includes("d /run/unterricks/oeffner 2750 uk-oeffner uk-system -"), "Öffner unverändert");
+  assert.ok(!tmp.some((z) => /^d \/run\/unterricks\/(live|test) .* uk-(live|test) /.test(z)), "kein Instanz-Benutzer als Eigentümer");
+});
+
+// Kriterium 6: Übergang vom Stand vor 1.H6C – Ordner gehörte der Instanz, sie legte den Socket selbst an (vielleicht als Verweis auf live.sock)
+test("Sockets der Instanzen: Übergang in Schritt 170 – Ordner root, alte Einträge weg ohne Verweisen zu folgen, Socket und Dienst starten; wiederholbar", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-sock-"));
+  try {
+    const P = pfade(w);
+    for (const i of ["live", "test"]) { mkdirSync(join(P.srv, i, "aktuell", "server"), { recursive: true }); writeFileSync(join(P.srv, i, "aktuell", "server", "start.mjs"), ""); }
+    mkdirSync(join(P.sockets, "live"), { recursive: true, mode: 0o2750 }); mkdirSync(join(P.sockets, "test"), { recursive: true, mode: 0o2750 });
+    writeFileSync(join(P.sockets, "live", "live.sock"), "");
+    const ziel = join(w, "ziel"); mkdirSync(ziel); writeFileSync(join(ziel, "bleibt"), "x");
+    symlinkSync(join(P.sockets, "live", "live.sock"), join(P.sockets, "test", "test.sock"));   // Verweis auf den Socket von live
+    symlinkSync(ziel, join(P.sockets, "test", "ordnerverweis"));
+    const aktiv = new Set(), aufrufe = [], eigentum = {};
+    const sys = {
+      systemctl: (...a) => { aufrufe.push(a.join(" ")); if (a[0] === "is-active") return aktiv.has(a[2]) ? 0 : 3; if (a[0] === "start") aktiv.add(a[1]); return 0; },
+      chown: (p, b, g, r) => { eigentum[p] = b + ":" + g + (r === false ? "" : " -R"); return 0; },
+    };
+    instanzSockets({ sys, P });
+    for (const i of ["live", "test"]) {
+      const o = join(P.sockets, i);
+      assert.equal(eigentum[o], "root:uk-caddy", i + ": Eigentümer (nicht rekursiv)");
+      assert.equal(statSync(o).mode & 0o7777, 0o750, i + ": 0750, ohne setgid");
+      assert.deepEqual(readdirSync(o), [], i + ": alte Einträge entfernt");
+    }
+    assert.deepEqual(readdirSync(ziel), ["bleibt"], "einem Verweis wird nicht gefolgt");
+    assert.deepEqual(aufrufe.filter((a) => !a.startsWith("is-active")), ["stop unterricks-live.service", "start unterricks-live.socket", "restart unterricks-live.service",
+      "stop unterricks-test.service", "start unterricks-test.socket", "restart unterricks-test.service"], "erst anhalten und leeren, dann Socket, dann Dienst");
+    // zweiter Lauf: Socket-Einheiten laufen – im Ordner wird nichts gelöscht, der Dienst nicht angehalten
+    writeFileSync(join(P.sockets, "test", "test.sock"), "");
+    aufrufe.length = 0;
+    instanzSockets({ sys, P });
+    assert.deepEqual(readdirSync(join(P.sockets, "test")), ["test.sock"], "läuft die Socket-Einheit, bleibt der Ordner, wie er ist");
+    assert.ok(!aufrufe.some((a) => a.startsWith("stop")), "kein Anhalten");
+    // ohne Stand: weder Socket noch Dienst starten
+    rmSync(join(P.srv, "live", "aktuell"), { recursive: true }); aktiv.clear(); aufrufe.length = 0;
+    instanzSockets({ sys, P });
+    assert.ok(!aufrufe.some((a) => /(start|restart) unterricks-live/.test(a)), "ohne Stand nichts starten");
+    // der Socket-Ordner selbst als Verweis → Fehlschritt, nichts gelöscht
+    rmSync(join(P.sockets, "test"), { recursive: true }); symlinkSync(ziel, join(P.sockets, "test"));
+    assert.throws(() => instanzSockets({ sys, P }), (e) => e instanceof Schritt && e.nummer === 170 && e.klasse === "sockets");
+    assert.deepEqual(readdirSync(ziel), ["bleibt"]);
+    // scheitert der Start der Socket-Einheit → Fehlschritt
+    rmSync(join(P.sockets, "test")); mkdirSync(join(P.sockets, "test"));
+    mkdirSync(join(P.srv, "live", "aktuell", "server"), { recursive: true }); writeFileSync(join(P.srv, "live", "aktuell", "server", "start.mjs"), "");
+    const kaputt = { ...sys, systemctl: (...a) => (a[0] === "start" ? 1 : sys.systemctl(...a)) };
+    assert.throws(() => instanzSockets({ sys: kaputt, P }), (e) => e instanceof Schritt && e.nummer === 170 && e.klasse === "socket_live");
+  } finally { rmSync(w, { recursive: true, force: true }); }
 });
 
 test("Firewall: eingehend nur 80/443; jede Instanz am eigenen Rechner nur der eigene Drucker und die Namensauflösung; Drucker, Systemseiten, Öffner gar nicht", () => {

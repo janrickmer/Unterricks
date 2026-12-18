@@ -1,8 +1,8 @@
 // ausrollen.mjs – Ablauf des Ausrollens ohne SSH (Paket 1.H6, ZIELBILD 5). Läuft als root im Zeitgeber „Ausrollen“ (alle zwei Minuten),
 // Code nur aus dem freigegebenen Stand von `live` (Systemebene). Fremder Code (der Stand einer Instanz – für „test“ aus `umbau`) läuft nie mit
 // Systemrechten: Entpacken, `npm ci --omit=dev --ignore-scripts` und Build unter dem Bau-Benutzer (ohne Zugriff auf Geheimnisse, Daten und
-// Sicherungen), der Probestart unter dem Benutzer der Instanz mit einem leeren Wegwerf-Datenverzeichnis an einem eigenen Socket – beides als
-// eigene Einheit von systemd, also nie als Kind des root-Prozesses.
+// Sicherungen), der Probestart unter dem Benutzer der Instanz mit einem leeren Wegwerf-Datenverzeichnis an einem eigenen Socket (den systemd
+// anlegt, 1.H6C) – beides als eigene Einheit von systemd, also nie als Kind des root-Prozesses.
 //
 // Schritte je Instanz (die Nummer steht bei einem Fehlschlag auf der Statusseite): 10 Archiv holen · 11 Entpacken · 12 npm ci · 13 Build ·
 // 20 Probestart · 30 Sicherung vor dem Ausrollen (nur „live“) · 40 Umlegen und Neustart · 50 Nachprüfung · 60 Zurückrollen.
@@ -163,27 +163,39 @@ export const istFertig = (dir) => { try { return lstatSync(join(dir, ".fertig"))
 
 const zufallsCode = () => randomBytes(18).toString("base64url");
 
-/** Probestart: leeres Wegwerf-Datenverzeichnis, eigener Socket, Benutzer der Instanz → null oder Klasse */
+/**
+ * Probestart: leeres Wegwerf-Datenverzeichnis, eigener Socket, Benutzer der Instanz → null oder Klasse. Den Socket legt systemd an (transiente
+ * Socket-Einheit, Paket 1.H6C) – in einem Ordner, der root gehört: Der geprüfte Stand (für „test“ Code aus `umbau`) kann dort keinen Verweis
+ * legen, über den root bei der Prüfung an einer anderen Instanz landete. Seine Umgebungsdatei kann er lesen, aber nicht ändern.
+ */
 export async function probestart({ sys, P, instanz, dir, node, pruefe = pruefeLaufzeit }) {
   const einheit = "unterricks-probe-" + instanz, benutzer = BENUTZER[instanz];
-  const pd = join(P.daten, "probe-" + instanz), rd = join(P.sockets, "probe-" + instanz);
-  sys.systemctl("stop", einheit); sys.befehl("systemctl", ["reset-failed", einheit]);
-  for (const d of [pd, rd]) { rmSync(d, { recursive: true, force: true }); mkdirSync(d, { mode: 0o700 }); }
-  // die Umgebung schreibt root, solange der Ordner noch root gehört (exklusiv); erst danach gehören die Ordner der Instanz
-  const umgebung = join(rd, "umgebung");
-  writeFileSync(umgebung, "SETTINGS_SECRET=" + zufallsCode() + "\nSETUP_CODE=" + zufallsCode() + "\nPUBLIC_URL=https://" + NAMEN[instanz] + "\n", { mode: 0o600, flag: "wx" });
-  for (const d of [pd, rd]) sys.chown(d, benutzer);
+  const pd = join(P.daten, "probe-" + instanz), rd = join(P.sockets, "probe-" + instanz), umgebung = join(P.daten, "probe-" + instanz + ".env");
+  const anhalten = () => {
+    sys.systemctl("stop", einheit + ".socket", einheit + ".service");
+    sys.befehl("systemctl", ["reset-failed", einheit + ".socket", einheit + ".service"]);
+  };
+  const wegraeumen = () => { rmSync(pd, { recursive: true, force: true }); rmSync(rd, { recursive: true, force: true }); rmSync(umgebung, { force: true }); };
+  anhalten();
+  wegraeumen();
+  for (const d of [pd, rd]) mkdirSync(d, { mode: 0o700 });
+  // die Umgebung schreibt root exklusiv in seinen eigenen Ordner; lesen darf sie nur die Gruppe der Instanz
+  writeFileSync(umgebung, "SETTINGS_SECRET=" + zufallsCode() + "\nSETUP_CODE=" + zufallsCode() + "\nPUBLIC_URL=https://" + NAMEN[instanz] + "\n", { mode: 0o640, flag: "wx" });
+  sys.chown(umgebung, "root", benutzer, false);
+  sys.chown(pd, benutzer);   // nur das Datenverzeichnis gehört der Probe; rd bleibt root (0700)
   const socket = join(rd, "s.sock");
   try {
-    const code = sys.starteEinheit({ benutzer, einheit, befehl: node, args: [join(dir, "server", "start.mjs"), "--serverbetrieb", "--daten", pd, "--socket", socket, "--umgebung", umgebung, "--oberflaeche", join(dir, "dist")],
-      eigenschaften: ["ReadWritePaths=" + pd + " " + rd,
-        // "-" vor jedem Pfad: fehlt er, startet die Einheit sonst gar nicht erst (siehe bauEigenschaften in diesem Modul)
-        "InaccessiblePaths=" + [join(P.daten, instanz), P.etc, P.sicherungen].map((pfad) => "-" + pfad).join(" "), "MemoryMax=400M", "Nice=10", "RuntimeMaxSec=300"] });
+    const code = sys.starteEinheit({ benutzer, einheit, befehl: node, args: [join(dir, "server", "start.mjs"), "--serverbetrieb", "--daten", pd, "--systemd-socket", "--umgebung", umgebung, "--oberflaeche", join(dir, "dist")],
+      socket: ["ListenStream=" + socket, "SocketUser=root", "SocketGroup=root", "SocketMode=0600", "RemoveOnStop=yes"],
+      eigenschaften: ["ReadWritePaths=" + pd,
+        // "-" vor jedem Pfad: fehlt er, startet die Einheit sonst gar nicht erst (siehe bauEigenschaften in diesem Modul). /run/unterricks ganz:
+        // den Socket hat die Probe als Deskriptor
+        "InaccessiblePaths=" + [join(P.daten, instanz), P.etc, P.sicherungen, P.sockets].map((pfad) => "-" + pfad).join(" "), "MemoryMax=400M", "Nice=10", "RuntimeMaxSec=300"] });
     if (code !== 0) return "start";
     return await pruefe(socket, join(dir, "dist"));
   } finally {
-    sys.systemctl("stop", einheit);
-    rmSync(pd, { recursive: true, force: true }); rmSync(rd, { recursive: true, force: true });
+    anhalten();
+    wegraeumen();
   }
 }
 

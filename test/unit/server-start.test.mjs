@@ -4,7 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, chownSync, statSync, rmSync, existsSync, readFileSync, readdirSync, utimesSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, chownSync, statSync, rmSync, existsSync, readFileSync, readdirSync, utimesSync, renameSync } from "node:fs";
+import { createServer as netServer } from "node:net";
 import { tmpdir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { request as httpRequest } from "node:http";
@@ -12,7 +13,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { erzeugeEinstellungen, leseUmgebungsdatei, EinstellungsFehler, WORKER_WERTE, SETUP_CODE_MIN } from "../../server/laufzeit/einstellungen.mjs";
 import { signLink } from "../../worker/lib.js";
-import { prozessStart } from "../../server/laufzeit/laufzeit.mjs";
+import { prozessStart, systemdSocket } from "../../server/laufzeit/laufzeit.mjs";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
 const START = join(ROOT, "server", "start.mjs");
@@ -263,6 +264,106 @@ test("Server-Betrieb: nur am Unix-Socket (Rechte 0660), Adresse vom Proxy, Lehrk
     assert.ok(!existsSync(socket), "der Socket ist beim Beenden weg");
     assert.ok(!p.ausgabe().includes(CODE) && !p.ausgabe().includes(GEHEIM));
   } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }
+});
+
+/* ---------- Socket von systemd (Paket 1.H6C, E31) ---------- */
+test("Einstellungen: --systemd-socket nur im Server-Betrieb, nicht zusammen mit --socket oder --port", () => {
+  const code = "x".repeat(SETUP_CODE_MIN);
+  const e = (argv, umgebung = {}) => erzeugeEinstellungen({ argv: ["--daten", "/x", ...argv], umgebung: { SETTINGS_SECRET: GEHEIM, SETUP_CODE: code, ...umgebung }, uid: 1000 });
+  const ok = e(["--serverbetrieb", "--systemd-socket"]);
+  assert.equal(ok.systemdSocket, true); assert.equal(ok.socket, null); assert.equal(ok.port, null);
+  assert.equal(e(["--serverbetrieb", "--socket", "/s"]).systemdSocket, false, "--socket arbeitet unverändert");
+  assert.throws(() => e(["--serverbetrieb", "--systemd-socket", "--socket", "/s"]), /nicht beides/);
+  assert.throws(() => e(["--serverbetrieb", "--systemd-socket"], { UNTERRICKS_SOCKET: "/s" }), /nicht beides/);
+  assert.throws(() => e(["--serverbetrieb", "--systemd-socket", "--port", "8787"]), /nur an einem Unix-Socket/);
+  assert.throws(() => e(["--systemd-socket"]), /nur im Server-Betrieb/);
+  assert.throws(() => e(["--serverbetrieb"]), /--systemd-socket/);
+  assert.throws(() => e(["--serverbetrieb", "--systemd-socket=1"]), /Unbekannter Parameter/);
+});
+
+test("systemdSocket: nur LISTEN_FDS=1 für genau diesen Prozess und ein Socket an Deskriptor 3; LISTEN_* danach aus der Umgebung", () => {
+  const sock = { isSocket: () => true }, datei = { isSocket: () => false };
+  const u = { LISTEN_FDS: "1", LISTEN_PID: "4242", LISTEN_FDNAMES: "unterricks-test.socket", PATH: "/bin" };
+  assert.equal(systemdSocket({ umgebung: u, pid: 4242, fstat: (fd) => (fd === 3 ? sock : datei) }), 3);
+  assert.deepEqual(u, { PATH: "/bin" }, "kein Kindprozess erbt LISTEN_*");
+  for (const [umgebung, pid, fstat, re] of [
+    [{ LISTEN_FDS: "1", LISTEN_PID: "4242" }, 4243, () => sock, /keinen Socket übergeben/],
+    [{ LISTEN_PID: "4242" }, 4242, () => sock, /keinen Socket übergeben/],
+    [{ LISTEN_FDS: "2", LISTEN_PID: "4242" }, 4242, () => sock, /keinen Socket übergeben/],
+    [{ LISTEN_FDS: "1", LISTEN_PID: "4242" }, 4242, () => datei, /kein Socket/],
+    [{ LISTEN_FDS: "1", LISTEN_PID: "4242" }, 4242, () => { throw new Error("EBADF"); }, /kein Socket/],
+  ]) {
+    const vorher = { ...umgebung };
+    assert.throws(() => systemdSocket({ umgebung, pid, fstat }), re);
+    assert.deepEqual(umgebung, vorher, "abgelehnt: Umgebung unverändert");
+  }
+});
+
+/* Wie systemd: Socket anlegen, dem Kind als Deskriptor 3 geben (LISTEN_FDS=1, LISTEN_PID = Prozessnummer des Kindes – „exec“ behält sie), die
+   eigene Kopie schließen. art: "unix" | "tcp"; mitPid: false → LISTEN_PID eines anderen Prozesses */
+async function starteMitSystemdSocket(args, { art = "unix", pfad = null, mitPid = true, alsNobody = false } = {}) {
+  const srv = netServer();
+  const vorlaeufig = art === "unix" ? pfad + ".neu" : null;
+  await new Promise((ok) => (art === "unix" ? srv.listen(vorlaeufig, ok) : srv.listen(0, "127.0.0.1", ok)));
+  if (art === "unix") chmodSync(vorlaeufig, 0o660);
+  const kind = spawn("sh", ["-c", (mitPid ? "LISTEN_PID=$$ " : "LISTEN_PID=1 ") + 'exec "$0" "$@"', process.execPath, START, ...args], {
+    cwd: ROOT, env: { PATH: process.env.PATH, LISTEN_FDS: "1", LISTEN_FDNAMES: "unterricks-test.socket" }, stdio: ["ignore", "pipe", "pipe", srv._handle.fd],
+    ...(alsNobody ? { uid: NOBODY, gid: NOBODY } : {}),
+  });
+  // eigene Kopie schließen, ohne dass die Datei verschwindet (libuv löscht beim Schließen den Pfad, unter dem es lauschte)
+  if (art === "unix") renameSync(vorlaeufig, pfad);
+  await new Promise((ok) => srv.close(() => ok()));
+  let out = "";
+  kind.stdout.on("data", (d) => (out += d)); kind.stderr.on("data", (d) => (out += d));
+  const fertig = new Promise((ok) => kind.on("exit", (code, sig) => ok(code === null ? sig : code)));
+  const wartenAuf = async (re, ms = 15000) => {
+    const ende = Date.now() + ms;
+    while (Date.now() < ende) { const m = re.exec(out); if (m) return m; if (kind.exitCode !== null) break; await sleep(25); }
+    throw new Error("nicht gefunden: " + re + "\nAusgabe:\n" + out);
+  };
+  return { kind, ausgabe: () => out, fertig, wartenAuf };
+}
+
+test("Server-Betrieb am Socket von systemd: lauscht am übergebenen Socket, Adresse vom Proxy wie am Unix-Socket, lässt ihn beim Beenden liegen", async () => {
+  const owner = ALS_ROOT ? NOBODY : null;
+  const d = neuesVerzeichnis(owner), envDatei = join(d, "umgebung");
+  const ordner = neuesVerzeichnis(), socket = join(ordner, "test.sock");   // gehört dem Aufrufer (wie root bei systemd), nicht der Instanz
+  chmodSync(ordner, 0o755);
+  writeFileSync(envDatei, "SETTINGS_SECRET=" + GEHEIM + "\nSETUP_CODE=einrichtung-" + b64u(9) + "\n", { mode: 0o600 });
+  if (owner !== null) chownSync(envDatei, owner, owner);
+  const p = await starteMitSystemdSocket(["--serverbetrieb", "--daten", d, "--systemd-socket", "--umgebung", envDatei, "--oberflaeche", UI], { pfad: socket, alsNobody: ALS_ROOT });
+  try {
+    await p.wartenAuf(/läuft \(Server-Betrieb\): Socket von systemd/);
+    const ziel = { socketPath: socket }, proxy = { "x-forwarded-for": "203.0.113.21", host: "test.unterricks.de" };
+    assert.equal((await anfrage(ziel, { path: "/api/health" })).status, 400, "ohne Adresse vom Proxy keine Anfrage (Modus wie am Unix-Socket)");
+    const h = await anfrage(ziel, { path: "/api/health", headers: proxy });
+    assert.equal(h.status, 200); assert.equal(JSON.parse(h.text).ok, true);
+    const vorher = statSync(socket);
+    p.kind.kill("SIGTERM");
+    assert.equal(await p.fertig, 0, p.ausgabe());
+    const nachher = statSync(socket);
+    assert.ok(nachher.isSocket(), "der Socket von systemd bleibt liegen");
+    assert.equal(nachher.ino, vorher.ino); assert.equal(nachher.mode, vorher.mode); assert.equal(nachher.uid, vorher.uid);
+    assert.deepEqual(readdirSync(ordner), ["test.sock"], "im Socket-Ordner nichts angelegt");
+    assert.ok(!p.ausgabe().includes(GEHEIM));
+  } finally { if (p.kind.exitCode === null) p.kind.kill("SIGKILL"); }
+});
+
+test("Server-Betrieb am Socket von systemd: ohne übergebenen Socket, mit fremder LISTEN_PID oder an einem TCP-Socket kein Start", async () => {
+  const owner = ALS_ROOT ? NOBODY : null;
+  const d = neuesVerzeichnis(owner), envDatei = join(d, "umgebung");
+  writeFileSync(envDatei, "SETTINGS_SECRET=" + GEHEIM + "\nSETUP_CODE=einrichtung-" + b64u(9) + "\n", { mode: 0o600 });
+  if (owner !== null) chownSync(envDatei, owner, owner);
+  const args = ["--serverbetrieb", "--daten", d, "--systemd-socket", "--umgebung", envDatei, "--oberflaeche", UI];
+  const ohne = starte(args, {}, { alsNobody: ALS_ROOT });
+  assert.equal(await ohne.fertig, 1, ohne.ausgabe()); assert.match(ohne.ausgabe(), /keinen Socket übergeben/);
+  assert.ok(!existsSync(join(d, "db.sqlite")), "ohne Socket nichts geöffnet");
+  const ordner = neuesVerzeichnis(); chmodSync(ordner, 0o755);
+  const fremd = await starteMitSystemdSocket(args, { pfad: join(ordner, "a.sock"), mitPid: false, alsNobody: ALS_ROOT });
+  assert.equal(await fremd.fertig, 1, fremd.ausgabe()); assert.match(fremd.ausgabe(), /keinen Socket übergeben/);
+  const tcp = await starteMitSystemdSocket(args, { art: "tcp", alsNobody: ALS_ROOT });
+  assert.equal(await tcp.fertig, 1, tcp.ausgabe()); assert.match(tcp.ausgabe(), /kein Unix-Socket/);
+  assert.ok(!/läuft/.test(tcp.ausgabe()));
 });
 
 /* ---------- Öffentliche Adresse in Worker und Browser ---------- */
