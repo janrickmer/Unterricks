@@ -4,7 +4,7 @@
 //
 //   node einrichten.mjs --stand <hash> [--aktualisieren] [--container-probe]
 // Schritte 100–190; bei einem Fehler steht in zustand/einrichtung.json {zustand: "gescheitert", fehlschritt: {nummer, klasse}}, Ende mit Code 3.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync, rmSync, readdirSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { randomBytes, generateKeyPairSync, randomInt } from "node:crypto";
 import { istHauptmodul } from "./hauptmodul.mjs";
@@ -128,38 +128,48 @@ export function pruefeFirewall({ sys, P, inhalt }) {
 
 /**
  * Sockets der Instanzen (Schritt 170; Paket 1.H6C, E31). Der Ordner /run/unterricks/<i> gehört root (Gruppe Caddy, 0750) – nur ein echtes
- * Verzeichnis, sonst Fehlschritt 170 „sockets“ (dann wird dort nichts gelöscht). Läuft die Socket-Einheit einer Instanz noch nicht (erstes Einrichten
- * nach einem Stand vor 1.H6C, als die Instanz ihren Socket selbst im eigenen Ordner anlegte) oder fehlt die Marke `socket-ordner-<i>` im Zustand
- * (der alte Prozess kann nach dem daemon-reload in Schritt 160 schon unter der neuen Einheit neu gestartet sein und die Socket-Einheit mitgezogen
- * haben – Sicherheitsprüfung zu 1.H6C), werden Socket-Einheit und Dienst angehalten – gelingt das nicht, Fehlschritt 170 „anhalten“ – und der
- * Ordner samt Inhalt entfernt, ohne Verweisen zu folgen, und neu angelegt (ohne ACLs, die die Instanz früher setzen konnte): Ein liegen
- * gebliebener Verweis `test.sock` → `../live/live.sock` verschwindet, bevor systemd den Pfad belegt. Mit Stand:
- * Socket-Einheit starten, Dienst neu starten (auch für eine neue Node-Version). Wiederholbar – läuft die Socket-Einheit und steht die Marke, bleibt
- * der Ordner, wie er ist.
+ * Verzeichnis, sonst Fehlschritt 170 „sockets“ (dann wird dort nichts gelöscht). Neu angelegt wird er – Socket-Einheit und Dienst anhalten (gelingt
+ * das nicht: Fehlschritt 170 „anhalten“), Ordner samt Inhalt entfernen, ohne Verweisen zu folgen, neu anlegen (ohne ACLs, die die Instanz früher
+ * setzen konnte) –
+ *   - für „test“ (Code aus `umbau`) bei jeder Einrichtung: Was immer dort aus der Zeit liegt, als der Ordner der Instanz gehörte (ein Verweis
+ *     `test.sock` → `../live/live.sock`, ACLs), verschwindet, bevor systemd den Pfad belegt – auch wenn der alte Prozess nach dem daemon-reload
+ *     in Schritt 160 schon unter der neuen Einheit neu gestartet ist und die Socket-Einheit mitgezogen hat, und auch nach einem Revert und einer
+ *     erneuten Anwendung dieses Pakets (Sicherheitsprüfung zu 1.H6C);
+ *   - für „live“, wenn ihre Socket-Einheit nicht läuft oder im Ordner mehr oder anderes liegt als ihr Socket von systemd (root:uk-caddy).
+ * Mit Stand: Socket-Einheit starten, Dienst neu starten (auch für eine neue Node-Version).
  * Ausnahme „live“ mit einem Stand vor 1.H6C (kennt --systemd-socket nicht und startete unter der neuen Einheit nicht): Sie läuft an ihrem alten Socket
  * weiter, bis das Ausrollen sie auf den freigegebenen Stand bringt; beim Neustart dort ersetzt systemd den alten Socket (der Ordner gehört dann schon
- * root – die Instanz kann ihn nicht mehr anfassen). Im Ordner von „live“ liegt nur, was freigegebener Code angelegt hat. „test“ wird immer
- * umgestellt (Code aus `umbau`).
+ * root – die Instanz kann ihn nicht mehr anfassen). Im Ordner von „live“ liegt nur, was freigegebener Code angelegt hat.
  */
 export function instanzSockets({ sys, P, kennt = kenntSystemdSocket }) {
   const aktiv = (e) => { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) === 0; };
+  const rechte = (ordner) => {
+    if (sys.chown(ordner, SOCKET_ORDNER.eigentuemer, BENUTZER.caddy, false) !== 0) throw new Schritt(170, "sockets");
+    chmodSync(ordner, SOCKET_ORDNER.modus);
+  };
+  // im Ordner genau <i>.sock: ein Socket mit Eigentümer und Gruppe des Ordners (eben auf root:uk-caddy gesetzt) – so legt ihn systemd an
+  const nurSocketVonSystemd = (ordner, i) => {
+    try {
+      const o = lstatSync(ordner), namen = readdirSync(ordner);
+      if (namen.length !== 1 || namen[0] !== i + ".sock") return false;
+      const st = lstatSync(join(ordner, namen[0]));
+      return st.isSocket() && st.uid === o.uid && st.gid === o.gid;
+    } catch { return false; }
+  };
   for (const i of INSTANZEN) {
     const ordner = join(P.sockets, i), einheit = "unterricks-" + i, stand = join(P.srv, i, "aktuell");
     if (!existsSync(ordner)) mkdirSync(ordner, { recursive: true, mode: SOCKET_ORDNER.modus });   // sonst legt ihn tmpfiles an (Schritt 160)
     if (!lstatSync(ordner).isDirectory()) throw new Schritt(170, "sockets");
+    rechte(ordner);
     const mitStand = existsSync(join(stand, "server", "start.mjs"));
     const weiter = i === "live" && mitStand && !kennt(stand);
-    const marke = join(P.zustand, "socket-ordner-" + i);
-    if (!weiter && (!aktiv(einheit + ".socket") || !existsSync(marke))) {
+    if (!weiter && (i === "test" || !aktiv(einheit + ".socket") || !nurSocketVonSystemd(ordner, i))) {
       if (sys.systemctl("stop", einheit + ".socket", einheit + ".service") !== 0) throw new Schritt(170, "anhalten");
       // rm aus coreutils folgt keinem Verweis, auch keinem, der während des Löschens entsteht; --one-file-system: nie in eine andere Einhängung
       if (sys.befehl("rm", ["-rf", "--one-file-system", "--", ordner]).code !== 0) throw new Schritt(170, "sockets");
       mkdirSync(ordner, { mode: SOCKET_ORDNER.modus });
-      mkdirSync(P.zustand, { recursive: true, mode: 0o700 });
-      schreibeAtomar(marke, JSON.stringify({ neuAngelegt: Date.now() }) + "\n", 0o600);
+      rechte(ordner);
     }
-    if (sys.chown(ordner, SOCKET_ORDNER.eigentuemer, BENUTZER.caddy, false) !== 0) throw new Schritt(170, "sockets");
-    chmodSync(ordner, SOCKET_ORDNER.modus);
     if (mitStand && !weiter) {
       if (sys.systemctl("start", einheit + ".socket") !== 0) throw new Schritt(170, "socket_" + i);
       sys.systemctl("restart", einheit + ".service");

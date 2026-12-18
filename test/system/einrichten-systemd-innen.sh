@@ -128,8 +128,7 @@ einrichten)
   # liegt ein Verweis auf den Socket von live – so konnte ihn Code aus `umbau` als uk-test legen
   systemctl stop unterricks-live.socket unterricks-live.service unterricks-test.socket unterricks-test.service
   systemctl disable -q unterricks-live.socket unterricks-test.socket
-  rm -f /etc/systemd/system/unterricks-live.socket /etc/systemd/system/unterricks-test.socket /var/lib/unterricks/zustand/socket-ordner-live \
-    /var/lib/unterricks/zustand/socket-ordner-test
+  rm -f /etc/systemd/system/unterricks-live.socket /etc/systemd/system/unterricks-test.socket
   systemctl daemon-reload
   for i in live test; do chown "uk-$i:uk-caddy" "$SOCK/$i"; chmod 2750 "$SOCK/$i"; done
   alsBenutzer uk-test ln -s ../live/live.sock "$SOCK/test/test.sock" || fehl "Zustand vor 1.H6C ließ sich nicht nachstellen"
@@ -148,11 +147,20 @@ einrichten)
   warte 120 instanzenAktiv || fehl "Instanzen nach der zweiten Einrichtung"
   pruefeDienste
   pruefeSockets
-  for i in live test; do
-    systemctl is-enabled -q "unterricks-$i.socket" || fehl "unterricks-$i.socket startet nicht beim Systemstart"
-    [ -f "/var/lib/unterricks/zustand/socket-ordner-$i" ] || fehl "Ordner von $i nicht neu angelegt (Marke fehlt)"
-  done
+  for i in live test; do systemctl is-enabled -q "unterricks-$i.socket" || fehl "unterricks-$i.socket startet nicht beim Systemstart"; done
   ok "Übergang: Verweis entfernt, Ordner gehören root, Socket-Einheiten laufen und starten beim Systemstart"
+
+  # dritte Einrichtung bei laufenden Socket-Einheiten (Sicherheitsprüfung zu 1.H6C): Der Ordner von test wird immer neu angelegt – auch ein Rest
+  # bei laufender Socket-Einheit verschwindet (Wettlauf nach dem daemon-reload, Revert und erneute Anwendung); live mit nichts als ihrem Socket von
+  # systemd im Ordner bleibt, wie sie ist (derselbe Socket)
+  mkdir "$SOCK/test/rest"
+  LIVE_SOCK="$(stat -c %i "$SOCK/live/live.sock")"
+  bash /opt/unterricks/system/aktuell/server/einrichten.sh --stand "$STAND" --aktualisieren > /tmp/einrichten3.log 2>&1 || { grep -E "^Schritt|gescheitert" /tmp/einrichten3.log | tail -5; fehl "dritte Einrichtung (--aktualisieren)"; }
+  warte 120 instanzenAktiv || fehl "Instanzen nach der dritten Einrichtung"
+  [ ! -e "$SOCK/test/rest" ] || fehl "dritte Einrichtung: Rest im Ordner von test blieb liegen"
+  [ "$(stat -c %i "$SOCK/live/live.sock")" = "$LIVE_SOCK" ] || fehl "dritte Einrichtung: Socket von live ohne Grund ersetzt"
+  pruefeSockets
+  ok "dritte Einrichtung: Ordner von test neu angelegt, live mit ihrem Socket von systemd unberührt"
   pruefeGesund
 
   # PDF über die Instanz (so wie /api/health/pdf auf dem Server): test liefert die PDF selbst – mit eingebetteten Schriften –, live die Auskunft
