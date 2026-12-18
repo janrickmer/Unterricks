@@ -4,13 +4,13 @@
 // (Der Lauf in Ubuntu 26.04 selbst: test/system/einrichten-container.sh, Job „einrichtung“ der CI.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync, writeFileSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { systemDateien, firewall, socketPfad } from "../../server/system/einheiten.mjs";
 import { geheimnisse, neueKennung, verzeichnisse, umgebungAngleichen, pruefeFirewall, FIREWALL_DATEI, instanzSockets } from "../../server/system/einrichten.mjs";
-import { Schritt } from "../../server/ausrollen/ausrollen.mjs";
+import { Schritt, kenntSystemdSocket } from "../../server/ausrollen/ausrollen.mjs";
 import { readdirSync } from "node:fs";
 import { printerUrlOk } from "../../worker/render.js";
 import { druckerAdresse, DRUCK_PORT } from "../../server/system/pfade.mjs";
@@ -115,21 +115,30 @@ test("Sockets der Instanzen: Socket-Einheiten von systemd, Dienste hängen daran
 });
 
 // Kriterium 6: Übergang vom Stand vor 1.H6C – Ordner gehörte der Instanz, sie legte den Socket selbst an (vielleicht als Verweis auf live.sock)
-test("Sockets der Instanzen: Übergang in Schritt 170 – Ordner root, alte Einträge weg ohne Verweisen zu folgen, Socket und Dienst starten; wiederholbar", () => {
+const KENNT = 'if (a === "--systemd-socket") { out.systemdSocket = true; continue; }\n';
+const legeStand = (P, i, { kennt = true } = {}) => {
+  mkdirSync(join(P.srv, i, "aktuell", "server", "laufzeit"), { recursive: true });
+  writeFileSync(join(P.srv, i, "aktuell", "server", "start.mjs"), "");
+  writeFileSync(join(P.srv, i, "aktuell", "server", "laufzeit", "einstellungen.mjs"), kennt ? KENNT : 'if (a === "--socket") {}\n');
+};
+const sockSys = (aktiv, aufrufe, eigentum) => ({
+  systemctl: (...a) => { aufrufe.push(a.join(" ")); if (a[0] === "is-active") return aktiv.has(a[2]) ? 0 : 3; if (a[0] === "start") aktiv.add(a[1]); return 0; },
+  chown: (p, b, g, r) => { eigentum[p] = b + ":" + g + (r === false ? "" : " -R"); return 0; },
+  befehl: (c, a) => { aufrufe.push([c, ...a].join(" ")); return { code: spawnSync(c, a).status }; },   // echtes rm aus coreutils
+});
+
+test("Sockets der Instanzen: Übergang in Schritt 170 – Dienst angehalten, Ordner ohne Verweisen zu folgen geleert und neu angelegt (root), Socket und Dienst starten; wiederholbar", () => {
   const w = mkdtempSync(join(tmpdir(), "uk-sock-"));
   try {
     const P = pfade(w);
-    for (const i of ["live", "test"]) { mkdirSync(join(P.srv, i, "aktuell", "server"), { recursive: true }); writeFileSync(join(P.srv, i, "aktuell", "server", "start.mjs"), ""); }
-    mkdirSync(join(P.sockets, "live"), { recursive: true, mode: 0o2750 }); mkdirSync(join(P.sockets, "test"), { recursive: true, mode: 0o2750 });
+    for (const i of ["live", "test"]) { legeStand(P, i); mkdirSync(join(P.sockets, i), { recursive: true }); chmodSync(join(P.sockets, i), 0o2750); }
     writeFileSync(join(P.sockets, "live", "live.sock"), "");
     const ziel = join(w, "ziel"); mkdirSync(ziel); writeFileSync(join(ziel, "bleibt"), "x");
     symlinkSync(join(P.sockets, "live", "live.sock"), join(P.sockets, "test", "test.sock"));   // Verweis auf den Socket von live
     symlinkSync(ziel, join(P.sockets, "test", "ordnerverweis"));
+    mkdirSync(join(P.sockets, "test", "unterordner")); symlinkSync(ziel, join(P.sockets, "test", "unterordner", "tiefer"));
     const aktiv = new Set(), aufrufe = [], eigentum = {};
-    const sys = {
-      systemctl: (...a) => { aufrufe.push(a.join(" ")); if (a[0] === "is-active") return aktiv.has(a[2]) ? 0 : 3; if (a[0] === "start") aktiv.add(a[1]); return 0; },
-      chown: (p, b, g, r) => { eigentum[p] = b + ":" + g + (r === false ? "" : " -R"); return 0; },
-    };
+    const sys = sockSys(aktiv, aufrufe, eigentum);
     instanzSockets({ sys, P });
     for (const i of ["live", "test"]) {
       const o = join(P.sockets, i);
@@ -138,14 +147,15 @@ test("Sockets der Instanzen: Übergang in Schritt 170 – Ordner root, alte Eint
       assert.deepEqual(readdirSync(o), [], i + ": alte Einträge entfernt");
     }
     assert.deepEqual(readdirSync(ziel), ["bleibt"], "einem Verweis wird nicht gefolgt");
-    assert.deepEqual(aufrufe.filter((a) => !a.startsWith("is-active")), ["stop unterricks-live.service", "start unterricks-live.socket", "restart unterricks-live.service",
-      "stop unterricks-test.service", "start unterricks-test.socket", "restart unterricks-test.service"], "erst anhalten und leeren, dann Socket, dann Dienst");
+    const ablauf = (i) => ["stop unterricks-" + i + ".service", "rm -rf --one-file-system -- " + join(P.sockets, i), "start unterricks-" + i + ".socket", "restart unterricks-" + i + ".service"];
+    // der Ordner selbst wird entfernt und neu angelegt – ohne ACLs aus der Zeit, als er der Instanz gehörte
+    assert.deepEqual(aufrufe.filter((a) => !a.startsWith("is-active")), [...ablauf("live"), ...ablauf("test")], "erst anhalten und leeren, dann Socket, dann Dienst");
     // zweiter Lauf: Socket-Einheiten laufen – im Ordner wird nichts gelöscht, der Dienst nicht angehalten
     writeFileSync(join(P.sockets, "test", "test.sock"), "");
     aufrufe.length = 0;
     instanzSockets({ sys, P });
     assert.deepEqual(readdirSync(join(P.sockets, "test")), ["test.sock"], "läuft die Socket-Einheit, bleibt der Ordner, wie er ist");
-    assert.ok(!aufrufe.some((a) => a.startsWith("stop")), "kein Anhalten");
+    assert.ok(!aufrufe.some((a) => a.startsWith("stop") || a.startsWith("rm")), "kein Anhalten, kein Löschen");
     // ohne Stand: weder Socket noch Dienst starten
     rmSync(join(P.srv, "live", "aktuell"), { recursive: true }); aktiv.clear(); aufrufe.length = 0;
     instanzSockets({ sys, P });
@@ -156,9 +166,52 @@ test("Sockets der Instanzen: Übergang in Schritt 170 – Ordner root, alte Eint
     assert.deepEqual(readdirSync(ziel), ["bleibt"]);
     // scheitert der Start der Socket-Einheit → Fehlschritt
     rmSync(join(P.sockets, "test")); mkdirSync(join(P.sockets, "test"));
-    mkdirSync(join(P.srv, "live", "aktuell", "server"), { recursive: true }); writeFileSync(join(P.srv, "live", "aktuell", "server", "start.mjs"), "");
+    legeStand(P, "live");
     const kaputt = { ...sys, systemctl: (...a) => (a[0] === "start" ? 1 : sys.systemctl(...a)) };
     assert.throws(() => instanzSockets({ sys: kaputt, P }), (e) => e instanceof Schritt && e.nummer === 170 && e.klasse === "socket_live");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Sockets der Instanzen: Anhalten scheitert → Fehlschritt, nichts gelöscht; „live“ mit einem Stand vor 1.H6C läuft weiter, „test“ wird immer umgestellt", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-sock-"));
+  try {
+    const P = pfade(w);
+    for (const i of ["live", "test"]) { mkdirSync(join(P.sockets, i), { recursive: true }); writeFileSync(join(P.sockets, i, i + ".sock"), ""); }
+    legeStand(P, "live", { kennt: false }); legeStand(P, "test", { kennt: false });
+    const aktiv = new Set(), aufrufe = [], eigentum = {};
+    const sys = sockSys(aktiv, aufrufe, eigentum);
+    // „live“ mit altem Stand: kein Anhalten, nichts gelöscht, Socket-Einheit und Dienst nicht angefasst – nur der Ordner gehört jetzt root
+    instanzSockets({ sys, P });
+    assert.deepEqual(readdirSync(join(P.sockets, "live")), ["live.sock"], "der alte Socket von live bleibt, bis das Ausrollen umstellt");
+    assert.ok(!aufrufe.some((a) => / unterricks-live\.(service|socket)$/.test(a) && !a.startsWith("is-active")), "live nicht angefasst: " + aufrufe.join(" | "));
+    assert.equal(eigentum[join(P.sockets, "live")], "root:uk-caddy"); assert.equal(statSync(join(P.sockets, "live")).mode & 0o7777, 0o750);
+    // „test“ (Code aus umbau) wird auch mit altem Stand umgestellt: ein Verweis darf dort nicht liegen bleiben
+    assert.deepEqual(readdirSync(join(P.sockets, "test")), []);
+    assert.ok(aufrufe.includes("start unterricks-test.socket") && aufrufe.includes("restart unterricks-test.service"));
+    // mit neuem Stand wird auch live umgestellt
+    legeStand(P, "live"); aufrufe.length = 0;
+    instanzSockets({ sys, P });
+    assert.deepEqual(readdirSync(join(P.sockets, "live")), []); assert.ok(aufrufe.includes("start unterricks-live.socket"));
+    // scheitert das Anhalten, wird nichts gelöscht
+    aktiv.clear(); writeFileSync(join(P.sockets, "live", "live.sock"), "");
+    const zaeh = { ...sys, systemctl: (...a) => (a[0] === "stop" ? 1 : sys.systemctl(...a)) };
+    assert.throws(() => instanzSockets({ sys: zaeh, P }), (e) => e instanceof Schritt && e.nummer === 170 && e.klasse === "anhalten");
+    assert.deepEqual(readdirSync(join(P.sockets, "live")), ["live.sock"], "nichts gelöscht");
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("kenntSystemdSocket: dieser Stand kennt den Schalter; ein Stand ohne ihn, ein Verweis oder eine fehlende Datei nicht", () => {
+  assert.equal(kenntSystemdSocket(REPO), true, "der Stand dieses Repositorys");
+  const w = mkdtempSync(join(tmpdir(), "uk-kennt-"));
+  try {
+    const P = pfade(w);
+    legeStand(P, "live", { kennt: false });
+    assert.equal(kenntSystemdSocket(join(P.srv, "live", "aktuell")), false);
+    const echt = join(w, "echt.mjs"); writeFileSync(echt, KENNT);
+    const datei = join(P.srv, "live", "aktuell", "server", "laufzeit", "einstellungen.mjs");
+    rmSync(datei); symlinkSync(echt, datei);
+    assert.equal(kenntSystemdSocket(join(P.srv, "live", "aktuell")), false, "einem Verweis wird nicht gefolgt");
+    assert.equal(kenntSystemdSocket(join(w, "fehlt")), false);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 

@@ -140,7 +140,7 @@ export async function caddyAktualisieren({ sys, P, namen = aktiveNamen }) {
 export async function pruefeDienste({ sys, P, jetzt = () => Date.now(), http = holeUeberSocket, pauseMs = 5e3 }) {
   const aktiv = (e) => { try { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) === 0; } catch { return false; } };
   const gesund = async (i) => {
-    // nur ein echter Socket (kein Verweis – der Ordner gehört der Instanz, root folgte sonst etwa auf den Socket von live)
+    // nur ein echter Socket (kein Verweis): Seit 1.H6C gehört der Ordner root und den Socket legt systemd an – die Prüfung bleibt als zweite Sicherung
     const sock = join(P.sockets, i, i + ".sock");
     try { if (!lstatSync(sock).isSocket()) return false; const h = await http(sock, "/api/health", { timeoutMs: 5e3 }); return h.status === 200 && JSON.parse(h.text).ok === true; } catch { return false; }
   };

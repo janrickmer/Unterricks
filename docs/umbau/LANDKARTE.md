@@ -386,7 +386,9 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   + `.service` (`PrivateNetwork`), `unterricks-system` (`server/freigabe/dienst.mjs`), `unterricks-oeffner` (`server/freigabe/oeffner.mjs`),
   `unterricks-caddy`, Zeitgeber `unterricks-ausrollen` (2 min, `server/ausrollen/lauf.mjs`), `unterricks-sicherung` (01:30 Europe/Berlin,
   `server/sicherung/lauf.mjs`), `unterricks-codes` (`server/system/konsole.mjs`, nur `/dev/tty1`). Schritt 170 (`instanzSockets`): Ordner der
-  Instanzen auf root, beim ersten Mal (Socket-Einheit läuft noch nicht) Dienst anhalten und Ordner leeren, ohne Verweisen zu folgen.
+  Instanzen auf root, beim ersten Mal (Socket-Einheit läuft noch nicht) Dienst anhalten (sonst Fehlschritt „anhalten“), Ordner mit `rm -rf
+  --one-file-system` entfernen und neu anlegen; „live“ mit einem Stand vor 1.H6C (`kenntSystemdSocket`) läuft am alten Socket weiter, bis das
+  Ausrollen sie umstellt.
 - **Caddy** (`caddy.mjs`): Blöcke nur für Namen, deren A-Eintrag auf den Server zeigt (`aktiveNamen`; das Ausrollen erzeugt die Datei bei jedem
   Lauf neu und startet Caddy bei einer Änderung neu); `admin off`, kein Zugriffsprotokoll, `http.log.error` aus, Felder mit Anfrage/IP gelöscht;
   unterricks.de → 302 auf `https://unterricks.janrickmer.de/` (bis 2.H1) außer `/status/`; `/freigabe*` und `/wiederherstellung*` nur im Block
@@ -395,8 +397,9 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   `einrichten.sh --aktualisieren`) → Aufträge (`server/auftraege/`) → Ernstfall → live (nur freigegeben, vorher Sicherung) → test (`umbau`) →
   wartender Stand → `teileMitDienst` → Caddy → Statusseite. `ausrollen.mjs`: `baueStand` (git archive, Entpacken, `npm ci --omit=dev
   --ignore-scripts`, Build als `uk-bau` über `systemd-run`), `probestart` (leeres Wegwerf-Verzeichnis, Socket von systemd über
-  `systemd-run --socket-property` in einem Ordner von root, Umgebung root:<Instanz> 0640), `umlegen`,
-  `rolleAus` (Fehlschritte 10–13, 20, 30, 50, 60), `leseVermerke` (nur feste Form, `lstat`).
+  `systemd-run --socket-property` in einem Ordner von root, Umgebung root:<Instanz> 0640; gelöscht wird nur, wenn beide Einheiten stillstehen),
+  `umlegen`, `rolleAus` (Fehlschritte 10–13, 20, 30, 50, 60; zurück nur auf einen Stand, der `--systemd-socket` kennt), `leseVermerke` (nur
+  feste Form, `lstat`).
 - **Systemseiten** (`server/freigabe/`): `dienst.mjs` (GET/POST `/freigabe/…`, `/wiederherstellung/…`; Origin-Prüfung, Bremse aus
   `geheim.mjs` (scrypt, 5 je IP/15 min, 30/h gesamt; mit Systemcode immer), Vermerke `<13 Ziffern>-<12 hex>.json`), `seiten.mjs` (HTML ohne
   Skript), `multipart.mjs` (Datenstrom), `oeffner.mjs` (`/manifest`, `/einspielen`, `/abschluss`, `/verwerfen`; entschlüsselt wird im Dienst,

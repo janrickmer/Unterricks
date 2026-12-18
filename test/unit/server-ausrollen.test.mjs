@@ -34,6 +34,8 @@ function fakeSys() {
   };
 }
 
+const umlegenAuf = (P, s) => { rmSync(join(P.srv, "live", "aktuell"), { force: true }); symlinkSync(join("staende", s), join(P.srv, "live", "aktuell")); };
+
 function umgebung() {
   const w = mkdtempSync(join(tmpdir(), "uk-aus-"));
   const P = pfade(w);
@@ -170,7 +172,9 @@ test("rolleAus: Probestart scheitert → alter Stand bleibt; Nachprüfung scheit
   try {
     const sys = fakeSys();
     const a = "a".repeat(40), b = "b".repeat(40);
-    for (const s of [a, b]) { mkdirSync(join(P.srv, "live", "staende", s, "dist"), { recursive: true }); writeFileSync(join(P.srv, "live", "staende", s, ".fertig"), "{}"); }
+    const kennt = (s, ja = true) => { mkdirSync(join(P.srv, "live", "staende", s, "server", "laufzeit"), { recursive: true });
+      writeFileSync(join(P.srv, "live", "staende", s, "server", "laufzeit", "einstellungen.mjs"), ja ? 'if (a === "--systemd-socket") {}\n' : 'if (a === "--socket") {}\n'); };
+    for (const s of [a, b]) { mkdirSync(join(P.srv, "live", "staende", s, "dist"), { recursive: true }); writeFileSync(join(P.srv, "live", "staende", s, ".fertig"), "{}"); kennt(s); }
     let r = await rolleAus({ sys, P, instanz: "live", stand: a, node: "node", probe: async () => null, pruefe: async () => null });
     assert.equal(r.zustand, "läuft"); assert.equal(readlinkSync(join(P.srv, "live", "aktuell")), join("staende", a));
     // Probestart scheitert
@@ -186,6 +190,13 @@ test("rolleAus: Probestart scheitert → alter Stand bleibt; Nachprüfung scheit
     const { schreibeStatus } = await import("../../server/status/schreiben.mjs");
     schreibeStatus(P, { jetzt: 1_800_000_000_000, platte: 10 });
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /zurückgerollt/);
+    // ein voriger Stand vor 1.H6C startet unter den heutigen Einheiten nicht → kein Zurückrollen auf ihn (gescheitert, Fehlschritt 50)
+    kennt(a, false);
+    r = await rolleAus({ sys, P, instanz: "live", stand: b, node: "node", alt: { stand: a, zustand: "läuft" }, probe: async () => null,
+      pruefe: async (sock, dist) => (dist.includes(b) ? "health" : null) });
+    assert.equal(r.zustand, "gescheitert"); assert.equal(r.stand, b); assert.equal(r.fehlschritt.nummer, 50);
+    assert.equal(readlinkSync(join(P.srv, "live", "aktuell")), join("staende", b), "nicht auf den alten Stand zurückgelegt");
+    umlegenAuf(P, a); kennt(a);
     // vor dem Ausrollen nach live: scheitert die Sicherung, wird nicht umgelegt
     r = await rolleAus({ sys, P, instanz: "live", stand: b, node: "node", alt: { stand: a }, probe: async () => null, pruefe: async () => null, vorSicherung: async () => { throw new Error("voll"); } });
     assert.equal(r.fehlschritt.nummer, 30); assert.equal(readlinkSync(join(P.srv, "live", "aktuell")), join("staende", a));
@@ -366,7 +377,8 @@ test("Probestart: Socket von systemd in einem Ordner von root, Umgebung nur lesb
     const aufrufe = []; let gesehen = null;
     const sys = {
       systemctl: (...a) => { aufrufe.push(["systemctl", ...a]); return 0; },
-      befehl: (c, a) => { aufrufe.push([c, ...a]); return { code: 0, stdout: "", stderr: "" }; },
+      // systemctl show → beide Einheiten stehen; rm: das echte aus coreutils
+      befehl: (c, a) => { aufrufe.push([c, ...a]); if (c === "rm") return { code: spawnSync(c, a).status }; return { code: 0, stdout: a[0] === "show" ? "inactive\n" : "", stderr: "" }; },
       chown: (pfad, b, g = b, r = true) => { aufrufe.push(["chown", pfad, b + ":" + g, r]); return 0; },
       starteEinheit: (o) => {
         aufrufe.push(["starteEinheit"]);
@@ -395,10 +407,24 @@ test("Probestart: Socket von systemd in einem Ordner von root, Umgebung nur lesb
     assert.deepEqual(stops, [["systemctl", "stop", "unterricks-probe-test.socket", "unterricks-probe-test.service"], ["systemctl", "stop", "unterricks-probe-test.socket", "unterricks-probe-test.service"]]);
     assert.ok(aufrufe.findIndex((a) => a[0] === "starteEinheit") > aufrufe.findIndex((a) => a[1] === "stop"), "vorher angehalten");
     for (const pfad of [pd, rd, env]) assert.ok(!existsSync(pfad), "weggeräumt: " + pfad);
+    assert.ok(aufrufe.some((a) => a[0] === "rm" && a.includes("--one-file-system") && a.includes(pd) && a.includes(rd)), "gelöscht mit rm aus coreutils");
     // scheitert der Start der Einheit → „start“, aufgeräumt wird trotzdem
     const r2 = await probestart({ sys: { ...sys, starteEinheit: () => 1 }, P, instanz: "test", dir: "/srv/stand", node: "/opt/node", pruefe: async () => null });
     assert.equal(r2, "start");
     for (const pfad of [pd, rd, env]) assert.ok(!existsSync(pfad), "weggeräumt: " + pfad);
+    // steht eine Einheit nach dem Anhalten nicht still → „anhalten“: nichts gelöscht, nichts gestartet (Reste bleiben für den nächsten Lauf)
+    mkdirSync(pd); writeFileSync(join(pd, "rest"), "x");
+    let gestartet = false;
+    const zaeh = { ...sys, befehl: (c, a) => (c === "systemctl" && a[0] === "show" && a[3] === "unterricks-probe-test.service" ? { code: 0, stdout: "deactivating\n" } : sys.befehl(c, a)),
+      starteEinheit: () => { gestartet = true; return 0; } };
+    assert.equal(await probestart({ sys: zaeh, P, instanz: "test", dir: "/srv/stand", node: "/opt/node", pruefe: async () => null }), "anhalten");
+    assert.ok(!gestartet); assert.deepEqual(readdirSync(pd), ["rest"], "nichts gelöscht");
+    // überlebt die Probe das Anhalten nach dem Lauf, bleibt ihr Datenverzeichnis liegen
+    rmSync(pd, { recursive: true }); let laeuft = false;
+    const spaet = { ...sys, starteEinheit: () => { laeuft = true; return 0; },
+      befehl: (c, a) => (c === "systemctl" && a[0] === "show" && laeuft ? { code: 0, stdout: "active\n" } : sys.befehl(c, a)) };
+    assert.equal(await probestart({ sys: spaet, P, instanz: "test", dir: "/srv/stand", node: "/opt/node", pruefe: async () => null }), null);
+    assert.ok(existsSync(pd), "nicht gelöscht, solange die Probe läuft");
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 

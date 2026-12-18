@@ -4,7 +4,7 @@
 //
 //   node einrichten.mjs --stand <hash> [--aktualisieren] [--container-probe]
 // Schritte 100–190; bei einem Fehler steht in zustand/einrichtung.json {zustand: "gescheitert", fehlschritt: {nummer, klasse}}, Ende mit Code 3.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync, rmSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync, rmSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { randomBytes, generateKeyPairSync, randomInt } from "node:crypto";
 import { istHauptmodul } from "./hauptmodul.mjs";
@@ -15,7 +15,7 @@ import { caddyfile, aktiveNamen } from "./caddy.mjs";
 import { erzeugeCode, hasheCode } from "../freigabe/geheim.mjs";
 import { fingerabdruck } from "../sicherung/format.mjs";
 import { schreibeAtomar, schreibeStatus } from "../status/schreiben.mjs";
-import { baueStand, Schritt, nodeAus } from "../ausrollen/ausrollen.mjs";
+import { baueStand, Schritt, nodeAus, kenntSystemdSocket } from "../ausrollen/ausrollen.mjs";
 
 const HASH = /^[0-9a-f]{40}$/;
 const KENNUNG_ZEICHEN = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -129,23 +129,32 @@ export function pruefeFirewall({ sys, P, inhalt }) {
 /**
  * Sockets der Instanzen (Schritt 170; Paket 1.H6C, E31). Der Ordner /run/unterricks/<i> gehört root (Gruppe Caddy, 0750) – nur ein echtes
  * Verzeichnis, sonst Fehlschritt 170 „sockets“ (dann wird dort nichts gelöscht). Läuft die Socket-Einheit einer Instanz noch nicht (erstes Einrichten
- * nach einem Stand vor 1.H6C, als die Instanz ihren Socket selbst im eigenen Ordner anlegte), wird ihr Dienst angehalten und der Ordner geleert, ohne
- * Verweisen zu folgen: Ein liegen gebliebener Verweis `test.sock` → `../live/live.sock` verschwindet, bevor systemd den Pfad belegt. Mit Stand:
+ * nach einem Stand vor 1.H6C, als die Instanz ihren Socket selbst im eigenen Ordner anlegte), wird ihr Dienst angehalten – gelingt das nicht,
+ * Fehlschritt 170 „anhalten“ – und der Ordner samt Inhalt entfernt, ohne Verweisen zu folgen, und neu angelegt (ohne ACLs, die die Instanz früher
+ * setzen konnte): Ein liegen gebliebener Verweis `test.sock` → `../live/live.sock` verschwindet, bevor systemd den Pfad belegt. Mit Stand:
  * Socket-Einheit starten, Dienst neu starten (auch für eine neue Node-Version). Wiederholbar – läuft die Socket-Einheit, bleibt der Ordner, wie er ist.
+ * Ausnahme „live“ mit einem Stand vor 1.H6C (kennt --systemd-socket nicht und startete unter der neuen Einheit nicht): Sie läuft an ihrem alten Socket
+ * weiter, bis das Ausrollen sie auf den freigegebenen Stand bringt; beim Neustart dort ersetzt systemd den alten Socket (der Ordner gehört dann schon
+ * root – die Instanz kann ihn nicht mehr anfassen). Im Ordner von „live“ liegt nur, was freigegebener Code angelegt hat. „test“ wird immer
+ * umgestellt (Code aus `umbau`).
  */
-export function instanzSockets({ sys, P }) {
+export function instanzSockets({ sys, P, kennt = kenntSystemdSocket }) {
   const aktiv = (e) => { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) === 0; };
   for (const i of INSTANZEN) {
-    const ordner = join(P.sockets, i), einheit = "unterricks-" + i;
+    const ordner = join(P.sockets, i), einheit = "unterricks-" + i, stand = join(P.srv, i, "aktuell");
     if (!existsSync(ordner)) mkdirSync(ordner, { recursive: true, mode: SOCKET_ORDNER.modus });   // sonst legt ihn tmpfiles an (Schritt 160)
     if (!lstatSync(ordner).isDirectory()) throw new Schritt(170, "sockets");
+    const mitStand = existsSync(join(stand, "server", "start.mjs"));
+    const weiter = i === "live" && mitStand && !kennt(stand);
+    if (!weiter && !aktiv(einheit + ".socket")) {
+      if (sys.systemctl("stop", einheit + ".service") !== 0) throw new Schritt(170, "anhalten");
+      // rm aus coreutils folgt keinem Verweis, auch keinem, der während des Löschens entsteht; --one-file-system: nie in eine andere Einhängung
+      if (sys.befehl("rm", ["-rf", "--one-file-system", "--", ordner]).code !== 0) throw new Schritt(170, "sockets");
+      mkdirSync(ordner, { mode: SOCKET_ORDNER.modus });
+    }
     if (sys.chown(ordner, SOCKET_ORDNER.eigentuemer, BENUTZER.caddy, false) !== 0) throw new Schritt(170, "sockets");
     chmodSync(ordner, SOCKET_ORDNER.modus);
-    if (!aktiv(einheit + ".socket")) {
-      sys.systemctl("stop", einheit + ".service");
-      for (const f of readdirSync(ordner)) rmSync(join(ordner, f), { recursive: true, force: true });   // rm folgt keinem Verweis
-    }
-    if (existsSync(join(P.srv, i, "aktuell", "server", "start.mjs"))) {
+    if (mitStand && !weiter) {
       if (sys.systemctl("start", einheit + ".socket") !== 0) throw new Schritt(170, "socket_" + i);
       sys.systemctl("restart", einheit + ".service");
     }
