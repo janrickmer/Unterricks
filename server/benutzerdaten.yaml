@@ -1,12 +1,13 @@
 #cloud-config
 # Unterricks – Benutzerdaten für „Image neu installieren“ (IONOS, Skripttyp „Cloud Config“; Paket 1.H6, ZIELBILD 4.3).
 # Öffentlich, ohne Geheimnis. Holt das Repository an genau dem Stand unten (voller Hash), prüft ihn und startet server/einrichten.sh.
-# Dieser Stand gilt als erster freigegebener; alles Spätere übernimmt der Server nur mit Ihrer Freigabe. Genannt ist der Merge von #26 – am
-# 17.12.2026 freigegeben und auf dem Server übernommen, in der CI frisch auf Ubuntu 26.04 mit echtem systemd eingerichtet; nach einer
+# Dieser Stand gilt als erster freigegebener; alles Spätere übernimmt der Server nur mit Ihrer Freigabe. Genannt ist der Merge von #28 – am
+# 17.12.2026 freigegeben und auf dem Server übernommen; der PR war vor dem Merge in der CI grün, auch frisch auf Ubuntu 26.04 mit echtem
+# systemd eingerichtet (ohne den reinen Doku-PR #27, der kurz davor nach umbau kam); nach einer
 # Neuinstallation zeigt die Freigabe-Seite den neuesten Stand von `live` zur Bestätigung an.
 #
 # Rückfall, falls diese Datei nicht greift – in der Remotekonsole als root diese eine Zeile eintippen:
-# S=2e70cf40356feb54c3cdec33b63be43502e78843; apt-get update && apt-get install -y git && rm -rf /opt/unterricks/erst && git clone -q https://github.com/janrickmer/Unterricks.git /opt/unterricks/erst && git -C /opt/unterricks/erst checkout -q --detach $S && bash /opt/unterricks/erst/server/einrichten.sh --stand $S
+# S=9c4ff343df350924e5b96e96f79ef73e8f3936d7; apt-get update && apt-get install -y git && rm -rf /opt/unterricks/erst && git clone -q https://github.com/janrickmer/Unterricks.git /opt/unterricks/erst && git -C /opt/unterricks/erst checkout -q --detach $S && bash /opt/unterricks/erst/server/einrichten.sh --stand $S
 package_update: true
 packages:
   - git
@@ -16,7 +17,7 @@ runcmd:
     - -c
     - |
       set -eu
-      S=2e70cf40356feb54c3cdec33b63be43502e78843
+      S=9c4ff343df350924e5b96e96f79ef73e8f3936d7
       D=/opt/unterricks/erst
       mkdir -p /opt/unterricks
       rm -rf "$D"
