@@ -4,7 +4,7 @@
 // (Der Lauf in Ubuntu 26.04 selbst: test/system/einrichten-container.sh, Job „einrichtung“ der CI.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, statSync, writeFileSync, symlinkSync, chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -122,7 +122,13 @@ const legeStand = (P, i, { kennt = true } = {}) => {
   writeFileSync(join(P.srv, i, "aktuell", "server", "laufzeit", "einstellungen.mjs"), kennt ? KENNT : 'if (a === "--socket") {}\n');
 };
 const sockSys = (aktiv, aufrufe, eigentum) => ({
-  systemctl: (...a) => { aufrufe.push(a.join(" ")); if (a[0] === "is-active") return aktiv.has(a[2]) ? 0 : 3; if (a[0] === "start") aktiv.add(a[1]); return 0; },
+  systemctl: (...a) => {
+    aufrufe.push(a.join(" "));
+    if (a[0] === "is-active") return aktiv.has(a[2]) ? 0 : 3;
+    if (a[0] === "start") aktiv.add(a[1]);
+    if (a[0] === "stop") a.slice(1).forEach((e) => aktiv.delete(e));
+    return 0;
+  },
   chown: (p, b, g, r) => { eigentum[p] = b + ":" + g + (r === false ? "" : " -R"); return 0; },
   befehl: (c, a) => { aufrufe.push([c, ...a].join(" ")); return { code: spawnSync(c, a).status }; },   // echtes rm aus coreutils
 });
@@ -147,7 +153,7 @@ test("Sockets der Instanzen: Übergang in Schritt 170 – Dienst angehalten, Ord
       assert.deepEqual(readdirSync(o), [], i + ": alte Einträge entfernt");
     }
     assert.deepEqual(readdirSync(ziel), ["bleibt"], "einem Verweis wird nicht gefolgt");
-    const ablauf = (i) => ["stop unterricks-" + i + ".service", "rm -rf --one-file-system -- " + join(P.sockets, i), "start unterricks-" + i + ".socket", "restart unterricks-" + i + ".service"];
+    const ablauf = (i) => ["stop unterricks-" + i + ".socket unterricks-" + i + ".service", "rm -rf --one-file-system -- " + join(P.sockets, i), "start unterricks-" + i + ".socket", "restart unterricks-" + i + ".service"];
     // der Ordner selbst wird entfernt und neu angelegt – ohne ACLs aus der Zeit, als er der Instanz gehörte
     assert.deepEqual(aufrufe.filter((a) => !a.startsWith("is-active")), [...ablauf("live"), ...ablauf("test")], "erst anhalten und leeren, dann Socket, dann Dienst");
     // zweiter Lauf: Socket-Einheiten laufen – im Ordner wird nichts gelöscht, der Dienst nicht angehalten
@@ -156,6 +162,14 @@ test("Sockets der Instanzen: Übergang in Schritt 170 – Dienst angehalten, Ord
     instanzSockets({ sys, P });
     assert.deepEqual(readdirSync(join(P.sockets, "test")), ["test.sock"], "läuft die Socket-Einheit, bleibt der Ordner, wie er ist");
     assert.ok(!aufrufe.some((a) => a.startsWith("stop") || a.startsWith("rm")), "kein Anhalten, kein Löschen");
+    // Wettlauf: die Socket-Einheit läuft schon (der alte Prozess wurde nach dem daemon-reload unter der neuen Einheit neu gestartet), aber die
+    // Marke fehlt → trotzdem anhalten, Ordner neu anlegen, wieder starten
+    mkdirSync(join(P.sockets, "test", "rest")); rmSync(join(P.zustand, "socket-ordner-test")); aufrufe.length = 0;
+    instanzSockets({ sys, P });
+    assert.deepEqual(readdirSync(join(P.sockets, "test")), [], "Reste trotz laufender Socket-Einheit entfernt");
+    assert.deepEqual(aufrufe.filter((a) => !a.startsWith("is-active") && a.includes("test")), ablauf("test"));
+    assert.ok(!aufrufe.some((a) => /^(stop|rm).*live/.test(a)), "live (Marke steht, Socket läuft) nicht angehalten");
+    assert.ok(existsSync(join(P.zustand, "socket-ordner-test")), "Marke gesetzt");
     // ohne Stand: weder Socket noch Dienst starten
     rmSync(join(P.srv, "live", "aktuell"), { recursive: true }); aktiv.clear(); aufrufe.length = 0;
     instanzSockets({ sys, P });

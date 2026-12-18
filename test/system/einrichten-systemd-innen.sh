@@ -128,7 +128,8 @@ einrichten)
   # liegt ein Verweis auf den Socket von live – so konnte ihn Code aus `umbau` als uk-test legen
   systemctl stop unterricks-live.socket unterricks-live.service unterricks-test.socket unterricks-test.service
   systemctl disable -q unterricks-live.socket unterricks-test.socket
-  rm -f /etc/systemd/system/unterricks-live.socket /etc/systemd/system/unterricks-test.socket
+  rm -f /etc/systemd/system/unterricks-live.socket /etc/systemd/system/unterricks-test.socket /var/lib/unterricks/zustand/socket-ordner-live \
+    /var/lib/unterricks/zustand/socket-ordner-test
   systemctl daemon-reload
   for i in live test; do chown "uk-$i:uk-caddy" "$SOCK/$i"; chmod 2750 "$SOCK/$i"; done
   alsBenutzer uk-test ln -s ../live/live.sock "$SOCK/test/test.sock" || fehl "Zustand vor 1.H6C ließ sich nicht nachstellen"
@@ -147,7 +148,10 @@ einrichten)
   warte 120 instanzenAktiv || fehl "Instanzen nach der zweiten Einrichtung"
   pruefeDienste
   pruefeSockets
-  for i in live test; do systemctl is-enabled -q "unterricks-$i.socket" || fehl "unterricks-$i.socket startet nicht beim Systemstart"; done
+  for i in live test; do
+    systemctl is-enabled -q "unterricks-$i.socket" || fehl "unterricks-$i.socket startet nicht beim Systemstart"
+    [ -f "/var/lib/unterricks/zustand/socket-ordner-$i" ] || fehl "Ordner von $i nicht neu angelegt (Marke fehlt)"
+  done
   ok "Übergang: Verweis entfernt, Ordner gehören root, Socket-Einheiten laufen und starten beim Systemstart"
   pruefeGesund
 

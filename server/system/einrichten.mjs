@@ -129,10 +129,13 @@ export function pruefeFirewall({ sys, P, inhalt }) {
 /**
  * Sockets der Instanzen (Schritt 170; Paket 1.H6C, E31). Der Ordner /run/unterricks/<i> gehört root (Gruppe Caddy, 0750) – nur ein echtes
  * Verzeichnis, sonst Fehlschritt 170 „sockets“ (dann wird dort nichts gelöscht). Läuft die Socket-Einheit einer Instanz noch nicht (erstes Einrichten
- * nach einem Stand vor 1.H6C, als die Instanz ihren Socket selbst im eigenen Ordner anlegte), wird ihr Dienst angehalten – gelingt das nicht,
- * Fehlschritt 170 „anhalten“ – und der Ordner samt Inhalt entfernt, ohne Verweisen zu folgen, und neu angelegt (ohne ACLs, die die Instanz früher
- * setzen konnte): Ein liegen gebliebener Verweis `test.sock` → `../live/live.sock` verschwindet, bevor systemd den Pfad belegt. Mit Stand:
- * Socket-Einheit starten, Dienst neu starten (auch für eine neue Node-Version). Wiederholbar – läuft die Socket-Einheit, bleibt der Ordner, wie er ist.
+ * nach einem Stand vor 1.H6C, als die Instanz ihren Socket selbst im eigenen Ordner anlegte) oder fehlt die Marke `socket-ordner-<i>` im Zustand
+ * (der alte Prozess kann nach dem daemon-reload in Schritt 160 schon unter der neuen Einheit neu gestartet sein und die Socket-Einheit mitgezogen
+ * haben – Sicherheitsprüfung zu 1.H6C), werden Socket-Einheit und Dienst angehalten – gelingt das nicht, Fehlschritt 170 „anhalten“ – und der
+ * Ordner samt Inhalt entfernt, ohne Verweisen zu folgen, und neu angelegt (ohne ACLs, die die Instanz früher setzen konnte): Ein liegen
+ * gebliebener Verweis `test.sock` → `../live/live.sock` verschwindet, bevor systemd den Pfad belegt. Mit Stand:
+ * Socket-Einheit starten, Dienst neu starten (auch für eine neue Node-Version). Wiederholbar – läuft die Socket-Einheit und steht die Marke, bleibt
+ * der Ordner, wie er ist.
  * Ausnahme „live“ mit einem Stand vor 1.H6C (kennt --systemd-socket nicht und startete unter der neuen Einheit nicht): Sie läuft an ihrem alten Socket
  * weiter, bis das Ausrollen sie auf den freigegebenen Stand bringt; beim Neustart dort ersetzt systemd den alten Socket (der Ordner gehört dann schon
  * root – die Instanz kann ihn nicht mehr anfassen). Im Ordner von „live“ liegt nur, was freigegebener Code angelegt hat. „test“ wird immer
@@ -146,11 +149,14 @@ export function instanzSockets({ sys, P, kennt = kenntSystemdSocket }) {
     if (!lstatSync(ordner).isDirectory()) throw new Schritt(170, "sockets");
     const mitStand = existsSync(join(stand, "server", "start.mjs"));
     const weiter = i === "live" && mitStand && !kennt(stand);
-    if (!weiter && !aktiv(einheit + ".socket")) {
-      if (sys.systemctl("stop", einheit + ".service") !== 0) throw new Schritt(170, "anhalten");
+    const marke = join(P.zustand, "socket-ordner-" + i);
+    if (!weiter && (!aktiv(einheit + ".socket") || !existsSync(marke))) {
+      if (sys.systemctl("stop", einheit + ".socket", einheit + ".service") !== 0) throw new Schritt(170, "anhalten");
       // rm aus coreutils folgt keinem Verweis, auch keinem, der während des Löschens entsteht; --one-file-system: nie in eine andere Einhängung
       if (sys.befehl("rm", ["-rf", "--one-file-system", "--", ordner]).code !== 0) throw new Schritt(170, "sockets");
       mkdirSync(ordner, { mode: SOCKET_ORDNER.modus });
+      mkdirSync(P.zustand, { recursive: true, mode: 0o700 });
+      schreibeAtomar(marke, JSON.stringify({ neuAngelegt: Date.now() }) + "\n", 0o600);
     }
     if (sys.chown(ordner, SOCKET_ORDNER.eigentuemer, BENUTZER.caddy, false) !== 0) throw new Schritt(170, "sockets");
     chmodSync(ordner, SOCKET_ORDNER.modus);
