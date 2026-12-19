@@ -265,12 +265,15 @@ Startet den **unveränderten** Worker (`worker/index.js`) in Node 22 und stellt 
 
 - **Start:** `node server/start.mjs` bzw. `npm run start -- …`. Parameter (oder Umgebungswerte): `--daten` (`UNTERRICKS_DATEN`, Pflicht),
   `--port` (`UNTERRICKS_PORT`, Vorgabe 8787, nur an 127.0.0.1), `--oberflaeche` (`UNTERRICKS_OBERFLAECHE`, Vorgabe `dist/`), `--umgebung`
-  (`UNTERRICKS_UMGEBUNG`, Datei mit `NAME=Wert`), `--serverbetrieb` (`UNTERRICKS_SERVERBETRIEB=1`) + `--socket` (`UNTERRICKS_SOCKET`).
+  (`UNTERRICKS_UMGEBUNG`, Datei mit `NAME=Wert`), `--serverbetrieb` (`UNTERRICKS_SERVERBETRIEB=1`) + `--socket` (`UNTERRICKS_SOCKET`) oder
+  `--systemd-socket` (nur Befehlszeile; so auf dem Server, seit 1.H6C).
   Werte für den Worker (`WORKER_WERTE` in `laufzeit/einstellungen.mjs`): erst aus der Umgebung des Prozesses, dann aus der Umgebungsdatei; andere
   Namen in der Datei → Hinweis, `UNTERRICKS_…` (gleich welche Schreibweise) in der Datei → kein Start (wirkten dort nicht). Ohne `SETTINGS_SECRET` (≥ 16 Zeichen) kein Start (Code 2, Meldung ohne Wert).
-- **Server-Betrieb** (Schalter; `UNTERRICKS_SERVERBETRIEB` nur `1/ja/true` bzw. `0/nein/false`, sonst kein Start): nur Unix-Socket (Rechte
-  0660; die Gruppe des Proxys setzt 1.H6; ein alter Socket wird nur ersetzt, wenn dort niemand lauscht – antwortet ein Prozess oder lässt
-  sich das nicht sicher prüfen (Rechte, 2 s ohne Antwort) → kein Start), ein Port → kein Start; `SETUP_CODE` Pflicht
+- **Server-Betrieb** (Schalter; `UNTERRICKS_SERVERBETRIEB` nur `1/ja/true` bzw. `0/nein/false`, sonst kein Start): nur Unix-Socket – entweder
+  von systemd übergeben (`--systemd-socket`, 1.H6C/E31: Deskriptor 3 nur bei `LISTEN_FDS=1`, `LISTEN_PID` = eigene Prozessnummer und einem
+  Unix-Socket – ein TCP-Socket → kein Start; `LISTEN_*` danach aus der Umgebung; am Socket wird nichts angelegt, geändert oder gelöscht) oder
+  selbst angelegt (`--socket <Pfad>`, für Tests und den Übergang: Rechte 0660; ein alter Socket wird nur ersetzt, wenn dort niemand lauscht –
+  antwortet ein Prozess oder lässt sich das nicht sicher prüfen (Rechte, 2 s ohne Antwort) → kein Start; nicht beides), ein Port → kein Start; `SETUP_CODE` Pflicht
   (≥ 12 Zeichen); keine `DEV_*`-Werte; Umgebungsdatei und Datenverzeichnis dürfen für „andere“ (Verzeichnis: auch Gruppe) nicht zugänglich
   sein; nicht als root. **Ohne Schalter** (Tests, Entwicklung): nur Port an 127.0.0.1, `SETUP_CODE` freiwillig wie bei wrangler. Immer:
   `umask 077`, Sperrdatei `laeuft.pid` im Datenverzeichnis mit Prozessnummer und Startzeit des Prozesses (`/proc/<pid>/stat`; ein zweiter
@@ -366,7 +369,9 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   `einrichtung.json`, `auftraege.json`, `sicherung.json`, `umzug.json`) · `…/status/` (Statusseite, Caddy liest) · `…/system/` (root:uk-system:
   `wartend.json`, `schluessel.json`, `systemcode.json`; darin `dienst/` und `vermerke/` von uk-system) · `…/oeffner/` · `installation.json` ·
   `/var/backups/unterricks/` (nächtliche Stände) · `/etc/unterricks/` (`live.env`, `test.env` je root:<Dienst> 0640, `codes.json` 0600,
-  `umzug/*.pem`, `Caddyfile`) · `/run/unterricks/{live,test,system,oeffner}/` (Sockets, setgid auf die Gruppe des Lesenden).
+  `umzug/*.pem`, `Caddyfile`) · `/run/unterricks/{live,test}/` (Sockets von systemd; Ordner root:uk-caddy 0750, Socket root:uk-caddy 0660 –
+  die Instanz hat dort keine Rechte, 1.H6C/E31) · `/run/unterricks/{system,oeffner}/` (Sockets der Dienste selbst, setgid auf die Gruppe des
+  Lesenden) · beim Probestart `/run/unterricks/probe-<i>/` (root 0700, Socket von systemd) und `/var/lib/unterricks/probe-<i>{/,.env}`.
 - **Benutzer:** `uk-live`, `uk-test`, `uk-druck-live`, `uk-druck-test`, `uk-system` (Systemseiten), `uk-oeffner` (hochgeladene Sicherungen),
   `uk-bau` (npm ci und Build, ohne Zugriff auf Geheimnisse, Daten, Sicherungen), `uk-caddy`; alle ohne Anmeldung.
 - **Einrichtung:** `server/benutzerdaten.yaml` (Cloud Config, ein voller Hash, Rückfall-Zeile im Kopf) → `server/einrichten.sh --stand <hash>`
@@ -375,10 +380,15 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   Systemdateien aus `einheiten.mjs`, 140 Caddyfile aus `caddy.mjs`, 150 Chromium, 160 laden (Firewall `nftables.d/unterricks.nft`, AppArmor
   `unterricks-chromium`, SSH maskiert), 170 starten). Fehler: `zustand/einrichtung.json` `{zustand, fehlschritt: {nummer, klasse}}`.
   `--container-probe` (CI-Job `einrichtung`, `test/system/einrichten-container.sh`): ohne systemd; `sys.alsBenutzer` nimmt dann `setpriv`.
-- **Dienste** (`einheiten.mjs`): `unterricks-live|test` (Socket `/run/unterricks/<i>/<i>.sock`), `unterricks-druck-<i>.socket` (127.0.0.1:8801/8802)
+- **Dienste** (`einheiten.mjs`): `unterricks-live|test.socket` (`/run/unterricks/<i>/<i>.sock`, nur mit Stand) + `.service` (`--systemd-socket`,
+  hängt an der Socket-Einheit, `/run/unterricks` unzugänglich; wer die Instanz anhält – Ernstfall, Auftrag „testdaten-loeschen“ –, hält beide an,
+  sonst weckte eine Anfrage den Dienst wieder), `unterricks-druck-<i>.socket` (127.0.0.1:8801/8802)
   + `.service` (`PrivateNetwork`), `unterricks-system` (`server/freigabe/dienst.mjs`), `unterricks-oeffner` (`server/freigabe/oeffner.mjs`),
   `unterricks-caddy`, Zeitgeber `unterricks-ausrollen` (2 min, `server/ausrollen/lauf.mjs`), `unterricks-sicherung` (01:30 Europe/Berlin,
-  `server/sicherung/lauf.mjs`), `unterricks-codes` (`server/system/konsole.mjs`, nur `/dev/tty1`).
+  `server/sicherung/lauf.mjs`), `unterricks-codes` (`server/system/konsole.mjs`, nur `/dev/tty1`). Schritt 170 (`instanzSockets`): Ordner der
+  Instanzen auf root; Socket und Dienst anhalten (sonst Fehlschritt „anhalten“), Ordner mit `rm -rf --one-file-system` entfernen und neu
+  anlegen – für „test“ bei jeder Einrichtung, für „live“ nur, wenn ihre Socket-Einheit nicht läuft oder im Ordner mehr liegt als ihr Socket von
+  systemd; „live“ mit einem Stand vor 1.H6C (`kenntSystemdSocket`) läuft am alten Socket weiter, bis das Ausrollen sie umstellt.
 - **Caddy** (`caddy.mjs`): Blöcke nur für Namen, deren A-Eintrag auf den Server zeigt (`aktiveNamen`; das Ausrollen erzeugt die Datei bei jedem
   Lauf neu und startet Caddy bei einer Änderung neu); `admin off`, kein Zugriffsprotokoll, `http.log.error` aus, Felder mit Anfrage/IP gelöscht;
   unterricks.de → 302 auf `https://unterricks.janrickmer.de/` (bis 2.H1) außer `/status/`; `/freigabe*` und `/wiederherstellung*` nur im Block
@@ -386,8 +396,10 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
 - **Ausrollen** (`server/ausrollen/`): `lauf.mjs` holen → Vermerke → Systemebene (`aktualisiereSystem`: Stand ohne Build, dann dessen
   `einrichten.sh --aktualisieren`) → Aufträge (`server/auftraege/`) → Ernstfall → live (nur freigegeben, vorher Sicherung) → test (`umbau`) →
   wartender Stand → `teileMitDienst` → Caddy → Statusseite. `ausrollen.mjs`: `baueStand` (git archive, Entpacken, `npm ci --omit=dev
-  --ignore-scripts`, Build als `uk-bau` über `systemd-run`), `probestart` (leeres Wegwerf-Verzeichnis, eigener Socket), `umlegen`,
-  `rolleAus` (Fehlschritte 10–13, 20, 30, 50, 60), `leseVermerke` (nur feste Form, `lstat`).
+  --ignore-scripts`, Build als `uk-bau` über `systemd-run`), `probestart` (leeres Wegwerf-Verzeichnis, Socket von systemd über
+  `systemd-run --socket-property` in einem Ordner von root, Umgebung root:<Instanz> 0640; gelöscht wird nur, wenn beide Einheiten stillstehen),
+  `umlegen`, `rolleAus` (Fehlschritte 10–13, 20, 30, 50, 60; zurück nur auf einen Stand, der `--systemd-socket` kennt), `leseVermerke` (nur
+  feste Form, `lstat`).
 - **Systemseiten** (`server/freigabe/`): `dienst.mjs` (GET/POST `/freigabe/…`, `/wiederherstellung/…`; Origin-Prüfung, Bremse aus
   `geheim.mjs` (scrypt, 5 je IP/15 min, 30/h gesamt; mit Systemcode immer), Vermerke `<13 Ziffern>-<12 hex>.json`), `seiten.mjs` (HTML ohne
   Skript), `multipart.mjs` (Datenstrom), `oeffner.mjs` (`/manifest`, `/einspielen`, `/abschluss`, `/verwerfen`; entschlüsselt wird im Dienst,

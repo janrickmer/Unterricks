@@ -13,7 +13,7 @@ export const DRUCK_PORT = { live: 8801, test: 8802 };
    (printerUrlOk) – ohne Pfad lehnte die Laufzeit jeden Druck mit „nur für lokale Tests“ ab (so bis 1.H6 Teil B auf dem Server). */
 export const druckerAdresse = (instanz) => "http://127.0.0.1:" + DRUCK_PORT[instanz] + "/pdf";
 /** Dienste, die laufen sollen – das Ausrollen sieht bei jedem Lauf nach (Statusseite „Dienste“; nach einem Neustart kommen sie von selbst wieder) */
-export const DIENSTE = ["unterricks-live.service", "unterricks-test.service", "unterricks-druck-live.socket", "unterricks-druck-test.socket", "unterricks-system.service",
+export const DIENSTE = ["unterricks-live.service", "unterricks-test.service", "unterricks-live.socket", "unterricks-test.socket", "unterricks-druck-live.socket", "unterricks-druck-test.socket", "unterricks-system.service",
   "unterricks-oeffner.service", "unterricks-caddy.service", "unterricks-ausrollen.timer", "unterricks-sicherung.timer", "nftables.service"];
 
 export function pfade(wurzel = "") {
@@ -36,7 +36,7 @@ export function pfade(wurzel = "") {
     oeffner: p("/var/lib/unterricks/oeffner"),        // Wegwerf-Bereich des Öffners (uk-oeffner)
     sicherungen: p("/var/backups/unterricks"),        // nächtliche Sicherungen der Instanz „live“ (nur root)
     etc: p("/etc/unterricks"),                        // Umgebungsdateien, Codes (root; je Instanz für ihren Dienst lesbar)
-    sockets: p("/run/unterricks"),                    // live/, test/, system/, oeffner/ – Unix-Sockets
+    sockets: p("/run/unterricks"),                    // live/, test/ (Sockets von systemd, Ordner root), system/, oeffner/ – Unix-Sockets
     caddyDaten: p("/var/lib/unterricks-caddy"),       // Zertifikate (uk-caddy)
     caddyfile: p("/etc/unterricks/Caddyfile"),
     installation: p("/var/lib/unterricks/installation.json"),

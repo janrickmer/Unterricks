@@ -28,10 +28,14 @@ export function erzeugeSys({ log = () => {} } = {}) {
       return befehl("systemd-run", ["--wait", "--pipe", "--quiet", "--collect", "--service-type=exec", ...(einheit ? ["--unit=" + einheit] : []),
         "--uid=" + benutzer, "--gid=" + benutzer, ...p, "--", cmd, ...args], { timeoutMs });
     },
-    /** Hintergrund-Einheit unter benutzer starten (ohne zu warten) → code */
-    starteEinheit({ benutzer, einheit, befehl: cmd, args = [], eigenschaften = [] }) {
+    /**
+     * Hintergrund-Einheit unter benutzer starten (ohne zu warten) → code. socket: Eigenschaften einer transienten Socket-Einheit gleichen Namens
+     * (z. B. ListenStream=…) – dann legt systemd den Socket an und startet den Dienst bei der ersten Verbindung; er bekommt ihn als Deskriptor 3.
+     */
+    starteEinheit({ benutzer, einheit, befehl: cmd, args = [], eigenschaften = [], socket = [] }) {
       const p = [...SANDBOX, ...eigenschaften].flatMap((x) => ["-p", x]);
-      return befehl("systemd-run", ["--quiet", "--collect", "--service-type=exec", "--unit=" + einheit, "--uid=" + benutzer, "--gid=" + benutzer, ...p, "--", cmd, ...args], { timeoutMs: 30e3 }).code;
+      const s = socket.map((x) => "--socket-property=" + x);
+      return befehl("systemd-run", ["--quiet", "--collect", "--service-type=exec", "--unit=" + einheit, ...s, "--uid=" + benutzer, "--gid=" + benutzer, ...p, "--", cmd, ...args], { timeoutMs: 30e3 }).code;
     },
     systemctl: (...args) => befehl("systemctl", args, { timeoutMs: 120e3 }).code,
     git: (repo, args, o = {}) => befehl("git", ["-c", "safe.directory=" + repo, "--git-dir=" + repo, ...args], { timeoutMs: 300e3, ...o }),

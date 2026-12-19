@@ -1,8 +1,8 @@
 // ausrollen.mjs – Ablauf des Ausrollens ohne SSH (Paket 1.H6, ZIELBILD 5). Läuft als root im Zeitgeber „Ausrollen“ (alle zwei Minuten),
 // Code nur aus dem freigegebenen Stand von `live` (Systemebene). Fremder Code (der Stand einer Instanz – für „test“ aus `umbau`) läuft nie mit
 // Systemrechten: Entpacken, `npm ci --omit=dev --ignore-scripts` und Build unter dem Bau-Benutzer (ohne Zugriff auf Geheimnisse, Daten und
-// Sicherungen), der Probestart unter dem Benutzer der Instanz mit einem leeren Wegwerf-Datenverzeichnis an einem eigenen Socket – beides als
-// eigene Einheit von systemd, also nie als Kind des root-Prozesses.
+// Sicherungen), der Probestart unter dem Benutzer der Instanz mit einem leeren Wegwerf-Datenverzeichnis an einem eigenen Socket (den systemd
+// anlegt, 1.H6C) – beides als eigene Einheit von systemd, also nie als Kind des root-Prozesses.
 //
 // Schritte je Instanz (die Nummer steht bei einem Fehlschlag auf der Statusseite): 10 Archiv holen · 11 Entpacken · 12 npm ci · 13 Build ·
 // 20 Probestart · 30 Sicherung vor dem Ausrollen (nur „live“) · 40 Umlegen und Neustart · 50 Nachprüfung · 60 Zurückrollen.
@@ -11,7 +11,7 @@ import { join, basename, dirname } from "node:path";
 import { request } from "node:http";
 import { randomBytes } from "node:crypto";
 import { BENUTZER, NAMEN, DRUCK_PORT } from "../system/pfade.mjs";
-import { leseFremd } from "../status/schreiben.mjs";
+import { leseFremd, leseFremdRoh } from "../status/schreiben.mjs";
 
 export const SYSTEM_PFADE = ["server/", "package.json", "package-lock.json"];
 export const BEHALTEN = 3;
@@ -79,6 +79,15 @@ export function holen(sys, P, url) {
 export const nodeAus = (P, stand) => {
   const v = leseFremd(join(stand, "server", "versionen.json"), 65536);
   return v && /^\d+\.\d+\.\d+$/.test(v.node?.version || "") ? join(P.node, v.node.version, "bin", "node") : null;
+};
+/**
+ * Kennt der Stand den Schalter --systemd-socket (ab Paket 1.H6C)? Ein älterer Stand startet unter den Einheiten seit 1.H6C nicht („Unbekannter
+ * Parameter“, Code 2): Schritt 170 lässt „live“ mit ihm weiterlaufen, bis das Ausrollen umstellt, und das Zurückrollen nimmt ihn nicht. Gelesen wie
+ * jede Datei aus einem gebauten Stand (nichts verfolgen, auf nichts warten, höchstens 256 KiB).
+ */
+export const kenntSystemdSocket = (stand) => {
+  const roh = leseFremdRoh(join(stand, "server", "laufzeit", "einstellungen.mjs"), 262144);
+  return !!roh && roh.includes('"--systemd-socket"');
 };
 const npmCli = (node) => join(node, "..", "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
 
@@ -163,27 +172,45 @@ export const istFertig = (dir) => { try { return lstatSync(join(dir, ".fertig"))
 
 const zufallsCode = () => randomBytes(18).toString("base64url");
 
-/** Probestart: leeres Wegwerf-Datenverzeichnis, eigener Socket, Benutzer der Instanz → null oder Klasse */
+/**
+ * Probestart: leeres Wegwerf-Datenverzeichnis, eigener Socket, Benutzer der Instanz → null oder Klasse. Den Socket legt systemd an (transiente
+ * Socket-Einheit, Paket 1.H6C) – in einem Ordner, der root gehört: Der geprüfte Stand (für „test“ Code aus `umbau`) kann dort keinen Verweis
+ * legen, über den root bei der Prüfung an einer anderen Instanz landete. Seine Umgebungsdatei kann er lesen, aber nicht ändern.
+ */
 export async function probestart({ sys, P, instanz, dir, node, pruefe = pruefeLaufzeit }) {
   const einheit = "unterricks-probe-" + instanz, benutzer = BENUTZER[instanz];
-  const pd = join(P.daten, "probe-" + instanz), rd = join(P.sockets, "probe-" + instanz);
-  sys.systemctl("stop", einheit); sys.befehl("systemctl", ["reset-failed", einheit]);
-  for (const d of [pd, rd]) { rmSync(d, { recursive: true, force: true }); mkdirSync(d, { mode: 0o700 }); }
-  // die Umgebung schreibt root, solange der Ordner noch root gehört (exklusiv); erst danach gehören die Ordner der Instanz
-  const umgebung = join(rd, "umgebung");
-  writeFileSync(umgebung, "SETTINGS_SECRET=" + zufallsCode() + "\nSETUP_CODE=" + zufallsCode() + "\nPUBLIC_URL=https://" + NAMEN[instanz] + "\n", { mode: 0o600, flag: "wx" });
-  for (const d of [pd, rd]) sys.chown(d, benutzer);
+  const pd = join(P.daten, "probe-" + instanz), rd = join(P.sockets, "probe-" + instanz), umgebung = join(P.daten, "probe-" + instanz + ".env");
+  // angehalten heißt: beide Einheiten stehen (auch nicht geladen) – erst dann wird gelöscht, was der Probe gehörte (Sicherheitsprüfung zu 1.H6C:
+  // ein Prozess, der das Anhalten überlebte, könnte während des Löschens ein Unterverzeichnis gegen einen Verweis tauschen)
+  const anhalten = () => {
+    sys.systemctl("stop", einheit + ".socket", einheit + ".service");
+    sys.befehl("systemctl", ["reset-failed", einheit + ".socket", einheit + ".service"]);
+    return [einheit + ".socket", einheit + ".service"].every((e) => {
+      const r = sys.befehl("systemctl", ["show", "--property=ActiveState", "--value", e]);
+      return r.code === 0 && ["inactive", "failed"].includes(String(r.stdout).trim());
+    });
+  };
+  // rm aus coreutils folgt keinem Verweis, auch keinem, der während des Löschens entsteht; --one-file-system: nie in eine andere Einhängung
+  const wegraeumen = () => { rmSync(umgebung, { force: true }); return sys.befehl("rm", ["-rf", "--one-file-system", "--", pd, rd]).code === 0; };
+  if (!anhalten()) return "anhalten";
+  if (!wegraeumen()) return "aufraeumen";
+  for (const d of [pd, rd]) mkdirSync(d, { mode: 0o700 });
+  // die Umgebung schreibt root exklusiv in seinen eigenen Ordner; lesen darf sie nur die Gruppe der Instanz
+  writeFileSync(umgebung, "SETTINGS_SECRET=" + zufallsCode() + "\nSETUP_CODE=" + zufallsCode() + "\nPUBLIC_URL=https://" + NAMEN[instanz] + "\n", { mode: 0o640, flag: "wx" });
+  sys.chown(umgebung, "root", benutzer, false);
+  sys.chown(pd, benutzer);   // nur das Datenverzeichnis gehört der Probe; rd bleibt root (0700)
   const socket = join(rd, "s.sock");
   try {
-    const code = sys.starteEinheit({ benutzer, einheit, befehl: node, args: [join(dir, "server", "start.mjs"), "--serverbetrieb", "--daten", pd, "--socket", socket, "--umgebung", umgebung, "--oberflaeche", join(dir, "dist")],
-      eigenschaften: ["ReadWritePaths=" + pd + " " + rd,
-        // "-" vor jedem Pfad: fehlt er, startet die Einheit sonst gar nicht erst (siehe bauEigenschaften in diesem Modul)
-        "InaccessiblePaths=" + [join(P.daten, instanz), P.etc, P.sicherungen].map((pfad) => "-" + pfad).join(" "), "MemoryMax=400M", "Nice=10", "RuntimeMaxSec=300"] });
+    const code = sys.starteEinheit({ benutzer, einheit, befehl: node, args: [join(dir, "server", "start.mjs"), "--serverbetrieb", "--daten", pd, "--systemd-socket", "--umgebung", umgebung, "--oberflaeche", join(dir, "dist")],
+      socket: ["ListenStream=" + socket, "SocketUser=root", "SocketGroup=root", "SocketMode=0600", "RemoveOnStop=yes"],
+      eigenschaften: ["ReadWritePaths=" + pd,
+        // "-" vor jedem Pfad: fehlt er, startet die Einheit sonst gar nicht erst (siehe bauEigenschaften in diesem Modul). /run/unterricks ganz:
+        // den Socket hat die Probe als Deskriptor
+        "InaccessiblePaths=" + [join(P.daten, instanz), P.etc, P.sicherungen, P.sockets].map((pfad) => "-" + pfad).join(" "), "MemoryMax=400M", "Nice=10", "RuntimeMaxSec=300"] });
     if (code !== 0) return "start";
     return await pruefe(socket, join(dir, "dist"));
   } finally {
-    sys.systemctl("stop", einheit);
-    rmSync(pd, { recursive: true, force: true }); rmSync(rd, { recursive: true, force: true });
+    if (anhalten()) wegraeumen();   // sonst bleiben die Reste für den nächsten Lauf liegen
   }
 }
 
@@ -230,8 +257,8 @@ export async function rolleAus({ sys, P, instanz, stand, node, alt = {}, vorSich
     aufraeumen(P, instanz, stand);
     return { stand, zeit: jetzt(), zustand: "läuft" };
   }
-  // Nachprüfung gescheitert → zurück auf den vorigen Stand
-  if (vorher && istFertig(join(ordner, vorher))) {
+  // Nachprüfung gescheitert → zurück auf den vorigen Stand – nur auf einen, der unter den heutigen Einheiten startet (ab 1.H6C)
+  if (vorher && istFertig(join(ordner, vorher)) && kenntSystemdSocket(join(ordner, vorher))) {
     umlegen(P, instanz, vorher);
     sys.systemctl("restart", "unterricks-" + instanz);
     const zurueck = await pruefe(join(P.sockets, instanz, instanz + ".sock"), join(ordner, vorher, "dist"));

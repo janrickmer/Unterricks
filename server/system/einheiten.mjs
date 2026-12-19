@@ -2,9 +2,14 @@
 // einrichten.mjs schreibt ihn. Jeder Dienst hat einen eigenen Benutzer ohne Anmeldung, keine neuen Rechte, ein schreibgeschütztes System, einen
 // eigenen Wegwerf-Ordner und Grenzen für Speicher und Prozessor. Kein Dienst, der Anfragen aus dem Netz annimmt, läuft mit Systemrechten.
 import { join } from "node:path";
-import { BENUTZER, DRUCK_PORT, NAMEN } from "./pfade.mjs";
+import { BENUTZER, DRUCK_PORT, NAMEN, INSTANZEN } from "./pfade.mjs";
 
 const HINWEIS = "# Von server/system/einheiten.mjs erzeugt (Paket 1.H6) – nicht von Hand ändern.\n";
+
+/** Socket einer Instanz (legt systemd an, Paket 1.H6C) */
+export const socketPfad = (P, instanz) => join(P.sockets, instanz, instanz + ".sock");
+/** Socket-Ordner einer Instanz: gehört root, Gruppe Caddy (nur lesen und durchgehen) – die Instanz selbst hat dort keine Rechte */
+export const SOCKET_ORDNER = { eigentuemer: "root", modus: 0o750 };
 
 /** Sandbox für Dienste unter eigenem Benutzer */
 const HART = [
@@ -26,19 +31,26 @@ export function systemDateien({ P, node }) {
 
   for (const i of ["live", "test"]) {
     const andere = i === "live" ? "test" : "live";
-    const daten = join(P.daten, i), sock = join(P.sockets, i), stand = join(P.srv, i, "aktuell");
+    const daten = join(P.daten, i), stand = join(P.srv, i, "aktuell"), start = join(stand, "server", "start.mjs");
+    // Socket von systemd (Paket 1.H6C, E31): Ordner und Socket gehören root, nur die Gruppe von Caddy darf ihn öffnen. Die Instanz bekommt ihn als
+    // Deskriptor und kann im Ordner nichts anlegen oder ersetzen – Code aus `umbau` (Instanz „test“) leitete Caddy und das Ausrollen sonst mit
+    // einem Verweis auf den Socket von „live“ um. Gestartet nur mit Stand (vorher gäbe es nur vergebliche Weckversuche).
+    f["systemd/system/unterricks-" + i + ".socket"] = HINWEIS + "[Unit]\nDescription=Unterricks – Instanz " + i + " (Socket)\nConditionPathExists=" + start + "\n\n[Socket]\n" +
+      "ListenStream=" + socketPfad(P, i) + "\nSocketUser=root\nSocketGroup=" + BENUTZER.caddy + "\nSocketMode=0660\nDirectoryMode=0750\nRemoveOnStop=yes\n" +
+      "Service=unterricks-" + i + ".service\n\n[Install]\nWantedBy=sockets.target\n";
     f["systemd/system/unterricks-" + i + ".service"] = einheit("Unterricks – Instanz " + i, [
-      "After=network-online.target unterricks-druck-" + i + ".socket", "Wants=network-online.target unterricks-druck-" + i + ".socket",
-      "ConditionPathExists=" + join(stand, "server", "start.mjs"), "StartLimitIntervalSec=0",
+      "Requires=unterricks-" + i + ".socket", "After=network-online.target unterricks-" + i + ".socket unterricks-druck-" + i + ".socket",
+      "Wants=network-online.target unterricks-druck-" + i + ".socket", "ConditionPathExists=" + start, "StartLimitIntervalSec=0",
     ], [
-      "Type=simple", "User=" + BENUTZER[i], "Group=" + BENUTZER[i],
+      "Type=simple", "User=" + BENUTZER[i], "Group=" + BENUTZER[i], "Sockets=unterricks-" + i + ".socket",
       "Environment=UNTERRICKS_SERVERBETRIEB=1 UNTERRICKS_INSTANZ=" + i + " PLAYWRIGHT_BROWSERS_PATH=0",
-      "ExecStart=" + node + " " + join(stand, "server", "start.mjs") + " --serverbetrieb --instanz " + i + " --daten " + daten + " --socket " + join(sock, i + ".sock") +
+      "ExecStart=" + node + " " + start + " --serverbetrieb --instanz " + i + " --daten " + daten + " --systemd-socket" +
         " --umgebung " + join(P.etc, i + ".env") + " --oberflaeche " + join(stand, "dist") + " --status " + join(P.status, "status.json"),
       "WorkingDirectory=" + stand, "Restart=always", "RestartSec=3", "TimeoutStopSec=30",
       ...(i === "live" ? ["MemoryHigh=450M", "MemoryMax=500M", "CPUWeight=100", "OOMScoreAdjust=0"] : ["MemoryHigh=300M", "MemoryMax=350M", "CPUWeight=30", "Nice=5", "IOWeight=30", "OOMScoreAdjust=500"]),
       "TasksMax=256", "LimitNOFILE=8192", ...HART, "RestrictNamespaces=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
-      "ReadWritePaths=" + daten + " " + sock, leer([join(P.daten, andere), join(P.sockets, andere), ...geheim.filter((x) => x !== P.etc), join(P.etc, andere + ".env"), join(P.etc, "codes.json"), join(P.etc, "umzug")]),
+      // unter /run/unterricks nichts – auch nicht der eigene Socket-Ordner (den Socket hat sie als Deskriptor)
+      "ReadWritePaths=" + daten, leer([join(P.daten, andere), P.sockets, ...geheim.filter((x) => x !== P.etc), join(P.etc, andere + ".env"), join(P.etc, "codes.json"), join(P.etc, "umzug")]),
     ]);
     // Drucker: Socket von systemd (am eigenen Rechner), der Dienst selbst ohne jedes Netz – Chromium erst recht
     f["systemd/system/unterricks-druck-" + i + ".socket"] = HINWEIS + "[Unit]\nDescription=Unterricks – Drucker " + i + " (Socket)\n\n[Socket]\nListenStream=127.0.0.1:" + DRUCK_PORT[i] +
@@ -93,11 +105,11 @@ export function systemDateien({ P, node }) {
   f["systemd/system/unterricks-codes.service"] = HINWEIS + "[Unit]\nDescription=Unterricks – Codes auf den Bildschirm der Konsole\nAfter=getty@tty1.service systemd-user-sessions.service\n\n[Service]\nType=oneshot\n" +
     "ExecStartPre=/bin/sleep 5\nExecStart=" + node + " " + join(sys, "server", "system", "konsole.mjs") + "\nStandardOutput=null\nStandardError=null\nRemainAfterExit=yes\n\n[Install]\nWantedBy=multi-user.target\n";
 
-  // Verzeichnisse unter /run (nach jedem Neustart neu): setgid, damit Sockets der Gruppe des Lesenden gehören
+  // Verzeichnisse unter /run (nach jedem Neustart neu). Instanzen: gehören root – ihre Sockets legt systemd an (1.H6C). Systemseiten und Öffner
+  // legen ihren Socket selbst an: setgid, damit er der Gruppe des Lesenden gehört.
   f["tmpfiles.d/unterricks.conf"] = HINWEIS + [
     "d " + P.sockets + " 0755 root root -",
-    "d " + join(P.sockets, "live") + " 2750 " + BENUTZER.live + " " + BENUTZER.caddy + " -",
-    "d " + join(P.sockets, "test") + " 2750 " + BENUTZER.test + " " + BENUTZER.caddy + " -",
+    ...INSTANZEN.map((i) => "d " + join(P.sockets, i) + " " + SOCKET_ORDNER.modus.toString(8).padStart(4, "0") + " " + SOCKET_ORDNER.eigentuemer + " " + BENUTZER.caddy + " -"),
     "d " + join(P.sockets, "system") + " 2750 " + BENUTZER.system + " " + BENUTZER.caddy + " -",
     "d " + join(P.sockets, "oeffner") + " 2750 " + BENUTZER.oeffner + " " + BENUTZER.system + " -",
   ].join("\n") + "\n";

@@ -140,7 +140,7 @@ export async function caddyAktualisieren({ sys, P, namen = aktiveNamen }) {
 export async function pruefeDienste({ sys, P, jetzt = () => Date.now(), http = holeUeberSocket, pauseMs = 5e3 }) {
   const aktiv = (e) => { try { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) === 0; } catch { return false; } };
   const gesund = async (i) => {
-    // nur ein echter Socket (kein Verweis – der Ordner gehört der Instanz, root folgte sonst etwa auf den Socket von live)
+    // nur ein echter Socket (kein Verweis): Seit 1.H6C gehört der Ordner root und den Socket legt systemd an – die Prüfung bleibt als zweite Sicherung
     const sock = join(P.sockets, i, i + ".sock");
     try { if (!lstatSync(sock).isSocket()) return false; const h = await http(sock, "/api/health", { timeoutMs: 5e3 }); return h.status === 200 && JSON.parse(h.text).ok === true; } catch { return false; }
   };
@@ -215,6 +215,9 @@ export async function aktualisiereSystem({ sys, P, stand }) {
   }
 }
 
+/* Instanz „live“ samt ihrem Socket von systemd (Paket 1.H6C) */
+const LIVE_EINHEITEN = ["unterricks-live.socket", "unterricks-live.service"];
+
 /* nur echte Dateien und Ordner (lstat, nichts wird verfolgt) */
 function nurDateien(dir) {
   try {
@@ -241,7 +244,8 @@ export function ernstfall({ sys, P, id, jetzt }) {
   if (!instanzLeer(ziel)) return ende("abgelehnt", "nicht_leer");
   const u = leseFremd(join(quelle, "umgebung.json"), 8192);
   if (!u || typeof u.SETTINGS_SECRET !== "string" || !/^[\x21-\x7e]{16,512}$/.test(u.SETTINGS_SECRET)) return ende("fehler", "umgebung");
-  if (sys.systemctl("stop", "unterricks-live") !== 0) return ende("fehler", "anhalten");
+  // Socket und Dienst zusammen: Hielte nur der Dienst an, startete ihn die nächste Anfrage über den Socket von systemd mitten im Austausch wieder (1.H6C)
+  if (sys.systemctl("stop", ...LIVE_EINHEITEN) !== 0) return ende("fehler", "anhalten");
   const beiseite = join(P.daten, "live.leer-" + jetzt());
   try {
     if (existsSync(ziel)) renameSync(ziel, beiseite);
@@ -259,10 +263,10 @@ export function ernstfall({ sys, P, id, jetzt }) {
   } catch {
     // zurück in den alten Zustand
     try { rmSync(ziel, { recursive: true, force: true }); if (existsSync(beiseite)) renameSync(beiseite, ziel); } catch {}
-    sys.systemctl("start", "unterricks-live");
+    sys.systemctl("start", ...LIVE_EINHEITEN);
     return ende("fehler", "einspielen");
   }
-  sys.systemctl("start", "unterricks-live");
+  sys.systemctl("start", ...LIVE_EINHEITEN);
   // der beiseitegelegte (leere) Bestand bleibt, bis die nächste Nachtsicherung gelungen ist (sicherung/lauf.mjs räumt ihn dann weg)
   return ende("erledigt", null);
 }

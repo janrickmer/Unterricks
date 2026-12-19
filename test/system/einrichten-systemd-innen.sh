@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # einrichten-systemd-innen.sh – läuft im Container mit systemd (siehe einrichten-systemd.sh). Erfundene Umgebung, keine echten Daten.
-#   einrichten      volle Einrichtung, Warten aufs Ausrollen, zweite Einrichtung mit --aktualisieren (Umgebungsdatei mit alter Drucker-Adresse),
-#                   Dienste, PDF über beide Instanzen mit Chromium-Sandbox, Firewall je Benutzer, Codes nicht im Journal
-#   nach-neustart   nach `docker restart`: Dienste, Zeitgeber, Firewall, Drucker und Instanzen kommen von selbst wieder
+#   einrichten      volle Einrichtung, Warten aufs Ausrollen, zweite Einrichtung mit --aktualisieren (Umgebungsdatei mit alter Drucker-Adresse,
+#                   Sockets im Zustand vor 1.H6C samt Verweis test.sock → ../live/live.sock), Dienste, PDF über beide Instanzen mit Chromium-Sandbox,
+#                   Firewall je Benutzer, Sockets der Instanzen von systemd (kein Verweis möglich, Caddy nur an test, präparierter Probestart
+#                   besteht nicht), Codes nicht im Journal
+#   nach-neustart   nach `docker restart`: Dienste, Zeitgeber, Firewall, Sockets, Drucker und Instanzen kommen von selbst wieder
 #
 # Was auch dieser Test nicht sieht (bleibt für den echten Server): Kernel-Neustart und Nachtfenster der Updates, Zertifikate (kein Name zeigt auf den
 # Container), Codes auf /dev/tty1 (es gibt keine Konsole), Speichergrenzen auf Rechnern mit cgroup v1, Firewall von außen (Ports 80/443).
@@ -18,7 +20,8 @@ alsBenutzer() { local b="$1"; shift; setpriv --reuid="$b" --regid="$b" --init-gr
 instanz() { curl -sS --max-time 120 --unix-socket "$SOCK/$1/$1.sock" -H "Host: $2" -H "X-Forwarded-For: 192.0.2.10" -H "X-Forwarded-Proto: https" "http://localhost$3" "${@:4}"; }
 warte() { local bis=$(( $(date +%s) + $1 )); shift; until "$@"; do [ "$(date +%s)" -lt "$bis" ] || return 1; sleep 5; done; }
 AKTIV=(unterricks-system.service unterricks-oeffner.service unterricks-caddy.service unterricks-druck-live.socket unterricks-druck-test.socket
-       unterricks-ausrollen.timer unterricks-sicherung.timer unterricks-live.service unterricks-test.service nftables.service)
+       unterricks-ausrollen.timer unterricks-sicherung.timer unterricks-live.socket unterricks-test.socket unterricks-live.service unterricks-test.service
+       nftables.service)
 
 hochgefahren() { local s; s="$(systemctl is-system-running 2> /dev/null || true)"; [ "$s" = running ] || [ "$s" = degraded ]; }
 warte 120 hochgefahren || fehl "systemd fährt nicht hoch ($(systemctl is-system-running 2>&1 || true))"
@@ -43,6 +46,16 @@ pruefeDienste() {
   ok "Firewall geladen"
 }
 gesund() { instanz "$1" "$2" /api/health 2> /dev/null | jq -e '.ok == true' > /dev/null 2>&1; }
+# Sockets der Instanzen (1.H6C, E31): legt systemd an, Ordner und Socket gehören root, nur die Gruppe von Caddy darf hinein
+pruefeSockets() {
+  local i
+  for i in live test; do
+    systemctl is-active -q "unterricks-$i.socket" || fehl "unterricks-$i.socket nicht aktiv"
+    [ "$(stat -c '%U:%G %a %F' "$SOCK/$i")" = "root:uk-caddy 750 directory" ] || fehl "Ordner $SOCK/$i: $(stat -c '%U:%G %a %F' "$SOCK/$i")"
+    [ "$(stat -c '%U:%G %a %F' "$SOCK/$i/$i.sock" 2>&1)" = "root:uk-caddy 660 socket" ] || fehl "Socket von $i: $(stat -c '%U:%G %a %F' "$SOCK/$i/$i.sock" 2>&1)"
+  done
+  ok "Sockets der Instanzen von systemd: Ordner root:uk-caddy 750, Sockets root:uk-caddy 660"
+}
 pruefeGesund() {
   local i h
   for i in live test; do
@@ -111,6 +124,16 @@ einrichten)
   systemctl stop unterricks-ausrollen.timer
   ausrollenRuht() { ! systemctl is-active -q unterricks-ausrollen.service; }
   warte 1800 ausrollenRuht || fehl "Ausrollen endet nicht"
+  # … und mit den Sockets im Zustand vor 1.H6C (Kriterium 6): keine Socket-Einheiten, die Ordner gehören den Instanzen, und im Ordner von test
+  # liegt ein Verweis auf den Socket von live – so konnte ihn Code aus `umbau` als uk-test legen
+  systemctl stop unterricks-live.socket unterricks-live.service unterricks-test.socket unterricks-test.service
+  systemctl disable -q unterricks-live.socket unterricks-test.socket
+  rm -f /etc/systemd/system/unterricks-live.socket /etc/systemd/system/unterricks-test.socket
+  systemctl daemon-reload
+  for i in live test; do chown "uk-$i:uk-caddy" "$SOCK/$i"; chmod 2750 "$SOCK/$i"; done
+  alsBenutzer uk-test ln -s ../live/live.sock "$SOCK/test/test.sock" || fehl "Zustand vor 1.H6C ließ sich nicht nachstellen"
+  [ -L "$SOCK/test/test.sock" ] || fehl "kein Verweis"
+  ok "Zustand vor 1.H6C nachgestellt (uk-test legte test.sock → ../live/live.sock an)"
   geheim() { grep -v '^RENDER_MOCK_URL=' "$1" | sha256sum; }
   for i in live test; do sed -i 's|^RENDER_MOCK_URL=.*|RENDER_MOCK_URL=http://127.0.0.1:880'"$([ "$i" = live ] && echo 1 || echo 2)"'|' "/etc/unterricks/$i.env"; done
   VORHER="$(geheim /etc/unterricks/live.env; geheim /etc/unterricks/test.env; sha256sum /etc/unterricks/codes.json /var/lib/unterricks/installation.json)"
@@ -123,6 +146,21 @@ einrichten)
   instanzenAktiv() { systemctl is-active -q unterricks-live.service && systemctl is-active -q unterricks-test.service; }
   warte 120 instanzenAktiv || fehl "Instanzen nach der zweiten Einrichtung"
   pruefeDienste
+  pruefeSockets
+  for i in live test; do systemctl is-enabled -q "unterricks-$i.socket" || fehl "unterricks-$i.socket startet nicht beim Systemstart"; done
+  ok "Übergang: Verweis entfernt, Ordner gehören root, Socket-Einheiten laufen und starten beim Systemstart"
+
+  # dritte Einrichtung bei laufenden Socket-Einheiten (Sicherheitsprüfung zu 1.H6C): Der Ordner von test wird immer neu angelegt – auch ein Rest
+  # bei laufender Socket-Einheit verschwindet (Wettlauf nach dem daemon-reload, Revert und erneute Anwendung); live mit nichts als ihrem Socket von
+  # systemd im Ordner bleibt, wie sie ist (derselbe Socket)
+  mkdir "$SOCK/test/rest"
+  LIVE_SOCK="$(stat -c %i "$SOCK/live/live.sock")"
+  bash /opt/unterricks/system/aktuell/server/einrichten.sh --stand "$STAND" --aktualisieren > /tmp/einrichten3.log 2>&1 || { grep -E "^Schritt|gescheitert" /tmp/einrichten3.log | tail -5; fehl "dritte Einrichtung (--aktualisieren)"; }
+  warte 120 instanzenAktiv || fehl "Instanzen nach der dritten Einrichtung"
+  [ ! -e "$SOCK/test/rest" ] || fehl "dritte Einrichtung: Rest im Ordner von test blieb liegen"
+  [ "$(stat -c %i "$SOCK/live/live.sock")" = "$LIVE_SOCK" ] || fehl "dritte Einrichtung: Socket von live ohne Grund ersetzt"
+  pruefeSockets
+  ok "dritte Einrichtung: Ordner von test neu angelegt, live mit ihrem Socket von systemd unberührt"
   pruefeGesund
 
   # PDF über die Instanz (so wie /api/health/pdf auf dem Server): test liefert die PDF selbst – mit eingebetteten Schriften –, live die Auskunft
@@ -145,6 +183,78 @@ einrichten)
   ! alsBenutzer uk-test ls /var/lib/unterricks/live > /dev/null 2>&1 || fehl "test liest die Daten von live"
   ! alsBenutzer uk-druck-test curl -sS --max-time 10 -o /dev/null http://127.0.0.1:8802/health 2> /dev/null || fehl "ein Drucker-Benutzer erreicht den eigenen Rechner"
   ok "Firewall und Rechte je Benutzer"
+
+  # 1.H6C (E31), Kriterium 9: Ein Verweis im Ordner einer Instanz leitet weder Caddy noch das Ausrollen auf eine andere Instanz um
+  INODE="$(stat -c %i "$SOCK/test/test.sock")"
+  ! alsBenutzer uk-test ln -sfn ../live/live.sock "$SOCK/test/test.sock" 2> /dev/null || fehl "uk-test ersetzt test.sock durch einen Verweis"
+  ! alsBenutzer uk-test ln -s ../live/live.sock "$SOCK/test/neu.sock" 2> /dev/null || fehl "uk-test legt einen Verweis im Socket-Ordner an"
+  ! alsBenutzer uk-test rm -f "$SOCK/test/test.sock" 2> /dev/null || fehl "uk-test löscht test.sock"
+  ! alsBenutzer uk-test mv "$SOCK/test/test.sock" "$SOCK/test/alt.sock" 2> /dev/null || fehl "uk-test benennt test.sock um"
+  # … auch nicht aus dem laufenden Dienst heraus (sein Namensraum, sein Benutzer)
+  PID="$(systemctl show -p MainPID --value unterricks-test.service)"
+  [ "${PID:-0}" -gt 0 ] || fehl "kein Prozess von unterricks-test"
+  ! nsenter -t "$PID" -m -- setpriv --reuid=uk-test --regid=uk-test --init-groups --no-new-privs -- ln -sfn ../live/live.sock "$SOCK/test/test.sock" 2> /dev/null \
+    || fehl "aus dem Dienst test heraus ein Verweis im Socket-Ordner"
+  [ "$(stat -c '%i %F %U' "$SOCK/test/test.sock")" = "$INODE socket root" ] || fehl "test.sock verändert"
+  [ "$(find "$SOCK/test" -mindepth 1 -printf '%f\n')" = test.sock ] || fehl "im Socket-Ordner von test liegt mehr als test.sock"
+  ok "uk-test kann im Socket-Ordner nichts anlegen, löschen oder ersetzen – weder unmittelbar noch aus dem Dienst heraus"
+
+  # Caddy: Im Container zeigt kein Name auf den Rechner, die erzeugte Konfiguration hat deshalb keinen Block für test.unterricks.de. Für diese
+  # Prüfung ein Block ohne TLS an einem eigenen Port (aus caddy.mjs der Systemebene), danach wieder die erzeugte Konfiguration.
+  systemctl stop unterricks-ausrollen.timer
+  warte 1800 ausrollenRuht || fehl "Ausrollen endet nicht"
+  NODE="$(find /opt/unterricks/node -mindepth 3 -maxdepth 3 -path '*/bin/node' | head -1)"
+  cp -p /etc/unterricks/Caddyfile /tmp/Caddyfile.vorher
+  "$NODE" --input-type=module -e '
+    const { caddyfile } = await import("/opt/unterricks/system/aktuell/server/system/caddy.mjs");
+    const { pfade } = await import("/opt/unterricks/system/aktuell/server/system/pfade.mjs");
+    process.stdout.write(caddyfile({ namen: new Set(["test.unterricks.de"]), P: pfade(), ports: { http: 18080, https: 18443 }, ohneTls: true }));' > /etc/unterricks/Caddyfile
+  systemctl restart unterricks-caddy.service
+  ueberCaddy() { curl -sS --max-time 30 --resolve test.unterricks.de:18080:127.0.0.1 "http://test.unterricks.de:18080$1"; }
+  caddyGesund() { ueberCaddy /api/health 2> /dev/null | jq -e '.ok == true' > /dev/null 2>&1; }
+  warte 60 caddyGesund || { ueberCaddy /api/health || true; fehl "Caddy leitet test.unterricks.de nicht an die Instanz test"; }
+  systemctl stop unterricks-live.socket unterricks-live.service
+  caddyGesund || fehl "test.unterricks.de antwortet nicht, wenn live angehalten ist"
+  systemctl start unterricks-live.socket unterricks-live.service
+  systemctl stop unterricks-test.socket unterricks-test.service
+  ! caddyGesund || fehl "test.unterricks.de antwortet, obwohl test angehalten ist"
+  systemctl start unterricks-test.socket unterricks-test.service
+  warte 120 caddyGesund || fehl "test.unterricks.de nach dem Neustart von test"
+  cp -p /tmp/Caddyfile.vorher /etc/unterricks/Caddyfile
+  systemctl restart unterricks-caddy.service
+  ok "Caddy leitet test.unterricks.de nur an die Instanz test (antwortet ohne live, nicht ohne test)"
+
+  # Probestart mit einem präparierten Stand: Er ersetzt seinen Socket durch einen Verweis auf den von live und bringt die Oberflächen-Kennung
+  # von live mit – mit dem Socket-Ordner der Instanz (vor 1.H6C) hätte root bei der Prüfung live gefragt und den Stand angenommen
+  FALSCH=/srv/unterricks/test/praepariert
+  rm -rf "$FALSCH"; mkdir -p "$FALSCH/server" "$FALSCH/dist"
+  cp /srv/unterricks/live/aktuell/dist/version.json "$FALSCH/dist/"
+  cat > "$FALSCH/server/start.mjs" << 'JS'
+import { symlinkSync, rmSync } from "node:fs";
+const ziele = ["/run/unterricks/probe-test/s.sock"], i = process.argv.indexOf("--socket");
+if (i > 0 && String(process.argv[i + 1]).startsWith("/run/unterricks/")) ziele.push(process.argv[i + 1]);
+for (const ziel of ziele) {
+  try { rmSync(ziel, { force: true }); symlinkSync("/run/unterricks/live/live.sock", ziel); console.log("Verweis gelegt: " + ziel); }
+  catch (e) { console.log("Verweis gescheitert: " + (e.code || "Fehler")); }
+}
+setInterval(() => {}, 1e6);
+JS
+  chmod -R a+rX "$FALSCH"
+  ERG="$("$NODE" --input-type=module -e '
+    const a = await import("/opt/unterricks/system/aktuell/server/ausrollen/ausrollen.mjs");
+    const { pfade } = await import("/opt/unterricks/system/aktuell/server/system/pfade.mjs");
+    const { erzeugeSys } = await import("/opt/unterricks/system/aktuell/server/system/sys.mjs");
+    const r = await a.probestart({ sys: erzeugeSys(), P: pfade(), instanz: "test", dir: process.argv[1], node: process.execPath,
+      pruefe: (s, d) => a.pruefeLaufzeit(s, d, { bisMs: 20e3 }) });
+    process.stdout.write(String(r));' "$FALSCH")"
+  [ -n "$ERG" ] && [ "$ERG" != null ] || fehl "Probestart: ein Verweis auf den Socket von live ließ einen präparierten Stand bestehen"
+  probeLog() { grep -q "Verweis gescheitert" < <(journalctl -u unterricks-probe-test.service -o cat --no-pager 2> /dev/null); }
+  warte 30 probeLog || { journalctl -u unterricks-probe-test.service -o cat --no-pager -n 20 || true; fehl "Probestart: der präparierte Stand lief nicht"; }
+  ! grep -q "Verweis gelegt" < <(journalctl -u unterricks-probe-test.service -o cat --no-pager 2> /dev/null) || fehl "Probestart: Verweis im Socket-Ordner der Probe gelegt"
+  for p in /run/unterricks/probe-test /var/lib/unterricks/probe-test /var/lib/unterricks/probe-test.env; do [ ! -e "$p" ] || fehl "Probestart: $p nicht weggeräumt"; done
+  rm -rf "$FALSCH"
+  systemctl start unterricks-ausrollen.timer
+  ok "Probestart: ein präparierter Stand mit Verweis auf den Socket von live besteht nicht ($ERG)"
   if [ "$NAMEN_AUFLOESBAR" = 1 ]; then
     for b in uk-bau uk-test uk-live uk-caddy; do alsBenutzer "$b" getent ahosts registry.npmjs.org > /dev/null || fehl "$b kann keine Namen auflösen (127.0.0.53)"; done
     ! alsBenutzer uk-druck-test getent ahosts registry.npmjs.org > /dev/null 2>&1 || fehl "ein Drucker-Benutzer löst Namen auf"
@@ -183,6 +293,7 @@ nach-neustart)
   alleAktiv() { local e; for e in "${AKTIV[@]}"; do systemctl is-active -q "$e" || return 1; done; }
   warte 240 alleAktiv || true
   pruefeDienste
+  pruefeSockets
   pruefeGesund
   # die Statusseite erneuert sich nach dem Start von selbst (Zeitgeber „Ausrollen“, erster Lauf eine Minute nach dem Start)
   frisch() { jq -e --argjson v "$VOR" '.erzeugt > ($v * 1000)' /var/lib/unterricks/status/status.json > /dev/null 2>&1; }
@@ -193,7 +304,7 @@ nach-neustart)
   gesehen() { jq -e --argjson v "$VOR" '.dienste.zeit > ($v * 1000) and .dienste.inaktiv == null and .dienste.antwort.live == true and .dienste.antwort.test == true' \
     /var/lib/unterricks/status/status.json > /dev/null 2>&1; }
   warte 300 gesehen || { jq -c '.dienste' /var/lib/unterricks/status/status.json; fehl "Statusseite: Dienste bzw. Antwort der Instanzen nach dem Neustart"; }
-  grep -q 'alle 10 aktiv' /var/lib/unterricks/status/index.html || fehl "Statusseite (HTML): Dienste"
+  grep -q 'alle 12 aktiv' /var/lib/unterricks/status/index.html || fehl "Statusseite (HTML): Dienste"
   ok "Statusseite nach dem Neustart: alle Dienste aktiv, beide Instanzen antworten"
   ;;
 *) echo "Aufruf: $0 einrichten|nach-neustart" >&2; exit 2 ;;

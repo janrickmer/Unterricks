@@ -4,7 +4,9 @@
 //   --daten <Verzeichnis>        UNTERRICKS_DATEN         Pflicht: db.sqlite und dateien/ der Instanz
 //   --oberflaeche <Verzeichnis>  UNTERRICKS_OBERFLAECHE   gebaute Oberfläche (Vorgabe: dist/ im Repository)
 //   --port <Zahl>                UNTERRICKS_PORT          nur ohne Server-Betrieb; lauscht nur an 127.0.0.1 (Vorgabe 8787)
-//   --socket <Pfad>              UNTERRICKS_SOCKET        nur im Server-Betrieb (Pflicht): Unix-Socket, den allein der Proxy öffnen darf
+//   --socket <Pfad>              UNTERRICKS_SOCKET        nur im Server-Betrieb: Unix-Socket, den die Laufzeit selbst anlegt und allein der Proxy öffnen darf
+//   --systemd-socket             (nur Befehlszeile)       nur im Server-Betrieb, statt --socket: den Unix-Socket legt systemd an und übergibt ihn als Deskriptor 3
+//                                                         (LISTEN_FDS=1, LISTEN_PID; Paket 1.H6C, E31) – so auf dem Server; einer von beiden ist Pflicht
 //   --umgebung <Datei>           UNTERRICKS_UMGEBUNG      Umgebungsdatei (Zeilen NAME=Wert, # Kommentar) mit den Werten für den Worker
 //   --serverbetrieb              UNTERRICKS_SERVERBETRIEB=1   ausdrücklicher Schalter für den Betrieb auf dem Server (ZIELBILD 4.1)
 //   --instanz live|test          UNTERRICKS_INSTANZ       welche Instanz (Paket 1.H6): schaltet env.SICHERUNG ein (Sicherung herunterladen, Hinweise);
@@ -42,16 +44,17 @@ export function leseUmgebungsdatei(text) {
   return out;
 }
 
-/* Befehlszeile → {name: wert}; Schalter ohne Wert: --serverbetrieb */
+/* Befehlszeile → {name: wert}; Schalter ohne Wert: --serverbetrieb, --systemd-socket */
 export function leseBefehlszeile(argv) {
   const out = {};
   const mitWert = new Set(["daten", "oberflaeche", "port", "socket", "umgebung", "instanz", "status"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--serverbetrieb") { out.serverbetrieb = true; continue; }
+    if (a === "--systemd-socket") { out.systemdSocket = true; continue; }
     const m = /^--([a-z]+)(?:=(.*))?$/.exec(a);
     // nur den Namen nennen, nie einen Wert (ein versehentlich übergebenes Geheimnis landete sonst im Protokoll)
-    if (!m || !mitWert.has(m[1])) throw fehler("Unbekannter Parameter: " + (/^--[A-Za-z][\w-]{0,30}/.exec(a) || ["(ein Wert ohne Parameternamen)"])[0] + " (erlaubt: --daten, --oberflaeche, --port, --socket, --umgebung, --instanz, --status, --serverbetrieb)");
+    if (!m || !mitWert.has(m[1])) throw fehler("Unbekannter Parameter: " + (/^--[A-Za-z][\w-]{0,30}/.exec(a) || ["(ein Wert ohne Parameternamen)"])[0] + " (erlaubt: --daten, --oberflaeche, --port, --socket, --systemd-socket, --umgebung, --instanz, --status, --serverbetrieb)");
     const v = m[2] !== undefined ? m[2] : argv[++i];
     if (v === undefined || v === "") throw fehler("Parameter --" + m[1] + " braucht einen Wert.");
     out[m[1]] = v;
@@ -60,7 +63,7 @@ export function leseBefehlszeile(argv) {
 }
 
 /**
- * Alles zusammen → {daten, oberflaeche, port, socket, serverbetrieb, umgebungsdatei, workerEnv, warnungen}.
+ * Alles zusammen → {daten, oberflaeche, port, socket, systemdSocket, serverbetrieb, umgebungsdatei, workerEnv, warnungen}.
  * leseDatei(pfad) → {text, mode, uid?} (für Tests austauschbar); uid: eigene Benutzerkennung (process.getuid()).
  */
 export function erzeugeEinstellungen({ argv = [], umgebung = {}, leseDatei, uid = null } = {}) {
@@ -73,7 +76,7 @@ export function erzeugeEinstellungen({ argv = [], umgebung = {}, leseDatei, uid 
   const daten = wert("daten", "UNTERRICKS_DATEN");
   if (!daten) throw fehler("Das Datenverzeichnis fehlt (--daten oder UNTERRICKS_DATEN).");
   const oberflaeche = resolve(wert("oberflaeche", "UNTERRICKS_OBERFLAECHE") || resolve(REPO, "dist"));
-  const portRoh = wert("port", "UNTERRICKS_PORT"), socket = wert("socket", "UNTERRICKS_SOCKET");
+  const portRoh = wert("port", "UNTERRICKS_PORT"), socket = wert("socket", "UNTERRICKS_SOCKET"), systemdSocket = cli.systemdSocket === true;
   const datei = wert("umgebung", "UNTERRICKS_UMGEBUNG");
   const warnungen = [];
   const instanz = wert("instanz", "UNTERRICKS_INSTANZ") || null;
@@ -107,16 +110,17 @@ export function erzeugeEinstellungen({ argv = [], umgebung = {}, leseDatei, uid 
   let port = null;
   if (sb) {
     if (portRoh !== undefined) throw fehler("Im Server-Betrieb lauscht die Laufzeit nur an einem Unix-Socket – ein Port ist nicht erlaubt.");
-    if (!socket) throw fehler("Im Server-Betrieb fehlt der Unix-Socket (--socket oder UNTERRICKS_SOCKET).");
+    if (socket && systemdSocket) throw fehler("Entweder --systemd-socket (den Socket legt systemd an) oder --socket <Pfad> – nicht beides.");
+    if (!socket && !systemdSocket) throw fehler("Im Server-Betrieb fehlt der Unix-Socket (--systemd-socket, --socket oder UNTERRICKS_SOCKET).");
     if (!workerEnv.SETUP_CODE || workerEnv.SETUP_CODE.length < SETUP_CODE_MIN) throw fehler("Im Server-Betrieb ist SETUP_CODE Pflicht (mindestens " + SETUP_CODE_MIN + " Zeichen) – sonst könnte auf einer leeren Instanz jede:r den Lehrkraft-Zugang anlegen.");
     const dev = Object.keys(workerEnv).filter((k) => k.startsWith("DEV_"));
     if (dev.length) throw fehler("Im Server-Betrieb sind Entwicklungs-Schalter nicht erlaubt: " + dev.join(", "));
     if (uid === 0) throw fehler("Im Server-Betrieb läuft die Laufzeit nie als root – bitte unter dem Benutzer der Instanz starten.");
   } else {
-    if (socket) throw fehler("Ein Unix-Socket gibt es nur im Server-Betrieb (--serverbetrieb).");
+    if (socket || systemdSocket) throw fehler("Ein Unix-Socket gibt es nur im Server-Betrieb (--serverbetrieb).");
     port = portRoh === undefined ? STANDARD_PORT : Number(portRoh);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw fehler("Ungültiger Port.");
   }
-  return { daten: resolve(daten), oberflaeche, port, socket: socket ? resolve(socket) : null, serverbetrieb: sb, umgebungsdatei: datei ? resolve(datei) : null, workerEnv, warnungen,
+  return { daten: resolve(daten), oberflaeche, port, socket: socket ? resolve(socket) : null, systemdSocket, serverbetrieb: sb, umgebungsdatei: datei ? resolve(datei) : null, workerEnv, warnungen,
     instanz, statusDatei };
 }

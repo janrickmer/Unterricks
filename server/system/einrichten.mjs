@@ -4,18 +4,18 @@
 //
 //   node einrichten.mjs --stand <hash> [--aktualisieren] [--container-probe]
 // Schritte 100–190; bei einem Fehler steht in zustand/einrichtung.json {zustand: "gescheitert", fehlschritt: {nummer, klasse}}, Ende mit Code 3.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, readlinkSync, lstatSync, chmodSync, rmSync, readdirSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { randomBytes, generateKeyPairSync, randomInt } from "node:crypto";
 import { istHauptmodul } from "./hauptmodul.mjs";
 import { pfade, BENUTZER, NAMEN, INSTANZEN, druckerAdresse } from "./pfade.mjs";
 import { erzeugeSys } from "./sys.mjs";
-import { systemDateien } from "./einheiten.mjs";
+import { systemDateien, SOCKET_ORDNER } from "./einheiten.mjs";
 import { caddyfile, aktiveNamen } from "./caddy.mjs";
 import { erzeugeCode, hasheCode } from "../freigabe/geheim.mjs";
 import { fingerabdruck } from "../sicherung/format.mjs";
 import { schreibeAtomar, schreibeStatus } from "../status/schreiben.mjs";
-import { baueStand, Schritt, nodeAus } from "../ausrollen/ausrollen.mjs";
+import { baueStand, Schritt, nodeAus, kenntSystemdSocket } from "../ausrollen/ausrollen.mjs";
 
 const HASH = /^[0-9a-f]{40}$/;
 const KENNUNG_ZEICHEN = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -126,6 +126,57 @@ export function pruefeFirewall({ sys, P, inhalt }) {
   } finally { try { rmSync(tmp, { force: true }); } catch {} }
 }
 
+/**
+ * Sockets der Instanzen (Schritt 170; Paket 1.H6C, E31). Der Ordner /run/unterricks/<i> gehört root (Gruppe Caddy, 0750) – nur ein echtes
+ * Verzeichnis, sonst Fehlschritt 170 „sockets“ (dann wird dort nichts gelöscht). Neu angelegt wird er – Socket-Einheit und Dienst anhalten (gelingt
+ * das nicht: Fehlschritt 170 „anhalten“), Ordner samt Inhalt entfernen, ohne Verweisen zu folgen, neu anlegen (ohne ACLs, die die Instanz früher
+ * setzen konnte) –
+ *   - für „test“ (Code aus `umbau`) bei jeder Einrichtung: Was immer dort aus der Zeit liegt, als der Ordner der Instanz gehörte (ein Verweis
+ *     `test.sock` → `../live/live.sock`, ACLs), verschwindet, bevor systemd den Pfad belegt – auch wenn der alte Prozess nach dem daemon-reload
+ *     in Schritt 160 schon unter der neuen Einheit neu gestartet ist und die Socket-Einheit mitgezogen hat, und auch nach einem Revert und einer
+ *     erneuten Anwendung dieses Pakets (Sicherheitsprüfung zu 1.H6C);
+ *   - für „live“, wenn ihre Socket-Einheit nicht läuft oder im Ordner mehr oder anderes liegt als ihr Socket von systemd (root:uk-caddy).
+ * Mit Stand: Socket-Einheit starten, Dienst neu starten (auch für eine neue Node-Version).
+ * Ausnahme „live“ mit einem Stand vor 1.H6C (kennt --systemd-socket nicht und startete unter der neuen Einheit nicht): Sie läuft an ihrem alten Socket
+ * weiter, bis das Ausrollen sie auf den freigegebenen Stand bringt; beim Neustart dort ersetzt systemd den alten Socket (der Ordner gehört dann schon
+ * root – die Instanz kann ihn nicht mehr anfassen). Im Ordner von „live“ liegt nur, was freigegebener Code angelegt hat.
+ */
+export function instanzSockets({ sys, P, kennt = kenntSystemdSocket }) {
+  const aktiv = (e) => { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) === 0; };
+  const rechte = (ordner) => {
+    if (sys.chown(ordner, SOCKET_ORDNER.eigentuemer, BENUTZER.caddy, false) !== 0) throw new Schritt(170, "sockets");
+    chmodSync(ordner, SOCKET_ORDNER.modus);
+  };
+  // im Ordner genau <i>.sock: ein Socket mit Eigentümer und Gruppe des Ordners (eben auf root:uk-caddy gesetzt) – so legt ihn systemd an
+  const nurSocketVonSystemd = (ordner, i) => {
+    try {
+      const o = lstatSync(ordner), namen = readdirSync(ordner);
+      if (namen.length !== 1 || namen[0] !== i + ".sock") return false;
+      const st = lstatSync(join(ordner, namen[0]));
+      return st.isSocket() && st.uid === o.uid && st.gid === o.gid;
+    } catch { return false; }
+  };
+  for (const i of INSTANZEN) {
+    const ordner = join(P.sockets, i), einheit = "unterricks-" + i, stand = join(P.srv, i, "aktuell");
+    if (!existsSync(ordner)) mkdirSync(ordner, { recursive: true, mode: SOCKET_ORDNER.modus });   // sonst legt ihn tmpfiles an (Schritt 160)
+    if (!lstatSync(ordner).isDirectory()) throw new Schritt(170, "sockets");
+    rechte(ordner);
+    const mitStand = existsSync(join(stand, "server", "start.mjs"));
+    const weiter = i === "live" && mitStand && !kennt(stand);
+    if (!weiter && (i === "test" || !aktiv(einheit + ".socket") || !nurSocketVonSystemd(ordner, i))) {
+      if (sys.systemctl("stop", einheit + ".socket", einheit + ".service") !== 0) throw new Schritt(170, "anhalten");
+      // rm aus coreutils folgt keinem Verweis, auch keinem, der während des Löschens entsteht; --one-file-system: nie in eine andere Einhängung
+      if (sys.befehl("rm", ["-rf", "--one-file-system", "--", ordner]).code !== 0) throw new Schritt(170, "sockets");
+      mkdirSync(ordner, { mode: SOCKET_ORDNER.modus });
+      rechte(ordner);
+    }
+    if (mitStand && !weiter) {
+      if (sys.systemctl("start", einheit + ".socket") !== 0) throw new Schritt(170, "socket_" + i);
+      sys.systemctl("restart", einheit + ".service");
+    }
+  }
+}
+
 /** ganze zweite Hälfte der Einrichtung */
 export async function einrichten({ P = pfade(), sys = erzeugeSys(), stand, aktualisieren = false, containerProbe = false, jetzt = Date.now, namen = null } = {}) {
   if (!HASH.test(String(stand))) throw new Schritt(100, "stand_ungueltig");
@@ -202,15 +253,14 @@ export async function einrichten({ P = pfade(), sys = erzeugeSys(), stand, aktua
     });
     await s(170, "starten", () => {
       const ein = ["unterricks-caddy.service", "unterricks-oeffner.service", "unterricks-system.service", "unterricks-druck-live.socket", "unterricks-druck-test.socket",
-        "unterricks-ausrollen.timer", "unterricks-sicherung.timer", "unterricks-codes.service", "unterricks-live.service", "unterricks-test.service"];
+        "unterricks-ausrollen.timer", "unterricks-sicherung.timer", "unterricks-codes.service", "unterricks-live.socket", "unterricks-test.socket", "unterricks-live.service",
+        "unterricks-test.service"];
       if (sys.systemctl("enable", ...ein) !== 0) throw new Schritt(170, "aktivieren");
       for (const e of ["unterricks-oeffner.service", "unterricks-system.service", "unterricks-caddy.service"]) if (sys.systemctl("restart", e) !== 0) throw new Schritt(170, e.replace(/^unterricks-|\.service$/g, ""));
       for (const e of ["unterricks-druck-live.socket", "unterricks-druck-test.socket", "unterricks-ausrollen.timer", "unterricks-sicherung.timer"]) if (sys.systemctl("start", e) !== 0) throw new Schritt(170, "zeitgeber");
       // laufende Drucker und Instanzen mit der (vielleicht neuen) Node-Version neu starten; fehlt ein Stand, baut ihn das Ausrollen
-      for (const i of INSTANZEN) {
-        sys.systemctl("try-restart", "unterricks-druck-" + i + ".service");
-        if (existsSync(join(P.srv, i, "aktuell", "server", "start.mjs"))) sys.systemctl("restart", "unterricks-" + i + ".service");
-      }
+      for (const i of INSTANZEN) sys.systemctl("try-restart", "unterricks-druck-" + i + ".service");
+      instanzSockets({ sys, P });
       if (!aktualisieren) { sys.systemctl("start", "--no-block", "unterricks-ausrollen.service"); sys.systemctl("restart", "--no-block", "unterricks-codes.service"); }
     });
   }

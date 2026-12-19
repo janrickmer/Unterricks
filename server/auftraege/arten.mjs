@@ -40,14 +40,17 @@ export const DIENSTE = ["unterricks-live", "unterricks-test", "unterricks-druck-
 
 export function erzeugeArten({ sys, P, node }) {
   return {
-    /** Daten der Instanz „test“ leeren: Dienst anhalten, Datenverzeichnis leeren (bleibt bestehen), wieder starten */
+    /**
+     * Daten der Instanz „test“ leeren: Socket und Dienst anhalten (sonst startete eine Anfrage über den Socket von systemd den Dienst mitten im
+     * Leeren wieder, 1.H6C), Datenverzeichnis leeren (bleibt bestehen), beide wieder starten
+     */
     "testdaten-loeschen": {
       async lauf() {
-        const dir = join(P.daten, "test");
-        if (sys.befehl("systemctl", ["stop", "unterricks-test"], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("anhalten");
+        const dir = join(P.daten, "test"), einheiten = ["unterricks-test.socket", "unterricks-test.service"];
+        if (sys.befehl("systemctl", ["stop", ...einheiten], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("anhalten");
         let n = 0;
         if (existsSync(dir)) for (const f of readdirSync(dir)) { rmSync(join(dir, f), { recursive: true, force: true }); n++; }
-        if (sys.befehl("systemctl", ["start", "unterricks-test"], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("starten", { geloescht: n });
+        if (sys.befehl("systemctl", ["start", ...einheiten], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("starten", { geloescht: n });
         return { geloescht: n };
       },
     },

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // start.mjs – startet Unterricks als Node-Prozess (Paket 1.H2; ZIELBILD 3): node server/start.mjs --daten <Verzeichnis> [--port 8787] [--oberflaeche dist]
-// [--umgebung <Datei>] bzw. im Server-Betrieb --serverbetrieb --socket <Pfad> (Einzelheiten: server/laufzeit/einstellungen.mjs, LANDKARTE 16).
+// [--umgebung <Datei>] bzw. im Server-Betrieb --serverbetrieb --socket <Pfad> oder --systemd-socket (Einzelheiten: server/laufzeit/einstellungen.mjs,
+// LANDKARTE 16).
 // Ohne gültige Einstellungen (z. B. SETTINGS_SECRET fehlt) endet der Prozess mit Code 2 und einer Meldung – nie mit dem Wert eines Geheimnisses.
 // SIGTERM/SIGINT: keine neuen Anfragen und Verbindungen, offene WebSockets mit 1012 schließen (der Browser verbindet sich neu), laufende Anfragen,
 // Raum-Arbeit, Zeitgeber und Nacharbeiten kurz abwarten, Datenbanken schließen, Code 0 (Paket 1.H3).
@@ -37,5 +38,5 @@ const beenden = async (signal) => {
 process.on("SIGTERM", () => beenden("SIGTERM"));
 process.on("SIGINT", () => beenden("SIGINT"));
 
-const wo = lauf.adresse.socket ? "Unix-Socket " + lauf.adresse.socket : "http://127.0.0.1:" + lauf.adresse.port;
+const wo = lauf.adresse.socket ? "Unix-Socket " + lauf.adresse.socket : lauf.adresse.systemd ? "Socket von systemd" : "http://127.0.0.1:" + lauf.adresse.port;
 console.log("Unterricks läuft (" + (e.serverbetrieb ? "Server-Betrieb" : "ohne Server-Betrieb") + "): " + wo);
