@@ -387,8 +387,8 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   `unterricks-caddy`, Zeitgeber `unterricks-ausrollen` (2 min, `server/ausrollen/lauf.mjs`), `unterricks-sicherung` (01:30 Europe/Berlin,
   `server/sicherung/lauf.mjs`), `unterricks-codes` (`server/system/konsole.mjs`, nur `/dev/tty1`). Schritt 170 (`instanzSockets`): Ordner der
   Instanzen auf root; Socket und Dienst anhalten (sonst Fehlschritt „anhalten“), Ordner mit `rm -rf --one-file-system` entfernen und neu
-  anlegen – für „test“ bei jeder Einrichtung, für „live“ nur, wenn ihre Socket-Einheit nicht läuft oder im Ordner mehr liegt als ihr Socket von
-  systemd; „live“ mit einem Stand vor 1.H6C (`kenntSystemdSocket`) läuft am alten Socket weiter, bis das Ausrollen sie umstellt.
+  anlegen – für „test“ bei jeder Einrichtung, für „live“ nur, wenn ihre Socket-Einheit nicht läuft oder im Ordner mehr oder anderes liegt als ihr
+  Socket von systemd; „live“ mit einem Stand vor 1.H6C (`kenntSystemdSocket`) läuft am alten Socket weiter, bis das Ausrollen sie umstellt.
 - **Caddy** (`caddy.mjs`): Blöcke nur für Namen, deren A-Eintrag auf den Server zeigt (`aktiveNamen`; das Ausrollen erzeugt die Datei bei jedem
   Lauf neu und startet Caddy bei einer Änderung neu); `admin off`, kein Zugriffsprotokoll, `http.log.error` aus, Felder mit Anfrage/IP gelöscht;
   unterricks.de → 302 auf `https://unterricks.janrickmer.de/` (bis 2.H1) außer `/status/`; `/freigabe*` und `/wiederherstellung*` nur im Block
