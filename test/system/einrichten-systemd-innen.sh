@@ -152,7 +152,10 @@ einrichten)
 
   # dritte Einrichtung bei laufenden Socket-Einheiten (Sicherheitsprüfung zu 1.H6C): Der Ordner von test wird immer neu angelegt – auch ein Rest
   # bei laufender Socket-Einheit verschwindet (Wettlauf nach dem daemon-reload, Revert und erneute Anwendung); live mit nichts als ihrem Socket von
-  # systemd im Ordner bleibt, wie sie ist (derselbe Socket)
+  # systemd im Ordner bleibt, wie sie ist (derselbe Socket). Die zweite Einrichtung hat den Zeitgeber wieder gestartet: anhalten, damit kein
+  # Ausrollen gleichzeitig läuft (auf dem Server läuft die Einrichtung im Ausrollen selbst)
+  systemctl stop unterricks-ausrollen.timer
+  warte 1800 ausrollenRuht || fehl "Ausrollen endet nicht"
   mkdir "$SOCK/test/rest"
   LIVE_SOCK="$(stat -c %i "$SOCK/live/live.sock")"
   bash /opt/unterricks/system/aktuell/server/einrichten.sh --stand "$STAND" --aktualisieren > /tmp/einrichten3.log 2>&1 || { grep -E "^Schritt|gescheitert" /tmp/einrichten3.log | tail -5; fehl "dritte Einrichtung (--aktualisieren)"; }
