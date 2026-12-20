@@ -153,8 +153,9 @@ einrichten)
 
   # dritte Einrichtung bei laufenden Socket-Einheiten (Sicherheitsprüfung zu 1.H6C): Der Ordner von test wird immer neu angelegt – auch ein Rest
   # bei laufender Socket-Einheit verschwindet (Wettlauf nach dem daemon-reload, Revert und erneute Anwendung); live mit nichts als ihrem Socket von
-  # systemd im Ordner bleibt, wie sie ist (derselbe Socket). Die zweite Einrichtung hat den Zeitgeber wieder gestartet: anhalten, damit kein
-  # Ausrollen gleichzeitig läuft (auf dem Server läuft die Einrichtung im Ausrollen selbst)
+  # systemd im Ordner bleibt, wie sie ist (derselbe Socket). Die zweite Einrichtung hat den Zeitgeber wieder gestartet: anhalten und warten, bis
+  # kein Lauf mehr aktiv ist, damit „rest“ nicht in einen laufenden Lauf fällt. Schritt 170 startet den Zeitgeber vor dem Umbau der Ordner selbst
+  # wieder; ein Lauf, der dann anläuft, liest hier nur (live und umbau sind derselbe Stand). Auf dem Server läuft die Einrichtung im Ausrollen selbst.
   systemctl stop unterricks-ausrollen.timer
   warte 1800 ausrollenRuht || fehl "Ausrollen endet nicht"
   mkdir "$SOCK/test/rest"
