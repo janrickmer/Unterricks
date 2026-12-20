@@ -11,7 +11,8 @@ Die Tore der Abschnitte 0–2 hat die Klärungsrunde 1.H1 am 12.12.2026 festgele
 Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F`): Sie bringt den Stand nach
 `live`; ausgerollt wird er erst, wenn die Lehrkraft ihn auf `https://system.unterricks.de/freigabe/` mit ihrem
 Freigabe-Passwort bestätigt (E21, E29). Wie der Server gebaut ist, steht in
-`ZIELBILD.md`.
+`ZIELBILD.md`. Später sollen auf dem Server weitere Anwendungen der Lehrkraft in einer von Unterricks getrennten
+Umgebung laufen; der Umbau berücksichtigt das, baut dafür aber nichts (E32).
 
 Zeitfenster (E2, E30): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umschalten zwischen Unterrichtsschluss am
 18.12.2026 und dem 06.01.2027 · Ziel 10.01.2027 · Unterricht wieder ab 13.01.2027.
