@@ -13,6 +13,11 @@ Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F
 Freigabe-Passwort bestätigt (E21, E29). Wie der Server gebaut ist, steht in
 `ZIELBILD.md`.
 
+**Weitere Programme auf dem Server (Vorgabe der Lehrkraft, 20.12.2026):** Auf dem IONOS-Server sollen später noch
+weitere Programme der Lehrkraft laufen (etwa ParentsDay und das Praktikumsportal), jedes in einer von Unterricks
+getrennten Umgebung. Der Umbau baut sie nicht ein; er muss Unterricks aber so auf den Server bringen, dass solche
+Programme später abgeschottet dazukommen können. Eingebaut werden sie erst nach Abschluss des Umbaus.
+
 Zeitfenster (E2, E30): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · Umschalten zwischen Unterrichtsschluss am
 18.12.2026 und dem 06.01.2027 · Ziel 10.01.2027 · Unterricht wieder ab 13.01.2027.
 
