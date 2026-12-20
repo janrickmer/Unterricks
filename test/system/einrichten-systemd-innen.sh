@@ -122,7 +122,8 @@ einrichten)
   # zweite Einrichtung, wie das Ausrollen sie für einen neu freigegebenen Stand aufruft – mit Umgebungsdateien im alten Stand (Drucker-Adresse
   # ohne Pfad, so auf dem Server bis 1.H6 Teil B): nur diese Zeile wird angeglichen, kein Geheimnis ändert sich, die Instanzen starten neu
   systemctl stop unterricks-ausrollen.timer
-  ausrollenRuht() { ! systemctl is-active -q unterricks-ausrollen.service; }
+  # oneshot: während eines Laufs „activating“ (is-active wäre dann schon falsch) – ruhen heißt inactive oder failed
+  ausrollenRuht() { case "$(systemctl show -p ActiveState --value unterricks-ausrollen.service)" in inactive|failed) return 0 ;; *) return 1 ;; esac; }
   warte 1800 ausrollenRuht || fehl "Ausrollen endet nicht"
   # … und mit den Sockets im Zustand vor 1.H6C (Kriterium 6): keine Socket-Einheiten, die Ordner gehören den Instanzen, und im Ordner von test
   # liegt ein Verweis auf den Socket von live – so konnte ihn Code aus `umbau` als uk-test legen
