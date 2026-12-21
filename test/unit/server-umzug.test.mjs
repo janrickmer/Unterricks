@@ -296,6 +296,47 @@ test("umzug-endgueltig: nur eingefroren; live neu versiegelt, KI-Einstellung, oh
   assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
 });
 
+// 1.H8 (aus der Prüfung von N3 in 1.H7, Punkte d und c): nach dem endgültigen Umzug lehnt auch eine Probe ab; der Spiegel bleibt bis 14 Tage nach
+// dem Tausch, scheitert sein Löschen, zeigt die Statusseite es, und der nächste Durchgang versucht es neu
+test("nach dem endgültigen Umzug: keine Probe mehr; Spiegel nach 14 Tagen gelöscht – ein gescheitertes Löschen steht auf der Statusseite", async () => {
+  const c = await altsystem({ dateien: 2, chat: 3 }), P = server(), uhr = { t: HEUTE };
+  c.env.UMZUG_EINGEFROREN = "ja";
+  let u = aufbau({ c, P, uhr });
+  await u.arten["umzug-endgueltig"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  // eine Probe danach: abgelehnt, ohne Anfrage ans Altsystem, „test“ bleibt unberührt
+  u = aufbau({ c, P, uhr });
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 2, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bereits_umgezogen" && e.ergebnis === "abgelehnt");
+  assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
+  assert.equal(existsSync(join(P.daten, "test")), false);
+  const zustand = () => JSON.parse(readFileSync(join(P.zustand, BERICHT), "utf8"));
+  assert.equal(zustand().endgueltig.nummer, 1);
+  // Spiegel: bis zur Frist da
+  const spiegel = join(P.umzug, "altsystem"), vgl = join(P.umzug, "vergleich-altsystem.sqlite");
+  assert.ok(existsSync(spiegel));
+  assert.equal(zustand().spiegel.loeschen, HEUTE + SPIEGEL_NACH_MS);
+  uhr.t = HEUTE + SPIEGEL_NACH_MS - 1;
+  assert.equal((await u.aufraeumen()).spiegel, null);
+  assert.ok(existsSync(spiegel));
+  // Löschen scheitert (ein Verzeichnis statt der Vergleichsdatei: rmSync ohne „recursive“ scheitert auch als root)
+  rmSync(vgl, { force: true }); mkdirSync(vgl);
+  uhr.t = HEUTE + SPIEGEL_NACH_MS;
+  assert.equal((await u.aufraeumen()).spiegel, "loeschen");
+  assert.deepEqual(zustand().spiegel, { loeschen: HEUTE + SPIEGEL_NACH_MS, versuch: uhr.t, klasse: "loeschen" });
+  schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE });
+  assert.match(readFileSync(join(P.status, "index.html"), "utf8"),
+    /Spiegel des Altsystems \(nur für root\)<\/th><td>wird gelöscht am [^<]* · <strong>Löschen gescheitert am [^<]* \(loeschen\)<\/strong> – neuer Versuch im nächsten Durchgang/);
+  // nächster Durchgang: gelöscht, die Statusseite nennt nur noch das Datum
+  rmSync(vgl, { recursive: true }); writeFileSync(vgl, "");
+  uhr.t += 120e3;
+  assert.equal((await u.aufraeumen()).spiegel, "geloescht");
+  assert.equal(existsSync(spiegel) || existsSync(vgl), false);
+  assert.deepEqual(zustand().spiegel, { geloescht: uhr.t });
+  schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE });
+  const html = readFileSync(join(P.status, "index.html"), "utf8");
+  assert.match(html, /Spiegel des Altsystems \(nur für root\)<\/th><td>gelöscht am /);
+  assert.doesNotMatch(html, /Löschen gescheitert/);
+});
+
 test("Abbruch und Fortsetzen: Netz weg, Tagesgrenze, Frist – die laufende Instanz bleibt bis zum Tausch unberührt", async () => {
   const c = await altsystem(), P = server();
   instanz(P, "test", { teacher: "testkonto" });

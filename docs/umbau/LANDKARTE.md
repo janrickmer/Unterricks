@@ -435,6 +435,7 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
 ## 18 Umzug: Export, Import, Prüfbericht (seit 1.H7)
 
 Ablauf und Entscheidungen: ZIELBILD Abschnitt 9, E22, E24, E28, R15, R21; Paket `pakete/1-H7.md` (Ergebnis). Entfernt wird der Export mit 9.H3.
+Ablauf des Umschaltens Schritt für Schritt (Uhrzeiten, Freigaben, Abbruch und Rückweg): `DREHBUCH.md` (1.H8, mit den Messwerten der Probe-Läufe).
 
 - **Export im Altsystem** (`worker/umzug.js`, auf `ccr-a0b9567a-04ain7` und gleich auf `umbau`): `GET /api/umzug/stand` (Zeilen, höchste rowid, Bytes und
   Prüfwert `fp` je Tabelle, `sqlite_sequence`, Dateien, `eingefroren` = Umgebungswert `UMZUG_EINGEFROREN=ja`, Fingerabdrücke der eingebauten Schlüssel) ·
@@ -459,11 +460,13 @@ Ablauf und Entscheidungen: ZIELBILD Abschnitt 9, E22, E24, E28, R15, R21; Paket 
   (stimmiger Abzug von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen`
   (nur damit wird ein nicht leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der
   Auftrag bis zum nächsten Ausrollen; ebenso bei Netzausfall, 5xx und Tagesgrenze (auch schon beim ersten `stand`). Vor dem Bauen muss Platz für die zweite
-  Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab (`bereits_umgezogen`; vermerkt
-  schon vor dem Tausch als „begonnen“, zurückgenommen nur bei geordnet gescheitertem Tausch; unlesbarer Bericht: `bericht_unlesbar`). Schritt 3a in
+  Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab, seit 1.H8 auch `umzug-probe`
+  (`bereits_umgezogen`; vermerkt schon vor dem Tausch als „begonnen“, zurückgenommen nur bei geordnet gescheitertem Tausch; unlesbarer Bericht beim
+  endgültigen: `bericht_unlesbar`). Schritt 3a in
   `ausrollen/lauf.mjs` (`aufraeumen`): Reste abgebrochener Läufe und abgelaufene beiseite gelegte Stände von test weg; die entschärfte Kopie auf test verfällt nach 30 Tagen
   (der Testzugang bleibt; der beiseite gelegte Stand und `vergleich-live.sqlite` gehen mit); eine während einer Probe überschriebene Datei → „wartet“, Liste neu (höchstens 3 Läufe); der Spiegel samt
-  `vergleich-altsystem.sqlite` wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027.
+  `vergleich-altsystem.sqlite` wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027 (scheitert das Löschen, zeigt die Statusseite
+  „Löschen gescheitert am …“ – Felder `spiegel.versuch`/`klasse` –, neuer Versuch in jedem Durchgang; seit 1.H8).
 - **Entschärfen (Ziel „test“, `ENTSCHAERFEN` in `aufbau.mjs`):** geleert `teacher` (der Testzugang der Instanz kommt beim Tausch hinein), `teacher_tokens`,
   `trusted_devices`, `beamer_pairs`, `student_devices`, `student_access`, `colleague_links`, `trash`, `podcasts`, `locks`; Spalten `lessons.parent_hash`,
   `lessons.parent_sealed`, `units.revise` auf NULL; von settings nur die Schlüssel aus `settingsErlaubt` (heute `subjects`); Dateien unter `trash/`,

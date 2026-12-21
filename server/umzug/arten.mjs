@@ -8,8 +8,9 @@
 // UTC) → neues Datenverzeichnis bauen → prüfen → Bericht → nur ohne Abweichung tauschen. Die laufende Instanz bleibt bis zum Tausch unberührt.
 // Der Bericht (zustand/umzug-bericht.json → Statusseite) enthält nur Zahlen, Tabellennamen, Prüfsummen und Fehlerklassen.
 // Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab („bereits_umgezogen“) – sonst ersetzte ein Versehen die inzwischen benutzte
-// Instanz durch den eingefrorenen Altstand. Der Spiegel (alle Daten des Altsystems, unentschärft, nur root) wird 14 Tage nach diesem Tausch
-// gelöscht, spätestens wenn der Export abläuft (aufraeumen(), vom Zeitgeber „Ausrollen“ mit dem Verfall der Testkopie aufgerufen).
+// Instanz durch den eingefrorenen Altstand; seit 1.H8 auch jede Probe (Testdaten kommen dann mit „testdaten-auffrischen“ aus „live“). Der Spiegel
+// (alle Daten des Altsystems, unentschärft, nur root) wird 14 Tage nach diesem Tausch gelöscht, spätestens wenn der Export abläuft (aufraeumen(),
+// vom Zeitgeber „Ausrollen“ mit dem Verfall der Testkopie aufgerufen); scheitert das Löschen, zeigt die Statusseite es.
 import { existsSync, rmSync, statSync, statfsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -123,11 +124,11 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     };
     const neu = join(P.daten, ziel + ".umzug-neu");
     try {
-      // 0. Endgültig nur einmal – auch ein begonnener, nicht abgeschlossener Tausch zählt; ein unlesbarer Bericht ebenso (dann ist unklar, ob)
-      if (ziel === "live") {
-        if (existsSync(berichtPfad) && !leseJson(berichtPfad)) throw abgelehnt("bericht_unlesbar");
-        if (leseBericht().endgueltig) throw abgelehnt("bereits_umgezogen");
-      }
+      // 0. Endgültig nur einmal – auch ein begonnener, nicht abgeschlossener Tausch zählt; ein unlesbarer Bericht ebenso (dann ist unklar, ob).
+      // Danach auch keine Probe mehr (1.H8, aus der Prüfung von N3 in 1.H7): Sie holte nur den eingefrorenen Altstand, und liegt der Tausch über
+      // 14 Tage zurück, löschte Schritt 3a den Spiegel zwischen zwei Fortsetzungen – jede holte wieder alles.
+      if (ziel === "live" && existsSync(berichtPfad) && !leseJson(berichtPfad)) throw abgelehnt("bericht_unlesbar");
+      if (leseBericht().endgueltig) throw abgelehnt("bereits_umgezogen");
       // 1. Ziel: ein nicht leeres nur mit „ersetzen“
       if (!auftrag.ersetzen && !leer(ziel, zielstand(ziel))) throw abgelehnt("ziel_nicht_leer");
       // 2. Schlüssel und Stand – erste Zeile des Berichts
@@ -326,13 +327,23 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     } finally { rmSync(neu, { recursive: true, force: true }); }
   }
 
-  /** Spiegel des Altsystems löschen, sobald seine Frist um ist (14 Tage nach dem endgültigen Umzug, spätestens UMZUG_ABLAUF) → "geloescht" | null */
+  /**
+   * Spiegel des Altsystems löschen, sobald seine Frist um ist (14 Tage nach dem endgültigen Umzug, spätestens UMZUG_ABLAUF) → "geloescht" | null |
+   * "loeschen" (gescheitert: wie beim Verfall der Testkopie steht der Fehlschlag auf der Statusseite – sonst stünde dort nur der geplante Zeitpunkt;
+   * neuer Versuch im nächsten Durchgang)
+   */
   function spiegelAufraeumen() {
     const x = leseBericht();
     const da = existsSync(join(P.umzug, "altsystem")) || existsSync(join(P.umzug, "vergleich-altsystem.sqlite"));
     if (!da || jetzt() < spiegelFrist(x)) return null;
-    rmSync(join(P.umzug, "altsystem"), { recursive: true, force: true });
-    rmSync(join(P.umzug, "vergleich-altsystem.sqlite"), { force: true });
+    try {
+      rmSync(join(P.umzug, "altsystem"), { recursive: true, force: true });
+      rmSync(join(P.umzug, "vergleich-altsystem.sqlite"), { force: true });
+    } catch {
+      x.spiegel = { loeschen: spiegelFrist(x), versuch: jetzt(), klasse: "loeschen" };
+      schreibeZustand(x);
+      return "loeschen";
+    }
     x.spiegel = { geloescht: jetzt() };
     schreibeZustand(x);
     return "geloescht";

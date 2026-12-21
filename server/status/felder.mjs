@@ -79,7 +79,7 @@ export const FELDER = {
     bericht: umzugBericht,
     test: { importiert: T.zeit, verfall: T.zeit, geloescht: T.zeit, versuch: T.zeit, klasse: T.klasse },
     endgueltig: { getauscht: T.zeit, begonnen: T.zeit, nummer: T.nummer },
-    spiegel: { loeschen: T.zeit, geloescht: T.zeit },
+    spiegel: { loeschen: T.zeit, geloescht: T.zeit, versuch: T.zeit, klasse: T.klasse },
     testBeiseite: { loeschen: T.zeit },
   },
 };
@@ -189,7 +189,8 @@ function umzugHtml(u) {
   if (tb && tb.loeschen) rest.push(zeile("Bisheriger Stand von „test“ (beiseite, nur für root)", "wird spätestens am " + zeit(tb.loeschen) + " gelöscht"));
   if (e) rest.push(zeile("Endgültiger Umzug", (e.getauscht ? "getauscht am " + zeit(e.getauscht) : "<strong>begonnen am " + zeit(e.begonnen) + ", nicht abgeschlossen</strong> (Lauf mitten im Tausch abgebrochen)") +
     (e.nummer ? " (Auftrag Nr. " + esc(e.nummer) + ")" : "") + " – ein weiterer wird abgelehnt"));
-  if (sp) rest.push(zeile("Spiegel des Altsystems (nur für root)", sp.geloescht ? "gelöscht am " + zeit(sp.geloescht) : sp.loeschen ? "wird gelöscht am " + zeit(sp.loeschen) : "–"));
+  if (sp) rest.push(zeile("Spiegel des Altsystems (nur für root)", (sp.geloescht ? "gelöscht am " + zeit(sp.geloescht) : sp.loeschen ? "wird gelöscht am " + zeit(sp.loeschen) : "–") +
+    (sp.versuch && !sp.geloescht ? " · <strong>Löschen gescheitert am " + zeit(sp.versuch) + (sp.klasse ? " (" + esc(sp.klasse) + ")" : "") + "</strong> – neuer Versuch im nächsten Durchgang" : "")));
   if (rest.length) teile.push("<table>" + rest.join("") + "</table>");
   return "<h2>Umzug – Prüfbericht</h2>" + teile.join("");
 }
