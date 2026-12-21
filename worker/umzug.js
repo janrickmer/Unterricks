@@ -102,22 +102,31 @@ export function spaltenAusSql(sql) {
   return out.length ? out : null;
 }
 
-const bytesAusdruck = (spalten) => spalten.map((s) => "ifnull(length(CAST(" + qi(s) + " AS BLOB)),0)").join("+") || "0";
-// Prüfwert je Tabelle (nur zum Erkennen von Änderungen zwischen zwei Läufen des Imports): Zahlen ganz, Texte nach Länge und drei
-// Zeichen, gewichtet nach Spalte und rowid, je Zeile modulo MOD – rechnet D1, nicht der Worker.
-function pruefAusdruck(spalten) {
-  const h = (s) => { const c = qi(s); return "(CASE typeof(" + c + ") WHEN 'integer' THEN " + c + " % " + MOD + " WHEN 'real' THEN CAST(" + c + " * 1000 AS INTEGER) % " + MOD +
+// Prüfwert je Tabelle: zum Erkennen von Änderungen zwischen zwei Läufen und zum Nachrechnen auf dem Server (dieselbe SQL-Abfrage über seine
+// Kopie, aggregatSql) – Zahlen ganz, Texte nach Länge, Bytes und drei Zeichen, gewichtet nach Spalte und rowid, je Zeile modulo MOD; rechnet D1,
+// nicht der Worker. Nicht mitgerechnet werden, was der Server anders bekommt: die geöffneten Werte (für ihn verschlüsselt) und der Wert von
+// settings „ai“ (ohne Schlüssel) – deshalb holt der Import die Tabelle settings bei jedem Lauf neu.
+export function vergleichsAusdruecke(tabelle, spalten) {
+  const offen = GEOEFFNET[tabelle] || [];
+  return spalten.filter((s) => !offen.includes(s))
+    .map((s) => (tabelle === "settings" && s === "value" ? "(CASE WHEN \"key\" = 'ai' THEN NULL ELSE \"value\" END)" : qi(s)));
+}
+const bytesAusdruck = (ausdruecke) => ausdruecke.map((c) => "ifnull(length(CAST(" + c + " AS BLOB)),0)").join("+") || "0";
+function pruefAusdruck(ausdruecke) {
+  const h = (c) => "(CASE typeof(" + c + ") WHEN 'integer' THEN " + c + " % " + MOD + " WHEN 'real' THEN CAST(" + c + " * 1000 AS INTEGER) % " + MOD +
     " WHEN 'text' THEN length(" + c + ") * 31 + ifnull(unicode(" + c + "), 0) * 7 + ifnull(unicode(substr(" + c + ", -1)), 0) * 3 + ifnull(unicode(substr(" + c + ", (length(" + c + ") + 1) / 2, 1)), 0)" +
-    " ELSE ifnull(length(" + c + "), 0) END)"; };
-  return "((rowid % 65521) + 1) * (" + (spalten.map((s, i) => (i + 1) + " * " + h(s)).join(" + ") || "0") + ")";
+    " ELSE ifnull(length(" + c + "), 0) END)";
+  return "((rowid % 65521) + 1) * (" + (ausdruecke.map((c, i) => (i + 1) + " * " + h(c)).join(" + ") || "0") + ")";
+}
+/** Zählung einer Tabelle: n (Zeilen), bis (größte rowid), bytes und fp – ohne Spaltenliste nur n und bis */
+export function aggregatSql(tabelle, spalten) {
+  const a = spalten ? vergleichsAusdruecke(tabelle, spalten) : null;
+  return "SELECT count(*) AS n, max(rowid) AS bis" + (a ? ", total(" + bytesAusdruck(a) + ") AS bytes, sum((" + pruefAusdruck(a) + ") % " + MOD + ") AS fp" : "") + " FROM " + qi(tabelle);
 }
 
 async function stand(c, schluessel) {
   const tabs = await tabellenNamen(c.db), tabellen = {};
-  const abfr = tabs.map((t) => {
-    const sp = spaltenAusSql(t.sql);
-    return c.db.prepare("SELECT count(*) AS n, max(rowid) AS bis" + (sp ? ", total(" + bytesAusdruck(sp) + ") AS bytes, sum((" + pruefAusdruck(sp) + ") % " + MOD + ") AS fp" : "") + " FROM " + qi(t.name));
-  });
+  const abfr = tabs.map((t) => c.db.prepare(aggregatSql(t.name, spaltenAusSql(t.sql))));
   const erg = abfr.length ? await c.db.batch(abfr) : [];
   tabs.forEach((t, i) => {
     const r = (erg[i] && erg[i].results && erg[i].results[0]) || {};
@@ -166,7 +175,7 @@ async function tabelle(c, name, q, schluessel) {
   if (!spalten.length || spalten.some((s) => s === "_r")) throw new Error("spalten");
   const nach = ganzzahl(q.get("nach"), 0), grenze = GEOEFFNET[name] ? SEITE_ZEILEN_GEOEFFNET : SEITE_ZEILEN;
   // erst die Größen (klein), dann nur so viele Zeilen, wie in SEITE_BYTES passen – mindestens eine
-  const gr = (await c.db.prepare("SELECT rowid AS r, " + bytesAusdruck(spalten) + " AS b FROM " + qi(name) + " WHERE rowid > ?1 ORDER BY rowid LIMIT " + grenze).bind(nach).all()).results || [];
+  const gr = (await c.db.prepare("SELECT rowid AS r, " + bytesAusdruck(spalten.map(qi)) + " AS b FROM " + qi(name) + " WHERE rowid > ?1 ORDER BY rowid LIMIT " + grenze).bind(nach).all()).results || [];
   if (!gr.length) return json({ ok: true, tabelle: name, spalten, zeilen: [], weiter: null });
   let summe = 0, bis = gr[0].r, k = 0;
   for (; k < gr.length; k++) { if (k > 0 && summe + Number(gr[k].b) > SEITE_BYTES) break; summe += Number(gr[k].b); bis = gr[k].r; }
