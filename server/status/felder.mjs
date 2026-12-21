@@ -78,7 +78,7 @@ export const FELDER = {
     schluessel: [{ zweck: T.liste(["signatur", "verschluesselung"]), oeffentlich: T.schluessel, fingerabdruck: T.finger }],
     bericht: umzugBericht,
     test: { importiert: T.zeit, verfall: T.zeit, geloescht: T.zeit, versuch: T.zeit, klasse: T.klasse },
-    endgueltig: { getauscht: T.zeit, nummer: T.nummer },
+    endgueltig: { getauscht: T.zeit, begonnen: T.zeit, nummer: T.nummer },
     spiegel: { loeschen: T.zeit, geloescht: T.zeit },
   },
 };
@@ -185,8 +185,9 @@ function umzugHtml(u) {
   const rest = [];
   if (t) rest.push(zeile("Entschärfte Kopie auf „test“", (t.geloescht ? "verfallen und gelöscht am " + zeit(t.geloescht) : t.verfall ? (t.importiert ? "importiert " + zeit(t.importiert) + ", " : "") +
     "wird gelöscht am " + zeit(t.verfall) : "–") + (t.versuch ? " · <strong>Löschen gescheitert am " + zeit(t.versuch) + (t.klasse ? " (" + esc(t.klasse) + ")" : "") + "</strong> – neuer Versuch nach einer Stunde" : "")));
-  if (e) rest.push(zeile("Endgültiger Umzug", "getauscht am " + zeit(e.getauscht) + (e.nummer ? " (Auftrag Nr. " + esc(e.nummer) + ")" : "") + " – ein weiterer wird abgelehnt"));
-  if (sp) rest.push(zeile("Spiegel des Altsystems (alle Daten, nur für root)", sp.geloescht ? "gelöscht am " + zeit(sp.geloescht) : sp.loeschen ? "wird gelöscht am " + zeit(sp.loeschen) : "–"));
+  if (e) rest.push(zeile("Endgültiger Umzug", (e.getauscht ? "getauscht am " + zeit(e.getauscht) : "<strong>begonnen am " + zeit(e.begonnen) + ", nicht abgeschlossen</strong> (Lauf mitten im Tausch abgebrochen)") +
+    (e.nummer ? " (Auftrag Nr. " + esc(e.nummer) + ")" : "") + " – ein weiterer wird abgelehnt"));
+  if (sp) rest.push(zeile("Spiegel des Altsystems (nur für root)", sp.geloescht ? "gelöscht am " + zeit(sp.geloescht) : sp.loeschen ? "wird gelöscht am " + zeit(sp.loeschen) : "–"));
   if (rest.length) teile.push("<table>" + rest.join("") + "</table>");
   return "<h2>Umzug – Prüfbericht</h2>" + teile.join("");
 }

@@ -247,7 +247,7 @@ async function main() {
   schritt("Testinstanz mit eigenem Testzugang");
   starteInstanz("test"); starteInstanz("live");
   pruefe((await gesund("test")) && (await gesund("live")), "Instanzen „test“ und „live“ antworten");
-  for (const i of ["test", "live"]) { mkdirSync(join(P.daten, i, "sicherung"), { recursive: true, mode: 0o700 }); writeFileSync(join(P.daten, i, "sicherung", "schluessel.json"), "{\"erfunden\":true}"); }
+  for (const i of ["test", "live"]) { mkdirSync(join(P.daten, i, "sicherung"), { recursive: true, mode: 0o700 }); writeFileSync(join(P.daten, i, "sicherung", "schluessel.json"), JSON.stringify({ oeffentlich: Buffer.alloc(32, 3).toString("base64"), erstellt: 1 })); }
   const TESTKONTO = { username: "testkonto", salt: b64u(16), authKey: b64u(32), deviceId: b64u(32) };
   pruefe((await api(PORT.test, "POST", "/api/teacher/setup", { body: { ...TESTKONTO, iterations: 600000 } })).status >= 400, "ohne Testzugang: Anlegen nur mit dem Einrichtungscode der Testinstanz");
   pruefe((await api(PORT.test, "POST", "/api/teacher/setup", { body: { ...TESTKONTO, iterations: 600000, setupCode: SETUP_CODE_TEST } })).status === 200, "Testzugang auf „test“ angelegt");

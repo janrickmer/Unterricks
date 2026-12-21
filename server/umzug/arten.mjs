@@ -121,8 +121,11 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     };
     const neu = join(P.daten, ziel + ".umzug-neu");
     try {
-      // 0. Endgültig nur einmal
-      if (ziel === "live" && leseBericht().endgueltig) throw abgelehnt("bereits_umgezogen");
+      // 0. Endgültig nur einmal – auch ein begonnener, nicht abgeschlossener Tausch zählt; ein unlesbarer Bericht ebenso (dann ist unklar, ob)
+      if (ziel === "live") {
+        if (existsSync(berichtPfad) && !leseJson(berichtPfad)) throw abgelehnt("bericht_unlesbar");
+        if (leseBericht().endgueltig) throw abgelehnt("bereits_umgezogen");
+      }
       // 1. Ziel: ein nicht leeres nur mit „ersetzen“
       if (!auftrag.ersetzen && !leer(ziel, zielstand(ziel))) throw abgelehnt("ziel_nicht_leer");
       // 2. Schlüssel und Stand – erste Zeile des Berichts
@@ -188,9 +191,12 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
         { nichtLesbar, abweichungen: [...ab, ...(ziel === "test" ? geaendert : [])].sort() });
       bericht.raeume.uebersprungen = Number(sp.kv.get("raeumeUebersprungen")) || 0;
       if (ab.size) { bericht.ergebnis = "abweichung"; throw new UmzugFehler("pruefung"); }
-      // 8. Tauschen (live: vorher eine Sicherung; test: Testzugang hinüber, Verfallsdatum vorher vormerken)
-      if (ziel === "test") vormerkenTestkopie();
-      await tausch({ sys, P, instanz: ziel, neu, jetzt, vorher: vorTausch(ziel, neu, auftrag.ersetzen === true) });
+      // 8. Tauschen (live: vorher eine Sicherung und der Vermerk „begonnen“ – bricht der Lauf mitten im Tausch ab, lehnt jeder weitere
+      // endgültige Umzug ab; test: Testzugang hinüber, Verfallsdatum vorher vormerken). Scheitert der Tausch geordnet (alter Stand zurück),
+      // gilt wieder der vorige Vermerk.
+      const vorher = vormerken(ziel, nummer);
+      try { await tausch({ sys, P, instanz: ziel, neu, jetzt, vorher: vorTausch(ziel, neu, auftrag.ersetzen === true) }); }
+      catch (e) { zuruecknehmen(vorher); throw e; }
       bericht.ergebnis = "getauscht";
       if (ziel === "test") merkeTestkopie();
       else { const x = leseBericht(); x.endgueltig = { getauscht: jetzt(), nummer }; schreibeZustand(x); }
@@ -243,8 +249,9 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
       Object.assign(bericht, await berichtTeile({ neu, quelleDb: join(abzug, "db.sqlite"), quelleRaeume: join(abzug, "raeume.sqlite"), dateienQuelle, vergleich: "vergleich-live.sqlite", pr }),
         { abweichungen: [...ab].sort() });
       if (ab.size) { bericht.ergebnis = "abweichung"; throw new UmzugFehler("pruefung"); }
-      vormerkenTestkopie();
-      await tausch({ sys, P, instanz: "test", neu, jetzt, vorher: vorTausch("test", neu, auftrag.ersetzen === true) });
+      const vorher = vormerken("test");
+      try { await tausch({ sys, P, instanz: "test", neu, jetzt, vorher: vorTausch("test", neu, auftrag.ersetzen === true) }); }
+      catch (e) { zuruecknehmen(vorher); throw e; }
       bericht.ergebnis = "getauscht";
       merkeTestkopie();
       return kurz(bericht);
@@ -274,6 +281,17 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     if (Number.isSafeInteger(t.verfall)) return;
     x.test = { ...(Number.isSafeInteger(t.importiert) ? { importiert: t.importiert } : {}), verfall: jetzt() + VERFALL_MS };
     schreibeZustand(x);
+  }
+  /** unmittelbar vor dem Tausch vermerken (test: Verfallsdatum; live: endgültiger Umzug „begonnen“) → der vorige Eintrag, für zuruecknehmen */
+  function vormerken(ziel, nummer) {
+    const feld = ziel === "live" ? "endgueltig" : "test", alt = leseBericht()[feld];
+    if (ziel === "test") vormerkenTestkopie();
+    else { const x = leseBericht(); x.endgueltig = { begonnen: jetzt(), nummer }; schreibeZustand(x); }
+    return { feld, alt };
+  }
+  /** nach einem geordnet gescheiterten Tausch (alter Stand zurück) den vorigen Eintrag wiederherstellen */
+  function zuruecknehmen({ feld, alt }) {
+    try { const x = leseBericht(); if (alt === undefined) delete x[feld]; else x[feld] = alt; schreibeZustand(x); } catch {}
   }
 
   /**
@@ -309,9 +327,11 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     schreibeZustand(x);
     return "geloescht";
   }
-  /** vom Zeitgeber „Ausrollen“ nach den Aufträgen: Verfall der Testkopie, dann Frist des Spiegels */
+  /** vom Zeitgeber „Ausrollen“ nach den Aufträgen (kein Umzug läuft dann): Reste hart abgebrochener Läufe weg (der unentschärfte Abzug von
+   *  „live“, halb gebaute Verzeichnisse), Verfall der Testkopie, dann Frist des Spiegels */
   async function aufraeumen() {
     let v = null, s = null;
+    for (const d of [join(P.umzug, "abzug-live"), join(P.daten, "live.umzug-neu"), join(P.daten, "test.umzug-neu")]) { try { rmSync(d, { recursive: true, force: true }); } catch {} }
     try { v = await verfall(); } catch {}
     try { s = spiegelAufraeumen(); } catch {}
     return { verfall: v, spiegel: s };

@@ -7,8 +7,9 @@
 // nur der öffentliche Wiederherstellungsschlüssel (sicherung/schluessel.json, geprüft und neu geschrieben) hinüber – alles andere in dem Ordner,
 // der der Testinstanz gehört (Download-Liste, Reste), verschwindet mit der alten Kopie.
 import { existsSync, renameSync, rmSync, chmodSync, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdirSync, constants } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
+import { fingerabdruck } from "../sicherung/format.mjs";
 import { pruefeLaufzeit } from "../ausrollen/ausrollen.mjs";
 import { BENUTZER } from "../system/pfade.mjs";
 import { UmzugFehler } from "./abruf.mjs";
@@ -19,15 +20,21 @@ const ordnerDa = (p) => { try { return lstatSync(p).isDirectory(); } catch { ret
 
 /** test: nur den öffentlichen Wiederherstellungsschlüssel übernehmen (reguläre Datei, höchstens 16 KiB, ein JSON-Objekt; ohne Verweisen zu folgen) */
 export function uebernimmSchluessel(quelle, zielOrdner) {
+  // der Ordner davor gehört der (angehaltenen) Instanz: nur ein echter Ordner, kein Verweis
+  try { if (!lstatSync(dirname(quelle)).isDirectory()) return false; } catch { return false; }
   let fd;
   try { fd = openSync(quelle, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch { return false; }
   try {
     const st = fstatSync(fd);
     if (!st.isFile() || st.size > 16384) return false;
     const j = JSON.parse(readFileSync(fd, "utf8"));
-    if (!j || typeof j !== "object" || Array.isArray(j)) return false;
+    // nur die Felder, die die Sicherung der Instanz schreibt (sicherung/instanz.mjs), jedes in geprüfter Form
+    if (!j || typeof j !== "object" || typeof j.oeffentlich !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(j.oeffentlich)) return false;
+    const aus = { oeffentlich: j.oeffentlich };
+    aus.fingerabdruck = fingerabdruck(j.oeffentlich);   // neu berechnet, nicht übernommen
+    if (Number.isSafeInteger(j.erstellt)) aus.erstellt = j.erstellt;
     mkdirSync(zielOrdner, { recursive: true, mode: 0o700 });
-    writeFileSync(join(zielOrdner, "schluessel.json"), JSON.stringify(j), { mode: 0o600, flag: "wx" });
+    writeFileSync(join(zielOrdner, "schluessel.json"), JSON.stringify(aus), { mode: 0o600, flag: "wx" });
     return true;
   } catch { return false; } finally { closeSync(fd); }
 }

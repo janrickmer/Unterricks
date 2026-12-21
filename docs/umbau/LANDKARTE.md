@@ -458,8 +458,9 @@ Ablauf und Entscheidungen: ZIELBILD Abschnitt 9, E22, E24, E28, R15, R21; Paket 
   (stimmiger Abzug von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen`
   (nur damit wird ein nicht leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der
   Auftrag bis zum nächsten Ausrollen; ebenso bei Netzausfall, 5xx und Tagesgrenze (auch schon beim ersten `stand`). Vor dem Bauen muss Platz für die zweite
-  Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab (`bereits_umgezogen`). Schritt 3a in
-  `ausrollen/lauf.mjs` (`aufraeumen`): die entschärfte Kopie auf test verfällt nach 30 Tagen (der Testzugang bleibt); der Spiegel samt
+  Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab (`bereits_umgezogen`; vermerkt
+  schon vor dem Tausch als „begonnen“, zurückgenommen nur bei geordnet gescheitertem Tausch; unlesbarer Bericht: `bericht_unlesbar`). Schritt 3a in
+  `ausrollen/lauf.mjs` (`aufraeumen`): Reste abgebrochener Läufe weg; die entschärfte Kopie auf test verfällt nach 30 Tagen (der Testzugang bleibt); der Spiegel samt
   `vergleich-altsystem.sqlite` wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027.
 - **Entschärfen (Ziel „test“, `ENTSCHAERFEN` in `aufbau.mjs`):** geleert `teacher` (der Testzugang der Instanz kommt beim Tausch hinein), `teacher_tokens`,
   `trusted_devices`, `beamer_pairs`, `student_devices`, `student_access`, `colleague_links`, `trash`, `podcasts`, `locks`; Spalten `lessons.parent_hash`,

@@ -22,7 +22,7 @@ const { sealSecret, openSecret } = await import("../../worker/lib.js");
 const { erzeugeUmzugArten, FELDER, erwarteteAnfragen, VERFALL_MS, BERICHT, SPIEGEL_NACH_MS } = await import("../../server/umzug/arten.mjs");
 const { oeffneSpiegel, dateienGeaendert } = await import("../../server/umzug/spiegel.mjs");
 const { pruefeAufbau } = await import("../../server/umzug/pruefung.mjs");
-const { tausche } = await import("../../server/umzug/tausch.mjs");
+const { tausche, uebernimmSchluessel } = await import("../../server/umzug/tausch.mjs");
 const { KI_LIVE, baueLeer } = await import("../../server/umzug/aufbau.mjs");
 const { legeSchemaAn } = await import("../../server/umzug/daten.mjs");
 const { fuehreAus, pruefeAuftrag } = await import("../../server/auftraege/auftraege.mjs");
@@ -150,7 +150,7 @@ function instanz(P, name, { teacher = null, inhalt = false, voll = false } = {})
   if (inhalt) db.prepare("INSERT INTO lessons (id, subject, klass, title, code, created_at, updated_at) VALUES ('eeeeeeeeeeeeeeee', 'eth', '5a', 'Testinhalt', 'QQQ111', 1, 1)").run();
   db.close();
   mkdirSync(join(d, "sicherung"), { mode: 0o700 });
-  writeFileSync(join(d, "sicherung", "schluessel.json"), "{\"erfunden\":true}");
+  writeFileSync(join(d, "sicherung", "schluessel.json"), JSON.stringify({ oeffentlich: Buffer.alloc(32, 3).toString("base64"), fingerabdruck: "erfunden", erstellt: 1 }));   // wie sicherung/instanz.mjs
 }
 const lies = (p, sql, ...a) => { const db = new DatabaseSync(p, { readOnly: true }); try { return db.prepare(sql).all(...a); } finally { db.close(); } };
 
@@ -265,6 +265,21 @@ test("umzug-endgueltig: nur eingefroren; live neu versiegelt, KI-Einstellung, oh
   await u.arten["umzug-endgueltig"].lauf({ nummer: 6, auftrag: { ...AUFTRAG, ersetzen: true } });
   assert.ok(readdirSync(P2.sicherungen).some((n) => n.startsWith("vor-ausrollen-")), "Sicherung vor dem Tausch");
   assert.ok(readdirSync(P2.daten).some((n) => /^live\.vor-umzug-\d+$/.test(n)), "bisheriger Bestand liegt beiseite");
+  // Sicherheitsprüfung (Nachprüfung, S2): ein geordnet gescheiterter Tausch (ungesund, alter Stand zurück) hinterlässt keinen Vermerk – ein
+  // neuer Versuch geht; ein mitten im Tausch abgebrochener Lauf (Vermerk „begonnen“) oder ein unlesbarer Bericht → jeder weitere abgelehnt
+  const P3 = server();
+  u = aufbau({ c, P: P3, gesund: false });
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 7, auftrag: AUFTRAG }), (e) => e.klasse === "gesundheit");
+  const roh = JSON.parse(readFileSync(join(P3.zustand, BERICHT), "utf8"));
+  assert.equal(roh.endgueltig, undefined, "Vermerk zurückgenommen");
+  writeFileSync(join(P3.zustand, BERICHT), JSON.stringify({ ...roh, endgueltig: { begonnen: HEUTE, nummer: 7 } }));
+  u = aufbau({ c, P: P3 });
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 8, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bereits_umgezogen");
+  schreibeStatus(P3, { jetzt: HEUTE, platte: 10, gestartet: HEUTE });
+  assert.match(readFileSync(join(P3.status, "index.html"), "utf8"), /begonnen am [^<]*, nicht abgeschlossen/);
+  writeFileSync(join(P3.zustand, BERICHT), "{kaputt");
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 9, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar" && e.ergebnis === "abgelehnt");
+  assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
 });
 
 test("Abbruch und Fortsetzen: Netz weg, Tagesgrenze, Frist – die laufende Instanz bleibt bis zum Tausch unberührt", async () => {
@@ -320,6 +335,7 @@ test("Prüfung: eine abweichende Zeile im Spiegel verhindert den Tausch; ungesun
   let u = aufbau({ c, P, gesund: false });
   await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG }), (e) => e.klasse === "gesundheit");
   assert.deepEqual(readFileSync(join(P.daten, "test", "db.sqlite")), vorher, "zurückgerollt");
+  assert.equal(JSON.parse(readFileSync(join(P.zustand, BERICHT), "utf8")).test, undefined, "kein Verfallsdatum für eine Kopie, die es nicht gibt");
   assert.ok(existsSync(join(P.daten, "test", "sicherung", "schluessel.json")));
   // Spiegel manipulieren: eine Zeile entfernen und als „fertig“ markiert lassen → stand passt nicht → wird neu geholt; Inhalt eines Spiegel-Inhalts
   // verändern → Prüfung der Inhalte schlägt an, nichts wird getauscht
@@ -553,6 +569,29 @@ test("Dateien: Vergleich mit einem unvollständig gezählten „stand“ (mehr a
     assert.equal(dateienGeaendert(sp, { dateien: { anzahl: 4, bytes: 10, vollstaendig: true } }), false);
     assert.equal(dateienGeaendert(sp, { dateien: { anzahl: 3, bytes: 6, vollstaendig: true } }), true, "vollständig gezählt: alle vergleichen");
   } finally { sp.schliessen(); }
+});
+
+// Nachprüfung sicherheit (N2, N3): vom Sicherungsordner der Testinstanz nur ein echter Ordner und nur die Felder der Sicherung; Reste hart
+// abgebrochener Läufe räumt der Zeitgeber weg
+test("Schlüssel der Testinstanz: kein Verweis als Ordner, nur geprüfte Felder; aufraeumen entfernt Reste abgebrochener Läufe", async () => {
+  const d = mkdtempSync(join(tmpdir(), "uk-schluessel-")); WEGWERF.push(d);
+  const oeff = Buffer.alloc(32, 7).toString("base64");
+  mkdirSync(join(d, "a", "sicherung"), { recursive: true });
+  writeFileSync(join(d, "a", "sicherung", "schluessel.json"), JSON.stringify({ oeffentlich: oeff, fingerabdruck: "falsch", erstellt: 5, privat: "geheim" }));
+  assert.equal(uebernimmSchluessel(join(d, "a", "sicherung", "schluessel.json"), join(d, "z1")), true);
+  const j = JSON.parse(readFileSync(join(d, "z1", "schluessel.json"), "utf8"));
+  assert.deepEqual(Object.keys(j).sort(), ["erstellt", "fingerabdruck", "oeffentlich"]);
+  assert.equal(j.oeffentlich, oeff); assert.match(j.fingerabdruck, /^[0-9a-f]{4}( [0-9a-f]{4}){3}$/); assert.notEqual(j.fingerabdruck, "falsch");
+  mkdirSync(join(d, "b"));
+  spawnSync("ln", ["-s", join(d, "a", "sicherung"), join(d, "b", "sicherung")]);
+  assert.equal(uebernimmSchluessel(join(d, "b", "sicherung", "schluessel.json"), join(d, "z2")), false, "Ordner als Verweis");
+  writeFileSync(join(d, "a", "sicherung", "schluessel.json"), JSON.stringify({ oeffentlich: "kein Schlüssel" }));
+  assert.equal(uebernimmSchluessel(join(d, "a", "sicherung", "schluessel.json"), join(d, "z3")), false);
+  const P = server();
+  const u = aufbau({ c: await altsystem({ dateien: 1, chat: 1 }), P });
+  for (const x of [join(P.umzug, "abzug-live"), join(P.daten, "test.umzug-neu"), join(P.daten, "live.umzug-neu")]) { mkdirSync(x, { recursive: true }); writeFileSync(join(x, "db.sqlite"), "x"); }
+  await u.aufraeumen();
+  for (const x of [join(P.umzug, "abzug-live"), join(P.daten, "test.umzug-neu"), join(P.daten, "live.umzug-neu")]) assert.equal(existsSync(x), false, x);
 });
 
 test("erwartete Anfragen aus stand", () => {
