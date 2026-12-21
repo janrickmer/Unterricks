@@ -310,9 +310,10 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
      „Du darfst docs/umbau/abnahme/2.md nach dem Drehbuch berichtigen.“ an. Ohne ihn gilt am Umschalttag bei jedem
      Unterschied das Drehbuch (Schritt 16).
    - Freiwillig: Sollen Ihre Antworten auf die Fragen aus Abschnitt 6 auch in der Liste Ihrer Entscheidungen stehen (wie
-     E30 und E33), hängen Sie den Satz „Du darfst meine Antworten auf die Fragen aus Abschnitt 6 wörtlich, mit Datum und
-     dem Vermerk ‚aus dem Prompt von 2.H1‘, als neue Entscheidungen in docs/umbau/ENTSCHEIDUNGEN.md eintragen.“ an. Ohne
-     ihn stehen sie nur im Prompt und im Ergebnis von 2.H1; Bau-Sitzungen schreiben sonst nicht in diese Datei.
+     E30 und E33), hängen Sie den Satz „Du darfst meine Antworten auf die Fragen aus Abschnitt 6 mit dem gewählten
+     Buchstaben und dem Wortlaut der Möglichkeit, mit Datum und dem Vermerk ‚aus dem Prompt von 2.H1‘, als neue
+     Entscheidungen in docs/umbau/ENTSCHEIDUNGEN.md eintragen.“ an. Ohne ihn stehen sie nur im Prompt und im Ergebnis
+     von 2.H1; Bau-Sitzungen schreiben sonst nicht in diese Datei.
 
 4. Absenden.
 
@@ -576,10 +577,10 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
     02:15 Uhr laufen Sicherheits-Updates, bei Bedarf mit Neustart um 03:00 Uhr. Ein Neustart mitten im Holen setzt den
     Auftrag im nächsten Durchgang fort („wartet (abgebrochen)“); fiele er mitten in den Tausch, bliebe nur die Klärung
     nach O8. Empfehlung: Ist der Import voraussichtlich nicht deutlich vor 03:00 Uhr fertig, eher Rückweg.
-  - Unter „Aufträge“ steht Nr. <N> mit „abgelehnt (…)“, „fehler (…)“ oder „verfallen (…)“, oder der Prüfbericht
-    zeigt „abgelehnt“, „Abweichung“ oder „abgebrochen“: Tabelle in Schritt 6. Weist der Server schon die Felder der
-    Auftragsdatei ab, steht das **nur** unter „Aufträge“; der Prüfbericht zeigt dann weiter den Probe-Lauf vom Vortag.
-    Deshalb immer beide Abschnitte lesen.
+  - Unter „Aufträge“ steht Nr. <N> mit „abgelehnt (…)“, „fehler (…)“ oder „verfallen (…)“, oder der Prüfbericht zeigt
+    „abgelehnt“, „Abweichung“ oder „abgebrochen“: Tabelle in Schritt 6. Weist der Server schon die Felder der
+    Auftragsdatei ab, steht das **nur** unter „Aufträge“; der Prüfbericht zeigt dann weiter den vorigen Stand (meist den
+    Probe-Lauf vom Vortag). Deshalb immer beide Abschnitte lesen.
   - **Nie**, solange der Auftrag auf „wartet“ steht, einen weiteren Stand freigeben, weder R noch V. Aufträge laufen
     nach Nummer, und ein wartender hält spätere nicht auf.
 
@@ -618,15 +619,15 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 | „abgelehnt – nichts übernommen (ziel_nicht_leer)“ | „live“ war nicht leer, und der Auftrag hat kein `"ersetzen": true` (V6). | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
 | Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (bericht_unlesbar)“; „Umzug – Prüfbericht“ zeigt „Noch kein Umzug gelaufen.“ | Die Berichtsdatei ist unlesbar; unklar, ob schon getauscht wurde. Der Server lässt die Datei, wie sie ist, und lehnt jeden weiteren Umzugs-Auftrag ab, auch R (4.5). | Nie R; sofort melden; weiter wie nach „begonnen …“ (letzte Zeile, O8). |
 | „abgelehnt – nichts übernommen (bericht_unlesbar)“ unter „Umzug – Prüfbericht“ und keine Zeile „Endgültiger Umzug“ | Die Berichtsdatei war nur einen Augenblick unlesbar (einmaliger Lesefehler vor dem Tausch); getauscht wurde nichts, und die Datei ist wieder lesbar. | `live` auf R; die Lehrkraft gibt R frei wie in Schritt 4. Oder Rückweg (Lage a). |
-| Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (…)“, etwa „abgelehnt (avv)“, „abgelehnt (avv_fehlt)“, „abgelehnt (ersetzen)“, „abgelehnt (installation)“, „abgelehnt (ablauf)“, „abgelehnt (unbekanntes_feld)“, oder mit „verfallen (andere_installation)“. Der Prüfbericht zeigt dann weiter den Probe-Lauf vom Vortag. | Die Auftragsdatei ist falsch. Der Server hat sie schon bei der Prüfung der Felder abgewiesen und den Umzug nicht begonnen; einen neuen Prüfbericht gibt es deshalb nicht. | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
+| Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (…)“, etwa „abgelehnt (avv)“, „abgelehnt (avv_fehlt)“, „abgelehnt (ersetzen)“, „abgelehnt (installation)“, „abgelehnt (ablauf)“, „abgelehnt (unbekanntes_feld)“, oder mit „verfallen (andere_installation)“. Der Prüfbericht zeigt dann weiter den vorigen Stand (meist den Probe-Lauf vom Vortag). | Die Auftragsdatei ist falsch. Der Server hat sie schon bei der Prüfung der Felder abgewiesen und den Umzug nicht begonnen; einen neuen Prüfbericht gibt es deshalb nicht. | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
 | „abgelehnt – … (bereits_umgezogen)“ | Es gab schon einen Tausch. | Zeile „Endgültiger Umzug“ lesen; nicht weiter umziehen; mit der Lehrkraft klären (Abschnitt 4.5). |
 | „Abweichung – nichts übernommen (pruefung)“ mit Zeile „Abweichungen“ | Die Prüfung ist nicht bestanden; nichts getauscht. | Nicht weitermachen; Rückweg (Lage a). |
 | „abgebrochen – nichts übernommen (…)“, etwa „platte“, „schluessel_falsch“, „antwort“, „zu_gross“, „sicherung“, „anhalten“, „tauschen“; bei „gesundheit“ hat der Server den alten Stand von „live“ wiederhergestellt | Nichts getauscht. | Ursache ohne Code-Änderung behebbar (etwa eine vorübergehende Störung): R. Sonst Rückweg (Lage a). Steht zugleich „Endgültiger Umzug“: „begonnen am …“, gilt die letzte Zeile. |
 | „Aufträge“: „verfallen (abgelaufen)“ | `ablauf` überschritten, etwa beim Fortsetzen nach Mitternacht. | Neuer Stand mit späterem `ablauf` und neuer Nummer (neuer PR) oder Rückweg. |
 | Instanz „live“: „Zuletzt gescheitert an Schritt … (…)“, etwa „Schritt 30 (sicherung)“ | Die Daten sind getauscht, aber das Ausrollen von „live“ ist gescheitert, etwa am Platz für die Sicherung „vor-ausrollen“ (V7). | Melden; die Lehrkraft entscheidet „weiter warten“ (Ursache beheben) oder Rückweg (Lage b). V erst freigeben, wenn die Ursache behoben ist. |
-| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen früheren Lauf (etwa den Probe-Lauf vom Vortag) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Die Zählungen des Laufs gibt es dann nicht; das im Ergebnis von 2.H1 festhalten. |
+| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen älteren Stand (etwa den Probe-Lauf vom Vortag oder „wartet – …“ desselben Auftrags) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Es fehlen dann die Zählungen je Tabelle und die Prüfsummen; die Summen des Laufs stehen unter „Aufträge“ in der Spalte „Messwerte“ (Anfragen, Dauer, Abweichungen, Dateien, Zeilen). Das im Ergebnis von 2.H1 festhalten. |
 | „Lauf“: „Endgültiger Umzug (Ziel „live“) · Auftrag Nr. <N>“ mit „Ergebnis“ „ohne Abweichung – Daten übernommen (bericht_unlesbar)“ oder „… (fehler)“ und zugleich „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen“ | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Vermerk „getauscht“ fehlt (Lese- oder Schreibfehler gleich danach). Die Sperre hält; der Spiegel geht erst zur festen Frist (Ende 28.02.2027). Diese Zeile geht der letzten vor. | Nie R; melden. Die Lehrkraft entscheidet: weiter mit Schritt 7 (die Daten sind übernommen) oder Rückweg (Lage b); O8. |
-| „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen (Lauf mitten im Tausch abgebrochen)“ | Der Tausch wurde unterbrochen; jeder weitere endgültige Umzug wird abgelehnt. Seltener ist der Tausch gelungen, und danach ließen sich weder der Vermerk „getauscht“ noch der Prüfbericht des Laufs schreiben (etwa bei voller Platte; unter „Aufträge“ steht dann „fehler (fehler)“). Von außen ist das nicht sicher zu unterscheiden; deshalb gilt in beiden Fällen dasselbe. | Sofort melden; nie R; Rückweg (Lage b); klären geht nur mit Systemrechten, also in einem neuen Paket (ohne SSH notfalls Neuinstallation über das IONOS-Panel), O8. |
+| „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen (Lauf mitten im Tausch abgebrochen)“ | Der Tausch wurde unterbrochen; jeder weitere endgültige Umzug wird abgelehnt. Seltener ist der Tausch gelungen, und danach ließen sich weder der Vermerk „getauscht“ noch der Prüfbericht des Laufs schreiben (etwa bei einem Schreib- oder Lesefehler der Platte; unter „Aufträge“ steht dann „fehler (fehler)“ bzw. „abgelehnt (bericht_unlesbar)“. Läuft die Platte dabei ganz voll, bleibt die Statusseite stehen und zeigt, sobald wieder Platz ist, wie nach einem Abbruch „abgelehnt (bereits_umgezogen)“). Von außen ist das nicht sicher zu unterscheiden; deshalb gilt in beiden Fällen dasselbe. | Sofort melden; nie R; Rückweg (Lage b); klären geht nur mit Systemrechten, also in einem neuen Paket (ohne SSH notfalls Neuinstallation über das IONOS-Panel), O8. |
 
 ### Schritt 7 – Vordertür: `live` auf Stand V (≈ T+11+I bis T+16+I, gegebenenfalls + S; Schritt 2.P2)
 
@@ -945,9 +946,9 @@ Ausgangslagen:
 - **a) Vor dem Tausch:** Schritte 1 bis 6 gescheitert; es gibt keine Zeile „Endgültiger Umzug“, und „Ergebnis“ zeigt
   höchstens „abgelehnt …“, „abgebrochen …“ oder „Abweichung …“. Schritte: R0, R3, R4, R5 (nur die Prüfung der letzten
   Änderung), R6.
-- **b) Nach dem Tausch, Vordertür noch nicht umgeschaltet** (auch nach „begonnen am …, nicht abgeschlossen“ oder
-  „abgelehnt (bericht_unlesbar)“ unter „Aufträge“ – außer, die Berichtsdatei war nur einen Augenblick unlesbar; dann
-  gilt a), Tabelle in Schritt 6): R0, R3, R4, R5, R6, R7. Es gilt die Einschränkung aus 4.5.
+- **b) Nach dem Tausch, Vordertür noch nicht umgeschaltet**, auch nach „begonnen am …, nicht abgeschlossen“ oder
+  „abgelehnt (bericht_unlesbar)“ unter „Aufträge“: R0, R3, R4, R5, R6, R7. Es gilt die Einschränkung aus 4.5. Ausnahme:
+  Der Fall „nur einen Augenblick unlesbar“ ohne Zeile „Endgültiger Umzug“ (Tabelle in Schritt 6) gehört zu Lage a.
 - **c) Nach der Vordertür** (unterricks.de liefert die Instanz „live“ statt der Umleitung, auch nur teilweise): R0 bis
   R7 in der Reihenfolge unten.
 
@@ -1135,8 +1136,8 @@ eine Freigabe. Die Nachricht „freigegeben“ im Gespräch ersetzt die Bestäti
 ## 6 Fragen an die Lehrkraft: Datenschutzhinweis und Spiegel
 
 Die Sitzung 1.H8 legt diese beiden Fragen der Lehrkraft in ihrer Abschlussnachricht vor. Die Lehrkraft entscheidet
-direkt (wie bei E30 und E33) und schreibt die Antworten in den Prompt von 2.H1 (Schritt 2.P1, L0, V5 Punkt 6); mit
-dem freiwilligen Satz aus L0 trägt 2.H1 sie wörtlich auch in `ENTSCHEIDUNGEN.md` ein. Eine
+direkt (wie bei E30 und E33) und schreibt die Antworten in den Prompt von 2.H1 (Schritt 2.P1, L0, V5 Punkt 6); mit dem
+freiwilligen Satz aus L0 trägt 2.H1 sie samt Wortlaut der gewählten Möglichkeit auch in `ENTSCHEIDUNGEN.md` ein. Eine
 Klärungsrunde für Abschnitt 2 gibt es nicht, und 2.H1 fragt nicht nach; fehlt eine Antwort im Prompt, steht 2.H1 auf
 „blockiert“. Aus demselben Grund berichtigt niemand von sich aus die Checklisten `abnahme/1.md` und `abnahme/2.md`
 (geschrieben von der Klärungsrunde 1.H1, ARBEITSWEISE 2): Bis zu einer Berichtigung gelten für Abnahme 1 die Liste im
@@ -1177,11 +1178,12 @@ Fristen aus 1.H7 übernehmen.
 
 **Lage.** Seit dem ersten Probe-Lauf liegt auf dem Server ein Spiegel des Altsystems: eine Kopie seiner Daten, nur für
 root lesbar. Er wird 14 Tage nach dem Tausch gelöscht (bei einem Umschalten bis 06.01.2027 also spätestens um den
-20.01.2027), ohne Tausch spätestens mit dem Ablauf des Exports (Ende 28.02.2027). Diese feste Frist gilt auch in zwei
-seltenen Fehlerfällen: wenn nach einem gelungenen Tausch der Vermerk darüber fehlt (Schritt 6) und wenn die
-Berichtsdatei unlesbar ist (O8). Vorher löschen kann ihn heute
-niemand außer root von Hand; eine Auftragsart dafür (etwa „spiegel-loeschen“) gibt es nicht (1-H7, Hinweise für
-1.H8). Was Sie nach einem Lauf im Altsystem löschen, bleibt bis dahin im Spiegel.
+20.01.2027), ohne Tausch spätestens mit dem Ablauf des Exports (Ende 28.02.2027). Diese feste Frist gilt auch, solange
+„Endgültiger Umzug“ „begonnen am …, nicht abgeschlossen“ zeigt – nach einem unterbrochenen Tausch oder wenn nach einem
+gelungenen Tausch der Vermerk darüber fehlt (Schritt 6) –, und wenn die Berichtsdatei unlesbar ist (O8). Im ersten Fall
+zeigt die Statusseite beim Spiegel „wird gelöscht am 01.03.2027, 00:00 Uhr“. Vorher löschen kann ihn heute niemand außer
+root von Hand; eine Auftragsart dafür (etwa „spiegel-loeschen“) gibt es nicht (1-H7, Hinweise für 1.H8). Was Sie nach
+einem Lauf im Altsystem löschen, bleibt bis dahin im Spiegel.
 
 **Frage.** Soll vor dem Umschalten eine Auftragsart gebaut werden, die den Spiegel vorzeitig löscht, oder nehmen Sie
 die Frist in Kauf?
@@ -1349,16 +1351,15 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
     das Abweichungen, und er tauschte nicht. Das Einfrieren verhindert solche Änderungen.
 13. **Ein abgelehnter Umzugs-Auftrag ersetzt die Anzeige des Prüfberichts.** Ein späterer Auftrag `umzug-endgueltig`
     oder ein Auftrag `umzug-probe` nach dem Umschalten (beide abgelehnt mit `bereits_umgezogen`, die Probe seit 1.H8)
-    überschreibt den angezeigten Bericht.
-    Die Zeile „Endgültiger Umzug“ bleibt (O3, O9). Weist der Server schon die Felder einer Auftragsdatei ab, bleibt
-    der bisherige Bericht stehen; das steht dann nur unter „Aufträge“ (Schritt 6). Ist die Berichtsdatei unlesbar,
-    zeigt die Statusseite weder Prüfbericht noch „Endgültiger Umzug“, Testkopie oder Spiegel: Unter „Umzug –
-    Prüfbericht“ steht dann „Noch kein Umzug gelaufen.“, auch wenn schon Umzugs-Aufträge gelaufen sind. Jeder
-    Umzugs-Auftrag steht dann unter „Aufträge“ als „abgelehnt (bericht_unlesbar)“, auch wiederholt, und die Datei
-    bleibt, wie sie ist (seit 1.H8; 4.5, O8). Die Tabelle „Aufträge“ zeigt nur die letzten zehn Einträge; ein Merker
-    auf der Statusseite fehlt noch (offener Punkt in 1-H8.md). Scheitert gleich nach einem gelungenen Tausch das Lesen
-    oder Schreiben der Berichtsdatei, fehlt der Vermerk „getauscht“ (die Zeile zeigt „begonnen …“) oder der
-    Prüfbericht des Laufs; beide Fälle unterscheidet die Tabelle in Schritt 6.
+    überschreibt den angezeigten Bericht. Die Zeile „Endgültiger Umzug“ bleibt (O3, O9). Weist der Server schon die
+    Felder einer Auftragsdatei ab, bleibt der bisherige Bericht stehen; das steht dann nur unter „Aufträge“ (Schritt 6).
+    Ist die Berichtsdatei unlesbar, zeigt die Statusseite weder Prüfbericht noch „Endgültiger Umzug“, Testkopie oder
+    Spiegel: Unter „Umzug – Prüfbericht“ steht dann „Noch kein Umzug gelaufen.“, auch wenn schon Umzugs-Aufträge
+    gelaufen sind. Jeder Umzugs-Auftrag steht dann unter „Aufträge“ als „abgelehnt (bericht_unlesbar)“, auch wiederholt,
+    und die Datei bleibt, wie sie ist (seit 1.H8; 4.5, O8). Die Tabelle „Aufträge“ zeigt nur die letzten zehn Einträge;
+    ein Merker auf der Statusseite fehlt noch (offener Punkt in 1-H8.md). Scheitert gleich nach einem gelungenen Tausch
+    das Lesen oder Schreiben der Berichtsdatei, fehlt der Vermerk „getauscht“ (die Zeile zeigt „begonnen …“), der
+    Prüfbericht des Laufs oder beides; was dann gilt, sagt die Tabelle in Schritt 6.
 14. **Nachtfenster des Servers.** Um 01:30 Uhr läuft die nächtliche Sicherung, ab etwa 02:15 Uhr (01:15 Uhr UTC plus
     bis zu 30 Minuten) laufen Sicherheits-Updates, bei Bedarf mit Neustart um 03:00 Uhr (02:00 Uhr UTC). Ein Import,
     der über Nacht ab 01:05 Uhr fortsetzt (Schritt 5), läuft in dieses Fenster. Ein Neustart mitten im Holen setzt den
