@@ -195,5 +195,10 @@ test("Auftrag „testdaten-loeschen“: Socket und Dienst von test gemeinsam anh
     assert.deepEqual(aufrufe, [["systemctl", "stop", "unterricks-test.socket", "unterricks-test.service"], ["systemctl", "start", "unterricks-test.socket", "unterricks-test.service"]]);
     assert.deepEqual(readdirSync(join(P.daten, "test")), []);
     assert.deepEqual(readdirSync(join(P.daten, "live")), ["db.sqlite"], "live unberührt");
+    // scheitert das Löschen, startet test trotzdem wieder; der Auftrag endet mit „loeschen“
+    rmSync(join(P.daten, "beiseite"), { recursive: true }); writeFileSync(join(P.daten, "beiseite"), "kein Ordner");
+    aufrufe.length = 0;
+    await assert.rejects(erzeugeArten({ sys, P, node: "/x" })["testdaten-loeschen"].lauf(), (e) => e.klasse === "loeschen");
+    assert.deepEqual(aufrufe.map((a) => a[1]), ["stop", "start"]);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });

@@ -54,12 +54,17 @@ export function erzeugeArten({ sys, P, node }) {
       async lauf() {
         const dir = join(P.daten, "test"), einheiten = ["unterricks-test.socket", "unterricks-test.service"];
         if (sys.befehl("systemctl", ["stop", ...einheiten], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("anhalten");
-        let n = 0;
-        if (existsSync(dir)) for (const f of readdirSync(dir)) { rmSync(join(dir, f), { recursive: true, force: true }); n++; }
-        // auch den beiseite gelegten bisherigen Stand (Umzug, 1.H7) – sonst blieben Testdaten bis zu 7 Tage liegen
-        loescheTestBeiseite(P);
-        try { const pfad = join(P.zustand, BERICHT), x = leseJson(pfad); if (x && x.testBeiseite) { delete x.testBeiseite; schreibeAtomar(pfad, JSON.stringify(x) + "\n", 0o600); } } catch {}
+        let n = 0, fehler = null;
+        try {
+          if (existsSync(dir)) for (const f of readdirSync(dir)) { rmSync(join(dir, f), { recursive: true, force: true }); n++; }
+          // auch den beiseite gelegten bisherigen Stand (Umzug, 1.H7) – sonst blieben Testdaten bis zu 7 Tage liegen
+          loescheTestBeiseite(P);
+          const pfad = join(P.zustand, BERICHT), x = existsSync(pfad) ? leseJson(pfad) : null;
+          if (x && x.testBeiseite) { delete x.testBeiseite; schreibeAtomar(pfad, JSON.stringify(x) + "\n", 0o600); }
+        } catch { fehler = new AuftragsFehler("loeschen", { geloescht: n }); }
+        // test startet auch nach einem Fehler beim Löschen wieder
         if (sys.befehl("systemctl", ["start", ...einheiten], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("starten", { geloescht: n });
+        if (fehler) throw fehler;
         return { geloescht: n };
       },
     },

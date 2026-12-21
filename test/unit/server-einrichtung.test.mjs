@@ -74,6 +74,11 @@ test("Dienste: keiner, der Anfragen annimmt, als root; Sandbox; Drucker und Syst
   const test_ = f["systemd/system/unterricks-test.service"];
   const sperre = test_.split("\n").find((z) => z.startsWith("InaccessiblePaths="));
   for (const p of ["/var/lib/unterricks/live", "/run/unterricks", "/etc/unterricks/live.env", "/etc/unterricks/codes.json", "/var/backups/unterricks", "/var/lib/unterricks/system", "/var/lib/unterricks/oeffner"]) assert.ok(sperre.includes("-" + p), p);
+  // Umzug (1.H7): Spiegel und beiseite gelegter Stand von test für keinen Dienst außer dem Ausrollen
+  for (const n of ["live", "test", "druck-live", "druck-test", "system", "oeffner", "caddy"]) {
+    const z = f["systemd/system/unterricks-" + n + ".service"].split("\n").find((x) => x.startsWith("InaccessiblePaths=")).slice(18).split(" ");
+    for (const p of ["-/var/lib/unterricks/umzug", "-/var/lib/unterricks/beiseite"]) assert.ok(z.includes(p), n + ": " + p);
+  }
   assert.match(test_, /^ReadWritePaths=\/var\/lib\/unterricks\/test$/m, "unter /run/unterricks nichts (1.H6C)");
   assert.match(f["systemd/system/unterricks-caddy.service"], /^AmbientCapabilities=CAP_NET_BIND_SERVICE$/m);
   assert.match(f["systemd/system/unterricks-sicherung.timer"], /^OnCalendar=\*-\*-\* 01:30:00 Europe\/Berlin$/m);
