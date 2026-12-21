@@ -8,7 +8,8 @@
 // UTC) → neues Datenverzeichnis bauen → prüfen → Bericht → nur ohne Abweichung tauschen. Die laufende Instanz bleibt bis zum Tausch unberührt.
 // Der Bericht (zustand/umzug-bericht.json → Statusseite) enthält nur Zahlen, Tabellennamen, Prüfsummen und Fehlerklassen.
 // Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab („bereits_umgezogen“) – sonst ersetzte ein Versehen die inzwischen benutzte
-// Instanz durch den eingefrorenen Altstand; seit 1.H8 auch jede Probe (Testdaten kommen dann mit „testdaten-auffrischen“ aus „live“). Der Spiegel
+// Instanz durch den eingefrorenen Altstand; seit 1.H8 auch jede Probe (Testdaten kommen dann mit „testdaten-auffrischen“ aus „live“). Ist der
+// Bericht unlesbar, lehnen alle drei Arten ab („bericht_unlesbar“), und nichts ersetzt die Datei (sie könnte den Vermerk tragen). Der Spiegel
 // (alle Daten des Altsystems, unentschärft, nur root) wird 14 Tage nach diesem Tausch gelöscht, spätestens wenn der Export abläuft (aufraeumen(),
 // vom Zeitgeber „Ausrollen“ mit dem Verfall der Testkopie aufgerufen); scheitert das Löschen, zeigt die Statusseite es.
 import { existsSync, rmSync, statSync, statfsSync } from "node:fs";
@@ -44,6 +45,8 @@ export const FELDER = {
 };
 
 const abgelehnt = (klasse) => Object.assign(new UmzugFehler(klasse), { ergebnis: "abgelehnt" });
+/** Datenbankdatei samt Nebendateien des WAL-Modus (neueDatenbank) – nach einem hart abgebrochenen Lauf können „-wal“ und „-shm“ liegen bleiben */
+const mitWal = (name) => [name, name + "-wal", name + "-shm"];
 const zahl = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 const TEACHER_OK = (t) => t && typeof t === "object" && t.id === 1 && typeof t.username === "string" && t.username.length >= 1 && t.username.length <= 100 &&
   !/[\u0000-\u001f\u007f]/.test(t.username) && typeof t.salt === "string" && /^[A-Za-z0-9_-]{22,88}$/.test(t.salt) &&
@@ -52,8 +55,12 @@ const TEACHER_OK = (t) => t && typeof t === "object" && t.id === 1 && typeof t.u
 
 export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktuell"), fetch = globalThis.fetch, jetzt = Date.now, warte, basis, fristMs = FRIST_MS, tausch = tausche, platzFrei }) {
   const berichtPfad = join(P.zustand, BERICHT);
-  const leseBericht = () => leseJson(berichtPfad) || {};
-  const schreibeZustand = (x) => schreibeAtomar(berichtPfad, JSON.stringify(x) + "\n", 0o600);
+  const lesbar = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const leseBericht = () => { const v = leseJson(berichtPfad); return lesbar(v) ? v : {}; };
+  // Ein vorhandener, unlesbarer Bericht wird nie ersetzt (1.H8, Befund von sicherheit): Er kann den Vermerk über den endgültigen Umzug tragen –
+  // ein neuer Bericht ohne ihn höbe die Sperre gegen einen zweiten Tausch auf. Klären lässt sich das nur mit Systemrechten (Drehbuch O8).
+  const berichtUnlesbar = () => existsSync(berichtPfad) && !lesbar(leseJson(berichtPfad));
+  const schreibeZustand = (x) => { if (berichtUnlesbar()) throw abgelehnt("bericht_unlesbar"); schreibeAtomar(berichtPfad, JSON.stringify(x) + "\n", 0o600); };
   const schreibeBericht = (b) => { const x = leseBericht(); x.bericht = b; schreibeZustand(x); };
   const spiegelFrist = (x) => Math.min(UMZUG_ABLAUF, x.endgueltig && Number.isSafeInteger(x.endgueltig.getauscht) ? x.endgueltig.getauscht + SPIEGEL_NACH_MS : Infinity);
   const merkeSpiegel = () => { const x = leseBericht(); if (existsSync(join(P.umzug, "altsystem"))) { x.spiegel = { loeschen: spiegelFrist(x) }; schreibeZustand(x); } };
@@ -106,12 +113,24 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
   /** Umzug aus dem Altsystem (Ziel test oder live) */
   async function umzug({ art, nummer, auftrag }) {
     const ziel = art === "umzug-endgueltig" ? "live" : "test", beginn = jetzt();
+    const bericht = { art, ziel, nummer, zeit: beginn };   // „schluessel“ erst, wenn danach gefragt wird (abgelehnt vorher: „–“)
+    // 0. Endgültig nur einmal – auch ein begonnener, nicht abgeschlossener Tausch zählt; ein unlesbarer Bericht ebenso (dann ist unklar, ob).
+    // Danach auch keine Probe mehr (1.H8, aus der Prüfung von N3 in 1.H7): Sie holte nur den eingefrorenen Altstand, und liegt der Tausch über
+    // 14 Tage zurück, löschte Schritt 3a den Spiegel zwischen zwei Fortsetzungen – jede holte wieder alles. Geprüft vor dem Öffnen des Spiegels:
+    // Eine Ablehnung legt keinen schon gelöschten Spiegel neu an und lässt seinen Vermerk, wie er ist; einen unlesbaren Bericht ersetzt sie nicht.
+    const sperre = berichtUnlesbar() ? "bericht_unlesbar" : leseBericht().endgueltig ? "bereits_umgezogen" : null;
+    if (sperre) {
+      const f = abgelehnt(sperre);
+      Object.assign(bericht, { fehler: sperre, ergebnis: "abgelehnt", anfragen: 0, dauerS: 0, zeit: jetzt() });
+      f.bericht = kurz(bericht);
+      try { schreibeBericht(bericht); } catch {}   // bei unlesbarem Bericht bleibt die Datei, wie sie ist
+      throw f;
+    }
     eigenerOrdner(P.umzug);
     const sp = oeffneSpiegel(join(P.umzug, "altsystem"));
     const lauf = "nr-" + nummer;
     if (sp.kv.get("lauf") !== lauf) for (const [k, v] of [["lauf", lauf], ["laufBeginn", beginn], ["anfragen", 0], ["aktivMs", 0], ["fehlteBeimLaden", 0], ["raeumeFehlten", 0], ["dateiGeaendertFolge", 0]]) sp.kv.set(k, v);
     const zaehler = sp.kv.get("zaehler") || {};
-    const bericht = { art, ziel, nummer, zeit: beginn };   // „schluessel“ erst, wenn danach gefragt wird (abgelehnt vorher: „–“)
     let gezaehlt = zaehler.gesamt || 0, seit = beginn;
     // Anfragen (auch über Unterbrechungen hinweg) und aktive Dauer des Laufs fortschreiben – jeder Aufruf zählt nur, was seit dem letzten dazukam
     const zwischenstand = () => {
@@ -124,11 +143,6 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     };
     const neu = join(P.daten, ziel + ".umzug-neu");
     try {
-      // 0. Endgültig nur einmal – auch ein begonnener, nicht abgeschlossener Tausch zählt; ein unlesbarer Bericht ebenso (dann ist unklar, ob).
-      // Danach auch keine Probe mehr (1.H8, aus der Prüfung von N3 in 1.H7): Sie holte nur den eingefrorenen Altstand, und liegt der Tausch über
-      // 14 Tage zurück, löschte Schritt 3a den Spiegel zwischen zwei Fortsetzungen – jede holte wieder alles.
-      if (ziel === "live" && existsSync(berichtPfad) && !leseJson(berichtPfad)) throw abgelehnt("bericht_unlesbar");
-      if (leseBericht().endgueltig) throw abgelehnt("bereits_umgezogen");
       // 1. Ziel: ein nicht leeres nur mit „ersetzen“
       if (!auftrag.ersetzen && !leer(ziel, zielstand(ziel))) throw abgelehnt("ziel_nicht_leer");
       // 2. Schlüssel und Stand – erste Zeile des Berichts
@@ -229,6 +243,8 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     const bericht = { art: "testdaten-auffrischen", ziel: "test", nummer, zeit: beginn, schluessel: "entfällt" };
     const abzug = join(P.umzug, "abzug-live"), neu = join(P.daten, "test.umzug-neu");
     try {
+      // ohne lesbaren Bericht ließe sich das Verfallsdatum der neuen Kopie nicht vermerken (1.H8)
+      if (berichtUnlesbar()) throw abgelehnt("bericht_unlesbar");
       if (!existsSync(join(live, "db.sqlite"))) throw new UmzugFehler("keine_daten");
       if (!auftrag.ersetzen && !leer("test", zielstand("test"))) throw abgelehnt("ziel_nicht_leer");
       eigenerOrdner(P.umzug);
@@ -333,12 +349,12 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
    * neuer Versuch im nächsten Durchgang)
    */
   function spiegelAufraeumen() {
-    const x = leseBericht();
-    const da = existsSync(join(P.umzug, "altsystem")) || existsSync(join(P.umzug, "vergleich-altsystem.sqlite"));
+    const x = leseBericht(), vergleich = mitWal("vergleich-altsystem.sqlite");
+    const da = existsSync(join(P.umzug, "altsystem")) || vergleich.some((n) => existsSync(join(P.umzug, n)));
     if (!da || jetzt() < spiegelFrist(x)) return null;
     try {
       rmSync(join(P.umzug, "altsystem"), { recursive: true, force: true });
-      rmSync(join(P.umzug, "vergleich-altsystem.sqlite"), { force: true });
+      for (const n of vergleich) rmSync(join(P.umzug, n), { force: true });
     } catch {
       x.spiegel = { loeschen: spiegelFrist(x), versuch: jetzt(), klasse: "loeschen" };
       schreibeZustand(x);
@@ -363,7 +379,7 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     } catch {}
     try { v = await verfall(); } catch {}
     // Vergleichsdaten von testdaten-auffrischen (Dateischlüssel von „live“, nur root) gehen mit der Testkopie
-    try { const t = leseBericht().test; if (!t || t.geloescht || !(t.verfall > jetzt())) rmSync(join(P.umzug, "vergleich-live.sqlite"), { force: true }); } catch {}
+    try { const t = leseBericht().test; if (!t || t.geloescht || !(t.verfall > jetzt())) for (const n of mitWal("vergleich-live.sqlite")) rmSync(join(P.umzug, n), { force: true }); } catch {}
     try { s = spiegelAufraeumen(); } catch {}
     return { verfall: v, spiegel: s };
   }

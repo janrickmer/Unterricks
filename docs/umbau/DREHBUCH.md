@@ -154,7 +154,9 @@ Freigabe (CLAUDE.md Regel 7). Der Prompt enthält ausdrücklich (Vorlage in L0):
    „Abnahme 2 bestanden“ „dauerhaft“ auf `ccr-a0b9567a-04ain7` zu mergen; nach einem Fehlschlag eine einzelne Stufe
    zurückzunehmen und berichtigt erneut zu mergen, nachdem die Berichtigung wie in V6 geprüft ist (Unit-Tests,
    `wrangler dev`, `pruefer`, `sicherheit`; Schritte 1, 9 und 17); **und für den Rückweg** diese Stufen wieder
-   zurückzunehmen;
+   zurückzunehmen. Eine Berichtigung richtet nur, was die Stufe laut Schritt 1, 9 bzw. 17 bewirken soll (sperren samt
+   „eingefroren“ im Export, umleiten, dauerhaft umleiten); sonst ändert sie nichts am Export, an der Anmeldung oder an
+   Daten des Altsystems. Bräuchte sie mehr, steht 2.H1 auf „blockiert“, bis ein neuer Prompt die Änderung freigibt;
 3. die Freigabe, den Zeiger `live` für alle Stände dieses Drehbuchs zu bewegen (E29): den Probe-Stand P am Vortag
    (auch eine Wiederholung nach V2); falls die Vordertür auf dem Server geprobt wird, deren Probe-Stände hin und
    zurück vor T (V6); U; bei Bedarf R oder einen berichtigten Ersatzstand mit neuer Nummer (neuer PR, volle Suite);
@@ -162,9 +164,10 @@ Freigabe (CLAUDE.md Regel 7). Der Prompt enthält ausdrücklich (Vorlage in L0):
    zuletzt freigegebenen Stand (4.2, R0); nach Abnahme 2 H. Wirksam wird jeder dieser Stände erst, wenn die
    Lehrkraft ihn auf der Freigabe-Seite bestätigt;
 4. die Erlaubnis, nach `umbau` zu mergen (Änderungen am Altsystem werden immer auch nach `umbau` übertragen);
-5. das Datum des Vertrags zur Auftragsverarbeitung mit IONOS für das Feld `avv`. Nennt der Prompt keines, gilt das in
-   1-H8 („Ergebnis“, Abweichungen) festgehaltene Datum 16.12.2026 (Angabe der Lehrkraft aus ihrem IONOS-Konto). Die
-   Lehrkraft kontrolliert es vor jeder Freigabe eines Umzugs-Auftrags auf der Freigabe-Seite (Schritt 4, E33);
+5. das Datum des Vertrags zur Auftragsverarbeitung mit IONOS für das Feld `avv` (laut IONOS-Konto der Lehrkraft der
+   16.12.2026; die Vorlage in L0 enthält es). Fehlt es im Prompt, steht 2.H1 auf „blockiert“; ein Datum aus einer
+   Datei ersetzt die Angabe im Prompt nicht (wie in 1.H8). Die Lehrkraft kontrolliert es vor jeder Freigabe eines
+   Umzugs-Auftrags auf der Freigabe-Seite (Schritt 4, E33);
 6. die Antworten auf die Fragen aus Abschnitt 6 (Datenschutzhinweis, Spiegel). Fehlen sie, steht 2.H1 auf
    „blockiert“;
 7. das Ablaufdatum der Aufträge (`ablauf`): für U, R und V Empfehlung der Tag nach dem Umschalttag, für Z das Ende
@@ -201,7 +204,7 @@ eigener Freigabe (E3, E25).
   - `installation`: am Tag der Vorbereitung aus der Zeile „Installationskennung“ der Statusseite ablesen (nicht aus
     einem Dokument übernehmen);
   - `ablauf` nach V5 Punkt 7 bzw. O1;
-  - `avv` „2026-12-16“ (V5 Punkt 5);
+  - `avv` aus dem Prompt (V5 Punkt 5; nach der Vorlage in L0 „2026-12-16“);
   - `ersetzen` true. Begründung: Die Instanz „live“ ist über unterricks.de bisher nicht erreichbar und enthält keine
     Daten der Lehrkraft. Ohne das Feld würde jeder Rest den Auftrag mit `ziel_nicht_leer` ablehnen und die Nummer
     verbrauchen. Vor dem Tausch legt der Server ohnehin eine Sicherung von „live“ an;
@@ -272,13 +275,14 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
    > Paket 2.H1 – Umschalten nach `docs/umbau/DREHBUCH.md`. Ich gebe das Umschalten frei. Termin: [Datum], Beginn
    > [Uhrzeit] Uhr. Ich erlaube dir (E26), im Altsystem (Branch `ccr-a0b9567a-04ain7`) die Stufen „eingefroren“,
    > „umgeleitet“ und nach meiner Meldung „Abnahme 2 bestanden“ „dauerhaft“ zu mergen, eine einzelne Stufe nach einem
-   > Fehlschlag zurückzunehmen und berichtigt nach erneuter Prüfung wieder zu mergen und für den Rückweg die Stufen
-   > zurückzunehmen. Ich erlaube dir (E29), den Branch `live` zu bewegen: auf den Probe-Stand am Vortag (auch eine
-   > Wiederholung), falls die Vordertür auf dem Server geprobt wird, auch auf deren Probe-Stände hin und zurück, auf
-   > U, bei Bedarf auf R oder einen berichtigten Ersatzstand mit neuer Nummer, auf V, V_R oder einen berichtigten
-   > Stand der Vordertür, im Rückweg auf Z bzw. Z_R und zurück auf den zuletzt freigegebenen Stand, nach Abnahme 2
-   > auf H. Du darfst nach `umbau` mergen. Vertrag zur Auftragsverarbeitung mit IONOS: 16.12.2026. Ablaufdatum: U, R
-   > und V bis [Datum], Z bis 12.01.2027. Abschnitt 6: Frage 1 [a, b oder c], Frage 2 [a oder b].
+   > Fehlschlag zurückzunehmen und, nur an ihrer eigenen Wirkung berichtigt, nach erneuter Prüfung wieder zu mergen und
+   > für den Rückweg die Stufen zurückzunehmen. Ich erlaube dir (E29), den Branch `live` zu bewegen: auf den
+   > Probe-Stand am Vortag (auch eine Wiederholung), falls die Vordertür auf dem Server geprobt wird, auch auf deren
+   > Probe-Stände hin und zurück, auf U, bei Bedarf auf R oder einen berichtigten Ersatzstand mit neuer Nummer, auf V,
+   > V_R oder einen berichtigten Stand der Vordertür, im Rückweg auf Z bzw. Z_R und zurück auf den zuletzt
+   > freigegebenen Stand, nach Abnahme 2 auf H. Du darfst nach `umbau` mergen. Vertrag zur Auftragsverarbeitung mit
+   > IONOS: 16.12.2026. Ablaufdatum: U, R und V bis [Datum], Z bis 12.01.2027. Abschnitt 6: Frage 1 [a, b oder c],
+   > Frage 2 [a oder b].
 
    So füllen Sie die Lücken (die eckigen Klammern fallen dabei weg):
    - Termin: ein Tag bis spätestens 06.01.2027, Beginn am besten vormittags (V4).
@@ -287,6 +291,15 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
    - Abschnitt 6: der Buchstabe Ihrer Antwort auf Frage 1 und auf Frage 2.
    - Die Erlaubnis für die Probe der Vordertür bleibt so stehen; ob geprobt wird, entscheidet 2.H1 (O4). Sie schadet
      nicht: Jeder Stand wird erst mit Ihrer Bestätigung auf der Freigabe-Seite wirksam.
+   - „Nur an ihrer eigenen Wirkung berichtigt“ heißt: Scheitert eine Stufe des Altsystems, darf die Sitzung nur das
+     richten, was die Stufe tun soll (sperren, umleiten), und erst nach erneuter Prüfung (V5 Punkt 2). Sonst ändert
+     sie am Altsystem nichts, vor allem nichts an der Anmeldung und an Ihren Daten; bräuchte es mehr, steht die
+     Sitzung auf „blockiert“ und nennt den Grund. Jeder Merge dort veröffentlicht sofort, ohne Freigabe-Seite.
+   - Den Vertrag zur Auftragsverarbeitung nicht weglassen: Ohne Datum im Prompt steht 2.H1 auf „blockiert“ (V5
+     Punkt 5).
+   - Freiwillig: Soll 2.H1 die Checkliste `abnahme/2.md` an dieses Drehbuch anpassen (O10, O11), hängen Sie den Satz
+     „Du darfst docs/umbau/abnahme/2.md nach dem Drehbuch berichtigen.“ an. Ohne ihn gilt am Umschalttag bei jedem
+     Unterschied das Drehbuch (Schritt 16).
 
 4. Absenden.
 
@@ -394,8 +407,11 @@ bittet erst um die Freigabe des Probe-Stands P, wenn Sie „L1 bis L3 erledigt�
 
 Für jeden Schritt gilt: Die Sitzung nennt der Lehrkraft jeden Klick einzeln und wartet auf das Ergebnis auf der
 Statusseite (2.H1). Bittet die Sitzung um eine Freigabe, nennt sie die Kennung und beendet ihren Zug; das ist keine
-Rückfrage (CLAUDE.md Regel 7). Passwörter, Schlüssel, Codes und Connector-Adressen gehören nie in das Gespräch mit der
-Sitzung (CLAUDE.md Regel 8). Scheitert ein Schritt, gilt Abschnitt 4.
+Rückfrage (CLAUDE.md Regel 7). Passwörter, Schlüssel, Codes (auch Sitzungscodes), Connector-Adressen, Links für Eltern
+und Kollegium (sie enthalten ein geheimes Token), Schüler-Links zu Sitzungen und Namen von Schüler:innen gehören nie
+in das Gespräch mit der Sitzung (CLAUDE.md Regel 8). Weicht etwas ab, beschreiben Sie den Ort (Karte, Knopf, Fach
+oder Klasse) und die Meldung der Seite, etwa „ein Elternlink in neuer Form öffnet nicht“; die Sitzung fragt nicht
+nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 
 ### Schritt 0 – Startprüfung (T−15 min)
 
@@ -688,7 +704,8 @@ Sitzung (CLAUDE.md Regel 8). Scheitert ein Schritt, gilt Abschnitt 4.
 Feibeitsblatt-Passwort und Wiederherstellungsschlüssel tippen bzw. fügen Sie nur in die genannten Felder ein, nie in
 ein Gespräch mit Claude, auch nicht in das mit der Sitzung (CLAUDE.md Regel 8). Lassen Sie diese Seiten nicht von
 einer KI wie der Claude-Erweiterung in Chrome bedienen. Der Sitzung melden Sie nur, ob ein Schritt gelungen ist, und
-beschreiben Abweichungen mit den Worten der Seite.
+beschreiben Abweichungen mit den Worten der Seite. Fehlt etwas, nennen Sie die Stelle (Karte, Fach, Klasse), nie
+Namen von Schüler:innen, Sitzungscodes oder Links (Abschnitt 3).
 
 ### Schritt 11 – Anmelden auf unterricks.de (ab ≈ T+19+I+S; Lehrkraft, Schritt 2.P3)
 
@@ -712,7 +729,8 @@ beschreiben Abweichungen mit den Worten der Seite.
     einer Stunde meldet der Server „Von unbekannten Geräten gab es zu viele Fehlversuche. Bitte melden Sie sich von
     einem Gerät an, auf dem Sie schon angemeldet waren, oder warten Sie …“. Weil auf unterricks.de jedes Gerät
     unbekannt ist, hilft dann nur Warten (bis zu einer Stunde).
-  - Daten fehlen: der Sitzung melden (Abnahme 2, Punkt 7).
+  - Daten fehlen: der Sitzung melden, wo etwas fehlt (Karte, Fach, Klasse), ohne Namen von Schüler:innen und ohne
+    Links (Abschnitt 3; Abnahme 2, Punkt 7).
 
 ### Schritt 12 – Konnektor neu verbinden (≈ T+24+I+S; Lehrkraft, Schritt 2.P3)
 
@@ -836,12 +854,15 @@ dazu.
 - **Wer:** Lehrkraft; die Sitzung begleitet.
 - **Was genau:** die Punkte 7 bis 13 der Checkliste Abnahme 2 (Datei `docs/umbau/abnahme/2.md` im Repository auf
   GitHub, Branch `umbau`; etwa 45 Minuten, dazu das iPad). Die Sitzung schickt Ihnen jeden Punkt einzeln mit Adresse
-  und erwartetem Ergebnis; Sie antworten je Punkt, ob er bestanden ist, oder beschreiben, was abweicht. Abweichungen
-  vom Wortlaut der Checkliste: Punkt 8 erst nach Schritt 9; Punkt 12 nennt beide Namen erst nach Schritt 10, und
-  aussagekräftig ist die letzte Zeile „alles in Ordnung“ (oder „Issue geschlossen“), nicht die grüne Farbe; Punkt 14
-  erst nach Paket 2.H2, er gehört nicht zur Entscheidung. Wo die Checkliste zum Anmelden `https://unterricks.de/`
-  nennt, gilt `https://unterricks.de/#/lehrkraft` (O11). Teil A ist mit Abschnitt 2 (L1 und L3: Punkt 1), den
-  Schritten 4 und 7 (Punkt 2) sowie den Schritten 11 bis 15 (Punkte 3 bis 6) erledigt.
+  und erwartetem Ergebnis; Sie antworten je Punkt, ob er bestanden ist, oder beschreiben, was abweicht. Öffnet ein
+  Link nicht, nennen Sie nur, welcher es ist (Eltern oder Kollegium, alte oder neue Form), und die Meldung der Seite –
+  nie den Link selbst; die Sitzung fragt nicht danach (Abschnitt 3). Abweichungen vom Wortlaut der Checkliste: Punkt
+  8 erst nach Schritt 9; Punkt 12 nennt beide Namen erst nach Schritt 10, und aussagekräftig ist die letzte Zeile
+  „alles in Ordnung“ (oder „Issue geschlossen“), nicht die grüne Farbe; Punkt 14 erst nach Paket 2.H2, er gehört nicht
+  zur Entscheidung. Wo die Checkliste zum Anmelden `https://unterricks.de/` nennt, gilt
+  `https://unterricks.de/#/lehrkraft` (O11). Teil A ist mit Abschnitt 2 (L1 und L3: Punkt 1), den Schritten 4 und 7
+  (Punkt 2) sowie den Schritten 11 bis 15 (Punkte 3 bis 6) erledigt. Solange `abnahme/2.md` nicht berichtigt ist, gilt
+  bei jedem Unterschied dieses Drehbuch (O10, O11).
 - **Freigabe:** keine.
 - **Erfolg:** Punkt 6 (aus Schritt 15) und die Punkte 7 bis 13 sind bestanden. Die Lehrkraft schreibt der Sitzung
   „Abnahme 2 bestanden“.
@@ -1049,10 +1070,14 @@ Schüler:innen auf unterricks.de sind in den Ferien unwahrscheinlich, gingen abe
 
 Nach einem getauschten endgültigen Umzug („Endgültiger Umzug“: „getauscht am … – ein weiterer wird abgelehnt“) lehnt
 der Server jeden weiteren Auftrag `umzug-endgueltig` mit `bereits_umgezogen` ab, seit 1.H8 auch jeden Auftrag
-`umzug-probe`. Dasselbe gilt nach einem unterbrochenen Tausch („begonnen am …, nicht abgeschlossen“). Wird nach dem Tausch der Rückweg genommen und will die
-Lehrkraft später erneut umschalten, braucht es eine Code-Änderung (neues Paket) oder eine Neuinstallation des Servers.
-Eine Neuinstallation erzeugt neue Umzugs-Schlüssel und eine neue Installationskennung; der Export im Altsystem kennt
-aber nur die beiden fest eingetragenen öffentlichen Schlüssel des heutigen Servers (`worker/umzug.js`). Ein erneutes
+`umzug-probe`. Dasselbe gilt nach einem unterbrochenen Tausch („begonnen am …, nicht abgeschlossen“). Ist der Bericht
+unlesbar, lehnt der Server seit 1.H8 jeden der drei Umzugs-Aufträge (`umzug-endgueltig`, `umzug-probe`,
+`testdaten-auffrischen`) mit `bericht_unlesbar` ab, auch wiederholt, und ersetzt die Datei nicht; die Sperre gegen
+einen zweiten Tausch hält also auch dann (O8). Eine Ablehnung legt einen schon gelöschten Spiegel nicht wieder an.
+Wird nach dem Tausch der Rückweg genommen und will die Lehrkraft später erneut umschalten, braucht es eine
+Code-Änderung (neues Paket) oder eine Neuinstallation des Servers. Eine Neuinstallation erzeugt neue Umzugs-Schlüssel
+und eine neue Installationskennung; der Export im Altsystem kennt aber nur die beiden fest eingetragenen öffentlichen
+Schlüssel des heutigen Servers (`worker/umzug.js`). Ein erneutes
 Umschalten braucht dann zusätzlich eine Änderung am Altsystem (neue öffentliche Schlüssel im Export) mit eigener
 Freigabe nach E26 im Prompt, und zwar bis spätestens 28.02.2027, solange der Export antwortet. Der Spiegel des
 Altsystems wird 14 Tage nach dem Tausch gelöscht, spätestens mit dem Ablauf des Exports (Ende 28.02.2027). Die
@@ -1070,7 +1095,7 @@ eine Freigabe. Die Nachricht „freigegeben“ im Gespräch ersetzt die Bestäti
 | Probe der Vordertür vor T (hin und zurück; nur mit der Ausnahme aus O4) | `live`, unterricks.de | Lehrkraft: Prompt und Freigabe-Seite, je Stand | E29 | wie 2 und 4 |
 | Probe am Vortag (Auftrag `umzug-probe`, auch eine Wiederholung) | `live`, Instanz „test“ | Lehrkraft: Prompt und Freigabe-Seite | E29 | wie 2 und 4 |
 | 1 Stufe „eingefroren“ | Altsystem | Lehrkraft im Prompt von 2.H1 | E26 | Sitzung mergt; der Push veröffentlicht sofort |
-| Teil-Zurücknahme oder Berichtigung einer Stufe (Schritte 1, 9, 17) | Altsystem | Lehrkraft im Prompt (V5 Punkt 2) | E26 | Sitzung mergt erst nach erneuter Prüfung (Unit-Tests, `wrangler dev`, `pruefer`, `sicherheit`) |
+| Teil-Zurücknahme oder Berichtigung einer Stufe (Schritte 1, 9, 17) | Altsystem | Lehrkraft im Prompt (V5 Punkt 2) | E26 | Sitzung mergt erst nach erneuter Prüfung (Unit-Tests, `wrangler dev`, `pruefer`, `sicherheit`); berichtigt wird nur die Wirkung der Stufe, mehr braucht einen neuen Prompt |
 | 2 `live` auf U | `live` | Lehrkraft im Prompt | E29 | Sitzung pusht |
 | 4 Stand U wirksam (endgültiger Import) | Server, Instanz „live“ | Lehrkraft | E29 | Freigabe-Seite, erst nach der Meldung „eingefroren“ |
 | 6 Ersatzstand R (nur nach einer Ablehnung oder einem Abbruch ohne Tausch) | `live`, Instanz „live“ | Lehrkraft: Prompt und Freigabe-Seite | E29 | wie 2 und 4 |
@@ -1092,7 +1117,9 @@ eine Freigabe. Die Nachricht „freigegeben“ im Gespräch ersetzt die Bestäti
 Die Sitzung 1.H8 legt diese beiden Fragen der Lehrkraft in ihrer Abschlussnachricht vor. Die Lehrkraft entscheidet
 direkt (wie bei E30 und E33) und schreibt die Antworten in den Prompt von 2.H1 (Schritt 2.P1, L0, V5 Punkt 6). Eine
 Klärungsrunde für Abschnitt 2 gibt es nicht, und 2.H1 fragt nicht nach; fehlt eine Antwort im Prompt, steht 2.H1 auf
-„blockiert“.
+„blockiert“. Aus demselben Grund berichtigt niemand von sich aus die Checklisten `abnahme/1.md` und `abnahme/2.md`
+(geschrieben von der Klärungsrunde 1.H1, ARBEITSWEISE 2): Bis zu einer Berichtigung gelten für Abnahme 1 die Liste im
+Ergebnis von 1.H8 und für Abnahme 2 dieses Drehbuch (O10, O11).
 
 ### Frage 1 – Datenschutzhinweis
 
@@ -1101,12 +1128,14 @@ dann IONOS, OVHcloud, die Sicherungen, die Testkopie und bis 9.H3 den Altbestand
 datenschutzrechtlich verantwortlich ist, gehört zur Klärung mit der Schule (E6, E18). Laut ZIELBILD 14 ändert der
 Umzug an dieser Lage nichts. Mit dem Umschalten wechseln die Dienstleister: IONOS statt Cloudflare für Server und
 Speicher, und für die KI-Knöpfe OVHcloud statt der bisherigen Anbieter (E24). Dazu kommen Ablageorte mit Fristen: die
-nächtlichen Sicherungen (14 tägliche und 8 wöchentliche) und Ihre Downloads, die entschärfte Testkopie (30 Tage), der
-Spiegel des Altsystems (bis 14 Tage nach dem Tausch, spätestens mit dem Ablauf des Exports, Ende 28.02.2027) und der
-Altbestand bei Cloudflare bis 9.H3. Verträge: Der Vertrag zur Auftragsverarbeitung mit IONOS ist am 16.12.2026
-geschlossen (Ihre Angabe aus Ihrem IONOS-Konto); bei OVHcloud gehört er zum Vertrag (E12). Kopien liegen bereits seit
-dem ersten Probe-Lauf auf dem Server bei IONOS. Das Restrisiko des Exports bis 28.02.2027 haben Sie in E33 in Kauf
-genommen.
+nächtlichen Sicherungen (14 tägliche und 8 wöchentliche) und Ihre Downloads, die Sicherungen vor dem Ausrollen (die
+drei jüngsten, keine älter als 14 Tage), die entschärfte Testkopie (30 Tage), der Spiegel des Altsystems (bis 14 Tage
+nach dem Tausch, spätestens mit dem Ablauf des Exports, Ende 28.02.2027) und der Altbestand bei Cloudflare bis 9.H3.
+Keine Frist gibt es in einem Notfall: Wird nach dem Tausch der Rückweg genommen, bleibt die übernommene, nicht
+entschärfte Kopie in der Instanz „live“ und in deren Sicherungen, bis Sie entscheiden und ein Paket sie entfernt (4.5,
+R7, O8). Verträge: Der Vertrag zur Auftragsverarbeitung mit IONOS ist am 16.12.2026 geschlossen (Ihre Angabe aus Ihrem
+IONOS-Konto); bei OVHcloud gehört er zum Vertrag (E12). Kopien liegen bereits seit dem ersten Probe-Lauf auf dem
+Server bei IONOS. Das Restrisiko des Exports bis 28.02.2027 haben Sie in E33 in Kauf genommen.
 
 **Frage.** Genügt Ihnen diese Lage für das Umschalten?
 
@@ -1297,7 +1326,10 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
     oder ein Auftrag `umzug-probe` nach dem Umschalten (beide abgelehnt mit `bereits_umgezogen`, die Probe seit 1.H8)
     überschreibt den angezeigten Bericht.
     Die Zeile „Endgültiger Umzug“ bleibt (O3, O9). Weist der Server schon die Felder einer Auftragsdatei ab, bleibt
-    der bisherige Bericht stehen; das steht dann nur unter „Aufträge“ (Schritt 6).
+    der bisherige Bericht stehen; das steht dann nur unter „Aufträge“ (Schritt 6). Ist die Berichtsdatei unlesbar,
+    zeigt die Statusseite weder Prüfbericht noch „Endgültiger Umzug“, Testkopie oder Spiegel; jeder Umzugs-Auftrag
+    steht dann unter „Aufträge“ als abgelehnt (`bericht_unlesbar`, auch wiederholt), und die Datei bleibt, wie sie ist
+    (seit 1.H8; 4.5, O8).
 14. **Nachtfenster des Servers.** Um 01:30 Uhr läuft die nächtliche Sicherung, ab etwa 02:15 Uhr (01:15 Uhr UTC plus
     bis zu 30 Minuten) laufen Sicherheits-Updates, bei Bedarf mit Neustart um 03:00 Uhr (02:00 Uhr UTC). Ein Import,
     der über Nacht ab 01:05 Uhr fortsetzt (Schritt 5), läuft in dieses Fenster. Ein Neustart mitten im Holen setzt den
@@ -1308,7 +1340,9 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
     Maßgeblich ist, was die Freigabe-Seite selbst meldet (L4).
 16. **Spiegel des Altsystems.** Die Zeile „Spiegel des Altsystems (nur für root)“ zeigt „wird gelöscht am …“ und nach
     dem Löschen „gelöscht am …“. Scheitert das Löschen, steht dahinter „Löschen gescheitert am …“ mit „neuer Versuch im
-    nächsten Durchgang“ (seit 1.H8). Bleibt das über mehrere Tage so, gehört es in ein eigenes Paket (O9).
+    nächsten Durchgang“ (seit 1.H8). Steht einen Tag nach dem genannten Datum noch „wird gelöscht am …“ ohne
+    „gelöscht am“, gilt das ebenso als Fehlschlag (dann ließ sich nicht einmal der Fehlschlag vermerken). Bleibt das
+    über mehrere Tage so, gehört es in ein eigenes Paket (O9).
 
 ## 10 Offene Punkte für 2.H1
 
@@ -1350,15 +1384,21 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
   Paket sie entfernt. Ein unterbrochener Tausch („begonnen am …, nicht abgeschlossen“) oder ein unlesbarer Bericht
   („bericht_unlesbar“) lässt sich ohne Systemrechte nicht klären; ohne SSH bleibt nur die Neuinstallation über das
   IONOS-Panel. Dasselbe droht, wenn ein Neustart im Nachtfenster mitten in den Tausch fällt (Abschnitt 9, Punkt 14).
-  Die Lehrkraft entscheidet, falls es so kommt.
+  Die Lehrkraft entscheidet, falls es so kommt. Bei unlesbarem Bericht lehnen seit 1.H8 alle drei Umzugsarten ab, auch
+  wiederholt, und die Datei bleibt, wie sie ist (4.5; vorher hielt die Sperre gegen einen zweiten Tausch nur einmal).
+  Bis sie geklärt ist, verfällt die entschärfte Testkopie nicht von selbst (ihr Verfallsdatum steht in der Datei), und
+  der Spiegel wird erst zur festen Frist gelöscht (Ende 28.02.2027) statt 14 Tage nach dem Tausch.
 - **O9 – Spiegel nach dem Umschalten.** Es gibt keine Auftragsart, die den Spiegel vorzeitig löscht (Frage 2 in
   Abschnitt 6). Erledigt in 1.H8 (1-H7, Hinweise für 1.H8): Ein gescheitertes Löschen steht auf der Statusseite
   (Abschnitt 9, Punkt 16), und ein Auftrag `umzug-probe` nach dem endgültigen Umzug wird mit `bereits_umgezogen`
-  abgelehnt.
-- **O10 – Messwerte.** Eingetragen (Abschnitt 8, Stand 21.12.2026): Sperre etwa 22 Minuten. Die Klärungsrunde passt
-  den Satz „rund 30 bis 60 Minuten“ in `abnahme/2.md` an. Nicht gemessen sind eine Sicherung mit den echten Daten (S)
-  und der Speicher der Instanz „test“ unter Last; 2.H1 liest S nach dem Umschalten ab (Abstand der Durchgänge).
-- **O11 – Checkliste `abnahme/2.md` berichtigen** (Klärungsrunde): Punkte 2 und 3 Anmeldung unter
+  abgelehnt, ohne den schon gelöschten Spiegel neu anzulegen oder sein Löschdatum zu verschieben.
+- **O10 – Messwerte.** Eingetragen (Abschnitt 8, Stand 21.12.2026): Sperre etwa 22 Minuten. Der Satz „rund 30 bis 60
+  Minuten“ in `abnahme/2.md` bleibt, bis eine Sitzung ihn mit ausdrücklicher Erlaubnis im Prompt berichtigt (der
+  freiwillige Satz in L0; Abschnitt 6); bis dahin gilt dieses Drehbuch. Nicht gemessen sind eine Sicherung mit den
+  echten Daten (S) und der Speicher der Instanz „test“ unter Last; 2.H1 liest S nach dem Umschalten ab (Abstand der
+  Durchgänge).
+- **O11 – Checkliste `abnahme/2.md` berichtigen** (nur mit ausdrücklicher Erlaubnis im Prompt, etwa dem freiwilligen
+  Satz in L0; die Klärungsrunde 1.H1, die sie geschrieben hat, ist abgeschlossen): Punkte 2 und 3 Anmeldung unter
   `https://unterricks.de/#/lehrkraft`, nicht unter der Wurzeladresse; Punkt 2 „Import läuft“; Punkt 4 „eigene
   Dienst“ heißt „Anderer OpenAI-kompatibler Dienst“; Punkt 5 Feibeitsblatt (zieht mit, neu nur in Ausnahmen); Punkt 6
   Wortlaute und Zählungen (Schritt 15); Punkt 12 Wächter (beide Namen erst nach Schritt 10). Bis dahin gilt dieses

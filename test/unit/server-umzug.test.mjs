@@ -293,6 +293,16 @@ test("umzug-endgueltig: nur eingefroren; live neu versiegelt, KI-Einstellung, oh
   assert.match(readFileSync(join(P3.status, "index.html"), "utf8"), /begonnen am [^<]*, nicht abgeschlossen/);
   writeFileSync(join(P3.zustand, BERICHT), "{kaputt");
   await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 9, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar" && e.ergebnis === "abgelehnt");
+  // 1.H8 (Befund von sicherheit): Die Sperre hält auch beim nächsten Auftrag – der abgelehnte schreibt keinen neuen, lesbaren Bericht ohne den
+  // Vermerk; ebenso lehnen eine Probe und das Auffrischen der Testdaten ab, und das Aufräumen lässt die Datei, wie sie ist
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 10, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar" && e.ergebnis === "abgelehnt");
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 11, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar" && e.ergebnis === "abgelehnt");
+  await assert.rejects(u.arten["testdaten-auffrischen"].lauf({ nummer: 12, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar" && e.ergebnis === "abgelehnt");
+  await u.aufraeumen();
+  assert.equal(readFileSync(join(P3.zustand, BERICHT), "utf8"), "{kaputt", "der unlesbare Bericht bleibt, wie er ist");
+  writeFileSync(join(P3.zustand, BERICHT), "[]");
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 13, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar", "auch gültiges JSON, das kein Bericht ist");
+  assert.equal(readFileSync(join(P3.zustand, BERICHT), "utf8"), "[]");
   assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
 });
 
@@ -325,16 +335,26 @@ test("nach dem endgültigen Umzug: keine Probe mehr; Spiegel nach 14 Tagen gelö
   schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE });
   assert.match(readFileSync(join(P.status, "index.html"), "utf8"),
     /Spiegel des Altsystems \(nur für root\)<\/th><td>wird gelöscht am [^<]* · <strong>Löschen gescheitert am [^<]* \(loeschen\)<\/strong> – neuer Versuch im nächsten Durchgang/);
-  // nächster Durchgang: gelöscht, die Statusseite nennt nur noch das Datum
-  rmSync(vgl, { recursive: true }); writeFileSync(vgl, "");
+  // nächster Durchgang: gelöscht (samt Nebendateien des WAL-Modus), die Statusseite nennt nur noch das Datum
+  rmSync(vgl, { recursive: true }); for (const n of ["", "-wal", "-shm"]) writeFileSync(vgl + n, "");
   uhr.t += 120e3;
   assert.equal((await u.aufraeumen()).spiegel, "geloescht");
-  assert.equal(existsSync(spiegel) || existsSync(vgl), false);
-  assert.deepEqual(zustand().spiegel, { geloescht: uhr.t });
+  assert.equal([spiegel, vgl, vgl + "-wal", vgl + "-shm"].some((x) => existsSync(x)), false);
+  const geloeschtAm = uhr.t;
+  assert.deepEqual(zustand().spiegel, { geloescht: geloeschtAm });
   schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE });
   const html = readFileSync(join(P.status, "index.html"), "utf8");
   assert.match(html, /Spiegel des Altsystems \(nur für root\)<\/th><td>gelöscht am /);
   assert.doesNotMatch(html, /Löschen gescheitert/);
+  // eine Probe nach dem Löschen (Befund von pruefer und sicherheit): abgelehnt, ohne den Spiegel leer neu anzulegen – das Datum des Löschens bleibt
+  uhr.t += 3 * 864e5;
+  u = aufbau({ c, P, uhr });
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 3, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bereits_umgezogen" && e.ergebnis === "abgelehnt");
+  assert.equal(u.zaehl.n, 0);
+  assert.equal(existsSync(spiegel), false, "kein neuer, leerer Spiegel");
+  assert.equal((await u.aufraeumen()).spiegel, null);
+  assert.deepEqual(zustand().spiegel, { geloescht: geloeschtAm });
+  assert.equal(zustand().endgueltig.nummer, 1);
 });
 
 test("Abbruch und Fortsetzen: Netz weg, Tagesgrenze, Frist – die laufende Instanz bleibt bis zum Tausch unberührt", async () => {
