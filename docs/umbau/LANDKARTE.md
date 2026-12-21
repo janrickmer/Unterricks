@@ -453,14 +453,15 @@ Ablauf und Entscheidungen: ZIELBILD Abschnitt 9, E22, E24, E28, R15, R21; Paket 
   als 5 000), vergleicht `dateienGeaendert` genauso viele vom Anfang der vollständigen Liste) · `aufbau.mjs` (baut `P.daten/<ziel>.umzug-neu` im Format der Laufzeit; Dateien kopiert mit MD5-Prüfung, nie
   verknüpft) · `pruefung.mjs` (Tabellen und Räume gegen die Quelle, Prüfbericht, alte Adressen, Vergleich zweier Läufe) · `tausch.mjs` (Instanz anhalten,
   umbenennen, starten, prüfen, sonst zurück; „live“ vorher Sicherung „vor-ausrollen“, das alte Verzeichnis `live.vor-umzug-<Zeit>` bleibt bis zur nächsten
-  gelungenen Nachtsicherung; „test“: `test.vor-umzug-<Zeit>` bleibt 7 Tage, höchstens bis zum Verfall der Kopie darin, nur der jüngste – Feld `testBeiseite` im Bericht) · `zielstand.mjs` (liest als Benutzer der Instanz, ob das Ziel leer ist und den Testzugang) · `arten.mjs` (Auftragsarten).
+  gelungenen Nachtsicherung; „test“: `P.daten/beiseite/test.vor-umzug-<Zeit>` (Ordner root, 0700) bleibt 7 Tage, höchstens bis zum Verfall der Kopie darin, nur der jüngste – Feld
+  `testBeiseite` im Bericht, Zeile auf der Statusseite; `testdaten-loeschen` löscht ihn mit, `loescheTestBeiseite`) · `zielstand.mjs` (liest als Benutzer der Instanz, ob das Ziel leer ist und den Testzugang) · `arten.mjs` (Auftragsarten).
 - **Auftragsarten:** `umzug-probe` (Altsystem → test, entschärft) · `umzug-endgueltig` (→ live; nur wenn `stand.eingefroren`) · `testdaten-auffrischen`
   (stimmiger Abzug von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen`
   (nur damit wird ein nicht leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der
   Auftrag bis zum nächsten Ausrollen; ebenso bei Netzausfall, 5xx und Tagesgrenze (auch schon beim ersten `stand`). Vor dem Bauen muss Platz für die zweite
   Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab (`bereits_umgezogen`; vermerkt
   schon vor dem Tausch als „begonnen“, zurückgenommen nur bei geordnet gescheitertem Tausch; unlesbarer Bericht: `bericht_unlesbar`). Schritt 3a in
-  `ausrollen/lauf.mjs` (`aufraeumen`): Reste abgebrochener Läufe und abgelaufene `test.vor-umzug-<Zeit>` weg; die entschärfte Kopie auf test verfällt nach 30 Tagen
+  `ausrollen/lauf.mjs` (`aufraeumen`): Reste abgebrochener Läufe und abgelaufene beiseite gelegte Stände von test weg; die entschärfte Kopie auf test verfällt nach 30 Tagen
   (der Testzugang bleibt; der beiseite gelegte Stand geht sofort mit); eine während einer Probe überschriebene Datei → „wartet“, Liste neu (höchstens 3 Läufe); der Spiegel samt
   `vergleich-altsystem.sqlite` wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027.
 - **Entschärfen (Ziel „test“, `ENTSCHAERFEN` in `aufbau.mjs`):** geleert `teacher` (der Testzugang der Instanz kommt beim Tausch hinein), `teacher_tokens`,

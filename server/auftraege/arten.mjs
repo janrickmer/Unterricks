@@ -4,7 +4,10 @@
 import { readdirSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { probe } from "../sicherung/nacht.mjs";
-import { erzeugeUmzugArten } from "../umzug/arten.mjs";
+import { erzeugeUmzugArten, BERICHT } from "../umzug/arten.mjs";
+import { loescheTestBeiseite } from "../umzug/tausch.mjs";
+import { leseJson } from "../umzug/daten.mjs";
+import { schreibeAtomar } from "../status/schreiben.mjs";
 
 export class AuftragsFehler extends Error { constructor(klasse, bericht) { super(klasse); this.klasse = klasse; this.bericht = bericht; } }
 
@@ -53,6 +56,9 @@ export function erzeugeArten({ sys, P, node }) {
         if (sys.befehl("systemctl", ["stop", ...einheiten], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("anhalten");
         let n = 0;
         if (existsSync(dir)) for (const f of readdirSync(dir)) { rmSync(join(dir, f), { recursive: true, force: true }); n++; }
+        // auch den beiseite gelegten bisherigen Stand (Umzug, 1.H7) – sonst blieben Testdaten bis zu 7 Tage liegen
+        loescheTestBeiseite(P);
+        try { const pfad = join(P.zustand, BERICHT), x = leseJson(pfad); if (x && x.testBeiseite) { delete x.testBeiseite; schreibeAtomar(pfad, JSON.stringify(x) + "\n", 0o600); } } catch {}
         if (sys.befehl("systemctl", ["start", ...einheiten], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("starten", { geloescht: n });
         return { geloescht: n };
       },

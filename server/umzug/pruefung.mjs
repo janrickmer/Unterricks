@@ -207,7 +207,7 @@ export function vergleiche({ vergleichPfad, quelleDb, dateien, schluessel, ohne 
       const lies = v.prepare("SELECT h FROM zeilen WHERE t = ? AND r = ?"), setz = v.prepare("INSERT INTO zeilen(t, r, h, neu) VALUES(?, ?, ?, 1) ON CONFLICT(t, r) DO UPDATE SET h = excluded.h, neu = 1");
       for (const t of tabellen(q)) {
         for (const z of q.prepare("SELECT rowid AS _r, * FROM " + ident(t)).iterate()) {
-          const zz = ohne[t] ? Object.fromEntries(Object.entries(z).filter(([k]) => !ohne[t].includes(k))) : z;   // ohne: Umschläge (bei jedem Abruf neu)
+          const zz = Object.hasOwn(ohne, t) ? Object.fromEntries(Object.entries(z).filter(([k]) => !ohne[t].includes(k))) : z;   // ohne: Umschläge (bei jedem Abruf neu)
           const h = createHmac("sha256", schluessel).update(zeileText(zz)).digest("hex").slice(0, 16);
           const alt = lies.get(t, z._r);
           if (!alt || alt.h !== h) zeilen++;

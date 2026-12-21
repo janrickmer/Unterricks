@@ -113,7 +113,7 @@ export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel
     zertifikate: zertifikate(P.caddyDaten),
     auftraege: { letzter: liste[0], liste },
     umzug: umzug || umzugBericht.bericht || umzugBericht.test ? { schluessel: umzug?.schluessel, bericht: umzugBericht.bericht, test: umzugBericht.test,
-      endgueltig: umzugBericht.endgueltig, spiegel: umzugBericht.spiegel } : undefined,
+      endgueltig: umzugBericht.endgueltig, spiegel: umzugBericht.spiegel, testBeiseite: umzugBericht.testBeiseite } : undefined,
   };
 }
 

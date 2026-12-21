@@ -307,10 +307,11 @@ export async function pruefeInhalte(sp) {
   for (const r of sp.z.prepare("SELECT key, groesse, md5, inhalt FROM dateien").all()) {
     const p = sp.inhaltPfad(r.inhalt);
     let st = null; try { st = p && lstatSync(p); } catch {}
-    const kaputt = !st || !st.isFile() || st.size !== r.groesse || (await md5Teil(p)).digest("hex") !== r.md5;
+    let kaputt = !st || !st.isFile() || st.size !== r.groesse;
+    if (!kaputt) { try { kaputt = (await md5Teil(p)).digest("hex") !== r.md5; } catch { kaputt = true; } }   // nicht lesbar zählt als beschädigt
     if (!kaputt) continue;
     fehler++;
-    if (p) rmSync(p, { force: true });
+    if (p) { try { rmSync(p, { recursive: true, force: true }); } catch {} }
     sp.z.prepare("DELETE FROM dateien WHERE key = ?").run(r.key);
   }
   return fehler;

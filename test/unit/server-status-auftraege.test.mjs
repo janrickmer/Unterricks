@@ -182,10 +182,16 @@ test("Auftrag „testdaten-loeschen“: Socket und Dienst von test gemeinsam anh
     const P = pfade(w);
     mkdirSync(join(P.daten, "test", "dateien"), { recursive: true }); writeFileSync(join(P.daten, "test", "db.sqlite"), "erfunden");
     mkdirSync(join(P.daten, "live"), { recursive: true }); writeFileSync(join(P.daten, "live", "db.sqlite"), "erfunden");
+    // beiseite gelegter bisheriger Stand von „test“ (Umzug, 1.H7) geht mit, sein Eintrag im Umzugsbericht ebenso
+    mkdirSync(join(P.daten, "beiseite", "test.vor-umzug-123"), { recursive: true }); writeFileSync(join(P.daten, "beiseite", "test.vor-umzug-123", "db.sqlite"), "erfunden");
+    mkdirSync(P.zustand, { recursive: true });
+    writeFileSync(join(P.zustand, "umzug-bericht.json"), JSON.stringify({ test: { importiert: 1, verfall: 2 }, testBeiseite: { ordner: "test.vor-umzug-123", loeschen: 3 } }));
     const aufrufe = [];
     const sys = { befehl: (c, a) => { aufrufe.push([c, ...a]); return { code: 0, stdout: "", stderr: "" }; } };
     const r = await erzeugeArten({ sys, P, node: "/x" })["testdaten-loeschen"].lauf();
     assert.equal(r.geloescht, 2);
+    assert.deepEqual(readdirSync(join(P.daten, "beiseite")), []);
+    assert.deepEqual(JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")), { test: { importiert: 1, verfall: 2 } });
     assert.deepEqual(aufrufe, [["systemctl", "stop", "unterricks-test.socket", "unterricks-test.service"], ["systemctl", "start", "unterricks-test.socket", "unterricks-test.service"]]);
     assert.deepEqual(readdirSync(join(P.daten, "test")), []);
     assert.deepEqual(readdirSync(join(P.daten, "live")), ["db.sqlite"], "live unberührt");

@@ -5,7 +5,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -624,28 +624,37 @@ test("Schlüssel der Testinstanz: kein Verweis als Ordner, nur geprüfte Felder;
   for (const x of [join(P.umzug, "abzug-live"), join(P.daten, "test.umzug-neu"), join(P.daten, "live.umzug-neu")]) assert.equal(existsSync(x), false, x);
 });
 
-// Gegenlesen (pruefer S2): „test“ wird nicht ohne Sicherung ersetzt – der bisherige Stand bleibt beiseite, höchstens 7 Tage und nie über das
-// Verfallsdatum der importierten Kopie, die er enthält; der Verfall löscht ihn sofort mit
-test("Testkopie: der bisherige Stand bleibt beiseite – höchstens 7 Tage, nie über sein Verfallsdatum; der Verfall löscht ihn sofort", async () => {
+// Gegenlesen (pruefer S2, Nachprüfung sicherheit): „test“ wird nicht ohne Sicherung ersetzt – der bisherige Stand liegt in einem Ordner nur für
+// root (die Testinstanz liest ihn nicht mehr), höchstens 7 Tage und nie über das Verfallsdatum der Kopie darin; der Verfall löscht ihn sofort mit
+test("Testkopie: der bisherige Stand bleibt beiseite (nur root) – höchstens 7 Tage, nie über sein Verfallsdatum; der Verfall löscht ihn sofort", async () => {
   const c = await altsystem({ dateien: 2, chat: 10 }), P = server();
   instanz(P, "test", { teacher: "testkonto", inhalt: true });
-  const uhr = { t: HEUTE }, ERSETZEN = { ...AUFTRAG, ersetzen: true };
+  const uhr = { t: HEUTE }, ERSETZEN = { ...AUFTRAG, ersetzen: true }, ablage = join(P.daten, "beiseite");
   const u = aufbau({ c, P, uhr });
-  const beiseite = () => readdirSync(P.daten).filter((n) => /^test\.vor-umzug-\d+$/.test(n));
+  const beiseite = () => (existsSync(ablage) ? readdirSync(ablage).filter((n) => /^test\.vor-umzug-\d+$/.test(n)) : []);
+  const zustand = () => JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8"));
+  const statusHtml = () => { schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE }); return readFileSync(join(P.status, "index.html"), "utf8"); };
   await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: ERSETZEN });
   assert.deepEqual(beiseite(), ["test.vor-umzug-" + HEUTE]);
-  assert.deepEqual(lies(join(P.daten, beiseite()[0], "db.sqlite"), "SELECT title FROM lessons").map((x) => x.title), ["Testinhalt"], "bisheriger Stand unverändert");
+  assert.equal(statSync(ablage).mode & 0o777, 0o700, "Ordner nur für seinen Besitzer (auf dem Server root)");
+  assert.deepEqual(readdirSync(P.daten).filter((n) => n.startsWith("test.")), [], "nichts neben den Instanzen");
+  assert.deepEqual(lies(join(ablage, beiseite()[0], "db.sqlite"), "SELECT title FROM lessons").map((x) => x.title), ["Testinhalt"], "bisheriger Stand unverändert");
+  assert.deepEqual(zustand().testBeiseite, { ordner: "test.vor-umzug-" + HEUTE, loeschen: HEUTE + TEST_BEISEITE_MS });
+  assert.match(statusHtml(), /Bisheriger Stand von „test“ \(beiseite, nur für root\)<\/th><td>wird spätestens am [^<]+ gelöscht/);
   uhr.t = HEUTE + TEST_BEISEITE_MS - 1; await u.aufraeumen(); assert.equal(beiseite().length, 1);
   uhr.t = HEUTE + TEST_BEISEITE_MS; await u.aufraeumen(); assert.deepEqual(beiseite(), []);
+  assert.equal(zustand().testBeiseite, undefined, "Eintrag mit dem Ordner weg");
+  assert.ok(!statusHtml().includes("Bisheriger Stand"));
   // zweite Probe einen Tag vor dem Verfall der ersten Kopie: die liegt jetzt beiseite – gelöscht zu ihrem Verfallsdatum, nicht 7 Tage später
   const t2 = HEUTE + VERFALL_MS - 864e5;
   uhr.t = t2;
   await u.arten["umzug-probe"].lauf({ nummer: 2, auftrag: ERSETZEN });
   assert.deepEqual(beiseite(), ["test.vor-umzug-" + t2]);
-  assert.equal(lies(join(P.daten, beiseite()[0], "db.sqlite"), "SELECT count(*) AS n FROM chat")[0].n, 10, "die erste importierte Kopie");
+  assert.equal(zustand().testBeiseite.loeschen, HEUTE + VERFALL_MS);
+  assert.equal(lies(join(ablage, beiseite()[0], "db.sqlite"), "SELECT count(*) AS n FROM chat")[0].n, 10, "die erste importierte Kopie");
   uhr.t = HEUTE + VERFALL_MS - 1; await u.aufraeumen(); assert.equal(beiseite().length, 1);
   uhr.t = HEUTE + VERFALL_MS; await u.aufraeumen(); assert.deepEqual(beiseite(), []);
-  // dritte Probe, nur ein Stand beiseite; der Verfall der Kopie löscht ihn mit
+  // dritte Probe: nur ein Stand beiseite; der Verfall der Kopie löscht ihn mit
   const t3 = t2 + 3600e3;
   uhr.t = t3;
   await u.arten["umzug-probe"].lauf({ nummer: 3, auftrag: ERSETZEN });
@@ -653,7 +662,18 @@ test("Testkopie: der bisherige Stand bleibt beiseite – höchstens 7 Tage, nie 
   uhr.t = t3 + VERFALL_MS;
   assert.equal(await u.verfall(), "geloescht");
   assert.deepEqual(beiseite(), []);
-  assert.equal(JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).testBeiseite, undefined);
+  assert.equal(zustand().testBeiseite, undefined);
+  // vierte Probe; die Kopie ist verfallen, ihr Löschen aber gerade gescheitert (neuer Versuch erst in einer Stunde) – der beiseite gelegte, ältere
+  // Stand geht trotzdem
+  const t4 = uhr.t + 60e3;
+  uhr.t = t4;
+  await u.arten["umzug-probe"].lauf({ nummer: 4, auftrag: ERSETZEN });
+  assert.equal(beiseite().length, 1);
+  const x = zustand(); x.test = { ...x.test, verfall: t4 + 1000, versuch: t4 + 1000, klasse: "anhalten" }; writeFileSync(join(P.zustand, "umzug-bericht.json"), JSON.stringify(x));
+  uhr.t = t4 + 2000;
+  const r = await u.aufraeumen();
+  assert.equal(r.verfall, null, "Verfall wartet auf seinen neuen Versuch");
+  assert.deepEqual(beiseite(), []);
 });
 
 // Gegenlesen (pruefer S1): Probe bei laufendem Altsystem – eine Datei, die zwischen Liste und Laden überschrieben wird, lässt den Lauf warten

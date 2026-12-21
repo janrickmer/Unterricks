@@ -2,8 +2,9 @@
 // Socket und Dienst gemeinsam anhalten (sonst startete eine Anfrage über den Socket von systemd den Dienst mitten im Tausch), umbenennen, dem
 // Benutzer der Instanz geben, starten, prüfen. Antwortet die Instanz danach nicht gesund, kommt das bisherige Verzeichnis zurück.
 // „live“: vorher eine Sicherung (Art „vor-ausrollen“) – das bisherige Verzeichnis bleibt beiseite liegen, bis die nächste Nachtsicherung gelungen ist
-// (sicherung/lauf.mjs räumt es dann weg). „test“: das bisherige Verzeichnis bleibt als Sicherung beiseite (nur das jüngste; arten.mjs aufraeumen()
-// löscht es nach 7 Tagen, spätestens zum Verfall der Kopie darin; behalten: false – Verfall – löscht es sofort). Den Ordner sicherung/ (Schlüssel der Instanz für ihre Sicherungen) nimmt bei „live“ das neue Verzeichnis mit; bei „test“ geht
+// (sicherung/lauf.mjs räumt es dann weg). „test“: das bisherige Verzeichnis bleibt als Sicherung in P.daten/beiseite/ (root, 0700 – die Testinstanz
+// kann es nicht mehr lesen; nur das jüngste; arten.mjs aufraeumen() löscht es nach 7 Tagen, spätestens zum Verfall der Kopie darin; behalten: false –
+// Verfall – und „testdaten-loeschen“ löschen es sofort). Den Ordner sicherung/ (Schlüssel der Instanz für ihre Sicherungen) nimmt bei „live“ das neue Verzeichnis mit; bei „test“ geht
 // nur der öffentliche Wiederherstellungsschlüssel (sicherung/schluessel.json, geprüft und neu geschrieben) hinüber – alles andere in dem Ordner,
 // der der Testinstanz gehört (Download-Liste, Reste), verschwindet mit der alten Kopie.
 import { existsSync, renameSync, rmSync, chmodSync, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdirSync, readdirSync, constants } from "node:fs";
@@ -13,6 +14,7 @@ import { fingerabdruck } from "../sicherung/format.mjs";
 import { pruefeLaufzeit } from "../ausrollen/ausrollen.mjs";
 import { BENUTZER } from "../system/pfade.mjs";
 import { UmzugFehler } from "./abruf.mjs";
+import { eigenerOrdner } from "./daten.mjs";
 
 export const BEISEITE_RE = { live: /^live\.vor-umzug-\d+$/, test: /^test\.vor-umzug-\d+$/ };
 const einheiten = (i) => ["unterricks-" + i + ".socket", "unterricks-" + i + ".service"];
@@ -43,6 +45,26 @@ export function uebernimmSchluessel(quelle, zielOrdner) {
  * neu: geprüftes Verzeichnis (gleiches Dateisystem wie P.daten); vorher: async () => vor dem Umbenennen bei angehaltener Instanz (Testzugang lesen
  * und eintragen). → {beiseite}
  */
+/** Ablage für den bisherigen Stand von „test“: eigener Ordner (0700) des aufrufenden Benutzers (root) neben den Instanzen, gleiches Dateisystem */
+export const beiseitePfad = (P) => join(P.daten, "beiseite");
+const TEST_BEISEITE_RE = /^test\.vor-umzug-(\d+)$/;
+function beiseiteOrdner(P) {
+  const d = eigenerOrdner(beiseitePfad(P));
+  if (typeof process.getuid === "function" && lstatSync(d).uid !== process.getuid()) throw new UmzugFehler("beiseite");
+  return d;
+}
+/** beiseite gelegte Stände von „test“ löschen, für die loeschen(name, zeit) zutrifft → Zahl der gelöschten */
+export function loescheTestBeiseite(P, loeschen = () => true) {
+  const d = beiseitePfad(P);
+  let n = 0;
+  if (!existsSync(d)) return 0;
+  for (const name of readdirSync(d)) {
+    const m = TEST_BEISEITE_RE.exec(name);
+    if (m && loeschen(name, Number(m[1]))) { rmSync(join(d, name), { recursive: true, force: true }); n++; }
+  }
+  return n;
+}
+
 export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher = null, pruefe = pruefeLaufzeit, behalten = true }) {
   if (instanz !== "live" && instanz !== "test") throw new Error("Instanz");
   const daten = join(P.daten, instanz);
@@ -50,10 +72,11 @@ export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher =
     try { await sichere({ daten, ziel: P.sicherungen, art: "vor-ausrollen", jetzt: jetzt() }); aufbewahren(P.sicherungen, jetzt()); }
     catch { throw new UmzugFehler("sicherung"); }
   }
+  const ablage = instanz === "test" ? beiseiteOrdner(P) : P.daten;
   if (sys.systemctl("stop", ...einheiten(instanz)) !== 0) { sys.systemctl("start", ...einheiten(instanz)); throw new UmzugFehler("anhalten"); }
   let t0 = jetzt();
-  while (existsSync(join(P.daten, instanz + ".vor-umzug-" + t0))) t0++;   // ein Stand von früher (gleiche Millisekunde) bleibt unberührt
-  const beiseite = join(P.daten, instanz + ".vor-umzug-" + t0);
+  while (existsSync(join(ablage, instanz + ".vor-umzug-" + t0))) t0++;   // ein Stand von früher (gleiche Millisekunde) bleibt unberührt
+  const beiseite = join(ablage, instanz + ".vor-umzug-" + t0);
   let getauscht = false;
   // zurück: sicherung/ wieder ins bisherige Verzeichnis, das neue Verzeichnis zurück nach neu (der nächste Lauf baut es ohnehin neu), das bisherige an seinen Platz
   const zurueck = () => {
@@ -89,7 +112,7 @@ export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher =
   // „test“: der bisherige Stand bleibt als Sicherung beiseite (nur der jüngste; aufraeumen löscht ihn nach TEST_BEISEITE_MS) – root öffnet ihn
   // nie (Code aus umbau), er wird nur gelöscht. Beim Verfall (behalten: false) geht er sofort.
   if (instanz === "test") {
-    for (const n of readdirSync(P.daten)) if (/^test\.vor-umzug-\d+$/.test(n) && join(P.daten, n) !== beiseite) rmSync(join(P.daten, n), { recursive: true, force: true });
+    loescheTestBeiseite(P, (name) => join(ablage, name) !== beiseite);
     if (!behalten) rmSync(beiseite, { recursive: true, force: true });
   }
   return { beiseite: ordnerDa(beiseite) ? beiseite : null };

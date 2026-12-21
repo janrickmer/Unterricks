@@ -10,7 +10,7 @@
 // Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab („bereits_umgezogen“) – sonst ersetzte ein Versehen die inzwischen benutzte
 // Instanz durch den eingefrorenen Altstand. Der Spiegel (alle Daten des Altsystems, unentschärft, nur root) wird 14 Tage nach diesem Tausch
 // gelöscht, spätestens wenn der Export abläuft (aufraeumen(), vom Zeitgeber „Ausrollen“ mit dem Verfall der Testkopie aufgerufen).
-import { existsSync, rmSync, statSync, statfsSync, readdirSync } from "node:fs";
+import { existsSync, rmSync, statSync, statfsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SEITE_ZEILEN, SEITE_ZEILEN_GEOEFFNET, SEITE_BYTES, DATEIEN_SEITE, UMZUG_ABLAUF } from "../../worker/umzug.js";
@@ -19,7 +19,7 @@ import { erzeugeAbruf, UmzugFehler } from "./abruf.mjs";
 import { oeffneSpiegel, holeTabellen, pruefeTabellen, holeListe, holeDateien, pruefeInhalte, holeRaeume, dateienGeaendert, GEOEFFNET, RESERVE } from "./spiegel.mjs";
 import { baue, baueLeer, setzeTestzugang } from "./aufbau.mjs";
 import { pruefeAufbau, pruefeRaeume, berichtSchluessel, offeneRunden, alteAdressen, pruefsummen, vergleiche } from "./pruefung.mjs";
-import { tausche } from "./tausch.mjs";
+import { tausche, loescheTestBeiseite, beiseitePfad } from "./tausch.mjs";
 import { eigenerOrdner, leseJson, geheimnisAus } from "./daten.mjs";
 import { abzugDatenbank, objektPfad } from "../sicherung/abzug.mjs";
 import { schreibeAtomar } from "../status/schreiben.mjs";
@@ -108,7 +108,7 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     eigenerOrdner(P.umzug);
     const sp = oeffneSpiegel(join(P.umzug, "altsystem"));
     const lauf = "nr-" + nummer;
-    if (sp.kv.get("lauf") !== lauf) for (const [k, v] of [["lauf", lauf], ["laufBeginn", beginn], ["anfragen", 0], ["aktivMs", 0], ["fehlteBeimLaden", 0], ["raeumeFehlten", 0]]) sp.kv.set(k, v);
+    if (sp.kv.get("lauf") !== lauf) for (const [k, v] of [["lauf", lauf], ["laufBeginn", beginn], ["anfragen", 0], ["aktivMs", 0], ["fehlteBeimLaden", 0], ["raeumeFehlten", 0], ["dateiGeaendertFolge", 0]]) sp.kv.set(k, v);
     const zaehler = sp.kv.get("zaehler") || {};
     const bericht = { art, ziel, nummer, zeit: beginn };   // „schluessel“ erst, wenn danach gefragt wird (abgelehnt vorher: „–“)
     let gezaehlt = zaehler.gesamt || 0, seit = beginn;
@@ -342,12 +342,13 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
   async function aufraeumen() {
     let v = null, s = null;
     for (const d of [join(P.umzug, "abzug-live"), join(P.daten, "live.umzug-neu"), join(P.daten, "test.umzug-neu")]) { try { rmSync(d, { recursive: true, force: true }); } catch {} }
+    // beiseite gelegter Stand von „test“: nach 7 Tagen, zu seiner Frist (Verfall der Kopie darin) oder sobald die jetzige Kopie verfallen ist – die
+    // ist jünger als jede beiseite gelegte, auch wenn ihr eigener Verfall (Tausch) scheitert
     try {
-      const b = leseBericht().testBeiseite;
-      for (const n of readdirSync(P.daten)) {
-        const m = /^test\.vor-umzug-(\d+)$/.exec(n);
-        if (m && (jetzt() - Number(m[1]) >= TEST_BEISEITE_MS || (b && b.ordner === n && !(b.loeschen > jetzt())))) rmSync(join(P.daten, n), { recursive: true, force: true });
-      }
+      const x = leseBericht(), b = x.testBeiseite, t = x.test;
+      const kopieVerfallen = !!t && Number.isSafeInteger(t.verfall) && t.verfall <= jetzt();
+      loescheTestBeiseite(P, (n, zeit) => kopieVerfallen || jetzt() - zeit >= TEST_BEISEITE_MS || (b && b.ordner === n && !(b.loeschen > jetzt())));
+      if (b && !(typeof b.ordner === "string" && existsSync(join(beiseitePfad(P), b.ordner)))) { delete x.testBeiseite; schreibeZustand(x); }   // Statusseite
     } catch {}
     try { v = await verfall(); } catch {}
     try { s = spiegelAufraeumen(); } catch {}

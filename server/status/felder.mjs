@@ -80,6 +80,7 @@ export const FELDER = {
     test: { importiert: T.zeit, verfall: T.zeit, geloescht: T.zeit, versuch: T.zeit, klasse: T.klasse },
     endgueltig: { getauscht: T.zeit, begonnen: T.zeit, nummer: T.nummer },
     spiegel: { loeschen: T.zeit, geloescht: T.zeit },
+    testBeiseite: { loeschen: T.zeit },
   },
 };
 
@@ -161,8 +162,8 @@ export function statusHtml(s) {
 
 /** Abschnitt „Umzug – Prüfbericht“: zuerst die Zeile zu den Schlüsseln, dann offene Runden, dann die Zählungen (1.H7, Teil C) */
 function umzugHtml(u) {
-  const b = u?.bericht, t = u?.test, e = u?.endgueltig, sp = u?.spiegel;
-  if (!b && !t && !e && !sp) return "<h2>Umzug – Prüfbericht</h2><p>Noch kein Umzug gelaufen.</p>";
+  const b = u?.bericht, t = u?.test, e = u?.endgueltig, sp = u?.spiegel, tb = u?.testBeiseite;
+  if (!b && !t && !e && !sp && !tb) return "<h2>Umzug – Prüfbericht</h2><p>Noch kein Umzug gelaufen.</p>";
   const teile = [];
   if (b) {
     const artName = { "umzug-probe": "Probe-Umzug (Ziel „test“, entschärft)", "umzug-endgueltig": "Endgültiger Umzug (Ziel „live“)", "testdaten-auffrischen": "Testdaten auffrischen („live“ → „test“, entschärft)" }[b.art] || "–";
@@ -185,6 +186,7 @@ function umzugHtml(u) {
   const rest = [];
   if (t) rest.push(zeile("Entschärfte Kopie auf „test“", (t.geloescht ? "verfallen und gelöscht am " + zeit(t.geloescht) : t.verfall ? (t.importiert ? "importiert " + zeit(t.importiert) + ", " : "") +
     "wird gelöscht am " + zeit(t.verfall) : "–") + (t.versuch ? " · <strong>Löschen gescheitert am " + zeit(t.versuch) + (t.klasse ? " (" + esc(t.klasse) + ")" : "") + "</strong> – neuer Versuch nach einer Stunde" : "")));
+  if (tb && tb.loeschen) rest.push(zeile("Bisheriger Stand von „test“ (beiseite, nur für root)", "wird spätestens am " + zeit(tb.loeschen) + " gelöscht"));
   if (e) rest.push(zeile("Endgültiger Umzug", (e.getauscht ? "getauscht am " + zeit(e.getauscht) : "<strong>begonnen am " + zeit(e.begonnen) + ", nicht abgeschlossen</strong> (Lauf mitten im Tausch abgebrochen)") +
     (e.nummer ? " (Auftrag Nr. " + esc(e.nummer) + ")" : "") + " – ein weiterer wird abgelehnt"));
   if (sp) rest.push(zeile("Spiegel des Altsystems (nur für root)", sp.geloescht ? "gelöscht am " + zeit(sp.geloescht) : sp.loeschen ? "wird gelöscht am " + zeit(sp.loeschen) : "–"));
