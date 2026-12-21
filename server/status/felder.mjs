@@ -184,7 +184,7 @@ function umzugHtml(u) {
       b.tabellen.map((x) => "<tr><td>" + esc(x.name) + "</td><td>" + zahl(x.alt) + "</td><td>" + zahl(x.neu) + "</td><td>" + (x.pruefsumme ? "<code>" + esc(x.pruefsumme.slice(0, 16)) + "…</code>" : "–") + "</td></tr>").join("") + "</table>");
   }
   const rest = [];
-  if (t) rest.push(zeile("Entschärfte Kopie auf „test“", (t.geloescht ? "verfallen und gelöscht am " + zeit(t.geloescht) : t.verfall ? (t.importiert ? "importiert " + zeit(t.importiert) + ", " : "") +
+  if (t) rest.push(zeile("Entschärfte Kopie auf „test“", (t.geloescht ? "gelöscht am " + zeit(t.geloescht) + " (verfallen oder „Testdaten löschen“)" : t.verfall ? (t.importiert ? "importiert " + zeit(t.importiert) + ", " : "") +
     "wird gelöscht am " + zeit(t.verfall) : "–") + (t.versuch ? " · <strong>Löschen gescheitert am " + zeit(t.versuch) + (t.klasse ? " (" + esc(t.klasse) + ")" : "") + "</strong> – neuer Versuch nach einer Stunde" : "")));
   if (tb && tb.loeschen) rest.push(zeile("Bisheriger Stand von „test“ (beiseite, nur für root)", "wird spätestens am " + zeit(tb.loeschen) + " gelöscht"));
   if (e) rest.push(zeile("Endgültiger Umzug", (e.getauscht ? "getauscht am " + zeit(e.getauscht) : "<strong>begonnen am " + zeit(e.begonnen) + ", nicht abgeschlossen</strong> (Lauf mitten im Tausch abgebrochen)") +

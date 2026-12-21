@@ -142,7 +142,7 @@ function sysAttrappe() {
     systemctl: (...a) => { sys.aufrufe.push(a.join(" ")); return 0; },
     chown: () => 0,
     befehl: () => ({ code: 0, stdout: "", stderr: "" }),
-    alsBenutzer: ({ benutzer, args }) => { sys.aufrufe.push("als " + benutzer); const r = spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; } };
+    alsBenutzer: ({ benutzer, args, eigenschaften = [] }) => { sys.aufrufe.push("als " + benutzer); sys.sperren = eigenschaften.find((x) => x.startsWith("InaccessiblePaths=")); const r = spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; } };
   return sys;
 }
 /* Instanz mit Schema und (optional) Lehrkraft-Zeile und Inhalt anlegen */
@@ -218,6 +218,7 @@ test("umzug-probe: Altsystem → test, entschärft; vorhandener Testzugang bleib
   assert.ok(existsSync(join(P.daten, "test", "sicherung", "schluessel.json")));
   assert.ok(!existsSync(join(P.daten, "live")));
   assert.ok(u.sys.aufrufe.every((a) => !/unterricks-live/.test(a)), "probe fasst live nie an");
+  for (const p of [P.umzug, join(P.daten, "beiseite"), join(P.daten, "live"), P.etc]) assert.ok(u.sys.sperren.split(/[= ]/).includes("-" + p), "zielstand ohne " + p);
   // Altsystem: nichts geändert, keine KI-Schlüssel in den Antworten
   assert.equal(dump(c), vorher);
   assert.equal(c.env.FILES.calls.schreib, 8 + 40, "keine Schreibzugriffe auf R2 durch den Export");

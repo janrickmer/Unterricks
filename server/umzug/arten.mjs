@@ -74,7 +74,7 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     if (!existsSync(daten)) return { teacher: null, zeilen: 0, objekte: 0 };
     const r = sys.alsBenutzer({ benutzer: BENUTZER[instanz], befehl: node, args: [join(codeDir, "server", "umzug", "zielstand.mjs"), daten], timeoutMs: 300e3,
       eigenschaften: ["ReadWritePaths=" + daten, "PrivateNetwork=yes", "MemoryMax=400M", "RuntimeMaxSec=290",
-        "InaccessiblePaths=" + [P.etc, P.sicherungen, P.zustand, P.sockets, P.umzug, join(P.daten, andere)].map((x) => "-" + x).join(" ")] });
+        "InaccessiblePaths=" + [P.etc, P.sicherungen, P.zustand, P.sockets, P.umzug, join(P.daten, "beiseite"), join(P.daten, andere)].map((x) => "-" + x).join(" ")] });
     if (r.code !== 0) throw new UmzugFehler("zielstand");
     let d = null;
     try { d = JSON.parse(String(r.stdout).trim().split("\n").pop()); } catch {}
