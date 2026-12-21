@@ -47,7 +47,9 @@ export function freigabeSeite(z) {
   }
   const w = z.wartend;
   if (w && w.stand) {
-    const auftraege = (w.auftraege || []).length ? "<ul>" + w.auftraege.map((a) => "<li>" + esc(a.art || "unbekannte Art") + ", Nummer " + esc(a.nummer) + "</li>").join("") + "</ul>" : "keine";
+    const auftraege = (w.auftraege || []).length ? "<ul>" + w.auftraege.map((a) => "<li>" + esc(a.art || "unbekannte Art") + ", Nummer " + esc(a.nummer) +
+      (a.ersetzen === true ? " – <strong>ersetzt vorhandene Daten</strong>" : "") +
+      (typeof a.avv === "string" ? " – Vertrag zur Auftragsverarbeitung vom " + esc(a.avv.split("-").reverse().join(".")) : "") + "</li>").join("") + "</ul>" : "keine";
     const vergleich = w.freigegeben ? REPO + "/compare/" + w.freigegeben + "..." + w.stand : REPO + "/commit/" + w.stand;
     teile.push("<section><h2>Wartender Stand</h2><p>Vergleichen Sie die Kennung mit der aus der Abschlussnachricht der Sitzung.</p>" +
       "<p>Kennung: <span class=\"kennung\">" + esc(w.stand.slice(0, 12)) + "</span></p><p class=\"klein\">Vollständig: <code>" + esc(w.stand) + "</code></p><dl><dt>Ändert die Systemebene</dt><dd>" + (w.systemebene ? "ja" : "nein") + "</dd>" +

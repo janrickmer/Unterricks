@@ -2,7 +2,7 @@
 // LiveRoom-Instanzen im Arbeitsspeicher) → Spiegel → Aufbau → Prüfung → Tausch in Wegwerf-Ordnern. Geprüft: Entschärfen (Ziel „test“),
 // neu versiegeln und KI-Einstellung (Ziel „live“), Abbruch und Fortsetzen (Netz, Tagesgrenze), zweiter Lauf sparsam, Prüfbericht ohne Inhalte,
 // Regeln (avv, ersetzen, eingefroren, Schlüssel), „wartet“ in der Auftragsverwaltung, Verfall der Testkopie (Testzugang bleibt).
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
@@ -19,15 +19,19 @@ const UZ = await import("../../worker/umzug.js");
 const { fakeCtx } = await import("./fake-d1.mjs");
 const { LiveRoom } = await import("../../worker/live.js");
 const { sealSecret, openSecret } = await import("../../worker/lib.js");
-const { erzeugeUmzugArten, FELDER, erwarteteAnfragen, VERFALL_MS } = await import("../../server/umzug/arten.mjs");
+const { erzeugeUmzugArten, FELDER, erwarteteAnfragen, VERFALL_MS, BERICHT, SPIEGEL_NACH_MS } = await import("../../server/umzug/arten.mjs");
+const { oeffneSpiegel, dateienGeaendert } = await import("../../server/umzug/spiegel.mjs");
+const { pruefeAufbau } = await import("../../server/umzug/pruefung.mjs");
 const { tausche } = await import("../../server/umzug/tausch.mjs");
-const { KI_LIVE } = await import("../../server/umzug/aufbau.mjs");
+const { KI_LIVE, baueLeer } = await import("../../server/umzug/aufbau.mjs");
 const { legeSchemaAn } = await import("../../server/umzug/daten.mjs");
 const { fuehreAus, pruefeAuftrag } = await import("../../server/auftraege/auftraege.mjs");
 const { pfade } = await import("../../server/system/pfade.mjs");
 const { schreibeStatus } = await import("../../server/status/schreiben.mjs");
 const { verboteneFunde } = await import("../../server/status/felder.mjs");
 const { objektPfad } = await import("../../server/sicherung/abzug.mjs");
+const WEGWERF = [];
+after(() => { for (const d of WEGWERF) rmSync(d, { recursive: true, force: true }); });
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const GEHEIM_ALT = "altsystem-geheimnis-erfunden-1", GEHEIM_LIVE = "live-geheimnis-erfunden-0123456789";
@@ -119,6 +123,7 @@ const dump = (c) => { const db = c.env.DB.raw; return JSON.stringify(db.prepare(
 const pem = (k) => k.export({ format: "pem", type: "pkcs8" });
 function server({ ver = VER } = {}) {
   const wurzel = mkdtempSync(join(tmpdir(), "uk-umzug-"));
+  WEGWERF.push(wurzel);
   const P = pfade(wurzel);
   for (const d of [join(P.etc, "umzug"), P.zustand, P.daten, P.sicherungen, P.status]) mkdirSync(d, { recursive: true, mode: 0o700 });
   writeFileSync(join(P.etc, "umzug", "signatur.pem"), pem(SIG.privateKey), { mode: 0o600 });
@@ -135,8 +140,9 @@ function sysAttrappe() {
   return sys;
 }
 /* Instanz mit Schema und (optional) Lehrkraft-Zeile und Inhalt anlegen */
-function instanz(P, name, { teacher = null, inhalt = false } = {}) {
+function instanz(P, name, { teacher = null, inhalt = false, voll = false } = {}) {
   const d = join(P.daten, name);
+  if (voll) baueLeer(d);   // ganzes Datenverzeichnis der Laufzeit (Räume, Dateiablage) – so sichert es die Sicherung vor dem Tausch
   mkdirSync(d, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(d, "db.sqlite"));
   legeSchemaAn(db);
@@ -148,20 +154,22 @@ function instanz(P, name, { teacher = null, inhalt = false } = {}) {
 }
 const lies = (p, sql, ...a) => { const db = new DatabaseSync(p, { readOnly: true }); try { return db.prepare(sql).all(...a); } finally { db.close(); } };
 
-function aufbau({ c, P, sys = sysAttrappe(), uhr = { t: HEUTE }, gesund = true, netz = {}, antworten = null, fristMs } = {}) {
+function aufbau({ c, P, sys = sysAttrappe(), uhr = { t: HEUTE }, gesund = true, netz = {}, antworten = null, fristMs, platzFrei = () => 1e15 } = {}) {
   const route = UZ.umzugRoute({ signatur: SIG.oeffentlich, verschluesselung: VER.oeffentlich });
   const zaehl = { n: 0, dateien: 0 };
   const fetch = async (url, init) => {
     zaehl.n++;
     if (netz.wegAb !== undefined && zaehl.n > netz.wegAb) throw new TypeError("Netz weg");
     if (netz.status429Ab !== undefined && zaehl.n > netz.status429Ab) return new Response("{}", { status: 429 });
+    if (netz.status503Bis !== undefined && zaehl.n <= netz.status503Bis) return new Response("{}", { status: 503 });
     const req = new Request(url, init), m = /^\/api\/umzug\/(.*)$/.exec(new URL(req.url).pathname);
     if (m[1] === "datei") zaehl.dateien++;
+    if (netz.vorRaum && m[1].startsWith("raum/")) { const f = netz.vorRaum; netz.vorRaum = null; f(); }
     const res = await route({ request: req, env: c.env, db: c.env.DB, now: uhr.t, ip: "x", waitUntil() {} }, m[1]);
     if (antworten && res.headers.get("content-type")?.includes("json")) antworten.push(await res.clone().text());
     return res;
   };
-  const u = erzeugeUmzugArten({ sys, P, node: process.execPath, codeDir: REPO, fetch, jetzt: () => uhr.t, warte: async () => {}, platzFrei: () => 1e15, ...(fristMs ? { fristMs } : {}),
+  const u = erzeugeUmzugArten({ sys, P, node: process.execPath, codeDir: REPO, fetch, jetzt: () => uhr.t, warte: async () => {}, platzFrei, ...(fristMs ? { fristMs } : {}),
     tausch: (o) => tausche({ ...o, pruefe: async () => (gesund ? null : "kaputt") }) });
   return { ...u, sys, zaehl, uhr };
 }
@@ -243,12 +251,20 @@ test("umzug-endgueltig: nur eingefroren; live neu versiegelt, KI-Einstellung, oh
   assert.deepEqual(JSON.parse(lies(db, "SELECT value FROM settings WHERE key = 'ai'")[0].value), KI_LIVE);
   assert.ok(!readFileSync(db).includes(KI_SCHLUESSEL));
   assert.equal(lies(db, "SELECT count(*) AS n FROM settings WHERE key = 'fb_link'")[0].n, 1, "live behält fb_link (Verbindung richtet die Lehrkraft neu ein)");
-  // ein zweiter endgültiger Lauf in das nun volle live: nur mit „ersetzen“, dann mit Sicherung vorher und beiseitegelegtem Bestand
+  // ein zweiter endgültiger Umzug wird abgelehnt – auch mit „ersetzen“ und ohne eine Anfrage ans Altsystem (sonst ersetzte ein Versehen die
+  // inzwischen benutzte Instanz durch den eingefrorenen Altstand)
   u = aufbau({ c, P });
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 5, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bereits_umgezogen" && e.ergebnis === "abgelehnt");
+  assert.equal(u.zaehl.n, 0);
+  assert.equal(JSON.parse(readFileSync(join(P.zustand, BERICHT), "utf8")).endgueltig.nummer, 4);
+  // ein volles live (ohne früheren Umzug): nur mit „ersetzen“, dann mit Sicherung vorher und beiseitegelegtem Bestand
+  const P2 = server();
+  instanz(P2, "live", { teacher: "lehrkraft", inhalt: true, voll: true });
+  u = aufbau({ c, P: P2 });
   await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 5, auftrag: AUFTRAG }), (e) => e.klasse === "ziel_nicht_leer" && e.ergebnis === "abgelehnt");
   await u.arten["umzug-endgueltig"].lauf({ nummer: 6, auftrag: { ...AUFTRAG, ersetzen: true } });
-  assert.ok(readdirSync(P.sicherungen).some((n) => n.startsWith("vor-ausrollen-")), "Sicherung vor dem Tausch");
-  assert.ok(readdirSync(P.daten).some((n) => /^live\.vor-umzug-\d+$/.test(n)), "bisheriger Bestand liegt beiseite");
+  assert.ok(readdirSync(P2.sicherungen).some((n) => n.startsWith("vor-ausrollen-")), "Sicherung vor dem Tausch");
+  assert.ok(readdirSync(P2.daten).some((n) => /^live\.vor-umzug-\d+$/.test(n)), "bisheriger Bestand liegt beiseite");
 });
 
 test("Abbruch und Fortsetzen: Netz weg, Tagesgrenze, Frist – die laufende Instanz bleibt bis zum Tausch unberührt", async () => {
@@ -408,6 +424,7 @@ test("Auftragsdatei: avv Pflicht (gültiges Datum, nicht in der Zukunft), ersetz
   assert.deepEqual(p({ avv: "2026-12-01", ersetzen: true }).auftrag.ersetzen, true);
   // fortsetzen
   const ordner = mkdtempSync(join(tmpdir(), "uk-auftrag-"));
+  WEGWERF.push(ordner);
   writeFileSync(join(ordner, "1-umzug-probe.json"), datei({ avv: "2026-12-01" }));
   let n = 0, uhr = HEUTE;
   arten["umzug-probe"].lauf = async ({ auftrag }) => { n++; assert.equal(auftrag.avv, "2026-12-01"); if (n === 1) throw Object.assign(new Error("x"), { klasse: "tagesgrenze", weiter: HEUTE + 3600e3, bericht: { anfragen: 5 } }); return { anfragen: 9 }; };
@@ -425,7 +442,8 @@ test("Auftragsdatei: avv Pflicht (gültiges Datum, nicht in der Zukunft), ersetz
   // Absturz mitten im Lauf: fortsetzbar → wartet (höchstens dreimal), sonst fehler
   const z2 = { erledigt: { "1": { art: "umzug-probe", ergebnis: "läuft", zeit: 1 } } };
   arten["umzug-probe"].lauf = async () => { throw Object.assign(new Error("x"), { klasse: "fehler" }); };
-  await fuehreAus({ ordner: mkdtempSync(join(tmpdir(), "uk-leer-")), zustand: z2, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
+  const leerOrdner = mkdtempSync(join(tmpdir(), "uk-leer-")); WEGWERF.push(leerOrdner);
+  await fuehreAus({ ordner: leerOrdner, zustand: z2, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
   assert.equal(z2.erledigt["1"].ergebnis, "verfallen", "Datei nicht mehr im freigegebenen Stand → nicht fortgesetzt");
   const z3 = { erledigt: { "1": { art: "umzug-probe", ergebnis: "läuft", zeit: 1, abbrueche: 3 } } };
   await fuehreAus({ ordner, zustand: z3, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
@@ -436,6 +454,105 @@ test("Auftragsdatei: avv Pflicht (gültiges Datum, nicht in der Zukunft), ersetz
   await fuehreAus({ ordner, zustand: z4, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
   assert.equal(z4.erledigt["1"].ergebnis, "abgelehnt");
   rmSync(ordner, { recursive: true, force: true });
+});
+
+// Gegenlesen (pruefer) zu 1.H7: Netz oder Cloudflare schon beim ersten „stand“ weg → „wartet“ (Kriterium 7), nicht endgültig gescheitert
+test("Netz weg oder 5xx schon beim ersten „stand“: der Auftrag wartet und setzt danach fort", async () => {
+  const c = await altsystem({ dateien: 3, chat: 20 }), P = server();
+  const uhr = { t: HEUTE };
+  for (const netz of [{ wegAb: 0 }, { status503Bis: 99 }]) {
+    const u = aufbau({ c, P, uhr, netz });
+    const e = await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG }).catch((x) => x);
+    assert.equal(e.klasse, netz.wegAb === 0 ? "netz" : "altsystem"); assert.ok(e.weiter > uhr.t, "weiter gesetzt");
+    const rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht;
+    assert.equal(rb.ergebnis, "wartet"); assert.equal(rb.schluessel, "nicht feststellbar");
+  }
+  const u = aufbau({ c, P, uhr, netz: { status503Bis: 2 } });   // zwei Fehlversuche, dann antwortet das Altsystem
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  assert.equal(JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht.ergebnis, "getauscht");
+});
+
+// Gegenlesen: eine Sitzung, die zwischen dem Abruf der Tabellen und dem ihres Raums gelöscht wird, bricht die Probe nicht ab – der Bericht
+// zeigt die Änderung, die Statusseite sagt „mit Abweichungen“
+test("Probe: Sitzung währenddessen gelöscht → Raum fällt weg, „raeume_geaendert“, Statusseite „mit Abweichungen“", async () => {
+  const c = await altsystem({ dateien: 3, chat: 20 }), P = server();
+  const u = aufbau({ c, P, netz: { vorRaum: () => c.env.DB.raw.prepare("DELETE FROM lessons WHERE id = ?").run(L2) } });
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  const rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht;
+  assert.equal(rb.ergebnis, "getauscht"); assert.deepEqual(rb.abweichungen, ["raeume_geaendert"]);
+  schreibeStatus(P, { jetzt: HEUTE, platte: 10, gestartet: HEUTE });
+  const html = readFileSync(join(P.status, "index.html"), "utf8");
+  assert.match(html, /<strong>mit Abweichungen<\/strong>/); assert.doesNotMatch(html, /ohne Abweichung/);
+});
+
+// Gegenlesen: Der Spiegel heilt sich – eine dort fehlende Zeile (Tabelle als „fertig“ vermerkt, Stand des Altsystems unverändert) wird
+// neu geholt; eine im Aufbau fehlende Zeile meldet die Prüfung (Kriterium 9)
+test("Prüfung: Zeile fehlt im Spiegel → Tabelle neu geholt; Zeile fehlt im Aufbau → Abweichung", async () => {
+  const c = await altsystem({ dateien: 3, chat: 300 }), P = server();
+  let u = aufbau({ c, P });
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  const sp = join(P.umzug, "altsystem");
+  const db = new DatabaseSync(join(sp, "db.sqlite")); db.prepare("DELETE FROM chat WHERE rowid = 7").run(); db.close();
+  u = aufbau({ c, P });
+  await u.arten["umzug-probe"].lauf({ nummer: 2, auftrag: { ...AUFTRAG, ersetzen: true } });
+  const rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht;
+  assert.equal(rb.ergebnis, "getauscht"); assert.deepEqual(rb.abweichungen, []);
+  assert.equal(lies(join(sp, "db.sqlite"), "SELECT count(*) AS n FROM chat")[0].n, 300, "Spiegel wieder vollständig");
+  assert.equal(lies(join(P.daten, "test", "db.sqlite"), "SELECT count(*) AS n FROM chat")[0].n, 300);
+  // Aufbau ohne eine Zeile gegen den Spiegel prüfen
+  const neu = join(P.daten, "probe-kopie");
+  spawnSync("cp", ["-a", join(P.daten, "test"), neu]);
+  const vorher = await pruefeAufbau({ quelleDb: join(sp, "db.sqlite"), neu, ziel: "test" });
+  assert.deepEqual(vorher.abweichungen, []);
+  const n = new DatabaseSync(join(neu, "db.sqlite")); n.prepare("DELETE FROM chat WHERE rowid = 11").run(); n.close();
+  const nachher = await pruefeAufbau({ quelleDb: join(sp, "db.sqlite"), neu, ziel: "test" });
+  assert.ok(nachher.abweichungen.includes("tabelle") && nachher.abweichungen.includes("zeilen"), nachher.abweichungen.join());
+});
+
+// Gegenlesen: vor dem Bauen reicht der Platz für die zweite Kopie (plus Reserve) – sonst Abbruch, bevor die Platte voll ist
+test("Platz: reicht er zum Bauen nicht, bricht der Lauf ab – nichts getauscht, kein halber Aufbau", async () => {
+  const c = await altsystem({ dateien: 3, chat: 20 }), P = server();
+  instanz(P, "test", { teacher: "testkonto" });
+  const vorher = readFileSync(join(P.daten, "test", "db.sqlite"));
+  const u = aufbau({ c, P, platzFrei: (p) => (p === P.daten ? 2 * 1024 ** 3 + 1000 : 1e15) });
+  const e = await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: { ...AUFTRAG, ersetzen: true } }).catch((x) => x);
+  assert.equal(e.klasse, "platte");
+  assert.deepEqual(readFileSync(join(P.daten, "test", "db.sqlite")), vorher);
+  assert.equal(existsSync(join(P.daten, "test.umzug-neu")), false);
+});
+
+// Gegenlesen: eine vollständig geladene, noch nicht umbenannte Zwischendatei wird ohne Anfrage übernommen, wenn der MD5 der Liste passt
+test("Fortsetzen: vollständige Zwischendatei ohne Anfrage übernommen (MD5 passt), sonst neu geladen", async () => {
+  const c = await altsystem({ dateien: 3, chat: 20 }), P = server();
+  let u = aufbau({ c, P });
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  const sp = join(P.umzug, "altsystem"), key = "l/" + L1 + "/f/f1", tmp = join(sp, "tmp", createHash("sha256").update(key).digest("hex").slice(0, 40));
+  for (const [inhalt, laden] of [["Hallo erfundene Datei", 0], ["Hallo erfundene DATEI", 1]]) {
+    const z = new DatabaseSync(join(sp, "zustand.sqlite")); z.prepare("DELETE FROM dateien WHERE key = ?").run(key); z.close();
+    writeFileSync(tmp, inhalt);
+    u = aufbau({ c, P });
+    await u.arten["umzug-probe"].lauf({ nummer: 2 + laden, auftrag: { ...AUFTRAG, ersetzen: true } });
+    assert.equal(u.zaehl.dateien, laden, inhalt);
+    assert.equal(lies(join(sp, "zustand.sqlite"), "SELECT md5 FROM dateien WHERE key = ?", key)[0].md5, createHash("md5").update("Hallo erfundene Datei").digest("hex"));
+    assert.equal(existsSync(tmp), false);
+  }
+});
+
+// Gegenlesen (Muss): „stand“ zählt höchstens STAND_LISTEN Seiten der R2-Liste; hat das Altsystem mehr Dateien, vergleicht der Import genauso
+// viele vom Anfang seiner vollständigen Liste (dieselbe Reihenfolge: Schlüssel in Byte-Reihenfolge)
+test("Dateien: Vergleich mit einem unvollständig gezählten „stand“ (mehr als STAND_LISTEN Seiten)", () => {
+  const d = mkdtempSync(join(tmpdir(), "uk-spiegel-")); WEGWERF.push(d);
+  const sp = oeffneSpiegel(join(d, "s"));
+  try {
+    const ins = sp.z.prepare("INSERT INTO liste(key, groesse) VALUES(?, ?)");
+    for (const [k, g] of [["l/Ä", 4], ["l/z", 1], ["l/a", 2], ["l/B", 3]]) ins.run(k, g);   // Byte-Reihenfolge: l/B, l/a, l/z, l/Ä
+    assert.equal(dateienGeaendert(sp, { dateien: { anzahl: 2, bytes: 5, vollstaendig: false } }), false, "l/B + l/a");
+    assert.equal(dateienGeaendert(sp, { dateien: { anzahl: 3, bytes: 6, vollstaendig: false } }), false, "… + l/z");
+    assert.equal(dateienGeaendert(sp, { dateien: { anzahl: 3, bytes: 9, vollstaendig: false } }), true);
+    assert.equal(dateienGeaendert(sp, { dateien: { anzahl: 5, bytes: 10, vollstaendig: false } }), true, "Liste kürzer als gezählt");
+    assert.equal(dateienGeaendert(sp, { dateien: { anzahl: 4, bytes: 10, vollstaendig: true } }), false);
+    assert.equal(dateienGeaendert(sp, { dateien: { anzahl: 3, bytes: 6, vollstaendig: true } }), true, "vollständig gezählt: alle vergleichen");
+  } finally { sp.schliessen(); }
 });
 
 test("erwartete Anfragen aus stand", () => {

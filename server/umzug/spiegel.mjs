@@ -23,6 +23,7 @@ import { ident, NAME_RE, legeSchemaAn, neueDatenbank, spalten as spaltenVon, row
 export const GEOEFFNET = { lessons: ["parent_sealed"], colleague_links: ["sealed"] };
 export const DATEI_MAX = 5 * 1024 ** 3;       // größte Datei (R2: 5 GB je Objekt)
 export const RESERVE = 2 * 1024 ** 3;         // so viel Platz bleibt auf der Platte frei
+export const RAUM_MAX_BYTES = 256 * 1024 * 1024;   // größter Raum-Speicher (echte liegen bei wenigen MB)
 export const RAUM_MAX_ALTER_MS = 24 * 3600e3;   // Probe-Lauf: ein unveränderter Raum wird nach so langer Zeit trotzdem neu geholt
 const INHALT_RE = /^[0-9a-f]{2}\/[0-9a-f]{32}$/;
 const ID_RE = /^[0-9a-f]{16}$/;
@@ -195,14 +196,34 @@ export async function holeListe({ abruf, sp, frist, jetzt }) {
   }
 }
 
+/**
+ * Weicht die vollständige Dateiliste vom Stand ab (Zahl oder Bytes)? Hat „stand“ nicht alle Dateien gezählt (vollstaendig: false – er liest nur
+ * die ersten Seiten der R2-Liste), werden genauso viele Einträge vom Anfang der Liste verglichen: R2 listet nach Schlüssel in Byte-Reihenfolge,
+ * dieselbe Reihenfolge wie ORDER BY key (BINARY) in SQLite. Was dahinter liegt, prüft dann nur der Abgleich jeder Datei mit der Liste.
+ */
+export function dateienGeaendert(sp, stand) {
+  const d = stand.dateien || {};
+  const r = d.vollstaendig === false
+    ? sp.z.prepare("SELECT count(*) AS n, total(groesse) AS b FROM (SELECT groesse FROM liste ORDER BY key LIMIT ?)").get(d.anzahl)
+    : sp.z.prepare("SELECT count(*) AS n, total(groesse) AS b FROM liste").get();
+  return Number(r.n) !== d.anzahl || Math.round(Number(r.b)) !== d.bytes;
+}
+
 const md5Teil = (p) => new Promise((ok, nein) => { const h = createHash("md5"); createReadStream(p).on("data", (b) => h.update(b)).on("error", nein).on("end", () => ok(h)); });
 const etagMd5 = (e) => (typeof e === "string" && /^"?[0-9a-f]{32}"?$/.test(e) ? e.replace(/"/g, "") : null);
 
 /** Eine Datei laden (fortsetzbar: eine angefangene Zwischendatei wird ab ihrem Ende weitergeladen) → {md5, inhalt, anfragen} oder null (fehlt) */
-async function ladeDatei({ abruf, sp, x }) {
+async function ladeDatei({ abruf, sp, x, jetzt }) {
   const tmp = join(sp.dir, "tmp", createHash("sha256").update(x.key).digest("hex").slice(0, 40));
   let ab = 0, h = createHash("md5");
   try { const st = lstatSync(tmp); if (st.isFile() && st.size <= x.groesse) { ab = st.size; h = await md5Teil(tmp); } else rmSync(tmp, { force: true }); } catch {}
+  // schon vollständig geladen (Abbruch vor dem Umbenennen): ohne Anfrage abschließen – aber nur, wenn der Prüfwert der Liste (MD5) es bestätigt;
+  // sonst von vorn (ein Abruf ab dem Ende der Datei bliebe ohne Inhalt)
+  if (ab > 0 && ab === x.groesse) {
+    const md5 = h.digest("hex");
+    if (etagMd5(x.etag) === md5) return ablegen(sp, tmp, md5);
+    rmSync(tmp, { force: true }); ab = 0; h = createHash("md5");
+  }
   const res = await abruf.strom("datei", { schluessel: x.key, ab: ab || undefined });
   if (!res) { rmSync(tmp, { force: true }); return null; }
   if (Number(res.headers.get("x-umzug-groesse")) !== x.groesse || Number(res.headers.get("x-umzug-ab")) !== ab) { try { await res.body?.cancel(); } catch {} rmSync(tmp, { force: true }); throw new UmzugFehler("datei_geaendert"); }
@@ -216,11 +237,16 @@ async function ladeDatei({ abruf, sp, x }) {
       let at = 0; while (at < b.byteLength) at += writeSync(fd, b, at, b.byteLength - at);
     }
     fsyncSync(fd);
-  } catch (e) { closeSync(fd); if (e instanceof UmzugFehler) { rmSync(tmp, { force: true }); throw e; } throw new UmzugFehler("netz", { weiter: Date.now() + 60e3 }); }
+  } catch (e) { closeSync(fd); if (e instanceof UmzugFehler) { rmSync(tmp, { force: true }); throw e; } throw new UmzugFehler("netz", { weiter: jetzt() + 60e3 }); }
   closeSync(fd);
   if (n !== x.groesse) { rmSync(tmp, { force: true }); throw new UmzugFehler("datei_groesse"); }
   const md5 = h.digest("hex"), soll = etagMd5(x.etag);
   if (soll && soll !== md5) { rmSync(tmp, { force: true }); throw new UmzugFehler("datei_pruefwert"); }
+  return ablegen(sp, tmp, md5);
+}
+
+/* geladene Zwischendatei unter neuem Zufallsnamen zu den Inhalten → {md5, inhalt} */
+function ablegen(sp, tmp, md5) {
   const name = randomBytes(16).toString("hex"), inhalt = name.slice(0, 2) + "/" + name;
   mkdirSync(join(sp.dir, "inhalte", name.slice(0, 2)), { recursive: true, mode: 0o700 });
   renameSync(tmp, join(sp.dir, "inhalte", inhalt));
@@ -243,7 +269,7 @@ export async function holeDateien({ abruf, sp, frist, jetzt, platzFrei = (p) => 
     pruefeFrist(frist, jetzt);
     let r = null, versuch = 0;
     for (;;) {
-      try { r = await ladeDatei({ abruf, sp, x }); anfragen++; break; }
+      try { r = await ladeDatei({ abruf, sp, x, jetzt }); anfragen++; break; }
       catch (e) { anfragen++; if (e instanceof UmzugFehler && e.weiter) throw e; if (++versuch >= 2) throw e; }
     }
     const alt = sp.z.prepare("SELECT inhalt FROM dateien WHERE key = ?").get(x.key);
@@ -278,11 +304,12 @@ export async function pruefeInhalte(sp) {
  * Räume der Sitzungen in den Spiegel holen (je Raum mindestens eine Anfrage). alle: jeden Raum in diesem Lauf einmal (endgültiger Umzug); sonst
  * (Probe) nur Räume neuer oder geänderter Sitzungen und solche, die vor über maxAlterMs zuletzt geholt wurden – ein Raum ändert sich auch, ohne
  * dass seine Zeile in lessons es zeigt; die Probe nimmt dafür einen bis zu einen Tag alten Stand in Kauf. Im Lauf schon geholte übersprungen
- * (Fortsetzen). → {anfragen, mitInhalt, uebersprungen}
+ * (Fortsetzen). Antwortet das Altsystem „raum_fehlt“ (Sitzung inzwischen gelöscht), fällt der Raum weg und zählt in kv „raeumeFehlten“.
+ * → {anfragen, mitInhalt, uebersprungen, fehlten}
  */
 export async function holeRaeume({ abruf, sp, frist, jetzt, alle = false, maxAlterMs = RAUM_MAX_ALTER_MS }) {
   const lauf = sp.kv.get("lauf");
-  let anfragen = 0, uebersprungen = 0;
+  let anfragen = 0, uebersprungen = 0, fehlten = 0;
   // Fingerabdruck jeder Zeile von lessons (ohne den Umschlag parent_sealed – der ist bei jedem Abruf neu verschlüsselt)
   const ohne = new Set(GEOEFFNET.lessons || []);
   const lessons = [];
@@ -300,13 +327,17 @@ export async function holeRaeume({ abruf, sp, frist, jetzt, alle = false, maxAlt
     if (!alle && g && g.zeile === zeile && Number.isSafeInteger(g.geholt) && jetzt() - g.geholt < maxAlterMs) { uebersprungen++; continue; }
     pruefeFrist(frist, jetzt);
     const eintraege = [];
-    let nach = null, wecker = null, erste = true;
+    let nach = null, wecker = null, erste = true, bytes = 0, fehlt = false;
     for (;;) {
-      const d = await abruf.json("raum/" + id, nach ? { nach } : null); anfragen++;
+      let d;
+      try { d = await abruf.json("raum/" + id, nach ? { nach } : null); anfragen++; }
+      catch (e) { if (!(e instanceof UmzugFehler) || e.klasse !== "antwort_raum_fehlt") throw e; anfragen++; fehlt = true; break; }
       if (!Array.isArray(d.eintraege) || !(d.weiter === null || typeof d.weiter === "string")) throw new UmzugFehler("antwort");
       if (erste) { wecker = Number.isSafeInteger(d.wecker) ? d.wecker : null; erste = false; }
       for (const e of d.eintraege) {
         if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== "string" || Buffer.byteLength(e[0]) > 2048 || e[1] === undefined) throw new UmzugFehler("antwort");
+        bytes += Buffer.byteLength(e[0]) + Buffer.byteLength(JSON.stringify(e[1]) || "");
+        if (bytes > RAUM_MAX_BYTES) throw new UmzugFehler("zu_gross");   // ein Raum liegt im Arbeitsspeicher, bevor er geschrieben wird
         eintraege.push(e);
       }
       if (!d.weiter) break;
@@ -314,6 +345,13 @@ export async function holeRaeume({ abruf, sp, frist, jetzt, alle = false, maxAlt
       nach = d.weiter;
     }
     const rid = raumId(id);
+    if (fehlt) {   // Sitzung zwischen dem Abruf der Tabellen und dem des Raums gelöscht: Raum fällt weg, der Bericht zeigt es als Änderung
+      tx(sp.r, () => { for (const t of ["werte", "wecker"]) sp.r.prepare("DELETE FROM " + t + " WHERE raum = ?").run(rid); sp.r.prepare("DELETE FROM raeume WHERE id = ?").run(rid); });
+      sp.z.prepare("DELETE FROM raeume WHERE lesson = ?").run(id);
+      sp.kv.set("raeumeFehlten", (sp.kv.get("raeumeFehlten") || 0) + 1);
+      fehlten++;
+      continue;
+    }
     tx(sp.r, () => {
       sp.r.prepare("DELETE FROM werte WHERE raum = ?").run(rid);
       sp.r.prepare("DELETE FROM wecker WHERE raum = ?").run(rid);
@@ -330,5 +368,5 @@ export async function holeRaeume({ abruf, sp, frist, jetzt, alle = false, maxAlt
   }
   for (const r of sp.z.prepare("SELECT lesson FROM raeume").all()) if (!bekannt.has(r.lesson)) sp.z.prepare("DELETE FROM raeume WHERE lesson = ?").run(r.lesson);
   const mitInhalt = Number(sp.r.prepare("SELECT count(DISTINCT raum) AS n FROM werte").get().n);
-  return { anfragen, mitInhalt, uebersprungen };
+  return { anfragen, mitInhalt, uebersprungen, fehlten };
 }

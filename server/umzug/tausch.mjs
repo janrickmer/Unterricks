@@ -3,8 +3,10 @@
 // Benutzer der Instanz geben, starten, prüfen. Antwortet die Instanz danach nicht gesund, kommt das bisherige Verzeichnis zurück.
 // „live“: vorher eine Sicherung (Art „vor-ausrollen“) – das bisherige Verzeichnis bleibt beiseite liegen, bis die nächste Nachtsicherung gelungen ist
 // (sicherung/lauf.mjs räumt es dann weg). „test“: das bisherige Verzeichnis wird nach dem gelungenen Tausch gelöscht (es enthält nur eine frühere
-// entschärfte Kopie). Den Ordner sicherung/ (Schlüssel der Instanz für ihre Sicherungen) nimmt das neue Verzeichnis mit.
-import { existsSync, renameSync, rmSync, chmodSync, lstatSync } from "node:fs";
+// entschärfte Kopie). Den Ordner sicherung/ (Schlüssel der Instanz für ihre Sicherungen) nimmt bei „live“ das neue Verzeichnis mit; bei „test“ geht
+// nur der öffentliche Wiederherstellungsschlüssel (sicherung/schluessel.json, geprüft und neu geschrieben) hinüber – alles andere in dem Ordner,
+// der der Testinstanz gehört (Download-Liste, Reste), verschwindet mit der alten Kopie.
+import { existsSync, renameSync, rmSync, chmodSync, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdirSync, constants } from "node:fs";
 import { join } from "node:path";
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
 import { pruefeLaufzeit } from "../ausrollen/ausrollen.mjs";
@@ -14,6 +16,21 @@ import { UmzugFehler } from "./abruf.mjs";
 export const BEISEITE_RE = { live: /^live\.vor-umzug-\d+$/, test: /^test\.vor-umzug-\d+$/ };
 const einheiten = (i) => ["unterricks-" + i + ".socket", "unterricks-" + i + ".service"];
 const ordnerDa = (p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
+
+/** test: nur den öffentlichen Wiederherstellungsschlüssel übernehmen (reguläre Datei, höchstens 16 KiB, ein JSON-Objekt; ohne Verweisen zu folgen) */
+export function uebernimmSchluessel(quelle, zielOrdner) {
+  let fd;
+  try { fd = openSync(quelle, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch { return false; }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > 16384) return false;
+    const j = JSON.parse(readFileSync(fd, "utf8"));
+    if (!j || typeof j !== "object" || Array.isArray(j)) return false;
+    mkdirSync(zielOrdner, { recursive: true, mode: 0o700 });
+    writeFileSync(join(zielOrdner, "schluessel.json"), JSON.stringify(j), { mode: 0o600, flag: "wx" });
+    return true;
+  } catch { return false; } finally { closeSync(fd); }
+}
 
 /**
  * neu: geprüftes Verzeichnis (gleiches Dateisystem wie P.daten); vorher: async () => vor dem Umbenennen bei angehaltener Instanz (Testzugang lesen
@@ -41,7 +58,8 @@ export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher =
   try {
     if (vorher) await vorher();
     if (ordnerDa(daten)) renameSync(daten, beiseite);
-    if (ordnerDa(join(beiseite, "sicherung"))) renameSync(join(beiseite, "sicherung"), join(neu, "sicherung"));
+    if (instanz === "live") { if (ordnerDa(join(beiseite, "sicherung"))) renameSync(join(beiseite, "sicherung"), join(neu, "sicherung")); }
+    else uebernimmSchluessel(join(beiseite, "sicherung", "schluessel.json"), join(neu, "sicherung"));
     renameSync(neu, daten);
     getauscht = true;
     chmodSync(daten, 0o700);

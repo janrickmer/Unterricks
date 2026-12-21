@@ -449,23 +449,31 @@ Ablauf und Entscheidungen: ZIELBILD Abschnitt 9, E22, E24, E28, R15, R21; Paket 
 - **Import** (`server/umzug/`, root, im Ausrollen als Auftrag): `protokoll.mjs` (Altsystem-Adresse fest, Schlüssel aus `/etc/unterricks/umzug/*.pem`,
   Signieren, Umschlag öffnen) · `abruf.mjs` (Wiederholen, Tagesgrenze 40 000 Anfragen, 429 → nächster UTC-Tag; Fehlerklassen `UmzugFehler` mit `weiter`) ·
   `spiegel.mjs` (Spiegel in `/var/lib/unterricks/umzug/altsystem/`: Tabellen, Dateiliste, Inhalte, Räume; ein zweiter Lauf holt nur Geändertes – „endgültig“
-  holt jede Tabelle und jeden Raum neu) · `aufbau.mjs` (baut `P.daten/<ziel>.umzug-neu` im Format der Laufzeit; Dateien kopiert mit MD5-Prüfung, nie
+  holt jede Tabelle und jeden Raum neu; eine abweichende Tabelle wird einmal von vorn geholt; zählt `stand` nicht alle Dateien (`vollstaendig: false`, mehr
+  als 5 000), vergleicht `dateienGeaendert` genauso viele vom Anfang der vollständigen Liste) · `aufbau.mjs` (baut `P.daten/<ziel>.umzug-neu` im Format der Laufzeit; Dateien kopiert mit MD5-Prüfung, nie
   verknüpft) · `pruefung.mjs` (Tabellen und Räume gegen die Quelle, Prüfbericht, alte Adressen, Vergleich zweier Läufe) · `tausch.mjs` (Instanz anhalten,
   umbenennen, starten, prüfen, sonst zurück; „live“ vorher Sicherung „vor-ausrollen“, das alte Verzeichnis `live.vor-umzug-<Zeit>` bleibt bis zur nächsten
   gelungenen Nachtsicherung) · `zielstand.mjs` (liest als Benutzer der Instanz, ob das Ziel leer ist und den Testzugang) · `arten.mjs` (Auftragsarten).
 - **Auftragsarten:** `umzug-probe` (Altsystem → test, entschärft) · `umzug-endgueltig` (→ live; nur wenn `stand.eingefroren`) · `testdaten-auffrischen`
   (stimmiger Abzug von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen`
-  (nur damit wird ein nicht leeres Ziel ersetzt). Ein Lauf holt höchstens 40 min, dann „wartet“ der Auftrag bis zum nächsten Ausrollen. Die entschärfte
-  Kopie auf test verfällt nach 30 Tagen (Schritt 3a in `ausrollen/lauf.mjs`; der Testzugang bleibt).
+  (nur damit wird ein nicht leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der
+  Auftrag bis zum nächsten Ausrollen; ebenso bei Netzausfall, 5xx und Tagesgrenze (auch schon beim ersten `stand`). Vor dem Bauen muss Platz für die zweite
+  Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab (`bereits_umgezogen`). Schritt 3a in
+  `ausrollen/lauf.mjs` (`aufraeumen`): die entschärfte Kopie auf test verfällt nach 30 Tagen (der Testzugang bleibt); der Spiegel samt
+  `vergleich-altsystem.sqlite` wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027.
 - **Entschärfen (Ziel „test“, `ENTSCHAERFEN` in `aufbau.mjs`):** geleert `teacher` (der Testzugang der Instanz kommt beim Tausch hinein), `teacher_tokens`,
   `trusted_devices`, `beamer_pairs`, `student_devices`, `student_access`, `colleague_links`, `trash`, `podcasts`, `locks`; Spalten `lessons.parent_hash`,
-  `lessons.parent_sealed`, `units.revise` auf NULL; settings `mcp`, `ai`, `fb_link`, `storage_used` weg; Dateien unter `trash/`, `podcast/`, der Sitzungen im
-  Papierkorb und gelöschter Materialien weg; jede Sitzung bekommt einen neuen Code. Prüfung des Schemas (1.H7): weitere Zugänge gibt es nicht – signierte
-  Links (Downloads, Folien, Live-Tickets, Beamer) hängen am `SETTINGS_SECRET` der Instanz und gelten dort ohnehin nicht; alle übrigen Spalten sind Inhalte.
+  `lessons.parent_sealed`, `units.revise` auf NULL; von settings nur die Schlüssel aus `settingsErlaubt` (heute `subjects`); Dateien unter `trash/`,
+  `podcast/`, der Sitzungen im Papierkorb und gelöschter Materialien weg; jede Sitzung bekommt einen neuen Code. Jede Tabelle und Spalte ist in
+  `test/unit/server-umzug-schema.test.mjs` als Inhalt, Zugang oder neu eingeordnet – eine neue Spalte in `worker/db.js` lässt ihn scheitern, bis entschieden
+  ist. Signierte Links (Downloads, Folien, Live-Tickets, Beamer) hängen am `SETTINGS_SECRET` der Instanz und gelten dort ohnehin nicht.
 - **Immer:** `locks` leer, settings `mcp` und `storage_used` nicht übernommen; „live“: Links mit dem `SETTINGS_SECRET` aus `/etc/unterricks/live.env` neu
   versiegelt, settings `ai` = eigener Dienst bei OVHcloud ohne Schlüssel (`KI_LIVE`). Die Kennung `voter` offener Runden im Raum-Speicher ist ein HMAC mit dem
   alten Geheimnis (Abschnitt 15) – darum nennt der Prüfbericht offene Umfragen, Sammlungen und Plenumsrunden.
 - **Prüfbericht** (`zustand/umzug-bericht.json` → Statusseite): erste Zeile „Schlüssel im Altsystem gehören zu diesem Server: ja / nein / nicht feststellbar“,
   offene Runden, je Tabelle Zeilen alt/neu und HMAC-Prüfsumme (Schlüssel in `umzug/`, nie der Prüfwert `fp`), Dateien (Zahl, Bytes, eine Prüfsumme), Räume
-  mit Inhalt, alte Adressen, Dauer, Anfragen, Änderungen seit dem letzten Lauf, Abweichungen (nur Klassen) – nie Inhalte, Namen oder Adressen mit Schlüsseln.
-- **Tests:** `test/unit/umzug.test.mjs` (Export), `test/unit/server-umzug.test.mjs` (Import mit Altsystem im Arbeitsspeicher), `npm run test:umzug` (Abschnitt 13).
+  mit Inhalt, alte Adressen, Dauer, Anfragen, Änderungen seit dem letzten Lauf (HMAC je Zeile in `vergleich-*.sqlite`), Abweichungen (nur Klassen; eine Probe
+  übernimmt trotz Änderungen im laufenden Altsystem – „mit Abweichungen“), Zeitpunkt des endgültigen Umzugs, Löschfrist des Spiegels – nie Inhalte, Namen
+  oder Adressen mit Schlüsseln.
+- **Tests:** `test/unit/umzug.test.mjs` (Export), `test/unit/server-umzug.test.mjs` (Import mit Altsystem im Arbeitsspeicher), `server-umzug-schema.test.mjs`
+  (Einordnung des Schemas), `npm run test:umzug` (Abschnitt 13).

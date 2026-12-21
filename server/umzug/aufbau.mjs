@@ -34,12 +34,14 @@ export const NIE_SETTINGS = ["mcp", "storage_used"];
 /**
  * Entschärfen (Ziel „test“): was gelöscht bzw. geleert wird. Aus der Paketdatei, ergänzt um die Prüfung des Schemas (Ergebnis von 1.H7,
  * LANDKARTE 18): Zugänge sind dort nur diese – alle übrigen Spalten sind Inhalte. Signierte Links (Downloads, Folien, Live-Tickets, Beamer-Schlüssel)
- * hängen am SETTINGS_SECRET der Instanz und gelten auf der Testinstanz ohnehin nicht.
+ * hängen am SETTINGS_SECRET der Instanz und gelten auf der Testinstanz ohnehin nicht. Jede Tabelle und Spalte des Schemas ist im Test
+ * „server-umzug-schema“ als Inhalt oder Zugang eingeordnet – eine neue scheitert dort, bis jemand entschieden hat. Von settings gehen nur die
+ * Schlüssel aus settingsErlaubt hinüber (heute mcp, ai, fb_link, storage_used weg; ein später dazukommender Schlüssel auch).
  */
 export const ENTSCHAERFEN = {
   leeren: ["teacher", "teacher_tokens", "trusted_devices", "beamer_pairs", "student_devices", "student_access", "colleague_links", "trash", "podcasts", "locks"],
   spalten: [["lessons", "parent_hash"], ["lessons", "parent_sealed"], ["units", "revise"]],
-  settings: ["mcp", "ai", "fb_link", "storage_used"],
+  settingsErlaubt: ["subjects"],
   dateiPraefixe: ["trash/", "podcast/"],
 };
 
@@ -160,7 +162,7 @@ export async function baue({ quelle, neu, ziel, geheimnis = null, privat = null,
       tx(db, () => {
         for (const t of ENTSCHAERFEN.leeren) if (da.has(t)) db.exec("DELETE FROM " + ident(t));
         for (const [t, s] of ENTSCHAERFEN.spalten) db.exec("UPDATE " + ident(t) + " SET " + ident(s) + " = NULL WHERE " + ident(s) + " IS NOT NULL");
-        db.prepare("DELETE FROM settings WHERE key IN (" + ENTSCHAERFEN.settings.map(() => "?").join(", ") + ")").run(...ENTSCHAERFEN.settings);
+        db.prepare("DELETE FROM settings WHERE key NOT IN (" + ENTSCHAERFEN.settingsErlaubt.map(() => "?").join(", ") + ")").run(...ENTSCHAERFEN.settingsErlaubt);
       });
       k.neueCodes = neueCodes(db);
     }
@@ -202,8 +204,9 @@ export async function baue({ quelle, neu, ziel, geheimnis = null, privat = null,
       const zielDatei = join(neu, "dateien", "objekte", datei);
       const md5 = f.pfad ? kopiereSicher(f.pfad, zielDatei, f.groesse) : null;
       // fehlt die Quelle, hat sie eine andere Größe oder einen anderen Prüfwert (eine Instanz ersetzte die Datei gerade): nicht übernehmen – die
-      // Prüfung meldet dann eine Abweichung, und es wird nicht getauscht
-      if (!md5 || (/^[0-9a-f]{32}$/.test(String(f.md5)) && md5 !== f.md5)) { rmSync(zielDatei, { force: true }); k.dateienFehlend++; continue; }
+      // Prüfung meldet dann eine Abweichung, und es wird nicht getauscht. Ohne MD5 kein Vergleich, also auch keine Übernahme: Sonst könnte eine
+      // Instanz, die ihr Verzeichnis selbst schreibt, root über einen Verweis eine fremde Datei gleicher Größe kopieren lassen.
+      if (!md5 || !/^[0-9a-f]{32}$/.test(String(f.md5)) || md5 !== f.md5) { rmSync(zielDatei, { force: true }); k.dateienFehlend++; continue; }
       stapel.push([f.key, datei, f.groesse, Number.isSafeInteger(f.hochgeladen) ? f.hochgeladen : jetzt(), f.typ || null, md5]);
       k.dateien++; k.bytes += f.groesse;
       if (stapel.length >= 500) schreiben();

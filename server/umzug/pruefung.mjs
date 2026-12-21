@@ -37,7 +37,7 @@ function regel(ziel, t) {
     return {};
   }
   if (ENTSCHAERFEN.leeren.includes(t)) return { leer: true };
-  if (t === "settings") return { wo: liste(ENTSCHAERFEN.settings) };
+  if (t === "settings") return { wo: "key IN (" + ENTSCHAERFEN.settingsErlaubt.map((x) => "'" + x + "'").join(", ") + ")" };
   const ohne = ENTSCHAERFEN.spalten.filter(([x]) => x === t).map(([, s]) => s);
   if (t === "lessons") ohne.push("code");
   return { ohne };
@@ -83,7 +83,8 @@ export async function pruefeAufbau({ quelleDb, neu, ziel, erwarteteDateien = nul
         }
       }
     } else {
-      for (const k of ENTSCHAERFEN.settings) if (settings(n, k)) ab.add("nicht_entschaerft");
+      const fremd = Number(n.prepare("SELECT count(*) AS c FROM settings WHERE key NOT IN (" + ENTSCHAERFEN.settingsErlaubt.map(() => "?").join(", ") + ")").get(...ENTSCHAERFEN.settingsErlaubt).c);
+      if (fremd) ab.add("nicht_entschaerft");
       for (const [t, s] of ENTSCHAERFEN.spalten) if (Number(n.prepare("SELECT count(*) AS c FROM " + ident(t) + " WHERE " + ident(s) + " IS NOT NULL").get().c)) ab.add("nicht_entschaerft");
       const alt = new Set(q.prepare("SELECT code FROM lessons").all().map((x) => x.code));
       const neuC = n.prepare("SELECT code FROM lessons").all().map((x) => x.code);
@@ -188,10 +189,11 @@ export function pruefsummen(daten, schluessel) {
 }
 
 /**
- * Vergleich mit dem letzten Lauf derselben Art: je Zeile (Tabelle, rowid) ein kurzer Hash der Quelle, je Datei Schlüssel und MD5 – gespeichert
- * (nur root) unter vergleichPfad. → {zeilen, dateien} (geändert, hinzugekommen oder weggefallen) oder null beim ersten Lauf
+ * Vergleich mit dem letzten Lauf derselben Art: je Zeile (Tabelle, rowid) ein kurzer HMAC der Quelle (schluessel: berichtSchluessel – aus dem
+ * Hash allein ließe sich ein kurzer Wert erraten), je Datei Schlüssel und MD5 – gespeichert (nur root) unter vergleichPfad.
+ * → {zeilen, dateien} (geändert, hinzugekommen oder weggefallen) oder null beim ersten Lauf
  */
-export function vergleiche({ vergleichPfad, quelleDb, dateien }) {
+export function vergleiche({ vergleichPfad, quelleDb, dateien, schluessel }) {
   const erster = !existsSync(vergleichPfad);
   const v = neueDatenbank(vergleichPfad);
   const q = oeffne(quelleDb);
@@ -205,7 +207,7 @@ export function vergleiche({ vergleichPfad, quelleDb, dateien }) {
       const lies = v.prepare("SELECT h FROM zeilen WHERE t = ? AND r = ?"), setz = v.prepare("INSERT INTO zeilen(t, r, h, neu) VALUES(?, ?, ?, 1) ON CONFLICT(t, r) DO UPDATE SET h = excluded.h, neu = 1");
       for (const t of tabellen(q)) {
         for (const z of q.prepare("SELECT rowid AS _r, * FROM " + ident(t)).iterate()) {
-          const h = createHash("sha256").update(zeileText(z)).digest("hex").slice(0, 16);
+          const h = createHmac("sha256", schluessel).update(zeileText(z)).digest("hex").slice(0, 16);
           const alt = lies.get(t, z._r);
           if (!alt || alt.h !== h) zeilen++;
           setz.run(t, z._r, h);

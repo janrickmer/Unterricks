@@ -77,7 +77,9 @@ export const FELDER = {
   umzug: {
     schluessel: [{ zweck: T.liste(["signatur", "verschluesselung"]), oeffentlich: T.schluessel, fingerabdruck: T.finger }],
     bericht: umzugBericht,
-    test: { importiert: T.zeit, verfall: T.zeit, geloescht: T.zeit },
+    test: { importiert: T.zeit, verfall: T.zeit, geloescht: T.zeit, versuch: T.zeit, klasse: T.klasse },
+    endgueltig: { getauscht: T.zeit, nummer: T.nummer },
+    spiegel: { loeschen: T.zeit, geloescht: T.zeit },
   },
 };
 
@@ -159,12 +161,12 @@ export function statusHtml(s) {
 
 /** Abschnitt „Umzug – Prüfbericht“: zuerst die Zeile zu den Schlüsseln, dann offene Runden, dann die Zählungen (1.H7, Teil C) */
 function umzugHtml(u) {
-  const b = u?.bericht, t = u?.test;
-  if (!b && !t) return "<h2>Umzug – Prüfbericht</h2><p>Noch kein Umzug gelaufen.</p>";
+  const b = u?.bericht, t = u?.test, e = u?.endgueltig, sp = u?.spiegel;
+  if (!b && !t && !e && !sp) return "<h2>Umzug – Prüfbericht</h2><p>Noch kein Umzug gelaufen.</p>";
   const teile = [];
   if (b) {
     const artName = { "umzug-probe": "Probe-Umzug (Ziel „test“, entschärft)", "umzug-endgueltig": "Endgültiger Umzug (Ziel „live“)", "testdaten-auffrischen": "Testdaten auffrischen („live“ → „test“, entschärft)" }[b.art] || "–";
-    const ergebnis = { getauscht: "ohne Abweichung – Daten übernommen", abweichung: "<strong>Abweichung – nichts übernommen</strong>", abgebrochen: "<strong>abgebrochen – nichts übernommen</strong>",
+    const ergebnis = { getauscht: (b.abweichungen || []).length ? "<strong>mit Abweichungen</strong> (Änderungen im laufenden Altsystem) – Daten übernommen" : "ohne Abweichung – Daten übernommen", abweichung: "<strong>Abweichung – nichts übernommen</strong>", abgebrochen: "<strong>abgebrochen – nichts übernommen</strong>",
       wartet: "wartet – setzt " + (b.weiter ? "ab " + zeit(b.weiter) : "beim nächsten Lauf") + " fort", abgelehnt: "<strong>abgelehnt – nichts übernommen</strong>" }[b.ergebnis] || "–";
     const o = b.offen || {}, d = b.dateien || {}, g = b.geaendert;
     teile.push("<table>" + zeile("Schlüssel im Altsystem gehören zu diesem Server", b.schluessel ? (b.schluessel === "ja" ? "ja" : "<strong>" + esc(b.schluessel) + "</strong>") : "–") +
@@ -180,7 +182,12 @@ function umzugHtml(u) {
     if (b.tabellen) teile.push("<table><tr><th scope=\"col\">Tabelle</th><th scope=\"col\">Zeilen alt</th><th scope=\"col\">Zeilen neu</th><th scope=\"col\">Prüfsumme</th></tr>" +
       b.tabellen.map((x) => "<tr><td>" + esc(x.name) + "</td><td>" + zahl(x.alt) + "</td><td>" + zahl(x.neu) + "</td><td>" + (x.pruefsumme ? "<code>" + esc(x.pruefsumme.slice(0, 16)) + "…</code>" : "–") + "</td></tr>").join("") + "</table>");
   }
-  if (t) teile.push("<table>" + zeile("Entschärfte Kopie auf „test“", t.geloescht ? "verfallen und gelöscht am " + zeit(t.geloescht) : t.verfall ? "importiert " + zeit(t.importiert) + ", wird gelöscht am " + zeit(t.verfall) : "–") + "</table>");
+  const rest = [];
+  if (t) rest.push(zeile("Entschärfte Kopie auf „test“", (t.geloescht ? "verfallen und gelöscht am " + zeit(t.geloescht) : t.verfall ? (t.importiert ? "importiert " + zeit(t.importiert) + ", " : "") +
+    "wird gelöscht am " + zeit(t.verfall) : "–") + (t.versuch ? " · <strong>Löschen gescheitert am " + zeit(t.versuch) + (t.klasse ? " (" + esc(t.klasse) + ")" : "") + "</strong> – neuer Versuch nach einer Stunde" : "")));
+  if (e) rest.push(zeile("Endgültiger Umzug", "getauscht am " + zeit(e.getauscht) + (e.nummer ? " (Auftrag Nr. " + esc(e.nummer) + ")" : "") + " – ein weiterer wird abgelehnt"));
+  if (sp) rest.push(zeile("Spiegel des Altsystems (alle Daten, nur für root)", sp.geloescht ? "gelöscht am " + zeit(sp.geloescht) : sp.loeschen ? "wird gelöscht am " + zeit(sp.loeschen) : "–"));
+  if (rest.length) teile.push("<table>" + rest.join("") + "</table>");
   return "<h2>Umzug – Prüfbericht</h2>" + teile.join("");
 }
 

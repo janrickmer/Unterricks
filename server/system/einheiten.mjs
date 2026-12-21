@@ -63,7 +63,7 @@ export function systemDateien({ P, node }) {
       ...(i === "live" ? ["MemoryMax=600M", "CPUWeight=80"] : ["MemoryMax=450M", "CPUWeight=20", "Nice=10"]),
       "TasksMax=512", ...HART.filter((x) => x !== "ProtectProc=invisible" && x !== "ProcSubset=pid"),
       "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",   // Chromium braucht Namensräume für seine Sandbox (AppArmor-Profil „unterricks-chromium“)
-      leer([join(P.daten, "live"), join(P.daten, "test"), P.sockets, ...geheim]),
+      leer([join(P.daten, "live"), join(P.daten, "test"), P.sockets, ...geheim, P.umzug]),
     ], "");
   }
   f["systemd/system/unterricks-druck.slice"] = HINWEIS + "[Unit]\nDescription=Unterricks – beide Drucker zusammen\n\n[Slice]\nMemoryMax=800M\n";
@@ -74,14 +74,14 @@ export function systemDateien({ P, node }) {
     "WorkingDirectory=" + sys, "Restart=always", "RestartSec=3", "PrivateNetwork=yes", "MemoryMax=300M", "CPUWeight=50", "TasksMax=64", ...HART,
     "RestrictNamespaces=yes", "RestrictAddressFamilies=AF_UNIX",
     "ReadWritePaths=" + [P.systemEigen, P.vermerke, join(P.sockets, "system")].join(" "),
-    leer([join(P.daten, "live"), join(P.daten, "test"), P.etc, P.sicherungen, P.zustand, P.oeffner, P.repo, P.caddyDaten]),
+    leer([join(P.daten, "live"), join(P.daten, "test"), P.etc, P.sicherungen, P.zustand, P.oeffner, P.repo, P.caddyDaten, P.umzug]),
   ]);
   f["systemd/system/unterricks-oeffner.service"] = einheit("Unterricks – Öffner für hochgeladene Sicherungen", ["StartLimitIntervalSec=0"], [
     "Type=simple", "User=" + BENUTZER.oeffner, "Group=" + BENUTZER.oeffner, "ExecStart=" + node + " " + join(sys, "server", "freigabe", "oeffner.mjs"),
     "WorkingDirectory=" + sys, "Restart=always", "RestartSec=3", "PrivateNetwork=yes", "MemoryMax=600M", "CPUWeight=20", "Nice=10", "IOWeight=20", "TasksMax=64", ...HART,
     "RestrictNamespaces=yes", "RestrictAddressFamilies=AF_UNIX",
     "ReadWritePaths=" + [P.oeffner, join(P.sockets, "oeffner")].join(" "),
-    leer([join(P.daten, "live"), join(P.daten, "test"), P.etc, P.sicherungen, P.zustand, P.systemDienst, P.repo, P.caddyDaten]),
+    leer([join(P.daten, "live"), join(P.daten, "test"), P.etc, P.sicherungen, P.zustand, P.systemDienst, P.repo, P.caddyDaten, P.umzug]),
   ]);
   // Caddy
   f["systemd/system/unterricks-caddy.service"] = einheit("Unterricks – Caddy (TLS, Weiterleitung)", ["After=network-online.target", "Wants=network-online.target", "StartLimitIntervalSec=0"], [
@@ -91,7 +91,7 @@ export function systemDateien({ P, node }) {
     ...HART.filter((x) => !x.startsWith("CapabilityBoundingSet") && !x.startsWith("AmbientCapabilities")),
     "CapabilityBoundingSet=CAP_NET_BIND_SERVICE", "AmbientCapabilities=CAP_NET_BIND_SERVICE", "RestrictNamespaces=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
     "ReadWritePaths=" + P.caddyDaten, "ReadOnlyPaths=" + P.status,
-    leer([join(P.daten, "live"), join(P.daten, "test"), P.sicherungen, P.zustand, P.systemDienst, P.oeffner, P.repo, join(P.etc, "live.env"), join(P.etc, "test.env"), join(P.etc, "codes.json"), join(P.etc, "umzug")]),
+    leer([join(P.daten, "live"), join(P.daten, "test"), P.sicherungen, P.zustand, P.systemDienst, P.oeffner, P.repo, join(P.etc, "live.env"), join(P.etc, "test.env"), join(P.etc, "codes.json"), join(P.etc, "umzug"), P.umzug]),
   ]);
 
   // Systemebene (root): Ausrollen alle zwei Minuten, Sicherung nachts, Codes auf die Konsole
