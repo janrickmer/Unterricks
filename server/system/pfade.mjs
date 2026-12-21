@@ -34,6 +34,7 @@ export function pfade(wurzel = "") {
     systemEigen: p("/var/lib/unterricks/system/dienst"),   // uk-system 0700 – passwort.json, fehlversuche.json, hochgeladen/
     vermerke: p("/var/lib/unterricks/system/vermerke"),    // uk-system 0700 – Freigabe-Vermerke, root liest und löscht
     oeffner: p("/var/lib/unterricks/oeffner"),        // Wegwerf-Bereich des Öffners (uk-oeffner)
+    umzug: p("/var/lib/unterricks/umzug"),            // Daten-Umzug (1.H7): Spiegel des Altsystems, Vergleiche, Berichtschlüssel (nur root, 0700)
     sicherungen: p("/var/backups/unterricks"),        // nächtliche Sicherungen der Instanz „live“ (nur root)
     etc: p("/etc/unterricks"),                        // Umgebungsdateien, Codes (root; je Instanz für ihren Dienst lesbar)
     sockets: p("/run/unterricks"),                    // live/, test/ (Sockets von systemd, Ordner root), system/, oeffner/ – Unix-Sockets

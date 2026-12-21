@@ -20,8 +20,8 @@ export async function nachtlauf({ P = pfade(), jetzt = () => Date.now() } = {}) 
     try { await sichere({ daten, ziel: P.sicherungen, jetzt: jetzt() }); aufbewahren(P.sicherungen, jetzt()); letzte = { zeit: jetzt(), ok: true }; }
     catch (e) { letzte = { zeit: jetzt(), ok: false, klasse: e instanceof NachtFehler ? e.klasse : "unbekannt" }; }
   }
-  // nach einer gelungenen Sicherung: den beim Ernstfall beiseitegelegten (leeren) Bestand von „live“ entfernen
-  if (letzte?.ok) for (const n of readdirSync(P.daten)) if (/^live\.leer-\d+$/.test(n)) rmSync(join(P.daten, n), { recursive: true, force: true });
+  // nach einer gelungenen Sicherung: den beim Ernstfall beiseitegelegten (leeren) Bestand von „live“ und den beim Umzug ersetzten (1.H7) entfernen
+  if (letzte?.ok) for (const n of readdirSync(P.daten)) if (/^live\.(leer|vor-umzug)-\d+$/.test(n)) rmSync(join(P.daten, n), { recursive: true, force: true });
   const s = leseJson(sp) || {};
   if (letzte) s.letzte = letzte;
   schreibeAtomar(sp, JSON.stringify(s) + "\n", 0o600);

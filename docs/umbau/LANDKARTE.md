@@ -61,7 +61,8 @@ Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
 - `parents.js`: `…/parent-link`, `…/parents*`, `eltern/*` · `colleagues.js`: `teacher/colleague-links*`, `kollegium/*`
 - `ai.js`: `teacher/ai*` · `mcp.js`: `teacher/mcp` · `fbrevise.js`: `teacher/fb-revisions*` · `trash.js`:
   `teacher/trash*` · `reset.js`: `teacher/reset*`, `backup` · `render.js`: `health/pdf` · `sicherung.js` (1.H6): `teacher/sicherung*`,
-  `sicherung/download` – nur mit `env.SICHERUNG` der Laufzeit, sonst 404
+  `sicherung/download` – nur mit `env.SICHERUNG` der Laufzeit, sonst 404 · `umzug.js` (1.H7): `umzug/*` – Methode `*`, `noDb`; ohne gültige Signatur
+  wie eine unbekannte Route (Abschnitt 18)
 
 Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, CORS), `db.js`, `contents.js` (Phasentexte),
 `fbedit.js`, `gssteps.js`, `livestate.js`.
@@ -205,6 +206,10 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   oder `--cgroup-laufzeit`/`--cgroup-drucker` für den Arbeitsspeicher; am Socket setzt er je Teilnehmer ein eigenes `X-Forwarded-For`). Legt Konto, Einheit (heute 00:00), Sitzung selbst an;
   30 Schüler-Verbindungen, 60 Folienwechsel, drei Umfragen mit 30 Stimmen, fünf PDF-Drucke nacheinander, nebenläufig zu den Folienwechseln; meldet höchsten Speicher (PSS samt Unterprozessen) und längste Antwort;
   Rückgabe 1 bei Fehler oder gerissener Grenze (1,2 GB = 1 144 MiB, 2 s). `--json` gibt nur die Zahlen aus.
+- **Umzug (`test/umzug/umzug.mjs`, `npm run test:umzug`, nicht in der CI – dort gibt es kein `wrangler`; seit 1.H7):** startet eine Kopie des Altsystems
+  unter `wrangler dev --local` (Port 8797; nur die zwei Schlüssel-Konstanten durch Testschlüssel ersetzt), füllt es mit erfundenen Daten und zieht es mit den
+  Auftragsarten aus `server/umzug/arten.mjs` in zwei echte Node-Instanzen um (8796 „live“, 8795 „test“; `systemctl` und `alsBenutzer` sind Attrappen, die
+  `server/start.mjs` starten). Abschnitt 18. `UMZUG_BEHALTEN=1` lässt den Arbeitsordner stehen, `UMZUG_TMP` legt fest, wo er entsteht. Rund eine Minute.
 - **CI:** (installiert nur `dependencies` – `npm ci --omit=dev`; Test-Pakete gehören dorthin, `wrangler` nicht mehr) `ci.yml` bei jedem PR gegen `umbau`: Job `unit` und Job `e2e` (volle Suite, `--kurz`). `playwright` `1.63.0` in `package.json` (= Cloud-Sitzungen).
 
 ## 14 Veröffentlichung heute (Altsystem)
@@ -366,7 +371,8 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
 - **Orte:** `/opt/unterricks/` (`repo.git` Spiegel, `system/<hash>` + `aktuell` = freigegebene Stände der Systemebene, `node/<version>`,
   `caddy/<version>` + `aktuell`, `chromium/`, `erst/` Kopie der Benutzerdaten) · `/srv/unterricks/<instanz>/staende/<hash>`, `aktuell` (die
   letzten drei bleiben), `.bau/` (Bau-Benutzer) · `/var/lib/unterricks/<instanz>/` Daten (0700) · `…/zustand/` (root: `ausrollen.json`,
-  `einrichtung.json`, `auftraege.json`, `sicherung.json`, `umzug.json`) · `…/status/` (Statusseite, Caddy liest) · `…/system/` (root:uk-system:
+  `einrichtung.json`, `auftraege.json`, `sicherung.json`, `umzug.json` (öffentliche Umzugs-Schlüssel), `umzug-bericht.json` (1.H7)) · `…/umzug/` (root 0700,
+  1.H7: Spiegel des Altsystems und Arbeitsdateien, Abschnitt 18) · `…/status/` (Statusseite, Caddy liest) · `…/system/` (root:uk-system:
   `wartend.json`, `schluessel.json`, `systemcode.json`; darin `dienst/` und `vermerke/` von uk-system) · `…/oeffner/` · `installation.json` ·
   `/var/backups/unterricks/` (nächtliche Stände) · `/etc/unterricks/` (`live.env`, `test.env` je root:<Dienst> 0640, `codes.json` 0600,
   `umzug/*.pem`, `Caddyfile`) · `/run/unterricks/{live,test}/` (Sockets von systemd; Ordner root:uk-caddy 0750, Socket root:uk-caddy 0660 –
@@ -405,7 +411,7 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   Skript), `multipart.mjs` (Datenstrom), `oeffner.mjs` (`/manifest`, `/einspielen`, `/abschluss`, `/verwerfen`; entschlüsselt wird im Dienst,
   der Öffner sieht nur Klartext-Archive und nie den Schlüssel).
 - **Statusseite** (`server/status/`): `felder.mjs` (feste Feldliste `FELDER`, `statusHtml`, `verboteneFunde`), `schreiben.mjs` (`sammle`,
-  `schreibeStatus`, `leseFremd` für Dateien anderer Benutzer).
+  `schreibeStatus`, `leseFremd` für Dateien anderer Benutzer). Seit 1.H7 Abschnitt „Umzug – Prüfbericht“ (Feld `umzug`, aus `zustand/umzug-bericht.json`).
 - **Sicherung** (`server/sicherung/`): `format.mjs` (Schlüssel `UKS1-…`, X25519 + AES-256-GCM in 1-MiB-Blöcken, Archiv `UKARCH01`), `abzug.mjs`
   (stimmiger Abzug ohne `locks`), `instanz.mjs` (`env.SICHERUNG`), `wiederherstellen.mjs` (Kette, `pruefeZiel`), `nacht.mjs` (Stände mit
   Hardlinks, 14 täglich + 8 wöchentlich, Probe), `lauf.mjs` (Zeitgeber). Oberfläche: `public/sicherung.js`, Routen `worker/sicherung.js`.
@@ -415,8 +421,62 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   antworten über ihren Socket auf `/api/health`? → Statusseite „Dienste“ und „Antwortet gerade“ (`dienste`).
 - **Freigabe:** nur Nachfahren des freigegebenen Stands werden als „wartend“ angeboten (`istNachfahre` in `ausrollen/lauf.mjs`); ein anderer Kopf
   von `live` steht auf der Statusseite unter „Nicht freigebbar“ (`freigabe.verworfen`).
-- **Tests:** `test/unit/server-{sicherung,sicherung-ui,freigabe,caddy,ausrollen,status-auftraege,einrichtung,waechter}.test.mjs`,
+- **Aufträge** (`server/auftraege/`): Auftragsdateien `server/auftraege/<n>-<art>.json` im freigegebenen Stand von `live`, ausgeführt im Ausrollen (Schritt 3,
+  `auftraege.mjs`), Ergebnis in `zustand/auftraege.json`; Arten in `arten.mjs` (`testdaten-loeschen`, `wiederherstellung-proben`, `lasttest` und seit 1.H7 die
+  drei Umzugsarten). Eine Art kann `felder` (Prüfer je zusätzlichem Feld der Auftragsdatei) und `fortsetzbar` haben: Wirft der Lauf einen Fehler mit `weiter`
+  (Zeitpunkt), steht der Auftrag auf „wartet“ und läuft ab dann in einem späteren Ausrollen weiter (Datei wird neu geprüft; fehlt sie, „zurückgezogen“);
+  ein Absturz mitten im Lauf („läuft“ beim nächsten Start) wird höchstens dreimal fortgesetzt (`MAX_ABBRUECHE`); `ergebnis: "abgelehnt"` → „abgelehnt“.
+- **Tests:** `test/unit/server-{sicherung,sicherung-ui,freigabe,caddy,ausrollen,status-auftraege,einrichtung,waechter,umzug}.test.mjs`,
   E2E-Schritt `sicherung` (`test/e2e/sicherung.mjs`), Container-Lauf `test/system/einrichten-container.sh` (ohne systemd) und
   `test/system/einrichten-systemd.sh` (CI-Job `einrichtung-systemd`: Ubuntu 26.04 mit echtem systemd im privilegierten Container – Einrichtung,
   Ausrollen beider Instanzen, zweite Einrichtung mit `--aktualisieren`, Firewall je Benutzer, PDF mit Chromium-Sandbox, Sicherung samt Probe,
   Neustart; lokal mit Docker, in einer Cloud-Sitzung über deren Proxy: `PROXY_CA=<CA-Datei>`).
+
+## 18 Umzug: Export, Import, Prüfbericht (seit 1.H7)
+
+Ablauf und Entscheidungen: ZIELBILD Abschnitt 9, E22, E24, E28, R15, R21; Paket `pakete/1-H7.md` (Ergebnis). Entfernt wird der Export mit 9.H3.
+
+- **Export im Altsystem** (`worker/umzug.js`, auf `ccr-a0b9567a-04ain7` und gleich auf `umbau`): `GET /api/umzug/stand` (Zeilen, höchste rowid, Bytes und
+  Prüfwert `fp` je Tabelle, `sqlite_sequence`, Dateien, `eingefroren` = Umgebungswert `UMZUG_EINGEFROREN=ja`, Fingerabdrücke der eingebauten Schlüssel) ·
+  `tabelle/<name>?nach=<rowid>` (Seiten bis 192 KiB, je Größenabfrage höchstens 500 Zeilen, in `lessons`/`colleague_links` 25) · `dateien?nach=<Cursor>`
+  (1 000 je Seite) · `datei?schluessel=<R2-Schlüssel>&ab=<Byte>` (unveränderter Datenstrom) · `raum/<Sitzung>?nach=<Schlüssel>` (Raum-Speicher samt
+  Wecker; das Durable Object liest selbst über den internen Pfad `/umzug-speicher` in `worker/live.js`). Jede Abfrage: Kopfzeilen `X-Umzug-Zeit` (Sekunden)
+  und `X-Umzug-Signatur` (Ed25519, base64url) über `["unterricks-umzug/v1", Methode, Host, Pfad, Abfrage, Zeit].join("\n")`, ±5 min; sonst, mit anderer
+  Methode als GET und ab 01.03.2027 dieselbe Antwort wie eine unbekannte Route – geprüft vor jedem Zugriff auf D1, R2 oder Raum. Nie geliefert: `locks`;
+  von `settings.ai` nur Dienst und Modell je Aufgabe (`ohneSchluessel`). Geöffnet und für den Verschlüsselungs-Schlüssel des neuen Servers verpackt:
+  `lessons.parent_sealed`, `colleague_links.sealed` (`u1.<eph>.<iv>.<ct>`, X25519 + HKDF-SHA256 + AES-256-GCM, Zusatzdaten `unterricks-umzug/v1|Tabelle|Spalte|rowid`).
+  Genau zwei Schlüssel-Konstanten (Unit-Test prüft die Fingerabdrücke der Statusseite).
+- **Import** (`server/umzug/`, root, im Ausrollen als Auftrag): `protokoll.mjs` (Altsystem-Adresse fest, Schlüssel aus `/etc/unterricks/umzug/*.pem`,
+  Signieren, Umschlag öffnen) · `abruf.mjs` (Wiederholen, Tagesgrenze 40 000 Anfragen, 429 → nächster UTC-Tag; Fehlerklassen `UmzugFehler` mit `weiter`) ·
+  `spiegel.mjs` (Spiegel in `/var/lib/unterricks/umzug/altsystem/`: Tabellen, Dateiliste, Inhalte, Räume; ein zweiter Lauf holt nur Geändertes – „endgültig“
+  holt jede Tabelle und jeden Raum neu; eine abweichende Tabelle wird einmal von vorn geholt; zählt `stand` nicht alle Dateien (`vollstaendig: false`, mehr
+  als 5 000), vergleicht `dateienGeaendert` genauso viele vom Anfang der vollständigen Liste) · `aufbau.mjs` (baut `P.daten/<ziel>.umzug-neu` im Format der Laufzeit; Dateien kopiert mit MD5-Prüfung, nie
+  verknüpft) · `pruefung.mjs` (Tabellen und Räume gegen die Quelle, Prüfbericht, alte Adressen, Vergleich zweier Läufe) · `tausch.mjs` (Instanz anhalten,
+  umbenennen, starten, prüfen, sonst zurück; „live“ vorher Sicherung „vor-ausrollen“, das alte Verzeichnis `live.vor-umzug-<Zeit>` bleibt bis zur nächsten
+  gelungenen Nachtsicherung; „test“: `P.daten/beiseite/test.vor-umzug-<Zeit>` (Ordner root, 0700) bleibt 7 Tage, höchstens bis zum Verfall der Kopie darin, nur der jüngste – Feld
+  `testBeiseite` im Bericht, Zeile auf der Statusseite; `testdaten-loeschen` löscht ihn mit, `loescheTestBeiseite`) · `zielstand.mjs` (liest als Benutzer der Instanz, ob das Ziel leer ist und den Testzugang) · `arten.mjs` (Auftragsarten).
+- **Auftragsarten:** `umzug-probe` (Altsystem → test, entschärft) · `umzug-endgueltig` (→ live; nur wenn `stand.eingefroren`) · `testdaten-auffrischen`
+  (stimmiger Abzug von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen`
+  (nur damit wird ein nicht leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der
+  Auftrag bis zum nächsten Ausrollen; ebenso bei Netzausfall, 5xx und Tagesgrenze (auch schon beim ersten `stand`). Vor dem Bauen muss Platz für die zweite
+  Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab (`bereits_umgezogen`; vermerkt
+  schon vor dem Tausch als „begonnen“, zurückgenommen nur bei geordnet gescheitertem Tausch; unlesbarer Bericht: `bericht_unlesbar`). Schritt 3a in
+  `ausrollen/lauf.mjs` (`aufraeumen`): Reste abgebrochener Läufe und abgelaufene beiseite gelegte Stände von test weg; die entschärfte Kopie auf test verfällt nach 30 Tagen
+  (der Testzugang bleibt; der beiseite gelegte Stand und `vergleich-live.sqlite` gehen mit); eine während einer Probe überschriebene Datei → „wartet“, Liste neu (höchstens 3 Läufe); der Spiegel samt
+  `vergleich-altsystem.sqlite` wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027.
+- **Entschärfen (Ziel „test“, `ENTSCHAERFEN` in `aufbau.mjs`):** geleert `teacher` (der Testzugang der Instanz kommt beim Tausch hinein), `teacher_tokens`,
+  `trusted_devices`, `beamer_pairs`, `student_devices`, `student_access`, `colleague_links`, `trash`, `podcasts`, `locks`; Spalten `lessons.parent_hash`,
+  `lessons.parent_sealed`, `units.revise` auf NULL; von settings nur die Schlüssel aus `settingsErlaubt` (heute `subjects`); Dateien unter `trash/`,
+  `podcast/`, der Sitzungen im Papierkorb und gelöschter Materialien weg; jede Sitzung bekommt einen neuen Code. Jede Tabelle und Spalte ist in
+  `test/unit/server-umzug-schema.test.mjs` als Inhalt, Zugang oder neu eingeordnet – eine neue Spalte in `worker/db.js` lässt ihn scheitern, bis entschieden
+  ist. Signierte Links (Downloads, Folien, Live-Tickets, Beamer) hängen am `SETTINGS_SECRET` der Instanz und gelten dort ohnehin nicht.
+- **Immer:** `locks` leer, settings `mcp` und `storage_used` nicht übernommen; „live“: Links mit dem `SETTINGS_SECRET` aus `/etc/unterricks/live.env` neu
+  versiegelt, settings `ai` = eigener Dienst bei OVHcloud ohne Schlüssel (`KI_LIVE`). Die Kennung `voter` offener Runden im Raum-Speicher ist ein HMAC mit dem
+  alten Geheimnis (Abschnitt 15) – darum nennt der Prüfbericht offene Umfragen, Sammlungen und Plenumsrunden.
+- **Prüfbericht** (`zustand/umzug-bericht.json` → Statusseite): erste Zeile „Schlüssel im Altsystem gehören zu diesem Server: ja / nein / nicht feststellbar“,
+  offene Runden, je Tabelle Zeilen alt/neu und HMAC-Prüfsumme (Schlüssel in `umzug/`, nie der Prüfwert `fp`), Dateien (Zahl, Bytes, eine Prüfsumme), Räume
+  mit Inhalt, alte Adressen, Dauer, Anfragen, Änderungen seit dem letzten Lauf (HMAC je Zeile in `vergleich-*.sqlite`), Abweichungen (nur Klassen; eine Probe
+  übernimmt trotz Änderungen im laufenden Altsystem – „mit Abweichungen“), Zeitpunkt des endgültigen Umzugs, Löschfrist des Spiegels – nie Inhalte, Namen
+  oder Adressen mit Schlüsseln.
+- **Tests:** `test/unit/umzug.test.mjs` (Export), `test/unit/server-umzug.test.mjs` (Import mit Altsystem im Arbeitsspeicher), `server-umzug-schema.test.mjs`
+  (Einordnung des Schemas), `npm run test:umzug` (Abschnitt 13).

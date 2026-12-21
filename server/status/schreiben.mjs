@@ -89,7 +89,7 @@ export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel
   const fv = leseFremd(join(P.systemEigen, "fehlversuche.json")) || {};
   const dl = leseFremd(join(P.daten, "live", "sicherung", "download.json"), 512 * 1024 ** 2);
   const liste = Object.entries(auf.erledigt || {}).map(([nummer, x]) => ({ nummer: Number(nummer), ...x })).sort((a, b) => (b.zeit || 0) - (a.zeit || 0)).slice(0, 10);
-  const umzug = z("umzug.json");
+  const umzug = z("umzug.json"), umzugBericht = z("umzug-bericht.json") || {};
   return {
     erzeugt: jetzt,
     installation: { kennung: inst.kennung, eingerichtet: inst.eingerichtet, stand: inst.stand, einrichtung: einr.zustand, fehlschritt: einr.fehlschritt },
@@ -112,7 +112,8 @@ export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel
     platte: platte === null ? undefined : { prozent: platte },
     zertifikate: zertifikate(P.caddyDaten),
     auftraege: { letzter: liste[0], liste },
-    umzug: umzug ? { schluessel: umzug.schluessel } : undefined,
+    umzug: umzug || umzugBericht.bericht || umzugBericht.test ? { schluessel: umzug?.schluessel, bericht: umzugBericht.bericht, test: umzugBericht.test,
+      endgueltig: umzugBericht.endgueltig, spiegel: umzugBericht.spiegel, testBeiseite: umzugBericht.testBeiseite } : undefined,
   };
 }
 

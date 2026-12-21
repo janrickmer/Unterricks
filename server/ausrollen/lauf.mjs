@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { istHauptmodul } from "../system/hauptmodul.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { holen, aendertSystemebene, baueStand, rolleAus, leseVermerke, nodeAus, Schritt, holeUeberSocket } from "./ausrollen.mjs";
-import { fuehreAus, DATEI_RE } from "../auftraege/auftraege.mjs";
+import { fuehreAus, DATEI_RE, MAX_GROESSE } from "../auftraege/auftraege.mjs";
 import { erzeugeArten } from "../auftraege/arten.mjs";
+import { erzeugeUmzugArten } from "../umzug/arten.mjs";
 import { schreibeStatus, schreibeAtomar, leseFremd } from "../status/schreiben.mjs";
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
 import { pfade, REPO_URL, BENUTZER, DIENSTE } from "../system/pfade.mjs";
@@ -50,10 +51,10 @@ export function instanzLeer(daten) {
 }
 
 /**
- * Ein Lauf. P: Pfade; sys: Befehle; jetzt; url: Repository. Optionen für Tests: rolle (rolleAus), systemAktualisieren, arten.
+ * Ein Lauf. P: Pfade; sys: Befehle; jetzt; url: Repository. Optionen für Tests: rolle (rolleAus), systemAktualisieren, arten, verfall.
  * → neuer Zustand (ausrollen.json)
  */
-export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, caddy = caddyAktualisieren, http = holeUeberSocket, dienstPauseMs = 5e3 } = {}) {
+export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, verfall = null, caddy = caddyAktualisieren, http = holeUeberSocket, dienstPauseMs = 5e3 } = {}) {
   mkdirSync(P.zustand, { recursive: true, mode: 0o700 });
   const zPfad = join(P.zustand, "ausrollen.json");
   const z = leseJson(zPfad) || {};
@@ -87,6 +88,9 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
     await fuehreAus({ ordner: join(systemDir, "server", "auftraege"), zustand: az, speichern: (x) => schreibeAtomar(azPfad, JSON.stringify(x) + "\n", 0o600), arten: artenObj,
       kennung: inst.kennung, jetzt, kontext: { speichereProbe: (r) => speichereProbe(P, r, jetzt()) } });
   }
+  // 3a. Aufräumen des Umzugs (1.H7): 30 Tage nach dem Import bekommt „test“ ein leeres Datenverzeichnis (der Testzugang bleibt); der Spiegel des
+  // Altsystems wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens wenn der Export abläuft
+  try { await (verfall || erzeugeUmzugArten({ sys, P, node }).aufraeumen)(); } catch {}
 
   // 4. Ernstfall: vom Öffner bereitgelegte Daten in die leere Instanz „live“
   if (v.ernstfall) z.ernstfall = ernstfall({ sys, P, id: v.ernstfall.id, jetzt });
@@ -161,14 +165,28 @@ export function istNachfahre(sys, P, von, nach) {
   return sys.git(P.repo, ["merge-base", "--is-ancestor", von, nach]).code === 0;
 }
 
-/* Aufträge im wartenden Stand (Art und Nummer), noch nicht erledigt */
+/* Aufträge im wartenden Stand (Art und Nummer, beim Umzug auch „avv“ und „ersetzen“), noch nicht erledigt */
 function wartendeAuftraege(sys, P, stand, az, arten) {
   const r = sys.git(P.repo, ["ls-tree", "--name-only", stand, "server/auftraege/"]);
   if (r.code !== 0) return [];
   const namen = r.stdout.split("\n").map((x) => x.replace(/^server\/auftraege\//, "")).filter(Boolean);
-  return namen.map((n) => DATEI_RE.exec(n)).filter(Boolean)
-    .map((m) => ({ nummer: Number(m[1]), art: Object.hasOwn(arten, m[2]) ? m[2] : null }))
-    .filter((x) => !Object.hasOwn(az.erledigt || {}, String(x.nummer))).slice(0, 20);
+  return namen.map((n) => [n, DATEI_RE.exec(n)]).filter(([, m]) => m)
+    .map(([n, m]) => ({ n, nummer: Number(m[1]), art: Object.hasOwn(arten, m[2]) ? m[2] : null }))
+    .filter((x) => !Object.hasOwn(az.erledigt || {}, String(x.nummer))).slice(0, 20)
+    .map(({ n, ...x }) => ({ ...x, ...angabenZurFreigabe(sys, P, stand, n) }));
+}
+
+/* Was die Lehrkraft vor der Freigabe sehen soll (Umzug, 1.H7): das Datum des Vertrags zur Auftragsverarbeitung und ob vorhandene Daten
+   ersetzt werden – nur in geprüfter Form; alles andere der Datei bleibt außen vor (geprüft wird der Auftrag erst beim Ausführen) */
+function angabenZurFreigabe(sys, P, stand, name) {
+  const r = sys.git(P.repo, ["show", stand + ":server/auftraege/" + name]);
+  if (r.code !== 0 || typeof r.stdout !== "string" || r.stdout.length > MAX_GROESSE) return {};
+  try {
+    const a = JSON.parse(r.stdout), o = {};
+    if (a && typeof a.avv === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.avv)) o.avv = a.avv;
+    if (a && a.ersetzen === true) o.ersetzen = true;
+    return o;
+  } catch { return {}; }
 }
 
 /* Was der Dienst der Systemseiten lesen darf: der wartende Stand (zur Anzeige) und die öffentlichen Wiederherstellungsschlüssel */

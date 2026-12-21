@@ -15,7 +15,8 @@
     "test:e2e": "node test/e2e/run.mjs",
     "test:kurz": "node --test --test-reporter=./test/kurz-reporter.mjs \"test/unit/*.test.mjs\"",
     "druck": "node server/druck/dienst.mjs",
-    "test:last": "node test/last/last.mjs"
+    "test:last": "node test/last/last.mjs",
+    "test:umzug": "node test/umzug/umzug.mjs"
   },
   "dependencies": {
     "pdf-lib": "1.17.1",

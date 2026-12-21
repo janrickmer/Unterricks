@@ -254,6 +254,15 @@ test("Wiederherstellung: ein halb gesendetes Formular ohne Anmeldung sperrt Prob
   } finally { haengend.destroy(); rmSync(live.d, { recursive: true, force: true }); }
 });
 
+// Umzug (1.H7, Sicherheitsprüfung): vor der Freigabe sieht die Lehrkraft, ob ein Auftrag vorhandene Daten ersetzt und welches AVV-Datum er nennt
+test("Freigabe-Seite: Aufträge zeigen „ersetzt vorhandene Daten“ und das Datum des Vertrags zur Auftragsverarbeitung", () => {
+  const html = freigabeSeite({ passwortGesetzt: true, wartend: { stand: "a".repeat(40), systemebene: false, freigegeben: "b".repeat(40),
+    auftraege: [{ art: "umzug-endgueltig", nummer: 4, avv: "2026-12-01", ersetzen: true }, { art: "umzug-probe", nummer: 5, avv: "2026-12-01" }, { art: null, nummer: 6 }] } });
+  assert.match(html, /<li>umzug-endgueltig, Nummer 4 – <strong>ersetzt vorhandene Daten<\/strong> – Vertrag zur Auftragsverarbeitung vom 01\.12\.2026<\/li>/);
+  assert.match(html, /<li>umzug-probe, Nummer 5 – Vertrag zur Auftragsverarbeitung vom 01\.12\.2026<\/li>/);
+  assert.match(html, /<li>unbekannte Art, Nummer 6<\/li>/);
+});
+
 // Hinweis aus der Sicherheitsprüfung von #25 (automatisches Ausfüllen): an jedem Feld, das das Freigabe-Passwort verlangt oder festlegt, ein
 // sichtbarer Hinweis, per aria-describedby verbunden; das Feld behält seine Angabe nach WCAG 1.3.5 (current-password bzw. new-password).
 test("Seiten: jedes Feld für das Freigabe-Passwort trägt den Hinweis gegen automatisches Ausfüllen", () => {
