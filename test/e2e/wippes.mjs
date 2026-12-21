@@ -208,7 +208,10 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     await inCon.fill(A2); await inCon.press("Enter");
     await inCon.fill(A3); await inCon.press("Enter");
     await pb.locator(".plenum-col.contra .plenum-arg-t", { hasText: A3 }).waitFor({ timeout: 10000 });
-    await bpl.locator(".plenum-col.contra .plenum-arg-t", { hasText: A3 }).waitFor({ timeout: 10000 });
+    // der Beamer zeigt den Stand der Seite der Lehrkraft: erst warten, bis dort A3 mit der Kennung des Servers steht (wie bei den Schüler:innen) – vorher kann ein
+    // verspätetes Echo eines älteren Stands das eben eingetragene Argument dort kurz wieder herausnehmen (sonst Wettlauf)
+    const idA3 = await pb.locator(".plenum-col.contra .plenum-arg", { hasText: A3 }).getAttribute("data-id");
+    await bpl.locator('.plenum-col.contra .plenum-arg[data-id="' + idA3 + '"]', { hasText: A3 }).waitFor({ timeout: 10000 });
     await s2.locator(".plenumbox .plenum-arg-t", { hasText: A3 }).waitFor({ timeout: 10000 });   // auch das zweite Gerät abwarten (sonst Wettlauf)
     ok(JSON.stringify(await pb.locator(".plenum-col.pro .plenum-arg-t").allTextContents()) === JSON.stringify(["Schützt die Grundrechte – gerade gegen Mehrheiten"])
       && JSON.stringify(await pb.locator(".plenum-col.contra .plenum-arg-t").allTextContents()) === JSON.stringify([A2, A3]) && await pb.locator("select, input, textarea").count() === 0
