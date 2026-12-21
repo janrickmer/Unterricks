@@ -463,7 +463,8 @@ Ablauf des Umschaltens Schritt für Schritt (Uhrzeiten, Freigaben, Abbruch und R
   Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab, seit 1.H8 auch `umzug-probe`
   (`bereits_umgezogen`; vermerkt schon vor dem Tausch als „begonnen“, zurückgenommen nur bei geordnet gescheitertem Tausch; geprüft, bevor der Spiegel
   geöffnet wird). Ist der Bericht unlesbar, lehnen alle drei Arten ab (`bericht_unlesbar`), und nichts ersetzt die Datei – sie könnte den Vermerk
-  tragen; zurück nur mit Systemrechten. Schritt 3a in
+  tragen; zurück nur mit Systemrechten. Nur eine fehlende Datei gilt als leerer Bericht; jeder andere Lesefehler, auch ein einmaliger, ergibt den Merker
+  `UNLESBAR` (`leseBericht`), mit dem `schreibeZustand` nie schreibt. Geschrieben wird der Bericht mit `schreibeAtomar(…, { sync: true })`. Schritt 3a in
   `ausrollen/lauf.mjs` (`aufraeumen`): Reste abgebrochener Läufe und abgelaufene beiseite gelegte Stände von test weg; die entschärfte Kopie auf test verfällt nach 30 Tagen
   (der Testzugang bleibt; der beiseite gelegte Stand und `vergleich-live.sqlite` gehen mit); eine während einer Probe überschriebene Datei → „wartet“, Liste neu (höchstens 3 Läufe); der Spiegel samt
   `vergleich-altsystem.sqlite` (beide Vergleichsdatenbanken jeweils mit `-wal`/`-shm`) wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027 (scheitert das Löschen, zeigt die Statusseite

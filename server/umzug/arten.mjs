@@ -12,7 +12,7 @@
 // Bericht unlesbar, lehnen alle drei Arten ab („bericht_unlesbar“), und nichts ersetzt die Datei (sie könnte den Vermerk tragen). Der Spiegel
 // (alle Daten des Altsystems, unentschärft, nur root) wird 14 Tage nach diesem Tausch gelöscht, spätestens wenn der Export abläuft (aufraeumen(),
 // vom Zeitgeber „Ausrollen“ mit dem Verfall der Testkopie aufgerufen); scheitert das Löschen, zeigt die Statusseite es.
-import { existsSync, rmSync, statSync, statfsSync } from "node:fs";
+import { existsSync, rmSync, statSync, statfsSync, readFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SEITE_ZEILEN, SEITE_ZEILEN_GEOEFFNET, SEITE_BYTES, DATEIEN_SEITE, UMZUG_ABLAUF } from "../../worker/umzug.js";
@@ -22,7 +22,7 @@ import { oeffneSpiegel, holeTabellen, pruefeTabellen, holeListe, holeDateien, pr
 import { baue, baueLeer, setzeTestzugang } from "./aufbau.mjs";
 import { pruefeAufbau, pruefeRaeume, berichtSchluessel, offeneRunden, alteAdressen, pruefsummen, vergleiche } from "./pruefung.mjs";
 import { tausche, loescheTestBeiseite, beiseitePfad } from "./tausch.mjs";
-import { eigenerOrdner, leseJson, geheimnisAus } from "./daten.mjs";
+import { eigenerOrdner, geheimnisAus } from "./daten.mjs";
 import { abzugDatenbank, objektPfad } from "../sicherung/abzug.mjs";
 import { schreibeAtomar } from "../status/schreiben.mjs";
 import { BENUTZER } from "../system/pfade.mjs";
@@ -45,6 +45,8 @@ export const FELDER = {
 };
 
 const abgelehnt = (klasse) => Object.assign(new UmzugFehler(klasse), { ergebnis: "abgelehnt" });
+/** Merker eines vorhandenen, aber unlesbaren Berichts (leseBericht) – ein Stand mit ihm wird nie geschrieben */
+const UNLESBAR = Symbol("unlesbar");
 /** Datenbankdatei samt Nebendateien des WAL-Modus (neueDatenbank) – nach einem hart abgebrochenen Lauf können „-wal“ und „-shm“ liegen bleiben */
 const mitWal = (name) => [name, name + "-wal", name + "-shm"];
 const zahl = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
@@ -56,11 +58,21 @@ const TEACHER_OK = (t) => t && typeof t === "object" && t.id === 1 && typeof t.u
 export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktuell"), fetch = globalThis.fetch, jetzt = Date.now, warte, basis, fristMs = FRIST_MS, tausch = tausche, platzFrei }) {
   const berichtPfad = join(P.zustand, BERICHT);
   const lesbar = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-  const leseBericht = () => { const v = leseJson(berichtPfad); return lesbar(v) ? v : {}; };
   // Ein vorhandener, unlesbarer Bericht wird nie ersetzt (1.H8, Befund von sicherheit): Er kann den Vermerk über den endgültigen Umzug tragen –
-  // ein neuer Bericht ohne ihn höbe die Sperre gegen einen zweiten Tausch auf. Klären lässt sich das nur mit Systemrechten (Drehbuch O8).
-  const berichtUnlesbar = () => existsSync(berichtPfad) && !lesbar(leseJson(berichtPfad));
-  const schreibeZustand = (x) => { if (berichtUnlesbar()) throw abgelehnt("bericht_unlesbar"); schreibeAtomar(berichtPfad, JSON.stringify(x) + "\n", 0o600); };
+  // ein neuer Bericht ohne ihn höbe die Sperre gegen einen zweiten Tausch auf. Klären lässt sich das nur mit Systemrechten (Drehbuch O8). Nur eine
+  // fehlende Datei gilt als leerer Bericht; jeder andere Lesefehler (auch ein einmaliger) und jeder Inhalt, der kein Objekt ist, ergibt den Merker
+  // UNLESBAR, und mit ihm schreibt schreibeZustand nie (zweite Prüfrunde von PR #40: sonst ersetzte ein einmaliger Lesefehler den Bericht durch
+  // einen ohne Vermerk). Wer nur aufräumt, liest ihn wie einen leeren Bericht: Der Spiegel geht dann zur festen Frist, nie früher.
+  const leseBericht = () => {
+    let text;
+    try { text = readFileSync(berichtPfad, "utf8"); } catch (e) { return e && e.code === "ENOENT" ? {} : { [UNLESBAR]: true }; }
+    let v = null;
+    try { v = JSON.parse(text); } catch {}
+    return lesbar(v) ? v : { [UNLESBAR]: true };
+  };
+  const berichtUnlesbar = () => !!leseBericht()[UNLESBAR];
+  // auf der Platte, bevor es weitergeht: Der Vermerk über den Tausch muss auch einen Stromausfall überstehen
+  const schreibeZustand = (x) => { if (x[UNLESBAR] || berichtUnlesbar()) throw abgelehnt("bericht_unlesbar"); schreibeAtomar(berichtPfad, JSON.stringify(x) + "\n", 0o600, { sync: true }); };
   const schreibeBericht = (b) => { const x = leseBericht(); x.bericht = b; schreibeZustand(x); };
   const spiegelFrist = (x) => Math.min(UMZUG_ABLAUF, x.endgueltig && Number.isSafeInteger(x.endgueltig.getauscht) ? x.endgueltig.getauscht + SPIEGEL_NACH_MS : Infinity);
   const merkeSpiegel = () => { const x = leseBericht(); if (existsSync(join(P.umzug, "altsystem"))) { x.spiegel = { loeschen: spiegelFrist(x) }; schreibeZustand(x); } };
@@ -118,7 +130,7 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     // Danach auch keine Probe mehr (1.H8, aus der Prüfung von N3 in 1.H7): Sie holte nur den eingefrorenen Altstand, und liegt der Tausch über
     // 14 Tage zurück, löschte Schritt 3a den Spiegel zwischen zwei Fortsetzungen – jede holte wieder alles. Geprüft vor dem Öffnen des Spiegels:
     // Eine Ablehnung legt keinen schon gelöschten Spiegel neu an und lässt seinen Vermerk, wie er ist; einen unlesbaren Bericht ersetzt sie nicht.
-    const sperre = berichtUnlesbar() ? "bericht_unlesbar" : leseBericht().endgueltig ? "bereits_umgezogen" : null;
+    const b0 = leseBericht(), sperre = b0[UNLESBAR] ? "bericht_unlesbar" : b0.endgueltig ? "bereits_umgezogen" : null;
     if (sperre) {
       const f = abgelehnt(sperre);
       Object.assign(bericht, { fehler: sperre, ergebnis: "abgelehnt", anfragen: 0, dauerS: 0, zeit: jetzt() });
@@ -378,7 +390,8 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
       if (b && !(typeof b.ordner === "string" && existsSync(join(beiseitePfad(P), b.ordner)))) { delete x.testBeiseite; schreibeZustand(x); }   // Statusseite
     } catch {}
     try { v = await verfall(); } catch {}
-    // Vergleichsdaten von testdaten-auffrischen (Dateischlüssel von „live“, nur root) gehen mit der Testkopie
+    // Vergleichsdaten von testdaten-auffrischen (Dateischlüssel von „live“, nur root) gehen mit der Testkopie – bei unlesbarem Bericht ebenso
+    // (sie dienen nur dem Vergleich beim nächsten Auffrischen)
     try { const t = leseBericht().test; if (!t || t.geloescht || !(t.verfall > jetzt())) for (const n of mitWal("vergleich-live.sqlite")) rmSync(join(P.umzug, n), { force: true }); } catch {}
     try { s = spiegelAufraeumen(); } catch {}
     return { verfall: v, spiegel: s };

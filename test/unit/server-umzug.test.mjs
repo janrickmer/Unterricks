@@ -4,7 +4,7 @@
 // Regeln (avv, ersetzen, eingefroren, Schlüssel), „wartet“ in der Auftragsverwaltung, Verfall der Testkopie (Testzugang bleibt).
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { register } from "node:module";
+import { register, createRequire, syncBuiltinESMExports } from "node:module";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -289,6 +289,9 @@ test("umzug-endgueltig: nur eingefroren; live neu versiegelt, KI-Einstellung, oh
   writeFileSync(join(P3.zustand, BERICHT), JSON.stringify({ ...roh, endgueltig: { begonnen: HEUTE, nummer: 7 } }));
   u = aufbau({ c, P: P3 });
   await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 8, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bereits_umgezogen");
+  // ebenso eine Probe (zweite Prüfrunde von PR #40); der Vermerk bleibt
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 14, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bereits_umgezogen" && e.ergebnis === "abgelehnt");
+  assert.deepEqual(JSON.parse(readFileSync(join(P3.zustand, BERICHT), "utf8")).endgueltig, { begonnen: HEUTE, nummer: 7 });
   schreibeStatus(P3, { jetzt: HEUTE, platte: 10, gestartet: HEUTE });
   assert.match(readFileSync(join(P3.status, "index.html"), "utf8"), /begonnen am [^<]*, nicht abgeschlossen/);
   writeFileSync(join(P3.zustand, BERICHT), "{kaputt");
@@ -302,6 +305,8 @@ test("umzug-endgueltig: nur eingefroren; live neu versiegelt, KI-Einstellung, oh
   assert.equal(readFileSync(join(P3.zustand, BERICHT), "utf8"), "{kaputt", "der unlesbare Bericht bleibt, wie er ist");
   writeFileSync(join(P3.zustand, BERICHT), "[]");
   await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 13, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar", "auch gültiges JSON, das kein Bericht ist");
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 15, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar" && e.ergebnis === "abgelehnt");
+  await assert.rejects(u.arten["testdaten-auffrischen"].lauf({ nummer: 16, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bericht_unlesbar" && e.ergebnis === "abgelehnt");
   assert.equal(readFileSync(join(P3.zustand, BERICHT), "utf8"), "[]");
   assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
 });
@@ -355,6 +360,66 @@ test("nach dem endgültigen Umzug: keine Probe mehr; Spiegel nach 14 Tagen gelö
   assert.equal((await u.aufraeumen()).spiegel, null);
   assert.deepEqual(zustand().spiegel, { geloescht: geloeschtAm });
   assert.equal(zustand().endgueltig.nummer, 1);
+  // ein liegen gebliebenes „-wal“ allein (hart abgebrochener Lauf) gilt als Rest des Spiegels und geht ebenso
+  writeFileSync(vgl + "-wal", "");
+  assert.equal((await u.aufraeumen()).spiegel, "geloescht");
+  assert.equal(existsSync(vgl + "-wal"), false);
+});
+
+// Zweite Prüfrunde von PR #40: Bei unlesbarem Bericht hält das Aufräumen die Fristen trotzdem ein und lässt die Datei, wie sie ist – der beiseite
+// gelegte Stand von „test“ geht nach 7 Tagen, die Vergleichsdaten von „live“ sofort (samt Nebendateien), der Spiegel zur festen Frist, nie früher
+test("unlesbarer Bericht: Aufräumen hält die Fristen ein (beiseite gelegter Stand, Vergleichsdaten, Spiegel) und lässt die Datei, wie sie ist", async () => {
+  for (const kaputt of ["{kaputt", "[]"]) {
+    const P = server(), uhr = { t: HEUTE }, pfad = join(P.zustand, BERICHT);
+    writeFileSync(pfad, kaputt);
+    const spiegel = join(P.umzug, "altsystem"), vglAlt = join(P.umzug, "vergleich-altsystem.sqlite"), vglLive = join(P.umzug, "vergleich-live.sqlite");
+    mkdirSync(spiegel, { recursive: true }); writeFileSync(join(spiegel, "db.sqlite"), "erfunden");
+    for (const n of ["", "-wal", "-shm"]) { writeFileSync(vglAlt + n, ""); writeFileSync(vglLive + n, ""); }
+    const beiseite = join(P.daten, "beiseite", "test.vor-umzug-" + HEUTE);
+    mkdirSync(beiseite, { recursive: true }); writeFileSync(join(beiseite, "db.sqlite"), "erfunden");
+    const u = aufbau({ c: null, P, uhr });
+    assert.deepEqual(await u.aufraeumen(), { verfall: null, spiegel: null }, kaputt);
+    assert.equal(["", "-wal", "-shm"].some((n) => existsSync(vglLive + n)), false, "Vergleichsdaten von „live“ sofort weg");
+    assert.ok(existsSync(beiseite) && existsSync(spiegel) && existsSync(vglAlt));
+    uhr.t = HEUTE + TEST_BEISEITE_MS;
+    await u.aufraeumen();
+    assert.equal(existsSync(beiseite), false, "beiseite gelegter Stand nach 7 Tagen weg");
+    assert.ok(existsSync(spiegel), "Spiegel erst zur festen Frist");
+    uhr.t = UZ.UMZUG_ABLAUF - 1;
+    await u.aufraeumen();
+    assert.ok(existsSync(spiegel));
+    uhr.t = UZ.UMZUG_ABLAUF;
+    await u.aufraeumen();
+    assert.equal([spiegel, ...["", "-wal", "-shm"].map((n) => vglAlt + n)].some((x) => existsSync(x)), false, "Spiegel zur festen Frist weg");
+    assert.equal(readFileSync(pfad, "utf8"), kaputt, "der unlesbare Bericht bleibt, wie er ist");
+  }
+});
+
+// Zweite Prüfrunde von PR #40: Ein einmaliger Lesefehler (EIO) gleich nach dem Vermerk „getauscht“ darf den Bericht nicht durch einen ohne Vermerk
+// ersetzen – sonst liefe ein zweiter endgültiger Umzug durch und ersetzte die benutzte Instanz durch den eingefrorenen Altstand
+test("einmaliger Lesefehler des Berichts: der Vermerk über den Tausch bleibt, ein zweiter endgültiger Umzug wird abgelehnt", async () => {
+  const c = await altsystem({ dateien: 2, chat: 3 }), P = server(), uhr = { t: HEUTE }, pfad = join(P.zustand, BERICHT);
+  c.env.UMZUG_EINGEFROREN = "ja";
+  const fs = createRequire(import.meta.url)("node:fs"), echt = fs.readFileSync;
+  let fehlschlaege = 0;
+  fs.readFileSync = function (p, ...rest) {
+    if (p === pfad && fehlschlaege === 0 && /"endgueltig":\{"getauscht"/.test(echt.call(fs, p, "utf8"))) {
+      fehlschlaege++;
+      throw Object.assign(new Error("EIO: i/o error, read (erfunden)"), { code: "EIO" });
+    }
+    return echt.call(fs, p, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    await aufbau({ c, P, uhr }).arten["umzug-endgueltig"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  } finally { fs.readFileSync = echt; syncBuiltinESMExports(); }
+  assert.equal(fehlschlaege, 1, "der Lesefehler ist eingetreten");
+  const x = JSON.parse(readFileSync(pfad, "utf8"));
+  assert.equal(x.endgueltig.nummer, 1); assert.equal(x.endgueltig.getauscht, HEUTE);
+  assert.equal(x.spiegel.loeschen, HEUTE + SPIEGEL_NACH_MS, "Frist des Spiegels ab dem Tausch");
+  const u = aufbau({ c, P, uhr });
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 2, auftrag: { ...AUFTRAG, ersetzen: true } }), (e) => e.klasse === "bereits_umgezogen" && e.ergebnis === "abgelehnt");
+  assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
 });
 
 test("Abbruch und Fortsetzen: Netz weg, Tagesgrenze, Frist – die laufende Instanz bleibt bis zum Tausch unberührt", async () => {
@@ -497,9 +562,10 @@ test("testdaten-auffrischen: stimmige Kopie von live → entschärft auf test; l
   // die Vergleichsdaten (Dateischlüssel von „live“) gehen mit der Testkopie
   const vgl = join(P.umzug, "vergleich-live.sqlite");
   await u.aufraeumen(); assert.ok(existsSync(vgl));
+  for (const n of ["-wal", "-shm"]) writeFileSync(vgl + n, "");   // Nebendateien eines hart abgebrochenen Laufs gehen mit
   u.uhr.t = HEUTE + VERFALL_MS;
   await u.aufraeumen();
-  assert.equal(existsSync(vgl), false);
+  assert.equal([vgl, vgl + "-wal", vgl + "-shm"].some((x) => existsSync(x)), false);
   assert.equal(JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).test.geloescht, HEUTE + VERFALL_MS);
 });
 

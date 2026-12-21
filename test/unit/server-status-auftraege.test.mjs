@@ -4,11 +4,11 @@
 // Lasttest unter vorübergehendem Benutzer ohne Netz; Messwerte nur als Zahlen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { erzeugeStatus, statusHtml, verboteneFunde, FELDER } from "../../server/status/felder.mjs";
-import { schreibeStatus, sammle, startzeit } from "../../server/status/schreiben.mjs";
+import { schreibeStatus, sammle, startzeit, schreibeAtomar } from "../../server/status/schreiben.mjs";
 import { fuehreAus, pruefeAuftrag, ortsdatum } from "../../server/auftraege/auftraege.mjs";
 import { erzeugeArten, lasttestBericht } from "../../server/auftraege/arten.mjs";
 import { pfade } from "../../server/system/pfade.mjs";
@@ -203,5 +203,42 @@ test("Auftrag „testdaten-loeschen“: Socket und Dienst von test gemeinsam anh
     aufrufe.length = 0;
     await assert.rejects(erzeugeArten({ sys, P, node: "/x" })["testdaten-loeschen"].lauf(), (e) => e.klasse === "loeschen");
     assert.deepEqual(aufrufe.map((a) => a[1]), ["stop", "start"]);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// Zweite Prüfrunde von PR #40: Auch bei unlesbarem Umzugsbericht entfernt „testdaten-loeschen“ die Testkopie samt beiseite gelegtem Stand – ohne
+// SSH – und lässt die Datei, wie sie ist (sie kann den Vermerk über den endgültigen Umzug tragen; Drehbuch O8)
+test("Auftrag „testdaten-loeschen“ bei unlesbarem Umzugsbericht: Testdaten weg, die Datei bleibt, wie sie ist", async () => {
+  for (const kaputt of ["{kaputt", "[]"]) {
+    const w = mkdtempSync(join(tmpdir(), "uk-td-"));
+    try {
+      const P = pfade(w);
+      mkdirSync(join(P.daten, "test"), { recursive: true }); writeFileSync(join(P.daten, "test", "db.sqlite"), "erfunden");
+      mkdirSync(join(P.daten, "beiseite", "test.vor-umzug-123"), { recursive: true });
+      mkdirSync(P.zustand, { recursive: true }); writeFileSync(join(P.zustand, "umzug-bericht.json"), kaputt);
+      const sys = { befehl: () => ({ code: 0, stdout: "", stderr: "" }) };
+      assert.equal((await erzeugeArten({ sys, P, node: "/x" })["testdaten-loeschen"].lauf()).geloescht, 1, kaputt);
+      assert.deepEqual(readdirSync(join(P.daten, "test")), []);
+      assert.deepEqual(readdirSync(join(P.daten, "beiseite")), []);
+      assert.equal(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8"), kaputt);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  }
+});
+
+// Zweite Prüfrunde von PR #40: der Umzugsbericht wird mit „sync“ geschrieben (Vermerk über den Tausch übersteht einen Stromausfall)
+test("schreibeAtomar mit sync: Inhalt und Rechte wie ohne, keine Zwischendatei – auch nicht, wenn es scheitert", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-atomar-"));
+  try {
+    const p = join(w, "zustand.json");
+    schreibeAtomar(p, "{\"a\":1}\n", 0o600, { sync: true });
+    schreibeAtomar(p, "{\"a\":2}\n", 0o600, { sync: true });
+    assert.equal(readFileSync(p, "utf8"), "{\"a\":2}\n");
+    assert.equal(statSync(p).mode & 0o777, 0o600);
+    assert.deepEqual(readdirSync(w), ["zustand.json"]);
+    // Umbenennen scheitert (Ziel ist ein Ordner): Fehler nach außen, die Zwischendatei ist wieder weg
+    mkdirSync(join(w, "ordner")); writeFileSync(join(w, "ordner", "x"), "");
+    assert.throws(() => schreibeAtomar(join(w, "ordner"), "x", 0o600, { sync: true }), { code: "EISDIR" });
+    assert.throws(() => schreibeAtomar(join(w, "fehlt", "x.json"), "x", 0o600, { sync: true }), { code: "ENOENT" });
+    assert.deepEqual(readdirSync(w).sort(), ["ordner", "zustand.json"]);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
