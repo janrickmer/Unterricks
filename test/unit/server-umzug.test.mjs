@@ -28,7 +28,7 @@ const { legeSchemaAn } = await import("../../server/umzug/daten.mjs");
 const { fuehreAus, pruefeAuftrag } = await import("../../server/auftraege/auftraege.mjs");
 const { pfade } = await import("../../server/system/pfade.mjs");
 const { schreibeStatus } = await import("../../server/status/schreiben.mjs");
-const { verboteneFunde } = await import("../../server/status/felder.mjs");
+const { verboteneFunde, erzeugeStatus } = await import("../../server/status/felder.mjs");
 const { objektPfad } = await import("../../server/sicherung/abzug.mjs");
 const WEGWERF = [];
 after(() => { for (const d of WEGWERF) rmSync(d, { recursive: true, force: true }); });
@@ -189,6 +189,9 @@ test("umzug-probe: Altsystem → test, entschärft; vorhandener Testzugang bleib
   const u = aufbau({ c, P, antworten });
   const b = await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
   assert.ok(b.anfragen > 0 && b.zeilen > 0);
+  // 1.H8: der höchste Arbeitsspeicher des Prozesses (MiB) steht im Kurzbericht – eine Zahl aus BERICHT_ZAHLEN
+  assert.ok(Number.isSafeInteger(b.speicherMiB) && b.speicherMiB > 0, "speicherMiB: " + b.speicherMiB);
+  assert.equal(erzeugeStatus({ auftraege: { letzter: { nummer: 2, art: "umzug-probe", ergebnis: "erledigt", zeit: Date.now(), bericht: b } } }).auftraege.letzter.bericht.speicherMiB, b.speicherMiB);
   const db = join(P.daten, "test", "db.sqlite");
   // Testzugang der Instanz statt der Lehrkraft der Testdaten
   assert.deepEqual(lies(db, "SELECT username FROM teacher").map((x) => x.username), ["testkonto"]);

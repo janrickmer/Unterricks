@@ -393,5 +393,8 @@ function kurz(b) {
   if (Array.isArray(b.abweichungen)) o.abweichungen = b.abweichungen.length;
   if (b.dateien) o.dateien = b.dateien.anzahl;
   if (Array.isArray(b.tabellen)) o.zeilen = b.tabellen.reduce((s, t) => s + (Number(t.neu) || 0), 0);
+  // Höchster Arbeitsspeicher des Ausroll-Prozesses bis hierher – der Import läuft in ihm (ZIELBILD 4.2, R5: 1.H8 misst beim Probe-Umzug).
+  // ru_maxrss in KiB; Kindprozesse (git, systemctl) zählen nicht mit. Eine Messung darf den Auftrag nie scheitern lassen.
+  try { const k = process.resourceUsage().maxRSS; if (Number.isFinite(k) && k > 0) o.speicherMiB = Math.round(k / 1024); } catch {}
   return o;
 }
