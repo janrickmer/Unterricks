@@ -46,6 +46,7 @@ import { requireTeacher } from "./auth.js";
 import { getLesson, updateCollectResults, updateWippeUnlocks } from "./lessons.js";
 import { slideUrl, tafelPhotoUrl } from "./files.js";
 import { cleanTafelLive, tafelAt } from "../public/tafellib.js";
+import { raumSeite } from "./umzug.js";
 
 const SLIDE_TTL = 3 * 3600e3;
 
@@ -627,6 +628,8 @@ export class LiveRoom extends DurableObject {
       if (url.searchParams.get("beamers") === "1") await this.resetBeamers();   // Sitzung gelöscht: auch die Beamer trennen
       return Response.json({ ok: true });
     }
+    // Umzug (Paket 1.H7): den ganzen Speicher seitenweise lesen – nur lesend; aufgerufen nur von worker/umzug.js nach geprüfter Signatur
+    if (url.pathname === "/umzug-speicher" && request.method === "GET") return Response.json(await raumSeite(this.ctx.storage, url.searchParams.get("nach")));
     return new Response("nicht gefunden", { status: 404 });
   }
   async webSocketMessage(ws, raw) {

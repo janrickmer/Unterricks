@@ -1,8 +1,10 @@
 // arten.mjs – die feste Liste der Auftragsarten (Paket 1.H6). Jede Art ist eine Funktion mit festem Ablauf; Parameter aus der Auftragsdatei
-// gibt es nicht. Die Arten für den Umzug kommen mit 1.H7, „vordertuer“ mit 2.H1. sys: Befehle des Systems (server/system/sys.mjs).
+// gibt es nicht – außer den festen Zusatzfeldern einer Art (felder). Die Arten des Umzugs (1.H7) stehen in server/umzug/arten.mjs, „vordertuer“
+// kommt mit 2.H1. sys: Befehle des Systems (server/system/sys.mjs).
 import { readdirSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { probe } from "../sicherung/nacht.mjs";
+import { erzeugeUmzugArten } from "../umzug/arten.mjs";
 
 export class AuftragsFehler extends Error { constructor(klasse, bericht) { super(klasse); this.klasse = klasse; this.bericht = bericht; } }
 
@@ -40,6 +42,7 @@ export const DIENSTE = ["unterricks-live", "unterricks-test", "unterricks-druck-
 
 export function erzeugeArten({ sys, P, node }) {
   return {
+    ...erzeugeUmzugArten({ sys, P, node }).arten,
     /**
      * Daten der Instanz „test“ leeren: Socket und Dienst anhalten (sonst startete eine Anfrage über den Socket von systemd den Dienst mitten im
      * Leeren wieder, 1.H6C), Datenverzeichnis leeren (bleibt bestehen), beide wieder starten

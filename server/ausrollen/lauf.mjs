@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { holen, aendertSystemebene, baueStand, rolleAus, leseVermerke, nodeAus, Schritt, holeUeberSocket } from "./ausrollen.mjs";
 import { fuehreAus, DATEI_RE } from "../auftraege/auftraege.mjs";
 import { erzeugeArten } from "../auftraege/arten.mjs";
+import { erzeugeUmzugArten } from "../umzug/arten.mjs";
 import { schreibeStatus, schreibeAtomar, leseFremd } from "../status/schreiben.mjs";
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
 import { pfade, REPO_URL, BENUTZER, DIENSTE } from "../system/pfade.mjs";
@@ -50,10 +51,10 @@ export function instanzLeer(daten) {
 }
 
 /**
- * Ein Lauf. P: Pfade; sys: Befehle; jetzt; url: Repository. Optionen für Tests: rolle (rolleAus), systemAktualisieren, arten.
+ * Ein Lauf. P: Pfade; sys: Befehle; jetzt; url: Repository. Optionen für Tests: rolle (rolleAus), systemAktualisieren, arten, verfall.
  * → neuer Zustand (ausrollen.json)
  */
-export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, caddy = caddyAktualisieren, http = holeUeberSocket, dienstPauseMs = 5e3 } = {}) {
+export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date.now(), url = REPO_URL, rolle = rolleAus, systemAktualisieren = aktualisiereSystem, arten = null, verfall = null, caddy = caddyAktualisieren, http = holeUeberSocket, dienstPauseMs = 5e3 } = {}) {
   mkdirSync(P.zustand, { recursive: true, mode: 0o700 });
   const zPfad = join(P.zustand, "ausrollen.json");
   const z = leseJson(zPfad) || {};
@@ -87,6 +88,8 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
     await fuehreAus({ ordner: join(systemDir, "server", "auftraege"), zustand: az, speichern: (x) => schreibeAtomar(azPfad, JSON.stringify(x) + "\n", 0o600), arten: artenObj,
       kennung: inst.kennung, jetzt, kontext: { speichereProbe: (r) => speichereProbe(P, r, jetzt()) } });
   }
+  // 3a. Verfall der entschärften Testkopie (1.H7): 30 Tage nach dem Import bekommt „test“ ein leeres Datenverzeichnis, der Testzugang bleibt
+  try { await (verfall || erzeugeUmzugArten({ sys, P, node }).verfall)(); } catch {}
 
   // 4. Ernstfall: vom Öffner bereitgelegte Daten in die leere Instanz „live“
   if (v.ernstfall) z.ernstfall = ernstfall({ sys, P, id: v.ernstfall.id, jetzt });

@@ -1,0 +1,444 @@
+// Paket 1.H7 – Import auf dem Server (server/umzug/): Export des Altsystems (worker/umzug.js mit Testschlüsseln, fakeD1, R2 und echten
+// LiveRoom-Instanzen im Arbeitsspeicher) → Spiegel → Aufbau → Prüfung → Tausch in Wegwerf-Ordnern. Geprüft: Entschärfen (Ziel „test“),
+// neu versiegeln und KI-Einstellung (Ziel „live“), Abbruch und Fortsetzen (Netz, Tagesgrenze), zweiter Lauf sparsam, Prüfbericht ohne Inhalte,
+// Regeln (avv, ersetzen, eingefroren, Schlüssel), „wartet“ in der Auftragsverwaltung, Verfall der Testkopie (Testzugang bleibt).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { deserialize } from "node:v8";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { fileURLToPath } from "node:url";
+register("data:text/javascript," + encodeURIComponent('export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript," + encodeURIComponent("export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }"), shortCircuit: true } : n(s, c); }'));
+
+const UZ = await import("../../worker/umzug.js");
+const { fakeCtx } = await import("./fake-d1.mjs");
+const { LiveRoom } = await import("../../worker/live.js");
+const { sealSecret, openSecret } = await import("../../worker/lib.js");
+const { erzeugeUmzugArten, FELDER, erwarteteAnfragen, VERFALL_MS } = await import("../../server/umzug/arten.mjs");
+const { tausche } = await import("../../server/umzug/tausch.mjs");
+const { KI_LIVE } = await import("../../server/umzug/aufbau.mjs");
+const { legeSchemaAn } = await import("../../server/umzug/daten.mjs");
+const { fuehreAus, pruefeAuftrag } = await import("../../server/auftraege/auftraege.mjs");
+const { pfade } = await import("../../server/system/pfade.mjs");
+const { schreibeStatus } = await import("../../server/status/schreiben.mjs");
+const { verboteneFunde } = await import("../../server/status/felder.mjs");
+const { objektPfad } = await import("../../server/sicherung/abzug.mjs");
+
+const REPO = fileURLToPath(new URL("../..", import.meta.url));
+const GEHEIM_ALT = "altsystem-geheimnis-erfunden-1", GEHEIM_LIVE = "live-geheimnis-erfunden-0123456789";
+const roh = (k) => Buffer.from(k.export({ format: "jwk" }).x, "base64url");
+const paar = (typ) => { const { privateKey, publicKey } = generateKeyPairSync(typ); return { privateKey, oeffentlich: roh(publicKey).toString("base64") }; };
+const SIG = paar("ed25519"), VER = paar("x25519"), VER_FREMD = paar("x25519");
+const HEUTE = Date.UTC(2026, 11, 21, 10, 0, 0);
+
+/* ---------- Altsystem im Arbeitsspeicher ---------- */
+function r2() {
+  const m = new Map(), calls = { schreib: 0 };
+  const meta = (k) => { const o = m.get(k); return { key: k, size: o.b.length, etag: createHash("md5").update(o.b).digest("hex"), uploaded: new Date(o.at), httpMetadata: o.t ? { contentType: o.t } : {} }; };
+  return { m, calls,
+    put: async (k, b, o) => { calls.schreib++; m.set(k, { b: Buffer.from(b), at: 1700000000000 + m.size * 1000, t: o && o.httpMetadata && o.httpMetadata.contentType }); },
+    get: async (k, o) => { if (!m.has(k)) return null; const off = (o && o.range && o.range.offset) || 0, part = m.get(k).b.subarray(off);
+      return { ...meta(k), body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array(part)); c.close(); } }) }; },
+    head: async (k) => (m.has(k) ? meta(k) : null),
+    list: async ({ limit = 1000, cursor } = {}) => { const keys = [...m.keys()].sort(), start = cursor ? keys.indexOf(Buffer.from(cursor, "base64url").toString()) + 1 : 0;
+      const sl = keys.slice(start, start + limit), truncated = start + limit < keys.length;
+      return { objects: sl.map(meta), truncated, ...(truncated ? { cursor: Buffer.from(sl[sl.length - 1]).toString("base64url") } : {}) }; },
+    delete: async () => { calls.schreib++; } };
+}
+function raeume(env) {
+  const map = new Map(), schreib = { n: 0 };
+  const speicher = () => {
+    const data = new Map(); let alarm = null;
+    return { data, set alarm(v) { alarm = v; },
+      get: async (k) => (Array.isArray(k) ? new Map(k.filter((x) => data.has(x)).map((x) => [x, structuredClone(data.get(x))])) : data.has(k) ? structuredClone(data.get(k)) : undefined),
+      put: async (k, v) => { schreib.n++; if (typeof k === "object") for (const [a, b] of Object.entries(k)) data.set(a, structuredClone(b)); else data.set(k, structuredClone(v)); },
+      delete: async () => { schreib.n++; return true; }, setAlarm: async () => { schreib.n++; }, getAlarm: async () => alarm,
+      list: async ({ prefix = "", startAfter, limit = Infinity } = {}) => new Map([...data.keys()].filter((k) => k.startsWith(prefix) && (startAfter === undefined || k > startAfter)).sort().slice(0, limit).map((k) => [k, structuredClone(data.get(k))])) };
+  };
+  const ns = { schreib, speicherVon: (id) => { if (!map.has(id)) { const s = speicher(); map.set(id, { s, room: new LiveRoom({ storage: s, setWebSocketAutoResponse() {}, getWebSockets: () => [], acceptWebSocket() {}, getTags: () => [] }, env) }); } return map.get(id).s; },
+    idFromName: (n) => "id:" + n, get: (id) => ({ fetch: async (u, init) => { ns.speicherVon(id); return map.get(id).room.fetch(new Request(u, init)); } }) };
+  return ns;
+}
+
+const KI_SCHLUESSEL = "gsk_umzugImportTestSchluessel0123456789";
+const ELTERN = "ElternTokenErfundenImport0123456789", KOLLEGIUM = "KollegiumTokenErfundenImport0123456";
+const L1 = "aaaaaaaaaaaaaaaa", L2 = "cccccccccccccccc", WEG = "dddddddddddddddd";
+const SALZ = "SalzErfunden0123456789abcd", HASH_ALT = "a".repeat(64);
+const GROSS = Buffer.alloc(300 * 1024, 0x5a);
+
+async function altsystem({ dateien = 40, chat = 1200 } = {}) {
+  const c = fakeCtx({ SETTINGS_SECRET: GEHEIM_ALT });
+  c.env.FILES = r2(); c.env.LIVE = raeume(c.env);
+  const db = c.env.DB.raw;
+  db.prepare("INSERT INTO settings (key, value) VALUES ('ai', ?)").run(JSON.stringify({ keys: { groq: await sealSecret(GEHEIM_ALT, KI_SCHLUESSEL) }, custom: { base: "" }, tasks: { planning: { provider: "groq", model: "m" } }, fallbacks: [] }));
+  db.prepare("INSERT INTO settings (key, value) VALUES ('mcp', ?)").run(JSON.stringify({ hash: "b".repeat(64), createdAt: 1 }));
+  db.prepare("INSERT INTO settings (key, value) VALUES ('fb_link', ?)").run(JSON.stringify({ url: "https://feibeitsblatt.example", sealed: "umschlag" }));
+  db.prepare("INSERT INTO settings (key, value) VALUES ('storage_used', '12345')").run();
+  db.prepare("INSERT INTO settings (key, value) VALUES ('subjects', '[\"Ethik\"]')").run();
+  db.prepare("INSERT INTO teacher (id, username, salt, iterations, auth_hash, created_at, updated_at) VALUES (1, 'lehrkraft-erfunden', ?, 600000, ?, 1, 1)").run(SALZ, HASH_ALT);
+  db.prepare("INSERT INTO teacher_tokens (token_hash, device_hash, created_at, expires_at, last_used) VALUES ('tt', 'dh', 1, 9999999999999, 1)").run();
+  db.prepare("INSERT INTO trusted_devices (device_hash, label, created_at, last_login) VALUES ('dh', 'iPad', 1, 1)").run();
+  db.prepare("INSERT INTO beamer_pairs (code, key_hash, created_at) VALUES ('BEAM12', 'kh', 1)").run();
+  db.prepare("INSERT INTO student_devices (id, token_hash, klass, subject, created_at, last_seen) VALUES ('dev1', 'sth', '5a', 'eth', 1, 1)").run();
+  db.prepare("INSERT INTO student_access (device_id, lesson_id, joined_at) VALUES ('dev1', ?, 1)").run(L1);
+  db.prepare("INSERT INTO locks (k, fails, window_start, locked_until) VALUES ('t:unknown', 2, 1, 2)").run();
+  db.prepare("INSERT INTO lessons (id, subject, klass, title, code, created_at, updated_at, parent_hash, parent_sealed) VALUES (?, 'eth', '5a', 'Erfundene Stunde', 'ABC234', 1, 2, 'ph', ?)").run(L1, await sealSecret(GEHEIM_ALT, ELTERN));
+  db.prepare("INSERT INTO lessons (id, subject, klass, title, code, created_at, updated_at) VALUES (?, 'eth', '5a', 'Zweite erfundene Stunde https://unterricks.feindt.workers.dev/x', 'XYZ789', 1, 2)").run(L2);
+  db.prepare("INSERT INTO colleague_links (id, token_hash, sealed, scope, target, name, created_at) VALUES ('k1', 'kth', ?, 'lesson', ?, 'Kollegin Erfunden', 1)").run(await sealSecret(GEHEIM_ALT, KOLLEGIUM), L1);
+  db.prepare("INSERT INTO units (id, subject, klass, title, created_at, updated_at, revise) VALUES ('u1', 'eth', '5a', 'Einheit', 1, 1, '{\"x\":1}')").run();
+  db.prepare("INSERT INTO trash (id, kind, title, lesson_ids, deleted_at) VALUES ('t1', 'lesson', 'Gelöscht', ?, 1)").run(JSON.stringify([WEG]));
+  db.prepare("INSERT INTO trash (id, kind, title, lesson_id, r2_keys, deleted_at) VALUES ('t2', 'material', 'Material weg', ?, ?, 1)").run(L1, JSON.stringify(["l/" + L1 + "/m/weg"]));
+  db.prepare("INSERT INTO podcasts (id, day, r2_key, mime, size, created_at, delete_after) VALUES ('p1', '2026-12-01', 'podcast/p1', 'audio/mpeg', 5, 1, 9999999999999)").run();
+  const ins = db.prepare("INSERT INTO chat (lesson_id, role, content, created_at) VALUES (?, 'user', ?, ?)");
+  for (let i = 0; i < chat; i++) ins.run(L1, "Erfundener Planungstext " + i, i);
+  const F = c.env.FILES;
+  await F.put("l/" + L1 + "/f/f1", Buffer.from("Hallo erfundene Datei"), { httpMetadata: { contentType: "text/plain" } });
+  await F.put("l/" + L1 + "/tafel/foto.jpg", GROSS, { httpMetadata: { contentType: "image/jpeg" } });
+  await F.put("l/" + L1 + "/m/weg", Buffer.from("im Papierkorb"));
+  await F.put("l/" + WEG + "/f/alt", Buffer.from("Sitzung im Papierkorb"));
+  await F.put("trash/t1.json", Buffer.from("{}"));
+  await F.put("podcast/p1", Buffer.from("mp3!!"), { httpMetadata: { contentType: "audio/mpeg" } });
+  for (let i = 0; i < dateien; i++) await F.put("l/" + L2 + "/f/n" + String(i).padStart(3, "0"), Buffer.from("Datei " + i));
+  const s = c.env.LIVE.speicherVon("id:" + L1);
+  s.data.set("state", { active: true, slide: 3, pages: 9 });
+  s.data.set("polls", { p1: { q: "Erfundene Frage?", saved: false, votes: [1, 2] }, p2: { q: "fertig", saved: true } });
+  s.data.set("collects", { c1: { saved: false, items: ["Erfundener Beitrag"] } });
+  s.data.set("plenums", { r1: { runde: 1 } });
+  s.data.set("pv:abc", "hmac");
+  s.alarm = HEUTE + 3600e3;
+  return c;
+}
+const dump = (c) => { const db = c.env.DB.raw; return JSON.stringify(db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((t) => [t.name, db.prepare('SELECT * FROM "' + t.name + '"').all()])); };
+
+/* ---------- Server in Wegwerf-Ordnern ---------- */
+const pem = (k) => k.export({ format: "pem", type: "pkcs8" });
+function server({ ver = VER } = {}) {
+  const wurzel = mkdtempSync(join(tmpdir(), "uk-umzug-"));
+  const P = pfade(wurzel);
+  for (const d of [join(P.etc, "umzug"), P.zustand, P.daten, P.sicherungen, P.status]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  writeFileSync(join(P.etc, "umzug", "signatur.pem"), pem(SIG.privateKey), { mode: 0o600 });
+  writeFileSync(join(P.etc, "umzug", "verschluesselung.pem"), pem(ver.privateKey), { mode: 0o600 });
+  writeFileSync(join(P.etc, "live.env"), "SETTINGS_SECRET=" + GEHEIM_LIVE + "\nSETUP_CODE=x\n", { mode: 0o600 });
+  return P;
+}
+function sysAttrappe() {
+  const sys = { aufrufe: [],
+    systemctl: (...a) => { sys.aufrufe.push(a.join(" ")); return 0; },
+    chown: () => 0,
+    befehl: () => ({ code: 0, stdout: "", stderr: "" }),
+    alsBenutzer: ({ benutzer, args }) => { sys.aufrufe.push("als " + benutzer); const r = spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; } };
+  return sys;
+}
+/* Instanz mit Schema und (optional) Lehrkraft-Zeile und Inhalt anlegen */
+function instanz(P, name, { teacher = null, inhalt = false } = {}) {
+  const d = join(P.daten, name);
+  mkdirSync(d, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(join(d, "db.sqlite"));
+  legeSchemaAn(db);
+  if (teacher) db.prepare("INSERT INTO teacher (id, username, salt, iterations, auth_hash, created_at, updated_at) VALUES (1, ?, ?, 600000, ?, 5, 6)").run(teacher, SALZ, "c".repeat(64));
+  if (inhalt) db.prepare("INSERT INTO lessons (id, subject, klass, title, code, created_at, updated_at) VALUES ('eeeeeeeeeeeeeeee', 'eth', '5a', 'Testinhalt', 'QQQ111', 1, 1)").run();
+  db.close();
+  mkdirSync(join(d, "sicherung"), { mode: 0o700 });
+  writeFileSync(join(d, "sicherung", "schluessel.json"), "{\"erfunden\":true}");
+}
+const lies = (p, sql, ...a) => { const db = new DatabaseSync(p, { readOnly: true }); try { return db.prepare(sql).all(...a); } finally { db.close(); } };
+
+function aufbau({ c, P, sys = sysAttrappe(), uhr = { t: HEUTE }, gesund = true, netz = {}, antworten = null, fristMs } = {}) {
+  const route = UZ.umzugRoute({ signatur: SIG.oeffentlich, verschluesselung: VER.oeffentlich });
+  const zaehl = { n: 0, dateien: 0 };
+  const fetch = async (url, init) => {
+    zaehl.n++;
+    if (netz.wegAb !== undefined && zaehl.n > netz.wegAb) throw new TypeError("Netz weg");
+    if (netz.status429Ab !== undefined && zaehl.n > netz.status429Ab) return new Response("{}", { status: 429 });
+    const req = new Request(url, init), m = /^\/api\/umzug\/(.*)$/.exec(new URL(req.url).pathname);
+    if (m[1] === "datei") zaehl.dateien++;
+    const res = await route({ request: req, env: c.env, db: c.env.DB, now: uhr.t, ip: "x", waitUntil() {} }, m[1]);
+    if (antworten && res.headers.get("content-type")?.includes("json")) antworten.push(await res.clone().text());
+    return res;
+  };
+  const u = erzeugeUmzugArten({ sys, P, node: process.execPath, codeDir: REPO, fetch, jetzt: () => uhr.t, warte: async () => {}, platzFrei: () => 1e15, ...(fristMs ? { fristMs } : {}),
+    tausch: (o) => tausche({ ...o, pruefe: async () => (gesund ? null : "kaputt") }) });
+  return { ...u, sys, zaehl, uhr };
+}
+const AUFTRAG = { avv: "2026-12-01" };
+
+test("umzug-probe: Altsystem → test, entschärft; vorhandener Testzugang bleibt; Altsystem unverändert; Bericht ohne Inhalte", async () => {
+  const c = await altsystem(), P = server();
+  instanz(P, "test", { teacher: "testkonto" });
+  const vorher = dump(c), antworten = [];
+  const u = aufbau({ c, P, antworten });
+  const b = await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  assert.ok(b.anfragen > 0 && b.zeilen > 0);
+  const db = join(P.daten, "test", "db.sqlite");
+  // Testzugang der Instanz statt der Lehrkraft der Testdaten
+  assert.deepEqual(lies(db, "SELECT username FROM teacher").map((x) => x.username), ["testkonto"]);
+  for (const t of ["teacher_tokens", "trusted_devices", "beamer_pairs", "student_devices", "student_access", "colleague_links", "trash", "podcasts", "locks"]) assert.equal(lies(db, "SELECT count(*) AS n FROM " + t)[0].n, 0, t);
+  assert.equal(lies(db, "SELECT count(*) AS n FROM lessons WHERE parent_hash IS NOT NULL OR parent_sealed IS NOT NULL")[0].n, 0);
+  assert.equal(lies(db, "SELECT count(*) AS n FROM units WHERE revise IS NOT NULL")[0].n, 0);
+  assert.deepEqual(lies(db, "SELECT key FROM settings ORDER BY key").map((x) => x.key), ["subjects"]);
+  const codes = lies(db, "SELECT code FROM lessons").map((x) => x.code);
+  assert.equal(codes.length, 2);
+  assert.ok(codes.every((x) => /^[A-Z0-9]{6}$/.test(x) && x !== "ABC234" && x !== "XYZ789"), "neue Sitzungscodes");
+  assert.equal(lies(db, "SELECT count(*) AS n FROM chat")[0].n, 1200);
+  // Dateien: Papierkorb und Podcasts samt Dateien weg, alles andere bytegleich
+  const v = join(P.daten, "test", "dateien", "verzeichnis.sqlite");
+  const keys = lies(v, "SELECT key, datei FROM objekte ORDER BY key");
+  for (const k of keys) assert.ok(!k.key.startsWith("trash/") && !k.key.startsWith("podcast/") && !k.key.startsWith("l/" + WEG + "/") && k.key !== "l/" + L1 + "/m/weg", k.key);
+  assert.equal(keys.length, 2 + 40);
+  for (const k of keys) assert.deepEqual(readFileSync(objektPfad(join(P.daten, "test"), k.datei)), c.env.FILES.m.get(k.key).b, k.key);
+  // Raum-Speicher gleich (Testkopie behält ihn)
+  const werte = lies(join(P.daten, "test", "raeume.sqlite"), "SELECT schluessel, wert FROM werte ORDER BY schluessel");
+  const quelle = c.env.LIVE.speicherVon("id:" + L1).data;
+  assert.deepEqual(werte.map((w) => w.schluessel), [...quelle.keys()].sort());
+  for (const w of werte) assert.deepEqual(deserialize(w.wert), quelle.get(w.schluessel));
+  // der Ordner sicherung/ der Instanz kam mit; „live“ blieb unberührt
+  assert.ok(existsSync(join(P.daten, "test", "sicherung", "schluessel.json")));
+  assert.ok(!existsSync(join(P.daten, "live")));
+  assert.ok(u.sys.aufrufe.every((a) => !/unterricks-live/.test(a)), "probe fasst live nie an");
+  // Altsystem: nichts geändert, keine KI-Schlüssel in den Antworten
+  assert.equal(dump(c), vorher);
+  assert.equal(c.env.FILES.calls.schreib, 6 + 40, "keine Schreibzugriffe auf R2 durch den Export");
+  const alles = antworten.join("\n"), siegel = JSON.parse(lies(join(P.umzug, "altsystem", "db.sqlite"), "SELECT value FROM settings WHERE key='ai'")[0].value);
+  assert.ok(!alles.includes(KI_SCHLUESSEL) && !alles.includes("gsk_") && !JSON.stringify(siegel).includes("groq\":\"v"), "kein KI-Schlüssel");
+  // Bericht: Schlüssel-Zeile, offene Runden, nur Zahlen
+  const rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8"));
+  assert.equal(rb.bericht.schluessel, "ja");
+  assert.equal(rb.bericht.ergebnis, "getauscht");
+  assert.deepEqual(rb.bericht.offen, { umfragen: 1, sammlungen: 1, plenum: 1 });
+  assert.equal(rb.bericht.alteAdressen, 1);
+  assert.equal(rb.bericht.dateien.anzahl, 42);
+  assert.equal(rb.test.verfall, HEUTE + VERFALL_MS);
+  const status = schreibeStatus(P, { jetzt: HEUTE, platte: 10, gestartet: HEUTE });
+  const html = readFileSync(join(P.status, "index.html"), "utf8"), json = readFileSync(join(P.status, "status.json"), "utf8");
+  assert.ok(status.umzug.bericht.tabellen.length > 10);
+  assert.ok(html.indexOf("Schlüssel im Altsystem gehören zu diesem Server") > 0 && html.indexOf("Schlüssel im Altsystem gehören zu diesem Server") < html.indexOf("Noch offen im Altsystem"));
+  for (const t of [html, json, JSON.stringify(rb)]) {
+    assert.deepEqual(verboteneFunde(t), []);
+    for (const geheim of ["Erfundene Stunde", "Erfundene Frage", "Erfundener", "lehrkraft-erfunden", "Hallo erfundene", ELTERN, KOLLEGIUM, KI_SCHLUESSEL, "Kollegin", "ABC234", SALZ])
+      assert.ok(!t.includes(geheim), "Inhalt im Bericht: " + geheim);
+  }
+});
+
+test("umzug-endgueltig: nur eingefroren; live neu versiegelt, KI-Einstellung, ohne Konnektor-Schlüssel, locks leer; Sicherung vorher", async () => {
+  const c = await altsystem(), P = server();
+  let u = aufbau({ c, P });
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 3, auftrag: AUFTRAG }), (e) => e.klasse === "nicht_eingefroren" && e.ergebnis === "abgelehnt");
+  assert.ok(!existsSync(join(P.daten, "live")));
+  c.env.UMZUG_EINGEFROREN = "ja";
+  u = aufbau({ c, P });
+  await u.arten["umzug-endgueltig"].lauf({ nummer: 4, auftrag: AUFTRAG });
+  const db = join(P.daten, "live", "db.sqlite");
+  const l = lies(db, "SELECT parent_hash, parent_sealed, code FROM lessons WHERE id = ?", L1)[0];
+  assert.equal(l.parent_hash, "ph"); assert.equal(l.code, "ABC234");
+  assert.equal(await openSecret(GEHEIM_LIVE, l.parent_sealed), ELTERN, "Eltern-Link mit dem Geheimnis von live versiegelt");
+  assert.equal(await openSecret(GEHEIM_LIVE, lies(db, "SELECT sealed FROM colleague_links")[0].sealed), KOLLEGIUM);
+  assert.deepEqual({ ...lies(db, "SELECT username, salt, auth_hash FROM teacher")[0] }, { username: "lehrkraft-erfunden", salt: SALZ, auth_hash: HASH_ALT });
+  assert.equal(lies(db, "SELECT count(*) AS n FROM settings WHERE key IN ('mcp', 'storage_used')")[0].n, 0);
+  assert.equal(lies(db, "SELECT count(*) AS n FROM locks")[0].n, 0);
+  assert.deepEqual(JSON.parse(lies(db, "SELECT value FROM settings WHERE key = 'ai'")[0].value), KI_LIVE);
+  assert.ok(!readFileSync(db).includes(KI_SCHLUESSEL));
+  assert.equal(lies(db, "SELECT count(*) AS n FROM settings WHERE key = 'fb_link'")[0].n, 1, "live behält fb_link (Verbindung richtet die Lehrkraft neu ein)");
+  // ein zweiter endgültiger Lauf in das nun volle live: nur mit „ersetzen“, dann mit Sicherung vorher und beiseitegelegtem Bestand
+  u = aufbau({ c, P });
+  await assert.rejects(u.arten["umzug-endgueltig"].lauf({ nummer: 5, auftrag: AUFTRAG }), (e) => e.klasse === "ziel_nicht_leer" && e.ergebnis === "abgelehnt");
+  await u.arten["umzug-endgueltig"].lauf({ nummer: 6, auftrag: { ...AUFTRAG, ersetzen: true } });
+  assert.ok(readdirSync(P.sicherungen).some((n) => n.startsWith("vor-ausrollen-")), "Sicherung vor dem Tausch");
+  assert.ok(readdirSync(P.daten).some((n) => /^live\.vor-umzug-\d+$/.test(n)), "bisheriger Bestand liegt beiseite");
+});
+
+test("Abbruch und Fortsetzen: Netz weg, Tagesgrenze, Frist – die laufende Instanz bleibt bis zum Tausch unberührt", async () => {
+  const c = await altsystem(), P = server();
+  instanz(P, "test", { teacher: "testkonto" });
+  const vorher = readFileSync(join(P.daten, "test", "db.sqlite"));
+  const uhr = { t: HEUTE };
+  let u = aufbau({ c, P, uhr, netz: { wegAb: 35 } });   // bricht beim Laden der Dateien ab
+  const e1 = await u.arten["umzug-probe"].lauf({ nummer: 7, auftrag: AUFTRAG }).catch((e) => e);
+  assert.equal(e1.klasse, "netz"); assert.ok(e1.weiter > HEUTE); assert.equal(e1.bericht.anfragen > 0, true);
+  assert.deepEqual(readFileSync(join(P.daten, "test", "db.sqlite")), vorher, "test unberührt");
+  assert.equal(JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht.ergebnis, "wartet");
+  u = aufbau({ c, P, uhr, netz: { status429Ab: 3 } });
+  const e2 = await u.arten["umzug-probe"].lauf({ nummer: 7, auftrag: AUFTRAG }).catch((e) => e);
+  assert.equal(e2.klasse, "tagesgrenze"); assert.equal(e2.weiter, Date.UTC(2026, 11, 22, 0, 5));
+  const tickend = { z: HEUTE + 10, get t() { return (this.z += 1000); } };   // jede Abfrage der Uhr eine Sekunde später
+  u = aufbau({ c, P, uhr: tickend, fristMs: 2500 });
+  const e3 = await u.arten["umzug-probe"].lauf({ nummer: 7, auftrag: AUFTRAG }).catch((e) => e);
+  assert.equal(e3.klasse, "frist");
+  uhr.t = Date.UTC(2026, 11, 22, 1);
+  u = aufbau({ c, P, uhr });
+  await u.arten["umzug-probe"].lauf({ nummer: 7, auftrag: AUFTRAG });
+  assert.ok(u.zaehl.dateien < 42, "schon geladene Dateien nicht noch einmal");
+  assert.equal(lies(join(P.daten, "test", "db.sqlite"), "SELECT count(*) AS n FROM chat")[0].n, 1200);
+});
+
+test("zweiter Lauf ohne Änderungen: keine Datei neu, höchstens ein Zehntel der Anfragen; Änderungen erscheinen im Vergleich", async () => {
+  const c = await altsystem(), P = server();
+  let u = aufbau({ c, P });
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  const erste = u.zaehl.n;
+  u = aufbau({ c, P });
+  await u.arten["umzug-probe"].lauf({ nummer: 2, auftrag: { ...AUFTRAG, ersetzen: true } });
+  assert.equal(u.zaehl.dateien, 0, "keine Datei neu geladen");
+  assert.ok(u.zaehl.n * 10 <= erste, "Anfragen: " + u.zaehl.n + " von " + erste);
+  let rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht;
+  assert.deepEqual(rb.geaendert, { zeilen: 0, dateien: 0 });
+  assert.ok(rb.erwartet >= erste - 5, "Schätzung aus stand: " + rb.erwartet + " / " + erste);
+  // eine Zeile weg, eine Datei geändert → Vergleich zeigt es
+  c.env.DB.raw.prepare("DELETE FROM chat WHERE rowid = 5").run();
+  await c.env.FILES.put("l/" + L1 + "/f/f1", Buffer.from("geändert"));
+  u = aufbau({ c, P });
+  await u.arten["umzug-probe"].lauf({ nummer: 3, auftrag: { ...AUFTRAG, ersetzen: true } });
+  rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht;
+  assert.equal(u.zaehl.dateien, 1);
+  assert.deepEqual(rb.geaendert, { zeilen: 1, dateien: 1 });
+});
+
+test("Prüfung: eine abweichende Zeile im Spiegel verhindert den Tausch; ungesunde Instanz → alter Stand zurück", async () => {
+  const c = await altsystem(), P = server();
+  instanz(P, "test", { teacher: "testkonto" });
+  const vorher = readFileSync(join(P.daten, "test", "db.sqlite"));
+  let u = aufbau({ c, P, gesund: false });
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG }), (e) => e.klasse === "gesundheit");
+  assert.deepEqual(readFileSync(join(P.daten, "test", "db.sqlite")), vorher, "zurückgerollt");
+  assert.ok(existsSync(join(P.daten, "test", "sicherung", "schluessel.json")));
+  // Spiegel manipulieren: eine Zeile entfernen und als „fertig“ markiert lassen → stand passt nicht → wird neu geholt; Inhalt eines Spiegel-Inhalts
+  // verändern → Prüfung der Inhalte schlägt an, nichts wird getauscht
+  const sp = join(P.umzug, "altsystem");
+  const z = new DatabaseSync(join(sp, "zustand.sqlite"));
+  const inhalt = z.prepare("SELECT inhalt FROM dateien LIMIT 1").get().inhalt;
+  z.close();
+  writeFileSync(join(sp, "inhalte", inhalt), "manipuliert!!");
+  u = aufbau({ c, P });
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 2, auftrag: AUFTRAG }), (e) => e.klasse === "pruefung");
+  const rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht;
+  assert.equal(rb.ergebnis, "abweichung");
+  assert.ok(rb.abweichungen.includes("dateien") || rb.abweichungen.includes("dateien_fehlen"), rb.abweichungen.join());
+  assert.deepEqual(readFileSync(join(P.daten, "test", "db.sqlite")), vorher, "nicht getauscht");
+});
+
+test("Regeln: nicht leeres Ziel ohne „ersetzen“, falsche und nicht feststellbare Schlüssel – nichts wird importiert", async () => {
+  const c = await altsystem();
+  let P = server();
+  instanz(P, "test", { teacher: "testkonto", inhalt: true });
+  let u = aufbau({ c, P });
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG }), (e) => e.ergebnis === "abgelehnt" && e.klasse === "ziel_nicht_leer");
+  assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
+  // falscher Verschlüsselungs-Schlüssel auf dem Server → stand passt nicht → „nein“
+  P = server({ ver: VER_FREMD });
+  u = aufbau({ c, P });
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 2, auftrag: AUFTRAG }), (e) => e.klasse === "schluessel_falsch");
+  assert.equal(JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht.schluessel, "nein");
+  assert.equal(u.zaehl.n, 1);
+  assert.ok(!existsSync(join(P.daten, "test")));
+  // Signatur-Schlüssel passt nicht (Altsystem antwortet wie eine unbekannte Route) → „nicht feststellbar“
+  P = server();
+  writeFileSync(join(P.etc, "umzug", "signatur.pem"), pem(generateKeyPairSync("ed25519").privateKey));
+  u = aufbau({ c, P });
+  await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 3, auftrag: AUFTRAG }), (e) => e.klasse === "nicht_feststellbar");
+  const rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).bericht;
+  assert.equal(rb.schluessel, "nicht feststellbar");
+  schreibeStatus(P, { jetzt: HEUTE, platte: 10, gestartet: HEUTE });
+  assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Schlüssel im Altsystem gehören zu diesem Server<\/th><td><strong>nicht feststellbar<\/strong>/);
+});
+
+test("testdaten-auffrischen: stimmige Kopie von live → entschärft auf test; live unverändert; Bericht nennt offene Runden", async () => {
+  const c = await altsystem(), P = server();
+  c.env.UMZUG_EINGEFROREN = "ja";
+  let u = aufbau({ c, P });
+  await u.arten["umzug-endgueltig"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  instanz(P, "test", { teacher: "testkonto" });
+  const liveVorher = readFileSync(join(P.daten, "live", "db.sqlite"));
+  u = aufbau({ c, P });
+  await u.arten["testdaten-auffrischen"].lauf({ nummer: 2, auftrag: AUFTRAG });
+  assert.deepEqual(readFileSync(join(P.daten, "live", "db.sqlite")), liveVorher, "live unverändert");
+  const db = join(P.daten, "test", "db.sqlite");
+  assert.deepEqual(lies(db, "SELECT username FROM teacher").map((x) => x.username), ["testkonto"]);
+  assert.equal(lies(db, "SELECT count(*) AS n FROM colleague_links")[0].n, 0);
+  assert.equal(lies(db, "SELECT count(*) AS n FROM lessons WHERE parent_sealed IS NOT NULL")[0].n, 0);
+  assert.equal(lies(db, "SELECT count(*) AS n FROM settings WHERE key IN ('ai', 'mcp', 'fb_link')")[0].n, 0);
+  assert.ok(lies(db, "SELECT code FROM lessons").every((x) => x.code !== "ABC234" && x.code !== "XYZ789"));
+  const keys = lies(join(P.daten, "test", "dateien", "verzeichnis.sqlite"), "SELECT key FROM objekte").map((x) => x.key);
+  assert.ok(keys.length === 42 && !keys.some((k) => k.startsWith("podcast/") || k.startsWith("trash/")));
+  const rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8"));
+  assert.equal(rb.bericht.schluessel, "entfällt");
+  assert.deepEqual(rb.bericht.offen, { umfragen: 1, sammlungen: 1, plenum: 1 });
+  assert.equal(rb.test.verfall, HEUTE + VERFALL_MS);
+});
+
+test("Verfall der Testkopie: nach 30 Tagen (vorgestellte Uhr) leer, der Testzugang bleibt", async () => {
+  const c = await altsystem(), P = server();
+  instanz(P, "test", { teacher: "testkonto" });
+  const uhr = { t: HEUTE };
+  let u = aufbau({ c, P, uhr });
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  uhr.t = HEUTE + VERFALL_MS - 1;
+  assert.equal(await u.verfall(), null);
+  uhr.t = HEUTE + VERFALL_MS;
+  assert.equal(await u.verfall(), "geloescht");
+  const db = join(P.daten, "test", "db.sqlite");
+  assert.deepEqual(lies(db, "SELECT username FROM teacher").map((x) => x.username), ["testkonto"]);
+  assert.equal(lies(db, "SELECT count(*) AS n FROM lessons")[0].n, 0);
+  assert.equal(lies(join(P.daten, "test", "dateien", "verzeichnis.sqlite"), "SELECT count(*) AS n FROM objekte")[0].n, 0);
+  assert.equal(lies(join(P.daten, "test", "raeume.sqlite"), "SELECT count(*) AS n FROM werte")[0].n, 0);
+  assert.ok(existsSync(join(P.daten, "test", "sicherung", "schluessel.json")));
+  const rb = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8"));
+  assert.equal(rb.test.geloescht, HEUTE + VERFALL_MS);
+  assert.equal(await u.verfall(), null, "nur einmal");
+  // ohne Testzugang bleibt die Instanz ohne Lehrkraft (Zugang dann nur mit dem Einrichtungscode)
+  const P2 = server();
+  u = aufbau({ c, P: P2, uhr: { t: HEUTE } });
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  assert.equal(lies(join(P2.daten, "test", "db.sqlite"), "SELECT count(*) AS n FROM teacher")[0].n, 0);
+});
+
+test("Auftragsdatei: avv Pflicht (gültiges Datum, nicht in der Zukunft), ersetzen nur boolesch; wartet → setzt fort; Absturz → wartet", async () => {
+  const arten = { "umzug-probe": { felder: FELDER, fortsetzbar: true, lauf: async () => ({}) } };
+  const datei = (o) => JSON.stringify({ nummer: 1, art: "umzug-probe", installation: "abcd-efgh-jkmn", ablauf: "2027-01-31", ...o });
+  const p = (o) => pruefeAuftrag("1-umzug-probe.json", datei(o), { arten, kennung: "abcd-efgh-jkmn", jetzt: HEUTE });
+  assert.equal(p({}).klasse, "avv_fehlt");
+  assert.equal(p({ avv: "2026-13-01" }).klasse, "avv");
+  assert.equal(p({ avv: "2026-12-22" }).klasse, "avv", "in der Zukunft");
+  assert.equal(p({ avv: 20261201 }).klasse, "avv");
+  assert.equal(p({ avv: "2026-12-01", ersetzen: "ja" }).klasse, "ersetzen");
+  assert.equal(p({ avv: "2026-12-01", sonst: 1 }).klasse, "unbekanntes_feld");
+  assert.deepEqual(p({ avv: "2026-12-01", ersetzen: true }).auftrag.ersetzen, true);
+  // fortsetzen
+  const ordner = mkdtempSync(join(tmpdir(), "uk-auftrag-"));
+  writeFileSync(join(ordner, "1-umzug-probe.json"), datei({ avv: "2026-12-01" }));
+  let n = 0, uhr = HEUTE;
+  arten["umzug-probe"].lauf = async ({ auftrag }) => { n++; assert.equal(auftrag.avv, "2026-12-01"); if (n === 1) throw Object.assign(new Error("x"), { klasse: "tagesgrenze", weiter: HEUTE + 3600e3, bericht: { anfragen: 5 } }); return { anfragen: 9 }; };
+  const zustand = { erledigt: {} }, speichern = () => {};
+  await fuehreAus({ ordner, zustand, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
+  assert.equal(zustand.erledigt["1"].ergebnis, "wartet");
+  assert.equal(zustand.erledigt["1"].naechster, HEUTE + 3600e3);
+  await fuehreAus({ ordner, zustand, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
+  assert.equal(n, 1, "vor dem Zeitpunkt nicht");
+  uhr = HEUTE + 3600e3;
+  await fuehreAus({ ordner, zustand, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
+  assert.equal(zustand.erledigt["1"].ergebnis, "erledigt"); assert.equal(n, 2);
+  await fuehreAus({ ordner, zustand, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
+  assert.equal(n, 2, "danach nie wieder");
+  // Absturz mitten im Lauf: fortsetzbar → wartet (höchstens dreimal), sonst fehler
+  const z2 = { erledigt: { "1": { art: "umzug-probe", ergebnis: "läuft", zeit: 1 } } };
+  arten["umzug-probe"].lauf = async () => { throw Object.assign(new Error("x"), { klasse: "fehler" }); };
+  await fuehreAus({ ordner: mkdtempSync(join(tmpdir(), "uk-leer-")), zustand: z2, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
+  assert.equal(z2.erledigt["1"].ergebnis, "verfallen", "Datei nicht mehr im freigegebenen Stand → nicht fortgesetzt");
+  const z3 = { erledigt: { "1": { art: "umzug-probe", ergebnis: "läuft", zeit: 1, abbrueche: 3 } } };
+  await fuehreAus({ ordner, zustand: z3, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
+  assert.equal(z3.erledigt["1"].ergebnis, "fehler"); assert.equal(z3.erledigt["1"].klasse, "abgebrochen");
+  // abgelehnt bleibt abgelehnt
+  const z4 = { erledigt: {} };
+  arten["umzug-probe"].lauf = async () => { throw Object.assign(new Error("x"), { klasse: "ziel_nicht_leer", ergebnis: "abgelehnt" }); };
+  await fuehreAus({ ordner, zustand: z4, speichern, arten, kennung: "abcd-efgh-jkmn", jetzt: () => uhr });
+  assert.equal(z4.erledigt["1"].ergebnis, "abgelehnt");
+  rmSync(ordner, { recursive: true, force: true });
+});
+
+test("erwartete Anfragen aus stand", () => {
+  const n = erwarteteAnfragen({ tabellen: { chat: { zeilen: 1001, bytes: 10 }, lessons: { zeilen: 30, bytes: 10 * 1024 * 1024 }, leer: { zeilen: 0 } }, dateien: { anzahl: 2500 } });
+  assert.equal(n, 1 + 3 + Math.ceil(10 * 1024 * 1024 / UZ.SEITE_BYTES) + 3 + 2500 + 30);
+});

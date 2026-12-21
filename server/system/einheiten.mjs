@@ -50,7 +50,7 @@ export function systemDateien({ P, node }) {
       ...(i === "live" ? ["MemoryHigh=450M", "MemoryMax=500M", "CPUWeight=100", "OOMScoreAdjust=0"] : ["MemoryHigh=300M", "MemoryMax=350M", "CPUWeight=30", "Nice=5", "IOWeight=30", "OOMScoreAdjust=500"]),
       "TasksMax=256", "LimitNOFILE=8192", ...HART, "RestrictNamespaces=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
       // unter /run/unterricks nichts – auch nicht der eigene Socket-Ordner (den Socket hat sie als Deskriptor)
-      "ReadWritePaths=" + daten, leer([join(P.daten, andere), P.sockets, ...geheim.filter((x) => x !== P.etc), join(P.etc, andere + ".env"), join(P.etc, "codes.json"), join(P.etc, "umzug")]),
+      "ReadWritePaths=" + daten, leer([join(P.daten, andere), P.sockets, ...geheim.filter((x) => x !== P.etc), join(P.etc, andere + ".env"), join(P.etc, "codes.json"), join(P.etc, "umzug"), P.umzug]),
     ]);
     // Drucker: Socket von systemd (am eigenen Rechner), der Dienst selbst ohne jedes Netz – Chromium erst recht
     f["systemd/system/unterricks-druck-" + i + ".socket"] = HINWEIS + "[Unit]\nDescription=Unterricks – Drucker " + i + " (Socket)\n\n[Socket]\nListenStream=127.0.0.1:" + DRUCK_PORT[i] +
