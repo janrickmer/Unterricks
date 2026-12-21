@@ -932,7 +932,7 @@ entscheidet „Rückweg“ oder „weiter warten“ (ZIELBILD 10). Bis zur Entsc
 | 3 Einfrieren bestätigen | fünf Minuten nach grünem Deploy kein 503 `umgezogen` und keine Ursache zu finden | Rückweg, Lage a |
 | 4 Freigabe U | Kennung, Auftrag oder Vertragsdatum nicht stimmen; oder die Systemebene scheitert („· gescheitert an Schritt … (…)“) und die Lehrkraft nicht bis zum nächsten Versuch nach einer Stunde warten will | nicht freigeben bzw. melden; die Sitzung klärt; sonst Rückweg, Lage a |
 | 5 Import | „wartet (tagesgrenze)“ erscheint und über Nacht warten nicht geht oder nicht gewollt ist (Schritt 5); „wartet (netz)“ oder „wartet (altsystem)“ länger als 30 Minuten anhält; „abgelehnt“, „abgebrochen“ oder „verfallen“ erscheint und R nicht schnell hilft | Rückweg, Lage a (4.2: Rückweg während eines laufenden Imports) |
-| 5 Import | „Stand dieser Seite“ länger als etwa 45 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; die Sitzung schlägt zunächst „weiter warten“ vor (ein Durchgang kann mit Wiederholungen deutlich länger dauern; nach 3 Stunden bricht der Server ihn ab); ob schon getauscht wurde, ist dann offen: beim Rückweg Lage b (O8) |
+| 5 Import | „Stand dieser Seite“ länger als etwa 45 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; die Sitzung schlägt zunächst „weiter warten“ vor (ein Durchgang kann mit Wiederholungen deutlich länger dauern), erst nach mehr als 3 Stunden Stillstand den Rückweg (länger darf ein Durchgang nicht laufen); ob schon getauscht wurde, ist dann offen: beim Rückweg Lage b (O8) |
 | 6 Prüfbericht | „Abweichung – nichts übernommen“ mit Zeile „Abweichungen“ erscheint; oder „Altsystem eingefroren“ „nein“ zeigt und Schritt 3 sich nicht nachholen lässt (sonst R wie in Schritt 6) | Rückweg, Lage a |
 | 6 Prüfbericht | „Endgültiger Umzug“ „begonnen am …, nicht abgeschlossen“ zeigt oder unter „Aufträge“ „abgelehnt (bericht_unlesbar)“ steht – außer in den Fällen „nur einen Augenblick unlesbar“ und „Tausch gelungen, nur der Vermerk fehlt“ (Tabelle in Schritt 6) | Rückweg, Lage b, dazu O8 |
 | 6 Instanz „live“ | nach dem Tausch „Zuletzt gescheitert an Schritt … (…)“ erscheint und die Ursache sich nicht beheben lässt | Rückweg, Lage b |
@@ -1320,9 +1320,10 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
    Durchgang, der die Systemebene aktualisiert, endet vor Schritt 7 in `server/ausrollen/lauf.mjs`. Läuft ein langer
    Auftrag wie der Umzug, bleibt die Anzeige länger stehen. Verlässlich ist die Zeile „Zuletzt freigegeben“.
 2. **Statusseite während des Imports.** Sie wird nur am Ende eines Durchgangs geschrieben, auch wenn sie „Die Seite
-   erneuert sich etwa alle zwei Minuten“ sagt. Während eines Durchgangs von bis zu 30 Minuten plus Bauen steht „Stand
-   dieser Seite“ still. „läuft“ in der Spalte „Ergebnis“ der Aufträge ist deshalb praktisch nie zu sehen; zwischen
-   den Durchgängen steht dort „wartet (frist)“. Ein Wortlaut „Import läuft“ (Abnahme 2, Punkt 2) existiert nicht.
+   erneuert sich etwa alle zwei Minuten“ sagt. Während eines Durchgangs steht „Stand dieser Seite“ still; wie lange
+   das dauern kann und ab wann die Sitzung meldet, steht in Schritt 5. „läuft“ in der Spalte „Ergebnis“ der Aufträge
+   ist deshalb praktisch nie zu sehen; zwischen den Durchgängen steht dort „wartet (frist)“. Ein Wortlaut „Import
+   läuft“ (Abnahme 2, Punkt 2) existiert nicht.
 3. **Neuer Stand auf der Freigabe-Seite.** Ein auf `live` gepushter Stand erscheint erst nach dem nächsten Durchgang
    (2 bis 4 Minuten). Während eines Imports erscheint er erst am Ende des Durchgangs, der auf den laufenden folgt,
    also frühestens 2 bis 4 Minuten nach dem Ende des Import-Durchgangs; holt auch der nächste Durchgang noch, bis zu
