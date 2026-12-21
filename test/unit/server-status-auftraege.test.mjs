@@ -273,3 +273,20 @@ test("schreibeAtomar mit sync: erst der Inhalt, dann der Ordner auf die Platte; 
     assert.deepEqual(readdirSync(w), ["zustand.json"]);
   } finally { fs.fsyncSync = echt; syncBuiltinESMExports(); rmSync(w, { recursive: true, force: true }); }
 });
+
+// Vierte Prüfrunde von PR #40: aufgeräumt wird nur die eigene Zwischendatei – liegt unter ihrem Namen schon etwas, bleibt es stehen
+test("schreibeAtomar mit sync: liegt unter dem Namen der Zwischendatei schon eine Datei, scheitert das Schreiben und lässt sie stehen", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-atomar-"));
+  const crypto = createRequire(import.meta.url)("node:crypto"), echt = crypto.randomBytes;
+  crypto.randomBytes = (n) => Buffer.alloc(n, 0xab);   // fester „Zufall“: der Name der Zwischendatei ist bekannt
+  syncBuiltinESMExports();
+  try {
+    const p = join(w, "zustand.json"), fremd = p + "." + "ab".repeat(6);
+    writeFileSync(p, "alt\n");
+    writeFileSync(fremd, "fremd\n");
+    assert.throws(() => schreibeAtomar(p, "neu\n", 0o600, { sync: true }), { code: "EEXIST" });
+    assert.equal(readFileSync(fremd, "utf8"), "fremd\n", "die fremde Datei bleibt");
+    assert.equal(readFileSync(p, "utf8"), "alt\n", "das Ziel bleibt");
+    assert.deepEqual(readdirSync(w).sort(), ["zustand.json", "zustand.json." + "ab".repeat(6)]);
+  } finally { crypto.randomBytes = echt; syncBuiltinESMExports(); rmSync(w, { recursive: true, force: true }); }
+});

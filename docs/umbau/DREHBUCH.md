@@ -309,10 +309,10 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
    - Freiwillig: Soll 2.H1 die Checkliste `abnahme/2.md` an dieses Drehbuch anpassen (O10, O11), hängen Sie den Satz
      „Du darfst docs/umbau/abnahme/2.md nach dem Drehbuch berichtigen.“ an. Ohne ihn gilt am Umschalttag bei jedem
      Unterschied das Drehbuch (Schritt 16).
-   - Freiwillig: Sollen Ihre Antworten auf die Fragen aus Abschnitt 6 auch in der Liste Ihrer Entscheidungen stehen
-     (wie E30 und E33), hängen Sie den Satz „Du darfst meine Antworten auf die Fragen aus Abschnitt 6 als neue
-     Entscheidungen in docs/umbau/ENTSCHEIDUNGEN.md eintragen.“ an. Ohne ihn stehen sie nur im Prompt und im Ergebnis
-     von 2.H1; Bau-Sitzungen schreiben sonst nicht in diese Datei.
+   - Freiwillig: Sollen Ihre Antworten auf die Fragen aus Abschnitt 6 auch in der Liste Ihrer Entscheidungen stehen (wie
+     E30 und E33), hängen Sie den Satz „Du darfst meine Antworten auf die Fragen aus Abschnitt 6 wörtlich, mit Datum und
+     dem Vermerk ‚aus dem Prompt von 2.H1‘, als neue Entscheidungen in docs/umbau/ENTSCHEIDUNGEN.md eintragen.“ an. Ohne
+     ihn stehen sie nur im Prompt und im Ergebnis von 2.H1; Bau-Sitzungen schreiben sonst nicht in diese Datei.
 
 4. Absenden.
 
@@ -624,9 +624,9 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 | „abgebrochen – nichts übernommen (…)“, etwa „platte“, „schluessel_falsch“, „antwort“, „zu_gross“, „sicherung“, „anhalten“, „tauschen“; bei „gesundheit“ hat der Server den alten Stand von „live“ wiederhergestellt | Nichts getauscht. | Ursache ohne Code-Änderung behebbar (etwa eine vorübergehende Störung): R. Sonst Rückweg (Lage a). Steht zugleich „Endgültiger Umzug“: „begonnen am …“, gilt die letzte Zeile. |
 | „Aufträge“: „verfallen (abgelaufen)“ | `ablauf` überschritten, etwa beim Fortsetzen nach Mitternacht. | Neuer Stand mit späterem `ablauf` und neuer Nummer (neuer PR) oder Rückweg. |
 | Instanz „live“: „Zuletzt gescheitert an Schritt … (…)“, etwa „Schritt 30 (sicherung)“ | Die Daten sind getauscht, aber das Ausrollen von „live“ ist gescheitert, etwa am Platz für die Sicherung „vor-ausrollen“ (V7). | Melden; die Lehrkraft entscheidet „weiter warten“ (Ursache beheben) oder Rückweg (Lage b). V erst freigeben, wenn die Ursache behoben ist. |
-| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch den Probe-Lauf vom Vortag | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Die Zählungen des Laufs gibt es dann nicht; das im Ergebnis von 2.H1 festhalten. |
+| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen früheren Lauf (etwa den Probe-Lauf vom Vortag) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Die Zählungen des Laufs gibt es dann nicht; das im Ergebnis von 2.H1 festhalten. |
 | „Lauf“: „Endgültiger Umzug (Ziel „live“) · Auftrag Nr. <N>“ mit „Ergebnis“ „ohne Abweichung – Daten übernommen (bericht_unlesbar)“ oder „… (fehler)“ und zugleich „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen“ | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Vermerk „getauscht“ fehlt (Lese- oder Schreibfehler gleich danach). Die Sperre hält; der Spiegel geht erst zur festen Frist (Ende 28.02.2027). Diese Zeile geht der letzten vor. | Nie R; melden. Die Lehrkraft entscheidet: weiter mit Schritt 7 (die Daten sind übernommen) oder Rückweg (Lage b); O8. |
-| „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen (Lauf mitten im Tausch abgebrochen)“ | Der Tausch wurde unterbrochen; jeder weitere endgültige Umzug wird abgelehnt. | Sofort melden; nie R; Rückweg (Lage b); klären geht nur mit Systemrechten, also in einem neuen Paket (ohne SSH notfalls Neuinstallation über das IONOS-Panel), O8. |
+| „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen (Lauf mitten im Tausch abgebrochen)“ | Der Tausch wurde unterbrochen; jeder weitere endgültige Umzug wird abgelehnt. Seltener ist der Tausch gelungen, und danach ließen sich weder der Vermerk „getauscht“ noch der Prüfbericht des Laufs schreiben (etwa bei voller Platte; unter „Aufträge“ steht dann „fehler (fehler)“). Von außen ist das nicht sicher zu unterscheiden; deshalb gilt in beiden Fällen dasselbe. | Sofort melden; nie R; Rückweg (Lage b); klären geht nur mit Systemrechten, also in einem neuen Paket (ohne SSH notfalls Neuinstallation über das IONOS-Panel), O8. |
 
 ### Schritt 7 – Vordertür: `live` auf Stand V (≈ T+11+I bis T+16+I, gegebenenfalls + S; Schritt 2.P2)
 
@@ -946,7 +946,8 @@ Ausgangslagen:
   höchstens „abgelehnt …“, „abgebrochen …“ oder „Abweichung …“. Schritte: R0, R3, R4, R5 (nur die Prüfung der letzten
   Änderung), R6.
 - **b) Nach dem Tausch, Vordertür noch nicht umgeschaltet** (auch nach „begonnen am …, nicht abgeschlossen“ oder
-  „bericht_unlesbar“): R0, R3, R4, R5, R6, R7. Es gilt die Einschränkung aus 4.5.
+  „abgelehnt (bericht_unlesbar)“ unter „Aufträge“ – außer, die Berichtsdatei war nur einen Augenblick unlesbar; dann
+  gilt a), Tabelle in Schritt 6): R0, R3, R4, R5, R6, R7. Es gilt die Einschränkung aus 4.5.
 - **c) Nach der Vordertür** (unterricks.de liefert die Instanz „live“ statt der Umleitung, auch nur teilweise): R0 bis
   R7 in der Reihenfolge unten.
 
@@ -1135,7 +1136,7 @@ eine Freigabe. Die Nachricht „freigegeben“ im Gespräch ersetzt die Bestäti
 
 Die Sitzung 1.H8 legt diese beiden Fragen der Lehrkraft in ihrer Abschlussnachricht vor. Die Lehrkraft entscheidet
 direkt (wie bei E30 und E33) und schreibt die Antworten in den Prompt von 2.H1 (Schritt 2.P1, L0, V5 Punkt 6); mit
-dem freiwilligen Satz aus L0 trägt 2.H1 sie auch in `ENTSCHEIDUNGEN.md` ein. Eine
+dem freiwilligen Satz aus L0 trägt 2.H1 sie wörtlich auch in `ENTSCHEIDUNGEN.md` ein. Eine
 Klärungsrunde für Abschnitt 2 gibt es nicht, und 2.H1 fragt nicht nach; fehlt eine Antwort im Prompt, steht 2.H1 auf
 „blockiert“. Aus demselben Grund berichtigt niemand von sich aus die Checklisten `abnahme/1.md` und `abnahme/2.md`
 (geschrieben von der Klärungsrunde 1.H1, ARBEITSWEISE 2): Bis zu einer Berichtigung gelten für Abnahme 1 die Liste im
@@ -1174,9 +1175,11 @@ Fristen aus 1.H7 übernehmen.
 
 ### Frage 2 – Spiegel des Altsystems
 
-**Lage.** Seit dem ersten Probe-Lauf liegt auf dem Server ein Spiegel des Altsystems: eine Kopie seiner Daten, nur
-für root lesbar. Er wird 14 Tage nach dem Tausch gelöscht (bei einem Umschalten bis 06.01.2027 also spätestens um den
-20.01.2027), ohne Tausch spätestens mit dem Ablauf des Exports (Ende 28.02.2027). Vorher löschen kann ihn heute
+**Lage.** Seit dem ersten Probe-Lauf liegt auf dem Server ein Spiegel des Altsystems: eine Kopie seiner Daten, nur für
+root lesbar. Er wird 14 Tage nach dem Tausch gelöscht (bei einem Umschalten bis 06.01.2027 also spätestens um den
+20.01.2027), ohne Tausch spätestens mit dem Ablauf des Exports (Ende 28.02.2027). Diese feste Frist gilt auch in zwei
+seltenen Fehlerfällen: wenn nach einem gelungenen Tausch der Vermerk darüber fehlt (Schritt 6) und wenn die
+Berichtsdatei unlesbar ist (O8). Vorher löschen kann ihn heute
 niemand außer root von Hand; eine Auftragsart dafür (etwa „spiegel-loeschen“) gibt es nicht (1-H7, Hinweise für
 1.H8). Was Sie nach einem Lauf im Altsystem löschen, bleibt bis dahin im Spiegel.
 
