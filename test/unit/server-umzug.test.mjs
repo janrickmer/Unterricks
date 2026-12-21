@@ -429,6 +429,13 @@ test("testdaten-auffrischen: stimmige Kopie von live → entschärft auf test; l
   assert.equal(rb.bericht.schluessel, "entfällt");
   assert.deepEqual(rb.bericht.offen, { umfragen: 1, sammlungen: 1, plenum: 1 });
   assert.equal(rb.test.verfall, HEUTE + VERFALL_MS);
+  // die Vergleichsdaten (Dateischlüssel von „live“) gehen mit der Testkopie
+  const vgl = join(P.umzug, "vergleich-live.sqlite");
+  await u.aufraeumen(); assert.ok(existsSync(vgl));
+  u.uhr.t = HEUTE + VERFALL_MS;
+  await u.aufraeumen();
+  assert.equal(existsSync(vgl), false);
+  assert.equal(JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")).test.geloescht, HEUTE + VERFALL_MS);
 });
 
 test("Verfall der Testkopie: nach 30 Tagen (vorgestellte Uhr) leer, der Testzugang bleibt", async () => {

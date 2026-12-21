@@ -351,6 +351,8 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
       if (b && !(typeof b.ordner === "string" && existsSync(join(beiseitePfad(P), b.ordner)))) { delete x.testBeiseite; schreibeZustand(x); }   // Statusseite
     } catch {}
     try { v = await verfall(); } catch {}
+    // Vergleichsdaten von testdaten-auffrischen (Dateischlüssel von „live“, nur root) gehen mit der Testkopie
+    try { const t = leseBericht().test; if (!t || t.geloescht || !(t.verfall > jetzt())) rmSync(join(P.umzug, "vergleich-live.sqlite"), { force: true }); } catch {}
     try { s = spiegelAufraeumen(); } catch {}
     return { verfall: v, spiegel: s };
   }

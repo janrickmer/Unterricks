@@ -462,7 +462,7 @@ Ablauf und Entscheidungen: ZIELBILD Abschnitt 9, E22, E24, E28, R15, R21; Paket 
   Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab (`bereits_umgezogen`; vermerkt
   schon vor dem Tausch als „begonnen“, zurückgenommen nur bei geordnet gescheitertem Tausch; unlesbarer Bericht: `bericht_unlesbar`). Schritt 3a in
   `ausrollen/lauf.mjs` (`aufraeumen`): Reste abgebrochener Läufe und abgelaufene beiseite gelegte Stände von test weg; die entschärfte Kopie auf test verfällt nach 30 Tagen
-  (der Testzugang bleibt; der beiseite gelegte Stand geht sofort mit); eine während einer Probe überschriebene Datei → „wartet“, Liste neu (höchstens 3 Läufe); der Spiegel samt
+  (der Testzugang bleibt; der beiseite gelegte Stand und `vergleich-live.sqlite` gehen mit); eine während einer Probe überschriebene Datei → „wartet“, Liste neu (höchstens 3 Läufe); der Spiegel samt
   `vergleich-altsystem.sqlite` wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027.
 - **Entschärfen (Ziel „test“, `ENTSCHAERFEN` in `aufbau.mjs`):** geleert `teacher` (der Testzugang der Instanz kommt beim Tausch hinein), `teacher_tokens`,
   `trusted_devices`, `beamer_pairs`, `student_devices`, `student_access`, `colleague_links`, `trash`, `podcasts`, `locks`; Spalten `lessons.parent_hash`,
