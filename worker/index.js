@@ -25,6 +25,7 @@ import * as FD from "./freedays.js";
 import * as SY from "./schoolyear.js";
 import * as RV from "./fbrevise.js";
 import * as TR from "./trash.js";
+import * as UZ from "./umzug.js";
 
 export { LiveRoom } from "./live.js";
 
@@ -38,6 +39,9 @@ const ROUTES = [
   ["GET", "/api/health", async () => json({ ok: true, service: "unterricks" }), { noDb: true }],
   ["GET", "/api/health/pdf", RN.routeHealthPdf],
   ["GET", "/api/config", async (c) => json({ ok: true, feibeitsblattApi: fbApi(c.env), feibeitsblattUrl: c.env.FEIBEITSBLATT_URL || DEFAULT_FB_URL }), { noDb: true }],
+  // Umzug (Paket 1.H7): signierter Nur-Lese-Export für den neuen Server – jede Methode; ohne gültige Signatur wie eine unbekannte Route
+  // (Prüfung vor jedem Datenbankzugriff, deshalb noDb: kein ensureSchema, kein Aufräumen)
+  ["*", "/api/umzug/(.*)", UZ.routeUmzug, { noDb: true }],
   // Lehrkraft: Zugang
   ["POST", "/api/teacher/status", A.routeTeacherStatus],
   ["POST", "/api/teacher/salt", A.routeTeacherSalt],
@@ -272,7 +276,7 @@ async function handleApi(request, env, ctx, path) {
   for (const r of ROUTES) {
     const m = r.re.exec(path);
     if (!m) continue;
-    if (r.method !== request.method) { allowed.push(r.method); continue; }
+    if (r.method !== request.method && r.method !== "*") { allowed.push(r.method); continue; }
     const c = { request, env, db: env.DB, now: Date.now(), ip: clientIp(request), waitUntil: (p) => ctx && ctx.waitUntil && ctx.waitUntil(p) };
     if (!r.opts.noDb) {
       c.warm = schemaWarm();   // Schema schon vor dieser Anfrage angelegt (siehe db.js)
