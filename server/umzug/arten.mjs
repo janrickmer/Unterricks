@@ -320,9 +320,13 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     x.test = { ...(Number.isSafeInteger(t.importiert) ? { importiert: t.importiert } : {}), verfall: jetzt() + VERFALL_MS };
     schreibeZustand(x);
   }
-  /** unmittelbar vor dem Tausch vermerken (test: Verfallsdatum; live: endgültiger Umzug „begonnen“) → der vorige Eintrag, für zuruecknehmen */
+  /** unmittelbar vor dem Tausch vermerken (test: Verfallsdatum; live: endgültiger Umzug „begonnen“) → der vorige Eintrag, für zuruecknehmen. Ist
+   *  der Bericht hier unlesbar (auch nur einmal), lehnt der Lauf vor dem Tausch ab – sonst gälte der vorige Eintrag als „keiner“, und nach einem
+   *  geordnet gescheiterten Tausch verlöre die zurückgekehrte Testkopie ihr Verfallsdatum (dritte Prüfrunde von PR #40) */
   function vormerken(ziel, nummer) {
-    const feld = ziel === "live" ? "endgueltig" : "test", alt = leseBericht()[feld];
+    const x0 = leseBericht();
+    if (x0[UNLESBAR]) throw abgelehnt("bericht_unlesbar");
+    const feld = ziel === "live" ? "endgueltig" : "test", alt = x0[feld];
     if (ziel === "test") vormerkenTestkopie();
     else { const x = leseBericht(); x.endgueltig = { begonnen: jetzt(), nummer }; schreibeZustand(x); }
     return { feld, alt };

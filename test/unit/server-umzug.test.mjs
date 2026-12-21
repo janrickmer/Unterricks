@@ -422,6 +422,37 @@ test("einmaliger Lesefehler des Berichts: der Vermerk über den Tausch bleibt, e
   assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
 });
 
+// Dritte Prüfrunde von PR #40: Ein einmaliger Lesefehler unmittelbar vor dem Tausch (vormerken) lässt den Lauf ablehnen, ohne zu tauschen – sonst
+// gälte der vorige Eintrag als „keiner“, und ein danach geordnet gescheiterter Tausch nähme der zurückgekehrten Testkopie ihr Verfallsdatum
+test("einmaliger Lesefehler vor dem Tausch: der Lauf lehnt ab, ohne zu tauschen – das Verfallsdatum der Testkopie bleibt", async () => {
+  const c = await altsystem({ dateien: 2, chat: 3 }), P = server(), uhr = { t: HEUTE }, pfad = join(P.zustand, BERICHT);
+  instanz(P, "test", { teacher: "testkonto" });
+  await aufbau({ c, P, uhr }).arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  const verfall = JSON.parse(readFileSync(pfad, "utf8")).test.verfall;
+  assert.equal(verfall, HEUTE + VERFALL_MS);
+  const fs = createRequire(import.meta.url)("node:fs"), echt = fs.readFileSync;
+  let fehlschlaege = 0;
+  fs.readFileSync = function (p, ...rest) {
+    // nur das Lesen, das vormerken selbst aufruft
+    if (p === pfad && fehlschlaege === 0 && /\n\s+at leseBericht [^\n]*\n\s+at vormerken \(/.test(new Error().stack)) {
+      fehlschlaege++;
+      throw Object.assign(new Error("EIO: i/o error, read (erfunden)"), { code: "EIO" });
+    }
+    return echt.call(fs, p, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    // „gesund: false“: Ein Tausch würde geordnet scheitern („gesundheit“) – dazu darf es gar nicht kommen
+    await assert.rejects(aufbau({ c, P, uhr, gesund: false }).arten["umzug-probe"].lauf({ nummer: 2, auftrag: { ...AUFTRAG, ersetzen: true } }),
+      (e) => e.klasse === "bericht_unlesbar" && e.ergebnis === "abgelehnt");
+  } finally { fs.readFileSync = echt; syncBuiltinESMExports(); }
+  assert.equal(fehlschlaege, 1, "der Lesefehler ist eingetreten");
+  const x = JSON.parse(readFileSync(pfad, "utf8"));
+  assert.equal(x.test.verfall, verfall, "das Verfallsdatum der Testkopie bleibt");
+  assert.equal(x.bericht.ergebnis, "abgelehnt");
+  assert.equal(x.bericht.nummer, 2);
+});
+
 test("Abbruch und Fortsetzen: Netz weg, Tagesgrenze, Frist – die laufende Instanz bleibt bis zum Tausch unberührt", async () => {
   const c = await altsystem(), P = server();
   instanz(P, "test", { teacher: "testkonto" });

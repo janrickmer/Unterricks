@@ -44,11 +44,13 @@ export function schreibeAtomar(p, inhalt, mode = 0o644, { sync = false } = {}) {
     renameSync(t, p);
     return;
   }
+  let angelegt = false;   // aufräumen nur, was dieser Aufruf selbst angelegt hat
   try {
     const fd = openSync(t, "wx", mode);   // wie oben: nie einem vorhandenen Verweis folgen
+    angelegt = true;
     try { writeFileSync(fd, inhalt); fsyncSync(fd); } finally { closeSync(fd); }
     renameSync(t, p);
-  } catch (e) { try { rmSync(t, { force: true }); } catch {} throw e; }
+  } catch (e) { if (angelegt) try { rmSync(t, { force: true }); } catch {} throw e; }
   try { const d = openSync(dirname(p), "r"); try { fsyncSync(d); } finally { closeSync(d); } } catch {}
 }
 

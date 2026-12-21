@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { erzeugeStatus, statusHtml, verboteneFunde, FELDER } from "../../server/status/felder.mjs";
 import { schreibeStatus, sammle, startzeit, schreibeAtomar } from "../../server/status/schreiben.mjs";
 import { fuehreAus, pruefeAuftrag, ortsdatum } from "../../server/auftraege/auftraege.mjs";
@@ -241,4 +242,34 @@ test("schreibeAtomar mit sync: Inhalt und Rechte wie ohne, keine Zwischendatei �
     assert.throws(() => schreibeAtomar(join(w, "fehlt", "x.json"), "x", 0o600, { sync: true }), { code: "ENOENT" });
     assert.deepEqual(readdirSync(w).sort(), ["ordner", "zustand.json"]);
   } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// Dritte Prüfrunde von PR #40: dass „sync“ wirklich auf die Platte schreibt (Inhalt, dann Ordner), und was gilt, wenn das scheitert
+test("schreibeAtomar mit sync: erst der Inhalt, dann der Ordner auf die Platte; scheitert nur der Ordner, gilt das Schreiben", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-atomar-"));
+  const fs = createRequire(import.meta.url)("node:fs"), echt = fs.fsyncSync;
+  let aufrufe = 0, scheitern = 0;
+  fs.fsyncSync = function (fd) {
+    aufrufe++;
+    if (aufrufe === scheitern) throw Object.assign(new Error("EIO: i/o error, fsync (erfunden)"), { code: "EIO" });
+    return echt.call(fs, fd);
+  };
+  syncBuiltinESMExports();
+  try {
+    const p = join(w, "zustand.json");
+    schreibeAtomar(p, "1\n", 0o600, { sync: true });
+    assert.equal(aufrufe, 2, "Inhalt und Ordner");
+    schreibeAtomar(p, "2\n", 0o600);
+    assert.equal(aufrufe, 2, "ohne sync kein fsync");
+    // der Inhalt lässt sich nicht sichern: Fehler nach außen, das Ziel bleibt, keine Zwischendatei
+    aufrufe = 0; scheitern = 1;
+    assert.throws(() => schreibeAtomar(p, "3\n", 0o600, { sync: true }), { code: "EIO" });
+    assert.equal(readFileSync(p, "utf8"), "2\n");
+    assert.deepEqual(readdirSync(w), ["zustand.json"]);
+    // nur der Ordner lässt sich nicht sichern: die Datei ist ersetzt, kein Fehler
+    aufrufe = 0; scheitern = 2;
+    schreibeAtomar(p, "4\n", 0o600, { sync: true });
+    assert.equal(readFileSync(p, "utf8"), "4\n");
+    assert.deepEqual(readdirSync(w), ["zustand.json"]);
+  } finally { fs.fsyncSync = echt; syncBuiltinESMExports(); rmSync(w, { recursive: true, force: true }); }
 });
