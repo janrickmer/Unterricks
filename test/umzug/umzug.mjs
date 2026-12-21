@@ -2,7 +2,7 @@
 //
 // Startet das Altsystem lokal (Kopie von worker/ und public/ unter „wrangler dev“ mit genau den zwei Schlüssel-Konstanten durch Testschlüssel
 // ersetzt), füllt es über seine Schnittstellen und die lokale Datenbank mit erfundenen Daten (Lehrkraft, Sitzungen, Eltern- und Kollegiums-Link,
-// Konnektor-Schlüssel, KI-Schlüssel, Papierkorb, Podcast, Datei über 20 MB, Tafelbild mit Foto, laufende Präsentation mit offener Umfrage und
+// Konnektor-Schlüssel, KI-Schlüssel, Papierkorb, Podcast, Datei mit 100 MB, Tafelbild mit Foto, laufende Präsentation mit offener Umfrage und
 // offener Sammlung) und zieht es mit den Auftragsarten aus server/umzug/arten.mjs in zwei echte Node-Instanzen um (server/start.mjs):
 //   1. umzug-probe → „test“: entschärft (Zugänge ungültig, Testzugang bleibt), Tabellen gegen die Datenbank des Altsystems, Dateien bytegleich
 //   2. Abbruch mitten im Lauf und Fortsetzen; zweiter Lauf ohne Änderung (keine Datei, höchstens ein Zehntel der Anfragen)
@@ -109,6 +109,7 @@ async function api(port, methode, pfad, { body, token } = {}, nochmal = true) {
 const LEHRKRAFT = { username: "lehrkraft-erfunden", salt: b64u(16), authKey: b64u(32), deviceId: b64u(32) };
 const L = { gs: "1111111111111111", poll: "2222222222222222", sammel: "3333333333333333", weg: "4444444444444444" };
 const FOLIEN = "5555555555555555", FOLIEN2 = "6666666666666666", GROSS = "abababababababab";
+const GROSS_BYTES = 100 * 1024 * 1024;   // Kriterium 13: eine 100-MB-Datei (Obergrenze einer Anfrage im Altsystem)
 const MATERIAL = Array.from({ length: 12 }, (_, i) => "e" + String(i).padStart(15, "0"));
 const FOLIENBILDER = 4;
 const KI = "gsk_umzugE2ETestSchluesselErfunden0123";
@@ -146,7 +147,7 @@ async function fuelleAltsystem() {
     `INSERT INTO student_devices (id, token_hash, klass, subject, created_at, last_seen) VALUES ('dev-erfunden-1', '${sha(STUDENT_TOKEN)}', '8a', 'powi', ${zeit}, ${zeit})`,
     `INSERT INTO student_access (device_id, lesson_id, joined_at) VALUES ('dev-erfunden-1', '${L.poll}', ${zeit})`,
   ];
-  // eine echte Präsentation mit Folienbildern und Foto vom Tafelbild (Zeilen in files und slides wie nach dem Hochladen), Material, eine Datei über 20 MB
+  // eine echte Präsentation mit Folienbildern und Foto vom Tafelbild (Zeilen in files und slides wie nach dem Hochladen), Material, eine Datei mit 100 MB
   const datei = (id, lesson, area, name, mime, size, extra = {}) => {
     const sp = ["id", "lesson_id", "area", "kind", "name", "mime", "size", "status", "source", "created_at", "updated_at", ...Object.keys(extra)];
     const q = (v) => (typeof v === "number" ? String(v) : "'" + String(v).replace(/'/g, "''") + "'");
@@ -159,19 +160,19 @@ async function fuelleAltsystem() {
     tafel_slides: JSON.stringify({ v: 1, list: [{ n: 1, box: { x: 10, y: 10, w: 80, h: 60 } }] }), tafel_photos: JSON.stringify({ v: 1, list: [{ n: 1, v: 1, w: 800, h: 600, size: BILDER.foto.length, at: zeit }] }),
     tafel_size: BILDER.foto.length });   // Speicherform wie public/tafellib.js (tafelSlidesStore, tafelPhotosStore)
   for (let n = 1; n <= FOLIENBILDER; n++) sql.push(`INSERT INTO slides (file_id, n, size, w, h) VALUES ('${FOLIEN}', ${n}, ${BILDER["folie" + n].length}, 1600, 900)`);
-  datei(GROSS, L.poll, "student", "Erfundene große Datei.bin", "application/octet-stream", 21 * 1024 * 1024);
+  datei(GROSS, L.poll, "student", "Erfundene große Datei.bin", "application/octet-stream", GROSS_BYTES);
   MATERIAL.forEach((id, i) => datei(id, L.sammel, "student", "Erfundenes Material " + i + ".txt", "text/plain", Buffer.byteLength("Erfundenes Material " + i)));
   // viele Zeilen: mehrere Seiten je Tabelle (und eine sinnvolle Zahl Anfragen für den Vergleich zweier Läufe)
   for (let i = 0; i < 300; i++) sql.push("INSERT INTO chat (lesson_id, role, content, created_at) VALUES " + Array.from({ length: 100 }, (_, j) => `('${L.poll}', 'user', 'Erfundener Planungstext ${i * 100 + j}', ${zeit + i * 100 + j})`).join(", "));
   writeFileSync(join(T, "seed.sql"), sql.join(";\n") + ";\n");
   await d1(join(T, "seed.sql"));
-  // Dateien (eine über 20 MB)
+  // Dateien (eine mit 100 MB)
   const dateien = [
     // Schlüssel wie im Altsystem (worker/files.js: fileKey, slideKey, tafelKey)
     ["l/" + L.poll + "/f/" + FOLIEN, BILDER.pdf, "application/pdf"],
     ...Array.from({ length: FOLIENBILDER }, (_, i) => ["l/" + L.poll + "/p/" + FOLIEN + "/" + (i + 1) + ".img", BILDER["folie" + (i + 1)], "image/jpeg"]),
     ["l/" + L.poll + "/t/" + FOLIEN + "/1-1.jpg", BILDER.foto, "image/jpeg"],
-    ["l/" + L.poll + "/f/" + GROSS, randomBytes(21 * 1024 * 1024), "application/octet-stream"],
+    ["l/" + L.poll + "/f/" + GROSS, randomBytes(GROSS_BYTES), "application/octet-stream"],
     ["l/" + L.weg + "/f/alt.txt", Buffer.from("Sitzung im Papierkorb"), "text/plain"],
     ["trash/8888888888888888.json", Buffer.from("{\"erfunden\":true}"), "application/json"],
     ["podcast/9999999999999999", Buffer.from("mp3mp3!"), "audio/mpeg"],
@@ -242,7 +243,49 @@ const sys = {
 };
 // Anfragen ans Altsystem zählen; „Netz weg“ ab einer Zahl
 const netz = { n: 0, dateien: 0, wegAb: Infinity };
-const zaehlFetch = async (u, init) => { netz.n++; if (netz.n > netz.wegAb) throw new TypeError("Netz weg (Test)"); if (new URL(String(u)).pathname === "/api/umzug/datei") netz.dateien++; return fetch(u, init); };
+// Messung für Kriterium 13 unter workerd (wrangler dev): je Anfrage die Rechenzeit aller Threads der workerd-Prozesse (/proc/…/schedstat, ns) vom
+// Absenden bis zum Kopf der Antwort – eine Obergrenze der Rechenzeit des Exports, denn sie enthält die nachgebildeten D1, R2 und Durable Objects
+// (in Cloudflare nicht Rechenzeit des Workers); dazu die Zeit bis zum Kopf (mit Warten auf diese Nachbildungen). Der Inhalt einer Datei fließt
+// danach ohne Rechenzeit des Workers aus R2. Die Anfragen des Imports laufen nacheinander.
+const MESSUNG = [];
+function workerdCpuNs() {
+  if (!wrangler || process.platform !== "linux") return null;
+  const eltern = new Map();
+  for (const d of readdirSync("/proc")) {
+    if (!/^\d+$/.test(d)) continue;
+    try { const m = /^\d+ \((.*)\) \S (\d+)/.exec(readFileSync("/proc/" + d + "/stat", "utf8")); if (m) eltern.set(Number(d), { comm: m[1], ppid: Number(m[2]) }); } catch {}
+  }
+  const nachfahre = (pid) => { for (let p = pid, i = 0; p > 1 && i < 50; i++) { if (p === wrangler.pid) return true; p = eltern.get(p)?.ppid; } return false; };
+  let ns = 0, gefunden = false;
+  for (const [pid, x] of eltern) {
+    if (!/workerd/.test(x.comm) || !nachfahre(pid)) continue;
+    gefunden = true;
+    try { for (const t of readdirSync("/proc/" + pid + "/task")) ns += Number(readFileSync("/proc/" + pid + "/task/" + t + "/schedstat", "utf8").split(" ")[0]); } catch {}
+  }
+  return gefunden ? ns : null;
+}
+const messArt = (url) => {
+  const p = url.pathname.replace(/^\/api\/umzug\//, "");
+  if (p === "datei") return url.searchParams.get("schluessel") === "l/" + L.poll + "/f/" + GROSS ? "datei 100 MB (bis zum Kopf)" : "datei (bis zum Kopf)";
+  if (p.startsWith("tabelle/")) return ["lessons", "colleague_links"].includes(p.slice(8)) ? "tabelle mit geöffneten Werten" : p === "tabelle/chat" ? "tabelle chat (größte)" : "tabelle";
+  return p.startsWith("raum/") ? "raum" : p;
+};
+const zaehlFetch = async (u, init) => {
+  netz.n++; if (netz.n > netz.wegAb) throw new TypeError("Netz weg (Test)");
+  const url = new URL(String(u)); if (url.pathname === "/api/umzug/datei") netz.dateien++;
+  const c0 = workerdCpuNs(), t0 = performance.now(), res = await fetch(u, init), ms = performance.now() - t0, c1 = workerdCpuNs();
+  MESSUNG.push({ art: messArt(url), ms, cpu: c0 !== null && c1 !== null ? (c1 - c0) / 1e6 : null });
+  return res;
+};
+function zeigeMessung() {
+  const arten = [...new Set(MESSUNG.map((m) => m.art))].sort();
+  console.log("\n▶ Messung (Kriterium 13; workerd lokal, ms: Rechenzeit von workerd samt nachgebildeter D1/R2 | Zeit bis zum Kopf)");
+  const kurz = (z) => { z = z.sort((x, y) => x - y); const q = (f) => z[Math.min(z.length - 1, Math.floor(f * z.length))]; return "Median " + q(0.5).toFixed(1) + " · 95 % " + q(0.95).toFixed(1) + " · höchstens " + z[z.length - 1].toFixed(1); };
+  for (const a of arten) {
+    const m = MESSUNG.filter((x) => x.art === a), cpu = m.map((x) => x.cpu).filter((x) => x !== null);
+    console.log("  " + a + " (" + m.length + "): " + (cpu.length ? kurz(cpu) : "Rechenzeit nicht messbar") + " | " + kurz(m.map((x) => x.ms)));
+  }
+}
 const uhr = { t: null };
 const jetzt = () => uhr.t ?? Date.now();
 const umzug = () => erzeugeUmzugArten({ sys, P, node: process.execPath, codeDir: ROOT, fetch: zaehlFetch, jetzt, warte: (ms) => warte(Math.min(ms, 200)), basis: "http://127.0.0.1:" + PORT.alt, platzFrei: () => 1e15,
@@ -310,7 +353,7 @@ async function main() {
   const tdat = join(P.daten, "test");
   const obj = lies(join(tdat, "dateien", "verzeichnis.sqlite"), "SELECT key, datei FROM objekte");
   const erwartet = Object.keys(DATEIEN).filter((k) => !k.startsWith("trash/") && !k.startsWith("podcast/") && !k.startsWith("l/" + L.weg + "/"));
-  pruefe(obj.length === erwartet.length && obj.every((o) => DATEIEN[o.key] && readFileSync(objektPfad(tdat, o.datei)).equals(DATEIEN[o.key])), "Dateien bytegleich (" + obj.length + ", eine über 20 MB), Papierkorb und Podcast samt Dateien entfernt");
+  pruefe(obj.length === erwartet.length && obj.every((o) => DATEIEN[o.key] && readFileSync(objektPfad(tdat, o.datei)).equals(DATEIEN[o.key])), "Dateien bytegleich (" + obj.length + ", eine mit 100 MB), Papierkorb und Podcast samt Dateien entfernt");
   const werte = lies(join(tdat, "raeume.sqlite"), "SELECT r.name, w.schluessel FROM werte w JOIN raeume r ON r.id = w.raum ORDER BY r.name, w.schluessel");
   pruefe(werte.some((w) => w.name === L.poll && w.schluessel === "polls") && werte.some((w) => w.name === L.poll && w.schluessel.startsWith("tafel:")) && werte.some((w) => w.name === L.sammel && w.schluessel === "collects"),
     "Raum-Speicher übernommen (Umfrage, Tafelbild, Sammlung)");
@@ -428,7 +471,7 @@ async function main() {
 }
 
 let code = 0;
-try { await main(); } catch (e) { console.error("\nAbbruch: " + (e && e.stack || e)); code = 2; }
+try { await main(); zeigeMessung(); } catch (e) { console.error("\nAbbruch: " + (e && e.stack || e)); code = 2; }
 finally {
   await stoppe(wrangler);
   for (const p of Object.values(instanzen)) await stoppe(p);

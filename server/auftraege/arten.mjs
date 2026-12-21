@@ -59,8 +59,14 @@ export function erzeugeArten({ sys, P, node }) {
           if (existsSync(dir)) for (const f of readdirSync(dir)) { rmSync(join(dir, f), { recursive: true, force: true }); n++; }
           // auch den beiseite gelegten bisherigen Stand (Umzug, 1.H7) – sonst blieben Testdaten bis zu 7 Tage liegen
           loescheTestBeiseite(P);
+          // im Umzugsbericht: kein beiseite gelegter Stand mehr, eine importierte Kopie gilt als gelöscht (sonst leerte ihr Verfall die
+          // inzwischen neu benutzte Testinstanz ein zweites Mal, und die Statusseite nennte noch ein Löschdatum)
           const pfad = join(P.zustand, BERICHT), x = existsSync(pfad) ? leseJson(pfad) : null;
-          if (x && x.testBeiseite) { delete x.testBeiseite; schreibeAtomar(pfad, JSON.stringify(x) + "\n", 0o600); }
+          if (x && (x.testBeiseite || (x.test && x.test.verfall))) {
+            delete x.testBeiseite;
+            if (x.test && x.test.verfall) x.test = { ...(Number.isSafeInteger(x.test.importiert) ? { importiert: x.test.importiert } : {}), geloescht: Date.now() };
+            schreibeAtomar(pfad, JSON.stringify(x) + "\n", 0o600);
+          }
         } catch { fehler = new AuftragsFehler("loeschen", { geloescht: n }); }
         // test startet auch nach einem Fehler beim Löschen wieder
         if (sys.befehl("systemctl", ["start", ...einheiten], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("starten", { geloescht: n });

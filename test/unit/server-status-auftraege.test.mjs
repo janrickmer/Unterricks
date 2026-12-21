@@ -191,7 +191,10 @@ test("Auftrag „testdaten-loeschen“: Socket und Dienst von test gemeinsam anh
     const r = await erzeugeArten({ sys, P, node: "/x" })["testdaten-loeschen"].lauf();
     assert.equal(r.geloescht, 2);
     assert.deepEqual(readdirSync(join(P.daten, "beiseite")), []);
-    assert.deepEqual(JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8")), { test: { importiert: 1, verfall: 2 } });
+    const ub = JSON.parse(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8"));
+    assert.deepEqual(Object.keys(ub), ["test"], "kein beiseite gelegter Stand mehr");
+    assert.equal(ub.test.importiert, 1); assert.equal(ub.test.verfall, undefined, "kein zweites Leeren zum alten Verfallsdatum");
+    assert.ok(Math.abs(ub.test.geloescht - Date.now()) < 60e3);
     assert.deepEqual(aufrufe, [["systemctl", "stop", "unterricks-test.socket", "unterricks-test.service"], ["systemctl", "start", "unterricks-test.socket", "unterricks-test.service"]]);
     assert.deepEqual(readdirSync(join(P.daten, "test")), []);
     assert.deepEqual(readdirSync(join(P.daten, "live")), ["db.sqlite"], "live unberührt");
