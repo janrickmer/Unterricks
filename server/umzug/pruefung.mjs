@@ -193,7 +193,7 @@ export function pruefsummen(daten, schluessel) {
  * Hash allein ließe sich ein kurzer Wert erraten), je Datei Schlüssel und MD5 – gespeichert (nur root) unter vergleichPfad.
  * → {zeilen, dateien} (geändert, hinzugekommen oder weggefallen) oder null beim ersten Lauf
  */
-export function vergleiche({ vergleichPfad, quelleDb, dateien, schluessel }) {
+export function vergleiche({ vergleichPfad, quelleDb, dateien, schluessel, ohne = {} }) {
   const erster = !existsSync(vergleichPfad);
   const v = neueDatenbank(vergleichPfad);
   const q = oeffne(quelleDb);
@@ -207,7 +207,8 @@ export function vergleiche({ vergleichPfad, quelleDb, dateien, schluessel }) {
       const lies = v.prepare("SELECT h FROM zeilen WHERE t = ? AND r = ?"), setz = v.prepare("INSERT INTO zeilen(t, r, h, neu) VALUES(?, ?, ?, 1) ON CONFLICT(t, r) DO UPDATE SET h = excluded.h, neu = 1");
       for (const t of tabellen(q)) {
         for (const z of q.prepare("SELECT rowid AS _r, * FROM " + ident(t)).iterate()) {
-          const h = createHmac("sha256", schluessel).update(zeileText(z)).digest("hex").slice(0, 16);
+          const zz = ohne[t] ? Object.fromEntries(Object.entries(z).filter(([k]) => !ohne[t].includes(k))) : z;   // ohne: Umschläge (bei jedem Abruf neu)
+          const h = createHmac("sha256", schluessel).update(zeileText(zz)).digest("hex").slice(0, 16);
           const alt = lies.get(t, z._r);
           if (!alt || alt.h !== h) zeilen++;
           setz.run(t, z._r, h);

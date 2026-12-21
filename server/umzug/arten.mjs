@@ -10,8 +10,8 @@
 // Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab („bereits_umgezogen“) – sonst ersetzte ein Versehen die inzwischen benutzte
 // Instanz durch den eingefrorenen Altstand. Der Spiegel (alle Daten des Altsystems, unentschärft, nur root) wird 14 Tage nach diesem Tausch
 // gelöscht, spätestens wenn der Export abläuft (aufraeumen(), vom Zeitgeber „Ausrollen“ mit dem Verfall der Testkopie aufgerufen).
-import { existsSync, rmSync, statSync, statfsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, rmSync, statSync, statfsSync, readdirSync } from "node:fs";
+import { join, basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SEITE_ZEILEN, SEITE_ZEILEN_GEOEFFNET, SEITE_BYTES, DATEIEN_SEITE, UMZUG_ABLAUF } from "../../worker/umzug.js";
 import { ladeSchluessel } from "./protokoll.mjs";
@@ -31,6 +31,8 @@ export const VERFALL_MS = 30 * 864e5;         // die Testkopie verfällt 30 Tage
 export const VERFALL_WIEDERHOLEN_MS = 3600e3; // scheitert das Löschen, frühestens nach einer Stunde noch einmal
 export const BERICHT = "umzug-bericht.json";  // unter P.zustand
 export const SPIEGEL_NACH_MS = 14 * 864e5;    // so lange bleibt der Spiegel nach dem getauschten endgültigen Umzug (spätestens bis UMZUG_ABLAUF)
+export const TEST_BEISEITE_MS = 7 * 864e5;    // so lange bleibt der bisherige Stand von „test“ nach einem Tausch beiseite (Sicherung vor dem Ersetzen),
+                                              // höchstens bis zum Verfallsdatum der Kopie, die er enthält
 
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
 const echtesDatum = (v) => DATUM.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z")) && new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v;
@@ -96,7 +98,7 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
       dateien: { anzahl: pr.dateien.anzahl, bytes: pr.dateien.bytes, pruefsumme: s.dateien },
       raeume: { mitInhalt: offeneRunden(join(neu, "raeume.sqlite")).raeumeMitInhalt },
       alteAdressen: alteAdressen(join(neu, "db.sqlite")),
-      geaendert: vergleiche({ vergleichPfad: join(P.umzug, vergleich), quelleDb, dateien: dateienQuelle, schluessel: bs }) || undefined,
+      geaendert: vergleiche({ vergleichPfad: join(P.umzug, vergleich), quelleDb, dateien: dateienQuelle, schluessel: bs, ohne: vergleich === "vergleich-altsystem.sqlite" ? GEOEFFNET : {} }) || undefined,
     };
   }
 
@@ -195,10 +197,11 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
       // endgültige Umzug ab; test: Testzugang hinüber, Verfallsdatum vorher vormerken). Scheitert der Tausch geordnet (alter Stand zurück),
       // gilt wieder der vorige Vermerk.
       const vorher = vormerken(ziel, nummer);
-      try { await tausch({ sys, P, instanz: ziel, neu, jetzt, vorher: vorTausch(ziel, neu, auftrag.ersetzen === true) }); }
+      let t;
+      try { t = await tausch({ sys, P, instanz: ziel, neu, jetzt, vorher: vorTausch(ziel, neu, auftrag.ersetzen === true) }); }
       catch (e) { zuruecknehmen(vorher); throw e; }
       bericht.ergebnis = "getauscht";
-      if (ziel === "test") merkeTestkopie();
+      if (ziel === "test") merkeTestkopie(t, vorher.alt);
       else { const x = leseBericht(); x.endgueltig = { getauscht: jetzt(), nummer }; schreibeZustand(x); }
       return kurz(bericht);
     } catch (e) {
@@ -250,10 +253,11 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
         { abweichungen: [...ab].sort() });
       if (ab.size) { bericht.ergebnis = "abweichung"; throw new UmzugFehler("pruefung"); }
       const vorher = vormerken("test");
-      try { await tausch({ sys, P, instanz: "test", neu, jetzt, vorher: vorTausch("test", neu, auftrag.ersetzen === true) }); }
+      let t;
+      try { t = await tausch({ sys, P, instanz: "test", neu, jetzt, vorher: vorTausch("test", neu, auftrag.ersetzen === true) }); }
       catch (e) { zuruecknehmen(vorher); throw e; }
       bericht.ergebnis = "getauscht";
-      merkeTestkopie();
+      merkeTestkopie(t, vorher.alt);
       return kurz(bericht);
     } catch (e) {
       const f = e instanceof UmzugFehler ? e : Object.assign(new UmzugFehler("fehler"), { ursache: e });
@@ -269,9 +273,14 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     }
   }
 
-  function merkeTestkopie() {
+  /** nach dem Tausch: Verfallsdatum der neuen Kopie; der beiseite gelegte bisherige Stand wird nach TEST_BEISEITE_MS gelöscht, spätestens
+   *  zum Verfallsdatum der Kopie, die er enthält (so bleibt keine importierte Kopie länger als 30 Tage) */
+  function merkeTestkopie(getauscht, alt) {
     const x = leseBericht(); const t = jetzt();
     x.test = { importiert: t, verfall: t + VERFALL_MS };
+    const ordner = getauscht && getauscht.beiseite ? basename(getauscht.beiseite) : null;
+    if (ordner) x.testBeiseite = { ordner, loeschen: Math.min(t + TEST_BEISEITE_MS, alt && Number.isSafeInteger(alt.verfall) ? alt.verfall : Infinity) };
+    else delete x.testBeiseite;
     schreibeZustand(x);
   }
   /** vor dem Tausch: eine Kopie auf „test“ hat immer ein Verfallsdatum, auch wenn der Lauf zwischen Tausch und merkeTestkopie abbricht (ein
@@ -305,8 +314,9 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     const neu = join(P.daten, "test.umzug-neu");
     try {
       baueLeer(neu);
-      await tausch({ sys, P, instanz: "test", neu, jetzt, vorher: vorTausch("test", neu, true) });
+      await tausch({ sys, P, instanz: "test", neu, jetzt, vorher: vorTausch("test", neu, true), behalten: false, pruefe: async () => null });
       x.test = { importiert: t.importiert, geloescht: jetzt() };
+      delete x.testBeiseite;   // der Tausch hat jeden beiseite gelegten Stand gelöscht
       schreibeZustand(x);
       return "geloescht";
     } catch (e) {
@@ -332,6 +342,13 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
   async function aufraeumen() {
     let v = null, s = null;
     for (const d of [join(P.umzug, "abzug-live"), join(P.daten, "live.umzug-neu"), join(P.daten, "test.umzug-neu")]) { try { rmSync(d, { recursive: true, force: true }); } catch {} }
+    try {
+      const b = leseBericht().testBeiseite;
+      for (const n of readdirSync(P.daten)) {
+        const m = /^test\.vor-umzug-(\d+)$/.exec(n);
+        if (m && (jetzt() - Number(m[1]) >= TEST_BEISEITE_MS || (b && b.ordner === n && !(b.loeschen > jetzt())))) rmSync(join(P.daten, n), { recursive: true, force: true });
+      }
+    } catch {}
     try { v = await verfall(); } catch {}
     try { s = spiegelAufraeumen(); } catch {}
     return { verfall: v, spiegel: s };

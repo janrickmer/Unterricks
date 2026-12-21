@@ -29,6 +29,10 @@ const { schreibeStatus } = await import(join(ROOT, "server/status/schreiben.mjs"
 const { verboteneFunde } = await import(join(ROOT, "server/status/felder.mjs"));
 const { objektPfad, abzugDatenbank } = await import(join(ROOT, "server/sicherung/abzug.mjs"));
 const { sealSecret } = await import(join(ROOT, "worker/lib.js"));
+const { erzeugeAbruf } = await import(join(ROOT, "server/umzug/abruf.mjs"));
+const { ladeSchluessel } = await import(join(ROOT, "server/umzug/protokoll.mjs"));
+const { raumId } = await import(join(ROOT, "server/umzug/daten.mjs"));
+const { deserialize } = await import("node:v8");
 
 const T = mkdtempSync(join(process.env.UMZUG_TMP || tmpdir(), "unterricks-umzug-"));
 const PORT = { alt: 8797, live: 8796, test: 8795 };
@@ -104,10 +108,25 @@ async function api(port, methode, pfad, { body, token } = {}, nochmal = true) {
 /* ---------- erfundene Daten ---------- */
 const LEHRKRAFT = { username: "lehrkraft-erfunden", salt: b64u(16), authKey: b64u(32), deviceId: b64u(32) };
 const L = { gs: "1111111111111111", poll: "2222222222222222", sammel: "3333333333333333", weg: "4444444444444444" };
-const FOLIEN = "5555555555555555", FOLIEN2 = "6666666666666666";
+const FOLIEN = "5555555555555555", FOLIEN2 = "6666666666666666", GROSS = "abababababababab";
+const MATERIAL = Array.from({ length: 12 }, (_, i) => "e" + String(i).padStart(15, "0"));
+const FOLIENBILDER = 4;
 const KI = "gsk_umzugE2ETestSchluesselErfunden0123";
 const STUDENT_TOKEN = b64u(24);
-const DATEIEN = {};
+const DATEIEN = {}, BILDER = {};
+/* Folien und Foto vom Tafelbild der Präsentation über die Schnittstelle einer Instanz (signierte Links) – bytegleich mit dem Altsystem? */
+async function folienGleich(port, token) {
+  const r = await api(port, "GET", "/api/teacher/files/" + FOLIEN + "/slides", { token });
+  if (r.status !== 200 || r.d?.pages !== FOLIENBILDER || r.d.urls?.length !== FOLIENBILDER) return "Folienliste: " + r.status + " " + JSON.stringify(r.d).slice(0, 200);
+  for (let n = 1; n <= FOLIENBILDER; n++) {
+    const b = Buffer.from(await (await fetch("http://127.0.0.1:" + port + r.d.urls[n - 1])).arrayBuffer());
+    if (!b.equals(BILDER["folie" + n])) return "Folie " + n + " nicht bytegleich";
+  }
+  const foto = (r.d.tafel?.photos || [])[0];
+  if (!foto || !foto.url) return "kein Foto vom Tafelbild: " + JSON.stringify(r.d.tafel).slice(0, 200);
+  const b = Buffer.from(await (await fetch("http://127.0.0.1:" + port + foto.url)).arrayBuffer());
+  return b.equals(BILDER.foto) ? null : "Foto vom Tafelbild nicht bytegleich";
+}
 async function fuelleAltsystem() {
   const s = await api(PORT.alt, "POST", "/api/teacher/setup", { body: { ...LEHRKRAFT, iterations: 600000 } });
   if (s.status !== 200) throw new Error("Einrichtung der Lehrkraft im Altsystem: " + s.status + " " + JSON.stringify(s.d));
@@ -127,20 +146,37 @@ async function fuelleAltsystem() {
     `INSERT INTO student_devices (id, token_hash, klass, subject, created_at, last_seen) VALUES ('dev-erfunden-1', '${sha(STUDENT_TOKEN)}', '8a', 'powi', ${zeit}, ${zeit})`,
     `INSERT INTO student_access (device_id, lesson_id, joined_at) VALUES ('dev-erfunden-1', '${L.poll}', ${zeit})`,
   ];
+  // eine echte Präsentation mit Folienbildern und Foto vom Tafelbild (Zeilen in files und slides wie nach dem Hochladen), Material, eine Datei über 20 MB
+  const datei = (id, lesson, area, name, mime, size, extra = {}) => {
+    const sp = ["id", "lesson_id", "area", "kind", "name", "mime", "size", "status", "source", "created_at", "updated_at", ...Object.keys(extra)];
+    const q = (v) => (typeof v === "number" ? String(v) : "'" + String(v).replace(/'/g, "''") + "'");
+    sql.push("INSERT INTO files (" + sp.join(", ") + ") VALUES (" + [id, lesson, area, "file", name, mime, size, "ready", "upload", zeit, zeit, ...Object.values(extra)].map(q).join(", ") + ")");
+  };
+  BILDER.pdf = Buffer.concat([Buffer.from("%PDF-1.4 erfundene Folien\n"), randomBytes(50_000)]);
+  for (let n = 1; n <= FOLIENBILDER; n++) BILDER["folie" + n] = randomBytes(30_000 + n);
+  BILDER.foto = randomBytes(120_000);
+  datei(FOLIEN, L.poll, "presentation", "Erfundene Folien.pdf", "application/pdf", BILDER.pdf.length, { pages: FOLIENBILDER,
+    tafel_slides: JSON.stringify({ v: 1, list: [{ n: 1, box: { x: 10, y: 10, w: 80, h: 60 } }] }), tafel_photos: JSON.stringify({ v: 1, list: [{ n: 1, v: 1, w: 800, h: 600, size: BILDER.foto.length, at: zeit }] }),
+    tafel_size: BILDER.foto.length });   // Speicherform wie public/tafellib.js (tafelSlidesStore, tafelPhotosStore)
+  for (let n = 1; n <= FOLIENBILDER; n++) sql.push(`INSERT INTO slides (file_id, n, size, w, h) VALUES ('${FOLIEN}', ${n}, ${BILDER["folie" + n].length}, 1600, 900)`);
+  datei(GROSS, L.poll, "student", "Erfundene große Datei.bin", "application/octet-stream", 21 * 1024 * 1024);
+  MATERIAL.forEach((id, i) => datei(id, L.sammel, "student", "Erfundenes Material " + i + ".txt", "text/plain", Buffer.byteLength("Erfundenes Material " + i)));
   // viele Zeilen: mehrere Seiten je Tabelle (und eine sinnvolle Zahl Anfragen für den Vergleich zweier Läufe)
   for (let i = 0; i < 300; i++) sql.push("INSERT INTO chat (lesson_id, role, content, created_at) VALUES " + Array.from({ length: 100 }, (_, j) => `('${L.poll}', 'user', 'Erfundener Planungstext ${i * 100 + j}', ${zeit + i * 100 + j})`).join(", "));
   writeFileSync(join(T, "seed.sql"), sql.join(";\n") + ";\n");
   await d1(join(T, "seed.sql"));
   // Dateien (eine über 20 MB)
   const dateien = [
-    ["l/" + L.poll + "/f/" + FOLIEN + "/folien.pdf", Buffer.concat([Buffer.from("%PDF-1.4 erfundene Folien\n"), randomBytes(50_000)]), "application/pdf"],
-    ["l/" + L.poll + "/tafel/" + FOLIEN + "/1-1.jpg", randomBytes(120_000), "image/jpeg"],
-    ["l/" + L.poll + "/f/gross.bin", randomBytes(21 * 1024 * 1024), "application/octet-stream"],
+    // Schlüssel wie im Altsystem (worker/files.js: fileKey, slideKey, tafelKey)
+    ["l/" + L.poll + "/f/" + FOLIEN, BILDER.pdf, "application/pdf"],
+    ...Array.from({ length: FOLIENBILDER }, (_, i) => ["l/" + L.poll + "/p/" + FOLIEN + "/" + (i + 1) + ".img", BILDER["folie" + (i + 1)], "image/jpeg"]),
+    ["l/" + L.poll + "/t/" + FOLIEN + "/1-1.jpg", BILDER.foto, "image/jpeg"],
+    ["l/" + L.poll + "/f/" + GROSS, randomBytes(21 * 1024 * 1024), "application/octet-stream"],
     ["l/" + L.weg + "/f/alt.txt", Buffer.from("Sitzung im Papierkorb"), "text/plain"],
     ["trash/8888888888888888.json", Buffer.from("{\"erfunden\":true}"), "application/json"],
     ["podcast/9999999999999999", Buffer.from("mp3mp3!"), "audio/mpeg"],
   ];
-  for (let i = 0; i < 12; i++) dateien.push(["l/" + L.sammel + "/f/m" + i + ".txt", Buffer.from("Erfundenes Material " + i), "text/plain"]);
+  MATERIAL.forEach((id, i) => dateien.push(["l/" + L.sammel + "/f/" + id, Buffer.from("Erfundenes Material " + i), "text/plain"]));
   mkdirSync(join(T, "dateien"), { recursive: true });
   for (const [i, [k, b, t]] of dateien.entries()) { const p = join(T, "dateien", "d" + i); writeFileSync(p, b); await r2put(k, p, t); DATEIEN[k] = b; }
   // Eltern-Link, Kollegiums-Link, Konnektor-Schlüssel – über die Schnittstelle
@@ -282,6 +318,8 @@ async function main() {
   pruefe((await api(PORT.test, "POST", "/api/teacher/login", { body: LEHRKRAFT })).status >= 400, "Anmeldung mit dem Passwort der Testdaten scheitert");
   const tk = await api(PORT.test, "POST", "/api/teacher/login", { body: TESTKONTO });
   pruefe(tk.status === 200, "vorher angelegter Testzugang gilt weiter");
+  const fgTest = await folienGleich(PORT.test, tk.d?.token);
+  pruefe(fgTest === null, "Sitzung mit Folien: Folienbilder und Foto vom Tafelbild über die Schnittstelle bytegleich" + (fgTest ? " – " + fgTest : ""));
   pruefe((await api(PORT.test, "GET", "/api/teacher/lessons", { token: alt.tok })).status === 401, "alte Lehrkraft-Sitzung abgewiesen");
   pruefe((await api(PORT.test, "POST", "/api/eltern/sitzung", { body: { token: alt.eltern } })).status >= 400, "Eltern-Link abgewiesen");
   pruefe((await api(PORT.test, "POST", "/api/kollegium/ansicht", { body: { token: alt.kollegium } })).status >= 400, "Kollegiums-Link abgewiesen");
@@ -329,6 +367,22 @@ async function main() {
   pruefe(lobj.length === Object.keys(DATEIEN).length && lobj.every((o) => DATEIEN[o.key] && readFileSync(objektPfad(join(P.daten, "live"), o.datei)).equals(DATEIEN[o.key])), "live: alle Dateien bytegleich, auch Papierkorb und Podcast (" + lobj.length + ")");
   const lk = await api(PORT.live, "POST", "/api/teacher/login", { body: LEHRKRAFT });
   pruefe(lk.status === 200, "Anmeldung mit dem alten Passwort gelingt");
+  const fgLive = await folienGleich(PORT.live, lk.d?.token);
+  pruefe(fgLive === null, "live: Folienbilder und Foto vom Tafelbild über die Schnittstelle bytegleich" + (fgLive ? " – " + fgLive : ""));
+  // jeder Raum-Speicher gleich: Werte und Wecker im Altsystem (über den Export gelesen) gegen den Raum-Speicher von „live“
+  const abrufPruef = erzeugeAbruf({ schluessel: ladeSchluessel(P.etc), zaehler: {}, basis: "http://127.0.0.1:" + PORT.alt });
+  const rdb = join(P.daten, "live", "raeume.sqlite"), raumAbw = [];
+  let mitWerten = 0;
+  for (const lid of Object.values(L).filter((x) => x !== L.weg)) {
+    const alt = []; let nach = null, wecker;
+    for (;;) { const d = await abrufPruef.json("raum/" + lid, nach ? { nach } : null); if (wecker === undefined) wecker = d.wecker ?? null; alt.push(...d.eintraege); if (!d.weiter) break; nach = d.weiter; }
+    const soll = JSON.stringify(alt.map(([k, v]) => [k, JSON.parse(JSON.stringify(v))]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    const ist = JSON.stringify(lies(rdb, "SELECT schluessel, wert FROM werte WHERE raum = ? ORDER BY schluessel", raumId(lid)).map((r) => [r.schluessel, JSON.parse(JSON.stringify(deserialize(r.wert)))]));
+    const w = lies(rdb, "SELECT zeit FROM wecker WHERE raum = ?", raumId(lid))[0];
+    if (soll !== ist || (w ? Number(w.zeit) : null) !== wecker) raumAbw.push(lid);
+    if (alt.length) mitWerten++;
+  }
+  pruefe(raumAbw.length === 0 && mitWerten >= 2, "jeder Raum-Speicher gleich: Werte und Wecker (" + mitWerten + " Räume mit Inhalt)" + (raumAbw.length ? " – abweichend: " + raumAbw.join(", ") : ""));
   const el = await api(PORT.live, "GET", "/api/teacher/lessons/" + L.gs + "/parent-link", { token: lk.d?.token });
   pruefe(el.status === 200 && el.d?.token === alt.eltern, "Lehrkraft-Ansicht zeigt den Eltern-Link wieder (neu versiegelt)");
   const kls = await api(PORT.live, "GET", "/api/teacher/colleague-links?scope=lesson&id=" + L.poll, { token: lk.d?.token });
@@ -344,7 +398,18 @@ async function main() {
   u = umzug();
   await u.arten["testdaten-auffrischen"].lauf({ nummer: 6, auftrag: { avv: "2026-12-01", ersetzen: true } });
   pruefe((await api(PORT.test, "POST", "/api/teacher/login", { body: TESTKONTO })).status === 200 && (await api(PORT.test, "POST", "/api/teacher/login", { body: LEHRKRAFT })).status >= 400, "Testzugang gilt, Lehrkraft-Passwort nicht");
-  pruefe((await api(PORT.live, "POST", "/api/teacher/login", { body: LEHRKRAFT })).status === 200, "live unverändert");
+  const lt = await api(PORT.live, "POST", "/api/teacher/login", { body: LEHRKRAFT });
+  pruefe(lt.status === 200, "live unverändert");
+  // dieselben Prüfungen wie nach der Probe (Kriterium 12 → 5): Zugänge von „live“ gelten auf „test“ nicht
+  pruefe((await api(PORT.test, "GET", "/api/teacher/lessons", { token: lt.d?.token })).status === 401, "Sitzung der Lehrkraft von live auf test abgewiesen");
+  pruefe((await api(PORT.test, "POST", "/api/eltern/sitzung", { body: { token: alt.eltern } })).status >= 400 && (await api(PORT.live, "POST", "/api/eltern/sitzung", { body: { token: alt.eltern } })).status === 200,
+    "Eltern-Link: auf live gültig, auf test abgewiesen");
+  pruefe((await api(PORT.test, "POST", "/api/kollegium/ansicht", { body: { token: alt.kollegium } })).status >= 400, "Kollegiums-Link auf test abgewiesen");
+  pruefe((await api(PORT.test, "GET", "/api/student/lessons/" + L.poll, { token: STUDENT_TOKEN })).status === 401, "Schüler-Gerät auf test abgewiesen");
+  const ng = await api(PORT.test, "POST", "/api/student/login", { body: { deviceId: b64u(32) } });
+  const liveCode = lies(ldb, "SELECT code FROM lessons WHERE id = ?", L.poll)[0].code;
+  pruefe((await api(PORT.test, "POST", "/api/student/join", { token: ng.d?.token, body: { code: liveCode } })).status === 404, "Sitzungscode von live auf test abgewiesen");
+  pruefe(lies(join(P.daten, "test", "db.sqlite"), "SELECT count(*) AS n FROM settings WHERE key <> 'subjects'")[0].n === 0, "von settings nur subjects");
   rb = bericht();
   pruefe(rb.bericht.schluessel === "entfällt" && rb.bericht.ergebnis === "getauscht", "Prüfbericht der Auffrischung");
   uhr.t = rb.test.verfall;

@@ -25,6 +25,7 @@ export const DATEI_MAX = 5 * 1024 ** 3;       // größte Datei (R2: 5 GB je Obj
 export const RESERVE = 2 * 1024 ** 3;         // so viel Platz bleibt auf der Platte frei
 export const RAUM_MAX_BYTES = 256 * 1024 * 1024;   // größter Raum-Speicher (echte liegen bei wenigen MB)
 export const RAUM_MAX_ALTER_MS = 24 * 3600e3;   // Probe-Lauf: ein unveränderter Raum wird nach so langer Zeit trotzdem neu geholt
+export const DATEI_GEAENDERT_MAX = 3;         // so viele Läufe hintereinander darf eine Datei beim Laden „geändert“ sein (Probe bei laufendem Altsystem)
 const INHALT_RE = /^[0-9a-f]{2}\/[0-9a-f]{32}$/;
 const ID_RE = /^[0-9a-f]{16}$/;
 
@@ -270,7 +271,19 @@ export async function holeDateien({ abruf, sp, frist, jetzt, platzFrei = (p) => 
     let r = null, versuch = 0;
     for (;;) {
       try { r = await ladeDatei({ abruf, sp, x, jetzt }); anfragen++; break; }
-      catch (e) { anfragen++; if (e instanceof UmzugFehler && e.weiter) throw e; if (++versuch >= 2) throw e; }
+      catch (e) {
+        anfragen++;
+        if (e instanceof UmzugFehler && e.weiter) throw e;
+        if (++versuch < 2) continue;
+        // im laufenden Altsystem überschrieben (Material neu gedruckt, Foto neu hochgeladen): Liste neu holen und fortsetzen – höchstens
+        // DATEI_GEAENDERT_MAX Läufe hintereinander, dann endgültig (eingefroren ändert sich nichts; dann ist etwas kaputt)
+        if (e instanceof UmzugFehler && (e.klasse === "datei_geaendert" || e.klasse === "datei_pruefwert")) {
+          const folge = (Number(sp.kv.get("dateiGeaendertFolge")) || 0) + 1;
+          sp.kv.set("dateiGeaendertFolge", folge);
+          if (folge <= DATEI_GEAENDERT_MAX) { sp.kv.set("listeFertig", null); sp.kv.set("listeLauf", null); throw new UmzugFehler(e.klasse, { weiter: jetzt() + 60e3 }); }
+        }
+        throw e;
+      }
     }
     const alt = sp.z.prepare("SELECT inhalt FROM dateien WHERE key = ?").get(x.key);
     if (!r) {   // zwischen Liste und Laden gelöscht – fällt weg (zeigt der Bericht als Abweichung)
@@ -283,17 +296,22 @@ export async function holeDateien({ abruf, sp, frist, jetzt, platzFrei = (p) => 
     if (alt && alt.inhalt !== r.inhalt) { const p = sp.inhaltPfad(alt.inhalt); if (p) rmSync(p, { force: true }); }
     geladen++; bytes += x.groesse;
   }
+  sp.kv.set("dateiGeaendertFolge", 0);
   return { anfragen, geladen, bytes, entfernt };
 }
 
-/** Inhalte des Spiegels gegen ihre Einträge prüfen (Größe und MD5) → Zahl der Fehler */
+/** Inhalte des Spiegels gegen ihre Einträge prüfen (Größe und MD5). Ein beschädigter Inhalt fällt aus dem Spiegel (der nächste Lauf lädt ihn
+ *  neu); dieser Lauf zählt ihn als Fehler. → Zahl der Fehler */
 export async function pruefeInhalte(sp) {
   let fehler = 0;
   for (const r of sp.z.prepare("SELECT key, groesse, md5, inhalt FROM dateien").all()) {
     const p = sp.inhaltPfad(r.inhalt);
     let st = null; try { st = p && lstatSync(p); } catch {}
-    if (!st || !st.isFile() || st.size !== r.groesse) { fehler++; continue; }
-    if ((await md5Teil(p)).digest("hex") !== r.md5) fehler++;
+    const kaputt = !st || !st.isFile() || st.size !== r.groesse || (await md5Teil(p)).digest("hex") !== r.md5;
+    if (!kaputt) continue;
+    fehler++;
+    if (p) rmSync(p, { force: true });
+    sp.z.prepare("DELETE FROM dateien WHERE key = ?").run(r.key);
   }
   return fehler;
 }

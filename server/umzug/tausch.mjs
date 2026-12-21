@@ -2,11 +2,11 @@
 // Socket und Dienst gemeinsam anhalten (sonst startete eine Anfrage über den Socket von systemd den Dienst mitten im Tausch), umbenennen, dem
 // Benutzer der Instanz geben, starten, prüfen. Antwortet die Instanz danach nicht gesund, kommt das bisherige Verzeichnis zurück.
 // „live“: vorher eine Sicherung (Art „vor-ausrollen“) – das bisherige Verzeichnis bleibt beiseite liegen, bis die nächste Nachtsicherung gelungen ist
-// (sicherung/lauf.mjs räumt es dann weg). „test“: das bisherige Verzeichnis wird nach dem gelungenen Tausch gelöscht (es enthält nur eine frühere
-// entschärfte Kopie). Den Ordner sicherung/ (Schlüssel der Instanz für ihre Sicherungen) nimmt bei „live“ das neue Verzeichnis mit; bei „test“ geht
+// (sicherung/lauf.mjs räumt es dann weg). „test“: das bisherige Verzeichnis bleibt als Sicherung beiseite (nur das jüngste; arten.mjs aufraeumen()
+// löscht es nach 7 Tagen, spätestens zum Verfall der Kopie darin; behalten: false – Verfall – löscht es sofort). Den Ordner sicherung/ (Schlüssel der Instanz für ihre Sicherungen) nimmt bei „live“ das neue Verzeichnis mit; bei „test“ geht
 // nur der öffentliche Wiederherstellungsschlüssel (sicherung/schluessel.json, geprüft und neu geschrieben) hinüber – alles andere in dem Ordner,
 // der der Testinstanz gehört (Download-Liste, Reste), verschwindet mit der alten Kopie.
-import { existsSync, renameSync, rmSync, chmodSync, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdirSync, constants } from "node:fs";
+import { existsSync, renameSync, rmSync, chmodSync, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdirSync, readdirSync, constants } from "node:fs";
 import { join, dirname } from "node:path";
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
 import { fingerabdruck } from "../sicherung/format.mjs";
@@ -43,7 +43,7 @@ export function uebernimmSchluessel(quelle, zielOrdner) {
  * neu: geprüftes Verzeichnis (gleiches Dateisystem wie P.daten); vorher: async () => vor dem Umbenennen bei angehaltener Instanz (Testzugang lesen
  * und eintragen). → {beiseite}
  */
-export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher = null, pruefe = pruefeLaufzeit }) {
+export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher = null, pruefe = pruefeLaufzeit, behalten = true }) {
   if (instanz !== "live" && instanz !== "test") throw new Error("Instanz");
   const daten = join(P.daten, instanz);
   if (instanz === "live" && existsSync(join(daten, "db.sqlite"))) {
@@ -51,7 +51,9 @@ export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher =
     catch { throw new UmzugFehler("sicherung"); }
   }
   if (sys.systemctl("stop", ...einheiten(instanz)) !== 0) { sys.systemctl("start", ...einheiten(instanz)); throw new UmzugFehler("anhalten"); }
-  const beiseite = join(P.daten, instanz + ".vor-umzug-" + jetzt());
+  let t0 = jetzt();
+  while (existsSync(join(P.daten, instanz + ".vor-umzug-" + t0))) t0++;   // ein Stand von früher (gleiche Millisekunde) bleibt unberührt
+  const beiseite = join(P.daten, instanz + ".vor-umzug-" + t0);
   let getauscht = false;
   // zurück: sicherung/ wieder ins bisherige Verzeichnis, das neue Verzeichnis zurück nach neu (der nächste Lauf baut es ohnehin neu), das bisherige an seinen Platz
   const zurueck = () => {
@@ -84,6 +86,11 @@ export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher =
     sys.systemctl("start", ...einheiten(instanz));
     throw new UmzugFehler("gesundheit");
   }
-  if (instanz === "test") rmSync(beiseite, { recursive: true, force: true });
-  return { beiseite: instanz === "live" && ordnerDa(beiseite) ? beiseite : null };
+  // „test“: der bisherige Stand bleibt als Sicherung beiseite (nur der jüngste; aufraeumen löscht ihn nach TEST_BEISEITE_MS) – root öffnet ihn
+  // nie (Code aus umbau), er wird nur gelöscht. Beim Verfall (behalten: false) geht er sofort.
+  if (instanz === "test") {
+    for (const n of readdirSync(P.daten)) if (/^test\.vor-umzug-\d+$/.test(n) && join(P.daten, n) !== beiseite) rmSync(join(P.daten, n), { recursive: true, force: true });
+    if (!behalten) rmSync(beiseite, { recursive: true, force: true });
+  }
+  return { beiseite: ordnerDa(beiseite) ? beiseite : null };
 }
