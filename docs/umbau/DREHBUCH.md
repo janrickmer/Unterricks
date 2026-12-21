@@ -552,14 +552,16 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 ### Schritt 5 – Endgültiger Import läuft (≈ T+10 bis T+10+I)
 
 - **Wer:** Server; die Sitzung beobachtet die Statusseite.
-- **Was genau:** Der erste Durchgang nach der Freigabe übernimmt die Systemebene und endet. Der nächste, etwa
-  2 Minuten später und damit etwa 4 bis 5 Minuten nach der Freigabe, führt den Auftrag aus. Er prüft Schlüssel und
-  `stand` (eingefroren?), holt jede Tabelle und jeden Raum neu, holt nur neue oder geänderte Dateien (der Spiegel der
+- **Was genau:** Der erste Durchgang nach der Freigabe übernimmt die Systemebene und endet. Der nächste, etwa 2 Minuten
+  später und damit etwa 4 bis 5 Minuten nach der Freigabe, führt den Auftrag aus. Er prüft Schlüssel und `stand`
+  (eingefroren?), holt jede Tabelle und jeden Raum neu, holt nur neue oder geänderte Dateien (der Spiegel der
   Probe-Läufe bleibt), baut, prüft, sichert „live“ und tauscht dann. Ein Durchgang holt höchstens 30 Minuten lang; ist
-  er dann nicht fertig, „wartet“ der Auftrag und macht im nächsten Durchgang weiter (2 Minuten später). Nach dem
-  Auftrag rollt derselbe Durchgang die Instanz „live“ auf U aus, vorher mit einer Sicherung „vor-ausrollen“; endet der
-  Import schon im ersten Durchgang, sichert diese alle übernommenen Daten (S, Abschnitt 8). Die Statusseite wird nur
-  am Ende eines Durchgangs geschrieben. Während des Imports steht „Stand dieser Seite“ still; das ist kein Fehler.
+  er dann nicht fertig, „wartet“ der Auftrag und macht im nächsten Durchgang weiter (2 Minuten später). Nach dem Auftrag
+  rollt derselbe Durchgang die Instanz „live“ auf U aus, vorher mit einer Sicherung „vor-ausrollen“; endet der Import
+  schon im ersten Durchgang, sichert diese alle übernommenen Daten (S, Abschnitt 8). Die Statusseite wird nur am Ende
+  eines Durchgangs geschrieben. Während des Imports steht „Stand dieser Seite“ still; das ist kein Fehler. Steht sie
+  länger als etwa 35 Minuten still (ein Durchgang holt höchstens 30 Minuten, dazu kommen Bauen, Prüfen, Tauschen und S),
+  meldet die Sitzung das (4.1): Dann hängt der Durchgang, oder die Platte ist voll.
 - **Freigabe:** keine; sie liegt mit Schritt 4 vor.
 - **Erfolg:** Unter „Aufträge“ steht Nr. <N> mit „erledigt“; im Prüfbericht zeigt „Ergebnis“ „ohne Abweichung – Daten
   übernommen“ und „Endgültiger Umzug“ „getauscht am … (Auftrag Nr. <N>) – ein weiterer wird abgelehnt“; weiter mit
@@ -623,11 +625,11 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 | „abgelehnt – … (bereits_umgezogen)“ | Es gab schon einen Tausch. | Zeile „Endgültiger Umzug“ lesen; nicht weiter umziehen; mit der Lehrkraft klären (Abschnitt 4.5). |
 | „Abweichung – nichts übernommen (pruefung)“ mit Zeile „Abweichungen“ | Die Prüfung ist nicht bestanden; nichts getauscht. | Nicht weitermachen; Rückweg (Lage a). |
 | „abgebrochen – nichts übernommen (…)“, etwa „platte“, „schluessel_falsch“, „antwort“, „zu_gross“, „sicherung“, „anhalten“, „tauschen“; bei „gesundheit“ hat der Server den alten Stand von „live“ wiederhergestellt | Nichts getauscht. | Ursache ohne Code-Änderung behebbar (etwa eine vorübergehende Störung): R. Sonst Rückweg (Lage a). Steht zugleich „Endgültiger Umzug“: „begonnen am …“, gilt die letzte Zeile. |
-| „Aufträge“: „verfallen (abgelaufen)“ | `ablauf` überschritten, etwa beim Fortsetzen nach Mitternacht. | Neuer Stand mit späterem `ablauf` und neuer Nummer (neuer PR) oder Rückweg. |
+| „Aufträge“: „verfallen (abgelaufen)“ | `ablauf` überschritten, etwa beim Fortsetzen nach Mitternacht. | Neuer Stand mit späterem `ablauf` und neuer Nummer (neuer PR) oder Rückweg. Steht zugleich „Endgültiger Umzug“: „begonnen am …“, gilt die letzte Zeile. |
 | Instanz „live“: „Zuletzt gescheitert an Schritt … (…)“, etwa „Schritt 30 (sicherung)“ | Die Daten sind getauscht, aber das Ausrollen von „live“ ist gescheitert, etwa am Platz für die Sicherung „vor-ausrollen“ (V7). | Melden; die Lehrkraft entscheidet „weiter warten“ (Ursache beheben) oder Rückweg (Lage b). V erst freigeben, wenn die Ursache behoben ist. |
-| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen älteren Stand (etwa den Probe-Lauf vom Vortag oder „wartet – …“ desselben Auftrags) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Es fehlen dann die Zählungen je Tabelle und die Prüfsummen; die Summen des Laufs stehen unter „Aufträge“ in der Spalte „Messwerte“ (Anfragen, Dauer, Abweichungen, Dateien, Zeilen). Das im Ergebnis von 2.H1 festhalten. |
+| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen älteren Stand (etwa den Probe-Lauf vom Vortag oder „wartet – …“ desselben Auftrags) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Es fehlen dann die Zählungen je Tabelle und die Prüfsummen; die Summen des Laufs stehen unter „Aufträge“ in der Spalte „Messwerte“: `anfragen`, `dauerS` (Sekunden bis vor dem Bauen), `abweichungen`, `dateien` (nur die Anzahl), `zeilen` und `speicherMiB`. Alle Zeilen des angezeigten Prüfberichts gehören zum älteren Lauf. Das im Ergebnis von 2.H1 festhalten. |
 | „Lauf“: „Endgültiger Umzug (Ziel „live“) · Auftrag Nr. <N>“ mit „Ergebnis“ „ohne Abweichung – Daten übernommen (bericht_unlesbar)“ oder „… (fehler)“ und zugleich „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen“ | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Vermerk „getauscht“ fehlt (Lese- oder Schreibfehler gleich danach). Die Sperre hält; der Spiegel geht erst zur festen Frist (Ende 28.02.2027). Diese Zeile geht der letzten vor. | Nie R; melden. Die Lehrkraft entscheidet: weiter mit Schritt 7 (die Daten sind übernommen) oder Rückweg (Lage b); O8. |
-| „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen (Lauf mitten im Tausch abgebrochen)“ | Der Tausch wurde unterbrochen; jeder weitere endgültige Umzug wird abgelehnt. Seltener ist der Tausch gelungen, und danach ließen sich weder der Vermerk „getauscht“ noch der Prüfbericht des Laufs schreiben (etwa bei einem Schreib- oder Lesefehler der Platte; unter „Aufträge“ steht dann „fehler (fehler)“ bzw. „abgelehnt (bericht_unlesbar)“. Läuft die Platte dabei ganz voll, bleibt die Statusseite stehen und zeigt, sobald wieder Platz ist, wie nach einem Abbruch „abgelehnt (bereits_umgezogen)“). Von außen ist das nicht sicher zu unterscheiden; deshalb gilt in beiden Fällen dasselbe. | Sofort melden; nie R; Rückweg (Lage b); klären geht nur mit Systemrechten, also in einem neuen Paket (ohne SSH notfalls Neuinstallation über das IONOS-Panel), O8. |
+| „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen (Lauf mitten im Tausch abgebrochen)“ | Der Tausch wurde unterbrochen; jeder weitere endgültige Umzug wird abgelehnt. Seltener ist der Tausch gelungen, und danach ließen sich weder der Vermerk „getauscht“ noch der Prüfbericht des Laufs schreiben (etwa bei einem Schreib- oder Lesefehler der Platte; unter „Aufträge“ steht dann „fehler (fehler)“ bzw. „abgelehnt (bericht_unlesbar)“. Läuft die Platte dabei ganz voll, bleibt die Statusseite stehen und zeigt, sobald wieder Platz ist, wie nach einem Abbruch „abgelehnt (bereits_umgezogen)“, nach Ablauf von U „verfallen (abgelaufen)“). Von außen ist das nicht sicher zu unterscheiden; deshalb gilt in beiden Fällen dasselbe. | Sofort melden; nie R; Rückweg (Lage b); klären geht nur mit Systemrechten, also in einem neuen Paket (ohne SSH notfalls Neuinstallation über das IONOS-Panel), O8. |
 
 ### Schritt 7 – Vordertür: `live` auf Stand V (≈ T+11+I bis T+16+I, gegebenenfalls + S; Schritt 2.P2)
 
@@ -928,6 +930,7 @@ entscheidet „Rückweg“ oder „weiter warten“ (ZIELBILD 10). Bis zur Entsc
 | 3 Einfrieren bestätigen | fünf Minuten nach grünem Deploy kein 503 `umgezogen` und keine Ursache zu finden | Rückweg, Lage a |
 | 4 Freigabe U | Kennung, Auftrag oder Vertragsdatum nicht stimmen; oder die Systemebene scheitert („· gescheitert an Schritt … (…)“) und die Lehrkraft nicht bis zum nächsten Versuch nach einer Stunde warten will | nicht freigeben bzw. melden; die Sitzung klärt; sonst Rückweg, Lage a |
 | 5 Import | „wartet (tagesgrenze)“ erscheint und über Nacht warten nicht geht oder nicht gewollt ist (Schritt 5); „wartet (netz)“ oder „wartet (altsystem)“ länger als 30 Minuten anhält; „abgelehnt“, „abgebrochen“ oder „verfallen“ erscheint und R nicht schnell hilft | Rückweg, Lage a (4.2: Rückweg während eines laufenden Imports) |
+| 5 Import | „Stand dieser Seite“ länger als etwa 35 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; ob schon getauscht wurde, ist dann offen: beim Rückweg Lage b (O8) |
 | 6 Prüfbericht | „Abweichung – nichts übernommen“ mit Zeile „Abweichungen“ erscheint; oder „Altsystem eingefroren“ „nein“ zeigt und Schritt 3 sich nicht nachholen lässt (sonst R wie in Schritt 6) | Rückweg, Lage a |
 | 6 Prüfbericht | „Endgültiger Umzug“ „begonnen am …, nicht abgeschlossen“ zeigt oder unter „Aufträge“ „abgelehnt (bericht_unlesbar)“ steht – außer in den Fällen „nur einen Augenblick unlesbar“ und „Tausch gelungen, nur der Vermerk fehlt“ (Tabelle in Schritt 6) | Rückweg, Lage b, dazu O8 |
 | 6 Instanz „live“ | nach dem Tausch „Zuletzt gescheitert an Schritt … (…)“ erscheint und die Ursache sich nicht beheben lässt | Rückweg, Lage b |
@@ -948,7 +951,8 @@ Ausgangslagen:
   Änderung), R6.
 - **b) Nach dem Tausch, Vordertür noch nicht umgeschaltet**, auch nach „begonnen am …, nicht abgeschlossen“ oder
   „abgelehnt (bericht_unlesbar)“ unter „Aufträge“: R0, R3, R4, R5, R6, R7. Es gilt die Einschränkung aus 4.5. Ausnahme:
-  Der Fall „nur einen Augenblick unlesbar“ ohne Zeile „Endgültiger Umzug“ (Tabelle in Schritt 6) gehört zu Lage a.
+  Der Fall „nur einen Augenblick unlesbar“ – unter „Umzug – Prüfbericht“ „abgelehnt – nichts übernommen
+  (bericht_unlesbar)“ und keine Zeile „Endgültiger Umzug“ (Tabelle in Schritt 6) – gehört zu Lage a.
 - **c) Nach der Vordertür** (unterricks.de liefert die Instanz „live“ statt der Umleitung, auch nur teilweise): R0 bis
   R7 in der Reihenfolge unten.
 
