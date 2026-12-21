@@ -208,7 +208,7 @@ eigener Freigabe (E3, E25).
   - `hinweis` (freiwillig, höchstens 200 Zeichen, ohne echte Daten).
 
   Außerdem liegt der Code der Auftragsart `vordertuer` (kommt mit 2.H1) samt Eintrag in `AUFTRAG_ARTEN` spätestens
-  in U auf der Systemebene, besser schon in P oder in einem eigenen Stand ohne Auftrag davor. Die Freigabe-Seite
+  in U auf der Systemebene, besser schon in P (kein eigener Stand dafür: er bräuchte eine eigene Freigabe). Die Freigabe-Seite
   benennt Aufträge nur mit den Arten, die die laufende Systemebene kennt; sonst zeigt sie bei V „unbekannte Art,
   Nummer …“ (O6).
 - R: wie U mit der nächsten Nummer. Nur benutzen, wenn U abgelehnt wurde oder ohne Tausch abgebrochen ist.
@@ -270,15 +270,23 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
    nicht hinein.
 
    > Paket 2.H1 – Umschalten nach `docs/umbau/DREHBUCH.md`. Ich gebe das Umschalten frei. Termin: [Datum], Beginn
-   > [Uhrzeit]. Ich erlaube dir (E26), im Altsystem (Branch `ccr-a0b9567a-04ain7`) die Stufen „eingefroren“,
+   > [Uhrzeit] Uhr. Ich erlaube dir (E26), im Altsystem (Branch `ccr-a0b9567a-04ain7`) die Stufen „eingefroren“,
    > „umgeleitet“ und nach meiner Meldung „Abnahme 2 bestanden“ „dauerhaft“ zu mergen, eine einzelne Stufe nach einem
    > Fehlschlag zurückzunehmen und berichtigt nach erneuter Prüfung wieder zu mergen und für den Rückweg die Stufen
    > zurückzunehmen. Ich erlaube dir (E29), den Branch `live` zu bewegen: auf den Probe-Stand am Vortag (auch eine
-   > Wiederholung), [nur falls die Vordertür auf dem Server geprobt wird: auf deren Probe-Stände hin und zurück,] auf
+   > Wiederholung), falls die Vordertür auf dem Server geprobt wird, auch auf deren Probe-Stände hin und zurück, auf
    > U, bei Bedarf auf R oder einen berichtigten Ersatzstand mit neuer Nummer, auf V, V_R oder einen berichtigten
    > Stand der Vordertür, im Rückweg auf Z bzw. Z_R und zurück auf den zuletzt freigegebenen Stand, nach Abnahme 2
    > auf H. Du darfst nach `umbau` mergen. Vertrag zur Auftragsverarbeitung mit IONOS: 16.12.2026. Ablaufdatum: U, R
-   > und V bis [Datum], Z bis [Datum]. Abschnitt 6: Frage 1 [a, b oder c], Frage 2 [a oder b].
+   > und V bis [Datum], Z bis 12.01.2027. Abschnitt 6: Frage 1 [a, b oder c], Frage 2 [a oder b].
+
+   So füllen Sie die Lücken (die eckigen Klammern fallen dabei weg):
+   - Termin: ein Tag bis spätestens 06.01.2027, Beginn am besten vormittags (V4).
+   - Ablaufdatum für U, R und V: der Tag nach dem Termin (V5 Punkt 7). Z bis 12.01.2027 ist schon eingetragen: So
+     lange bleibt der Rückweg möglich, bis zum Tag vor dem Unterrichtsbeginn. Ohne Datum gälte „am selben Tag“ (O1).
+   - Abschnitt 6: der Buchstabe Ihrer Antwort auf Frage 1 und auf Frage 2.
+   - Die Erlaubnis für die Probe der Vordertür bleibt so stehen; ob geprobt wird, entscheidet 2.H1 (O4). Sie schadet
+     nicht: Jeder Stand wird erst mit Ihrer Bestätigung auf der Freigabe-Seite wirksam.
 
 4. Absenden.
 
@@ -370,11 +378,16 @@ bittet erst um die Freigabe des Probe-Stands P, wenn Sie „L1 bis L3 erledigt�
 
 1. Am PC in Chrome drei Tabs: die Statusseite `https://unterricks.de/status/`, die Freigabe-Seite
    `https://system.unterricks.de/freigabe/` (Adresse selbst eintippen) und das Gespräch mit der Sitzung.
-2. Alle Tabs des alten Unterricks schließen, auch am iPad. Ab T speichert das Altsystem nichts mehr.
-3. Ab T nicht mehr mit Claude über den Konnektor planen: Der alte Konnektor meldet dann nur noch die neue Adresse
+2. Vorher jeden noch offenen Tab des alten Unterricks prüfen, auch am iPad: Steht in einer Einheit „Ungespeicherte
+   Änderungen“, „Änderungen speichern“ wählen; steht in einer Unterrichtssitzung „Ungespeicherte Änderungen …“,
+   warten, bis der Hinweis verschwindet. Warten, bis nichts mehr hochgeladen oder gedruckt wird. Der endgültige Lauf
+   übernimmt alles, was vor T gespeichert ist; Ungespeichertes geht beim Schließen verloren.
+3. Danach alle Tabs des alten Unterricks schließen, auch am iPad. Ab T speichert das Altsystem nichts mehr.
+4. Ab T nicht mehr mit Claude über den Konnektor planen: Der alte Konnektor meldet dann nur noch die neue Adresse
    (kommt mit 2.H1). Der neue folgt in Schritt 12.
 
-- **Erfolg:** Die drei Tabs sind offen; Sie schreiben der Sitzung „bereit“ (Schritt 0).
+- **Erfolg:** Alles ist gespeichert, kein Tab des alten Unterricks ist mehr offen, die drei Tabs sind offen; Sie
+  schreiben der Sitzung „bereit“ (Schritt 0).
 - **Misserfolg:** Lässt sich eine Seite nicht öffnen, der Sitzung schreiben; sie beginnt dann nicht.
 
 ## 3 Ablauf am Umschalttag
@@ -399,7 +412,8 @@ Sitzung (CLAUDE.md Regel 8). Scheitert ein Schritt, gilt Abschnitt 4.
   - Das Feld `installation` in U und R stimmt mit der Zeile „Installationskennung“ der Statusseite überein.
   - Auf GitHub ist der letzte Lauf „Deploy“ des Altsystems grün, und die Stufen und Stände aus V6 sind bereit, mit
     grüner voller Suite.
-  - Die Lehrkraft hat „bereit“ geschrieben (L5) und bestätigt, dass Abschnitt 2 erledigt ist.
+  - Die Lehrkraft hat „bereit“ geschrieben (L5: alles gespeichert, alte Tabs geschlossen) und bestätigt, dass
+    Abschnitt 2 erledigt ist.
 - **Freigabe:** keine.
 - **Erfolg:** Alles ist erfüllt. Die Sitzung schreibt „Start“ mit Uhrzeit; das ist T.
 - **Misserfolg:** Nicht beginnen. Es ist nichts verändert. Den Mangel beheben oder den Termin verschieben
