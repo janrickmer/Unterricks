@@ -1,7 +1,7 @@
 // schreiben.mjs – sammelt die Rohwerte der Systemebene aus ihren Zustandsdateien und schreibt die Statusseite (status.json und index.html)
 // über die feste Feldliste (felder.mjs). Läuft als root am Ende jedes Laufs des Zeitgebers „Ausrollen“ (alle zwei Minuten).
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, opendirSync, statfsSync, statSync, lstatSync, openSync, fstatSync, readSync, closeSync, constants } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, opendirSync, statfsSync, statSync, lstatSync, openSync, fstatSync, readSync, closeSync, fsyncSync, rmSync, constants } from "node:fs";
+import { join, dirname } from "node:path";
 import { X509Certificate, randomBytes } from "node:crypto";
 import { erzeugeStatus, statusHtml, verboteneFunde, summen } from "./felder.mjs";
 import { NAMEN } from "../system/pfade.mjs";
@@ -32,10 +32,26 @@ export const leseFremdRoh = (p, max = 4096) => {
     return n >= platz ? null : puffer.subarray(0, n);
   } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch {} }
 };
-export function schreibeAtomar(p, inhalt, mode = 0o644) {
+/**
+ * Datei ersetzen, ohne dass ein Leser je eine halbe sieht: neue Datei daneben, dann umbenennen. sync: Inhalt vor dem Umbenennen und danach den
+ * Ordner auf die Platte schreiben – für Zustand, der einen Stromausfall überstehen muss (Umzugsbericht mit dem Vermerk über den Tausch). Scheitert
+ * nur das Sichern des Ordners, gilt das Schreiben trotzdem (die Datei ist ersetzt; ein Fehler hier ließe einen gelungenen Tausch gescheitert aussehen).
+ */
+export function schreibeAtomar(p, inhalt, mode = 0o644, { sync = false } = {}) {
   const t = p + "." + randomBytes(6).toString("hex");
-  writeFileSync(t, inhalt, { mode, flag: "wx" });   // nie einem vorhandenen Verweis folgen
-  renameSync(t, p);
+  if (!sync) {
+    writeFileSync(t, inhalt, { mode, flag: "wx" });   // nie einem vorhandenen Verweis folgen
+    renameSync(t, p);
+    return;
+  }
+  let angelegt = false;   // aufräumen nur, was dieser Aufruf selbst angelegt hat
+  try {
+    const fd = openSync(t, "wx", mode);   // wie oben: nie einem vorhandenen Verweis folgen
+    angelegt = true;
+    try { writeFileSync(fd, inhalt); fsyncSync(fd); } finally { closeSync(fd); }
+    renameSync(t, p);
+  } catch (e) { if (angelegt) try { rmSync(t, { force: true }); } catch {} throw e; }
+  try { const d = openSync(dirname(p), "r"); try { fsyncSync(d); } finally { closeSync(d); } } catch {}
 }
 
 /*

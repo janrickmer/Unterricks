@@ -65,7 +65,7 @@ export function erzeugeArten({ sys, P, node }) {
           if (x && (x.testBeiseite || (x.test && x.test.verfall))) {
             delete x.testBeiseite;
             if (x.test && x.test.verfall) x.test = { ...(Number.isSafeInteger(x.test.importiert) ? { importiert: x.test.importiert } : {}), geloescht: Date.now() };
-            schreibeAtomar(pfad, JSON.stringify(x) + "\n", 0o600);
+            schreibeAtomar(pfad, JSON.stringify(x) + "\n", 0o600, { sync: true });   // wie der Umzug selbst (umzug/arten.mjs)
           }
         } catch { fehler = new AuftragsFehler("loeschen", { geloescht: n }); }
         // test startet auch nach einem Fehler beim Löschen wieder

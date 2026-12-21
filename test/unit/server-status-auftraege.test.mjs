@@ -4,11 +4,12 @@
 // Lasttest unter vorübergehendem Benutzer ohne Netz; Messwerte nur als Zahlen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { erzeugeStatus, statusHtml, verboteneFunde, FELDER } from "../../server/status/felder.mjs";
-import { schreibeStatus, sammle, startzeit } from "../../server/status/schreiben.mjs";
+import { schreibeStatus, sammle, startzeit, schreibeAtomar } from "../../server/status/schreiben.mjs";
 import { fuehreAus, pruefeAuftrag, ortsdatum } from "../../server/auftraege/auftraege.mjs";
 import { erzeugeArten, lasttestBericht } from "../../server/auftraege/arten.mjs";
 import { pfade } from "../../server/system/pfade.mjs";
@@ -204,4 +205,88 @@ test("Auftrag „testdaten-loeschen“: Socket und Dienst von test gemeinsam anh
     await assert.rejects(erzeugeArten({ sys, P, node: "/x" })["testdaten-loeschen"].lauf(), (e) => e.klasse === "loeschen");
     assert.deepEqual(aufrufe.map((a) => a[1]), ["stop", "start"]);
   } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// Zweite Prüfrunde von PR #40: Auch bei unlesbarem Umzugsbericht entfernt „testdaten-loeschen“ die Testkopie samt beiseite gelegtem Stand – ohne
+// SSH – und lässt die Datei, wie sie ist (sie kann den Vermerk über den endgültigen Umzug tragen; Drehbuch O8)
+test("Auftrag „testdaten-loeschen“ bei unlesbarem Umzugsbericht: Testdaten weg, die Datei bleibt, wie sie ist", async () => {
+  for (const kaputt of ["{kaputt", "[]"]) {
+    const w = mkdtempSync(join(tmpdir(), "uk-td-"));
+    try {
+      const P = pfade(w);
+      mkdirSync(join(P.daten, "test"), { recursive: true }); writeFileSync(join(P.daten, "test", "db.sqlite"), "erfunden");
+      mkdirSync(join(P.daten, "beiseite", "test.vor-umzug-123"), { recursive: true });
+      mkdirSync(P.zustand, { recursive: true }); writeFileSync(join(P.zustand, "umzug-bericht.json"), kaputt);
+      const sys = { befehl: () => ({ code: 0, stdout: "", stderr: "" }) };
+      assert.equal((await erzeugeArten({ sys, P, node: "/x" })["testdaten-loeschen"].lauf()).geloescht, 1, kaputt);
+      assert.deepEqual(readdirSync(join(P.daten, "test")), []);
+      assert.deepEqual(readdirSync(join(P.daten, "beiseite")), []);
+      assert.equal(readFileSync(join(P.zustand, "umzug-bericht.json"), "utf8"), kaputt);
+    } finally { rmSync(w, { recursive: true, force: true }); }
+  }
+});
+
+// Zweite Prüfrunde von PR #40: der Umzugsbericht wird mit „sync“ geschrieben (Vermerk über den Tausch übersteht einen Stromausfall)
+test("schreibeAtomar mit sync: Inhalt und Rechte wie ohne, keine Zwischendatei – auch nicht, wenn es scheitert", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-atomar-"));
+  try {
+    const p = join(w, "zustand.json");
+    schreibeAtomar(p, "{\"a\":1}\n", 0o600, { sync: true });
+    schreibeAtomar(p, "{\"a\":2}\n", 0o600, { sync: true });
+    assert.equal(readFileSync(p, "utf8"), "{\"a\":2}\n");
+    assert.equal(statSync(p).mode & 0o777, 0o600);
+    assert.deepEqual(readdirSync(w), ["zustand.json"]);
+    // Umbenennen scheitert (Ziel ist ein Ordner): Fehler nach außen, die Zwischendatei ist wieder weg
+    mkdirSync(join(w, "ordner")); writeFileSync(join(w, "ordner", "x"), "");
+    assert.throws(() => schreibeAtomar(join(w, "ordner"), "x", 0o600, { sync: true }), { code: "EISDIR" });
+    assert.throws(() => schreibeAtomar(join(w, "fehlt", "x.json"), "x", 0o600, { sync: true }), { code: "ENOENT" });
+    assert.deepEqual(readdirSync(w).sort(), ["ordner", "zustand.json"]);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// Dritte Prüfrunde von PR #40: dass „sync“ wirklich auf die Platte schreibt (Inhalt, dann Ordner), und was gilt, wenn das scheitert
+test("schreibeAtomar mit sync: erst der Inhalt, dann der Ordner auf die Platte; scheitert nur der Ordner, gilt das Schreiben", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-atomar-"));
+  const fs = createRequire(import.meta.url)("node:fs"), echt = fs.fsyncSync;
+  let aufrufe = 0, scheitern = 0;
+  fs.fsyncSync = function (fd) {
+    aufrufe++;
+    if (aufrufe === scheitern) throw Object.assign(new Error("EIO: i/o error, fsync (erfunden)"), { code: "EIO" });
+    return echt.call(fs, fd);
+  };
+  syncBuiltinESMExports();
+  try {
+    const p = join(w, "zustand.json");
+    schreibeAtomar(p, "1\n", 0o600, { sync: true });
+    assert.equal(aufrufe, 2, "Inhalt und Ordner");
+    schreibeAtomar(p, "2\n", 0o600);
+    assert.equal(aufrufe, 2, "ohne sync kein fsync");
+    // der Inhalt lässt sich nicht sichern: Fehler nach außen, das Ziel bleibt, keine Zwischendatei
+    aufrufe = 0; scheitern = 1;
+    assert.throws(() => schreibeAtomar(p, "3\n", 0o600, { sync: true }), { code: "EIO" });
+    assert.equal(readFileSync(p, "utf8"), "2\n");
+    assert.deepEqual(readdirSync(w), ["zustand.json"]);
+    // nur der Ordner lässt sich nicht sichern: die Datei ist ersetzt, kein Fehler
+    aufrufe = 0; scheitern = 2;
+    schreibeAtomar(p, "4\n", 0o600, { sync: true });
+    assert.equal(readFileSync(p, "utf8"), "4\n");
+    assert.deepEqual(readdirSync(w), ["zustand.json"]);
+  } finally { fs.fsyncSync = echt; syncBuiltinESMExports(); rmSync(w, { recursive: true, force: true }); }
+});
+
+// Vierte Prüfrunde von PR #40: aufgeräumt wird nur die eigene Zwischendatei – liegt unter ihrem Namen schon etwas, bleibt es stehen
+test("schreibeAtomar mit sync: liegt unter dem Namen der Zwischendatei schon eine Datei, scheitert das Schreiben und lässt sie stehen", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-atomar-"));
+  const crypto = createRequire(import.meta.url)("node:crypto"), echt = crypto.randomBytes;
+  crypto.randomBytes = (n) => Buffer.alloc(n, 0xab);   // fester „Zufall“: der Name der Zwischendatei ist bekannt
+  syncBuiltinESMExports();
+  try {
+    const p = join(w, "zustand.json"), fremd = p + "." + "ab".repeat(6);
+    writeFileSync(p, "alt\n");
+    writeFileSync(fremd, "fremd\n");
+    assert.throws(() => schreibeAtomar(p, "neu\n", 0o600, { sync: true }), { code: "EEXIST" });
+    assert.equal(readFileSync(fremd, "utf8"), "fremd\n", "die fremde Datei bleibt");
+    assert.equal(readFileSync(p, "utf8"), "alt\n", "das Ziel bleibt");
+    assert.deepEqual(readdirSync(w).sort(), ["zustand.json", "zustand.json." + "ab".repeat(6)]);
+  } finally { crypto.randomBytes = echt; syncBuiltinESMExports(); rmSync(w, { recursive: true, force: true }); }
 });
