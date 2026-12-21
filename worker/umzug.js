@@ -1,9 +1,9 @@
 // umzug.js – Nur-Lese-Export für den Umzug auf den eigenen Server (Paket 1.H7; docs/umbau/ZIELBILD.md Abschnitt 9, Risiko R21).
-// Nur der neue Server kann ihn abrufen: Jede Abfrage trägt Zeitstempel und Ed25519-Signatur über Methode, Pfad, Abfrage-Teil und Zeit
-// (Kopfzeilen X-Umzug-Zeit, X-Umzug-Signatur; gültig ±5 Minuten). Ohne gültige Signatur, mit anderer Methode als GET und nach dem
+// Nur der neue Server kann ihn abrufen: Jede Abfrage trägt Zeitstempel und Ed25519-Signatur über Methode, Host, Pfad, Abfrage-Teil und
+// Zeit (Kopfzeilen X-Umzug-Zeit, X-Umzug-Signatur; gültig ±5 Minuten; der Host bindet die Abfrage an genau diese Adresse). Ohne gültige Signatur, mit anderer Methode als GET und nach dem
 // Ablaufdatum antwortet jede Adresse unter /api/umzug/ genau wie eine unbekannte Route (404 not_found) – geprüft wird VOR jedem Zugriff
 // auf Datenbank, Dateien oder Live-Raum, und Fehlversuche werden nicht gezählt (das wäre ein Schreibvorgang am laufenden System).
-// Nie geliefert: die KI-Schlüssel (settings „ai“ ohne keys) und die Tabelle locks. Die versiegelten Anzeige-Kopien der Eltern- und
+// Nie geliefert: die KI-Schlüssel (von settings „ai“ nur Dienst und Modell je Aufgabe) und die Tabelle locks. Die versiegelten Anzeige-Kopien der Eltern- und
 // Kollegiums-Links (lessons.parent_sealed, colleague_links.sealed) werden geöffnet und für den Verschlüsselungs-Schlüssel des neuen
 // Servers verschlüsselt (X25519 + HKDF-SHA256 + AES-256-GCM, Zusatzdaten = Tabelle|Spalte|rowid). Alles andere unverändert, auch Hashes.
 // Rechenzeit (kostenloser Tarif, 10 ms je Anfrage): Tabellen in Seiten von höchstens SEITE_BYTES (Größen zuerst per SQL), Dateien als
@@ -29,7 +29,7 @@ const NAME_RE = /^[a-z][a-z0-9_]{0,40}$/, ID_RE = /^[a-f0-9]{16}$/;
 const MOD = 1000000007;
 
 /* ---------- Signatur ---------- */
-export const signaturText = (methode, pfad, abfrage, zeit) => ["unterricks-umzug/v1", methode, pfad, abfrage, zeit].join("\n");
+export const signaturText = (methode, host, pfad, abfrage, zeit) => ["unterricks-umzug/v1", methode, host, pfad, abfrage, zeit].join("\n");
 const b64 = (s) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
 
 async function signaturOk(c, schluessel) {
@@ -39,7 +39,7 @@ async function signaturOk(c, schluessel) {
   const u = new URL(c.request.url);
   try {
     const key = await crypto.subtle.importKey("raw", b64(schluessel), { name: "Ed25519" }, false, ["verify"]);
-    return await crypto.subtle.verify({ name: "Ed25519" }, key, unb64u(sig), utf8(signaturText(c.request.method, u.pathname, u.search, zeit)));
+    return await crypto.subtle.verify({ name: "Ed25519" }, key, unb64u(sig), utf8(signaturText(c.request.method, u.host, u.pathname, u.search, zeit)));
   } catch { return false; }
 }
 
@@ -188,22 +188,34 @@ async function tabelle(c, name, q, schluessel) {
     const z = [r._r];
     for (const s of spalten) {
       let v = r[s];
-      if (v !== null && typeof v === "object") v = { b64: b64u(v instanceof ArrayBuffer ? new Uint8Array(v) : Uint8Array.from(v)) };   // BLOB (heute keine)
+      if (name === "settings" && s === "value" && r.key === "ai") v = ohneSchluessel(v);   // zuerst: auch ein BLOB wird hier "{}"
+      else if (v !== null && typeof v === "object") v = { b64: b64u(v instanceof ArrayBuffer ? new Uint8Array(v) : Uint8Array.from(v)) };   // BLOB (heute keine)
       else if (offen.includes(s) && v !== null && v !== undefined) {
         let klar = null;
         try { klar = await openSecret(requireSecret(c.env), v); } catch (e) { if (e && e.status) throw e; }
         if (klar === null) v = { umzug: null, fehler: "nicht_lesbar" };
         else { ver = ver || (await umschlag(schluessel.verschluesselung)); v = { umzug: await ver(klar, umschlagKontext(name, s, r._r)) }; }
-      } else if (name === "settings" && s === "value" && r.key === "ai") v = ohneSchluessel(v);
+      }
       z.push(v === undefined ? null : v);
     }
     zeilen.push(z);
   }
   return json({ ok: true, tabelle: name, spalten, zeilen, weiter: mehr ? bis : null });
 }
-// settings „ai“ ohne die versiegelten KI-Schlüssel; unlesbar → leeres Objekt (es könnte Schlüssel enthalten)
-function ohneSchluessel(v) {
-  try { const o = JSON.parse(v); if (!o || typeof o !== "object" || Array.isArray(o)) return "{}"; delete o.keys; return JSON.stringify(o); } catch { return "{}"; }
+// settings „ai“: nur, was ausdrücklich erlaubt ist (Dienst und Modell je Aufgabe und in der Ausweich-Reihenfolge) – keine versiegelten
+// KI-Schlüssel, keine Adresse eines eigenen Dienstes, nichts, was später dazukommt; kein Text oder unlesbar → leeres Objekt
+export function ohneSchluessel(v) {
+  const wahl = (x) => (x && typeof x === "object" && typeof x.provider === "string" && typeof x.model === "string" && x.provider.length <= 40 && x.model.length <= 200
+    ? { provider: x.provider, model: x.model } : null);
+  try {
+    const o = typeof v === "string" ? JSON.parse(v) : null;
+    if (!o || typeof o !== "object" || Array.isArray(o)) return "{}";
+    const aus = {};
+    if (o.tasks && typeof o.tasks === "object" && !Array.isArray(o.tasks))
+      aus.tasks = Object.fromEntries(Object.entries(o.tasks).filter(([k]) => /^[a-z_]{1,40}$/.test(k)).map(([k, x]) => [k, wahl(x)]).filter(([, x]) => x));
+    if (Array.isArray(o.fallbacks)) aus.fallbacks = o.fallbacks.map(wahl).filter(Boolean);
+    return JSON.stringify(aus);
+  } catch { return "{}"; }
 }
 
 /* ---------- Dateien ---------- */

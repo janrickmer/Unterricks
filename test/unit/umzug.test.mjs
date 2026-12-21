@@ -64,10 +64,10 @@ function ctx() {
   c.now = HEUTE;
   return c;
 }
-function signiert(pfad, { zeit = HEUTE, schluessel = SIG.privateKey, methode = "GET", signierePfad, signiereMethode } = {}) {
+function signiert(pfad, { zeit = HEUTE, schluessel = SIG.privateKey, methode = "GET", signierePfad, signiereMethode, signiereHost } = {}) {
   const u = new URL("https://unterricks.test" + pfad), z = String(Math.floor(zeit / 1000));
-  const su = signierePfad ? new URL("https://unterricks.test" + signierePfad) : u;
-  const s = sign(null, Buffer.from(UZ.signaturText(signiereMethode || methode, su.pathname, su.search, z)), schluessel).toString("base64url");
+  const su = new URL((signiereHost ? "https://" + signiereHost : "https://unterricks.test") + (signierePfad || pfad));
+  const s = sign(null, Buffer.from(UZ.signaturText(signiereMethode || methode, su.host, su.pathname, su.search, z)), schluessel).toString("base64url");
   return new Request(u, { method: methode, headers: { "X-Umzug-Zeit": z, "X-Umzug-Signatur": s } });
 }
 async function ruf(c, req) {
@@ -158,13 +158,15 @@ test("Umzug: ohne gültige Signatur dieselbe Antwort wie eine unbekannte Route �
   assert.deepEqual(z, { db: 0, r2: 0, live: 0 });
 });
 
-test("Umzug: Signatur gilt nur für diese Methode, diesen Pfad, diese Abfrage, diesen Schlüssel und wenige Minuten", async () => {
+test("Umzug: Signatur gilt nur für diese Methode, diesen Host, diesen Pfad, diese Abfrage, diesen Schlüssel und wenige Minuten", async () => {
   const c = ctx(); await testdaten(c);
   assert.equal((await ausJson(await ruf(c, signiert("/api/umzug/stand")))).ok, true);
   const z = zaehlend(c);
   const faelle = [
     ["abgelaufen (6 min alt)", signiert("/api/umzug/stand", { zeit: HEUTE - 6 * 60e3 })],
     ["aus der Zukunft (6 min)", signiert("/api/umzug/stand", { zeit: HEUTE + 6 * 60e3 })],
+    ["anderer Host (weitergereichte Abfrage)", signiert("/api/umzug/stand", { signiereHost: "unterricks.example" })],
+    ["anderer Port", signiert("/api/umzug/stand", { signiereHost: "unterricks.test:8443" })],
     ["anderer Pfad", signiert("/api/umzug/tabelle/teacher", { signierePfad: "/api/umzug/stand" })],
     ["veränderte Abfrage", signiert("/api/umzug/tabelle/chat?nach=5", { signierePfad: "/api/umzug/tabelle/chat?nach=0" })],
     ["angehängte Abfrage", signiert("/api/umzug/stand?x=1", { signierePfad: "/api/umzug/stand" })],
@@ -260,7 +262,12 @@ test("Umzug: Ausnahmen – KI-Schlüssel nie geliefert; Eltern- und Kollegiums-L
   const settings = (await alleSeiten(c, "settings")).flatMap((p) => p.zeilen);
   const ai = JSON.parse(settings.find((z) => z[1] === "ai")[2]);
   assert.equal(ai.keys, undefined);
-  assert.equal(ai.tasks.planning.provider, "groq", "der Rest bleibt");
+  assert.deepEqual(ai, { tasks: { planning: { provider: "groq", model: "m" } }, fallbacks: [] }, "nur Dienst und Modell bleiben");
+  // nur ausdrücklich Erlaubtes: keine Adresse eines eigenen Dienstes, keine später dazukommenden Felder, kein Nicht-Text
+  assert.equal(UZ.ohneSchluessel(JSON.stringify({ keys: { groq: "x" }, custom: { base: "https://k:geheim@ki.example", key: "y" }, neu: { key: "z" },
+    tasks: { planning: { provider: "custom", model: "m", key: "w" }, "x y": { provider: "a", model: "b" } }, fallbacks: [{ provider: "groq", model: "n", token: "v" }, "frei"] })),
+  JSON.stringify({ tasks: { planning: { provider: "custom", model: "m" } }, fallbacks: [{ provider: "groq", model: "n" }] }));
+  for (const v of [new Uint8Array([123, 125]), null, 5, "[1]", "kaputt", "\"text\""]) assert.equal(UZ.ohneSchluessel(v), "{}", String(v));
   assert.equal(JSON.parse(settings.find((z) => z[1] === "mcp")[2]).hash, "a".repeat(64), "Hashes unverändert");
   const les = (await alleSeiten(c, "lessons"))[0];
   const ps = les.spalten.indexOf("parent_sealed") + 1, ph = les.spalten.indexOf("parent_hash") + 1;
