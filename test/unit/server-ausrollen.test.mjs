@@ -9,9 +9,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { createServer } from "node:http";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import { lauf, ernstfall, instanzLeer, versuchen, istNachfahre, pruefeDienste, WIEDERHOLEN_MS, VERSUCHE } from "../../server/ausrollen/lauf.mjs";
-import { leseFremd } from "../../server/status/schreiben.mjs";
+import { erzeugeDienst } from "../../server/freigabe/dienst.mjs";
+import { leseFremd, schreibeStatus } from "../../server/status/schreiben.mjs";
 import { rolleAus, baueStand, leseVermerke, Schritt, holeUeberSocket, probestart } from "../../server/ausrollen/ausrollen.mjs";
 import { erzeugeSys } from "../../server/system/sys.mjs";
 import { pfade, BENUTZER, DIENSTE } from "../../server/system/pfade.mjs";
@@ -167,6 +170,121 @@ test("live nicht als Nachfahre des freigegebenen Stands: nicht freigebbar, kein 
     status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
     assert.equal(status.freigabe.verworfen, undefined); assert.equal(status.freigabe.wartend.stand, c4);
     assert.equal(JSON.parse(readFileSync(join(P.systemDienst, "wartend.json"), "utf8")).verworfen, undefined);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+/**
+ * Umgebung, in der ein neuer Stand c3 an `live` auf Freigabe wartet (Passwort festgelegt). Wie die echte Einrichtung schreibt auch die Attrappe für
+ * Schritt 2 am Ende selbst eine Statusseite (dann noch mit der alten Systemebene) – festgehalten in waehrend, dazu wartend.json zu diesem Zeitpunkt.
+ */
+async function mitWartendem() {
+  const u = umgebung(), { P, quelle } = u, sys = fakeSys(), system = [], live = [], waehrend = [];
+  let t = 1_800_000_000_000;
+  const lies = (...pfad) => JSON.parse(readFileSync(join(...pfad), "utf8"));
+  const status = () => lies(P.status, "status.json"), zustand = () => lies(P.zustand, "ausrollen.json");
+  const wartend = () => { try { return lies(P.systemDienst, "wartend.json"); } catch { return null; } };   // null: fehlt oder unlesbar
+  const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {}, dienstPauseMs: 0,
+    systemAktualisieren: async ({ stand }) => { system.push(stand); schreibeStatus(P, { jetzt: t }); waehrend.push({ status: status(), wartend: wartend() }); return { ok: true }; },
+    rolle: async ({ instanz, stand }) => { if (instanz === "live") live.push(stand); return { stand, zeit: t, zustand: "läuft" }; } };
+  const commit = (text) => { writeFileSync(join(quelle, "README.md"), text + "\n"); git(quelle, "commit", "-q", "-am", text); return git(quelle, "rev-parse", "HEAD"); };
+  const bestaetige = (stand) => writeFileSync(join(P.vermerke, String(t).padStart(13, "0") + "-0123456789ab.json"), JSON.stringify({ art: "freigabe", stand, zeit: t }));
+  // die Freigabe-Seite, wie ihr Dienst sie aus wartend.json baut
+  const seite = async () => {
+    const server = createServer(erzeugeDienst({ P, jetzt: () => t, log() {} }));
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    try { return await (await fetch("http://127.0.0.1:" + server.address().port + "/freigabe/")).text(); } finally { server.closeAllConnections(); server.close(); }
+  };
+  await lauf(o); await lauf(o);   // Systemebene, „live“ und „test“ stehen
+  mkdirSync(P.vermerke, { recursive: true }); mkdirSync(P.systemEigen, { recursive: true });
+  writeFileSync(join(P.systemEigen, "passwort.json"), JSON.stringify({ v: 1 }));
+  const c3 = commit("c3");
+  await lauf(o);
+  assert.equal(status().freigabe.wartend.stand, c3); assert.equal(wartend().stand, c3);
+  const html = await seite();
+  assert.match(html, /<h2>Wartender Stand<\/h2>/); assert.match(html, /Diesen Stand freigeben/);
+  return { ...u, c3, o, system, live, waehrend, status, wartend, zustand, commit, bestaetige, seite, spring: (ms) => { t += ms; } };
+}
+
+// 1.H8B: Nach der Bestätigung stand derselbe Stand bis zum Ende des nächsten Durchgangs weiter als „wartet“ da – auf der Statusseite und samt
+// Knopf auf der Freigabe-Seite, am Umschalttag während des ganzen Imports.
+test("Bestätigt: Schon der Durchgang, der die Systemebene umstellt, zeigt nichts Wartendes mehr – Statusseite und Freigabe-Seite", async () => {
+  const { w, P, c1, c3, o, system, live, waehrend, status, wartend, bestaetige, seite } = await mitWartendem();
+  try {
+    bestaetige(c3);
+    await lauf(o);
+    assert.deepEqual(system, [c1, c3]); assert.deepEqual(live, [c1], "„live“ kommt erst im nächsten Durchgang");
+    // erste Fassung, in der „Systemebene“ den neuen Stand zeigt
+    const s = status();
+    assert.equal(s.system.stand, c3); assert.equal(s.freigabe.freigegeben, c3); assert.equal(s.instanzen.live.stand, c1);
+    assert.equal(s.freigabe.wartend, undefined);
+    assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Wartet auf Freigabe<\/th><td>nichts<\/td>/);
+    // … und schon die Fassung davor, die die Einrichtung selbst schreibt (noch mit der alten Systemebene)
+    const e = waehrend.at(-1);
+    assert.equal(e.status.freigabe.freigegeben, c3); assert.equal(e.status.system.stand, c1); assert.equal(e.status.freigabe.wartend, undefined);
+    assert.deepEqual(e.wartend, { stand: null, freigegeben: c3 }, "die Freigabe-Seite bietet ihn schon während der Umstellung nicht mehr an");
+    // Freigabe-Seite: kein Stand, kein Knopf
+    assert.deepEqual(wartend(), { stand: null, freigegeben: c3 });
+    const html = await seite();
+    assert.match(html, /<h2>Kein wartender Stand<\/h2>/); assert.match(html, new RegExp("Zuletzt freigegeben: <span class=\"kennung\">" + c3.slice(0, 12)));
+    assert.doesNotMatch(html, /Wartender Stand|Diesen Stand freigeben/);
+    await lauf(o);
+    assert.deepEqual(live, [c1, c3]); assert.equal(status().freigabe.wartend, undefined); assert.equal(wartend().stand, null);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// Hielte ein Fehler an dieser Stelle den Durchgang an, käme nie wieder ein Stand auf den Server – auch nicht die Korrektur (zurück ginge es nur
+// mit einer Neuinstallation). Jedes Hindernis trifft nur die Datei der Freigabe-Seite und bleibt über den nächsten Durchgang hinweg bestehen.
+test("Bestätigt, aber die Anzeige lässt sich nicht löschen: Das Ausrollen läuft trotzdem durch", async () => {
+  const fs = createRequire(import.meta.url)("node:fs");
+  const hindernisse = {
+    // an der Stelle der Datei liegt ein voller Ordner: Das Umbenennen scheitert (auch als root)
+    "Umbenennen": ({ P }) => { const p = join(P.systemDienst, "wartend.json"); rmSync(p); mkdirSync(join(p, "belegt"), { recursive: true }); return () => rmSync(p, { recursive: true }); },
+    "Schreiben": ({ P }) => {
+      const echt = fs.writeFileSync, anfang = join(P.systemDienst, "wartend.json");
+      fs.writeFileSync = function (p, ...rest) { if (String(p).startsWith(anfang)) throw Object.assign(new Error("ENOSPC: no space left on device (erfunden)"), { code: "ENOSPC" }); return echt.call(fs, p, ...rest); };
+      syncBuiltinESMExports();
+      return () => { fs.writeFileSync = echt; syncBuiltinESMExports(); };
+    },
+    "Besitzer setzen": ({ o }) => { const echt = o.sys.chown; o.sys.chown = (p, ...rest) => { if (p.endsWith("wartend.json")) throw new Error("erfunden"); return echt(p, ...rest); }; return () => { o.sys.chown = echt; }; },
+  };
+  for (const [name, stelle] of Object.entries(hindernisse)) {
+    const u = await mitWartendem(), { w, c1, c3, o, system, live, status, wartend, zustand, bestaetige, seite } = u;
+    let weg = null;
+    try {
+      weg = stelle(u);
+      bestaetige(c3);
+      await lauf(o);   // endet ohne Fehler
+      assert.deepEqual(system, [c1, c3], name);
+      assert.equal(zustand().system.stand, c3, name + ": Die neue Systemebene ist vermerkt"); assert.equal(zustand().wartend, undefined, name);
+      assert.equal(status().system.stand, c3, name + ": Die Statusseite ist geschrieben"); assert.equal(status().freigabe.wartend, undefined, name);
+      // Das Hindernis bleibt: „live“ bekommt den Stand trotzdem. (Schritt 7 schreibt dieselbe Datei nach allem Ausrollen noch einmal und beendet den
+      // Durchgang wie bisher mit einem Fehler – so fällt ein dauerhafter Fehler an der stehen bleibenden Statusseite auf.)
+      await lauf(o).catch(() => {});
+      assert.deepEqual(live, [c1, c3], name); assert.equal(zustand().instanzen.live.stand, c3, name);
+      assert.deepEqual(system, [c1, c3], name + ": Die Systemebene wird nicht noch einmal umgestellt");
+      weg(); weg = null;
+      await lauf(o);
+      assert.deepEqual(wartend(), { stand: null, freigegeben: c3 }, name);
+      assert.match(await seite(), /<h2>Kein wartender Stand<\/h2>/, name);
+    } finally { if (weg) weg(); rmSync(w, { recursive: true, force: true }); }
+  }
+});
+
+test("Schritt 2 holt einen zuvor gescheiterten Stand nach, während schon ein neuerer wartet: Der neuere bleibt in beiden Anzeigen", async () => {
+  const { w, c1, c3, o, system, status, wartend, commit, bestaetige, seite, spring } = await mitWartendem();
+  try {
+    bestaetige(c3);
+    const scheitert = { ...o, systemAktualisieren: async () => ({ ok: false, fehlschritt: { nummer: 12, klasse: "npm_ci" } }) };
+    let z = await lauf(scheitert);
+    assert.equal(z.system.gescheitert, c3); assert.equal(z.system.stand, c1); assert.equal(status().freigabe.wartend, undefined);
+    const c4 = commit("c4");
+    z = await lauf(scheitert);
+    assert.equal(z.wartend.stand, c4);
+    spring(WIEDERHOLEN_MS);
+    await lauf(o);
+    assert.deepEqual(system, [c1, c3], "nachgeholt wird der freigegebene, nicht der wartende");
+    assert.equal(status().system.stand, c3); assert.equal(status().freigabe.wartend.stand, c4); assert.equal(wartend().stand, c4);
+    assert.match(await seite(), new RegExp("<h2>Wartender Stand</h2>.*" + c4.slice(0, 12)));
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 
