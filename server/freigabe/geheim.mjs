@@ -58,7 +58,7 @@ export async function pruefe(text, eintrag) {
 
 /**
  * Bremse: je IP höchstens proIp Fehlversuche je ipFenster, dazu eine Obergrenze für alle zusammen (gesamt je gesamtFenster).
- * gesperrt(ip) → "ip" | "gesamt" | null; fehlversuch(ip); anzahlStunde() für die Statusseite.
+ * gesperrt(ip) → "ip" | "gesamt" | null; fehlversuch(ip); obergrenzeErreicht(). Die Zahl auf der Statusseite führt fehlversuche.mjs.
  */
 export function erzeugeBremse({ proIp = 5, ipFensterMs = 15 * 60e3, gesamt = 30, gesamtFensterMs = 3600e3, jetzt = () => Date.now() } = {}) {
   const proAdresse = new Map(); let alle = [];
@@ -77,6 +77,5 @@ export function erzeugeBremse({ proIp = 5, ipFensterMs = 15 * 60e3, gesamt = 30,
     },
     obergrenzeErreicht() { aufraeumen(); return alle.length >= gesamt; },
     fehlversuch(ip) { aufraeumen(); const t = jetzt(); alle.push(t); proAdresse.set(ip, [...(proAdresse.get(ip) || []), t]); },
-    anzahlStunde() { aufraeumen(); return alle.length; },
   };
 }

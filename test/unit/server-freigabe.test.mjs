@@ -11,6 +11,8 @@ import { DatabaseSync } from "node:sqlite";
 import { erzeugeDienst } from "../../server/freigabe/dienst.mjs";
 import { erzeugeOeffner } from "../../server/freigabe/oeffner.mjs";
 import { hashe, hasheCode, erzeugeCode, erzeugeBremse, pruefe } from "../../server/freigabe/geheim.mjs";
+import { dazu, anzahlStunde } from "../../server/freigabe/fehlversuche.mjs";
+import { schreibeStatus } from "../../server/status/schreiben.mjs";
 import { freigabeSeite, wiederherstellungSeite, PW_HINWEIS } from "../../server/freigabe/seiten.mjs";
 import { erzeugeSicherung } from "../../server/sicherung/instanz.mjs";
 import { oeffneDateien } from "../../server/laufzeit/dateien.mjs";
@@ -117,7 +119,66 @@ test("Passwort festlegen nur mit Systemcode; fremder Ursprung wird abgewiesen", 
   assert.equal(r.status, 200); assert.match(r.text, /ist festgelegt/);
   const e = JSON.parse(readFileSync(join(P.systemEigen, "passwort.json"), "utf8"));
   assert.ok(!JSON.stringify(e).includes("erfundenes"), "nur der Hash");
-  assert.equal(JSON.parse(readFileSync(join(P.systemEigen, "fehlversuche.json"), "utf8")).stunde, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(P.systemEigen, "fehlversuche.json"), "utf8")), { minuten: [[Math.floor(zeit / 60e3), 1]] }, "nur Minute und Anzahl");
+});
+
+// 1.H8B: Die Datei enthielt die fertige Zahl vom letzten Fehlversuch – die Statusseite zeigte sie danach für immer als „letzte Stunde“
+test("Fehlversuche der letzten Stunde: zählen auf der Statusseite von selbst herunter und überstehen einen Neustart des Dienstes", async () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-fv-")), Q = pfade(w), T0 = 1_800_000_000_000 + 20e3;   // 20 Sekunden nach einer vollen Minute
+  let t = T0;
+  // Formulare an einen frisch gestarteten Dienst (seine Bremse beginnt jedes Mal von vorn)
+  const sende = async (pfad, felder) => {
+    const s = createServer(erzeugeDienst({ P: Q, jetzt: () => t, log() {} }));
+    await new Promise((r) => s.listen(0, "127.0.0.1", r));
+    try {
+      for (const f of felder) {
+        const r = await fetch("http://127.0.0.1:" + s.address().port + pfad, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "192.0.2.7", origin: U }, body: new URLSearchParams(f).toString() });
+        assert.equal(r.status, 403); await r.arrayBuffer();
+      }
+    } finally { s.closeAllConnections(); s.close(); }
+  };
+  const anzeige = () => {
+    const zahl = schreibeStatus(Q, { jetzt: t, platte: 10, gestartet: T0 }).freigabe.fehlversuche;
+    assert.ok(readFileSync(join(Q.status, "index.html"), "utf8").includes("Fehlversuche (letzte Stunde)</th><td>" + zahl + "</td>"));
+    return zahl;
+  };
+  try {
+    mkdirSync(Q.systemEigen, { recursive: true }); mkdirSync(Q.systemDienst, { recursive: true });
+    writeFileSync(join(Q.systemEigen, "passwort.json"), JSON.stringify(await hashe("Ein-erfundenes-Passwort", SCHNELL)));
+    writeFileSync(join(Q.systemDienst, "systemcode.json"), JSON.stringify(hasheCode(erzeugeCode())));
+    writeFileSync(join(Q.systemDienst, "wartend.json"), JSON.stringify({ stand: STAND }));
+    assert.equal(anzeige(), 0);
+    await sende("/freigabe/bestaetigen", [{ stand: STAND, passwort: "falsch-1" }, { stand: STAND, passwort: "falsch-2" }]);
+    await sende("/freigabe/passwort", [{ systemcode: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", passwort: "x", passwort2: "x" }]);
+    assert.equal(anzeige(), 3, "Passwort und Systemcode zusammen");
+    t = T0 + 20 * 60e3;
+    await sende("/freigabe/bestaetigen", [{ stand: STAND, passwort: "falsch-3" }]);
+    assert.equal(anzeige(), 4);
+    // ohne weiteren Fehlversuch: eine Stunde lang jeder, danach (höchstens eine Minute später) keiner mehr
+    t = T0 + 3600e3 - 1; assert.equal(anzeige(), 4);
+    t = T0 + 3600e3 + 60e3; assert.equal(anzeige(), 1);
+    t = T0 + 80 * 60e3 - 1; assert.equal(anzeige(), 1);
+    t = T0 + 81 * 60e3; assert.equal(anzeige(), 0);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+test("Fehlversuche: je Minute eine Anzahl, die Datei bleibt klein; Ungültiges und die frühere Form ohne Zeitpunkt zählen nicht", () => {
+  const M = 30_000_000, T = M * 60e3 + 59_999;   // letzte Millisekunde einer Minute
+  assert.deepEqual(dazu(null, T), { minuten: [[M, 1]] });
+  assert.deepEqual(dazu({ minuten: [[M - 60, 2], [M - 61, 5], [M, 3]] }, T), { minuten: [[M - 60, 2], [M, 4]] }, "Abgelaufenes fällt weg");
+  // jede Minute einer Stunde zählt, auch die, aus der nur noch der letzte Moment in die Stunde fällt
+  assert.equal(anzahlStunde({ minuten: [[M - 60, 1]] }, T), 1); assert.equal(anzahlStunde({ minuten: [[M - 60, 1]] }, T + 1), 0);
+  // zwei Stunden lang jede Sekunde ein Fehlversuch: nie mehr als 61 Einträge, die Statusseite liest höchstens 4096 Bytes
+  let e = null, laengste = 0;
+  for (let s = 0; s <= 7200; s++) { e = dazu(e, M * 60e3 + s * 1000); laengste = Math.max(laengste, e.minuten.length); }
+  assert.equal(laengste, 61); assert.equal(anzahlStunde(e, M * 60e3 + 7200e3), 3601);
+  assert.ok(JSON.stringify({ minuten: e.minuten.map(([m]) => [m, 1e6]) }).length < 4096);
+  for (const x of [null, undefined, 7, "x", [], {}, { stunde: 7 }, { minuten: 7 }, { minuten: { 0: [M, 1] } },
+    { minuten: [7, null, "a", [], [M], [M, 0], [M, -3], [M, 1.5], [M, "2"], [String(M), 2], [M, 1, 1], [M + 1, 4], [M - 61, 5], [NaN, 1], { 0: M, 1: 1, length: 2 }] }]) {
+    assert.equal(anzahlStunde(x, T), 0, JSON.stringify(x)); assert.deepEqual(dazu(x, T), { minuten: [[M, 1]] }, JSON.stringify(x));
+  }
+  assert.equal(anzahlStunde({ minuten: [[M, Number.MAX_SAFE_INTEGER], [M - 1, Number.MAX_SAFE_INTEGER]] }, T), 1e6, "begrenzt – sonst verwürfe die Statusseite die Zahl");
+  assert.deepEqual(dazu({ minuten: [[M, Number.MAX_SAFE_INTEGER]] }, T), { minuten: [[M, 1e6]] });
 });
 
 test("Freigabe: falsches Passwort → kein Vermerk; richtiges → Vermerk fester Form; anderer Stand → abgelehnt", async () => {

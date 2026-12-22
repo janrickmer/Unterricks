@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdir
 import { join, dirname } from "node:path";
 import { X509Certificate, randomBytes } from "node:crypto";
 import { erzeugeStatus, statusHtml, verboteneFunde, summen } from "./felder.mjs";
+import { anzahlStunde } from "../freigabe/fehlversuche.mjs";
 import { NAMEN } from "../system/pfade.mjs";
 
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
@@ -94,6 +95,17 @@ export function startzeit(datei = "/proc/stat") {
   try { const m = /^btime (\d{9,11})$/m.exec(readFileSync(datei, "utf8")); return m ? Number(m[1]) * 1000 : null; } catch { return null; }
 }
 
+/**
+ * Prüfbericht des Umzugs (zustand/umzug-bericht.json) → {wert} oder {unlesbar: true}. Nur eine fehlende Datei gilt als leerer Bericht; jeder andere
+ * Lesefehler (auch ein einmaliger) und jeder Inhalt, der kein Objekt ist, als unlesbar. Eine Regel für beide Leser: Die Aufträge lehnen dann ab
+ * („bericht_unlesbar“, umzug/arten.mjs), und die Statusseite sagt es (1.H8B) – vorher stand dort „Noch kein Umzug gelaufen.“.
+ */
+export function leseUmzugsbericht(p) {
+  let v = null;
+  try { v = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if (e && e.code === "ENOENT") return { wert: {} }; }
+  return v && typeof v === "object" && !Array.isArray(v) ? { wert: v } : { unlesbar: true };
+}
+
 export function plattenProzent(pfad = "/") {
   try { const f = statfsSync(pfad); return Math.round(100 * (1 - f.bavail / f.blocks)); } catch { return null; }
 }
@@ -102,17 +114,16 @@ export function plattenProzent(pfad = "/") {
 export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel || "/"), gestartet = startzeit() } = {}) {
   const z = (n) => leseJson(join(P.zustand, n));
   const inst = leseJson(P.installation) || {}, einr = z("einrichtung.json") || {}, aus = z("ausrollen.json") || {}, auf = z("auftraege.json") || {}, si = z("sicherung.json") || {};
-  const fv = leseFremd(join(P.systemEigen, "fehlversuche.json")) || {};
   const dl = leseFremd(join(P.daten, "live", "sicherung", "download.json"), 512 * 1024 ** 2);
   const liste = Object.entries(auf.erledigt || {}).map(([nummer, x]) => ({ nummer: Number(nummer), ...x })).sort((a, b) => (b.zeit || 0) - (a.zeit || 0)).slice(0, 10);
-  const umzug = z("umzug.json"), umzugBericht = z("umzug-bericht.json") || {};
+  const umzug = z("umzug.json"), { wert: umzugBericht = {}, unlesbar } = leseUmzugsbericht(join(P.zustand, "umzug-bericht.json"));
   return {
     erzeugt: jetzt,
     installation: { kennung: inst.kennung, eingerichtet: inst.eingerichtet, stand: inst.stand, einrichtung: einr.zustand, fehlschritt: einr.fehlschritt },
     server: { gestartet: gestartet ?? undefined },
     freigabe: {
       passwort: (leseFremd(join(P.systemEigen, "passwort.json")) ? true : false) ? "festgelegt" : "fehlt",
-      fehlversuche: Number(fv.stunde) || 0,
+      fehlversuche: anzahlStunde(leseFremd(join(P.systemEigen, "fehlversuche.json")), jetzt),
       freigegeben: aus.freigegeben,
       wartend: aus.wartend || undefined,
       verworfen: aus.verworfen || undefined,
@@ -128,7 +139,7 @@ export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel
     platte: platte === null ? undefined : { prozent: platte },
     zertifikate: zertifikate(P.caddyDaten),
     auftraege: { letzter: liste[0], liste },
-    umzug: umzug || umzugBericht.bericht || umzugBericht.test ? { schluessel: umzug?.schluessel, bericht: umzugBericht.bericht, test: umzugBericht.test,
+    umzug: umzug || unlesbar || umzugBericht.bericht || umzugBericht.test ? { schluessel: umzug?.schluessel, unlesbar, bericht: umzugBericht.bericht, test: umzugBericht.test,
       endgueltig: umzugBericht.endgueltig, spiegel: umzugBericht.spiegel, testBeiseite: umzugBericht.testBeiseite } : undefined,
   };
 }

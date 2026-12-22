@@ -15,6 +15,7 @@ import { Readable } from "node:stream";
 import { istHauptmodul } from "../system/hauptmodul.mjs";
 import { freigabeSeite, wiederherstellungSeite, STIL } from "./seiten.mjs";
 import { hashe, pruefe, normalisiereCode, erzeugeBremse, PASSWORT_MIN, Ausgelastet } from "./geheim.mjs";
+import { dazu } from "./fehlversuche.mjs";
 import { teile, grenzeAus, FormFehler } from "./multipart.mjs";
 import { leseSchluessel, entschluessele, kopfPasst, fingerabdruck, KOPF_LAENGE, MAX_GESAMT, SicherungsFehler } from "../sicherung/format.mjs";
 import { ordneKette } from "../sicherung/wiederherstellen.mjs";
@@ -61,8 +62,10 @@ export function erzeugeDienst({ P, oeffnerSocket = join(P.sockets, "oeffner", "o
   const passwortEintrag = () => leseFremd(join(P.systemEigen, "passwort.json"));
   const systemcodeEintrag = () => leseFremd(join(P.systemDienst, "systemcode.json"));
   const wartend = () => leseFremd(join(P.systemDienst, "wartend.json"), 65536) || {};
-  // Fehlversuche zählen (Passwort und Systemcode getrennt); die Statusseite zeigt die Summe der letzten Stunde
-  const merkeFehlversuch = (ip, b = bremse) => { b.fehlversuch(ip); try { schreibe(join(P.systemEigen, "fehlversuche.json"), { stunde: bremse.anzahlStunde() + codeBremse.anzahlStunde() }, 0o640); } catch {} };
+  // Fehlversuche zählen (Passwort und Systemcode getrennt); die Statusseite zeigt die Summe der letzten Stunde – aus der Datei, die deshalb einen
+  // Neustart des Dienstes übersteht (die Bremse beginnt dann von vorn)
+  const fehlversuche = join(P.systemEigen, "fehlversuche.json");
+  const merkeFehlversuch = (ip, b = bremse) => { b.fehlversuch(ip); try { schreibe(fehlversuche, dazu(leseFremd(fehlversuche), jetzt()), 0o640); } catch {} };
   const vermerk = (inhalt) => schreibe(join(P.vermerke, String(jetzt()).padStart(13, "0") + "-" + randomBytes(6).toString("hex") + ".json"), inhalt, 0o600);
 
   /*

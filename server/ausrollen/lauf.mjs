@@ -95,7 +95,7 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
       kennung: inst.kennung, jetzt, kontext: { speichereProbe: (r) => speichereProbe(P, r, jetzt()) } });
   }
   // 3a. Aufräumen des Umzugs (1.H7): 30 Tage nach dem Import bekommt „test“ ein leeres Datenverzeichnis (der Testzugang bleibt); der Spiegel des
-  // Altsystems wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens wenn der Export abläuft
+  // Altsystems wird 28 Tage nach dem endgültigen Umzug gelöscht, spätestens wenn der Export abläuft
   try { await (verfall || erzeugeUmzugArten({ sys, P, node }).aufraeumen)(); } catch {}
 
   // 4. Ernstfall: vom Öffner bereitgelegte Daten in die leere Instanz „live“
