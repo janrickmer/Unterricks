@@ -76,6 +76,7 @@ export const FELDER = {
   auftraege: { letzter: auftrag, liste: [auftrag] },
   umzug: {
     schluessel: [{ zweck: T.liste(["signatur", "verschluesselung"]), oeffentlich: T.schluessel, fingerabdruck: T.finger }],
+    unlesbar: T.bool,   // Prüfbericht vorhanden, aber nicht lesbar (1.H8B)
     bericht: umzugBericht,
     test: { importiert: T.zeit, verfall: T.zeit, geloescht: T.zeit, versuch: T.zeit, klasse: T.klasse },
     endgueltig: { getauscht: T.zeit, begonnen: T.zeit, nummer: T.nummer },
@@ -162,6 +163,9 @@ export function statusHtml(s) {
 
 /** Abschnitt „Umzug – Prüfbericht“: zuerst die Zeile zu den Schlüsseln, dann offene Runden, dann die Zählungen (1.H7, Teil C) */
 function umzugHtml(u) {
+  // „Noch kein Umzug gelaufen.“ stimmt nur ohne Datei; ist sie da, aber nicht lesbar, lehnt der Server jeden Umzug ab – das soll hier stehen
+  if (u?.unlesbar) return "<h2>Umzug – Prüfbericht</h2><p><strong>Prüfbericht nicht lesbar.</strong> Die Datei ist vorhanden, lässt sich aber nicht lesen. Ob ein Umzug gelaufen ist und " +
+    "welche Löschfristen gelten, zeigt diese Seite deshalb nicht. Bis das geklärt ist, lehnt der Server jeden Umzug und das Auffrischen der Testdaten ab (bericht_unlesbar).</p>";
   const b = u?.bericht, t = u?.test, e = u?.endgueltig, sp = u?.spiegel, tb = u?.testBeiseite;
   if (!b && !t && !e && !sp && !tb) return "<h2>Umzug – Prüfbericht</h2><p>Noch kein Umzug gelaufen.</p>";
   const teile = [];

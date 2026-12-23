@@ -3,7 +3,8 @@
 #   einrichten      volle Einrichtung, Warten aufs Ausrollen, zweite Einrichtung mit --aktualisieren (Umgebungsdatei mit alter Drucker-Adresse,
 #                   Sockets im Zustand vor 1.H6C samt Verweis test.sock → ../live/live.sock), Dienste, PDF über beide Instanzen mit Chromium-Sandbox,
 #                   Firewall je Benutzer, Sockets der Instanzen von systemd (kein Verweis möglich, Caddy nur an test, präparierter Probestart
-#                   besteht nicht), Codes nicht im Journal
+#                   besteht nicht), Freigabe über die Freigabe-Seite (Anzeige des wartenden Stands, auch mit einem Hindernis beim Löschen), Codes
+#                   und Freigabe-Passwort nicht im Journal
 #   nach-neustart   nach `docker restart`: Dienste, Zeitgeber, Firewall, Sockets, Drucker und Instanzen kommen von selbst wieder
 #
 # Was auch dieser Test nicht sieht (bleibt für den echten Server): Kernel-Neustart und Nachtfenster der Updates, Zertifikate (kein Name zeigt auf den
@@ -268,12 +269,87 @@ JS
     echo "Hinweis: hier lassen sich keine Namen auflösen – Prüfung der Namensauflösung je Benutzer übersprungen"
   fi
 
+  # 1.H8B: Freigabe wie auf dem Server – neuer Stand an live, Freigabe-Passwort und Bestätigung über die echte Freigabe-Seite, die Durchgänge des
+  # Ausrollens einzeln. Schon der Durchgang, der die Bestätigung übernimmt und die Systemebene umstellt, zeigt nichts Wartendes mehr (Statusseite und
+  # Freigabe-Seite); lässt sich die Anzeige nicht löschen, läuft das Ausrollen trotzdem durch. Zwei leere Commits, nur mit eigenem Ablageort (CI).
+  FREIGABE_PW=""
+  if [ "$EIGEN" = 1 ]; then
+    FREIGABE_PW="erfunden-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+    WARTEND=/var/lib/unterricks/system/wartend.json
+    STATUS=/var/lib/unterricks/status
+    systemseite() { curl -sS --max-time 60 --unix-socket "$SOCK/system/system.sock" -H "Host: system.unterricks.de" -H "Origin: https://system.unterricks.de" \
+      -H "X-Forwarded-For: 192.0.2.20" "http://localhost$1" "${@:2}"; }
+    systemseiteDa() { systemseite /freigabe/ > /dev/null 2>&1; }
+    # Der Zeitgeber darf nicht dazwischenkommen (Schritt 2 startet ihn am Ende der Einrichtung selbst wieder); Ergebnis wie das des Dienstes
+    durchgang() {
+      local r=0
+      systemctl stop unterricks-ausrollen.timer
+      warte 1800 ausrollenRuht || fehl "Ausrollen endet nicht"
+      systemctl start unterricks-ausrollen.service || r=$?
+      systemctl stop unterricks-ausrollen.timer
+      return "$r"
+    }
+    neuerStand() {
+      git -C /srv/arbeit -c user.name=Erfunden -c user.email=erfunden@example.invalid commit -q --allow-empty -m "$1"
+      git -C /srv/arbeit push -q origin HEAD:refs/heads/live
+      git -C /srv/arbeit rev-parse HEAD
+    }
+    bestaetige() {
+      local antwort
+      antwort="$(printf 'stand=%s&passwort=%s' "$1" "$FREIGABE_PW" | systemseite /freigabe/bestaetigen --data-binary @-)"
+      [[ "$antwort" == *"Stand ${1:0:12} ist freigegeben."* ]] || fehl "Freigabe-Seite: Bestätigung nicht angenommen"
+    }
+    nichtsWartet() {
+      grep -q 'Wartet auf Freigabe</th><td>nichts</td>' "$STATUS/index.html" || fehl "$1: Statusseite zeigt noch einen wartenden Stand"
+      warte 60 systemseiteDa || fehl "$1: Freigabe-Seite antwortet nicht"
+      local seite; seite="$(systemseite /freigabe/)"
+      [[ "$seite" == *"Kein wartender Stand"* && "$seite" != *"Diesen Stand freigeben"* ]] || fehl "$1: Freigabe-Seite bietet noch einen Stand an"
+    }
+    rm -rf /srv/arbeit; git clone -q -b live /srv/quelle.git /srv/arbeit
+
+    NEU1="$(neuerStand "Erfunden 1")"
+    durchgang || fehl "Freigabe: Durchgang vor der Bestätigung"
+    jq -e --arg s "$NEU1" '.freigabe.wartend.stand == $s' "$STATUS/status.json" > /dev/null || fehl "Freigabe: Der neue Stand wartet nicht"
+    ANTWORT="$(printf 'systemcode=%s&passwort=%s&passwort2=%s' "$(jq -r .system /etc/unterricks/codes.json)" "$FREIGABE_PW" "$FREIGABE_PW" | systemseite /freigabe/passwort --data-binary @-)"
+    [[ "$ANTWORT" == *"Das Freigabe-Passwort ist festgelegt."* && "$ANTWORT" == *"Diesen Stand freigeben"* ]] || fehl "Freigabe-Seite: Passwort nicht festgelegt oder kein Stand angeboten"
+    bestaetige "$NEU1"
+    durchgang || fehl "Freigabe: Durchgang nach der Bestätigung"
+    # erste Fassung mit der neuen Systemebene: „live“ steht noch auf dem alten Stand
+    jq -e --arg s "$NEU1" --arg alt "$STAND" '.system.stand == $s and .freigabe.freigegeben == $s and .freigabe.wartend == null and .instanzen.live.stand == $alt' \
+      "$STATUS/status.json" > /dev/null || { jq -c '{system, freigabe, live: .instanzen.live}' "$STATUS/status.json"; fehl "Freigabe: erste Fassung mit der neuen Systemebene"; }
+    nichtsWartet "Freigabe"
+    [ "$(stat -c '%U:%G %a %F' "$WARTEND")" = "root:uk-system 640 regular file" ] || fehl "wartend.json: $(stat -c '%U:%G %a %F' "$WARTEND")"
+    ok "Freigabe: Schon der Durchgang der Systemebene zeigt nichts Wartendes mehr (Statusseite und Freigabe-Seite)"
+
+    # dieselbe Freigabe noch einmal, aber an der Stelle von wartend.json liegt ein voller Ordner – den ersetzt auch root durch keine Datei
+    NEU2="$(neuerStand "Erfunden 2")"
+    durchgang || fehl "Freigabe: Durchgang nach der Umstellung"
+    jq -e --arg s "$NEU2" --arg l "$NEU1" '.freigabe.wartend.stand == $s and .instanzen.live.stand == $l and .instanzen.live.zustand == "läuft"' "$STATUS/status.json" > /dev/null \
+      || { jq -c '{freigabe, live: .instanzen.live}' "$STATUS/status.json"; fehl "Freigabe: live steht nicht auf dem freigegebenen Stand oder der nächste wartet nicht"; }
+    bestaetige "$NEU2"
+    rm -f "$WARTEND"; mkdir -p "$WARTEND/belegt"
+    durchgang || fehl "Freigabe: Ein Fehler beim Löschen der Anzeige beendet den Durchgang"
+    jq -e --arg s "$NEU2" '.system.stand == $s and .freigabe.wartend == null' "$STATUS/status.json" > /dev/null || fehl "Freigabe mit Hindernis: Statusseite"
+    # Das Hindernis bleibt: „live“ bekommt den Stand trotzdem; erst danach meldet Schritt 7 den Fehler (wie bisher)
+    durchgang || true
+    jq -e --arg s "$NEU2" '.system.stand == $s and .instanzen.live.stand == $s and .instanzen.live.zustand == "läuft"' "$Z/ausrollen.json" > /dev/null \
+      || { jq -c '{system, live: .instanzen.live}' "$Z/ausrollen.json"; fehl "Freigabe mit Hindernis: live bekommt den Stand nicht"; }
+    rm -rf "$WARTEND"
+    durchgang || fehl "Freigabe: Durchgang ohne das Hindernis"
+    nichtsWartet "Freigabe nach dem Hindernis"
+    systemctl start unterricks-ausrollen.timer
+    ok "Freigabe: Lässt sich die Anzeige nicht löschen, läuft das Ausrollen trotzdem durch"
+  else
+    echo "Hinweis: flacher Klon – Freigabe über die Freigabe-Seite nicht geprüft (in der CI immer)"
+  fi
+
   # die Codes stehen nirgends im Journal und in keiner Ausgabe der Einrichtung
   journalctl --no-pager -o cat > /tmp/journal.txt 2> /dev/null || true
   for c in $(jq -r '.system, .live, .test' /etc/unterricks/codes.json); do
     ! grep -qF "$c" /tmp/journal.txt || fehl "ein Code steht im Journal"
     ! grep -qF "$c" /tmp/einrichten1.log /tmp/einrichten2.log || fehl "ein Code steht in der Ausgabe der Einrichtung"
   done
+  [ -z "$FREIGABE_PW" ] || ! grep -qF "$FREIGABE_PW" /tmp/journal.txt || fehl "das Freigabe-Passwort steht im Journal"
   rm -f /tmp/journal.txt
   ok "Codes weder im Journal noch in der Ausgabe"
   # Sicherung: der Dienst des Zeitgebers einmal von Hand. Endet er still (z. B. weil die Hauptmodul-Prüfung wieder „nein“ sagt, Hinweis aus #24),

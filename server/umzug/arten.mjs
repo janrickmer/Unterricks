@@ -10,9 +10,9 @@
 // Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab („bereits_umgezogen“) – sonst ersetzte ein Versehen die inzwischen benutzte
 // Instanz durch den eingefrorenen Altstand; seit 1.H8 auch jede Probe (Testdaten kommen dann mit „testdaten-auffrischen“ aus „live“). Ist der
 // Bericht unlesbar, lehnen alle drei Arten ab („bericht_unlesbar“), und nichts ersetzt die Datei (sie könnte den Vermerk tragen). Der Spiegel
-// (alle Daten des Altsystems, unentschärft, nur root) wird 14 Tage nach diesem Tausch gelöscht, spätestens wenn der Export abläuft (aufraeumen(),
+// (alle Daten des Altsystems, unentschärft, nur root) wird 28 Tage nach diesem Tausch gelöscht, spätestens wenn der Export abläuft (aufraeumen(),
 // vom Zeitgeber „Ausrollen“ mit dem Verfall der Testkopie aufgerufen); scheitert das Löschen, zeigt die Statusseite es.
-import { existsSync, rmSync, statSync, statfsSync, readFileSync } from "node:fs";
+import { existsSync, rmSync, statSync, statfsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SEITE_ZEILEN, SEITE_ZEILEN_GEOEFFNET, SEITE_BYTES, DATEIEN_SEITE, UMZUG_ABLAUF } from "../../worker/umzug.js";
@@ -24,7 +24,7 @@ import { pruefeAufbau, pruefeRaeume, berichtSchluessel, offeneRunden, alteAdress
 import { tausche, loescheTestBeiseite, beiseitePfad } from "./tausch.mjs";
 import { eigenerOrdner, geheimnisAus } from "./daten.mjs";
 import { abzugDatenbank, objektPfad } from "../sicherung/abzug.mjs";
-import { schreibeAtomar } from "../status/schreiben.mjs";
+import { schreibeAtomar, leseUmzugsbericht } from "../status/schreiben.mjs";
 import { BENUTZER } from "../system/pfade.mjs";
 import { ortsdatum } from "../auftraege/auftraege.mjs";
 
@@ -32,7 +32,7 @@ export const FRIST_MS = 30 * 60e3;            // so lange holt ein Lauf höchste
 export const VERFALL_MS = 30 * 864e5;         // die Testkopie verfällt 30 Tage nach dem Import
 export const VERFALL_WIEDERHOLEN_MS = 3600e3; // scheitert das Löschen, frühestens nach einer Stunde noch einmal
 export const BERICHT = "umzug-bericht.json";  // unter P.zustand
-export const SPIEGEL_NACH_MS = 14 * 864e5;    // so lange bleibt der Spiegel nach dem getauschten endgültigen Umzug (spätestens bis UMZUG_ABLAUF)
+export const SPIEGEL_NACH_MS = 28 * 864e5;    // so lange bleibt der Spiegel nach dem getauschten endgültigen Umzug (E34; spätestens bis UMZUG_ABLAUF)
 export const TEST_BEISEITE_MS = 7 * 864e5;    // so lange bleibt der bisherige Stand von „test“ nach einem Tausch beiseite (Sicherung vor dem Ersetzen),
                                               // höchstens bis zum Verfallsdatum der Kopie, die er enthält
 
@@ -50,6 +50,9 @@ const UNLESBAR = Symbol("unlesbar");
 /** Datenbankdatei samt Nebendateien des WAL-Modus (neueDatenbank) – nach einem hart abgebrochenen Lauf können „-wal“ und „-shm“ liegen bleiben */
 const mitWal = (name) => [name, name + "-wal", name + "-shm"];
 const zahl = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+/** Zwischenordner am Ende eines Laufs löschen. Ein Fehler dabei (etwa der Platte) ersetzt nie den eigentlichen Ausgang des Laufs (1.H8B); was liegen
+ *  bleibt, versucht aufraeumen() in jedem Durchgang erneut. */
+const raeumeWeg = (ordner) => { try { rmSync(ordner, { recursive: true, force: true }); } catch {} };
 const TEACHER_OK = (t) => t && typeof t === "object" && t.id === 1 && typeof t.username === "string" && t.username.length >= 1 && t.username.length <= 100 &&
   !/[\u0000-\u001f\u007f]/.test(t.username) && typeof t.salt === "string" && /^[A-Za-z0-9_-]{22,88}$/.test(t.salt) &&
   Number.isSafeInteger(t.iterations) && t.iterations >= 100000 && t.iterations <= 10000000 && typeof t.auth_hash === "string" && /^[0-9a-f]{64}$/.test(t.auth_hash) &&
@@ -57,19 +60,12 @@ const TEACHER_OK = (t) => t && typeof t === "object" && t.id === 1 && typeof t.u
 
 export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktuell"), fetch = globalThis.fetch, jetzt = Date.now, warte, basis, fristMs = FRIST_MS, tausch = tausche, platzFrei }) {
   const berichtPfad = join(P.zustand, BERICHT);
-  const lesbar = (v) => !!v && typeof v === "object" && !Array.isArray(v);
   // Ein vorhandener, unlesbarer Bericht wird nie ersetzt (1.H8, Befund von sicherheit): Er kann den Vermerk über den endgültigen Umzug tragen –
-  // ein neuer Bericht ohne ihn höbe die Sperre gegen einen zweiten Tausch auf. Klären lässt sich das nur mit Systemrechten (Drehbuch O8). Nur eine
-  // fehlende Datei gilt als leerer Bericht; jeder andere Lesefehler (auch ein einmaliger) und jeder Inhalt, der kein Objekt ist, ergibt den Merker
-  // UNLESBAR, und mit ihm schreibt schreibeZustand nie (zweite Prüfrunde von PR #40: sonst ersetzte ein einmaliger Lesefehler den Bericht durch
-  // einen ohne Vermerk). Wer nur aufräumt, liest ihn wie einen leeren Bericht: Der Spiegel geht dann zur festen Frist, nie früher.
-  const leseBericht = () => {
-    let text;
-    try { text = readFileSync(berichtPfad, "utf8"); } catch (e) { return e && e.code === "ENOENT" ? {} : { [UNLESBAR]: true }; }
-    let v = null;
-    try { v = JSON.parse(text); } catch {}
-    return lesbar(v) ? v : { [UNLESBAR]: true };
-  };
+  // ein neuer Bericht ohne ihn höbe die Sperre gegen einen zweiten Tausch auf. Klären lässt sich das nur mit Systemrechten (Drehbuch O8). Was als
+  // unlesbar gilt, sagt leseUmzugsbericht (dieselbe Regel wie auf der Statusseite); hier ergibt es den Merker UNLESBAR, und mit ihm schreibt
+  // schreibeZustand nie (zweite Prüfrunde von PR #40: sonst ersetzte ein einmaliger Lesefehler den Bericht durch einen ohne Vermerk). Wer nur
+  // aufräumt, liest ihn wie einen leeren Bericht: Der Spiegel geht dann zur festen Frist, nie früher.
+  const leseBericht = () => leseUmzugsbericht(berichtPfad).wert || { [UNLESBAR]: true };
   const berichtUnlesbar = () => !!leseBericht()[UNLESBAR];
   // auf der Platte, bevor es weitergeht: Der Vermerk über den Tausch muss auch einen Stromausfall überstehen
   const schreibeZustand = (x) => { if (x[UNLESBAR] || berichtUnlesbar()) throw abgelehnt("bericht_unlesbar"); schreibeAtomar(berichtPfad, JSON.stringify(x) + "\n", 0o600, { sync: true }); };
@@ -128,7 +124,7 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     const bericht = { art, ziel, nummer, zeit: beginn };   // „schluessel“ erst, wenn danach gefragt wird (abgelehnt vorher: „–“)
     // 0. Endgültig nur einmal – auch ein begonnener, nicht abgeschlossener Tausch zählt; ein unlesbarer Bericht ebenso (dann ist unklar, ob).
     // Danach auch keine Probe mehr (1.H8, aus der Prüfung von N3 in 1.H7): Sie holte nur den eingefrorenen Altstand, und liegt der Tausch über
-    // 14 Tage zurück, löschte Schritt 3a den Spiegel zwischen zwei Fortsetzungen – jede holte wieder alles. Geprüft vor dem Öffnen des Spiegels:
+    // 28 Tage zurück, löschte Schritt 3a den Spiegel zwischen zwei Fortsetzungen – jede holte wieder alles. Geprüft vor dem Öffnen des Spiegels:
     // Eine Ablehnung legt keinen schon gelöschten Spiegel neu an und lässt seinen Vermerk, wie er ist; einen unlesbaren Bericht ersetzt sie nicht.
     const b0 = leseBericht(), sperre = b0[UNLESBAR] ? "bericht_unlesbar" : b0.endgueltig ? "bereits_umgezogen" : null;
     if (sperre) {
@@ -245,7 +241,7 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
       try { schreibeBericht(bericht); } catch {}
       sp.schliessen();
       try { merkeSpiegel(); } catch {}
-      rmSync(neu, { recursive: true, force: true });
+      raeumeWeg(neu);
     }
   }
 
@@ -297,8 +293,8 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     } finally {
       bericht.dauerS = Math.round((jetzt() - beginn) / 1000); bericht.anfragen = 0; bericht.zeit = jetzt();
       try { schreibeBericht(bericht); } catch {}
-      rmSync(abzug, { recursive: true, force: true });
-      rmSync(neu, { recursive: true, force: true });
+      raeumeWeg(abzug);
+      raeumeWeg(neu);
     }
   }
 
@@ -360,7 +356,7 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
   }
 
   /**
-   * Spiegel des Altsystems löschen, sobald seine Frist um ist (14 Tage nach dem endgültigen Umzug, spätestens UMZUG_ABLAUF) → "geloescht" | null |
+   * Spiegel des Altsystems löschen, sobald seine Frist um ist (28 Tage nach dem endgültigen Umzug, spätestens UMZUG_ABLAUF) → "geloescht" | null |
    * "loeschen" (gescheitert: wie beim Verfall der Testkopie steht der Fehlschlag auf der Statusseite – sonst stünde dort nur der geplante Zeitpunkt;
    * neuer Versuch im nächsten Durchgang)
    */
@@ -384,13 +380,15 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
    *  „live“, halb gebaute Verzeichnisse), Verfall der Testkopie, dann Frist des Spiegels */
   async function aufraeumen() {
     let v = null, s = null;
-    for (const d of [join(P.umzug, "abzug-live"), join(P.daten, "live.umzug-neu"), join(P.daten, "test.umzug-neu")]) { try { rmSync(d, { recursive: true, force: true }); } catch {} }
+    for (const d of [join(P.umzug, "abzug-live"), join(P.daten, "live.umzug-neu"), join(P.daten, "test.umzug-neu")]) raeumeWeg(d);
     // beiseite gelegter Stand von „test“: nach 7 Tagen, zu seiner Frist (Verfall der Kopie darin) oder sobald die jetzige Kopie verfallen ist – die
-    // ist jünger als jede beiseite gelegte, auch wenn ihr eigener Verfall (Tausch) scheitert
+    // ist jünger als jede beiseite gelegte, auch wenn ihr eigener Verfall (Tausch) scheitert. Ein älterer als der vermerkte jüngste geht sofort:
+    // Den hat tausche nach dem Tausch nicht löschen können (1.H8B), und seine Frist steht nicht mehr im Bericht.
     try {
       const x = leseBericht(), b = x.testBeiseite, t = x.test;
       const kopieVerfallen = !!t && Number.isSafeInteger(t.verfall) && t.verfall <= jetzt();
-      loescheTestBeiseite(P, (n, zeit) => kopieVerfallen || jetzt() - zeit >= TEST_BEISEITE_MS || (b && b.ordner === n && !(b.loeschen > jetzt())));
+      const juengster = b ? Number(String(b.ordner).split("-").pop()) : NaN;   // Zeitpunkt im Namen, wie bei zeit
+      try { loescheTestBeiseite(P, (n, zeit) => kopieVerfallen || jetzt() - zeit >= TEST_BEISEITE_MS || zeit < juengster || (b && b.ordner === n && !(b.loeschen > jetzt()))); } catch {}
       if (b && !(typeof b.ordner === "string" && existsSync(join(beiseitePfad(P), b.ordner)))) { delete x.testBeiseite; schreibeZustand(x); }   // Statusseite
     } catch {}
     try { v = await verfall(); } catch {}

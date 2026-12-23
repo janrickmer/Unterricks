@@ -68,10 +68,16 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   const passwort = !!leseFremd(join(P.systemEigen, "passwort.json"));
   const v = leseVermerke(P.vermerke, { live: kopf.live, wartend: z.wartend?.stand || null });
   if (passwort && v.freigabe) { z.freigegeben = v.freigabe; z.freigegebenZeit = jetzt(); }
+  // Ein freigegebener Stand wartet nicht mehr (1.H8B) – sonst zeigte ihn die Statusseite bis Schritt 7 des nächsten Durchgangs weiter als wartend, also
+  // bis nach den Aufträgen (am Umschalttag während des ganzen Imports). Ein neuerer Stand, der inzwischen wartet, bleibt stehen.
+  if (z.wartend && z.wartend.stand === z.freigegeben) delete z.wartend;
   speichern();
 
   // 2. Systemebene auf den freigegebenen Stand (danach endet dieser Lauf – der nächste läuft schon mit dem neuen Code)
   if (z.freigegeben && z.system?.stand !== z.freigegeben && versuchen(z.system, z.freigegeben, jetzt())) {
+    // Dasselbe für die Freigabe-Seite samt Knopf. Lässt sich ihre Datei nicht schreiben, geht es trotzdem weiter: Hielte ein Fehler den Lauf hier an,
+    // käme kein Stand mehr auf den Server, auch nicht die Korrektur. Schritt 7 schreibt die Datei in jedem vollen Lauf neu.
+    try { zeigeWartenden(sys, P, z); } catch {}
     const r = await systemAktualisieren({ sys, P, stand: z.freigegeben });
     z.system = r.ok ? { stand: z.freigegeben, zeit: jetzt() } : vermerkeVersuch({ ...(z.system || {}), fehlschritt: r.fehlschritt, gescheitert: z.freigegeben }, z.system, z.freigegeben, jetzt());
     speichern();
@@ -89,7 +95,7 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
       kennung: inst.kennung, jetzt, kontext: { speichereProbe: (r) => speichereProbe(P, r, jetzt()) } });
   }
   // 3a. Aufräumen des Umzugs (1.H7): 30 Tage nach dem Import bekommt „test“ ein leeres Datenverzeichnis (der Testzugang bleibt); der Spiegel des
-  // Altsystems wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens wenn der Export abläuft
+  // Altsystems wird 28 Tage nach dem endgültigen Umzug gelöscht, spätestens wenn der Export abläuft
   try { await (verfall || erzeugeUmzugArten({ sys, P, node }).aufraeumen)(); } catch {}
 
   // 4. Ernstfall: vom Öffner bereitgelegte Daten in die leere Instanz „live“
@@ -189,14 +195,18 @@ function angabenZurFreigabe(sys, P, stand, name) {
   } catch { return {}; }
 }
 
-/* Was der Dienst der Systemseiten lesen darf: der wartende Stand (zur Anzeige) und die öffentlichen Wiederherstellungsschlüssel */
-function teileMitDienst(sys, P, z) {
+/* Was der Dienst der Systemseiten lesen darf: der wartende Stand (zur Anzeige) … */
+function zeigeWartenden(sys, P, z) {
   mkdirSync(P.systemDienst, { recursive: true });
   const w = z.wartend ? { stand: z.wartend.stand, systemebene: z.wartend.systemebene, auftraege: z.wartend.auftraege, freigegeben: z.freigegeben || null }
     : { stand: null, freigegeben: z.freigegeben || null, verworfen: z.verworfen ? { stand: z.verworfen.stand } : undefined };   // Grund für die Freigabe-Seite
   const ziel = join(P.systemDienst, "wartend.json");
   schreibeAtomar(ziel, JSON.stringify(w) + "\n", 0o640);
   sys.chown(ziel, "root", BENUTZER.system, false);
+}
+/* … und die öffentlichen Wiederherstellungsschlüssel */
+function teileMitDienst(sys, P, z) {
+  zeigeWartenden(sys, P, z);
   const schluessel = {};
   for (const i of ["live", "test"]) {
     const s = leseFremd(join(P.daten, i, "sicherung", "schluessel.json"));   // gehört der Instanz

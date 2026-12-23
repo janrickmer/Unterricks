@@ -50,6 +50,7 @@ DNS-Einträge aus 0.P4 zeigen auf den Server.
 | 1.H6C | Sockets der Instanzen von systemd (Socket-Aktivierung, Ordner gehört root; E31) – vor den echten Daten, damit test nie über Caddy oder das Ausrollen an „live“ gelangt | opus |
 | 1.H7 | Daten-Umzug: Export, Import, Prüfbericht | opus |
 | 1.H8 | Probe-Umzug und Drehbuch fürs Umschalten | opus |
+| 1.H8B | Korrekturen vor dem Umschalten: Anzeigen der Status- und Freigabe-Seite, Aufräumen im Umzug, Spiegel des Altsystems 28 statt 14 Tage (E34) | opus |
 
 Am PC (`1.P…`), Anleitung je Schritt in `abnahme/1.md`:
 
@@ -57,7 +58,7 @@ Am PC (`1.P…`), Anleitung je Schritt in `abnahme/1.md`:
 |---|---|---|
 | 1.P1 | IONOS: Vertrag zur Auftragsverarbeitung abschließen; Firewall-Richtlinie auf die Ports 80 und 443 beschränken (E20). IONOS und GitHub: Zwei-Faktor-Anmeldung prüfen bzw. einschalten; GitHub-Repository auf „Issues beobachten“ stellen (Wächter) | jederzeit, spätestens vor 1.P2 |
 | 1.P2 | IONOS „Image neu installieren“: Ubuntu 26.04, „Benutzerdaten“ aus `server/benutzerdaten.yaml` (E19). Gleich danach auf `https://system.unterricks.de/freigabe/` mit dem Systemcode aus der Remotekonsole das **Freigabe-Passwort** festlegen (E29) | nach 1.H6 Teil A |
-| 1.P3 | Stände freigeben, die 1.H6 Teil B und 1.H6C vorlegen: Kennung auf `https://system.unterricks.de/freigabe/` mit der aus der Abschlussnachricht vergleichen, Freigabe-Passwort eintippen | immer wenn eine Sitzung darum bittet |
+| 1.P3 | Stände freigeben, die 1.H6 Teil B, 1.H6C und 1.H8B vorlegen: Kennung auf `https://system.unterricks.de/freigabe/` mit der aus der Abschlussnachricht vergleichen, Freigabe-Passwort eintippen | immer wenn eine Sitzung darum bittet |
 | 1.P4 | Probe-Umzug freigeben (wie 1.P3; der Stand enthält den Auftrag „Probe-Umzug“) | in 1.H8 |
 | 1.P5 | Abnahme 1 am Testserver (`abnahme/1.md`) – dabei einmal den Testzugang anlegen (E28) | nach 1.H8 |
 

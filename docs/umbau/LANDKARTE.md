@@ -399,19 +399,21 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   Lauf neu und startet Caddy bei einer Änderung neu); `admin off`, kein Zugriffsprotokoll, `http.log.error` aus, Felder mit Anfrage/IP gelöscht;
   unterricks.de → 302 auf `https://unterricks.janrickmer.de/` (bis 2.H1) außer `/status/`; `/freigabe*` und `/wiederherstellung*` nur im Block
   von system.unterricks.de. Test mit echtem Caddy: `test/unit/server-caddy.test.mjs` (`CADDY=<Pfad>`; die CI lädt ihn mit Prüfsumme).
-- **Ausrollen** (`server/ausrollen/`): `lauf.mjs` holen → Vermerke → Systemebene (`aktualisiereSystem`: Stand ohne Build, dann dessen
-  `einrichten.sh --aktualisieren`) → Aufträge (`server/auftraege/`) → Ernstfall → live (nur freigegeben, vorher Sicherung) → test (`umbau`) →
-  wartender Stand → `teileMitDienst` → Caddy → Statusseite. `ausrollen.mjs`: `baueStand` (git archive, Entpacken, `npm ci --omit=dev
-  --ignore-scripts`, Build als `uk-bau` über `systemd-run`), `probestart` (leeres Wegwerf-Verzeichnis, Socket von systemd über
-  `systemd-run --socket-property` in einem Ordner von root, Umgebung root:<Instanz> 0640; gelöscht wird nur, wenn beide Einheiten stillstehen),
-  `umlegen`, `rolleAus` (Fehlschritte 10–13, 20, 30, 50, 60; zurück nur auf einen Stand, der `--systemd-socket` kennt), `leseVermerke` (nur
-  feste Form, `lstat`).
+- **Ausrollen** (`server/ausrollen/`): `lauf.mjs` holen → Vermerke (ein bestätigter Stand wartet ab hier nicht mehr, seit 1.H8B) → Systemebene (`aktualisiereSystem`:
+  Stand ohne Build, dann dessen `einrichten.sh --aktualisieren`; vorher nimmt `zeigeWartenden` den bestätigten Stand von der Freigabe-Seite – ein Fehler dabei hält den
+  Lauf nie an; nach der Umstellung Statusseite und Ende des Laufs) → Aufträge (`server/auftraege/`) → Ernstfall → live (nur freigegeben, vorher Sicherung) → test
+  (`umbau`) → wartender Stand → `teileMitDienst` → Caddy → Statusseite. `ausrollen.mjs`: `baueStand` (git archive, Entpacken, `npm ci --omit=dev --ignore-scripts`, Build
+  als `uk-bau` über `systemd-run`), `probestart` (leeres Wegwerf-Verzeichnis, Socket von systemd über `systemd-run --socket-property` in einem Ordner von root, Umgebung
+  root:<Instanz> 0640; gelöscht wird nur, wenn beide Einheiten stillstehen), `umlegen`, `rolleAus` (Fehlschritte 10–13, 20, 30, 50, 60; zurück nur auf einen Stand, der
+  `--systemd-socket` kennt), `leseVermerke` (nur feste Form, `lstat`).
 - **Systemseiten** (`server/freigabe/`): `dienst.mjs` (GET/POST `/freigabe/…`, `/wiederherstellung/…`; Origin-Prüfung, Bremse aus
-  `geheim.mjs` (scrypt, 5 je IP/15 min, 30/h gesamt; mit Systemcode immer), Vermerke `<13 Ziffern>-<12 hex>.json`), `seiten.mjs` (HTML ohne
+  `geheim.mjs` (scrypt, 5 je IP/15 min, 30/h gesamt; mit Systemcode immer), Vermerke `<13 Ziffern>-<12 hex>.json`), `fehlversuche.mjs` (seit 1.H8B:
+  `dienst/fehlversuche.json` nennt je Minute eine Anzahl, keine Adressen; die Statusseite zählt daraus die letzte Stunde), `seiten.mjs` (HTML ohne
   Skript), `multipart.mjs` (Datenstrom), `oeffner.mjs` (`/manifest`, `/einspielen`, `/abschluss`, `/verwerfen`; entschlüsselt wird im Dienst,
   der Öffner sieht nur Klartext-Archive und nie den Schlüssel).
 - **Statusseite** (`server/status/`): `felder.mjs` (feste Feldliste `FELDER`, `statusHtml`, `verboteneFunde`), `schreiben.mjs` (`sammle`,
-  `schreibeStatus`, `leseFremd` für Dateien anderer Benutzer). Seit 1.H7 Abschnitt „Umzug – Prüfbericht“ (Feld `umzug`, aus `zustand/umzug-bericht.json`).
+  `schreibeStatus`, `leseFremd` für Dateien anderer Benutzer). Seit 1.H7 Abschnitt „Umzug – Prüfbericht“ (Feld `umzug`, aus `zustand/umzug-bericht.json`);
+  ist die Datei da, aber unlesbar, steht dort seit 1.H8B „Prüfbericht nicht lesbar.“ (`umzug.unlesbar`; `leseUmzugsbericht` gilt auch für die Aufträge).
 - **Sicherung** (`server/sicherung/`): `format.mjs` (Schlüssel `UKS1-…`, X25519 + AES-256-GCM in 1-MiB-Blöcken, Archiv `UKARCH01`), `abzug.mjs`
   (stimmiger Abzug ohne `locks`), `instanz.mjs` (`env.SICHERUNG`), `wiederherstellen.mjs` (Kette, `pruefeZiel`), `nacht.mjs` (Stände mit
   Hardlinks, 14 täglich + 8 wöchentlich, Probe), `lauf.mjs` (Zeitgeber). Oberfläche: `public/sicherung.js`, Routen `worker/sicherung.js`.
@@ -426,11 +428,11 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   drei Umzugsarten). Eine Art kann `felder` (Prüfer je zusätzlichem Feld der Auftragsdatei) und `fortsetzbar` haben: Wirft der Lauf einen Fehler mit `weiter`
   (Zeitpunkt), steht der Auftrag auf „wartet“ und läuft ab dann in einem späteren Ausrollen weiter (Datei wird neu geprüft; fehlt sie, „zurückgezogen“);
   ein Absturz mitten im Lauf („läuft“ beim nächsten Start) wird höchstens dreimal fortgesetzt (`MAX_ABBRUECHE`); `ergebnis: "abgelehnt"` → „abgelehnt“.
-- **Tests:** `test/unit/server-{sicherung,sicherung-ui,freigabe,caddy,ausrollen,status-auftraege,einrichtung,waechter,umzug}.test.mjs`,
-  E2E-Schritt `sicherung` (`test/e2e/sicherung.mjs`), Container-Lauf `test/system/einrichten-container.sh` (ohne systemd) und
-  `test/system/einrichten-systemd.sh` (CI-Job `einrichtung-systemd`: Ubuntu 26.04 mit echtem systemd im privilegierten Container – Einrichtung,
-  Ausrollen beider Instanzen, zweite Einrichtung mit `--aktualisieren`, Firewall je Benutzer, PDF mit Chromium-Sandbox, Sicherung samt Probe,
-  Neustart; lokal mit Docker, in einer Cloud-Sitzung über deren Proxy: `PROXY_CA=<CA-Datei>`).
+- **Tests:** `test/unit/server-{sicherung,sicherung-ui,freigabe,caddy,ausrollen,status-auftraege,einrichtung,waechter,umzug}.test.mjs`, E2E-Schritt `sicherung`
+  (`test/e2e/sicherung.mjs`), Container-Lauf `test/system/einrichten-container.sh` (ohne systemd) und `test/system/einrichten-systemd.sh` (CI-Job `einrichtung-systemd`:
+  Ubuntu 26.04 mit echtem systemd im privilegierten Container – Einrichtung, Ausrollen beider Instanzen, zweite Einrichtung mit `--aktualisieren`, zwei Freigaben über die
+  echte Freigabe-Seite (seit 1.H8B), Firewall je Benutzer, PDF mit Chromium-Sandbox, Sicherung samt Probe, Neustart; lokal mit Docker, in einer Cloud-Sitzung über deren
+  Proxy: `PROXY_CA=<CA-Datei>`).
 
 ## 18 Umzug: Export, Import, Prüfbericht (seit 1.H7)
 
@@ -455,21 +457,24 @@ Ablauf des Umschaltens Schritt für Schritt (Uhrzeiten, Freigaben, Abbruch und R
   verknüpft) · `pruefung.mjs` (Tabellen und Räume gegen die Quelle, Prüfbericht, alte Adressen, Vergleich zweier Läufe) · `tausch.mjs` (Instanz anhalten,
   umbenennen, starten, prüfen, sonst zurück; „live“ vorher Sicherung „vor-ausrollen“, das alte Verzeichnis `live.vor-umzug-<Zeit>` bleibt bis zur nächsten
   gelungenen Nachtsicherung; „test“: `P.daten/beiseite/test.vor-umzug-<Zeit>` (Ordner root, 0700) bleibt 7 Tage, höchstens bis zum Verfall der Kopie darin, nur der jüngste – Feld
-  `testBeiseite` im Bericht, Zeile auf der Statusseite; `testdaten-loeschen` löscht ihn mit, `loescheTestBeiseite`) · `zielstand.mjs` (liest als Benutzer der Instanz, ob das Ziel leer ist und den Testzugang) · `arten.mjs` (Auftragsarten).
-- **Auftragsarten:** `umzug-probe` (Altsystem → test, entschärft) · `umzug-endgueltig` (→ live; nur wenn `stand.eingefroren`) · `testdaten-auffrischen`
-  (stimmiger Abzug von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen`
-  (nur damit wird ein nicht leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der
-  Auftrag bis zum nächsten Ausrollen; ebenso bei Netzausfall, 5xx und Tagesgrenze (auch schon beim ersten `stand`). Vor dem Bauen muss Platz für die zweite
-  Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach einem getauschten endgültigen Umzug lehnt jeder weitere ab, seit 1.H8 auch `umzug-probe`
-  (`bereits_umgezogen`; vermerkt schon vor dem Tausch als „begonnen“, zurückgenommen nur bei geordnet gescheitertem Tausch; geprüft, bevor der Spiegel
-  geöffnet wird). Ist der Bericht unlesbar, lehnen alle drei Arten ab (`bericht_unlesbar`), und nichts ersetzt die Datei – sie könnte den Vermerk
-  tragen; zurück nur mit Systemrechten. Nur eine fehlende Datei gilt als leerer Bericht; jeder andere Lesefehler, auch ein einmaliger, ergibt den Merker
-  `UNLESBAR` (`leseBericht`), mit dem `schreibeZustand` nie schreibt und `vormerken` vor dem Tausch ablehnt. Geschrieben wird der Bericht mit
-  `schreibeAtomar(…, { sync: true })`. Schritt 3a in
-  `ausrollen/lauf.mjs` (`aufraeumen`): Reste abgebrochener Läufe und abgelaufene beiseite gelegte Stände von test weg; die entschärfte Kopie auf test verfällt nach 30 Tagen
-  (der Testzugang bleibt; der beiseite gelegte Stand und `vergleich-live.sqlite` gehen mit); eine während einer Probe überschriebene Datei → „wartet“, Liste neu (höchstens 3 Läufe); der Spiegel samt
-  `vergleich-altsystem.sqlite` (beide Vergleichsdatenbanken jeweils mit `-wal`/`-shm`) wird 14 Tage nach dem endgültigen Umzug gelöscht, spätestens am 01.03.2027 (scheitert das Löschen, zeigt die Statusseite
-  „Löschen gescheitert am …“ – Felder `spiegel.versuch`/`klasse` –, neuer Versuch in jedem Durchgang; seit 1.H8).
+  `testBeiseite` im Bericht, Zeile auf der Statusseite; `testdaten-loeschen` löscht ihn mit, `loescheTestBeiseite`; lässt sich ein älterer nach dem
+  Tausch nicht löschen, gilt der Tausch trotzdem, und Schritt 3a holt es nach, 1.H8B) · `zielstand.mjs` (liest als Benutzer der Instanz, ob das Ziel leer ist und den
+  Testzugang) · `arten.mjs` (Auftragsarten).
+- **Auftragsarten:** `umzug-probe` (Altsystem → test, entschärft) · `umzug-endgueltig` (→ live; nur wenn `stand.eingefroren`) · `testdaten-auffrischen` (stimmiger Abzug
+  von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen` (nur damit wird ein nicht
+  leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der Auftrag bis zum nächsten Ausrollen; ebenso
+  bei Netzausfall, 5xx und Tagesgrenze (auch schon beim ersten `stand`). Vor dem Bauen muss Platz für die zweite Kopie samt 2 GiB Reserve frei sein (sonst `platte`). Nach
+  einem getauschten endgültigen Umzug lehnt jeder weitere ab, seit 1.H8 auch `umzug-probe` (`bereits_umgezogen`; vermerkt schon vor dem Tausch als „begonnen“,
+  zurückgenommen nur bei geordnet gescheitertem Tausch; geprüft, bevor der Spiegel geöffnet wird). Ist der Bericht unlesbar, lehnen alle drei Arten ab
+  (`bericht_unlesbar`), und nichts ersetzt die Datei – sie könnte den Vermerk tragen; zurück nur mit Systemrechten. Nur eine fehlende Datei gilt als leerer Bericht; jeder
+  andere Lesefehler, auch ein einmaliger, ergibt den Merker `UNLESBAR` (`leseBericht`; auf der Statusseite „Prüfbericht nicht lesbar.“), mit dem `schreibeZustand` nie
+  schreibt und `vormerken` vor dem Tausch ablehnt. Geschrieben wird der Bericht mit `schreibeAtomar(…, { sync: true })`. Schritt 3a in `ausrollen/lauf.mjs`
+  (`aufraeumen`): Reste abgebrochener Läufe und abgelaufene beiseite gelegte Stände von test weg; die entschärfte Kopie auf test verfällt nach 30 Tagen (der Testzugang
+  bleibt; der beiseite gelegte Stand und `vergleich-live.sqlite` gehen mit); eine während einer Probe überschriebene Datei → „wartet“, Liste neu (höchstens 3 Läufe); der
+  Spiegel samt `vergleich-altsystem.sqlite` (beide Vergleichsdatenbanken jeweils mit `-wal`/`-shm`) wird 28 Tage nach dem endgültigen Umzug gelöscht (E34,
+  `SPIEGEL_NACH_MS`; vor 1.H8B 14), spätestens am 01.03.2027 (scheitert das Löschen, zeigt die Statusseite „Löschen gescheitert am …“ – Felder `spiegel.versuch`/`klasse`
+  –, neuer Versuch in jedem Durchgang; seit 1.H8). Zwischenordner löscht jeder Lauf am Ende selbst (`raeumeWeg`); scheitert das, bleibt der Ausgang des Laufs, wie er ist,
+  und Schritt 3a holt es nach (1.H8B).
 - **Entschärfen (Ziel „test“, `ENTSCHAERFEN` in `aufbau.mjs`):** geleert `teacher` (der Testzugang der Instanz kommt beim Tausch hinein), `teacher_tokens`,
   `trusted_devices`, `beamer_pairs`, `student_devices`, `student_access`, `colleague_links`, `trash`, `podcasts`, `locks`; Spalten `lessons.parent_hash`,
   `lessons.parent_sealed`, `units.revise` auf NULL; von settings nur die Schlüssel aus `settingsErlaubt` (heute `subjects`); Dateien unter `trash/`,

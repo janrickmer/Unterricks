@@ -53,15 +53,17 @@ function beiseiteOrdner(P) {
   if (typeof process.getuid === "function" && lstatSync(d).uid !== process.getuid()) throw new UmzugFehler("beiseite");
   return d;
 }
-/** beiseite gelegte Stände von „test“ löschen, für die loeschen(name, zeit) zutrifft → Zahl der gelöschten */
+/** beiseite gelegte Stände von „test“ löschen, für die loeschen(name, zeit) zutrifft → Zahl der gelöschten. Jeder wird versucht, auch wenn sich ein
+ *  anderer nicht löschen lässt (sonst hielte ein liegen gebliebener die Frist der übrigen auf, 1.H8B); danach kommt der erste Fehler */
 export function loescheTestBeiseite(P, loeschen = () => true) {
   const d = beiseitePfad(P);
-  let n = 0;
+  let n = 0, fehler = null;
   if (!existsSync(d)) return 0;
   for (const name of readdirSync(d)) {
     const m = TEST_BEISEITE_RE.exec(name);
-    if (m && loeschen(name, Number(m[1]))) { rmSync(join(d, name), { recursive: true, force: true }); n++; }
+    if (m && loeschen(name, Number(m[1]))) { try { rmSync(join(d, name), { recursive: true, force: true }); n++; } catch (e) { fehler ||= e; } }
   }
+  if (fehler) throw fehler;
   return n;
 }
 
@@ -110,10 +112,14 @@ export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher =
     throw new UmzugFehler("gesundheit");
   }
   // „test“: der bisherige Stand bleibt als Sicherung beiseite (nur der jüngste; aufraeumen löscht ihn nach TEST_BEISEITE_MS) – root öffnet ihn
-  // nie (Code aus umbau), er wird nur gelöscht. Beim Verfall (behalten: false) geht er sofort.
+  // nie (Code aus umbau), er wird nur gelöscht. Ab hier ist getauscht: Scheitert das Löschen älterer Stände (oder schon das Auflisten), wirft
+  // tausche deshalb nicht – der Aufrufer hielte es für einen gescheiterten Tausch und setzte das Verfallsdatum zurück, obwohl die neue Kopie schon
+  // liegt (1.H8B); aufraeumen holt das Löschen im nächsten Durchgang nach. Beim Verfall (behalten: false) ist das Löschen der Zweck: Auch der eben
+  // abgelöste Stand geht sofort, und ein Fehler bleibt ein Fehlschlag, den die Statusseite zeigt – erst nachdem beides versucht ist.
   if (instanz === "test") {
-    loescheTestBeiseite(P, (name) => join(ablage, name) !== beiseite);
-    if (!behalten) rmSync(beiseite, { recursive: true, force: true });
+    let fehler = null;
+    try { loescheTestBeiseite(P, (name) => join(ablage, name) !== beiseite); } catch (e) { fehler = e; }
+    if (!behalten) { rmSync(beiseite, { recursive: true, force: true }); if (fehler) throw fehler; }
   }
   return { beiseite: ordnerDa(beiseite) ? beiseite : null };
 }

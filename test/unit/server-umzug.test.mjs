@@ -181,6 +181,17 @@ function aufbau({ c, P, sys = sysAttrappe(), uhr = { t: HEUTE }, gesund = true, 
   return { ...u, sys, zaehl, uhr };
 }
 const AUFTRAG = { avv: "2026-12-01" };
+/* Fehler der Platte nachstellen: fs[name](pfad, …) scheitert mit EIO, solange wenn(pfad) zutrifft → {pfade (der gescheiterten Aufrufe), weg()} */
+const fsModul = createRequire(import.meta.url)("node:fs");
+function plattenfehler(name, wenn) {
+  const echt = fsModul[name], f = { pfade: [], weg() { fsModul[name] = echt; syncBuiltinESMExports(); } };
+  fsModul[name] = function (p, ...rest) {
+    if (wenn(String(p))) { f.pfade.push(String(p)); throw Object.assign(new Error("EIO: i/o error (erfunden)"), { code: "EIO" }); }
+    return echt.call(fsModul, p, ...rest);
+  };
+  syncBuiltinESMExports();
+  return f;
+}
 
 test("umzug-probe: Altsystem → test, entschärft; vorhandener Testzugang bleibt; Altsystem unverändert; Bericht ohne Inhalte", async () => {
   const c = await altsystem(), P = server();
@@ -311,9 +322,9 @@ test("umzug-endgueltig: nur eingefroren; live neu versiegelt, KI-Einstellung, oh
   assert.equal(u.zaehl.n, 0, "keine Anfrage ans Altsystem");
 });
 
-// 1.H8 (aus der Prüfung von N3 in 1.H7, Punkte d und c): nach dem endgültigen Umzug lehnt auch eine Probe ab; der Spiegel bleibt bis 14 Tage nach
-// dem Tausch, scheitert sein Löschen, zeigt die Statusseite es, und der nächste Durchgang versucht es neu
-test("nach dem endgültigen Umzug: keine Probe mehr; Spiegel nach 14 Tagen gelöscht – ein gescheitertes Löschen steht auf der Statusseite", async () => {
+// 1.H8 (aus der Prüfung von N3 in 1.H7, Punkte d und c): nach dem endgültigen Umzug lehnt auch eine Probe ab; der Spiegel bleibt bis 28 Tage nach
+// dem Tausch (E34, vorher 14), scheitert sein Löschen, zeigt die Statusseite es, und der nächste Durchgang versucht es neu
+test("nach dem endgültigen Umzug: keine Probe mehr; Spiegel nach 28 Tagen gelöscht – ein gescheitertes Löschen steht auf der Statusseite", async () => {
   const c = await altsystem({ dateien: 2, chat: 3 }), P = server(), uhr = { t: HEUTE };
   c.env.UMZUG_EINGEFROREN = "ja";
   let u = aufbau({ c, P, uhr });
@@ -328,7 +339,11 @@ test("nach dem endgültigen Umzug: keine Probe mehr; Spiegel nach 14 Tagen gelö
   // Spiegel: bis zur Frist da
   const spiegel = join(P.umzug, "altsystem"), vgl = join(P.umzug, "vergleich-altsystem.sqlite");
   assert.ok(existsSync(spiegel));
+  assert.equal(SPIEGEL_NACH_MS, 28 * 864e5);
   assert.equal(zustand().spiegel.loeschen, HEUTE + SPIEGEL_NACH_MS);
+  uhr.t = HEUTE + 14 * 864e5;
+  assert.equal((await u.aufraeumen()).spiegel, null);
+  assert.ok(existsSync(spiegel), "nach 14 Tagen noch da");
   uhr.t = HEUTE + SPIEGEL_NACH_MS - 1;
   assert.equal((await u.aufraeumen()).spiegel, null);
   assert.ok(existsSync(spiegel));
@@ -366,6 +381,22 @@ test("nach dem endgültigen Umzug: keine Probe mehr; Spiegel nach 14 Tagen gelö
   assert.equal(existsSync(vgl + "-wal"), false);
 });
 
+// E34: 28 Tage, aber nie über den Ablauf des Exports hinaus (Ende 28.02.2027) – bei einem späten Umzug gewinnt der Ablauf
+test("später endgültiger Umzug: Der Spiegel geht mit dem Ablauf des Exports, nicht erst nach 28 Tagen", async () => {
+  assert.equal(new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "medium", timeZone: "Europe/Berlin" }).format(new Date(UZ.UMZUG_ABLAUF - 1)), "28.02.27, 23:59:59");
+  const c = await altsystem({ dateien: 2, chat: 3 }), P = server(), uhr = { t: UZ.UMZUG_ABLAUF - 27 * 864e5 }, spiegel = join(P.umzug, "altsystem");
+  c.env.UMZUG_EINGEFROREN = "ja";
+  const u = aufbau({ c, P, uhr }), eintrag = () => JSON.parse(readFileSync(join(P.zustand, BERICHT), "utf8")).spiegel;
+  await u.arten["umzug-endgueltig"].lauf({ nummer: 1, auftrag: AUFTRAG });
+  assert.deepEqual(eintrag(), { loeschen: UZ.UMZUG_ABLAUF });
+  uhr.t = UZ.UMZUG_ABLAUF - 1;
+  assert.equal((await u.aufraeumen()).spiegel, null);
+  assert.ok(existsSync(spiegel));
+  uhr.t = UZ.UMZUG_ABLAUF;
+  assert.equal((await u.aufraeumen()).spiegel, "geloescht");
+  assert.equal(existsSync(spiegel), false); assert.deepEqual(eintrag(), { geloescht: UZ.UMZUG_ABLAUF });
+});
+
 // Zweite Prüfrunde von PR #40: Bei unlesbarem Bericht hält das Aufräumen die Fristen trotzdem ein und lässt die Datei, wie sie ist – der beiseite
 // gelegte Stand von „test“ geht nach 7 Tagen, die Vergleichsdaten von „live“ sofort (samt Nebendateien), der Spiegel zur festen Frist, nie früher
 test("unlesbarer Bericht: Aufräumen hält die Fristen ein (beiseite gelegter Stand, Vergleichsdaten, Spiegel) und lässt die Datei, wie sie ist", async () => {
@@ -378,6 +409,10 @@ test("unlesbarer Bericht: Aufräumen hält die Fristen ein (beiseite gelegter St
     const beiseite = join(P.daten, "beiseite", "test.vor-umzug-" + HEUTE);
     mkdirSync(beiseite, { recursive: true }); writeFileSync(join(beiseite, "db.sqlite"), "erfunden");
     const u = aufbau({ c: null, P, uhr });
+    // dieselbe Regel für die Aufträge und die Statusseite (1.H8B)
+    await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG }), (e) => e.klasse === "bericht_unlesbar");
+    assert.equal(schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE }).umzug.unlesbar, true);
+    assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /<strong>Prüfbericht nicht lesbar\.<\/strong>/);
     assert.deepEqual(await u.aufraeumen(), { verfall: null, spiegel: null }, kaputt);
     assert.equal(["", "-wal", "-shm"].some((n) => existsSync(vglLive + n)), false, "Vergleichsdaten von „live“ sofort weg");
     assert.ok(existsSync(beiseite) && existsSync(spiegel) && existsSync(vglAlt));
@@ -843,6 +878,126 @@ test("Testkopie: der bisherige Stand bleibt beiseite (nur root) – höchstens 7
   const r = await u.aufraeumen();
   assert.equal(r.verfall, null, "Verfall wartet auf seinen neuen Versuch");
   assert.deepEqual(beiseite(), []);
+});
+
+// 1.H8B: Am Ende jedes Laufs löscht ein finally die Zwischenordner. Ein Fehler dabei ersetzte den Ausgang des Laufs – ein gelungener stand unter
+// „Aufträge“ als „fehler (fehler)“, ein gescheiterter ohne seinen eigentlichen Grund.
+test("Aufräumen am Ende eines Laufs scheitert: Der Ausgang bleibt, jeder Ordner wird versucht, der nächste Durchgang holt es nach", async () => {
+  const P = server(), uhr = { t: HEUTE }, abzug = join(P.umzug, "abzug-live"), neu = join(P.daten, "test.umzug-neu");
+  const zustand = () => { try { return JSON.parse(readFileSync(join(P.zustand, BERICHT), "utf8")); } catch { return {}; } };
+  instanz(P, "live", { teacher: "erfunden", inhalt: true, voll: true });
+  instanz(P, "test", { teacher: "testkonto" });
+  // Aufträge wie auf dem Server ausführen; ihr Bericht wird vor dem Aufräumen geschrieben – erst ab da scheitert das Löschen
+  const ordner = join(P.wurzel || P.zustand, "auftraege-erfunden"), az = { erledigt: {} };
+  mkdirSync(ordner, { recursive: true });
+  const fuehre = async (nummer, art, u) => {
+    writeFileSync(join(ordner, nummer + "-" + art + ".json"), JSON.stringify({ nummer, art, installation: "abcd-efgh-2345", ablauf: "2027-02-01", ersetzen: true, ...AUFTRAG }));
+    await fuehreAus({ ordner, zustand: az, speichern() {}, arten: u.arten, kennung: "abcd-efgh-2345", jetzt: () => uhr.t });
+    return az.erledigt[nummer];
+  };
+  const amEnde = (nummer, ...ordner) => plattenfehler("rmSync", (p) => ordner.includes(p) && zustand().bericht?.nummer === nummer);
+
+  // testdaten-auffrischen gelingt: „erledigt“, obwohl sich keiner der beiden Ordner löschen lässt
+  let f = amEnde(1, abzug, neu);
+  try {
+    const e = await fuehre(1, "testdaten-auffrischen", aufbau({ c: null, P, uhr }));
+    assert.equal(e.ergebnis, "erledigt", e.klasse);
+  } finally { f.weg(); }
+  assert.deepEqual(f.pfade, [abzug, neu], "beide versucht");
+  assert.equal(zustand().bericht.ergebnis, "getauscht"); assert.equal(zustand().test.verfall, HEUTE + VERFALL_MS);
+  assert.ok(existsSync(abzug));
+  await aufbau({ c: null, P, uhr }).aufraeumen();
+  assert.equal(existsSync(abzug), false, "der nächste Durchgang löscht den unentschärften Abzug");
+
+  // testdaten-auffrischen scheitert (Instanz danach nicht gesund → alter Stand zurück): der eigentliche Grund bleibt; der andere Ordner geht trotzdem
+  f = amEnde(2, abzug);
+  try {
+    const e = await fuehre(2, "testdaten-auffrischen", aufbau({ c: null, P, uhr, gesund: false }));
+    assert.deepEqual([e.ergebnis, e.klasse], ["fehler", "gesundheit"]);
+  } finally { f.weg(); }
+  assert.deepEqual(f.pfade, [abzug]); assert.equal(existsSync(neu), false, "der zweite Ordner geht trotz des Fehlers beim ersten");
+
+  // umzug-probe scheitert ebenso: der eigentliche Grund, nicht der Fehler beim Aufräumen
+  f = amEnde(3, neu);
+  try {
+    const e = await fuehre(3, "umzug-probe", aufbau({ c: await altsystem({ dateien: 1, chat: 1 }), P, uhr, gesund: false }));
+    assert.deepEqual([e.ergebnis, e.klasse], ["fehler", "gesundheit"]);
+  } finally { f.weg(); }
+  assert.deepEqual(f.pfade, [neu]); assert.ok(existsSync(neu));
+  await aufbau({ c: null, P, uhr }).aufraeumen();
+  assert.equal(existsSync(neu), false);
+});
+
+// 1.H8B: Nach dem gelungenen Tausch löscht tausche ältere beiseite gelegte Stände. Ein Fehler dabei galt als gescheiterter Tausch: Bericht
+// „abgebrochen – nichts übernommen“, das Verfallsdatum der alten Kopie galt für die neue – und gab es keins, bekam die neue gar keines.
+test("Älterer beiseite gelegter Stand lässt sich nicht löschen: Der Tausch gilt, die neue Kopie hat ihr eigenes Verfallsdatum; nachgeholt im nächsten Durchgang", async () => {
+  const c = await altsystem({ dateien: 2, chat: 3 }), P = server(), uhr = { t: HEUTE }, ERSETZEN = { ...AUFTRAG, ersetzen: true }, ablage = join(P.daten, "beiseite");
+  instanz(P, "test", { teacher: "testkonto", inhalt: true });
+  const u = aufbau({ c, P, uhr });
+  const zustand = (Q = P) => JSON.parse(readFileSync(join(Q.zustand, BERICHT), "utf8")), beiseite = () => readdirSync(ablage).sort();
+  const name = (t) => "test.vor-umzug-" + t, seite = () => { schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE }); return readFileSync(join(P.status, "index.html"), "utf8"); };
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: ERSETZEN });
+  assert.deepEqual(beiseite(), [name(HEUTE)]);
+  const t2 = uhr.t = HEUTE + 864e5;
+  let f = plattenfehler("rmSync", (p) => p === join(ablage, name(HEUTE)));
+  try {
+    const b = await u.arten["umzug-probe"].lauf({ nummer: 2, auftrag: ERSETZEN });
+    assert.ok(b.zeilen > 0); assert.equal(f.pfade.length, 1);
+    assert.equal(zustand().bericht.ergebnis, "getauscht"); assert.equal(zustand().bericht.fehler, undefined);
+    assert.deepEqual(zustand().test, { importiert: t2, verfall: t2 + VERFALL_MS });
+    assert.deepEqual(zustand().testBeiseite, { ordner: name(t2), loeschen: t2 + TEST_BEISEITE_MS });
+    assert.match(seite(), /ohne Abweichung – Daten übernommen/);
+    // der nächste Durchgang versucht es wieder, solange nötig; der jüngste Stand bleibt bis zu seiner Frist – und geht dann auch neben dem hängenden
+    await u.aufraeumen();
+    assert.equal(f.pfade.length, 2); assert.deepEqual(beiseite(), [name(HEUTE), name(t2)]);
+    uhr.t = t2 + TEST_BEISEITE_MS; await u.aufraeumen();
+    assert.deepEqual(beiseite(), [name(HEUTE)]); assert.equal(zustand().testBeiseite, undefined, "Eintrag mit dem Ordner weg");
+  } finally { f.weg(); }
+  await u.aufraeumen();
+  assert.deepEqual(beiseite(), []);
+  // ohne Fehler der Platte: Ein liegen gebliebener älterer Stand geht gleich im nächsten Durchgang, nicht erst nach sieben Tagen
+  const t3 = uhr.t + 1000; uhr.t = t3;
+  await u.arten["umzug-probe"].lauf({ nummer: 3, auftrag: ERSETZEN });
+  mkdirSync(join(ablage, name(t3 - 500)));
+  uhr.t = t3 + 120e3; await u.aufraeumen();
+  assert.deepEqual(beiseite(), [name(t3)]);
+
+  // schon das Auflisten scheitert, und eine Kopie mit Verfallsdatum gab es noch nicht: Die neue bekommt trotzdem eins – bei beiden Arten
+  for (const art of ["umzug-probe", "testdaten-auffrischen"]) {
+    const Q = server(), v = aufbau({ c, P: Q, uhr: { t: HEUTE } });
+    instanz(Q, "live", { teacher: "erfunden", inhalt: true, voll: true }); instanz(Q, "test", { teacher: "testkonto", inhalt: true });
+    f = plattenfehler("readdirSync", (p) => p === join(Q.daten, "beiseite"));
+    try { await v.arten[art].lauf({ nummer: 1, auftrag: ERSETZEN }); } finally { f.weg(); }
+    assert.equal(f.pfade.length, 1, art); assert.equal(zustand(Q).bericht.ergebnis, "getauscht", art);
+    assert.deepEqual(zustand(Q).test, { importiert: HEUTE, verfall: HEUTE + VERFALL_MS }, art);
+  }
+});
+
+test("Verfall: Lässt sich ein beiseite gelegter Stand nicht löschen, bleibt das als Fehlschlag sichtbar – die verfallene Kopie selbst geht trotzdem", async () => {
+  const c = await altsystem({ dateien: 2, chat: 3 }), P = server(), uhr = { t: HEUTE }, ablage = join(P.daten, "beiseite");
+  instanz(P, "test", { teacher: "testkonto", inhalt: true });
+  const u = aufbau({ c, P, uhr }), name = (t) => "test.vor-umzug-" + t;
+  const zustand = () => JSON.parse(readFileSync(join(P.zustand, BERICHT), "utf8"));
+  const seite = () => { schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE }); return readFileSync(join(P.status, "index.html"), "utf8"); };
+  await u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: { ...AUFTRAG, ersetzen: true } });
+  const t2 = uhr.t = HEUTE + VERFALL_MS;
+  // der ältere Stand hängt: Fehlschlag – „test“ ist trotzdem leer, und die eben abgelöste Kopie liegt nirgends mehr
+  let f = plattenfehler("rmSync", (p) => p === join(ablage, name(HEUTE)));
+  try { assert.equal((await u.aufraeumen()).verfall, "fehler"); } finally { f.weg(); }
+  assert.deepEqual(readdirSync(ablage), [name(HEUTE)]);
+  assert.equal(lies(join(P.daten, "test", "db.sqlite"), "SELECT count(*) AS n FROM lessons")[0].n, 0);
+  assert.deepEqual(zustand().test, { importiert: HEUTE, verfall: t2, versuch: t2, klasse: "fehler" });
+  assert.match(seite(), /Entschärfte Kopie auf „test“<\/th><td>[^\n]*<strong>Löschen gescheitert am [^<]* \(fehler\)<\/strong> – neuer Versuch nach einer Stunde/);
+  // die eben abgelöste Kopie hängt: ebenso ein Fehlschlag
+  const t3 = uhr.t = t2 + 3600e3;
+  f = plattenfehler("rmSync", (p) => p === join(ablage, name(t3)));
+  try { assert.equal((await u.aufraeumen()).verfall, "fehler"); } finally { f.weg(); }
+  assert.deepEqual(readdirSync(ablage), [name(t3)]); assert.equal(zustand().test.versuch, t3);
+  // neuer Versuch: alles weg, der Fehlschlag verschwindet von der Statusseite
+  uhr.t = t3 + 3600e3;
+  assert.equal((await u.aufraeumen()).verfall, "geloescht");
+  assert.deepEqual(readdirSync(ablage), []); assert.deepEqual(zustand().test, { importiert: HEUTE, geloescht: uhr.t });
+  assert.doesNotMatch(seite(), /Löschen gescheitert/);
 });
 
 // Gegenlesen (pruefer S1): Probe bei laufendem Altsystem – eine Datei, die zwischen Liste und Laden überschrieben wird, lässt den Lauf warten

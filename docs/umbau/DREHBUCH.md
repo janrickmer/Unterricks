@@ -1,7 +1,8 @@
 # Drehbuch: Umschalten auf unterricks.de
 
 > Aus Paket 1.H8, Stand 21.12.2026, mit den Messwerten der beiden Probe-Läufe, des Lasttests und der
-> Probe-Wiederherstellung vom 21.12.2026 (Abschnitt 8). Was erst 2.H1 baut, steht als „kommt mit 2.H1“ im Text.
+> Probe-Wiederherstellung vom 21.12.2026 (Abschnitt 8); berichtigt am 23.12.2026 mit Paket 1.H8B. Was erst 2.H1 baut,
+> steht als „kommt mit 2.H1“ im Text.
 
 ## 0 Kopf
 
@@ -17,13 +18,15 @@ Vorwissen ausführbar ist. Kein Schritt verlangt SSH, ein Terminal oder die Clau
 Ausnahme, nur im Notfall: den Systemcode auf dem Bildschirm der IONOS-Remotekonsole ablesen (E20); dort wird nichts
 eingetippt (L4). Schritte in claude.ai sind für den Browser beschrieben.
 
-**Stand.** 21.12.2026, Paket 1.H8. Grundlage: Paketdateien 1.H7, 1.H8, 2.H1 und 2.H2; ZIELBILD Abschnitte 5, 6, 8,
-9, 10, 12 und 14; ENTSCHEIDUNGEN (E2/E30, E3, E4, E12, E20, E21/E29, E22–E26, E28, E33 auf `umbau`); PLAN 2.P1–2.P4;
-`abnahme/2.md`; LANDKARTE 14, 17 und 18; der Code (Statusseite `server/status/felder.mjs`, Freigabe- und
-Wiederherstellungs-Seite `server/freigabe/`, `server/umzug/`, `server/auftraege/`, `server/ausrollen/lauf.mjs`,
-`server/system/caddy.mjs`, `server/waechter/`, `public/`, `worker/umzug.js`, `worker/auth.js`); Messungen der Sitzung
-1.H8 vom 20. und 21.12.2026. Wo die Abnahme-Checklisten vom Code abweichen, nennt dieses Drehbuch den Wortlaut des
-Codes.
+**Stand.** 21.12.2026, Paket 1.H8; am 23.12.2026 mit Paket 1.H8B berichtigt: die Anzeigen nach einer Freigabe, die
+Fehlversuche, der unlesbare Prüfbericht und die Frist des Spiegels (E34). Auf dem Server gilt das, sobald er einen
+Stand mit 1.H8B übernommen hat; das gehört zu V1. Grundlage: Paketdateien 1.H7, 1.H8, 1.H8B, 2.H1 und 2.H2; ZIELBILD
+Abschnitte 5, 6, 8, 9, 10, 12 und 14; ENTSCHEIDUNGEN (E2/E30, E3, E4, E12, E20, E21/E29, E22–E26, E28, E33, E34 auf
+`umbau`); PLAN 2.P1–2.P4; `abnahme/2.md`; LANDKARTE 14, 17 und 18; der Code (Statusseite `server/status/felder.mjs`,
+Freigabe- und Wiederherstellungs-Seite `server/freigabe/`, `server/umzug/`, `server/auftraege/`,
+`server/ausrollen/lauf.mjs`, `server/system/caddy.mjs`, `server/waechter/`, `public/`, `worker/umzug.js`,
+`worker/auth.js`); Messungen der Sitzung 1.H8 vom 20. und 21.12.2026. Wo die Abnahme-Checklisten vom Code abweichen,
+nennt dieses Drehbuch den Wortlaut des Codes.
 
 **So lesen Sie es.**
 
@@ -72,7 +75,7 @@ aufzurufen.
 
 | Zeit | Schritt | Wer | Freigabe |
 |---|---|---|---|
-| T−7 bis T−4 Tage | Schritt 2.P1 (L0): Fragen aus Abschnitt 6 beantworten, Termin nennen, 2.H1 mit den Freigaben aus V5 starten | Lehrkraft | die Freigaben selbst (Prompt) |
+| T−7 bis T−4 Tage | Schritt 2.P1 (L0): Frage 1 aus Abschnitt 6 beantworten, Termin nennen, 2.H1 mit den Freigaben aus V5 starten | Lehrkraft | die Freigaben selbst (Prompt) |
 | T−3 bis T−2 Tage | Stufen des Altsystems und Auftragsart `vordertuer` bauen, prüfen, gegenlesen; Rückweg proben (2.H1, Vorab 1–4; V6) | Sitzung | Prompt (dieselben Freigaben wie 2.H1; Merge nach `umbau`; E29, falls die Vordertür auf dem Server geprobt wird) |
 | T−1 Tag, früh | L1 bis L3, danach Probe-Stand P freigeben (letzter Probe-Lauf, V2) | Lehrkraft, Sitzung | E29 (Prompt und Freigabe-Seite) |
 | T−1 Tag, nach P | Stände U, V, Z und R auf P aufbauen, je volle Suite grün; Wächter-PR vorbereiten (V6) | Sitzung | Prompt |
@@ -96,10 +99,11 @@ aufzurufen.
 
 Die Sitzung hakt V1 bis V10 vor dem Termin ab und meldet das Ergebnis. Fehlt etwas, beginnt der Termin nicht.
 
-**V1 – Tor 1 erreicht.** Paket 1.H8 steht auf „fertig“, und die Lehrkraft hat „Abnahme 1 bestanden“ gemeldet
-(`abnahme/1.md`). Zu Tor 1 gehören laut PLAN außerdem: test.unterricks.de läuft mit der entschärften Probe-Kopie, der
-Prüfbericht ist ohne Abweichung, die Übungssicherung hat die Probe bestanden, das Freigabe-Passwort ist festgelegt,
-das Drehbuch steht. Fehlt etwas, steht 2.H1 auf „blockiert“ (2.H1, Voraussetzungen).
+**V1 – Tor 1 erreicht.** Die Pakete 1.H8 und 1.H8B stehen auf „fertig“ (1.H8B erst, wenn der Server seinen Stand
+übernommen hat), und die Lehrkraft hat „Abnahme 1 bestanden“ gemeldet (`abnahme/1.md`). Zu Tor 1 gehören laut PLAN
+außerdem: test.unterricks.de läuft mit der entschärften Probe-Kopie, der Prüfbericht ist ohne Abweichung, die
+Übungssicherung hat die Probe bestanden, das Freigabe-Passwort ist festgelegt, das Drehbuch steht. Fehlt etwas, steht
+2.H1 auf „blockiert“ (2.H1, Voraussetzungen).
 
 **V2 – Jüngster Probe-Lauf höchstens zwei Tage alt und ohne Abweichung.** Empfehlung: der letzte Probe-Lauf am
 Vortag (Stand P), nicht am Umschalttag. Er verbraucht sonst einen Teil der 40 000 Anfragen, die der Server je UTC-Tag
@@ -109,8 +113,7 @@ gemeldet hat.
 
 - **Aufbau von P.** Ein eigener Auftrag `umzug-probe` mit neuer Nummer und `"ersetzen": true`, weil test seit dem
   ersten Lauf nicht mehr leer ist. Ohne das Feld meldet der Server „abgelehnt – nichts übernommen (ziel_nicht_leer)“.
-  Dazu kommen ein PR und die volle Suite. P entsteht aus `umbau`, bringt also auch die Fehlerbehebungen aus 1.H8 auf
-  den Server (Abschnitt 9, Punkte 13 und 16), und baut auf dem zuletzt freigegebenen Stand auf (V6).
+  Dazu kommen ein PR und die volle Suite. P entsteht aus `umbau` und baut auf dem zuletzt freigegebenen Stand auf (V6).
 - **Freigabe von P (Lehrkraft).** Die Sitzung bewegt `live` auf P und nennt die Kennung. Die Lehrkraft gibt P frei
   wie in Schritt 4, Punkte 2 bis 7. Unter „Enthaltene Aufträge“ steht „umzug-probe, Nummer <N> – ersetzt vorhandene
   Daten – Vertrag zur Auftragsverarbeitung vom 16.12.2026“. „ersetzt vorhandene Daten“ betrifft nur die Testkopie in
@@ -121,11 +124,11 @@ gemeldet hat.
 - **Wiederholung.** Muss die Probe wiederholt werden, braucht sie eine neue Nummer und einen neuen Stand P′ (PR,
   volle Suite, Freigabe). U, V, Z und R baut die Sitzung dann auf P′ neu auf (V6).
 - **P abgelehnt mit `bericht_unlesbar`.** Steht P unter „Aufträge“ als „abgelehnt (bericht_unlesbar)“ und zeigt
-  „Umzug – Prüfbericht“ „Noch kein Umzug gelaufen.“, ist die Berichtsdatei unlesbar: kein P′, es würde ebenso
-  abgelehnt. Vor T kann die Datei zwar keinen Vermerk über einen Tausch tragen, zurücksetzen lässt sie sich trotzdem
-  nur mit Systemrechten (ein Paket mit eigener Auftragsart oder eine Neuinstallation, O8). Bis dahin steht 2.H1 auf
-  „blockiert“. Steht dagegen „abgelehnt – nichts übernommen (bericht_unlesbar)“ unter „Umzug – Prüfbericht“, war die
-  Datei nur einen Augenblick unlesbar; dann gilt „Wiederholung“.
+  „Umzug – Prüfbericht“ „Prüfbericht nicht lesbar.“, auch in der nächsten Fassung der Seite, ist die Berichtsdatei
+  unlesbar: kein P′, es würde ebenso abgelehnt. Vor T kann die Datei zwar keinen Vermerk über einen Tausch tragen,
+  zurücksetzen lässt sie sich trotzdem nur mit Systemrechten (ein Paket mit eigener Auftragsart oder eine
+  Neuinstallation, O8). Bis dahin steht 2.H1 auf „blockiert“. Zeigt die Seite den Merker nicht oder in der nächsten
+  Fassung nicht mehr, war die Datei nur einen Augenblick unlesbar (Tabelle in Schritt 6); dann gilt „Wiederholung“.
 
 So erkennt man den Lauf auf der Statusseite, Abschnitt „Umzug – Prüfbericht“:
 
@@ -175,8 +178,8 @@ Freigabe (CLAUDE.md Regel 7). Der Prompt enthält ausdrücklich (Vorlage in L0):
    16.12.2026; die Vorlage in L0 enthält es). Fehlt es im Prompt, steht 2.H1 auf „blockiert“; ein Datum aus einer
    Datei ersetzt die Angabe im Prompt nicht (wie in 1.H8). Die Lehrkraft kontrolliert es vor jeder Freigabe eines
    Umzugs-Auftrags auf der Freigabe-Seite (Schritt 4, E33);
-6. die Antworten auf die Fragen aus Abschnitt 6 (Datenschutzhinweis, Spiegel). Fehlen sie, steht 2.H1 auf
-   „blockiert“;
+6. die Antwort auf Frage 1 aus Abschnitt 6 (Datenschutzhinweis). Fehlt sie, steht 2.H1 auf „blockiert“. Frage 2
+   (Spiegel) hat die Lehrkraft am 22.12.2026 entschieden (E34); dazu braucht der Prompt nichts;
 7. das Ablaufdatum der Aufträge (`ablauf`): für U, R und V Empfehlung der Tag nach dem Umschalttag, für Z das Ende
    des Rückwegs (Empfehlung 12.01.2027). Nennt der Prompt nichts, gilt O1.
 
@@ -273,7 +276,8 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
 
 **L0 – Schritt 2.P1: Termin nennen und 2.H1 starten (T−7 bis T−4 Tage, vor jeder Vorbereitung).**
 
-1. Die Fragen aus Abschnitt 6 beantworten; die Abschlussnachricht von 1.H8 legt sie Ihnen vor.
+1. Frage 1 aus Abschnitt 6 beantworten; die Abschlussnachricht von 1.H8 hat sie Ihnen vorgelegt. Frage 2 haben Sie
+   schon entschieden (E34).
 2. In Chrome `https://claude.ai/code` öffnen und eine neue Sitzung anlegen: das Repository von Unterricks, Branch
    `umbau`, Modell Opus (PLAN, Paket 2.H1).
 3. Diesen Text einfügen und die Lücken in […] füllen. Er wird erst als Ihr Prompt zur Freigabe; Geheimnisse gehören
@@ -289,14 +293,13 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
    > Probe-Stände hin und zurück, auf U, bei Bedarf auf R oder einen berichtigten Ersatzstand mit neuer Nummer, auf V,
    > V_R oder einen berichtigten Stand der Vordertür, im Rückweg auf Z bzw. Z_R und zurück auf den zuletzt
    > freigegebenen Stand, nach Abnahme 2 auf H. Du darfst nach `umbau` mergen. Vertrag zur Auftragsverarbeitung mit
-   > IONOS: 16.12.2026. Ablaufdatum: U, R und V bis [Datum], Z bis 12.01.2027. Abschnitt 6: Frage 1 [a, b oder c],
-   > Frage 2 [a oder b].
+   > IONOS: 16.12.2026. Ablaufdatum: U, R und V bis [Datum], Z bis 12.01.2027. Abschnitt 6: Frage 1 [a, b oder c].
 
    So füllen Sie die Lücken (die eckigen Klammern fallen dabei weg):
    - Termin: ein Tag bis spätestens 06.01.2027, Beginn am besten vormittags (V4).
    - Ablaufdatum für U, R und V: der Tag nach dem Termin (V5 Punkt 7). Z bis 12.01.2027 ist schon eingetragen: So
      lange bleibt der Rückweg möglich, bis zum Tag vor dem Unterrichtsbeginn. Ohne Datum gälte „am selben Tag“ (O1).
-   - Abschnitt 6: der Buchstabe Ihrer Antwort auf Frage 1 und auf Frage 2.
+   - Abschnitt 6: der Buchstabe Ihrer Antwort auf Frage 1. Zu Frage 2 (E34) gehört nichts in den Prompt.
    - Die Erlaubnis für die Probe der Vordertür bleibt so stehen; ob geprobt wird, entscheidet 2.H1 (O4). Sie schadet
      nicht: Jeder Stand wird erst mit Ihrer Bestätigung auf der Freigabe-Seite wirksam.
    - „Nur an ihrer eigenen Wirkung berichtigt“ heißt: Scheitert eine Stufe des Altsystems, darf die Sitzung nur das
@@ -309,16 +312,16 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
    - Freiwillig: Soll 2.H1 die Checkliste `abnahme/2.md` an dieses Drehbuch anpassen (O10, O11), hängen Sie den Satz
      „Du darfst docs/umbau/abnahme/2.md nach dem Drehbuch berichtigen.“ an. Ohne ihn gilt am Umschalttag bei jedem
      Unterschied das Drehbuch (Schritt 16).
-   - Freiwillig: Sollen Ihre Antworten auf die Fragen aus Abschnitt 6 auch in der Liste Ihrer Entscheidungen stehen (wie
-     E30 und E33), hängen Sie den Satz „Du darfst meine Antworten auf die Fragen aus Abschnitt 6 mit dem gewählten
-     Buchstaben und dem Wortlaut der Möglichkeit, mit Datum und dem Vermerk ‚aus dem Prompt von 2.H1‘, als neue
-     Entscheidungen in docs/umbau/ENTSCHEIDUNGEN.md eintragen.“ an. Ohne ihn stehen sie nur im Prompt und im Ergebnis
-     von 2.H1; Bau-Sitzungen schreiben sonst nicht in diese Datei.
+   - Freiwillig: Soll Ihre Antwort auf Frage 1 auch in der Liste Ihrer Entscheidungen stehen (wie E30, E33 und E34),
+     hängen Sie den Satz „Du darfst meine Antwort auf Frage 1 aus Abschnitt 6 mit dem gewählten Buchstaben und dem
+     Wortlaut der Möglichkeit, mit Datum und dem Vermerk ‚aus dem Prompt von 2.H1‘, als neue Entscheidung in
+     docs/umbau/ENTSCHEIDUNGEN.md eintragen.“ an. Ohne ihn steht sie nur im Prompt und im Ergebnis von 2.H1;
+     Bau-Sitzungen schreiben sonst nicht in diese Datei.
 
 4. Absenden.
 
 - **Erfolg:** Die Sitzung meldet V1 bis V10 als erfüllt oder nennt, was fehlt, und beginnt die Vorbereitung.
-- **Misserfolg:** Die Sitzung steht auf „blockiert“ und nennt den Grund, etwa eine fehlende Antwort aus Abschnitt 6.
+- **Misserfolg:** Die Sitzung steht auf „blockiert“ und nennt den Grund, etwa die fehlende Antwort auf Frage 1.
   Die fehlende Angabe in einem neuen Prompt nachreichen; die Sitzung fragt nicht nach (CLAUDE.md Regel 4).
 
 **L1 – Alte Seite an jedem Gerät einmal öffnen (T−1 Tag, vor dem letzten Probe-Lauf).**
@@ -435,8 +438,9 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   - „Wartet auf Freigabe“ zeigt „nichts“; es gibt keine Zeile „Nicht freigebbar“.
   - „Systemebene“ zeigt dieselbe Kennung wie „Zuletzt freigegeben“, ohne „gescheitert an …“; keine Instanz zeigt
     „Zuletzt gescheitert an“.
-  - Unter „Aufträge“ steht nichts auf „wartet“ oder „läuft“. Es gibt keine Zeile „Endgültiger Umzug“. Am heutigen
-    UTC-Tag lief noch kein Probe-Lauf.
+  - Unter „Aufträge“ steht nichts auf „wartet“ oder „läuft“. Unter „Umzug – Prüfbericht“ gibt es keine Zeile
+    „Endgültiger Umzug“ und nicht den Merker „Prüfbericht nicht lesbar.“ (mit ihm lehnte der Server auch U ab; dann
+    weiter wie in V2, „P abgelehnt“). Am heutigen UTC-Tag lief noch kein Probe-Lauf.
   - Abstammung (V6): `git merge-base --is-ancestor <volle Kennung von „Zuletzt freigegeben“ aus status.json> <U>`
     gelingt, ebenso von U zu V, von U zu R und von V zu Z.
   - Das Feld `installation` in U und R stimmt mit der Zeile „Installationskennung“ der Statusseite überein.
@@ -517,13 +521,17 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   6. „Diesen Stand freigeben“ anklicken.
   7. Der Sitzung schreiben: „freigegeben“.
 - **Freigabe:** E29; dies ist die Freigabe.
-- **Erfolg:** Die Seite meldet „Stand <Kennung U> ist freigegeben. Der Server übernimmt ihn in den nächsten Minuten;
-  den Fortschritt zeigt die Statusseite.“ Darunter steht weiter „Wartender Stand“ mit derselben Kennung und dem Knopf
-  „Diesen Stand freigeben“, auch nach erneutem Aufruf, bei U bis nach dem Import. Das ist normal: **nicht noch einmal
-  freigeben.** Nach etwa 2 bis 2,5 Minuten zeigt die Statusseite bei „Zuletzt freigegeben“ die Kennung U und bei
-  „Systemebene“ „<Kennung U>, seit …“. Dass „Wartet auf Freigabe“ U noch eine Weile zeigt, ist ebenfalls normal
-  (Abschnitt 9, Punkt 1). Verlässlich ist „Zuletzt freigegeben“.
+- **Erfolg:** Die Seite meldet „Stand <Kennung U> ist freigegeben. Der Server übernimmt ihn in den nächsten Minuten; den
+  Fortschritt zeigt die Statusseite.“ Darunter steht noch „Wartender Stand“ mit derselben Kennung und dem Knopf „Diesen
+  Stand freigeben“, bis der nächste Durchgang die Bestätigung übernimmt (in der Regel höchstens gut zwei Minuten). Das
+  ist normal: **nicht noch einmal freigeben.** Danach zeigt die Seite, neu aufgerufen wie in Punkt 2, „Kein wartender
+  Stand“ und „Zuletzt freigegeben: <Kennung U>“. Nach etwa 2 bis 2,5 Minuten zeigt die Statusseite bei „Zuletzt
+  freigegeben“ die Kennung U, bei „Systemebene“ „<Kennung U>, seit …“ und bei „Wartet auf Freigabe“ schon „nichts“ (seit
+  1.H8B; Abschnitt 9, Punkt 1). Verlässlich ist „Zuletzt freigegeben“.
 - **Misserfolg:**
+  - Steht auf der Seite bei „Zuletzt freigegeben“ die Kennung, die Sie eben freigegeben haben, ist die Freigabe
+    angekommen – auch wenn darüber „Der angezeigte Stand ist nicht mehr aktuell. …“ steht (dann wurde das Formular noch
+    einmal gesendet): nichts weiter tun.
   - Kennung, Auftrag oder Datum stimmen nicht, oder dort steht „unbekannte Art, Nummer …“: nicht freigeben, der
     Sitzung schreiben.
   - „Das Freigabe-Passwort stimmt nicht.“: neu eintippen. Jeder Fehlversuch zählt.
@@ -540,10 +548,10 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
     15 Minuten.“: 15 Minuten warten.
   - „Der Server prüft gerade zu viele Anmeldungen. Bitte versuchen Sie es in einer Minute erneut.“: eine Minute
     warten, die Adresse neu eintippen, erneut freigeben.
-  - „Kein wartender Stand“: zwei Minuten warten, die Adresse neu eintippen. Steht darunter „Der Stand … an live baut
-    nicht auf dem freigegebenen Stand auf und kann deshalb nicht freigegeben werden. …“: Der Stand ist falsch
-    aufgebaut (V6); der Sitzung schreiben. Bleibt die Seite sonst ohne wartenden Stand, ebenfalls der Sitzung
-    schreiben.
+  - „Kein wartender Stand“, bevor Sie freigegeben haben: zwei Minuten warten, die Adresse neu eintippen. Steht darunter
+    „Der Stand … an live baut nicht auf dem freigegebenen Stand auf und kann deshalb nicht freigegeben werden. …“: Der
+    Stand ist falsch aufgebaut (V6); der Sitzung schreiben. Bleibt die Seite sonst ohne wartenden Stand, ebenfalls der
+    Sitzung schreiben.
   - Die Systemebene scheitert: Fünf Minuten nach der Freigabe zeigt „Systemebene“ noch die alte Kennung mit
     „· gescheitert an Schritt … (…)“, etwa „(npm_ci)“. Der Server versucht es erst nach einer Stunde wieder,
     höchstens dreimal. Die Sitzung meldet die Klasse; die Lehrkraft entscheidet „weiter warten“ oder Rückweg (vor dem
@@ -563,7 +571,8 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   länger als etwa 45 Minuten still (zwischen zwei Durchgängen liegen 2 Minuten; ein Durchgang holt höchstens
   30 Minuten, was dann noch lädt, läuft zu Ende, eine Datei bis zu 10 Minuten je Versuch, bei Wiederholungen auch
   länger; dazu kommen Bauen, Prüfen, Tauschen und das Ausrollen von „live“ auf U samt S), meldet die Sitzung das
-  (4.1): Dann hängt der Durchgang vermutlich oder wurde abgebrochen, oder die Platte ist voll.
+  (4.1): Dann hängt der Durchgang vermutlich oder wurde abgebrochen, oder die Platte ist voll, oder jeder Durchgang
+  endet nach dem Ausrollen mit einem Fehler (dann bietet auch die Freigabe-Seite U noch an; Abschnitt 9, Punkt 1).
 - **Freigabe:** keine; sie liegt mit Schritt 4 vor.
 - **Erfolg:** Unter „Aufträge“ steht Nr. <N> mit „erledigt“; im Prüfbericht zeigt „Ergebnis“ „ohne Abweichung – Daten
   übernommen“ und „Endgültiger Umzug“ „getauscht am … (Auftrag Nr. <N>) – ein weiterer wird abgelehnt“; weiter mit
@@ -607,7 +616,7 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   - „Dateien“: mindestens so viele wie beim Probe-Lauf (die Probe zählt ohne Papierkorb und Podcasts), zuzüglich
     neuer und abzüglich gelöschter;
   - „Endgültiger Umzug“: „getauscht am … (Auftrag Nr. <N>) – ein weiterer wird abgelehnt“;
-  - „Spiegel des Altsystems (nur für root)“: „wird gelöscht am …“ (14 Tage nach dem Tausch);
+  - „Spiegel des Altsystems (nur für root)“: „wird gelöscht am …“ (28 Tage nach dem Tausch, E34);
   - Instanz „live“: „Zustand“ „läuft“, „Antwortet gerade“ „ja“, „Stand“ zeigt die Kennung U, keine Zeile „Zuletzt
     gescheitert an“.
   - Nur zur Kenntnis: „Noch offen im Altsystem“ (Plenumsrunden zählen immer mit, L3); „Vorkommen der alten Adressen“
@@ -621,15 +630,16 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 |---|---|---|
 | „abgelehnt – nichts übernommen (nicht_eingefroren)“, „Altsystem eingefroren“: „nein“ | Das Einfrieren war beim Abruf nicht wirksam. | Schritt 3 wiederholen. Gelingt das Einfrieren, `live` auf R; die Lehrkraft gibt R frei wie in Schritt 4. Gelingt es nicht: Rückweg R3 (Lage a). |
 | „abgelehnt – nichts übernommen (ziel_nicht_leer)“ | „live“ war nicht leer, und der Auftrag hat kein `"ersetzen": true` (V6). | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
-| Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (bericht_unlesbar)“; „Umzug – Prüfbericht“ zeigt „Noch kein Umzug gelaufen.“ | Die Berichtsdatei ist unlesbar; unklar, ob schon getauscht wurde. Der Server lässt die Datei, wie sie ist, und lehnt jeden weiteren Umzugs-Auftrag ab, auch R (4.5). | Nie R; sofort melden; weiter wie nach „begonnen …“ (letzte Zeile, O8). |
-| „abgelehnt – nichts übernommen (bericht_unlesbar)“ unter „Umzug – Prüfbericht“ und keine Zeile „Endgültiger Umzug“ | Die Berichtsdatei war nur einen Augenblick unlesbar (einmaliger Lesefehler vor dem Tausch); getauscht wurde nichts, und die Datei ist wieder lesbar. | `live` auf R; die Lehrkraft gibt R frei wie in Schritt 4. Oder Rückweg (Lage a). |
-| Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (…)“, etwa „abgelehnt (avv)“, „abgelehnt (avv_fehlt)“, „abgelehnt (ersetzen)“, „abgelehnt (installation)“, „abgelehnt (ablauf)“, „abgelehnt (unbekanntes_feld)“, oder mit „verfallen (andere_installation)“. Der Prüfbericht zeigt dann weiter den vorigen Stand (meist den Probe-Lauf vom Vortag). | Die Auftragsdatei ist falsch. Der Server hat sie schon bei der Prüfung der Felder abgewiesen und den Umzug nicht begonnen; einen neuen Prüfbericht gibt es deshalb nicht. | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
+| Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (bericht_unlesbar)“; „Umzug – Prüfbericht“ zeigt statt des Berichts „Prüfbericht nicht lesbar.“ (seit 1.H8B), auch in der nächsten Fassung der Seite | Die Berichtsdatei ist unlesbar; unklar, ob schon getauscht wurde. Der Server lässt die Datei, wie sie ist, und lehnt jeden weiteren Umzugs-Auftrag ab, auch R (4.5). | Nie R; sofort melden; weiter wie nach „begonnen …“ (letzte Zeile, O8). |
+| „abgelehnt – nichts übernommen (bericht_unlesbar)“ unter „Umzug – Prüfbericht“, oder „abgelehnt (bericht_unlesbar)“ nur unter „Aufträge“, während „Umzug – Prüfbericht“ wieder den vorigen Bericht zeigt; in beiden Fällen keine Zeile „Endgültiger Umzug“ | Die Berichtsdatei war nur einen Augenblick unlesbar (vorübergehender Lesefehler vor dem Tausch); getauscht wurde nichts, und die Datei ist wieder lesbar. | `live` auf R; die Lehrkraft gibt R frei wie in Schritt 4. Oder Rückweg (Lage a). |
+| Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (…)“ (außer „bericht_unlesbar“), etwa „abgelehnt (avv)“, „abgelehnt (avv_fehlt)“, „abgelehnt (ersetzen)“, „abgelehnt (installation)“, „abgelehnt (ablauf)“, „abgelehnt (unbekanntes_feld)“, oder mit „verfallen (andere_installation)“. Der Prüfbericht zeigt dann weiter den vorigen Stand (meist den Probe-Lauf vom Vortag). | Die Auftragsdatei ist falsch. Der Server hat sie schon bei der Prüfung der Felder abgewiesen und den Umzug nicht begonnen; einen neuen Prüfbericht gibt es deshalb nicht. | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
 | „abgelehnt – … (bereits_umgezogen)“ | Es gab schon einen Tausch. | Zeile „Endgültiger Umzug“ lesen; nicht weiter umziehen; mit der Lehrkraft klären (Abschnitt 4.5). |
 | „Abweichung – nichts übernommen (pruefung)“ mit Zeile „Abweichungen“ | Die Prüfung ist nicht bestanden; nichts getauscht. | Nicht weitermachen; Rückweg (Lage a). |
 | „abgebrochen – nichts übernommen (…)“, etwa „platte“, „schluessel_falsch“, „antwort“, „zu_gross“, „sicherung“, „anhalten“, „tauschen“; bei „gesundheit“ hat der Server den alten Stand von „live“ wiederhergestellt | Nichts getauscht. | Ursache ohne Code-Änderung behebbar (etwa eine vorübergehende Störung): R. Sonst Rückweg (Lage a). Steht zugleich „Endgültiger Umzug“: „begonnen am …“, gilt die letzte Zeile. |
 | „Aufträge“: „verfallen (abgelaufen)“ | `ablauf` überschritten, etwa beim Fortsetzen nach Mitternacht. | Neuer Stand mit späterem `ablauf` und neuer Nummer (neuer PR) oder Rückweg. Steht zugleich „Endgültiger Umzug“: „begonnen am …“, gilt die letzte Zeile. |
 | Instanz „live“: „Zuletzt gescheitert an Schritt … (…)“, etwa „Schritt 30 (sicherung)“ | Die Daten sind getauscht, aber das Ausrollen von „live“ ist gescheitert, etwa am Platz für die Sicherung „vor-ausrollen“ (V7). | Melden; die Lehrkraft entscheidet „weiter warten“ (Ursache beheben) oder Rückweg (Lage b). V erst freigeben, wenn die Ursache behoben ist. |
-| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen älteren Stand (etwa den Probe-Lauf vom Vortag oder „wartet – …“ desselben Auftrags) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Es fehlen dann die Zählungen je Tabelle und die Prüfsummen; die Summen des Laufs stehen unter „Aufträge“ in der Spalte „Messwerte“: `anfragen`, `dauerS` (Sekunden bis vor dem Bauen), `abweichungen`, `dateien` (nur die Anzahl), `zeilen` und `speicherMiB`. Die Zeilen von „Schlüssel im Altsystem gehören zu diesem Server“ bis „Seit dem letzten Lauf geändert“ und die Tabelle mit den Zählungen je Tabelle gehören zum älteren Stand. Auch „Spiegel des Altsystems“ kann dann noch die feste Frist zeigen; gelöscht wird er trotzdem 14 Tage nach dem Tausch (spätestens zur festen Frist). Das im Ergebnis von 2.H1 festhalten. |
+| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen älteren Stand (etwa den Probe-Lauf vom Vortag oder „wartet – …“ desselben Auftrags) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Es fehlen dann die Zählungen je Tabelle und die Prüfsummen; die Summen des Laufs stehen unter „Aufträge“ in der Spalte „Messwerte“: `anfragen`, `dauerS` (Sekunden bis vor dem Bauen), `abweichungen`, `dateien` (nur die Anzahl), `zeilen` und `speicherMiB`. Die Zeilen von „Schlüssel im Altsystem gehören zu diesem Server“ bis „Seit dem letzten Lauf geändert“ und die Tabelle mit den Zählungen je Tabelle gehören zum älteren Stand. Auch „Spiegel des Altsystems“ kann dann noch die feste Frist zeigen; gelöscht wird er trotzdem 28 Tage nach dem Tausch (spätestens zur festen Frist). Das im Ergebnis von 2.H1 festhalten. |
+| Unter „Aufträge“ Nr. <N> mit „erledigt“, aber „Umzug – Prüfbericht“ zeigt „Prüfbericht nicht lesbar.“, auch in der nächsten Fassung der Seite | Berichtsdatei erst nach dem Tausch unlesbar: Der Tausch ist gelungen und vermerkt, sonst stünde dort nicht „erledigt“. | Nie R; melden. Stimmen die Angaben zur Instanz „live“ unter „Erfolg“, entscheidet die Lehrkraft: weiter mit Schritt 7 (die Daten sind übernommen; es fehlen die Zählungen je Tabelle) oder Rückweg (Lage b); O8. |
 | „Lauf“: „Endgültiger Umzug (Ziel „live“) · Auftrag Nr. <N>“ mit „Ergebnis“ „ohne Abweichung – Daten übernommen (bericht_unlesbar)“ oder „… (fehler)“ und zugleich „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen“ | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Vermerk „getauscht“ fehlt (Lese- oder Schreibfehler gleich danach). Die Sperre hält; der Spiegel geht erst zur festen Frist (Ende 28.02.2027). Diese Zeile geht der letzten vor. | Nie R; melden. Die Lehrkraft entscheidet: weiter mit Schritt 7 (die Daten sind übernommen) oder Rückweg (Lage b); O8. |
 | „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen (Lauf mitten im Tausch abgebrochen)“ | Der Tausch wurde unterbrochen; jeder weitere endgültige Umzug wird abgelehnt. Seltener ist der Tausch gelungen, und danach ließen sich weder der Vermerk „getauscht“ noch der Prüfbericht des Laufs schreiben (etwa bei einem Schreib- oder Lesefehler der Platte; unter „Aufträge“ steht dann „fehler (fehler)“ bzw. „abgelehnt (bericht_unlesbar)“. Läuft die Platte dabei ganz voll, bleibt die Statusseite stehen und zeigt, sobald wieder Platz ist, wie nach einem Abbruch „abgelehnt (bereits_umgezogen)“, nach Ablauf von U „verfallen (abgelaufen)“). Von außen ist das nicht immer sicher zu unterscheiden; deshalb gilt in beiden Fällen dasselbe. | Sofort melden; nie R; Rückweg (Lage b); klären geht nur mit Systemrechten, also in einem neuen Paket (ohne SSH notfalls Neuinstallation über das IONOS-Panel), O8. |
 
@@ -932,9 +942,9 @@ entscheidet „Rückweg“ oder „weiter warten“ (ZIELBILD 10). Bis zur Entsc
 | 3 Einfrieren bestätigen | fünf Minuten nach grünem Deploy kein 503 `umgezogen` und keine Ursache zu finden | Rückweg, Lage a |
 | 4 Freigabe U | Kennung, Auftrag oder Vertragsdatum nicht stimmen; oder die Systemebene scheitert („· gescheitert an Schritt … (…)“) und die Lehrkraft nicht bis zum nächsten Versuch nach einer Stunde warten will | nicht freigeben bzw. melden; die Sitzung klärt; sonst Rückweg, Lage a |
 | 5 Import | „wartet (tagesgrenze)“ erscheint und über Nacht warten nicht geht oder nicht gewollt ist (Schritt 5); „wartet (netz)“ oder „wartet (altsystem)“ länger als 30 Minuten anhält; „abgelehnt“, „abgebrochen“ oder „verfallen“ erscheint und R nicht schnell hilft | Rückweg, Lage a (4.2: Rückweg während eines laufenden Imports) |
-| 5 Import | „Stand dieser Seite“ länger als etwa 45 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; die Sitzung schlägt zunächst „weiter warten“ vor: Ein Durchgang kann mit Wiederholungen deutlich länger dauern, und nach 3 Stunden bricht der Server ihn ab und setzt den Auftrag im nächsten Durchgang selbst fort („wartet (abgebrochen)“, höchstens dreimal, danach „fehler (abgebrochen)“). Den Rückweg schlägt sie erst vor, wenn auch danach etwa 45 Minuten lang kein neuer „Stand dieser Seite“ erscheint. Nach etwa 60 bis 90 Minuten Stillstand öffnet der Wächter das Issue „Wächter: Server nicht erreichbar“; beim Warten ist das erwartet, es schließt sich von selbst, sobald die Statusseite wieder frisch ist. Ob schon getauscht wurde, ist offen: beim Rückweg Lage b (O8) |
+| 5 Import | „Stand dieser Seite“ länger als etwa 45 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; die Sitzung schlägt zunächst „weiter warten“ vor: Ein Durchgang kann mit Wiederholungen deutlich länger dauern, und nach 3 Stunden bricht der Server ihn ab und setzt den Auftrag im nächsten Durchgang selbst fort („wartet (abgebrochen)“, höchstens dreimal, danach „fehler (abgebrochen)“). Den Rückweg schlägt sie erst vor, wenn auch danach etwa 45 Minuten lang kein neuer „Stand dieser Seite“ erscheint. Ausnahme: Bietet die Freigabe-Seite, neu aufgerufen wie in Schritt 4 (Punkt 2), U nach den ersten 45 Minuten immer noch an, hilft Warten vermutlich nicht (Abschnitt 9, Punkt 1); dann nennt die Sitzung den Rückweg gleich als zweite Möglichkeit. Nach etwa 60 bis 90 Minuten Stillstand öffnet der Wächter das Issue „Wächter: Server nicht erreichbar“; beim Warten ist das erwartet, es schließt sich von selbst, sobald die Statusseite wieder frisch ist. Ob schon getauscht wurde, ist offen: beim Rückweg Lage b (O8) |
 | 6 Prüfbericht | „Abweichung – nichts übernommen“ mit Zeile „Abweichungen“ erscheint; oder „Altsystem eingefroren“ „nein“ zeigt und Schritt 3 sich nicht nachholen lässt (sonst R wie in Schritt 6) | Rückweg, Lage a |
-| 6 Prüfbericht | „Endgültiger Umzug“ „begonnen am …, nicht abgeschlossen“ zeigt oder unter „Aufträge“ „abgelehnt (bericht_unlesbar)“ steht – außer in den Fällen „nur einen Augenblick unlesbar“ und „Tausch gelungen, nur der Vermerk fehlt“ (Tabelle in Schritt 6) | Rückweg, Lage b, dazu O8 |
+| 6 Prüfbericht | „Endgültiger Umzug“ „begonnen am …, nicht abgeschlossen“ zeigt, unter „Aufträge“ „abgelehnt (bericht_unlesbar)“ steht oder „Umzug – Prüfbericht“ auch in der nächsten Fassung „Prüfbericht nicht lesbar.“ zeigt – außer in den Fällen „nur einen Augenblick unlesbar“, „Tausch gelungen, nur der Vermerk fehlt“ und „Berichtsdatei erst nach dem Tausch unlesbar“ (Tabelle in Schritt 6) | Rückweg, Lage b, dazu O8 |
 | 6 Instanz „live“ | nach dem Tausch „Zuletzt gescheitert an Schritt … (…)“ erscheint und die Ursache sich nicht beheben lässt | Rückweg, Lage b |
 | 7, 8 Vordertür | die Systemebene scheitert oder unterricks.de nach 10 Minuten plus S noch umleitet und kein berichtigter Stand gewollt ist | Rückweg, Lage b |
 | 8 unterricks.de | `"setup": false` kommt bzw. die Ersteinrichtung erscheint, `/api/health` nicht mit 200 antwortet oder das Zertifikat ungültig ist | Rückweg, Lage c |
@@ -948,13 +958,14 @@ Steht „Endgültiger Umzug“: „getauscht am …“, gilt nie Lage a, sondern
 
 Ausgangslagen:
 
-- **a) Vor dem Tausch:** Schritte 1 bis 6 gescheitert; es gibt keine Zeile „Endgültiger Umzug“, und „Ergebnis“ zeigt
-  höchstens „abgelehnt …“, „abgebrochen …“ oder „Abweichung …“. Schritte: R0, R3, R4, R5 (nur die Prüfung der letzten
+- **a) Vor dem Tausch:** Schritte 1 bis 6 gescheitert; unter „Umzug – Prüfbericht“ gibt es keine Zeile „Endgültiger
+  Umzug“, und „Ergebnis“ zeigt höchstens „abgelehnt …“, „abgebrochen …“ oder „Abweichung …“. Steht dort „Prüfbericht
+  nicht lesbar.“, sagt die fehlende Zeile nichts: dann Lage b. Schritte: R0, R3, R4, R5 (nur die Prüfung der letzten
   Änderung), R6.
-- **b) Nach dem Tausch, Vordertür noch nicht umgeschaltet**, auch nach „begonnen am …, nicht abgeschlossen“ oder
-  „abgelehnt (bericht_unlesbar)“ unter „Aufträge“: R0, R3, R4, R5, R6, R7. Es gilt die Einschränkung aus 4.5. Ausnahme:
-  Der Fall „nur einen Augenblick unlesbar“ – unter „Umzug – Prüfbericht“ „abgelehnt – nichts übernommen
-  (bericht_unlesbar)“ und keine Zeile „Endgültiger Umzug“ (Tabelle in Schritt 6) – gehört zu Lage a.
+- **b) Nach dem Tausch, Vordertür noch nicht umgeschaltet**, auch nach „begonnen am …, nicht abgeschlossen“, bei
+  „Prüfbericht nicht lesbar.“ (auch in der nächsten Fassung der Seite) oder nach „abgelehnt (bericht_unlesbar)“ unter
+  „Aufträge“: R0, R3, R4, R5, R6, R7. Es gilt die Einschränkung aus 4.5. Ausnahme: Der Fall „nur einen Augenblick
+  unlesbar“ (Tabelle in Schritt 6) gehört zu Lage a.
 - **c) Nach der Vordertür** (unterricks.de liefert die Instanz „live“ statt der Umleitung, auch nur teilweise): R0 bis
   R7 in der Reihenfolge unten.
 
@@ -975,8 +986,8 @@ Minuten, dazu die Wartezeit vor R5.
 Durchgang des Auftrags laufen (die Statusseite zeigt das nicht), und der Server prüft „eingefroren“ nur zu Beginn
 eines Durchgangs. Deshalb nach R3 warten, bis „Stand dieser Seite“ eine Uhrzeit nach dem grünen Deploy von R3 zeigt,
 und erst dann R5. Steht U dann auf „abgelehnt (nicht_eingefroren)“ oder noch auf „wartet (…)“ (beim nächsten
-Fortsetzen lehnt der Server ab) und gibt es keine Zeile „Endgültiger Umzug“, gilt Lage a. Erscheint „Endgültiger
-Umzug“: „getauscht am …“, gilt Lage b (4.5, R7).
+Fortsetzen lehnt der Server ab) und gibt es unter „Umzug – Prüfbericht“ weder eine Zeile „Endgültiger Umzug“ noch
+„Prüfbericht nicht lesbar.“, gilt Lage a. Erscheint „Endgültiger Umzug“: „getauscht am …“, gilt Lage b (4.5, R7).
 
 **R0 – Entscheidung (Lehrkraft, dann Sitzung).**
 
@@ -1106,9 +1117,9 @@ Code-Änderung (neues Paket) oder eine Neuinstallation des Servers. Eine Neuinst
 und eine neue Installationskennung; der Export im Altsystem kennt aber nur die beiden fest eingetragenen öffentlichen
 Schlüssel des heutigen Servers (`worker/umzug.js`). Ein erneutes Umschalten braucht dann zusätzlich eine Änderung am
 Altsystem (neue öffentliche Schlüssel im Export) mit eigener Freigabe nach E26 im Prompt, und zwar bis spätestens
-28.02.2027, solange der Export antwortet. Der Spiegel des Altsystems wird 14 Tage nach dem Tausch gelöscht, spätestens
-mit dem Ablauf des Exports (Ende 28.02.2027). Die übernommene Kopie bleibt bis zu einer Entscheidung in der Instanz
-„live“ und in deren Sicherungen (O8).
+28.02.2027, solange der Export antwortet. Der Spiegel des Altsystems wird 28 Tage nach dem Tausch gelöscht (E34),
+spätestens mit dem Ablauf des Exports (Ende 28.02.2027). Die übernommene Kopie bleibt bis zu einer Entscheidung in der
+Instanz „live“ und in deren Sicherungen (O8).
 
 ## 5 Wer gibt was frei
 
@@ -1141,13 +1152,14 @@ eine Freigabe. Die Nachricht „freigegeben“ im Gespräch ersetzt die Bestäti
 
 ## 6 Fragen an die Lehrkraft: Datenschutzhinweis und Spiegel
 
-Die Sitzung 1.H8 legt diese beiden Fragen der Lehrkraft in ihrer Abschlussnachricht vor. Die Lehrkraft entscheidet
-direkt (wie bei E30 und E33) und schreibt die Antworten in den Prompt von 2.H1 (Schritt 2.P1, L0, V5 Punkt 6); mit dem
-freiwilligen Satz aus L0 trägt 2.H1 sie samt Wortlaut der gewählten Möglichkeit auch in `ENTSCHEIDUNGEN.md` ein. Eine
-Klärungsrunde für Abschnitt 2 gibt es nicht, und 2.H1 fragt nicht nach; fehlt eine Antwort im Prompt, steht 2.H1 auf
-„blockiert“. Aus demselben Grund berichtigt niemand von sich aus die Checklisten `abnahme/1.md` und `abnahme/2.md`
-(geschrieben von der Klärungsrunde 1.H1, ARBEITSWEISE 2): Bis zu einer Berichtigung gelten für Abnahme 1 die Liste im
-Ergebnis von 1.H8 und für Abnahme 2 dieses Drehbuch (O10, O11).
+Die Sitzung 1.H8 hat der Lehrkraft beide Fragen in ihrer Abschlussnachricht vorgelegt. Frage 2 hat die Lehrkraft am
+22.12.2026 entschieden (E34); **offen ist nur noch Frage 1.** Auch sie entscheidet die Lehrkraft direkt (wie bei E30,
+E33 und E34) und schreibt die Antwort in den Prompt von 2.H1 (Schritt 2.P1, L0, V5 Punkt 6); mit dem freiwilligen Satz
+aus L0 trägt 2.H1 sie samt Wortlaut der gewählten Möglichkeit auch in `ENTSCHEIDUNGEN.md` ein. Eine Klärungsrunde für
+Abschnitt 2 gibt es nicht, und 2.H1 fragt nicht nach; fehlt die Antwort im Prompt, steht 2.H1 auf „blockiert“. Aus
+demselben Grund berichtigt niemand von sich aus die Checklisten `abnahme/1.md` und `abnahme/2.md` (geschrieben von der
+Klärungsrunde 1.H1, ARBEITSWEISE 2): Bis zu einer Berichtigung gelten für Abnahme 1 die Liste im Ergebnis von 1.H8 und
+für Abnahme 2 dieses Drehbuch (O10, O11).
 
 ### Frage 1 – Datenschutzhinweis
 
@@ -1157,12 +1169,12 @@ datenschutzrechtlich verantwortlich ist, gehört zur Klärung mit der Schule (E6
 an dieser Lage nichts. Mit dem Umschalten wechseln die Dienstleister: IONOS statt Cloudflare für Server und Speicher,
 und für die KI-Knöpfe OVHcloud statt der bisherigen Anbieter (E24). Dazu kommen Ablageorte mit Fristen: die nächtlichen
 Sicherungen (14 tägliche und 8 wöchentliche) und Ihre Downloads, die Sicherungen vor dem Ausrollen (die drei jüngsten,
-keine älter als 14 Tage), die entschärfte Testkopie (30 Tage), der Spiegel des Altsystems (bis 14 Tage nach dem Tausch,
-spätestens mit dem Ablauf des Exports, Ende 28.02.2027) und der Altbestand bei Cloudflare bis 9.H3. Keine Frist gibt es
-in zwei Notfällen: Wird nach dem Tausch der Rückweg genommen, bleibt die übernommene, nicht entschärfte Kopie in der
-Instanz „live“ und in deren Sicherungen, bis Sie entscheiden und ein Paket sie entfernt (4.5, R7, O8). Wird die
-Berichtsdatei des Umzugs unlesbar, verfällt die Testkopie nicht von selbst, bis der Auftrag `testdaten-loeschen` sie
-entfernt (O8). Die Sicherungen auf dem Server sind wie die Daten selbst unverschlüsselt und nur für root lesbar;
+keine älter als 14 Tage), die entschärfte Testkopie (30 Tage), der Spiegel des Altsystems (bis 28 Tage nach dem Tausch,
+E34, spätestens mit dem Ablauf des Exports, Ende 28.02.2027) und der Altbestand bei Cloudflare bis 9.H3. Keine Frist
+gibt es in zwei Notfällen: Wird nach dem Tausch der Rückweg genommen, bleibt die übernommene, nicht entschärfte Kopie
+in der Instanz „live“ und in deren Sicherungen, bis Sie entscheiden und ein Paket sie entfernt (4.5, R7, O8). Wird
+die Berichtsdatei des Umzugs unlesbar, verfällt die Testkopie nicht von selbst, bis der Auftrag `testdaten-loeschen`
+sie entfernt (O8). Die Sicherungen auf dem Server sind wie die Daten selbst unverschlüsselt und nur für root lesbar;
 verschlüsselt sind Ihre Downloads. Verträge: Der Vertrag zur Auftragsverarbeitung mit IONOS ist am 16.12.2026
 geschlossen (Ihre Angabe aus Ihrem IONOS-Konto); bei OVHcloud gehört er zum Vertrag (E12). Kopien liegen bereits seit
 dem ersten Probe-Lauf auf dem Server bei IONOS. Das Restrisiko des Exports bis 28.02.2027 haben Sie in E33 in Kauf
@@ -1180,27 +1192,23 @@ neuen Dienstleister arbeiten mit einem Vertrag zur Auftragsverarbeitung. Unabhä
 Klärung mit der Schule (Verantwortlicher, E6, E18) nicht weiter warten, und 4.H7 sollte die Liste der Ablageorte und
 Fristen aus 1.H7 übernehmen.
 
-### Frage 2 – Spiegel des Altsystems
+### Frage 2 – Spiegel des Altsystems (entschieden, E34)
+
+**Entscheidung der Lehrkraft vom 22.12.2026.** Der Spiegel wird erst 28 Tage nach dem Tausch gelöscht statt nach 14,
+spätestens weiterhin mit dem Ablauf des Exports (Ende 28.02.2027). Umgesetzt mit 1.H8B. Gefragt war, ob vor dem
+Umschalten eine Auftragsart gebaut werden soll, die den Spiegel vorzeitig löscht, oder ob die Lehrkraft die Frist in
+Kauf nimmt; eine solche Auftragsart nennt die Entscheidung nicht, und gebaut wird sie nicht. Für den Prompt von 2.H1
+ist nichts mehr offen.
 
 **Lage.** Seit dem ersten Probe-Lauf liegt auf dem Server ein Spiegel des Altsystems: eine Kopie seiner Daten, nur für
-root lesbar. Er wird 14 Tage nach dem Tausch gelöscht (bei einem Umschalten bis 06.01.2027 also spätestens um den
-20.01.2027), ohne Tausch spätestens mit dem Ablauf des Exports (Ende 28.02.2027). Diese feste Frist gilt auch, solange
+root lesbar. Er wird 28 Tage nach dem Tausch gelöscht (bei einem Umschalten bis 06.01.2027 also spätestens um den
+03.02.2027), ohne Tausch spätestens mit dem Ablauf des Exports (Ende 28.02.2027). Diese feste Frist gilt auch, solange
 „Endgültiger Umzug“ „begonnen am …, nicht abgeschlossen“ zeigt – nach einem unterbrochenen Tausch oder wenn nach einem
 gelungenen Tausch der Vermerk darüber fehlt (Schritt 6) –, und wenn die Berichtsdatei unlesbar ist (O8). Im ersten Fall
-zeigt die Statusseite beim Spiegel „wird gelöscht am 01.03.2027, 00:00 Uhr“. Vorher löschen kann ihn heute niemand außer
+zeigt die Statusseite beim Spiegel „wird gelöscht am 01.03.2027, 00:00 Uhr“. Vorher löschen kann ihn niemand außer
 root von Hand; eine Auftragsart dafür (etwa „spiegel-loeschen“) gibt es nicht (1-H7, Hinweise für 1.H8). Was Sie nach
-einem Lauf im Altsystem löschen, bleibt bis dahin im Spiegel.
-
-**Frage.** Soll vor dem Umschalten eine Auftragsart gebaut werden, die den Spiegel vorzeitig löscht, oder nehmen Sie
-die Frist in Kauf?
-
-- (a) Die Frist in Kauf nehmen; der Spiegel verschwindet von selbst. Ein gescheitertes Löschen zeigt die Statusseite
-  seit 1.H8 an, und Probe-Aufträge nach dem Umschalten lehnt der Server seit 1.H8 ab (O9).
-- (b) Vorher die Auftragsart bauen lassen. Das wäre ein eigenes Paket vor 2.H1 und könnte den Termin verschieben.
-
-**Empfehlung: (a).** Der Spiegel liegt auf demselben Server wie die übernommenen Daten, verschwindet zwei Wochen nach
-dem Tausch und macht bis dahin einen neuen Anlauf schneller (4.2). Ein eigenes Paket dafür gefährdete das
-Zeitfenster.
+einem Lauf im Altsystem löschen, bleibt bis dahin im Spiegel. Ein gescheitertes Löschen zeigt die Statusseite an
+(Abschnitt 9, Punkt 16), und Probe-Aufträge nach dem Umschalten lehnt der Server ab (O9).
 
 ## 7 Was sich für Schüler:innen und Eltern ändert
 
@@ -1313,12 +1321,22 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
 
 ## 9 Bekannte Eigenheiten
 
-1. **„Wartet auf Freigabe“ nach einer Freigabe.** Die Statusseite kann den eben freigegebenen Stand noch unter
-   „Wartet auf Freigabe“ zeigen, bis der nächste Durchgang endet; ebenso die Freigabe-Seite unter „Wartender Stand“
-   mit dem Knopf „Diesen Stand freigeben“, bei U bis nach dem Import. Nicht noch einmal freigeben. Beobachtet am
-   21.12.2026: Systemebene um 10:04:29 Uhr neu, Anzeige um 10:05:57 Uhr noch da, um 10:07:29 Uhr weg. Ursache: Der
-   Durchgang, der die Systemebene aktualisiert, endet vor Schritt 7 in `server/ausrollen/lauf.mjs`. Läuft ein langer
-   Auftrag wie der Umzug, bleibt die Anzeige länger stehen. Verlässlich ist die Zeile „Zuletzt freigegeben“.
+1. **„Wartet auf Freigabe“ nach einer Freigabe.** Zwischen Ihrer Bestätigung und dem nächsten Durchgang (in der Regel
+   höchstens gut zwei Minuten) zeigt die Freigabe-Seite den Stand noch unter „Wartender Stand“ samt Knopf, die
+   Statusseite noch unter „Wartet auf Freigabe“. Nicht noch einmal freigeben. Seit 1.H8B verschwindet beides mit dem
+   Durchgang, der die Bestätigung übernimmt, auch wenn danach ein langer Auftrag wie der Umzug läuft: Schon in der
+   ersten Fassung der Statusseite, in der „Systemebene“ den neuen Stand zeigt, steht bei „Wartet auf Freigabe“ „nichts“.
+   Diese erste Fassung erkennen Sie daran, dass „Stand dieser Seite“ dieselbe Uhrzeit nennt wie „Systemebene … seit …“
+   oder eine Minute später. Verlässlich ist die Zeile „Zuletzt freigegeben“. Vor 1.H8B blieben beide Anzeigen bis zum
+   Ende des übernächsten Durchgangs stehen (21.12.2026: Systemebene um 10:04:29 Uhr neu, Anzeige um 10:05:57 Uhr noch
+   da, um 10:07:29 Uhr weg), bei U wäre das bis nach dem Import gewesen.
+
+   Ein Fehler beim Löschen der Anzeige hält das Ausrollen nicht an; die Freigabe-Seite zeigt den freigegebenen Stand
+   dann noch länger. Bleibt der Fehler bestehen (zu erwarten nur bei einem Fehler der Platte), endet jeder weitere volle
+   Durchgang nach dem Ausrollen mit einem Fehler: Die Statusseite steht still, obwohl der Auftrag schon erledigt sein
+   kann, und ein neuer Stand erscheint auf der Freigabe-Seite nicht. Darauf deutet es hin, wenn die Statusseite länger
+   als etwa 45 Minuten stillsteht (Schritt 5) und die Freigabe-Seite den freigegebenen Stand immer noch anbietet. Klären
+   geht nur mit Systemrechten (O8).
 2. **Statusseite während des Imports.** Sie wird nur am Ende eines Durchgangs geschrieben, auch wenn sie „Die Seite
    erneuert sich etwa alle zwei Minuten“ sagt. Während eines Durchgangs steht „Stand dieser Seite“ still; wie lange
    das dauern kann und ab wann die Sitzung meldet, steht in Schritt 5. „läuft“ in der Spalte „Ergebnis“ der Aufträge
@@ -1361,20 +1379,23 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
     überschreibt den angezeigten Bericht. Die Zeile „Endgültiger Umzug“ bleibt (O3, O9). Weist der Server schon die
     Felder einer Auftragsdatei ab, bleibt der bisherige Bericht stehen; das steht dann nur unter „Aufträge“ (Schritt 6).
     Ist die Berichtsdatei unlesbar, zeigt die Statusseite weder Prüfbericht noch „Endgültiger Umzug“, Testkopie oder
-    Spiegel: Unter „Umzug – Prüfbericht“ steht dann „Noch kein Umzug gelaufen.“, auch wenn schon Umzugs-Aufträge
-    gelaufen sind. Jeder Umzugs-Auftrag steht dann unter „Aufträge“ als „abgelehnt (bericht_unlesbar)“, auch wiederholt,
-    und die Datei bleibt, wie sie ist (seit 1.H8; 4.5, O8). Die Tabelle „Aufträge“ zeigt nur die letzten zehn Einträge;
-    ein Merker auf der Statusseite fehlt noch (offener Punkt in 1-H8.md). Scheitert gleich nach einem gelungenen Tausch
-    das Lesen oder Schreiben der Berichtsdatei, fehlt der Vermerk „getauscht“ (die Zeile zeigt „begonnen …“), der
-    Prüfbericht des Laufs oder beides; was dann gilt, sagt die Tabelle in Schritt 6.
+    Spiegel: Unter „Umzug – Prüfbericht“ steht dann der Merker „Prüfbericht nicht lesbar.“ mit einer kurzen Erklärung
+    (seit 1.H8B). „Noch kein Umzug gelaufen.“ steht dort nur noch, wenn es keinen Bericht gibt. Zeigt schon die nächste
+    Fassung den Bericht wieder, war die Datei nur einen Augenblick unlesbar (Tabelle in Schritt 6). Sonst bleibt der
+    Merker, bis die Datei geklärt ist. Jeder Umzugs-Auftrag steht so lange unter „Aufträge“ als „abgelehnt
+    (bericht_unlesbar)“, auch wiederholt, und die Datei bleibt, wie sie ist (seit 1.H8; 4.5, O8). Scheitert gleich nach
+    einem gelungenen Tausch das Lesen oder Schreiben der Berichtsdatei, fehlt der Vermerk „getauscht“ (die Zeile zeigt
+    „begonnen …“), der Prüfbericht des Laufs oder beides; was dann gilt, sagt die Tabelle in Schritt 6.
 14. **Nachtfenster des Servers.** Um 01:30 Uhr läuft die nächtliche Sicherung, ab etwa 02:15 Uhr (01:15 Uhr UTC plus
     bis zu 30 Minuten) laufen Sicherheits-Updates, bei Bedarf mit Neustart um 03:00 Uhr (02:00 Uhr UTC). Ein Import,
     der über Nacht ab 01:05 Uhr fortsetzt (Schritt 5), läuft in dieses Fenster. Ein Neustart mitten im Holen setzt den
     Auftrag im nächsten Durchgang fort („wartet (abgebrochen)“); ein Neustart mitten im Tausch hinterließe „begonnen
     am …, nicht abgeschlossen“ (O8).
-15. **„Fehlversuche (letzte Stunde)“ zählt nicht herunter.** Die Statusseite liest den Wert aus der Datei, die die
-    Freigabe-Seite nur bei einem Fehlversuch schreibt; er bleibt deshalb stehen, auch wenn die Stunde vorbei ist.
-    Maßgeblich ist, was die Freigabe-Seite selbst meldet (L4).
+15. **„Fehlversuche (letzte Stunde)“ zählt seit 1.H8B von selbst herunter.** Die Statusseite zählt, was bei ihrer
+    Fassung höchstens eine Stunde alt ist (auf die Minute genau), auch nach einem Neustart des Servers; ohne neuen
+    Fehlversuch steht dort nach gut einer Stunde wieder „0“. Vorher blieb der letzte Wert stehen. Gezählt werden falsche
+    Freigabe-Passwörter und falsche Systemcodes aller Anschlüsse zusammen. Ob die Freigabe-Seite gerade zusätzlich den
+    Systemcode verlangt, sagt nur sie selbst (Schritt 4, L4).
 16. **Spiegel des Altsystems.** Die Zeile „Spiegel des Altsystems (nur für root)“ zeigt „wird gelöscht am …“ und nach
     dem Löschen „gelöscht am …“. Scheitert das Löschen, steht dahinter „Löschen gescheitert am …“ mit „neuer Versuch im
     nächsten Durchgang“ (seit 1.H8). Steht einen Tag nach dem genannten Datum noch „wird gelöscht am …“ ohne
@@ -1400,10 +1421,13 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
   `umbau` liegt, und ob V_R und Z_R vorab gebaut werden (sonst je eine neue Suite, etwa 27 Minuten).
 - **O4 – Schutz im Auftrag `vordertuer`.** Empfehlung: Die Richtung „hin“ lehnt ab, solange kein endgültiger Umzug
   getauscht ist; sonst schaltete eine zu frühe Freigabe von V unterricks.de auf eine leere Instanz. „zurück“ lehnt nie
-  ab. Mit diesem Schutz ist eine Probe von `vordertuer` auf dem Server vor T nicht möglich; die Nummer wäre
-  verbraucht. Entweder baut 2.H1 dafür eine Ausnahme über ein eigenes Feld, das die Freigabe-Seite anzeigt (Feld und
-  Wortlaut kommen mit 2.H1), oder es probt den Rückweg der Vordertür nur lokal (2.H1, Abnahmekriterium 8: „lokal
-  bzw.“); dann entfällt die Probe auf dem Server (V6). Empfehlung: nur lokal.
+  ab. Woran „hin“ den Tausch erkennt, legt 2.H1 so fest, dass auch die beiden Fälle aus Schritt 6 durchgehen, in denen
+  „weiter mit Schritt 7“ ohne lesbaren Vermerk „getauscht“ erlaubt ist: „Prüfbericht nicht lesbar.“, aber Nr. <N>
+  „erledigt“; oder nur „begonnen am …“, aber „Ergebnis“ „ohne Abweichung – Daten übernommen (…)“. Mit diesem Schutz ist
+  eine Probe von `vordertuer` auf dem Server vor T nicht möglich; die Nummer wäre verbraucht. Entweder baut 2.H1 dafür
+  eine Ausnahme über ein eigenes Feld, das die Freigabe-Seite anzeigt (Feld und Wortlaut kommen mit 2.H1), oder es probt
+  den Rückweg der Vordertür nur lokal (2.H1, Abnahmekriterium 8: „lokal bzw.“); dann entfällt die Probe auf dem Server
+  (V6). Empfehlung: nur lokal.
 - **O5 – Reihenfolge beim Wächter.** `unterricks.de` erst nach der Vordertür in `server/waechter/ziele.json` auf
   `umbau` aufnehmen (Schritt 10) und im Rückweg nach R1 wieder herausnehmen (R6). Der Wächter folgt keiner
   Umleitung.
@@ -1424,15 +1448,17 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
   Die Lehrkraft entscheidet, falls es so kommt. Bei unlesbarem Bericht lehnen seit 1.H8 alle drei Umzugsarten ab, auch
   wiederholt, und die Datei bleibt, wie sie ist (4.5; vorher hielt die Sperre gegen einen zweiten Tausch nur einmal).
   Bis sie geklärt ist, verfällt die entschärfte Testkopie nicht von selbst (ihr Verfallsdatum steht in der Datei), und
-  der Spiegel wird erst zur festen Frist gelöscht (Ende 28.02.2027) statt 14 Tage nach dem Tausch. Die Testkopie samt
+  der Spiegel wird erst zur festen Frist gelöscht (Ende 28.02.2027) statt 28 Tage nach dem Tausch. Die Testkopie samt
   beiseite gelegtem Stand entfernt dann der Auftrag `testdaten-loeschen` (Stand mit Freigabe nach E29; anders als beim
   Verfall geht dabei auch der Testzugang), ohne die Datei anzurühren; nur Bericht und Spiegel brauchen Systemrechte.
-  Woran man den Zustand erkennt: Abschnitt 9, Punkt 13. Auch ein einmaliger Lesefehler ersetzt die Datei nicht (seit
-  der zweiten Prüfrunde von PR #40).
-- **O9 – Spiegel nach dem Umschalten.** Es gibt keine Auftragsart, die den Spiegel vorzeitig löscht (Frage 2 in
-  Abschnitt 6). Erledigt in 1.H8 (1-H7, Hinweise für 1.H8): Ein gescheitertes Löschen steht auf der Statusseite
-  (Abschnitt 9, Punkt 16), und ein Auftrag `umzug-probe` nach dem endgültigen Umzug wird mit `bereits_umgezogen`
-  abgelehnt, ohne den schon gelöschten Spiegel neu anzulegen oder sein Löschdatum zu verschieben.
+  Woran man den Zustand erkennt: am Merker „Prüfbericht nicht lesbar.“ unter „Umzug – Prüfbericht“ (seit 1.H8B;
+  Abschnitt 9, Punkt 13). Auch ein einmaliger Lesefehler ersetzt die Datei nicht (seit der zweiten Prüfrunde von PR
+  #40).
+- **O9 – Spiegel nach dem Umschalten.** Entschieden: Er wird 28 Tage nach dem Tausch gelöscht (E34, Frage 2 in
+  Abschnitt 6); eine Auftragsart, die ihn vorzeitig löscht, gibt es nicht. Erledigt in 1.H8 (1-H7, Hinweise für
+  1.H8): Ein gescheitertes Löschen steht auf der Statusseite (Abschnitt 9, Punkt 16), und ein Auftrag `umzug-probe`
+  nach dem endgültigen Umzug wird mit `bereits_umgezogen` abgelehnt, ohne den schon gelöschten Spiegel neu anzulegen
+  oder sein Löschdatum zu verschieben.
 - **O10 – Messwerte.** Eingetragen (Abschnitt 8, Stand 21.12.2026): Sperre etwa 22 Minuten. Der Satz „rund 30 bis 60
   Minuten“ in `abnahme/2.md` bleibt, bis eine Sitzung ihn mit ausdrücklicher Erlaubnis im Prompt berichtigt (der
   freiwillige Satz in L0; Abschnitt 6); bis dahin gilt dieses Drehbuch. Nicht gemessen sind eine Sicherung mit den
@@ -1444,9 +1470,9 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
   Dienst“ heißt „Anderer OpenAI-kompatibler Dienst“; Punkt 5 Feibeitsblatt (zieht mit, neu nur in Ausnahmen); Punkt 6
   Wortlaute und Zählungen (Schritt 15); Punkt 12 Wächter (beide Namen erst nach Schritt 10). Bis dahin gilt dieses
   Drehbuch.
-- **O12 – Fragen an die Lehrkraft** (Abschnitt 6). Die Abschlussnachricht von 1.H8 legt sie vor; die Lehrkraft
-  schreibt die Antworten in den Prompt von 2.H1 (L0, V5 Punkt 6). 2.H1 fragt nicht nach; fehlt eine Antwort, steht
-  2.H1 auf „blockiert“.
+- **O12 – Frage 1 an die Lehrkraft** (Datenschutzhinweis, Abschnitt 6; Frage 2 ist mit E34 entschieden). Die
+  Abschlussnachricht von 1.H8 hat sie vorgelegt; die Lehrkraft schreibt die Antwort in den Prompt von 2.H1 (L0, V5
+  Punkt 6). 2.H1 fragt nicht nach; fehlt die Antwort, steht 2.H1 auf „blockiert“.
 - **O13 – claude.ai.** Die Menübezeichnungen für Connectors stehen nicht im Code; der Dialog in Unterricks nennt als
   maßgeblich die Hilfeseite „Get started with custom connectors using remote MCP“ von Anthropic (Schritt 12). Ebenso
   steht nicht im Code, ob die Mobil-App den Connector übernimmt. Bei Abweichung beschreibt die Sitzung den aktuellen

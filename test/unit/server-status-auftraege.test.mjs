@@ -51,7 +51,8 @@ test("schreibeStatus: liest Zustand und Fehlversuche, schreibt status.json und i
     for (const d of [P.zustand, P.status, P.systemEigen]) mkdirSync(d, { recursive: true });
     writeFileSync(P.installation, JSON.stringify({ kennung: "abcd-efgh-2345", stand: STAND, eingerichtet: JETZT }));
     writeFileSync(join(P.zustand, "einrichtung.json"), JSON.stringify({ zustand: "abgeschlossen" }));
-    writeFileSync(join(P.systemEigen, "fehlversuche.json"), JSON.stringify({ stunde: 7 }));
+    const minute = Math.floor(JETZT / 60e3);
+    writeFileSync(join(P.systemEigen, "fehlversuche.json"), JSON.stringify({ minuten: [[minute - 61, 4], [minute - 30, 5], [minute, 2]] }));   // 4 davon vor über einer Stunde
     schreibeStatus(P, { jetzt: JETZT, platte: 12, gestartet: JETZT - 3600e3 });
     const s = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
     // letzter Systemstart (1.H6 Teil B, Kriterium 22: ein Neustart lässt sich so von außen belegen)
@@ -60,6 +61,45 @@ test("schreibeStatus: liest Zustand und Fehlversuche, schreibt status.json und i
     assert.equal(s.installation.einrichtung, "abgeschlossen"); assert.equal(s.freigabe.fehlversuche, 7); assert.equal(s.freigabe.passwort, "fehlt");
     assert.equal(sammle(P, { jetzt: JETZT, platte: 12 }).platte.prozent, 12);
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /Einrichtung/);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
+
+// 1.H8B: Bei einem unlesbaren Prüfbericht lehnt der Server jeden Umzug ab („bericht_unlesbar“) – auf der Statusseite stand trotzdem „Noch kein Umzug
+// gelaufen.“, der Grund war nur unter „Aufträge“ zu sehen
+test("Prüfbericht des Umzugs vorhanden, aber nicht lesbar: Die Statusseite sagt es, statt „Noch kein Umzug gelaufen.“ zu melden", () => {
+  const w = mkdtempSync(join(tmpdir(), "uk-bericht-")), fs = createRequire(import.meta.url)("node:fs"), echt = fs.readFileSync;
+  try {
+    const P = pfade(w), datei = join(P.zustand, "umzug-bericht.json");
+    mkdirSync(P.zustand, { recursive: true });
+    const seite = () => {
+      const s = schreibeStatus(P, { jetzt: JETZT, platte: 12, gestartet: JETZT }), html = readFileSync(join(P.status, "index.html"), "utf8");
+      assert.deepEqual(verboteneFunde(html + JSON.stringify(s)), []); assert.equal(s.platte.prozent, 12, "volle Seite, nicht das Minimum");
+      return { s, html };
+    };
+    const NOCH_KEINER = /<h2>Umzug – Prüfbericht<\/h2><p>Noch kein Umzug gelaufen\.<\/p>/, MERKER = /<h2>Umzug – Prüfbericht<\/h2><p><strong>Prüfbericht nicht lesbar\.<\/strong> /;
+    const nichtLesbar = (was) => { const { s, html } = seite(); assert.deepEqual(s.umzug, { unlesbar: true }, was); assert.match(html, MERKER, was); assert.doesNotMatch(html, NOCH_KEINER, was); };
+    // ohne Datei und mit leerem Bericht ist noch keiner gelaufen
+    for (const inhalt of [null, "{}"]) {
+      if (inhalt !== null) writeFileSync(datei, inhalt);
+      const { s, html } = seite();
+      assert.equal(s.umzug, undefined); assert.match(html, NOCH_KEINER); assert.doesNotMatch(html, /nicht lesbar/);
+    }
+    // kein JSON, kein Objekt
+    for (const inhalt of ["", "{kaputt", '{"bericht":{"art":"umzug-probe"', "[]", "null", "7", '"x"']) { writeFileSync(datei, inhalt); nichtLesbar(inhalt); }
+    // Lesefehler: ein Ordner an ihrer Stelle (auch für root nicht lesbar), ein einmaliger Fehler der Platte bei einem heilen Bericht
+    rmSync(datei); mkdirSync(datei); nichtLesbar("Ordner");
+    rmSync(datei, { recursive: true });
+    writeFileSync(datei, JSON.stringify({ bericht: { art: "umzug-probe", nummer: 4, zeit: JETZT, ergebnis: "getauscht" } }));
+    fs.readFileSync = function (p, ...rest) { if (p === datei) throw Object.assign(new Error("EIO: i/o error, read (erfunden)"), { code: "EIO" }); return echt.call(fs, p, ...rest); };
+    syncBuiltinESMExports();
+    try { nichtLesbar("EIO"); } finally { fs.readFileSync = echt; syncBuiltinESMExports(); }
+    // wieder lesbar: der Bericht wie bisher
+    const { s, html } = seite();
+    assert.equal(s.umzug.unlesbar, undefined); assert.equal(s.umzug.bericht.nummer, 4); assert.match(html, /Auftrag Nr\. 4/); assert.doesNotMatch(html, /nicht lesbar/);
+    // die Schlüssel des Servers stehen auch bei unlesbarem Bericht da (eigene Datei)
+    writeFileSync(datei, "{kaputt"); writeFileSync(join(P.zustand, "umzug.json"), JSON.stringify({ schluessel: [{ zweck: "signatur", oeffentlich: "A".repeat(43) + "=", fingerabdruck: "abcd ef01 2345 6789" }] }));
+    const k = seite();
+    assert.match(k.html, MERKER); assert.match(k.html, /abcd ef01 2345 6789/); assert.equal(k.s.umzug.unlesbar, true);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
 
