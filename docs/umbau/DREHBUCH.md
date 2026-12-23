@@ -260,7 +260,8 @@ leitet dauerhaft (301) auf `unterricks.de`. Die DNS-Einträge der alten Adressen
 
 **V9 – Netz der Sitzung.** Die Sitzung muss `unterricks.de`, `test.unterricks.de` und `www.unterricks.de` abrufen
 dürfen (ZIELBILD 14), für die Prüfungen der Stufen auch `unterricks.janrickmer.de` und `unterricks.feindt.workers.dev`,
-dazu GitHub. Fehlt etwas in ihrer Umgebung, schlägt sie die Freigabe vor dem Termin vor.
+dazu GitHub. Fehlt etwas in ihrer Umgebung, schlägt sie die Freigabe vor dem Termin vor. Die Freigabe-Seite muss sie
+nicht abrufen können: Ob U bzw. V wartet (Schritte 3 und 7), zeigt die Statusseite unter „Wartet auf Freigabe“.
 
 **V10 – Lehrkraft bereit.** Abschnitt 2 ist erledigt. Die Lehrkraft ist am Termin am PC (Chrome), für die Freigaben
 (U und V, im Rückweg Z) und Abnahme 2 erreichbar und hat die Zeit aus Abschnitt 8 eingeplant.
