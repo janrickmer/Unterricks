@@ -19,8 +19,8 @@ Ausnahme, nur im Notfall: den Systemcode auf dem Bildschirm der IONOS-Remotekons
 eingetippt (L4). Schritte in claude.ai sind für den Browser beschrieben.
 
 **Stand.** 21.12.2026, Paket 1.H8; am 23.12.2026 mit Paket 1.H8B berichtigt: die Anzeigen nach einer Freigabe, die
-Fehlversuche, der unlesbare Prüfbericht und die Frist des Spiegels (E34). Auf dem Server gilt das, sobald er einen
-Stand mit 1.H8B übernommen hat; das gehört zu V1. Grundlage: Paketdateien 1.H7, 1.H8, 1.H8B, 2.H1 und 2.H2; ZIELBILD
+Fehlversuche, der unlesbare Prüfbericht und die Frist des Spiegels (E34). Auf dem Server gilt das seit dem 23.12.2026
+(Beleg in der Paketdatei 1.H8B). Grundlage: Paketdateien 1.H7, 1.H8, 1.H8B, 2.H1 und 2.H2; ZIELBILD
 Abschnitte 5, 6, 8, 9, 10, 12 und 14; ENTSCHEIDUNGEN (E2/E30, E3, E4, E12, E20, E21/E29, E22–E26, E28, E33, E34 auf
 `umbau`); PLAN 2.P1–2.P4; `abnahme/2.md`; LANDKARTE 14, 17 und 18; der Code (Statusseite `server/status/felder.mjs`,
 Freigabe- und Wiederherstellungs-Seite `server/freigabe/`, `server/umzug/`, `server/auftraege/`,
@@ -499,7 +499,7 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   schreibt die Sitzung der Lehrkraft: „Das Altsystem ist eingefroren. Bitte geben Sie auf
   https://system.unterricks.de/freigabe/ den Stand <Kennung U> frei.“ und beendet ihren Zug.
 - **Freigabe:** keine.
-- **Erfolg:** Beide Prüfungen sind bestanden, und die Freigabe-Seite zeigt U.
+- **Erfolg:** Beide Prüfungen sind bestanden, und die Freigabe-Seite zeigt U (laut Statusseite, V9).
 - **Misserfolg:** Fünf Minuten nach grünem Deploy noch kein 503: **nicht** um die Freigabe bitten. Der Server lehnte
   sonst mit `nicht_eingefroren` ab, und die Nummer wäre verbraucht. Ursache suchen; nicht lösbar: Rückweg R3.
 
@@ -649,10 +649,10 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 - **Wer:** Sitzung, dann Lehrkraft.
 - **Was genau:** Erst nach bestandenem Schritt 6 bewegt die Sitzung `live` auf V (bzw. V_R; Auftrag `vordertuer`,
   kommt mit 2.H1: schaltet unterricks.de von der vorläufigen Umleitung auf die Instanz „live“; system.unterricks.de
-  und `/status/` bleiben, wie sie sind). Sobald die Freigabe-Seite V zeigt (2 bis 4 Minuten), schreibt sie der
-  Lehrkraft die Kennung und beendet ihren Zug. Die Lehrkraft verfährt wie in Schritt 4, Punkte 2 bis 7. Unter
-  „Enthaltene Aufträge“ steht diesmal „vordertuer, Nummer <…>“ (Anzeige kommt mit 2.H1) ohne Vertragsdatum und ohne
-  „ersetzt vorhandene Daten“; „Ändert die Systemebene“ zeigt „ja“.
+  und `/status/` bleiben, wie sie sind). Sobald die Freigabe-Seite V zeigt (2 bis 4 Minuten; laut Statusseite, V9),
+  schreibt sie der Lehrkraft die Kennung und beendet ihren Zug. Die Lehrkraft verfährt wie in Schritt 4, Punkte 2 bis 7.
+  Unter „Enthaltene Aufträge“ steht diesmal „vordertuer, Nummer <…>“ (Anzeige kommt mit 2.H1) ohne Vertragsdatum und
+  ohne „ersetzt vorhandene Daten“; „Ändert die Systemebene“ zeigt „ja“.
 - **Freigabe:** E29 (Prompt: `live` bewegen; Lehrkraft: Freigabe-Seite).
 - **Erfolg:** dieselbe Meldung wie in Schritt 4, mit denselben Eigenheiten (nicht noch einmal freigeben). Etwa 3 bis
   5 Minuten später folgt Schritt 8 (zwei Durchgänge; der zweite rollt „live“ auf V aus, vorher mit einer Sicherung
@@ -1326,11 +1326,12 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
    höchstens gut zwei Minuten) zeigt die Freigabe-Seite den Stand noch unter „Wartender Stand“ samt Knopf, die
    Statusseite noch unter „Wartet auf Freigabe“. Nicht noch einmal freigeben. Seit 1.H8B verschwindet beides mit dem
    Durchgang, der die Bestätigung übernimmt, auch wenn danach ein langer Auftrag wie der Umzug läuft: Schon in der
-   ersten Fassung der Statusseite, in der „Systemebene“ den neuen Stand zeigt, steht bei „Wartet auf Freigabe“ „nichts“.
-   Diese erste Fassung erkennen Sie daran, dass „Stand dieser Seite“ dieselbe Uhrzeit nennt wie „Systemebene … seit …“
-   oder eine Minute später. Verlässlich ist die Zeile „Zuletzt freigegeben“. Vor 1.H8B blieben beide Anzeigen bis zum
-   Ende des übernächsten Durchgangs stehen (21.12.2026: Systemebene um 10:04:29 Uhr neu, Anzeige um 10:05:57 Uhr noch
-   da, um 10:07:29 Uhr weg), bei U wäre das bis nach dem Import gewesen.
+   ersten Fassung der Statusseite, in der „Systemebene“ den neuen Stand zeigt, steht bei „Wartet auf Freigabe“ „nichts“
+   (so gesehen am 23.12.2026 um 10:04:45 Uhr). Diese erste Fassung erkennen Sie daran, dass „Stand dieser Seite“
+   dieselbe Uhrzeit nennt wie „Systemebene … seit …“ oder eine Minute später. Verlässlich ist die Zeile „Zuletzt
+   freigegeben“. Vor 1.H8B blieben beide Anzeigen bis zum Ende des übernächsten Durchgangs stehen (21.12.2026:
+   Systemebene um 10:04:29 Uhr neu, Anzeige um 10:05:57 Uhr noch da, um 10:07:29 Uhr weg), bei U wäre das bis nach dem
+   Import gewesen.
 
    Ein Fehler beim Löschen der Anzeige hält das Ausrollen nicht an; die Freigabe-Seite zeigt den freigegebenen Stand
    dann noch länger. Bleibt der Fehler bestehen (zu erwarten nur bei einem Fehler der Platte), endet jeder weitere volle
