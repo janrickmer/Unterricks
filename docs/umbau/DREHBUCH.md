@@ -99,8 +99,8 @@ aufzurufen.
 
 Die Sitzung hakt V1 bis V10 vor dem Termin ab und meldet das Ergebnis. Fehlt etwas, beginnt der Termin nicht.
 
-**V1 – Tor 1 erreicht.** Die Pakete 1.H8 und 1.H8B stehen auf „fertig“ (1.H8B erst, wenn der Server seinen Stand
-übernommen hat), und die Lehrkraft hat „Abnahme 1 bestanden“ gemeldet (`abnahme/1.md`). Zu Tor 1 gehören laut PLAN
+**V1 – Tor 1 erreicht.** Die Pakete 1.H8 und 1.H8B stehen auf „fertig“ (1.H8B seit dem 23.12.2026, samt Beleg vom
+Server), und die Lehrkraft hat „Abnahme 1 bestanden“ gemeldet (`abnahme/1.md`). Zu Tor 1 gehören laut PLAN
 außerdem: test.unterricks.de läuft mit der entschärften Probe-Kopie, der Prüfbericht ist ohne Abweichung, die
 Übungssicherung hat die Probe bestanden, das Freigabe-Passwort ist festgelegt, das Drehbuch steht. Fehlt etwas, steht
 2.H1 auf „blockiert“ (2.H1, Voraussetzungen).
@@ -1324,10 +1324,11 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
 
 1. **„Wartet auf Freigabe“ nach einer Freigabe.** Zwischen Ihrer Bestätigung und dem nächsten Durchgang (in der Regel
    höchstens gut zwei Minuten) zeigt die Freigabe-Seite den Stand noch unter „Wartender Stand“ samt Knopf, die
-   Statusseite noch unter „Wartet auf Freigabe“. Nicht noch einmal freigeben. Seit 1.H8B verschwindet beides mit dem
+   Statusseite noch unter „Wartet auf Freigabe“ (etwa eine halbe Minute länger, denn sie wird erst am Ende dieses
+   Durchgangs neu geschrieben). Nicht noch einmal freigeben. Seit 1.H8B verschwindet beides mit dem
    Durchgang, der die Bestätigung übernimmt, auch wenn danach ein langer Auftrag wie der Umzug läuft: Schon in der
    ersten Fassung der Statusseite, in der „Systemebene“ den neuen Stand zeigt, steht bei „Wartet auf Freigabe“ „nichts“
-   (so gesehen am 23.12.2026 um 10:04:45 Uhr). Diese erste Fassung erkennen Sie daran, dass „Stand dieser Seite“
+   (so in der Fassung vom 23.12.2026, 10:04:45 Uhr). Diese erste Fassung erkennen Sie daran, dass „Stand dieser Seite“
    dieselbe Uhrzeit nennt wie „Systemebene … seit …“ oder eine Minute später. Verlässlich ist die Zeile „Zuletzt
    freigegeben“. Vor 1.H8B blieben beide Anzeigen bis zum Ende des übernächsten Durchgangs stehen (21.12.2026:
    Systemebene um 10:04:29 Uhr neu, Anzeige um 10:05:57 Uhr noch da, um 10:07:29 Uhr weg), bei U wäre das bis nach dem
