@@ -260,7 +260,8 @@ leitet dauerhaft (301) auf `unterricks.de`. Die DNS-Einträge der alten Adressen
 
 **V9 – Netz der Sitzung.** Die Sitzung muss `unterricks.de`, `test.unterricks.de` und `www.unterricks.de` abrufen
 dürfen (ZIELBILD 14), für die Prüfungen der Stufen auch `unterricks.janrickmer.de` und `unterricks.feindt.workers.dev`,
-dazu GitHub. Fehlt etwas in ihrer Umgebung, schlägt sie die Freigabe vor dem Termin vor.
+dazu GitHub. Fehlt etwas in ihrer Umgebung, schlägt sie die Freigabe vor dem Termin vor. Die Freigabe-Seite muss sie
+nicht abrufen können: Ob U bzw. V wartet (Schritte 3 und 7), zeigt die Statusseite unter „Wartet auf Freigabe“.
 
 **V10 – Lehrkraft bereit.** Abschnitt 2 ist erledigt. Die Lehrkraft ist am Termin am PC (Chrome), für die Freigaben
 (U und V, im Rückweg Z) und Abnahme 2 erreichbar und hat die Zeit aus Abschnitt 8 eingeplant.
@@ -531,7 +532,7 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 - **Misserfolg:**
   - Steht auf der Seite bei „Zuletzt freigegeben“ die Kennung, die Sie eben freigegeben haben, ist die Freigabe
     angekommen – auch wenn darüber „Der angezeigte Stand ist nicht mehr aktuell. …“ steht (dann wurde das Formular noch
-    einmal gesendet): nichts weiter tun.
+    einmal gesendet): nicht noch einmal freigeben, weiter mit Punkt 7.
   - Kennung, Auftrag oder Datum stimmen nicht, oder dort steht „unbekannte Art, Nummer …“: nicht freigeben, der
     Sitzung schreiben.
   - „Das Freigabe-Passwort stimmt nicht.“: neu eintippen. Jeder Fehlversuch zählt.
@@ -942,7 +943,7 @@ entscheidet „Rückweg“ oder „weiter warten“ (ZIELBILD 10). Bis zur Entsc
 | 3 Einfrieren bestätigen | fünf Minuten nach grünem Deploy kein 503 `umgezogen` und keine Ursache zu finden | Rückweg, Lage a |
 | 4 Freigabe U | Kennung, Auftrag oder Vertragsdatum nicht stimmen; oder die Systemebene scheitert („· gescheitert an Schritt … (…)“) und die Lehrkraft nicht bis zum nächsten Versuch nach einer Stunde warten will | nicht freigeben bzw. melden; die Sitzung klärt; sonst Rückweg, Lage a |
 | 5 Import | „wartet (tagesgrenze)“ erscheint und über Nacht warten nicht geht oder nicht gewollt ist (Schritt 5); „wartet (netz)“ oder „wartet (altsystem)“ länger als 30 Minuten anhält; „abgelehnt“, „abgebrochen“ oder „verfallen“ erscheint und R nicht schnell hilft | Rückweg, Lage a (4.2: Rückweg während eines laufenden Imports) |
-| 5 Import | „Stand dieser Seite“ länger als etwa 45 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; die Sitzung schlägt zunächst „weiter warten“ vor: Ein Durchgang kann mit Wiederholungen deutlich länger dauern, und nach 3 Stunden bricht der Server ihn ab und setzt den Auftrag im nächsten Durchgang selbst fort („wartet (abgebrochen)“, höchstens dreimal, danach „fehler (abgebrochen)“). Den Rückweg schlägt sie erst vor, wenn auch danach etwa 45 Minuten lang kein neuer „Stand dieser Seite“ erscheint. Ausnahme: Bietet die Freigabe-Seite, neu aufgerufen wie in Schritt 4 (Punkt 2), U nach den ersten 45 Minuten immer noch an, hilft Warten vermutlich nicht (Abschnitt 9, Punkt 1); dann nennt die Sitzung den Rückweg gleich als zweite Möglichkeit. Nach etwa 60 bis 90 Minuten Stillstand öffnet der Wächter das Issue „Wächter: Server nicht erreichbar“; beim Warten ist das erwartet, es schließt sich von selbst, sobald die Statusseite wieder frisch ist. Ob schon getauscht wurde, ist offen: beim Rückweg Lage b (O8) |
+| 5 Import | „Stand dieser Seite“ länger als etwa 45 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; die Sitzung schlägt zunächst „weiter warten“ vor: Ein Durchgang kann mit Wiederholungen deutlich länger dauern, und nach 3 Stunden bricht der Server ihn ab und setzt den Auftrag im nächsten Durchgang selbst fort („wartet (abgebrochen)“, höchstens dreimal, danach „fehler (abgebrochen)“). Den Rückweg schlägt sie erst vor, wenn auch danach etwa 45 Minuten lang kein neuer „Stand dieser Seite“ erscheint. Mit der Meldung bittet sie die Lehrkraft außerdem, die Freigabe-Seite neu aufzurufen (Schritt 4, Punkt 2; die Statusseite zeigt hier schon „nichts“). Ausnahme: Bietet die Seite U immer noch an, hilft Warten vermutlich nicht (Abschnitt 9, Punkt 1); dann nennt die Sitzung den Rückweg gleich als zweite Möglichkeit. Nach etwa 60 bis 90 Minuten Stillstand öffnet der Wächter das Issue „Wächter: Server nicht erreichbar“; beim Warten ist das erwartet, es schließt sich von selbst, sobald die Statusseite wieder frisch ist. Ob schon getauscht wurde, ist offen: beim Rückweg Lage b (O8) |
 | 6 Prüfbericht | „Abweichung – nichts übernommen“ mit Zeile „Abweichungen“ erscheint; oder „Altsystem eingefroren“ „nein“ zeigt und Schritt 3 sich nicht nachholen lässt (sonst R wie in Schritt 6) | Rückweg, Lage a |
 | 6 Prüfbericht | „Endgültiger Umzug“ „begonnen am …, nicht abgeschlossen“ zeigt, unter „Aufträge“ „abgelehnt (bericht_unlesbar)“ steht oder „Umzug – Prüfbericht“ auch in der nächsten Fassung „Prüfbericht nicht lesbar.“ zeigt – außer in den Fällen „nur einen Augenblick unlesbar“, „Tausch gelungen, nur der Vermerk fehlt“ und „Berichtsdatei erst nach dem Tausch unlesbar“ (Tabelle in Schritt 6) | Rückweg, Lage b, dazu O8 |
 | 6 Instanz „live“ | nach dem Tausch „Zuletzt gescheitert an Schritt … (…)“ erscheint und die Ursache sich nicht beheben lässt | Rückweg, Lage b |
@@ -1480,3 +1481,6 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
 - **O14 – Probe am Vortag.** Sie braucht einen eigenen Auftrag `umzug-probe` mit `"ersetzen": true` und eine eigene
   Freigabe (V2, V5 Punkt 3); Nummer und PR plant 2.H1 mit ein. Sie kommt nach den Stufen des Altsystems und vor U, V,
   Z und R (Überblick, V6).
+- **O15 – Platzhalter.** GitHub blendet Platzhalter wie `<N>` und `<Kennung U>` in der formatierten Ansicht dieses
+  Drehbuchs aus, weil sie wie HTML aussehen (aus `Nr. <N>` wird „Nr. “); im Quelltext stehen sie. 2.H1 ersetzt sie beim
+  Eintragen der Werte oder setzt sie in Codezeichen, bevor die Lehrkraft Stand P freigibt (V2).

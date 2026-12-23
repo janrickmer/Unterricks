@@ -1200,6 +1200,8 @@ async function main() {
       await jpr.getByRole("button", { name: "Nächste Folie" }).click();
       await qp.locator(".live .badge", { hasText: "Folie 1 / 3" }).waitFor({ timeout: 10000 });
       await gp.waitForFunction(() => /\/1\?/.test((document.querySelector(".beamer .bm-stage > img") || {}).src || ""), null, { timeout: 10000 });
+      // bis das Präsentationsfenster selbst vom Beamer weiß, steht „Beamer gekoppelt – verbindet sich …“ in der Leiste und macht sie höher – erst dann messen
+      await jpr.getByRole("button", { name: "Beamer verbunden" }).waitFor({ timeout: 10000 });
       const barH = () => jp.evaluate(() => Math.round(document.querySelector(".presenter .bar").getBoundingClientRect().height));
       const bar0 = await barH();
       const band = (pg, sel) => pg.evaluate((q) => { const b = document.querySelector(q + " .tband"); return b && !b.hidden ? { text: b.textContent, phase: b.className.replace("tband ", ""), bg: getComputedStyle(b).backgroundColor, anim: getComputedStyle(b).animationName } : null; }, sel);
@@ -1220,6 +1222,8 @@ async function main() {
       await tdlg.getByRole("button", { name: "Timer starten" }).click();
       await qp.locator(".live .tband:not([hidden])").waitFor({ timeout: 10000 });
       await gp.locator(".beamer .tband:not([hidden])").waitFor({ timeout: 10000 });
+      // auch das Präsentationsfenster bekommt die Nachricht nicht im selben Augenblick – erst darauf warten, dann lesen (sonst Wettlauf im Test)
+      await jpr.locator(".stage .tband:not([hidden])").waitFor({ timeout: 10000 }).catch(() => {});
       const qb = await band(qp, ".live"), gb = await band(gp, ".beamer"), jb = await band(jp, ".presenter .stage");
       const geoQ = await qp.evaluate(() => { const b = document.querySelector(".live .tband").getBoundingClientRect(), i = document.querySelector(".live > img").getBoundingClientRect(), l = document.querySelector(".live").getBoundingClientRect(); return { top: Math.abs(b.top - l.top) < 1, under: i.top >= b.bottom - 0.5 }; });
       const geoG = await gp.evaluate(() => { const b = document.querySelector(".beamer .tband").getBoundingClientRect(), s = document.querySelector(".beamer .bm-stage").getBoundingClientRect(); return { top: Math.abs(b.top) < 1, under: s.top >= b.bottom - 0.5 }; });
@@ -1247,7 +1251,9 @@ async function main() {
       await qp.locator(".live .tband.tb-run").waitFor({ timeout: 10000 });
       const s0 = secs((await band(qp, ".live")).text);
       await tdlg.getByRole("button", { name: "+1 Min" }).click();
-      await qp.waitForFunction((x) => { const m = /(\d+):(\d\d)$/.exec(document.querySelector(".live .tband").textContent); return m && Number(m[1]) * 60 + Number(m[2]) >= x + 55; }, s0, { timeout: 10000 });
+      const plusEins = (pg, sel) => pg.waitForFunction(([q, x]) => { const m = /(\d+):(\d\d)$/.exec(document.querySelector(q).textContent); return m && Number(m[1]) * 60 + Number(m[2]) >= x + 55; }, [sel, s0], { timeout: 10000 });
+      await plusEins(qp, ".live .tband");
+      await plusEins(gp, ".beamer .tband").catch(() => {});   // eigene Verbindung, eigener Augenblick (sonst Wettlauf im Test)
       ok(secs((await band(gp, ".beamer")).text) >= s0 + 55, "Weiter und „+1 Min“: eine Minute mehr – bei der Schülerin und am Beamergerät");
       await tdlg.getByRole("button", { name: "Fertig" }).click();
       // Lehrkraft am Laptop mit Beamerfenster: dieselbe Anzeige über der Folie und im Beamerfenster; Taste T öffnet das Feld
@@ -1326,6 +1332,7 @@ async function main() {
       await jpr.getByRole("button", { name: "Präsentation für alle beenden" }).click();
       await qp.locator(".live .placeholder").waitFor({ timeout: 10000 });
       await gp.locator(".beamer .bm-msg", { hasText: "Die Präsentation ist beendet." }).waitFor({ timeout: 10000 });
+      await sp.locator(".live .tband").waitFor({ state: "hidden", timeout: 10000 }).catch(() => {});   // die Schülerin am Laptop hat ihre eigene Verbindung (sonst Wettlauf im Test)
       ok(await qp.locator(".live .tband").isHidden() && await gp.locator(".beamer .tband").isHidden() && await sp.locator(".live .tband").isHidden(), "„Präsentation für alle beenden“: kein Timer mehr");
       await qctx.close(); await gctx.close(); await jctx.close();
     }
