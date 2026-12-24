@@ -75,7 +75,7 @@ aufzurufen.
 | Zeit | Schritt | Wer | Freigabe |
 |---|---|---|---|
 | T−7 bis T−4 Tage | Schritt 2.P1 (L0): Frage 1 aus Abschnitt 6 beantworten, Termin nennen, 2.H1 mit den Freigaben aus V5 starten | Lehrkraft | die Freigaben selbst (Prompt) |
-| T−3 bis T−2 Tage | Stufen des Altsystems und Auftragsart `vordertuer` bauen, prüfen, gegenlesen; Rückweg proben (2.H1, Vorab 1–4; V6) | Sitzung | Prompt (dieselben Freigaben wie 2.H1; Merge nach `umbau`; E29, falls die Vordertür auf dem Server geprobt wird) |
+| T−3 bis T−2 Tage | Stufen des Altsystems und Auftragsart `vordertuer` bauen, prüfen, gegenlesen; Rückweg proben (2.H1, Vorab 1–4; V6) | Sitzung | Prompt (dieselben Freigaben wie 2.H1; Merge nach `umbau`) |
 | T−1 Tag, früh | L1 bis L3, danach Probe-Stand P freigeben (letzter Probe-Lauf, V2) | Lehrkraft, Sitzung | E29 (Prompt und Freigabe-Seite) |
 | T−1 Tag, nach P | Stände U, V, Z und R auf P aufbauen, je volle Suite grün; Wächter-PR vorbereiten (V6) | Sitzung | Prompt |
 | T−1 Tag bis T−15 min | bereithalten und Tabs öffnen (L4, L5) | Lehrkraft | – |
@@ -167,8 +167,7 @@ Freigabe (CLAUDE.md Regel 7). Der Prompt enthält ausdrücklich (Vorlage in L0):
    Daten des Altsystems. Bräuchte sie mehr, steht 2.H1 auf „blockiert“, bis ein neuer Prompt die Änderung freigibt.
    Ebenso stellt eine berichtigte Zurücknahme (R2, R3) nur den Stand vor der Stufe wieder her;
 3. die Freigabe, den Zeiger `live` für alle Stände dieses Drehbuchs zu bewegen (E29): den Probe-Stand P am Vortag
-   (auch eine Wiederholung nach V2); falls die Vordertür auf dem Server geprobt wird, deren Probe-Stände hin und
-   zurück vor T (V6); U; bei Bedarf R oder einen berichtigten Ersatzstand mit neuer Nummer (neuer PR, volle Suite);
+   (auch eine Wiederholung nach V2); U; bei Bedarf R oder einen berichtigten Ersatzstand mit neuer Nummer (neuer PR, volle Suite);
    V, V_R oder einen berichtigten Stand der Vordertür; im Rückweg Z bzw. Z_R und das Zurücksetzen von `live` auf den
    zuletzt freigegebenen Stand (4.2, R0); nach Abnahme 2 H. Wirksam wird jeder dieser Stände erst, wenn die
    Lehrkraft ihn auf der Freigabe-Seite bestätigt;
@@ -203,8 +202,7 @@ eigener Freigabe (E3, E25).
   Statusseite als „Nicht freigebbar“ mit „`<Kennung>` – baut nicht auf dem freigegebenen Stand auf“; die
   Freigabe-Seite zeigt dann „Kein wartender Stand“ und den Satz „Der Stand … an live baut nicht auf dem
   freigegebenen Stand auf und kann deshalb nicht freigegeben werden. …“. Daraus folgt der Aufbau:
-  - zuerst P bauen und freigeben (V2); U baut auf dem zuletzt freigegebenen Stand auf, also auf P (bzw. auf dem
-    letzten Probe-Stand der Vordertür, falls auf dem Server geprobt wurde);
+  - zuerst P bauen und freigeben (V2); U baut auf dem zuletzt freigegebenen Stand auf, also auf P;
   - V baut auf U auf, Z auf V;
   - R baut auf U auf (U ist dann schon freigegeben; Us Datei ist in R enthalten, ihre Nummer ist gelaufen und wird
     übergangen). Wird R gebraucht, braucht es auch V_R auf R und Z_R auf V_R (vorab gebaut oder dann mit neuer Suite,
@@ -304,7 +302,7 @@ Feibeitsblatt mit: Sie liegt Ende-zu-Ende verschlüsselt in Ihrem Benutzerkonto 
    - Ablaufdatum für U, R und V: der Tag nach dem Termin (V5 Punkt 7). Z bis 12.01.2027 ist schon eingetragen: So
      lange bleibt der Rückweg möglich, bis zum Tag vor dem Unterrichtsbeginn. Ohne Datum gälte „am selben Tag“ (O1).
    - Abschnitt 6: der Buchstabe Ihrer Antwort auf Frage 1. Zu Frage 2 (E34) gehört nichts in den Prompt.
-   - Die Erlaubnis für die Probe der Vordertür bleibt so stehen; ob geprobt wird, entscheidet 2.H1 (O4). Sie schadet
+   - Die Erlaubnis für die Probe der Vordertür bleibt so stehen; 2.H1 probt sie nur lokal (O4). Sie schadet
      nicht: Jeder Stand wird erst mit Ihrer Bestätigung auf der Freigabe-Seite wirksam.
    - „Nur an ihrer eigenen Wirkung berichtigt“ heißt: Scheitert eine Stufe des Altsystems, darf die Sitzung nur das
      richten, was die Stufe tun soll (sperren, umleiten), und erst nach erneuter Prüfung (V5 Punkt 2). Sonst ändert
@@ -672,8 +670,8 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 - **Misserfolg:** wie in Schritt 4. Dazu: Steht statt „zeigt danach dieses System“ der Satz „leitet danach wieder auf
   die alte Adresse um“, ist es der Stand Z: nicht freigeben. „unbekannte Art, Nummer …“: nicht freigeben, die Systemebene kennt
   `vordertuer` noch nicht (V6, O6). „Kein wartender Stand“ mit „… baut nicht auf dem freigegebenen Stand auf …“: V
-  baut nicht auf U bzw. R auf (V6). V nie vor dem bestandenen Schritt 6 freigeben: Ohne den Import schaltete die
-  Vordertür auf eine leere Instanz (O4).
+  baut nicht auf U bzw. R auf (V6). V nie vor dem bestandenen Schritt 6 freigeben: Ohne den Import lehnt der Server
+  ab („kein_umzug“), und die Nummer von V ist verbraucht (neuer Stand, volle Suite).
 
 ### Schritt 8 – unterricks.de prüfen; Ende der Sperre (≈ T+19+I+S)
 
@@ -699,10 +697,10 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 - **Misserfolg:**
   - Nach 10 Minuten plus S leitet unterricks.de noch auf die alte Adresse um: Statusseite lesen („Zuletzt
     freigegeben“, „Systemebene“, „Vordertür (unterricks.de)“, Auftrag `vordertuer`). „abgelehnt (kein_umzug)“: Der Server
-    findet keinen Beleg für den endgültigen Import – zurück zur Tabelle in Schritt 6. „fehler (caddy)“: Caddy startete
-    nicht, es gilt wieder die Umleitung. Bei „fehler
-    (abgebrochen)“ zählt allein die Zeile „Vordertür (unterricks.de)“: Die Richtung kann schon gemerkt sein und wirkt dann
-    im nächsten Durchgang. Behebbar: neuer Stand mit neuer Nummer (PR, volle Suite).
+    findet keinen Beleg für den endgültigen Import – zurück zur Tabelle in Schritt 6. „fehler (caddy)“ (Caddy
+    startete nicht) und „fehler (name)“ (kein Eintrag für unterricks.de): Es gilt wieder der vorige Zustand. Bei „fehler
+    (abgebrochen)“ kann die Richtung schon gemerkt sein und im nächsten Durchgang wirken; maßgeblich ist, was
+    `https://unterricks.de/` dann antwortet, nicht die Statusseite. Behebbar: neuer Stand mit neuer Nummer (PR, volle Suite).
     Sonst Rückweg; die Vordertür ist dann nicht umgeschaltet (Lage b).
   - `"setup": false`, oder `https://unterricks.de/#/lehrkraft` zeigt „Ersteinrichtung: Legen Sie jetzt einmalig
     Benutzername und Passwort für die Lehrkräfteansicht fest. …“ und den Knopf „Zugang einrichten“: **nichts
@@ -1033,7 +1031,8 @@ Fortsetzen lehnt der Server ab) und gibt es unter „Umzug – Prüfbericht“ w
 - **Erfolg:** „Zuletzt freigegeben“ zeigt die Kennung Z; `https://unterricks.de/` leitet wieder vorläufig auf
   `https://unterricks.janrickmer.de/` um, auch nach dem nächsten Durchgang (2 bis 3 Minuten später).
 - **Misserfolg:** Z erscheint als „Nicht freigebbar“ (Z baut nicht auf dem zuletzt freigegebenen Stand auf, etwa nach
-  R ohne Z_R), die Systemebene scheitert, oder `ablauf` von Z ist überschritten („verfallen (abgelaufen)“): Die
+  R ohne Z_R), die Systemebene scheitert, `ablauf` von Z ist überschritten („verfallen (abgelaufen)“), oder Z endet
+  mit „fehler (caddy)“ bzw. „fehler (name)“ (unterricks.de zeigt dann weiter „live“, die Nummer ist verbraucht): Die
   Sitzung meldet es; ein berichtigter Stand braucht PR, volle Suite (≈ 27 min) und Freigabe. Bis dahin R3 nicht
   vorziehen; unterricks.de läuft weiter, und was dort entsteht, geht mit dem Rückweg verloren (4.4).
 - **Freigabe:** E29 (Prompt und Freigabe-Seite).
@@ -1154,7 +1153,6 @@ eine Freigabe. Die Nachricht „freigegeben“ im Gespräch ersetzt die Bestäti
 | Schritt | berührt | Wer gibt frei | Grundlage | Wie |
 |---|---|---|---|---|
 | Vorbereitung (T−3 bis T−1): PRs gegen das Altsystem bauen, nicht mergen; Stände P, U, V, Z, R; Wächter-PR | GitHub | Prompt von 2.H1 (eine vorbereitende Sitzung braucht dieselben Freigaben) | E26, CLAUDE.md Regel 7 | PRs, volle Suite |
-| Probe der Vordertür vor T (hin und zurück; nur mit der Ausnahme aus O4) | `live`, unterricks.de | Lehrkraft: Prompt und Freigabe-Seite, je Stand | E29 | wie 2 und 4 |
 | Probe am Vortag (Auftrag `umzug-probe`, auch eine Wiederholung) | `live`, Instanz „test“ | Lehrkraft: Prompt und Freigabe-Seite | E29 | wie 2 und 4 |
 | 1 Stufe „eingefroren“ | Altsystem | Lehrkraft im Prompt von 2.H1 | E26 | Sitzung mergt; der Push veröffentlicht sofort |
 | Teil-Zurücknahme oder Berichtigung einer Stufe (Schritte 1, 9, 17) | Altsystem | Lehrkraft im Prompt (V5 Punkt 2) | E26 | Sitzung mergt erst nach erneuter Prüfung (Unit-Tests, `wrangler dev`, `pruefer`, `sicherheit`); berichtigt wird nur die Wirkung der Stufe, mehr braucht einen neuen Prompt |

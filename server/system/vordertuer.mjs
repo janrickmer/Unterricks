@@ -36,7 +36,7 @@ export function vordertuerOffen(P) {
 export function umzugBelegt(P) {
   const leseJson = (name) => { try { return JSON.parse(readFileSync(join(P.zustand, name), "utf8")); } catch { return null; } };
   const az = leseJson("auftraege.json"), aus = leseJson("ausrollen.json");
-  if (aus && aus.ernstfall && aus.ernstfall.ergebnis === "erledigt") return true;
+  if (aus && Number.isSafeInteger(aus.eingespielt)) return true;
   if (Object.values((az && az.erledigt) || {}).some((x) => x && x.art === "umzug-endgueltig" && x.ergebnis === "erledigt")) return true;
   const b = leseUmzugsbericht(join(P.zustand, "umzug-bericht.json")).wert || {};
   if (b.endgueltig && Number.isSafeInteger(b.endgueltig.getauscht)) return true;

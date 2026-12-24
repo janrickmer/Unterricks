@@ -41,7 +41,7 @@ test("„hin“ nur mit belegtem endgültigen Umzug – auch in den beiden Fäll
     ["abgelehnt", false, (u) => { u.bericht({ bericht: { art: "umzug-endgueltig", ergebnis: "abgelehnt" } }); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "abgelehnt" } }); }],
     ["Bericht unlesbar, Auftrag nicht erledigt", false, (u) => { u.bericht("{kaputt"); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "fehler" } }); }],
     ["Ernstfall abgelehnt", false, (u) => writeFileSync(join(u.P.zustand, "ausrollen.json"), JSON.stringify({ ernstfall: { ergebnis: "abgelehnt" } }))],
-    ["neu aufgesetzter Server, Sicherung eingespielt", true, (u) => writeFileSync(join(u.P.zustand, "ausrollen.json"), JSON.stringify({ ernstfall: { ergebnis: "erledigt" } }))],
+    ["neu aufgesetzter Server, Sicherung eingespielt, danach ein zweiter Versuch abgelehnt", true, (u) => writeFileSync(join(u.P.zustand, "ausrollen.json"), JSON.stringify({ eingespielt: 1_800_000_000_000, ernstfall: { ergebnis: "abgelehnt" } }))],
     ["getauscht", true, (u) => u.bericht({ endgueltig: { getauscht: 1_800_000_000_000, nummer: 7 } })],
     ["Bericht unlesbar, Auftrag erledigt", true, (u) => { u.bericht("{kaputt"); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "erledigt" } }); }],
     ["nur „begonnen am …“, aber Daten übernommen", true, (u) => { u.bericht({ bericht: { art: "umzug-endgueltig", ergebnis: "getauscht", fehler: "bericht_unlesbar" }, endgueltig: { begonnen: 1, nummer: 7 } }); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "abgelehnt" } }); }],

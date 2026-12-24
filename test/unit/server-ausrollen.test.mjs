@@ -17,6 +17,7 @@ import { erzeugeDienst } from "../../server/freigabe/dienst.mjs";
 import { leseFremd, schreibeStatus } from "../../server/status/schreiben.mjs";
 import { rolleAus, baueStand, leseVermerke, Schritt, holeUeberSocket, probestart } from "../../server/ausrollen/ausrollen.mjs";
 import { erzeugeSys } from "../../server/system/sys.mjs";
+import { umzugBelegt } from "../../server/system/vordertuer.mjs";
 import { pfade, BENUTZER, DIENSTE } from "../../server/system/pfade.mjs";
 
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "Erfunden", GIT_AUTHOR_EMAIL: "erfunden@example.invalid", GIT_COMMITTER_NAME: "Erfunden", GIT_COMMITTER_EMAIL: "erfunden@example.invalid" } }).trim();
@@ -605,4 +606,28 @@ test("holeUeberSocket: harte Gesamtfrist – eine tröpfelnde Antwort hält den 
     const r = await holeUeberSocket(sock, "/api/health", { timeoutMs: 800 });
     assert.equal(r.status, 0); assert.ok(Date.now() - t0 < 3000, "nach der Frist abgebrochen, nicht erst bei Leerlauf");
   } finally { for (const t of zeitgeber) clearInterval(t); srv.close(); rmSync(w, { recursive: true, force: true }); }
+});
+
+// 2.H1: Auf einem neu aufgesetzten Server belegt nur die eingespielte Sicherung, dass „live“ Daten hat – ein zweiter Versuch darf den Beleg nicht löschen
+test("Ernstfall über den ganzen Lauf: „eingespielt“ bleibt stehen, auch wenn ein zweiter Versuch abgelehnt wird; vorher kein Beleg", async () => {
+  const { w, P, quelle } = umgebung();
+  try {
+    const sys = fakeSys(); let t = 1_800_000_000_000;
+    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {}, dienstPauseMs: 0,
+      systemAktualisieren: async () => ({ ok: true }), rolle: async ({ stand }) => ({ stand, zeit: t, zustand: "läuft" }) };
+    await lauf(o);
+    mkdirSync(P.etc, { recursive: true }); mkdirSync(P.vermerke, { recursive: true });
+    const versuch = async (id) => {
+      const q = join(P.oeffner, "ernstfall", id); mkdirSync(q, { recursive: true });
+      const db = new DatabaseSync(join(q, "db.sqlite")); db.exec("CREATE TABLE teacher(id INTEGER); INSERT INTO teacher VALUES (1)"); db.close();
+      writeFileSync(join(q, "umgebung.json"), JSON.stringify({ SETTINGS_SECRET: "erfundenes-geheimnis-0123456789" }));
+      writeFileSync(join(P.vermerke, t + "-0123456789ab.json"), JSON.stringify({ art: "ernstfall", id, zeit: t }));
+      return lauf(o);
+    };
+    assert.equal(umzugBelegt(P), false);
+    let z = await versuch("1".repeat(24));
+    assert.equal(z.ernstfall.ergebnis, "erledigt"); assert.equal(umzugBelegt(P), true);
+    z = await versuch("2".repeat(24));
+    assert.equal(z.ernstfall.ergebnis, "abgelehnt"); assert.equal(umzugBelegt(P), true);
+  } finally { rmSync(w, { recursive: true, force: true }); }
 });

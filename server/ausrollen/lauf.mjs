@@ -99,7 +99,11 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   try { await (verfall || erzeugeUmzugArten({ sys, P, node }).aufraeumen)(); } catch {}
 
   // 4. Ernstfall: vom Öffner bereitgelegte Daten in die leere Instanz „live“
-  if (v.ernstfall) z.ernstfall = ernstfall({ sys, P, id: v.ernstfall.id, jetzt });
+  if (v.ernstfall) {
+    z.ernstfall = ernstfall({ sys, P, id: v.ernstfall.id, jetzt });
+    // getrennt gemerkt: Ein zweiter Versuch („abgelehnt“, nicht leer) nähme sonst den Beleg weg, dass „live“ Daten hat (Vordertür, 2.H1)
+    if (z.ernstfall.ergebnis === "erledigt") z.eingespielt = z.ernstfall.zeit;
+  }
 
   // 5. Instanz „live“: nur der freigegebene Stand; vorher eine Sicherung der Daten
   if (z.freigegeben && z.instanzen.live?.stand !== z.freigegeben && versuchen(z.instanzen.live, z.freigegeben, jetzt(), { nurBau: true })) {
