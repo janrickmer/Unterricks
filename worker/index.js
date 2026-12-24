@@ -26,6 +26,7 @@ import * as SY from "./schoolyear.js";
 import * as RV from "./fbrevise.js";
 import * as TR from "./trash.js";
 import * as UZ from "./umzug.js";
+import { eingefroren, istExport, umgezogenApi, umgezogenMcp } from "./umgezogen.js";
 
 export { LiveRoom } from "./live.js";
 
@@ -330,6 +331,7 @@ function securityHeaders(res, request, env) {
 
 export default {
   async scheduled(controller, env) {
+    if (eingefroren(env)) return;   // 2.H1: nach dem Einfrieren räumt nichts mehr auf
     await ensureSchema(env.DB);
     await env.DB.batch(cleanupStatements(env.DB, Date.now()));
     try { await R.cleanupRound({ db: env.DB, env, now: Date.now() }); } catch {}   // Dateien nach einem unterbrochenen Zurücksetzen
@@ -341,6 +343,7 @@ export default {
     const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
     try {
       if (path === "/mcp" || path.startsWith("/mcp/")) {
+        if (eingefroren(env)) return umgezogenMcp();   // vor jedem Blick auf den Schlüssel im Pfad (2.H1)
         const tok = path.startsWith("/mcp/") ? decodeURIComponent(path.slice(5)) : "";
         const c = { request, env, db: env.DB, now: Date.now(), ip: clientIp(request), waitUntil: (p) => ctx && ctx.waitUntil && ctx.waitUntil(p) };
         await ensureSchema(env.DB);
@@ -349,6 +352,7 @@ export default {
       if (path === "/api" || path.startsWith("/api/")) {
         const cors = corsHeaders(request, env);
         if (request.method === "OPTIONS") return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
+        if (eingefroren(env) && !istExport(path)) return withCors(umgezogenApi(), cors);   // vor Routen und Datenbank (2.H1)
         // Elternansicht: alle Antworten (auch Fehler) nie zwischenspeichern und nie in Suchmaschinen
         const robots = path.startsWith("/api/eltern/") || path.startsWith("/api/kollegium/") ? (res) => withHeaders(res, PA.PARENT_HEADERS) : (res) => res;
         try { return withCors(robots(await handleApi(request, env, ctx, path)), cors); }
