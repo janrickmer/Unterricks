@@ -1016,7 +1016,7 @@ test("Quelltext: Einträge und Ergebnisse nur über die vorgesehenen Wege – Sc
   assert.ok(live.includes("out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);"));
   assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect" && m.t !== "code") || forAllKey(st) !== forAll0'), "„Am Beamer zeigen“ nur an Lehrkraft und Beamer – „für alle sichtbar“ (Nachtrag 68) auch an die Schüler:innen");
   assert.ok(live.includes("await this.broadcast(st, { students: st.collectForAll === spec.n });"), "ein Eintrag geht an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 68)");
-  assert.ok(live.includes("async alarm() { await this.settlePolls(); await this.settleCollects(); }"), "ein Wecker für Umfragen und Sammlungen");
+  assert.ok(/async alarm\(\) \{[^}]*(?:\{[^}]*\}[^}]*)?await this\.settlePolls\(\); await this\.settleCollects\(\);\s*\}/.test(live), "ein Wecker für Umfragen und Sammlungen");
   const st = src("worker/student.js");
   assert.ok(st.includes('const voter = await hmac(requireSecret(c.env), "collect|" + lessonId + "|" + body.k + "|" + student.id);'));
   assert.ok(st.includes("collects: selbst ? [] : collectResultsForStudents(lesson.collects),"));
