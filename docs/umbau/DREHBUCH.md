@@ -231,7 +231,7 @@ eigener Freigabe (E3, E25).
   (V5 Punkt 7), `richtung` („hin“ bei V, „zurueck“ bei Z; Pflicht) und freiwillig `hinweis`; `avv` und `ersetzen` gibt es
   hier nicht („abgelehnt (unbekanntes_feld)“). „hin“ lehnt der Server mit „abgelehnt (kein_umzug)“ ab, solange „live“
   die Daten des endgültigen Umzugs nicht hat (O4); „zurueck“ lehnt er nie ab. Startet Caddy nach dem Umschalten nicht,
-  stellt der Server den vorigen Zustand wieder her und meldet „fehler (caddy)“.
+  stellt der Server den vorigen Zustand wieder her und meldet „fehler (caddy)“; hat unterricks.de keinen Eintrag in der Konfiguration, ebenso „fehler (name)“.
 - **Regel:** Eine Auftragsdatei läuft, sobald irgendein Stand freigegeben wird, der sie enthält und dessen Nummer
   noch nicht gelaufen ist – auch Tage später. Deshalb dürfen Z und R in keinem später freigegebenen Stand stehen,
   **solange sie nicht benutzt sind**; sie liegen als eigene Zweige neben der Linie U → V. Ist R oder Z freigegeben,
@@ -381,6 +381,9 @@ bittet erst um die Freigabe des Probe-Stands P, wenn Sie „L1 bis L3 erledigt�
    alle beenden“ antippen. Das ist kein Grund, den Termin zu verschieben; den Stand bei T zeigt erst der Prüfbericht
    des endgültigen Laufs (Schritt 6). Hintergrund: In einer offenen Runde könnte ein Gerät nach dem Umzug ein zweites
    Mal abstimmen (ZIELBILD 7). In den Ferien ist das kaum von Belang.
+6. Schließen Sie zuletzt alle Fenster und Tabs mit Unterricks auf Ihren Geräten, auch auf dem Gerät am Beamer. Ein
+   sichtbar offen gebliebenes Live-Fenster fragt nach dem Einfrieren alle paar Sekunden nach und verbraucht das
+   Tageskontingent des Altsystems (Befund aus 2.H1).
 
 - **Erfolg:** Jede Karte „Präsentation für den Unterricht“ zeigt „Gerade nicht live.“
 - **Misserfolg:** Lässt sich eine Präsentation nicht beenden: der Sitzung schreiben. Kein Hinderungsgrund; Schritt 6
@@ -697,7 +700,9 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   - Nach 10 Minuten plus S leitet unterricks.de noch auf die alte Adresse um: Statusseite lesen („Zuletzt
     freigegeben“, „Systemebene“, „Vordertür (unterricks.de)“, Auftrag `vordertuer`). „abgelehnt (kein_umzug)“: Der Server
     findet keinen Beleg für den endgültigen Import – zurück zur Tabelle in Schritt 6. „fehler (caddy)“: Caddy startete
-    nicht, es gilt wieder die Umleitung. Behebbar: neuer Stand mit neuer Nummer (PR, volle Suite).
+    nicht, es gilt wieder die Umleitung. Bei „fehler
+    (abgebrochen)“ zählt allein die Zeile „Vordertür (unterricks.de)“: Die Richtung kann schon gemerkt sein und wirkt dann
+    im nächsten Durchgang. Behebbar: neuer Stand mit neuer Nummer (PR, volle Suite).
     Sonst Rückweg; die Vordertür ist dann nicht umgeschaltet (Lage b).
   - `"setup": false`, oder `https://unterricks.de/#/lehrkraft` zeigt „Ersteinrichtung: Legen Sie jetzt einmalig
     Benutzername und Passwort für die Lehrkräfteansicht fest. …“ und den Knopf „Zugang einrichten“: **nichts
@@ -939,7 +944,9 @@ dazu.
   Rückweg keine Rolle.
 
 Nicht Teil dieses Drehbuchs: die Zeile im alten Feibeitsblatt (2.H2, eigener Prompt mit Freigabe) und das Stilllegen
-des Altsystems samt Export (9.H3, frühestens vier Wochen später). Für 9.H3 vorgemerkt: Die Umleitungen der alten
+des Altsystems samt Export (9.H3, frühestens vier Wochen später). Für 9.H3 vorgemerkt: Wird die Seite auf GitHub
+Pages abgeschaltet, zuerst den DNS-Eintrag von `unterricks.janrickmer.de` entfernen; sonst könnte ein Fremder die
+Adresse übernehmen und den Teil alter Links hinter dem # mitlesen. Die Umleitungen der alten
 Adressen (Worker, Seite auf GitHub Pages) beim Stilllegen erhalten oder die Änderung rechtzeitig ankündigen –
 Abschnitt 7 sagt Schüler:innen und Eltern, dass alte Links und QR-Codes weiter funktionieren.
 

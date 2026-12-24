@@ -6,7 +6,7 @@ import { X509Certificate, randomBytes } from "node:crypto";
 import { erzeugeStatus, statusHtml, verboteneFunde, summen } from "./felder.mjs";
 import { anzahlStunde } from "../freigabe/fehlversuche.mjs";
 import { NAMEN } from "../system/pfade.mjs";
-import { MERKZEILE } from "../system/caddy.mjs";
+import { MERKZEILE, namenAus } from "../system/caddy.mjs";
 
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 /**
@@ -115,6 +115,7 @@ export function plattenProzent(pfad = "/") {
 function vordertuer(P) {
   let text;
   try { text = readFileSync(P.caddyfile, "utf8"); } catch { return undefined; }
+  if (!namenAus(text).has(NAMEN.live)) return undefined;   // ohne Block antwortet unterricks.de gar nicht – weder „live“ noch Umleitung
   const offen = text.includes(MERKZEILE), v = leseJson(join(P.zustand, "vordertuer.json"));
   return { offen, zeit: v && (v.richtung === "hin") === offen ? v.zeit : undefined };
 }

@@ -81,9 +81,9 @@ export function erzeugeArten({ sys, P, node }) {
      */
     vordertuer: {
       felder: { richtung: (v) => (RICHTUNGEN.includes(v) ? null : "richtung") },
-      async lauf({ nummer, auftrag, aktualisieren }) {   // aktualisieren: nur Tests
+      async lauf({ nummer, auftrag, namen }) {   // namen: nur Tests
         if (auftrag.richtung === "hin" && !umzugBelegt(P)) throw Object.assign(new AuftragsFehler("kein_umzug"), { ergebnis: "abgelehnt" });
-        const r = await schalteVordertuer({ P, sys, richtung: auftrag.richtung, nummer, aktualisieren });
+        const r = await schalteVordertuer({ P, sys, richtung: auftrag.richtung, nummer, namen });
         if (r !== true) throw new AuftragsFehler(r);
         return null;
       },

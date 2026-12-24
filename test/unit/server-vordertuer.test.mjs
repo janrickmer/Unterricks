@@ -40,6 +40,8 @@ test("„hin“ nur mit belegtem endgültigen Umzug – auch in den beiden Fäll
     ["abgebrochen mitten im Tausch", false, (u) => { u.bericht({ bericht: { art: "umzug-endgueltig", ergebnis: "abgebrochen" }, endgueltig: { begonnen: 1, nummer: 7 } }); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "fehler" } }); }],
     ["abgelehnt", false, (u) => { u.bericht({ bericht: { art: "umzug-endgueltig", ergebnis: "abgelehnt" } }); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "abgelehnt" } }); }],
     ["Bericht unlesbar, Auftrag nicht erledigt", false, (u) => { u.bericht("{kaputt"); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "fehler" } }); }],
+    ["Ernstfall abgelehnt", false, (u) => writeFileSync(join(u.P.zustand, "ausrollen.json"), JSON.stringify({ ernstfall: { ergebnis: "abgelehnt" } }))],
+    ["neu aufgesetzter Server, Sicherung eingespielt", true, (u) => writeFileSync(join(u.P.zustand, "ausrollen.json"), JSON.stringify({ ernstfall: { ergebnis: "erledigt" } }))],
     ["getauscht", true, (u) => u.bericht({ endgueltig: { getauscht: 1_800_000_000_000, nummer: 7 } })],
     ["Bericht unlesbar, Auftrag erledigt", true, (u) => { u.bericht("{kaputt"); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "erledigt" } }); }],
     ["nur „begonnen am …“, aber Daten übernommen", true, (u) => { u.bericht({ bericht: { art: "umzug-endgueltig", ergebnis: "getauscht", fehler: "bericht_unlesbar" }, endgueltig: { begonnen: 1, nummer: 7 } }); u.auftraege({ 7: { art: "umzug-endgueltig", ergebnis: "abgelehnt" } }); }],
@@ -55,7 +57,7 @@ test("Auftrag hin und zurück: das Caddyfile wechselt, bleibt über weitere Durc
     // Caddy-Teil mit festen Namen (der Auftrag selbst fragt den Namensdienst)
     const arten = erzeugeArten({ sys, P, node: "node" });
     const echt = arten.vordertuer.lauf;
-    arten.vordertuer.lauf = (k) => echt({ ...k, aktualisieren: (o) => caddyAktualisieren({ ...o, namen: u.namen }) });
+    arten.vordertuer.lauf = (k) => echt({ ...k, namen: u.namen });
     const laeuft = async (nummer, x) => { writeFileSync(join(ordner, nummer + "-vordertuer.json"), datei(nummer, x)); await fuehreAus({ ordner, zustand, speichern: () => u.auftraege(zustand.erledigt), arten, kennung: KENNUNG }); return zustand.erledigt[nummer]; };
     // zu früh: abgelehnt, nichts geändert
     let r = await laeuft(8, { richtung: "hin" });
@@ -84,18 +86,35 @@ test("Auftrag hin und zurück: das Caddyfile wechselt, bleibt über weitere Durc
 
 test("Startet Caddy nach dem Umschalten nicht, gilt wieder der vorige Zustand und der Auftrag meldet „caddy“", async () => {
   let ok = true;
-  const u = umgebung({ caddyLaeuft: () => ok }), { P, sys } = u, akt = (o) => caddyAktualisieren({ ...o, namen: u.namen });
+  const u = umgebung({ caddyLaeuft: () => ok }), { P, sys } = u;
   try {
     const vorher = u.lies();
     ok = false;
-    assert.equal(await schalteVordertuer({ P, sys, richtung: "hin", nummer: 8, aktualisieren: akt }), "caddy");
-    assert.equal(u.lies(), vorher); assert.equal(vordertuerOffen(P), false);
+    assert.equal(await schalteVordertuer({ P, sys, richtung: "hin", nummer: 8, namen: u.namen }), "caddy");
+    assert.equal(u.lies(), vorher); assert.equal(leseVordertuer(P), null, "wie vorher: nie geschaltet");
     assert.equal(u.aufrufe.filter((x) => x.startsWith("restart")).length, 2, "mit dem alten Caddyfile neu gestartet");
     ok = true;
-    assert.equal(await schalteVordertuer({ P, sys, richtung: "hin", nummer: 9, aktualisieren: akt }), true);
+    assert.equal(await schalteVordertuer({ P, sys, richtung: "hin", nummer: 9, namen: u.namen }), true);
     const offen = u.lies(); ok = false;
-    assert.equal(await schalteVordertuer({ P, sys, richtung: "zurueck", nummer: 10, aktualisieren: akt }), "caddy");
+    assert.equal(await schalteVordertuer({ P, sys, richtung: "zurueck", nummer: 10, namen: u.namen }), "caddy");
     assert.equal(u.lies(), offen); assert.equal(vordertuerOffen(P), true);
+  } finally { u.ende(); }
+});
+
+test("Beim Umschalten verliert kein Name seinen Block; hat unterricks.de gar keinen, scheitert der Auftrag („name“) und die Statusseite sagt es", async () => {
+  const u = umgebung(), { P, sys } = u, niemand = async () => new Set(), seite = () => { schreibeStatus(P, { jetzt: 1 }); return readFileSync(join(P.status, "index.html"), "utf8"); };
+  try {
+    for (const richtung of ["hin", "zurueck"]) {
+      assert.equal(await schalteVordertuer({ P, sys, richtung, nummer: 8, namen: niemand }), true);
+      assert.deepEqual(namenAus(u.lies()), namenAus(caddyfile({ namen: ALLE, P }))); assert.equal(u.lies().includes(MERKZEILE), richtung === "hin");
+    }
+    rmSync(join(P.zustand, "vordertuer.json"));
+    const ohne = caddyfile({ namen: new Set([NAMEN.test]), P });
+    writeFileSync(P.caddyfile, ohne);
+    assert.equal(await schalteVordertuer({ P, sys, richtung: "hin", nummer: 9, namen: niemand }), "name");
+    assert.equal(u.lies(), ohne); assert.equal(leseVordertuer(P), null);
+    assert.match(seite(), /Vordertür \(unterricks\.de\)<\/th><td><strong>kein Eintrag für unterricks\.de<\/strong><\/td>/);
+    rmSync(P.caddyfile); assert.match(seite(), /kein Eintrag für unterricks\.de/);
   } finally { u.ende(); }
 });
 
@@ -132,7 +151,7 @@ test("Anzeige: Freigabe-Seite nennt die Richtung in Worten, die Statusseite, woh
     u.auftraege({ 8: { art: "vordertuer", ergebnis: "erledigt", zeit: 1_800_000_000_000 } });
     assert.match(html(), /Vordertür \(unterricks\.de\)<\/th><td>leitet vorläufig auf die alte Adresse um<\/td>/);
     assert.match(html(), /<td>8<\/td><td>vordertuer<\/td><td>erledigt<\/td>/);
-    await schalteVordertuer({ P, sys, richtung: "hin", nummer: 8, jetzt: () => 1_800_000_000_000, aktualisieren: (o) => caddyAktualisieren({ ...o, namen: u.namen }) });
+    await schalteVordertuer({ P, sys, richtung: "hin", nummer: 8, jetzt: () => 1_800_000_000_000, namen: u.namen });
     assert.match(html(), /Vordertür \(unterricks\.de\)<\/th><td>zeigt die Instanz „live“, seit [^<]+ Uhr<\/td>/);
     assert.deepEqual(JSON.parse(readFileSync(join(P.status, "status.json"), "utf8")).vordertuer, { offen: true, zeit: 1_800_000_000_000 });
     assert.ok(u.lies().includes(MERKZEILE));

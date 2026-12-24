@@ -463,7 +463,7 @@ Ablauf des Umschaltens Schritt für Schritt (Uhrzeiten, Freigaben, Abbruch und R
   Tausch nicht löschen, gilt der Tausch trotzdem, und Schritt 3a holt es nach, 1.H8B) · `zielstand.mjs` (liest als Benutzer der Instanz, ob das Ziel leer ist und den
   Testzugang) · `arten.mjs` (Auftragsarten).
 - **Auftragsart `vordertuer`** (2.H1, `server/auftraege/arten.mjs`): Pflichtfeld `richtung` („hin“/„zurueck“); „hin“ nur mit belegtem endgültigen Umzug
-  (`umzugBelegt`, sonst „abgelehnt (kein_umzug)“), „zurueck“ immer; startet Caddy nicht, gilt wieder der vorige Zustand („fehler (caddy)“).
+  (`umzugBelegt`; nach einer Neuinstallation zählt die eingespielte Sicherung des Ernstfalls; sonst „abgelehnt (kein_umzug)“), „zurueck“ immer; startet Caddy nicht, gilt wieder der vorige Zustand („fehler (caddy)“).
 - **Auftragsarten:** `umzug-probe` (Altsystem → test, entschärft) · `umzug-endgueltig` (→ live; nur wenn `stand.eingefroren`) · `testdaten-auffrischen` (stimmiger Abzug
   von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen` (nur damit wird ein nicht
   leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der Auftrag bis zum nächsten Ausrollen; ebenso

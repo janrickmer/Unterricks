@@ -2,8 +2,9 @@
 // Der Auftrag „vordertuer“ (server/auftraege/arten.mjs) merkt die Richtung in zustand/vordertuer.json; jeder, der das Caddyfile erzeugt – der
 // Zeitgeber „Ausrollen“ in jedem Durchgang und die Einrichtung bei jeder neuen Systemebene –, liest sie hier. Sonst stünde unterricks.de nach
 // dem nächsten Durchgang wieder auf der alten Adresse.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { NAMEN } from "./pfade.mjs";
 import { leseUmzugsbericht, schreibeAtomar } from "../status/schreiben.mjs";
 import { caddyfile, aktiveNamen, namenAus, MERKZEILE } from "./caddy.mjs";
 
@@ -30,10 +31,12 @@ export function vordertuerOffen(P) {
  *   – ein Auftrag „umzug-endgueltig“ steht auf „erledigt“ (auch bei unlesbarem Prüfbericht),
  *   – der Prüfbericht trägt den Vermerk „getauscht am …“,
  *   – der Prüfbericht des endgültigen Umzugs endet mit „getauscht“, nur der Vermerk fehlt („begonnen am …“).
+ * Dazu der Ernstfall: Auf einem neu aufgesetzten Server gibt es keinen Umzug mehr; dort belegt die eingespielte Sicherung, dass „live“ Daten hat.
  */
 export function umzugBelegt(P) {
-  let az = null;
-  try { az = JSON.parse(readFileSync(join(P.zustand, "auftraege.json"), "utf8")); } catch {}
+  const leseJson = (name) => { try { return JSON.parse(readFileSync(join(P.zustand, name), "utf8")); } catch { return null; } };
+  const az = leseJson("auftraege.json"), aus = leseJson("ausrollen.json");
+  if (aus && aus.ernstfall && aus.ernstfall.ergebnis === "erledigt") return true;
   if (Object.values((az && az.erledigt) || {}).some((x) => x && x.art === "umzug-endgueltig" && x.ergebnis === "erledigt")) return true;
   const b = leseUmzugsbericht(join(P.zustand, "umzug-bericht.json")).wert || {};
   if (b.endgueltig && Number.isSafeInteger(b.endgueltig.getauscht)) return true;
@@ -51,20 +54,25 @@ export async function caddyAktualisieren({ sys, P, namen = aktiveNamen }) {
 }
 
 /**
- * Umschalten: Richtung merken, Caddyfile erzeugen und Caddy neu starten. Läuft Caddy danach nicht,
- * kommt beides zurück. → true | "caddy" (gescheitert, voriger Zustand wiederhergestellt)
+ * Umschalten: Richtung merken, Caddyfile erzeugen und Caddy neu starten. Namen mit Block behalten ihn dabei in jedem Fall: Ob einer wegfällt, entscheidet erst
+ * der nächste Durchgang, nicht der Augenblick des Umschaltens. Läuft Caddy danach nicht oder fehlt unterricks.de im Caddyfile, kommt beides zurück.
+ * → true | "caddy" | "name" (gescheitert, voriger Zustand wiederhergestellt)
  */
-export async function schalteVordertuer({ P, sys, richtung, nummer, jetzt = Date.now, aktualisieren = caddyAktualisieren }) {
+export async function schalteVordertuer({ P, sys, richtung, nummer, jetzt = Date.now, namen = aktiveNamen }) {
   const datei = join(P.zustand, DATEI), lies = (p) => (existsSync(p) ? readFileSync(p, "utf8") : null);
   const altZustand = lies(datei), altCaddy = lies(P.caddyfile);
   const laeuft = () => sys.systemctl("is-active", "--quiet", "unterricks-caddy.service") === 0;
   schreibeAtomar(datei, JSON.stringify({ richtung, zeit: jetzt(), nummer }) + "\n", 0o600, { sync: true });
-  let ok = false;
-  try { await aktualisieren({ sys, P }); ok = laeuft(); } catch {}
-  if (ok) return true;
-  // Vorher gab es die Datei nicht: „zurueck“ ist derselbe Zustand (vorläufige Umleitung)
-  schreibeAtomar(datei, altZustand ?? JSON.stringify({ richtung: "zurueck", zeit: jetzt(), nummer }) + "\n", 0o600, { sync: true });
-  if (altCaddy !== null) schreibeAtomar(P.caddyfile, altCaddy, 0o644);
-  sys.systemctl("restart", "unterricks-caddy.service");
-  return "caddy";
+  let klasse = "caddy";
+  try {
+    await caddyAktualisieren({ sys, P, namen: async (o) => new Set([...o.bisher, ...await namen(o)]) });
+    if (!namenAus(lies(P.caddyfile)).has(NAMEN.live)) klasse = "name";
+    else if (laeuft()) return true;
+  } catch {}
+  // Jeder Schritt für sich: Scheitert einer (etwa eine volle Platte), laufen die anderen trotzdem
+  const versuche = (fn) => { try { fn(); } catch {} };
+  versuche(() => (altZustand === null ? rmSync(datei, { force: true }) : schreibeAtomar(datei, altZustand, 0o600, { sync: true })));
+  versuche(() => { if (altCaddy !== null) schreibeAtomar(P.caddyfile, altCaddy, 0o644); });
+  versuche(() => sys.systemctl("restart", "unterricks-caddy.service"));
+  return klasse;
 }

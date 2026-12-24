@@ -82,12 +82,15 @@ test("zwei Branches: Systemebene nur vom freigegebenen Stand, nie aus `umbau`; n
     // Umzug (1.H7): die Freigabe-Seite zeigt „avv“ und „ersetzen“ – nur in geprüfter Form, sonst nichts aus der Datei
     writeFileSync(join(quelle, "server", "auftraege", "8-umzug-endgueltig.json"), JSON.stringify({ nummer: 8, art: "umzug-endgueltig", installation: "abcd-efgh-2345", ablauf: "2099-01-01", avv: "2026-12-01", ersetzen: true, hinweis: "<b>x</b>" }));
     writeFileSync(join(quelle, "server", "auftraege", "9-umzug-probe.json"), JSON.stringify({ nummer: 9, art: "umzug-probe", installation: "abcd-efgh-2345", ablauf: "2099-01-01", avv: "1.12.2026", ersetzen: "ja" }));
+    // Vordertür (2.H1): die Richtung, ebenso nur in geprüfter Form
+    for (const [n, richtung] of [[10, "hin"], [11, "zurueck"], [12, "<b>hin</b>"]]) writeFileSync(join(quelle, "server", "auftraege", n + "-vordertuer.json"), JSON.stringify({ nummer: n, art: "vordertuer", installation: "abcd-efgh-2345", ablauf: "2099-01-01", richtung }));
     git(quelle, "add", "-A"); git(quelle, "commit", "-q", "-m", "c3");
     const c3 = git(quelle, "rev-parse", "HEAD");
     for (let i = 0; i < 3; i++) z = await lauf({ ...o, arten: { lasttest: async () => { throw new Error("darf nicht laufen"); } } });
     assert.deepEqual(system, [c1]); assert.deepEqual(rollen.filter(([i]) => i === "live"), [["live", c1]]);
     assert.equal(z.wartend.stand, c3); assert.equal(z.wartend.systemebene, true);
-    assert.deepEqual(z.wartend.auftraege, [{ nummer: 7, art: "lasttest" }, { nummer: 8, art: null, avv: "2026-12-01", ersetzen: true }, { nummer: 9, art: null }]);
+    assert.deepEqual(z.wartend.auftraege, [{ nummer: 10, art: null, richtung: "hin" }, { nummer: 11, art: null, richtung: "zurueck" }, { nummer: 12, art: null },
+      { nummer: 7, art: "lasttest" }, { nummer: 8, art: null, avv: "2026-12-01", ersetzen: true }, { nummer: 9, art: null }]);
     const status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
     assert.equal(status.freigabe.wartend.stand, c3); assert.equal(status.freigabe.passwort, "fehlt");
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /wartet auf Freigabe/i);

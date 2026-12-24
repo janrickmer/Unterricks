@@ -138,8 +138,8 @@ export function statusHtml(s) {
     (f.verworfen ? zeile("Nicht freigebbar", "<code>" + esc(kurz(f.verworfen.stand)) + "</code> – " +
       (f.verworfen.klasse === "kein_nachfahre" ? "baut nicht auf dem freigegebenen Stand auf" : esc(f.verworfen.klasse || "unbekannt"))) : "") +
     zeile("Systemebene", "<code>" + esc(kurz(sy.stand)) + "</code>, seit " + zeit(sy.zeit) + (sy.fehlschritt ? " · gescheitert an " + fs(sy.fehlschritt) : "")) +
-    zeile("Vordertür (unterricks.de)", s.vordertuer?.offen ? "zeigt die Instanz „live“" + (s.vordertuer.zeit ? ", seit " + zeit(s.vordertuer.zeit) : "") :
-      "leitet vorläufig auf die alte Adresse um" + (s.vordertuer?.zeit ? ", seit " + zeit(s.vordertuer.zeit) : "")) + "</table>");
+    zeile("Vordertür (unterricks.de)", !s.vordertuer ? "<strong>kein Eintrag für unterricks.de</strong>" : s.vordertuer.offen ? "zeigt die Instanz „live“" + (s.vordertuer.zeit ? ", seit " + zeit(s.vordertuer.zeit) : "") :
+      "leitet vorläufig auf die alte Adresse um" + (s.vordertuer.zeit ? ", seit " + zeit(s.vordertuer.zeit) : "")) + "</table>");
   const antwortet = (n) => { const a = s.dienste?.antwort?.[n]; return a === true ? "ja" : a === false ? "<strong>nein</strong>" : "–"; };
   const inst = (n, x) => "<h2>Instanz „" + n + "“</h2><table>" + (x ? zeile("Zustand", esc(x.zustand || "–")) + zeile("Antwortet gerade", antwortet(n)) + zeile("Stand", "<code>" + esc(kurz(x.stand)) + "</code>") +
     zeile("Seit", zeit(x.zeit)) + (x.fehlschritt ? zeile("Zuletzt gescheitert an", fs(x.fehlschritt)) : "") : zeile("Zustand", "noch nicht ausgerollt")) + "</table>";
