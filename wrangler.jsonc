@@ -7,8 +7,8 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-09-25",
   "workers_dev": true,
-  // Statische Seite aus ./dist (npm run build); /api/* und /mcp gehen immer zuerst an den Worker
-  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/mcp", "/mcp/*"], "not_found_handling": "single-page-application" },
+  // Statische Seite aus ./dist (npm run build); seit der Stufe „umgeleitet“ (2.H1) geht jede Anfrage zuerst an den Worker (vorher nur /api/* und /mcp)
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": true, "not_found_handling": "single-page-application" },
   "d1_databases": [{ "binding": "DB", "database_name": "unterricks-db" }],
   // R2: muss im Cloudflare-Konto einmal aktiviert sein (Dashboard → R2); kostenlos bis 10 GB, der Worker begrenzt auf 9 GB
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "unterricks-files", "jurisdiction": "eu" }],
@@ -24,7 +24,13 @@
     "FEIBEITSBLATT_API": "https://feibeitsblatt.feindt.workers.dev",
     "FEIBEITSBLATT_URL": "https://feibeitsblatt.janrickmer.de/",
     // Herkunft der Oberfläche auf GitHub Pages: darf /api aufrufen (CORS). Mehrere durch Leerzeichen trennen.
-    "PAGES_ORIGINS": "https://unterricks.janrickmer.de"
+    "PAGES_ORIGINS": "https://unterricks.janrickmer.de",
+    // Umzug auf unterricks.de (Paket 2.H1), Stufe „eingefroren“: /api/* und /mcp antworten nur noch mit „umgezogen“, nichts schreibt mehr,
+    // der Export meldet eingefroren – ein Schalter für alles (worker/umgezogen.js)
+    "UMZUG_EINGEFROREN": "ja",
+    // Stufe „umgeleitet“: alles außer /api/* und /mcp… auf https://unterricks.de – "vorlaeufig" (302/307) oder "dauerhaft" (301/308); der Bau für
+    // GitHub Pages liefert mit diesem Schalter die Umleitungs-Seite statt der Oberfläche (scripts/build.mjs)
+    "UMZUG_UMLEITUNG": "dauerhaft"
   },
   // Kein Cron Trigger (das Free-Kontingent von 5 je Konto teilt sich die Plattform mit Feibeitsblatt): aufgeräumt wird
   // gelegentlich bei normalen Anfragen (siehe worker/index.js).
