@@ -26,7 +26,7 @@ import * as SY from "./schoolyear.js";
 import * as RV from "./fbrevise.js";
 import * as TR from "./trash.js";
 import * as UZ from "./umzug.js";
-import { eingefroren, istExport, umgezogenApi, umgezogenMcp } from "./umgezogen.js";
+import { eingefroren, istExport, istMcp, umgezogenApi, umgezogenMcp, umleitung } from "./umgezogen.js";
 
 export { LiveRoom } from "./live.js";
 
@@ -359,6 +359,9 @@ export default {
         catch (e) { return withCors(robots(errorResponse(e)), cors); }
       }
     } catch (e) { return errorResponse(e); }
+    // Umgeleitet (2.H1): die Seite samt allen Dateien auf die neue Adresse; Adressen mit einem Connector-Schlüssel nie
+    const um = umleitung(request, env);
+    if (um) return istMcp(url.pathname) ? umgezogenMcp() : um;
     const res = await env.ASSETS.fetch(request);
     return securityHeaders(res, request, env);
   },
