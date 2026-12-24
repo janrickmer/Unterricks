@@ -30,7 +30,7 @@
     "UMZUG_EINGEFROREN": "ja",
     // Stufe „umgeleitet“: alles außer /api/* und /mcp… auf https://unterricks.de – "vorlaeufig" (302/307) oder "dauerhaft" (301/308); der Bau für
     // GitHub Pages liefert mit diesem Schalter die Umleitungs-Seite statt der Oberfläche (scripts/build.mjs)
-    "UMZUG_UMLEITUNG": "vorlaeufig"
+    "UMZUG_UMLEITUNG": "dauerhaft"
   },
   // Kein Cron Trigger (das Free-Kontingent von 5 je Konto teilt sich die Plattform mit Feibeitsblatt): aufgeräumt wird
   // gelegentlich bei normalen Anfragen (siehe worker/index.js).
