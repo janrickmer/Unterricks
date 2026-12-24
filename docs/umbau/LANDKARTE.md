@@ -397,7 +397,9 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
   Socket von systemd; „live“ mit einem Stand vor 1.H6C (`kenntSystemdSocket`) läuft am alten Socket weiter, bis das Ausrollen sie umstellt.
 - **Caddy** (`caddy.mjs`): Blöcke nur für Namen, deren A-Eintrag auf den Server zeigt (`aktiveNamen`; das Ausrollen erzeugt die Datei bei jedem
   Lauf neu und startet Caddy bei einer Änderung neu); `admin off`, kein Zugriffsprotokoll, `http.log.error` aus, Felder mit Anfrage/IP gelöscht;
-  unterricks.de → 302 auf `https://unterricks.janrickmer.de/` (bis 2.H1) außer `/status/`; `/freigabe*` und `/wiederherstellung*` nur im Block
+  unterricks.de → 302 auf `https://unterricks.janrickmer.de/` außer `/status/`, bis
+  der Auftrag `vordertuer` (2.H1) auf die Instanz „live“ schaltet (`system/vordertuer.mjs`: Richtung in `zustand/vordertuer.json`, gelesen vom Ausrollen
+  und von der Einrichtung; ist sie nicht lesbar, bleibt es beim vorhandenen Caddyfile). Antwortet der Namensdienst nicht, behält ein Name seinen Block; `/freigabe*` und `/wiederherstellung*` nur im Block
   von system.unterricks.de. Test mit echtem Caddy: `test/unit/server-caddy.test.mjs` (`CADDY=<Pfad>`; die CI lädt ihn mit Prüfsumme).
 - **Ausrollen** (`server/ausrollen/`): `lauf.mjs` holen → Vermerke (ein bestätigter Stand wartet ab hier nicht mehr, seit 1.H8B) → Systemebene (`aktualisiereSystem`:
   Stand ohne Build, dann dessen `einrichten.sh --aktualisieren`; vorher nimmt `zeigeWartenden` den bestätigten Stand von der Freigabe-Seite – ein Fehler dabei hält den
@@ -460,6 +462,8 @@ Ablauf des Umschaltens Schritt für Schritt (Uhrzeiten, Freigaben, Abbruch und R
   `testBeiseite` im Bericht, Zeile auf der Statusseite; `testdaten-loeschen` löscht ihn mit, `loescheTestBeiseite`; lässt sich ein älterer nach dem
   Tausch nicht löschen, gilt der Tausch trotzdem, und Schritt 3a holt es nach, 1.H8B) · `zielstand.mjs` (liest als Benutzer der Instanz, ob das Ziel leer ist und den
   Testzugang) · `arten.mjs` (Auftragsarten).
+- **Auftragsart `vordertuer`** (2.H1, `server/auftraege/arten.mjs`): Pflichtfeld `richtung` („hin“/„zurueck“); „hin“ nur mit belegtem endgültigen Umzug
+  (`umzugBelegt`, sonst „abgelehnt (kein_umzug)“), „zurueck“ immer; startet Caddy nicht, gilt wieder der vorige Zustand („fehler (caddy)“).
 - **Auftragsarten:** `umzug-probe` (Altsystem → test, entschärft) · `umzug-endgueltig` (→ live; nur wenn `stand.eingefroren`) · `testdaten-auffrischen` (stimmiger Abzug
   von live → test, entschärft). Felder der Auftragsdatei: `avv` (Datum des Vertrags zur Auftragsverarbeitung, Pflicht, R15) und `ersetzen` (nur damit wird ein nicht
   leeres Ziel ersetzt); die Freigabe-Seite zeigt beide beim wartenden Stand. Ein Lauf holt höchstens 30 min, dann „wartet“ der Auftrag bis zum nächsten Ausrollen; ebenso

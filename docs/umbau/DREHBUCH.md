@@ -1,8 +1,8 @@
 # Drehbuch: Umschalten auf unterricks.de
 
 > Aus Paket 1.H8, Stand 21.12.2026, mit den Messwerten der beiden Probe-Läufe, des Lasttests und der
-> Probe-Wiederherstellung vom 21.12.2026 (Abschnitt 8); berichtigt am 23.12.2026 mit Paket 1.H8B. Was erst 2.H1 baut,
-> steht als „kommt mit 2.H1“ im Text.
+> Probe-Wiederherstellung vom 21.12.2026 (Abschnitt 8); berichtigt am 23.12.2026 mit Paket 1.H8B; am
+> 24.12.2026 hat 2.H1 die Wortlaute und Festlegungen nachgetragen, die vorher als „kommt mit 2.H1“ im Text standen.
 
 ## 0 Kopf
 
@@ -39,12 +39,11 @@ nennt dieses Drehbuch den Wortlaut des Codes.
 - **Stand** ist ein Commit, auf den die Sitzung den Branch `live` bewegt. Die **Kennung** sind seine ersten 12 Zeichen.
   Wirksam wird ein Stand erst, wenn die Lehrkraft ihn auf der Freigabe-Seite bestätigt (E29).
 - Vorbereitete Stände: **P** (Probe-Stand am Vortag, Auftrag `umzug-probe`), **U** (Auftrag `umzug-endgueltig`),
-  **V** (Auftrag `vordertuer`, kommt mit 2.H1; schaltet unterricks.de auf das laufende System), **Z** (Auftrag
-  `vordertuer` zurück, kommt mit 2.H1; nur für den Rückweg), **R** (Ersatz für U mit neuer Nummer; nur nach einer
+  **V** (Auftrag `vordertuer`, Richtung „hin“; schaltet unterricks.de auf das laufende System), **Z** (Auftrag
+  `vordertuer`, Richtung „zurueck“; nur für den Rückweg), **R** (Ersatz für U mit neuer Nummer; nur nach einer
   Ablehnung oder einem Abbruch ohne Tausch; dann auch **V_R** und **Z_R**, V6), **H** (langes HSTS; erst nach
   Abnahme 2).
-- Stufen des Altsystems (kommen mit 2.H1): „eingefroren“, „umgeleitet“, „dauerhaft“, dazu ihre Zurücknahmen.
-- **kommt mit 2.H1**: gibt es heute noch nicht. 2.H1 baut es und trägt den genauen Wortlaut hier nach.
+- Stufen des Altsystems: „eingefroren“, „umgeleitet“, „dauerhaft“, dazu ihre Zurücknahmen.
 - Wortlaute von Knöpfen, Überschriften, Feldern und Anzeigen in „…“ stehen so im Code. Ebenfalls in „…“, aber
   **Vorschläge dieses Drehbuchs** sind die Nachrichten der Sitzung (etwa „Start“ in Schritt 0 und die Texte in den
   Schritten 3 und 8), der Titel des PR „Wächter prüft unterricks.de“ und die Stichwörter der Lehrkraft („L1 bis L3
@@ -115,7 +114,7 @@ gemeldet hat.
   ersten Lauf nicht mehr leer ist. Ohne das Feld meldet der Server „abgelehnt – nichts übernommen (ziel_nicht_leer)“.
   Dazu kommen ein PR und die volle Suite. P entsteht aus `umbau` und baut auf dem zuletzt freigegebenen Stand auf (V6).
 - **Freigabe von P (Lehrkraft).** Die Sitzung bewegt `live` auf P und nennt die Kennung. Die Lehrkraft gibt P frei
-  wie in Schritt 4, Punkte 2 bis 7. Unter „Enthaltene Aufträge“ steht „umzug-probe, Nummer <N> – ersetzt vorhandene
+  wie in Schritt 4, Punkte 2 bis 7. Unter „Enthaltene Aufträge“ steht „umzug-probe, Nummer `<N>` – ersetzt vorhandene
   Daten – Vertrag zur Auftragsverarbeitung vom 16.12.2026“. „ersetzt vorhandene Daten“ betrifft nur die Testkopie in
   der Instanz „test“ (test.unterricks.de). Stimmt das Datum nicht: nicht freigeben (E33). Der Lauf dauert auf
   dem Server etwa 1 bis 5 Minuten, von der Freigabe bis zum Prüfbericht etwa 5 bis 10 Minuten. Lauf 2 brauchte nur
@@ -143,7 +142,7 @@ So erkennt man den Lauf auf der Statusseite, Abschnitt „Umzug – Prüfbericht
 - Es gibt **keine** Zeile „Endgültiger Umzug“. Gäbe es sie, lehnte der Server jeden endgültigen Umzug ab
   (Abschnitt 4.5).
 
-**V3 – Sicherung des Altsystems: Es bleibt unverändert stehen.** Die Stufen aus 2.H1 (kommen mit 2.H1) sperren nur
+**V3 – Sicherung des Altsystems: Es bleibt unverändert stehen.** Die Stufen aus 2.H1 sperren nur
 das Schreiben bzw. leiten um; bei Cloudflare wird nichts gelöscht (2.H1: „Nichts wird gelöscht.“). Abgeschaltet wird
 frühestens vier Wochen später mit 9.H3. Der Stand bei T ist damit die Sicherung, auf die der Rückweg zurückfällt. Der
 Export unter `/api/umzug/*` antwortet bis einschließlich 28.02.2027 (`worker/umzug.js`, `UMZUG_ABLAUF`), nur auf
@@ -159,7 +158,7 @@ unter dem Tagesbudget bleibt: An diesem Tag gibt es kein „über Nacht warten�
 Freigabe (CLAUDE.md Regel 7). Der Prompt enthält ausdrücklich (Vorlage in L0):
 
 1. die Freigabe zum Umschalten und den Termin (Datum und Startzeit);
-2. die Freigabe, das Altsystem zu ändern (E26): die Stufen (kommen mit 2.H1) „eingefroren“, „umgeleitet“ und nach
+2. die Freigabe, das Altsystem zu ändern (E26): die Stufen „eingefroren“, „umgeleitet“ und nach
    „Abnahme 2 bestanden“ „dauerhaft“ auf `ccr-a0b9567a-04ain7` zu mergen; nach einem Fehlschlag eine einzelne Stufe
    zurückzunehmen und berichtigt erneut zu mergen, nachdem die Berichtigung wie in V6 geprüft ist (Unit-Tests,
    `wrangler dev`, `pruefer`, `sicherheit`; Schritte 1, 9 und 17); **und für den Rückweg** diese Stufen wieder
@@ -188,9 +187,12 @@ eigener Freigabe (E3, E25).
 
 **V6 – Vorbereitete Stufen und Stände, alle vor T fertig geprüft.**
 
-- Altsystem (kommt mit 2.H1): die PRs „eingefroren“, „umgeleitet“ (baut auf dem ersten auf) und „dauerhaft“, geprüft
+- Altsystem: die PRs „eingefroren“, „umgeleitet“ (baut auf dem ersten auf) und „dauerhaft“, geprüft
   mit den Unit-Tests des Altsystems und `wrangler dev`, gegengelesen von `pruefer` und `sicherheit` (2.H1, Vorab 1–4).
-  Dazu für jede Stufe eine eigene Zurücknahme für den Rückweg: vorbereitet, nicht gemergt.
+  Dazu für jede Stufe eine eigene Zurücknahme für den Rückweg: vorbereitet, nicht gemergt. Ihre PRs zeigen einen leeren
+  Diff, bis die Stufe gemergt ist (sie nehmen zurück, was im Altsystem noch fehlt). Wird eine Stufe zurückgenommen und
+  später wieder gemergt, reicht ein zweiter Merge desselben Zweigs nicht: Git hält ihn für schon enthalten. Dann
+  zuerst die Zurücknahme selbst zurücknehmen (`git revert` auf den Zurücknahme-Commit), darauf die Berichtigung.
 - Server: die Stände U, V, Z und R, je mit grüner voller Suite in GitHub Actions (etwa 27 Minuten je Lauf). Grund:
   Jede Auftragsnummer läuft genau einmal. Ein abgelehnter Auftrag ist verbraucht und braucht eine neue Nummer, einen
   neuen PR, eine neue Suite und eine neue Freigabe. Während der Sperre kostete das jedes Mal rund eine halbe Stunde.
@@ -198,7 +200,7 @@ eigener Freigabe (E3, E25).
   (Schritt 10).
 - **Abstammung.** Der Server bietet nur einen Stand zur Freigabe an, der auf dem zuletzt freigegebenen Stand
   aufbaut, also ihn enthält (Schritt 7 in `server/ausrollen/lauf.mjs`; LANDKARTE 17). Jeder andere erscheint auf der
-  Statusseite als „Nicht freigebbar“ mit „<Kennung> – baut nicht auf dem freigegebenen Stand auf“; die
+  Statusseite als „Nicht freigebbar“ mit „`<Kennung>` – baut nicht auf dem freigegebenen Stand auf“; die
   Freigabe-Seite zeigt dann „Kein wartender Stand“ und den Satz „Der Stand … an live baut nicht auf dem
   freigegebenen Stand auf und kann deshalb nicht freigegeben werden. …“. Daraus folgt der Aufbau:
   - zuerst P bauen und freigeben (V2); U baut auf dem zuletzt freigegebenen Stand auf, also auf P (bzw. auf dem
@@ -220,12 +222,16 @@ eigener Freigabe (E3, E25).
     verbrauchen. Vor dem Tausch legt der Server ohnehin eine Sicherung von „live“ an;
   - `hinweis` (freiwillig, höchstens 200 Zeichen, ohne echte Daten).
 
-  Außerdem liegt der Code der Auftragsart `vordertuer` (kommt mit 2.H1) samt Eintrag in `AUFTRAG_ARTEN` spätestens
+  Außerdem liegt der Code der Auftragsart `vordertuer` samt Eintrag in `AUFTRAG_ARTEN` spätestens
   in U auf der Systemebene, besser schon in P (kein eigener Stand dafür: er bräuchte eine eigene Freigabe). Die Freigabe-Seite
   benennt Aufträge nur mit den Arten, die die laufende Systemebene kennt; sonst zeigt sie bei V „unbekannte Art,
   Nummer …“ (O6).
 - R: wie U mit der nächsten Nummer. Nur benutzen, wenn U abgelehnt wurde oder ohne Tausch abgebrochen ist.
-- V und Z: Auftrag `vordertuer` hin bzw. zurück, je mit `ablauf` (V5 Punkt 7). Die übrigen Felder kommen mit 2.H1.
+- V und Z: die Datei `server/auftraege/<N>-vordertuer.json` mit `nummer`, `art` „vordertuer“, `installation`, `ablauf`
+  (V5 Punkt 7), `richtung` („hin“ bei V, „zurueck“ bei Z; Pflicht) und freiwillig `hinweis`; `avv` und `ersetzen` gibt es
+  hier nicht („abgelehnt (unbekanntes_feld)“). „hin“ lehnt der Server mit „abgelehnt (kein_umzug)“ ab, solange „live“
+  die Daten des endgültigen Umzugs nicht hat (O4); „zurueck“ lehnt er nie ab. Startet Caddy nach dem Umschalten nicht,
+  stellt der Server den vorigen Zustand wieder her und meldet „fehler (caddy)“.
 - **Regel:** Eine Auftragsdatei läuft, sobald irgendein Stand freigegeben wird, der sie enthält und dessen Nummer
   noch nicht gelaufen ist – auch Tage später. Deshalb dürfen Z und R in keinem später freigegebenen Stand stehen,
   **solange sie nicht benutzt sind**; sie liegen als eigene Zweige neben der Linie U → V. Ist R oder Z freigegeben,
@@ -233,11 +239,8 @@ eigener Freigabe (E3, E25).
   kurz vor dem Termin in eine Linie, auf der andere Stände aufbauen.
 - **Rückweg vor dem Termin geprobt** (2.H1, Abnahmekriterium 8). Den Rückweg der Vordertür probt 2.H1 lokal
   (Unit-Tests des Auftrags `vordertuer` hin und zurück samt Caddyfile), die Stufen des Altsystems und ihre
-  Zurücknahmen mit den Unit-Tests und `wrangler dev`. Eine Probe auf dem Server vor T gibt es nur, wenn 2.H1 die
-  Ausnahme aus O4 baut. Dann als eigener Schritt etwa bei T−2 Tagen, vor P: Sitzung und Lehrkraft, je Stand eine
-  Freigabe nach E29 (Abschnitt 5). Erfolg: Unter `https://unterricks.de/#/lehrkraft` erscheint kurz die
-  Ersteinrichtung der leeren Instanz „live“ (dort nichts eingeben), nach dem Zurückschalten leitet
-  `https://unterricks.de/` wieder vorläufig um. Misserfolg: den Stand „zurück“ sofort freigeben, Termin verschieben.
+  Zurücknahmen mit den Unit-Tests und `wrangler dev`. Eine Probe auf dem Server vor T gibt es nicht: 2.H1 hat
+  die Ausnahme aus O4 nicht gebaut, „hin“ lehnt vor dem endgültigen Import ab.
 
 **V7 – Server bereit.** Auf der Statusseite: „Dienste“ zeigt „alle … aktiv“. Instanz „live“ und Instanz „test“
 zeigen „Zustand“ „läuft“ und „Antwortet gerade“ „ja“, keine Instanz zeigt „Zuletzt gescheitert an“. „Belegung der
@@ -415,7 +418,7 @@ bittet erst um die Freigabe des Probe-Stands P, wenn Sie „L1 bis L3 erledigt�
    übernimmt alles, was vor T gespeichert ist; Ungespeichertes geht beim Schließen verloren.
 3. Danach alle Tabs des alten Unterricks schließen, auch am iPad. Ab T speichert das Altsystem nichts mehr.
 4. Ab T nicht mehr mit Claude über den Konnektor planen: Der alte Konnektor meldet dann nur noch die neue Adresse
-   (kommt mit 2.H1). Der neue folgt in Schritt 12.
+   (Schritt 1). Der neue folgt in Schritt 12.
 
 - **Erfolg:** Alles ist gespeichert, kein Tab des alten Unterricks ist mehr offen, die drei Tabs sind offen; Sie
   schreiben der Sitzung „bereit“ (Schritt 0).
@@ -457,13 +460,17 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 ### Schritt 1 – Altsystem einfrieren (T±0)
 
 - **Wer:** Sitzung.
-- **Was genau:** den PR mit der Stufe „eingefroren“ (kommt mit 2.H1) gegen `ccr-a0b9567a-04ain7` mergen. Jeder Push
+- **Was genau:** den PR mit der Stufe „eingefroren“ gegen `ccr-a0b9567a-04ain7` mergen. Jeder Push
   auf diesen Branch veröffentlicht sofort über den Workflow „Deploy“: Unit-Tests, Build, `wrangler deploy`, danach
-  GitHub Pages (LANDKARTE 14). Die letzten fünf erfolgreichen Läufe dauerten 2:07 bis 2:41 Minuten. Wirkung laut 2.H1
-  (kommt mit 2.H1): `/api/*` antwortet mit 503 und dem Code `umgezogen` samt deutschem Satz und neuer Adresse;
+  GitHub Pages (LANDKARTE 14). Die letzten fünf erfolgreichen Läufe dauerten 2:07 bis 2:41 Minuten. Wirkung: `/api/*` antwortet mit 503 und dem Code `umgezogen` samt deutschem Satz und neuer Adresse;
   `/api/umzug/*` bleibt und meldet in `stand` „eingefroren“; `/mcp` und `/mcp/<…>` antworten mit einem Fehler, der
   die neue Adresse nennt, ohne den Schlüssel aus dem Pfad zu wiederholen oder zu protokollieren; die Wecker der
   Live-Räume schreiben nicht mehr; gelöscht wird nichts.
+  - Meldung unter `/api/*` (503, Code `umgezogen`): „Unterricks zieht auf https://unterricks.de um. Hier lässt sich
+    nichts mehr öffnen oder speichern – bitte dort weiterarbeiten. Am Umzugstag kann es etwa eine Stunde dauern, bis die
+    neue Adresse erreichbar ist.“
+  - Meldung unter `/mcp…` (503): „Unterricks ist auf https://unterricks.de umgezogen. Diese Connector-Adresse gilt
+    nicht mehr – die neue steht dort unter Einstellungen → Claude-Connector.“
 - **Freigabe:** E26, ausdrücklich im Prompt von 2.H1 (V5 Punkt 2).
 - **Erfolg:** Der Lauf „Deploy“ zum Merge-Commit ist grün (≈ T+3).
 - **Misserfolg:** Rot bei den Unit-Tests oder beim Build: Es wurde nichts veröffentlicht, das Altsystem ist
@@ -480,10 +487,10 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   „Ausrollen“, also nach 2 bis 4 Minuten. Der Durchgang trägt den wartenden Stand erst gegen Ende ein (Schritt 7 in
   `server/ausrollen/lauf.mjs`).
 - **Freigabe:** E29. Der Prompt erlaubt der Sitzung, `live` zu bewegen; wirksam wird U erst mit Schritt 4.
-- **Erfolg:** Die Statusseite zeigt bei „Wartet auf Freigabe“: „<Kennung U> · Systemebene: ja · Aufträge:
-  umzug-endgueltig Nr. <N>“.
+- **Erfolg:** Die Statusseite zeigt bei „Wartet auf Freigabe“: „`<Kennung U>` · Systemebene: ja · Aufträge:
+  umzug-endgueltig Nr. `<N>`“.
 - **Misserfolg:**
-  - „Nicht freigebbar“ mit „<Kennung> – baut nicht auf dem freigegebenen Stand auf“: U ist falsch aufgebaut (V6).
+  - „Nicht freigebbar“ mit „`<Kennung>` – baut nicht auf dem freigegebenen Stand auf“: U ist falsch aufgebaut (V6).
     Ein neuer Stand braucht eine neue Suite (≈ 27 min). Die Sitzung meldet es, die Lehrkraft entscheidet: warten oder
     Rückweg R3.
   - U erscheint nach 6 Minuten nicht: Die Sitzung prüft, ob der Push auf `live` gelang und ob „Stand dieser Seite“
@@ -492,12 +499,12 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 ### Schritt 3 – Einfrieren bestätigen (T+3 bis T+4)
 
 - **Wer:** Sitzung.
-- **Was genau:** prüfen, dass der Deploy grün ist und das Altsystem nicht mehr schreibt. Eine Anfrage an `/api/…`
-  unter `unterricks.feindt.workers.dev` muss mit 503 und dem Code `umgezogen` antworten (kommt mit 2.H1); den genauen
-  Prüfweg legt 2.H1 fest (O2). Den signierten `stand` des Exports kann die Sitzung nicht lesen, denn nur der Server
+- **Was genau:** prüfen, dass der Deploy grün ist und das Altsystem nicht mehr schreibt. `GET
+  https://unterricks.feindt.workers.dev/api/health` muss mit 503 und dem Code `umgezogen` antworten. Derselbe Schalter
+  (`UMZUG_EINGEFROREN`) meldet „eingefroren“ im Export; beides wirkt mit demselben Deploy (O2). Den signierten `stand` des Exports kann die Sitzung nicht lesen, denn nur der Server
   hat den Schlüssel. Endgültig zeigt das Einfrieren erst der Prüfbericht („Altsystem eingefroren“: „ja“). Danach
   schreibt die Sitzung der Lehrkraft: „Das Altsystem ist eingefroren. Bitte geben Sie auf
-  https://system.unterricks.de/freigabe/ den Stand <Kennung U> frei.“ und beendet ihren Zug.
+  https://system.unterricks.de/freigabe/ den Stand `<Kennung U>` frei.“ und beendet ihren Zug.
 - **Freigabe:** keine.
 - **Erfolg:** Beide Prüfungen sind bestanden, und die Freigabe-Seite zeigt U (laut Statusseite, V9).
 - **Misserfolg:** Fünf Minuten nach grünem Deploy noch kein 503: **nicht** um die Freigabe bitten. Der Server lehnte
@@ -515,19 +522,19 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
      abbrechen. Die Seite selbst bedienen, nicht von einer KI wie der Claude-Erweiterung bedienen lassen.
   3. Im Abschnitt „Wartender Stand“ die Zeile „Kennung:“ mit der Kennung aus der Nachricht vergleichen, alle 12
      Zeichen.
-  4. Prüfen: „Ändert die Systemebene“ zeigt „ja“. Unter „Enthaltene Aufträge“ steht „umzug-endgueltig, Nummer <N> –
+  4. Prüfen: „Ändert die Systemebene“ zeigt „ja“. Unter „Enthaltene Aufträge“ steht „umzug-endgueltig, Nummer `<N>` –
      ersetzt vorhandene Daten – Vertrag zur Auftragsverarbeitung vom 16.12.2026“.
   5. Ins Feld „Freigabe-Passwort“ das Passwort selbst eintippen. Fragt der Browser „Passwort speichern?“, „Nie“
      wählen.
   6. „Diesen Stand freigeben“ anklicken.
   7. Der Sitzung schreiben: „freigegeben“.
 - **Freigabe:** E29; dies ist die Freigabe.
-- **Erfolg:** Die Seite meldet „Stand <Kennung U> ist freigegeben. Der Server übernimmt ihn in den nächsten Minuten; den
+- **Erfolg:** Die Seite meldet „Stand `<Kennung U>` ist freigegeben. Der Server übernimmt ihn in den nächsten Minuten; den
   Fortschritt zeigt die Statusseite.“ Darunter steht noch „Wartender Stand“ mit derselben Kennung und dem Knopf „Diesen
   Stand freigeben“, bis der nächste Durchgang die Bestätigung übernimmt (in der Regel höchstens gut zwei Minuten). Das
   ist normal: **nicht noch einmal freigeben.** Danach zeigt die Seite, neu aufgerufen wie in Punkt 2, „Kein wartender
-  Stand“ und „Zuletzt freigegeben: <Kennung U>“. Nach etwa 2 bis 2,5 Minuten zeigt die Statusseite bei „Zuletzt
-  freigegeben“ die Kennung U, bei „Systemebene“ „<Kennung U>, seit …“ und bei „Wartet auf Freigabe“ schon „nichts“ (seit
+  Stand“ und „Zuletzt freigegeben: `<Kennung U>`“. Nach etwa 2 bis 2,5 Minuten zeigt die Statusseite bei „Zuletzt
+  freigegeben“ die Kennung U, bei „Systemebene“ „`<Kennung U>`, seit …“ und bei „Wartet auf Freigabe“ schon „nichts“ (seit
   1.H8B; Abschnitt 9, Punkt 1). Verlässlich ist „Zuletzt freigegeben“.
 - **Misserfolg:**
   - Steht auf der Seite bei „Zuletzt freigegeben“ die Kennung, die Sie eben freigegeben haben, ist die Freigabe
@@ -574,9 +581,11 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   länger; dazu kommen Bauen, Prüfen, Tauschen und das Ausrollen von „live“ auf U samt S), meldet die Sitzung das
   (4.1): Dann hängt der Durchgang vermutlich oder wurde abgebrochen, oder die Platte ist voll, oder jeder Durchgang
   endet nach dem Ausrollen mit einem Fehler (dann bietet auch die Freigabe-Seite U noch an; Abschnitt 9, Punkt 1).
+  Beim Warten über Nacht schreibt die Sicherung um 01:30 Uhr die Statusseite auch während eines hängenden Durchgangs:
+  Ein „Stand dieser Seite“ von etwa 01:30 Uhr zählt nicht als neuer Durchgang.
 - **Freigabe:** keine; sie liegt mit Schritt 4 vor.
-- **Erfolg:** Unter „Aufträge“ steht Nr. <N> mit „erledigt“; im Prüfbericht zeigt „Ergebnis“ „ohne Abweichung – Daten
-  übernommen“ und „Endgültiger Umzug“ „getauscht am … (Auftrag Nr. <N>) – ein weiterer wird abgelehnt“; weiter mit
+- **Erfolg:** Unter „Aufträge“ steht Nr. `<N>` mit „erledigt“; im Prüfbericht zeigt „Ergebnis“ „ohne Abweichung – Daten
+  übernommen“ und „Endgültiger Umzug“ „getauscht am … (Auftrag Nr. `<N>`) – ein weiterer wird abgelehnt“; weiter mit
   Schritt 6. Die Zeile „Lauf“ mit „Endgültiger Umzug (Ziel „live“)“ allein sagt nichts: Sie steht bei jedem Ausgang
   des Laufs, auch bei „wartet – …“, „abgelehnt – nichts übernommen“ und „abgebrochen – nichts übernommen“.
 - **Zwischenstände und Misserfolg:**
@@ -584,14 +593,14 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
     Uhrzeit ist die des Abbruchs; weiter geht es im nächsten Durchgang.
   - „wartet (netz)“ oder „wartet (altsystem)“: Der Server versucht es nach 10 Minuten selbst wieder. Hält das länger
     als 30 Minuten an, meldet die Sitzung es (Abschnitt 4.1).
-  - „wartet (tagesgrenze)“ mit „wartet – setzt ab <Datum>, 01:05 Uhr fort (tagesgrenze)“: Das Tagesbudget ist
+  - „wartet (tagesgrenze)“ mit „wartet – setzt ab `<Datum>`, 01:05 Uhr fort (tagesgrenze)“: Das Tagesbudget ist
     erschöpft. Die Lehrkraft entscheidet: über Nacht warten oder Rückweg. Über Nacht warten geht nur, wenn `ablauf`
     von U den nächsten Tag einschließt (sonst verfällt der Auftrag beim Fortsetzen, O1) und der Termin nicht der
     06.01.2027 ist (V4). Fortgesetzt wird im Nachtfenster des Servers: Um 01:30 Uhr läuft die Sicherung, ab etwa
     02:15 Uhr laufen Sicherheits-Updates, bei Bedarf mit Neustart um 03:00 Uhr. Ein Neustart mitten im Holen setzt den
     Auftrag im nächsten Durchgang fort („wartet (abgebrochen)“); fiele er mitten in den Tausch, bliebe nur die Klärung
     nach O8. Empfehlung: Ist der Import voraussichtlich nicht deutlich vor 03:00 Uhr fertig, eher Rückweg.
-  - Unter „Aufträge“ steht Nr. <N> mit „abgelehnt (…)“, „fehler (…)“ oder „verfallen (…)“, oder der Prüfbericht zeigt
+  - Unter „Aufträge“ steht Nr. `<N>` mit „abgelehnt (…)“, „fehler (…)“ oder „verfallen (…)“, oder der Prüfbericht zeigt
     „abgelehnt“, „Abweichung“ oder „abgebrochen“: Tabelle in Schritt 6. Weist der Server schon die Felder der
     Auftragsdatei ab, steht das **nur** unter „Aufträge“; der Prüfbericht zeigt dann weiter den vorigen Stand (meist den
     Probe-Lauf vom Vortag). Deshalb immer beide Abschnitte lesen.
@@ -605,9 +614,9 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   vergleichen. Endet der Import in seinem ersten Durchgang, erscheint der Prüfbericht erst nach S (8.3).
 - **Freigabe:** keine.
 - **Erfolg:** Alle Punkte sind erfüllt:
-  - „Aufträge“: Nr. <N>, „umzug-endgueltig“, „erledigt“;
+  - „Aufträge“: Nr. `<N>`, „umzug-endgueltig“, „erledigt“;
   - „Schlüssel im Altsystem gehören zu diesem Server“: „ja“;
-  - „Lauf“: „Endgültiger Umzug (Ziel „live“) · Auftrag Nr. <N> · …“;
+  - „Lauf“: „Endgültiger Umzug (Ziel „live“) · Auftrag Nr. `<N>` · …“;
   - „Ergebnis“: „ohne Abweichung – Daten übernommen“, keine Zeile „Abweichungen“. Das ist maßgeblich: Die Zählungen
     prüft der Server selbst, jede Abweichung stünde hier;
   - „Altsystem eingefroren“: „ja“;
@@ -616,7 +625,7 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
     setzt `ai` neu. Größenordnung wie beim Probe-Lauf zuzüglich der Änderungen seit dem Vortag;
   - „Dateien“: mindestens so viele wie beim Probe-Lauf (die Probe zählt ohne Papierkorb und Podcasts), zuzüglich
     neuer und abzüglich gelöschter;
-  - „Endgültiger Umzug“: „getauscht am … (Auftrag Nr. <N>) – ein weiterer wird abgelehnt“;
+  - „Endgültiger Umzug“: „getauscht am … (Auftrag Nr. `<N>`) – ein weiterer wird abgelehnt“;
   - „Spiegel des Altsystems (nur für root)“: „wird gelöscht am …“ (28 Tage nach dem Tausch, E34);
   - Instanz „live“: „Zustand“ „läuft“, „Antwortet gerade“ „ja“, „Stand“ zeigt die Kennung U, keine Zeile „Zuletzt
     gescheitert an“.
@@ -631,33 +640,34 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 |---|---|---|
 | „abgelehnt – nichts übernommen (nicht_eingefroren)“, „Altsystem eingefroren“: „nein“ | Das Einfrieren war beim Abruf nicht wirksam. | Schritt 3 wiederholen. Gelingt das Einfrieren, `live` auf R; die Lehrkraft gibt R frei wie in Schritt 4. Gelingt es nicht: Rückweg R3 (Lage a). |
 | „abgelehnt – nichts übernommen (ziel_nicht_leer)“ | „live“ war nicht leer, und der Auftrag hat kein `"ersetzen": true` (V6). | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
-| Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (bericht_unlesbar)“; „Umzug – Prüfbericht“ zeigt statt des Berichts „Prüfbericht nicht lesbar.“ (seit 1.H8B), auch in der nächsten Fassung der Seite | Die Berichtsdatei ist unlesbar; unklar, ob schon getauscht wurde. Der Server lässt die Datei, wie sie ist, und lehnt jeden weiteren Umzugs-Auftrag ab, auch R (4.5). | Nie R; sofort melden; weiter wie nach „begonnen …“ (letzte Zeile, O8). |
+| Nur unter „Aufträge“: Nr. `<N>` mit „abgelehnt (bericht_unlesbar)“; „Umzug – Prüfbericht“ zeigt statt des Berichts „Prüfbericht nicht lesbar.“ (seit 1.H8B), auch in der nächsten Fassung der Seite | Die Berichtsdatei ist unlesbar; unklar, ob schon getauscht wurde. Der Server lässt die Datei, wie sie ist, und lehnt jeden weiteren Umzugs-Auftrag ab, auch R (4.5). | Nie R; sofort melden; weiter wie nach „begonnen …“ (letzte Zeile, O8). |
 | „abgelehnt – nichts übernommen (bericht_unlesbar)“ unter „Umzug – Prüfbericht“, oder „abgelehnt (bericht_unlesbar)“ nur unter „Aufträge“, während „Umzug – Prüfbericht“ wieder den vorigen Bericht zeigt; in beiden Fällen keine Zeile „Endgültiger Umzug“ | Die Berichtsdatei war nur einen Augenblick unlesbar (vorübergehender Lesefehler vor dem Tausch); getauscht wurde nichts, und die Datei ist wieder lesbar. | `live` auf R; die Lehrkraft gibt R frei wie in Schritt 4. Oder Rückweg (Lage a). |
-| Nur unter „Aufträge“: Nr. <N> mit „abgelehnt (…)“ (außer „bericht_unlesbar“), etwa „abgelehnt (avv)“, „abgelehnt (avv_fehlt)“, „abgelehnt (ersetzen)“, „abgelehnt (installation)“, „abgelehnt (ablauf)“, „abgelehnt (unbekanntes_feld)“, oder mit „verfallen (andere_installation)“. Der Prüfbericht zeigt dann weiter den vorigen Stand (meist den Probe-Lauf vom Vortag). | Die Auftragsdatei ist falsch. Der Server hat sie schon bei der Prüfung der Felder abgewiesen und den Umzug nicht begonnen; einen neuen Prüfbericht gibt es deshalb nicht. | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
+| Nur unter „Aufträge“: Nr. `<N>` mit „abgelehnt (…)“ (außer „bericht_unlesbar“), etwa „abgelehnt (avv)“, „abgelehnt (avv_fehlt)“, „abgelehnt (ersetzen)“, „abgelehnt (installation)“, „abgelehnt (ablauf)“, „abgelehnt (unbekanntes_feld)“, oder mit „verfallen (andere_installation)“. Der Prüfbericht zeigt dann weiter den vorigen Stand (meist den Probe-Lauf vom Vortag). | Die Auftragsdatei ist falsch. Der Server hat sie schon bei der Prüfung der Felder abgewiesen und den Umzug nicht begonnen; einen neuen Prüfbericht gibt es deshalb nicht. | Neuer Stand mit berichtigter Datei und neuer Nummer (neuer PR, ≈ 27 min) oder Rückweg (Lage a). |
 | „abgelehnt – … (bereits_umgezogen)“ | Es gab schon einen Tausch. | Zeile „Endgültiger Umzug“ lesen; nicht weiter umziehen; mit der Lehrkraft klären (Abschnitt 4.5). |
 | „Abweichung – nichts übernommen (pruefung)“ mit Zeile „Abweichungen“ | Die Prüfung ist nicht bestanden; nichts getauscht. | Nicht weitermachen; Rückweg (Lage a). |
 | „abgebrochen – nichts übernommen (…)“, etwa „platte“, „schluessel_falsch“, „antwort“, „zu_gross“, „sicherung“, „anhalten“, „tauschen“; bei „gesundheit“ hat der Server den alten Stand von „live“ wiederhergestellt | Nichts getauscht. | Ursache ohne Code-Änderung behebbar (etwa eine vorübergehende Störung): R. Sonst Rückweg (Lage a). Steht zugleich „Endgültiger Umzug“: „begonnen am …“, gilt die letzte Zeile. |
 | „Aufträge“: „verfallen (abgelaufen)“ | `ablauf` überschritten, etwa beim Fortsetzen nach Mitternacht. | Neuer Stand mit späterem `ablauf` und neuer Nummer (neuer PR) oder Rückweg. Steht zugleich „Endgültiger Umzug“: „begonnen am …“, gilt die letzte Zeile. |
 | Instanz „live“: „Zuletzt gescheitert an Schritt … (…)“, etwa „Schritt 30 (sicherung)“ | Die Daten sind getauscht, aber das Ausrollen von „live“ ist gescheitert, etwa am Platz für die Sicherung „vor-ausrollen“ (V7). | Melden; die Lehrkraft entscheidet „weiter warten“ (Ursache beheben) oder Rückweg (Lage b). V erst freigeben, wenn die Ursache behoben ist. |
-| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. <N> „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen älteren Stand (etwa den Probe-Lauf vom Vortag oder „wartet – …“ desselben Auftrags) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Es fehlen dann die Zählungen je Tabelle und die Prüfsummen; die Summen des Laufs stehen unter „Aufträge“ in der Spalte „Messwerte“: `anfragen`, `dauerS` (Sekunden bis vor dem Bauen), `abweichungen`, `dateien` (nur die Anzahl), `zeilen` und `speicherMiB`. Die Zeilen von „Schlüssel im Altsystem gehören zu diesem Server“ bis „Seit dem letzten Lauf geändert“ und die Tabelle mit den Zählungen je Tabelle gehören zum älteren Stand. Auch „Spiegel des Altsystems“ kann dann noch die feste Frist zeigen; gelöscht wird er trotzdem 28 Tage nach dem Tausch (spätestens zur festen Frist). Das im Ergebnis von 2.H1 festhalten. |
-| Unter „Aufträge“ Nr. <N> mit „erledigt“, aber „Umzug – Prüfbericht“ zeigt „Prüfbericht nicht lesbar.“, auch in der nächsten Fassung der Seite | Berichtsdatei erst nach dem Tausch unlesbar: Der Tausch ist gelungen und vermerkt, sonst stünde dort nicht „erledigt“. | Nie R; melden. Stimmen die Angaben zur Instanz „live“ unter „Erfolg“, entscheidet die Lehrkraft: weiter mit Schritt 7 (die Daten sind übernommen; es fehlen die Zählungen je Tabelle) oder Rückweg (Lage b); O8. |
-| „Lauf“: „Endgültiger Umzug (Ziel „live“) · Auftrag Nr. <N>“ mit „Ergebnis“ „ohne Abweichung – Daten übernommen (bericht_unlesbar)“ oder „… (fehler)“ und zugleich „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen“ | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Vermerk „getauscht“ fehlt (Lese- oder Schreibfehler gleich danach). Die Sperre hält; der Spiegel geht erst zur festen Frist (Ende 28.02.2027). Diese Zeile geht der letzten vor. | Nie R; melden. Die Lehrkraft entscheidet: weiter mit Schritt 7 (die Daten sind übernommen) oder Rückweg (Lage b); O8. |
+| „Endgültiger Umzug“: „getauscht am …“ und unter „Aufträge“ Nr. `<N>` „erledigt“, aber „Umzug – Prüfbericht“ zeigt noch einen älteren Stand (etwa den Probe-Lauf vom Vortag oder „wartet – …“ desselben Auftrags) | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Prüfbericht des Laufs fehlt (Lese- oder Schreibfehler gleich danach). | Melden; stimmen die Angaben zur Instanz „live“ unter „Erfolg“, weiter mit Schritt 7. Es fehlen dann die Zählungen je Tabelle und die Prüfsummen; die Summen des Laufs stehen unter „Aufträge“ in der Spalte „Messwerte“: `anfragen`, `dauerS` (Sekunden bis vor dem Bauen), `abweichungen`, `dateien` (nur die Anzahl), `zeilen` und `speicherMiB`. Die Zeilen von „Schlüssel im Altsystem gehören zu diesem Server“ bis „Seit dem letzten Lauf geändert“ und die Tabelle mit den Zählungen je Tabelle gehören zum älteren Stand. Auch „Spiegel des Altsystems“ kann dann noch die feste Frist zeigen; gelöscht wird er trotzdem 28 Tage nach dem Tausch (spätestens zur festen Frist). Das im Ergebnis von 2.H1 festhalten. |
+| Unter „Aufträge“ Nr. `<N>` mit „erledigt“, aber „Umzug – Prüfbericht“ zeigt „Prüfbericht nicht lesbar.“, auch in der nächsten Fassung der Seite | Berichtsdatei erst nach dem Tausch unlesbar: Der Tausch ist gelungen und vermerkt, sonst stünde dort nicht „erledigt“. | Nie R; melden. Stimmen die Angaben zur Instanz „live“ unter „Erfolg“, entscheidet die Lehrkraft: weiter mit Schritt 7 (die Daten sind übernommen; es fehlen die Zählungen je Tabelle) oder Rückweg (Lage b); O8. |
+| „Lauf“: „Endgültiger Umzug (Ziel „live“) · Auftrag Nr. `<N>`“ mit „Ergebnis“ „ohne Abweichung – Daten übernommen (bericht_unlesbar)“ oder „… (fehler)“ und zugleich „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen“ | Der Tausch ist gelungen (der Server tauscht nur ohne Abweichung); nur der Vermerk „getauscht“ fehlt (Lese- oder Schreibfehler gleich danach). Die Sperre hält; der Spiegel geht erst zur festen Frist (Ende 28.02.2027). Diese Zeile geht der letzten vor. | Nie R; melden. Die Lehrkraft entscheidet: weiter mit Schritt 7 (die Daten sind übernommen) oder Rückweg (Lage b); O8. |
 | „Endgültiger Umzug“: „begonnen am …, nicht abgeschlossen (Lauf mitten im Tausch abgebrochen)“ | Der Tausch wurde unterbrochen; jeder weitere endgültige Umzug wird abgelehnt. Seltener ist der Tausch gelungen, und danach ließen sich weder der Vermerk „getauscht“ noch der Prüfbericht des Laufs schreiben (etwa bei einem Schreib- oder Lesefehler der Platte; unter „Aufträge“ steht dann „fehler (fehler)“ bzw. „abgelehnt (bericht_unlesbar)“. Läuft die Platte dabei ganz voll, bleibt die Statusseite stehen und zeigt, sobald wieder Platz ist, wie nach einem Abbruch „abgelehnt (bereits_umgezogen)“, nach Ablauf von U „verfallen (abgelaufen)“). Von außen ist das nicht immer sicher zu unterscheiden; deshalb gilt in beiden Fällen dasselbe. | Sofort melden; nie R; Rückweg (Lage b); klären geht nur mit Systemrechten, also in einem neuen Paket (ohne SSH notfalls Neuinstallation über das IONOS-Panel), O8. |
 
 ### Schritt 7 – Vordertür: `live` auf Stand V (≈ T+11+I bis T+16+I, gegebenenfalls + S; Schritt 2.P2)
 
 - **Wer:** Sitzung, dann Lehrkraft.
-- **Was genau:** Erst nach bestandenem Schritt 6 bewegt die Sitzung `live` auf V (bzw. V_R; Auftrag `vordertuer`,
-  kommt mit 2.H1: schaltet unterricks.de von der vorläufigen Umleitung auf die Instanz „live“; system.unterricks.de
+- **Was genau:** Erst nach bestandenem Schritt 6 bewegt die Sitzung `live` auf V (bzw. V_R; Auftrag `vordertuer`:
+  schaltet unterricks.de von der vorläufigen Umleitung auf die Instanz „live“; system.unterricks.de
   und `/status/` bleiben, wie sie sind). Sobald die Freigabe-Seite V zeigt (2 bis 4 Minuten; laut Statusseite, V9),
   schreibt sie der Lehrkraft die Kennung und beendet ihren Zug. Die Lehrkraft verfährt wie in Schritt 4, Punkte 2 bis 7.
-  Unter „Enthaltene Aufträge“ steht diesmal „vordertuer, Nummer <…>“ (Anzeige kommt mit 2.H1) ohne Vertragsdatum und
-  ohne „ersetzt vorhandene Daten“; „Ändert die Systemebene“ zeigt „ja“.
+  Unter „Enthaltene Aufträge“ steht diesmal „vordertuer, Nummer `<N>` – unterricks.de zeigt danach dieses
+  System“ ohne Vertragsdatum und ohne „ersetzt vorhandene Daten“; „Ändert die Systemebene“ zeigt „ja“.
 - **Freigabe:** E29 (Prompt: `live` bewegen; Lehrkraft: Freigabe-Seite).
 - **Erfolg:** dieselbe Meldung wie in Schritt 4, mit denselben Eigenheiten (nicht noch einmal freigeben). Etwa 3 bis
   5 Minuten später folgt Schritt 8 (zwei Durchgänge; der zweite rollt „live“ auf V aus, vorher mit einer Sicherung
   „vor-ausrollen“). Fiel S nicht schon nach dem Import an, kommt S hier dazu (8.3).
-- **Misserfolg:** wie in Schritt 4. Dazu: „unbekannte Art, Nummer …“: nicht freigeben, die Systemebene kennt
+- **Misserfolg:** wie in Schritt 4. Dazu: Steht statt „zeigt danach dieses System“ der Satz „leitet danach wieder auf
+  die alte Adresse um“, ist es der Stand Z: nicht freigeben. „unbekannte Art, Nummer …“: nicht freigeben, die Systemebene kennt
   `vordertuer` noch nicht (V6, O6). „Kein wartender Stand“ mit „… baut nicht auf dem freigegebenen Stand auf …“: V
   baut nicht auf U bzw. R auf (V6). V nie vor dem bestandenen Schritt 6 freigeben: Ohne den Import schaltete die
   Vordertür auf eine leere Instanz (O4).
@@ -674,7 +684,8 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   - `https://unterricks.de/api/health` antwortet mit 200; `https://www.unterricks.de/` leitet dorthin;
   - `https://unterricks.de/status/` zeigt weiter die Statusseite;
   - `https://unterricks.de/freigabe/` und `https://unterricks.de/wiederherstellung/` antworten mit 404;
-  - unter „Aufträge“ steht `vordertuer` auf „erledigt“ (kommt mit 2.H1);
+  - unter „Aufträge“ steht `vordertuer` auf „erledigt“, und unter „Freigabe“ zeigt „Vordertür (unterricks.de)“ „zeigt
+    die Instanz „live“, seit …“ (vorher „leitet vorläufig auf die alte Adresse um“);
   - nach dem nächsten Durchgang (2 bis 3 Minuten später) die ersten vier Punkte noch einmal: Der Server erzeugt das
     Caddyfile in jedem Durchgang neu.
 
@@ -684,7 +695,9 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 - **Erfolg:** Alles ist erfüllt, auch nach dem nächsten Durchgang. Das ist das **Ende der Sperre**.
 - **Misserfolg:**
   - Nach 10 Minuten plus S leitet unterricks.de noch auf die alte Adresse um: Statusseite lesen („Zuletzt
-    freigegeben“, „Systemebene“, Auftrag `vordertuer`). Behebbar: neuer Stand mit neuer Nummer (PR, volle Suite).
+    freigegeben“, „Systemebene“, „Vordertür (unterricks.de)“, Auftrag `vordertuer`). „abgelehnt (kein_umzug)“: Der Server
+    findet keinen Beleg für den endgültigen Import – zurück zur Tabelle in Schritt 6. „fehler (caddy)“: Caddy startete
+    nicht, es gilt wieder die Umleitung. Behebbar: neuer Stand mit neuer Nummer (PR, volle Suite).
     Sonst Rückweg; die Vordertür ist dann nicht umgeschaltet (Lage b).
   - `"setup": false`, oder `https://unterricks.de/#/lehrkraft` zeigt „Ersteinrichtung: Legen Sie jetzt einmalig
     Benutzername und Passwort für die Lehrkräfteansicht fest. …“ und den Knopf „Zugang einrichten“: **nichts
@@ -694,12 +707,15 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
 ### Schritt 9 – Alte Adressen umleiten (≈ T+20+I+S bis T+24+I+S)
 
 - **Wer:** Sitzung.
-- **Was genau:** direkt nach Schritt 8 und vor Schritt 10 den PR mit der Stufe „umgeleitet“ (kommt mit 2.H1) gegen
-  `ccr-a0b9567a-04ain7` mergen; der Lauf „Deploy“ veröffentlicht. Wirkung (kommt mit 2.H1): Alles außer
+- **Was genau:** direkt nach Schritt 8 und vor Schritt 10 den PR mit der Stufe „umgeleitet“ gegen
+  `ccr-a0b9567a-04ain7` mergen; der Lauf „Deploy“ veröffentlicht. Wirkung: Alles außer
   `/api/umzug/*` wird vorläufig (302 bzw. 307) auf `https://unterricks.de` samt Pfad und Abfrage-Teil umgeleitet,
   außer `/mcp/<…>` (nie umgeleitet) und `/api/*` (bleibt bei 503). GitHub Pages liefert eine kleine Seite, die samt
   Pfad und #-Teil weiterleitet, mit sichtbarem Link und dem Satz, dass ohne JavaScript der Teil hinter dem # fehlt;
-  dieselbe Seite liegt als `404.html`. Bis diese Stufe wirkt, landet, wer eine alte Adresse, ein Lesezeichen oder
+  dieselbe Seite liegt als `404.html`. Wortlaut: Überschrift „Unterricks ist umgezogen“, „Die neue Adresse ist
+  unterricks.de. Die Weiterleitung geht von selbst; wenn nicht, hilft dieser Link:“, Link „Weiter zu unterricks.de“, ohne
+  JavaScript zusätzlich „Ohne JavaScript fehlt der Teil der Adresse hinter dem #. Bitte dann den ganzen Link kopieren
+  und darin nur den Namen der Seite durch unterricks.de ersetzen.“ Bis diese Stufe wirkt, landet, wer eine alte Adresse, ein Lesezeichen oder
   einen QR-Code benutzt, weiter im eingefrorenen Altsystem. Browser, die die alte Seite zwischengespeichert haben,
   bekommen die Weiterleitungsseite bis zu 10 Minuten später (Zwischenspeicher von GitHub Pages).
 - **Freigabe:** E26 (Prompt, V5 Punkt 2).
@@ -710,14 +726,14 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
     `https://unterricks.de/#/eltern/<Beispiel>`;
   - `https://unterricks.feindt.workers.dev/mcp/<erfundener Wert>` antwortet ohne Umleitung mit dem Fehler samt neuer
     Adresse und enthält den erfundenen Wert nicht;
-  - `https://unterricks.feindt.workers.dev/api/<…>` antwortet weiter mit 503 und dem Code `umgezogen` (Wortlaut kommt
-    mit 2.H1).
+  - `https://unterricks.feindt.workers.dev/api/<…>` antwortet weiter mit 503 und dem Code `umgezogen` (Wortlaut in
+    Schritt 1).
 - **Misserfolg:** Deploy rot oder Weiterleitung falsch: nur diese Stufe zurücknehmen. Das Altsystem bleibt
   eingefroren, unterricks.de läuft weiter; ein ganzer Rückweg ist nicht nötig. Die berichtigte Stufe erst nach
   erneuter Prüfung (Unit-Tests, `wrangler dev`, `pruefer`, `sicherheit`) wieder mergen. Freigabe für beides: E26
   (Prompt, V5 Punkt 2).
 
-### Schritt 10 – Wächter prüft unterricks.de (direkt nach dem Merge von Schritt 9, parallel zu Schritt 11; kommt mit 2.H1)
+### Schritt 10 – Wächter prüft unterricks.de (direkt nach dem Merge von Schritt 9, parallel zu Schritt 11)
 
 - **Wer:** Sitzung.
 - **Was genau:** den vorbereiteten PR „Wächter prüft unterricks.de“ (V6) nach `umbau` mergen. Danach steht
@@ -725,8 +741,8 @@ nach dem Link oder nach Namen. Scheitert ein Schritt, gilt Abschnitt 4.
   Erst nach Schritt 8, sonst meldet er den Namen als ausgefallen und öffnet das Issue „Wächter: Server nicht
   erreichbar“ (O5). Dann den Lauf „Wächter“ von Hand starten oder den nächsten abwarten (alle 30 Minuten).
 - **Freigabe:** Merge nach `umbau` laut Prompt; berührt weder das Altsystem noch `live`.
-- **Erfolg:** Der Lauf nennt je Name „<Name> /api/health 200“, „<Name> /status/status.json 200 aktuell“ und
-  „<Name> Dienste in Ordnung“. Die letzte Zeile lautet „alles in Ordnung“ oder, wenn vorher ein Issue offen war,
+- **Erfolg:** Der Lauf nennt je Name „`<Name>` /api/health 200“, „`<Name>` /status/status.json 200 aktuell“ und
+  „`<Name>` Dienste in Ordnung“. Die letzte Zeile lautet „alles in Ordnung“ oder, wenn vorher ein Issue offen war,
   „Issue geschlossen“.
 - **Misserfolg:** Die letzte Zeile lautet „Issue geöffnet“ oder „Issue ist schon offen“: die Zeile mit dem Fehler
   lesen und die Ursache prüfen. Für sich allein kein Grund für den Rückweg. Ein grüner Lauf allein sagt nichts
@@ -905,9 +921,9 @@ dazu.
 
 - **Wer:** Sitzung, dann Lehrkraft (Freigabe von H).
 - **Was genau:**
-  1. Stufe „dauerhaft“ mergen (kommt mit 2.H1; gleiche Umleitungen als 301/308; Deploy 2:07–2:41 min).
-  2. Stand H: HSTS von `max-age=86400` (ein Tag) auf den langen Wert, ohne `includeSubDomains` und ohne Vorab-Liste
-     (ZIELBILD 10). Der Wert kommt mit 2.H1 (O7). Das ist eine Änderung der Systemebene: PR, volle Suite, `live` auf
+  1. Stufe „dauerhaft“ mergen (gleiche Umleitungen als 301/308; Deploy 2:07–2:41 min).
+  2. Stand H: HSTS von `max-age=86400` (ein Tag) auf `max-age=31536000` (ein Jahr), ohne `includeSubDomains` und ohne Vorab-Liste
+     (ZIELBILD 10, O7). Das ist eine Änderung der Systemebene: PR, volle Suite, `live` auf
      H (H baut auf dem zuletzt freigegebenen Stand auf, V6), Freigabe durch die Lehrkraft wie in Schritt 4. Eilt
      nicht.
   3. Alle Änderungen am Altsystem nach `umbau` übertragen; `umbau` übernimmt den zuletzt freigegebenen Stand (V6,
@@ -943,7 +959,7 @@ entscheidet „Rückweg“ oder „weiter warten“ (ZIELBILD 10). Bis zur Entsc
 | 3 Einfrieren bestätigen | fünf Minuten nach grünem Deploy kein 503 `umgezogen` und keine Ursache zu finden | Rückweg, Lage a |
 | 4 Freigabe U | Kennung, Auftrag oder Vertragsdatum nicht stimmen; oder die Systemebene scheitert („· gescheitert an Schritt … (…)“) und die Lehrkraft nicht bis zum nächsten Versuch nach einer Stunde warten will | nicht freigeben bzw. melden; die Sitzung klärt; sonst Rückweg, Lage a |
 | 5 Import | „wartet (tagesgrenze)“ erscheint und über Nacht warten nicht geht oder nicht gewollt ist (Schritt 5); „wartet (netz)“ oder „wartet (altsystem)“ länger als 30 Minuten anhält; „abgelehnt“, „abgebrochen“ oder „verfallen“ erscheint und R nicht schnell hilft | Rückweg, Lage a (4.2: Rückweg während eines laufenden Imports) |
-| 5 Import | „Stand dieser Seite“ länger als etwa 45 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; die Sitzung schlägt zunächst „weiter warten“ vor: Ein Durchgang kann mit Wiederholungen deutlich länger dauern, und nach 3 Stunden bricht der Server ihn ab und setzt den Auftrag im nächsten Durchgang selbst fort („wartet (abgebrochen)“, höchstens dreimal, danach „fehler (abgebrochen)“). Den Rückweg schlägt sie erst vor, wenn auch danach etwa 45 Minuten lang kein neuer „Stand dieser Seite“ erscheint. Mit der Meldung bittet sie die Lehrkraft außerdem, die Freigabe-Seite neu aufzurufen (Schritt 4, Punkt 2; die Statusseite zeigt hier schon „nichts“). Ausnahme: Bietet die Seite U immer noch an, hilft Warten vermutlich nicht (Abschnitt 9, Punkt 1); dann nennt die Sitzung den Rückweg gleich als zweite Möglichkeit. Nach etwa 60 bis 90 Minuten Stillstand öffnet der Wächter das Issue „Wächter: Server nicht erreichbar“; beim Warten ist das erwartet, es schließt sich von selbst, sobald die Statusseite wieder frisch ist. Ob schon getauscht wurde, ist offen: beim Rückweg Lage b (O8) |
+| 5 Import | „Stand dieser Seite“ länger als etwa 45 Minuten stillsteht (Schritt 5) | melden; bis zur Entscheidung nichts freigeben; die Sitzung schlägt zunächst „weiter warten“ vor: Ein Durchgang kann mit Wiederholungen deutlich länger dauern, und nach 3 Stunden bricht der Server ihn ab und setzt den Auftrag im nächsten Durchgang selbst fort („wartet (abgebrochen)“, höchstens dreimal, danach „fehler (abgebrochen)“). Den Rückweg schlägt sie erst vor, wenn etwa 3 Stunden 50 Minuten nach dem letzten „Stand dieser Seite“ kein neuer erschienen ist (den Abbruch nach 3 Stunden zeigt die Seite selbst nicht; der Stand der Nachtsicherung gegen 01:30 Uhr zählt nicht). Mit der Meldung bittet sie die Lehrkraft außerdem, die Freigabe-Seite neu aufzurufen (Schritt 4, Punkt 2; die Statusseite zeigt hier schon „nichts“). Ausnahme: Bietet die Seite U immer noch an, hilft Warten vermutlich nicht (Abschnitt 9, Punkt 1); dann nennt die Sitzung den Rückweg gleich als zweite Möglichkeit. Nach etwa 60 bis 90 Minuten Stillstand öffnet der Wächter das Issue „Wächter: Server nicht erreichbar“; beim Warten ist das erwartet, es schließt sich beim nächsten Lauf des Wächters (alle 30 Minuten), wenn die Statusseite wieder frisch ist und auch `/api/health` und „Dienste“ in Ordnung sind. Bleibt es offen, gilt Schritt 6 (Instanz „live“). Ob schon getauscht wurde, ist offen: beim Rückweg Lage b (O8) |
 | 6 Prüfbericht | „Abweichung – nichts übernommen“ mit Zeile „Abweichungen“ erscheint; oder „Altsystem eingefroren“ „nein“ zeigt und Schritt 3 sich nicht nachholen lässt (sonst R wie in Schritt 6) | Rückweg, Lage a |
 | 6 Prüfbericht | „Endgültiger Umzug“ „begonnen am …, nicht abgeschlossen“ zeigt, unter „Aufträge“ „abgelehnt (bericht_unlesbar)“ steht oder „Umzug – Prüfbericht“ auch in der nächsten Fassung „Prüfbericht nicht lesbar.“ zeigt – außer in den Fällen „nur einen Augenblick unlesbar“, „Tausch gelungen, nur der Vermerk fehlt“ und „Berichtsdatei erst nach dem Tausch unlesbar“ (Tabelle in Schritt 6) | Rückweg, Lage b, dazu O8 |
 | 6 Instanz „live“ | nach dem Tausch „Zuletzt gescheitert an Schritt … (…)“ erscheint und die Ursache sich nicht beheben lässt | Rückweg, Lage b |
@@ -1003,7 +1019,7 @@ Fortsetzen lehnt der Server ab) und gibt es unter „Umzug – Prüfbericht“ w
 
 **R1 – Vordertür zurück (Sitzung, Lehrkraft; nur Lage c).**
 
-- **Was:** `live` auf Stand Z bzw. Z_R (Auftrag `vordertuer` zurück, kommt mit 2.H1), Kennung nennen; die Lehrkraft
+- **Was:** `live` auf Stand Z bzw. Z_R (Auftrag `vordertuer`, Richtung „zurueck“; die Freigabe-Seite zeigt „vordertuer, Nummer `<N>` – unterricks.de leitet danach wieder auf die alte Adresse um“), Kennung nennen; die Lehrkraft
   gibt frei wie in Schritt 4, in Lage c mit gemergtem „umgeleitet“ erst nach dem grünen Deploy von R2.
 - **Dauer:** etwa 6 bis 11 Minuten ab dem Push von Z (Anzeige 2 bis 4, Freigabe 1 bis 2, wirksam 3 bis 5), dazu eine
   kurze Sicherung „vor-ausrollen“ (nur Neues seit der letzten).
@@ -1017,7 +1033,7 @@ Fortsetzen lehnt der Server ab) und gibt es unter „Umzug – Prüfbericht“ w
 
 **R2 – Stufe „umgeleitet“ zurücknehmen (Sitzung; nur Lage c, wenn Schritt 9 gemergt war).**
 
-- **Was:** die vorbereitete Zurücknahme (kommt mit 2.H1) gegen `ccr-a0b9567a-04ain7` mergen; danach gilt wieder
+- **Was:** die vorbereitete Zurücknahme gegen `ccr-a0b9567a-04ain7` mergen; danach gilt wieder
   „eingefroren“.
 - **Dauer:** Deploy 2:07–2:41 min, dazu die Prüfung (etwa 1 Minute).
 - **Erfolg:** Lauf „Deploy“ grün; `https://unterricks.feindt.workers.dev/irgendein/pfad?x=1` leitet nicht mehr um,
@@ -1029,7 +1045,7 @@ Fortsetzen lehnt der Server ab) und gibt es unter „Umzug – Prüfbericht“ w
 
 **R3 – Stufe „eingefroren“ zurücknehmen (Sitzung; alle Lagen, in Lage c erst nach R1).**
 
-- **Was:** die vorbereitete Zurücknahme (kommt mit 2.H1) gegen `ccr-a0b9567a-04ain7` mergen; das Altsystem schreibt
+- **Was:** die vorbereitete Zurücknahme gegen `ccr-a0b9567a-04ain7` mergen; das Altsystem schreibt
   wieder.
 - **Dauer:** Deploy 2:07–2:41 min.
 - **Erfolg:** Lauf „Deploy“ grün; weiter mit R4.
@@ -1297,7 +1313,7 @@ Deshalb unterschätzt der zweite Probe-Lauf den endgültigen. Gerechnet wird so:
 | S: Ausrollen von „live“ samt Sicherung „vor-ausrollen“ aller übernommenen Daten | S ≈ 0,5 bis 1 min (8.1). S fällt einmal an: nach dem Import, wenn er in seinem ersten Durchgang endet, sonst nach der Freigabe von V. Jede weitere Sicherung übernimmt unveränderte Dateien als harte Verweise und kopiert nur Neues. | `server/ausrollen/lauf.mjs` (Schritt 5), `server/sicherung/nacht.mjs` |
 | 7 Push V bis Freigabe-Seite zeigt V | 2 bis 4 min | Zeitgeber |
 | 7 Freigabe V | etwa 1 bis 2 min | Schätzung |
-| 7 bis 8 Freigabe V bis unterricks.de läuft | etwa 3 bis 5 min (zwei Durchgänge), dazu S, falls noch nicht angefallen | wie Freigabe bis Auftrag; die Wirkung von `vordertuer` kommt mit 2.H1 |
+| 7 bis 8 Freigabe V bis unterricks.de läuft | etwa 3 bis 5 min (zwei Durchgänge), dazu S, falls noch nicht angefallen | wie Freigabe bis Auftrag; `vordertuer` selbst dauert Sekunden (Neustart von Caddy) |
 | 9 Stufe „umgeleitet“ | 2:07 bis 2:41 min und Prüfung; Weiterleitungsseite in zwischengespeicherten Browsern bis zu 10 min später | Deploy; Zwischenspeicher von GitHub Pages |
 | 11 bis 15 Lehrkraft am PC | etwa 30 bis 45 min; die Probe hängt von der Größe der Sicherung ab | Schätzung; die Probe-Wiederherstellung vom 21.12.2026 prüfte nur eine fast leere Sicherung (8.1) |
 | 16 Abnahme 2, Teil B | etwa 45 min, dazu das iPad | `abnahme/2.md` |
@@ -1415,17 +1431,20 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
   Unterrichtsbeginn). Z liegt auf einem eigenen Zweig und wird nur im Rückweg freigegeben (Regel in V6). Die Daten
   nennt die Lehrkraft im Prompt (V5 Punkt 7). Nennt der Prompt keines, gilt 2.H1 („am selben Tag“); dann entfällt in
   Schritt 5 „über Nacht warten“, und R1 braucht ab dem Folgetag einen neuen Stand (4.3).
-- **O2 – Prüfweg für „eingefroren“.** Welche Anfrage die Sitzung schickt und welche Antwort sie erwartet, legt 2.H1
+- **O2 – Prüfweg für „eingefroren“.** Erledigt (2.H1, Schritt 3): ein Schalter für beides. Ursprünglich: Welche Anfrage die Sitzung schickt und welche Antwort sie erwartet, legt 2.H1
   fest (der signierte `stand` ist für die Sitzung nicht lesbar). Dazu die Netzfreigaben aus V9. 2.H1 sorgt dafür,
   dass die 503 mit `umgezogen` und `UMZUG_EINGEFROREN=ja` mit derselben Stufe und demselben Deploy wirksam werden (ein
   Schalter). Nur dann folgt aus der 503 auch „eingefroren“ im Export.
 - **O3 – Aufbau der vorbereiteten Stände.** Abstammung und Regel stehen in V6: U auf P, V auf U, Z auf V, R auf U;
-  wird R gebraucht, V_R auf R und Z_R auf V_R. Offen: ob `live` auf einen Commit zeigen darf, der noch nicht in
+  wird R gebraucht, V_R auf R und Z_R auf V_R. Entschieden von 2.H1: `live` darf auf Stände zeigen, die noch nicht in
+  `umbau` liegen; V_R und Z_R entstehen erst bei Bedarf. Ursprünglich offen: ob `live` auf einen Commit zeigen darf, der noch nicht in
   `umbau` liegt, und ob V_R und Z_R vorab gebaut werden (sonst je eine neue Suite, etwa 27 Minuten).
-- **O4 – Schutz im Auftrag `vordertuer`.** Empfehlung: Die Richtung „hin“ lehnt ab, solange kein endgültiger Umzug
+- **O4 – Schutz im Auftrag `vordertuer`.** Erledigt (2.H1): gebaut wie empfohlen, geprobt nur lokal. Ein Tausch gilt als
+  belegt, wenn ein Auftrag `umzug-endgueltig` „erledigt“ ist, der Vermerk „getauscht“ steht oder der Prüfbericht des
+  endgültigen Umzugs mit „Daten übernommen“ endet. Ursprünglich: Empfehlung: Die Richtung „hin“ lehnt ab, solange kein endgültiger Umzug
   getauscht ist; sonst schaltete eine zu frühe Freigabe von V unterricks.de auf eine leere Instanz. „zurück“ lehnt nie
   ab. Woran „hin“ den Tausch erkennt, legt 2.H1 so fest, dass auch die beiden Fälle aus Schritt 6 durchgehen, in denen
-  „weiter mit Schritt 7“ ohne lesbaren Vermerk „getauscht“ erlaubt ist: „Prüfbericht nicht lesbar.“, aber Nr. <N>
+  „weiter mit Schritt 7“ ohne lesbaren Vermerk „getauscht“ erlaubt ist: „Prüfbericht nicht lesbar.“, aber Nr. `<N>`
   „erledigt“; oder nur „begonnen am …“, aber „Ergebnis“ „ohne Abweichung – Daten übernommen (…)“. Mit diesem Schutz ist
   eine Probe von `vordertuer` auf dem Server vor T nicht möglich; die Nummer wäre verbraucht. Entweder baut 2.H1 dafür
   eine Ausnahme über ein eigenes Feld, das die Freigabe-Seite anzeigt (Feld und Wortlaut kommen mit 2.H1), oder es probt
@@ -1434,14 +1453,16 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
 - **O5 – Reihenfolge beim Wächter.** `unterricks.de` erst nach der Vordertür in `server/waechter/ziele.json` auf
   `umbau` aufnehmen (Schritt 10) und im Rückweg nach R1 wieder herausnehmen (R6). Der Wächter folgt keiner
   Umleitung.
-- **O6 – Fehlende Wortlaute (kommt mit 2.H1).** Die 503-Meldung des Altsystems, die Weiterleitungsseite auf GitHub
+- **O6 – Fehlende Wortlaute.** Erledigt (2.H1): eingetragen in V6 und den Schritten 1, 3, 7, 8, 9 und R1. Wie schnell
+  die Weiterleitungsseite überall ankommt, zeigt erst Schritt 9. Ursprünglich: Die 503-Meldung des Altsystems, die Weiterleitungsseite auf GitHub
   Pages, die Anzeige des Auftrags `vordertuer` und die Felder seiner Auftragsdatei. 2.H1 trägt sie in dieses Drehbuch
   ein. 2.H1 trägt `vordertuer` außerdem in `server/auftraege/arten.mjs` und in `AUFTRAG_ARTEN`
   (`server/status/felder.mjs`) ein; sonst zeigen die Freigabe-Seite „unbekannte Art, Nummer …“ und die Statusseite
   „undefined Nr. …“ bzw. „unbekannt“. Ebenso offen: wie schnell die Weiterleitungsseite nach dem Deploy überall
   ankommt und wie lange Browser sie im Rückweg noch zeigen (Zwischenspeicher von GitHub Pages, bis zu 10 Minuten);
   2.H1 misst das beim Proben.
-- **O7 – Wert für langes HSTS.** ZIELBILD 10 sagt nur „lang“, ohne `includeSubDomains`, ohne Vorab-Liste.
+- **O7 – Wert für langes HSTS.** Entschieden von 2.H1: `max-age=31536000` (ein Jahr), ohne `includeSubDomains`, ohne
+  Vorab-Liste.
 - **O8 – Nach einem Rückweg nach dem Tausch.** Erneutes Umschalten braucht ein neues Paket oder eine Neuinstallation
   (4.5); nach einer Neuinstallation zusätzlich neue öffentliche Schlüssel im Export des Altsystems mit eigener
   Freigabe nach E26, bis spätestens 28.02.2027. Die übernommene Kopie bleibt in „live“ und dessen Sicherungen, bis ein
@@ -1483,6 +1504,6 @@ braucht die Lehrkraft am Termin etwa die Sperre plus 75 bis 90 Minuten für die 
 - **O14 – Probe am Vortag.** Sie braucht einen eigenen Auftrag `umzug-probe` mit `"ersetzen": true` und eine eigene
   Freigabe (V2, V5 Punkt 3); Nummer und PR plant 2.H1 mit ein. Sie kommt nach den Stufen des Altsystems und vor U, V,
   Z und R (Überblick, V6).
-- **O15 – Platzhalter.** GitHub blendet Platzhalter wie `<N>` und `<Kennung U>` in der formatierten Ansicht dieses
+- **O15 – Platzhalter.** Erledigt (2.H1): Sie stehen in Codezeichen. Ursprünglich: GitHub blendet Platzhalter wie `<N>` und `<Kennung U>` in der formatierten Ansicht dieses
   Drehbuchs aus, weil sie wie HTML aussehen (aus `Nr. <N>` wird „Nr. “); im Quelltext stehen sie. 2.H1 ersetzt sie beim
   Eintragen der Werte oder setzt sie in Codezeichen, bevor die Lehrkraft Stand P freigibt (V2).
