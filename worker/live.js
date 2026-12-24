@@ -47,7 +47,6 @@ import { getLesson, updateCollectResults, updateWippeUnlocks } from "./lessons.j
 import { slideUrl, tafelPhotoUrl } from "./files.js";
 import { cleanTafelLive, tafelAt } from "../public/tafellib.js";
 import { raumSeite } from "./umzug.js";
-import { eingefroren, umgezogenApi, WECKER_SPAETER_MS } from "./umgezogen.js";
 
 const SLIDE_TTL = 3 * 3600e3;
 
@@ -187,12 +186,7 @@ export class LiveRoom extends DurableObject {
     await this.armAlarm(fresh, now, all ? null : now + 20000);
     return all;
   }
-  async alarm() {
-    // Eingefroren (2.H1): nichts abschließen und nichts speichern. Nur den Wecker weiterstellen – er ist mit dem Klingeln verbraucht, und ohne ihn schlösse
-    // weder der neue Server (er übernimmt den Zeitpunkt) noch dieses System nach einem Rückweg eine offene Umfrage je ab.
-    if (eingefroren(this.env)) { await this.ctx.storage.setAlarm(Date.now() + WECKER_SPAETER_MS); return; }
-    await this.settlePolls(); await this.settleCollects();
-  }
+  async alarm() { await this.settlePolls(); await this.settleCollects(); }
   // Einträge entfernen: eine Umfrage (k), alle einer Präsentation (fileId) bzw. alle (all) – samt den Prüfwerten der Geräte
   async dropPolls({ k = null, fileId = null, all = false }) {
     const raw = (await this.ctx.storage.get("polls")) || {}, gone = Object.keys(raw).filter((x) => all || x === k || (fileId !== null && pollFileOf(x) === fileId));
@@ -426,8 +420,6 @@ export class LiveRoom extends DurableObject {
   }
   async fetch(request) {
     const url = new URL(request.url);
-    // Eingefroren (2.H1): nur der Export liest noch – auch wenn während des Deploys noch eine Anfrage des vorigen Stands ankommt
-    if (eingefroren(this.env) && url.pathname !== "/umzug-speicher") return umgezogenApi();
     const r = url.searchParams.get("role"), role = r === "teacher" || r === "beamer" ? r : "student";
     // Beamer: nur mit der aktuellen Generation (ein Schlüssel von vor „Beamer trennen“ gilt nicht mehr)
     if (role === "beamer" && (url.pathname === "/ws" || url.pathname === "/state") && url.searchParams.get("gen") !== String(await this.beamerGen()))
@@ -642,7 +634,6 @@ export class LiveRoom extends DurableObject {
   }
   async webSocketMessage(ws, raw) {
     if (raw === "ping") { try { ws.send("pong"); } catch {} return; }
-    if (eingefroren(this.env)) { try { ws.close(1001, "umgezogen"); } catch {} return; }   // offene Verbindung von vor dem Einfrieren (2.H1)
     const tags = this.ctx.getTags(ws);
     if (tags.includes("beamer")) { this.relayVideo(ws, raw); return; }   // ein Beamer meldet nur, wie das Video bei ihm läuft (Nachtrag 38)
     if (!tags.includes("teacher")) return;   // Schüler:innen können nichts steuern
@@ -729,7 +720,6 @@ export class LiveRoom extends DurableObject {
   // die letzte Verbindung einer Lehrkraft (ws) ist zu: Zeitpunkt merken; gibt es eine offene Sammlung, den Wecker auf ihr Ende stellen (der Wecker prüft dann, ob
   // inzwischen wieder eine Lehrkraft verbunden ist)
   async teacherGone(ws) {
-    if (eingefroren(this.env)) return;   // 2.H1
     try {
       await this.ctx.storage.put("tgone", Date.now());
       if (Object.values(await this.collects()).some((e) => !collectEnded(e))) await this.armAlarm(await this.polls(), Date.now(), this.pollRetry(Date.now()), [ws]);
