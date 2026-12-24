@@ -17,6 +17,7 @@ import { erzeugeDienst } from "../../server/freigabe/dienst.mjs";
 import { leseFremd, schreibeStatus } from "../../server/status/schreiben.mjs";
 import { rolleAus, baueStand, leseVermerke, Schritt, holeUeberSocket, probestart } from "../../server/ausrollen/ausrollen.mjs";
 import { erzeugeSys } from "../../server/system/sys.mjs";
+import { umzugBelegt } from "../../server/system/vordertuer.mjs";
 import { pfade, BENUTZER, DIENSTE } from "../../server/system/pfade.mjs";
 
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "Erfunden", GIT_AUTHOR_EMAIL: "erfunden@example.invalid", GIT_COMMITTER_NAME: "Erfunden", GIT_COMMITTER_EMAIL: "erfunden@example.invalid" } }).trim();
@@ -82,12 +83,15 @@ test("zwei Branches: Systemebene nur vom freigegebenen Stand, nie aus `umbau`; n
     // Umzug (1.H7): die Freigabe-Seite zeigt „avv“ und „ersetzen“ – nur in geprüfter Form, sonst nichts aus der Datei
     writeFileSync(join(quelle, "server", "auftraege", "8-umzug-endgueltig.json"), JSON.stringify({ nummer: 8, art: "umzug-endgueltig", installation: "abcd-efgh-2345", ablauf: "2099-01-01", avv: "2026-12-01", ersetzen: true, hinweis: "<b>x</b>" }));
     writeFileSync(join(quelle, "server", "auftraege", "9-umzug-probe.json"), JSON.stringify({ nummer: 9, art: "umzug-probe", installation: "abcd-efgh-2345", ablauf: "2099-01-01", avv: "1.12.2026", ersetzen: "ja" }));
+    // Vordertür (2.H1): die Richtung, ebenso nur in geprüfter Form
+    for (const [n, richtung] of [[10, "hin"], [11, "zurueck"], [12, "<b>hin</b>"]]) writeFileSync(join(quelle, "server", "auftraege", n + "-vordertuer.json"), JSON.stringify({ nummer: n, art: "vordertuer", installation: "abcd-efgh-2345", ablauf: "2099-01-01", richtung }));
     git(quelle, "add", "-A"); git(quelle, "commit", "-q", "-m", "c3");
     const c3 = git(quelle, "rev-parse", "HEAD");
     for (let i = 0; i < 3; i++) z = await lauf({ ...o, arten: { lasttest: async () => { throw new Error("darf nicht laufen"); } } });
     assert.deepEqual(system, [c1]); assert.deepEqual(rollen.filter(([i]) => i === "live"), [["live", c1]]);
     assert.equal(z.wartend.stand, c3); assert.equal(z.wartend.systemebene, true);
-    assert.deepEqual(z.wartend.auftraege, [{ nummer: 7, art: "lasttest" }, { nummer: 8, art: null, avv: "2026-12-01", ersetzen: true }, { nummer: 9, art: null }]);
+    assert.deepEqual(z.wartend.auftraege, [{ nummer: 10, art: null, richtung: "hin" }, { nummer: 11, art: null, richtung: "zurueck" }, { nummer: 12, art: null },
+      { nummer: 7, art: "lasttest" }, { nummer: 8, art: null, avv: "2026-12-01", ersetzen: true }, { nummer: 9, art: null }]);
     const status = JSON.parse(readFileSync(join(P.status, "status.json"), "utf8"));
     assert.equal(status.freigabe.wartend.stand, c3); assert.equal(status.freigabe.passwort, "fehlt");
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /wartet auf Freigabe/i);
@@ -602,4 +606,28 @@ test("holeUeberSocket: harte Gesamtfrist – eine tröpfelnde Antwort hält den 
     const r = await holeUeberSocket(sock, "/api/health", { timeoutMs: 800 });
     assert.equal(r.status, 0); assert.ok(Date.now() - t0 < 3000, "nach der Frist abgebrochen, nicht erst bei Leerlauf");
   } finally { for (const t of zeitgeber) clearInterval(t); srv.close(); rmSync(w, { recursive: true, force: true }); }
+});
+
+// 2.H1: Auf einem neu aufgesetzten Server belegt nur die eingespielte Sicherung, dass „live“ Daten hat – ein zweiter Versuch darf den Beleg nicht löschen
+test("Ernstfall über den ganzen Lauf: „eingespielt“ bleibt stehen, auch wenn ein zweiter Versuch abgelehnt wird; vorher kein Beleg", async () => {
+  const { w, P, quelle } = umgebung();
+  try {
+    const sys = fakeSys(); let t = 1_800_000_000_000;
+    const o = { P, sys, url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {}, dienstPauseMs: 0,
+      systemAktualisieren: async () => ({ ok: true }), rolle: async ({ stand }) => ({ stand, zeit: t, zustand: "läuft" }) };
+    await lauf(o);
+    mkdirSync(P.etc, { recursive: true }); mkdirSync(P.vermerke, { recursive: true });
+    const versuch = async (id) => {
+      const q = join(P.oeffner, "ernstfall", id); mkdirSync(q, { recursive: true });
+      const db = new DatabaseSync(join(q, "db.sqlite")); db.exec("CREATE TABLE teacher(id INTEGER); INSERT INTO teacher VALUES (1)"); db.close();
+      writeFileSync(join(q, "umgebung.json"), JSON.stringify({ SETTINGS_SECRET: "erfundenes-geheimnis-0123456789" }));
+      writeFileSync(join(P.vermerke, t + "-0123456789ab.json"), JSON.stringify({ art: "ernstfall", id, zeit: t }));
+      return lauf(o);
+    };
+    assert.equal(umzugBelegt(P), false);
+    let z = await versuch("1".repeat(24));
+    assert.equal(z.ernstfall.ergebnis, "erledigt"); assert.equal(umzugBelegt(P), true);
+    z = await versuch("2".repeat(24));
+    assert.equal(z.ernstfall.ergebnis, "abgelehnt"); assert.equal(umzugBelegt(P), true);
+  } finally { rmSync(w, { recursive: true, force: true }); }
 });

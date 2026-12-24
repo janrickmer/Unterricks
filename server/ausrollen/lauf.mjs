@@ -14,7 +14,7 @@ import { schreibeStatus, schreibeAtomar, leseFremd } from "../status/schreiben.m
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
 import { pfade, REPO_URL, BENUTZER, DIENSTE } from "../system/pfade.mjs";
 import { erzeugeSys } from "../system/sys.mjs";
-import { caddyfile, aktiveNamen } from "../system/caddy.mjs";
+import { caddyAktualisieren, RICHTUNGEN } from "../system/vordertuer.mjs";
 
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 
@@ -99,7 +99,11 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   try { await (verfall || erzeugeUmzugArten({ sys, P, node }).aufraeumen)(); } catch {}
 
   // 4. Ernstfall: vom Öffner bereitgelegte Daten in die leere Instanz „live“
-  if (v.ernstfall) z.ernstfall = ernstfall({ sys, P, id: v.ernstfall.id, jetzt });
+  if (v.ernstfall) {
+    z.ernstfall = ernstfall({ sys, P, id: v.ernstfall.id, jetzt });
+    // getrennt gemerkt: Ein zweiter Versuch („abgelehnt“, nicht leer) nähme sonst den Beleg weg, dass „live“ Daten hat (Vordertür, 2.H1)
+    if (z.ernstfall.ergebnis === "erledigt") z.eingespielt = z.ernstfall.zeit;
+  }
 
   // 5. Instanz „live“: nur der freigegebene Stand; vorher eine Sicherung der Daten
   if (z.freigegeben && z.instanzen.live?.stand !== z.freigegeben && versuchen(z.instanzen.live, z.freigegeben, jetzt(), { nurBau: true })) {
@@ -137,15 +141,6 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   return z;
 }
 
-/** Caddyfile neu erzeugen; nur bei einer Änderung schreiben und Caddy neu starten (die Verwaltungsschnittstelle ist aus) */
-export async function caddyAktualisieren({ sys, P, namen = aktiveNamen }) {
-  const text = caddyfile({ namen: await namen(), P });
-  if (existsSync(P.caddyfile) && readFileSync(P.caddyfile, "utf8") === text) return false;
-  schreibeAtomar(P.caddyfile, text, 0o644);
-  sys.systemctl("restart", "unterricks-caddy.service");
-  return true;
-}
-
 /** Dienste aus DIENSTE aktiv? Antworten live und test über ihren Socket auf /api/health? → {zeit, inaktiv: [Name], antwort: {live, test}} */
 export async function pruefeDienste({ sys, P, jetzt = () => Date.now(), http = holeUeberSocket, pauseMs = 5e3 }) {
   const aktiv = (e) => { try { const r = sys.systemctl("is-active", "--quiet", e); return (typeof r === "number" ? r : r && r.code) === 0; } catch { return false; } };
@@ -171,7 +166,7 @@ export function istNachfahre(sys, P, von, nach) {
   return sys.git(P.repo, ["merge-base", "--is-ancestor", von, nach]).code === 0;
 }
 
-/* Aufträge im wartenden Stand (Art und Nummer, beim Umzug auch „avv“ und „ersetzen“), noch nicht erledigt */
+/* Aufträge im wartenden Stand (Art und Nummer, beim Umzug auch „avv“ und „ersetzen“, bei der Vordertür die Richtung), noch nicht erledigt */
 function wartendeAuftraege(sys, P, stand, az, arten) {
   const r = sys.git(P.repo, ["ls-tree", "--name-only", stand, "server/auftraege/"]);
   if (r.code !== 0) return [];
@@ -191,6 +186,7 @@ function angabenZurFreigabe(sys, P, stand, name) {
     const a = JSON.parse(r.stdout), o = {};
     if (a && typeof a.avv === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.avv)) o.avv = a.avv;
     if (a && a.ersetzen === true) o.ersetzen = true;
+    if (a && RICHTUNGEN.includes(a.richtung)) o.richtung = a.richtung;   // Vordertür (2.H1)
     return o;
   } catch { return {}; }
 }

@@ -40,7 +40,7 @@ test("Konfiguration: nur aktive Namen, Systemseiten nur im eigenen Block, Verwal
   for (const b of bloecke.filter((b) => b !== sys)) assert.ok(!/system\.sock/.test(b), "Systemseiten nur auf system.unterricks.de");
   const nurTest = caddyfile({ namen: new Set([NAMEN.test]), P: P0 });
   assert.ok(!nurTest.includes("\n" + NAMEN.live + " {") && !nurTest.includes(NAMEN.system + " {"));
-  assert.ok(!alle.includes("live.sock"), "unterricks.de leitet vorläufig nur um (bis 2.H1)");
+  assert.ok(!alle.includes("live.sock"), "unterricks.de leitet vorläufig nur um, solange die Vordertür zu ist");
 });
 
 test("aktive Namen: nur Namen, deren A-Eintrag auf eine eigene Adresse zeigt", async () => {
@@ -105,4 +105,29 @@ test("mit echtem Caddy: Fehlerprotokoll nach /mcp/<Beispiel> bei gestoppter Inst
   assert.ok(!neu.includes("/mcp/"), "Adresse im Protokoll");
   assert.ok(!/\b127\.0\.0\.1\b/.test(neu), "IP im Protokoll");
   assert.deepEqual(verboteneFunde(neu), []);
+});
+
+test("mit echtem Caddy: offene Vordertür – unterricks.de liefert die Instanz „live“, Systemseiten bleiben 404, Status und www wie vorher", { skip: !CADDY && !process.env.CI ? "CADDY nicht gesetzt (nur außerhalb der CI)" : false }, async () => {
+  assert.ok(CADDY);
+  const w = mkdtempSync(join(tmpdir(), "uk-caddy-tuer-")), Q = pfade(w), zuerst = port;
+  mkdirSync(Q.status, { recursive: true }); mkdirSync(Q.caddyDaten, { recursive: true }); mkdirSync(join(Q.sockets, "live"), { recursive: true });
+  writeFileSync(join(Q.status, "status.json"), "{}");
+  const live = createServer((req, res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("live " + req.method + " " + req.url + " " + req.headers.host); });
+  await new Promise((r) => live.listen(join(Q.sockets, "live", "live.sock"), r));
+  port = await freierPort();
+  const datei = join(w, "Caddyfile");
+  writeFileSync(datei, caddyfile({ namen: new Set(Object.values(NAMEN)), P: Q, vordertuer: true, ports: { http: port, https: await freierPort() }, ohneTls: true }));
+  const c2 = spawn(CADDY, ["run", "--config", datei, "--adapter", "caddyfile"], { env: { HOME: w, XDG_DATA_HOME: w, XDG_CONFIG_HOME: w, PATH: process.env.PATH }, stdio: "ignore" });
+  try {
+    for (let i = 0; i < 100; i++) { try { await hole(NAMEN.test, "/robots.txt"); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+    for (const [p, method] of [["/", "GET"], ["/api/health", "GET"], ["/irgendein/pfad?x=1", "GET"], ["/api/teacher/status", "POST"]]) {
+      const r = await hole(NAMEN.live, p, { method });
+      assert.equal(r.status, 200); assert.equal(r.text, "live " + method + " " + p + " " + NAMEN.live);
+      assert.equal(r.kopf["strict-transport-security"], "max-age=86400"); assert.equal(r.kopf["x-robots-tag"], undefined);
+    }
+    assert.equal((await hole(NAMEN.live, "/status/status.json")).text, "{}");
+    for (const p of ["/freigabe/", "/freigabe", "/freigabe/bestaetigen", "/wiederherstellung/", "/wiederherstellung/probe"]) assert.equal((await hole(NAMEN.live, p)).status, 404, p);
+    const r = await hole(NAMEN.www, "/a/b?c=1"); assert.equal(r.status, 301); assert.equal(r.kopf.location, "https://unterricks.de/a/b?c=1");
+    assert.equal((await hole(NAMEN.system, "/")).status, 404, "system.unterricks.de zeigt nie die Instanz");
+  } finally { port = zuerst; c2.kill(); live.close(); rmSync(w, { recursive: true, force: true }); }
 });
