@@ -6,6 +6,7 @@ import { X509Certificate, randomBytes } from "node:crypto";
 import { erzeugeStatus, statusHtml, verboteneFunde, summen } from "./felder.mjs";
 import { anzahlStunde } from "../freigabe/fehlversuche.mjs";
 import { NAMEN } from "../system/pfade.mjs";
+import { MERKZEILE } from "../system/caddy.mjs";
 
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 /**
@@ -110,6 +111,14 @@ export function plattenProzent(pfad = "/") {
   try { const f = statfsSync(pfad); return Math.round(100 * (1 - f.bavail / f.blocks)); } catch { return null; }
 }
 
+/* Wohin unterricks.de zeigt: aus dem Caddyfile, also was wirklich gilt (Merkzeile aus system/caddy.mjs); seit wann: aus dem Vermerk des Auftrags (2.H1) */
+function vordertuer(P) {
+  let text;
+  try { text = readFileSync(P.caddyfile, "utf8"); } catch { return undefined; }
+  const offen = text.includes(MERKZEILE), v = leseJson(join(P.zustand, "vordertuer.json"));
+  return { offen, zeit: v && (v.richtung === "hin") === offen ? v.zeit : undefined };
+}
+
 /** Rohwerte zusammentragen (rein lesend) */
 export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel || "/"), gestartet = startzeit() } = {}) {
   const z = (n) => leseJson(join(P.zustand, n));
@@ -129,6 +138,7 @@ export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel
       verworfen: aus.verworfen || undefined,
     },
     system: aus.system,
+    vordertuer: vordertuer(P),
     instanzen: aus.instanzen,
     dienste: aus.dienste,
     sicherung: {

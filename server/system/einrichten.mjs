@@ -11,7 +11,8 @@ import { istHauptmodul } from "./hauptmodul.mjs";
 import { pfade, BENUTZER, NAMEN, INSTANZEN, druckerAdresse } from "./pfade.mjs";
 import { erzeugeSys } from "./sys.mjs";
 import { systemDateien, SOCKET_ORDNER } from "./einheiten.mjs";
-import { caddyfile, aktiveNamen } from "./caddy.mjs";
+import { caddyfile, aktiveNamen, namenAus } from "./caddy.mjs";
+import { vordertuerOffen } from "./vordertuer.mjs";
 import { erzeugeCode, hasheCode } from "../freigabe/geheim.mjs";
 import { fingerabdruck } from "../sicherung/format.mjs";
 import { schreibeAtomar, schreibeStatus } from "../status/schreiben.mjs";
@@ -212,9 +213,10 @@ export async function einrichten({ P = pfade(), sys = erzeugeSys(), stand, aktua
     }
   });
   await s(140, "caddy", async () => {
-    const aktiv = namen || (containerProbe ? new Set() : await aktiveNamen());
-    const text = caddyfile({ namen: aktiv, P });
-    if (!existsSync(P.caddyfile) || readFileSync(P.caddyfile, "utf8") !== text) schreibeAtomar(P.caddyfile, text, 0o644);
+    const alt = existsSync(P.caddyfile) ? readFileSync(P.caddyfile, "utf8") : null;
+    const aktiv = namen || (containerProbe ? new Set() : await aktiveNamen({ bisher: namenAus(alt) }));
+    const text = caddyfile({ namen: aktiv, P, vordertuer: vordertuerOffen(P) });   // eine offene Vordertür bleibt offen (2.H1)
+    if (alt !== text) schreibeAtomar(P.caddyfile, text, 0o644);
   });
   if (!containerProbe) {
     await s(150, "chromium", () => {

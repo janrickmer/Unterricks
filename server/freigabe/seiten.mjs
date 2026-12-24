@@ -49,6 +49,7 @@ export function freigabeSeite(z) {
   if (w && w.stand) {
     const auftraege = (w.auftraege || []).length ? "<ul>" + w.auftraege.map((a) => "<li>" + esc(a.art || "unbekannte Art") + ", Nummer " + esc(a.nummer) +
       (a.ersetzen === true ? " – <strong>ersetzt vorhandene Daten</strong>" : "") +
+      (a.richtung === "hin" ? " – unterricks.de zeigt danach dieses System" : a.richtung === "zurueck" ? " – unterricks.de leitet danach wieder auf die alte Adresse um" : "") +
       (typeof a.avv === "string" ? " – Vertrag zur Auftragsverarbeitung vom " + esc(a.avv.split("-").reverse().join(".")) : "") + "</li>").join("") + "</ul>" : "keine";
     const vergleich = w.freigegeben ? REPO + "/compare/" + w.freigegeben + "..." + w.stand : REPO + "/commit/" + w.stand;
     teile.push("<section><h2>Wartender Stand</h2><p>Vergleichen Sie die Kennung mit der aus der Abschlussnachricht der Sitzung.</p>" +

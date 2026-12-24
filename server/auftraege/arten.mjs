@@ -1,6 +1,6 @@
 // arten.mjs – die feste Liste der Auftragsarten (Paket 1.H6). Jede Art ist eine Funktion mit festem Ablauf; Parameter aus der Auftragsdatei
-// gibt es nicht – außer den festen Zusatzfeldern einer Art (felder). Die Arten des Umzugs (1.H7) stehen in server/umzug/arten.mjs, „vordertuer“
-// kommt mit 2.H1. sys: Befehle des Systems (server/system/sys.mjs).
+// gibt es nicht – außer den festen Zusatzfeldern einer Art (felder). Die Arten des Umzugs (1.H7) stehen in server/umzug/arten.mjs, die Logik
+// der Vordertür (2.H1) in server/system/vordertuer.mjs. sys: Befehle des Systems (server/system/sys.mjs).
 import { readdirSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { probe } from "../sicherung/nacht.mjs";
@@ -8,6 +8,7 @@ import { erzeugeUmzugArten, BERICHT } from "../umzug/arten.mjs";
 import { loescheTestBeiseite } from "../umzug/tausch.mjs";
 import { leseJson } from "../umzug/daten.mjs";
 import { schreibeAtomar } from "../status/schreiben.mjs";
+import { RICHTUNGEN, umzugBelegt, schalteVordertuer } from "../system/vordertuer.mjs";
 
 export class AuftragsFehler extends Error { constructor(klasse, bericht) { super(klasse); this.klasse = klasse; this.bericht = bericht; } }
 
@@ -72,6 +73,19 @@ export function erzeugeArten({ sys, P, node }) {
         if (sys.befehl("systemctl", ["start", ...einheiten], { timeoutMs: 60e3 }).code !== 0) throw new AuftragsFehler("starten", { geloescht: n });
         if (fehler) throw fehler;
         return { geloescht: n };
+      },
+    },
+    /**
+     * Vordertür (2.H1): unterricks.de auf die Instanz „live“ schalten (richtung „hin“) oder zurück auf die vorläufige Umleitung zur alten Adresse
+     * („zurueck“, nur für den Rückweg). „hin“ lehnt ab, solange „live“ die Daten des endgültigen Umzugs nicht hat (kein_umzug); „zurueck“ lehnt nie ab.
+     */
+    vordertuer: {
+      felder: { richtung: (v) => (RICHTUNGEN.includes(v) ? null : "richtung") },
+      async lauf({ nummer, auftrag, aktualisieren }) {   // aktualisieren: nur Tests
+        if (auftrag.richtung === "hin" && !umzugBelegt(P)) throw Object.assign(new AuftragsFehler("kein_umzug"), { ergebnis: "abgelehnt" });
+        const r = await schalteVordertuer({ P, sys, richtung: auftrag.richtung, nummer, aktualisieren });
+        if (r !== true) throw new AuftragsFehler(r);
+        return null;
       },
     },
     /** Probe-Wiederherstellung sofort (sonst monatlich) */

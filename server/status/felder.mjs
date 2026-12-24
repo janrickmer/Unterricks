@@ -13,7 +13,7 @@ const B64KEY = /^[A-Za-z0-9+/]{43}=$/;                    // 32 Bytes Base64 (ö
 export const ZUSTAENDE = ["läuft", "zurückgerollt", "wartet", "gescheitert", "aus"];
 export const EINRICHTUNG = ["läuft", "abgeschlossen", "gescheitert"];
 export const AUFTRAG_ERGEBNIS = ["erledigt", "fehler", "verfallen", "abgelehnt", "läuft", "wartet"];
-export const AUFTRAG_ARTEN = ["testdaten-loeschen", "wiederherstellung-proben", "lasttest", "umzug-probe", "umzug-endgueltig", "testdaten-auffrischen"];
+export const AUFTRAG_ARTEN = ["testdaten-loeschen", "wiederherstellung-proben", "lasttest", "umzug-probe", "umzug-endgueltig", "testdaten-auffrischen", "vordertuer"];
 // Messwerte von Aufträgen und Prüfberichten: nur diese Namen, nur Zahlen
 export const BERICHT_ZAHLEN = ["speicherMiB", "antwortMs", "fehler", "drucke", "verbindungen", "beendet", "dauerS", "geloescht", "anfragen", "abweichungen", "dateien", "zeilen"];
 // Prüfbericht des Umzugs (1.H7): erste Zeile und Ergebnis
@@ -65,6 +65,7 @@ export const FELDER = {
     verworfen: { stand: T.hash, klasse: T.klasse },
   },
   system: { stand: T.hash, zeit: T.zeit, fehlschritt },
+  vordertuer: { offen: T.bool, zeit: T.zeit },   // zeigt unterricks.de auf „live“? (2.H1)
   instanzen: { live: instanz, test: instanz },
   sicherung: {
     letzte: { zeit: T.zeit, ok: T.bool, klasse: T.klasse },
@@ -136,7 +137,9 @@ export function statusHtml(s) {
       (f.wartend.auftraege ? " · Aufträge: " + f.wartend.auftraege.map((a) => esc(a.art) + " Nr. " + esc(a.nummer)).join(", ") : "") : "nichts") +
     (f.verworfen ? zeile("Nicht freigebbar", "<code>" + esc(kurz(f.verworfen.stand)) + "</code> – " +
       (f.verworfen.klasse === "kein_nachfahre" ? "baut nicht auf dem freigegebenen Stand auf" : esc(f.verworfen.klasse || "unbekannt"))) : "") +
-    zeile("Systemebene", "<code>" + esc(kurz(sy.stand)) + "</code>, seit " + zeit(sy.zeit) + (sy.fehlschritt ? " · gescheitert an " + fs(sy.fehlschritt) : "")) + "</table>");
+    zeile("Systemebene", "<code>" + esc(kurz(sy.stand)) + "</code>, seit " + zeit(sy.zeit) + (sy.fehlschritt ? " · gescheitert an " + fs(sy.fehlschritt) : "")) +
+    zeile("Vordertür (unterricks.de)", s.vordertuer?.offen ? "zeigt die Instanz „live“" + (s.vordertuer.zeit ? ", seit " + zeit(s.vordertuer.zeit) : "") :
+      "leitet vorläufig auf die alte Adresse um" + (s.vordertuer?.zeit ? ", seit " + zeit(s.vordertuer.zeit) : "")) + "</table>");
   const antwortet = (n) => { const a = s.dienste?.antwort?.[n]; return a === true ? "ja" : a === false ? "<strong>nein</strong>" : "–"; };
   const inst = (n, x) => "<h2>Instanz „" + n + "“</h2><table>" + (x ? zeile("Zustand", esc(x.zustand || "–")) + zeile("Antwortet gerade", antwortet(n)) + zeile("Stand", "<code>" + esc(kurz(x.stand)) + "</code>") +
     zeile("Seit", zeit(x.zeit)) + (x.fehlschritt ? zeile("Zuletzt gescheitert an", fs(x.fehlschritt)) : "") : zeile("Zustand", "noch nicht ausgerollt")) + "</table>";
