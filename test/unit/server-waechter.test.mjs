@@ -80,5 +80,5 @@ test("Workflow: alle 30 Minuten, nur Leserechte plus Issues, keine Geheimnisse",
   assert.match(t, /permissions:\n  contents: read\n  issues: write\n\n/);
   assert.ok(!/secrets\./.test(t));
   const k = JSON.parse(readFileSync(new URL("../../server/waechter/ziele.json", import.meta.url), "utf8"));
-  assert.deepEqual(k.ziele, ["test.unterricks.de"], "vor dem Umschalten nur test.unterricks.de");
+  assert.deepEqual(k.ziele, ["unterricks.de", "test.unterricks.de"], "seit dem Umschalten (2.H1) beide Namen");
 });
