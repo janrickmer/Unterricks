@@ -62,7 +62,7 @@ test("Schalter: nur der genaue Wert „ja“; wrangler.jsonc setzt ihn in dieser
   assert.equal(UG.eingefroren({ UMZUG_EINGEFROREN: "ja" }), true);
   for (const v of [undefined, "", "nein", "JA", true, 1]) assert.equal(UG.eingefroren({ UMZUG_EINGEFROREN: v }), false);
   assert.equal(UG.eingefroren(undefined), false);
-  assert.match(quelle("wrangler.jsonc"), /^\s*"UMZUG_EINGEFROREN": "ja",?$/m);
+  assert.match(quelle("wrangler.jsonc"), /^\s*"UMZUG_EINGEFROREN": "ja"$/m);
 });
 
 test("Eingefroren: jede Route der Liste antwortet 503 „umgezogen“, ohne irgendetwas zu berühren – mit jeder Methode, auch Lesen", async () => {

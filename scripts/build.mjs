@@ -186,58 +186,6 @@ export async function buildSite({ out, src = join(ROOT, "public"), nm = join(ROO
   return { id, out, modules: mods.length };
 }
 
-/* Umzug auf unterricks.de (Paket 2.H1, Stufe „umgeleitet“): GitHub Pages kann nicht umleiten und bekommt statt der Oberfläche diese kleine Seite – als
-   index.html und als 404.html (jeder andere Pfad). Das Skript nimmt Pfad, Abfrage und den Teil hinter dem # mit (Eltern-, Kollegiums- und Sitzungslinks
-   stehen dort); location.replace hinterlässt keinen Eintrag im Verlauf. /boot.js und /app.js sind dasselbe Skript: Ein noch zwischengespeichertes
-   index.html (GitHub Pages: bis zu 10 Minuten) lädt sie und kommt so ebenfalls an. version.json bleibt (Deploy-Workflow, offene Tabs). */
-export const NEUE_ADRESSE = "https://unterricks.de";
-export const UMZUG_SKRIPT = '(function(){var z="' + NEUE_ADRESSE + '"+location.pathname+location.search+location.hash;' +
-  'try{var a=document.getElementById("neu");if(a)a.href=z}catch(e){}location.replace(z)})();';
-export function umzugSeite() {
-  const hash = createHash("sha256").update(UMZUG_SKRIPT).digest("base64");
-  return `<!doctype html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<meta name="robots" content="noindex, nofollow">
-<title>Unterricks ist umgezogen</title>
-<style>
-:root{color-scheme:light dark}
-body{margin:0;font:1.125rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#1a1a1a}
-main{max-width:34rem;margin:0 auto;padding:3rem 1.25rem}
-h1{font-size:1.6rem;line-height:1.25;margin:0 0 1rem}
-a{color:#0b4fa8;display:inline-block;padding:.6rem 0;font-weight:600}
-@media (prefers-color-scheme:dark){body{background:#16181c;color:#f1f1f1}a{color:#9cc4ff}}
-</style>
-</head>
-<body>
-<main>
-<h1>Unterricks ist umgezogen</h1>
-<p>Die neue Adresse ist unterricks.de. Die Weiterleitung geht von selbst; wenn nicht, hilft dieser Link:</p>
-<p><a id="neu" href="${NEUE_ADRESSE}/">Weiter zu unterricks.de</a></p>
-<noscript><p>Ohne JavaScript fehlt der Teil der Adresse hinter dem #. Bitte dann den ganzen Link kopieren und darin nur den Namen der Seite durch unterricks.de ersetzen.</p></noscript>
-</main>
-<script>${UMZUG_SKRIPT}</script>
-</body>
-</html>
-`;
-}
-/** dist-pages/ nur mit der Umleitungs-Seite. id: Stand für version.json (wie sonst aus buildId) */
-export async function buildUmzugSeite({ out, src = join(ROOT, "public"), nm = join(ROOT, "node_modules") }) {
-  const id = await buildId(src, nm);
-  await rm(out, { recursive: true, force: true });
-  await mkdir(out, { recursive: true });
-  for (const f of ["index.html", "404.html"]) await writeFile(join(out, f), umzugSeite());
-  for (const f of [BOOT, "app.js"]) await writeFile(join(out, f), UMZUG_SKRIPT + "\n");
-  await writeFile(join(out, "version.json"), JSON.stringify({ build: id }) + "\n");
-  return { id, out };
-}
-/** Schalter der Stufe „umgeleitet“ aus wrangler.jsonc (vars.UMZUG_UMLEITUNG) – derselbe wie im Worker */
-export const umgeleitet = (wranglerText) => /^\s*"UMZUG_UMLEITUNG"\s*:\s*"(vorlaeufig|dauerhaft)"/m.test(wranglerText);
-
 // Feibeitsblatt-Schnittstelle: dieselbe Adresse wie im Worker (wrangler.jsonc, vars.FEIBEITSBLATT_API), sonst die Vorgabe
 async function feibeitsblattApi() {
   if (process.env.FEIBEITSBLATT_API) return process.env.FEIBEITSBLATT_API.replace(/\/+$/, "");
@@ -255,8 +203,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // Nur eine reine https-Herkunft (ohne Pfad) – sie landet in einem HTML-Attribut und in der CSP
     // (http nur für lokale Tests: localhost bzw. 127.0.0.1 mit Port)
     if (!/^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1):\d+)$/i.test(pagesApi)) { console.error("PAGES_API muss eine https-Adresse ohne Pfad sein, z. B. https://unterricks.example.workers.dev"); process.exit(1); }
-    const um = umgeleitet(await readFile(join(ROOT, "wrangler.jsonc"), "utf8"));
-    const r = um ? await buildUmzugSeite({ out: join(ROOT, "dist-pages") }) : await buildSite({ out: join(ROOT, "dist-pages"), pagesApi, fbApi: await feibeitsblattApi() });
-    console.log("dist-pages/ gebaut (" + (um ? "nur die Umleitungs-Seite auf " + NEUE_ADRESSE + "; " : "") + "Server: " + pagesApi + ", Stand " + r.id + "):", (await readdir(r.out)).join(", "));
+    const r = await buildSite({ out: join(ROOT, "dist-pages"), pagesApi, fbApi: await feibeitsblattApi() });
+    console.log("dist-pages/ gebaut (Server: " + pagesApi + ", Stand " + r.id + "):", (await readdir(r.out)).join(", "));
   }
 }

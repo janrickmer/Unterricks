@@ -26,25 +26,3 @@ export const umgezogenApi = () => fail(503, "umgezogen", UMGEZOGEN_TEXT, { adres
 export const umgezogenMcp = () => new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unterricks ist auf " + NEUE_ADRESSE +
   " umgezogen. Diese Connector-Adresse gilt nicht mehr – die neue steht dort unter Einstellungen → Claude-Connector." } }),
 { status: 503, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
-
-/* ---------- Stufe „umgeleitet“ ----------
- * Variable UMZUG_UMLEITUNG (wrangler.jsonc, vars): „vorlaeufig“ (302 bzw. 307 – Browser merken sie sich nicht, der Rückweg bleibt offen) oder „dauerhaft“
- * (301 bzw. 308, erst nach bestandener Abnahme 2). Umgeleitet wird alles außer /api/* (bleibt bei 503 bzw. beim Export) und /mcp… (kein Schlüssel in eine
- * Umleitung). Damit der Worker auch die Adressen der Seite selbst beantwortet, steht in wrangler.jsonc „run_worker_first“: true. GitHub Pages kann nicht
- * umleiten und bekommt statt der Oberfläche eine kleine Seite (scripts/build.mjs, Schalter: dieselbe Variable). */
-const UMLEITUNG = { vorlaeufig: [302, 307], dauerhaft: [301, 308] };
-
-/** Umleitung auf dieselbe Stelle der neuen Adresse (Pfad und Abfrage-Teil) – oder null (Schalter aus) */
-export function umleitung(request, env) {
-  const art = env && Object.hasOwn(UMLEITUNG, String(env.UMZUG_UMLEITUNG)) ? UMLEITUNG[env.UMZUG_UMLEITUNG] : null;
-  if (!art) return null;
-  const u = new URL(request.url);
-  // GET und HEAD: 302/301; andere Methoden behalten Methode und Inhalt (307/308)
-  return new Response(null, { status: request.method === "GET" || request.method === "HEAD" ? art[0] : art[1],
-    headers: { Location: NEUE_ADRESSE + u.pathname + u.search, "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", ...(env.UMZUG_UMLEITUNG === "dauerhaft" ? {} : { "Cache-Control": "no-store" }) } });
-}
-/** Adressen, die wie /mcp/<Schlüssel> aussehen (auch mit Großbuchstaben, doppeltem Schrägstrich oder %-Schreibweise), werden nie umgeleitet */
-export function istMcp(path) {
-  const p = path.replace(/%([2-7][0-9a-f])/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));   // nur ASCII – eine unlesbare Schreibweise dahinter stört nicht
-  return /^\/+mcp(\/|$)/i.test(p);
-}
