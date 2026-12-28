@@ -394,6 +394,11 @@ test("Connector: get_planning_basis liefert das Kerncurriculum für Jg. 5–10 m
   const t = r.content[0].text;
   assert.ok(t.includes("### KC PoWi (Kerncurriculum Sekundarstufe I, Seiten 1–2)") && t.includes("Jahrgangsstufen 7/8 Wahlen") && t.includes("Inhaltsfelder Demokratie"), t);
   assert.ok(t.includes("## Fehlende Planungsgrundlagen\n- Schulcurriculum Politik und Wirtschaft für Jahrgang 8") && !t.includes("- Kerncurriculum Sekundarstufe I"), t);
+  assert.ok(r.structuredContent === undefined && !t.includes("Gekürzt"), "nur Text, ungekürzt ohne Hinweis");
+  // gekürzt: auch ein Dokument, von dem keine Seite Platz fand, wird genannt
+  await newBase(c, { subject: "powi", kind: "kc-sek1", title: "KC lang", sections: { 7: [1], 8: [1] } }, ["L".repeat(12000)]);
+  const cutT = (await mcp("get_planning_basis", { unit_id: sek.id, max_zeichen: 10000 })).content[0].text;
+  assert.ok(cutT.includes("(Gekürzt – weitere Seiten über max_zeichen anfordern. Passende Dokumente insgesamt: ") && cutT.includes("„KC lang“ (Seiten 1)") && cutT.includes("„KC PoWi“ (Seiten 1–2)") && !cutT.includes("### KC lang"), cutT.slice(0, 600));
   r = await mcp("get_planning_basis", { unit_id: ob.id });
   assert.ok(!r.content[0].text.includes("KC PoWi") && r.content[0].text.includes("- KCGO Politik und Wirtschaft"));
   // get_unit: in Jg. 5–10 eine Zeile zu den Planungsgrundlagen, in der Oberstufe nicht
