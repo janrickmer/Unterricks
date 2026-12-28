@@ -160,16 +160,21 @@ Verzeichnisse (Festlegung; 1.H6 darf Namen anpassen und hält sie in der LANDKAR
 
 ### 4.2 Was auf den kleinen Server passt
 
-| Verbraucher | Arbeitsspeicher (Schätzung) | Grenze |
+| Verbraucher | Arbeitsspeicher | Grenze |
 |---|---|---|
-| Betriebssystem, Caddy, Zeitgeber | 350 MB | – |
-| Instanz „live“ | 150–250 MB | 500 MB |
-| Instanz „test“ | 100–200 MB | 350 MB, niedrigere Priorität |
-| Drucker (Chromium, nur während eines Auftrags; je Instanz einer) | 300–500 MB | zusammen 800 MB, je Drucker ein Auftrag zur Zeit, „test“ mit niedriger Priorität |
-| Ausrollen (`npm ci`, Build) | bis 400 MB, kurz | niedrige Priorität |
+| Betriebssystem, Caddy, Zeitgeber | 350 MB (Schätzung) | – |
+| Instanz „live“ und ein Drucker unter Last | zusammen 450–860 MB (oberer Wert gemessen, siehe unten) | zusammen 1 300 MB: „live“ 500 MB, die Drucker 800 MB |
+| Instanz „test“ | 100–200 MB (Schätzung) | 350 MB, niedrigere Priorität |
+| Ausrollen (`npm ci`, Build) und Daten-Umzug | bis 400 MB, kurz (Schätzung; der Import allein gemessen 157 MiB) | niedrige Priorität |
 
-Dazu 2 GB Auslagerungsdatei. Wird es eng, verliert zuerst die Instanz „test“. Die Zahlen sind Schätzungen – Paket 1.H8
-misst sie beim Probe-Umzug (Risiko R5).
+Ein Drucker (Chromium) läuft nur während eines Auftrags, je Instanz einer und je Drucker ein Auftrag zur Zeit, „test“ mit
+niedriger Priorität. Dazu 2 GB Auslagerungsdatei. Wird es eng, verliert zuerst die Instanz „test“.
+
+**Gemessen in 1.H8** (Auftrag `lasttest`: eigene kurzlebige Instanz mit erfundenen Daten auf dem Server, 30 Verbindungen, fünf
+PDF-Drucke): Laufzeit und Drucker zusammen höchstens 822 MiB (rund 860 MB) samt Lastgenerator am 21.12.2026, 730 MiB am
+17.12.2026. Das ist mehr als die frühere Schätzung (450–750 MB), aber deutlich unter den Grenzen, und kein Dienst wurde beendet;
+an den Grenzen ändert sich deshalb nichts (Risiko R5). Nicht gemessen ist die Instanz „test“ mit der Kopie der echten Daten unter
+Last; ihre Grenze von 350 MB setzt systemd durch.
 
 Platte (60 GB): System rund 6 GB · Daten „live“ höchstens rund 10 GB (9 GiB Dateigrenze plus Datenbank) · Kopie „test“
 ebenso · Sicherungen rund 10 GB (unveränderte Dateien zählen nur einmal) · Stände und Chromium rund 3 GB. Ab 80 %
