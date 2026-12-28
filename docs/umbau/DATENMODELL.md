@@ -141,7 +141,8 @@ einem Zusatz: `[{day 1–5, minutes 20–240, time „HH:MM“ oder null, week? 
 - In der Grundschule hat jeder Termin eine Uhrzeit. Wer einen Termin neu anlegt oder verschiebt, gibt an beiden Schulen
   eine an.
 - Geschrieben wird an allen Stellen mit derselben Funktion (Zeile und Spiegel in einem Batch). „Kurseinstellungen“ ändert
-  die heute gültige Zeile; eine Änderung ab einem Datum legt eine neue an (Abschnitt 6).
+  die heute gültige Zeile; eine Änderung ab einem Datum legt eine neue an (Abschnitt 6). Ab 3.H4 geht das Erste nur noch,
+  solange die Klasse keinen Stundenplan hat; sonst gäbe es zwei Wege mit verschiedener Wirkung auf die Sitzungen.
 
 ### 4.2 A- und B-Wochen (E46)
 
