@@ -170,7 +170,9 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   `#von-unterricks`), `fbanalog.js` und `fbwippe.js` (**erzeugt** von `scripts/fbanalog-sync.mjs` – nicht von Hand ändern).
 - Server: `fbedit.js`, `fbrevise.js`, Tabellen `fb_sheets`, `fb_drafts`, `fb_revisions`, die 7 Konnektor-Werkzeuge.
 - Das alte Feibeitsblatt akzeptiert Unterricks nur von festen Adressen (`UNTERRICKS_ORIGINS` in dessen `index.html`:
-  unterricks.janrickmer.de und unterricks.feindt.workers.dev) – siehe offene Frage F4.
+  unterricks.de, unterricks.janrickmer.de und unterricks.feindt.workers.dev; seit 2.H2, E25). Der erste Eintrag ist zugleich
+  das Ziel seiner Claude-Knöpfe (`claudeUrlOf`). test.unterricks.de steht nicht darin: Vom Testsystem aus kommt keine
+  Übergabe an (Unterricks zeigt nach 10 s die Anleitung zum eigenen Hochladen).
 
 ## 12 Oberfläche (`public/`)
 
