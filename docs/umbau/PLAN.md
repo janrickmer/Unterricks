@@ -8,7 +8,8 @@ Kennungen: `H` = Sitzung mit Claude Code (läuft im Hintergrund, vom Handy ansto
 Claude-Erweiterung) · `F` = Freigabe-Sitzung nach der Abnahme der Lehrkraft · „nur ich“ = erledigt die Lehrkraft allein.
 
 Die Tore der Abschnitte 0–2 hat die Klärungsrunde 1.H1 am 12.12.2026 festgelegt. Ab Abschnitt 3 ist das Tor immer die
-Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F`): Sie bringt den Stand nach
+Abnahme der Lehrkraft am Testserver mit anschließender Freigabe-Sitzung (`<n>.F`); was über den Konnektor läuft, prüft sie
+erst danach auf unterricks.de (ZIELBILD 6). Die Freigabe-Sitzung bringt den Stand nach
 `live`; ausgerollt wird er erst, wenn die Lehrkraft ihn auf `https://system.unterricks.de/freigabe/` mit ihrem
 Freigabe-Passwort bestätigt (E21, E29). Wie der Server gebaut ist, steht in
 `ZIELBILD.md`. Später sollen auf dem Server weitere Anwendungen der Lehrkraft in einer von Unterricks getrennten
@@ -92,14 +93,20 @@ neu verbunden, die erste Sicherung ist heruntergeladen, und die Lehrkraft hat Ab
 
 ## 3 Klassen, Einheiten, Startseite
 
+Alle vier Pakete bauen auf einem gemeinsamen Datenmodell auf (`DATENMODELL.md`); daher die Reihenfolge der Wünsche 2, 8, 4
+und 1.
+
 | Kennung | Inhalt | Modell |
 |---|---|---|
-| 3.H1 | Klärung | opus |
-| 3.H2 | Wunsch 2 samt gemeinsamem Datenmodell (Klassen/Kurse, Sitzungsdatum, laufende Nummer, Kompetenzfeld, Stundenplan mit Gültigkeit) | opus |
-| 3.H3 | Wunsch 8 (Kompetenz je Sitzung) | sonnet |
-| 3.H4 | Wunsch 4 (Stundenplan ab Datum ändern) | opus |
-| 3.H5 | Wunsch 1 (Startseite, Kalender, Druck- und Rucksack-Knopf) | sonnet |
-| 3.F | Abnahme am Testserver, danach Freigabe-Sitzung | – |
+| 3.H1 | Klärung und Datenmodell | opus |
+| 3.H2 | Wunsch 2 samt gemeinsamem Datenmodell (Klassen/Kurse, Sitzungsdatum, laufende Nummer, Kompetenzfeld, Stundenplan mit Gültigkeit und A-/B-Wochen) – Teil A Datenmodell, Teil B Seiten; dazu zwei Wartestellen im E2E-Schritt `timer` (E45) | opus |
+| 3.H3 | Wunsch 8 (Kompetenz je Sitzung); vorab als eigener kleiner Pull Request: liegen gebliebene Ordner auf der Statusseite melden (E45) | sonnet |
+| 3.H4 | Wunsch 4 (Stundenplan ab Datum ändern) – Teil A; bei jedem Ausfall nachfragen (E39) – Teil B | opus |
+| 3.H5 | Wunsch 1 (Startseite: Kalender, Liste, Druck- und Rucksack-Knopf) | sonnet |
+| 3.F | Abnahme am Testserver (`abnahme/3.md`, Teil A), danach Freigabe-Sitzung, danach Teil B auf unterricks.de | – |
+
+**Tor 3:** Die Lehrkraft hat Teil A bestanden gemeldet, der Stand läuft auf unterricks.de, und dort ist auch Teil B
+bestanden: Eine Probe-Einheit über den Konnektor hat in jeder Sitzung Datum, Nummer und Kompetenz.
 
 ## 4 Unterricht
 

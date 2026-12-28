@@ -13,7 +13,8 @@ auf `umbau` und Arbeitsbranches `umbau-…`; den Stand von `umbau` holt der Serv
 - `docs/umbau/PLAN.md` – Fahrplan (Abschnitte 0–9, Kennungen wie 1.H2) · `docs/umbau/ZIELBILD.md` – der eigene Server
   (Laufzeit, Ausrollen, Geheimnisse, Sicherung, Umzug, Risiken) · `docs/umbau/ENTSCHEIDUNGEN.md` – Entscheidungen
   der Lehrkraft und offene Fragen (gehen der Wunschliste vor) · `docs/umbau/WUENSCHE.md` – Wunschliste im Wortlaut (nie
-  ändern) · `docs/umbau/ARBEITSWEISE.md` – die Regeln unten ausführlich · `docs/umbau/LANDKARTE.md` – wo liegt was im Code
+  ändern) · `docs/umbau/DATENMODELL.md` – Klassen, Stundenplan, Sitzungen, Kompetenzen (gemeinsames Modell für Abschnitt 3) ·
+  `docs/umbau/ARBEITSWEISE.md` – die Regeln unten ausführlich · `docs/umbau/LANDKARTE.md` – wo liegt was im Code
 - `docs/umbau/pakete/<Abschnitt>-<Kennung>.md` – Paketdateien (Vorlage: `VORLAGE.md`) · `docs/umbau/abnahme/<n>.md` –
   Abnahme-Checklisten für die Lehrkraft
 - `DESIGN.md` gilt für alles Sichtbare (gezielt lesen). `docs/ARCHITEKTUR.md` und `README.md` **nie ganz lesen** – Einstieg

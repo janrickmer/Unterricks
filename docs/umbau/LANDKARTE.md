@@ -72,6 +72,8 @@ Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, COR
 - `SCHEMA` (`:2 ff.`, `CREATE TABLE/INDEX IF NOT EXISTS`), `COLUMNS` (`:86 ff.`, nachträgliche Spalten), `INDEXES`
   (`:230 ff.`), `ensureSchema` (`:246–274`, einmal je Laufzeit-Instanz). Keine Migrationsdateien: fehlende Spalten ergänzt
   ein Batch `ALTER TABLE … ADD COLUMN` nach `PRAGMA table_info` – Schemaänderungen nur additiv.
+- **Ab 3.H2** kommen Tabellen und Spalten für Klassen, Stundenplan und Kompetenzen dazu; das gemeinsame Modell steht in
+  `docs/umbau/DATENMODELL.md`.
 - 28 Tabellen. Zugang: `settings`, `teacher`, `teacher_tokens`, `trusted_devices`, `locks` · Unterricht: `lessons`, `chat`,
   `files`, `slides`, `units`, `substitutes`, `course_settings`, `gs_courses`, `free_days` · Schüler:innen:
   `student_devices`, `student_access` · altes Feibeitsblatt: `fb_sheets`, `fb_drafts`, `fb_revisions` · Grundlagen:
