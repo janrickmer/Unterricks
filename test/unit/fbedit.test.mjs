@@ -224,7 +224,7 @@ test("Connector: get_feibeitsblatt_revision (Blatt ändern), save_feibeitsblatt_
   const id = (await run(() => RV.routeRevisionCreate(req(c, "/x", "POST", { data: snap("Aufgabe 1 schärfer, Plakat weg.") })))).data.revision.id;
   const got = await tool(c, "get_feibeitsblatt_revision", { revision_id: id });
   assert.ok(!got.isError);
-  assert.equal(got.data.mode, "edit");
+  assert.equal(got.data, undefined, "nur Text (Claude liest neben Daten keinen Text)");
   for (const s of ["# Feibeitsblatt „Wahlen“ (Code K7Q-M4X) ändern – Überarbeitung " + id, "Wunsch der Lehrkraft: \n<<<\nAufgabe 1 schärfer, Plakat weg.\n>>>", "Abgaben bisher: 12",
     "lesson_id " + LID, "## Infokasten vor Aufgabe 1: Worum es geht (farbe: blau)\n<<<\nLies **M1** genau\n>>>", "Hinweis: Dieser Infokasten enthält kursiven oder unterstrichenen Text",
     "## Aufgabe 1 – bisher: 1 (Textfeld)", "Hinweis: Die Aufgabenstellung enthält kursiven oder unterstrichenen Text", "Material (material):\n<<<\nArt. 38 GG – [bpb](https://www.bpb.de/x)\n>>>",
