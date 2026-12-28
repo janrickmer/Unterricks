@@ -70,13 +70,15 @@ const ALT = kopiereAltsystem(), PERSIST = join(T, "alt-daten");
 const WRANGLER = join(ROOT, "node_modules", ".bin", "wrangler");
 const wenv = { ...process.env, WRANGLER_SEND_METRICS: "false", NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" };
 let wrangler = null;
+// eingefroren antwortet das Altsystem auf /api/health mit 503 „umgezogen“ (worker/umgezogen.js, 2.H1) – auch das heißt: es läuft
+const bereit = (r, v) => (v.UMZUG_EINGEFROREN === "ja" ? r.status === 503 : r.ok);
 async function starteAltsystem(vars = {}) {
   const v = { SETTINGS_SECRET: GEHEIM.alt, DEV_IGNORE_START_GATE: "1", ...vars };
   wrangler = spawn(WRANGLER, ["dev", "--local", "--port", String(PORT.alt), "--persist-to", PERSIST, ...Object.entries(v).flatMap(([k, x]) => ["--var", k + ":" + x])],
     { cwd: ALT, env: wenv, stdio: ["ignore", "pipe", "pipe"], detached: true });
   const log = createWriteStream(join(T, "wrangler.log"), { flags: "a" });
   wrangler.stdout.pipe(log); wrangler.stderr.pipe(log);
-  for (let i = 0; i < 90; i++) { await warte(1000); try { if ((await fetch("http://127.0.0.1:" + PORT.alt + "/api/health")).ok) return; } catch {} }
+  for (let i = 0; i < 90; i++) { await warte(1000); try { if (bereit(await fetch("http://127.0.0.1:" + PORT.alt + "/api/health"), v)) return; } catch {} }
   throw new Error("wrangler dev antwortet nicht");
 }
 async function stoppe(proc) {
