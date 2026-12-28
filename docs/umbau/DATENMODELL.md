@@ -39,8 +39,8 @@ Alle neuen Tabellen und Spalten legt 3.H2 in einem Zug an, auch die, die erst sp
    Spiegel für das Zurückrollen. Der neue Code liest ihn nur in `worker/classes.js` (Abschnitte 3.5, 10 und 11).
 6. **Der Server rechnet selbst.** Eine Vorschau zeigt, was geschieht; gespeichert wird immer, was der Server beim
    Speichern neu berechnet, gebunden an die gelesene Version.
-7. **Nichts Persönliches.** In diesen Tabellen stehen keine Namen von Schüler:innen. Protokolle und Fehlermeldungen nennen
-   keine Klassen, Zeiten oder Kennungen von Klassen.
+7. **Nichts Persönliches.** In diesen Tabellen stehen keine Namen von Schüler:innen. Protokolle nennen keine Klassen,
+   Zeiten oder Kennungen von Klassen; Antworten an die angemeldete Lehrkraft dürfen das.
 
 ## 3 Klassen und Kurse
 
@@ -97,10 +97,11 @@ werden damit nie gefiltert, sonst verschwänden ältere Einheiten.
 
 - Eine Sitzung mit Einheit trägt immer `klass` und `course_id` ihrer Einheit, geschrieben in derselben Anweisung. In der
   Grundschule ist `course_id` immer gleich `klass`.
-- `course_id` ändert sich nie von selbst. Nur die Lehrkraft verschiebt eine Einheit in ein anderes Schuljahr derselben
-  Lerngruppe oder in das andere Halbjahr desselben Q-Kurses: Einheit und alle ihre Sitzungen in einem Batch.
-- Liegt der Beginn einer Einheit außerhalb des Schuljahres ihrer Klasse oder außerhalb ihres Halbjahres, zeigt die Einheit
-  einen Hinweis. Verhindert wird es nicht.
+- `course_id` ändert sich nie von selbst. Nur die Lehrkraft verschiebt eine Einheit (in den Rahmendaten) in ein anderes
+  Schuljahr derselben Lerngruppe oder in das andere Halbjahr desselben Q-Kurses: Einheit und alle ihre Sitzungen in einem
+  Batch.
+- Liegt der Beginn einer Einheit außerhalb des Schuljahres ihrer Klasse oder außerhalb ihres Halbjahres, zeigen ihre
+  Rahmendaten einen Hinweis. Verhindert wird es nicht.
 - Eine Einheit entsteht mit `course_id`. Kommen nur Fach und Klasse, gilt der Eintrag von heute; fehlt er, entsteht er im
   selben Batch.
 
@@ -119,10 +120,14 @@ werden damit nie gefiltert, sonst verschwänden ältere Einheiten.
 ### 3.6 Anlegen und Löschen
 
 - Jeder neue Eintrag bekommt genau eine erste Zeile in `course_times`, auch wenn noch kein Stundenplan bekannt ist (leere
-  Liste). Sie gilt ab dem 1. August seines Schuljahres.
+  Liste). Sie gilt ab dem 1. August seines Schuljahres. Kommt eine Klasse erst ab einem späteren Tag in den Stundenplan
+  (3.H4), bleibt die erste Zeile leer, und eine zweite gilt ab diesem Tag.
 - Gibt es den Eintrag schon, antwortet der Server mit 409 `exists` und der Kennung; die Seite führt dorthin.
-- `classAllowed` prüft nur beim Anlegen. Ein vorhandener Eintrag lässt sich immer öffnen, auch wenn der Jahrgang in den
-  Fach-Einstellungen nicht mehr steht.
+- `classAllowed` prüft beim Anlegen und wie heute bei der Auswahl der Klasse durch Schüler:innen (`saveProfile`), in den
+  alten Routen (`courseRef`) und in `scheduleUnit` (Kalender nach Einheiten, Zieltag der Druckaufträge). Übersicht und
+  Klassenseite prüfen es nicht: Ein vorhandener Eintrag lässt sich immer öffnen, auch wenn der Jahrgang in den
+  Fach-Einstellungen nicht mehr steht. Ab 3.H5 zeigt der Kalender jede Sitzung mit Datum; der Filter gilt dort nur noch
+  für Termine ohne Sitzung.
 - Löschen geht nur ohne Einheiten und Sitzungen (E47), sonst 409 `has_content`. Mit dem Eintrag gehen seine Zeilen in
   `course_times` und sein Spiegel; gibt es einen anderen Eintrag derselben Lerngruppe, wird der Spiegel aus diesem neu
   geschrieben.
@@ -142,7 +147,8 @@ einem Zusatz: `[{day 1–5, minutes 20–240, time „HH:MM“ oder null, week? 
   eine an.
 - Geschrieben wird an allen Stellen mit derselben Funktion (Zeile und Spiegel in einem Batch). „Kurseinstellungen“ ändert
   die heute gültige Zeile; eine Änderung ab einem Datum legt eine neue an (Abschnitt 6). Ab 3.H4 geht das Erste nur noch,
-  solange die Klasse keinen Stundenplan hat; sonst gäbe es zwei Wege mit verschiedener Wirkung auf die Sitzungen.
+  solange keine Zeile der Klasse je Termine hatte; sonst gäbe es zwei Wege mit verschiedener Wirkung auf die Sitzungen.
+  Danach lehnt der Server geänderte Termine auf diesem Weg ab, auch über die alte Route.
 
 ### 4.2 A- und B-Wochen (E46)
 
@@ -155,21 +161,29 @@ einem Zusatz: `[{day 1–5, minutes 20–240, time „HH:MM“ oder null, week? 
 - `weekLetter(tag, zeilen)` nimmt die letzte Zeile, deren Montag nicht nach dem Montag des Tages liegt, und zählt die
   Wochen. Vor der ersten Zeile zählt es rückwärts. Die Nummer der Kalenderwoche taugt nicht: 2026 hat 53 Wochen, danach
   kämen zwei ungerade hintereinander.
-- Beginnt die Schule nach den Ferien anders, trägt die Lehrkraft eine weitere Zeile ein („Ab dieser Woche tauschen“,
-  3.H4). Die Vergangenheit bleibt richtig.
-- Solange für die Schule keine Zeile steht, lehnt der Server Termine mit `week` ab; das Formular fragt sie deshalb gleich
-  mit ab.
+- Beginnt die Schule nach den Ferien anders, tauscht die Lehrkraft ab einem Montag („Ab einer Woche tauschen“, 3.H4),
+  frühestens ab dem dieser Woche. Die Anfrage nennt Montag und neuen Buchstaben; zweimal geschickt ändert sie nichts mehr.
+  `setWeekFrom(zeilen, montag, week)` entfernt die Zeilen ab diesem Montag und setzt dort den neuen Buchstaben. Bliebe
+  davor keine Zeile stehen, kommt eine für den Montag davor dazu, mit dem Buchstaben, der dort bisher galt. So bleibt die
+  Vergangenheit richtig, auch wenn der Tausch auf die erste Zeile fällt oder vor ihr liegt.
+- Solange für die Schule keine Zeile steht, lehnt der Server Termine mit `week` ab. Das Formular fragt sie deshalb gleich
+  mit ab; jede Route, die einen Stundenplan speichert, nimmt die Antwort mit und legt die erste Zeile im selben Batch an.
 
 ### 4.3 Der Einheit: `params.weekdays` und `times_before`
 
 Die Einheit behält ihre eigene Kopie, denn sie darf von der Klasse abweichen (zum Beispiel nur die Dienstagsstunde).
 
 - `params.weekdays` ist immer der **jüngste** Stand, auch wenn er erst in der Zukunft gilt. `times_before` hält die
-  früheren: `[{until, weekdays}]`, nach `until` aufsteigend, höchstens zehn; ohne frühere Stände `NULL`.
+  früheren: `[{until, weekdays}]`, nach `until` aufsteigend, höchstens zehn (beim elften fällt der älteste weg); ohne
+  frühere Stände `NULL`.
 - An einem Tag gilt der erste frühere Stand, dessen `until` nicht vor diesem Tag liegt, sonst `weekdays`.
 - `times_before` verwaltet nur der Server. Die Datei einer Einheit enthält es nicht, `week` am Termin dagegen schon.
-- Eine neue Einheit übernimmt den Stundenplan ihrer Klasse samt schon geplanter Änderung; Stände, die vor ihrem Beginn
-  enden, fallen weg.
+- Eine neue Einheit übernimmt den Stundenplan ihrer Klasse samt schon geplanter Änderung, aber nur die Stände, die in
+  ihren Zeitraum fallen. Steht ihr Ende noch nicht fest, zählt in der Q-Phase das Ende des Halbjahres; sonst bleiben alle
+  späteren Stände, bis das Ende eingetragen ist.
+- **Rückt das Ende nach hinten** (Rahmendaten, `extend_unit`, der Vorschlag „neues Ende“ in den Prompts), zählt für die
+  neue Zeit der Stundenplan der Klasse: Deren Änderungen aus dieser Zeit kommen dazu, nach der Zuordnung aus Abschnitt 6
+  (3.H4).
 - Die Rahmendaten der Einheit ändern nur den jüngsten Stand. Gibt es frühere, zeigt die Karte beide („bis 12.01.: … · ab
   13.01.: …“).
 
@@ -183,10 +197,12 @@ derselben Datei:
 | `weekdaysOn(params, tag)` | Termine, die an diesem Tag gelten: richtiger Stand nach 4.3, dann Filter nach A- oder B-Woche. Alle Stellen, die heute `p.weekdays` für einen Tag lesen, gehen darüber |
 | `hasTimes(params)` | Hat irgendein Stand Termine? Ersetzt jede Prüfung auf `weekdays.length`; sonst löscht ein leerer neuer Stand die Vergangenheit aus dem Kalender |
 | `withCalendar(params, kalender, subject)` | legt unterrichtsfreie Tage (`schoolBreaks`) und die Zeilen der Schule (`abWeeks`) in `params`; ersetzt `withSchoolBreaks` an allen Aufrufstellen. `abWeeks` kommt nur dazu, wenn ein Termin `week` hat |
-| `courseSlots(zeilen, von, bis, kalender, schule)` | Termine einer Klasse aus `course_times`, mit denselben Filtern – für „noch nicht geplant“ |
+| `courseSlots(klasse, von, bis, kalender)` | Termine einer Klasse (Schule, Schuljahr, ihre Zeilen aus `course_times`), mit denselben Filtern und nie außerhalb ihres Schuljahres – für „noch nicht geplant“ |
 | `setTimesFrom(stände, tag, weekdays)` | setzt ab einem Tag einen neuen Stand: schneidet alles Spätere ab, hängt an, fasst gleiche Nachbarn zusammen |
 
-- Der Server lädt freie Tage und A-/B-Zeilen mit einer gemeinsamen Funktion `loadCalendar(db)`.
+- Der Server lädt freie Tage und A-/B-Zeilen mit einer gemeinsamen Funktion `loadCalendar(db)`, und zwar in **einer**
+  Anweisung (`UNION ALL`). Die Tests begrenzen die Zahl der Anweisungen je Seite, und diese Grenzen sind heute
+  ausgeschöpft.
 - Hat ein Termin `week` und fehlen die Zeilen der Schule, wirft `computeSlots` einen Fehler. So fällt eine vergessene
   Aufrufstelle im Test auf, statt still falsche Termine zu liefern.
 - Ohne A-/B-Termine und ohne frühere Stände liefert alles dieselben Ergebnisse wie heute, Zeichen für Zeichen.
@@ -213,7 +229,8 @@ nie. Sitzungen ohne Einheit (ältere) haben nur ihr eigenes Datum, keine Nummer 
 ### 5.3 Ohne Termin
 
 Eine Zeile ohne Datum ist an beiden Schulen ein gültiger Zustand. Sie behält Platz, Nummer, Inhalt, Kompetenz und Sitzung.
-Überall steht dann „ohne Termin“; der Kalender zeigt sie nicht.
+Überall steht dann „ohne Termin“; der Kalender zeigt sie nicht. Dorthin führen nur Ablauf-Tabelle, Verteilen, Ausfall und
+Papierkorb. In der Sitzung selbst lässt sich das Datum weiterhin nicht leeren (Vorgabe der Lehrkraft).
 
 ### 5.4 Von Hand verschieben
 
@@ -234,19 +251,27 @@ Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und über
 „wird zu …“ oder „entfällt“, dazu neue Termine und neue Klassen. Gespeichert werden alle betroffenen Klassen in einem
 Batch, ganz oder gar nicht: je Klasse eine Zeile in `course_times`, je betroffener Einheit der neue Stand
 (`setTimesFrom`), ihre Zeilen, ihre Sitzungen und ihr Hinweis. Alle Anweisungen tragen dieselbe Bedingung (jede betroffene
-Einheit hat noch die gelesene Version); die Einheiten kommen zuletzt. Passt sie nicht, wird nichts gespeichert, und die
-Vorschau lädt neu.
+Einheit hat noch die gelesene Version, jede betroffene Klasse noch das gelesene `courses.updated_at`); die Einheiten
+kommen zuletzt. Jede Änderung an `course_times` setzt deshalb auch `courses.updated_at`. Passt sie nicht, wird nichts
+gespeichert, und die Vorschau lädt neu.
 
 **Zuordnung der Termine:** Eine Einheit folgt ihrer Klasse Termin für Termin. Zwei Termine sind derselbe, wenn Tag,
 Uhrzeit und A-/B-Angabe gleich sind; fehlt eine Uhrzeit oder gibt es an dem Tag auf beiden Seiten nur einen, genügt der
 Tag. Neue Termine bekommt nur eine Einheit, die vorher alle Termine der Klasse hatte. Hat eine Einheit einen Termin, den
-die Klasse nicht kennt, bleibt er, und die Vorschau nennt ihn. Ändert sich für eine Einheit nichts, bleibt sie unberührt.
+die Klasse nicht kennt, bleibt er, und die Vorschau nennt ihn. Nimmt die Lehrkraft die Klasse ganz heraus, entfallen ab
+dem Stichtag auch solche Termine.
+
+**Betroffen** ist eine Einheit nur, wenn sich ihr Stundenplan ändert (beim Tausch der A-/B-Woche: wenn sie Termine hat,
+die nur in A- oder nur in B-Wochen stattfinden) und sie am Stichtag noch läuft oder erst beginnt: Ihr Ende fehlt oder
+liegt nicht davor, oder eine ihrer Stunden hat ein Datum ab dem Stichtag. Alle anderen bleiben unberührt. Den Hinweis
+bekommt sie nur, wenn eine Stunde einen anderen Termin hat, ohne Termin ist oder noch verschoben werden muss.
 
 **Verteilen:** `planTimesChange({params, rows, lessons, from, now})` ist rein und rechnet mit dem neuen Stand:
 
 1. **Fest** sind begonnene Sitzungen (Beginn erreicht; heute ohne Uhrzeit; Live-Präsentation läuft) und Zeilen mit einem
    Datum vor dem Stichtag. Hat eine Einheit heute eine feste Sitzung, gilt „ab sofort“ für sie ab morgen.
-2. **Beweglich** sind alle übrigen Zeilen, auch die ohne Termin, in der Reihenfolge der Einheit.
+2. **Beweglich** sind alle übrigen Zeilen, auch die ohne Termin, in der Reihenfolge der Einheit – außer denen, die nach
+   einem Ausfall ohne Termin bleiben sollen (Abschnitt 7).
 3. **Frei** sind die Termine nach neuem Stundenplan ab dem Stichtag, deren Beginn noch bevorsteht, ohne Klausurtag und
    ohne die von festen Zeilen belegten.
 4. Die beweglichen Zeilen bekommen der Reihe nach die freien Termine mit deren Beginn und Dauer. Ein Termin darf auch
@@ -258,17 +283,19 @@ zum Donnerstag. Vorher liegen die Stunden 5 bis 8 am Mo 18., Di 19., Mo 25. und 
 21. und Di 26.01.
 
 **Was die Vorschau außerdem nennt:** einen Klausurtermin, der nicht mehr auf einem Unterrichtstag liegt (er wird nie
-verschoben und nie belegt) · Selbstlern-Sitzungen, die Schüler:innen schon sehen, mit altem und neuem Datum ·
-Musterlösungen, die auf ein Datum warten · Sitzungen ohne Einheit (sie bleiben, wo sie sind) · geänderte Längen. Reichen
-die Termine nicht, bietet sie an, das Ende der Einheit zu verlängern, höchstens bis vor den Beginn der nächsten Einheit
-derselben Klasse.
+verschoben und nie belegt) · Selbstlern-Phasen, deren Termin oder deren folgende Sitzung sich ändert, mit altem und neuem
+Datum (daran hängen Stationen, Musterlösung und die Zeit der KI-Hilfen) · Sitzungen ohne Einheit (sie bleiben, wo sie
+sind) · Stunden, die nach einem Ausfall ohne Termin bleiben, mit dem Weg zu einem neuen („Termine neu verteilen“ in der
+Einheit) · geänderte Längen. Reichen die Termine nicht, bietet sie an, das Ende der Einheit zu verlängern, höchstens bis
+vor den Beginn der nächsten Einheit derselben Klasse.
 
-**„Nur speichern“** ändert Stundenplan und Stand der Einheit, aber keine Sitzung. Der Hinweis entsteht trotzdem und bietet
-„Sitzungen jetzt verschieben“ an.
+**„Nur speichern“** ändert Stundenplan und Stand der Einheit, aber keine Sitzung. Einzige Ausnahme sind die kommenden
+Sitzungen einer herausgenommenen Klasse: Für sie gilt die Antwort aus Abschnitt 7 bei beiden Knöpfen. Der Hinweis entsteht
+trotzdem und bietet „Sitzungen jetzt verschieben“ an.
 
-**Berichtigen:** Eine neue Änderung ab demselben oder einem früheren Tag ersetzt die spätere; die Vorschau sagt es. Ein
-eigenes „Rückgängig“ gibt es nicht. Wird nur die A-/B-Woche berichtigt, entsteht eine Zeile in `school_weeks`; die
-Sitzungen verteilt dieselbe Funktion, `course_times` und die Stände der Einheiten bleiben.
+**Berichtigen:** Eine neue Änderung ab demselben oder einem früheren Tag ersetzt die spätere; die Vorschau sagt es. Das
+gilt auch für die A-/B-Woche (4.2): Beim Tausch ändert sich nur `school_weeks`, die Sitzungen verteilt dieselbe Funktion,
+`course_times` und die Stände der Einheiten bleiben. Ein eigenes „Rückgängig“ gibt es nicht.
 
 ## 7 Ausfall: Es wird immer gefragt (E39)
 
@@ -277,28 +304,36 @@ werden?“. Ohne Antwort wird nichts gespeichert.
 
 | Antwort | `how` | Was geschieht |
 |---|---|---|
-| Verschieben | `shift` | Diese und alle folgenden, noch nicht begonnenen Sitzungen rücken der Reihe nach auf die nächsten freien Termine |
+| Verschieben | `shift` | Diese und alle folgenden Sitzungen rücken der Reihe nach auf die nächsten freien Termine. Hat eine folgende schon stattgefunden, geht nur diese Antwort nicht |
 | Ohne Termin behalten | `undated` | Nur diese Sitzung verliert Datum und Beginn, alle anderen bleiben |
 | In den Papierkorb | `trash` | Die Sitzung mit Material und ihrer Zeile kommt für 30 Tage in den Papierkorb, die folgenden Nummern rücken auf |
 
 - **Der Server verlangt die Antwort.** Fehlt `how`, antwortet er mit 409 `ask_how` und der Liste der betroffenen
   Sitzungen. So speichert auch eine noch offene alte Seite nichts still.
-- **Der ausgefallene Termin** steht danach in `params.cancelled`, jetzt auch am Gymnasium. Er wird weder neu belegt noch
-  im Kalender als frei gezeigt.
+- **Der ausgefallene Termin** steht danach in `params.cancelled`, jetzt auch am Gymnasium. Kam der Ausfall über die
+  Rahmendaten, sperrt ihn der Eintrag dort. In beiden Fällen wird er weder neu belegt noch im Kalender als frei gezeigt.
+- **„Ohne Termin behalten“ hält,** bis die Lehrkraft etwas anderes will. Die `uid` solcher Zeilen steht in
+  `units.revise.keep`. Neuer Stundenplan, A-/B-Tausch, „Unterrichtsfreie Tage“, weitere Ausfälle und `save_unit_plan`
+  lassen sie ohne Termin und verteilen die übrigen so, als gäbe es sie nicht. Einen Termin bekommen sie nur ausdrücklich:
+  von Hand in Tabelle oder Sitzung, mit „Termine neu verteilen“ oder mit `extend_unit`. Hat die Zeile wieder ein Datum
+  oder gibt es sie nicht mehr, fällt sie aus der Liste. Für eine herausgenommene Klasse gilt das nicht: Kommt sie zurück
+  in den Stundenplan, werden ihre Stunden wieder verteilt.
 
 | Wo ein Ausfall eingetragen wird | Was heute geschieht | Künftig |
 |---|---|---|
 | Grundschule, „Diese Stunde fällt aus“ | verschiebt nach einer Vorschau immer | drei Antworten. Ausfall-Eintrag, Elternlink und `cancelled` entstehen in jedem Fall |
 | Gymnasium, Sitzung | kein Weg | neuer Knopf „Diese Sitzung fällt aus …“, drei Antworten, ohne Ausfall-Eintrag. Die Selbstlern-Phase bleibt der Weg, wenn die Klasse trotzdem arbeiten soll |
-| Einheit, „Ferien und bekannte Ausfälle“ in den Rahmendaten | speichert, ohne zu fragen; Sitzungen bleiben auf dem freien Tag stehen | drei Antworten für alle getroffenen Sitzungen gemeinsam |
+| Einheit, „Ferien und bekannte Ausfälle“ in den Rahmendaten | speichert, ohne zu fragen; Sitzungen bleiben auf dem freien Tag stehen | drei Antworten für alle Sitzungen gemeinsam, deren Tag durch einen neuen oder geänderten Eintrag neu ausfällt. Ohne Ausfall-Eintrag; der Elternlink bleibt bei der Sitzung |
 | Stundenplan, Klasse herausgenommen | – | „Ohne Termin behalten“ (empfohlen) oder „In den Papierkorb“; Termine zum Verschieben gibt es dann keine |
 | Stundenplan, einzelner Termin entfällt | – | die Vorschau aus Abschnitt 6 ist die Rückfrage |
 | Einstellungen, „Unterrichtsfreie Tage“ | fragt schon („Nur speichern – Sitzungen bleiben“ oder verschieben) | bleibt |
 
 - **Papierkorb:** Einträge der Lehrkraft tragen `actor` „lehrkraft“ (heute steht dort immer „claude“). Der Schnappschuss
   enthält zusätzlich Zeile, Platz und Kompetenz. Beim Wiederherstellen kommt die Zeile ohne Termin an ihren alten Platz
-  zurück, höchstens ans Ende. Zeilen, zu denen es noch keine Sitzung gibt, wandern nie in den Papierkorb; sie bleiben ohne
-  Termin in der Einheit.
+  zurück, höchstens ans Ende, und gilt dann wie „Ohne Termin behalten“. Die Sitzung folgt ihrer Zeile auch im Leeren: Hat
+  die Zeile kein Datum, verliert sie Datum und Beginn aus dem Schnappschuss (`fitLessonIntoUnit` übernimmt heute nur ein
+  gesetztes Datum). Sonst gälte sie als gehalten und öffnete sich für Schüler:innen oder Eltern. Zeilen, zu denen es noch
+  keine Sitzung gibt, wandern nie in den Papierkorb; sie bleiben ohne Termin in der Einheit.
 - **Rückgängig** gibt es wie heute nur für die Krankmeldung der Grundschule, solange sich die Einheit nicht geändert hat,
   und nicht nach „In den Papierkorb“.
 - **Andere Löschungen der Lehrkraft** („Sitzung löschen“, „Einheit löschen“) bleiben wie heute sofort endgültig.
@@ -308,7 +343,8 @@ werden?“. Ohne Antwort wird nichts gespeichert.
 ### 8.1 Je Sitzung: `units.competences`
 
 `{uid: {bereich, text}}` als JSON, `NULL` ohne Einträge. `bereich` ist ein Name aus der Liste des Fachs, `text` ein kurzer
-Satz, was die Lerngruppe danach kann (höchstens 240 Zeichen, darf fehlen). Die Grundschule hat keine Kompetenz.
+Satz, was die Lerngruppe danach kann (einzeilig, ohne Steuerzeichen, höchstens 240 Zeichen, darf fehlen). In Texten für
+Claude steht beides in Anführungszeichen; Ansichten setzen es als Text, nie als HTML. Die Grundschule hat keine Kompetenz.
 
 - Eine Lesefunktion legt sie als `kompetenz` in die Zeilen, eine Schreibfunktion trennt sie wieder ab. Kein anderer Code
   fasst die Spalte an; Verschieben und Verteilen berühren sie nicht.
@@ -319,11 +355,14 @@ Satz, was die Lerngruppe danach kann (höchstens 240 Zeichen, darf fehlen). Die 
 
 ### 8.2 Je Fach: Tabelle `competences`
 
-Schlüssel (`subject`, `level` „sek1“ oder „ob“), dazu `names` (JSON-Liste), `previous` (die Liste davor), `source`
-(„claude“ oder „lehrkraft“), `updated_at`. Nicht in der Einstellung `subjects`: Die wird bei jedem Speichern der
-Fach-Einstellungen ganz neu geschrieben.
+Schlüssel (`subject`, `level` „sek1“ oder „ob“), dazu `names` (JSON-Liste), `source` („claude“ oder „lehrkraft“),
+`previous` (die Liste davor mit ihrer Herkunft), `updated_at`. Nicht in der Einstellung `subjects`: Die wird bei jedem
+Speichern der Fach-Einstellungen ganz neu geschrieben.
 
-- **Welche Liste gilt (E40):** Jahrgänge 5–10 „sek1“; E- und Q-Phase „ob“, ist sie leer, „sek1“.
+- **Welche Liste gilt (E40):** Jahrgänge 5–10 „sek1“; E- und Q-Phase „ob“, ist sie leer, „sek1“. Quelle in der Oberstufe
+  ist das KCGO, sonst das Kerncurriculum Sek I.
+- Speichern hebt die Liste davor in `previous` auf. Ersetzt Claude eine Liste von Claude, bleibt eine Liste der Lehrkraft
+  in `previous` stehen; so geht sie auch nach mehreren Versuchen nicht verloren. Eine unveränderte Liste ändert nichts.
 - Je Liste 1 bis 12 Namen, je einzeilig und höchstens 80 Zeichen, ohne Doppelte und Steuerzeichen. Was nicht passt, wird
   abgelehnt, nicht gekürzt.
 - Im Code und in den Texten für Claude stehen keine Namen von Kompetenzbereichen. Einzige Ausnahme ist die Reihenfolge
@@ -339,23 +378,27 @@ ist erlaubt. Fehlt vorher bei einer Sitzung die Kompetenz, meldet es nichts. Ges
 
 ## 9 Hinweis „Einheit überarbeiten“
 
-`units.revise.items[]` kennt heute `free` (unterrichtsfreie Tage) und die Krankmeldung. Neu ist `plan`: `{id, kind:
-"plan", date (gültig ab), moved, open (noch nicht verschoben), at, lengths}`; welche Zeilen ohne Termin sind, steht wie
-heute in `undated`.
+`units.revise.items[]` kennt heute `free` (unterrichtsfreie Tage) und, ohne `kind`, die Krankmeldung. Aus ihr wird der
+Ausfall an beiden Schulen: Er bekommt `how` nach Abschnitt 7 (ältere ohne `how` gelten als „shift“); am Gymnasium hat er
+keine `placeholderId`, und kein Text nennt dort eine Krankheit. Neu ist `plan`: `{id, kind: "plan", date (gültig ab),
+moved, open (noch nicht verschoben), at, lengths}`; welche Zeilen ohne Termin sind, steht wie heute in `undated`.
 
 - Jede Stelle, die heute „`free`, sonst Krankmeldung“ unterscheidet, muss die dritte Art kennen; sonst zeigt sie den neuen
-  Stundenplan als Krankmeldung.
+  Stundenplan als Krankmeldung. Was mit der Stunde geschah („verschoben“, „ohne Termin“, „im Papierkorb“), sagt überall
+  dieselbe Funktion; heute behaupten alle Stellen „verschoben“.
 - Nach „Ohne Termin behalten“ und nach Ausfällen am Gymnasium entsteht der Hinweis nach denselben Regeln.
 - Er erscheint an drei Stellen (Wunsch 4): in der Einheit, unter dem Kalender und in den Einstellungen. Alle drei lesen
   dieselbe Liste, die der Server aus `units.revise` bildet; „Erledigt“ entfernt ihn überall. Erledigt ist er auch, wenn
-  Claude die Einheit überarbeitet hat.
+  Claude die Einheit überarbeitet hat: mit `save_unit_plan` wie heute, künftig auch mit `update_unit_row` und der Angabe
+  `ueberarbeitet: true`. Liegen danach noch Stunden auf den alten Terminen (nach „Nur speichern“), bleibt er stehen.
 
 ## 10 Alte Daten zuordnen
 
 `assignCourses(db)` gibt Einheiten, Sitzungen und Kurseinstellungen, die es schon gibt, einen Eintrag. Es läuft nach
 `ensureSchema`, nach dem Wiederherstellen aus dem Papierkorb und beim nächtlichen Aufräumen. Mehrfach ausgeführt ändert es
-nichts. Es rechnet mit wenigen Anweisungen für alle Zeilen auf einmal, hält ein Versprechen je Prozess (nach einem Fehler
-neu) und wirft nie: Scheitert es, startet Unterricks trotzdem.
+nichts. Es rechnet mit wenigen Anweisungen für alle Zeilen auf einmal. Nach `ensureSchema` läuft es je Prozess einmal (ein
+gemerktes Versprechen, nach einem Fehler neu), nach dem Wiederherstellen und nachts jedes Mal. Es wirft nie: Scheitert es,
+startet Unterricks trotzdem.
 
 1. Jeder Grundschulkurs bekommt seinen Eintrag mit derselben Kennung. Einträge der Grundschule ohne Kurs, Einheit und
    Sitzung fallen weg.
@@ -382,12 +425,15 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
   wechselt.
 - **Hat der vorige Stand etwas geändert?** `course_settings` bekommt die Spalte `mirror_at`; der neue Code setzt sie
   gleich `updated_at`, der alte lässt sie stehen. Wo beide verschieden sind, übernimmt `assignCourses` die Einstellungen
-  ab dem Tag dieser Änderung. Für gemischte Kurse vergleicht es `subjects.courses` mit `members_mirror`: Steht dort nichts
-  und hat der Eintrag eigene Klassen, wird nur gespiegelt, nicht übernommen; sonst wanderten nach dem 1. August die
-  Klassen des Vorjahres in den neuen Eintrag.
+  ab dem Tag dieser Änderung. Ist `mirror_at` leer, kennt der neue Code die Zeile noch nicht: Entsteht ihr Eintrag in
+  diesem Lauf (beim allerersten immer), gilt nur Abschnitt 10; gab es ihn schon, wird sie übernommen. Danach ist
+  `mirror_at` gesetzt. In der Q-Phase gilt eine übernommene Zeile nur für ihr Halbjahr. Für gemischte Kurse vergleicht es
+  `subjects.courses` mit `members_mirror`: Steht dort nichts und hat der Eintrag eigene Klassen, wird nur gespiegelt,
+  nicht übernommen; sonst wanderten nach dem 1. August die Klassen des Vorjahres in den neuen Eintrag.
 - **Was dabei verloren gehen darf:** Der vorige Stand kennt keine A-/B-Wochen und rechnet solche Termine wöchentlich;
   speichert er eine Einheit oder Kurseinstellung, fällt die Angabe weg. Eine Änderung, die erst in der Zukunft gilt,
-  rechnet er sofort. Den Hinweis `plan` zeigt er als Krankmeldung. Einheiten, Sitzungen und Kompetenzen bleiben.
+  rechnet er sofort. Den Hinweis `plan` zeigt er als Krankmeldung; speichert er ihn, geht `keep` (Abschnitt 7) verloren.
+  Einheiten, Sitzungen und Kompetenzen bleiben.
 
 ## 12 Adressen, Routen, Abfragen
 
@@ -395,15 +441,20 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
   Adressen (`#/lk/gymnasium`, `#/lk/grundschule`, `#/lk/f/…`, `#/lk/grundschule/k/…`) leiten mit `location.replace`
   weiter: Fach allein zur Übersicht, Fach und Klasse zum Eintrag von heute. Lesezeichen und Verweise in Chats bleiben
   gültig.
-- **Routen** (alle mit `requireTeacher`): `GET` und `POST /api/teacher/courses`, `GET`, `PATCH` und `DELETE
+- **Routen:** Jede neue Route der vier Pakete beginnt mit `requireTeacher` (einen gemeinsamen Schutz davor gibt es nicht),
+  prüft Fach und Kennung gegen ein festes Muster und liest den Rumpf mit Grenze. Ein Test je Route belegt 401 ohne
+  Anmeldung.
+- **Routen der Klassen:** `GET` und `POST /api/teacher/courses`, `GET`, `PATCH` und `DELETE
   /api/teacher/courses/<Kennung>`; die Listen der Einheiten und Sitzungen nehmen zusätzlich `?course=<Kennung>`.
   Unbekannte Kennung: 404 `not_found`.
 - **Konnektor:** Die Listen nennen zusätzlich das Schuljahr und nehmen es als freiwilliges Argument. `klasse` bleibt in
   der bisherigen Schreibweise („Q1-GK“).
 - **Nachbarsitzungen** (vorige, nächste, Fälligkeit der Hausaufgabe, Zwischenstopp) suchen alle mit derselben Bedingung:
   gleiche `course_id`, oder die andere Sitzung hat keine und Fach und Klasse gehören zur selben Lerngruppe. So wird die 8A
-  des Vorjahres nie zur vorigen Stunde der neuen, und ein Zwischenstopp Ende Januar kommt in der ersten Q2-Stunde an.
-  Fehlt `course_id` in der Abfrage, wirft die Funktion einen Fehler. An Schüler:innen geht `course_id` nie.
+  des Vorjahres nie zur vorigen Stunde der neuen, und ein Zwischenstopp Ende Januar kommt in der ersten Q2-Stunde an. Hat
+  die eigene Sitzung keine `course_id`, gilt für sie die heutige Bedingung (gleiches Fach, gleiches `klass`). Hat die
+  Abfrage die Spalte gar nicht mitgelesen (`undefined`), wirft die Funktion einen Fehler. An Schüler:innen geht
+  `course_id` nie.
 - **Indizes:** `lessons(course_id, lesson_date)` und `units(course_id)`.
 
 ## 13 Umzug, Papierkorb, Schuljahr
@@ -422,6 +473,6 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
 |---|---|
 | 4.H6 Podcast | Tage und das Ende der letzten Stunde „laut Zeitplan“: Sitzungen mit Datum, dazu Termine aus `courseSlots` |
 | 5.H1 KI-Dienst | Warnzeile auf der Startseite: im selben Kasten wie die Hinweise zur Sicherung |
-| 6.H3 Schülerkonten | Klasse in den Jahrgängen 5–11, in der Q-Phase nur „Q1/Q2“ oder „Q3/Q4“ – das ist `group_key`. Das Konto merkt sich die Klasse mit ihrem Schuljahr |
+| 6.H3 Schülerkonten | Klasse in den Jahrgängen 5–11, in der Q-Phase nur „Q1/Q2“ oder „Q3/Q4“ – das ergibt sich aus `group_key` (`Q12-…`, `Q34-…`). Das Konto merkt sich die Klasse mit ihrem Schuljahr |
 | 7.H* Feibeitsblatt | Kursbezeichnung und Auswahl des Kurses: `courses.id` |
 | 4.H7 Datenschutz | Stundenplan, Klassenliste und Schülerzahl gehen heute schon über den Konnektor an Claude; ob der Hinweis das nennt, klärt 4.H1 |

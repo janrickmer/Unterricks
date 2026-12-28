@@ -174,5 +174,5 @@ Die KI-Entscheidung der Lehrkraft aus 0.H4 steht schon fest (E12–E18).
 
 ## Zuordnung Wunsch → Paket
 
-1 → 3.H5 · 2 → 3.H2 · 3 → 4.H6 · 4 → 3.H4 · 5 → 4.H5 · 6 → 4.H2 · 7 → 4.H3 · 8 → 3.H3 · 9 → 4.H7 · 10 → 6.H1–6.H4 und
-8.H1–8.H4 · 11 → 7.H1–7.H7 · 12 → 4.H4 · 13 → 0.H4, 5.H1, 5.H2 · 14 → Abschnitte 1 und 2.
+1 → 3.H5 (Menü: 3.H2) · 2 → 3.H2 · 3 → 4.H6 · 4 → 3.H4 · 5 → 4.H5 · 6 → 4.H2 · 7 → 4.H3 · 8 → 3.H3 · 9 → 4.H7 ·
+10 → 6.H1–6.H4 und 8.H1–8.H4 · 11 → 7.H1–7.H7 · 12 → 4.H4 · 13 → 0.H4, 5.H1, 5.H2 · 14 → Abschnitte 1 und 2.
