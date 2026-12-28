@@ -465,7 +465,7 @@ test("Connector: save_unterrichtsablauf speichert (Antwort mit Zahlen und Hinwei
   let r = await tool(c, "save_unterrichtsablauf", { lesson_id: l.id, schritte: ARGS });
   assert.deepEqual([r.isError, r.text, r.data], [false, "Ablauf Schritt für Schritt gespeichert: 6 Schritte (3 tun, 2 vorlesen, 1 austeilen) – die Lehrkraft geht ihn in „Ich bin jetzt im Unterricht“ mit " +
     "„Unterricht starten“ durch; „Unterricht hier beenden“ setzt den Zwischenstopp vor die Stelle des gezeigten Schritts. Ohne Schritte: Phase 4 – dort zeigt Unterricks jede Zeile des Verlaufsplans als eigenen Schritt.",
-    { schritte: 6, ohne_schritte: [4] }]);
+    { antwort: r.text, schritte: 6, ohne_schritte: [4] }]);
   assert.deepEqual(JSON.parse(storedRaw(c, l.id)), { v: 1, plan: S.planFingerprint(PLAN), at: NOW, steps: STEPS });
   r = await tool(c, "save_unterrichtsablauf", { lesson_id: l.id, schritte: [{ art: "vorlesen", phase: 2, stichpunkt: 1, text: "Es war einmal.", datei: STORY }, ...ARGS.slice(4), { art: "tun", phase: 4, stichpunkt: 1, text: "Lied" }] });
   assert.ok(!r.isError && r.text.endsWith(" Vorlesen ohne Bildkarte: Schritt 1."), r.text);
@@ -482,7 +482,7 @@ test("Connector: save_unterrichtsablauf speichert (Antwort mit Zahlen und Hinwei
   }
   assert.equal(storedRaw(c, l.id), before, "nichts geändert");
   r = await tool(c, "save_unterrichtsablauf", { lesson_id: l.id, schritte: [] });
-  assert.deepEqual([r.isError, r.text, r.data, storedRaw(c, l.id)], [false, "Ablauf Schritt für Schritt gelöscht – Unterricks zeigt jede Zeile des Verlaufsplans als eigenen Schritt.", { schritte: 0, ohne_schritte: [] }, null]);
+  assert.deepEqual([r.isError, r.text, r.data, storedRaw(c, l.id)], [false, "Ablauf Schritt für Schritt gelöscht – Unterricks zeigt jede Zeile des Verlaufsplans als eigenen Schritt.", { antwort: r.text, schritte: 0, ohne_schritte: [] }, null]);
   // ohne Verlaufsplan, Gymnasium, Ausfall-Eintrag
   const empty = await L.createLesson(c.db, { subject: "gs", klass: k.id, title: "Leer", date: "2026-11-30" }, c.now);
   r = await tool(c, "save_unterrichtsablauf", { lesson_id: empty.id, schritte: [{ art: "tun", phase: 1, text: "x" }] });

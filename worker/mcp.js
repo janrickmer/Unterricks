@@ -532,7 +532,9 @@ const TOOLS = [
       required: ["eintrag_id"], additionalProperties: false } },
 ];
 
-const toolText = (text, structured) => ({ content: [{ type: "text", text }], ...(structured ? { structuredContent: structured } : {}) });
+/* Antwort eines Werkzeugs: der Text und dazu die Daten (structuredContent). Claude liest, sobald es Daten gibt, nur noch diese und lässt den Text weg
+   (beobachtet am 28.12.2026: von get_lesson kamen nur Kennung und Version an) – deshalb steht der volle Text als „antwort“ auch in den Daten. */
+const toolText = (text, structured) => ({ content: [{ type: "text", text }], ...(structured ? { structuredContent: { antwort: text, ...structured } } : {}) });
 const toolError = (text) => ({ content: [{ type: "text", text }], isError: true });
 
 /* Abschnitt „Zusammenfassung der Sitzung für die Lehrkraft“ von get_lesson (Nachtrag 21): Kopfzeile wie in der Sitzung (aus den aktuellen Daten), Text,

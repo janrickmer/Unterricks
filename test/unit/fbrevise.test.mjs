@@ -192,7 +192,7 @@ test("Connector: get_feibeitsblatt_revision liefert das Blatt mit den Regeln, sa
   assert.ok(bad.isError && bad.text.includes("Diese Überarbeitung gibt es nicht (mehr)"));
   const got = await tool(c, "get_feibeitsblatt_revision", { revision_id: id });
   assert.ok(!got.isError && got.text === R.revText(id, data.revision.data, "open"));
-  assert.deepEqual(got.data, { revision_id: id, code: "K7Q-M4X", title: "Wahlen in Deutschland", status: "open", tasks: 5, mode: "check" });
+  assert.deepEqual(got.data, { antwort: got.text, revision_id: id, code: "K7Q-M4X", title: "Wahlen in Deutschland", status: "open", tasks: 5, mode: "check" });
   // unvollständig → Fehler, nichts gespeichert
   const no = await tool(c, "save_feibeitsblatt_revision", { revision_id: id, aufgaben: [{ nr: 1, checkliste: ["Du nennst A."] }] });
   assert.ok(no.isError && no.text.startsWith("Aufgabe 2: Die Checkliste fehlt"));
@@ -205,7 +205,7 @@ test("Connector: get_feibeitsblatt_revision liefert das Blatt mit den Regeln, sa
   assert.ok(!saved.isError);
   assert.equal(saved.text, "Gespeichert: Checkliste zu 3 Aufgaben, Musterlösung zu 3 Aufgaben, Informationen zur Sachlage, 2 Fachbegriffe. Die Lehrkraft prüft alles in Unterricks („Checkliste und " +
     "Musterlösungen mit Claude“) und bestätigt es – erst dann gilt es im Feibeitsblatt.");
-  assert.deepEqual(saved.data, { revision_id: id, status: "proposed" });
+  assert.deepEqual(saved.data, { antwort: saved.text, revision_id: id, status: "proposed" });
   const rv = (await run(() => RV.routeRevisionGet(req(c, "/x"), id))).data.revision;
   assert.equal(rv.status, "proposed"); assert.equal(rv.result.at, c.now);
   assert.deepEqual(rv.result.tasks.map((t) => t.points.length), [1, 1, 0, 0, 1]);

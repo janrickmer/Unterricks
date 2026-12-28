@@ -267,7 +267,7 @@ test("Connector: get_feibeitsblatt_revision (Blatt ändern), save_feibeitsblatt_
     "Es gibt schon 12 Abgaben: Antworten zu den entfernten Aufgaben sieht die Lehrkraft danach als „Frühere Antworten“.", "veröffentlicht sie live",
     "Achtung: In die Aufgabenstellung von Aufgabe 2 geht kursiver bzw. unterstrichener Text verloren", "„Lösung.pdf“ liegt bei „Nur für die Lehrkraft“", "„Gestaltet.pdf“ wird noch als PDF gedruckt",
     "Zu Aufgabe 3 fehlt noch eine Musterlösung."]) assert.ok(ok.text.includes(s), s);
-  assert.deepEqual(ok.data, { revision_id: id, status: "proposed", tasks: 5, removed: 2 });
+  assert.deepEqual(ok.data, { antwort: ok.text, revision_id: id, status: "proposed", tasks: 5, removed: 2 });
   const rv = (await run(() => RV.routeRevisionGet(req(c, "/x"), id))).data.revision;
   assert.equal(rv.status, "proposed");
   assert.deepEqual(rv.result.tasks.map((t) => t.from), ["t2", "t1", null, "t4", "t5"]);
@@ -292,7 +292,7 @@ test("Wunsch aus dem Planungschat: request_feibeitsblatt_edit (nur verknüpfte B
   const first = await tool(c, "request_feibeitsblatt_edit", { lesson_id: LID, code: "K7Q-M4X", wunsch: "Erst so." });
   const r = await tool(c, "request_feibeitsblatt_edit", { lesson_id: LID, code: "k7qm4x", wunsch: "Aufgabe 2 als Lückentext." });
   assert.ok(!r.isError && r.text.includes("„Blatt für Claude freigeben“") && r.text.includes("get_feibeitsblatt_revision (revision_id \"" + r.data.revision_id + "\")"));
-  assert.deepEqual(r.data, { revision_id: r.data.revision_id, code: "K7Q-M4X", status: "requested" });
+  assert.deepEqual(r.data, { antwort: r.text, revision_id: r.data.revision_id, code: "K7Q-M4X", status: "requested" });
   assert.equal((await run(() => RV.routeRevisionGet(req(c, "/x"), first.data.revision_id))).status, 404, "ein neuer Wunsch ersetzt den offenen");
   const id = r.data.revision_id;
   // vor der Freigabe: Claude liest nichts, speichert nichts; die Lehrkraft sieht den Wunsch

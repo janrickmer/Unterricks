@@ -201,6 +201,22 @@ test("Connector: update_lesson mitbringen (Gymnasium und Grundschule), Antwort, 
   assert.ok(r.isError);
 });
 
+test("Connector: jede Antwort mit Daten trägt den vollen Text auch in den Daten (Claude liest neben structuredContent keinen Text mehr)", async () => {
+  const c = await base();
+  const course = (await call(c, GS.routeGsCourseCreate, "POST", "/x", { grade: 2, classes: ["a", "b"], religion: true, weekdays: [{ day: 3, minutes: 45, time: "09:40" }] })).data.course;
+  const l = await L.createLesson(c.db, { subject: "evrel", klass: "8-K", title: "Schöpfung", date: "2026-11-18", startTime: "07:50" }, c.now);
+  const gl = await L.createLesson(c.db, { subject: "gs", klass: course.id, title: "Josef", date: "2026-11-18", startTime: "09:40" }, c.now);
+  for (const [name, args, part] of [["get_lesson", { lesson_id: l.id }, "## Mitbringen"], ["get_lesson", { lesson_id: gl.id }, "## Mitbringen"], ["list_lessons", {}, "Schöpfung"],
+    ["list_units", {}, "Keine Einheiten gefunden."], ["list_gs_courses", {}, course.id], ["list_trash", {}, "Der Papierkorb ist leer."], ["update_lesson", { lesson_id: l.id, titel: "Schöpfung 2" }, "Gespeichert."]]) {
+    const r = await tool(c, name, args);
+    assert.ok(!r.isError && r.text.includes(part), name + ": " + r.text.slice(0, 200));
+    assert.equal(r.data.antwort, r.text, name);
+    assert.ok(Object.keys(r.data).length > 1, name + ": die Daten bleiben daneben stehen");
+  }
+  const bad = await mcp(c, "tools/call", { name: "get_lesson", arguments: { lesson_id: "ffffffffffffffff" } });
+  assert.ok(bad.isError && bad.content[0].text && bad.structuredContent === undefined, "Fehler: nur Text");
+});
+
 test("print-next: Gegenstände der Sitzungen des Tages in derselben Antwort (≤ 8 D1-Anweisungen), ohne Ausfall-Einträge und andere Tage; nie für Schüler:innen oder Eltern", async () => {
   const c = await base();
   const course = (await call(c, GS.routeGsCourseCreate, "POST", "/x", { grade: 2, classes: ["a", "b"], religion: true, weekdays: [{ day: 3, minutes: 45, time: "09:40" }] })).data.course;
