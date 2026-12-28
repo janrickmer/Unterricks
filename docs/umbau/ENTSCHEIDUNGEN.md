@@ -92,6 +92,27 @@ und neuer Nummer nach oben; hier bleibt dann nur ein Verweis.
   06.01.2027). Den Termin
   nennt die Lehrkraft im Prompt von Paket 2.H1; nur dieses Paket wartet darauf.
 
+### Wünsche 2, 8, 4 und 1 – Klassen, Einheiten, Startseite (Klärungsrunde 3.H1)
+
+Gestellt am 28.12.2026, jeweils mit Empfehlung (E). Hintergrund: `DATENMODELL.md`.
+
+- **F20** Klassen am Gymnasium: je Schuljahr ein eigener Eintrag, ältere unter „Frühere Schuljahre“ (E) – oder ein Eintrag für
+  alle Jahre?
+- **F21** Q-Phase: ein Kurs je Schuljahr („Q1/Q2 GK“, „Q3/Q4 LK“), die Einheiten darin mit ihrem Halbjahr (E) – oder je Halbjahr ein
+  eigener Eintrag wie heute?
+- **F22** Nummer der Sitzungen, wenn eine Stunde eingefügt oder gestrichen wird: folgende rücken nach (E) – oder vergebene Nummern
+  bleiben für immer?
+- **F23** Neuer Stundenplan: Vorschau, dann verteilt Unterricks die Sitzungen selbst auf die neuen Termine und setzt den Hinweis,
+  daneben „Nur speichern“ (E) – oder nur der Hinweis?
+- **F24** Klasse aus dem Stundenplan genommen: künftige Sitzungen verlieren nur ihren Termin (E) – oder kommen in den Papierkorb?
+- **F25** Kompetenzbereiche in E- und Q-Phase: aus dem KCGO, solange keins vorliegt aus der Sek I (E) – oder immer aus der Sek I?
+- **F26** Reihenfolge Analyse → Urteil → Handlung in Politik und Wirtschaft: speichern und warnen (E) – oder ablehnen?
+- **F27** Große Kästen „Druckaufträge …“ und „… einpacken“ auf der Startseite: entfallen zugunsten der Knöpfe (E) – oder bleiben?
+- **F28** „Sie sind gerade im Unterricht“: während der Stunde über dem Kalender (E) – oder immer darunter?
+- **F29** Termine ohne geplante Sitzung im Kalender: blass als „noch nicht geplant“ (E) – oder gar nicht?
+- **F30** Zwei kleine Aufgaben aus 1.H8B: Wartestellen im E2E-Schritt `timer` nach 3.H2, Meldung liegen gebliebener Ordner auf der
+  Statusseite nach 3.H3 als eigener Pull Request (E)?
+
 ### Wunsch 10 – Schülerkonten, Fachbegriffe, Spiele (Klärungsrunden 6.H1 und 8.H1)
 
 - **F7** Rechenweg der Konto-ID: Sollen Kürzel und Geburtstag aus der ID ablesbar sein oder nicht?
