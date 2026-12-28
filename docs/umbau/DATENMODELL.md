@@ -325,7 +325,8 @@ Fach-Einstellungen ganz neu geschrieben.
 - **Welche Liste gilt (E40):** Jahrgänge 5–10 „sek1“; E- und Q-Phase „ob“, ist sie leer, „sek1“.
 - Je Liste 1 bis 12 Namen, je einzeilig und höchstens 80 Zeichen, ohne Doppelte und Steuerzeichen. Was nicht passt, wird
   abgelehnt, nicht gekürzt.
-- Im Code und in den Texten für Claude stehen keine Namen von Kompetenzbereichen.
+- Im Code und in den Texten für Claude stehen keine Namen von Kompetenzbereichen. Einzige Ausnahme ist die Reihenfolge
+  nach 8.3.
 - Ein gespeicherter Name wird nie gelöscht oder abgelehnt, weil sich die Liste ändert; er heißt dann „nicht in der Liste“.
 
 ### 8.3 Reihenfolge in Politik und Wirtschaft (E41)
