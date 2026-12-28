@@ -192,7 +192,7 @@ test("Connector: get_feibeitsblatt_revision liefert das Blatt mit den Regeln, sa
   assert.ok(bad.isError && bad.text.includes("Diese Überarbeitung gibt es nicht (mehr)"));
   const got = await tool(c, "get_feibeitsblatt_revision", { revision_id: id });
   assert.ok(!got.isError && got.text === R.revText(id, data.revision.data, "open"));
-  assert.deepEqual(got.data, { antwort: got.text, revision_id: id, code: "K7Q-M4X", title: "Wahlen in Deutschland", status: "open", tasks: 5, mode: "check" });
+  assert.ok(got.data === undefined && got.text.startsWith("# Feibeitsblatt „Wahlen in Deutschland“ (Code K7Q-M4X) – Überarbeitung " + id), "nur Text, Kennung und Code stehen darin");
   // unvollständig → Fehler, nichts gespeichert
   const no = await tool(c, "save_feibeitsblatt_revision", { revision_id: id, aufgaben: [{ nr: 1, checkliste: ["Du nennst A."] }] });
   assert.ok(no.isError && no.text.startsWith("Aufgabe 2: Die Checkliste fehlt"));

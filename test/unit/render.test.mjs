@@ -268,6 +268,7 @@ test("Connector: add_material_pdf legt an und druckt (Seitenzahl in der Antwort)
   const fid = r.structuredContent.file_id;
   const m = await call("tools/call", { name: "get_material", arguments: { file_id: fid } });
   assert.ok(m.content[0].text.includes("data:unterricks-bild,1") && !m.content[0].text.includes("QUFBQUFB"));
+  assert.ok(m.structuredContent === undefined && m.content[0].text.split("\n")[0].includes("file_id " + fid + ", Sitzung " + L), "nur Text (Claude liest neben Daten keinen Text), die Kennung steht im Kopf");
   const l = await call("tools/call", { name: "get_lesson", arguments: { lesson_id: L } });
   assert.ok(l.content[0].text.includes("file_id " + fid + ": „Arbeitsblatt BVerfG.pdf“ (für Schüler:innen; gedruckt, 3 Seiten)"));
   // Drucker ausgelastet: gespeichert, aber mit Hinweis, dass die Sitzungsseite nachdruckt

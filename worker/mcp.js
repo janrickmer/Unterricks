@@ -534,8 +534,10 @@ const TOOLS = [
 
 /* Antwort eines Werkzeugs: der Text und dazu die Daten (structuredContent). Claude liest, sobald es Daten gibt, nur noch diese und lässt den Text weg
    (beobachtet am 28.12.2026: von get_lesson kamen nur Kennung und Version an) – deshalb steht der volle Text als „antwort“ auch in den Daten. Die Werkzeuge,
-   die lange Texte liefern (get_lesson, get_unit, get_planning_basis, get_material), schicken nur den Text: Kennung und Version stehen darin. */
+   die lange Texte liefern (get_lesson, get_unit, get_planning_basis, get_material, get_feibeitsblatt_revision), schicken nur den Text: Kennung und Version stehen darin. */
 const toolText = (text, structured) => ({ content: [{ type: "text", text }], ...(structured ? { structuredContent: { ...structured, antwort: text } } : {}) });
+// gekürzte Planungsgrundlagen: alle passenden Dokumente nennen – eines, von dem keine Seite Platz fand, kommt im Text sonst nicht vor
+const basisCutNote = (b) => (b.truncated ? "(Gekürzt – weitere Seiten über max_zeichen anfordern. Passende Dokumente insgesamt: " + b.docs.map((d) => "„" + d.title + "“ (Seiten " + d.pages + ")").join("; ") + ".)" : "");
 const toolError = (text) => ({ content: [{ type: "text", text }], isError: true });
 
 /* Abschnitt „Zusammenfassung der Sitzung für die Lehrkraft“ von get_lesson (Nachtrag 21): Kopfzeile wie in der Sitzung (aus den aktuellen Daten), Text,
@@ -1139,13 +1141,13 @@ async function callTool(c, name, a) {
         const b = await planningBasisGs(c.db, course, a.max_zeichen || 180000);
         const head = ["# Planungsgrundlagen für " + course.label + " (Grundschule)", "Lerngruppe: " + course.gradeText,
           course.description ? "## Ziel des Kurses\n" + course.description : "",
-          b.missing.length ? "## Fehlende Planungsgrundlagen\n- " + b.missing.join("\n- ") : "", b.truncated ? "(Gekürzt – weitere Seiten über max_zeichen anfordern.)" : "", freeNote].filter(Boolean);
+          b.missing.length ? "## Fehlende Planungsgrundlagen\n- " + b.missing.join("\n- ") : "", basisCutNote(b), freeNote].filter(Boolean);
         return toolText(head.join("\n\n") + "\n\n" + (b.text || "(Es sind noch keine passenden Dokumente hochgeladen.)"));
       }
       const b = await planningBasis(c.db, subject, klass, a.max_zeichen || 180000);
       const head = ["# Planungsgrundlagen für " + subjectName(subject) + ", " + classShort(klass) + " – " + gradeInfo(klass).text,
         b.rules ? "## Planungsregeln der Lehrkraft\n" + b.rules : "", b.gradeNote ? "Hinweis zum Jahrgang: " + b.gradeNote : "",
-        b.missing.length ? "## Fehlende Planungsgrundlagen\n- " + b.missing.join("\n- ") : "", b.truncated ? "(Gekürzt – weitere Seiten über max_zeichen anfordern.)" : "", freeNote].filter(Boolean);
+        b.missing.length ? "## Fehlende Planungsgrundlagen\n- " + b.missing.join("\n- ") : "", basisCutNote(b), freeNote].filter(Boolean);
       return toolText(head.join("\n\n") + "\n\n" + (b.text || "(Es sind noch keine passenden Dokumente hochgeladen.)"));
     }
     case "save_unit_plan": {
@@ -1640,7 +1642,7 @@ async function callTool(c, name, a) {
     }
     case "get_feibeitsblatt_revision": {
       const r = await revisionForClaude(c.db, String(a.revision_id || ""));
-      return r.error ? toolError(r.error) : toolText(r.text, r.structured);
+      return r.error ? toolError(r.error) : toolText(r.text);
     }
     case "save_feibeitsblatt_revision": {
       const r = await saveRevisionFromClaude(c.db, String(a.revision_id || ""), a, c.now);
