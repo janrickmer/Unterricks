@@ -140,7 +140,8 @@ Schlüssel (`course_id`, `valid_from`), dazu `weekdays`, `created_at`, `updated_
 einem Zusatz: `[{day 1–5, minutes 20–240, time „HH:MM“ oder null, week? „A“ | „B“}]`, höchstens zehn Termine.
 
 - An einem Tag gilt die Zeile mit dem spätesten `valid_from`, das nicht nach diesem Tag liegt. Der Stundenplan gilt nur im
-  Schuljahr seines Eintrags.
+  Schuljahr seines Eintrags. Liegt heute davor oder danach, zählt für Anzeige und Änderung statt heute dessen 1. August
+  bzw. 31. Juli.
 - Eine leere erste Zeile heißt „noch kein Stundenplan eingetragen“. Eine spätere leere Zeile heißt „ab diesem Tag nicht
   mehr im Stundenplan“.
 - In der Grundschule hat jeder Termin eine Uhrzeit. Wer einen Termin neu anlegt oder verschiebt, gibt an beiden Schulen
@@ -162,10 +163,10 @@ einem Zusatz: `[{day 1–5, minutes 20–240, time „HH:MM“ oder null, week? 
   Wochen. Vor der ersten Zeile zählt es rückwärts. Die Nummer der Kalenderwoche taugt nicht: 2026 hat 53 Wochen, danach
   kämen zwei ungerade hintereinander.
 - Beginnt die Schule nach den Ferien anders, tauscht die Lehrkraft ab einem Montag („Ab einer Woche tauschen“, 3.H4),
-  frühestens ab dem dieser Woche. Die Anfrage nennt Montag und neuen Buchstaben; zweimal geschickt ändert sie nichts mehr.
-  `setWeekFrom(zeilen, montag, week)` entfernt die Zeilen ab diesem Montag und setzt dort den neuen Buchstaben. Bliebe
-  davor keine Zeile stehen, kommt eine für den Montag davor dazu, mit dem Buchstaben, der dort bisher galt. So bleibt die
-  Vergangenheit richtig, auch wenn der Tausch auf die erste Zeile fällt oder vor ihr liegt.
+  frühestens ab dem dieser Woche. Die Anfrage nennt Schule, Montag und neuen Buchstaben; zweimal geschickt ändert sie
+  nichts mehr. `setWeekFrom(zeilen, montag, week)` entfernt die Zeilen ab diesem Montag und setzt dort den neuen
+  Buchstaben. Bliebe davor keine Zeile stehen, kommt eine für den Montag davor dazu, mit dem Buchstaben, der dort bisher
+  galt. So bleibt die Vergangenheit richtig, auch wenn der Tausch auf die erste Zeile fällt oder vor ihr liegt.
 - Solange für die Schule keine Zeile steht, lehnt der Server Termine mit `week` ab. Das Formular fragt sie deshalb gleich
   mit ab; jede Route, die einen Stundenplan speichert, nimmt die Antwort mit und legt die erste Zeile im selben Batch an.
 
@@ -257,9 +258,10 @@ gespeichert, und die Vorschau lädt neu.
 
 **Zuordnung der Termine:** Eine Einheit folgt ihrer Klasse Termin für Termin. Zwei Termine sind derselbe, wenn Tag,
 Uhrzeit und A-/B-Angabe gleich sind; fehlt eine Uhrzeit oder gibt es an dem Tag auf beiden Seiten nur einen, genügt der
-Tag. Neue Termine bekommt nur eine Einheit, die vorher alle Termine der Klasse hatte. Hat eine Einheit einen Termin, den
-die Klasse nicht kennt, bleibt er, und die Vorschau nennt ihn. Nimmt die Lehrkraft die Klasse ganz heraus, entfallen ab
-dem Stichtag auch solche Termine.
+Tag. Neue Termine bekommt nur eine Einheit, die vorher alle Termine der Klasse hatte. Hatte die Klasse vor dem Stichtag
+keine, bekommt die neuen nur eine Einheit, die selbst keine hat. Hat eine Einheit einen Termin, den die Klasse nicht
+kennt, bleibt er, und die Vorschau nennt ihn. Nimmt die Lehrkraft die Klasse ganz heraus, entfallen ab dem Stichtag auch
+solche Termine.
 
 **Betroffen** ist eine Einheit nur, wenn sich ihr Stundenplan ändert (beim Tausch der A-/B-Woche: wenn sie Termine hat,
 die nur in A- oder nur in B-Wochen stattfinden) und sie am Stichtag noch läuft oder erst beginnt: Ihr Ende fehlt oder
@@ -273,7 +275,9 @@ bekommt sie nur, wenn eine Stunde einen anderen Termin hat, ohne Termin ist oder
 2. **Beweglich** sind alle übrigen Zeilen, auch die ohne Termin, in der Reihenfolge der Einheit – außer denen, die nach
    einem Ausfall ohne Termin bleiben sollen (Abschnitt 7).
 3. **Frei** sind die Termine nach neuem Stundenplan ab dem Stichtag, deren Beginn noch bevorsteht, ohne Klausurtag und
-   ohne die von festen Zeilen belegten.
+   ohne die von festen Zeilen belegten. Fehlt der Einheit der Beginn, zählt dafür der Stichtag. Fehlt das Ende, zählt der
+   Tag vor der nächsten Einheit derselben Klasse, sonst das Ende des Schuljahres (Q-Phase: des Halbjahres). Gespeichert
+   wird beides nicht.
 4. Die beweglichen Zeilen bekommen der Reihe nach die freien Termine mit deren Beginn und Dauer. Ein Termin darf auch
    früher liegen als der bisherige.
 5. Reichen die Termine nicht, bleiben die letzten Zeilen ohne Termin (E47).
@@ -381,7 +385,8 @@ ist erlaubt. Fehlt vorher bei einer Sitzung die Kompetenz, meldet es nichts. Ges
 `units.revise.items[]` kennt heute `free` (unterrichtsfreie Tage) und, ohne `kind`, die Krankmeldung. Aus ihr wird der
 Ausfall an beiden Schulen: Er bekommt `how` nach Abschnitt 7 (ältere ohne `how` gelten als „shift“); am Gymnasium hat er
 keine `placeholderId`, und kein Text nennt dort eine Krankheit. Neu ist `plan`: `{id, kind: "plan", date (gültig ab),
-moved, open (noch nicht verschoben), at, lengths}`; welche Zeilen ohne Termin sind, steht wie heute in `undated`.
+moved, pending (noch nicht verschoben), at, lengths}`; welche Zeilen ohne Termin sind, steht wie heute in `undated`. Ein
+neuer Eintrag `plan` ersetzt die mit gleichem oder späterem Datum.
 
 - Jede Stelle, die heute „`free`, sonst Krankmeldung“ unterscheidet, muss die dritte Art kennen; sonst zeigt sie den neuen
   Stundenplan als Krankmeldung. Was mit der Stunde geschah („verschoben“, „ohne Termin“, „im Papierkorb“), sagt überall
@@ -390,7 +395,8 @@ moved, open (noch nicht verschoben), at, lengths}`; welche Zeilen ohne Termin si
 - Er erscheint an drei Stellen (Wunsch 4): in der Einheit, unter dem Kalender und in den Einstellungen. Alle drei lesen
   dieselbe Liste, die der Server aus `units.revise` bildet; „Erledigt“ entfernt ihn überall. Erledigt ist er auch, wenn
   Claude die Einheit überarbeitet hat: mit `save_unit_plan` wie heute, künftig auch mit `update_unit_row` und der Angabe
-  `ueberarbeitet: true`. Liegen danach noch Stunden auf den alten Terminen (nach „Nur speichern“), bleibt er stehen.
+  `ueberarbeitet: true`. Liegen danach noch Stunden auf den alten Terminen (`pending`, nach „Nur speichern“), bleibt er
+  stehen.
 
 ## 10 Alte Daten zuordnen
 
@@ -408,7 +414,9 @@ startet Unterricks trotzdem.
 3. **Sitzungen** übernehmen `course_id` von ihrer Einheit. Nur lose Sitzungen gehen nach ihrem eigenen Datum.
 4. **Kurseinstellungen und gemischte Kurse** (Klassen in `subjects.courses`), zu denen es für Fach und Lerngruppe in
    keinem Schuljahr einen Eintrag gibt, bekommen einen im laufenden. Leere Einstellungen und Klassen, die zu einem
-   gemischten Kurs gehören, werden übergangen.
+   gemischten Kurs gehören, werden übergangen und als gesehen vermerkt (`mirror_at` gleich `updated_at`, Abschnitt 11).
+   Eine so vermerkte Zeile legt nie einen Eintrag an; sonst entstünde eine Klasse von selbst, sobald sie den gemischten
+   Kurs verlässt.
 5. **Erster Stundenplan** eines Eintrags ohne Zeile in `course_times`: beim Eintrag von heute die Kurseinstellungen, sonst
    der Plan der jüngsten Einheit. Eine leere Liste in den Kurseinstellungen heißt „nicht eingetragen“, dann gilt die
    nächste Quelle. In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein
