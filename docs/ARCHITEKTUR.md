@@ -5333,3 +5333,10 @@ erscheint erst mit der Folie, die erstmals seine Bearbeitung anweist; die Präse
 * **Tests:** Unit `leitpraesentation.test.mjs` (Prompt, Zuordnung, Dateiprüfung, Range, Routen samt erneutem Speichern und Wiederherstellen, Jg. 5/6, Quelltext);
   E2E `test/e2e/leitpraesentation.mjs` (Kurs PoWi 9D: Hochladen in der Karte, Zuordnung, Schülerin klickt bis Folie 3, Freischalten, Neuladen, zweites Gerät, Range 206,
   KI-Kennzeichnung, ohne Leitpräsentation; Bildschirmfotos „leitpraesentation-karte.png“, „leitpraesentation-schueler-vorher.png“, „…-frei.png“).
+
+## 4zzx. Antworten des Konnektors: Text und Daten (Paket 2.H1)
+
+* **Regel** (`toolText` in `worker/mcp.js`): Schickt ein Werkzeug `structuredContent`, liest Claude in claude.ai nur noch diese Daten und nicht mehr den Text
+  daneben. `toolText(text, daten)` legt den vollen Text deshalb als `antwort` auch in die Daten.
+* **Nur Text** (ohne `structuredContent`) schicken die langen Lese-Werkzeuge `get_lesson`, `get_unit`, `get_planning_basis`, `get_material` und
+  `get_feibeitsblatt_revision`; Kennungen und Versionen, die Claude braucht, stehen im Text.
