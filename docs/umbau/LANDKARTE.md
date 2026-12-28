@@ -156,6 +156,10 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   Selbstlern: `save_selbstlern` · Papierkorb: `list_trash`, `restore_from_trash` · altes Feibeitsblatt (7):
   `propose_feibeitsblatt`, `link_feibeitsblatt`, `get_feibeitsblatt_revision`, `save_feibeitsblatt_revision`,
   `request_feibeitsblatt_edit`, `save_feibeitsblatt_edit`, `delete_feibeitsblatt`.
+- **Antworten** (`toolText`): Schickt ein Werkzeug neben dem Text auch `structuredContent`, liest Claude nur noch diese
+  Daten. Deshalb steht der volle Text dort als `antwort` noch einmal; die langen Lese-Werkzeuge (`get_lesson`,
+  `get_unit`, `get_planning_basis`, `get_material`, `get_feibeitsblatt_revision`) schicken nur Text. Neue Werkzeuge
+  immer über `toolText` antworten lassen (2.H1, Stand K).
 
 ## 11 Anbindung des alten Feibeitsblatts
 
@@ -212,11 +216,18 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   `server/start.mjs` starten). Abschnitt 18. `UMZUG_BEHALTEN=1` lässt den Arbeitsordner stehen, `UMZUG_TMP` legt fest, wo er entsteht. Rund eine Minute.
 - **CI:** (installiert nur `dependencies` – `npm ci --omit=dev`; Test-Pakete gehören dorthin, `wrangler` nicht mehr) `ci.yml` bei jedem PR gegen `umbau`: Job `unit` und Job `e2e` (volle Suite, `--kurz`). `playwright` `1.63.0` in `package.json` (= Cloud-Sitzungen).
 
-## 14 Veröffentlichung heute (Altsystem)
+## 14 Laufendes System und Altsystem
 
-Branch `ccr-a0b9567a-04ain7`: `.github/workflows/deploy.yml` läuft bei **jedem Push** (und von Hand): Unit-Tests, Build,
-`wrangler deploy` (unterricks.feindt.workers.dev – Server und Konnektor), danach `dist-pages/` nach GitHub Pages
-(unterricks.janrickmer.de). Branch `umbau`: **kein** Deploy-Workflow, bis Paket 1.H6 das Ausrollen einrichtet.
+**Laufendes System ist seit dem 28.12.2026 `https://unterricks.de`** (eigener Server, Instanz „live“, Branch `live`; nichts
+wird wirksam ohne die Freigabe der Lehrkraft, Abschnitt 17). `umbau` läuft auf test.unterricks.de.
+
+Das **Altsystem** (Branch `ccr-a0b9567a-04ain7`) bleibt eingefroren, bis 9.H3 es stilllegt: `/api/*` und `/mcp` antworten 503
+„umgezogen“ (nur der signierte Export `/api/umzug/*` arbeitet noch, bis 28.02.2027), alles andere leitet dauerhaft (301/308) auf
+unterricks.de um; GitHub Pages (unterricks.janrickmer.de) liefert nur die Umleitungs-Seite. Zwei Schalter in **dessen**
+`wrangler.jsonc` bewirken das: `UMZUG_EINGEFROREN` und `UMZUG_UMLEITUNG` (`worker/umgezogen.js`, `scripts/build.mjs`), dazu
+`"run_worker_first": true` – ohne das lieferte Cloudflare vorhandene Dateien ohne Umleitung aus (wichtig für 9.H3). Auf
+`umbau` liegt derselbe Code, die Schalter sind dort bewusst **nicht** gesetzt. Ein Push auf den Branch des Altsystems
+veröffentlicht weiterhin sofort (`.github/workflows/deploy.yml`, nur dort).
 
 ## 15 Befunde für den Umzug (1.H1, 12.12.2026)
 

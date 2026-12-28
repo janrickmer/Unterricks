@@ -9,7 +9,7 @@ import { requireTeacher } from "./auth.js";
 import { REV, cleanRevisionData, cleanRevisionResult, revText, revResult, isRevId } from "../public/fbrevise-lib.js";
 import { cleanEditResult } from "../public/fbedit-lib.js";
 import { revEditText, saveEditFromClaude, cleanRequestData, REQUESTED_TEXT } from "./fbedit.js";
-import { normalizeCode, isValidCode, formatCode, gradeInfo, fbCleanLine } from "../public/shared.js";
+import { normalizeCode, isValidCode, gradeInfo, fbCleanLine } from "../public/shared.js";
 
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 export function revisionOut(row) {
@@ -129,15 +129,14 @@ export async function routeRevisionDelete(c, id) {
 }
 
 /* ---------- Connector (mcp.js) ---------- */
-// get_feibeitsblatt_revision → {text, structured} oder {error}
+// get_feibeitsblatt_revision → {text} oder {error} (nur Text, siehe toolText in mcp.js: Kennung und Code stehen darin)
 export async function revisionForClaude(db, id) {
   let r;
   try { r = await getRevision(db, id); } catch (e) { return { error: e.message }; }
   if (r.status === "done") return { error: "Diese Überarbeitung ist schon ins Feibeitsblatt übertragen. Für eine neue: in Unterricks beim Feibeitsblatt „Mit Claude“ wählen und den neuen Prompt verwenden." };
   if (r.status === "requested") return { error: REQUESTED_TEXT(r) };
   const edit = r.data.mode === "edit";
-  return { text: edit ? revEditText(r.id, r.data, r.status) : revText(r.id, r.data, r.status),
-    structured: { revision_id: r.id, code: formatCode(r.code), title: r.data.title, status: r.status, tasks: r.data.tasks.length, mode: edit ? "edit" : "check" } };
+  return { text: edit ? revEditText(r.id, r.data, r.status) : revText(r.id, r.data, r.status) };
 }
 // save_feibeitsblatt_revision → {text, structured} oder {error}
 export async function saveRevisionFromClaude(db, id, args, now) {

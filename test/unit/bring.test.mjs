@@ -22,6 +22,7 @@ const BC = await import("../../public/bringcard.js");
 const { resetPrintQueue } = await import("../../public/designrender.js");
 const { fakeCtx } = await import("./fake-d1.mjs");
 const L = await import("../../worker/lessons.js");
+const U = await import("../../worker/units.js");
 const ST = await import("../../worker/student.js");
 const PA = await import("../../worker/parents.js");
 const GS = await import("../../worker/gs.js");
@@ -199,6 +200,33 @@ test("Connector: update_lesson mitbringen (Gymnasium und Grundschule), Antwort, 
   assert.ok(!g.text.includes("## Mitbringen"), "Ausfall-Eintrag: kein Abschnitt");
   r = await tool(c, "update_lesson", { lesson_id: gl.id, mitbringen: [] });
   assert.ok(r.isError);
+});
+
+test("Connector: Claude liest neben structuredContent keinen Text mehr – die langen Lese-Werkzeuge schicken nur Text, alle anderen den vollen Text auch in den Daten", async () => {
+  const c = await base();
+  const course = (await call(c, GS.routeGsCourseCreate, "POST", "/x", { grade: 2, classes: ["a", "b"], religion: true, weekdays: [{ day: 3, minutes: 45, time: "09:40" }] })).data.course;
+  const l = await L.createLesson(c.db, { subject: "evrel", klass: "8-K", title: "Schöpfung", date: "2026-11-18", startTime: "07:50" }, c.now);
+  const gl = await L.createLesson(c.db, { subject: "gs", klass: course.id, title: "Josef", date: "2026-11-18", startTime: "09:40" }, c.now);
+  const mk = async (body) => (await call(c, U.routeUnitCreate, "POST", "/x", body)).data.unit;
+  const u = await mk({ subject: "powi", klass: "8C", title: "Wahlen" }), gu = await mk({ subject: "gs", klass: course.id, title: "Josef" });
+  // nur Text: Kennung und Version stehen darin
+  for (const [name, args, parts] of [["get_lesson", { lesson_id: l.id }, [l.id, "## Schulportal-Eintrag (Version 0"]], ["get_lesson", { lesson_id: gl.id }, [gl.id, "## Verlaufsplan (Version 0"]],
+    ["get_unit", { unit_id: u.id }, [u.id, "Version " + u.version]], ["get_unit", { unit_id: gu.id }, [gu.id, "Version " + gu.version]],
+    ["get_planning_basis", { lesson_id: l.id }, ["# Planungsgrundlagen für "]], ["get_planning_basis", { lesson_id: gl.id }, ["# Planungsgrundlagen für "]]]) {
+    const r = await tool(c, name, args);
+    for (const x of parts) assert.ok(!r.isError && r.text.includes(x), name + " ohne „" + x + "“: " + r.text.slice(0, 200));
+    assert.equal(r.data, undefined, name + ": keine Daten neben dem Text");
+  }
+  // Text und Daten
+  for (const [name, args, part] of [["list_lessons", {}, "Schöpfung"], ["list_units", {}, "Wahlen"], ["list_gs_courses", {}, course.id], ["list_trash", {}, "Der Papierkorb ist leer."],
+    ["update_lesson", { lesson_id: l.id, titel: "Schöpfung 2" }, "Gespeichert."]]) {
+    const r = await tool(c, name, args);
+    assert.ok(!r.isError && r.text.includes(part), name + ": " + r.text.slice(0, 200));
+    assert.equal(r.data.antwort, r.text, name);
+    assert.ok(Object.keys(r.data).length > 1, name + ": die Daten bleiben daneben stehen");
+  }
+  const bad = await mcp(c, "tools/call", { name: "get_lesson", arguments: { lesson_id: "ffffffffffffffff" } });
+  assert.ok(bad.isError && bad.content[0].text && bad.structuredContent === undefined, "Fehler: nur Text");
 });
 
 test("print-next: Gegenstände der Sitzungen des Tages in derselben Antwort (≤ 8 D1-Anweisungen), ohne Ausfall-Einträge und andere Tage; nie für Schüler:innen oder Eltern", async () => {

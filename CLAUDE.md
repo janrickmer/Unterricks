@@ -2,10 +2,11 @@
 
 Unterricks ist die private Unterrichtsplattform einer Lehrkraft in Hessen: Einheiten und Sitzungen planen (mit Claude über
 einen Konnektor), live präsentieren, Material und Feibeitsblätter verteilen, Abgaben einsehen. Technisch: Web-App ohne
-Framework (`public/`), Server als Cloudflare Worker (`worker/`) mit D1, R2 und einem Durable Object je Sitzung. Der große
-Umbau zieht alles auf einen eigenen Server (IONOS VPS, unterricks.de) um und baut danach die Wünsche 1–13. Das laufende
-System liegt auf dem Branch `ccr-a0b9567a-04ain7` – **jeder Push dorthin veröffentlicht sofort**. Gebaut wird nur auf
-`umbau` und Arbeitsbranches `umbau-…`; von hier wird nichts veröffentlicht.
+Framework (`public/`), Server-Code in `worker/`, ausgeführt von der Node-Laufzeit in `server/`. **Laufendes System ist seit
+dem 28.12.2026 https://unterricks.de** auf dem eigenen Server (IONOS VPS): Branch `live`, wirksam nur mit der Freigabe der
+Lehrkraft (Regel 7). Das alte Unterricks bei Cloudflare (Altsystem, Branch `ccr-a0b9567a-04ain7`) ist eingefroren und leitet
+nur noch um – **jeder Push dorthin veröffentlicht trotzdem sofort**. Der Umbau baut jetzt die Wünsche 1–13. Gebaut wird nur
+auf `umbau` und Arbeitsbranches `umbau-…`; das läuft auf test.unterricks.de.
 
 ## Wo steht was
 

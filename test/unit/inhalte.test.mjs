@@ -228,7 +228,7 @@ test("save_phasentexte: Schema und Beschreibung nach save_schulportal_entry; Feh
   try {
     r = await tool(c, "save_phasentexte", { lesson_id: l.id, phasen: ARGS.slice(1) });
     assert.equal(r.text, "Phasentexte gespeichert: 3 Phasen (2, 3, 4). Ohne Text: Phase 1 (TOP 10). Die PDF „Inhalte dieser Sitzung“ entsteht am Zwischenstopp – ohne Zwischenstopp nach dem Ende der Sitzung (dann mit allen Phasen).");
-    assert.deepEqual(r.data, { phasen: 3, ohne_text: [1], pdf: "skip" });
+    assert.deepEqual(r.data, { antwort: r.text, phasen: 3, ohne_text: [1], pdf: "skip" });
     assert.equal(p.calls.length, 0, "nichts gedruckt");
     // Selbstlern-Phase: abgelehnt
     c.db.raw.prepare("INSERT INTO substitutes(lesson_id, status, proposal, archive, created_at, updated_at) VALUES(?, 'selbstlern', '{}', '{}', ?, ?)").run(l.id, c.now, c.now);

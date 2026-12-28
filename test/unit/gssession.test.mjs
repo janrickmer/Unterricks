@@ -192,7 +192,7 @@ test("Connector (Grundschule): get_lesson, save_verlaufsplan, update_lesson inha
   assert.ok(r.content[0].text.includes("## Inhalt der Unterrichtsstunde (für die Eltern)\nWir haben gehört, wie Josef nach Ägypten kam."));
   // gestaltete Materialien wie am Gymnasium (lesen mit get_material), Bereich in Grundschul-Worten
   assert.ok(r.content[0].text.includes("## Gestaltete Materialien (HTML → PDF; lesen mit get_material, ändern mit add_material_pdf und file_id)\n- file_id " + abId + ": „Arbeitsblatt Josef.pdf“ (für die Kinder; wartet auf den Druck)"), r.content[0].text);
-  assert.equal(r.structuredContent.verlaufsplan_version, 3);
+  assert.ok(r.structuredContent === undefined && r.content[0].text.includes("## Verlaufsplan (Version 3"), "nur Text, die Version steht darin");
   // Gymnasium: get_lesson unverändert mit Sitzungscode
   r = await mcp("get_lesson", { lesson_id: sek.id });
   assert.ok(r.content[0].text.includes("Sitzungscode für Schüler:innen:") && !r.content[0].text.includes("Grundschule"));
