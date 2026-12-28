@@ -12,6 +12,10 @@ export const ALTE_ADRESSE = "https://unterricks.janrickmer.de/";
 export const MAX_ANFRAGE = "110MB";          // etwas über MAX_FILE (100 MiB) der Anwendung
 export const MAX_SICHERUNG = "45GB";         // hochgeladene Sicherungen (MAX_GESAMT 40 GiB plus Verschlüsselung)
 
+/* Browser merken sich ein Jahr lang, diese Namen nur über HTTPS zu öffnen (bis Abnahme 2 galt ein Tag). Bewusst ohne includeSubDomains und ohne
+   Vorab-Liste (DREHBUCH O7): Andere Namen unter der Domain bleiben unberührt. */
+const HSTS = "max-age=31536000";
+
 /** Felder des Fehlerprotokolls, die nie geschrieben werden */
 export const PROTOKOLL_OHNE = ["request", "uri", "host", "remote_ip", "remote_port", "client_ip", "error", "upstream", "headers", "resp_headers", "user_id", "server_name", "identifier", "subjects"];
 
@@ -34,7 +38,7 @@ export function caddyfile({ namen, P, vordertuer = false, ports = null, ohneTls 
     "\t\t\t}\n\t\t}\n\t\tlevel WARN\n\t\t# Fehler einzelner Anfragen nennen im Text Ziel und Pfad – nie protokollieren\n\t\texclude http.log.error http.log.access\n\t}\n" +
     "\tservers {\n\t\ttimeouts {\n\t\t\tread_header 15s\n\t\t\tidle 2m\n\t\t}\n\t\tmax_header_size 32KB\n\t}\n}\n");
   // gemeinsame Teile
-  g.push("(grund) {\n\theader {\n\t\tStrict-Transport-Security \"max-age=86400\"\n\t\t-Server\n\t}\n" +
+  g.push("(grund) {\n\theader {\n\t\tStrict-Transport-Security \"" + HSTS + "\"\n\t\t-Server\n\t}\n" +
     "\tredir /status /status/ 302\n\thandle_path /status/* {\n\t\troot * " + P.status + "\n\t\theader Cache-Control \"no-store\"\n\t\tfile_server\n\t}\n" +
     "\t# die Systemseiten gibt es hier nicht – auch nicht nach dem Auftrag „vordertuer“\n" +
     "\t@systemseiten path /freigabe /freigabe/* /wiederherstellung /wiederherstellung/*\n\thandle @systemseiten {\n\t\trespond 404\n\t}\n}\n");
@@ -52,7 +56,7 @@ export function caddyfile({ namen, P, vordertuer = false, ports = null, ohneTls 
   if (namen.has(NAMEN.system)) {
     // Referrer-Policy wie im Dienst selbst (freigabe/dienst.mjs): „same-origin“. Mit „no-referrer“ schickt jeder Browser beim Absenden eines
     // Formulars „Origin: null“ – auch von der eigenen Seite –, und die Systemseiten wiesen jede Eingabe ab.
-    g.push(adr(NAMEN.system) + " {\n\theader {\n\t\tStrict-Transport-Security \"max-age=86400\"\n\t\tContent-Security-Policy \"default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\"\n" +
+    g.push(adr(NAMEN.system) + " {\n\theader {\n\t\tStrict-Transport-Security \"" + HSTS + "\"\n\t\tContent-Security-Policy \"default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\"\n" +
       "\t\tX-Frame-Options DENY\n\t\tX-Robots-Tag \"noindex, nofollow\"\n\t\tReferrer-Policy same-origin\n\t\t-Server\n\t}\n" +
       "\t@seiten path /freigabe /freigabe/* /wiederherstellung /wiederherstellung/*\n\thandle @seiten {\n\t\trequest_body {\n\t\t\tmax_size " + MAX_SICHERUNG + "\n\t\t}\n" +
       "\t\treverse_proxy unix/" + join(P.sockets, "system", "system.sock") + "\n\t}\n\thandle {\n\t\trespond 404\n\t}\n}\n");

@@ -38,6 +38,10 @@ test("Konfiguration: nur aktive Namen, Systemseiten nur im eigenen Block, Verwal
   assert.match(sys, /^\t\tReferrer-Policy same-origin$/m);
   assert.ok(!/no-referrer/.test(sys), "Systemseiten ohne no-referrer");
   for (const b of bloecke.filter((b) => b !== sys)) assert.ok(!/system\.sock/.test(b), "Systemseiten nur auf system.unterricks.de");
+  // HTTPS-Pflicht: ein Jahr, in beiden Köpfen (gemeinsamer Teil und Systemseiten); ohne includeSubDomains und ohne Vorab-Liste
+  assert.equal(alle.split('Strict-Transport-Security "max-age=31536000"').length - 1, 2);
+  assert.equal(alle.split("Strict-Transport-Security").length - 1, 2);
+  assert.ok(!/includeSubDomains|preload/i.test(alle));
   const nurTest = caddyfile({ namen: new Set([NAMEN.test]), P: P0 });
   assert.ok(!nurTest.includes("\n" + NAMEN.live + " {") && !nurTest.includes(NAMEN.system + " {"));
   assert.ok(!alle.includes("live.sock"), "unterricks.de leitet vorläufig nur um, solange die Vordertür zu ist");
@@ -74,7 +78,7 @@ test("mit echtem Caddy: Wege je Name", { skip: !CADDY && !process.env.CI ? "CADD
   assert.ok(CADDY && existsSync(CADDY), "In der CI muss CADDY auf den geprüften Caddy zeigen.");
   let r = await hole(NAMEN.test, "/robots.txt");
   assert.equal(r.status, 200); assert.match(r.text, /Disallow: \//); assert.equal(r.kopf["x-robots-tag"], "noindex, nofollow");
-  assert.equal(r.kopf["strict-transport-security"], "max-age=86400");
+  assert.equal(r.kopf["strict-transport-security"], "max-age=31536000");
   assert.equal(r.kopf.server, undefined);
   r = await hole(NAMEN.test, "/status/"); assert.equal(r.status, 200); assert.match(r.text, /Status \(erfunden\)/);
   r = await hole(NAMEN.test, "/status"); assert.equal(r.status, 302);
@@ -123,7 +127,7 @@ test("mit echtem Caddy: offene Vordertür – unterricks.de liefert die Instanz 
     for (const [p, method] of [["/", "GET"], ["/api/health", "GET"], ["/irgendein/pfad?x=1", "GET"], ["/api/teacher/status", "POST"]]) {
       const r = await hole(NAMEN.live, p, { method });
       assert.equal(r.status, 200); assert.equal(r.text, "live " + method + " " + p + " " + NAMEN.live);
-      assert.equal(r.kopf["strict-transport-security"], "max-age=86400"); assert.equal(r.kopf["x-robots-tag"], undefined);
+      assert.equal(r.kopf["strict-transport-security"], "max-age=31536000"); assert.equal(r.kopf["x-robots-tag"], undefined);
     }
     assert.equal((await hole(NAMEN.live, "/status/status.json")).text, "{}");
     for (const p of ["/freigabe/", "/freigabe", "/freigabe/bestaetigen", "/wiederherstellung/", "/wiederherstellung/probe"]) assert.equal((await hole(NAMEN.live, p)).status, 404, p);
