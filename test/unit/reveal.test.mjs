@@ -498,7 +498,7 @@ test("Connector link_feibeitsblatt: verknüpft ein vorhandenes Blatt (Titel aus 
   r = await mcp(c, "link_feibeitsblatt", { lesson_id: "bbbbbbbbbbbbbbbb", code: "whd-4kt" });
   assert.ok(!r.isError && r.content[0].text.startsWith("Feibeitsblatt „Die wehrhafte Demokratie“ (Code WHD-4KT) ist mit der Sitzung verknüpft. Es ist auch mit einer früheren Sitzung dieses Kurses verknüpft"), r.content[0].text);
   assert.ok(r.content[0].text.includes("und können mit ihrer Zwischenstand-PDF darin weiterarbeiten oder es ohne Zwischenstand (z. B. wer gefehlt hat) mit dem Code öffnen.") && !r.content[0].text.includes("von vorn beginnen"), r.content[0].text);
-  assert.deepEqual(r.structuredContent, { code: "WHD4KT", title: "Die wehrhafte Demokratie", again: true });
+  assert.deepEqual(r.structuredContent, { antwort: r.content[0].text, code: "WHD4KT", title: "Die wehrhafte Demokratie", again: true });
   assert.deepEqual(db.prepare("SELECT code, title, kind FROM fb_sheets WHERE lesson_id='bbbbbbbbbbbbbbbb'").all().map((x) => ({ ...x })), [{ code: "WHD4KT", title: "Die wehrhafte Demokratie", kind: "" }]);
   tx = (await mcp(c, "get_lesson", { lesson_id: "bbbbbbbbbbbbbbbb" })).content[0].text;
   assert.ok(tx.includes("vom Di, 24.11.2026 – schon mit dieser Sitzung verknüpft"));

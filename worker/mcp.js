@@ -532,7 +532,10 @@ const TOOLS = [
       required: ["eintrag_id"], additionalProperties: false } },
 ];
 
-const toolText = (text, structured) => ({ content: [{ type: "text", text }], ...(structured ? { structuredContent: structured } : {}) });
+/* Antwort eines Werkzeugs: der Text und dazu die Daten (structuredContent). Claude liest, sobald es Daten gibt, nur noch diese und lässt den Text weg
+   (beobachtet am 28.12.2026: von get_lesson kamen nur Kennung und Version an) – deshalb steht der volle Text als „antwort“ auch in den Daten. Die Werkzeuge,
+   die lange Texte liefern (get_lesson, get_unit, get_planning_basis, get_material), schicken nur den Text: Kennung und Version stehen darin. */
+const toolText = (text, structured) => ({ content: [{ type: "text", text }], ...(structured ? { structuredContent: { ...structured, antwort: text } } : {}) });
 const toolError = (text) => ({ content: [{ type: "text", text }], isError: true });
 
 /* Abschnitt „Zusammenfassung der Sitzung für die Lehrkraft“ von get_lesson (Nachtrag 21): Kopfzeile wie in der Sitzung (aus den aktuellen Daten), Text,
@@ -1085,8 +1088,8 @@ async function callTool(c, name, a) {
     }
     case "get_lesson": {
       const l = await getLesson(c.db, a.lesson_id);
-      if (l.subject === GS_SUBJECT) return toolText(await gsLessonDump(c, l), { lesson_id: l.id, portal_version: l.portal_version, verlaufsplan_version: l.portal_version });
-      return toolText(await lessonDump(c.db, l, c.now), { lesson_id: l.id, portal_version: l.portal_version });
+      if (l.subject === GS_SUBJECT) return toolText(await gsLessonDump(c, l));
+      return toolText(await lessonDump(c.db, l, c.now));
     }
     case "list_units": {
       const { where, args } = listFilter(a);
@@ -1100,7 +1103,7 @@ async function callTool(c, name, a) {
     case "get_unit": {
       const u = await unitFull(c.db, await getUnit(c.db, a.unit_id));
       const shareL = await shareUnitLines(c.db, u);   // Absätze für die Weitergabe (Nachtrag 39)
-      if (u.subject === GS_SUBJECT) return toolText([gsUnitText(u, c.now), ...shareL].join("\n"), { unit_id: u.id, version: u.version });
+      if (u.subject === GS_SUBJECT) return toolText([gsUnitText(u, c.now), ...shareL].join("\n"));
       const lines = ["# Unterrichtseinheit " + u.id + " (" + subjectName(u.subject) + ", " + classShort(u.klass) + " – " + gradeInfo(u.klass).text + ", Status: " + u.status + ", Version " + u.version + ")",
         "Titel: " + (u.title || "(offen)"), ...(u.course && Number.isInteger(u.course.classSize) ? ["Schülerzahl laut Kurseinstellungen: " + u.course.classSize] : []), paramsText(u.params), "Verfügbare Sitzungen: " + lessonSlots(u.slots).length, ...lessonSlots(u.slots).map((x, i) => "  " + (i + 1) + ". " + fmtDay(x.date) + " (" + x.minutes + " min)"),
         // Jahrgänge 5–10 (Nachtrag 56): welche Planungsgrundlagen dort gelten – in der Oberstufe bleibt get_unit, wie es war
@@ -1120,7 +1123,7 @@ async function callTool(c, name, a) {
           "Muss überarbeitet werden: " + (rv.open ? "ja (Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; Inhalte und Stundenfragen mit update_unit_row und der Nummer nr jeder Stunde, " +
             "verlängern nur nach Zustimmung mit extend_unit; save_unit_plan ordnet am Gymnasium die Stunden nach ihrer Position den Sitzungen zu – Anzahl und Reihenfolge der Stunden mit Sitzung beibehalten)" : "nein"));
       }
-      return toolText([...lines, ...shareL].join("\n"), { unit_id: u.id, version: u.version });
+      return toolText([...lines, ...shareL].join("\n"));
     }
     case "get_planning_basis": {
       let subject, klass;
@@ -1137,13 +1140,13 @@ async function callTool(c, name, a) {
         const head = ["# Planungsgrundlagen für " + course.label + " (Grundschule)", "Lerngruppe: " + course.gradeText,
           course.description ? "## Ziel des Kurses\n" + course.description : "",
           b.missing.length ? "## Fehlende Planungsgrundlagen\n- " + b.missing.join("\n- ") : "", b.truncated ? "(Gekürzt – weitere Seiten über max_zeichen anfordern.)" : "", freeNote].filter(Boolean);
-        return toolText(head.join("\n\n") + "\n\n" + (b.text || "(Es sind noch keine passenden Dokumente hochgeladen.)"), { docs: b.docs, missing: b.missing });
+        return toolText(head.join("\n\n") + "\n\n" + (b.text || "(Es sind noch keine passenden Dokumente hochgeladen.)"));
       }
       const b = await planningBasis(c.db, subject, klass, a.max_zeichen || 180000);
       const head = ["# Planungsgrundlagen für " + subjectName(subject) + ", " + classShort(klass) + " – " + gradeInfo(klass).text,
         b.rules ? "## Planungsregeln der Lehrkraft\n" + b.rules : "", b.gradeNote ? "Hinweis zum Jahrgang: " + b.gradeNote : "",
         b.missing.length ? "## Fehlende Planungsgrundlagen\n- " + b.missing.join("\n- ") : "", b.truncated ? "(Gekürzt – weitere Seiten über max_zeichen anfordern.)" : "", freeNote].filter(Boolean);
-      return toolText(head.join("\n\n") + "\n\n" + (b.text || "(Es sind noch keine passenden Dokumente hochgeladen.)"), { docs: b.docs, missing: b.missing });
+      return toolText(head.join("\n\n") + "\n\n" + (b.text || "(Es sind noch keine passenden Dokumente hochgeladen.)"));
     }
     case "save_unit_plan": {
       const u = await getUnit(c.db, a.unit_id);
@@ -1445,7 +1448,7 @@ async function callTool(c, name, a) {
     case "get_material": {
       const f = await getFile(c.db, a.file_id);
       if (f.html == null || f.area === "archive") return toolError("Zu dieser file_id gibt es kein gestaltetes Material (siehe get_lesson).");
-      return toolText("# " + f.name + " (" + (f.area === "student" ? "für Schüler:innen" : f.area === "teacher" ? "nur für die Lehrkraft" : "zum Ausdrucken") + ", Sitzung " + f.lesson_id + ")\n\n" + shortImages(f.html), { file_id: f.id, lesson_id: f.lesson_id });
+      return toolText("# " + f.name + " (" + (f.area === "student" ? "für Schüler:innen" : f.area === "teacher" ? "nur für die Lehrkraft" : "zum Ausdrucken") + ", file_id " + f.id + ", Sitzung " + f.lesson_id + ")\n\n" + shortImages(f.html));
     }
     case "add_picture_cards": {
       // Konzentrationsaufgabe (Nachtrag 27) nie als Bildkarten: die sehen Eltern nach der Stunde – sie gehört nur auf die Druckliste der Lehrkraft (Prüfbefund)
