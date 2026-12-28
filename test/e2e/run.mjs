@@ -1565,7 +1565,7 @@ async function main() {
     ok(dump.includes("Q2") && dump.includes("Manuell ergänzt") && dump.includes("Ablauf aus dem Chat"), "Claude liest die aktuelle Sitzung inkl. Schulportal-Eintrag");
     ok(dump.includes("\n## Zusammenfassung der Sitzung für die Lehrkraft\nKopfzeile (setzt Unterricks automatisch aus den aktuellen Sitzungsdaten): ") && dump.includes("Zum Schluss das Tafelbild fotografieren."),
       "get_lesson: Abschnitt „Zusammenfassung der Sitzung für die Lehrkraft“ mit Kopfzeile und Text");
-    ver = r.data.result.structuredContent.portal_version;
+    ver = Number((/## Schulportal-Eintrag \(Version (\d+)/.exec(r.data.result.content[0].text) || [])[1]);   // get_lesson schickt nur Text (Claude liest daneben keinen Text)
     r = await rpc({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "add_text_material", arguments: { lesson_id: lessonId, bereich: "schueler", titel: "Von Claude: Arbeitsauftrag", markdown: "# Auftrag\n- Lies M1\n- Fasse zusammen" } } });
     ok(!r.data.result.isError, "Claude legt Material ab");
     r = await rpc({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "save_schulportal_entry", arguments: { lesson_id: lessonId, text: "**1) Von Claude**", base_version: ver - 1 } } });
