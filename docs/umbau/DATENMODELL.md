@@ -36,7 +36,7 @@ Alle neuen Tabellen und Spalten legt 3.H2 in einem Zug an, auch die, die erst sp
    `times_before`), `schoolBreaks` und `abWeeks`, und jede Zeile bekommt `kompetenz` (aus `competences`). `storeParams`
    entfernt die drei Schlüssel vor jedem Speichern. Aus einer Anfrage werden sie nie übernommen.
 5. **Eine Quelle je Angabe.** Was zusätzlich an der alten Stelle steht (`course_settings`, `subjects.courses`), ist ein
-   Spiegel für das Zurückrollen. Der neue Code liest ihn nur in `assignCourses` (Abschnitt 11).
+   Spiegel für das Zurückrollen. Der neue Code liest ihn nur in `worker/classes.js` (Abschnitte 3.5, 10 und 11).
 6. **Der Server rechnet selbst.** Eine Vorschau zeigt, was geschieht; gespeichert wird immer, was der Server beim
    Speichern neu berechnet, gebunden an die gelesene Version.
 7. **Nichts Persönliches.** In diesen Tabellen stehen keine Namen von Schüler:innen. Protokolle und Fehlermeldungen nennen
@@ -300,8 +300,7 @@ werden?“. Ohne Antwort wird nichts gespeichert.
   Termin in der Einheit.
 - **Rückgängig** gibt es wie heute nur für die Krankmeldung der Grundschule, solange sich die Einheit nicht geändert hat,
   und nicht nach „In den Papierkorb“.
-- **Ihre eigenen Löschungen** an anderen Stellen („Sitzung löschen“, „Einheit löschen“) bleiben wie heute sofort
-  endgültig.
+- **Andere Löschungen der Lehrkraft** („Sitzung löschen“, „Einheit löschen“) bleiben wie heute sofort endgültig.
 
 ## 8 Kompetenz
 
@@ -362,8 +361,9 @@ neu) und wirft nie: Scheitert es, startet Unterricks trotzdem.
    nach `assignYears` in `worker/schoolyear.js` (erste Sitzung mit Termin, sonst Beginn der Einheit, sonst das laufende).
    Fehlt der Eintrag, entsteht er.
 3. **Sitzungen** übernehmen `course_id` von ihrer Einheit. Nur lose Sitzungen gehen nach ihrem eigenen Datum.
-4. **Kurseinstellungen** ohne jeden Eintrag für Fach und Lerngruppe bekommen einen im laufenden Schuljahr. Leere
-   Einstellungen und Klassen, die zu einem gemischten Kurs gehören, werden übergangen.
+4. **Kurseinstellungen und gemischte Kurse** (Klassen in `subjects.courses`), zu denen es für Fach und Lerngruppe in
+   keinem Schuljahr einen Eintrag gibt, bekommen einen im laufenden. Leere Einstellungen und Klassen, die zu einem
+   gemischten Kurs gehören, werden übergangen.
 5. **Erster Stundenplan** eines Eintrags ohne Zeile in `course_times`: beim Eintrag von heute die Kurseinstellungen, sonst
    der Plan der jüngsten Einheit. Eine leere Liste in den Kurseinstellungen heißt „nicht eingetragen“, dann gilt die
    nächste Quelle. In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein
