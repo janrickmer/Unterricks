@@ -289,7 +289,7 @@ werden?“. Ohne Antwort wird nichts gespeichert.
 | Wo ein Ausfall eingetragen wird | Was heute geschieht | Künftig |
 |---|---|---|
 | Grundschule, „Diese Stunde fällt aus“ | verschiebt nach einer Vorschau immer | drei Antworten. Ausfall-Eintrag, Elternlink und `cancelled` entstehen in jedem Fall |
-| Gymnasium, Sitzung | kein Weg | neuer Knopf „Diese Sitzung fällt aus …“, drei Antworten, ohne Ausfall-Eintrag. Die Vertretungsstunde bleibt der Weg, wenn die Klasse arbeiten soll |
+| Gymnasium, Sitzung | kein Weg | neuer Knopf „Diese Sitzung fällt aus …“, drei Antworten, ohne Ausfall-Eintrag. Die Selbstlern-Phase bleibt der Weg, wenn die Klasse trotzdem arbeiten soll |
 | Einheit, „Ferien und bekannte Ausfälle“ in den Rahmendaten | speichert, ohne zu fragen; Sitzungen bleiben auf dem freien Tag stehen | drei Antworten für alle getroffenen Sitzungen gemeinsam |
 | Stundenplan, Klasse herausgenommen | – | „Ohne Termin behalten“ (empfohlen) oder „In den Papierkorb“; Termine zum Verschieben gibt es dann keine |
 | Stundenplan, einzelner Termin entfällt | – | die Vorschau aus Abschnitt 6 ist die Rückfrage |
