@@ -1,7 +1,8 @@
 {
-  "hinweis": "Paket 1.H6: Wächter (.github/workflows/waechter.yml). Seit Teil B (17.12.2026) eingeschaltet – die Statusseite des eingerichteten Servers antwortet. Vor dem Umschalten (2.H1) nur test.unterricks.de.",
+  "hinweis": "Paket 1.H6: Wächter (.github/workflows/waechter.yml). Seit Teil B (17.12.2026) eingeschaltet – die Statusseite des eingerichteten Servers antwortet. Seit dem Umschalten (2.H1) auch unterricks.de.",
   "aktiv": true,
   "ziele": [
+    "unterricks.de",
     "test.unterricks.de"
   ]
 }
