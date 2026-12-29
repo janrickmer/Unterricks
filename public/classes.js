@@ -262,8 +262,8 @@ export async function classPage(id) {
       if (focus && (!a || a === document.body || !a.isConnected)) { const t = main.querySelector(focus); if (t) t.focus(); }
     } catch (e) { errToast(e); }
   };
-  // zwei Zeilen: Jahrgang, Schülerzahl und Schuljahr, darunter die Termine
-  const sub = () => h("p", { class: "pagesub" }, [dots([gs ? (course.gs ? "Jahrgang " + course.gs.grade : null) : [isCourseClass(course.groupKey) ? withClasses(course) || "Noch keine Klassen eingetragen" : null, gradeText(course)], pupils(course), "Schuljahr " + course.schoolYear]),
+  // zwei Zeilen: Jahrgang (in der Grundschule nennt ihn schon die Überschrift), Schülerzahl und Schuljahr, darunter die Termine
+  const sub = () => h("p", { class: "pagesub" }, [dots([gs ? null : [isCourseClass(course.groupKey) ? withClasses(course) || "Noch keine Klassen eingetragen" : null, gradeText(course)], pupils(course), "Schuljahr " + course.schoolYear]),
     timesShort(course.weekdays, true)].filter(Boolean).map((text) => h("span", { text })));
   function head() {
     return pageHead({ fach: course.subject, crumbs: [[CLASSES_HOME, CLASSES_TITLE], className(course)], title: gs ? course.label : name() + " · " + course.label, sub: sub(),

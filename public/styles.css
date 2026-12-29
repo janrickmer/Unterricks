@@ -169,7 +169,7 @@ main.narrow { max-width: 780px; }
 @media (max-width: 900px) {
   :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(1) { right: 18%; width: 16%; }
   :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(2) { right: 9%; width: 14%; }
-  :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(3) { right: -2%; width: 8%; }
+  :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(3) { right: 0; width: 8%; }   /* gedreht darf sie nicht über den Rand ragen, sonst lässt sich die Seite seitlich schieben */
 }
 .pagehead .pagesub { margin: -.2rem 0 .7rem; font-weight: 700; color: #fff; max-width: 70ch; text-wrap: balance; }
 .pagehead .pagesub > span { display: block; }
@@ -382,14 +382,15 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 3
 .class-school > h2 { display: flex; align-items: center; gap: .6rem; margin: 0; }
 .class-school > h2::before { content: ""; flex: none; width: .95em; height: .95em; border-radius: .24em; background: var(--tc); transform: rotate(14deg); }   /* dieselbe Folie wie auf den Kacheln */
 .class-school .tiles, .class-old .tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); } .class-school .tiles { margin-top: .8rem; }
-.class-school .tile, .class-old .tile { padding-right: 3.6rem; }
+:is(.class-school, .class-old) .tile { padding-right: 1.2rem; } :is(.class-school, .class-old) .tile :is(.t, .t + .s) { padding-right: 2.5rem; }   /* nur Name und Fach stehen neben der Folie */
 .tile .s.when { color: var(--text); }
 .class-recent .ftag { min-width: 6.2rem; }
-.class-old { margin: 1.9rem 0 1.4rem; } .class-old > summary { min-height: 44px; } .class-old h2 { font-size: 1.08rem; margin: 1rem 0 .55rem; }
+.box.class-old { margin: 2.1rem 0 1.4rem; } .class-old > summary { min-height: 44px; } .class-old h2 { font-size: 1.08rem; margin: 1rem 0 .55rem; }
 .class-school ~ .hint, .class-none ~ .hint { margin: 1.4rem 0; }
 /* Nummer einer Stunde in ihrer Einheit: in den Listen der Klassenseite und im Leupold-Schema */
 .nr { flex: none; display: inline-grid; place-items: center; min-width: 2.1rem; height: 2.1rem; padding: 0 .3rem; border-radius: 9px; background: var(--fach-t); color: var(--fach-text); font-weight: 800; font-variant-numeric: tabular-nums; }
 a.item:hover .nr, .lp-s a:hover .nr { background: var(--surface); }
+.item > :is(.nr, .ftag) ~ .main { flex: 1 1 0; min-width: 14rem; } .item > :is(.nr, .ftag) ~ .row { justify-content: flex-end; }   /* erst bricht der Titel um, dann die Marken */
 
 /* ---------- Listen ---------- */
 .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
@@ -1216,11 +1217,13 @@ details.box[open] > summary { margin-bottom: .55rem; }
   .card { padding: 1rem .95rem; }
   .meta-grid { grid-template-columns: 1fr; }
   .item { flex-wrap: wrap; } .item .acts { width: 100%; justify-content: flex-start; }
+  .item > .nr ~ .main { min-width: 0; } .item > .ftag ~ .main { flex-basis: 100%; } .item > :is(.nr, .ftag) ~ .row { flex-basis: 100%; justify-content: flex-start; } .item > .nr ~ .row { padding-left: 2.95rem; }   /* Nummer und Titel nebeneinander, Marken darunter */
   .topbar { position: static; }
   .topbar .inner { flex-wrap: wrap; row-gap: .15rem; gap: .5rem; padding-bottom: .35rem; min-height: 0; }
   .topbar nav { order: 3; width: 100%; margin: 0 -.25rem; flex-wrap: wrap; row-gap: .1rem; }
   .topbar nav a, .topbar nav button { padding: .45rem .6rem; font-size: .92rem; white-space: nowrap; }
   .pagehead { margin-bottom: 1.8rem; }
+  :root:not([data-fach]) .pagehead .foils i:nth-child(3) { right: 0; }
   .pagehead .crumbs { font-size: .84rem; gap: .25rem; }
   .crumbs .cur, .crumbs .cur-sep { display: none; }
   .chip { font-size: .86rem; padding: .28rem .65rem; }
@@ -1277,7 +1280,7 @@ details.box[open] > summary { margin-bottom: .55rem; }
 .leupold { border-radius: 12px; padding: .2rem 0 0; margin-top: .5rem; }
 .lp-head { margin: 0 0 .6rem; }
 .lp-grid { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 3fr) minmax(140px, 1fr); gap: .65rem; align-items: stretch; }
-.lp-side { border-radius: 12px; padding: .7rem; font-size: .92rem; display: flex; flex-direction: column; justify-content: center; }
+.lp-side { border-radius: 12px; padding: .7rem; font-size: .92rem; display: flex; flex-direction: column; justify-content: center; hyphens: auto; -webkit-hyphens: auto; }
 .leupold:not(.compact) .lp-side { justify-content: flex-start; }   /* neben den Sitzungen wird die Mitte lang: Ausgangslage und Lernaufgabe beginnen oben */
 .lp-start { background: var(--fach-t); }
 .lp-goal { background: var(--gelb-t); }
@@ -1295,7 +1298,10 @@ details.box[open] > summary { margin-bottom: .55rem; }
 .lp-when { flex: none; font-variant-numeric: tabular-nums; }
 .lp-q { flex: 1 1 13rem; min-width: 0; overflow-wrap: anywhere; font-weight: 700; } .lp-s a .lp-q { color: var(--fach-text); text-decoration: underline; text-underline-offset: .2em; }
 .lp-none { flex: none; font-size: .88rem; color: var(--muted); }
-@media (min-width: 801px) { .leupold:not(.compact) .lp-when { min-width: 10.5rem; } }   /* die Stundenfragen beginnen untereinander, auch „ohne Termin“ */
+@media (min-width: 901px) { .leupold:not(.compact) .lp-when { min-width: 10.5rem; } }   /* die Stundenfragen beginnen untereinander, auch „ohne Termin“ */
+/* schmale Spalte (Sitzungsseite, iPad hochkant, Handy): Nummer, Termin und Stand in einer Zeile, die Stundenfrage darunter */
+.leupold.compact .lp-q { order: 1; flex-basis: 100%; } .leupold.compact .nr ~ .lp-q { padding-left: 2.4rem; }
+@media (max-width: 900px) { .lp-q { order: 1; flex-basis: 100%; } .lp-s .nr ~ .lp-q { padding-left: 2.4rem; } }
 @media (hover: hover) { .lp-s a:hover { background: var(--fach-t); } }
 .lp-s.here > div { background: var(--fach-t); } .lp-s.here .nr { background: var(--fach); color: #fff; } .lp-s.here .lp-none { font-weight: 700; color: var(--fach-text); }
 .lp-s.past, .lp-exam.past { --fach-t: var(--surface-2); --fach-text: var(--muted); } .lp-s.past > *, .lp-exam.past { color: var(--muted); } .lp-s.past .lp-q { font-weight: 600; }
@@ -1811,7 +1817,8 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
    und in den Rahmendaten einer Einheit */
 .cs-card fieldset, .class-form fieldset, fieldset.unit-when { border: 0; padding: 0; margin: 0 0 .95rem; min-width: 0; }
 .cs-card legend, .class-form legend, .unit-when legend { padding: 0; font-weight: 700; font-size: .95rem; margin-bottom: .4rem; }
-.tt .cs-row { gap: .45rem; } .tt .cs-row + .cs-row { margin-top: .6rem; }
+.tt .cs-row { gap: .45rem; } .tt .cs-row + .cs-row { margin-top: .8rem; }
+.tt-part { display: inline-flex; align-items: center; gap: .4rem; }
 .tt select { width: auto; }
 .tt input.cs-time { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line-ui); border-radius: var(--radius-s); padding: .45rem .55rem; min-height: 44px; max-width: 8.5rem; }
 .tt input.cs-min { max-width: 6rem; }
@@ -1838,6 +1845,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 /* Klassenseite: mit der Karte „Kurseinstellungen“ ist die rechte Spalte oft höher als der Bildschirm – dann nicht kleben (sonst bliebe
    das Formular „Neue Unterrichtseinheit planen“ unter dem unteren Rand, bis man ans Seitenende scrollt) */
 .side:has(> .cs-card) { position: static; }
+.side > div:empty { display: none; }   /* Platz für den Hinweis zum letzten Zwischenstopp */
 /* Sitzung (Gymnasium): Sitzungscode, Sitzungsdaten, „Mitbringen“ (Nachtrag 28) und „Ohne Lehrkraft“ (Nachtrag 29) sind zusammen fast immer höher als der
    Bildschirm (1366 × 900: ≈ 1970 px) – klebend blieben „Mitbringen“ und der Knopf zur Selbstlern-Phase bis zum Seitenende unsichtbar (Abschlussprüfung Nr. 27–30) */
 .side:has(> .bring) { position: static; }

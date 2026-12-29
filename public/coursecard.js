@@ -32,17 +32,17 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
     paint(); onChange();
   } });
   const row = (w, i) => {
-    const n = i + 1, set = (k, v) => { w[k] = v; onChange(); };
+    const n = i + 1, set = (k, v) => { w[k] = v; onChange(); }, part = (...kids) => h("span", { class: "tt-part" }, kids);   // was zusammengehört, bricht nicht um
+    const remove = h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Termin " + n + " entfernen", onclick: () => { list.splice(i, 1); paintRows(); rows.querySelector("button.cs-add").focus(); onChange(); } }, icon("x"));
     return h("div", { class: "row cs-row" },
       h("select", { class: "cs-day", "aria-label": "Wochentag des Termins " + n, onchange: (e) => set("day", Number(e.target.value)) },
         WEEKDAYS.map((d) => h("option", { value: d.d, selected: d.d === w.day ? true : null }, d.n))),
-      h("input", { type: "time", step: "300", class: "cs-time", value: w.time || "", required: gs ? true : null, "aria-label": "Beginn des Termins " + n + " (Uhrzeit)", oninput: (e) => set("time", e.target.value || null) }),
-      h("span", { class: "small", text: "Uhr," }),
-      h("input", { type: "number", min: "20", max: "240", step: "5", class: "cs-min", value: w.minutes, "aria-label": "Dauer des Termins " + n + " in Minuten", oninput: (e) => set("minutes", Number(e.target.value)) }),
-      h("span", { class: "small", text: "Minuten" }),
-      ab ? h("select", { class: "cs-week", "aria-label": "Woche des Termins " + n, onchange: (e) => set("week", e.target.value || undefined) },
-        [["", "jede Woche"], ["A", WEEK_TEXT.A], ["B", WEEK_TEXT.B]].map(([v, t]) => h("option", { value: v, selected: v === (w.week || "") ? true : null }, t))) : null,
-      h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Termin " + n + " entfernen", onclick: () => { list.splice(i, 1); paintRows(); rows.querySelector("button.cs-add").focus(); onChange(); } }, icon("x")));
+      part(h("input", { type: "time", step: "300", class: "cs-time", value: w.time || "", required: gs ? true : null, "aria-label": "Beginn des Termins " + n + " (Uhrzeit)", oninput: (e) => set("time", e.target.value || null) }),
+        h("span", { class: "small", text: "Uhr," })),
+      part(h("input", { type: "number", min: "20", max: "240", step: "5", class: "cs-min", value: w.minutes, "aria-label": "Dauer des Termins " + n + " in Minuten", oninput: (e) => set("minutes", Number(e.target.value)) }),
+        h("span", { class: "small", text: "Minuten" }), ab ? null : remove),
+      ab ? part(h("select", { class: "cs-week", "aria-label": "Woche des Termins " + n, onchange: (e) => set("week", e.target.value || undefined) },
+        [["", "jede Woche"], ["A", WEEK_TEXT.A], ["B", WEEK_TEXT.B]].map(([v, t]) => h("option", { value: v, selected: v === (w.week || "") ? true : null }, t))), remove) : null);
   };
   const paintRows = () => clear(rows).append(...nn(list.length ? list.map(row) : h("p", { class: "small muted", text: "Noch kein Termin eingetragen." }),
     h("button", { class: "btn small cs-add", type: "button", disabled: list.length >= TIMES_MAX, onclick: () => {
@@ -56,7 +56,7 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
     clear(ask);
     if (!ab) return;
     const now = weekLetter(today, known), whose = gs ? "alle Kurse der Grundschule" : "alle Klassen und Kurse am Gymnasium";
-    if (now) { ask.append(h("p", { class: "small", text: "Diese Woche (ab Montag, " + fmtDate(mondayOf(today)) + ") ist eine " + now + "-Woche. Das gilt für " + whose + "." })); return; }
+    if (now) { ask.append(h("p", { class: "small" }, "Diese Woche (ab Montag, " + fmtDate(mondayOf(today)) + ") ist eine ", h("strong", { class: "nowrap", text: now + "-Woche" }), ". Das gilt für " + whose + ".")); return; }
     ask.append(h("fieldset", null, h("legend", { text: "Welche Woche ist eine A-Woche?" }),
       h("div", { class: "row tt-week" }, h("label", { for: id + "-mon" }, "Die Woche ab Montag,"),
         h("select", { id: id + "-mon", class: "tt-mon", onchange: (e) => { monday = e.target.value; } }, mondays.map((m) => h("option", { value: m, selected: m === monday ? true : null }, fmtDate(m)))),
