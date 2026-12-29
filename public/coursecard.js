@@ -90,6 +90,9 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
   return { el: h("div", { class: "stack tt" }, rows, h("label", { class: "chk" }, box, "Es gibt A- und B-Wochen"), ask), list: () => list.map(plain), read, set };
 }
 
+/* Schülerzahl aus dem Feld → Text oder null (leer). Steht dort etwas, das keine Zahl ist („2e“), meldet der Browser das Feld als leer: „?“ lehnt normalizeCourseSettings mit seiner Meldung ab */
+export const sizeText = (el) => (el.validity && el.validity.badInput ? "?" : el.value.trim() || null);
+
 /* Karte „Kurseinstellungen“ der Klassenseite: course = Eintrag aus GET /api/teacher/courses/<id>, weeks = {gym, gs}, freeDays ebenso von dort; onSaved(Antwort) */
 export function courseSettingsCard({ course, weeks, freeDays, onSaved, onChange = () => {} }) {
   const gs = course.school === "gs", tt = timetable({ weekdays: course.weekdays, school: course.school, weeks: weeks[course.school], freeDays, onChange });
@@ -102,7 +105,7 @@ export function courseSettingsCard({ course, weeks, freeDays, onSaved, onChange 
     // Ungültiges nicht still weglassen (der Server verwirft solche Termine), sondern sagen, welcher Termin es ist
     try { times = tt.read(); } catch (e) { stateLine(state, e.message, "err"); return; }
     try {
-      const r = await tapi("PATCH", "/api/teacher/courses/" + course.id, { body: { ...times, classSize: size.value.trim() === "" ? null : size.value.trim() } });
+      const r = await tapi("PATCH", "/api/teacher/courses/" + course.id, { body: { ...times, classSize: sizeText(size) } });
       tt.set(r.course.weekdays, r.weeks[course.school]);
       size.value = Number.isInteger(r.course.classSize) ? String(r.course.classSize) : "";
       stateLine(state, "Gespeichert: " + fmtTime(r.course.updatedAt), "ok");

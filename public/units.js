@@ -5,7 +5,7 @@ import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, page
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast } from "./shared.js";
-import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX } from "./planning.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
 import { baseLink } from "./bases.js";
@@ -20,6 +20,9 @@ const GS_CONTENT = "Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgab
  * unit = Einheit mit plan, rows und ihren Sitzungen (lessons, auf der Sitzungsseite sessions). Jede Stunde steht genau einmal da: in ihrem Lernschritt, sonst unter „Noch ohne Lernschritt“
  * (auch, wenn es noch kein Schema gibt). opt: own = Kennung der Zeile, zu der die geöffnete Sitzung gehört – dann kompakt: alle Lernschritte, Sitzungen nur im eigenen, die geöffnete
  * hervorgehoben; onOpen(Ereignis) = Klick auf eine Sitzung (die Einheit fragt bei ungespeicherten Änderungen nach). */
+/* Feld mit Beschriftung: Beide gehören auch für Vorlesegeräte zusammen, und ein Tippen auf den Text setzt den Fokus */
+let fieldNo = 0;
+const labelled = (text, el, ...more) => { if (!el.id) el.id = "uf" + (++fieldNo); return h("div", { class: "field" }, h("label", { for: el.id }, text), el, more); };
 const questionText = (row, lesson) => (row && row.stundenfrage) || (lesson && lesson.title) || "Stundenfrage noch offen";
 export function leupoldView(unit, { own, onOpen = null, now = Date.now() } = {}) {
   const plan = unit.plan || {}, steps = plan.schritte || [], rows = unit.rows || [], compact = own !== undefined, groups = stepGroups(steps, rows, unit.lessons || unit.sessions);
@@ -164,10 +167,10 @@ export async function unitPage(id) {
     const half = halves.length > 1 ? h("select", { id: "up-half", onchange: () => check() }, halves.map((k, i) => h("option", { value: k, selected: k === u.klass ? true : null }, k.slice(0, 2) + (i ? " (ab 1. Februar)" : " (bis 31. Januar)")))) : null;
     const check = () => {
       const c = year ? years.find((x) => x.id === year.value) : mine, klass = half ? half.value : u.klass, span = c && klassPeriod(gs ? c.groupKey : klass, c.schoolYear), d = start.value;
-      note.textContent = !span || !d || (d >= span.from && d <= span.to) ? "" : "Der Beginn liegt nicht im " + (half ? "Halbjahr " + klass.slice(0, 2) + " des Schuljahres " : "Schuljahr ") + c.schoolYear +
-        " (" + fmtDay(span.from).slice(4) + " bis " + fmtDay(span.to).slice(4) + "). Bitte prüfen Sie die Angaben; speichern lässt sich die Einheit trotzdem.";
+      note.textContent = (d && end.value && end.value < d ? "Das Ende der Einheit liegt vor ihrem Beginn – so gibt es keine Termine. " : "") + (!span || !d || (d >= span.from && d <= span.to) ? "" : "Der Beginn liegt nicht im " + (half ? "Halbjahr " + klass.slice(0, 2) + " des Schuljahres " : "Schuljahr ") + c.schoolYear +
+        " (" + fmtDay(span.from).slice(4) + " bis " + fmtDay(span.to).slice(4) + "). Bitte prüfen Sie die Angaben; speichern lässt sich die Einheit trotzdem.");
     };
-    start.addEventListener("input", check);
+    start.addEventListener("input", check); end.addEventListener("input", check);
     check();
     const slots = computeSlots(u.params), ls = lessonSlots(slots);
     const slotInfo = h("div", { class: "small" }, ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
@@ -179,25 +182,26 @@ export async function unitPage(id) {
       const home = { ...(year && year.value !== u.courseId ? { courseId: year.value } : {}), ...(half && half.value !== u.klass ? { klass: half.value } : {}) };
       try {
         const nu = (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(timesFrom !== undefined ? { timesFrom } : {}), ...answer, ...home, baseVersion: u.version } })).unit;
-        if (answer.schoolWeek && all) all.weeks[gs ? "gs" : "gym"] = [answer.schoolWeek];
+        // es gilt, was der Server behalten hat: Ein anderes Gerät kann die Frage nach der A-Woche inzwischen beantwortet haben
+        if (answer.schoolWeek && all) all.weeks[gs ? "gs" : "gym"] = nu.params.abWeeks || [answer.schoolWeek];
         framed = false;
         if (dirty) u = nu; else take(nu);   // ungespeicherte Änderungen an Schema und Tabelle bleiben stehen
         toast(lessonSlots(computeSlots(u.params)).length + " Sitzungen verfügbar.", "ok"); paint();
       } catch (err) { if (err.status === 409) await conflict(); else errToast(err); }
     };
     return h("section", { class: "card unit-params", oninput: touch, onchange: touch }, h("h2", { text: "Rahmendaten der Einheit" }),
-      h("div", { class: "field" }, h("label", null, "Thema / Arbeitstitel"), title),
+      labelled("Thema / Arbeitstitel", title),
       year || half ? h("div", { class: "meta-grid unit-home" }, year ? h("div", { class: "field" }, h("label", { for: "up-year" }, "Schuljahr"), year) : null, half ? h("div", { class: "field" }, h("label", { for: "up-half" }, "Halbjahr"), half) : null,
         h("p", { class: "hint", text: "Ein Wechsel verschiebt die Einheit mit ihren Sitzungen; Termine und Inhalte bleiben." })) : null,
       h("div", { class: "meta-grid" },
         h("fieldset", { class: "field unit-when" }, h("legend", { text: "Sitzungen pro Woche (Wochentag, Beginn und Länge)" }), tt.el, statesLine, takeWd, wdState),
-        h("div", { class: "field" }, h("label", null, "Ferien und bekannte Ausfälle im Zeitraum"), brBox,
+        h("div", { class: "field", role: "group", "aria-labelledby": "up-breaks" }, h("label", { id: "up-breaks" }, "Ferien und bekannte Ausfälle im Zeitraum"), brBox,
           ...(p.cancelled || []).map((x) => h("p", { class: "small warnc", text: "Ausgefallen (Krankmeldung): " + fmtDay(x.date) + (x.time ? ", " + x.time : "") + " – die Stunden wurden verschoben." })),
           schoolFreeBox(p)),
-        h("div", { class: "field" }, h("label", null, "Beginn der Einheit"), start, note),
-        h("div", { class: "field" }, h("label", null, "Abgeschlossen sein bis"), end),
-        gs ? null : h("div", { class: "field" }, h("label", null, "Klausurtermin (falls vorhanden)"), exam),
-        h("div", { class: "field" }, h("label", null, "Hinweise"), notes)),
+        labelled("Beginn der Einheit", start, note),
+        labelled("Abgeschlossen sein bis", end),
+        gs ? null : labelled("Klausurtermin (falls vorhanden)", exam),
+        labelled("Hinweise", notes)),
       h("div", { class: "row between" }, slotInfo,
         h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, () => saveFrame()) }, "Speichern und Termine berechnen")));
   }
@@ -275,10 +279,9 @@ export async function unitPage(id) {
     const paintEdit = () => {
       clear(edit);
       const pg = plan.planungsgrundlage || (plan.planungsgrundlage = { name: "", begruendung: "" });
-      const f = (label, el) => h("div", { class: "field" }, h("label", null, label), el);
       const ta = (v, on, rows = 3) => h("textarea", { rows: String(rows), value: v || "", oninput: (e) => { on(e.target.value); markDirty(); } });
-      edit.append(f("Planungsgrundlage", h("input", { value: pg.name || "", oninput: (e) => { pg.name = e.target.value; markDirty(); } })), f("Begründung", ta(pg.begruendung, (v) => { pg.begruendung = v; })),
-        f("Zentrale Lernaufgabe (Ziel der Einheit)", ta(plan.lernaufgabe, (v) => { plan.lernaufgabe = v; }, 4)), f("Ausgangslage der Lerngruppe", ta(plan.ausgangslage, (v) => { plan.ausgangslage = v; }, 4)),
+      edit.append(labelled("Planungsgrundlage", h("input", { value: pg.name || "", oninput: (e) => { pg.name = e.target.value; markDirty(); } })), labelled("Begründung", ta(pg.begruendung, (v) => { pg.begruendung = v; })),
+        labelled("Zentrale Lernaufgabe (Ziel der Einheit)", ta(plan.lernaufgabe, (v) => { plan.lernaufgabe = v; }, 4)), labelled("Ausgangslage der Lerngruppe", ta(plan.ausgangslage, (v) => { plan.ausgangslage = v; }, 4)),
         h("h3", { text: "Lernschritte" }));
       const list = plan.schritte || (plan.schritte = []), at = list.map((_, i) => i);
       list.forEach((s, i) => edit.append(h("div", { class: "task-edit" },
@@ -286,7 +289,7 @@ export async function unitPage(id) {
           h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Lernschritt " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, "data-up": i,
             onclick: () => steps(swapped(at, i - 1, i), i > 1 ? '[data-up="' + (i - 1) + '"]' : '[data-titel="0"]') }, icon("up")),
           h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Lernschritt " + (i + 1) + " entfernen", "data-del": i, onclick: () => steps(at.filter((k) => k !== i), "button.lp-add") }, "Entfernen"))),
-        f("Titel", h("input", { value: s.titel || "", "data-titel": i, oninput: (e) => { s.titel = e.target.value; markDirty(); stepText(i, s.titel); } })), f("Tätigkeitsbeschreibung (mit Operatoren)", ta(s.beschreibung, (v) => { s.beschreibung = v; }, 2)))));
+        labelled("Titel", h("input", { value: s.titel || "", "data-titel": i, oninput: (e) => { s.titel = e.target.value; markDirty(); stepText(i, s.titel); } })), labelled("Tätigkeitsbeschreibung (mit Operatoren)", ta(s.beschreibung, (v) => { s.beschreibung = v; }, 2)))));
       edit.append(h("button", { class: "btn small lp-add", type: "button", disabled: list.length >= STEPS_MAX, onclick: () => steps([...at, null], '[data-titel="' + list.length + '"]') }, "+ Lernschritt"));
     };
     const toggle = h("button", { class: "btn small", type: "button", onclick: () => {
@@ -311,7 +314,8 @@ export async function unitPage(id) {
     const tbody = h("tbody", { role: "rowgroup" }), order = h("div", { role: "status" });
     // laufen die Termine nicht der Reihe nach, sagt es ein Hinweis über der Tabelle (docs/umbau/DATENMODELL.md 5.4)
     let late = 0;   // Ein Statusbereich liest jede Änderung vor: nur neu schreiben, wenn sich die Stunde ändert
-    const paintOrder = () => { const n = outOfOrder(rows); if (n === late) return; late = n; clear(order).append(...nn(n ? h("p", { class: "notice warn unit-order", text: "Die Termine laufen nicht der Reihe nach: Stunde " + n + " liegt früher als eine Stunde vor ihr. Mit „Termine neu verteilen“ bekommen die Stunden, die noch nicht begonnen haben, ihre Termine wieder der Reihe nach." }) : null)); };
+    const paintOrder = () => { const n = outOfOrder(rows); if (n === late) return; late = n; clear(order).append(...nn(n ? h("p", { class: "notice warn unit-order", text: "Die Termine laufen nicht der Reihe nach: Stunde " + n + " liegt früher als eine Stunde vor ihr." +
+      (rows.some((r) => !lessonBegun(lessonByRow.get(r.uid))) ? " Mit „Termine neu verteilen“ bekommen die Stunden, die noch nicht begonnen haben, ihre Termine wieder der Reihe nach." : "") }) : null)); };
     const changed = () => { markDirty(); paintOrder(); paintSchema(); };
     /* Tippen ändert nur die eine Stelle: Baute sich die Seite beim Verlassen eines Feldes neu auf, ginge der Klick verloren, der es verlassen hat (z. B. auf eine Sitzung im Schema) */
     const optionText = (s, k) => (k + 1) + ". " + (s.titel || "").slice(0, 40);
@@ -410,7 +414,7 @@ export async function unitPage(id) {
       take((await tapi("PATCH", "/api/teacher/units/" + id, { body: { plan: { ...plan, schritte: d.schritte }, rows: d.rows.map(({ neu, ...x }) => ({ ...x, uid: x.uid || undefined })), baseVersion: u.version, assignDates: !!redistribute } })).unit);
       toast("Einheit gespeichert.", "ok"); paint();
     } catch (e) { if (e.status === 409) await conflict(); else errToast(e); }
-    if (k.back.length) toast(k.back.map((n) => "Stunde " + n).join(" und ") + (k.back.length > 1 ? " haben inzwischen begonnen und stehen" : " hat inzwischen begonnen und steht") + " wieder an ihrem Platz.", "", 9000);
+    if (k.back.length) toast(k.back.map((n) => "Stunde " + n).join(" und ") + (k.back.length > 1 ? " haben inzwischen begonnen und behalten" : " hat inzwischen begonnen und behält") + " ihren Termin.", "", 9000);
   }
 
   /* Festlegen und Sitzungen anlegen */
@@ -422,7 +426,7 @@ export async function unitPage(id) {
       h("p", { class: "small", text: open ? "Legt für " + open + " Stunde(n) eine Sitzung mit Datum und Dauer an. Erst danach beginnt die Planung der einzelnen Stunden; die Stundenfrage wird zum Titel der Sitzung." +
         (fromFile ? " " + fromFile + " davon bekommen gleich ihren Inhalt aus der geladenen Datei (" + (gs ? GS_CONTENT : "Materialien, Präsentation, Planungsverlauf, Hausaufgabe") + " – Datumsangaben angepasst)." : "")
         : undated ? undated + " Stunde(n) haben noch keinen Termin – dafür entsteht noch keine Sitzung. Bitte in der Tabelle ein Datum eintragen und speichern oder „Termine neu verteilen“."
-        : "Zu allen Stunden gibt es eine Sitzung." }),
+        : rows.length ? "Zu allen Stunden gibt es eine Sitzung." : "Die Einheit hat noch keine Stunden." }),
       h("div", { class: "row" },
         h("button", { class: "btn primary", type: "button", disabled: open && !filling ? null : true, onclick: (e) => busy(e.currentTarget, async () => {
           if (dirty) { await save(false); if (dirty) return; }   // nicht gespeichert (Meldung steht da): erst das klären

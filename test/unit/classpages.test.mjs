@@ -248,6 +248,10 @@ test("B3: Am Gymnasium stehen nur die Jahrgänge laut Fach-Einstellungen zur Wah
     assert.deepEqual(options(form, "Jahrgang"), want);
     assert.equal(txt(link("#/lk/grundlagen/" + id, form)), "Jahrgang fehlt? In den Fach-Einstellungen ergänzen");
   }
+  pick(form, "Politik und Wirtschaft", "Jahrgang 8", "Ethik");   // Jahrgang 8 hat Ethik hier nicht: neu wählen
+  assert.ok(!group(form, "Klassen im Kurs"));
+  await submit(form);
+  assert.match(txt(alertOf(form)), /Jahrgang/);
 });
 
 test("B3/Kriterium 18: Klasse anlegen – die Anfrage nennt Schule, Fach, Lerngruppe, Schuljahr, Termine und Schülerzahl; danach geht es zur Klassenseite", async () => {
@@ -280,6 +284,8 @@ test("B3/DM 3.5: Gemischter Kurs – vorausgewählt sind die Klassen des Vorjahr
   type(yearField(form), "2026/27");
   pick(form, "Jahrgang 8", "8C", "8D");   // 8C ab-, 8D anwählen
   assert.deepEqual(now(), ["8A", "8D"]);
+  type(yearField(form), "2027/28"); type(yearField(form), "2026/27");
+  assert.deepEqual(now(), ["8A", "8D"], "die eigene Auswahl übersteht den Wechsel des Schuljahres");
   await submit(form);
   const { members, ...body } = sent(calls)[0].body;
   assert.deepEqual([members.sort(), body], [["8A", "8D"], { school: "gym", subject: "evrel", groupKey: "8-K", schoolYear: "2026/27", weekdays: [], classSize: null }]);
@@ -414,12 +420,13 @@ test("Kriterium 25/DM 3.2: Vorausgewählt ist bis 31. Januar das erste, dann das
 });
 
 test("B4/DM 5.5: Zuerst „Aktuell und geplant“ nach Beginn, die aktuelle aufgeklappt; dann „Abgeschlossen“, die jüngste zuerst, zugeklappt und mit dem Abzeichen", async () => {
-  // angelegt in dieser Reihenfolge – sie darf keine Rolle spielen. C ist aktuell, obwohl nur noch eine Stunde ohne Termin aussteht
-  const c = gym("8A"), E = plan("e", c, ["2027-01-12", "2027-01-19"], { start: "2027-01-11", end: "2027-02-26", revise: { open: 1, items: [], canUndo: false } });
-  const A = plan("a", c, ["2026-08-18", "2026-08-25"], { start: "2026-08-17", end: "2026-09-04" });
-  const F = plan("d", c, [], { start: "2026-12-01", end: "2026-12-18", status: "entwurf" });
+  // C ist aktuell, obwohl nur noch eine Stunde ohne Termin aussteht. Der Server liefert die zuletzt angelegte Einheit zuerst: So angelegt, stimmt die Reihenfolge nur, wenn die Seite sortiert.
+  // Der Hinweis an F ist erledigt
+  const c = gym("8A"), F = plan("d", c, [], { start: "2026-12-01", end: "2026-12-18", status: "entwurf", revise: { open: false, items: [], canUndo: false } });
   const C = plan("c", c, ["2026-10-27", "2026-11-03", "2026-11-10", null], { start: "2026-10-26", end: "2026-11-13" });
+  const E = plan("e", c, ["2027-01-12", "2027-01-19"], { start: "2027-01-11", end: "2027-02-26", revise: { open: 1, items: [], canUndo: false } });
   const B = plan("b", c, ["2026-09-15", "2026-10-06"], { start: "2026-09-14", end: "2026-10-09" });
+  const A = plan("a", c, ["2026-08-18", "2026-08-25"], { start: "2026-08-17", end: "2026-09-04" });
   await openClass(c, together(E, A, F, C, B));
   assert.deepEqual([units("Aktuell und geplant"), units("Abgeschlossen")], [["c", "d", "e"], ["b", "a"]]);
   assert.ok(comesFirst(heading("Aktuell und geplant"), heading("Abgeschlossen")));
@@ -474,6 +481,7 @@ test("B4/DM 5.2: Jede Sitzung zeigt die Nummer ihrer Stunde – der Platz in der
   const c = gym("8A"), A = plan("a", c, ["2026-11-24", "2026-11-17", null, "2026-12-01", "2026-12-08"], { none: [4] });   // 1 und 2 vertauscht, 3 ohne Termin, 4 noch ohne Sitzung
   await openClass(c, together(A));
   assert.deepEqual([1, 2, 3, 5].map((n) => number(A.sid(n))), [1, 2, 3, 5]);
+  assert.deepEqual($$(".item", card(A)).map(href), [1, 2, 3, 5].map((n) => "#/lk/s/" + A.sid(n)), "in der Reihenfolge der Einheit");
   const g = gs(2, "ab"), B = plan("b", g, ["2026-11-18", "2026-11-25"]), off = lesson("c1", g, "2026-11-11", { unitId: B.id, cancelled: true });
   await openClass(g, { units: [B.unit], lessons: [...B.lessons, off] });
   assert.deepEqual([off.id, B.sid(1), B.sid(2)].map(number), [null, 1, 2]);
@@ -499,6 +507,9 @@ test("B4/DM 12: Der Hinweis auf den Zwischenstopp gilt der zuletzt gehaltenen Si
   assert.ok(link("#/lk/s/" + A.sid(2), $("main .prevstop")), "Link zur Sitzung");
   await open(A.sid(1));
   assert.ok(!$("main .prevstop"), "danach gab es schon eine Stunde ohne Zwischenstopp");
+  at("2027-02-04");   // 10:00 Uhr: Die Stunde von heute (8:00 bis 8:45) ist gehalten
+  await open(B.sid(1));
+  says($("main .prevstop"), ["Sitzung b1"]);
 });
 
 test("B4: Hinweise am Gymnasium – zum Jahrgang (Fach-Einstellungen), zu Jg. 5 und 6 und zu fehlenden Planungsgrundlagen, im Q-Kurs je Halbjahr", async () => {
@@ -515,6 +526,45 @@ test("B4: Hinweise am Gymnasium – zum Jahrgang (Fach-Einstellungen), zu Jg. 5 
   await openClass(gym("Q12-GK"), { bases: [doc("kcgo"), doc("abiturerlass", ["Q1-GK"])], subjects });
   assert.match(notes(), /Abiturerlass[^;.|]*Q2 GK/);
   assert.doesNotMatch(notes(), /Q1 GK|KCGO/);
+  const ethik = (complete, members) => openClass(gym("8-K", { subject: "ethik", members }), { bases: sek1, subjects: { ethik: { complete } } });
+  await ethik(false, ["8A"]);
+  says(notes(), ["ob alle Vorgaben für Ethik hochgeladen sind"]);
+  await ethik(true, ["8A"]);
+  assert.equal(notes(), "");
+  await ethik(true, []);
+  says(notes(), ["noch keine Klassen eingetragen"]);
+  button(main(), "Klassen wählen").click();
+  assert.equal($$(".modal .class-btn").length, 8);
+});
+test("B4: Steht der Jahrgang nicht (mehr) in den Fach-Einstellungen, sagt es die Seite mit dem Link dorthin – im vergangenen Schuljahr nicht", async () => {
+  const subjects = { powi: { grades: ["8"] } }, note = () => $$("main .notice").map(txt).find((t) => t.includes("laut Fach-Einstellungen nicht unterrichtet"));
+  await openClass(gym("7C"), { subjects });
+  says(note(), ["Politik und Wirtschaft wird in 7C laut Fach-Einstellungen nicht unterrichtet.", "Fach-Einstellungen öffnen"]);
+  await openClass(gym("8A"), { subjects });
+  assert.equal(note(), undefined);
+  await openClass(gym("7C", { schoolYear: "2025/26" }), { subjects });
+  assert.equal(note(), undefined, "vergangenes Schuljahr");
+});
+test("B3: Eine Meldung im Formular steht direkt unter dem Feld, um das es geht – auf dem iPad wäre sie am Ende des Formulars nicht zu sehen", async () => {
+  const { form } = await openForm(), under = () => { const a = alertOf(form); return a.previousElementSibling || a.parentNode; };
+  await submit(form);
+  says(under(), ["Gymnasium", "Grundschule"]);
+  pick(form, "Gymnasium", "Politik und Wirtschaft", "Jahrgang 8", "8A");
+  type(sizeField(form), "61");
+  await submit(form);
+  assert.ok(under().contains(sizeField(form)) && document.activeElement === sizeField(form), "Schülerzahl");
+  // Was keine Zahl ist („2e“), meldet der Browser als leeres Feld: Es wird nicht still als „keine Angabe“ gespeichert
+  type(sizeField(form), ""); sizeField(form).validity = { badInput: true };
+  await submit(form);
+  assert.match(txt(alertOf(form)), /Schülerzahl.*1.*60/);
+});
+test("DM 12: Gibt es die Kennung nicht (mehr), steht dort die Meldung mit dem Weg zur Übersicht", async () => {
+  for (const id of ["gyffffffff", "gsffffffff"]) {
+    serve();
+    await CL.classPage(id);
+    says(main(), [NOT_FOUND, "Zur Übersicht"]);
+    assert.deepEqual($$("main a").map(href), [HOME, HOME]);
+  }
 });
 
 test("B4/DM 3.5: „Klassen ändern“ im gemischten Kurs – mindestens eine Klasse; der Text sagt, dass nur dieses Schuljahr umzieht", async () => {
@@ -569,6 +619,11 @@ test("B4: Kurseinstellungen – geänderte Termine und Schülerzahl gehen in ein
     const patches = sent(calls).map((x) => [x.method + " " + x.path, x.body.weekdays, Number(x.body.classSize)]);
     assert.deepEqual(patches, [["PATCH /api/teacher/courses/" + c.id, [{ ...TUESDAY, time: "09:50" }], 19]]);
     says($("main .pagesub"), ["19 ", "Di 09:50"]);
+    // steht die A-Woche der Schule schon fest, fragt die Seite nicht noch einmal danach
+    const weeks = { gym: [], gs: [], [c.school]: [{ monday: "2026-11-09", week: "A" }] };
+    await openClass(c, {}, [[/^GET \/api\/teacher\/courses\/\w+$/, () => ({ ...CALENDAR, weeks, course: { ...c, ...EMPTY } })]]);
+    $("input.tt-ab", part("Kurseinstellungen")).click();
+    says(part("Kurseinstellungen"), ["Diese Woche (ab Montag, 09.11.2026) ist eine A-Woche"]);
   }
 });
 

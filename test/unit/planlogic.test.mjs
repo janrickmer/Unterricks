@@ -94,8 +94,8 @@ test("DM 5.4: Tauschen geht bis zum Beginn der Sitzung, danach nicht mehr – au
   const sommer = paar("2027-06-15", "2027-06-16"), frueh = Date.parse("2027-06-15T06:00:00Z");   // Sommerzeit: ebenfalls 8:00 Uhr
   assert.deepEqual([frueh - 1, frueh].map(darf(sommer, 0, 1)), [true, false]);
   // ohne Zeitangabe (so ruft die Seite) zählt der Augenblick des Aufrufs
-  const tag = (n) => S.addDays(S.berlinToday(), n);
-  assert.deepEqual([-2, 2].map((n) => darf(paar(tag(n), tag(9)), 0, 1)()), [false, true]);
+  const echt = Date.now;
+  try { assert.deepEqual([acht - 1, acht].map((um) => { Date.now = () => um; return darf(winter, 0, 1)(); }), [true, false]); } finally { Date.now = echt; }
 });
 test("DM 5.4: Keine Sitzung rückt an einen Platz, dessen Termin schon begonnen hat – sie wäre damit sofort offen; zwei Stunden ohne Sitzung tauschen auch dann", () => {
   // „a“ und „c“ haben noch keine Sitzung, „b“ hat eine am 20.01.; jetzt ist der 13.01.2027, 10:00 Uhr
@@ -149,6 +149,14 @@ test("Kriterium 22: Beginnt eine verschobene Stunde, bevor gespeichert ist, komm
   assert.deepEqual(stand(um("2027-01-20", "10:00")), ["a 01-14, b 01-18, c 01-21, d 01-25", [1, 2]], "zwei haben begonnen");
   // nicht mit den Pfeilen verschoben, sondern von Hand umdatiert: Das bleibt
   assert.deepEqual(stand(um("2027-01-20", "10:00"), []), ["c 01-14, a 01-18, b 01-21, d 01-25", []]);
+  assert.deepEqual(stand(um("2027-01-20", "10:00"), ["d"]), ["c 01-14, a 01-18, b 01-21, d 01-25", []], "auch wenn eine andere Stunde verschoben wurde");
+});
+test("Kriterium 22: … auch wenn es ihren alten Platz nicht mehr gibt: gelöscht oder von Hand umdatiert – sie behält ihren Termin, und die Seite erfährt es", () => {
+  const rows = fest(["2027-01-13", "2027-01-20", "2027-01-27"].map((d, i) => stunde("abc"[i], d))), neu = P.swapRows(rows, 0, 1), um = Date.parse("2027-01-13T08:50:00+01:00");
+  for (const [wie, jetzt, nr] of [["gelöscht", neu.slice(1), 1], ["umdatiert", [{ ...neu[0], date: "2027-01-14" }, ...neu.slice(1)], 2]]) {
+    const { rows: r, back } = P.keepBegun(fest(jetzt), rows, new Set(["a", "b"]), [{ row: "a", date: "2027-01-13", time: "08:00", minutes: 45 }], um), a = r.find((x) => x.uid === "a");
+    assert.deepEqual([a.date, a.time, back, r.map((x) => x.uid)], ["2027-01-13", "08:00", [nr], jetzt.map((x) => x.uid)], wie);
+  }
 });
 test("Kriterium 22: … gleich, wie oft getauscht wurde und wann gespeichert wird – keine begonnene Sitzung bekommt einen anderen Termin, keine Stunde geht verloren (300 Fälle)", () => {
   const z = zufall(2022), hat = (l, um) => !!l.date && (l.time ? Date.parse(l.date + "T" + l.time + ":00+01:00") : Date.parse(l.date + "T00:00:00+01:00")) <= um;
@@ -186,6 +194,7 @@ test("B7: Laufen die Termine nicht aufsteigend, nennt der Hinweis die erste Stun
   assert.equal(t("2027-01-11 08:00", "2027-01-11 09:50", "2027-01-12 08:00"), null);
   assert.equal(t("2027-01-11 09:50", "2027-01-11 08:00"), 2);
   assert.equal(t("2027-01-11", "2027-01-11"), null);
+  assert.deepEqual([t("2027-01-11 09:50", "2027-01-11"), t("2027-01-11", "2027-01-11 08:00"), t("2027-01-11 08:00", "2027-01-11 08:00")], [null, null, null], "ein Beginn fehlt oder beide sind gleich");
 });
 
 /* ---------- Lernschritte verschieben, einfügen, entfernen (B6, Kriterium 23) ---------- */
@@ -284,6 +293,8 @@ test("Kriterien 20 und 21: Jede Stunde und jede Sitzung genau einmal; Schema, Kl
     const nr = new Map(alle.filter((s) => s.lesson).map((s) => [s.lesson.id, s.n])), ordner = new Map(unitFolders(liste, rows).map((x) => [x.lesson.id, x.n]));
     const seite = UG.unitSessions({ id: "e", rows }, liste);
     assert.deepEqual(kennungen(seite.map((x) => x.lesson)), kennungen(lessons), wo + ": auf der Klassenseite jede genau einmal");
+    const folge = seite.map((x) => x.n).filter(Boolean);
+    assert.deepEqual(folge, [...folge].sort((a, b) => a - b), wo + ": auf der Klassenseite in der Reihenfolge der Einheit");
     for (const { n, lesson } of seite) {
       assert.equal(n, nr.get(lesson.id) ?? null, wo + ": Klassenseite, " + lesson.id);
       if (n) assert.equal(ordner.get(lesson.id), n, wo + ": Ordner, " + lesson.id);
@@ -317,6 +328,9 @@ test("B4: Zuerst „Aktuell und geplant“ nach Beginn, ohne Termin zuletzt, dan
     assert.deepEqual(staende(r.active), ["jetzt aktuell", "maerz geplant", "mai geplant", "offen geplant"]);
     assert.deepEqual(staende(r.done), ["advent abgeschlossen", "herbst abgeschlossen"]);
   }
+  // überschneiden sich zwei, zählt der Beginn, nicht das Ende
+  const zuerst = geplant("zuerst", "2027-02-08", "2027-06-25"), danach = geplant("danach", "2027-03-01", "2027-03-12");
+  for (const list of [[zuerst, danach], [danach, zuerst]]) assert.deepEqual(ids(UG.unitsByState(fest(list), [], "2026/27", JETZT).active), ["zuerst", "danach"]);
 });
 test("B4: Zwei Einheiten mit gleichem Beginn stehen beide da, immer in derselben Reihenfolge – gleich, wie der Server sie liefert", () => {
   const neu = [1, 2].map((n) => einheit("neu" + n, { createdAt: n, params: { start: "2027-02-01", end: "2027-03-05" } }));

@@ -223,9 +223,9 @@ test("B5: Eine leere Einheit beginnt wie bisher mit den Rahmendaten; mit der ers
 
 test("B5: Kein Text der Seite verweist noch auf eine der früheren Ziffern vor den Überschriften", async () => {
   const found = [];
-  for (const [what, x] of [["mit Sitzungen", {}], ["Stunden ohne Sitzungen", { mit: [] }], ["leere Einheit", EMPTY]]) {
-    await open(unitOf(x));
-    for (const m of $("main").textContent.matchAll(/[^(.]*\(?Punkt \d[^.]*\./g)) found.push(what + ": " + m[0].trim());
+  for (const [school, own] of Object.entries(SCHOOLS)) for (const [what, x] of [["mit Sitzungen", {}], ["Stunden ohne Sitzungen", { mit: [] }], ["leere Einheit", EMPTY]]) {
+    await open(unitOf({ ...own, ...x }));
+    for (const m of $("main").textContent.matchAll(/[^(.]*\(?Punkt \d[^.]*\./g)) found.push(school + ", " + what + ": " + m[0].trim());
   }
   assert.deepEqual(found, []);
 });
@@ -440,6 +440,7 @@ test("K22: Beginnt eine Sitzung, während die Seite offen ist, lässt sie sich a
   uhr = S.berlinTime("2026-11-23", "08:05");   // Stunde 3 läuft seit fünf Minuten
   by("Stunde 3 nach unten").click();
   assert.deepEqual(table(), vorher);
+  assert.deepEqual(toasts(), ["Eine der beiden Stunden hat schon begonnen."]);
 });
 
 test("K22, DM 5.4: Beginnt eine schon verschobene Sitzung, bevor gespeichert ist, bleibt sie an ihrem Termin – sie wird nicht nachträglich verlegt; alle anderen Eingaben gelten", async () => {
@@ -791,4 +792,94 @@ test("DM 4.3: Die Rahmendaten nennen jeden Stand des Stundenplans aus dem Zeitra
   await open(unitOf({ params: { start: null, end: null, before: [{ until: "2026-11-17", weekdays: [DI] }, { until: "2027-01-12", weekdays: [MO] }], weekdays: [MI] } }));
   assert.match(text(), /bis 12\.01\.: Montag[^·]*08:00[^·]* · ab 13\.01\.: Mittwoch[^·]*11:30/);
   assert.doesNotMatch(text(), /17\.11\.|18\.11\.|ab 09:00/, "der Stand bis gestern");
+});
+
+/* ---------- Was beim Prüfen der Tests noch unbemerkt geblieben wäre ---------- */
+test("K20, DM 5.2: Löschen lässt sich in der Tabelle nur eine Stunde ohne Sitzung", async () => {
+  await open(unitOf());
+  assert.deepEqual(lines().map((tr, i) => !!$('[aria-label="Stunde ' + (i + 1) + ' löschen"]', tr)), [false, false, false, true, false, true]);
+});
+test("B6: In der Tabelle einen anderen Lernschritt oder „–“ gewählt: im Schema sofort, danach gespeichert", async () => {
+  const st = await open(unitOf());
+  type(by("Lernschritt 1"), "2"); type(by("Lernschritt 4"), "");
+  assert.deepEqual(entries(schema()).filter((e) => [1, 4].includes(e[1])).map((e) => [e[1], e[0]]), [[1, STREIT], [4, OHNE]]);
+  await saveTable();
+  assert.deepEqual(stepOf(st.unit), [STREIT, INTERESSEN, INTERESSEN, null, STREIT, null]);
+});
+test("B6: Jede Änderung zählt als ungespeichert – ein Klick auf eine Sitzung fragt danach nach, auch der auf „Ausgefallen: …“", async () => {
+  const wege = { Pfeil: () => by("Stunde 4 nach oben").click(), "Löschen": () => by("Stunde 4 löschen").click(), "Einfügen": () => button(ablauf(), "+ Stunde").click(),
+    Lernschritt: () => type(by("Lernschritt 1"), "2"), Ablauf: () => type(by("Ablauf 1"), "- Neu"), "Schritt entfernt": () => { edit(); by("Lernschritt 1 entfernen").click(); button(schema(), "Ansicht").click(); } };
+  for (const [was, tun] of Object.entries(wege)) {
+    await open(unitOf()); tun();
+    $('.lp-s a[href="' + link("b2") + '"]').click();
+    assert.ok(dialog(), was + ": Rückfrage");
+    await answer("Abbrechen");
+  }
+  for (const [was, u, tun] of [["Stundenplan übernommen", { course: { weekdays: [DI], classSize: 24, gs: null, validFrom: null } }, () => button(frame(), "Stundenplan aus den Kurseinstellungen übernehmen").click()],
+    ["Ausfall entfernt", { params: { breaks: [{ from: "2026-12-07", to: "2026-12-08", label: "Exkursion" }] } }, () => $('[aria-label="Entfernen"]', frame()).click()]]) {
+    await open(unitOf(u)); tun();
+    $('.unit-table a[href="' + link("c3") + '"]').click();
+    assert.ok(dialog(), was);
+    await answer("Abbrechen");
+  }
+  const u = unitOf(SCHOOLS.Grundschule);
+  u.lessons.push({ ...sessionOf(row("c9", "Ausgefallen", null, "2026-11-11", "11:30", 90)), row: null, cancelled: true });
+  await open(u);
+  type(by("Stundenfrage 4"), "Meine Eingabe");
+  $(".unit-cancelled a").click();
+  assert.ok(dialog() && !document._navigations.length && !globalThis.__go.length, "Ausgefallen");
+  await answer("Abbrechen");
+});
+test("B6: „Leupold-Schema speichern“ steht da, solange etwas ungespeichert ist – auch in der Ansicht", async () => {
+  const st = await open(unitOf()), da = () => button(schema(), "Leupold-Schema speichern").rendered;
+  assert.equal(da(), false, "nichts geändert");
+  edit(); by("Lernschritt 3 nach oben").click(); button(schema(), "Ansicht").click();
+  assert.equal(da(), true, "geändert, wieder in der Ansicht");
+  await act(button(schema(), "Leupold-Schema speichern"), "Einheit gespeichert.");
+  assert.deepEqual([st.patches.length, da()], [1, false]);
+});
+test("B7: Laufen die Termine schon beim Öffnen nicht der Reihe nach, steht der Hinweis gleich da; „Termine neu verteilen“ nennt er nur, wenn noch eine Stunde aussteht", async () => {
+  const u = unitOf({ rows: ROWS().map((r, i) => (i === 2 ? { ...r, date: "2026-12-02" } : r)) }), hint = () => $(".unit-order", ablauf())?.textContent ?? "";
+  await open(u);
+  assert.match(hint(), /nicht der Reihe nach: Stunde 4 .*Termine neu verteilen/);
+  await open(unitOf({ rows: [ROWS()[1], ROWS()[0]] }));
+  assert.match(hint(), /Stunde 2 liegt früher/); assert.doesNotMatch(hint(), /neu verteilen/, "beide haben schon begonnen");
+});
+test("B5, DM 3.4: Der Hinweis zum Beginn steht schon beim Öffnen da; ein Ende vor dem Beginn nennt er sofort", async () => {
+  await open(unitOf({ params: { start: "2026-07-20" } }));
+  assert.match(frame().textContent, /Beginn liegt nicht im Schuljahr 2026\/27/);
+  const ende = $('[aria-label="Ende"]', frame());
+  type(ende, "2026-07-01");
+  assert.match(frame().textContent, /Das Ende der Einheit liegt vor ihrem Beginn/);
+  type(ende, "2026-12-11");
+  assert.doesNotMatch(frame().textContent, /vor ihrem Beginn/);
+});
+test("K22: Kommt eine verschobene Stunde beim Speichern an ihren Platz zurück, sagt es eine Meldung", async () => {
+  await open(unitOf());
+  by("Stunde 3 nach unten").click();
+  uhr = S.berlinTime("2026-11-23", "08:05");
+  await saveTable();
+  assert.ok(toasts().includes("Stunde 3 hat inzwischen begonnen und behält ihren Termin."), toasts().join(" | "));
+});
+test("B7: Nach einem Pfeil bleibt der Fokus bei der Stunde", async () => {
+  await open(unitOf());
+  by("Stunde 5 nach oben").click();
+  assert.equal(document.activeElement.getAttribute("aria-label"), "Stunde 4 nach oben");
+});
+test("K24, B8: Die Grundschule fragt nach ihrer eigenen A-Woche; die Angabe des Gymnasiums zählt dort nicht", async () => {
+  const A = [{ monday: "2026-11-16", week: "A" }];
+  for (const [weeks, frage] of [[{ gym: A }, true], [{ gs: A }, false]]) {
+    await open(unitOf(SCHOOLS.Grundschule), { weeks });
+    $('input[type="checkbox"]', frame()).click();
+    assert.equal($$('input[type="radio"]', frame()).length > 0, frage);
+  }
+});
+test("Jede sichtbare Beschriftung in den Rahmendaten und im Leupold-Schema gehört zu genau einem Feld", async () => {
+  await open(unitOf());
+  edit();
+  for (const [wo, el] of [["Rahmendaten", frame()], ["Schema", schema()]]) for (const l of $$(".field label", el)) {
+    if ($("input", l)) continue;   // umschließt ihr Feld
+    const id = l.getAttribute("for"), group = l.closest('[role="group"]');
+    assert.ok(id ? $$("#" + id).length === 1 && l.parentNode.contains($("#" + id)) : group && group.getAttribute("aria-labelledby") === l.id, wo + ": „" + l.textContent + "“");
+  }
 });

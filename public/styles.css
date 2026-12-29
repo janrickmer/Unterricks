@@ -180,7 +180,7 @@ main.narrow { max-width: 780px; }
 .chips { display: flex; flex-wrap: wrap; gap: .45rem; }
 .chip { display: inline-flex; align-items: center; gap: .35rem; font-weight: 700; font-size: .92rem; line-height: 1.2; padding: .32rem .8rem; border-radius: 999px; background: rgba(10, 16, 30, .2); color: #fff; }
 .chip.strong { background: #fff; color: var(--fach); }
-.pagehead .badge { background: rgba(255, 255, 255, .94); color: var(--fach); } .pagehead .badge.ok { color: #116a40; }
+.pagehead .badge { background: rgba(255, 255, 255, .94); color: var(--fach); } .pagehead .badge.ok { background: rgba(255, 255, 255, .94); color: #116a40; }
 /* „Folie auflegen“: sichtbar von Anfang an, kurz abgesenkt, der Schatten setzt sich – nur beim ersten Kopfband nach dem Laden */
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-laid]) .pagehead .foils i:nth-child(1) { animation: auflegen .75s var(--ease) both; }
@@ -1250,7 +1250,7 @@ details.box[open] > summary { margin-bottom: .55rem; }
 .chk { display: inline-flex; gap: .45rem; align-items: center; font-weight: 400; margin-right: .7rem; }
 .chk input { width: auto; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 12px; }
-.unit-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.unit-table { width: 100%; border-collapse: collapse; font-size: .95rem; overflow-anchor: none; }   /* nach einem Pfeil wandert die Seite nicht mit der Zeile mit */
 .unit-table th, .unit-table td { border-bottom: 1px solid var(--line); padding: .55rem .6rem; vertical-align: top; text-align: left; }
 .unit-table th { background: var(--fach-t); font-size: .85rem; font-weight: 800; color: var(--fach-text); }
 .unit-table td textarea { min-width: 15rem; font-size: .94rem; }

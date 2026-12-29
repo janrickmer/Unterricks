@@ -5,13 +5,13 @@
 import { h, clear, nn, pageHead, toast, errToast, busy, modal, confirmDialog, icon, stateLine } from "./ui.js";
 import { render, go } from "./app.js";
 import { tapi, teacherBar, teacherFoot, printPending, cardsPendingRun, subjectConfigs } from "./teacher.js";
-import { SUBJECTS, CLASS_GROUPS, COURSE_GRADES, GS_SUBJECT, ANALOG_RULE, subjectName, classShort, gradeInfo, gradeKey, courseKey, isAnalogClass, isCourseClass, formatCode, fmtDay, addDays, berlinToday, lessonPast,
+import { SUBJECTS, CLASS_GROUPS, COURSE_GRADES, GS_SUBJECT, ANALOG_RULE, subjectName, classShort, gradeInfo, gradeKey, courseKey, classAllowed, isAnalogClass, isCourseClass, formatCode, fmtDay, addDays, berlinToday, lessonPast,
   schoolYearOf, schoolYearInfo, klassForNewUnit, courseForKlass, normalizeGsCourse } from "./shared.js";
 import { CLASS_SIZE_MAX, normalizeCourseSettings, timesShort } from "./planning.js";
 import { missingFor } from "./bases-detect.js";
 import { uploadBaseFile } from "./bases.js";
 import { portalPreview } from "./portalview.js";
-import { timetable, courseSettingsCard } from "./coursecard.js";
+import { timetable, courseSettingsCard, sizeText } from "./coursecard.js";
 import { courseFields, gsCourseCard, gsBasesCard } from "./grundschule.js";
 import * as UG from "./unitgroup.js";
 
@@ -94,7 +94,7 @@ function schoolGroup(key, label, list, year) {
 function classTile(c, year = null) {
   return h("a", { class: "tile", href: classHref(c.id), dataset: { school: c.school } }, h("div", { class: "t", text: className(c) }),
     h("div", { class: "s", text: dots([c.gs ? c.gs.subjectName : subjectName(c.subject), withClasses(c)]) }),
-    c.weekdays.length ? h("div", { class: "s when" }, c.weekdays.map((w, i) => h("span", { class: "nowrap", text: timesShort([w]) + (i < c.weekdays.length - 1 ? "," : "") + " " }))) : null,
+    c.weekdays.length ? h("div", { class: "s when" }, c.weekdays.flatMap((w, i) => [h("span", { class: "nowrap", text: timesShort([w]) + (i < c.weekdays.length - 1 ? "," : "") }), " "])) : null,
     h("div", { class: "s", text: dots([pupils(c), c.counts.lessons ? count(c.counts.lessons, "Sitzung", "Sitzungen") : "noch keine Sitzungen"]) }),
     year && c.schoolYear > year ? h("div", { class: "s" }, h("strong", { text: "Schuljahr " + c.schoolYear })) : null,
     c.revise ? h("div", { class: "s" }, h("span", { class: "badge stop", text: "überarbeiten" })) : null);
@@ -118,6 +118,8 @@ export async function newClassPage() {
   const year = h("select", { id: "kn-year", onchange: () => branch.year(year.value) }, [all.schoolYear, next].map((y, i) => h("option", { value: y, selected: i === 0 ? true : null }, y)));
   const size = h("input", { id: "kn-size", type: "number", min: "1", max: String(CLASS_SIZE_MAX), step: "1", inputmode: "numeric" }), sizeLabel = h("label", { for: "kn-size" });
   const fields = h("div", { class: "stack" }), times = h("div"), err = h("p", { class: "err", role: "alert" }), status = h("p", { class: "small", role: "status" });
+  // eine Meldung steht direkt unter dem Feld, um das es geht (dort liegt auch der Fokus) – am Ende des Formulars wäre sie auf dem iPad nicht zu sehen
+  const say = (msg) => { const a = document.activeElement, at = times.contains(a) ? times : a && form.contains(a) ? a.closest(".field, fieldset") : null; (at || rest).after(err); stateLine(err, msg, "err"); };
   const btn = h("button", { class: "btn primary", type: "submit" }, "Anlegen");
   const rest = h("div", { class: "stack hidden" }, fields,
     h("div", { class: "field" }, h("label", { for: "kn-year" }, "Schuljahr"), year), group("Wann findet der Unterricht statt?", times), h("div", { class: "field" }, sizeLabel, size));
@@ -139,21 +141,22 @@ export async function newClassPage() {
       let body;
       try {
         if (!school) stop("Bitte zuerst die Schule wählen.", schools.querySelector("input"));
-        body = { school, ...branch.body(), schoolYear: year.value, ...tt.read(), classSize: size.value.trim() === "" ? null : size.value.trim() };
+        body = { school, ...branch.body(), schoolYear: year.value, ...tt.read(), classSize: sizeText(size) };
         try { normalizeCourseSettings(body); } catch (x) { stop(x.message, size); }
-      } catch (x) { stateLine(err, x.message, "err"); return; }
+      } catch (x) { say(x.message); return; }
       let r;
       try { r = await tapi("POST", "/api/teacher/courses", { body }); }
       catch (x) {
-        stateLine(err, x.message, "err");
-        if (x.code === "exists" && x.data && x.data.courseId) err.append(" ", h("a", { href: classHref(x.data.courseId), text: "Zur Klasse" }));
-        else branch.focusFor(x.message);
+        const there = x.code === "exists" && x.data && x.data.courseId;
+        if (!there) branch.focusFor(x.message);
+        say(x.message);
+        if (there) err.append(" ", h("a", { href: classHref(there), text: "Zur Klasse" }));
         return;
       }
       if (branch.after) await branch.after(r.course);
       const made = "„" + className(r.course) + "“ angelegt" + movedText(r.moved) + ".";
       // inzwischen woanders hin gewechselt (das Lesen und Hochladen einer großen PDF dauert): dort bleiben, nur melden (Abschlussprüfung F40)
-      if (!form.isConnected) { toast(made + " Sie finden den Kurs unter „" + CLASSES_TITLE + "“.", "ok", 7000); return; }
+      if (!form.isConnected) { toast(made + " Sie finden " + (word(r.course) === "Kurs" ? "den Kurs" : "die Klasse") + " unter „" + CLASSES_TITLE + "“.", "ok", 7000); return; }
       toast(made, "ok");
       go(classHref(r.course.id));
     }, "Lege an …");
@@ -313,7 +316,7 @@ function unitsBox(course, units, lessons) {
   if (!units.length) box.append(h("p", { class: "muted", text: "Noch keine Unterrichtseinheit. Legen Sie mit „Neue Unterrichtseinheit“ die erste an." }));
   const { active, done } = UG.unitsByState(units, lessons, course.schoolYear), current = UG.openUnitId(active, lessons, today);
   // „Per Link mit Kolleg:in teilen“ fragt, welche Einheit geteilt wird (Nachtrag 57)
-  if (units.length) box.append(h("div", { class: "row unitgroup-acts" }, UG.groupLinkButton({ units: [...active, ...done].map((x) => x.u), lessons, currentId: current })));
+  if (units.length) box.append(h("div", { class: "row unitgroup-acts" }, UG.groupLinkButton({ units: [...active, ...done].map((x) => x.u), lessons, currentId: current, running: active.some((x) => x.state === "aktuell" && x.u.id === current) })));
   const many = units.length > 1;
   const card = ({ u, state }) => {
     const ls = UG.unitSessions(u, lessons), nums = new Map(ls.map((x) => [x.lesson.id, x.n])), range = UG.rangeText(UG.unitRange({ id: u.id }, lessons)), closed = state === "abgeschlossen";
@@ -332,11 +335,13 @@ function unitsBox(course, units, lessons) {
   return box;
 }
 
-/* Hinweise am Gymnasium: gemischter Kurs ohne Klassen, Hinweis zum Jahrgang (Fach-Einstellungen), Jahrgänge 5 und 6, fehlende Planungsgrundlagen (Q-Phase: für beide Halbjahre) */
+/* Hinweise am Gymnasium: Jahrgang nicht (mehr) in den Fach-Einstellungen, gemischter Kurs ohne Klassen, Hinweis zum Jahrgang (Fach-Einstellungen), Jahrgänge 5 und 6, fehlende Planungsgrundlagen (Q-Phase: für beide Halbjahre) */
 function gymNotices(course, cfgs, bases, changeMembers) {
   const cfg = cfgs[course.subject], gk = gradeKey(course.groupKey), name = subjectName(course.subject), href = "#/lk/grundlagen/" + course.subject, note = (cls, ...kids) => h("div", { class: "notice class-note" + cls }, kids);
   const missing = [...new Set(course.klasses.flatMap((k) => missingFor(bases, course.subject, name, k)))];
-  return [isCourseClass(course.groupKey) && !(course.members || []).length ? note(" warn", "Für diesen Kurs sind noch keine Klassen eingetragen – Schüler:innen können seine Sitzungen erst öffnen, wenn ihre Klasse dazugehört. ",
+  return [course.schoolYear >= thisYear() && !classAllowed(cfg, course.klasses[0]) ? note(" warn", name + " wird in " + course.label + " laut Fach-Einstellungen nicht unterrichtet. Neue Einheiten lassen sich erst wieder anlegen, wenn der Jahrgang dort eingetragen ist. ",
+      h("a", { href }, "Fach-Einstellungen öffnen")) : null,
+    isCourseClass(course.groupKey) && !(course.members || []).length ? note(" warn", "Für diesen Kurs sind noch keine Klassen eingetragen – Schüler:innen können seine Sitzungen erst öffnen, wenn ihre Klasse dazugehört. ",
       changeMembers ? h("button", { class: "btn small", type: "button", onclick: changeMembers }, "Klassen wählen") : null) : null,
     (cfg.gradeNotes || {})[gk] ? note("", h("strong", { text: "Hinweis: " }), cfg.gradeNotes[gk]) : null,
     isAnalogClass(course.klasses[0]) ? note("", h("strong", { text: "Jahrgang " + gk + ": " }), ANALOG_RULE) : null,

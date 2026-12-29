@@ -223,7 +223,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   stehen in `schritte.mjs`, die Auswahl in `filter.mjs` (Unit-Test `e2efilter.test.mjs`). `-- --liste` zeigt alle Schritte; `-- --nur polls,wippes`
   führt Grundlauf (`dienste`, `zugang`, `ki-connector`), Auswahl und ihr `braucht` in der alten Reihenfolge aus (unbekannter Name → Exit 2, kein
   Server); „braucht: alles davor“ = nicht einzeln geprüft. Neuer Schritt: `gate` **und** Tabelle (gleiche Reihenfolge). Zustand für spätere Schritte
-  steht als `let` oben im `try`. Schritt `klassen` (`klassen.mjs`) fährt Klasse, Einheit, Schema, Kalender und alte Adressen einmal durch und räumt hinter sich auf. `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
+  steht als `let` oben im `try`. Schritt `klassen` (`klassen.mjs`) fährt Klasse, Einheit, Schema, Kalender und alte Adressen einmal durch und räumt hinter sich auf (bis auf die Angabe zur A-Woche des Gymnasiums). `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
   fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`, Ausgabe des Servers in `test-results/laufzeit.log`. Gekapselt in `run.mjs`: `startServer`, `dbQuery`,
   `fileExists`; `update.mjs` Teil 6 startet seine eigene Laufzeit auf 8795 (`UPDATE_PORT`).
   `E2E_CHROMIUM` = anderer Chromium-Pfad (nur falls der vorinstallierte nicht passt).

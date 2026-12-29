@@ -1115,7 +1115,7 @@ async function callTool(c, name, a) {
         "Titel: " + (u.title || "(offen)"), ...(u.course && Number.isInteger(u.course.classSize) ? ["Schülerzahl laut Kurseinstellungen: " + u.course.classSize] : []), paramsText(u.params), "Verfügbare Sitzungen: " + lessonSlots(u.slots).length, ...lessonSlots(u.slots).map((x, i) => "  " + (i + 1) + ". " + fmtDay(x.date) + " (" + x.minutes + " min)"),
         // Jahrgänge 5–10 (Nachtrag 56): welche Planungsgrundlagen dort gelten – in der Oberstufe bleibt get_unit, wie es war
         ...(isSek1Class(u.klass) ? ["Planungsgrundlagen (Schulcurriculum und Kerncurriculum Sekundarstufe I) liefert get_planning_basis mit der unit_id."] : []),
-        "", "## Plan", JSON.stringify(u.plan, null, 1), "", "## Ablauf (Zeilen)", ...u.rows.map((r) => rowNumber(u.rows, r) + ". " + (r.date ? fmtDay(r.date) + ": " : "") + r.stundenfrage + (r.schritt != null ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + "\n   - " + r.ablauf.join("\n   - ")),
+        "", "## Plan", JSON.stringify(u.plan, null, 1), "", "## Ablauf (Zeilen)", ...u.rows.map((r) => rowNumber(u.rows, r) + ". " + (r.date ? fmtDay(r.date) : "[ohne Termin]") + ": " + r.stundenfrage + (r.schritt != null ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + "\n   - " + r.ablauf.join("\n   - ")),
         // ohne Termin nur nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24) – sonst hat am Gymnasium jede Sitzung ein Datum
         "", "## Sitzungen", ...(u.lessons.length ? u.lessons.map((l) => "- " + l.id + " " + (l.date ? fmtDay(l.date) : "[ohne Termin]") + ": " + l.title) : ["(noch keine)"]),
         ...freeDaysLines(u, c.now)];

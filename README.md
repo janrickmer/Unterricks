@@ -818,9 +818,9 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Schulcurriculum). `get_lesson`, `get_unit`, „Stunde mit Claude planen“ und der Prompt der Selbstlern-Phase nennen es in den Jahrgängen
   5–10; die Absätze für Kolleg:innen nehmen die zentrale Kompetenz dort vorrangig daraus.
 * **Lerngruppe mit mehreren Einheiten (57):** Hat eine Klasse (Gymnasium) bzw. ein Kurs (Grundschule) mehr als eine Unterrichtseinheit,
-  steht jede aufklappbar da: die aktuelle aufgeklappt und mit „aktuell“ gekennzeichnet, alle anderen zugeklappt; abgeschlossene stehen grau unter „Abgeschlossen“. Aktuell ist die Einheit,
-  in deren Zeitraum heute liegt (überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als
-  Nächstes beginnende. Eine einzige Einheit bleibt eine feste Karte. Auf der Seite der Lerngruppe gibt es „Per Link mit Kolleg:in teilen“:
+  steht jede aufklappbar da: die laufende aufgeklappt und mit „aktuell“ gekennzeichnet, alle anderen zugeklappt; abgeschlossene stehen
+  grau unter „Abgeschlossen“. Laufen zwei, ist die zuletzt begonnene offen; zwischen zwei Einheiten (z. B. in den Ferien) ist die als
+  Nächstes beginnende offen, ohne „aktuell“. Eine einzige Einheit bleibt eine feste Karte, solange sie nicht abgeschlossen ist. Auf der Seite der Lerngruppe gibt es „Per Link mit Kolleg:in teilen“:
   Der Dialog fragt zuerst, welche der Einheiten geteilt wird (vorausgewählt die aktuelle); der Link gehört dann fest zu dieser Einheit.
 * **Ansicht für Kolleg:innen:** Bei einer geteilten Einheit stehen die aufklappbaren Sitzungen oben, die Angaben zur Einheit
   (Leupold-Schema, Ablauf) darunter.

@@ -185,6 +185,13 @@ test("… ebenso beim Verschieben wegen unterrichtsfreier Tage und bei einer Kra
     assert.deepEqual(lessons(c, u).filter((l) => l.cancelled).map((l) => text(l.lesson_date, l.start_time, l.duration_min)), ["11-09 09:00 45"], wie);
   }, undefined, gsCourse);
 });
+test("… und „rückgängig“ stellt nach der Krankmeldung Zeilen und Sitzungen samt den Beginnen genau so wieder her", () => vonHand(async (c, u, wie) => {
+  const before = [inRows(c, u), inLessons(c, u)], { version } = done(await send(c, G.routeLessonCancel, { dryRun: true }, lid(u, 1)));
+  done(await send(c, G.routeLessonCancel, { version }, lid(u, 1)));
+  assert.notDeepEqual([inRows(c, u), inLessons(c, u)], before);
+  done(await send(c, G.routeCancelUndo, { undoId: JSON.parse(unit(c, u).revise).undo.id }, u.id));
+  assert.deepEqual([inRows(c, u), inLessons(c, u)], before, wie);
+}, undefined, gsCourse));
 test("… und wenn Claude eine Stunde weglässt (save_unit_plan mit uid, beide Schulen): Die nächste bekommt ihren Tag samt Beginn", async () => {
   for (const more of [() => ({}), gsCourse]) await vonHand(async (c, u, wie) => {
     const stunden = [0, 2, 3].map((i) => ({ uid: u.rows[i].uid, stundenfrage: "ABCD"[i], ablauf: ["Einstieg"] }));
@@ -200,13 +207,15 @@ test("Es zählt, was gespeichert ist: Ein Datum, das in der Tabelle noch nicht g
   done(await patch(c, u, { rows: rows.map((r, i) => (i === 1 ? { ...r, date: "2026-11-16" } : r)), assignDates: true }));
   gleich(c, u, ["11-02 – 45", "11-09 09:00 45", "11-16 – 45"]);
 });
-test("keepStarts: Mehrere Stunden an einem Tag – jede behält ihren Beginn, übrige bekommt die nächste, in der Reihenfolge der Einheit; keiner wird doppelt vergeben, Unberührtes bleibt", () => {
+test("keepStarts: Der Beginn gehört zum Tag – zuerst der Stunde, die ihn hatte, sonst der nächsten; mehrere an einem Tag folgen der Reihenfolge der Einheit; keiner wird doppelt vergeben, Unberührtes bleibt", () => {
   const r = (uid, date, time = null) => ({ uid, date, time }), T = "2026-11-02", V = "2026-11-09";
   const run = (next, had, fest) => { const input = JSON.stringify([next, had]), out = keepStarts(next, had, new Set(fest)); assert.equal(JSON.stringify([next, had]), input, "die Eingabe bleibt"); return out.map((x) => x.uid + " " + (x.time || "–")); };
   assert.deepEqual(run([r("b", T), r("c", T)], [r("a", T, "08:00"), r("b", T, "10:00"), r("c", V)]), ["b 08:00", "c 10:00"], "a ist weg, c rückt nach");
   assert.deepEqual(run([r("a", T), r("b", T)], [r("a", T), r("b", T, "10:00")]), ["a –", "b 10:00"], "b behält ihren, auch wenn a vorher steht");
   assert.deepEqual(run([r("a", T, "08:00"), r("b", T)], [r("x", T, "08:00"), r("b", V, "09:00")]), ["a 08:00", "b –"], "08:00 ist vergeben, 09:00 gehört zu einem anderen Tag");
   assert.deepEqual(run([r("a", T), r("b", T), r("c", null)], [r("x", T, "08:00")], ["a"]), ["a –", "b 08:00", "c –"], "a bleibt unberührt, c hat keinen Termin");
+  assert.deepEqual(run([r("a", T), r("b", T)], [r("a", T, "10:00"), r("b", T, "08:00")]), ["a 08:00", "b 10:00"], "der Reihe nach");
+  assert.deepEqual(run([r("a", T), r("b", T)], [r("a", T, "08:00"), r("b", V)], ["a"]), ["a –", "b –"], "08:00 steht nur in der Sitzung der unberührten Stunde und bleibt ihr");
 });
 const BY_HAND = [[{ date: "2026-11-16" }, "11-16 08:00 45", "freier Termin"], [{ date: "2026-11-18", minutes: null }, "11-18 10:00 90", "samt fehlender Dauer"], [{ date: "2026-11-18" }, "11-18 10:00 45", "eine eigene Dauer bleibt"],
   [{ date: "2026-11-11" }, "11-11 – 45", "der Termin dieses Tages ist schon belegt (Stunde D)"], [{ date: "2026-11-13" }, "11-13 – 45", "kein Termin an diesem Tag"], [{ date: "2027-01-11" }, "01-11 08:00 45", "nach dem Ende der Einheit"]];

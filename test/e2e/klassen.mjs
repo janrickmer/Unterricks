@@ -1,7 +1,7 @@
 // klassen.mjs – End-to-End-Prüfung „Klassen & Unterrichtseinheiten“ (Umbau 3.H2, Teil B): fährt den Weg der Lehrkraft einmal durch. Klasse 9H mit einem Termin nur in der A-Woche (die
 // Frage nach der Woche kommt genau einmal), Einheit mit übernommenem Stundenplan, Leupold-Schema und Stunden von Hand, jede Stunde genau einmal im Schema, eine neue Stunde nach vorn
 // verschieben (die Termine bleiben am Platz, die Nummern lückenlos), Übersicht, Wochenkalender, alte Adressen samt „Zurück“, Löschen erst ohne Inhalte.
-// Räumt am Ende alles wieder auf – die folgenden Schritte bauen aufeinander auf. Die Einheit liegt zwei Wochen voraus und dauert vier: unabhängig von Wochentag und Uhrzeit des Testlaufs.
+// Räumt am Ende alles wieder auf (bis auf die Angabe zur A-Woche des Gymnasiums) – die folgenden Schritte bauen aufeinander auf. Die Einheit liegt zwei Wochen voraus und dauert vier: unabhängig von Wochentag und Uhrzeit des Testlaufs.
 // ctx = {tp (angemeldete Seite der Lehrkraft), BASE, T (Fetch mit Anmeldung), ok, OUT, SHOT}
 import { join } from "node:path";
 import { berlinToday, addDays, mondayOf, fmtDay } from "../../public/shared.js";
@@ -146,7 +146,7 @@ export async function classesE2E({ tp, BASE, T, ok, OUT, SHOT }) {
   await dlg.waitFor({ timeout: 5000 });
   await dlg.getByRole("button", { name: "Abbrechen" }).click();
   ok(tp.url().endsWith("/u/" + unitId) && await table.count() === 7, "Klick auf eine Sitzung bei ungespeicherten Änderungen: Rückfrage; „Abbrechen“ bleibt auf der Einheit, die Änderungen stehen noch da");
-  await tp.getByRole("button", { name: "Änderungen speichern" }).click();
+  await Promise.all([tp.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/api/teacher/units/" + unitId)), tp.getByRole("button", { name: "Änderungen speichern" }).click()]);
   await toast("Einheit gespeichert.");
   await tp.locator(".unit-table").waitFor();
   const before = u;

@@ -609,14 +609,14 @@ export function planCancellation({ params, rows, lessons, lessonId, now = Date.n
     cancelled: { date: X.date, time: X.time || null, minutes: X.minutes ?? null }, slot };
 }
 /* Termine ohne Uhrzeit (docs/umbau/DATENMODELL.md 4.1, 5.1): Den Beginn hat die Lehrkraft dann für den Tag von Hand eingetragen. Bekommen Stunden neue Termine (→ next), gilt an ihrem Tag
-   weiter, was dort stand: zuerst für die Stunde, die ihn schon hatte, sonst für die nächste – bei mehreren am selben Tag in der Reihenfolge der Einheit. had = die Zeilen davor samt den
+   weiter, was dort stand: zuerst für die Stunde, die ihn schon hatte, sonst für die nächste. Stehen dort mehrere Stunden, folgen die Beginne der Reihenfolge der Einheit. had = die Zeilen davor samt den
    Beginnen aus den Sitzungen, auch weggefallene; fest = Kennungen der Zeilen, die unberührt bleiben. → rows */
 export function keepStarts(next, had, fest = new Set()) {
   const out = next.slice(), days = new Map();
   out.forEach((r, i) => { if (r.date && !r.time && !fest.has(r.uid)) days.set(r.date, [...(days.get(r.date) || []), i]); });
   for (const [date, at] of days) {
     const there = had.filter((x) => x && x.date === date && x.time), free = new Set(there.map((x) => x.time).sort()), got = new Map();
-    for (const r of out) if (r.date === date && r.time) free.delete(r.time);
+    for (const r of [...out, ...there.filter((x) => fest.has(x.uid))]) if (r.date === date && r.time) free.delete(r.time);
     for (const i of at) { const own = there.find((x) => x.uid === out[i].uid); if (own && free.delete(own.time)) got.set(i, own.time); }
     for (const i of at) { const [first] = free; if (!got.has(i) && first) { free.delete(first); got.set(i, first); } }
     const starts = [...got.values()].sort();
@@ -720,19 +720,25 @@ export function canSwap(rows, i, j, lessons, now = Date.now()) {
   return [[a, b], [b, a]].every(([r, to]) => { const l = r.uid ? by.get(r.uid) : null; return !l || !(lessonBegun(l, now) || lessonBegun(to, now)); });
 }
 /* Verschoben, aber noch nicht gespeichert – und inzwischen hat die Sitzung einer dieser Stunden begonnen (moved = Kennungen der verschobenen, saved = gespeicherte Zeilen): Sie kommt an den
-   Platz mit ihrem gespeicherten Termin zurück, die anderen rücken in ihrer neuen Reihenfolge nach. → {rows, back: Nummern der Stunden, die zurückgekommen sind} */
+   Platz mit ihrem gespeicherten Termin zurück, die anderen rücken in ihrer neuen Reihenfolge nach. Gibt es den Platz nicht mehr (gelöscht, von Hand umdatiert), bleibt sie, wo sie ist, und
+   behält ihren Termin. → {rows, back: Nummern dieser Stunden} */
 export function keepBegun(rows, saved, moved, lessons, now = Date.now()) {
-  const begun = new Set((lessons || []).filter((l) => l.row && lessonBegun(l, now)).map((l) => l.row)), was = new Map(saved.map((r) => [r.uid, r])), home = new Map(), back = [];
+  const begun = new Set((lessons || []).filter((l) => l.row && lessonBegun(l, now)).map((l) => l.row)), was = new Map(saved.map((r) => [r.uid, r])), home = new Map(), stay = new Map(), back = [];
   const same = (a, b) => (a.date || null) === (b.date || null) && (a.time || null) === (b.time || null);
   const away = (r) => moved.has(r.uid) && was.has(r.uid) && !same(r, was.get(r.uid)), held = rows.filter((r) => begun.has(r.uid));
   for (const r of held) if (!away(r)) home.set(rows.indexOf(r), r);   // steht richtig und rückt nicht mit
   for (const r of held.filter(away)) {
     const i = rows.findIndex((x, n) => !home.has(n) && same(x, was.get(r.uid)));
-    if (i >= 0) { home.set(i, r); back.push(i + 1); }
+    if (i >= 0) { home.set(i, r); back.push(i + 1); } else stay.set(r.uid, was.get(r.uid));
   }
-  if (!back.length) return { rows, back };
+  if (!back.length && !stay.size) return { rows, back };
   const kept = new Set(home.values()), rest = rows.filter((r) => !kept.has(r));
-  return { rows: rows.map((p, i) => ({ ...(home.get(i) || rest.shift()), date: p.date ?? null, time: p.time ?? null, minutes: p.minutes ?? null })), back: back.sort((a, b) => a - b) };
+  const out = rows.map((p, i) => {
+    const r = home.get(i) || rest.shift(), at = stay.get(r.uid) || p;
+    if (at !== p) back.push(i + 1);
+    return { ...r, date: at.date ?? null, time: at.time ?? null, minutes: at.minutes ?? null };
+  });
+  return { rows: out, back: back.sort((a, b) => a - b) };
 }
 /* Laufen die Termine der Reihenfolge nach? → Nummer der ersten Stunde, die vor der vorigen liegt, sonst null (Stunden ohne Termin zählen nicht mit) */
 export function outOfOrder(rows) {

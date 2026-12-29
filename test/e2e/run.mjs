@@ -3351,6 +3351,7 @@ async function main() {
       await tp.waitForURL(/#\/lk\/klassen\/gs[a-f0-9]{8}$/, { timeout: 15000 });
       gsRelId = tp.url().split("/").pop();
       await tp.locator("h1", { hasText: "Religion · Jahrgang 2 (Klassen 2a, 2b)" }).waitFor({ timeout: 15000 });
+      ok(await tp.locator("html").getAttribute("data-fach") === "gs", "Kursseite der Grundschule: grüne Bereichsfarbe");
       const WD5 = [1, 2, 3, 4, 5].map((d) => ({ day: d, minutes: 45, time: "08:00" }));
       const csRel = (await T("GET", "/api/teacher/course-settings?subject=gs&klass=" + gsRelId)).data.settings;
       ok(JSON.stringify(csRel.weekdays) === JSON.stringify(WD5) && csRel.classSize === 22, "Kurs angelegt, Kurseinstellungen gespeichert (Mo–Fr 08:00, 45 Minuten, 22 Kinder)");
@@ -4922,6 +4923,14 @@ async function main() {
         await audit(dev, "Fach und Klasse wählen", null, "#/", async (p) => { await p.locator("#code").waitFor(); await p.fill("#code", lesson0.code); await p.getByRole("button", { name: "Sitzung öffnen" }).click(); await p.locator(".tiles .tile").first().waitFor(); await p.getByRole("button", { name: "Politik und Wirtschaft" }).click(); await p.locator(".class-btn").first().waitFor(); });
         await audit(dev, "Anmeldung Lehrkraft", null, "#/lehrkraft");
         for (const [label, hash] of T_PAGES) await audit(dev, label, tStore, hash);
+        // das Formular mit allem, was erst nach der Auswahl dasteht: Klassen, Termine, A- und B-Wochen (die Frage nach der A-Woche stellt die Grundschule noch)
+        for (const [school, pick] of [["Gymnasium", ["Politik und Wirtschaft", "Jahrgang 9"]], ["Grundschule", ["Jahrgang 2"]]]) await audit(dev, "Neue Klasse, neuer Kurs (ausgefüllt, " + school + ")", tStore, "#/lk/klassen/neu", async (p) => {
+          const f = p.locator("form.class-form");
+          for (const label of [school, ...pick]) await f.getByLabel(label, { exact: true }).check();
+          await f.getByRole("button", { name: "+ Termin pro Woche" }).click();
+          await f.getByLabel("Es gibt A- und B-Wochen").check();
+          await f.getByLabel("Woche des Termins 1").waitFor();
+        });
         for (const [label, hash] of S_PAGES) await audit(dev, label, sStore, hash);
         for (const [label, hash] of P_PAGES) await audit(dev, label, null, hash);   // Eltern: ohne gespeicherte Daten
         await audit(dev, "Beamergerät", null, "#/beamer", async (p) => { await p.locator(".beamer .bm-code", { hasText: /\d/ }).waitFor({ timeout: 10000 }); });

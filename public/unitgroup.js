@@ -80,13 +80,14 @@ export function unitCard({ u, open = false, collapsible = false, badges = [], me
   return d;
 }
 
-/* „Per Link mit Kolleg:in teilen“ für die Seite der Lerngruppe: units = Einheiten der Lerngruppe, currentId = vorausgewählt. → Knopf (ohne Einheiten null) */
-export function groupLinkButton({ units, lessons, currentId }) {
+/* „Per Link mit Kolleg:in teilen“ für die Seite der Lerngruppe: units = Einheiten der Lerngruppe, currentId = vorausgewählt (running: sie läuft schon – nur dann heißt sie „aktuell“).
+   → Knopf (ohne Einheiten null) */
+export function groupLinkButton({ units, lessons, currentId, running = true }) {
   const list = (Array.isArray(units) ? units : []).filter((u) => u && u.id);
   if (!list.length) return null;
   const choices = list.map((u) => {
     const r = rangeText(unitRange(u, lessons));
-    return { id: u.id, label: (u.title || "Unterrichtseinheit ohne Titel") + (r ? " (" + r + ")" : "") + (u.id === currentId ? " – aktuell" : "") };
+    return { id: u.id, label: (u.title || "Unterrichtseinheit ohne Titel") + (r ? " (" + r + ")" : "") + (running && u.id === currentId ? " – aktuell" : "") };
   });
   return colleagueLinkButton({ scope: "unit", id: currentId && list.some((u) => u.id === currentId) ? currentId : list[0].id, choices });
 }
