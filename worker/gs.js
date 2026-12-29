@@ -5,8 +5,8 @@
 import { HttpError, bad, json, readJson, randomId, generateCode } from "./lib.js";
 import { requireTeacher } from "./auth.js";
 import { basisText, basePdfKey, rangeText } from "./bases.js";
-import { courseSettingsOut } from "./courses.js";
-import { GS_SUBJECT, isGsCourseId, normalizeGsCourse, gsCourseShort, gsCourseLabel, gsGradeText, schoolYearOf, berlinToday, fmtDay } from "../public/shared.js";
+import { gsCoursesWith, gsSettings, entryById, blankEntry, createStmts, saveStmts, dropEntryStmts, movedTo, weekStmts, yearLabel } from "./classes.js";
+import { GS_SUBJECT, isGsCourseId, normalizeGsCourse, gsCourseShort, gsCourseLabel, gsGradeText, berlinToday, fmtDay } from "../public/shared.js";
 import { normalizeCourseSettings, planCancellation, normalizeParams, storeParams, freeDayOn, freeScopeText } from "../public/planning.js";
 import { loadCalendar } from "./freedays.js";
 import { getLesson } from "./lessons.js";
@@ -37,12 +37,11 @@ export async function gsCourseMap(db) {
 }
 
 /* ---------- Routen ---------- */
-// GET /api/teacher/gs/courses – zwei Anweisungen: Kurse mit Kurseinstellungen, Zahl der Einheiten/Sitzungen je Kurs
+// GET /api/teacher/gs/courses – zwei Anweisungen: Kurse mit Kurseinstellungen (ihr Eintrag, worker/classes.js), Zahl der Einheiten/Sitzungen je Kurs
 export async function routeGsCourses(c) {
   await requireTeacher(c);
   const [cs, n] = await c.db.batch([
-    c.db.prepare("SELECT g.*, s.weekdays AS cs_weekdays, s.class_size AS cs_class_size, s.updated_at AS cs_updated_at FROM gs_courses g " +
-      "LEFT JOIN course_settings s ON s.subject='gs' AND s.klass=g.id ORDER BY g.school_year DESC, g.grade, g.created_at LIMIT 500"),
+    gsCoursesWith(c.db),
     c.db.prepare("SELECT klass, SUM(u) AS units, SUM(l) AS lessons, SUM(r) AS revise FROM (" +
       "SELECT klass, 1 AS u, 0 AS l, CASE WHEN json_valid(revise) THEN COALESCE(json_extract(revise, '$.open'), 0) ELSE 0 END AS r FROM units WHERE subject='gs' " +
       "UNION ALL SELECT klass, 0, 1, 0 FROM lessons WHERE subject='gs' AND cancelled=0) GROUP BY klass"),
@@ -50,52 +49,64 @@ export async function routeGsCourses(c) {
   const counts = new Map((n.results || []).map((x) => [x.klass, x]));
   const courses = (cs.results || []).map((x) => {
     const k = counts.get(x.id) || {};
-    const settings = x.cs_updated_at == null ? null : courseSettingsOut({ weekdays: x.cs_weekdays, class_size: x.cs_class_size, updated_at: x.cs_updated_at });
-    return { ...gsCourseOut(x), settings, counts: { units: k.units || 0, lessons: k.lessons || 0 }, revise: k.revise || 0 };
+    return { ...gsCourseOut(x), settings: gsSettings(x, c.now), counts: { units: k.units || 0, lessons: k.lessons || 0 }, revise: k.revise || 0 };
   });
   return json({ ok: true, courses });
 }
-// POST /api/teacher/gs/courses – Kurs und Kurseinstellungen in einem Batch (die Einstellungen nur, wenn der Kurs neu angelegt wurde)
-export async function routeGsCourseCreate(c) {
-  await requireTeacher(c);
-  const body = await readJson(c.request, 40000);
+/* Kurs mit Eintrag, Stundenplan und Spiegel in einem Batch anlegen (auch für POST /api/teacher/courses) → {id, settings}. Ist die Kennung schon vergeben, bleibt der vorhandene Kurs
+   samt Eintrag unverändert, und es gibt einen neuen Versuch */
+export async function createGsCourse(c, body) {
   let course, s;
   try { course = normalizeGsCourse(body); s = normalizeCourseSettings(body, { requireTime: true }); } catch (e) { throw bad(e.message); }
-  const year = course.schoolYear || (schoolYearOf(berlinToday(c.now)) || {}).label;
+  const year = course.schoolYear || yearLabel(c.now), weeks = await weekStmts(c.db, GS_SUBJECT, [s.weekdays], body.schoolWeek, c.now);
   for (let i = 0; i < 3; i++) {
-    const id = "gs" + randomId(4);
+    const id = "gs" + randomId(4), entry = { ...blankEntry(GS_SUBJECT, id, year, id), size: s.classSize };
+    entry.times[0].weekdays = s.weekdays;
     const [ins] = await c.db.batch([
       c.db.prepare("INSERT INTO gs_courses(id, grade, classes, religion, subject_name, description, school_year, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) ON CONFLICT(id) DO NOTHING RETURNING id")
         .bind(id, course.grade, JSON.stringify(course.classes), course.religion ? 1 : 0, course.subjectName, course.description, year, c.now),
-      c.db.prepare("INSERT INTO course_settings(subject, klass, weekdays, class_size, updated_at) SELECT 'gs', ?1, ?2, ?3, ?4 " +
-        "WHERE EXISTS(SELECT 1 FROM gs_courses WHERE id=?1 AND created_at=?4 AND updated_at=?4) ON CONFLICT(subject, klass) DO UPDATE SET weekdays=excluded.weekdays, class_size=excluded.class_size, updated_at=excluded.updated_at")
-        .bind(id, JSON.stringify(s.weekdays), s.classSize, c.now),
+      ...createStmts(c.db, [entry], c.now), ...weeks,
     ]);
-    if ((ins.results || []).length) return json({ ok: true, course: gsCourseOut(await getGsCourse(c.db, id)), settings: { ...s, updatedAt: c.now } });
+    if ((ins.results || []).length) return { id, settings: { ...s, updatedAt: c.now } };
   }
   throw new Error("Keine freie Kurskennung gefunden");
 }
+export async function routeGsCourseCreate(c) {
+  await requireTeacher(c);
+  const { id, settings } = await createGsCourse(c, await readJson(c.request, 40000));
+  return json({ ok: true, course: gsCourseOut(await getGsCourse(c.db, id)), settings });
+}
 export async function routeGsCourseGet(c, id) {
   await requireTeacher(c);
-  const [g, s] = await c.db.batch([gsCourseStmt(c.db, id), c.db.prepare("SELECT weekdays, class_size, updated_at FROM course_settings WHERE subject='gs' AND klass=?1").bind(id)]);
-  const row = (g.results || [])[0];
+  const row = await gsCoursesWith(c.db, id).first();
   if (!row) throw new HttpError(404, "not_found", GS_GONE);
-  return json({ ok: true, course: gsCourseOut(row), settings: courseSettingsOut((s.results || [])[0]) });
+  return json({ ok: true, course: gsCourseOut(row), settings: gsSettings(row, c.now) });
 }
-// PATCH: nur die übergebenen Felder (Jahrgang, Klassen, Fach, Beschreibung, Schuljahr)
-export async function routeGsCoursePatch(c, id) {
-  await requireTeacher(c);
-  const cur = gsCourseOut(await getGsCourse(c.db, id));
-  const body = await readJson(c.request, 20000);
+/* Felder des Kurses ändern (Jahrgang, Klassen, Fach, Beschreibung, Schuljahr) – nur die übergebenen; ohne eines davon keine Anweisung → {stmts, year}. Wechselt das Schuljahr, zieht der
+   Aufrufer den Eintrag im selben Batch mit (movedTo) */
+export async function gsCoursePatch(db, id, body, now) {
+  const cur = gsCourseOut(await getGsCourse(db, id));
+  if (!["grade", "classes", "religion", "subjectName", "description", "schoolYear"].some((k) => body && body[k] !== undefined)) return { stmts: [], year: cur.schoolYear };
   let n;
   try { n = normalizeGsCourse(body, { partial: true, current: cur }); } catch (e) { throw bad(e.message); }
-  await c.db.prepare("UPDATE gs_courses SET grade=?2, classes=?3, religion=?4, subject_name=?5, description=?6, school_year=?7, updated_at=?8 WHERE id=?1")
-    .bind(id, n.grade, JSON.stringify(n.classes), n.religion ? 1 : 0, n.subjectName, n.description, n.schoolYear || cur.schoolYear, c.now).run();
+  const year = n.schoolYear || cur.schoolYear;
+  return { year, stmts: [db.prepare("UPDATE gs_courses SET grade=?2, classes=?3, religion=?4, subject_name=?5, description=?6, school_year=?7, updated_at=?8 WHERE id=?1")
+    .bind(id, n.grade, JSON.stringify(n.classes), n.religion ? 1 : 0, n.subjectName, n.description, year, now)] };
+}
+export async function routeGsCoursePatch(c, id) {
+  await requireTeacher(c);
+  const { stmts, year } = await gsCoursePatch(c.db, id, await readJson(c.request, 20000), c.now), e = await entryById(c.db, id);
+  if (e && e.year !== year) stmts.push(...saveStmts(c.db, [movedTo(e, year, c.now)], c.now));
+  if (stmts.length) await c.db.batch(stmts);
   return json({ ok: true, course: gsCourseOut(await getGsCourse(c.db, id)) });
 }
-// DELETE: nur ohne Einheiten und Sitzungen; mit dem Kurs gehen seine Kurseinstellungen und seine eigenen Planungsgrundlagen (samt PDF)
+// DELETE: nur ohne Einheiten und Sitzungen; mit dem Kurs gehen sein Eintrag samt Stundenplan und seine eigenen Planungsgrundlagen (samt PDF)
 export async function routeGsCourseDelete(c, id) {
   await requireTeacher(c);
+  await deleteGsCourse(c, id);
+  return json({ ok: true });
+}
+export async function deleteGsCourse(c, id) {
   await getGsCourse(c.db, id);
   const [n, b] = await c.db.batch([
     c.db.prepare("SELECT (SELECT COUNT(*) FROM units WHERE subject='gs' AND klass=?1) + (SELECT COUNT(*) FROM lessons WHERE subject='gs' AND klass=?1) AS n").bind(id),
@@ -106,11 +117,10 @@ export async function routeGsCourseDelete(c, id) {
   await c.db.batch([
     c.db.prepare("DELETE FROM base_pages WHERE base_id IN (SELECT id FROM bases WHERE subject=?1)").bind(id),
     c.db.prepare("DELETE FROM bases WHERE subject=?1").bind(id),
-    c.db.prepare("DELETE FROM course_settings WHERE subject='gs' AND klass=?1").bind(id),
     c.db.prepare("DELETE FROM gs_courses WHERE id=?1").bind(id),
+    ...dropEntryStmts(c.db, { subject: GS_SUBJECT, group: id, id }, c.now),
   ]);
   if (baseIds.length) await c.env.FILES.delete(baseIds.map(basePdfKey));
-  return json({ ok: true });
 }
 
 /* ---------- Planungsgrundlagen eines Grundschulkurses ----------
@@ -176,8 +186,8 @@ export async function routeLessonCancel(c, id) {
      dann bei der Sitzung leeren – bzw. zurücksetzen, falls der Ausfall-Eintrag nicht angelegt wurde (settleX). */
   const markX = (ver) => c.db.prepare("UPDATE lessons SET parent_hash='~'||parent_hash WHERE id=?1 AND parent_hash IS NOT NULL AND EXISTS(SELECT 1 FROM units WHERE id=?2 AND version=?3)").bind(X.id, u.id, ver);
   const G = "EXISTS(SELECT 1 FROM units WHERE id=?8 AND version=?9)", FROM_X = " FROM lessons x WHERE x.id=?10 AND substr(x.parent_hash,1,1)='~')";
-  const insertP = (code, guardVer) => c.db.prepare("INSERT INTO lessons(id, subject, klass, title, topic, duration_min, lesson_date, start_time, ideas, homework, code, unit_id, unit_row, cancelled, parent_hash, parent_sealed, created_at, updated_at) " +
-    "SELECT ?1, 'gs', ?2, 'Unterricht ausgefallen', ?3, ?4, ?5, ?6, '', '', ?7, ?8, NULL, 1, (SELECT substr(x.parent_hash,2)" + FROM_X + ", (SELECT x.parent_sealed" + FROM_X + ", ?11, ?11 WHERE " + G + " ON CONFLICT(code) DO NOTHING RETURNING id")
+  const insertP = (code, guardVer) => c.db.prepare("INSERT INTO lessons(id, subject, klass, title, topic, duration_min, lesson_date, start_time, ideas, homework, code, unit_id, unit_row, cancelled, parent_hash, parent_sealed, created_at, updated_at, course_id) " +
+    "SELECT ?1, 'gs', ?2, 'Unterricht ausgefallen', ?3, ?4, ?5, ?6, '', '', ?7, ?8, NULL, 1, (SELECT substr(x.parent_hash,2)" + FROM_X + ", (SELECT x.parent_sealed" + FROM_X + ", ?11, ?11, ?2 WHERE " + G + " ON CONFLICT(code) DO NOTHING RETURNING id")
     .bind(P, X.klass, X.topic || "", X.duration_min ?? null, X.lesson_date, X.start_time || null, code, u.id, guardVer, X.id, c.now);
   const settleX = () => c.db.prepare("UPDATE lessons SET parent_hash=CASE WHEN EXISTS(SELECT 1 FROM lessons p WHERE p.id=?2) THEN NULL ELSE substr(parent_hash,2) END, " +
     "parent_sealed=CASE WHEN EXISTS(SELECT 1 FROM lessons p WHERE p.id=?2) THEN NULL ELSE parent_sealed END WHERE id=?1 AND substr(parent_hash,1,1)='~'").bind(X.id, P);

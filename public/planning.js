@@ -2,7 +2,7 @@
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
 import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
-  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, lessonPast, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
+  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
@@ -473,8 +473,17 @@ export function normalizeRows(raw, newUid) {
       date: isIsoDate(r && r.date) ? r.date : null,
       minutes: Number.isInteger(Number(r && r.minutes)) && Number(r.minutes) >= 20 && Number(r.minutes) <= 240 ? Number(r.minutes) : null,
       time: isClockTime(r && r.time) ? r.time : null,
+      // nur, wenn sie genannt ist (null = löschen): Fehlt sie, bleibt die gespeicherte (splitCompetences in worker/units.js)
+      ...(r && (r.kompetenz === null || normalizeCompetence(r.kompetenz)) ? { kompetenz: normalizeCompetence(r.kompetenz) } : {}),
     };
   }).filter((r) => r.stundenfrage || r.ablauf.length);
+}
+/* Kompetenz einer Stunde (Umbau 3.H2, docs/umbau/DATENMODELL.md 8.1) → {bereich, text} (text darf leer sein) oder null. Eingabe und Prüfung kommen mit 3.H3 */
+export const COMPETENCE_LIMITS = { bereich: 80, text: 240 };
+export function normalizeCompetence(x) {
+  const line = (s, max) => (typeof s === "string" ? s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
+  const bereich = line(x && x.bereich, COMPETENCE_LIMITS.bereich);
+  return bereich ? { bereich, text: line(x.text, COMPETENCE_LIMITS.text) } : null;
 }
 /* Termine der Reihe nach auf Zeilen ohne Datum verteilen (bereits gesetzte Daten bleiben) */
 export function assignDates(rows, slots) {
@@ -578,6 +587,23 @@ export function repackFuture({ params, rows, lessons, now = Date.now() }) {
     if (l ? open != null && open <= now : !!r.date && r.date < today) h = i;
   });
   return packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(params))), now), h + 1, h >= 0 && rows[h].date ? { date: rows[h].date, time: rows[h].time || null } : null);
+}
+/* ---------- Begonnene Sitzungen bleiben stehen (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.4) ----------
+ * Begonnen hat eine Sitzung ab ihrem Beginn, ohne Beginn ab 0:00 Uhr ihres Tages. l = {date, time, cancelled?} (linkedLessons in worker/units.js) */
+export const lessonBegun = (l, now = Date.now()) => !!(l && !l.cancelled && l.date) && (l.time ? lessonStarted(l.date, l.time, now) : l.date <= berlinToday(now));
+/* Termine der Einheit, die eine Stunde noch bekommen darf: Hat schon eine Sitzung begonnen, nur die nach der letzten begonnenen, die noch nicht vorbei sind – sonst alle */
+export function slotsLeft(params, lessons, now = Date.now()) {
+  const slots = lessonSlots(computeSlots(params)), begun = (lessons || []).filter((l) => lessonBegun(l, now));
+  if (!begun.length) return slots;
+  const last = begun.reduce((a, b) => (slotAfter(b, a) ? b : a));
+  return upcoming(slots.filter((s) => slotAfter(s, last)), now);
+}
+/* „Termine neu verteilen“: Stunden mit begonnener Sitzung bleiben, wie sie sind; alle anderen bekommen der Reihe nach die übrigen Termine samt Beginn und Dauer. Reichen sie nicht,
+   bleibt die Stunde ohne Termin (ihre Länge bleibt). → rows */
+export function redistribute({ params, rows, lessons, now = Date.now() }) {
+  const begun = new Map((lessons || []).filter((l) => l.row && lessonBegun(l, now)).map((l) => [l.row, l]));
+  const kept = rows.map((r) => { const l = begun.get(r.uid); return !l ? { ...r, date: null, time: null, minutes: null } : r.date ? r : { ...r, date: l.date, time: l.time || null }; });
+  return assignDates(kept, slotsLeft(params, lessons, now)).map((r, i) => (r.date ? r : { ...r, minutes: rows[i].minutes }));
 }
 /* noch freie Termine bis zum Ende der Einheit (noch nicht vorbei; keine Zeile belegt sie) – für get_unit und den Überarbeitungs-Prompt */
 export function freeSlots(params, rows, now = Date.now()) {

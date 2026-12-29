@@ -27,6 +27,7 @@ import * as RV from "./fbrevise.js";
 import * as TR from "./trash.js";
 import * as SI from "./sicherung.js";
 import * as UZ from "./umzug.js";
+import * as KS from "./classes.js";
 import { eingefroren, istExport, istMcp, umgezogenApi, umgezogenMcp, umleitung } from "./umgezogen.js";
 
 export { LiveRoom } from "./live.js";
@@ -35,6 +36,7 @@ const DEFAULT_FB_API = "https://feibeitsblatt.feindt.workers.dev";
 const DEFAULT_FB_URL = "https://feibeitsblatt.janrickmer.de/";
 const ID = "([a-f0-9]{16})";
 const GSID = "(gs[a-f0-9]{8})";
+const KLID = "(g[sy][a-f0-9]{8})";   // Klasse bzw. Kurs in einem Schuljahr (courses.id; in der Grundschule zugleich der Kurs)
 const YEAR = "(\\d{4}(?:-|/|%2[Ff])\\d{2})";   // Schuljahr in der Adresse: „2026-27“ (Nachtrag 55; auch „2026/27“ bzw. kodiert)
 
 const ROUTES = [
@@ -111,6 +113,12 @@ const ROUTES = [
   ["DELETE", "/api/teacher/free-days/" + ID, FD.routeFreeDayDelete],
   ["GET", "/api/teacher/course-settings", CS.routeCourseSettingsGet],
   ["PUT", "/api/teacher/course-settings", CS.routeCourseSettingsPut],
+  // Klassen und Kurse beider Schulen je Schuljahr, mit ihrem Stundenplan (Umbau 3.H2)
+  ["GET", "/api/teacher/courses", KS.routeCourses],
+  ["POST", "/api/teacher/courses", KS.routeCourseCreate],
+  ["GET", "/api/teacher/courses/" + KLID, KS.routeCourseGet],
+  ["PATCH", "/api/teacher/courses/" + KLID, KS.routeCoursePatch],
+  ["DELETE", "/api/teacher/courses/" + KLID, KS.routeCourseDelete],
   ["POST", "/api/teacher/units", U.routeUnitCreate],
   // Grundschule: Kurse der Jahrgänge 1–4
   ["GET", "/api/teacher/gs/courses", GS.routeGsCourses],
@@ -288,6 +296,7 @@ async function handleApi(request, env, ctx, path) {
     if (!r.opts.noDb) {
       c.warm = schemaWarm();   // Schema schon vor dieser Anfrage angelegt (siehe db.js)
       await ensureSchema(env.DB);
+      await KS.coursesReady(env.DB);   // Klassen für ältere Einheiten und Sitzungen (einmal je Prozess)
       if (Math.random() < 0.01) {
         c.waitUntil(env.DB.batch(cleanupStatements(env.DB, c.now)).catch(() => {}));
         c.waitUntil(PC.cleanupPodcasts(c, { sweep: true }).catch(() => {}));   // abgelaufene Podcasts und liegen gebliebene Dateien
@@ -345,6 +354,7 @@ export default {
     try { await R.cleanupRound({ db: env.DB, env, now: Date.now() }); } catch {}   // Dateien nach einem unterbrochenen Zurücksetzen
     try { await PC.cleanupPodcasts({ db: env.DB, env, now: Date.now() }, { sweep: true }); } catch {}   // Podcasts zwei Tage nach dem Unterricht
     try { await TR.purgeTrash({ db: env.DB, env, now: Date.now() }); } catch {}   // Papierkorb (Nachtrag 74)
+    try { await KS.assignCourses(env.DB); } catch {}   // Klassen: was noch keinen Eintrag hat, und der Spiegel für den vorigen Stand (Umbau 3.H2)
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -355,6 +365,7 @@ export default {
         const tok = path.startsWith("/mcp/") ? decodeURIComponent(path.slice(5)) : "";
         const c = { request, env, db: env.DB, now: Date.now(), ip: clientIp(request), waitUntil: (p) => ctx && ctx.waitUntil && ctx.waitUntil(p) };
         await ensureSchema(env.DB);
+        await KS.coursesReady(env.DB);
         return await M.routeMcp(c, tok);
       }
       if (path === "/api" || path.startsWith("/api/")) {

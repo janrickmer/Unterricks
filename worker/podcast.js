@@ -7,6 +7,7 @@ import { requireTeacher } from "./auth.js";
 import { checkStorage } from "./files.js";
 import { nextTeachingDay, sessionOrder } from "./printjobs.js";
 import { stopDecision } from "./lessons.js";
+import { neighbourSql } from "./classes.js";
 import { berlinToday, addDays, isIsoDate, subjectShort, classShort, GS_SUBJECT, summaryHead, summaryOutdated, hasStop, stopParts, savedSinceDecision } from "../public/shared.js";
 import { PODCAST_MAX_BYTES, PODCAST_AHEAD_DAYS, PODCAST_LINK_TTL_MS, podcastDeleteAfter, audioKind, planPlain, AUDIO_KINDS_TEXT } from "../public/podcastlib.js";
 import { hasKnowledge } from "../public/knowledge.js";
@@ -22,8 +23,8 @@ const GONE = "Diesen Podcast gibt es nicht mehr.";
    offenen Teil nach einem Zwischenstopp (Anforderung 13), in derselben Anweisung */
 export const PODCAST_SESSIONS_SQL = "SELECT id, subject, klass, title, topic, lesson_date, start_time, duration_min, portal, portal_updated_at, teacher_summary, teacher_summary_plan, teacher_knowledge, " +
   "teacher_summary_at, stop_decision, (SELECT status FROM substitutes WHERE lesson_id=lessons.id) AS sub, " +
-  "(SELECT json_object('id', p.id, 'date', p.lesson_date, 'portal', p.portal, 'v', p.portal_version) FROM lessons p WHERE p.subject=lessons.subject AND p.klass=lessons.klass " +
-  "AND p.id<>lessons.id AND p.lesson_date IS NOT NULL AND p.cancelled=0 AND (p.lesson_date < lessons.lesson_date OR (p.lesson_date = lessons.lesson_date AND p.created_at < lessons.created_at)) " +
+  "(SELECT json_object('id', p.id, 'date', p.lesson_date, 'portal', p.portal, 'v', p.portal_version) FROM lessons p WHERE " + neighbourSql("p", "lessons.subject", "lessons.klass", "lessons.course_id") +
+  " AND p.id<>lessons.id AND p.lesson_date IS NOT NULL AND p.cancelled=0 AND (p.lesson_date < lessons.lesson_date OR (p.lesson_date = lessons.lesson_date AND p.created_at < lessons.created_at)) " +
   "ORDER BY p.lesson_date DESC, p.created_at DESC LIMIT 1) AS prev FROM lessons WHERE lesson_date IN (?1, ?2) AND cancelled=0";
 /* Offener Teil der vorigen Stunde nach einem Zwischenstopp (Anforderung 13), der in der Planung dieser Sitzung (und damit in ihrer Zusammenfassung)
    noch nicht steht: noch nicht entschieden ("open") bzw. „übernehmen“ entschieden, die Sitzung danach aber noch nicht neu geplant ("take"). Verzichtet
