@@ -232,17 +232,20 @@ test("DM 10 Nr. 5: Erster Stundenplan – beim Eintrag von heute die Kurseinstel
   assert.deepEqual(["8A", "8B", "8C"].map((k) => spalte(db, "class_size")["powi " + k + " 2026/27"]), [26, 24, null], "Schülerzahl");
 });
 
-test("DM 10 Nr. 5: In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein anderer ist; Schülerzahl: der letzte bekannte Wert", async () => {
-  const db = neu(), A = [mo, don], B = [di];
-  for (const [k, w, n, t] of [["Q1-GK", A, 20, 100], ["Q2-GK", B, 22, 200], ["Q1-LK", A, 19, 300], ["Q2-LK", [], 21, 100], ["Q3-GK", [], 18, 100], ["Q4-GK", B, null, 900], ["Q3-LK", A, null, 100],
-    ["Q4-LK", [don, mo], null, 200]]) einst(db, "powi", k, w, n, t);
-  // aus den Einheiten im Vorjahr; für das erste Halbjahr aus den Einstellungen, für das zweite aus einer Einheit
-  einheit(db, "evrel", "Q1-GK", { start: "2025-09-01", weekdays: A }); einheit(db, "evrel", "Q2-GK", { start: "2026-02-10", weekdays: B });
-  einst(db, "ethik", "Q3-GK", [fr], 15); einheit(db, "ethik", "Q3-GK", { start: "2026-09-01", weekdays: A }); einheit(db, "ethik", "Q4-GK", { start: "2027-02-08", weekdays: B });
-  await zuordnen(db);
-  assert.deepEqual(plaene(db), { "ethik Q34-GK 2026/27": { "2026-08-01": [fr], "2027-02-01": B }, "evrel Q12-GK 2025/26": { "2025-08-01": A, "2026-02-01": B }, "powi Q12-GK 2026/27": { "2026-08-01": A, "2027-02-01": B },
-    "powi Q12-LK 2026/27": { "2026-08-01": A }, "powi Q34-GK 2026/27": { "2026-08-01": [], "2027-02-01": B }, "powi Q34-LK 2026/27": { "2026-08-01": A } });
-  assert.deepEqual(Object.values(spalte(db, "class_size")), [15, null, 22, 19, 18, null]);
+test("DM 10 Nr. 5: In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein anderer ist; Schülerzahl: die des laufenden Halbjahres, sonst der letzte bekannte Wert", async () => {
+  const A = [mo, don], B = [di];
+  for (const [now, zahlen] of [[NOW, [15, null, 20, 19, 18, null]], [T("2027-03-01T09:00:00Z"), [15, null, 22, 21, 18, null]]]) {
+    const db = neu();
+    for (const [k, w, n, t] of [["Q1-GK", A, 20, 100], ["Q2-GK", B, 22, 200], ["Q1-LK", A, 19, 300], ["Q2-LK", [], 21, 100], ["Q3-GK", [], 18, 100], ["Q4-GK", B, null, 900], ["Q3-LK", A, null, 100],
+      ["Q4-LK", [don, mo], null, 200]]) einst(db, "powi", k, w, n, t);
+    // aus den Einheiten im Vorjahr; für das erste Halbjahr aus den Einstellungen, für das zweite aus einer Einheit
+    einheit(db, "evrel", "Q1-GK", { start: "2025-09-01", weekdays: A }); einheit(db, "evrel", "Q2-GK", { start: "2026-02-10", weekdays: B });
+    einst(db, "ethik", "Q3-GK", [fr], 15); einheit(db, "ethik", "Q3-GK", { start: "2026-09-01", weekdays: A }); einheit(db, "ethik", "Q4-GK", { start: "2027-02-08", weekdays: B });
+    await zuordnen(db, now);
+    assert.deepEqual(plaene(db), { "ethik Q34-GK 2026/27": { "2026-08-01": [fr], "2027-02-01": B }, "evrel Q12-GK 2025/26": { "2025-08-01": A, "2026-02-01": B }, "powi Q12-GK 2026/27": { "2026-08-01": A, "2027-02-01": B },
+      "powi Q12-LK 2026/27": { "2026-08-01": A }, "powi Q34-GK 2026/27": { "2026-08-01": [], "2027-02-01": B }, "powi Q34-LK 2026/27": { "2026-08-01": A } });
+    assert.deepEqual(Object.values(spalte(db, "class_size")), zahlen);
+  }
 });
 
 /* Bestand aus drei Schuljahren: je Runde eine Einheit mit zehn Sitzungen für jede Klasse, dazu lose Sitzungen → {db, soll: Kennung → Schuljahr} */
@@ -357,7 +360,7 @@ test("DM 10: Nach dem Wiederherstellen aus dem Papierkorb und nachts wird jedes 
 
 test("planAssign rechnet ohne Datenbank und lässt seine Eingabe unverändert; ein leerer Bestand ergibt einen leeren Plan", () => {
   const leer = { entries: [], gs: [], gsUsed: new Set(), units: [], unitLessons: [], loose: [], settings: [], subjects: {} };
-  assert.deepEqual(K.planAssign(leer, NOW), { fresh: [], changed: [], drop: [], units: [], lessons: [], marks: [], groups: [] });
+  assert.deepEqual(K.planAssign(leer, NOW), { fresh: [], changed: [], drop: [], empty: [], units: [], lessons: [], marks: [], groups: [] });
   const fest = (x) => { if (x && typeof x === "object" && !(x instanceof Set)) { Object.values(x).forEach(fest); Object.freeze(x); } return x; };
   const p = K.planAssign(fest({ ...leer, entries: [{ id: "gy0000000a", subject: "powi", group: "8A", year: "2026/27", members: null, mirror: null, size: null, updatedAt: 1, times: [] }],
     units: [{ id: "u", subject: "powi", klass: "8A", course_id: null, created_at: 1, needs: true, start: null, weekdays: [mo] }], subjects: { evrel: { courses: { 8: ["8A"] } } } }), NOW);

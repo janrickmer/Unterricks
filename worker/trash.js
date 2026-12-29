@@ -19,7 +19,7 @@ import { getUnit } from "./units.js";
 import { gsCourseMap } from "./gs.js";
 import { assignCourses } from "./classes.js";
 import { fileKey, slideKey, deleteNotfallFiles } from "./files.js";
-import { GS_SUBJECT, normalizeCode, isValidCode, formatCode, berlinToday } from "../public/shared.js";
+import { GS_SUBJECT, normalizeCode, isValidCode, formatCode, berlinToday, isCourseClass } from "../public/shared.js";
 import { CONTENTS_SOURCE } from "../public/phasetexts.js";
 import { TRASH_DAYS } from "../public/trashlib.js";
 
@@ -232,7 +232,8 @@ async function fitLessonIntoUnit(c, les, notes) {
   if (other) throw new HttpError(409, "row_taken", "Zur Stunde " + (i + 1) + " der Einheit „" + u.title + "“ gibt es inzwischen die Sitzung „" + other.title + "“. Soll die alte zurück, löschen Sie zuerst die neue.");
   const r = rows[i];
   if ((r.date || null) !== (les.lesson_date || null)) {
-    notes.push(r.date ? "Datum wie in der Einheit: " + r.date.split("-").reverse().join(".") + "." : "Die Stunde steht in der Einheit ohne Termin – die Sitzung hat deshalb kein Datum.");
+    const dmy = (day) => day.split("-").reverse().join(".");
+    notes.push(r.date ? "Datum wie in der Einheit: " + dmy(r.date) + "." : "Die Stunde steht in der Einheit ohne Termin – die Sitzung hat deshalb kein Datum (vorher " + dmy(les.lesson_date) + ").");
     les.lesson_date = r.date || null;
   }
   if (!les.lesson_date) les.start_time = null;
@@ -281,8 +282,10 @@ export async function restoreTrash(c, id) {
   }
   // die Klasse von damals kann inzwischen fehlen (gelöscht oder in einen Kurs gezogen): neu zuordnen – entsteht sie dabei neu, fehlt ihr, was die Einheit nicht weiß
   if (table && (await assignCourses(c.db, c.now))) {
-    const x = await c.db.prepare("SELECT course_id FROM " + table + " WHERE id=?1").bind(target.unitId || target.lessonId).first();
-    if (x && x.course_id && !had.has(x.course_id)) notes.push("Die Klasse dazu gab es nicht mehr, sie ist neu angelegt – bitte dort Stundenplan und Schülerzahl prüfen.");
+    const x = await c.db.prepare("SELECT course_id, klass FROM " + table + " WHERE id=?1").bind(target.unitId || target.lessonId).first();
+    // ein gemischter Kurs kommt ohne seine Klassen zurück: Bis sie wieder eingetragen sind, kommt niemand mit dem Sitzungscode hinein (lessonMembers)
+    if (x && x.course_id && !had.has(x.course_id)) notes.push(isCourseClass(x.klass) ? "Den Kurs dazu gab es nicht mehr, er ist neu angelegt – bitte dort Klassen, Stundenplan und Schülerzahl prüfen."
+      : "Die Klasse dazu gab es nicht mehr, sie ist neu angelegt – bitte dort Stundenplan und Schülerzahl prüfen.");
   }
   try { await c.env.FILES.delete(trashSnapKey(t.id)); } catch {}
   return { entry: trashOut(t, c.now), target, notes };

@@ -1178,7 +1178,9 @@ Lehrkraft zieht die Datei einmal auf das Ablagefeld (keine automatische Übergab
 * **Datum direkt gesetzt:** Sitzung anlegen bzw. Datum ändern (`createLesson`, `updateLesson` – auch `update_lesson` des Connectors), ein neues
   Datum in der Tabelle der Einheit und `save_unit_plan` mit Datum, „Sitzungen anlegen“ für Zeilen ohne Sitzung: an einem unterrichtsfreien Tag
   der Schule 400 `free_day` „Am … ist unterrichtsfrei (Herbstferien, Gymnasium). Bitte einen anderen Tag wählen.“ (`freeDateError`). Im Browser
-  dieselbe Meldung sofort (`freeDateMessage`, Liste einmal je Seite geladen). Ein Datum, das schon dort liegt, bleibt speicherbar.
+  dieselbe Meldung sofort (`freeDateMessage`, Liste einmal je Seite geladen). Ein Datum, das schon dort liegt, bleibt speicherbar. Hat die Stunde
+  noch keinen Beginn, bekommt sie mit dem neuen Datum den des Termins, der an diesem Tag laut Stundenplan der Einheit noch frei ist (`withStarts` in
+  `public/planning.js`; Tabelle der Einheit und `updateLesson`), sonst öffnete sich ihre Sitzung für Schüler:innen nie.
 * **Routen** (`worker/freedays.js`): `GET /api/teacher/free-days`; `POST …/free-days/preview` (nichts gespeichert) → betroffene Sitzungen (heute
   oder später, ohne Ausfall-Einträge, nur die Schule des Eintrags; beim Ändern nur die neu hinzugekommenen Tage) und Stunden ohne Sitzung, je mit
   „ohne Einheit“ bzw. „wird nicht verschoben“; `POST …/free-days` bzw. `PUT …/free-days/<id>` mit `shift`; `DELETE …/free-days/<id>`. Ein Lese-Batch

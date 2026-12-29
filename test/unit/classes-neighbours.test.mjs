@@ -343,6 +343,16 @@ test("Papierkorb: Entsteht die Klasse beim Wiederherstellen neu, sagt es ein Hin
   assert.match((await tool(c, "restore_from_trash", { eintrag_id: t })).text, NEW);
 });
 
+test("Papierkorb: Ein gemischter Kurs, der beim Wiederherstellen neu entsteht, hat keine Klassen mehr – der Hinweis nennt sie; ist die Stunde einer Sitzung inzwischen ohne Termin, nennt er das alte Datum", async () => {
+  const c = await base(), k = (await ok(c, "POST", "/api/teacher/courses", MIX)).course.id, u = await planned(c, { courseId: k }), notes = async (t) => { const r = await put1(c, t); assert.equal(r.status, 200, r.text); return r.data.notes.join(" "); };
+  await bulk(c, u); const one = all(c, "SELECT id FROM lessons ORDER BY lesson_date")[1].id, t1 = await bin(c, one), rows = JSON.parse(all(c, "SELECT rows FROM units WHERE id=?", u.id)[0].rows);
+  await patch(c, u, { baseVersion: version(c, u), rows: rows.map((r, i) => (i === 1 ? { ...r, date: null, time: null } : r)) });
+  assert.match(await notes(t1), /ohne Termin – die Sitzung hat deshalb kein Datum \(vorher 04\.02\.2027\)/); assert.deepEqual(all(c, "SELECT lesson_date AS d, start_time AS t FROM lessons WHERE id=?", one), [{ d: null, t: null }]);
+  const t = await bin(c, u.id, true); await ok(c, "DELETE", "/api/teacher/courses/" + k);
+  assert.match(await notes(t), /Den Kurs dazu gab es nicht mehr, er ist neu angelegt.*Klassen, Stundenplan und Schülerzahl/);
+  assert.deepEqual(all(c, "SELECT group_key AS g, members AS m FROM courses WHERE subject='evrel'"), [{ g: "8-K", m: null }]);
+});
+
 test("Grundschule: Einheit, Sitzungen, Ausfall-Eintrag der Krankmeldung und Papierkorb tragen course_id = klass = Kennung des Kurses; Nachbarn wie bisher; fehlt der Kurs, bleibt die Meldung", async () => {
   const c = await base(), gs = (await ok(c, "POST", "/api/teacher/gs/courses", { grade: 2, classes: ["a", "b"], religion: true, weekdays: PARAMS.weekdays, classSize: 22 })).course.id, dates = ["2027-02-11", "2027-02-18", "2027-02-25"];
   const v = await newUnit(c, { courseId: gs }), u = await planned(c, { subject: "gs", klass: gs }, dates), one = await single(c, u), X = "/api/teacher/lessons/" + one;

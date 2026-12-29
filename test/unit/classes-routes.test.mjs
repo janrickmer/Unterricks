@@ -203,6 +203,15 @@ test("„Kurseinstellungen“ ändern die heute gültige Zeile: Eine spätere, g
     assert.deepEqual(times((await patch(c, one, { weekdays: W3 })).course), ["2026-08-01 5/11:35"], g + " mit nur einer Zeile");
   }
 });
+test("Am Gymnasium braucht ein neuer oder geänderter Termin seinen Beginn (DM 4.1); ein älterer ohne lässt sich weiter speichern, und die bisherige Route nimmt ihn weiter an", async () => {
+  const c = await ctx(), id = (await make(c, gym("powi", "8A"))).id, path = "/courses/" + id, old = { day: 2, minutes: 45, time: null }, no = (...weekdays) => ["PATCH", path, { weekdays, classSize: 3 }];
+  await ok(c, "PUT", "/course-settings", { subject: "powi", klass: "8A", weekdays: [...W, old], classSize: 24 });
+  assert.deepEqual((await patch(c, id, { weekdays: [old, ...W2], classSize: 25 })).course.weekdays, [old, ...W2]);
+  for (const [n, call] of [[2, no(old, { ...old, day: 5 })], [1, no({ ...old, minutes: 90 }, ...W2)], [2, no(old, { day: 3, minutes: 90 })], [3, no(old, ...W2, { ...old, day: 1 })]])
+    assert.match((await rejects(c, 400, "bad_request", [call])).error, new RegExp("^Termin " + n + ": Bitte den Beginn eintragen"), JSON.stringify(call[2]));
+  assert.deepEqual((await patch(c, id, { classSize: 26 })).course.weekdays, [old, ...W2]);   // ohne Stundenplan in der Anfrage wird nichts geprüft
+  await rejects(c, 400, "bad_request", [["POST", "/courses", gym("powi", "8B", { weekdays: [old] })]]);
+});
 test("Vergangenes und kommendes Schuljahr: Statt heute zählt der 31. Juli bzw. der 1. August des Eintrags; am Gymnasium bleibt ein vergangener Stundenplan, wie er war", async () => {
   const c = await ctx("2026-05-18"), next = (await make(c, gym("powi", "8A", { schoolYear: "2026/27", weekdays: W2 }))).id, old = (await make(c, gym("powi", "8A"))).id, oldGs = (await make(c, gs())).id;
   addRow(c, next, "2027-02-02", W3); addRow(c, old, "2026-02-02", W3); addRow(c, oldGs, "2026-02-02", W3);

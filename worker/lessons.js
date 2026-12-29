@@ -16,7 +16,7 @@ import {
   planRefs, replacePlanRefs, parentOpensAt, stopParts, planFingerprint, PLAN_FINGERPRINT_STALE, TEACHER_SUMMARY_MAX, savedSinceDecision, lessonTimes, isAnalogClass, hasTermCards,
   portalPhases, isCourseClass,
 } from "../public/shared.js";
-import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf } from "../public/planning.js";
+import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf, withStarts } from "../public/planning.js";
 import { loadCalendar, assertNotFree } from "./freedays.js";
 import { validateBring, cleanBring, bringStore, bringRead, BRING_REV_SQL } from "../public/bring.js";
 import { selbstlernHomeworkNow } from "../public/selbstlern.js";
@@ -385,21 +385,23 @@ export async function routeLessonCreate(c) {
   await requireTeacher(c);
   const body = await readJson(c.request, 50000);
   if (!body.unitId) throw bad("Bitte zuerst die Unterrichtseinheit planen; Sitzungen entstehen aus ihren Zeilen.");
-  const u = await getUnit(c.db, body.unitId);
-  const rows = JSON.parse(u.rows || "[]"), row = rows.find((r) => r.uid === body.unitRow);
-  if (!row) throw bad("Diese Zeile gibt es in der Einheit nicht (mehr).");
-  const dup = await c.db.prepare("SELECT id FROM lessons WHERE unit_id=?1 AND unit_row=?2").bind(u.id, row.uid).first();
-  if (dup) throw new HttpError(409, "exists", "Zu dieser Zeile gibt es schon eine Sitzung.");
-  const l = await createLesson(c.db, { subject: u.subject, klass: u.klass, title: body.title || row.stundenfrage || u.title, topic: u.title, date: body.date || row.date,
-    durationMin: body.durationMin ?? row.minutes, startTime: body.startTime ?? row.time ?? null, unitId: u.id, unitRow: row.uid }, c.now);
-  // eigener Termin in der Anfrage: Die Zeile der Einheit folgt, gebunden an ihre Version (docs/umbau/DATENMODELL.md 5.1)
-  const f = { lesson_date: l.lesson_date, start_time: l.start_time || null, duration_min: l.duration_min ?? null };
-  let same = f.lesson_date === (row.date || null) && f.start_time === (row.time || null) && f.duration_min === (row.minutes ?? null);
-  for (let i = 0; i < 3 && !same; i++) {
-    const x = await rowFollows(c.db, l, f);
-    same = !x || !!(await c.db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1 AND version=?4").bind(x.id, JSON.stringify(x.rows), c.now, x.version).run()).meta.changes;
+  // eigener Termin in der Anfrage: Erst folgt die Zeile der Einheit, gebunden an ihre Version (docs/umbau/DATENMODELL.md 5.1), dann entsteht die Sitzung – so weicht sie nie von ihr ab
+  for (let i = 0; i < 3; i++) {
+    const u = await getUnit(c.db, body.unitId), rows = JSON.parse(u.rows || "[]"), row = rows.find((r) => r.uid === body.unitRow);
+    if (!row) throw bad("Diese Zeile gibt es in der Einheit nicht (mehr).");
+    const dup = await c.db.prepare("SELECT id FROM lessons WHERE unit_id=?1 AND unit_row=?2").bind(u.id, row.uid).first();
+    if (dup) throw new HttpError(409, "exists", "Zu dieser Zeile gibt es schon eine Sitzung.");
+    const own = { title: body.title || row.stundenfrage || u.title, topic: u.title, date: body.date || row.date, durationMin: body.durationMin ?? row.minutes, startTime: body.startTime ?? row.time ?? null };
+    const f = lessonFields(own, false), next = { date: f.lesson_date, time: f.start_time, minutes: f.duration_min };
+    if (Object.keys(next).some((k) => next[k] !== (row[k] || null))) {
+      await assertNotFree(c.db, next.date, u.subject);
+      Object.assign(row, next);
+      const r = await c.db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1 AND version=?4").bind(u.id, JSON.stringify(rows), c.now, u.version).run();
+      if (!r.meta.changes) continue;   // gerade hat ein anderer Weg die Einheit geändert: noch einmal, mit ihrem neuen Stand
+    }
+    return json({ ok: true, lesson: lessonOut(await createLesson(c.db, { ...own, subject: u.subject, klass: u.klass, unitId: u.id, unitRow: row.uid }, c.now)) });
   }
-  return json({ ok: true, lesson: lessonOut(l) });
+  throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte noch einmal versuchen.");
 }
 
 /* Feibeitsblatt aus einer früheren Sitzung wieder gebraucht (Nachtrag 45): dasselbe Blatt ist auch mit einer früheren Sitzung desselben Kurses verknüpft
@@ -640,6 +642,15 @@ async function rowFollows(db, l, f) {
     minutes: f.duration_min !== undefined ? f.duration_min : r.minutes ?? u.duration_min ?? null });
   return { id: u.id, version: u.version, rows: rows.map((r) => (r && r.uid === l.unit_row ? row(r) : r)) };
 }
+/* Beginn (und eine fehlende Dauer) für eine Sitzung, die ein neues Datum bekommt und noch keinen hat: der ihrer Zeile, sonst der des Termins, der an diesem Tag laut Stundenplan ihrer
+   Einheit noch frei ist (withStarts) → Felder wie aus lessonFields, {} ohne einen solchen Termin */
+async function startOn(db, l, f) {
+  const u = await db.prepare("SELECT * FROM units WHERE id=?1").bind(l.unit_id).first(), { params, rows } = u ? unitOut(u, {}, await loadCalendar(db)) : { rows: [] }, own = rows.find((r) => r && r.uid === l.unit_row);
+  if (!own) return {};
+  const min = f.duration_min !== undefined ? f.duration_min : l.duration_min ?? own.minutes ?? null, change = (x) => rows.map((r) => (r === own ? { ...r, ...x } : r));
+  const r = withStarts(change({ date: f.lesson_date, time: (own.date && own.time) || null, minutes: min }), change({ date: null }), params)[rows.indexOf(own)];
+  return { ...(r.time ? { start_time: r.time } : {}), ...(f.duration_min === undefined && l.duration_min == null && r.minutes != null ? { duration_min: r.minutes } : {}) };
+}
 /* Ändern. Folgende Sitzungen werden nie mitverschoben (Entscheidung der Lehrkraft: bei Krankheit gibt es stattdessen die
    Vertretungsalternative); Datum, Beginn und Dauer stehen auch in der Zeile der Unterrichtseinheit – beides ändert sich in EINEM Batch oder gar nicht. */
 export async function updateLesson(db, id, body, now) {
@@ -665,7 +676,10 @@ export async function updateLesson(db, id, body, now) {
   // ohne Termin kein Beginn (docs/umbau/DATENMODELL.md 5.1): Das nächste Speichern der Einheit nähme ihn sonst stillschweigend wieder weg
   if (f.start_time && !f.lesson_date && !old.lesson_date) throw bad("Diese Sitzung hat noch keinen Termin. Bitte zuerst das Datum eintragen, dann den Beginn.");
   // ein neues Datum nie an einem unterrichtsfreien Tag der Schule (Nachtrag 24) – ein bisheriges bleibt, auch wenn es inzwischen frei ist
-  if (f.lesson_date && f.lesson_date !== old.lesson_date) await assertNotFree(db, f.lesson_date, old.subject);
+  const moved = !!f.lesson_date && f.lesson_date !== old.lesson_date;
+  if (moved) await assertNotFree(db, f.lesson_date, old.subject);
+  // … und nie ohne Beginn, wenn ihr Stundenplan an diesem Tag einen Termin hat (ausdrücklich geleert bleibt er leer)
+  if (moved && f.start_time === undefined && !old.start_time && old.unit_id && old.unit_row) Object.assign(f, await startOn(db, old, f));
   if (f.share_text !== undefined) f.share_text = shareTextStore(f.share_text, now);   // mit Zeitpunkt (Stand in der Karte der Einheit)
   // Kurzplan für die Lehrkraft (Nachtrag 42): mit Zeitpunkt und Fingerabdruck der Planung – passt er nicht mehr, kürzt „Ich bin jetzt im Unterricht“ selbst
   if (f.teacher_plan !== undefined) f.teacher_plan = teacherPlanStore(f.teacher_plan, planFingerprint(old.portal), now);
@@ -762,7 +776,7 @@ export async function updateLesson(db, id, body, now) {
   };
   /* Datum, Beginn oder Dauer neu: Die Zeile der Einheit folgt im selben Batch, gebunden an die Version der Einheit (docs/umbau/DATENMODELL.md 5.1). Hat gerade ein anderer Weg die
      Einheit geändert, ändert sich nichts, und es geht mit ihrem neuen Stand noch einmal */
-  const follows = old.unit_id && old.unit_row && ((f.lesson_date && f.lesson_date !== old.lesson_date) || (f.duration_min !== undefined && f.duration_min !== old.duration_min) ||
+  const follows = old.unit_id && old.unit_row && (moved || (f.duration_min !== undefined && f.duration_min !== old.duration_min) ||
     (f.start_time !== undefined && f.start_time !== (old.start_time || null)));
   let saved = false;
   for (let i = 0; i < 3 && !saved; i++) {
