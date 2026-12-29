@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeParams, computeSlots, lessonSlots, normalizePlan, normalizeRows, assignDates, sortSlots, occupy, extractUnitChange, stripUnitBlock, unitContext,
+import { normalizeParams, computeSlots, lessonSlots, normalizePlan, normalizeRows, assignDates, sortSlots, takenSlots, freeSlots, extractUnitChange, stripUnitBlock, unitContext,
   claudeUnitPrompt, claudeLessonPrompt, lessonChatName } from "../../public/planning.js";
 import { SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, ANALOG_RULE, PORTAL_EXAMPLE } from "../../public/shared.js";
 import { detectKcgo, detectErlass, detectCurriculum, detectECurriculum, parseRanges, formatRanges, pageText, wantedSections, missingFor,
@@ -42,7 +42,7 @@ test("Zeilen und Termine: Lernschritt bleibt leer, gesetzte Daten bleiben, Rest 
 test("Belegt ist ein Termin durch die Stunde mit seinem Beginn, sonst durch die nächstgelegene des Tages – und jeder, in den eine Stunde hineinreicht (Umbau 3.H2)", () => {
   const slots = computeSlots({ start: "2026-11-09", end: "2026-11-16", weekdays: [{ day: 1, minutes: 45, time: "11:00" }, { day: 1, minutes: 45, time: "08:00" }, { day: 1, minutes: 45, time: "08:50" }] });
   const row = (date = null, time = null, minutes = 45) => ({ uid: uid(), stundenfrage: "x", ablauf: [], date, time, minutes }), next = (...rows) => { const r = assignDates([...rows, row()], slots).at(-1); return r.date ? r.date + " " + r.time : null; };
-  const sorted = sortSlots(slots), used = (...rows) => [...occupy(sorted, rows)].map((i) => sorted[i].time).sort();
+  const sorted = sortSlots(slots), used = (...rows) => [...takenSlots(sorted, rows)].map((i) => sorted[i].time).sort();
   assert.equal(next(), "2026-11-09 08:00", "der Reihe nach, auch wenn der Stundenplan anders sortiert ist");
   assert.equal(next(row("2026-11-09", "08:00")), "2026-11-09 08:50", "der zweite Termin desselben Tages ist frei");
   assert.equal(next(row("2026-11-09", "07:55")), "2026-11-09 08:50", "Beginn von Hand geändert: Sie belegt weiter ihren Termin, nur diesen");
@@ -51,6 +51,9 @@ test("Belegt ist ein Termin durch die Stunde mit seinem Beginn, sonst durch die 
   assert.deepEqual(used(row("2026-11-09", "14:00")), ["11:00"], "am Nachmittag: der letzte des Tages");
   assert.deepEqual(used(row("2026-11-09"), row("2026-11-09", "08:00")), ["08:00", "08:50"], "ohne Beginn: ein anderer als der, den eine Stunde genau trifft");
   assert.deepEqual(used(row("2026-11-10", "08:00")), []);
+  // „Noch freie Termine“ und die Wege der Grundschule rechnen wie bisher: Eine Zusatzstunde am Nachmittag lässt den Termin am Vormittag frei
+  const P = { start: "2026-11-09", end: "2026-11-16", weekdays: [{ day: 1, minutes: 45, time: "08:00" }] }, early = Date.parse("2026-11-01T08:00:00Z");
+  assert.deepEqual(freeSlots(P, [row("2026-11-09", "14:00"), row("2026-11-16", "08:00")], early).map((s) => s.date), ["2026-11-09"]);
 });
 
 test("Plan normalisieren und Einheitskontext für die Stunde", () => {

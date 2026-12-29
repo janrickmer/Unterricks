@@ -12,7 +12,7 @@ import { gsCourseOut, gsCourseStmt, createGsCourse, gsCoursePatch, deleteGsCours
 import { calendarStmt, calendarOf } from "./freedays.js";
 import { SUBJECTS, GS_SUBJECT, Q_COURSES, COURSE_GRADES, courseKey, isCourseSubject, isCourseClass, isValidSubject, isValidClass, isGsCourseId, classAllowed, subjectConfig, subjectName, classShort,
   courseMembers, courseMembersClean, gradeKey, groupKeyOf, courseGroupClasses, courseGroupLabel, klassPeriod, schoolYearOf, schoolYearInfo, todayEntry as entryToday, berlinToday, addDays, mondayOf, isIsoDate } from "../public/shared.js";
-import { normalizeWeekdays, normalizeCourseSettings, sameTimes, timesAt, timesUntil, timesToParams, usesWeeks, schoolOf, WEEKS_MISSING, CLASS_SIZE_MAX } from "../public/planning.js";
+import { normalizeWeekdays, normalizeCourseSettings, sameTimes, timesAt, timesUntil, timesToParams, usesWeeks, schoolOf, WEEKS_MISSING, CLASS_SIZE_MAX, TIMES_MAX } from "../public/planning.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
 export const COURSE_GONE = "Diese Klasse bzw. diesen Kurs gibt es nicht (mehr).";
@@ -496,7 +496,9 @@ export async function routeCourseGet(c, id) {
   await requireTeacher(c);
   return answer(c, id);
 }
-const settingsFrom = (body, requireTime) => { try { return normalizeCourseSettings(body, { requireTime }); } catch (e) { throw bad(e.message); } };
+// Ein unbrauchbarer Termin wird gemeldet, nicht still weggelassen – sonst leerte eine fehlerhafte Anfrage den Stundenplan
+const checkTimes = (w) => { if (w !== undefined && !(Array.isArray(w) && normalizeWeekdays(w).length === w.length)) throw bad("Ein Termin pro Woche ist ungültig (Montag bis Freitag, 20 bis 240 Minuten, höchstens " + TIMES_MAX + " Termine)."); };
+const settingsFrom = (body, requireTime) => { checkTimes(body.weekdays); try { return normalizeCourseSettings(body, { requireTime }); } catch (e) { throw bad(e.message); } };
 function membersFrom(e, list) {
   const g = gradeKey(e.group), members = courseMembersClean(g, list);
   if (!members.length) throw bad("Bitte mindestens eine Klasse für den " + classShort(e.group) + " wählen.");
@@ -507,7 +509,7 @@ function membersFrom(e, list) {
 export async function routeCourseCreate(c) {
   await requireTeacher(c);
   const body = await readJson(c.request, 40000), Y = yearLabel(c.now), year = body.schoolYear === undefined ? Y : body.schoolYear, wrong = year !== Y && year !== nextYear(Y) ? bad("Bitte das laufende oder das nächste Schuljahr wählen.") : null;
-  if (body.school === "gs") { if (wrong) throw wrong; return answer(c, (await createGsCourse(c, { ...body, schoolYear: year })).id); }
+  if (body.school === "gs") { if (wrong) throw wrong; checkTimes(body.weekdays); return answer(c, (await createGsCourse(c, { ...body, schoolYear: year })).id); }
   if (body.school !== "gym") throw bad("Bitte zuerst die Schule wählen.");
   const { subject } = body, group = groupKeyOf(String(body.groupKey || "")), klass = courseGroupClasses(group)[0];
   if (!isValidSubject(subject)) throw bad("Bitte ein Fach wählen.");

@@ -394,6 +394,13 @@ export async function routeLessonCreate(c) {
   if (dup) throw new HttpError(409, "exists", "Zu dieser Zeile gibt es schon eine Sitzung.");
   const l = await createLesson(c.db, { subject: u.subject, klass: u.klass, title: body.title || row.stundenfrage || u.title, topic: u.title, date: body.date || row.date,
     durationMin: body.durationMin ?? row.minutes, startTime: body.startTime ?? row.time ?? null, unitId: u.id, unitRow: row.uid }, c.now);
+  // eigener Termin in der Anfrage: Die Zeile der Einheit folgt, gebunden an ihre Version (docs/umbau/DATENMODELL.md 5.1)
+  const f = { lesson_date: l.lesson_date, start_time: l.start_time || null, duration_min: l.duration_min ?? null };
+  let same = f.lesson_date === (row.date || null) && f.start_time === (row.time || null) && f.duration_min === (row.minutes ?? null);
+  for (let i = 0; i < 3 && !same; i++) {
+    const x = await rowFollows(c.db, l, f);
+    same = !x || !!(await c.db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1 AND version=?4").bind(x.id, JSON.stringify(x.rows), c.now, x.version).run()).meta.changes;
+  }
   return json({ ok: true, lesson: lessonOut(l) });
 }
 

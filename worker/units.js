@@ -390,13 +390,14 @@ export async function routeUnitPatch(c, id) {
     const oldRows = parseJ(u.rows, []), lessons = await linkedLessons(c.db, id, gs);
     cal = await loadCalendar(c.db);
     if (params) cal = withWeekAnswer(cal, u.subject, body.schoolWeek);
-    rows = normalizeRows(body.rows, newUid);
-    assertRowDates(rows, oldRows, cal, u.subject);   // ein neues Datum auf einem unterrichtsfreien Tag: Meldung statt Speichern
-    rows = fromLessons(rows, oldRows, lessons);
+    const typed = normalizeRows(body.rows, newUid);
+    rows = fromLessons(typed, oldRows, lessons);
     if (body.assignDates) {
       const { weekdays, before: earlier } = timesToParams(times);
       rows = redistribute({ params: withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject), rows, lessons, now: c.now });
     }
+    // ein neues Datum auf einem unterrichtsfreien Tag: Meldung statt Speichern (nicht für eines, das „Termine neu verteilen“ gerade ersetzt hat)
+    assertRowDates(typed.map((r, i) => (rows[i].date === r.date ? r : { ...r, date: null })), oldRows, cal, u.subject);
     Object.assign(fields, rowFields(u, rows));
     // Datum, Beginn und Dauer der Sitzungen folgen den Zeilen (mirrorStmt)
     if (lessons.length) { ver = ver ?? u.version; before.push(mirrorStmt(c.db, rows, lessons, c.now, id, ver)); }
@@ -458,10 +459,12 @@ function rowChange(row, change) {
   if (Array.isArray(change.ablauf) && change.ablauf.length) next.ablauf = change.ablauf.map((x) => String(x).trim().slice(0, 400)).filter(Boolean).slice(0, 15);
   return next;
 }
+/* Zeilen, deren Inhalt sich gleich ändert – alte ohne Datum bekommen dabei den Termin ihrer Sitzung (docs/umbau/DATENMODELL.md 5.1) */
+async function rowsToChange(db, u) { const rows = parseJ(u.rows, []); return fromLessons(rows, rows, await linkedLessons(db, u.id, u.subject === GS_SUBJECT)); }
 /* gebunden an die gelesene Version der Einheit (sonst schriebe sie einen Termin zurück, den ein anderer Weg gerade geändert hat); kommt einer dazwischen, geht es mit ihrem neuen Stand noch einmal */
 export async function updateRow(db, unitId, rowUid, change, source, now) {
   for (let i = 1; ; i++) {
-    const u = await getUnit(db, unitId), rows = parseJ(u.rows, []), k = rows.findIndex((r) => r.uid === rowUid);
+    const u = await getUnit(db, unitId), rows = await rowsToChange(db, u), k = rows.findIndex((r) => r.uid === rowUid);
     if (k < 0) throw new HttpError(404, "not_found", "Diese Stunde steht nicht (mehr) in der Einheit.");
     rows[k] = rowChange(rows[k], change);
     try { await saveUnit(db, unitId, { rows: JSON.stringify(rows) }, u.version, source, now); return rows[k]; }
@@ -473,7 +476,7 @@ export async function updateRow(db, unitId, rowUid, change, source, now) {
    muss die Version angeben, zu der sie gehören. → {version, rows: [{n, uid, stundenfrage, ablauf, date}]} */
 export const ROWS_MAX = 30;
 export async function updateRows(db, unitId, changes, baseVersion, source, now) {
-  const u = await getUnit(db, unitId), rows = parseJ(u.rows, []), list = Array.isArray(changes) ? changes : [];
+  const u = await getUnit(db, unitId), rows = await rowsToChange(db, u), list = Array.isArray(changes) ? changes : [];
   if (!list.length || list.length > ROWS_MAX) throw bad("Bitte 1 bis " + ROWS_MAX + " Stunden angeben.");
   if (baseVersion == null && list.some((c) => c && c.uid === undefined && c.nr !== undefined))
     throw bad("Wer Stunden mit ihrer Nummer (nr) angibt, übergibt base_version aus get_unit – die Nummern gelten für diese Version.");

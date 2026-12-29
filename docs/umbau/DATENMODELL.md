@@ -229,7 +229,8 @@ auch den Beginn. Hat nur die Zeile keinen Beginn, behält die Sitzung ihren; ohn
 nie. Sitzungen ohne Einheit (ältere) haben nur ihr eigenes Datum, keine Nummer und keine Kompetenz.
 
 Vor 3.H2 folgten die Sitzungen am Gymnasium ihrer Zeile nicht immer. Steht eine Zeile schon gespeichert ohne Datum da und hat
-ihre Sitzung eines, war das nie „ohne Termin“ gemeint: Beim nächsten Speichern bekommt die Zeile den Termin der Sitzung.
+ihre Sitzung eines, war das nie „ohne Termin“ gemeint: Beim nächsten Speichern bekommt die Zeile den Termin der Sitzung,
+auch wenn sich sonst nur Inhalte ändern; ebenso eine Dauer, die nur in der Sitzung steht.
 
 ### 5.2 Laufende Nummer (E37)
 
@@ -254,6 +255,10 @@ Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und über
 schon eine begonnen, kommen dafür nur Termine infrage, die nach der letzten begonnenen liegen und noch nicht vorbei sind;
 sonst alle aus dem Zeitraum. Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen. Speichert Claude den Plan am
 Gymnasium, gilt dasselbe für Zeilen ohne Termin.
+
+Beim Verteilen ist ein Termin belegt, wenn eine bleibende Stunde zu seiner Zeit beginnt, sonst der nächstgelegene ihres Tages,
+dazu jeder, in den sie hineinreicht (`takenSlots`). Ein zweiter Termin am selben Tag bleibt damit vergebbar. Krankmeldung,
+Überarbeitung durch Claude in der Grundschule, `extend_unit` und „Noch freie Termine“ zählen bis 3.H4 wie vorher (`occupy`).
 
 ### 5.5 Abgeschlossen
 
@@ -479,7 +484,7 @@ startet Unterricks trotzdem.
    Sitzung fallen weg.
 2. **Einheiten**, deren `course_id` fehlt, auf keinen Eintrag zeigt oder nicht zu Fach und Lerngruppe passt: Schuljahr
    nach `assignYears` in `worker/schoolyear.js` (erste Sitzung mit Termin, sonst Beginn der Einheit, sonst das laufende).
-   Fehlt der Eintrag, entsteht er.
+   Ein vertipptes Jahr (vor 2000 oder nach 2199) zählt als das laufende. Fehlt der Eintrag, entsteht er.
 3. **Sitzungen** übernehmen `course_id` von ihrer Einheit. Nur lose Sitzungen gehen nach ihrem eigenen Datum.
 4. **Kurseinstellungen und gemischte Kurse** (Klassen in `subjects.courses`), zu denen es für Fach und Lerngruppe in
    keinem Schuljahr einen Eintrag gibt, bekommen einen im laufenden. Leere Einstellungen und Klassen, die zu einem
@@ -490,7 +495,8 @@ startet Unterricks trotzdem.
 5. **Erster Stundenplan** eines Eintrags ohne Zeile in `course_times`: beim Eintrag von heute die Kurseinstellungen, sonst
    der Plan der jüngsten Einheit. Eine leere Liste in den Kurseinstellungen heißt „nicht eingetragen“, dann gilt die
    nächste Quelle. In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein
-   anderer ist. Schülerzahl: der letzte bekannte Wert.
+   anderer ist. Schülerzahl: der letzte bekannte Wert. Hat die Lerngruppe schon einen anderen Eintrag, ist eine nur
+   gespiegelte Zeile (`mirror_at` gleich `updated_at`) keine Quelle; sie zeigt dessen Schuljahr.
 
 `assignCourses` schreibt an Einheiten und Sitzungen nur `course_id`, nie `updated_at`, `version` oder `source`; sonst
 hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geändert. In einer leeren Datenbank legt es nichts an.
@@ -505,9 +511,11 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
   gleich `updated_at`, der alte lässt sie stehen. Wo beide verschieden sind, übernimmt `assignCourses` die Einstellungen
   ab dem Tag dieser Änderung. Ist `mirror_at` leer, kennt der neue Code die Zeile noch nicht: Entsteht ihr Eintrag in
   diesem Lauf (beim allerersten immer), gilt nur Abschnitt 10; gab es ihn schon, wird sie übernommen. Danach ist
-  `mirror_at` gesetzt. In der Q-Phase gilt eine übernommene Zeile nur für ihr Halbjahr. Für gemischte Kurse vergleicht es
-  `subjects.courses` mit `members_mirror`: Steht dort nichts und hat der Eintrag eigene Klassen, wird nur gespiegelt,
-  nicht übernommen; sonst wanderten nach dem 1. August die Klassen des Vorjahres in den neuen Eintrag.
+  `mirror_at` gesetzt. Übernommen wird nur, was von dem abweicht, was am Tag des letzten Spiegelns galt, Stundenplan (ohne
+  A-/B-Angabe) und Schülerzahl je für sich: Der vorige Stand speichert immer beides zusammen. In der Q-Phase gilt eine
+  übernommene Zeile nur für ihr Halbjahr. Für gemischte Kurse vergleicht es `subjects.courses` mit `members_mirror`, das nur
+  der Eintrag von heute trägt: Steht dort nichts und hat der Eintrag eigene Klassen, wird nur gespiegelt, nicht übernommen;
+  sonst wanderten nach dem 1. August die Klassen des Vorjahres in den neuen Eintrag.
 - **Was dabei verloren gehen darf:** Der vorige Stand kennt keine A-/B-Wochen und rechnet solche Termine wöchentlich;
   speichert er eine Einheit oder Kurseinstellung, fällt die Angabe weg. Eine Änderung, die erst in der Zukunft gilt,
   rechnet er sofort. Den Hinweis `plan` zeigt er als Krankmeldung; speichert er ihn, geht `keep` (Abschnitt 7) verloren.
