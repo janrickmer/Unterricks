@@ -483,8 +483,9 @@ export function normalizeRows(raw, newUid) {
       ablauf: ablauf.map((x) => str(x, 400).replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean).slice(0, 15),
       schritt: Number.isInteger(sch) && sch >= 0 && sch < 15 ? sch : null,
       date: isIsoDate(r && r.date) ? r.date : null,
-      minutes: Number.isInteger(Number(r && r.minutes)) && Number(r.minutes) >= 20 && Number(r.minutes) <= 240 ? Number(r.minutes) : null,
-      time: isClockTime(r && r.time) ? r.time : null,
+      // Dauer wie in der Sitzung (5 bis 600 Minuten): Die Zeile folgt ihr, und die Sitzung folgt der Zeile (Umbau 3.H2). Ohne Datum gibt es keinen Beginn
+      minutes: Number.isInteger(Number(r && r.minutes)) && Number(r.minutes) >= 5 && Number(r.minutes) <= 600 ? Number(r.minutes) : null,
+      time: isIsoDate(r && r.date) && isClockTime(r.time) ? r.time : null,
       // nur, wenn sie genannt ist (null = löschen): Fehlt sie, bleibt die gespeicherte (splitCompetences in worker/units.js)
       ...(r && (r.kompetenz === null || normalizeCompetence(r.kompetenz)) ? { kompetenz: normalizeCompetence(r.kompetenz) } : {}),
     };
@@ -497,11 +498,12 @@ export function normalizeCompetence(x) {
   const bereich = line(x && x.bereich, COMPETENCE_LIMITS.bereich);
   return bereich ? { bereich, text: line(x.text, COMPETENCE_LIMITS.text) } : null;
 }
-/* Termine der Reihe nach auf Zeilen ohne Datum verteilen (bereits gesetzte Daten bleiben) */
-export function assignDates(rows, slots) {
-  const free = lessonSlots(slots).filter((s) => !rows.some((r) => r.date === s.date));
+/* Termine der Reihe nach auf Zeilen ohne Datum verteilen, samt Beginn und Dauer (bereits gesetzte Daten bleiben; reichen die Termine nicht, bleibt die Zeile ohne Termin). ok = darf
+   eine Stunde diesen Termin noch bekommen (slotLeft)? */
+export function assignDates(rows, slots, ok = null) {
+  const all = sortSlots(lessonSlots(slots)), used = occupy(all, rows), free = all.filter((s, i) => !used.has(i) && (!ok || ok(s)));
   let k = 0;
-  return rows.map((r) => { if (r.date) return r; const sl = free[k++]; return sl ? { ...r, date: sl.date, minutes: r.minutes || sl.minutes, time: r.time || sl.time || null } : r; });
+  return rows.map((r) => { if (r.date) return r; const s = free[k++]; return s ? { ...r, date: s.date, minutes: s.minutes ?? r.minutes ?? null, time: s.time || null } : r; });
 }
 
 /* ---------- Krankmeldung in der Grundschule: Stunden rücken um einen Termin nach hinten (Wunsch der Lehrkraft vom 12.11.2026) ----------
@@ -511,14 +513,18 @@ export function assignDates(rows, slots) {
 // Termine stabil sortiert: nach Datum, dann Uhrzeit (ohne Uhrzeit zuerst), sonst in der bisherigen Reihenfolge
 export const sortSlots = (slots) => (slots || []).map((s, i) => [s, i]).sort((a, b) => (a[0].date < b[0].date ? -1 : a[0].date > b[0].date ? 1 : (a[0].time || "") < (b[0].time || "") ? -1 : (a[0].time || "") > (b[0].time || "") ? 1 : a[1] - b[1])).map((x) => x[0]);
 export const slotAfter = (a, pivot) => a.date > pivot.date || (a.date === pivot.date && (a.time || "") > (pivot.time || ""));
-// Termine, die von Zeilen mit Datum belegt sind: je Zeile der erste noch freie Termin am selben Tag (zur selben Uhrzeit, wenn beide eine haben)
+/* Termine, die Zeilen mit Datum belegen: jede den mit ihrem Beginn, sonst (Beginn von Hand geändert oder leer) den nächstgelegenen freien ihres Tages – dazu jeden weiteren, in den sie
+   hineinreicht (eine Stunde über zwei Termine). → Menge der Stellen in slots */
 export function occupy(slots, rows) {
-  const used = new Set();
-  for (const r of rows) {
-    if (!r || !r.date) continue;
-    const k = slots.findIndex((s, i) => !used.has(i) && s.date === r.date && (r.time == null || s.time == null || s.time === r.time));
-    if (k >= 0) used.add(k);
+  const used = new Set(), dated = rows.filter((r) => r && r.date), at = (x) => clockMinutes(x.time);
+  const others = dated.filter((r) => { const k = slots.findIndex((s, i) => !used.has(i) && s.date === r.date && (s.time || null) === (r.time || null)); if (k >= 0) used.add(k); return k < 0; });
+  for (const r of others) {
+    const m = at(r), far = (s) => (m == null || at(s) == null ? 0 : Math.abs(at(s) - m));
+    let best = -1;
+    slots.forEach((s, i) => { if (!used.has(i) && s.date === r.date && (best < 0 || far(s) < far(slots[best]))) best = i; });
+    if (best >= 0) used.add(best);
   }
+  for (const r of dated) if (at(r) != null) slots.forEach((s, i) => { if (s.date === r.date && at(s) != null && at(s) < at(r) + (r.minutes || 0) && at(r) < at(s) + (s.minutes || 0)) used.add(i); });
   return used;
 }
 /* rows[0..start-1] bleiben; die Zeilen ab start bekommen der Reihe nach die freien Termine nach pivot ({date, time}; null = alle) – samt deren
@@ -534,7 +540,8 @@ export function packFrom(rows, slots, start, pivot) {
 }
 const cancelErr = (status, code, message) => Object.assign(new Error(message), { status, code });
 // Termine, die noch nicht vorbei sind (Ende nach now; ohne Uhrzeit: heute oder später) – eine verschobene Stunde landet nie in der Vergangenheit
-const upcoming = (slots, now) => slots.filter((s) => parentOpensAt({ date: s.date, startTime: s.time, durationMin: s.minutes }) > now);
+const isUpcoming = (s, now) => parentOpensAt({ date: s.date, startTime: s.time, durationMin: s.minutes }) > now;
+const upcoming = (slots, now) => slots.filter((s) => isUpcoming(s, now));
 /* Der Termin laut Stundenplan, den die Sitzung X (Zeile s) belegt – daySlots: die Termine ihres Tages (sortiert). Derselbe Beginn; sonst der
    einzige Termin des Tages; sonst der nächstgelegene, den keine andere Zeile belegt. So trifft die Krankmeldung auch dann den Termin, wenn der
    Beginn der Sitzung von Hand geändert wurde (z. B. 07:50 statt 08:00; Abschlussprüfung F04). null = an diesem Tag kein Termin. */
@@ -603,19 +610,20 @@ export function repackFuture({ params, rows, lessons, now = Date.now() }) {
 /* ---------- Begonnene Sitzungen bleiben stehen (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.4) ----------
  * Begonnen hat eine Sitzung ab ihrem Beginn, ohne Beginn ab 0:00 Uhr ihres Tages. l = {date, time, cancelled?} (linkedLessons in worker/units.js) */
 export const lessonBegun = (l, now = Date.now()) => !!(l && !l.cancelled && l.date) && (l.time ? lessonStarted(l.date, l.time, now) : l.date <= berlinToday(now));
-/* Termine der Einheit, die eine Stunde noch bekommen darf: Hat schon eine Sitzung begonnen, nur die nach der letzten begonnenen, die noch nicht vorbei sind – sonst alle */
-export function slotsLeft(params, lessons, now = Date.now()) {
-  const slots = lessonSlots(computeSlots(params)), begun = (lessons || []).filter((l) => lessonBegun(l, now));
-  if (!begun.length) return slots;
+/* Darf eine Stunde diesen Termin der Einheit noch bekommen? Hat schon eine Sitzung begonnen, nur die nach der letzten begonnenen, die noch nicht vorbei sind – sonst alle.
+   → Termin => ja/nein (für assignDates) */
+export function slotLeft(lessons, now = Date.now()) {
+  const begun = (lessons || []).filter((l) => lessonBegun(l, now));
+  if (!begun.length) return () => true;
   const last = begun.reduce((a, b) => (slotAfter(b, a) ? b : a));
-  return upcoming(slots.filter((s) => slotAfter(s, last)), now);
+  return (s) => slotAfter(s, last) && isUpcoming(s, now);
 }
 /* „Termine neu verteilen“: Stunden mit begonnener Sitzung bleiben, wie sie sind; alle anderen bekommen der Reihe nach die übrigen Termine samt Beginn und Dauer. Reichen sie nicht,
    bleibt die Stunde ohne Termin (ihre Länge bleibt). → rows */
 export function redistribute({ params, rows, lessons, now = Date.now() }) {
   const begun = new Map((lessons || []).filter((l) => l.row && lessonBegun(l, now)).map((l) => [l.row, l]));
-  const kept = rows.map((r) => { const l = begun.get(r.uid); return !l ? { ...r, date: null, time: null, minutes: null } : r.date ? r : { ...r, date: l.date, time: l.time || null }; });
-  return assignDates(kept, slotsLeft(params, lessons, now)).map((r, i) => (r.date ? r : { ...r, minutes: rows[i].minutes }));
+  const kept = rows.map((r) => { const l = begun.get(r.uid); return !l ? { ...r, date: null, time: null } : r.date ? r : { ...r, date: l.date, time: l.time || null }; });
+  return assignDates(kept, computeSlots(params), slotLeft(lessons, now));
 }
 /* noch freie Termine bis zum Ende der Einheit (noch nicht vorbei; keine Zeile belegt sie) – für get_unit und den Überarbeitungs-Prompt */
 export function freeSlots(params, rows, now = Date.now()) {

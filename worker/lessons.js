@@ -7,7 +7,7 @@ import { getUnit, unitOut, unitSessions } from "./units.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { deleteNotfallFiles } from "./files.js";
 import { forgetLessonTrash, TRASH_MS } from "./trash.js";
-import { courseInfo, courseRef } from "./courses.js";
+import { courseEntry, courseRef } from "./courses.js";
 import { entryStmt, entryOf, entryForNew, courseIdSql, getCourse, lessonMembers, neighbourSql, courseIdOf } from "./classes.js";
 import { gsCourseStmt, gsCourseOut } from "./gs.js";
 import {
@@ -421,9 +421,9 @@ export async function routeLessonGet(c, id) {
   ]);
   const messages = await chatMessages(c.db, id, full ? 5000 : 200);
   // nextDate = Fälligkeit der Hausaufgabe (erstes späteres Datum); next = die folgende Sitzung (gleiches Datum zählt mit) für den Hinweis nach einem Zwischenstopp
-  const [prev, nextDate, next, course] = await Promise.all([previousLesson(c.db, l), nextLessonDate(c.db, l), followingLesson(c.db, l), courseInfo(c.db, l.subject, l.klass, { courseId: l.course_id, now: c.now })]);
+  const [prev, nextDate, next, { info: course, entry }] = await Promise.all([previousLesson(c.db, l), nextLessonDate(c.db, l), followingLesson(c.db, l), courseEntry(c.db, l.subject, l.klass, { courseId: l.course_id, now: c.now })]);
   // gemischter Kurs (Ev. Religion, Ethik): die Klassen, die mit dem Sitzungscode beitreten – für den Hinweis unter dem Code
-  const members = isCourseClass(l.klass) ? { courseMembers: await lessonMembers(c.db, l) } : {};
+  const members = isCourseClass(l.klass) ? { courseMembers: await lessonMembers(c.db, l, entry) } : {};
   // unterrichtsfreie Tage (Nachtrag 24): die Einheit rechnet mit denen ihrer Schule; liegt die Sitzung auf einem, sagt es die Sitzungsseite
   const cal = await loadCalendar(c.db), fday = freeDayOn(l.lesson_date, cal.freeDays, schoolOf(l.subject));
   let unit = null;
@@ -624,14 +624,16 @@ export async function nextTeacherLesson(db, l) {
   return r ? { date: r.lesson_date, startTime: r.start_time || null } : null;
 }
 
-/* Zeile der Einheit zu einer Sitzung, deren Datum, Beginn oder Dauer sich ändert (f = Felder aus lessonFields) → {id, version, rows (mit der geänderten Zeile)} oder null */
+/* Zeile der Einheit zu einer Sitzung, deren Datum, Beginn oder Dauer sich ändert (f = Felder aus lessonFields) → {id, version, rows (mit der geänderten Zeile)} oder null. Was der Zeile
+   noch fehlt (Einheiten von vor 3.H2 ohne Datum, Beginn oder Dauer), bekommt sie von der Sitzung, wie sie jetzt gespeichert ist */
 async function rowFollows(db, l, f) {
-  const u = await db.prepare("SELECT id, version, rows FROM units WHERE id=?1").bind(l.unit_id).first();
+  const u = await db.prepare("SELECT u.id, u.version, u.rows, l.lesson_date, l.start_time, l.duration_min FROM units u JOIN lessons l ON l.id=?2 WHERE u.id=?1").bind(l.unit_id, l.id).first();
   let rows = [];
   try { rows = JSON.parse((u && u.rows) || "[]"); } catch {}
   if (!Array.isArray(rows) || !rows.some((r) => r && r.uid === l.unit_row)) return null;
-  return { id: u.id, version: u.version, rows: rows.map((r) => (r && r.uid === l.unit_row ? { ...r, ...(f.lesson_date ? { date: f.lesson_date } : {}), ...(f.duration_min !== undefined ? { minutes: f.duration_min } : {}),
-    ...(f.start_time !== undefined ? { time: f.start_time } : {}) } : r)) };
+  const row = (r) => ({ ...r, date: f.lesson_date || r.date || u.lesson_date || null, time: f.start_time !== undefined ? f.start_time : (r.date && r.time) || u.start_time || null,
+    minutes: f.duration_min !== undefined ? f.duration_min : r.minutes ?? u.duration_min ?? null });
+  return { id: u.id, version: u.version, rows: rows.map((r) => (r && r.uid === l.unit_row ? row(r) : r)) };
 }
 /* Ändern. Folgende Sitzungen werden nie mitverschoben (Entscheidung der Lehrkraft: bei Krankheit gibt es stattdessen die
    Vertretungsalternative); Datum, Beginn und Dauer stehen auch in der Zeile der Unterrichtseinheit – beides ändert sich in EINEM Batch oder gar nicht. */
