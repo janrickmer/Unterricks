@@ -195,7 +195,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   `#/lk/feibeitsblatt/<Code>` (`fbrevise.js`), `#/lk/tafel/…` (`tafelbild.js`). Alte Adressen (`#/lk/gymnasium`, `#/lk/grundschule…`, `#/lk/f/…`) leiten
   mit `location.replace` weiter. Links auf eine Klasse baut `classPath()` (`shared.js`).
 - Klassen (3.H2): `classes.js` (Übersicht `classesPage`, Formular `newClassPage`, Seite `classPage`), `coursecard.js` (`timetable` = Stundenplan mit A-/B-Wochen,
-  `courseSettingsCard`), `unitgroup.js` (`unitsByState`, `unitCard`), `grundschule.js` (`courseFields`, `gsCourseCard`, `gsBasesCard`, `reviseBox`).
+  `courseSettingsCard`), `unitgroup.js` (`unitsByState`, `openUnitId`, `unitCard`), `grundschule.js` (`courseFields`, `gsCourseCard`, `gsBasesCard`, `reviseBox`).
 - Große Module: `shared.js` (2 693 Zeilen, Logik für Browser **und** Worker), `session.js` (2 191; `markedDialog` `:441`),
   `presenter.js` (1 501), `planning.js` (1 088: Stundenplan, Termine, Nummern `rowNumber`, Schema `stepGroups`, Claude-Prompts), `selbstlern.js` (614),
   `units.js` (`leupoldView` `:24`, `unitPage`).

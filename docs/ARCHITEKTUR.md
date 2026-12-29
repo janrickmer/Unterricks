@@ -3992,7 +3992,8 @@ die nächste**; **auch in der Grundschule**.
   Karte wie bisher), `groupLinkButton` → `colleagueLinkButton({scope:"unit", id, choices})`.
 * `public/colleaguelink.js`: mit `choices` zeigt der Dialog `fieldset.kl-pick` „Welche Unterrichtseinheit möchten Sie teilen?“ (Optionsfelder, vorausgewählt
   die aktuelle) und lädt beim Wechsel die Links der gewählten Einheit; ein neuer Link gilt fest für sie.
-* Verwendet in `teacher.js` (`lessonsPage`) und `grundschule.js` (`gsCoursePage`).
+* Verwendet auf der Klassenseite beider Schulen (`public/classes.js`, seit Umbau 3.H2): zuerst die laufenden und geplanten Einheiten, dann die abgeschlossenen (`unitsByState`,
+  Regel in `docs/umbau/DATENMODELL.md` 5.5). Aufgeklappt ist eine laufende, ohne laufende die nach `currentUnitId` (`openUnitId`).
 * **Ansicht für Kolleg:innen** (`public/colleague.js`, Wunsch vom selben Tag): bei einer Einheit zuerst „Sitzungen (n)“ mit den aufklappbaren Sitzungen,
   darunter die Angaben zur Einheit.
 * Nebenbei: „Bisherige Unterrichtssitzungen zu diesem Thema“ bei den Schüler:innen (`worker/student.js`) zählt nur Sitzungen, die laut Termin begonnen haben –
