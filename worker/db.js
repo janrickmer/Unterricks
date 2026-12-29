@@ -80,6 +80,24 @@ export const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, lesson_id TEXT, unit_id TEXT, lesson_ids TEXT NOT NULL DEFAULT '[]', " +
     "r2_keys TEXT NOT NULL DEFAULT '[]', bytes INTEGER NOT NULL DEFAULT 0, place TEXT NOT NULL DEFAULT '{}', info TEXT NOT NULL DEFAULT '{}', actor TEXT NOT NULL DEFAULT 'claude', " +
     "deleted_at INTEGER NOT NULL)",
+  // Klassen und Kurse beider Schulen (Umbau 3.H2, docs/umbau/DATENMODELL.md 3): ein Eintrag = eine Lerngruppe in einem Fach und einem Schuljahr („2026/27“).
+  // id = Kurskennung aus gs_courses (Grundschule) bzw. "gy" + 8 Hex; group_key = Lerngruppe (groupKeyOf in public/shared.js: Q1 und Q2 sind ein Kurs);
+  // members = Klassen eines gemischten Kurses (…-K) als JSON, sonst NULL; members_mirror = was davon zuletzt in die Fach-Einstellungen gespiegelt wurde;
+  // class_size 1–60 oder NULL. Lesen und Schreiben: worker/classes.js
+  "CREATE TABLE IF NOT EXISTS courses (id TEXT PRIMARY KEY, subject TEXT NOT NULL, group_key TEXT NOT NULL, school_year TEXT NOT NULL, members TEXT, " +
+    "members_mirror TEXT, class_size INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (subject, group_key, school_year))",
+  // Stundenplan einer Klasse ab einem Tag (DATENMODELL 4.1): weekdays = [{day 1–5, minutes 20–240, time "HH:MM"|null, week? "A"|"B"}] als JSON; an einem Tag gilt
+  // die Zeile mit dem spätesten valid_from, das nicht danach liegt. Die erste gilt ab dem 1. August des Schuljahres (leer = noch keiner eingetragen)
+  "CREATE TABLE IF NOT EXISTS course_times (course_id TEXT NOT NULL, valid_from TEXT NOT NULL, weekdays TEXT NOT NULL DEFAULT '[]', " +
+    "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (course_id, valid_from))",
+  // Welche Woche eine A-Woche ist, je Schule (DATENMODELL 4.2): die Woche ab diesem Montag ist diese Woche, danach wechselt es jede Kalenderwoche
+  // (weekLetter in public/planning.js). Wenige Zeilen
+  "CREATE TABLE IF NOT EXISTS school_weeks (school TEXT NOT NULL CHECK (school IN ('gs','gym')), monday TEXT NOT NULL, week TEXT NOT NULL CHECK (week IN ('A','B')), " +
+    "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (school, monday))",
+  // Kompetenzbereiche eines Fachs (DATENMODELL 8.2; gefüllt ab Paket 3.H3): level = sek1 | ob, names = Namen als JSON-Liste, source = claude | lehrkraft,
+  // previous = die Liste davor mit ihrer Herkunft
+  "CREATE TABLE IF NOT EXISTS competences (subject TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN ('sek1','ob')), names TEXT NOT NULL DEFAULT '[]', " +
+    "source TEXT, previous TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (subject, level))",
 ];
 
 // Nachträglich ergänzte Spalten (bestehende Datenbanken bekommen sie per ALTER TABLE, nur additiv)
@@ -224,6 +242,18 @@ export const COLUMNS = [
   ["lessons", "teacher_knowledge", "TEXT NOT NULL DEFAULT ''"],
   ["lessons", "teacher_knowledge_at", "INTEGER"],
   ["lessons", "teacher_knowledge_plan", "TEXT"],
+  // Klasse bzw. Kurs (courses.id) der Einheit und der Sitzung (Umbau 3.H2, DATENMODELL 3.4) – neben klass, das bleibt; eine Sitzung mit Einheit trägt immer
+  // dieselbe wie ihre Einheit. NULL = noch nicht zugeordnet (assignCourses in worker/classes.js). Geht nie an Schüler:innen, Eltern oder Kolleg:innen
+  ["units", "course_id", "TEXT"],
+  ["lessons", "course_id", "TEXT"],
+  // Frühere Stände des Stundenplans dieser Einheit (DATENMODELL 4.3): [{until, weekdays}] als JSON, nach until aufsteigend, höchstens zehn; der jüngste steht in
+  // params.weekdays. NULL = keine. Verwaltet nur der Server; beim Rechnen liegen sie als params.before in den Rahmendaten
+  ["units", "times_before", "TEXT"],
+  // Kompetenz je Stunde (DATENMODELL 8.1): {uid: {bereich, text}} als JSON, NULL = keine. Beim Lesen liegt sie als „kompetenz“ an der Zeile (withCompetences)
+  ["units", "competences", "TEXT"],
+  // Kurseinstellungen sind seit 3.H2 nur noch ein Spiegel für das Zurückrollen (DATENMODELL 11): mirror_at = updated_at heißt „vom neuen Stand geschrieben bzw.
+  // gesehen“; verschieden = der vorige Stand hat sie danach geändert; NULL = noch nie gesehen
+  ["course_settings", "mirror_at", "INTEGER"],
 ];
 
 // Indizes über nachträglich ergänzte Spalten (nach den Spalten angelegt; ein Fehler – z. B. alte Doppelungen – hält den Betrieb nicht auf)
@@ -236,18 +266,22 @@ export const INDEXES = [
   "CREATE INDEX IF NOT EXISTS lessons_day ON lessons(lesson_date)",
   // Feibeitsblatt aus einer früheren Sitzung wieder gebraucht (Nachtrag 45): dasselbe Blatt in anderen Sitzungen ohne Durchsuchen aller Verknüpfungen
   "CREATE INDEX IF NOT EXISTS fb_sheets_code ON fb_sheets(code)",
+  // Sitzungen und Einheiten einer Klasse bzw. eines Kurses (Umbau 3.H2)
+  "CREATE INDEX IF NOT EXISTS lessons_course ON lessons(course_id, lesson_date)",
+  "CREATE INDEX IF NOT EXISTS units_course ON units(course_id)",
 ];
+const UNIQUE_INDEX = /^CREATE UNIQUE /;
 
 let ready = null, warm = false;
 /* true, sobald das Schema in diesem Isolate angelegt ist – vor ensureSchema abgefragt: false heißt, diese Anfrage legt es gerade an (1 Batch, je Tabelle mit
-   nachträglichen Spalten ein PRAGMA und höchstens ein Batch – seit Nachtrag 39 je Tabelle gebündelt –, die Indizes einzeln), lange Abfragen (Beamer-Code) halten
-   dann nicht (höchstens 50 D1-Anweisungen je Aufruf im Free-Plan) */
+   nachträglichen Spalten ein PRAGMA und höchstens ein Batch – seit Nachtrag 39 je Tabelle gebündelt –, eindeutige Indizes einzeln, die übrigen zusammen), lange
+   Abfragen (Beamer-Code) halten dann nicht (höchstens 50 D1-Anweisungen je Aufruf im Free-Plan) */
 export const schemaWarm = () => warm;
 export function ensureSchema(db) {
   if (!ready) ready = (async () => {
     await db.batch(SCHEMA.map((s) => db.prepare(s)));
-    // je Tabelle: Spalten nachsehen, fehlende in EINEM Batch anlegen – eine frische Datenbank braucht so 1 + 6 PRAGMA + 6 Batches + 6 Indizes = 19 Aufrufe statt
-    // einer je Spalte (mit Nachtrag 39 wären es 51 gewesen – über der Grenze von 50 je Aufruf, die Indizes wären still nicht angelegt worden)
+    // je Tabelle: Spalten nachsehen, fehlende in EINEM Batch anlegen – eine frische Datenbank braucht so 1 + 7 PRAGMA + 7 Batches + 2 eindeutige Indizes + 1 Batch
+    // = 18 Aufrufe statt einer je Spalte (mit Nachtrag 39 wären es 51 gewesen – über der Grenze von 50 je Aufruf, die Indizes wären still nicht angelegt worden)
     const missingOf = async (table) => {
       const info = await db.prepare("PRAGMA table_info(" + table + ")").all();
       const have = new Set((info.results || []).map((r) => r.name));
@@ -266,8 +300,12 @@ export function ensureSchema(db) {
         }
       }
     }
-    // jeder Index einzeln: ein Batch ist eine Transaktion – scheiterte ein eindeutiger Index an alten Doppelungen, fehlten sonst auch alle übrigen
-    for (const s of INDEXES) { try { await db.prepare(s).run(); } catch (e) { console.warn("Index nicht angelegt:", e && e.message); } }
+    // eindeutige Indizes einzeln: ein Batch ist eine Transaktion – scheiterte einer an alten Doppelungen, fehlten sonst auch alle übrigen. Die anderen können daran
+    // nicht scheitern und gehen in einem Batch (sonst einzeln)
+    const single = async (list) => { for (const s of list) { try { await db.prepare(s).run(); } catch (e) { console.warn("Index nicht angelegt:", e && e.message); } } };
+    const plain = INDEXES.filter((s) => !UNIQUE_INDEX.test(s));
+    await single(INDEXES.filter((s) => UNIQUE_INDEX.test(s)));
+    try { await db.batch(plain.map((s) => db.prepare(s))); } catch { await single(plain); }
     warm = true;
   })().catch((e) => { ready = null; throw e; });
   return ready;

@@ -22,15 +22,18 @@ const EINORDNUNG = {
   lessons: inhalt("id,subject,klass,title,topic,duration_min,lesson_date,ideas,portal,portal_version,portal_updated_at,portal_source,created_at,updated_at," +
     "homework,unit_id,unit_row,start_time,student_ai,parent_summary,parent_note,cancelled,stop_decision,teacher_summary,teacher_summary_at,share_text," +
     "teacher_summary_plan,plan_saved_at,bring,card_prints,teacher_plan,gs_steps,reveals,terms,polls,collects,wippes,portal_copied,phase_texts,contents," +
-    "teacher_knowledge,teacher_knowledge_at,teacher_knowledge_plan", { code: "neu", parent_hash: ZUGANG, parent_sealed: ZUGANG }),
-  units: inhalt("id,subject,klass,title,status,params,plan,rows,version,source,created_at,updated_at", { revise: ZUGANG }),
+    "teacher_knowledge,teacher_knowledge_at,teacher_knowledge_plan,course_id", { code: "neu", parent_hash: ZUGANG, parent_sealed: ZUGANG }),
+  units: inhalt("id,subject,klass,title,status,params,plan,rows,version,source,created_at,updated_at,course_id,times_before,competences", { revise: ZUGANG }),
   files: inhalt("id,lesson_id,area,kind,name,mime,size,text,pages,status,source,created_at,updated_at,fb_code,fb_sig,shown_until,cut_size,code_slides," +
     "print_copies,print_duplex,print_color,html,html_at,pdf_at,render_error,cards,card_pages,card_img_at,notes,clean_size,notes_of,slide_phases," +
     "video_slides,poll_slides,collect_slides,wippe_slides,release_after,released_at,tafel_slides,tafel_photos,tafel_size"),
   base_pages: inhalt("base_id,n,text"),
   bases: inhalt("id,subject,kind,title,scope,note,file_name,pages,sections,created_at,updated_at,pdf_size,pdf_at"),
   chat: inhalt("id,lesson_id,role,content,model,mode,created_at"),
-  course_settings: inhalt("subject,klass,weekdays,class_size,updated_at"),
+  competences: inhalt("subject,level,names,source,previous,updated_at"),
+  course_settings: inhalt("subject,klass,weekdays,class_size,updated_at,mirror_at"),
+  course_times: inhalt("course_id,valid_from,weekdays,created_at,updated_at"),
+  courses: inhalt("id,subject,group_key,school_year,members,members_mirror,class_size,created_at,updated_at"),
   fb_drafts: inhalt("id,lesson_id,data,source,status,sheet_code,created_at,updated_at"),
   fb_revisions: inhalt("id,code,data,result,status,created_at,updated_at"),
   fb_sheets: inhalt("lesson_id,code,title,created_at,kind"),
@@ -39,6 +42,7 @@ const EINORDNUNG = {
   render_gate: inhalt("k,until"),
   render_usage: inhalt("day,ms,n"),
   reset_queue: inhalt("lesson_id,queued_at"),
+  school_weeks: inhalt("school,monday,week,created_at,updated_at"),
   slides: inhalt("file_id,n,size,w,h"),
   substitutes: inhalt("lesson_id,status,proposal,archive,created_at,updated_at,confirmed_at"),
 };
