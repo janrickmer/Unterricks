@@ -4,8 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 register("data:text/javascript," + encodeURIComponent('export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript,export class DurableObject {}", shortCircuit: true } : n(s, c); }'));
-const { fakeCtx } = await import("./fake-d1.mjs"), { addDays } = await import("../../public/shared.js"), { withStarts } = await import("../../public/planning.js"), { sha256Hex } = await import("../../worker/lib.js"), { setSetting } = await import("../../worker/db.js");
-const U = await import("../../worker/units.js"), L = await import("../../worker/lessons.js"), FD = await import("../../worker/freedays.js"), { routeMcp } = await import("../../worker/mcp.js");
+const { fakeCtx } = await import("./fake-d1.mjs"), { addDays } = await import("../../public/shared.js"), { withStarts, keepStarts } = await import("../../public/planning.js"), { sha256Hex } = await import("../../worker/lib.js"), { setSetting } = await import("../../worker/db.js");
+const U = await import("../../worker/units.js"), L = await import("../../worker/lessons.js"), FD = await import("../../worker/freedays.js"), G = await import("../../worker/gs.js"), { routeMcp } = await import("../../worker/mcp.js");
 
 const TOKEN = "lehrkraft-token-123", GS = "gs1a2b3c4d", NEXT = "gy00000099", PLAN = { lernaufgabe: "Ein Streitgespräch führen", schritte: [] };
 const MO = { day: 1, minutes: 45, time: "08:00" }, DI = { day: 2, minutes: 45, time: "09:00" }, MI = { day: 3, minutes: 90, time: "10:00" }, DO = { day: 4, minutes: 60, time: "12:00" };
@@ -138,6 +138,55 @@ test("„Termine neu verteilen“ lässt bei Terminen ohne Uhrzeit den Beginn st
     const rest = (await get(c, u)).rows; await verteilen([rest[0], rest[2], rest[3]]);
     assert.deepEqual(inRows(c, u), soll.slice(0, 3)); assert.deepEqual(inLessons(c, u), soll.slice(0, 3));
   }
+});
+/* Termine ohne Uhrzeit, der Beginn von Hand eingetragen (starts je Stunde, null = keiner) – in der Zeile und der Sitzung oder (ältere Einheiten) nur in der Sitzung */
+const OHNE = [{ day: 1, minutes: 45, time: null }];
+const vonHand = async (fn, starts = ["08:00", "09:00", null, "10:00"], more = () => ({})) => {
+  for (const nurSitzung of [false, true]) {
+    const c = await ctx(), u = await planned(c, { titles: "ABCD".slice(0, starts.length), params: { ...TIME, end: "2026-12-16", weekdays: OHNE }, ...more(c) });
+    for (const [i, t] of starts.entries()) if (t) done(await patchLesson(c, lid(u, i), { startTime: t }));
+    if (nurSitzung) setRows(c, u, Object.fromEntries(starts.map((_, i) => [i, { time: null }])));
+    await fn(c, u, nurSitzung ? "Beginn nur in der Sitzung" : "Beginn in Zeile und Sitzung");
+  }
+};
+test("… ebenso beim Verschieben wegen unterrichtsfreier Tage und bei einer Krankmeldung (Grundschule): Jede Stunde bekommt den Beginn, der an ihrem neuen Tag stand", async () => {
+  await vonHand(async (c, u, wie) => {
+    done(await send(c, FD.routeFreeDayCreate, { from: "2026-11-02", to: "2026-11-02", label: "Pädagogischer Tag", scope: "gym", shift: true }));
+    gleich(c, u, ["11-09 09:00 45", "11-16 – 45", "11-23 10:00 45", "11-30 – 45"], wie);
+  });
+  // die ausgefallene Stunde nimmt ihren Beginn nicht mit: Er bleibt beim Ausfall-Eintrag
+  await vonHand(async (c, u, wie) => {
+    const { version } = done(await send(c, G.routeLessonCancel, { dryRun: true }, lid(u, 1)));
+    done(await send(c, G.routeLessonCancel, { version }, lid(u, 1)));
+    // die Zeile vor dem Ausfall fasst die Krankmeldung nicht an: Steht ihr Beginn nur in der Sitzung, übernimmt sie ihn beim nächsten Speichern der Einheit
+    const want = ["11-02 08:00 45", "11-16 – 45", "11-23 10:00 45", "11-30 – 45"];
+    assert.deepEqual([inLessons(c, u), inRows(c, u).slice(1)], [want, want.slice(1)], wie);
+    done(await save(c, await get(c, u))); gleich(c, u, want, wie + ", danach gespeichert");
+    assert.deepEqual(lessons(c, u).filter((l) => l.cancelled).map((l) => text(l.lesson_date, l.start_time, l.duration_min)), ["11-09 09:00 45"], wie);
+  }, undefined, gsCourse);
+});
+test("… und wenn Claude eine Stunde weglässt (save_unit_plan mit uid, beide Schulen): Die nächste bekommt ihren Tag samt Beginn", async () => {
+  for (const more of [() => ({}), gsCourse]) await vonHand(async (c, u, wie) => {
+    const stunden = [0, 2, 3].map((i) => ({ uid: u.rows[i].uid, stundenfrage: "ABCD"[i], ablauf: ["Einstieg"] }));
+    done(await mcp(c, "save_unit_plan", { unit_id: u.id, base_version: unit(c, u).version, plan: PLAN, stunden: [...stunden, { stundenfrage: "E", ablauf: ["Einstieg"] }] }));
+    const gs = more === gsCourse, want = gs ? ["11-02 08:00 45", "11-09 09:00 45", "11-16 – 45", "11-23 10:00 45"] : ["11-02 08:00 45", "11-16 – 45", "11-23 10:00 45", "11-09 09:00 45"];
+    assert.deepEqual([inRows(c, u), inLessons(c, u)], [want, [...want.slice(0, 3), null]], (gs ? "Grundschule, " : "Gymnasium, ") + wie);
+  }, undefined, more);
+});
+test("Es zählt, was gespeichert ist: Ein Datum, das in der Tabelle noch nicht gespeichert ist, nimmt seinen Beginn nicht auf einen anderen Tag mit", async () => {
+  const c = await ctx(), u = await planned(c, { titles: "ABC", params: { ...TIME, weekdays: OHNE } });
+  done(await patchLesson(c, lid(u, 1), { startTime: "09:00" }));
+  const { rows } = await get(c, u);
+  done(await patch(c, u, { rows: rows.map((r, i) => (i === 1 ? { ...r, date: "2026-11-16" } : r)), assignDates: true }));
+  gleich(c, u, ["11-02 – 45", "11-09 09:00 45", "11-16 – 45"]);
+});
+test("keepStarts: Mehrere Stunden an einem Tag – jede behält ihren Beginn, übrige bekommt die nächste, in der Reihenfolge der Einheit; keiner wird doppelt vergeben, Unberührtes bleibt", () => {
+  const r = (uid, date, time = null) => ({ uid, date, time }), T = "2026-11-02", V = "2026-11-09";
+  const run = (next, had, fest) => { const input = JSON.stringify([next, had]), out = keepStarts(next, had, new Set(fest)); assert.equal(JSON.stringify([next, had]), input, "die Eingabe bleibt"); return out.map((x) => x.uid + " " + (x.time || "–")); };
+  assert.deepEqual(run([r("b", T), r("c", T)], [r("a", T, "08:00"), r("b", T, "10:00"), r("c", V)]), ["b 08:00", "c 10:00"], "a ist weg, c rückt nach");
+  assert.deepEqual(run([r("a", T), r("b", T)], [r("a", T), r("b", T, "10:00")]), ["a –", "b 10:00"], "b behält ihren, auch wenn a vorher steht");
+  assert.deepEqual(run([r("a", T, "08:00"), r("b", T)], [r("x", T, "08:00"), r("b", V, "09:00")]), ["a 08:00", "b –"], "08:00 ist vergeben, 09:00 gehört zu einem anderen Tag");
+  assert.deepEqual(run([r("a", T), r("b", T), r("c", null)], [r("x", T, "08:00")], ["a"]), ["a –", "b 08:00", "c –"], "a bleibt unberührt, c hat keinen Termin");
 });
 const BY_HAND = [[{ date: "2026-11-16" }, "11-16 08:00 45", "freier Termin"], [{ date: "2026-11-18", minutes: null }, "11-18 10:00 90", "samt fehlender Dauer"], [{ date: "2026-11-18" }, "11-18 10:00 45", "eine eigene Dauer bleibt"],
   [{ date: "2026-11-11" }, "11-11 – 45", "der Termin dieses Tages ist schon belegt (Stunde D)"], [{ date: "2026-11-13" }, "11-13 – 45", "kein Termin an diesem Tag"], [{ date: "2027-01-11" }, "01-11 08:00 45", "nach dem Ende der Einheit"]];

@@ -230,8 +230,10 @@ Die Zeile in `units.rows[]` ist maßgeblich; `lessons` trägt Datum, Beginn und 
 schreibt jede Änderung der Zeilen den Spiegel im selben Batch wie die Einheit, gebunden an deren Version: eine Anweisung
 für alle geänderten Sitzungen, auch für „ohne Termin“ und mit der Dauer. Verliert eine Sitzung ihr Datum, verliert sie
 auch den Beginn. Hat nur die Zeile keinen Beginn, übernimmt sie den ihrer Sitzung. Rückt eine Stunde auf einen Termin ohne
-Uhrzeit, gilt der Beginn, der an diesem Tag schon eingetragen war; gab es keinen, hat auch die Sitzung keinen. Sitzungen
-ohne Einheit (ältere) haben nur ihr eigenes Datum, keine Nummer und keine Kompetenz.
+Uhrzeit, gilt der Beginn, der an diesem Tag schon gespeichert war; gab es keinen, hat auch die Sitzung keinen. Das gilt auf
+jedem Weg: „Termine neu verteilen“, unterrichtsfreie Tage, Krankmeldung und Überarbeiten durch Claude. Der Beginn einer
+ausgefallenen Stunde bleibt beim Ausfall-Eintrag. Sitzungen ohne Einheit (ältere) haben nur ihr eigenes Datum, keine
+Nummer und keine Kompetenz.
 
 Ohne Beginn öffnet sich eine Sitzung für Schüler:innen nie. Bekommt eine Stunde ohne Beginn von Hand ein neues Datum, in der
 Tabelle oder in der Sitzung, bekommt sie deshalb Beginn und eine fehlende Dauer des Termins, der an diesem Tag laut
