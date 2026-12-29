@@ -1,5 +1,5 @@
 // teacher.js – Lehrkräfteansicht: Anmeldung/Einrichtung, Menü, Startseite, Einstellungen und Router. Klassen und ihre Einheiten: classes.js.
-import { lazy } from "./update.js";
+import { lazy, lazyWhile } from "./update.js";
 import { h, clear, store, deviceId, api, apiUrl, toast, errToast, busy, modal, confirmDialog, copyText, fmtTime, topbar, nn, pageHead, icon, downloadBlob, fmtBytes, stateLine, logoMark, loginFoils, firstLay } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { formatCode, fmtDay, classShort } from "./shared.js";
@@ -761,6 +761,7 @@ function showPrintCard(hash) {
 }
 /* ---------- Router der Lehrkräfteansicht ---------- */
 export async function route(hash) {
+  const lazy = lazyWhile(() => location.hash === hash);   // wer schon weitergegangen ist, bekommt die langsamere Seite nicht mehr
   await config();
   if (hash === "#/lehrkraft") return loginPage();
   if (!T.token) { rememberReturn(hash); return go("#/lehrkraft"); }

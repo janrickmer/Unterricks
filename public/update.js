@@ -225,6 +225,9 @@ export const lazy = (p) => Promise.resolve(p).catch((e) => {
   setTimeout(() => { if (!err.reported) err.report(); }, 0);
   throw err;
 });
+/* Nachladen für einen Seitenwechsel: Ist die Seite inzwischen verlassen (still() → false), geht es nie weiter – sonst zeichnete sich die langsam geladene Seite über die, die jetzt offen
+   ist (die Adresse stimmt dann nicht mehr mit dem Inhalt überein). Aufruf im Router: const lazy = lazyWhile(() => location.hash === hash) */
+export const lazyWhile = (still) => (p) => new Promise((resolve, reject) => { lazy(p).then((m) => { if (still()) resolve(m); }, (e) => { if (still()) reject(e); }); });
 /* pdf.js startet für jedes Dokument einen Worker aus dem Stand des Moduls (/v/<Stand>/vendor/pdf.worker.min.mjs). Einem alten Tab, der pdf.js schon
    geladen hat, fehlt er nach einem Deploy – pdf.js meldet dann „Setting up fake worker failed: …“. Prüfung S24: wie ein gescheitertes Nachladen
    behandeln (Hinweis „Unterricks wurde aktualisiert“ statt der technischen Meldung); jeder andere Fehler (z. B. eine beschädigte PDF) bleibt, wie er ist.

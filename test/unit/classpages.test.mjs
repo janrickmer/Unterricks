@@ -674,6 +674,7 @@ test("Kriterium 27/E47: „Klasse löschen“ bzw. „Kurs löschen“ gibt es n
 
 /* ========== Adressen (B9, DM 12) ========== */
 // für die echte Weiche: angemeldet, und ins Netz geht nichts
+const visit = (hash) => { location.hash = hash; return route(hash); };   // wie im Browser: Die Adresse steht schon da
 Object.assign(T, { config: { feibeitsblattApi: "https://feibeitsblatt.invalid" }, token: "angemeldet" });
 globalThis.fetch = async () => { throw new Error("kein Netz im Test"); };
 
@@ -681,7 +682,7 @@ test("DM 12: #/lk/klassen ist die Übersicht, #/lk/klassen/neu das Formular, #/l
   const k = gym("8A"), g = gs(2, "ab");
   serve({ courses: [k, g] });
   for (const [path, title] of [["", "Klassen & Unterrichtseinheiten"], ["/neu", "Neue Klasse / neuer Kurs"], ["/" + k.id, "8A"], ["/" + g.id, "2a, 2b"]]) {
-    await route(HOME + path);
+    await visit(HOME + path);
     says($("main h1"), [title]);
   }
   assert.deepEqual([replaced, globalThis.__go], [[], []]);
@@ -697,7 +698,7 @@ test("B9/Kriterium 26/DM 12, 3.3: Alte Adressen – Fach und Klasse → Eintrag 
     ["f/powi/8A", acht, "laufendes Schuljahr"], ["f/powi/9B", neun, "sonst der nächste kommende"], ["f/powi/10C", zehn, "sonst der jüngste vergangene"],
     ["f/powi/7D", null, "kein Eintrag"], ["f/ethik/8A", ethik, "das Fach zählt"], ["f/evrel/8-K", kurs, "gemischter Kurs"],
     ["f/powi/Q1-GK", gk, "Q1 gehört zu Q1/Q2"], ["f/powi/Q2-GK", gk, "Q2 auch"], ["f/powi/Q2-LK", lk, "die Kursart zählt"]]) {
-    await route("#/lk/" + path);
+    await visit("#/lk/" + path);
     assert.deepEqual(replaced.splice(0), [HOME + (want ? "/" + want.id : "")], path + ": " + why);
   }
   assert.deepEqual(globalThis.__go, [], "kein zusätzlicher Schritt im Verlauf");

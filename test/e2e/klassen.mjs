@@ -222,4 +222,19 @@ export async function classesE2E({ tp, BASE, T, ok, OUT, SHOT }) {
   await tp.waitForURL(/#\/lk\/klassen$/);
   await tp.locator(".class-none").waitFor({ timeout: 15000 });
   ok((await list()).courses.length === 0, "gelöscht: Die Übersicht ist wieder leer");
+
+  /* ---------- Weitergegangen, bevor die Seite geladen ist ---------- */
+  // frisches Fenster, damit classes.js wirklich erst jetzt kommt – und zwar langsam
+  const slow = await tp.context().browser().newContext({ storageState: await tp.context().storageState(), serviceWorkers: "block" }), p = await slow.newPage();
+  let release, asked = false; const held = new Promise((r) => { release = r; });
+  await p.route(/\/classes\.js(\?|$)/, async (r) => { asked = true; await held; await r.continue(); });
+  await p.goto(BASE + "/#/lk"); await p.locator(".weekcal").waitFor({ timeout: 20000 });
+  await p.goto(BASE + "/#/lk/klassen");
+  for (let i = 0; i < 100 && !asked; i++) await p.waitForTimeout(50);
+  await p.goto(BASE + "/#/lk"); await p.locator(".weekcal").waitFor({ timeout: 20000 });
+  const loaded = p.waitForResponse(/\/classes\.js(\?|$)/); release(); await loaded; await p.waitForTimeout(500);
+  ok(asked && await p.locator(".weekcal").count() === 1 && await p.locator("h1", { hasText: "Klassen & Unterrichtseinheiten" }).count() === 0,
+    "schnell weitergegangen: Die langsamer geladene Klassenübersicht zeichnet sich nicht über die Startseite");
+  await p.goto(BASE + "/#/lk/klassen"); await p.locator("h1", { hasText: "Klassen & Unterrichtseinheiten" }).waitFor({ timeout: 15000 });
+  await slow.close();
 }
