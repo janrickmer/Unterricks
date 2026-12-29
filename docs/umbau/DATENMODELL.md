@@ -274,7 +274,7 @@ der bisher am Stichtag gilt.
 - Einen eigenen Termin, den die Klasse nicht kennt, behält die Einheit, und die Vorschau nennt ihn.
 - Kein Termin steht doppelt da: Fällt ein neuer oder geänderter Termin der Klasse auf Tag und Uhrzeit eines Termins, den
   die Einheit sonst behielte (also keines, der durch dieselbe Änderung wandert oder entfällt), ersetzt er ihn in den
-  gemeinsamen Wochen, auch bei einer Einheit, die sonst keine neuen bekommt; für sie gilt er nur in diesen Wochen. Hat ein
+  gemeinsamen Wochen, auch bei einer Einheit, die ihn sonst nicht bekäme; für sie gilt er nur in diesen Wochen. Hat ein
   eigener keine Uhrzeit, genügt der Tag.
 - Nimmt die Lehrkraft die Klasse ganz heraus, hat die Einheit ab dem Stichtag keine Termine mehr, auch keine eigenen.
   Dasselbe gilt, wenn alle Termine der Klasse entfallen und keiner dazukommt.
@@ -449,11 +449,11 @@ nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Termin
   Claude die Einheit überarbeitet hat: mit `save_unit_plan` wie heute, künftig auch mit `update_unit_row` und der Angabe
   `ueberarbeitet: true`. Steht das Verschieben noch aus (`pending`, nach „Nur speichern“), bleibt er stehen (Ausnahme in
   der Grundschule: 3.H4, A5).
-- **Erledigtes kehrt nicht zurück:** Wird der Hinweis geschlossen (`open` falsch), verlieren seine Einträge `pending`;
-  kommt danach ein neuer dazu, bekommen sie `done`. Hinweis, Liste, Prompts, `get_unit` und `get_lesson` lassen solche
-  weg, und `reviseSeen` vergleicht nur die übrigen; heute kehren sie zurück. Gespeichert und an die Seiten ausgeliefert
-  werden sie weiter, denn die Seite des Ausfall-Eintrags liest sie. Bleibt kein Eintrag ohne `done` übrig (etwa beim
-  Berichtigen), wird der Hinweis geschlossen.
+- **Erledigtes kehrt nicht zurück:** Wird der Hinweis geschlossen (`open` falsch), bekommen seine Einträge mit `pending`
+  stattdessen `done`; kommt danach ein neuer dazu, bekommen es alle vorhandenen. Hinweis, Liste, Prompts, `get_unit` und
+  `get_lesson` lassen solche weg, und `reviseSeen` vergleicht nur die übrigen; heute kehren sie zurück. Gespeichert und an
+  die Seiten ausgeliefert werden sie weiter, denn die Seite des Ausfall-Eintrags liest sie. Bleibt kein Eintrag ohne
+  `done` übrig (etwa beim Berichtigen), wird der Hinweis geschlossen.
 
 ## 10 Alte Daten zuordnen
 
