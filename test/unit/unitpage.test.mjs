@@ -54,6 +54,7 @@ const COURSES = [entry(C26, "8A", "2026/27"), entry(GSID, GSID, "2026/27", { sch
  * st.unit = gespeicherte Einheit, st.patches = Rümpfe der PATCH-Anfragen (wie sie über die Leitung gehen), st.loads = wie oft die Seite die Einheit geholt hat,
  * st.refuse = Fehler, mit dem die nächste PATCH-Anfrage scheitert */
 let unknown = [], uids = 0;
+const AREAS = { lists: { sek1: { names: ["Bereich Eins", "Bereich Zwei"], source: "lehrkraft", previous: null }, ob: null }, docs: { kcSek1: false, kcgo: false } };
 function serve(unit, { courses = COURSES, weeks = {}, freeDays = [] } = {}) {
   const st = { unit: clone(unit), patches: [], loads: 0, refuse: null, weeks: { gym: [], gs: [], ...weeks } }, url = "/api/teacher/units/" + UID;
   const answers = {
@@ -63,6 +64,8 @@ function serve(unit, { courses = COURSES, weeks = {}, freeDays = [] } = {}) {
     "GET /api/teacher/courses": () => ({ schoolYear: "2026/27", courses, weeks: st.weeks, freeDays }),
     "GET /api/teacher/basis": () => ({ docs: [], missing: [], rules: "", gradeNote: "" }), "GET /api/teacher/free-days": () => ({ freeDays: [] }),
     "GET /api/teacher/subjects": () => ({ subjects: { powi: { rules: "" } } }),
+    // Kompetenzbereiche (3.H3) – die Grundschule fragt nie danach
+    "GET /api/teacher/competences/powi": () => AREAS, "GET /api/teacher/competences/evrel": () => AREAS,
   };
   globalThis.__tapi = async (method, path, o = {}) => {
     const fn = answers[method + " " + path.split("?")[0]];

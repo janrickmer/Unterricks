@@ -119,11 +119,17 @@ const parseJ = (s, d) => { try { const v = JSON.parse(s); return v == null ? d :
 // Leupold-Schema der Einheit, so weit es eine Kollegin bzw. ein Kollege zum Nachvollziehen braucht (Planungsgrundlage, Ziel, Ausgangslage, Lernschritte, Stunden)
 export function colleagueUnitOut(u) {
   const p = parseJ(u.plan, {}), rows = parseJ(u.rows, []);
+  // Kompetenz je Stunde (3.H3, Jahrgänge 5–13): steht neben den Zeilen (Spalte competences)
+  const comps = u.subject === GS_SUBJECT ? {} : parseJ(u.competences, {}) || {};
   const s = (v, n) => String(v == null ? "" : v).slice(0, n);
   return { title: s(u.title || p.titel, 200), thema: s(p.thema, 500), lernaufgabe: s(p.lernaufgabe, 2000), ausgangslage: s(p.ausgangslage, 2000),
     basis: p.planungsgrundlage && p.planungsgrundlage.name ? s(p.planungsgrundlage.name, 200) : "",
     schritte: (Array.isArray(p.schritte) ? p.schritte : []).slice(0, 30).map((x) => ({ titel: s(x && x.titel, 200), beschreibung: s(x && x.beschreibung, 1000) })),
-    stunden: (Array.isArray(rows) ? rows : []).slice(0, 80).map((r) => ({ n: rowNumber(rows, r), frage: s(r && r.stundenfrage, 300), date: r && typeof r.date === "string" ? r.date : null, minutes: r && Number.isInteger(r.minutes) ? r.minutes : null })) };
+    stunden: (Array.isArray(rows) ? rows : []).slice(0, 80).map((r) => {
+      const k = r && r.uid ? comps[r.uid] : null;
+      return { n: rowNumber(rows, r), frage: s(r && r.stundenfrage, 300), date: r && typeof r.date === "string" ? r.date : null, minutes: r && Number.isInteger(r.minutes) ? r.minutes : null,
+        ...(k && k.bereich ? { kompetenz: s(k.bereich, 80) + (k.text ? " – " + s(k.text, 240) : "") } : {}) };
+    }) };
 }
 /* Sitzungen einer geteilten Einheit in ihrer Reihenfolge, mit laufender Nummer (docs/umbau/DATENMODELL.md 5.2); ohne Zeile in der Einheit folgen sie nach Datum, ohne Nummer */
 function inOrder(unit, lessons) {

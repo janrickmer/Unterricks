@@ -17,6 +17,8 @@ async function ctx(now = "2026-10-26T07:00:00Z") {
   const c = { ...fakeCtx(), now: Date.parse(now) };
   await c.db.prepare("INSERT INTO teacher_tokens(token_hash, device_hash, created_at, expires_at, last_used) VALUES(?1, 'd', ?2, 4102444800000, ?2)").bind(await sha256Hex(TOKEN), c.now).run();
   await setSetting(c.db, "mcp", { hash: await sha256Hex("mcp|geheim"), createdAt: 1 });
+  // seit 3.H3 muss ein neu gewählter Bereich in der geltenden Liste stehen
+  c.db.raw.prepare("INSERT INTO competences(subject, level, names, source, updated_at) VALUES('powi', 'sek1', ?, 'lehrkraft', 1)").run(JSON.stringify([K1.bereich, K2.bereich, "Ä".repeat(80)]));
   return c;
 }
 /* Route aufrufen → {…Antwort, status} bzw. {status, code, error}; Werkzeug des Konnektors → {content, isError?}; done: muss geklappt haben. u ist überall die Einheit, mindestens {id} */

@@ -18,6 +18,8 @@ import {
 } from "../public/shared.js";
 import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf, rowNumber, withStarts } from "../public/planning.js";
 import { loadCalendar, assertNotFree } from "./freedays.js";
+import { loadCompetences } from "./competences.js";
+import { applicableList } from "../public/competences.js";
 import { validateBring, cleanBring, bringStore, bringRead, BRING_REV_SQL } from "../public/bring.js";
 import { selbstlernHomeworkNow } from "../public/selbstlern.js";
 import { videoSlidesData } from "../public/videoslides.js";
@@ -1025,6 +1027,9 @@ export async function routeChatPost(c, id) {
   if (!text) throw bad("Bitte eine Nachricht eingeben.");
   const l = await getLesson(c.db, id);
   const ctx = await lessonCtx(c.db, l, c.now);
+  // Umbau 3.H3 F (nur Gymnasium): die Kompetenz dieser Stunde und die Namen der geltenden Liste für den System-Prompt
+  const row = ctx.unit && l.subject !== GS_SUBJECT ? ctx.unit.rows.find((r) => r.uid === l.unit_row) : null;
+  if (row) ctx.lessonKompetenz = { value: row.kompetenz || null, names: applicableList((await loadCompetences(c.db, l.subject)).lists, l.klass) };
   const um = await c.db.prepare("INSERT INTO chat(lesson_id, role, content, mode, created_at) VALUES(?1, 'user', ?2, ?3, ?4) RETURNING id").bind(id, text, mode, c.now).first();
   const history = (await chatMessages(c.db, id, 60)).filter((m) => m.role === "user" || m.role === "assistant");
   // Zwischenstopp der vorigen Sitzung: derselbe Abschnitt wie im Prompt für Claude – die kostenlose KI kann nichts speichern und nennt die Änderungen

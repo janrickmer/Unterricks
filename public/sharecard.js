@@ -6,7 +6,7 @@ import { h, clear, nn, errToast, busy, confirmDialog, icon, stateLine, downloadB
 import { onLeave } from "./app.js";
 import { tapi } from "./teacher.js";
 import { claudeHandoff } from "./claude.js";
-import { SHARE_BUTTON, SHARE_PARTS, SHARE_LIMITS, SHARE_TEXT_TITLE, shareSessions, shareTextComplete, claudeSharePrompt, competenceSource } from "./sharelib.js";
+import { SHARE_BUTTON, SHARE_PARTS, SHARE_LIMITS, SHARE_TEXT_TITLE, shareSessions, sessionTextComplete, claudeSharePrompt, competenceSource, rowCompetenceText, competenceLabel } from "./sharelib.js";
 import { colleagueLinkButton } from "./colleaguelink.js";
 
 const list = (ns) => ns.map((n) => "Sitzung " + n).join(", ");
@@ -83,7 +83,7 @@ export function shareCard(ctx) {
     // Zustand der Oberfläche über das Neuzeichnen hinweg: aufgeklappt, Fokus (Knopf bzw. Feld)
     const wasOpen = !!(body.querySelector("details.sharetexts") || {}).open, focusKey = activeKey(), caret = caretOf();
     const sessions = shareSessions(u.rows || [], data.lessons), planned = sessions.filter((s) => s.planned), open = sessions.filter((s) => !s.planned);
-    const missingText = planned.filter((s) => !shareTextComplete(s.lesson.shareText));
+    const missingText = planned.filter((s) => !sessionTextComplete(s));
     const src = competenceSource(u.subject, u.klass);
     for (const id of [...edits.keys()]) if (!planned.some((s) => s.lesson.id === id)) edits.delete(id);
     const what = gs
@@ -100,7 +100,7 @@ export function shareCard(ctx) {
       intro: "Claude liest die Einheit, die Planungsgrundlagen und jede geplante Sitzung über den Connector und schreibt zu jeder Sitzung einen kurzen Absatz: was passiert, die zentrale Kompetenz" + (src.kcgo ? " des KCGO" : " laut " + src.from) + " und das Ziel der Sitzung.",
       after: "Wenn Claude die Absätze mit „save_weitergabe“ gespeichert hat, kommen Sie hierher zurück: Sie stehen unten unter „Absätze prüfen und bearbeiten“ und lassen sich ändern.",
       prompt: () => claudeSharePrompt({ unitId: u.id, title: u.title || (u.plan && u.plan.titel) || "", subject: u.subject, klass: u.klass, gs,
-        sessions: sessions.map((s) => ({ n: s.n, lessonId: s.lesson ? s.lesson.id : null, title: (s.row && s.row.stundenfrage) || (s.lesson && s.lesson.title) || "", planned: s.planned, has: !!(s.lesson && shareTextComplete(s.lesson.shareText)) })) }) }) },
+        sessions: sessions.map((s) => ({ n: s.n, lessonId: s.lesson ? s.lesson.id : null, title: (s.row && s.row.stundenfrage) || (s.lesson && s.lesson.title) || "", planned: s.planned, has: !!(s.lesson && sessionTextComplete(s)), kompetenz: rowCompetenceText(s.row) })) }) }) },
       "Absätze mit Claude schreiben");
     const shareBtn = h("button", { class: "btn primary big", type: "button", "data-k": "share", disabled: sessions.some((s) => s.lesson) && !building ? null : true, "aria-describedby": "unitshare-hint",
       onclick: (e) => busy(e.currentTarget, () => share("share"), "Stelle den Ordner zusammen …") }, icon("download"), SHARE_BUTTON);
@@ -147,9 +147,12 @@ export function shareCard(ctx) {
       const L = s.lesson, t = L.shareText, prev = edits.get(L.id);
       const e = prev && prev.changed ? prev : { passiert: t ? t.passiert : "", kompetenz: t ? t.kompetenz : "", ziel: t ? t.ziel : "", base: t ? t.at : null, changed: false };
       edits.set(L.id, e);
-      const done = shareTextComplete(t);
+      const own = rowCompetenceText(s.row), done = sessionTextComplete(s);
       const badge = h("span", { class: "badge " + (done ? "ok" : t ? "warn" : ""), text: done ? "Absatz vorhanden" + (t.at ? " · " + fmtTime(t.at) : "") : t ? "unvollständig" : "noch kein Absatz" });
       const field = (key, label) => {
+        // Hat die Stunde eine Kompetenz, steht sie als Text da statt des Eingabefelds; ein gespeicherter Absatztext bleibt erhalten (3.H3)
+        if (key === "kompetenz" && own) return h("div", { class: "field sharecomp" }, h("p", { class: "small" }, h("strong", { text: competenceLabel(src, s.row, data.upperList) + ": " }), own),
+          h("p", { class: "hint", text: "Aus der Tabelle „Ablauf der Unterrichtseinheit“ – dort ändern Sie sie." }));
         const id = "sh-" + L.id + "-" + key;
         const ta = h("textarea", { id, rows: key === "passiert" ? "3" : "2", maxlength: String(SHARE_LIMITS[key]), readonly: saving ? true : null });
         ta.value = e[key] || "";
@@ -162,7 +165,7 @@ export function shareCard(ctx) {
       return h("fieldset", { class: "sharetext" }, h("legend", null, "Sitzung " + s.n + ": " + ((s.row && s.row.stundenfrage) || L.title || "ohne Titel") + " ", badge),
         ...SHARE_PARTS.map(([k, label]) => field(k, label)));
     });
-    const det = h("details", { class: "sharetexts" }, h("summary", { "data-k": "summary", text: "Absätze prüfen und bearbeiten (" + planned.filter((s) => shareTextComplete(s.lesson.shareText)).length + " von " + planned.length + ")" }),
+    const det = h("details", { class: "sharetexts" }, h("summary", { "data-k": "summary", text: "Absätze prüfen und bearbeiten (" + planned.filter((s) => sessionTextComplete(s)).length + " von " + planned.length + ")" }),
       h("p", { class: "hint", text: "Je Sitzung drei kurze Teile – sie stehen in der PDF-Datei unter dem Leupold-Schema. „" + SHARE_TEXT_TITLE + "“ schreibt Claude auch beim Planen jeder Stunde mit. Drei leere Teile entfernen den Absatz." }),
       ...sets, h("div", { class: "row" }, saveBtn));
     if (wasOpen || dirtyTexts().length) det.open = true;
@@ -230,7 +233,7 @@ export function shareCard(ctx) {
       try { await load(); } catch {}
     }
     const u = ctx.getUnit(), planned = shareSessions(u.rows || [], data.lessons).filter((s) => s.planned);
-    const missingText = planned.filter((s) => !shareTextComplete(s.lesson.shareText)), one = missingText.length === 1;
+    const missingText = planned.filter((s) => !sessionTextComplete(s)), one = missingText.length === 1;
     if (missingText.length && !(await confirmDialog("Absätze fehlen",
       "Zu " + list(missingText.map((s) => s.n)) + " gibt es noch keinen vollständigen Absatz – unter dem Leupold-Schema steht dort dann nur, was schon da ist, und der grobe Ablauf aus der Tabelle. Mit „Absätze mit Claude schreiben“ " +
         (one ? "lässt er" : "lassen sie") + " sich vorher ergänzen. Trotzdem jetzt teilen?", "Trotzdem teilen"))) return;

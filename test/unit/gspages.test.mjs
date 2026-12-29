@@ -164,7 +164,7 @@ test("F39: Planungsgrundlagen eines Fachs – nach „Original-PDF hinzufügen�
   fresh();
   let base = { ...baseOf(B2), subject: "ethik", kind: "fachkonferenz", kindLabel: "Fachkonferenzbeschluss", title: "Fachkonferenzbeschluss Ethik (alt)" };
   const other = { ...base, id: B1, title: "Schulcurriculum Ethik", pdf: true };
-  server([[/^GET \/api\/teacher\/bases\?subject=ethik$/, () => ({ bases: [other, base] })],
+  server([[/^GET \/api\/teacher\/competences\/ethik$/, () => ({ lists: { sek1: null, ob: null }, docs: { kcSek1: false, kcgo: false } })], [/^GET \/api\/teacher\/bases\?subject=ethik$/, () => ({ bases: [other, base] })],
     [/^GET \/api\/teacher\/subjects$/, () => ({ subjects: { ethik: { grades: [], gradeNotes: {}, rules: "", complete: false } } })]]);
   await BA.basesPage("ethik");
   await D.sleep(5);

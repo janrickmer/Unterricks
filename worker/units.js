@@ -5,6 +5,7 @@ import { HttpError, bad, json, readJson, randomId, generateCode, cleanLine, isId
 import { requireTeacher } from "./auth.js";
 import { createLessonsBulk, lessonOut } from "./lessons.js";
 import { loadSubjectConfigs } from "./bases.js";
+import { loadCompetences } from "./competences.js";
 import { courseInfo, courseRef } from "./courses.js";
 import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, timesForUnit, weekStmts, withWeekAnswer } from "./classes.js";
 import { gsCourseOut } from "./gs.js";
@@ -12,6 +13,7 @@ import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, groupKeyOf, courseGroupClasses, klassPeriod, klassForNewUnit } from "../public/shared.js";
 import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
   timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError } from "../public/planning.js";
+import { applicableList, cleanKompetenz, upperListApplies } from "../public/competences.js";
 import { loadCalendar, calendarStmt, calendarOf } from "./freedays.js";
 
 const newUid = () => randomId(4);
@@ -58,6 +60,17 @@ export function splitCompetences(u, rows) {
 function rowFields(u, rows) {
   const x = splitCompetences(u, rows);
   return { rows: JSON.stringify(x.rows), ...(x.competences === (u.competences ?? null) ? {} : { competences: x.competences }) };
+}
+/* Die für eine Einheit geltenden Kompetenzbereiche (E40; Grundschule: keine) */
+export async function unitCompetences(db, u) {
+  return u.subject === GS_SUBJECT ? [] : applicableList((await loadCompetences(db, u.subject)).lists, u.klass);
+}
+const storedCompetences = (u) => parseJ(u.competences, null) || {};
+/* Eine genannte Kompetenz prüfen (3.H3 C): raw wie gesendet, names = geltende Liste, before = an dieser Zeile gespeichert. → {bereich, text} | null | undefined; sonst Meldung mit tag */
+function checkedCompetence(raw, names, before, tag = "") {
+  const r = cleanKompetenz(raw, names, before);
+  if (r.error) throw bad(tag + r.error);
+  return r.value;
 }
 /* cal = Kalender (loadCalendar): dann stehen die unterrichtsfreien Tage der Schule in params.schoolBreaks und, wenn nötig, ihre A-/B-Wochen in params.abWeeks
    (nur ausgeliefert, nie gespeichert) */
@@ -170,6 +183,19 @@ export async function applyPlan(db, u, planRaw, rowsRaw, baseVersion, source, no
   const rev = reviseData(u.revise);
   return { version: await applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source, now), uid: false, reviseClosed: !!(rev && rev.open) };
 }
+/* Die Angaben eines Plans, so wie sie kamen, in derselben Reihenfolge wie die Zeilen von normalizeRows (leere fallen dort weg) */
+const sentRows = (rowsRaw) => (Array.isArray(rowsRaw) ? rowsRaw : []).slice(0, 150).filter((x) => normalizeRows([x], () => "0").length);
+/* Kompetenzen eines Plans (save_unit_plan) prüfen und an die Zeilen legen (3.H3 C): Eine Angabe gilt, null leert; fehlt sie, bleibt die gespeicherte – außer keep(i, Zeile) verneint
+   es (am Gymnasium ohne uid nach Platz, wenn die Stundenfrage eine andere ist). Grundschule: keine */
+async function planCompetences(db, u, rows, sent, keep = () => true) {
+  if (u.subject === GS_SUBJECT) return rows.map(({ kompetenz, ...r }) => r);
+  const stored = storedCompetences(u), names = sent.some((x) => x && x.kompetenz !== undefined) ? await unitCompetences(db, u) : [];
+  return rows.map((r, i) => {
+    const raw = sent[i] ? sent[i].kompetenz : undefined, { kompetenz, ...rest } = r;
+    if (raw !== undefined) return { ...rest, kompetenz: checkedCompetence(raw, names, stored[r.uid], "Stunde " + (i + 1) + ": ") };
+    return keep(i, r) ? rest : { ...rest, kompetenz: null };
+  });
+}
 async function applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source, now) {
   const plan = normalizePlan(planRaw), oldRows = parseJ(u.rows, []), [cal, lessons] = await Promise.all([loadCalendar(db), linkedLessons(db, u.id, u.subject === GS_SUBJECT)]);
   let rows = normalizeRows(rowsRaw, newUid);
@@ -178,6 +204,8 @@ async function applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source,
     const o = oldRows[i], date = r.date || (o && o.date) || null;
     return o && !rowsRaw[i]?.uid ? { ...r, uid: o.uid, date, minutes: r.minutes || o.minutes || null, time: date ? r.time || o.time || null : null } : r;
   });
+  const sent = sentRows(rowsRaw);
+  rows = await planCompetences(db, u, rows, sent, (i, r) => !!(sent[i] && sent[i].uid) || !oldRows[i] || oldRows[i].stundenfrage === r.stundenfrage);
   assertRowDates(rows, oldRows, cal, u.subject);
   // Zeilen ohne Termin bekommen nie einen vor der letzten begonnenen Sitzung (Umbau 3.H2)
   const calc = paramsCal(u, cal);
@@ -210,6 +238,7 @@ async function applyPlanByUid(db, u, planRaw, rowsRaw, baseVersion, source, now)
     seen.add(r.uid);
     return { ...r, date: o.date || null, time: o.time || null, minutes: o.minutes ?? r.minutes };
   });
+  rows = await planCompetences(db, u, rows, sentRows(rowsRaw));
   const lessons = await linkedLessons(db, u.id, true);
   const dropped = new Set(oldRows.filter((r) => !seen.has(r.uid)).map((r) => r.uid));
   const dropLessons = lessons.filter((l) => !l.cancelled && l.row && dropped.has(l.row));
@@ -354,7 +383,9 @@ export async function shareLessons(db, unitId) {
 export async function routeUnitShare(c, id) {
   await requireTeacher(c);
   const u = await getUnit(c.db, id);
-  return json({ ok: true, lessons: await shareLessons(c.db, u.id) });
+  // upperList: Es gilt die Kompetenzliste der Oberstufe – nur dann steht in der Weitergabe „(KCGO)“ bei der Kompetenz einer Stunde (3.H3)
+  const upperList = u.subject !== GS_SUBJECT && upperListApplies((await loadCompetences(c.db, u.subject)).lists, u.klass);
+  return json({ ok: true, lessons: await shareLessons(c.db, u.id), upperList });
 }
 /* Schuljahr und Halbjahr einer Einheit wechseln (DATENMODELL 3.4): nur innerhalb derselben Lerngruppe und nur zu einem Schuljahr, für das es die Klasse gibt. → {klass, courseId} oder
    null (bleibt) */
@@ -419,7 +450,19 @@ export async function routeUnitPatch(c, id) {
     cal = await loadCalendar(c.db);
     if (params) cal = withWeekAnswer(cal, u.subject, body.schoolWeek);
     // platz: Die Stunde steht nach einem Tausch auf dem Platz einer anderen, und der hat keinen Beginn. Das weiß nur die Seite – für den Server sähe es aus wie ein von Hand gesetztes Datum
-    const placed = new Set(), typed = (Array.isArray(body.rows) ? body.rows.slice(0, 150) : []).flatMap((x) => { const [r] = normalizeRows([x], newUid); if (r && x.platz === true) placed.add(r.uid); return r ? [r] : []; });
+    // Kompetenz je Stunde (3.H3): neu gewählte Namen nur aus der geltenden Liste, ein schon an der Zeile stehender bleibt; fehlt die Angabe, bleibt der gespeicherte Wert
+    const sent = Array.isArray(body.rows) ? body.rows.slice(0, 150) : [], stored = storedCompetences(u);
+    const names = !gs && sent.some((x) => x && x.kompetenz) ? await unitCompetences(c.db, { ...u, klass: typeof body.klass === "string" ? body.klass : u.klass }) : [];
+    let n = 0;
+    const placed = new Set(), typed = sent.flatMap((x) => {
+      const [r] = normalizeRows([x], newUid);
+      if (!r) return [];
+      n++;
+      if (x.platz === true) placed.add(r.uid);
+      // geprüft wird die gelesene Angabe (normalizeRows): Eine, die keine ist, bleibt wie bisher unbeachtet
+      if (!gs && r.kompetenz) r.kompetenz = checkedCompetence(r.kompetenz, names, stored[r.uid], "Stunde " + n + ": ");
+      return [r];
+    });
     const { weekdays, before: earlier } = timesToParams(times), calc = withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject);
     rows = fromLessons(typed, oldRows, lessons, placed);
     // „Termine neu verteilen“; sonst bekommt eine Stunde mit neuem Datum und ohne Beginn den ihres Termins an diesem Tag
@@ -486,6 +529,8 @@ function rowChange(row, change) {
   const next = { ...row };
   if (typeof change.stundenfrage === "string" && change.stundenfrage.trim()) next.stundenfrage = change.stundenfrage.trim().slice(0, 400);
   if (Array.isArray(change.ablauf) && change.ablauf.length) next.ablauf = change.ablauf.map((x) => String(x).trim().slice(0, 400)).filter(Boolean).slice(0, 15);
+  // schon geprüft (checkedCompetence); null leert, undefined = die gespeicherte bleibt (splitCompetences)
+  if (change.kompetenz !== undefined) next.kompetenz = change.kompetenz;
   return next;
 }
 /* Zeilen, deren Inhalt sich gleich ändert – alte ohne Datum bekommen dabei den Termin ihrer Sitzung (docs/umbau/DATENMODELL.md 5.1) */
@@ -495,14 +540,16 @@ export async function updateRow(db, unitId, rowUid, change, source, now) {
   for (let i = 1; ; i++) {
     const u = await getUnit(db, unitId), rows = await rowsToChange(db, u), k = rows.findIndex((r) => r.uid === rowUid);
     if (k < 0) throw new HttpError(404, "not_found", "Diese Stunde steht nicht (mehr) in der Einheit.");
-    rows[k] = rowChange(rows[k], change);
-    try { await saveUnit(db, unitId, { rows: JSON.stringify(rows) }, u.version, source, now); return rows[k]; }
+    const gs = u.subject === GS_SUBJECT, raw = gs ? undefined : change.kompetenz;
+    rows[k] = rowChange(rows[k], { ...change, kompetenz: raw === undefined ? undefined : checkedCompetence(raw, await unitCompetences(db, u), storedCompetences(u)[rowUid]) });
+    const fields = rowFields(u, rows);
+    try { await saveUnit(db, unitId, fields, u.version, source, now); return withCompetences({ ...u, rows: fields.rows, competences: "competences" in fields ? fields.competences : u.competences })[k]; }
     catch (e) { if (e.code !== "unit_conflict" || i === 3) throw e; }
   }
 }
 /* Mehrere Stunden in EINER versionsgeprüften Speicherung (Inhalte rücken nach einem Zwischenstopp nach; update_unit_row mit stunden). changes =
-   [{uid | nr (Nummer der Stunde, 1-basiert), stundenfrage?, ablauf?}] (1–30). Ohne baseVersion gilt die gerade gelesene Version; wer Nummern nennt,
-   muss die Version angeben, zu der sie gehören. → {version, rows: [{n, uid, stundenfrage, ablauf, date}]} */
+   [{uid | nr (Nummer der Stunde, 1-basiert), stundenfrage?, ablauf?, kompetenz?}] (1–30). Ohne baseVersion gilt die gerade gelesene Version; wer Nummern nennt,
+   muss die Version angeben, zu der sie gehören. → {version, rows: [{n, uid, stundenfrage, ablauf, date}], check: Nummern mit neuer Stundenfrage, alter Kompetenz} */
 export const ROWS_MAX = 30;
 export async function updateRows(db, unitId, changes, baseVersion, source, now) {
   const u = await getUnit(db, unitId), rows = await rowsToChange(db, u), list = Array.isArray(changes) ? changes : [];
@@ -511,7 +558,8 @@ export async function updateRows(db, unitId, changes, baseVersion, source, now) 
     throw bad("Wer Stunden mit ihrer Nummer (nr) angibt, übergibt base_version aus get_unit – die Nummern gelten für diese Version.");
   const ver = baseVersion == null ? u.version : Number(baseVersion);
   if (ver !== u.version) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte neu laden.", { version: u.version });
-  const seen = new Set(), out = [];
+  const gs = u.subject === GS_SUBJECT, stored = storedCompetences(u), names = !gs && list.some((c) => c && c.kompetenz !== undefined) ? await unitCompetences(db, u) : [];
+  const seen = new Set(), out = [], check = [];
   list.forEach((c, k) => {
     const x = c && typeof c === "object" ? c : {}, tag = "Eintrag " + (k + 1) + " von stunden";
     let i = -1;
@@ -522,12 +570,14 @@ export async function updateRows(db, unitId, changes, baseVersion, source, now) 
     if (seen.has(i)) throw bad(tag + ": Stunde " + (i + 1) + " steht doppelt in der Liste.");
     seen.add(i);
     const hasQ = typeof x.stundenfrage === "string" && x.stundenfrage.trim(), hasA = Array.isArray(x.ablauf) && x.ablauf.some((y) => String(y).trim());
-    if (!hasQ && !hasA) throw bad(tag + " (Stunde " + (i + 1) + "): Bitte stundenfrage und/oder ablauf angeben.");
-    rows[i] = rowChange(rows[i], x);
+    if (!hasQ && !hasA && x.kompetenz === undefined) throw bad(tag + " (Stunde " + (i + 1) + "): Bitte stundenfrage und/oder ablauf (oder kompetenz) angeben.");
+    const raw = gs ? undefined : x.kompetenz, before = stored[rows[i].uid], oldQuestion = rows[i].stundenfrage;
+    rows[i] = rowChange(rows[i], { ...x, kompetenz: raw === undefined ? undefined : checkedCompetence(raw, names, before, tag + " (Stunde " + (i + 1) + "): ") });
+    if (before && raw === undefined && hasQ && rows[i].stundenfrage !== oldQuestion) check.push(i + 1);
     out.push({ n: i + 1, uid: rows[i].uid, stundenfrage: rows[i].stundenfrage, ablauf: rows[i].ablauf, date: rows[i].date || null });
   });
-  const version = await saveUnit(db, unitId, { rows: JSON.stringify(rows) }, ver, source, now);
-  return { version, rows: out.sort((a, b) => a.n - b.n) };
+  const version = await saveUnit(db, unitId, rowFields(u, rows), ver, source, now);
+  return { version, rows: out.sort((a, b) => a.n - b.n), check: check.sort((a, b) => a - b) };
 }
 
 /* ---------- Einheit verlängern (Anforderung 13 c; extend_unit, nur nach Zustimmung der Lehrkraft) ----------
@@ -547,9 +597,11 @@ export async function extendUnit(db, u, opts, source, now) {
   if (!params.end || !hasTimes(params)) throw bad("Die Einheit hat in den Rahmendaten noch kein Ende oder keinen Stundenplan – das trägt die Lehrkraft in der Plattform ein.");
   const raw = Array.isArray(opts.stunden) ? opts.stunden : [];
   if (raw.length > n) throw bad("Mehr neue Stunden (" + raw.length + ") als Termine (" + n + "): Jede neue Stunde braucht einen Termin – erhöhe termine (höchstens " + EXTEND_MAX + ") oder schicke weniger Stunden.");
+  const names = !gs && raw.some((r) => r && r.kompetenz !== undefined) ? await unitCompetences(db, u) : [];
   const fresh = raw.map((r, k) => {
     const x = normalizeRows([r && typeof r === "object" ? { stundenfrage: r.stundenfrage, ablauf: r.ablauf, schritt: r.schritt } : {}], newUid)[0];
     if (!x || !x.stundenfrage) throw bad("Neue Stunde " + (k + 1) + ": Bitte stundenfrage und ablauf angeben.");
+    if (!gs && r.kompetenz !== undefined) x.kompetenz = checkedCompetence(r.kompetenz, names, null, "Neue Stunde " + (k + 1) + ": ");
     return x;
   });
   const lessons = await linkedLessons(db, u.id, gs), stored = parseJ(u.rows, []), rows = fromLessons(stored, stored, lessons);
@@ -572,7 +624,7 @@ export async function extendUnit(db, u, opts, source, now) {
   }
   for (const r of fresh) { const s = slots[k++]; rows.push({ ...r, date: s.date, time: s.time || null, minutes: s.minutes }); changed.push({ i: rows.length - 1, fresh: true }); }
   const free = slots.slice(k), end = slots[n - 1].date, uids = new Set(changed.map((c) => rows[c.i].uid));
-  const fields = { params: JSON.stringify(storeParams({ ...params, end })), rows: JSON.stringify(rows) };
+  const fields = { params: JSON.stringify(storeParams({ ...params, end })), ...rowFields(u, rows) };
   const rev = reviseData(u.revise);
   if (rev) fields.revise = JSON.stringify({ ...rev, undated: rows.filter((r) => !r.date).map((r) => r.uid), undo: null });
   // Sitzungen: nur, wenn die Einheit schon festgelegt ist

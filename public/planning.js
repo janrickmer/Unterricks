@@ -500,6 +500,64 @@ export function normalizeCompetence(x) {
   const bereich = line(x && x.bereich, COMPETENCE_LIMITS.bereich);
   return bereich ? { bereich, text: line(x.text, COMPETENCE_LIMITS.text) } : null;
 }
+/* Reihenfolge in Politik und Wirtschaft (Umbau 3.H3, DATENMODELL 8.3, E41): Analyse → Urteil → Handlung. Die Glieder erkennt sie an „analys“, „urteil“, „handlung“ irgendwo im Namen;
+   andere Bereiche stehen außerhalb der Kette. Kommt ein Glied, bevor das vorige einmal dran war, meldet sie das – je Glied nur bei der ersten Stunde. Ein Name mit zwei Gliedern zählt für
+   beide; ein Glied ohne passenden Namen in der Liste entfällt, und das davor zählt als voriges; Zurückgehen ist erlaubt. Fehlt vorher bei einer Stunde die Kompetenz, meldet sie nichts.
+   Rein: rows = Zeilen der Einheit (mit kompetenz), liste = geltende Namen → [Warnung] (nur für Politik und Wirtschaft aufrufen) */
+export const KOMPETENZ_KETTE = ["analys", "urteil", "handlung"];
+export function kompetenzFolge(rows, liste) {
+  const has = (name, glied) => String(name).toLocaleLowerCase("de").includes(glied);
+  const kette = KOMPETENZ_KETTE.map((g) => ({ g, name: (Array.isArray(liste) ? liste : []).find((n) => has(n, g)) })).filter((x) => x.name);
+  const da = new Set(), out = [];
+  for (const [i, r] of (Array.isArray(rows) ? rows : []).entries()) {
+    const bereich = r && r.kompetenz && r.kompetenz.bereich;
+    if (!bereich) break;
+    const hier = kette.filter((x) => has(bereich, x.g));
+    for (const x of hier) {
+      const k = kette.indexOf(x), vor = kette[k - 1];
+      if (k > 0 && !da.has(x.g) && !da.has(vor.g) && !hier.includes(vor))
+        out.push("Stunde " + (i + 1) + " zielt auf „" + bereich + "“, vorher kommt aber noch keine Stunde zu „" + vor.name + "“.");
+    }
+    for (const x of hier) da.add(x.g);
+  }
+  return out;
+}
+/* Was Claude tut, wenn es für das Fach noch keine Kompetenzbereiche gibt – in get_planning_basis und in den Prompts von Einheit und Stunde (3.H3 C und F). wen = „mich“ (Prompt)
+   bzw. „die Lehrkraft“ (Connector) */
+export const kompetenzFehltAsk = (wen) => "Bitte " + wen + " im Chat, das Kerncurriculum Sekundarstufe I in Unterricks unter „Planungsgrundlagen“ hochzuladen, es an diesen Chat zu hängen oder die Kompetenzbereiche aufzuzählen, und warte auf die Antwort. Erfinde keine; speichere sie erst nach Bestätigung mit `save_kompetenzbereiche`.";
+/* ---------- Kompetenz je Stunde: Sätze für Claude (Umbau 3.H3 F, nur Gymnasium) ----------
+ * Eigene Konstanten, damit die Tests sie herausnehmen und den Rest Zeichen für Zeichen vergleichen können. Namen von Kompetenzbereichen stehen hier nicht – sie kommen aus
+ * der Liste (get_planning_basis, get_unit, get_lesson); einzige Ausnahme ist die Reihenfolge in Politik und Wirtschaft. wen = "mich" (Prompts in der Ich-Form) | "die Lehrkraft" */
+const kompetenzPerson = (wen) => (wen === "mich" ? { dat: "mir", poss: "meine" } : { dat: "der Lehrkraft", poss: "ihre" });
+// woher die Liste kommt, bevor Claude eine Kompetenz vorschlägt
+export const kompetenzQuelle = (wen) => "Nimm nur Bereiche aus der geltenden Liste (sie nennen `get_planning_basis`, `get_unit` und `get_lesson`). Gilt noch keine, liegt aber ein Dokument dafür vor, lege " +
+  kompetenzPerson(wen).dat + " die Bereiche daraus vor, warte auf " + kompetenzPerson(wen).poss + " Bestätigung und speichere sie mit `save_kompetenzbereiche`. Gibt es auch kein Dokument: " + kompetenzFehltAsk(wen);
+export const KOMPETENZ_KETTE_SATZ = "Die Kompetenzen bauen innerhalb der Einheit aufeinander auf: ohne Analyse kein Urteil, ohne Urteil keine Handlung – in der Oberstufe besonders streng, " +
+  "in der Sekundarstufe I ebenso. Zurückgehen ist erlaubt.";
+export const kompetenzUnitStep = (n, powi) => n + ". Lege zu jeder Stunde **genau eine Kompetenz** fest: einen Bereich aus der Liste, passend zu Lernschritt und Lernaufgabe, mit einem kurzen Satz, " +
+  "was die Lerngruppe danach kann. " + kompetenzQuelle("mich") + (powi ? " " + KOMPETENZ_KETTE_SATZ : "");
+export const KOMPETENZ_SPALTE = " Spalte 3: Kompetenz (der Bereich und der kurze Satz).";
+export const KOMPETENZ_SPEICHERN = " Gib bei jeder Stunde auch `kompetenz` mit (`bereich` = der Name genau wie in der Liste, `text` = der kurze Satz).";
+// „Name“ („Satz“) – Name und Satz sind Daten aus der Einheit
+const kompetenzNennung = (k) => "„" + k.bereich + "“" + (k.text ? " („" + k.text + "“)" : "");
+// „Feste Vorgaben“ der Stunde (nur, wenn sie zu einer Zeile einer Einheit gehört)
+export const kompetenzVorgabe = (k) => (k
+  ? "- Kompetenz dieser Stunde – ihr **didaktisches Zentrum**: " + kompetenzNennung(k) + ". Einstieg, Arbeitsphase, Aufgaben und Sicherung zielen auf sie; sage im Stundenentwurf, wo sie sichtbar wird."
+  : "- Diese Stunde hat noch keine Kompetenz: Schlage mir vor dem Planen eine vor, warte auf meine Antwort und speichere sie mit `update_unit_row` (`kompetenz`). " + kompetenzQuelle("mich"));
+export const kompetenzRowNote = (k) => " – Kompetenz: " + (k ? kompetenzNennung(k) : "noch keine");
+// Überarbeiten einer Einheit (claudeGymRevisionPrompt)
+export const kompetenzRevision = (powi) => "Ändert sich der Inhalt einer Stunde, empfiehl mir mit kurzer Begründung, welche fachliche Kompetenz in ihrem Zentrum stehen könnte, und frage mich, " +
+  "ob ich der Empfehlung folge oder eine andere Idee habe; speichere sie nach meiner Antwort zusammen mit der Änderung. Speicherst du den ganzen Plan neu, gib bei jeder Stunde ihre `kompetenz` mit. " +
+  kompetenzQuelle("mich") + (powi ? " " + KOMPETENZ_KETTE_SATZ : "");
+// Nach einem Zwischenstopp (stopRules): Empfehlung und Rückfrage; lk = über die Lehrkraft (get_lesson, Chat), save = mit Connector
+export const stopKompetenz = (lk, save) => {
+  const w = (ich, sie) => (lk ? sie : ich);
+  return "Kompetenz: Soll der offene Teil in diese Stunde, empfiehl " + w("mir", "der Lehrkraft") + " mit kurzer Begründung, welche fachliche Kompetenz aus der geltenden Liste im Zentrum dieser Stunde stehen könnte, " +
+    "und frage " + w("mich, ob ich", "sie, ob sie") + " der Empfehlung " + w("folge", "folgt") + " oder eine andere Idee " + w("habe", "hat") + ". Plane erst nach " + w("meiner", "ihrer") + " Antwort weiter" +
+    (save ? " und speichere die Kompetenz mit der Anpassung der Einheit (`kompetenz` bei `update_unit_row`). Die Liste zeigt `get_lesson`; gilt noch keine, kläre sie vorher mit " + w("mir", "ihr") +
+      " und speichere sie nach Bestätigung mit `save_kompetenzbereiche`." : ".");
+};
+export const STOP_KOMPETENZ_SPALTE = ", Kompetenz";
 /* Termine der Reihe nach auf Zeilen ohne Datum verteilen, samt Beginn und Dauer (bereits gesetzte Daten bleiben; reichen die Termine nicht, bleibt die Zeile ohne Termin). ok = darf
    eine Stunde diesen Termin noch bekommen (slotLeft)? */
 export function assignDates(rows, slots, ok = null) {
@@ -781,9 +839,9 @@ export function extractUnitChange(text) {
   try {
     const o = JSON.parse(m[1]);
     const ablauf = Array.isArray(o.ablauf) ? o.ablauf.map((x) => str(x, 400).trim()).filter(Boolean).slice(0, 15) : [];
-    const stundenfrage = str(o.stundenfrage, 400).trim();
-    if (!stundenfrage && !ablauf.length) return null;
-    return { stundenfrage, ablauf, begruendung: str(o.begruendung, 1000).trim() };
+    const stundenfrage = str(o.stundenfrage, 400).trim(), kompetenz = normalizeCompetence(o.kompetenz);   // Umbau 3.H3: freiwillig, nur Gymnasium
+    if (!stundenfrage && !ablauf.length && !kompetenz) return null;
+    return { stundenfrage, ablauf, ...(kompetenz ? { kompetenz } : {}), begruendung: str(o.begruendung, 1000).trim() };
   } catch { return null; }
 }
 export const stripUnitBlock = (text) => String(text || "").replace(/```einheit\s*[\s\S]*?```/gi, "").trim();
@@ -804,6 +862,7 @@ export function unitContext(unit, rowUid) {
   if (row) {
     L.push("Diese Sitzung ist Stunde " + (idx + 1) + " von " + rows.length + (row.date ? " am " + fmtDay(row.date) : "") + (row.minutes ? " (" + row.minutes + " Minuten)" : "") + ":");
     L.push("  Stundenfrage: " + (row.stundenfrage || "(noch offen)"));
+    if (row.kompetenz) L.push("  Kompetenz dieser Stunde: " + kompetenzNennung(row.kompetenz));
     if (row.ablauf.length) L.push("  Grober Ablauf laut Einheit (nur Inspiration):\n" + row.ablauf.map((a) => "  - " + a).join("\n"));
     if (idx > 0) L.push("  Vorige Stunde: " + rows[idx - 1].stundenfrage);
     if (idx < rows.length - 1) L.push("  Nächste Stunde: " + rows[idx + 1].stundenfrage);
@@ -897,6 +956,7 @@ export function stopRules(ps, opt = {}) {
         : "Weise " + w("mich", "sie") + " darauf hin: Ist eine der Stunden, in die Inhalte nachrücken, schon geplant, passt sich ihre Sitzung samt Material und Druckliste nicht von selbst an – ") +
       w("ich plane", "die Lehrkraft plant") + " sie dort mit „Stunde mit Claude planen“ neu."
     : "Übernehmen: Plane den offenen Teil in diese Stunde ein (diese Sitzung gehört zu keiner Unterrichtseinheit – es rückt nichts nach).");
+  if (want("uebernehmen") && unitId && !gs) out.push(stopKompetenz(lk, save));   // Umbau 3.H3 F
   // Nachtrag 45 (nur Gymnasium): ein Feibeitsblatt aus dem offenen Teil wieder brauchen – verknüpft, sehen es die Schüler:innen als „wieder gebraucht“
   // (Nachtrag 59: mit zwei Wegen – mit Zwischenstand-PDF weiterarbeiten oder ohne Zwischenstand mit dem Code öffnen)
   if (want("uebernehmen") && !gs) out.push(save
@@ -932,9 +992,10 @@ export const stopCarryStep = (ps, n, opt = {}) => n + ". Zur vorigen Stunde (Zwi
 // Satz für den Rückfall ohne Connector (andere KI): Änderungen der Einheit als Tabelle zum Übertragen, bei einer Verlängerung das neue Ende
 export function stopFallbackText(ps, opt = {}) {
   const d = stopDecisionOf(ps), want = (c) => !d || d.choice === c, ext = want("uebernehmen") && !!opt.unitId;
+  const spalte = ext && !opt.gs ? STOP_KOMPETENZ_SPALTE : "";   // Umbau 3.H3 F
   if (!ext && !ps.row) return "";   // sonst ändert sich die Zeile der vorigen Stunde (verzichten bzw. übernehmen ohne Einheit dieser Sitzung)
   const end = ext ? nextEndOf(opt) : null;
-  return " Ändert sich wegen des offenen Teils der vorigen Stunde die Einheit, gib mir die geänderten Zeilen als Tabelle (Stunde, Stundenfrage, grober Ablauf) zum Übertragen aus" +
+  return " Ändert sich wegen des offenen Teils der vorigen Stunde die Einheit, gib mir die geänderten Zeilen als Tabelle (Stunde, Stundenfrage, grober Ablauf" + spalte + ") zum Übertragen aus" +
     (ext ? " und sage mir bei einer Verlängerung, welches neue Ende ich in den Rahmendaten eintrage" + (end ? " (laut Stundenplan der nächste Termin nach dem bisherigen Ende: " + fmtDay(end) + ")" : "") : "") + ".";
 }
 /* Abschnitt von get_lesson (Connector, beide Schulformen): die Fakten im Wortlaut und kurz die Regeln – auch für einen Prompt, der kopiert
@@ -957,8 +1018,9 @@ export function claudeUnitPrompt(ctx) {
   else steps.push(n++ + ". Kläre mit mir kurz Thema und Schwerpunkt der Einheit im Rahmen der Vorgaben und warte auf meine Entscheidung.");
   steps.push(n++ + ". Schlage mir **drei** zentrale Lernaufgaben vor (kompetenzorientiert, mit Lernprodukt, passend zur Jahrgangsstufe). Die zentrale Lernaufgabe ist das Ziel der Unterrichtseinheit. Warte, bis ich eine festlege – ohne festgelegte Lernaufgabe entwickelst du noch keinen Ablauf.");
   steps.push(n++ + ". Entwickle dann das **Leupold-Schema**: links die Ausgangslage der Lerngruppe (Lernvoraussetzungen und angestrebter Kompetenzschwerpunkt), in der Mitte die Lernschritte der Einheit als Abfolge von Paaren aus Tätigkeitsbeschreibung mit Operatoren (z. B. „Sachtext auswerten, Kategorien strukturieren und im Austausch erweitern“) und knappem Schritt-Titel (z. B. „Problemstudie: Akteure und Interessen“), rechts die festgelegte Lernaufgabe. Die Lernschritte führen folgerichtig von der Ausgangslage zur Lernaufgabe.");
-  steps.push(n++ + ". Stelle darauf aufbauend den Ablauf der Unterrichtseinheit **tabellarisch** dar: genau " + slots.length + " Zeilen, eine je verfügbarer Sitzung in zeitlicher Reihenfolge. Spalte 1: Stundenfrage, Spalte 2: grober Stundenablauf in Stichpunkten. Ordne jede Stunde einem Lernschritt zu; die letzten Stunden münden in die zentrale Lernaufgabe." + (exams ? " Berücksichtige die Klausur am " + exams + "." : ""));
-  steps.push(n++ + ". Wenn ich zufrieden bin, speichere das Ergebnis mit `save_unit_plan` in der Einheit " + ctx.unitId + " (Planungsgrundlage, Lernaufgabe, Ausgangslage, Lernschritte und die Stunden mit Stundenfrage, Ablauf und Nummer des Lernschritts). Ich prüfe und bearbeite den Plan danach in der Plattform; die Sitzungen legt die Plattform mit den Terminen an.");
+  steps.push(kompetenzUnitStep(n++, powi));   // Umbau 3.H3 F
+  steps.push(n++ + ". Stelle darauf aufbauend den Ablauf der Unterrichtseinheit **tabellarisch** dar: genau " + slots.length + " Zeilen, eine je verfügbarer Sitzung in zeitlicher Reihenfolge. Spalte 1: Stundenfrage, Spalte 2: grober Stundenablauf in Stichpunkten." + KOMPETENZ_SPALTE + " Ordne jede Stunde einem Lernschritt zu; die letzten Stunden münden in die zentrale Lernaufgabe." + (exams ? " Berücksichtige die Klausur am " + exams + "." : ""));
+  steps.push(n++ + ". Wenn ich zufrieden bin, speichere das Ergebnis mit `save_unit_plan` in der Einheit " + ctx.unitId + " (Planungsgrundlage, Lernaufgabe, Ausgangslage, Lernschritte und die Stunden mit Stundenfrage, Ablauf und Nummer des Lernschritts)." + KOMPETENZ_SPEICHERN + " Ich prüfe und bearbeite den Plan danach in der Plattform; die Sitzungen legt die Plattform mit den Terminen an.");
   return [
     "Du bist eine erfahrene Fachdidaktikerin bzw. ein erfahrener Fachdidaktiker für " + subjectName(ctx.subject) + " an einem Gymnasium in Hessen und planst mit mir eine Unterrichtseinheit. Arbeite gründlich, fachlich korrekt und dialogisch: Gehe Schritt für Schritt vor und warte an den markierten Stellen auf meine Entscheidung.",
     "",
@@ -1048,6 +1110,7 @@ export function claudeLessonPrompt(ctx) {
     "- Formuliere Materialien (Arbeitsaufträge mit Operatoren, Texte, Tafelbild bzw. Ergebnissicherung, Erwartungshorizont) vollständig aus, wenn ich das möchte, damit ich sie direkt übernehmen kann.",
     "- " + plenumRule(analog),   // Nachtrag 63: Besprechung im Plenum nach jeder Arbeitsphase (Gymnasium, Jahrgänge 5–13; Jg. 5/6 ohne den Satz zum Feibeitsblatt)
     unit ? "- " + UNIT_RULE_BASE + " Stimme ich einer geänderten Stundenfrage oder einem geänderten groben Ablauf zu, halte das mit `update_unit_row` in der Einheit fest." : null,
+    unit && ctx.row ? kompetenzVorgabe(ctx.row.kompetenz) : null,   // Umbau 3.H3 F
     analog ? "- " + ANALOG_RULE
       : "- Schlage bewusst auch vor, statt eines klassischen Arbeitsblatts ein Feibeitsblatt zu erstellen, wenn es didaktisch passt. " + FEIBEITSBLATT_INFO +
         " " + FB_IMAGE_PLAN + " " + FB_BOX_PLAN +   // Infokästen (Nachtrag 62): Claude setzt sie von sich aus ein, wo sie helfen
@@ -1107,7 +1170,7 @@ export function claudeGymRevisionPrompt(ctx) {
   const steps = (plan.schritte || []).map((x, i) => (i + 1) + ". " + x.titel + (x.beschreibung ? " – " + x.beschreibung : ""));
   const onFree = freeBreakOf(u.params), today = berlinToday(now);   // Stunden, die trotzdem an einem unterrichtsfreien Tag liegen („Nur speichern“)
   const rowLines = rows.map((r, i) => (i + 1) + ". " + (r.date ? fmtDay(r.date) + (r.time ? " " + r.time : "") : "ohne Termin") + (r.minutes ? " (" + r.minutes + " Min.)" : "") + ": „" + r.stundenfrage + "“" +
-    (r.schritt != null && (plan.schritte || [])[r.schritt] ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + " – " + (byRow.get(r.uid) ? "Sitzung " + byRow.get(r.uid).id : "noch keine Sitzung") + freeRowNote(onFree, r.date, today));
+    (r.schritt != null && (plan.schritte || [])[r.schritt] ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + " – " + (byRow.get(r.uid) ? "Sitzung " + byRow.get(r.uid).id : "noch keine Sitzung") + freeRowNote(onFree, r.date, today) + kompetenzRowNote(r.kompetenz));
   return [
     "Du bist eine erfahrene Fachdidaktikerin bzw. ein erfahrener Fachdidaktiker für " + subjectName(u.subject) + " an einem Gymnasium in Hessen und überarbeitest mit mir eine Unterrichtseinheit meiner Unterrichtsplattform „Unterricks“. Arbeite gründlich, fachlich korrekt und dialogisch: Warte an den markierten Stellen auf meine Entscheidung.",
     "",
@@ -1134,6 +1197,7 @@ export function claudeGymRevisionPrompt(ctx) {
     "5. Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
     // Nachtrag 63: auch eine dabei neu geplante Stunde bekommt nach jeder Arbeitsphase die Besprechung im Plenum
     "   Planst du dabei eine Stunde neu, gilt: " + plenumRule(isAnalogClass(u.klass)),
+    "   " + kompetenzRevision(u.subject === "powi"),   // Umbau 3.H3 F
     // Nachtrag 65: Phasentexte und Stellen der Fachbegriffe hängen am Schulportal-Eintrag
     PHASE_TEXTS_REVISION,
     // Nachtrag 68, Änderung 3: das Fachwissen für die Lehrkraft folgt den Inhalten der Stunde

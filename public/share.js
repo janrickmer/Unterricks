@@ -17,7 +17,7 @@ import { fetchFileBytes, retry } from "./sessionio.js";
 import { markdownToPdf } from "./pdfmaker.js";
 import { leupoldPdf, blocksPdf } from "./sharepdf.js";
 import { sharePresentation } from "./sharepres.js";
-import { shareSessions, shareFolder, SHARE_DOCS, uniquePdfName, unitMeta, fbExplainBlocks, missingBlocks, planBlocks, shareTextComplete } from "./sharelib.js";
+import { shareSessions, shareFolder, SHARE_DOCS, uniquePdfName, unitMeta, fbExplainBlocks, missingBlocks, planBlocks, sessionTextComplete } from "./sharelib.js";
 
 const isPdf = (f) => f.kind === "file" && (f.mime === "application/pdf" || /\.pdf$/i.test(f.name || ""));
 export const shareZipName = (unit, gsShort = null) => unitBaseName(unit, 80, gsShort) + " - zum Teilen.zip";
@@ -29,7 +29,7 @@ export async function buildShareZip(unit, { onStep = () => {}, cancelled = () =>
   const gs = unit.subject === GS_SUBJECT, gsc = unit.course && unit.course.gs ? unit.course.gs : null, gsShort = gsc ? gsc.short : null;
   const meta = unitMeta(unit, gsc ? gsc.label + (gsc.gradeText ? " · " + gsc.gradeText : "") : "");
   onStep("Lese die Sitzungen …");
-  const ls = (await retry(() => tapi("GET", "/api/teacher/units/" + unit.id + "/share"))).lessons;
+  const data = await retry(() => tapi("GET", "/api/teacher/units/" + unit.id + "/share")), ls = data.lessons;
   const sessions = shareSessions(unit.rows || [], ls), planned = sessions.filter((s) => s.planned), open = sessions.filter((s) => !s.planned);
   const zip = new ZipBlob(), notes = [];
   const placed = new Map();   // Datei-ID → {folder, name} – wo eine Datei im Ordner liegt (Verweise im Verlaufsplan nennen genau diesen Namen)
@@ -144,10 +144,10 @@ export async function buildShareZip(unit, { onStep = () => {}, cancelled = () =>
   }
   check();
   onStep("Leupold-Schema …");
-  zip.add(SHARE_DOCS.leupold(unit.title || (unit.plan && unit.plan.titel) || ""), await leupoldPdf(unit, sessions, { title: unit.title || (unit.plan && unit.plan.titel) || "", meta }));
+  zip.add(SHARE_DOCS.leupold(unit.title || (unit.plan && unit.plan.titel) || ""), await leupoldPdf({ ...unit, upperList: !!data.upperList }, sessions, { title: unit.title || (unit.plan && unit.plan.titel) || "", meta }));
   if (fbUsed && !gs) zip.add(SHARE_DOCS.feibeitsblatt, await blocksPdf("Das ist ein Feibeitsblatt", fbExplainBlocks()));
   if (open.length) zip.add(SHARE_DOCS.missing, await blocksPdf("Fehlende Sitzungen", missingBlocks(open, (unit.plan && unit.plan.schritte) || [], { unitTitle: unit.title || "", gs })));
   check();
   return { blob: zip.finish(), name: shareZipName(unit, gsShort), sessions: planned.length, missing: open.length, notes,
-    noText: planned.filter((s) => !shareTextComplete(s.lesson.shareText)).map((s) => s.n), fb: fbUsed && !gs };
+    noText: planned.filter((s) => !sessionTextComplete(s)).map((s) => s.n), fb: fbUsed && !gs };
 }

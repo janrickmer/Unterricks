@@ -8,6 +8,7 @@ import { render, go } from "./app.js";
 import { T, tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { SUBJECTS, subjectName, isValidSubject, CLASS_GROUPS, Q_COURSES, classShort, schoolYearOf, berlinToday } from "./shared.js";
 import { BASE_KINDS, KC_SEK1, SEK1_GRADES, detectSections, parseRanges, formatRanges, sectionLabel, pageText, wantedSections, missingFor, wantedGsSections, missingForGs, gsReligionCourseIn, baseKindLabel } from "./bases-detect.js";
+import { LEVELS, LEVEL_TITLE, NAMES_MAX, NAME_MAX, competenceState } from "./competences.js";
 
 let pdfjsP = null;
 function pdfjs() {
@@ -196,17 +197,19 @@ export async function basesPage(subject) {
   if (!isValidSubject(subject)) return go("#/lk/grundlagen");
   const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
   render(teacherBar("bases"), main, teacherFoot());
-  let bases, cfg, gsCourses = [];
+  let bases, cfg, comps, gsCourses = [];
+  const drafts = {};   // noch nicht gespeicherte Eingaben je Stufe – sie bleiben, wenn die Seite neu aufgebaut wird
   const load = async () => {
     [bases, cfg, gsCourses] = await Promise.all([tapi("GET", "/api/teacher/bases?subject=" + subject).then((r) => r.bases), tapi("GET", "/api/teacher/subjects").then((r) => r.subjects[subject]),
       // Grundschulkurse (für den Stand der Jahrgänge 1–4 bei Ev. Religion); fehlt die Liste, gilt „keine Kurse“
       subject === "evrel" ? tapi("GET", "/api/teacher/gs/courses").then((r) => r.courses || [], () => []) : []]);
+    comps = await tapi("GET", "/api/teacher/competences/" + subject);
   };
   try { await load(); } catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   const name = subjectName(subject);
   const paint = () => {
     clear(main).append(pageHead({ fach: subject, crumbs: [["#/lk/grundlagen", "Planungsgrundlagen"], name], title: "Planungsgrundlagen · " + name }),
-      statusCard(), docsCard(), uploadCard(), settingsCard());
+      statusCard(), competenceCard(), docsCard(), uploadCard(), settingsCard());
   };
   // neu aufbauen; focus = Selektor für das Element, das danach den Fokus bekommt – nur, wenn er mit dem alten Aufbau verloren ging (F39)
   const reload = async (focus = null) => {
@@ -247,6 +250,54 @@ export async function basesPage(subject) {
     }));
     return h("div", { class: "gs-basis" }, h("h3", { text: "Grundschule (Jahrgänge 1–4)" }),
       h("div", { class: "table-wrap" }, h("table", { class: "unit-table", role: "table" }, head(), tbody)));
+  }
+
+  /* Kompetenzbereiche (Umbau 3.H3): je Stufe der Stand in einem Satz und die Namen als Zeilen; alles lässt sich ohne Claude eintragen */
+  function competenceCard() {
+    return h("section", { class: "card comp-card" }, h("h2", { text: "Kompetenzbereiche" }),
+      h("p", { class: "hint", text: "Zu jeder Stunde wählt Claude beim Planen einen dieser Bereiche. Sie können die Namen hier selbst eintragen oder ändern." }),
+      LEVELS.map(competenceBlock));
+  }
+  function stateSentence(level, st) {
+    const list = comps.lists[level], doc = st.doc === "kcgo" ? "dem KCGO" : "dem Kerncurriculum Sekundarstufe I";
+    if (st.state === "bestaetigt") return "Diese Liste gilt (" + (list.source === "claude" ? "von Claude gespeichert" : "von Ihnen gespeichert") + ").";
+    if (st.state === "vorgelegt") return "Noch keine " + (level === "ob" ? "eigene " : "") + "Liste: Claude liest die Bereiche beim Planen aus " + doc + " und legt sie Ihnen vor." +
+      (level === "ob" && st.doc === "kcgo" ? (st.from ? " Bis dahin gilt die Liste der Sekundarstufe I." : " Bis dahin gilt noch keine.") : "");
+    if (st.state === "ersatz") return "Es gilt die Liste der Sekundarstufe I, weil kein KCGO hochgeladen ist.";
+    return "Noch keine Liste. Tragen Sie die Bereiche hier ein oder laden Sie unten " + (level === "ob" ? "das KCGO" : "das Kerncurriculum Sekundarstufe I") + " hoch.";
+  }
+  function competenceBlock(level) {
+    const list = comps.lists[level], title = LEVEL_TITLE[level], block = h("div", { class: "comp-block", dataset: { level } });
+    const names = () => drafts[level] || (list ? [...list.names] : [""]);
+    const rows = h("div", { class: "stack" });
+    const paintRows = (focus = -1) => {
+      const now = names();
+      clear(rows).append(...now.map((n, i) => h("div", { class: "row" },
+        h("div", { class: "grow" }, h("input", { value: n, maxlength: String(NAME_MAX), "aria-label": "Kompetenzbereich " + (i + 1) + ", " + title,
+          oninput: (e) => { const next = names(); next[i] = e.target.value; drafts[level] = next; } })),
+        h("button", { class: "btn small ghost danger iconbtn", type: "button", "aria-label": "Kompetenzbereich " + (i + 1) + " entfernen", disabled: now.length > 1 ? null : true,
+          onclick: () => { const next = names(); next.splice(i, 1); drafts[level] = next; paintRows(Math.min(i, next.length - 1)); } }, icon("trash")))));
+      add.disabled = now.length >= NAMES_MAX;
+      if (focus >= 0) rows.querySelectorAll("input")[focus]?.focus();
+    };
+    const add = h("button", { class: "btn small", type: "button", onclick: () => { const next = names(); next.push(""); drafts[level] = next; paintRows(next.length - 1); } }, "+ Kompetenzbereich");
+    const put = async (body, done, focus) => {
+      comps = await tapi("PUT", "/api/teacher/competences/" + subject, { body: { level, ...body } });
+      delete drafts[level];
+      block.replaceWith(competenceBlock(level));
+      toast(done, "ok");
+      main.querySelector('.comp-block[data-level="' + level + '"] ' + focus)?.focus();
+    };
+    block.append(h("h3", { text: title }), h("p", { class: "small comp-state", text: stateSentence(level, competenceState(comps.lists, comps.docs, level)) }), rows,
+      h("div", { class: "row comp-actions" }, add,
+        h("button", { class: "btn small primary comp-save", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
+          try { await put({ names: names().map((x) => x.trim()).filter(Boolean) }, "Kompetenzbereiche gespeichert.", ".comp-save"); } catch (err) { errToast(err); }
+        }) }, "Kompetenzbereiche speichern"),
+        list && list.previous ? h("button", { class: "btn small comp-back", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
+          try { await put({ restore: true }, "Vorige Liste zurückgeholt.", ".comp-save"); } catch (err) { errToast(err); }
+        }) }, "Vorige Liste zurückholen") : null));
+    paintRows();
+    return block;
   }
 
   function docsCard() {

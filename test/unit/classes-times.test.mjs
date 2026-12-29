@@ -336,7 +336,7 @@ test("Konnektor über den Einstieg: Ältere Einheiten ohne Eintrag haben schon b
 });
 const TOOLS = "list_lessons list_gs_courses get_lesson update_lesson save_weitergabe save_planning_result save_schulportal_entry save_phasentexte save_verlaufsplan save_unterrichtsablauf " +
   "add_material_pdf add_picture_cards set_picture_card_texts get_material add_text_material add_print_material propose_feibeitsblatt link_feibeitsblatt get_feibeitsblatt_revision " +
-  "save_feibeitsblatt_revision request_feibeitsblatt_edit save_feibeitsblatt_edit list_units get_unit get_planning_basis save_unit_plan update_unit_row extend_unit save_selbstlern " +
+  "save_feibeitsblatt_revision request_feibeitsblatt_edit save_feibeitsblatt_edit list_units get_unit get_planning_basis save_unit_plan update_unit_row extend_unit save_kompetenzbereiche save_selbstlern " +
   "delete_material delete_feibeitsblatt delete_lesson delete_unit list_trash restore_from_trash";
 test("Konnektor: Werkzeugnamen und Anleitung (INSTRUCTIONS) bleiben gleich; schuljahr ist ein freiwilliges Argument von list_units und list_lessons", async () => {
   const c = await base(), { tools } = await mcp(c, "tools/list", {}), by = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema]));

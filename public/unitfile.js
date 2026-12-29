@@ -78,7 +78,7 @@ export function unitFileData(unit, sessionPath = new Map(), now = Date.now()) {
     source: { subject: unit.subject, klass: unit.klass, title: unit.title || "", status: unit.status || "", params: storeParams(unit.params || {}), ...(gsShort ? { course: gsShort } : {}) },
     unit: { title: unit.title || plan.titel || "", plan,
       rows: (unit.rows || []).map((r) => ({ stundenfrage: r.stundenfrage || "", ablauf: r.ablauf || [], schritt: r.schritt ?? null, date: r.date || null, minutes: r.minutes || null,
-        time: r.time || null, session: sessionPath.get(r.uid) || null })) } };
+        time: r.time || null, session: sessionPath.get(r.uid) || null, ...(r.kompetenz ? { kompetenz: r.kompetenz } : {}) })) } };
 }
 
 /* Einheitsdatei aus fremden Daten prüfen → {source, title, plan, rows (ohne uid, Datum, Dauer, Beginn – die kommen aus der geöffneten
@@ -92,7 +92,7 @@ export function cleanUnitFile(raw) {
   for (const r of (Array.isArray(u.rows) ? u.rows : []).slice(0, 150)) {
     const [n] = normalizeRows([r && typeof r === "object" ? { ...r, uid: undefined } : {}], () => "00000000");
     if (!n) continue;
-    rows.push({ stundenfrage: n.stundenfrage, ablauf: n.ablauf, schritt: n.schritt !== null && n.schritt < plan.schritte.length ? n.schritt : null, date: null, minutes: null, time: null });
+    rows.push({ stundenfrage: n.stundenfrage, ablauf: n.ablauf, schritt: n.schritt !== null && n.schritt < plan.schritte.length ? n.schritt : null, date: null, minutes: null, time: null, ...(n.kompetenz ? { kompetenz: n.kompetenz } : {}) });
     const p = r && typeof r.session === "string" && r.session.length <= 400 && /\.zip$/i.test(r.session) ? zipPath(r.session.normalize("NFC")) : null;
     sessions.push(p && p !== "Datei" ? p : null);
   }

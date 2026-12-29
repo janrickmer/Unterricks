@@ -3,7 +3,7 @@ import { lazy } from "./update.js";
 import { h, clear, toast, errToast, busy, modal, confirmDialog, copyText, fmtBytes, fmtDate, fmtTime, fileIcon, downloadBlob, upload, api, apiUrl, nn, icon, pageHead, setFach, stateLine } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbForget, askTeacherPassword, notfallBackfill } from "./teacher.js";
-import { subjectName, gradeInfo, classPath, courseGroupLabel, groupKeyOf, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, portalDoneForCopy, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
+import { subjectName, gradeInfo, GS_SUBJECT, classPath, courseGroupLabel, groupKeyOf, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, portalDoneForCopy, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
   withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
@@ -128,6 +128,9 @@ export async function sessionPage(id) {
       r ? h("p", { class: "small" }, h("strong", { text: "Stunde " + n + " von " + u.rows.length }), step ? " · Lernschritt " + (r.schritt + 1) + ": " + step.titel : "") : h("p", { class: "small warnc", text: "Die Zeile dieser Sitzung steht nicht mehr in der Einheit." }),
       r ? h("div", { class: "unit-row" }, h("div", null, h("div", { class: "lp-cap", text: "Stundenfrage" }), h("div", { text: r.stundenfrage || "(noch offen)" })),
         h("div", null, h("div", { class: "lp-cap", text: "Grober Ablauf (Inspiration)" }), r.ablauf.length ? h("ul", null, r.ablauf.map((a) => h("li", { text: a }))) : h("div", { class: "muted", text: "–" }))) : null,
+      // Kompetenz dieser Stunde (Umbau 3.H3, Jahrgänge 5–13)
+      r && u.subject !== GS_SUBJECT ? h("p", { class: "small unit-komp-line" }, h("strong", { text: "Kompetenz dieser Stunde: " }),
+        r.kompetenz ? r.kompetenz.bereich + (r.kompetenz.text ? " – " + r.kompetenz.text : "") : "noch keine") : null,
       u.plan && u.plan.lernaufgabe ? h("p", { class: "small", style: { marginTop: ".5rem" } }, h("strong", { text: "Zentrale Lernaufgabe: " }), u.plan.lernaufgabe) : null,
       h("details", { class: "box unit-schema", open: open ? true : null }, h("summary", null, "Leupold-Schema der Einheit"), leupoldView(u, { own: r ? r.uid : null })),
       h("p", { class: "hint", text: "Die Planungsassistenz bezieht sich auf die Einheit; der Ablauf dort ist nur Inspiration. Schlägt sie eine Änderung der Stundenfrage oder des Ablaufs vor, können Sie diese mit einem Klick in die Einheit übernehmen." })));
@@ -136,10 +139,11 @@ export async function sessionPage(id) {
     const box = h("div", { class: "unit-change" }, h("div", { class: "lp-cap", text: "Vorgeschlagene Änderung der Einheit" }),
       ch.stundenfrage ? h("p", { class: "small" }, h("strong", { text: "Stundenfrage: " }), ch.stundenfrage) : null,
       ch.ablauf.length ? h("ul", { class: "small" }, ch.ablauf.map((a) => h("li", { text: a }))) : null,
+      ch.kompetenz && L().subject !== GS_SUBJECT ? h("p", { class: "small" }, h("strong", { text: "Kompetenz: " }), ch.kompetenz.bereich + (ch.kompetenz.text ? " – " + ch.kompetenz.text : "")) : null,
       ch.begruendung ? h("p", { class: "small muted" }, h("strong", { text: "Begründung: " }), ch.begruendung) : null);
     if (st.unit && row()) box.append(h("button", { class: "btn small primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
       try {
-        const r = await tapi("PUT", "/api/teacher/units/" + st.unit.id + "/rows/" + L().unitRow, { body: { stundenfrage: ch.stundenfrage, ablauf: ch.ablauf } });
+        const r = await tapi("PUT", "/api/teacher/units/" + st.unit.id + "/rows/" + L().unitRow, { body: { stundenfrage: ch.stundenfrage, ablauf: ch.ablauf, ...(ch.kompetenz ? { kompetenz: ch.kompetenz } : {}) } });
         st.unit = r.unit; paintUnit(); toast("In die Einheit übernommen (Stunde " + rowNumber(st.unit.rows, L().unitRow) + ").", "ok");
       } catch (err) { errToast(err); }
     }) }, "In die Einheit übernehmen"));

@@ -9,6 +9,8 @@ import { getSetting, setSettingStmt } from "./db.js";
 import { requireTeacher } from "./auth.js";
 import { SUBJECTS, isValidSubject, subjectName, subjectConfig, isValidClass, gradeKey, Q_COURSES, GRADE_KEYS, COURSE_GRADES, courseKey, courseMembersClean, isCourseSubject, classShort, isGsCourseId, GS_SUBJECT } from "../public/shared.js";
 import { BASE_KINDS, KC_SEK1, SEK1_GRADES, wantedSections, missingFor as missingForLabel } from "../public/bases-detect.js";
+import { competenceState, levelOfClass } from "../public/competences.js";
+import { loadCompetences } from "./competences.js";
 
 export const KINDS = Object.fromEntries(Object.entries(BASE_KINDS).map(([k, v]) => [k, v.label]));
 const MAX_PAGES = 600, MAX_PAGE_CHARS = 20000, MAX_BASIS_CHARS = 180000;
@@ -223,13 +225,21 @@ export async function planningBasis(db, subject, klass, maxChars = MAX_BASIS_CHA
     const want = wantedSections(b, klass);
     if (want.length) docs.push({ base: b, want });
   }
+  // Kompetenzbereiche (3.H3): In der Oberstufe ohne KCGO und ohne Liste liest Claude sie aus dem Kerncurriculum Sek I – wantedSections liefert es dort nie, deshalb hier
+  const competences = await loadCompetences(db, subject), state = competenceState(competences.lists, competences.docs, levelOfClass(klass));
+  if (state.doc === KC_SEK1 && levelOfClass(klass) === "ob") {
+    for (const b of bases.filter((x) => x.kind === KC_SEK1)) {
+      const pages = parseJ(b.sections, {}).kompetenzen || [], all = Array.from({ length: b.pages }, (_, i) => i + 1);
+      docs.push({ base: b, want: (pages.length ? pages : all).map((n) => ({ n, part: "kompetenzen" })), must: true });
+    }
+  }
   // das Kerncurriculum Sekundarstufe I ergänzt das Schulcurriculum: es steht danach (sortiert wäre es nach der Art davor)
   docs.sort((a, b) => (a.base.kind === KC_SEK1) - (b.base.kind === KC_SEK1));
   const { truncated, text } = await basisText(db, docs, maxChars);
   return {
     rules: cfg.rules || "", gradeNote: (cfg.gradeNotes || {})[gradeKey(klass)] || "", complete: cfg.complete,
     docs: docs.map((d) => ({ id: d.base.id, title: d.base.title, kind: d.base.kind, pages: rangeText([...new Set(d.want.map((w) => w.n))]), pdf: !!d.base.pdf_size })),
-    missing: missingFor(bases, subject, klass), truncated, text,
+    missing: missingFor(bases, subject, klass), truncated, text, competences,
   };
 }
 /* Text der Planungsgrundlagen aus den gewünschten Seiten (docs: [{base, want:[{n, part}]}]) – gemeinsam für Gymnasium und Grundschule */
@@ -238,7 +248,7 @@ export async function basisText(db, docs, maxChars = MAX_BASIS_CHARS) {
   // allgemeinen Teile) – das oft lange Kerncurriculum verdrängt beim Kürzen nie das Schulcurriculum
   const prio = (part, kind) => (kind === KC_SEK1 ? (/^(\d+|alle)$/.test(part) ? 4 : 5)
     : part === "fach" ? 0 : /^(E1|E2|Q[1-4]|\d+|alle)$/.test(part) ? 1 : part === "regeln" ? 2 : 3);
-  const pageReqs = docs.flatMap((d) => d.want.map((w) => ({ id: d.base.id, n: w.n, part: w.part, prio: prio(w.part, d.base.kind) })));
+  const pageReqs = docs.flatMap((d) => d.want.map((w) => ({ id: d.base.id, n: w.n, part: w.part, prio: d.must ? 0 : prio(w.part, d.base.kind) })));
   // eine Abfrage je Dokument (Free-Plan: höchstens 50 Abfragen je Aufruf)
   const texts = new Map();
   if (docs.length) {
