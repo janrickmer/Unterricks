@@ -273,7 +273,9 @@ der bisher am Stichtag gilt.
   selbst keine hat.
 - Einen eigenen Termin, den die Klasse nicht kennt, behält die Einheit, und die Vorschau nennt ihn.
 - Kein Termin steht doppelt da: Fällt ein neuer oder geänderter Termin der Klasse auf Tag und Uhrzeit eines Termins, den
-  die Einheit schon hat, ersetzt er ihn in den gemeinsamen Wochen. Hat ein eigener keine Uhrzeit, genügt der Tag.
+  die Einheit sonst behielte (also keines, der durch dieselbe Änderung wandert oder entfällt), ersetzt er ihn in den
+  gemeinsamen Wochen, auch bei einer Einheit, die sonst keine neuen bekommt. Hat ein eigener keine Uhrzeit, genügt der
+  Tag.
 - Nimmt die Lehrkraft die Klasse ganz heraus, hat die Einheit ab dem Stichtag keine Termine mehr, auch keine eigenen.
   Dasselbe gilt, wenn alle Termine der Klasse entfallen und keiner dazukommt.
 - **Ohne Angabe der Lehrkraft:** Wird eine Einheit verlängert (4.3) oder kehrt eine herausgenommene Klasse zurück, hat
@@ -283,8 +285,9 @@ der bisher am Stichtag gilt.
   entfällt oder ist neu. Damit gelten die Punkte oben, ausgehend vom Stand der Einheit aus derselben Zeit samt ihren
   eigenen Terminen. Hatte sie damals Termine und bliebe ihr keiner, bekommt sie alle, außer eine andere Einheit der Klasse
   läuft neben ihr.
-- **Einheit, die erst später beginnt:** Gilt an ihrem Beginn bei der Klasse bisher ein späterer Stand mit Terminen als am
-  Stichtag (etwa ab 1. Februar), werden die Stände an ihrem Beginn verglichen und die Antworten ebenso abgeleitet.
+- **Einheit, die erst später beginnt:** Gilt an ihrem Beginn (fehlt er: an ihrer ersten Stunde mit Datum) bei der Klasse
+  bisher ein späterer Stand mit Terminen als am Stichtag (etwa ab 1. Februar), werden die Stände an diesem Tag verglichen
+  und die Antworten ebenso abgeleitet.
 
 **Betroffen** ist eine Einheit nur, wenn sich ihr Stundenplan ändert (beim Tausch der A-/B-Woche: wenn sie Termine hat,
 die nur in A- oder nur in B-Wochen stattfinden) und sie am Stichtag noch läuft oder erst beginnt: Ihr Ende fehlt oder
@@ -315,11 +318,14 @@ die anderen Einheiten der Klasse.
      Stunde mit Datum anfängt.
    - Liegt eine Stunde hinter dem Ende, zählt ihr Datum als Ende, außer nach dem Ende und bis zu diesem Tag beginnt eine
      andere Einheit der Klasse.
+   - Fehlt einer anderen Einheit der Klasse der Beginn, zählt auch für sie ihre erste Stunde mit Datum; hat sie keine,
+     zählt sie nicht mit.
 4. Die beweglichen Zeilen bekommen der Reihe nach die freien Termine mit deren Beginn und Dauer. Ein Termin darf auch
    früher liegen als der bisherige.
 5. Reichen die Termine nicht, bleiben die letzten Zeilen ohne Termin (E47).
-6. Eine Einheit ohne Beginn oder Ende, in der noch keine Stunde ein Datum oder eine Sitzung hat, ist ein Entwurf: Sie
-   bekommt nur den neuen Stand, keine Termine und keinen Hinweis.
+6. Fehlt einer Einheit Beginn oder Ende (eines genügt), hat noch keine ihrer Stunden ein Datum oder eine Sitzung und sie
+   selbst keinen Eintrag `plan` (Abschnitt 9, auch keinen erledigten; sonst hatten ihre Stunden schon Termine), ist sie
+   ein Entwurf: Sie bekommt nur den neuen Stand, keine Termine und keinen Hinweis. Das prüft der Aufrufer vor Nr. 3.
 
 **Beispiel aus Wunsch 4** (erfundene Termine): Montag und Dienstag 08:00–08:40, ab Mittwoch, 13.01.2027, wird der Montag
 zum Donnerstag. Vorher liegen die Stunden 5 bis 8 am Mo 18., Di 19., Mo 25. und Di 26.01.; danach am Do 14., Di 19., Do
@@ -440,7 +446,11 @@ nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Termin
 - Er erscheint an drei Stellen (Wunsch 4): in der Einheit, unter dem Kalender und in den Einstellungen. Alle drei lesen
   dieselbe Liste, die der Server aus `units.revise` bildet; „Erledigt“ entfernt ihn überall. Erledigt ist er auch, wenn
   Claude die Einheit überarbeitet hat: mit `save_unit_plan` wie heute, künftig auch mit `update_unit_row` und der Angabe
-  `ueberarbeitet: true`. Steht das Verschieben noch aus (`pending`, nach „Nur speichern“), bleibt er stehen.
+  `ueberarbeitet: true`. Steht das Verschieben noch aus (`pending`, nach „Nur speichern“), bleibt er stehen (Ausnahme in
+  der Grundschule: 3.H4, A5).
+- **Erledigtes kehrt nicht zurück:** Kommt zu einem geschlossenen Hinweis (`open` falsch) ein neuer Eintrag dazu, bekommen
+  die vorhandenen `done`. Hinweis, Liste und Prompt lassen solche weg, und `reviseSeen` vergleicht nur die übrigen; heute
+  kehren sie zurück. Gespeichert und ausgeliefert werden sie weiter, denn die Seite des Ausfall-Eintrags liest sie.
 
 ## 10 Alte Daten zuordnen
 
