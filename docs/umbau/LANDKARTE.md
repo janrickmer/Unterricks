@@ -207,6 +207,9 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 - **Unit:** `npm test` = `node --test "test/unit/*.test.mjs"`; knapp: `npm run test:kurz` (`test/kurz-reporter.mjs`, bei Erfolg eine Zeile). Hilfen:
   `fake-d1.mjs` (`fakeD1()` = Datenbank-Adapter der Node-Laufzeit im Arbeitsspeicher, `batch` als Transaktion – eine Umsetzung seit 1.H2; `fakeR2()`
   mit R2-Verhalten, Vertrags-Test gemeinsam mit dem Datei-Adapter), `fake-dom.mjs`.
+  Klassen und Stundenplan (3.H2): `classes` (alte Daten zuordnen), `classes-rollback` (Zurückrollen), `classes-neighbours` (Nachbarsitzungen,
+  Beitritt, Kennungen), `classes-times` (Kalender, Druck, freie Tage), `classes-routes`, `unitsave` (Zeilen und Sitzungen, Verteilen), `abweeks`
+  (A-/B-Wochen, Stände, Nummer, Stand einer Einheit). Sie laufen über `worker/index.js`, meist mit fester Uhr.
 - **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794, Pages 8792), die **Node-Laufzeit** (`server/start.mjs`, Port 8787,
   Abschnitt 16) und – als Vorgabe seit 1.H5 – den echten Drucker-Dienst (`server/druck/dienst.mjs`, Port 8796; die Attrappe auf 8794 reicht jeden Druckauftrag
   weiter und bedient selbst nur die Fehler-Modi `busy`, `rate`, `fail`, `quota`), dann Chromium. `E2E_LAUFZEIT=wrangler` startet statt der Laufzeit `wrangler dev --local` (nur für
