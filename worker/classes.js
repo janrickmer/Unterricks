@@ -203,7 +203,7 @@ export const dropEntryStmts = (db, e, now) => [...dropStmts(db, [e.id]), ...mirr
 const boundsOf = (klass) => { const p = klassPeriod(klass, "2000/01"); return { fo: Number(p.from.slice(0, 4)) - 2000, f: p.from.slice(4), to: Number(p.to.slice(0, 4)) - 2000, t: p.to.slice(4) }; };
 /* Spiegel der Lerngruppen groups = [{subject, group}] aus ihrem Eintrag von heute, nach allen Änderungen desselben Batches (DATENMODELL 11): Stundenplan und Schülerzahl (in der
    Q-Phase je Halbjahr) und bei gemischten Kursen ihre Klassen in den Fach-Einstellungen. updated_at = mirror_at heißt „vom neuen Stand“; Unverändertes bleibt unberührt (updated_at
-   auch dann, wenn nur der Vermerk fehlte). Gibt es zur Lerngruppe keinen Eintrag mehr, verschwindet ihr Spiegel */
+   auch dann, wenn nur der Vermerk fehlte), außer seit dem letzten Spiegeln kam ein jüngerer Eintrag dazu. Gibt es zur Lerngruppe keinen Eintrag mehr, verschwindet ihr Spiegel */
 export function mirrorStmts(db, groups, now) {
   const seen = new Set(), list = groups.filter((x) => { const k = x.subject + "|" + x.group; return seen.has(k) ? false : !!seen.add(k); });
   if (!list.length) return [];
@@ -367,14 +367,15 @@ export function planAssign(d, now) {
   // 5. Erster Stundenplan, Schülerzahl: beim Eintrag von heute die Kurseinstellungen, sonst der Plan der jüngsten Einheit. In der Q-Phase gilt der des zweiten Halbjahres ab dem
   //    1. Februar, wenn er nicht leer und ein anderer ist; als Schülerzahl die des Halbjahres, das gerade läuft, sonst der letzte bekannte Wert. Hat die Lerngruppe schon einen anderen
   //    Eintrag, zeigt die Zeile dessen Schuljahr: Dann gilt aus ihr nur, was der vorige Stand geändert hat, und nur im Eintrag, zu dem das gehört
-  const lent = new Set();   // neue Einträge, zu denen in den Kurseinstellungen nichts stand: Ihr Stundenplan kommt höchstens aus einer Einheit
+  const lent = new Set();   // neue Einträge, zu denen in den Kurseinstellungen kein Stundenplan stand: Er kommt höchstens aus einer Einheit
   for (const list of groups.values()) for (const e of list) {
     if (e.times.length) continue;
     const isToday = todayEntry(list, Y) === e, other = list.some((x) => x !== e && !fresh.has(x)), classes = courseGroupClasses(e.group), used = [];
     const rows = classes.map((k) => rowOf.get(gk(e.subject, k))).filter((r) => r && (!other || (!seen(r) && changeOf(r) === e)));
+    let own = false;
     const planOf = (klass) => {
       const r = rows.find((x) => x.klass === klass);
-      if (r && r.weekdays.length && (other ? news(r).plan : isToday)) { used.push(r.updated_at); return r.weekdays; }
+      if (r && r.weekdays.length && (other ? news(r).plan : isToday)) { own = true; used.push(r.updated_at); return r.weekdays; }
       const u = (plans.get(e.id) || []).filter((x) => x.klass === klass && x.weekdays.length).sort((a, b) => b.created_at - a.created_at)[0];
       return u ? u.weekdays : [];
     };
@@ -384,7 +385,8 @@ export function planAssign(d, now) {
     const sizes = rows.filter((r) => r.size != null && (!other || news(r).size)).sort((a, b) => b.updated_at - a.updated_at), runs = (r) => { const p = klassPeriod(r.klass, e.year); return !!p && p.from <= today && today <= p.to; };
     const sized = (!other && sizes.find(runs)) || sizes[0];
     if (sized) { e.size = sized.size; if (isToday || other) used.push(sized.updated_at); }
-    if (used.length) e.updatedAt = Math.max(...used); else lent.add(e);
+    if (used.length) e.updatedAt = Math.max(...used);
+    if (!own) lent.add(e);
   }
   // Zurückrollen und wieder vorwärts (11): was der vorige Stand an Kurseinstellungen geändert hat (news), gilt ab dem Tag seiner Änderung im Eintrag dieses Tages (changeOf) – in ihrer
   // Reihenfolge. Alles andere sind alte Werte – sie kämen sonst zurück, sobald eine geplante Änderung oder ein neues Schuljahr begonnen hat. In einem neuen Eintrag stehen sie schon (5.)

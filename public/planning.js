@@ -604,6 +604,17 @@ export function planCancellation({ params, rows, lessons, lessonId, now = Date.n
   return { params: p2, rows: next, s, moves, undated: undatedRows.map((r) => r.uid), undatedRows, lengthChanges,
     cancelled: { date: X.date, time: X.time || null, minutes: X.minutes ?? null }, slot };
 }
+/* Termine ohne Uhrzeit (docs/umbau/DATENMODELL.md 4.1): Den Beginn hat die Lehrkraft dann für den Tag von Hand eingetragen. Wird neu verteilt (rows → next), behält ihn die Stunde, die an
+   diesem Tag steht – zuerst dieselbe wie vorher, sonst die neue. fest = Kennungen der Zeilen, die unberührt bleiben. → rows */
+function keepStarts(next, rows, fest = new Set()) {
+  const had = rows.filter((r) => r.date && r.time), out = next.slice();
+  out.forEach((r, i) => {
+    if (!r.date || r.time || fest.has(r.uid)) return;
+    const day = had.filter((x) => x.date === r.date && !out.some((o) => o.date === r.date && o.time === x.time)), s = day.find((x) => x.uid === r.uid) || day[0];
+    if (s) out[i] = { ...r, time: s.time };
+  });
+  return out;
+}
 /* Nach einer Überarbeitung (save_unit_plan mit uid, Grundschule): alle Stunden nach der letzten, die schon stattgefunden hat (bzw. ohne
    Sitzung: deren Datum vor heute liegt), bekommen der Reihe nach die freien Termine, die noch nicht vorbei sind. lessons wie bei planCancellation. → rows */
 export function repackFuture({ params, rows, lessons, now = Date.now() }) {
@@ -615,7 +626,7 @@ export function repackFuture({ params, rows, lessons, now = Date.now() }) {
     const open = l ? parentOpensAt({ date: l.date, startTime: l.time, durationMin: l.minutes }) : null;
     if (l ? open != null && open <= now : !!r.date && r.date < today) h = i;
   });
-  return packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(params))), now), h + 1, h >= 0 && rows[h].date ? { date: rows[h].date, time: rows[h].time || null } : null);
+  return keepStarts(packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(params))), now), h + 1, h >= 0 && rows[h].date ? { date: rows[h].date, time: rows[h].time || null } : null), rows, new Set(rows.slice(0, h + 1).map((r) => r.uid)));
 }
 /* ---------- Begonnene Sitzungen bleiben stehen (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.4) ----------
  * Begonnen hat eine Sitzung ab ihrem Beginn, ohne Beginn ab 0:00 Uhr ihres Tages. l = {date, time, cancelled?} (linkedLessons in worker/units.js) */
@@ -641,12 +652,12 @@ export function withStarts(rows, oldRows, params) {
     return next;
   });
 }
-/* „Termine neu verteilen“: Stunden mit begonnener Sitzung bleiben, wie sie sind; alle anderen bekommen der Reihe nach die übrigen Termine samt Beginn und Dauer. Reichen sie nicht,
-   bleibt die Stunde ohne Termin (ihre Länge bleibt). → rows */
-export function redistribute({ params, rows, lessons, now = Date.now() }) {
+/* „Termine neu verteilen“: Stunden mit begonnener Sitzung bleiben, wie sie sind; alle anderen bekommen der Reihe nach die übrigen Termine samt Beginn und Dauer (hat ein Termin keine Uhrzeit, bleibt der Beginn, der an diesem Tag schon stand). Reichen sie nicht,
+   bleibt die Stunde ohne Termin (ihre Länge bleibt). before = die gespeicherten Zeilen, auch die inzwischen gelöschten. → rows */
+export function redistribute({ params, rows, lessons, before = [], now = Date.now() }) {
   const begun = new Map((lessons || []).filter((l) => l.row && lessonBegun(l, now)).map((l) => [l.row, l]));
   const kept = rows.map((r) => { const l = begun.get(r.uid); return !l ? { ...r, date: null, time: null } : r.date ? r : { ...r, date: l.date, time: l.time || null }; });
-  return assignDates(kept, computeSlots(params), slotLeft(lessons, now));
+  return keepStarts(assignDates(kept, computeSlots(params), slotLeft(lessons, now)), [...rows, ...before], new Set(begun.keys()));
 }
 /* noch freie Termine bis zum Ende der Einheit (noch nicht vorbei; keine Zeile belegt sie) – für get_unit und den Überarbeitungs-Prompt */
 export function freeSlots(params, rows, now = Date.now()) {

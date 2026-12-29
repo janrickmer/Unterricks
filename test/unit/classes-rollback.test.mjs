@@ -318,6 +318,11 @@ test("… auch, wenn die Klasse schon eine Einheit hat und der Eintrag des Kurse
   uhr(c, "2027-08-09"); await neu.klasse(c, "evrel 8C 2027/28", "Di", 12); await neu.einheit(c, "evrel 8C", "mit Einheit", { start: "2027-08-16", weekdays: plan("Do") });
   uhr(c, "2027-08-16"); await alt.klassen(c, "evrel 8", "8A+8B+8C"); await vor(c, "2027-08-20");
   await sind(c, { "evrel 8-K 2026/27": "18 | 2026-08-01 Mo | 8A+8B", "evrel 8-K 2027/28": "12 | 2027-08-01 Di | 8A+8B+8C", "evrel 8C 2027/28": null });
+  // ebenso, wenn der vorige Stand für den Kurs dabei nur die Schülerzahl geändert hat
+  const d = await ctx("2027-06-15"); await neu.klasse(d, "evrel 8-K 2026/27", "Mo", 18, "8A+8B"); await alt.einheit(d, "evrel 8-K", "e1", { start: "2027-08-23", end: "2027-10-01", weekdays: plan("Do") });
+  uhr(d, "2027-08-09"); await neu.klasse(d, "evrel 8C 2027/28", "Di", 12);
+  uhr(d, "2027-08-16"); await alt.kurs(d, "evrel 8-K", "Mo", 20); await alt.klassen(d, "evrel 8", "8A+8B+8C"); await vor(d, "2027-08-20");
+  await sind(d, { "evrel 8-K 2027/28": "20 | 2027-08-01 Di | 8A+8B+8C", "evrel 8C 2027/28": null });
 });
 test("Gehörte eine Klasse nur im vorigen Schuljahr zum gemischten Kurs, bekommt sie durch neue Kurseinstellungen ihren Eintrag; gehört sie jetzt dazu, bekommt sie keinen", async () => {
   const c = await ctx("2026-06-15"); await neu.klasse(c, "evrel 8-K 2025/26", "Mo", 18, "8A+8B"); await neu.klasse(c, "evrel 8-K 2026/27", "Do", 17, "8B+8C"); await nachts(c, "2026-08-01");

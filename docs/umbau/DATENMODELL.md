@@ -119,6 +119,7 @@ werden damit nie gefiltert, sonst verschwänden ältere Einheiten.
   danach leere Klasseneinträge samt `course_times` entfernen. Der Text im Fenster sagt, dass nur dieses Schuljahr umzieht.
   Übernommen wird der Stundenplan der ersten Klasse, die einen hat, und mit ihm ihre Schülerzahl, wenn der Kurs keine hat.
   Hat keine Klasse einen Stundenplan, zählt die erste Schülerzahl. Ein Kurs mit eigenem Stundenplan bleibt, wie er ist.
+  Ein Stundenplan, der beim Zuordnen alter Daten nur aus einer Einheit stammt (10 Nr. 5), ist kein eigener.
 
 ### 3.6 Anlegen und Löschen
 
@@ -228,8 +229,9 @@ Stand eines Tages und schneiden nach einem Tag ab. Der Kalender ist `{freeDays, 
 Die Zeile in `units.rows[]` ist maßgeblich; `lessons` trägt Datum, Beginn und Dauer als Spiegel. An **beiden** Schulen
 schreibt jede Änderung der Zeilen den Spiegel im selben Batch wie die Einheit, gebunden an deren Version: eine Anweisung
 für alle geänderten Sitzungen, auch für „ohne Termin“ und mit der Dauer. Verliert eine Sitzung ihr Datum, verliert sie
-auch den Beginn; bekommt eine Stunde einen Termin ohne Uhrzeit, hat auch ihre Sitzung keinen. Sitzungen ohne Einheit
-(ältere) haben nur ihr eigenes Datum, keine Nummer und keine Kompetenz.
+auch den Beginn. Hat nur die Zeile keinen Beginn, übernimmt sie den ihrer Sitzung. Rückt eine Stunde auf einen Termin ohne
+Uhrzeit, gilt der Beginn, der an diesem Tag schon eingetragen war; gab es keinen, hat auch die Sitzung keinen. Sitzungen
+ohne Einheit (ältere) haben nur ihr eigenes Datum, keine Nummer und keine Kompetenz.
 
 Ohne Beginn öffnet sich eine Sitzung für Schüler:innen nie. Bekommt eine Stunde ohne Beginn von Hand ein neues Datum, in der
 Tabelle oder in der Sitzung, bekommt sie deshalb Beginn und eine fehlende Dauer des Termins, der an diesem Tag laut
