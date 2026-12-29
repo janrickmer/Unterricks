@@ -172,9 +172,9 @@ niedriger Priorität. Dazu 2 GB Auslagerungsdatei. Wird es eng, verliert zuerst 
 
 **Gemessen in 1.H8** (Auftrag `lasttest`: eigene kurzlebige Instanz mit erfundenen Daten auf dem Server, 30 Verbindungen, fünf
 PDF-Drucke): Laufzeit und Drucker zusammen höchstens 822 MiB (rund 860 MB) samt Lastgenerator am 21.12.2026, 730 MiB am
-17.12.2026. Das ist mehr als die frühere Schätzung (450–750 MB), aber deutlich unter den Grenzen, und kein Dienst wurde beendet;
-an den Grenzen ändert sich deshalb nichts (Risiko R5). Nicht gemessen ist die Instanz „test“ mit der Kopie der echten Daten unter
-Last; ihre Grenze von 350 MB setzt systemd durch.
+17.12.2026 (1.H6). Das ist mehr als die frühere Schätzung (450–750 MB), aber deutlich unter den Grenzen, und kein Dienst wurde
+beendet; an den Grenzen ändert sich deshalb nichts (Risiko R5). Nicht gemessen ist die Instanz „test“ mit der Kopie der echten
+Daten unter Last; ihre Grenze von 350 MB setzt systemd durch.
 
 Platte (60 GB): System rund 6 GB · Daten „live“ höchstens rund 10 GB (9 GiB Dateigrenze plus Datenbank) · Kopie „test“
 ebenso · Sicherungen rund 10 GB (unveränderte Dateien zählen nur einmal) · Stände und Chromium rund 3 GB. Ab 80 %

@@ -102,8 +102,8 @@ werden damit nie gefiltert, sonst verschwänden ältere Einheiten.
   Batch.
 - Liegt der Beginn einer Einheit außerhalb des Schuljahres ihrer Klasse oder außerhalb ihres Halbjahres, zeigen ihre
   Rahmendaten einen Hinweis. Verhindert wird es nicht.
-- Eine Einheit entsteht mit `course_id`. Kommen nur Fach und Klasse, gilt der Eintrag von heute; fehlt er, entsteht er im
-  selben Batch.
+- Eine Einheit entsteht mit `course_id`. Kommen nur Fach und Klasse, gilt der Eintrag von heute, am Gymnasium aber nie ein
+  vergangener; fehlt einer, entsteht der des laufenden Schuljahres im selben Batch.
 
 ### 3.5 Gemischte Kurse (Ev. Religion und Ethik)
 
@@ -181,14 +181,16 @@ Die Einheit behält ihre eigene Kopie, denn sie darf von der Klasse abweichen (z
 - `times_before` verwaltet nur der Server. Die Datei einer Einheit enthält es nicht, `week` am Termin dagegen schon.
 - Eine neue Einheit übernimmt **alle** Stände ihrer Klasse, auch die vor ihrem Beginn. Sonst folgte sie einer Änderung
   nicht, die schon vorher gilt, und ein vorgezogener Beginn rechnete mit dem falschen Plan. Nur Stände, die nach ihrem
-  Ende beginnen, hat sie nie, auch nicht, wenn das Ende später nach vorn rückt. Steht das Ende noch nicht fest, zählt in
-  der Q-Phase das Ende des Halbjahres; sonst bleiben alle späteren Stände, bis es eingetragen ist.
+  Ende und nach ihrer letzten Stunde beginnen, hat sie nie, auch nicht, wenn das Ende später nach vorn rückt. Steht das
+  Ende noch nicht fest, zählt in der Q-Phase das Ende des Halbjahres; sonst bleiben alle späteren Stände, bis es
+  eingetragen ist.
 - **Rückt das Ende nach hinten oder entfällt es** (Rahmendaten, `extend_unit`, der Vorschlag „neues Ende“ in den Prompts),
-  zählt für die neue Zeit der Stundenplan der Klasse: Deren Änderungen aus dieser Zeit kommen dazu, nach der Zuordnung aus
-  Abschnitt 6 (3.H4).
+  zählt für die neue Zeit der Stundenplan der Klasse: Deren Änderungen aus dieser Zeit kommen dazu, soweit sie fehlen,
+  nach der Zuordnung aus Abschnitt 6 (3.H4). War bisher kein Ende eingetragen, gilt in der Q-Phase das des Halbjahres als
+  bisheriges.
 - Rahmendaten und `paramsText` nennen jeden Stand aus dem Zeitraum der Einheit („bis 12.01.: … · ab 13.01.: …“), andere
-  nicht. In 3.H2 ändern die Rahmendaten nur den jüngsten, ab 3.H4 jeden davon, der heute oder später gilt, für sich; sein
-  Datum bleibt.
+  nicht. Fehlt der Beginn, beginnt der Zeitraum dafür heute; fehlt das Ende, ist er offen. In 3.H2 ändern die Rahmendaten
+  nur den jüngsten, ab 3.H4 jeden davon, der heute oder später gilt, für sich; sein Datum bleibt.
 
 ### 4.4 Eine Stelle rechnet
 
@@ -246,7 +248,7 @@ Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und über
 - Eine **Sitzung** ist abgeschlossen, wenn sie vorbei ist (`lessonPast`).
 - Eine **Einheit** ist abgeschlossen, wenn sie mindestens ein Datum hat, jede nicht ausgefallene Sitzung vorbei ist und
   keine Zeile ohne Datum oder ohne Sitzung bleibt – oder wenn das Schuljahr ihrer Klasse vorbei ist. Zeilen, die nach
-  einem Ausfall ohne Termin bleiben sollen (Abschnitt 7, ab 3.H4), zählen dabei nicht als offen.
+  einem Ausfall ohne Termin bleiben sollen (Abschnitt 7, ab 3.H4), zählen dabei samt ihrer Sitzung nicht mit.
 - Sonst ist sie „aktuell“, sobald ihr Beginn oder ihre erste Sitzung erreicht ist, davor „geplant“. Das liefert die reine
   Funktion `unitState(unit, lessons, now)`; `unit` trägt dafür das Schuljahr aus dem Eintrag der Klasse.
 
@@ -269,22 +271,28 @@ der bisher am Stichtag gilt.
   bleibt an dem Tag auf beiden Seiten nur einer übrig, genügt der Tag.
 - Neue Termine bekommt nur eine Einheit, die alle Termine der Klasse hat; hat die Klasse keine, nur eine Einheit, die
   selbst keine hat.
-- Einen eigenen Termin, den die Klasse nicht kennt, behält die Einheit, und die Vorschau nennt ihn. Fällt ein neuer oder
-  geänderter Termin der Klasse auf denselben Tag und dieselbe Uhrzeit, ersetzt er ihn in den gemeinsamen Wochen; keiner
-  steht doppelt da.
+- Einen eigenen Termin, den die Klasse nicht kennt, behält die Einheit, und die Vorschau nennt ihn.
+- Kein Termin steht doppelt da: Fällt ein neuer oder geänderter Termin der Klasse auf Tag und Uhrzeit eines Termins, den
+  die Einheit schon hat, ersetzt er ihn in den gemeinsamen Wochen. Hat ein eigener keine Uhrzeit, genügt der Tag.
 - Nimmt die Lehrkraft die Klasse ganz heraus, hat die Einheit ab dem Stichtag keine Termine mehr, auch keine eigenen.
   Dasselbe gilt, wenn alle Termine der Klasse entfallen und keiner dazukommt.
-- Wird eine Einheit verlängert (4.3) oder kehrt eine herausgenommene Klasse zurück, gibt es kein „wird zu“. Verglichen
-  wird dann der neue Stand der Klasse mit ihrem letzten, der Termine hatte, und mit dem Stand der Einheit aus derselben
-  Zeit: Gleiche Termine bleiben; fällt genau einer weg und kommt genau einer dazu, ist es derselbe; alles andere entfällt
-  oder ist neu. Hatte die Einheit damals Termine und bliebe ihr keiner, bekommt sie alle.
+- **Ohne Angabe der Lehrkraft:** Wird eine Einheit verlängert (4.3) oder kehrt eine herausgenommene Klasse zurück, hat
+  niemand „bleibt“, „wird zu“ oder „entfällt“ gewählt. Unterricks leitet es dann ab: Es ordnet den letzten Stand der
+  Klasse mit Terminen dem neuen ebenso zu; bleibt danach auf beiden Seiten genau einer übrig, ist es derselbe. Gleiche
+  Paare bleiben, andere werden zum neuen Termin, auch wenn sich nur Beginn, Länge oder Woche unterscheiden; was übrig ist,
+  entfällt oder ist neu. Damit gelten die Punkte oben, ausgehend vom Stand der Einheit aus derselben Zeit samt ihren
+  eigenen Terminen. Hatte sie damals Termine und bliebe ihr keiner, bekommt sie alle, außer eine andere Einheit der Klasse
+  läuft neben ihr.
+- **Einheit, die erst später beginnt:** Gilt an ihrem Beginn bei der Klasse bisher ein späterer Stand mit Terminen als am
+  Stichtag (etwa ab 1. Februar), werden die Stände an ihrem Beginn verglichen und die Antworten ebenso abgeleitet.
 
 **Betroffen** ist eine Einheit nur, wenn sich ihr Stundenplan ändert (beim Tausch der A-/B-Woche: wenn sie Termine hat,
 die nur in A- oder nur in B-Wochen stattfinden) und sie am Stichtag noch läuft oder erst beginnt: Ihr Ende fehlt oder
-liegt nicht davor, oder eine ihrer Stunden hat ein Datum ab dem Stichtag. Alle anderen bleiben unberührt. Kehrt eine
-Klasse zurück, bietet die Vorschau auch für jede Einheit mit Stunden ohne Termin, deren Ende in die Zeit ohne Stundenplan
-fällt, an, es zu verlängern. Den Hinweis bekommt eine Einheit nur, wenn eine Stunde durch diese Änderung einen anderen
-Termin oder eine andere Länge bekommt, ihren Termin verliert oder noch verschoben werden muss.
+liegt nicht davor (in der Q-Phase zählt statt eines fehlenden das des Halbjahres), oder eine ihrer Stunden hat ein Datum
+ab dem Stichtag. Alle anderen bleiben unberührt. Kehrt eine Klasse zurück, bietet die Vorschau auch für jede Einheit mit
+Stunden ohne Termin, deren Ende in die Zeit ohne Stundenplan fällt, an, es zu verlängern. Den Hinweis bekommt eine Einheit
+nur, wenn eine Stunde durch diese Änderung einen anderen Termin oder eine andere Länge bekommt, ihren Termin verliert oder
+eines davon nach „Nur speichern“ noch aussteht.
 
 **Verteilen:** `planTimesChange({params, rows, lessons, from, now, keep})` ist rein und rechnet mit dem neuen Stand.
 `live` an einer Sitzung sagt, ob ihre Live-Präsentation läuft. Beginn und Ende nach Nr. 3 setzt der Aufrufer ein; er kennt
@@ -298,13 +306,20 @@ die anderen Einheiten der Klasse.
    einem Ausfall ohne Termin bleiben sollen (`keep`, Abschnitt 7).
 3. **Frei** sind die Termine nach neuem Stundenplan ab dem Stichtag, deren Beginn noch bevorsteht (ohne Uhrzeit: ab
    morgen), ohne Klausurtag und ohne die von festen Zeilen belegten, auch wenn deren Beginn von Hand geändert ist
-   (`slotOfLesson`). Fehlt der Einheit der Beginn, zählt dafür der Stichtag. Fehlt das Ende, zählt der Tag vor der
-   nächsten Einheit derselben Klasse, die nach dem Stichtag und nach dem Beginn dieser Einheit anfängt, sonst das Ende des
-   Schuljahres (Q-Phase: des Halbjahres). Liegt eine Stunde hinter dem Ende, zählt ihr Datum als Ende, außer eine andere
-   Einheit der Klasse beginnt dazwischen. Gespeichert wird davon nichts.
+   (`slotOfLesson`). Sie liegen zwischen Beginn und Ende der Einheit. Dafür gilt, nur zum Rechnen und ohne etwas davon zu
+   speichern:
+   - Fehlt der Beginn, zählt dafür ihre erste Stunde mit Datum, sonst der Stichtag (in der Q-Phase frühestens der erste
+     Tag ihres Halbjahres).
+   - Fehlt das Ende, zählt der frühere von zwei Tagen: das Ende des Schuljahres (Q-Phase: des Halbjahres) und der Tag vor
+     der nächsten Einheit derselben Klasse. Das ist die erste, die nach dem Beginn dieser Einheit und nach ihrer letzten
+     Stunde mit Datum anfängt.
+   - Liegt eine Stunde hinter dem Ende, zählt ihr Datum als Ende, außer nach dem Ende und bis zu diesem Tag beginnt eine
+     andere Einheit der Klasse.
 4. Die beweglichen Zeilen bekommen der Reihe nach die freien Termine mit deren Beginn und Dauer. Ein Termin darf auch
    früher liegen als der bisherige.
 5. Reichen die Termine nicht, bleiben die letzten Zeilen ohne Termin (E47).
+6. Eine Einheit ohne Beginn oder Ende, in der noch keine Stunde ein Datum oder eine Sitzung hat, ist ein Entwurf: Sie
+   bekommt nur den neuen Stand, keine Termine und keinen Hinweis.
 
 **Beispiel aus Wunsch 4** (erfundene Termine): Montag und Dienstag 08:00–08:40, ab Mittwoch, 13.01.2027, wird der Montag
 zum Donnerstag. Vorher liegen die Stunden 5 bis 8 am Mo 18., Di 19., Mo 25. und Di 26.01.; danach am Do 14., Di 19., Do
@@ -314,12 +329,14 @@ zum Donnerstag. Vorher liegen die Stunden 5 bis 8 am Mo 18., Di 19., Mo 25. und 
 verschoben und nie belegt) · Selbstlern-Phasen, deren Termin oder deren folgende Sitzung sich ändert, mit altem und neuem
 Datum (daran hängen Stationen, Musterlösung und die Zeit der KI-Hilfen) · Sitzungen ohne Einheit (sie bleiben, wo sie
 sind) · Stunden, die nach einem Ausfall ohne Termin bleiben, mit dem Weg zu einem neuen („Termine neu verteilen“ in der
-Einheit) · geänderte Längen. Reichen die Termine nicht, bietet sie an, das Ende der Einheit zu verlängern, höchstens bis
-vor den Beginn der nächsten Einheit derselben Klasse.
+Einheit) · Einheiten, die nur einen Teil der Termine ihrer Klasse haben, mit alten und neuen Terminen, auch wenn sich an
+ihnen nichts ändert · geänderte Längen. Reichen die Termine nicht, bietet sie an, das Ende der Einheit zu verlängern,
+höchstens bis vor den Beginn der nächsten Einheit derselben Klasse.
 
 **„Nur speichern“** ändert Stundenplan und Stand der Einheit, aber keine Sitzung. Einzige Ausnahme sind die kommenden
 Sitzungen einer herausgenommenen Klasse: Für sie gilt die Antwort aus Abschnitt 7 bei beiden Knöpfen. Der Hinweis entsteht
-trotzdem und bietet „Sitzungen jetzt verschieben“ an.
+trotzdem und bietet „Sitzungen jetzt verschieben“ an (`pending`), außer bei einer herausgenommenen Klasse: Ihre Stunden
+sind schon ohne Termin.
 
 **Berichtigen:** Eine neue Änderung ab demselben oder einem früheren Tag ersetzt die spätere; die Vorschau sagt es. Das
 gilt auch für die A-/B-Woche (4.2): Beim Tausch ändert sich nur `school_weeks`, die Sitzungen verteilt dieselbe Funktion,
@@ -332,7 +349,7 @@ werden?“. Ohne Antwort wird nichts gespeichert.
 
 | Antwort | `how` | Was geschieht |
 |---|---|---|
-| Verschieben | `shift` | Diese und alle folgenden Sitzungen rücken der Reihe nach auf die nächsten freien Termine, deren Beginn noch bevorsteht. Hat eine folgende schon begonnen, geht nur diese Antwort nicht |
+| Verschieben | `shift` | Diese und alle folgenden Sitzungen rücken der Reihe nach auf die nächsten freien Termine, deren Beginn noch bevorsteht. Fehlt der Einheit Beginn oder Ende, gilt Abschnitt 6, Nr. 3. Hat eine folgende schon begonnen (Abschnitt 6, Nr. 1), geht nur diese Antwort nicht |
 | Ohne Termin behalten | `undated` | Nur diese Sitzung verliert Datum und Beginn, alle anderen bleiben |
 | In den Papierkorb | `trash` | Die Sitzung mit Material und ihrer Zeile kommt für 30 Tage in den Papierkorb, die folgenden Nummern rücken auf |
 
@@ -411,9 +428,10 @@ erlaubt. Fehlt vorher bei einer Sitzung die Kompetenz, meldet es nichts. Gespeic
 `units.revise.items[]` kennt heute `free` (unterrichtsfreie Tage) und, ohne `kind`, die Krankmeldung. Aus ihr wird der
 Ausfall an beiden Schulen: Er bekommt `how` nach Abschnitt 7 (ältere ohne `how` gelten als „shift“); am Gymnasium hat er
 keine `placeholderId`, und kein Text nennt dort eine Krankheit. Neu ist `plan`: `{id, kind: "plan", date (gültig ab),
-moved, pending (noch nicht verschoben), at, lengths}`; welche Zeilen ohne Termin sind, steht wie heute in `undated`. Ein
-neuer Eintrag `plan` ersetzt die mit gleichem oder späterem Datum. Entsteht bei einer Änderung keiner, entfallen von
-diesen nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Terminen.
+moved, pending (noch nicht verschoben), at, lengths}`. `moved` zählt die Stunden mit neuem Tag oder Beginn, nicht die ohne
+Termin und nicht die nur mit neuer Länge; welche Zeilen ohne Termin sind, steht wie heute in `undated`. Ein neuer Eintrag
+`plan` ersetzt die mit gleichem oder späterem Datum. Entsteht bei einer betroffenen Einheit keiner, entfallen von diesen
+nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Terminen.
 
 - Jede Stelle, die heute „`free`, sonst Krankmeldung“ unterscheidet, muss die dritte Art kennen; sonst zeigt sie den neuen
   Stundenplan als Krankmeldung. Was mit der Stunde geschah („verschoben“, „ohne Termin“, „im Papierkorb“), sagt überall
@@ -422,8 +440,7 @@ diesen nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden
 - Er erscheint an drei Stellen (Wunsch 4): in der Einheit, unter dem Kalender und in den Einstellungen. Alle drei lesen
   dieselbe Liste, die der Server aus `units.revise` bildet; „Erledigt“ entfernt ihn überall. Erledigt ist er auch, wenn
   Claude die Einheit überarbeitet hat: mit `save_unit_plan` wie heute, künftig auch mit `update_unit_row` und der Angabe
-  `ueberarbeitet: true`. Liegen danach noch Stunden auf den alten Terminen (`pending`, nach „Nur speichern“), bleibt er
-  stehen.
+  `ueberarbeitet: true`. Steht das Verschieben noch aus (`pending`, nach „Nur speichern“), bleibt er stehen.
 
 ## 10 Alte Daten zuordnen
 
