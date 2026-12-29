@@ -22,7 +22,9 @@ class FEvent {
 }
 
 class FNode {
-  constructor(doc) { this.ownerDocument = doc; this.parentNode = null; this.childNodes = []; this._ls = []; }
+  // Verweise auf andere Knoten sind nicht aufzählbar: Scheitert eine Prüfung mit einem Knoten (etwa assert.equal(dialog(), null)), druckte Node sonst die ganze Seite samt allen Verweisen und
+  // brauchte dafür viele Gigabyte
+  constructor(doc) { for (const [k, value] of [["ownerDocument", doc], ["parentNode", null], ["childNodes", []], ["_ls", []]]) Object.defineProperty(this, k, { value, writable: true, configurable: true }); }
   get firstChild() { return this.childNodes[0] || null; }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
   get nextSibling() { const p = this.parentNode; return p ? p.childNodes[p.childNodes.indexOf(this) + 1] || null : null; }

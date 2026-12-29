@@ -308,7 +308,7 @@ function gradeText(c) {
 function unitsBox(course, units, lessons) {
   const box = h("div", { class: "stack gs-units" }), today = berlinToday();
   if (!units.length) box.append(h("p", { class: "muted", text: "Noch keine Unterrichtseinheit. Legen Sie mit „Neue Unterrichtseinheit“ die erste an." }));
-  const { active, done } = UG.unitsByState(units, lessons, course.schoolYear), current = UG.currentUnitId(active.map((x) => x.u), lessons, today) || (active.length ? active[active.length - 1].u.id : null);
+  const { active, done } = UG.unitsByState(units, lessons, course.schoolYear), current = UG.openUnitId(active, lessons, today);
   // „Per Link mit Kolleg:in teilen“ fragt, welche Einheit geteilt wird (Nachtrag 57)
   if (units.length) box.append(h("div", { class: "row unitgroup-acts" }, UG.groupLinkButton({ units: [...active, ...done].map((x) => x.u), lessons, currentId: current })));
   const many = active.length > 1;

@@ -696,6 +696,21 @@ export function canSwap(rows, i, j, lessons, now = Date.now()) {
   const list = Array.isArray(rows) ? rows : [], begun = new Set((Array.isArray(lessons) ? lessons : []).filter((l) => l && l.row && lessonBegun(l, now)).map((l) => l.row));
   return i !== j && [i, j].every((k) => !!list[k] && !begun.has(list[k].uid));
 }
+/* Verschoben, aber noch nicht gespeichert – und inzwischen hat die Sitzung einer dieser Stunden begonnen (moved = Kennungen der verschobenen, saved = gespeicherte Zeilen): Sie kommt an den
+   Platz mit ihrem gespeicherten Termin zurück, die anderen rücken in ihrer neuen Reihenfolge nach. → {rows, back: Nummern der Stunden, die zurückgekommen sind} */
+export function keepBegun(rows, saved, moved, lessons, now = Date.now()) {
+  const begun = new Set((lessons || []).filter((l) => l.row && lessonBegun(l, now)).map((l) => l.row)), was = new Map(saved.map((r) => [r.uid, r])), home = new Map(), back = [];
+  const same = (a, b) => (a.date || null) === (b.date || null) && (a.time || null) === (b.time || null);
+  const away = (r) => moved.has(r.uid) && was.has(r.uid) && !same(r, was.get(r.uid)), held = rows.filter((r) => begun.has(r.uid));
+  for (const r of held) if (!away(r)) home.set(rows.indexOf(r), r);   // steht richtig und rückt nicht mit
+  for (const r of held.filter(away)) {
+    const i = rows.findIndex((x, n) => !home.has(n) && same(x, was.get(r.uid)));
+    if (i >= 0) { home.set(i, r); back.push(i + 1); }
+  }
+  if (!back.length) return { rows, back };
+  const kept = new Set(home.values()), rest = rows.filter((r) => !kept.has(r));
+  return { rows: rows.map((p, i) => ({ ...(home.get(i) || rest.shift()), date: p.date ?? null, time: p.time ?? null, minutes: p.minutes ?? null })), back: back.sort((a, b) => a - b) };
+}
 /* Laufen die Termine der Reihenfolge nach? → Nummer der ersten Stunde, die vor der vorigen liegt, sonst null (Stunden ohne Termin zählen nicht mit) */
 export function outOfOrder(rows) {
   let prev = null;

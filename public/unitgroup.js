@@ -1,7 +1,7 @@
 // unitgroup.js – Einheiten einer Lerngruppe auf ihrer Seite (classes.js; Nachtrag 57, Wunsch der Lehrkraft vom 29.11.2026, seit dem Umbau 3.H2 für beide Schulen):
 //  • Zuerst stehen die laufenden und geplanten Einheiten nach ihrem Beginn, dann die abgeschlossenen, die jüngste zuerst (unitsByState). Sind es mehrere laufende und geplante, lässt sich
-//    jede aufklappen, und offen ist die, in deren Zeitraum heute liegt (überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als Nächstes
-//    beginnende. Eine einzige bleibt eine feste Karte. Abgeschlossene sind immer zugeklappt.
+//    jede aufklappen, und offen ist die laufende (openUnitId: überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als Nächstes beginnende.
+//    Eine einzige bleibt eine feste Karte. Abgeschlossene sind immer zugeklappt.
 //  • Die Sitzungen einer Einheit stehen in ihrer Reihenfolge und zeigen ihre Nummer (unitSessions, docs/umbau/DATENMODELL.md 5.2).
 //  • „Per Link mit Kolleg:in teilen“ auf der Seite der Lerngruppe: Der Dialog fragt zuerst, welche der Einheiten geteilt wird (vorausgewählt die aktuelle);
 //    der Link gehört dann fest zu dieser Einheit (wie der Knopf auf der Seite der Einheit, Nachtrag 51).
@@ -30,6 +30,12 @@ export function currentUnitId(units, lessons, today) {
   const undated = xs.filter((x) => !x.from).sort((a, b) => (a.u.createdAt || 0) - (b.u.createdAt || 0));
   return undated.length ? undated[0].u.id : null;
 }
+/* Welche der laufenden und geplanten Einheiten (active aus unitsByState) aufgeklappt und beim Teilen vorausgewählt ist: eine laufende – heute in ihrem Zeitraum, sonst die zuletzt begonnene
+   (etwa mit einer letzten Stunde ohne Termin); läuft keine, die nach currentUnitId. Ohne Einheiten null */
+export function openUnitId(active, lessons, today) {
+  const running = active.filter((x) => x.state === "aktuell"), list = (running.length ? running : active).map((x) => x.u);
+  return currentUnitId(list, lessons, today) || (list.length ? list[list.length - 1].id : null);
+}
 /* Sitzungen nach Datum und Beginn, ohne Termin am Ende */
 export function byDate(a, b) {
   const [x, y] = [a, b].map((l) => (l.date || "\uffff") + " " + (l.startTime || ""));
@@ -47,10 +53,10 @@ export function unitSessions(u, lessons) {
   return out;
 }
 /* Einheiten nach ihrem Stand (unitState) → {active, done}, je [{u, state}]: laufende und geplante nach Beginn (ohne Termin am Ende, die zuerst angelegte zuerst), abgeschlossene nach Ende,
-   die jüngste zuerst. schoolYear = Schuljahr der Klasse */
+   die jüngste zuerst (auch hier ohne Termin am Ende). schoolYear = Schuljahr der Klasse */
 export function unitsByState(units, lessons, schoolYear, now = Date.now()) {
   const xs = (Array.isArray(units) ? units : []).filter((u) => u && u.id).map((u) => ({ u, state: unitState({ ...u, schoolYear }, (lessons || []).filter((l) => l && l.unitId === u.id), now), ...unitRange(u, lessons) }));
-  const by = (k, dir) => (a, b) => { const [x, y] = [a[k] || "\uffff", b[k] || "\uffff"]; return x === y ? dir * ((a.u.createdAt || 0) - (b.u.createdAt || 0)) : x < y ? -dir : dir; };
+  const by = (k, dir) => (a, b) => (a[k] === b[k] ? dir * ((a.u.createdAt || 0) - (b.u.createdAt || 0)) : !a[k] || !b[k] ? (a[k] ? -1 : 1) : a[k] < b[k] ? -dir : dir);
   const pick = (list) => list.map(({ u, state }) => ({ u, state }));
   return { active: pick(xs.filter((x) => x.state !== "abgeschlossen").sort(by("from", 1))), done: pick(xs.filter((x) => x.state === "abgeschlossen").sort(by("to", -1))) };
 }

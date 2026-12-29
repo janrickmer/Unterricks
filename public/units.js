@@ -5,7 +5,7 @@ import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, page
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast } from "./shared.js";
-import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, canSwap, outOfOrder, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX } from "./planning.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, canSwap, keepBegun, outOfOrder, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX } from "./planning.js";
 import { freeDateMessage } from "./freedays.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
@@ -63,12 +63,13 @@ export async function unitPage(id) {
   // Grundschule: Kurs statt Klasse, ohne Klausur, eigener Prompt
   const gs = u.subject === GS_SUBJECT, gsc = gs && u.course && u.course.gs ? u.course.gs : null;
   let rows, plan, dirty = false;
+  const moved = new Set();   // Stunden, die seit dem letzten Speichern den Platz getauscht haben
   // Stand der Bearbeitung (Schema und Tabelle werden zusammen gespeichert): steht an beiden Karten; am Schema erscheint dann auch sein Knopf zum Speichern
   const saveState = h("span", { class: "save-state" }), schemaState = h("span", { class: "save-state" }), schemaSave = h("div", { class: "row end" });
   let editing = false, paintTable = () => {}, paintSchema = () => {};
   const showDirty = () => { for (const x of [saveState, schemaState]) x.textContent = dirty ? "Ungespeicherte Änderungen" : ""; schemaSave.classList.toggle("hidden", !(dirty || editing)); };
   // gespeicherten Stand übernehmen
-  const copy = () => { rows = u.rows.map((r) => ({ ...r })); plan = JSON.parse(JSON.stringify(u.plan || {})); };
+  const copy = () => { rows = u.rows.map((r) => ({ ...r })); plan = JSON.parse(JSON.stringify(u.plan || {})); moved.clear(); };
   const take = (nu) => { u = nu; copy(); dirty = false; showDirty(); };
   copy();
   // gesicherte Sitzungen aus „Einheit aus Datei laden“, bis die Sitzungen angelegt sind (backup.js, IndexedDB dieses Geräts)
@@ -302,19 +303,25 @@ export async function unitPage(id) {
     const paintOrder = () => { const n = outOfOrder(rows); clear(order).append(...nn(n ? h("p", { class: "notice warn unit-order", text: "Die Termine laufen nicht der Reihe nach: Stunde " + n + " liegt früher als eine Stunde vor ihr. Mit „Termine neu verteilen“ bekommen die Stunden, die noch nicht begonnen haben, ihre Termine wieder der Reihe nach." }) : null)); };
     const changed = () => { markDirty(); paintOrder(); paintSchema(); };
     // Platz tauschen: Datum, Beginn und Dauer bleiben am Platz, nur der Inhalt wandert; der Fokus geht mit der Stunde
+    const BEGUN = "Eine der beiden Stunden hat schon begonnen.";
     const move = (i, j) => {
+      // hat eine der beiden begonnen, während die Seite offen war, bleibt alles stehen
+      if (!canSwap(rows, i, j, u.lessons)) { paintTable(); tbody.querySelectorAll('input[type="date"]')[i].focus(); return toast(BEGUN, "err"); }
+      for (const k of [i, j]) moved.add(rows[k].uid);
       rows = swapRows(rows, i, j);
       paintTable(); changed();
       const up = tbody.querySelectorAll("button.ut-up")[j], down = tbody.querySelectorAll("button.ut-down")[j], el = [j < i ? up : down, j < i ? down : up].find((b) => b && !b.disabled);
       if (el) el.focus();
     };
     const arrow = (i, j, dir, text) => h("button", { class: "btn small ghost iconbtn ut-" + dir, type: "button", "aria-label": "Stunde " + (i + 1) + " nach " + text, disabled: canSwap(rows, i, j, u.lessons) ? null : true,
-      title: rows[j] && !canSwap(rows, i, j, u.lessons) ? "Eine der beiden Stunden hat schon begonnen." : null, onclick: () => move(i, j) }, icon(dir));
+      title: rows[j] && !canSwap(rows, i, j, u.lessons) ? BEGUN : null, onclick: () => move(i, j) }, icon(dir));
     paintTable = () => {
       const steps = plan.schritte || [];
       clear(tbody);
       rows.forEach((r, i) => {
-        const l = lessonByRow.get(r.uid), n = rowNumber(rows, r), none = h("div", { class: r.date ? "hidden" : null }, h("span", { class: "badge", text: "ohne Termin" }));
+        const l = lessonByRow.get(r.uid), n = rowNumber(rows, r), none = h("div");
+        const paintNone = () => clear(none).append(...nn(r.date ? null : h("span", { class: "badge", text: "ohne Termin" })));
+        paintNone();
         tbody.append(h("tr", { role: "row" },
           h("td", { class: "small", "data-label": "Stunde", role: "cell" }, h("strong", { text: String(n) }), h("br"), h("input", { type: "date", value: r.date || "", "aria-label": "Datum Stunde " + n, style: { maxWidth: "10.5rem", fontSize: ".85rem" }, onchange: async (e) => {
               const el = e.target, v = el.value || null, before = r.date;
@@ -322,7 +329,7 @@ export async function unitPage(id) {
               const msg = v && v !== before ? await freeDateMessage(v, u.subject) : null;
               if (msg) { el.value = before || ""; toast("Stunde " + n + ": " + msg, "err", 9000); return; }
               r.date = v; if (!v) r.time = null;   // ohne Datum gibt es auch keinen Beginn
-              none.classList.toggle("hidden", !!v); changed();
+              paintNone(); changed();
             } }),
             none,
             startless(r) ? h("div", { class: "small warnc ut-start", text: "ohne Beginn" + (l ? " – bitte in der Sitzung eintragen" : "") }) : null,
@@ -357,12 +364,16 @@ export async function unitPage(id) {
       h("a", { href: "#/lk/s/" + l.id, text: "Ausgefallen: " + (l.date ? fmtDay(l.date) : "ohne Termin") }), " – Inhalt verschoben auf die nächste Stunde")));
   }
   async function save(redistribute) {
+    // hat eine verschobene Stunde begonnen, bevor gespeichert ist, bleibt ihre Sitzung, wo sie war
+    const k = keepBegun(rows, u.rows, moved, u.lessons);
+    if (k.back.length) { rows = k.rows; paintTable(); paintSchema(); }
     // leere Lernschritte speichert der Server nicht – die Stunden ziehen dabei mit (dropEmptySteps)
     const d = dropEmptySteps(plan.schritte, rows);
     try {
       take((await tapi("PATCH", "/api/teacher/units/" + id, { body: { plan: { ...plan, schritte: d.schritte }, rows: d.rows.map((x) => ({ ...x, uid: x.uid || undefined })), baseVersion: u.version, assignDates: !!redistribute } })).unit);
       toast("Einheit gespeichert.", "ok"); paint();
     } catch (e) { if (e.status === 409) await conflict(); else errToast(e); }
+    if (k.back.length) toast(k.back.map((n) => "Stunde " + n).join(" und ") + (k.back.length > 1 ? " haben inzwischen begonnen und stehen" : " hat inzwischen begonnen und steht") + " wieder an ihrem Platz.", "", 9000);
   }
 
   /* Festlegen und Sitzungen anlegen */
