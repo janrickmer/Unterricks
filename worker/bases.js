@@ -2,10 +2,10 @@
 // Der Text je Seite wird im Browser der Lehrkraft aus der PDF gezogen (PDF.js) und hier gespeichert; die Abschnitte (Kurshalbjahre,
 // Jahrgänge, Fachteil des Erlasses) erkennt ebenfalls der Browser (public/bases-detect.js), die Lehrkraft kann sie korrigieren.
 import { HttpError, bad, json, readJson, randomId, cleanText, cleanLine, isId, isObj, requireSecret, signLink, checkLink, contentDisposition } from "./lib.js";
-import { courseSettingsCopyStmt } from "./courses.js";
+import { assignCourses, saveCourseClasses } from "./classes.js";
 import { planningBasisGs, getGsCourse, gsCourseOut } from "./gs.js";
 import { checkStorage, uploadLength, MAX_FILE } from "./files.js";
-import { getSetting, setSetting } from "./db.js";
+import { getSetting, setSettingStmt } from "./db.js";
 import { requireTeacher } from "./auth.js";
 import { SUBJECTS, isValidSubject, subjectName, subjectConfig, isValidClass, gradeKey, Q_COURSES, GRADE_KEYS, COURSE_GRADES, courseKey, courseMembersClean, isCourseSubject, classShort, isGsCourseId, GS_SUBJECT } from "../public/shared.js";
 import { BASE_KINDS, KC_SEK1, SEK1_GRADES, wantedSections, missingFor as missingForLabel } from "../public/bases-detect.js";
@@ -30,6 +30,9 @@ export async function routeSubjectPut(c, subject) {
   await requireTeacher(c);
   if (!isValidSubject(subject)) throw bad("Unbekanntes Fach.");
   const body = await readJson(c.request, 60000);
+  // Kurse zuerst zuordnen: Was noch keinen Eintrag hätte, zöge nicht mit um. Dabei werden die Klassen der Kurse womöglich neu in die Fach-Einstellungen gespiegelt – deshalb vor dem Lesen,
+  // sonst schriebe das Speichern unten den alten Stand der anderen Kurse zurück
+  if (isObj(body.courses)) await assignCourses(c.db, c.now);
   const all = (await getSetting(c.db, "subjects")) || {};
   const cur = subjectConfig(all, subject);
   const next = { ...cur };
@@ -42,7 +45,8 @@ export async function routeSubjectPut(c, subject) {
   if (typeof body.rules === "string") next.rules = cleanText(body.rules, 8000).trim();
   if (typeof body.complete === "boolean") next.complete = body.complete;
   // Kurse (Ev. Religion, Ethik; Jg. 5–10 und E-Phase): welche Klassen im Kurs des Jahrgangs vertreten sind
-  const moved = { lessons: 0, units: 0 }, moves = [];
+  let moved = { lessons: 0, units: 0 };
+  const moves = [];
   if (isObj(body.courses)) {
     if (!isCourseSubject(subject)) throw bad("Kurse über mehrere Klassen gibt es nur in Ev. Religion und Ethik.");
     next.courses = { ...(cur.courses || {}) };
@@ -51,21 +55,16 @@ export async function routeSubjectPut(c, subject) {
       const members = courseMembersClean(g, list);
       if (!members.length) throw bad("Bitte mindestens eine Klasse für den " + classShort(courseKey(g)) + " wählen.");
       next.courses[g] = members;
-      moves.push([courseKey(g), members]);
+      moves.push([g, members]);
     }
   }
   delete next.courseMode;   // wird beim Lesen aus dem Fach abgeleitet
   all[subject] = next;
-  await setSetting(c.db, "subjects", all);
-  // Sitzungen und Einheiten, die bisher in einer dieser Klassen lagen, gehören jetzt zum Kurs (es gibt je Jahrgang nur einen Kurs)
-  if (moves.length) {
-    const st = moves.flatMap(([k, members]) => [
-      c.db.prepare("UPDATE lessons SET klass=?1, updated_at=?4 WHERE subject=?2 AND klass IN (SELECT value FROM json_each(?3))").bind(k, subject, JSON.stringify(members), c.now),
-      c.db.prepare("UPDATE units SET klass=?1, updated_at=?4 WHERE subject=?2 AND klass IN (SELECT value FROM json_each(?3))").bind(k, subject, JSON.stringify(members), c.now)]);
-    // der Kurs übernimmt die Kurseinstellungen der ersten Klasse, wenn er noch keine hat
-    const res = await c.db.batch([...st, ...moves.map(([k, members]) => courseSettingsCopyStmt(c.db, subject, k, members, c.now))]);
-    res.slice(0, st.length).forEach((r, i) => { moved[i % 2 ? "units" : "lessons"] += (r.meta && r.meta.changes) || 0; });
-  }
+  // Sitzungen und Einheiten, die in diesem Schuljahr in einer dieser Klassen liegen, gehören jetzt zum Kurs (es gibt je Jahrgang nur einen Kurs); der Kurs übernimmt die
+  // Kurseinstellungen der ersten Klasse, wenn er noch keine hat – mit den Fach-Einstellungen in einem Batch (saveMembers in worker/classes.js)
+  const save = setSettingStmt(c.db, "subjects", all);
+  if (moves.length) moved = await saveCourseClasses(c.db, subject, moves, c.now, [save]);
+  else await save.run();
   return json({ ok: true, subject: subjectConfig(all, subject), moved });
 }
 

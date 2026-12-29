@@ -11,6 +11,7 @@ import { requireAccess } from "./student.js";
 import { normalizeEscapeRoom } from "../public/escape-data.js";
 import { getLesson, savePortal, LIMITS, nextTeacherLessonDate, planSavedAt, nextSession } from "./lessons.js";
 import { contentsAfterPortal } from "./contents.js";
+import { neighbourSql, courseIdOf } from "./classes.js";
 import { CONTENTS_SOURCE } from "../public/phasetexts.js";
 import { fileKey, checkStorage, deleteNotfallFiles, deleteFileObjects, uploadLength } from "./files.js";
 import { isAnalogClass, subjectName, classShort, GS_SUBJECT, normalizeFbDraft, formatCode, fmtDay, TEACHER_SUMMARY_TITLE } from "../public/shared.js";
@@ -180,8 +181,8 @@ export async function selbstlernBeforeLines(db, l, sub) {
   // sol (Nachtrag 63): die Musterlösungen der Sitzung (Name und file_id) – in derselben Anweisung
   const r = await db.prepare("SELECT x.id, x.title, x.lesson_date, x.homework, s.status, s.proposal, " +
     "(SELECT json_group_array(json_object('id', f.id, 'name', f.name)) FROM files f WHERE f.lesson_id=x.id AND f.release_after IS NOT NULL AND f.area='student') AS sol FROM lessons x LEFT JOIN substitutes s ON s.lesson_id=x.id " +
-    "WHERE x.subject=?1 AND x.klass=?2 AND x.id<>?3 AND x.lesson_date IS NOT NULL AND x.cancelled=0 AND (x.lesson_date < ?4 OR (x.lesson_date = ?4 AND x.created_at < ?5)) " +
-    "ORDER BY x.lesson_date DESC, x.created_at DESC LIMIT 6").bind(l.subject, l.klass, l.id, l.lesson_date, l.created_at).all();
+    "WHERE " + neighbourSql("x", "?1", "?2", "?6") + " AND x.id<>?3 AND x.lesson_date IS NOT NULL AND x.cancelled=0 AND (x.lesson_date < ?4 OR (x.lesson_date = ?4 AND x.created_at < ?5)) " +
+    "ORDER BY x.lesson_date DESC, x.created_at DESC LIMIT 6").bind(l.subject, l.klass, l.id, l.lesson_date, l.created_at, courseIdOf(l)).all();
   const run = [];
   for (const x of r.results || []) { if (x.status !== SELBSTLERN) break; run.unshift(x); }
   if (!run.length) return [];

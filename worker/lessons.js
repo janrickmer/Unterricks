@@ -7,16 +7,17 @@ import { getUnit, unitOut } from "./units.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { deleteNotfallFiles } from "./files.js";
 import { forgetLessonTrash, TRASH_MS } from "./trash.js";
-import { courseSettingsStmt, courseSettingsOut, courseInfo, courseRef } from "./courses.js";
+import { courseEntry, courseRef } from "./courses.js";
+import { entryStmt, entryOf, entryForNew, courseIdSql, getCourse, lessonMembers, neighbourSql, courseIdOf } from "./classes.js";
 import { gsCourseStmt, gsCourseOut } from "./gs.js";
 import {
   isValidClass, isValidSubject, isValidCode, normalizeCode, greetingText, planningSystemPrompt, portalMessages, feibeitsblattMessages,
   chatTranscript, extractJsonObject, validatePortalData, renderPortalEntry, normalizeFbDraft, isIsoDate, hasStop, gradeKey, isClockTime, printFileName, printCourse, GS_SUBJECT,
   planRefs, replacePlanRefs, parentOpensAt, stopParts, planFingerprint, PLAN_FINGERPRINT_STALE, TEACHER_SUMMARY_MAX, savedSinceDecision, lessonTimes, isAnalogClass, hasTermCards,
-  portalPhases,
+  portalPhases, isCourseClass,
 } from "../public/shared.js";
-import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf } from "../public/planning.js";
-import { loadFreeDays, assertNotFree } from "./freedays.js";
+import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf, withStarts } from "../public/planning.js";
+import { loadCalendar, assertNotFree } from "./freedays.js";
 import { validateBring, cleanBring, bringStore, bringRead, BRING_REV_SQL } from "../public/bring.js";
 import { selbstlernHomeworkNow } from "../public/selbstlern.js";
 import { videoSlidesData } from "../public/videoslides.js";
@@ -39,7 +40,7 @@ export const LIMITS = { title: 200, topic: 500, ideas: 20000, homework: 10000, p
 
 export const lessonOut = (r, extra = {}) => ({
   id: r.id, subject: r.subject, klass: r.klass, title: r.title, topic: r.topic, durationMin: r.duration_min ?? null, date: r.lesson_date || null, startTime: r.start_time || null, studentAi: r.student_ai === undefined || r.student_ai === null ? true : !!r.student_ai,
-  ideas: r.ideas, homework: r.homework || "", code: r.code, unitId: r.unit_id || null, unitRow: r.unit_row || null, portal: r.portal, portalVersion: r.portal_version, portalUpdatedAt: r.portal_updated_at ?? null, portalSource: r.portal_source || null,
+  ideas: r.ideas, homework: r.homework || "", code: r.code, unitId: r.unit_id || null, unitRow: r.unit_row || null, courseId: r.course_id || null, portal: r.portal, portalVersion: r.portal_version, portalUpdatedAt: r.portal_updated_at ?? null, portalSource: r.portal_source || null,
   createdAt: r.created_at, updatedAt: r.updated_at, portalCopied: r.portal_copied || null,
   // Zusammenfassung der Sitzung für die Lehrkraft (Nachtrag 21) – nur in Routen der Lehrkraft (lessonOut gibt es nur dort)
   teacherSummary: r.teacher_summary || "", teacherSummaryAt: r.teacher_summary_at ?? null, teacherSummaryPlan: r.teacher_summary_plan || null,
@@ -179,43 +180,41 @@ export async function getLesson(db, id) {
 }
 
 /* Kontext für KI und Prompts aus der Datenbank */
-export async function lessonCtx(db, lesson) {
+export async function lessonCtx(db, lesson, now = Date.now()) {
   const gs = lesson.subject === GS_SUBJECT;
-  const [files, sheets, cs, gc] = await db.batch([
+  const [files, sheets, ce, gc] = await db.batch([
     gs ? db.prepare(GS_CTX_FILES + " WHERE lesson_id=?1 AND area NOT IN ('archive','presentation') ORDER BY created_at").bind(lesson.id)
       : db.prepare("SELECT name, area, kind, pages, substr(text, 1, 6000) AS text FROM files WHERE lesson_id=?1 AND status='ready' AND notes_of IS NULL AND source IS NOT '" + CONTENTS_SOURCE + "' ORDER BY created_at").bind(lesson.id),
     db.prepare("SELECT code, title FROM fb_sheets WHERE lesson_id=?1 ORDER BY created_at").bind(lesson.id),
-    courseSettingsStmt(db, lesson.subject, lesson.klass),
+    entryStmt(db, { subject: lesson.subject, klass: lesson.klass, courseId: lesson.course_id }, now),
     ...(gs ? [gsCourseStmt(db, lesson.klass)] : []),
   ]);
-  const settings = courseSettingsOut((cs.results || [])[0]);
-  if (gs) return gsLessonCtx(db, lesson, files.results || [], settings, gsCourseOut((gc.results || [])[0]));
+  const entry = entryOf(ce), classSize = entry ? entry.size : null;   // Schülerzahl der Klasse bzw. des Kurses
+  if (gs) return gsLessonCtx(db, lesson, files.results || [], classSize, gsCourseOut((gc.results || [])[0]));
   let unit = null;
-  // mit den unterrichtsfreien Tagen der Schule (Termine nach dem Ende der Einheit in den Regeln zum Zwischenstopp)
-  if (lesson.unit_id) { try { const [u, fd] = await Promise.all([getUnit(db, lesson.unit_id), loadFreeDays(db)]); unit = unitOut(u, {}, fd); } catch {} }
+  // mit dem Kalender der Schule (Termine nach dem Ende der Einheit in den Regeln zum Zwischenstopp)
+  if (lesson.unit_id) { try { const [u, cal] = await Promise.all([getUnit(db, lesson.unit_id), loadCalendar(db)]); unit = unitOut(u, {}, cal); } catch {} }
   const cfg = (await loadSubjectConfigs(db))[lesson.subject] || { gradeNotes: {} };
   return {
     lessonId: lesson.id, subject: lesson.subject, klass: lesson.klass,
     lesson: { title: lesson.title, topic: lesson.topic, durationMin: lesson.duration_min, date: lesson.lesson_date, startTime: lesson.start_time || null, ideas: lesson.ideas, homework: lesson.homework || "" },
     materials: (files.results || []).filter((f) => f.area !== "archive").map((f) => ({ name: f.name, area: f.area, kind: f.kind, pages: f.pages, text: f.text || "" })),
     sheets: sheets.results || [], portal: lesson.portal,
-    unit, unitText: unit ? unitContext(unit, lesson.unit_row) : "", gradeNote: (cfg.gradeNotes || {})[gradeKey(lesson.klass)] || "",
-    classSize: settings ? settings.classSize : null,
+    unit, unitText: unit ? unitContext(unit, lesson.unit_row) : "", gradeNote: (cfg.gradeNotes || {})[gradeKey(lesson.klass)] || "", classSize,
   };
 }
 /* Grundschule: alle Dateien der Sitzung (auch noch nicht gedruckte) mit Kennung – für Verweise im Verlaufsplan und die Elternansicht */
 export const GS_CTX_FILES = "SELECT id, lesson_id, name, area, kind, mime, pages, status, source, cards, card_pages, card_img_at, pdf_at, html_at, render_error, created_at, " +
   "print_copies, print_duplex, print_color, (html IS NOT NULL) AS designed, substr(text, 1, 6000) AS text FROM files";
-async function gsLessonCtx(db, lesson, files, settings, course) {
+async function gsLessonCtx(db, lesson, files, classSize, course) {
   let unit = null;
-  if (lesson.unit_id) { try { const [u, fd] = await Promise.all([getUnit(db, lesson.unit_id), loadFreeDays(db)]); unit = unitOut(u, {}, fd); } catch {} }
+  if (lesson.unit_id) { try { const [u, cal] = await Promise.all([getUnit(db, lesson.unit_id), loadCalendar(db)]); unit = unitOut(u, {}, cal); } catch {} }
   return {
     lessonId: lesson.id, subject: lesson.subject, klass: lesson.klass, course,
     lesson: { title: lesson.title, topic: lesson.topic, durationMin: lesson.duration_min, date: lesson.lesson_date, startTime: lesson.start_time || null, ideas: lesson.ideas,
       homework: lesson.homework || "", parentSummary: lesson.parent_summary || "", parentNote: lesson.parent_note || "" },
     materials: files.map((f) => ({ id: f.id, name: f.name, area: f.area, kind: f.kind, mime: f.mime, pages: f.pages, status: f.status, text: f.text || "" })), files,
-    sheets: [], portal: lesson.portal, unit, unitText: unit ? unitContext(unit, lesson.unit_row) : "", gradeNote: "",
-    classSize: settings ? settings.classSize : null,
+    sheets: [], portal: lesson.portal, unit, unitText: unit ? unitContext(unit, lesson.unit_row) : "", gradeNote: "", classSize,
   };
 }
 export async function chatMessages(db, lessonId, limit = 200) {
@@ -296,6 +295,8 @@ function lessonFields(body, partial) {
   return f;
 }
 
+/* Eine Sitzung anlegen. Mit Einheit trägt sie deren Klasse und Eintrag (klass, course_id), geschrieben in derselben Anweisung (docs/umbau/DATENMODELL.md 3.4); ohne Einheit den Eintrag
+   des Schuljahres ihres Datums. In der Grundschule ist course_id immer der Kurs */
 export async function createLesson(db, body, now) {
   const gs = body.subject === GS_SUBJECT;
   if (gs) await courseRef(db, body.subject, body.klass);   // Grundschulkurs muss existieren
@@ -306,33 +307,37 @@ export async function createLesson(db, body, now) {
   const f = lessonFields(body, false);
   if (f.lesson_date) await assertNotFree(db, f.lesson_date, body.subject);   // nie an einem unterrichtsfreien Tag der Schule (Nachtrag 24)
   if (!f.title) f.title = f.topic || "Sitzung vom " + new Date(now).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
-  const id = randomId(8);
+  const id = randomId(8), loose = !gs && !body.unitId ? await entryForNew(db, { subject: body.subject, klass: body.klass, date: f.lesson_date }, now) : null;
+  const klass = "COALESCE((SELECT klass FROM units WHERE id=?11), ?3)", course = gs ? klass : loose ? courseIdSql("?2", "?15", "?16") : "(SELECT course_id FROM units WHERE id=?11)";
   for (let i = 0; i < 8; i++) {
     const code = generateCode();
-    const r = await db.prepare("INSERT INTO lessons(id, subject, klass, title, topic, duration_min, lesson_date, ideas, homework, code, unit_id, unit_row, created_at, updated_at, start_time) " +
-      "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14) ON CONFLICT(code) DO NOTHING")
-      .bind(id, body.subject, body.klass, f.title, f.topic, f.duration_min, f.lesson_date, f.ideas, f.homework, code, body.unitId || null, body.unitRow || null, now, f.start_time).run();
+    const r = (await db.batch([...(loose ? loose.stmts : []), db.prepare("INSERT INTO lessons(id, subject, klass, course_id, title, topic, duration_min, lesson_date, ideas, homework, code, unit_id, unit_row, created_at, updated_at, start_time) " +
+      "VALUES(?1, ?2, " + klass + ", " + course + ", ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14) ON CONFLICT(code) DO NOTHING")
+      .bind(id, body.subject, body.klass, f.title, f.topic, f.duration_min, f.lesson_date, f.ideas, f.homework, code, body.unitId || null, body.unitRow || null, now, f.start_time, ...(loose ? loose.key : []))])).pop();
     if (r.meta && r.meta.changes) {
+      const l = await getLesson(db, id);
       // Begrüßung des Planungschats – in der Grundschule gibt es keinen Chat (geplant wird mit Claude)
       if (!gs) await db.prepare("INSERT INTO chat(lesson_id, role, content, model, created_at) VALUES(?1, 'assistant', ?2, 'begruessung', ?3)")
-        .bind(id, greetingText({ subject: body.subject, klass: body.klass, durationMin: f.duration_min }), now).run();
-      return getLesson(db, id);
+        .bind(id, greetingText({ subject: l.subject, klass: l.klass, durationMin: f.duration_min }), now).run();
+      return l;
     }
   }
   throw new Error("Kein freier Sitzungscode gefunden");
 }
 
 /* Viele Sitzungen auf einmal (aus einer Unterrichtseinheit): wenige Datenbankaufrufe statt zwei je Sitzung (Free-Plan: höchstens
-   50 Abfragen je Aufruf; ein db.batch zählt als eine). base = {subject, klass, topic, unitId}; items = [{title, date, durationMin, startTime, unitRow}] */
+   50 Abfragen je Aufruf; ein db.batch zählt als eine). base = {subject, klass, topic, unitId}; items = [{title, date, durationMin, startTime, unitRow}].
+   Klasse und Eintrag (klass, course_id) kommen in derselben Anweisung aus der Einheit */
 export async function createLessonsBulk(db, base, items, now) {
   let pending = items.map((it) => ({ ...it, id: randomId(8) }));
   const done = [];
   for (let attempt = 0; attempt < 4 && pending.length; attempt++) {
     const rows = pending.map((it) => ({ id: it.id, code: generateCode(), title: cleanLine(it.title, LIMITS.title) || "Sitzung", date: it.date, min: it.durationMin ?? null, row: it.unitRow || null, time: isClockTime(it.startTime) ? it.startTime : null }));
     const [, sel] = await db.batch([
-      db.prepare("INSERT INTO lessons(id, subject, klass, title, topic, duration_min, lesson_date, ideas, homework, code, unit_id, unit_row, created_at, updated_at, start_time) " +
-        "SELECT json_extract(value,'$.id'), ?1, ?2, json_extract(value,'$.title'), ?3, json_extract(value,'$.min'), json_extract(value,'$.date'), '', '', json_extract(value,'$.code'), ?4, json_extract(value,'$.row'), ?5, ?5, json_extract(value,'$.time') " +
-        "FROM json_each(?6) WHERE true ON CONFLICT DO NOTHING").bind(base.subject, base.klass, cleanLine(base.topic, LIMITS.topic), base.unitId || null, now, JSON.stringify(rows)),
+      db.prepare("INSERT INTO lessons(id, subject, klass, course_id, title, topic, duration_min, lesson_date, ideas, homework, code, unit_id, unit_row, created_at, updated_at, start_time) " +
+        "SELECT json_extract(x.value,'$.id'), ?1, COALESCE(u.klass, ?2), CASE WHEN ?1='" + GS_SUBJECT + "' THEN COALESCE(u.klass, ?2) ELSE u.course_id END, json_extract(x.value,'$.title'), ?3, json_extract(x.value,'$.min'), " +
+        "json_extract(x.value,'$.date'), '', '', json_extract(x.value,'$.code'), ?4, json_extract(x.value,'$.row'), ?5, ?5, json_extract(x.value,'$.time') " +
+        "FROM json_each(?6) x LEFT JOIN units u ON u.id=?4 WHERE true ON CONFLICT DO NOTHING").bind(base.subject, base.klass, cleanLine(base.topic, LIMITS.topic), base.unitId || null, now, JSON.stringify(rows)),
       db.prepare("SELECT id FROM lessons WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?1))").bind(JSON.stringify(rows.map((r) => ({ id: r.id })))),
     ]);
     const ok = new Set((sel.results || []).map((r) => r.id));
@@ -350,13 +355,14 @@ export async function createLessonsBulk(db, base, items, now) {
 export async function routeLessonsList(c) {
   await requireTeacher(c);
   const u = new URL(c.request.url);
-  const subject = u.searchParams.get("subject"), klass = u.searchParams.get("klass"), school = u.searchParams.get("school");
-  let q = "SELECT l.id, l.subject, l.klass, l.title, l.topic, l.lesson_date, l.duration_min, l.code, l.unit_id, l.created_at, l.updated_at, length(l.portal) > 0 AS has_portal, " +
+  const subject = u.searchParams.get("subject"), klass = u.searchParams.get("klass"), school = u.searchParams.get("school"), course = u.searchParams.get("course");
+  let q = "SELECT l.id, l.subject, l.klass, l.course_id, l.title, l.topic, l.lesson_date, l.duration_min, l.code, l.unit_id, l.created_at, l.updated_at, length(l.portal) > 0 AS has_portal, " +
     "(SELECT s.status FROM substitutes s WHERE s.lesson_id = l.id) AS sub_status, " +
     "(instr(l.portal, '⏸') > 0 AND instr(l.portal, 'Zwischenstopp') > 0) AS has_stop, length(l.homework) > 0 AS has_homework, " +
     "(SELECT COUNT(*) FROM student_access a WHERE a.lesson_id = l.id) AS students, l.start_time, l.cancelled, l.parent_hash IS NOT NULL AS has_link, length(l.parent_summary) > 0 AS has_summary FROM lessons l";
   const args = [], where = [];
-  if (subject === GS_SUBJECT) {   // Sitzungen eines Grundschulkurses
+  if (course !== null) { args.push((await getCourse(c.db, course)).id); where.push("l.course_id=?1"); }   // Sitzungen einer Klasse bzw. eines Kurses in ihrem Schuljahr
+  else if (subject === GS_SUBJECT) {   // Sitzungen eines Grundschulkurses
     await courseRef(c.db, subject, klass);
     args.push(klass); where.push("l.subject='gs' AND l.klass=?" + args.length);
   } else if (school === "gs" && !subject) where.push("l.subject='gs'");   // alle Sitzungen der Grundschule
@@ -369,7 +375,7 @@ export async function routeLessonsList(c) {
   q += " WHERE " + where.join(" AND ") + " ORDER BY COALESCE(l.lesson_date, '') DESC, l.created_at DESC LIMIT 2000";
   const r = await c.db.prepare(q).bind(...args).all();
   return json({ ok: true, lessons: (r.results || []).map((x) => ({ id: x.id, subject: x.subject, klass: x.klass, title: x.title, topic: x.topic, date: x.lesson_date, durationMin: x.duration_min,
-    code: x.code, unitId: x.unit_id || null, substitute: x.sub_status || null, createdAt: x.created_at, updatedAt: x.updated_at, hasPortal: !!x.has_portal,
+    code: x.code, unitId: x.unit_id || null, courseId: x.course_id || null, substitute: x.sub_status || null, createdAt: x.created_at, updatedAt: x.updated_at, hasPortal: !!x.has_portal,
     hasStop: !!x.has_stop, hasHomework: !!x.has_homework, studentCount: x.students || 0, startTime: x.start_time || null,
     ...(x.subject === GS_SUBJECT ? { cancelled: !!x.cancelled, hasParentLink: !!x.has_link, hasSummary: !!x.has_summary } : {}) })) });
 }
@@ -379,25 +385,33 @@ export async function routeLessonCreate(c) {
   await requireTeacher(c);
   const body = await readJson(c.request, 50000);
   if (!body.unitId) throw bad("Bitte zuerst die Unterrichtseinheit planen; Sitzungen entstehen aus ihren Zeilen.");
-  const u = await getUnit(c.db, body.unitId);
-  const rows = JSON.parse(u.rows || "[]"), row = rows.find((r) => r.uid === body.unitRow);
-  if (!row) throw bad("Diese Zeile gibt es in der Einheit nicht (mehr).");
-  const dup = await c.db.prepare("SELECT id FROM lessons WHERE unit_id=?1 AND unit_row=?2").bind(u.id, row.uid).first();
-  if (dup) throw new HttpError(409, "exists", "Zu dieser Zeile gibt es schon eine Sitzung.");
-  const l = await createLesson(c.db, { subject: u.subject, klass: u.klass, title: body.title || row.stundenfrage || u.title, topic: u.title, date: body.date || row.date,
-    durationMin: body.durationMin ?? row.minutes, startTime: body.startTime ?? row.time ?? null, unitId: u.id, unitRow: row.uid }, c.now);
-  return json({ ok: true, lesson: lessonOut(l) });
+  // eigener Termin in der Anfrage: Erst folgt die Zeile der Einheit, gebunden an ihre Version (docs/umbau/DATENMODELL.md 5.1), dann entsteht die Sitzung – so weicht sie nie von ihr ab
+  for (let i = 0; i < 3; i++) {
+    const u = await getUnit(c.db, body.unitId), rows = JSON.parse(u.rows || "[]"), row = rows.find((r) => r.uid === body.unitRow);
+    if (!row) throw bad("Diese Zeile gibt es in der Einheit nicht (mehr).");
+    const dup = await c.db.prepare("SELECT id FROM lessons WHERE unit_id=?1 AND unit_row=?2").bind(u.id, row.uid).first();
+    if (dup) throw new HttpError(409, "exists", "Zu dieser Zeile gibt es schon eine Sitzung.");
+    const own = { title: body.title || row.stundenfrage || u.title, topic: u.title, date: body.date || row.date, durationMin: body.durationMin ?? row.minutes, startTime: body.startTime ?? row.time ?? null };
+    const f = lessonFields(own, false), next = { date: f.lesson_date, time: f.start_time, minutes: f.duration_min };
+    if (Object.keys(next).some((k) => next[k] !== (row[k] || null))) {
+      await assertNotFree(c.db, next.date, u.subject);
+      Object.assign(row, next);
+      const r = await c.db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1 AND version=?4").bind(u.id, JSON.stringify(rows), c.now, u.version).run();
+      if (!r.meta.changes) continue;   // gerade hat ein anderer Weg die Einheit geändert: noch einmal, mit ihrem neuen Stand
+    }
+    return json({ ok: true, lesson: lessonOut(await createLesson(c.db, { ...own, subject: u.subject, klass: u.klass, unitId: u.id, unitRow: row.uid }, c.now)) });
+  }
+  throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte noch einmal versuchen.");
 }
 
 /* Feibeitsblatt aus einer früheren Sitzung wieder gebraucht (Nachtrag 45): dasselbe Blatt ist auch mit einer früheren Sitzung desselben Kurses verknüpft
-   (gleiches Fach und gleiche Klasse bzw. gleicher Kurs, früher nach Datum bzw. am selben Tag nach Beginn; nicht als Finale eines Escape-Rooms, keine
-   Ausfall-Einträge) – als Spalte again derselben Abfrage (keine zusätzliche Anweisung). ?1 = Sitzung, ?2 Fach, ?3 Klasse, ?4 Datum, ?5 Beginn (oder NULL);
+   (dieselbe Lerngruppe laut neighbourSql, früher nach Datum bzw. am selben Tag nach Beginn; nicht als Finale eines Escape-Rooms, keine
+   Ausfall-Einträge) – als Spalte again derselben Abfrage (keine zusätzliche Anweisung). ?1 = Sitzung, ?2 Fach, ?3 Klasse, ?4 Datum, ?5 Beginn (oder NULL), ?6 course_id;
    ohne Datum nie. So lesen die Schüleransicht (worker/student.js) und die Sitzungsseite der Lehrkraft (routeLessonGet). */
 export const SHEETS_AGAIN_SQL = "SELECT s.code, s.title, s.kind, s.created_at, EXISTS (SELECT 1 FROM fb_sheets o JOIN lessons p ON p.id = o.lesson_id WHERE o.code = s.code AND o.lesson_id <> s.lesson_id " +
-  "AND o.kind <> 'escape' AND p.subject = ?2 AND p.klass = ?3 AND p.cancelled = 0 AND p.lesson_date IS NOT NULL AND (p.lesson_date < ?4 OR (p.lesson_date = ?4 AND ?5 IS NOT NULL " +
+  "AND o.kind <> 'escape' AND " + neighbourSql("p", "?2", "?3", "?6") + " AND p.cancelled = 0 AND p.lesson_date IS NOT NULL AND (p.lesson_date < ?4 OR (p.lesson_date = ?4 AND ?5 IS NOT NULL " +
   "AND p.start_time IS NOT NULL AND p.start_time < ?5))) AS again FROM fb_sheets s WHERE s.lesson_id = ?1 ORDER BY s.created_at";
-export const sheetsAgainStmt = (db, l) => db.prepare(SHEETS_AGAIN_SQL).bind(l.id, l.subject, l.klass, l.lesson_date || null, l.start_time || null);
-
+export const sheetsAgainStmt = (db, l) => db.prepare(SHEETS_AGAIN_SQL).bind(l.id, l.subject, l.klass, l.lesson_date || null, l.start_time || null, courseIdOf(l));
 
 export async function routeLessonGet(c, id) {
   await requireTeacher(c);
@@ -414,11 +428,13 @@ export async function routeLessonGet(c, id) {
   ]);
   const messages = await chatMessages(c.db, id, full ? 5000 : 200);
   // nextDate = Fälligkeit der Hausaufgabe (erstes späteres Datum); next = die folgende Sitzung (gleiches Datum zählt mit) für den Hinweis nach einem Zwischenstopp
-  const [prev, nextDate, next, course] = await Promise.all([previousLesson(c.db, l), nextLessonDate(c.db, l), followingLesson(c.db, l), courseInfo(c.db, l.subject, l.klass)]);
+  const [prev, nextDate, next, { info: course, entry }] = await Promise.all([previousLesson(c.db, l), nextLessonDate(c.db, l), followingLesson(c.db, l), courseEntry(c.db, l.subject, l.klass, { courseId: l.course_id, now: c.now })]);
+  // gemischter Kurs (Ev. Religion, Ethik): die Klassen, die mit dem Sitzungscode beitreten – für den Hinweis unter dem Code
+  const members = isCourseClass(l.klass) ? { courseMembers: await lessonMembers(c.db, l, entry) } : {};
   // unterrichtsfreie Tage (Nachtrag 24): die Einheit rechnet mit denen ihrer Schule; liegt die Sitzung auf einem, sagt es die Sitzungsseite
-  const fd = await loadFreeDays(c.db), fday = freeDayOn(l.lesson_date, fd, schoolOf(l.subject));
+  const cal = await loadCalendar(c.db), fday = freeDayOn(l.lesson_date, cal.freeDays, schoolOf(l.subject));
   let unit = null;
-  if (l.unit_id) { try { unit = unitOut(await getUnit(c.db, l.unit_id), {}, fd); } catch {} }
+  if (l.unit_id) { try { unit = unitOut(await getUnit(c.db, l.unit_id), {}, cal); } catch {} }
   const previousStop = await prevStopInfo(c.db, l, prev, unit);
   // Grundschule: PDFs anderer Sitzungen des Kurses, auf die der Verlaufsplan (oder der der vorigen Sitzung) verweist, und die der vorigen Sitzung
   // Grundschule: dazu die Bildkarten des Kurses aus anderen Sitzungen und die Druckangaben dieser Sitzung für die, auf die ihr Verlaufsplan verweist (Nachtrag 31b)
@@ -446,7 +462,7 @@ export async function routeLessonGet(c, id) {
   // Musterlösung einer Selbstlern-Phase (Nachtrag 63): die nächste Sitzung der Lerngruppe – ab ihrem Beginn sehen die Schüler:innen sie (nur mit Musterlösung eine Abfrage mehr)
   const sol = fr.some((f) => f.release_after) ? { solutionNext: await nextSession(c.db, l) } : {};
   return json({ ok: true, lesson: lo, stamp: lessonStamp(l, fr.length, Math.max(0, ...fr.map((f) => f.updated_at || 0)), (sheets.results || []).length, sub),
-    previousStop, unit, course, substitute, ...teacherNext, ...sol, ...gs, messages: messages.map(msgOut),
+    previousStop, unit, course, ...members, substitute, ...teacherNext, ...sol, ...gs, messages: messages.map(msgOut),
     nextLesson: next ? { id: next.id, title: next.title, date: next.lesson_date, planned: !!next.planned } : null,
     files: (files.results || []).map((f) => fileOut(f)), sheets: (sheets.results || []).map((s) => ({ code: s.code, title: s.title, kind: s.kind || "", createdAt: s.created_at, ...(s.again ? { again: true } : {}) })),
     drafts: (drafts.results || []).map(draftOut), trash: (trash.results || []).map((t) => ({ id: t.id, kind: t.kind, title: t.title, deletedAt: t.deleted_at })) });
@@ -527,18 +543,21 @@ export async function routeCardPrints(c, id) {
   return json({ ok: true, cardPrints: cardPrintsOf(all) });
 }
 
-/* Nachbarsitzungen derselben Klasse im selben Fach (nach Datum, bei gleichem Datum nach Anlegezeit) */
+/* Nachbarsitzungen derselben Lerngruppe (nach Datum, bei gleichem Datum nach Anlegezeit). Alle Abfragen hier teilen sich die Bedingung neighbourSql (worker/classes.js):
+   ?1 Fach, ?2 Klasse, ?3 course_id dieser Sitzung, ?4 ihre Kennung */
+const NEIGHBOUR = neighbourSql("x", "?1", "?2", "?3") + " AND x.id<>?4 AND x.cancelled=0 ";
+const neighbourArgs = (l) => [l.subject, l.klass, courseIdOf(l), l.id];
 export function previousLesson(db, l) {
   if (!l.lesson_date) return null;
-  return db.prepare("SELECT id, title, lesson_date, portal, portal_version, unit_id, unit_row, terms, homework FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND lesson_date IS NOT NULL AND cancelled=0 " +
-    "AND (lesson_date < ?4 OR (lesson_date = ?4 AND created_at < ?5)) ORDER BY lesson_date DESC, created_at DESC LIMIT 1").bind(l.subject, l.klass, l.id, l.lesson_date, l.created_at).first();
+  return db.prepare("SELECT x.id, x.title, x.lesson_date, x.portal, x.portal_version, x.unit_id, x.unit_row, x.terms, x.homework FROM lessons x WHERE " + NEIGHBOUR + "AND x.lesson_date IS NOT NULL " +
+    "AND (x.lesson_date < ?5 OR (x.lesson_date = ?5 AND x.created_at < ?6)) ORDER BY x.lesson_date DESC, x.created_at DESC LIMIT 1").bind(...neighbourArgs(l), l.lesson_date, l.created_at).first();
 }
 // … und die folgende (Gegenstück zu previousLesson) – ob sie schon geplant ist (Eintrag bzw. Verlaufsplan oder ein Stundenentwurf von Claude)
 export function followingLesson(db, l) {
   if (!l.lesson_date) return null;
-  return db.prepare("SELECT id, title, lesson_date, (length(portal) > 0 OR EXISTS(SELECT 1 FROM chat c WHERE c.lesson_id=lessons.id AND c.mode='claude')) AS planned FROM lessons " +
-    "WHERE subject=?1 AND klass=?2 AND id<>?3 AND lesson_date IS NOT NULL AND cancelled=0 AND (lesson_date > ?4 OR (lesson_date = ?4 AND created_at > ?5)) ORDER BY lesson_date, created_at LIMIT 1")
-    .bind(l.subject, l.klass, l.id, l.lesson_date, l.created_at).first();
+  return db.prepare("SELECT x.id, x.title, x.lesson_date, (length(x.portal) > 0 OR EXISTS(SELECT 1 FROM chat c WHERE c.lesson_id=x.id AND c.mode='claude')) AS planned FROM lessons x " +
+    "WHERE " + NEIGHBOUR + "AND x.lesson_date IS NOT NULL AND (x.lesson_date > ?5 OR (x.lesson_date = ?5 AND x.created_at > ?6)) ORDER BY x.lesson_date, x.created_at LIMIT 1")
+    .bind(...neighbourArgs(l), l.lesson_date, l.created_at).first();
 }
 
 /* ---------- Offener Teil nach einem Zwischenstopp der vorigen Sitzung (Anforderung 13) ----------
@@ -583,20 +602,19 @@ export async function prevStopInfo(db, l, prev, unit) {
 }
 // Grundschule: PDFs, auf die der offene Teil verweist (aus einer Liste mit {id, name}) – in der Reihenfolge des Verlaufsplans
 export const openFilesOf = (ps, files) => { const by = new Map((files || []).map((f) => [f.id, f])); return planRefs(ps.open).all.filter((id) => by.has(id)).map((id) => ({ id, name: by.get(id).name })); };
-/* Nachtrag 63: die nächste Sitzung derselben Lerngruppe nach dieser – gleiches Fach und dieselbe Klasse bzw. derselbe Kurs, nicht ausgefallen, auch eine Selbstlern-Phase;
+/* Nachtrag 63: die nächste Sitzung derselben Lerngruppe nach dieser (neighbourSql), nicht ausgefallen, auch eine Selbstlern-Phase;
    später = späteres Datum oder derselbe Tag mit späterem Beginn (nur, wenn beide einen Beginn haben); ohne Datum keine. Dieselbe Anweisung wie „nicht die aktuellste
    Sitzung“ der Schüleransicht (Nachtrag 44, worker/student.js). Ab ihrem Beginn sehen die Schüler:innen die Musterlösung einer Selbstlern-Phase (solutionRelease). */
-export const nextSessionStmt = (db, l) => db.prepare("SELECT id, lesson_date, start_time FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND cancelled=0 " +
-  "AND (lesson_date > ?4 OR (lesson_date = ?4 AND ?5 IS NOT NULL AND start_time > ?5)) ORDER BY lesson_date, COALESCE(start_time, '') LIMIT 1")
-  .bind(l.subject, l.klass, l.id, l.lesson_date || null, l.start_time || null);
+export const nextSessionStmt = (db, l) => db.prepare("SELECT x.id, x.lesson_date, x.start_time FROM lessons x WHERE " + NEIGHBOUR +
+  "AND (x.lesson_date > ?5 OR (x.lesson_date = ?5 AND ?6 IS NOT NULL AND x.start_time > ?6)) ORDER BY x.lesson_date, COALESCE(x.start_time, '') LIMIT 1")
+  .bind(...neighbourArgs(l), l.lesson_date || null, l.start_time || null);
 // Zeile von nextSessionStmt → {date, startTime} oder null
 export const nextSessionOf = (row) => (row && row.lesson_date ? { date: row.lesson_date, startTime: row.start_time || null } : null);
 export async function nextSession(db, l) { return l && l.lesson_date ? nextSessionOf(await nextSessionStmt(db, l).first()) : null; }
 // Fälligkeit der Hausaufgabe: Datum der nächsten Sitzung (ändert sich mit, wenn Sitzungen verschoben werden)
 export async function nextLessonDate(db, l) {
   if (!l.lesson_date) return null;
-  const r = await db.prepare("SELECT lesson_date FROM lessons WHERE subject=?1 AND klass=?2 AND id<>?3 AND lesson_date > ?4 AND cancelled=0 ORDER BY lesson_date LIMIT 1")
-    .bind(l.subject, l.klass, l.id, l.lesson_date).first();
+  const r = await db.prepare("SELECT x.lesson_date FROM lessons x WHERE " + NEIGHBOUR + "AND x.lesson_date > ?5 ORDER BY x.lesson_date LIMIT 1").bind(...neighbourArgs(l), l.lesson_date).first();
   return r ? r.lesson_date : null;
 }
 /* Nächste Sitzung derselben Lerngruppe MIT der Lehrkraft (Selbstlern-Phase, Nachtrag 29): wie nextLessonDate, aber ohne Sitzungen, in denen sie nicht
@@ -608,13 +626,33 @@ export async function nextTeacherLessonDate(db, l) {
 /* … samt Beginn (Uhrzeit oder null): bis dahin gibt es in einer Selbstlern-Phase Erklär-Chatbot und KI-Begriffshilfe (Teil B, selbstlernAiWindow) */
 export async function nextTeacherLesson(db, l) {
   if (!l.lesson_date) return null;
-  const r = await db.prepare("SELECT x.lesson_date, x.start_time FROM lessons x WHERE x.subject=?1 AND x.klass=?2 AND x.id<>?3 AND x.lesson_date > ?4 AND x.cancelled=0 " +
-    "AND NOT EXISTS (SELECT 1 FROM substitutes s WHERE s.lesson_id=x.id AND s.status IN ('aktiv','selbstlern')) ORDER BY x.lesson_date, x.start_time LIMIT 1").bind(l.subject, l.klass, l.id, l.lesson_date).first();
+  const r = await db.prepare("SELECT x.lesson_date, x.start_time FROM lessons x WHERE " + NEIGHBOUR + "AND x.lesson_date > ?5 " +
+    "AND NOT EXISTS (SELECT 1 FROM substitutes s WHERE s.lesson_id=x.id AND s.status IN ('aktiv','selbstlern')) ORDER BY x.lesson_date, x.start_time LIMIT 1").bind(...neighbourArgs(l), l.lesson_date).first();
   return r ? { date: r.lesson_date, startTime: r.start_time || null } : null;
 }
 
+/* Zeile der Einheit zu einer Sitzung, deren Datum, Beginn oder Dauer sich ändert (f = Felder aus lessonFields) → {id, version, rows (mit der geänderten Zeile)} oder null. Was der Zeile
+   noch fehlt (Einheiten von vor 3.H2 ohne Datum, Beginn oder Dauer), bekommt sie von der Sitzung, wie sie jetzt gespeichert ist */
+async function rowFollows(db, l, f) {
+  const u = await db.prepare("SELECT u.id, u.version, u.rows, l.lesson_date, l.start_time, l.duration_min FROM units u JOIN lessons l ON l.id=?2 WHERE u.id=?1").bind(l.unit_id, l.id).first();
+  let rows = [];
+  try { rows = JSON.parse((u && u.rows) || "[]"); } catch {}
+  if (!Array.isArray(rows) || !rows.some((r) => r && r.uid === l.unit_row)) return null;
+  const row = (r) => ({ ...r, date: f.lesson_date || r.date || u.lesson_date || null, time: f.start_time !== undefined ? f.start_time : (r.date && r.time) || u.start_time || null,
+    minutes: f.duration_min !== undefined ? f.duration_min : r.minutes ?? u.duration_min ?? null });
+  return { id: u.id, version: u.version, rows: rows.map((r) => (r && r.uid === l.unit_row ? row(r) : r)) };
+}
+/* Beginn (und eine fehlende Dauer) für eine Sitzung, die ein neues Datum bekommt und noch keinen hat: der ihrer Zeile, sonst der des Termins, der an diesem Tag laut Stundenplan ihrer
+   Einheit noch frei ist (withStarts) → Felder wie aus lessonFields, {} ohne einen solchen Termin */
+async function startOn(db, l, f) {
+  const u = await db.prepare("SELECT * FROM units WHERE id=?1").bind(l.unit_id).first(), { params, rows } = u ? unitOut(u, {}, await loadCalendar(db)) : { rows: [] }, own = rows.find((r) => r && r.uid === l.unit_row);
+  if (!own) return {};
+  const min = f.duration_min !== undefined ? f.duration_min : l.duration_min ?? own.minutes ?? null, change = (x) => rows.map((r) => (r === own ? { ...r, ...x } : r));
+  const r = withStarts(change({ date: f.lesson_date, time: (own.date && own.time) || null, minutes: min }), change({ date: null }), params)[rows.indexOf(own)];
+  return { ...(r.time ? { start_time: r.time } : {}), ...(f.duration_min === undefined && l.duration_min == null && r.minutes != null ? { duration_min: r.minutes } : {}) };
+}
 /* Ändern. Folgende Sitzungen werden nie mitverschoben (Entscheidung der Lehrkraft: bei Krankheit gibt es stattdessen die
-   Vertretungsalternative); ein neues Datum bzw. eine neue Dauer steht auch in der Zeile der Unterrichtseinheit. */
+   Vertretungsalternative); Datum, Beginn und Dauer stehen auch in der Zeile der Unterrichtseinheit – beides ändert sich in EINEM Batch oder gar nicht. */
 export async function updateLesson(db, id, body, now) {
   const f = lessonFields(body, true), keys = Object.keys(f);
   if (!keys.length) return { lesson: await getLesson(db, id) };
@@ -635,8 +673,13 @@ export async function updateLesson(db, id, body, now) {
   }
   // Ausfall-Eintrag (Krankmeldung, Grundschule): nur der Hinweis für die Eltern lässt sich ändern
   if (old.cancelled && keys.some((k) => k !== "parent_note")) throw bad("Bei einem Ausfall-Eintrag lässt sich nur der Hinweis der Lehrkraft für die Eltern ändern.");
+  // ohne Termin kein Beginn (docs/umbau/DATENMODELL.md 5.1): Das nächste Speichern der Einheit nähme ihn sonst stillschweigend wieder weg
+  if (f.start_time && !f.lesson_date && !old.lesson_date) throw bad("Diese Sitzung hat noch keinen Termin. Bitte zuerst das Datum eintragen, dann den Beginn.");
   // ein neues Datum nie an einem unterrichtsfreien Tag der Schule (Nachtrag 24) – ein bisheriges bleibt, auch wenn es inzwischen frei ist
-  if (f.lesson_date && f.lesson_date !== old.lesson_date) await assertNotFree(db, f.lesson_date, old.subject);
+  const moved = !!f.lesson_date && f.lesson_date !== old.lesson_date;
+  if (moved) await assertNotFree(db, f.lesson_date, old.subject);
+  // … und nie ohne Beginn, wenn ihr Stundenplan an diesem Tag einen Termin hat (ausdrücklich geleert bleibt er leer)
+  if (moved && f.start_time === undefined && !old.start_time && old.unit_id && old.unit_row) Object.assign(f, await startOn(db, old, f));
   if (f.share_text !== undefined) f.share_text = shareTextStore(f.share_text, now);   // mit Zeitpunkt (Stand in der Karte der Einheit)
   // Kurzplan für die Lehrkraft (Nachtrag 42): mit Zeitpunkt und Fingerabdruck der Planung – passt er nicht mehr, kürzt „Ich bin jetzt im Unterricht“ selbst
   if (f.teacher_plan !== undefined) f.teacher_plan = teacherPlanStore(f.teacher_plan, planFingerprint(old.portal), now);
@@ -661,7 +704,7 @@ export async function updateLesson(db, id, body, now) {
   // Zusammenfassung für die Lehrkraft (Nachtrag 21): mit Zeitpunkt und Fingerabdruck der Planung (Hinweis, wenn die Planung danach geändert wird).
   // teacherSummaryBase (Sitzungsseite): Stand, auf dem die Bearbeitung beruht – hat inzwischen jemand anderes (z. B. Claude) gespeichert, meldet der
   // Server 409 statt still zu überschreiben (wie beim Schulportal-Eintrag); ohne Base (Connector, „Meine Fassung speichern“) wird gespeichert
-  let guard = "", base = null;
+  let guard = "", base;
   if (f.teacher_summary !== undefined) {
     f.teacher_summary_at = f.teacher_summary ? now : null;
     f.teacher_summary_plan = f.teacher_summary ? planFingerprint(old.portal) : null;
@@ -703,15 +746,15 @@ export async function updateLesson(db, id, body, now) {
     if (!Number.isInteger(termsBase) || termsBase < 0) throw bad("Stand der Fachbegriffe fehlt.");
   }
   const cols = Object.keys(f), guards = [], extra = [];
-  if (body.teacherSummaryBase !== undefined && f.teacher_summary !== undefined) { extra.push(base); guards.push(" AND teacher_summary_at IS ?" + (cols.length + 2 + extra.length)); }
+  if (base !== undefined) { extra.push(base); guards.push(" AND teacher_summary_at IS ?" + (cols.length + 2 + extra.length)); }
   if (bringBase !== null) { extra.push(bringBase); guards.push(" AND " + BRING_REV_SQL + "=?" + (cols.length + 2 + extra.length)); }
   if (termsBase !== null) { extra.push(termsBase); guards.push(" AND " + TERMS_REV_SQL + "=?" + (cols.length + 2 + extra.length)); }
   if (shareBase !== undefined) { extra.push(shareBase); guards.push(" AND json_extract(CASE WHEN json_valid(share_text) THEN share_text END, '$.at') IS ?" + (cols.length + 2 + extra.length)); }
   if (knowBase !== undefined) { extra.push(knowBase); guards.push(" AND teacher_knowledge_at IS ?" + (cols.length + 2 + extra.length)); }
   guard = guards.join("");
-  const sets = cols.map(setCol).join(", ");
-  const r = await db.prepare("UPDATE lessons SET " + sets + ", updated_at=?" + (cols.length + 2) + " WHERE id=?1" + guard).bind(id, ...cols.map((k) => f[k]), now, ...extra).run();
-  if (guard && !(r.meta && r.meta.changes)) {
+  const sql = "UPDATE lessons SET " + cols.map(setCol).join(", ") + ", updated_at=?" + (cols.length + 2) + " WHERE id=?1" + guard, args = [id, ...cols.map((k) => f[k]), now, ...extra];
+  // nichts gespeichert: Welche Angabe zum Stand (…Base) passte nicht mehr?
+  const conflict = async () => {
     const cur = await getLesson(db, id);
     if (bringBase !== null && bringRead(cur.bring).rev !== bringBase) {
       const b = bringRead(cur.bring);
@@ -727,18 +770,25 @@ export async function updateLesson(db, id, body, now) {
     if (knowBase !== undefined && (cur.teacher_knowledge_at ?? null) !== knowBase)
       throw new HttpError(409, "knowledge_conflict", "Das „" + KNOWLEDGE_TITLE + "“ wurde inzwischen an anderer Stelle geändert (z. B. von Claude).",
         { current: { text: cur.teacher_knowledge || "", at: cur.teacher_knowledge_at ?? null, plan: cur.teacher_knowledge_plan || null } });
-    throw new HttpError(409, "summary_conflict", "Die Zusammenfassung der Sitzung für die Lehrkraft wurde inzwischen an anderer Stelle geändert.",
-      { current: { text: cur.teacher_summary || "", at: cur.teacher_summary_at ?? null, plan: cur.teacher_summary_plan || null } });
+    if (base !== undefined && (cur.teacher_summary_at ?? null) !== base)
+      throw new HttpError(409, "summary_conflict", "Die Zusammenfassung der Sitzung für die Lehrkraft wurde inzwischen an anderer Stelle geändert.",
+        { current: { text: cur.teacher_summary || "", at: cur.teacher_summary_at ?? null, plan: cur.teacher_summary_plan || null } });
+  };
+  /* Datum, Beginn oder Dauer neu: Die Zeile der Einheit folgt im selben Batch, gebunden an die Version der Einheit (docs/umbau/DATENMODELL.md 5.1). Hat gerade ein anderer Weg die
+     Einheit geändert, ändert sich nichts, und es geht mit ihrem neuen Stand noch einmal */
+  const follows = old.unit_id && old.unit_row && (moved || (f.duration_min !== undefined && f.duration_min !== old.duration_min) ||
+    (f.start_time !== undefined && f.start_time !== (old.start_time || null)));
+  let saved = false;
+  for (let i = 0; i < 3 && !saved; i++) {
+    const u = follows ? await rowFollows(db, old, f) : null, n = args.length;
+    const r = u ? (await db.batch([
+      db.prepare(sql + " AND EXISTS(SELECT 1 FROM units WHERE id=?" + (n + 1) + " AND version=?" + (n + 2) + ")").bind(...args, u.id, u.version),
+      db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1 AND version=?4 AND changes()>0").bind(u.id, JSON.stringify(u.rows), now, u.version),   // changes(): nur, wenn die Sitzung geändert ist
+    ]))[0] : await db.prepare(sql).bind(...args).run();
+    saved = !!(r.meta && r.meta.changes);
+    if (!saved) await conflict();
   }
-  if (old.unit_id && old.unit_row && ((f.lesson_date && f.lesson_date !== old.lesson_date) || (f.duration_min !== undefined && f.duration_min !== old.duration_min) ||
-      (f.start_time !== undefined && f.start_time !== (old.start_time || null)))) {
-    try {
-      const u = await getUnit(db, old.unit_id);
-      const rows = JSON.parse(u.rows || "[]").map((r) => (r.uid === old.unit_row ? { ...r, ...(f.lesson_date ? { date: f.lesson_date } : {}), ...(f.duration_min ? { minutes: f.duration_min } : {}),
-        ...(f.start_time !== undefined ? { time: f.start_time } : {}) } : r));
-      await db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1").bind(u.id, JSON.stringify(rows), now).run();
-    } catch {}
-  }
+  if (!saved) throw new HttpError(409, "unit_conflict", "Die Einheit dieser Sitzung wurde inzwischen an anderer Stelle geändert. Bitte noch einmal speichern.");
   return { lesson: await getLesson(db, id), ...(gsStepsWarnings ? { gsStepsWarnings } : {}) };
 }
 export async function routeLessonPatch(c, id) {
@@ -944,7 +994,7 @@ export async function routePortalGenerate(c, id) {
   const body = await readJson(c.request, 10000);
   const l = await getLesson(c.db, id);
   if (l.subject === GS_SUBJECT) throw bad("In der Grundschule gibt es keinen Schulportal-Eintrag.");
-  const ctx = await lessonCtx(c.db, l);
+  const ctx = await lessonCtx(c.db, l, c.now);
   const msgs = await chatMessages(c.db, id);
   if (!msgs.some((m) => m.role === "user")) throw bad("Bitte planen Sie die Stunde zuerst im Chat – der Eintrag entsteht aus der Planung.");
   const r = await callTask(c.env, c.db, "portal", portalMessages(ctx, chatTranscript(msgs, 30000)));
@@ -972,7 +1022,7 @@ export async function routeChatPost(c, id) {
   const text = cleanText(body.message, LIMITS.message).trim();
   if (!text) throw bad("Bitte eine Nachricht eingeben.");
   const l = await getLesson(c.db, id);
-  const ctx = await lessonCtx(c.db, l);
+  const ctx = await lessonCtx(c.db, l, c.now);
   const um = await c.db.prepare("INSERT INTO chat(lesson_id, role, content, mode, created_at) VALUES(?1, 'user', ?2, ?3, ?4) RETURNING id").bind(id, text, mode, c.now).first();
   const history = (await chatMessages(c.db, id, 60)).filter((m) => m.role === "user" || m.role === "assistant");
   // Zwischenstopp der vorigen Sitzung: derselbe Abschnitt wie im Prompt für Claude – die kostenlose KI kann nichts speichern und nennt die Änderungen
@@ -1033,7 +1083,7 @@ export async function routeDraftGenerate(c, id) {
   await requireTeacher(c);
   const body = await readJson(c.request, 20000);
   const l = await getLesson(c.db, id);
-  const ctx = await lessonCtx(c.db, l);
+  const ctx = await lessonCtx(c.db, l, c.now);
   const msgs = await chatMessages(c.db, id);
   const r = await callTask(c.env, c.db, "feibeitsblatt", feibeitsblattMessages(ctx, chatTranscript(msgs, 30000), cleanText(body.wish, 2000)));
   const obj = extractJsonObject(r.text);

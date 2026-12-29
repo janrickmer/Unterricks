@@ -56,7 +56,7 @@ gebaut (`gs_courses.school_year`); das Gymnasium zieht nach.
 | `group_key` | Lerngruppe nach 3.2; Grundschule: gleich `id` |
 | `school_year` | „2026/27“ wie `schoolYearOf(…).label` (1. August bis 31. Juli) |
 | `members` | nur gemischte Kurse (`…-K`): JSON-Liste der Klassen, sonst `NULL` |
-| `members_mirror` | was der neue Code zuletzt nach `subjects.courses` gespiegelt hat, sonst `NULL` (Abschnitt 11) |
+| `members_mirror` | nur beim Eintrag von heute: die Klassen in `subjects.courses`, wie der neue Code sie zuletzt gespiegelt oder gesehen hat, sonst `NULL` (Abschnitt 11) |
 | `class_size` | Schülerzahl 1–60 oder `NULL` |
 | `created_at`, `updated_at` | Zeitstempel |
 
@@ -103,7 +103,8 @@ werden damit nie gefiltert, sonst verschwänden ältere Einheiten.
 - Liegt der Beginn einer Einheit außerhalb des Schuljahres ihrer Klasse oder außerhalb ihres Halbjahres, zeigen ihre
   Rahmendaten einen Hinweis. Verhindert wird es nicht.
 - Eine Einheit entsteht mit `course_id`. Kommen nur Fach und Klasse, gilt der Eintrag von heute, am Gymnasium aber nie ein
-  vergangener; fehlt einer, entsteht der des laufenden Schuljahres im selben Batch.
+  vergangener; fehlt einer, entsteht der des laufenden Schuljahres im selben Batch. Eine Sitzung ohne Einheit bekommt
+  ebenso den Eintrag des Schuljahres, in dem ihr Datum liegt.
 
 ### 3.5 Gemischte Kurse (Ev. Religion und Ethik)
 
@@ -116,6 +117,9 @@ werden damit nie gefiltert, sonst verschwänden ältere Einheiten.
   Schuljahre. Künftig gilt es nur für das Schuljahr des bearbeiteten Eintrags. Alles läuft in einem Batch: Kurseintrag
   suchen oder anlegen, `klass` und `course_id` setzen, Stundenplan und Schülerzahl übernehmen, wenn der Kurs keine hat,
   danach leere Klasseneinträge samt `course_times` entfernen. Der Text im Fenster sagt, dass nur dieses Schuljahr umzieht.
+  Übernommen wird der Stundenplan der ersten Klasse, die einen hat, und mit ihm ihre Schülerzahl, wenn der Kurs keine hat.
+  Hat keine Klasse einen Stundenplan, zählt die erste Schülerzahl. Ein Kurs mit eigenem Stundenplan bleibt, wie er ist.
+  Ein Stundenplan, der beim Zuordnen alter Daten nur aus einer Einheit stammt (10 Nr. 5), ist kein eigener.
 
 ### 3.6 Anlegen und Löschen
 
@@ -145,9 +149,11 @@ einem Zusatz: `[{day 1–5, minutes 20–240, time „HH:MM“ oder null, week? 
 - Eine leere erste Zeile heißt „noch kein Stundenplan eingetragen“. Eine spätere leere Zeile heißt „ab diesem Tag nicht
   mehr im Stundenplan“.
 - In der Grundschule hat jeder Termin eine Uhrzeit. Wer einen Termin neu anlegt oder verschiebt, gibt an beiden Schulen
-  eine an.
+  eine an; das prüfen die Seiten und die Routen aus Abschnitt 12. Ein Termin, der am Gymnasium schon ohne Beginn dasteht,
+  lässt sich so weiter speichern, und die älteren Routen nehmen ihn dort weiter an.
 - Geschrieben wird an allen Stellen mit derselben Funktion (Zeile und Spiegel in einem Batch). „Kurseinstellungen“ ändert
-  die heute gültige Zeile; eine Änderung ab einem Datum legt eine neue an (Abschnitt 6). Ab 3.H4 geht das Erste nur noch,
+  die heute gültige Zeile, am Gymnasium nie die eines vergangenen Schuljahres: Gibt es nur solche, entsteht der Eintrag des
+  laufenden; eine Änderung ab einem Datum legt eine neue an (Abschnitt 6). Ab 3.H4 geht das Erste nur noch,
   solange keine Zeile der Klasse je Termine hatte; sonst gäbe es zwei Wege mit verschiedener Wirkung auf die Sitzungen.
   Danach lehnt der Server geänderte Termine auf diesem Weg ab, auch über die alte Route.
 
@@ -205,6 +211,10 @@ derselben Datei:
 | `courseSlots(klasse, von, bis, kalender)` | Termine einer Klasse (Schule, Schuljahr, ihre Zeilen aus `course_times`), mit denselben Filtern und nie außerhalb ihres Schuljahres – für „noch nicht geplant“ |
 | `setTimesFrom(stände, tag, weekdays)` | setzt ab einem Tag einen neuen Stand: schneidet alles Spätere ab, hängt an, fasst gleiche Nachbarn zusammen |
 
+Stände sind dabei an beiden Stellen dieselbe Liste `[{from, weekdays}]` (`from` null: von Anfang an). `timesOf` und
+`timesToParams` übersetzen sie aus und nach `weekdays` und `times_before` einer Einheit; `timesAt` und `timesUntil` suchen den
+Stand eines Tages und schneiden nach einem Tag ab. Der Kalender ist `{freeDays, weeks: {gym, gs}}`.
+
 - Der Server lädt freie Tage und A-/B-Zeilen mit einer gemeinsamen Funktion `loadCalendar(db)`, und zwar in **einer**
   Anweisung (`UNION ALL`). Die Tests begrenzen die Zahl der Anweisungen je Seite, und diese Grenzen sind heute
   ausgeschöpft.
@@ -219,8 +229,19 @@ derselben Datei:
 Die Zeile in `units.rows[]` ist maßgeblich; `lessons` trägt Datum, Beginn und Dauer als Spiegel. An **beiden** Schulen
 schreibt jede Änderung der Zeilen den Spiegel im selben Batch wie die Einheit, gebunden an deren Version: eine Anweisung
 für alle geänderten Sitzungen, auch für „ohne Termin“ und mit der Dauer. Verliert eine Sitzung ihr Datum, verliert sie
-auch den Beginn. Hat nur die Zeile keinen Beginn, behält die Sitzung ihren; ohne Beginn öffnete sie sich für Schüler:innen
-nie. Sitzungen ohne Einheit (ältere) haben nur ihr eigenes Datum, keine Nummer und keine Kompetenz.
+auch den Beginn. Hat nur die Zeile keinen Beginn, übernimmt sie den ihrer Sitzung. Rückt eine Stunde auf einen Termin ohne
+Uhrzeit, gilt der Beginn, der an diesem Tag schon gespeichert war; gab es keinen, hat auch die Sitzung keinen. Das gilt auf
+jedem Weg: „Termine neu verteilen“, unterrichtsfreie Tage, Krankmeldung und Überarbeiten durch Claude. Der Beginn einer
+ausgefallenen Stunde bleibt beim Ausfall-Eintrag. Sitzungen ohne Einheit (ältere) haben nur ihr eigenes Datum, keine
+Nummer und keine Kompetenz.
+
+Ohne Beginn öffnet sich eine Sitzung für Schüler:innen nie. Bekommt eine Stunde ohne Beginn von Hand ein neues Datum, in der
+Tabelle oder in der Sitzung, bekommt sie deshalb Beginn und eine fehlende Dauer des Termins, der an diesem Tag laut
+Stundenplan der Einheit noch frei ist (`withStarts`). Gibt es keinen, bleibt sie ohne Beginn.
+
+Vor 3.H2 folgten die Sitzungen am Gymnasium ihrer Zeile nicht immer. Steht eine Zeile schon gespeichert ohne Datum da und hat
+ihre Sitzung eines, war das nie „ohne Termin“ gemeint: Beim nächsten Speichern bekommt die Zeile den Termin der Sitzung,
+auch wenn sich sonst nur Inhalte ändern; ebenso einen Beginn und eine Dauer, die nur in der Sitzung stehen.
 
 ### 5.2 Laufende Nummer (E37)
 
@@ -235,13 +256,22 @@ nie. Sitzungen ohne Einheit (ältere) haben nur ihr eigenes Datum, keine Nummer 
 
 Eine Zeile ohne Datum ist an beiden Schulen ein gültiger Zustand. Sie behält Platz, Nummer, Inhalt, Kompetenz und Sitzung.
 Überall steht dann „ohne Termin“; der Kalender zeigt sie nicht. Dorthin führen nur Ablauf-Tabelle, Verteilen, Ausfall und
-Papierkorb. In der Sitzung selbst lässt sich das Datum weiterhin nicht leeren (Vorgabe der Lehrkraft).
+Papierkorb. In der Sitzung selbst lässt sich das Datum weiterhin nicht leeren (Vorgabe der Lehrkraft), und einen Beginn
+bekommt sie dort erst mit einem Datum.
 
 ### 5.4 Von Hand verschieben
 
 Tauscht die Lehrkraft den Platz zweier Zeilen, bleiben Datum, Beginn und Dauer am Platz; nur der Inhalt wandert. Das geht
 nur unter Sitzungen, die noch nicht begonnen haben. Laufen die Daten danach nicht aufsteigend, steht ein Hinweis in der
-Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins.
+Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins. Gibt es
+schon Sitzungen, kommen dafür nur Termine infrage, die noch nicht vorbei sind und nach der letzten begonnenen liegen: Keine
+Sitzung rückt in die Vergangenheit. Ohne Sitzungen sind es alle aus dem Zeitraum; so lässt sich eine Einheit auch
+nachträglich planen. Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen. Speichert Claude den Plan am
+Gymnasium, gilt dasselbe für Zeilen ohne Termin.
+
+Beim Verteilen ist ein Termin belegt, wenn eine bleibende Stunde zu seiner Zeit beginnt, sonst der nächstgelegene ihres Tages,
+dazu jeder, in den sie hineinreicht (`takenSlots`). Ein zweiter Termin am selben Tag bleibt damit vergebbar. Krankmeldung,
+Überarbeitung durch Claude in der Grundschule, `extend_unit` und „Noch freie Termine“ zählen bis 3.H4 wie vorher (`occupy`).
 
 ### 5.5 Abgeschlossen
 
@@ -458,26 +488,34 @@ nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Termin
 ## 10 Alte Daten zuordnen
 
 `assignCourses(db)` gibt Einheiten, Sitzungen und Kurseinstellungen, die es schon gibt, einen Eintrag. Es läuft nach
-`ensureSchema`, nach dem Wiederherstellen aus dem Papierkorb und beim nächtlichen Aufräumen. Mehrfach ausgeführt ändert es
-nichts. Es rechnet mit wenigen Anweisungen für alle Zeilen auf einmal. Nach `ensureSchema` läuft es je Prozess einmal (ein
-gemerktes Versprechen, nach einem Fehler neu), nach dem Wiederherstellen und nachts jedes Mal. Es wirft nie: Scheitert es,
-startet Unterricks trotzdem.
+`ensureSchema`, nach dem Wiederherstellen aus dem Papierkorb und beim nächtlichen Aufräumen. Mehrfach ausgeführt ändert
+es nichts. Es rechnet mit wenigen Anweisungen für alle Zeilen auf einmal. Nach `ensureSchema` läuft es je Prozess einmal
+(ein gemerktes Versprechen, nach einem Fehler neu, höchstens alle zehn Sekunden), nach dem Wiederherstellen und nachts
+jedes Mal. Es wirft nie: Scheitert es, startet Unterricks trotzdem.
 
 1. Jeder Grundschulkurs bekommt seinen Eintrag mit derselben Kennung. Einträge der Grundschule ohne Kurs, Einheit und
    Sitzung fallen weg.
 2. **Einheiten**, deren `course_id` fehlt, auf keinen Eintrag zeigt oder nicht zu Fach und Lerngruppe passt: Schuljahr
    nach `assignYears` in `worker/schoolyear.js` (erste Sitzung mit Termin, sonst Beginn der Einheit, sonst das laufende).
-   Fehlt der Eintrag, entsteht er.
+   Ein vertipptes Jahr (vor 2000 oder nach 2199) zählt als das laufende. Fehlt der Eintrag, entsteht er.
 3. **Sitzungen** übernehmen `course_id` von ihrer Einheit. Nur lose Sitzungen gehen nach ihrem eigenen Datum.
 4. **Kurseinstellungen und gemischte Kurse** (Klassen in `subjects.courses`), zu denen es für Fach und Lerngruppe in
    keinem Schuljahr einen Eintrag gibt, bekommen einen im laufenden. Leere Einstellungen und Klassen, die zu einem
    gemischten Kurs gehören, werden übergangen und als gesehen vermerkt (`mirror_at` gleich `updated_at`, Abschnitt 11).
    Eine so vermerkte Zeile legt nie einen Eintrag an; sonst entstünde eine Klasse von selbst, sobald sie den gemischten
-   Kurs verlässt.
+   Kurs verlässt. Hat der vorige Stand eine Klasse geändert, die nur vergangene Einträge hat, entsteht der Eintrag des
+   Schuljahres, in dem er sie geändert hat, mit genau dem Geänderten (Abschnitt 11). Hat er sie unverändert gespeichert
+   oder nur geleert, entsteht keiner; ebenso, wenn die Klasse damals oder im Schuljahr des neuen Eintrags zu einem
+   gemischten Kurs gehört. Hat er auch dessen Klassen geändert, zählen für damals ebenfalls die neuen. Wann er das tat,
+   steht nirgends, und eine Klasse, die er aus dem Kurs genommen hat, soll ihren Stundenplan nicht verlieren. Hat er die
+   Klassen eines Kurses geändert, den es nur in vergangenen Schuljahren gibt, entsteht der Eintrag des laufenden; der
+   vergangene behält seine.
 5. **Erster Stundenplan** eines Eintrags ohne Zeile in `course_times`: beim Eintrag von heute die Kurseinstellungen, sonst
    der Plan der jüngsten Einheit. Eine leere Liste in den Kurseinstellungen heißt „nicht eingetragen“, dann gilt die
    nächste Quelle. In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein
-   anderer ist. Schülerzahl: der letzte bekannte Wert.
+   anderer ist. Schülerzahl: die des Halbjahres, das gerade läuft, sonst der letzte bekannte Wert. Hat die Lerngruppe
+   schon einen anderen Eintrag, zeigt die Zeile dessen Schuljahr. Dann zählt nur, was der vorige Stand geändert hat, und
+   nur für den Eintrag, zu dem die Änderung gehört (Abschnitt 11).
 
 `assignCourses` schreibt an Einheiten und Sitzungen nur `course_id`, nie `updated_at`, `version` oder `source`; sonst
 hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geändert. In einer leeren Datenbank legt es nichts an.
@@ -491,10 +529,16 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
 - **Hat der vorige Stand etwas geändert?** `course_settings` bekommt die Spalte `mirror_at`; der neue Code setzt sie
   gleich `updated_at`, der alte lässt sie stehen. Wo beide verschieden sind, übernimmt `assignCourses` die Einstellungen
   ab dem Tag dieser Änderung. Ist `mirror_at` leer, kennt der neue Code die Zeile noch nicht: Entsteht ihr Eintrag in
-  diesem Lauf (beim allerersten immer), gilt nur Abschnitt 10; gab es ihn schon, wird sie übernommen. Danach ist
-  `mirror_at` gesetzt. In der Q-Phase gilt eine übernommene Zeile nur für ihr Halbjahr. Für gemischte Kurse vergleicht es
-  `subjects.courses` mit `members_mirror`: Steht dort nichts und hat der Eintrag eigene Klassen, wird nur gespiegelt,
-  nicht übernommen; sonst wanderten nach dem 1. August die Klassen des Vorjahres in den neuen Eintrag.
+  diesem Lauf (beim allerersten immer), gilt nur Abschnitt 10; gab es ihn schon, wird sie übernommen, wobei Leeres
+  nichts löscht. Danach ist `mirror_at` gesetzt. Übernommen wird nur, was von dem abweicht, was am Tag des letzten
+  Spiegelns galt, Stundenplan (ohne A-/B-Angabe) und Schülerzahl je für sich: Der vorige Stand speichert immer beides
+  zusammen. In der Q-Phase gilt eine übernommene Zeile nur für ihr Halbjahr. Für gemischte Kurse vergleicht es
+  `subjects.courses` mit `members_mirror`, das nur der Eintrag von heute trägt: Steht dort nichts und hat der Eintrag
+  eigene Klassen, wird nur gespiegelt, nicht übernommen; sonst wanderten nach dem 1. August die Klassen des Vorjahres in
+  den neuen Eintrag. Hat der Eintrag von heute keine eigenen, trägt er dort die Liste, die gerade gilt: Sie ist damit
+  gesehen und legt keinen Eintrag an, sonst entstünde ein gelöschter Kurs wieder. Hat der vorige Stand Klassen
+  zusammengelegt, gilt Abschnitt 3.5: Was dem Kurs an Stundenplan und Schülerzahl fehlt, übernimmt er von ihnen, danach
+  fallen ihre leeren Einträge dieses Schuljahres weg.
 - **Was dabei verloren gehen darf:** Der vorige Stand kennt keine A-/B-Wochen und rechnet solche Termine wöchentlich;
   speichert er eine Einheit oder Kurseinstellung, fällt die Angabe weg. Eine Änderung, die erst in der Zukunft gilt,
   rechnet er sofort. Den Hinweis `plan` zeigt er als Krankmeldung; speichert er ihn, geht `keep` (Abschnitt 7) verloren.
@@ -518,8 +562,8 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
   gleiche `course_id`, oder die andere Sitzung hat keine und Fach und Klasse gehören zur selben Lerngruppe. So wird die 8A
   des Vorjahres nie zur vorigen Stunde der neuen, und ein Zwischenstopp Ende Januar kommt in der ersten Q2-Stunde an. Hat
   die eigene Sitzung keine `course_id`, gilt für sie die heutige Bedingung (gleiches Fach, gleiches `klass`). Hat die
-  Abfrage die Spalte gar nicht mitgelesen (`undefined`), wirft die Funktion einen Fehler. An Schüler:innen geht
-  `course_id` nie.
+  Abfrage die Spalte gar nicht mitgelesen (`undefined`), wirft die Funktion einen Fehler. Die Bedingung steht als drei
+  einzelne Zweige da (`neighbourSql`), damit SQLite für jeden einen Index nimmt. An Schüler:innen geht `course_id` nie.
 - **Indizes:** `lessons(course_id, lesson_date)` und `units(course_id)`.
 
 ## 13 Umzug, Papierkorb, Schuljahr
@@ -527,7 +571,9 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
 - **Kopie für „test“:** Die neuen Tabellen und Spalten sind Inhalt (`test/unit/server-umzug-schema.test.mjs`). Der
   Prüfbericht zeigt ihre Zeilenzahl öffentlich; das ist unbedenklich.
 - **Papierkorb:** Ein Schnappschuss kommt mit allen Spalten zurück, auch mit einer `course_id`, die es nicht mehr gibt.
-  Eine einzelne Sitzung übernimmt `klass` und `course_id` von ihrer Einheit; danach läuft `assignCourses`. In der
+  Eine einzelne Sitzung übernimmt `klass` und `course_id` von ihrer Einheit; danach läuft `assignCourses`. Entsteht dabei
+  die Klasse neu, weil sie inzwischen gelöscht ist, sagt es ein Hinweis: Ihre Schülerzahl kennt niemand mehr, bei einem
+  gemischten Kurs auch seine Klassen nicht. Bis sie eingetragen sind, tritt dort niemand mit dem Sitzungscode bei. In der
   Grundschule bleibt die heutige Meldung, wenn der Kurs fehlt.
 - **„Schuljahr löschen“ und „Zurücksetzen“** lassen Klassen und Stundenpläne stehen, wie es dort heute steht. Leere
   Klassen löscht die Lehrkraft von Hand.

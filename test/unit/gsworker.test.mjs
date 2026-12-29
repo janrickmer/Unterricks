@@ -81,7 +81,7 @@ test("Neue Einheit übernimmt den Stundenplan der Kurseinstellungen; ohne Einste
   await put(c, { subject: "powi", klass: "8A", weekdays: WD, classSize: 24 });
   r = await mk("8A");
   assert.deepEqual(r.data.unit.params.weekdays, WD);
-  assert.deepEqual(r.data.unit.course, { weekdays: WD, classSize: 24, gs: null });
+  assert.deepEqual(r.data.unit.course, { weekdays: WD, classSize: 24, gs: null, validFrom: null });
   r = await mk("8A", { weekdays: [{ day: 5, minutes: 90 }] });
   assert.deepEqual(r.data.unit.params.weekdays, [{ day: 5, minutes: 90, time: null }], "eigener Stundenplan gewinnt");
   r = await mk("8B");

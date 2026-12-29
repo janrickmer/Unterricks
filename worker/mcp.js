@@ -8,14 +8,15 @@ import { requireTeacher } from "./auth.js";
 import { getLesson, lessonCtx, chatMessages, updateLesson, savePortal, insertDraft, lessonOut, fileOut, LIMITS, previousLesson, cardData, cardVersion, prevStopInfo, openFilesOf, stopDecision, stopDecisionJson, printNameOf,
   linkSheet, sheetsAgainStmt } from "./lessons.js";
 import { getUnit, unitFull, applyPlan, updateRow, updateRows, extendUnit, ROWS_MAX, EXTEND_MAX, shareLessons } from "./units.js";
-import { loadFreeDays } from "./freedays.js";
+import { loadCalendar } from "./freedays.js";
+import { gsCoursesWith, gsSettings, neighbourSql, courseIdOf } from "./classes.js";
 import { planningBasis } from "./bases.js";
 import { isSek1Class } from "../public/bases-detect.js";
 import { gsCourseMap, gsCourseOut, getGsCourse, planningBasisGs } from "./gs.js";
 import { getSubstitute, saveSelbstlern, selbstlernReply, selbstlernLines, selbstlernBeforeLines, OLD_TOOL_TEXT, isAbsent, GS_NO_SELBSTLERN } from "./substitute.js";
 import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, selbstlernHomeworkNow, parseYouTube, SOLUTION_RELEASE, solutionClaudeText } from "../public/selbstlern.js";
 import { nextTeacherLessonDate, nextSession } from "./lessons.js";
-import { paramsText, lessonSlots, WEEKDAYS, freeSlots, stopLessonLines, STOP_CHOICES, STOP_CHOICE_TEXT, normalizeParams, schoolOf, FREE_DAY_SCOPES, freeRangeText, schoolBreaks, freeBreakOf } from "../public/planning.js";
+import { paramsText, lessonSlots, WEEKDAYS, WEEK_TEXT, freeSlots, stopLessonLines, STOP_CHOICES, STOP_CHOICE_TEXT, normalizeParams, schoolOf, FREE_DAY_SCOPES, freeRangeText, schoolBreaks, freeBreakOf } from "../public/planning.js";
 import { insertTextMaterial, insertPrintText, saveDesign, renderDesign, getFile } from "./files.js";
 import { shortImages } from "./render.js";
 import { ESCAPE_FORMAT_HINT, PART_TYPES } from "../public/escape-data.js";
@@ -71,6 +72,7 @@ const INSTRUCTIONS = "Unterricks ist die Unterrichtsplattform der Lehrkraft (Fä
 
 const SUBJECT_ARG = { type: "string", description: "Fach: powi (Politik und Wirtschaft), evrel (Evangelische Religion), ethik oder gs (alle Kurse der Grundschule)", enum: [...SUBJECTS.map((s) => s.id), GS_SUBJECT] };
 const KURS_ARG = { type: "string", description: "Grundschulkurs (Kennung gs…, aus list_gs_courses)", pattern: "^gs[a-f0-9]{8}$" };
+const YEAR_ARG = { type: "string", description: "Schuljahr, z. B. 2026/27 (ohne Angabe: alle)", pattern: "^20\\d{2}/\\d{2}$" };
 const CLASS_ARG = { type: "string", description: "Klasse/Kurs, z. B. 7B, EA, Q2-GK oder 8-K (Kurs Jg. 8 in Ev. Religion/Ethik)", enum: ALL_CLASSES };
 const UNIT_ID = { type: "string", description: "ID der Unterrichtseinheit (16 Hex-Zeichen, aus list_units)", pattern: "^[a-f0-9]{16}$" };
 const ID_ARG = { type: "string", description: "Sitzungs-ID (16 Hex-Zeichen, aus list_lessons)", pattern: "^[a-f0-9]{16}$" };
@@ -145,8 +147,8 @@ const FB_BOX_SCHEMA = { type: "object", properties: {
 
 const TOOLS = [
   { name: "list_lessons", title: "Unterrichtssitzungen auflisten", annotations: ro,
-    description: "Listet die Unterrichtssitzungen der Lehrkraft, optional gefiltert nach Fach und Klasse bzw. Grundschulkurs (neueste zuerst).",
-    inputSchema: { type: "object", properties: { fach: SUBJECT_ARG, klasse: CLASS_ARG, kurs: KURS_ARG }, additionalProperties: false } },
+    description: "Listet die Unterrichtssitzungen der Lehrkraft, optional gefiltert nach Fach, Klasse bzw. Grundschulkurs und Schuljahr (neueste zuerst).",
+    inputSchema: { type: "object", properties: { fach: SUBJECT_ARG, klasse: CLASS_ARG, kurs: KURS_ARG, schuljahr: YEAR_ARG }, additionalProperties: false } },
   { name: "list_gs_courses", title: "Grundschulkurse auflisten", annotations: ro,
     description: "Listet die Kurse der Grundschule (Jahrgänge 1–4): Kennung, Fach, Jahrgang und Klassen, Schuljahr, Stundenplan, Zahl der Kinder und – falls beschrieben – das Ziel des Kurses.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false } },
@@ -416,8 +418,8 @@ const TOOLS = [
         checkliste: FB_CHECKLIST_SCHEMA, musterloesung: FB_SOLUTION_SCHEMA }, additionalProperties: false } } },
       required: ["revision_id", "aufgaben", "aenderungen"], additionalProperties: false } },
   { name: "list_units", title: "Unterrichtseinheiten auflisten", annotations: ro,
-    description: "Listet die Unterrichtseinheiten, optional nach Fach und Klasse/Kurs bzw. Grundschulkurs.",
-    inputSchema: { type: "object", properties: { fach: SUBJECT_ARG, klasse: CLASS_ARG, kurs: KURS_ARG }, additionalProperties: false } },
+    description: "Listet die Unterrichtseinheiten, optional nach Fach, Klasse/Kurs bzw. Grundschulkurs und Schuljahr.",
+    inputSchema: { type: "object", properties: { fach: SUBJECT_ARG, klasse: CLASS_ARG, kurs: KURS_ARG, schuljahr: YEAR_ARG }, additionalProperties: false } },
   { name: "get_unit", title: "Unterrichtseinheit lesen", annotations: ro,
     description: "Liefert eine Unterrichtseinheit: Rahmendaten, verfügbare Termine, Plan (Planungsgrundlage, Lernaufgabe, Ausgangslage, Lernschritte), Ablauf-Zeilen und die angelegten Sitzungen. " +
       "Dazu die unterrichtsfreien Tage der Schule aus den Einstellungen (Ferien, Pädagogischer Tag …) im Zeitraum und kurz danach – an ihnen gibt es keine Termine, die verfügbaren Termine lassen sie schon aus.",
@@ -802,9 +804,9 @@ async function otherFilesSection(db, lessonId) {
 async function earlierSheetsSection(db, l) {
   if (!l.lesson_date) return [];
   const r = await db.prepare("SELECT s.code, s.title, p.title AS lesson_title, p.lesson_date, EXISTS (SELECT 1 FROM fb_sheets x WHERE x.lesson_id = ?3 AND x.code = s.code) AS here " +
-    "FROM fb_sheets s JOIN lessons p ON p.id = s.lesson_id WHERE p.subject = ?1 AND p.klass = ?2 AND p.id <> ?3 AND s.kind <> 'escape' AND p.cancelled = 0 AND p.lesson_date IS NOT NULL " +
+    "FROM fb_sheets s JOIN lessons p ON p.id = s.lesson_id WHERE " + neighbourSql("p", "?1", "?2", "?6") + " AND p.id <> ?3 AND s.kind <> 'escape' AND p.cancelled = 0 AND p.lesson_date IS NOT NULL " +
     "AND (p.lesson_date < ?4 OR (p.lesson_date = ?4 AND ?5 IS NOT NULL AND p.start_time IS NOT NULL AND p.start_time < ?5)) ORDER BY p.lesson_date DESC, p.start_time DESC, s.created_at DESC LIMIT 12")
-    .bind(l.subject, l.klass, l.id, l.lesson_date, l.start_time || null).all();
+    .bind(l.subject, l.klass, l.id, l.lesson_date, l.start_time || null, courseIdOf(l)).all();
   const list = r.results || [];
   if (!list.length) return [];
   return ["", "## Feibeitsblätter früherer Sitzungen dieses Kurses (wieder brauchen: link_feibeitsblatt mit dem Code)",
@@ -949,12 +951,15 @@ export function cardsSection(files, { plan = "", cancelled = false, refCards = f
   return out;
 }
 
-/* Filter der Listen: fach (auch „gs“ = alle Kurse der Grundschule), klasse (Gymnasium), kurs (ein Grundschulkurs) */
+/* Filter der Listen: fach (auch „gs“ = alle Kurse der Grundschule), klasse (Gymnasium), kurs (ein Grundschulkurs), schuljahr (das der Klasse bzw. des Kurses, Umbau 3.H2) – ohne Angabe
+   alles, auch aus früheren Schuljahren. YEAR_COL nennt es je Zeile */
+const YEAR_COL = "(SELECT school_year FROM courses WHERE courses.id=course_id) AS school_year";
 function listFilter(a) {
   const where = [], args = [];
   if (a.fach) { args.push(a.fach); where.push("subject=?" + args.length); }
   if (a.klasse) { args.push(a.klasse); where.push("klass=?" + args.length); }
   if (a.kurs) { args.push(a.kurs); where.push("subject='gs' AND klass=?" + args.length); }
+  if (a.schuljahr) { args.push(a.schuljahr); where.push("course_id IN (SELECT id FROM courses WHERE school_year=?" + args.length + ")"); }
   return { where: where.length ? " WHERE " + where.join(" AND ") : "", args };
 }
 /* Stand der Sitzung einer Stunde (get_unit, Grundschule) – „nicht weglassen“ genau dann, wenn save_unit_plan die Stunde nicht wegfallen ließe (F21) */
@@ -1062,28 +1067,28 @@ async function knowledgeReminderFor(db, l, planText) {
   const s = await getSubstitute(db, l.id);
   return knowledgeReminder(l, planText, !!s && isAbsent(s.status));
 }
+const yearPart = (x) => (x.schuljahr ? ", Schuljahr " + x.schuljahr : "");
 async function callTool(c, name, a) {
   a = a && typeof a === "object" ? a : {};
   switch (name) {
     case "list_lessons": {
       const { where, args } = listFilter(a);
-      const r = await c.db.prepare("SELECT id, subject, klass, title, topic, lesson_date, duration_min, updated_at, cancelled FROM lessons" + where + " ORDER BY updated_at DESC LIMIT 100").bind(...args).all();
+      const r = await c.db.prepare("SELECT id, subject, klass, title, topic, lesson_date, duration_min, updated_at, cancelled, " + YEAR_COL + " FROM lessons" + where + " ORDER BY updated_at DESC LIMIT 100").bind(...args).all();
       const list = r.results || [], gs = list.some((x) => x.subject === GS_SUBJECT) ? await gsCourseMap(c.db) : null;
       const rows = list.map((x) => {
-        if (x.subject !== GS_SUBJECT) return { id: x.id, fach: subjectName(x.subject), klasse: x.klass, jahrgang: gradeInfo(x.klass).text, titel: x.title, thema: x.topic, datum: x.lesson_date, dauer_minuten: x.duration_min };
+        if (x.subject !== GS_SUBJECT) return { id: x.id, fach: subjectName(x.subject), klasse: x.klass, jahrgang: gradeInfo(x.klass).text, schuljahr: x.school_year || null, titel: x.title, thema: x.topic, datum: x.lesson_date, dauer_minuten: x.duration_min };
         const k = gs.get(x.klass);
-        return { id: x.id, fach: "Grundschule", klasse: k ? k.short : x.klass, kurs: x.klass, jahrgang: k ? k.gradeText : "", titel: x.title, thema: x.topic, datum: x.lesson_date, dauer_minuten: x.duration_min, ausgefallen: !!x.cancelled };
+        return { id: x.id, fach: "Grundschule", klasse: k ? k.short : x.klass, kurs: x.klass, jahrgang: k ? k.gradeText : "", schuljahr: x.school_year || null, titel: x.title, thema: x.topic, datum: x.lesson_date, dauer_minuten: x.duration_min, ausgefallen: !!x.cancelled };
       });
-      return toolText(rows.length ? rows.map((x) => "- " + x.id + ": " + x.titel + " (" + (x.kurs ? "Grundschule: " + x.klasse : x.fach + ", " + x.klasse) + (x.datum ? ", " + x.datum : "") + ")" + (x.ausgefallen ? " (ausgefallen)" : "")).join("\n") : "Keine Sitzungen gefunden.", { lessons: rows });
+      return toolText(rows.length ? rows.map((x) => "- " + x.id + ": " + x.titel + " (" + (x.kurs ? "Grundschule: " + x.klasse : x.fach + ", " + x.klasse) + yearPart(x) + (x.datum ? ", " + x.datum : "") + ")" + (x.ausgefallen ? " (ausgefallen)" : "")).join("\n") : "Keine Sitzungen gefunden.", { lessons: rows });
     }
     case "list_gs_courses": {
-      const r = await c.db.prepare("SELECT g.*, s.weekdays AS w, s.class_size AS n FROM gs_courses g LEFT JOIN course_settings s ON s.subject='gs' AND s.klass=g.id ORDER BY g.school_year DESC, g.grade, g.created_at LIMIT 200").all();
+      const r = await gsCoursesWith(c.db).all();
       const rows = (r.results || []).map((x) => {
-        const k = gsCourseOut(x);
-        let wd = []; try { wd = JSON.parse(x.w || "[]"); } catch {}
-        const when = (Array.isArray(wd) ? wd : []).map((w) => (WEEKDAYS.find((d) => d.d === w.day) || { n: "?" }).n.slice(0, 2) + (w.time ? " " + w.time : "") + " (" + w.minutes + " Min.)");
+        const k = gsCourseOut(x), s = gsSettings(x, c.now) || { weekdays: [], classSize: null };
+        const when = s.weekdays.map((w) => (WEEKDAYS.find((d) => d.d === w.day) || { n: "?" }).n.slice(0, 2) + (w.time ? " " + w.time : "") + " (" + w.minutes + " Min." + (w.week ? ", " + WEEK_TEXT[w.week] : "") + ")");
         return { kurs: k.id, bezeichnung: k.label, kurz: k.short, jahrgang: k.grade, klassen: k.classes.map((y) => k.grade + y), fach: k.subjectName, religion: k.religion, schuljahr: k.schoolYear,
-          termine: when, kinder: Number.isInteger(x.n) ? x.n : null, ziel: k.description || null };
+          termine: when, kinder: s.classSize, ziel: k.description || null };
       });
       return toolText(rows.length ? rows.map((x) => "- " + x.kurs + ": " + x.bezeichnung + (x.schuljahr ? ", Schuljahr " + x.schuljahr : "") + "; " + (x.termine.length ? x.termine.join(", ") : "kein Stundenplan eingetragen") +
         (x.kinder ? "; " + x.kinder + " Kinder" : "") + (x.ziel ? " – Ziel: " + x.ziel.replace(/\s*\n\s*/g, " ") : "")).join("\n") : "Es gibt noch keine Grundschulkurse.", { courses: rows });
@@ -1095,12 +1100,12 @@ async function callTool(c, name, a) {
     }
     case "list_units": {
       const { where, args } = listFilter(a);
-      const r = await c.db.prepare("SELECT id, subject, klass, title, status, rows FROM units" + where + " ORDER BY updated_at DESC LIMIT 100").bind(...args).all();
+      const r = await c.db.prepare("SELECT id, subject, klass, title, status, rows, " + YEAR_COL + " FROM units" + where + " ORDER BY updated_at DESC LIMIT 100").bind(...args).all();
       const list = r.results || [], gs = list.some((x) => x.subject === GS_SUBJECT) ? await gsCourseMap(c.db) : null;
-      const rows = list.map((x) => (x.subject !== GS_SUBJECT ? { id: x.id, fach: subjectName(x.subject), klasse: classShort(x.klass), titel: x.title, status: x.status, stunden: JSON.parse(x.rows || "[]").length }
-        : { id: x.id, fach: "Grundschule", klasse: gs.get(x.klass) ? gs.get(x.klass).short : x.klass, kurs: x.klass, titel: x.title, status: x.status, stunden: JSON.parse(x.rows || "[]").length }));
+      const rows = list.map((x) => (x.subject !== GS_SUBJECT ? { id: x.id, fach: subjectName(x.subject), klasse: classShort(x.klass), schuljahr: x.school_year || null, titel: x.title, status: x.status, stunden: JSON.parse(x.rows || "[]").length }
+        : { id: x.id, fach: "Grundschule", klasse: gs.get(x.klass) ? gs.get(x.klass).short : x.klass, kurs: x.klass, schuljahr: x.school_year || null, titel: x.title, status: x.status, stunden: JSON.parse(x.rows || "[]").length }));
       // Grundschule wie in list_lessons: „(Grundschule: Religion 2ab, …)“
-      return toolText(rows.length ? rows.map((x) => "- " + x.id + ": " + (x.titel || "(ohne Titel)") + " (" + (x.kurs ? "Grundschule: " + x.klasse : x.fach + ", " + x.klasse) + ", " + x.status + ", " + x.stunden + " Stunden)").join("\n") : "Keine Einheiten gefunden.", { units: rows });
+      return toolText(rows.length ? rows.map((x) => "- " + x.id + ": " + (x.titel || "(ohne Titel)") + " (" + (x.kurs ? "Grundschule: " + x.klasse : x.fach + ", " + x.klasse) + yearPart(x) + ", " + x.status + ", " + x.stunden + " Stunden)").join("\n") : "Keine Einheiten gefunden.", { units: rows });
     }
     case "get_unit": {
       const u = await unitFull(c.db, await getUnit(c.db, a.unit_id));
@@ -1133,7 +1138,7 @@ async function callTool(c, name, a) {
       else if (a.lesson_id) { const l = await getLesson(c.db, a.lesson_id); subject = l.subject; klass = l.klass; }
       else return toolError("Bitte unit_id oder lesson_id angeben.");
       // unterrichtsfreie Tage (Nachtrag 24): ein kurzer Satz, nur wenn die Schule heute oder später welche hat (sonst bleibt die Antwort wie bisher)
-      const freeNote = schoolBreaks(await loadFreeDays(c.db), schoolOf(subject), { from: berlinToday(c.now) }).length
+      const freeNote = schoolBreaks((await loadCalendar(c.db)).freeDays, schoolOf(subject), { from: berlinToday(c.now) }).length
         ? "Unterrichtsfreie Tage: Die Lehrkraft hat in den Einstellungen unterrichtsfreie Tage für " + (subject === GS_SUBJECT ? "die Grundschule" : "das Gymnasium") +
           " eingetragen. An ihnen gibt es keine Termine – Unterricks lässt sie bei allen Terminen schon aus (die Tage im Zeitraum einer Einheit nennt get_unit)." : "";
       if (subject === GS_SUBJECT) {   // Grundschulkurs: Curriculum des Jahrgangs (Religion) bzw. die Grundlagen des Kurses
@@ -1303,7 +1308,8 @@ async function callTool(c, name, a) {
         (away ? " – gespeichert; solange für diese Sitzung eine Selbstlern-Phase gilt (die Lehrkraft kommt nicht), zeigt Unterricks sie nicht auf der Startseite (nach „Wiederherstellen“ wieder)."
           : " – Unterricks zeigt sie der Lehrkraft am Vortag auf der Startseite („Für den nächsten Arbeitstag einpacken“).") : " Die Liste „Mitbringen“ ist leer.";
       const termsNoteText = a.fachbegriffe !== undefined ? termsNote(l) : "";
-      return toolText("Gespeichert." + stopNote + sumNote + knowNote + planNote + bringNote + termsNoteText, { lesson: lessonOut(l), ...(stopPrev ? { zwischenstopp: a.zwischenstopp } : {}) });
+      const { courseId, ...lesson } = lessonOut(l);   // die Kennung der Klasse braucht Claude nicht
+      return toolText("Gespeichert." + stopNote + sumNote + knowNote + planNote + bringNote + termsNoteText, { lesson, ...(stopPrev ? { zwischenstopp: a.zwischenstopp } : {}) });
     }
     case "save_weitergabe": {
       const u = await getUnit(c.db, a.unit_id);

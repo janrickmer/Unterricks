@@ -211,10 +211,10 @@ export async function insertTextMaterial(db, lessonId, area, title, text, source
 }
 /* ---------- Druckliste „Von der Lehrkraft auszudrucken“ (area = 'print'): nur PDF in A4 (der Browser rechnet andere Formate vorher um) ----------
  * Name beim Herunterladen „28x - sw - beidseitig - PoWi8 - Name.pdf“ (printNameOf, Kurs der Sitzung – Nachtrag 32); ohne Angabe gilt die Schülerzahl laut Kurseinstellungen, sonst die zuletzt verwendete
- * Anzahl dieser Klasse (sonst 1), beidseitig, schwarz-weiß. */
+ * Anzahl dieser Klasse (ihr Eintrag im Schuljahr der Sitzung; hat die Sitzung keinen, ihre Klasse) – sonst 1 –, beidseitig, schwarz-weiß. */
 async function lastCopies(db, lessonId) {
   const r = await db.prepare("SELECT f.print_copies AS n FROM files f JOIN lessons l ON l.id = f.lesson_id WHERE f.area='print' AND f.print_copies IS NOT NULL " +
-    "AND l.klass = (SELECT klass FROM lessons WHERE id=?1) ORDER BY f.created_at DESC LIMIT 1").bind(lessonId).first();
+    "AND CASE WHEN (SELECT course_id FROM lessons WHERE id=?1) IS NULL THEN l.klass = (SELECT klass FROM lessons WHERE id=?1) ELSE l.course_id = (SELECT course_id FROM lessons WHERE id=?1) END ORDER BY f.created_at DESC LIMIT 1").bind(lessonId).first();
   return (r && r.n) || 1;
 }
 // Standard: Schülerzahl laut Kurseinstellungen, sonst die zuletzt verwendete Anzahl dieser Klasse

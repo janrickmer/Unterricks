@@ -169,7 +169,7 @@ test("parentMaterial: was Eltern sehen – mit und ohne Zwischenstopp, über Sit
 test("Schema: Kurseinstellungen, Grundschulkurse, neue Spalten und Indizes", () => {
   const c = fakeCtx();
   const cols = (t) => c.db.raw.prepare("PRAGMA table_info(" + t + ")").all().map((x) => x.name);
-  assert.deepEqual(cols("course_settings"), ["subject", "klass", "weekdays", "class_size", "updated_at"]);
+  assert.deepEqual(cols("course_settings"), ["subject", "klass", "weekdays", "class_size", "updated_at", "mirror_at"]);
   assert.deepEqual(cols("gs_courses"), ["id", "grade", "classes", "religion", "subject_name", "description", "school_year", "created_at", "updated_at"]);
   for (const x of ["parent_summary", "parent_note", "parent_hash", "parent_sealed", "cancelled"]) assert.ok(cols("lessons").includes(x), x);
   assert.ok(cols("units").includes("revise"));
@@ -190,8 +190,9 @@ test("Schema: Kurseinstellungen, Grundschulkurse, neue Spalten und Indizes", () 
 test("ensureSchema auf einer alten Datenbank: legt die neuen Tabellen und Spalten einmal an, Daten bleiben", async () => {
   const db = fakeD1();
   // Stand vor der Erweiterung: alle Tabellen ohne die neuen, alle Spalten ohne die neuen
-  const NEW = new Set(["course_settings", "gs_courses"]), NEWCOLS = new Set(["lessons.parent_summary", "lessons.parent_note", "lessons.parent_hash", "lessons.parent_sealed", "lessons.cancelled", "units.revise",
-    "files.cards", "files.card_pages", "files.card_img_at", "bases.pdf_size", "bases.pdf_at"]);
+  const NEW = new Set(["course_settings", "gs_courses", "courses", "course_times", "school_weeks", "competences"]), NEWCOLS = new Set(["lessons.parent_summary", "lessons.parent_note", "lessons.parent_hash", "lessons.parent_sealed", "lessons.cancelled", "units.revise",
+    "files.cards", "files.card_pages", "files.card_img_at", "bases.pdf_size", "bases.pdf_at",
+    "units.course_id", "lessons.course_id", "units.times_before", "units.competences", "course_settings.mirror_at"]);
   for (const q of SCHEMA) if (![...NEW].some((t) => q.includes(" " + t + " "))) db.raw.exec(q);
   for (const [t, col, def] of COLUMNS) if (!NEWCOLS.has(t + "." + col)) db.raw.exec("ALTER TABLE " + t + " ADD COLUMN " + col + " " + def);
   db.raw.exec(INDEXES[0]);

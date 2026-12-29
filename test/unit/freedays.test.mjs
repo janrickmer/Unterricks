@@ -55,14 +55,14 @@ test("schoolBreaks/computeSlots: Gymnasium, Grundschule, beide; zusammen mit den
   const gsP = { start: "2026-11-02", end: "2026-11-19", weekdays: GS_TT, breaks: [] };
   const d = (p) => P.computeSlots(p).map((s) => s.date);
   assert.deepEqual(d(gymP), ["2026-11-02", "2026-11-04", "2026-11-09", "2026-11-11", "2026-11-18"], "ohne freie Tage: nur die Exkursion fehlt");
-  assert.deepEqual(d(P.withSchoolBreaks(gymP, fd, "powi")), ["2026-11-02", "2026-11-18"], "Gymnasium: Pädagogischer Tag und Herbstferien fallen weg (Exkursion bleibt weg)");
-  assert.deepEqual(d(P.withSchoolBreaks(gsP, fd, "gs")), ["2026-11-03", "2026-11-17", "2026-11-19"], "Grundschule: Schulfest (nur GS) und Herbstferien fallen weg, der Pädagogische Tag nicht");
-  assert.deepEqual(d(P.withSchoolBreaks({ ...gsP, start: "2026-12-28", end: "2027-01-14" }, [{ id: "dddddddddddddddd", from: "2026-12-21", to: "2027-01-08", label: "Weihnachtsferien", scope: "both" }], "gs")),
+  assert.deepEqual(d(P.withCalendar(gymP, { freeDays: fd }, "powi")), ["2026-11-02", "2026-11-18"], "Gymnasium: Pädagogischer Tag und Herbstferien fallen weg (Exkursion bleibt weg)");
+  assert.deepEqual(d(P.withCalendar(gsP, { freeDays: fd }, "gs")), ["2026-11-03", "2026-11-17", "2026-11-19"], "Grundschule: Schulfest (nur GS) und Herbstferien fallen weg, der Pädagogische Tag nicht");
+  assert.deepEqual(d(P.withCalendar({ ...gsP, start: "2026-12-28", end: "2027-01-14" }, { freeDays: [{ id: "dddddddddddddddd", from: "2026-12-21", to: "2027-01-08", label: "Weihnachtsferien", scope: "both" }] }, "gs")),
     ["2027-01-12", "2027-01-14"], "Zeitraum über den Jahreswechsel");
   // nie gespeichert: storeParams entfernt sie, normalizeParams kennt den Schlüssel nur, wenn es welche gibt
-  const w = P.withSchoolBreaks(gymP, fd, "powi");
+  const w = P.withCalendar(gymP, { freeDays: fd }, "powi");
   assert.deepEqual(Object.keys(P.storeParams(w)), Object.keys(gymP));
-  assert.equal(P.withSchoolBreaks(gymP, [], "powi"), gymP, "ohne Einträge dasselbe Objekt");
+  assert.equal(P.withCalendar(gymP, { freeDays: [] }, "powi"), gymP, "ohne Einträge dasselbe Objekt");
   assert.equal("schoolBreaks" in P.normalizeParams(gymP), false);
   assert.equal(P.normalizeParams(w).schoolBreaks.length, 2);
   assert.deepEqual(P.freeDayOn("2026-11-04", fd, "gs"), null);
@@ -73,14 +73,14 @@ test("schoolBreaks/computeSlots: Gymnasium, Grundschule, beide; zusammen mit den
 
 test("paramsText und Prompts: ohne freie Tage byte-gleich, mit einer Zeile „Unterrichtsfreie Tage: …“ (nur die im Zeitraum)", () => {
   const p = { start: "2026-11-02", end: "2026-11-18", exam: "2026-11-18", weekdays: GYM_TT, breaks: [], notes: "" };
-  const w = P.withSchoolBreaks(p, [HERBST, PTAG, { id: "eeeeeeeeeeeeeeee", from: "2027-02-01", to: "2027-02-05", label: "Später", scope: "both" }], "powi");
+  const w = P.withCalendar(p, { freeDays: [HERBST, PTAG, { id: "eeeeeeeeeeeeeeee", from: "2027-02-01", to: "2027-02-05", label: "Später", scope: "both" }] }, "powi");
   assert.equal(P.paramsText(w), P.paramsText(p) + "\nUnterrichtsfreie Tage: Pädagogischer Tag Mi, 04.11.2026; Herbstferien Mo, 09.11.2026–Fr, 13.11.2026 (aus den Einstellungen; ohne Termine)");
   assert.equal(P.paramsText({ ...p, schoolBreaks: [] }), P.paramsText(p));
   const ctx = { unitId: "u1", subject: "powi", klass: "8A", title: "Wahlen", params: p, slots: P.computeSlots(p), rules: "", bases: [], missing: [] };
   assert.equal(P.claudeUnitPrompt({ ...ctx, params: { ...p, schoolBreaks: [] } }), P.claudeUnitPrompt(ctx), "Gymnasium: ohne freie Tage unverändert");
   const withFree = P.claudeUnitPrompt({ ...ctx, params: w, slots: P.computeSlots(w) });
   assert.ok(withFree.includes("- Unterrichtsfreie Tage: Pädagogischer Tag Mi, 04.11.2026") && withFree.includes("genau 2 Zeilen") && !withFree.includes("Später"));
-  const gsP = { start: "2026-11-02", end: "2026-11-19", weekdays: GS_TT, breaks: [] }, gsW = P.withSchoolBreaks(gsP, [HERBST, PTAG], "gs");
+  const gsP = { start: "2026-11-02", end: "2026-11-19", weekdays: GS_TT, breaks: [] }, gsW = P.withCalendar(gsP, { freeDays: [HERBST, PTAG] }, "gs");
   const gctx = { unitId: "u2", course: { subjectName: "Religion", label: "Religion 2ab", gradeText: "Jahrgang 2" }, title: "Josef", params: gsP, slots: P.computeSlots(gsP), bases: [], missing: [] };
   assert.equal(claudeGsUnitPrompt({ ...gctx, params: { ...gsP, schoolBreaks: [] } }), claudeGsUnitPrompt(gctx), "Grundschule: ohne freie Tage unverändert");
   const g2 = claudeGsUnitPrompt({ ...gctx, params: gsW, slots: P.computeSlots(gsW) });
@@ -108,7 +108,7 @@ test("weekSchedule: Tag für eine bzw. beide Schulen frei (free, freeFor), Klass
 test("Druckaufträge: nextWorkday nominell, printTargetDay überspringt die unterrichtsfreien Tage der Schule (beide frei → nächster Tag mit Unterricht)", () => {
   const units = [{ id: "g", subject: "powi", klass: "8A", params: { start: "2026-11-02", end: "2026-11-30", weekdays: GYM_TT } },
     { id: "s", subject: "gs", klass: "gs1a2b3c4d", params: { start: "2026-11-02", end: "2026-11-30", weekdays: GS_TT } }];
-  const inj = (fd) => units.map((u) => ({ ...u, params: P.withSchoolBreaks(u.params, fd, u.subject) }));
+  const inj = (fd) => units.map((u) => ({ ...u, params: P.withCalendar(u.params, { freeDays: fd }, u.subject) }));
   assert.equal(P.nextWorkday("2026-11-06"), "2026-11-09", "Freitag → Montag (nominell)");
   assert.equal(P.printTargetDay("2026-11-09", units), "2026-11-09");
   assert.equal(P.printTargetDay("2026-11-09", inj([HERBST])), "2026-11-16", "Herbstferien für beide: erst der Montag danach");
@@ -124,7 +124,7 @@ const lessonsOf = (rows) => rows.map((r, i) => ({ id: "L" + (i + 1), title: r.st
 test("planFreeShift: ab der ersten betroffenen Stunde (heute oder später) auf die nächsten freien Termine, Rest ohne Termin; nichts betroffen → null; schon stattgefunden → Fehler", () => {
   const rows = rowsOf(["2026-11-03", "2026-11-05", "2026-11-10", "2026-11-12", "2026-11-17", "2026-11-19"]);
   const hit = (d) => d >= HERBST.from && d <= HERBST.to;
-  const p = P.withSchoolBreaks(gsBase, [HERBST], "gs");
+  const p = P.withCalendar(gsBase, { freeDays: [HERBST] }, "gs");
   const r = P.planFreeShift({ params: p, rows, lessons: lessonsOf(rows), hit, now: at("2026-11-02T10:00:00Z") });
   assert.deepEqual(r.rows.map((x) => x.date), ["2026-11-03", "2026-11-05", "2026-11-17", "2026-11-19", null, null]);
   assert.deepEqual([r.s, r.first, r.undatedRows.map((x) => x.n)], [2, { date: "2026-11-10", title: "Stunde 3" }, [5, 6]]);
@@ -396,10 +396,10 @@ test("CPU: gesäuberte Listen werden wiedererkannt (eingefroren, keine neue Prü
   for (let i = 0; i < 150; i++) P.freeDateError(i % 2 ? "2026-11-04" : "2026-11-05", clean, "powi");
   assert.ok(performance.now() - t0 < 60, "150 Datumsprüfungen gegen 200 Einträge: " + (performance.now() - t0).toFixed(1) + " ms");
   // Rahmendaten ohne Beginn und Ende: keine Schultage (nichts rechnet damit); nur mit Ende: ab dem Ende (extend_unit)
-  assert.deepEqual(P.withSchoolBreaks({ weekdays: GYM_TT }, [HERBST], "powi"), { weekdays: GYM_TT });
-  assert.deepEqual(P.withSchoolBreaks({ weekdays: GYM_TT, schoolBreaks: [{ from: "2026-11-09", to: "2026-11-13", label: "x" }] }, [HERBST], "powi"), { weekdays: GYM_TT }, "auch keine mitgebrachten");
-  assert.deepEqual(P.withSchoolBreaks({ end: "2026-11-06", weekdays: GYM_TT }, [HERBST, PTAG], "powi").schoolBreaks.map((b) => b.label), ["Herbstferien"], "ohne Beginn: ab dem Ende");
-  assert.deepEqual(P.slotsAfterEnd(P.withSchoolBreaks({ end: "2026-11-06", weekdays: GYM_TT }, [HERBST], "powi"), 1, NOW).map((s) => s.date), ["2026-11-16"]);
+  assert.deepEqual(P.withCalendar({ weekdays: GYM_TT }, { freeDays: [HERBST] }, "powi"), { weekdays: GYM_TT });
+  assert.deepEqual(P.withCalendar({ weekdays: GYM_TT, schoolBreaks: [{ from: "2026-11-09", to: "2026-11-13", label: "x" }] }, { freeDays: [HERBST] }, "powi"), { weekdays: GYM_TT }, "auch keine mitgebrachten");
+  assert.deepEqual(P.withCalendar({ end: "2026-11-06", weekdays: GYM_TT }, { freeDays: [HERBST, PTAG] }, "powi").schoolBreaks.map((b) => b.label), ["Herbstferien"], "ohne Beginn: ab dem Ende");
+  assert.deepEqual(P.slotsAfterEnd(P.withCalendar({ end: "2026-11-06", weekdays: GYM_TT }, { freeDays: [HERBST] }, "powi"), 1, NOW).map((s) => s.date), ["2026-11-16"]);
 });
 
 test("Speichern und verschieben: Eintrag inzwischen gelöscht bzw. nicht angelegt – dann wird auch nichts verschoben", async () => {
@@ -517,7 +517,7 @@ test("Connector und Prompts: Stunden, die nach „Nur speichern“ an einem frei
 });
 
 test("freeBreakOf/freeRowNote: Eintrag der Schule für einen Tag aus params.schoolBreaks; ohne Einträge null bzw. leer; nur heute oder später", () => {
-  const params = P.withSchoolBreaks({ start: "2026-11-02", end: "2026-11-30", weekdays: GYM_TT }, [HERBST, PTAG, GSTAG], "powi");
+  const params = P.withCalendar({ start: "2026-11-02", end: "2026-11-30", weekdays: GYM_TT }, { freeDays: [HERBST, PTAG, GSTAG] }, "powi");
   const on = P.freeBreakOf(params);
   assert.equal(on("2026-11-10").label, "Herbstferien");
   assert.equal(on("2026-11-04").label, "Pädagogischer Tag");

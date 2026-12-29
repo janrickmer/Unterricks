@@ -2,7 +2,7 @@
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
 import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
-  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
+  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
@@ -20,26 +20,40 @@ const str = (v, max) => { const s = typeof v === "string" ? v : v == null ? "" :
 const clip = (s, n) => { s = str(s); return s.length > n ? s.slice(0, n) + " […gekürzt]" : s; };
 
 /* ---------- Rahmendaten und Termine ---------- */
-// params = { start, end, exam, weekdays: [{day 1–5, minutes, time? „HH:MM“}], breaks: [{from, to, label}], notes, cancelled?: [{date, time}],
-//            schoolBreaks?: [{from, to, label}] (unterrichtsfreie Tage der Schule aus den Einstellungen – nur ausgeliefert, nie gespeichert: storeParams) }
+// params = { start, end, exam, weekdays: [{day 1–5, minutes, time? „HH:MM“, week? „A“|„B“}], breaks: [{from, to, label}], notes, cancelled?: [{date, time}] }
+// Nur zum Rechnen und Ausliefern kommen dazu (nie gespeichert: storeParams; nie aus einer Anfrage übernommen):
+//            before?: [{until, weekdays}] – frühere Stände des Stundenplans (units.times_before), schoolBreaks?: [{from, to, label}] – unterrichtsfreie Tage der
+//            Schule aus den Einstellungen, abWeeks?: [{monday, week}] – welche Woche dieser Schule eine A-Woche ist (nur, wenn ein Termin „week“ hat)
 export const CANCEL_MAX = 60;   // höchstens so viele Ausfälle (Krankmeldungen) je Einheit
 const breakList = (raw, max) => (Array.isArray(raw) ? raw : []).slice(0, max)
   .map((b) => ({ from: isIsoDate(b && b.from) ? b.from : null, to: isIsoDate(b && (b.to || b.from)) ? b.to || b.from : null, label: str(b && b.label, 80) }))
   .filter((b) => b.from && b.to && b.to >= b.from);
+/* Termine pro Woche: week „A“ bzw. „B“ = nur in dieser Woche (Umbau 3.H2) – der Schlüssel nur dann, sonst findet der Termin jede Woche statt */
+export const TIMES_MAX = 10, TIMES_BEFORE_MAX = 10;
+const isWeekLetter = (w) => w === "A" || w === "B";
+export function normalizeWeekdays(raw) {
+  return (Array.isArray(raw) ? raw : []).slice(0, TIMES_MAX)
+    .map((w) => ({ day: Number(w && w.day), minutes: Number(w && w.minutes), time: isClockTime(w && w.time) ? w.time : null, ...(isWeekLetter(w && w.week) ? { week: w.week } : {}) }))
+    .filter((w) => Number.isInteger(w.day) && w.day >= 1 && w.day <= 5 && Number.isInteger(w.minutes) && w.minutes >= 20 && w.minutes <= 240);
+}
+const byKeyAsc = (k) => (a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0);
+/* Zeilen aus school_weeks einer Schule: gültige, nach Montag aufsteigend */
+export const cleanWeeks = (raw) => (Array.isArray(raw) ? raw : []).filter((x) => x && isIsoDate(x.monday) && isWeekLetter(x.week)).map((x) => ({ monday: mondayOf(x.monday), week: x.week })).sort(byKeyAsc("monday"));
 export function normalizeParams(raw) {
   const p = raw && typeof raw === "object" ? raw : {};
   const date = (v) => (isIsoDate(v) ? v : null);
-  const weekdays = (Array.isArray(p.weekdays) ? p.weekdays : []).slice(0, 10)
-    .map((w) => ({ day: Number(w && w.day), minutes: Number(w && w.minutes), time: isClockTime(w && w.time) ? w.time : null }))
-    .filter((w) => Number.isInteger(w.day) && w.day >= 1 && w.day <= 5 && Number.isInteger(w.minutes) && w.minutes >= 20 && w.minutes <= 240);
+  const weekdays = normalizeWeekdays(p.weekdays);
   const breaks = breakList(p.breaks, 30);
   // Grundschule: ausgefallene Termine (Krankmeldung, nur von der Plattform gesetzt) – der Schlüssel nur, wenn es welche gibt (Gymnasium unverändert)
   const cancelled = (Array.isArray(p.cancelled) ? p.cancelled : []).slice(0, CANCEL_MAX)
     .map((x) => ({ date: date(x && x.date), time: isClockTime(x && x.time) ? x.time : null })).filter((x) => x.date);
   // unterrichtsfreie Tage der Schule (Nachtrag 24) – der Schlüssel nur, wenn es welche gibt; gespeichert wird er nie (storeParams)
   const schoolBreaks = breakList(p.schoolBreaks, FREE_DAYS_MAX);
+  // frühere Stände des Stundenplans und A-/B-Wochen der Schule (Umbau 3.H2) – ebenso nur, wenn es sie gibt, und nie gespeichert
+  const before = (Array.isArray(p.before) ? p.before : []).map((x) => ({ until: date(x && x.until), weekdays: normalizeWeekdays(x && x.weekdays) })).filter((x) => x.until).sort(byKeyAsc("until")).slice(-TIMES_BEFORE_MAX);
+  const abWeeks = cleanWeeks(p.abWeeks);
   return { start: date(p.start), end: date(p.end), exam: date(p.exam), weekdays, breaks, notes: str(p.notes, 2000), ...(cancelled.length ? { cancelled } : {}),
-    ...(schoolBreaks.length ? { schoolBreaks } : {}) };
+    ...(before.length ? { before } : {}), ...(schoolBreaks.length ? { schoolBreaks } : {}), ...(abWeeks.length ? { abWeeks } : {}) };
 }
 /* Kurseinstellungen (course_settings; beide Schulformen): Stundenplan wie units.params.weekdays und Schülerzahl (1–60, null = nicht eingetragen).
  * requireTime (Grundschule): jeder Termin braucht eine Uhrzeit – daraus ergibt sich, ab wann Eltern eine Sitzung sehen. Wirft deutsche Meldungen. */
@@ -57,15 +71,85 @@ export function normalizeCourseSettings(raw, { requireTime = false } = {}) {
   if (requireTime && weekdays.some((w) => !w.time)) throw new Error("Bitte bei jedem Termin die Uhrzeit eintragen – daraus ergibt sich, ab wann Eltern eine Sitzung sehen können.");
   return { weekdays, classSize };
 }
+/* ---------- A-/B-Wochen und Stände des Stundenplans (Umbau 3.H2, docs/umbau/DATENMODELL.md 4) ----------
+ * Ein Termin mit week „A“ oder „B“ findet nur in dieser Woche statt. Welche Woche eine A-Woche ist, steht je Schule in school_weeks: Die Woche ab einem Montag
+ * ist diese Woche, danach wechselt es jede Kalenderwoche, auch über Ferien hinweg (die Nummer der Kalenderwoche taugt dafür nicht: Auf KW 53 folgt KW 1).
+ * Ein Stundenplan kann sich im Schuljahr ändern: Der jüngste Stand steht in params.weekdays, die früheren in params.before mit dem letzten Tag, an dem sie
+ * gelten. In der Klasse sind es Zeilen mit „gültig ab“ (course_times). Beides lässt sich als Liste [{from, weekdays}] lesen (from = null: von Anfang an). */
+export const WEEK_TEXT = { A: "nur A-Woche", B: "nur B-Woche" };
+export const usesWeeks = (weekdays) => (Array.isArray(weekdays) ? weekdays : []).some((w) => !!w && isWeekLetter(w.week));
+const paramsUseWeeks = (p) => usesWeeks(p.weekdays) || (Array.isArray(p.before) ? p.before : []).some((x) => !!x && usesWeeks(x.weekdays));
+/* A- oder B-Woche an einem Tag: die letzte Zeile, deren Montag nicht nach dem Montag des Tages liegt; vor der ersten zählt es rückwärts. Ohne Zeilen null */
+export function weekLetter(day, weeks) { return isIsoDate(day) ? letterOn(day, cleanWeeks(weeks)) : null; }
+function letterOn(day, list) {
+  if (!list.length) return null;
+  const m = mondayOf(day);
+  let r = list[0];
+  for (const x of list) if (x.monday <= m) r = x;
+  return Math.round(daysBetween(r.monday, m) / 7) % 2 === 0 ? r.week : r.week === "A" ? "B" : "A";
+}
+export const WEEKS_MISSING = "Für diese Schule ist noch nicht eingetragen, welche Woche eine A-Woche ist.";
+/* Tag → Termine, die an ihm gelten (p ist schon normalisiert). Wirft, wenn ein Termin nur in A- oder B-Wochen stattfindet und die Angabe der Schule fehlt: So
+   fällt eine Aufrufstelle ohne withCalendar auf, statt still falsche Termine zu liefern */
+function timesOn(p) {
+  const before = p.before || [], weeks = p.abWeeks || [];
+  if (!weeks.length && paramsUseWeeks(p)) throw Object.assign(new Error(WEEKS_MISSING), { code: "weeks_missing" });
+  return (day) => {
+    const b = before.find((x) => x.until >= day), list = b ? b.weekdays : p.weekdays;
+    if (!usesWeeks(list)) return list;
+    const letter = letterOn(day, weeks);
+    return list.filter((w) => !w.week || w.week === letter);
+  };
+}
+/* Termine, die an diesem Tag gelten: der richtige Stand, dann nur die dieser A- oder B-Woche (alle Wochentage – der Aufrufer nimmt den des Tages) */
+export function weekdaysOn(params, day) { return timesOn(normalizeParams(params))(day); }
+/* Stundenplan einer Einheit als Liste seiner Stände und zurück → {weekdays, before} (before leer, wenn es keine früheren gibt; höchstens zehn, der älteste fällt weg) */
+export const timesOf = (params) => statesOf(normalizeParams(params));
+function statesOf(p) {   // p ist schon normalisiert (ebenso statesIn, hasStates: computeSlots prüft bis zu 200 freie Tage sonst mehrfach)
+  const before = p.before || [];
+  return [...before.map((x) => x.weekdays), p.weekdays].map((weekdays, i) => ({ from: i ? addDays(before[i - 1].until, 1) : null, weekdays }));
+}
+export function timesToParams(times) {
+  const list = Array.isArray(times) && times.length ? times : [{ from: null, weekdays: [] }];
+  return { weekdays: list[list.length - 1].weekdays, before: list.slice(0, -1).map((x, i) => ({ until: addDays(list[i + 1].from, -1), weekdays: x.weekdays })).slice(-TIMES_BEFORE_MAX) };
+}
+/* dieselben Termine, unabhängig von der Reihenfolge */
+const timesKey = (weekdays) => JSON.stringify(normalizeWeekdays(weekdays).map((w) => [w.day, w.time || "", w.week || "", w.minutes].join("|")).sort());
+export const sameTimes = (a, b) => timesKey(a) === timesKey(b);
+/* der Stand, der an einem Tag gilt (vor dem ersten: der erste); ohne Tag der jüngste. Leere Liste: null */
+export function timesAt(times, day) {
+  const list = Array.isArray(times) ? times : [];
+  return (day ? list.filter((x, i) => !i || x.from == null || x.from <= day) : list).slice(-1)[0] || null;
+}
+/* ab einem Tag einen neuen Stand setzen: schneidet alles Spätere ab, hängt an, fasst gleiche Nachbarn zusammen. Ohne Tag gilt er von Anfang an */
+export function setTimesFrom(times, day, weekdays) {
+  const list = Array.isArray(times) ? times : [], next = normalizeWeekdays(weekdays);
+  const keep = day ? list.filter((x) => x.from == null || x.from < day) : [];
+  const all = [...keep, { from: day || (list[0] ? list[0].from : null), weekdays: next }];
+  return all.filter((x, i) => !i || !sameTimes(all[i - 1].weekdays, x.weekdays));
+}
+/* ohne die Stände, die erst nach diesem Tag beginnen (der erste bleibt immer) */
+export const timesUntil = (times, day) => (day ? times.filter((x, i) => !i || x.from == null || x.from <= day) : times);
+/* Stände aus einem Zeitraum (null = offen) → [{from, until, weekdays}] (from null: von Anfang an, until null: bis auf Weiteres) */
+export const timesIn = (params, from, to) => statesIn(normalizeParams(params), from, to);
+function statesIn(p, from, to) {
+  const list = statesOf(p);
+  return list.map((x, i) => ({ from: x.from, until: i + 1 < list.length ? addDays(list[i + 1].from, -1) : null, weekdays: x.weekdays }))
+    .filter((x) => (!to || !x.from || x.from <= to) && (!from || !x.until || x.until >= from));
+}
+/* Hat ein Stand aus dem Zeitraum der Einheit Termine? (ein leerer neuer Stand löscht die Vergangenheit nicht) */
+export const hasTimes = (params) => hasStates(normalizeParams(params));
+const hasStates = (p) => statesIn(p, p.start, p.end).some((x) => x.weekdays.length > 0);
+
 /* Alle Unterrichtstermine im Zeitraum nach Stundenplan, ohne Ferien/Ausfälle der Einheit und ohne die unterrichtsfreien Tage der Schule
    (schoolBreaks); der Klausurtag wird markiert */
 export function computeSlots(raw) {
   const p = normalizeParams(raw), out = [];
-  if (!p.start || !p.end || p.end < p.start || !p.weekdays.length) return out;
-  const sb = (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= p.end);   // nur die im Zeitraum (wenig Arbeit je Tag)
+  if (!p.start || !p.end || p.end < p.start || !hasStates(p)) return out;
+  const sb = (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= p.end), on = timesOn(p);   // nur die im Zeitraum (wenig Arbeit je Tag)
   for (let d = p.start, i = 0; d <= p.end && i < 400; d = addDays(d, 1), i++) {
     const wd = new Date(d + "T12:00:00Z").getUTCDay();
-    const hits = p.weekdays.filter((w) => w.day === wd);
+    const hits = on(d).filter((w) => w.day === wd);
     if (!hits.length || p.breaks.some((b) => d >= b.from && d <= b.to) || sb.some((b) => d >= b.from && d <= b.to)) continue;
     for (const w of hits) if (!isCancelled(p, d, w.time, hits.length === 1)) out.push({ date: d, minutes: w.minutes, time: w.time || null, kind: d === p.exam ? "klausur" : "stunde" });
   }
@@ -79,7 +163,7 @@ const isCancelled = (p, date, time, single = false) => (p.cancelled || []).some(
 /* ---------- Unterrichtsfreie Tage (Einstellungen, Nachtrag 24 vom 13.11.2026) ----------
  * Die Lehrkraft trägt Zeiträume mit Bezeichnung ein (Ferien, Pädagogischer Tag, Brückentag …) und wählt je Eintrag die Schule: Grundschule
  * (Fach „gs“), Gymnasium (alle anderen Fächer, Sek I und II) oder beide. An diesen Tagen gibt es für die Schule keine Termine: computeSlots lässt
- * sie über params.schoolBreaks aus (withSchoolBreaks beim Ausliefern, storeParams beim Speichern). Keine automatischen Feiertage, nur ganze Tage.
+ * sie über params.schoolBreaks aus (withCalendar beim Ausliefern, storeParams beim Speichern). Keine automatischen Feiertage, nur ganze Tage.
  * Einträge: {id?, from, to, label, scope "gs"|"gym"|"both"} (Kalendertage in Berlin, JJJJ-MM-TT). Gemeinsam für Worker und Browser. */
 export const FREE_DAYS_MAX = 200, FREE_DAY_SPAN_MAX = 366, FREE_DAY_LABEL_MAX = 80;
 export const FREE_DAY_SCOPES = { gs: "Grundschule", gym: "Gymnasium", both: "Beide Schulen" };
@@ -124,18 +208,32 @@ export function cleanFreeDays(list) {
 export function schoolBreaks(freeDays, school, { from = null } = {}) {
   return cleanFreeDays(freeDays).filter((f) => freeDayCovers(f, school) && (!from || f.to >= from)).map((f) => ({ from: f.from, to: f.to, label: f.label }));
 }
-/* Rahmendaten einer Einheit mit den unterrichtsfreien Tagen ihrer Schule (nur zum Rechnen und Anzeigen – storeParams entfernt sie vor dem Speichern).
-   Ohne passende Einträge bleibt das Objekt, wie es ist. Nur Einträge, die nicht vor dem Beginn enden (ohne Beginn: nicht vor dem Ende – extend_unit);
-   ohne Beginn und Ende rechnet nichts mit den Tagen (computeSlots braucht beide) – dann keine (CPU und Größe der Antwort bei bis zu 200 Einträgen). */
-export function withSchoolBreaks(params, freeDays, subject) {
-  const p = params && typeof params === "object" ? params : {};
+/* Rahmendaten einer Einheit mit dem Kalender ihrer Schule (nur zum Rechnen und Anzeigen – storeParams entfernt ihn vor dem Speichern). calendar = {freeDays:
+   Einträge der Einstellungen, weeks: {gym: [{monday, week}], gs: […]}} (loadCalendar in worker/freedays.js, GET /api/teacher/schedule).
+   Unterrichtsfreie Tage (schoolBreaks): nur Einträge, die nicht vor dem Beginn enden (ohne Beginn: nicht vor dem Ende – extend_unit); ohne Beginn und Ende
+   rechnet nichts mit den Tagen (computeSlots braucht beide) – dann keine (CPU und Größe der Antwort bei bis zu 200 Einträgen). A-/B-Wochen (abWeeks): nur,
+   wenn ein Termin nur in A- oder B-Wochen stattfindet. Frühere Stände (before) bleiben. Kommt nichts dazu, bleibt das Objekt, wie es ist. */
+export function withCalendar(params, calendar, subject) {
+  const p = params && typeof params === "object" ? params : {}, cal = calendar && typeof calendar === "object" ? calendar : {}, school = schoolOf(subject);
   const from = isIsoDate(p.start) ? p.start : isIsoDate(p.end) ? p.end : null;
-  if (!from) return storeParams(p);
-  const sb = schoolBreaks(freeDays, schoolOf(subject), { from });
-  if (!sb.length) return storeParams(p);
-  return { ...p, schoolBreaks: sb };
+  const sb = from ? schoolBreaks(cal.freeDays, school, { from }) : [], ab = paramsUseWeeks(p) ? cleanWeeks(cal.weeks && cal.weeks[school]) : [];
+  const base = without(p, ["schoolBreaks", "abWeeks"]);
+  return sb.length || ab.length ? { ...base, ...(sb.length ? { schoolBreaks: sb } : {}), ...(ab.length ? { abWeeks: ab } : {}) } : base;
 }
-export const storeParams = (p) => { if (!p || typeof p !== "object" || !("schoolBreaks" in p)) return p; const { schoolBreaks: _, ...rest } = p; return rest; };
+const without = (p, keys) => (keys.some((k) => k in p) ? Object.fromEntries(Object.entries(p).filter(([k]) => !keys.includes(k))) : p);
+/* was gespeichert werden darf: ohne die Schlüssel, die nur beim Lesen dazukommen */
+export const storeParams = (p) => (p && typeof p === "object" ? without(p, ["before", "schoolBreaks", "abWeeks"]) : p);
+/* Termine einer Klasse im Zeitraum (Umbau 3.H2; für „noch nicht geplant“): course = {subject, schoolYear, times: [{from, weekdays}]} (Zeilen aus course_times),
+   mit unterrichtsfreien Tagen und A-/B-Wochen ihrer Schule, nie außerhalb ihres Schuljahres → wie computeSlots */
+export function courseSlots(course, from, to, calendar) {
+  const sy = schoolYearInfo(course && course.schoolYear), times = (course && Array.isArray(course.times) ? course.times : []).filter((x) => x && isIsoDate(x.from)).sort(byKeyAsc("from"));
+  if (!sy || !isIsoDate(from) || !isIsoDate(to)) return [];
+  const a = from > sy.from ? from : sy.from, b = to < sy.to ? to : sy.to;
+  return times.flatMap((x, i) => {
+    const until = i + 1 < times.length ? addDays(times[i + 1].from, -1) : b;
+    return computeSlots(withCalendar({ start: x.from > a ? x.from : a, end: until < b ? until : b, weekdays: x.weekdays }, calendar, course.subject));
+  });
+}
 /* der (erste) unterrichtsfreie Eintrag, in den ein Tag für die Schule fällt – oder null */
 export function freeDayOn(date, freeDays, school) {
   if (!isIsoDate(date)) return null;
@@ -171,7 +269,9 @@ export function planFreeShift({ params, rows, lessons, hit, now = Date.now() }) 
     const l = byRow.get(r.uid), open = l ? parentOpensAt({ date: l.date, startTime: l.time, durationMin: l.minutes }) : null;
     if (open != null && open <= now) throw cancelErr(409, "already_held", "Die Stunde „" + (l.title || r.stundenfrage || "") + "“ am " + fmtDay(l.date) + " hat schon stattgefunden – verschieben lässt sich nur, solange die folgenden Stunden noch ausstehen.");
   }
-  const next = packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(p))), now), s, { date: dateOf(rows[s]), time: null });
+  // Datum und Beginn, wie sie bisher galten – auch, wenn sie nur in der Sitzung stehen (ältere Zeilen)
+  const had = rows.map((r) => ({ uid: r.uid, date: dateOf(r), time: (byRow.get(r.uid) || {}).time || r.time || null }));
+  const next = keepStarts(packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(p))), now), s, { date: dateOf(rows[s]), time: null }), had, new Set(rows.slice(0, s).map((r) => r.uid)));
   const title = (r) => r.stundenfrage || (byRow.get(r.uid) || {}).title || "";
   const moves = [], lengthChanges = [];
   next.forEach((r, i) => {
@@ -192,11 +292,12 @@ export function planFreeShift({ params, rows, lessons, hit, now = Date.now() }) 
  * fällt – wie computeSlots. Dieselbe Klasse zur selben Zeit (überlappende Einheiten) erscheint einmal. Je Tag: timed (mit Uhrzeit, nach Beginn),
  * untimed (ohne Uhrzeit), off (Unterricht, der laut Einheit an diesem Tag entfällt, mit dem Grund), free (unterrichtsfreie Einträge der
  * Einstellungen an diesem Tag [{label, scope}]) und freeFor ({gs, gym}: Bezeichnung bzw. null). opt.freeDays = Einträge der Einstellungen (an
- * diesen Tagen hat die betroffene Schule keine Termine, ihre Klassen erscheinen nicht unter „Entfällt“); opt.lessons = Sitzungen, die trotzdem
+ * diesen Tagen hat die betroffene Schule keine Termine, ihre Klassen erscheinen nicht unter „Entfällt“); opt.weeks = A-/B-Wochen je Schule
+ * ({gym: [{monday, week}], gs: […]}); opt.lessons = Sitzungen, die trotzdem
  * an einem unterrichtsfreien Tag ihrer Schule liegen ([{id, subject, klass, title, date, time, minutes, course?}], GET /api/teacher/schedule) –
  * sie erscheinen an ihrem Tag mit onFree (Bezeichnung) und führen zur Sitzung. */
 export function weekSchedule(units, monday, opt = {}) {
-  const friday = addDays(monday, 4), fd = cleanFreeDays(opt && opt.freeDays);
+  const friday = addDays(monday, 4), fd = cleanFreeDays(opt && opt.freeDays), weeks = (opt && opt.weeks) || null;
   const days = WEEKDAYS.map((w, i) => {
     const date = addDays(monday, i), free = fd.filter((f) => date >= f.from && date <= f.to).map((f) => ({ label: f.label, scope: f.scope }));
     const on = (school) => { const f = free.find((x) => x.scope === "both" || x.scope === school); return f ? f.label : null; };
@@ -208,8 +309,8 @@ export function weekSchedule(units, monday, opt = {}) {
     const gs = !!u && u.subject === GS_SUBJECT && isGsCourseId(u.klass) && !!u.course && typeof u.course.short === "string";
     if (!u || (!gs && (!isValidSubject(u.subject) || !isValidClass(u.klass)))) continue;
     const who = gs ? { subjectShort: "Grundschule", label: str(u.course.short, 60), gs: true } : { subjectShort: subjectShort(u.subject), label: classShort(u.klass) };
-    const p = normalizeParams(fd.length ? withSchoolBreaks(u.params, fd, u.subject) : u.params), school = schoolOf(u.subject);
-    if (!p.start || !p.end || p.end < p.start || !p.weekdays.length || p.end < monday || p.start > friday) continue;
+    const p = normalizeParams(fd.length || weeks ? withCalendar(u.params, { freeDays: fd, weeks }, u.subject) : u.params), school = schoolOf(u.subject);
+    if (!p.start || !p.end || p.end < p.start || !hasStates(p) || p.end < monday || p.start > friday) continue;
     const from = p.start > monday ? p.start : monday, to = p.end < friday ? p.end : friday;
     const nth = new Map();   // zwei Stunden derselben Einheit am selben Tag (auch ohne Uhrzeit) bleiben zwei Einträge
     for (const s of computeSlots({ ...p, start: from, end: to })) {
@@ -233,14 +334,17 @@ export function weekSchedule(units, monday, opt = {}) {
       (e.time ? day.timed : day.untimed).push(e);
     }
     // Ausfall laut Einheit (Ferien, Exkursion …): an Tagen im Zeitraum mit Unterricht nach Stundenplan, die in einen Ausfall fallen
+    const on = timesOn(p);
     for (const day of days) {
       // unterrichtsfrei für die ganze Schule: steht einmal am Tag (free), nicht je Klasse unter „Entfällt“
-      if (day.date < from || day.date > to || !p.weekdays.some((w) => w.day === day.day) || day.freeFor[school]) continue;
+      if (day.date < from || day.date > to || day.freeFor[school]) continue;
+      const hits = on(day.date).filter((w) => w.day === day.day);
+      if (!hits.length) continue;
       const b = p.breaks.find((x) => day.date >= x.from && day.date <= x.to);
       if (b && !day.off.some((o) => o.subject === u.subject && o.klass === u.klass))
         day.off.push({ subject: u.subject, subjectShort: who.subjectShort, klass: u.klass, label: who.label, reason: b.label || "" });
       // Krankmeldung (Grundschule): der ausgefallene Termin – nur, wenn er sonst nach Stundenplan stattgefunden hätte
-      else if (!b && p.weekdays.some((w) => w.day === day.day && isCancelled(p, day.date, w.time, p.weekdays.filter((x) => x.day === day.day).length === 1)) && !day.off.some((o) => o.subject === u.subject && o.klass === u.klass))
+      else if (!b && hits.some((w) => isCancelled(p, day.date, w.time, hits.length === 1)) && !day.off.some((o) => o.subject === u.subject && o.klass === u.klass))
         day.off.push({ subject: u.subject, subjectShort: who.subjectShort, klass: u.klass, label: who.label, reason: "Unterricht ausgefallen", cancelled: true });
     }
   }
@@ -289,7 +393,7 @@ export function printTargetDay(candidate, units, lessonDates = [], ahead = PRINT
   for (const d of Array.isArray(lessonDates) ? lessonDates : []) if (isIsoDate(d) && d >= candidate && d <= last && (!best || d < best)) best = d;
   for (const u of Array.isArray(units) ? units : []) {
     const p = normalizeParams(u && u.params), until = best || last;
-    if (!p.start || !p.end || p.end < p.start || !p.weekdays.length || p.end < candidate || p.start > until) continue;
+    if (!p.start || !p.end || p.end < p.start || !hasStates(p) || p.end < candidate || p.start > until) continue;
     const s = computeSlots({ ...p, start: p.start > candidate ? p.start : candidate, end: p.end < until ? p.end : until });
     if (s.length && (!best || s[0].date < best)) best = s[0].date;
   }
@@ -320,11 +424,20 @@ export function assignLanes(entries, minSpan = 0) {
   flush();
   return entries;
 }
+/* Stundenplan in Worten: „Montag ab 08:00 Uhr (45 Minuten), Dienstag (45 Minuten, nur A-Woche)“. Galten im Zeitraum der Einheit mehrere Stände, steht ihre
+   Gültigkeit dabei: „bis 12.01.: … · ab 13.01.: …“. Fehlt der Beginn, beginnt der Zeitraum dafür heute; fehlt das Ende, ist er offen. Ohne Termine "" */
+const timesWords = (weekdays) => (weekdays.length ? weekdays.map((w) => wdName(w.day) + (w.time ? " ab " + w.time + " Uhr" : "") + " (" + w.minutes + " Minuten" + (w.week ? ", " + WEEK_TEXT[w.week] : "") + ")").join(", ") : "kein Unterricht");
+const dayMonth = (iso) => iso.slice(8, 10) + "." + iso.slice(5, 7) + ".";
+export function timesText(raw, now = Date.now()) {
+  const p = normalizeParams(raw), list = statesIn(p, p.start || berlinToday(now), p.end);
+  if (!list.some((x) => x.weekdays.length)) return "";
+  return list.length === 1 ? timesWords(list[0].weekdays) : list.map((x, i) => (i ? "ab " + dayMonth(x.from) : "bis " + dayMonth(x.until)) + ": " + timesWords(x.weekdays)).join(" · ");
+}
 /* exam: false = ohne Zeile „Klausurtermin“ (Grundschule) */
-export function paramsText(raw, { exam = true } = {}) {
-  const p = normalizeParams(raw);
+export function paramsText(raw, { exam = true, now = Date.now() } = {}) {
+  const p = normalizeParams(raw), times = timesText(p, now);
   const lines = [];
-  if (p.weekdays.length) lines.push("Stundenplan: " + p.weekdays.map((w) => wdName(w.day) + (w.time ? " ab " + w.time + " Uhr" : "") + " (" + w.minutes + " Minuten)").join(", "));
+  if (times) lines.push("Stundenplan: " + times);
   if (p.start || p.end) lines.push("Zeitraum der Einheit: " + (p.start ? fmtDay(p.start) : "?") + " bis " + (p.end ? fmtDay(p.end) : "?") + " (bis dahin soll die Einheit abgeschlossen sein)");
   if (exam) lines.push("Klausurtermin: " + (p.exam ? fmtDay(p.exam) : "keiner angegeben"));
   if (p.breaks.length) lines.push("Ferien/Ausfälle: " + p.breaks.map((b) => (b.label ? b.label + " " : "") + fmtDay(b.from) + (b.to !== b.from ? "–" + fmtDay(b.to) : "")).join("; "));
@@ -360,16 +473,27 @@ export function normalizeRows(raw, newUid) {
       ablauf: ablauf.map((x) => str(x, 400).replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean).slice(0, 15),
       schritt: Number.isInteger(sch) && sch >= 0 && sch < 15 ? sch : null,
       date: isIsoDate(r && r.date) ? r.date : null,
-      minutes: Number.isInteger(Number(r && r.minutes)) && Number(r.minutes) >= 20 && Number(r.minutes) <= 240 ? Number(r.minutes) : null,
-      time: isClockTime(r && r.time) ? r.time : null,
+      // Dauer wie in der Sitzung (5 bis 600 Minuten): Die Zeile folgt ihr, und die Sitzung folgt der Zeile (Umbau 3.H2). Ohne Datum gibt es keinen Beginn
+      minutes: Number.isInteger(Number(r && r.minutes)) && Number(r.minutes) >= 5 && Number(r.minutes) <= 600 ? Number(r.minutes) : null,
+      time: isIsoDate(r && r.date) && isClockTime(r.time) ? r.time : null,
+      // nur, wenn sie genannt ist (null = löschen): Fehlt sie, bleibt die gespeicherte (splitCompetences in worker/units.js)
+      ...(r && (r.kompetenz === null || normalizeCompetence(r.kompetenz)) ? { kompetenz: normalizeCompetence(r.kompetenz) } : {}),
     };
   }).filter((r) => r.stundenfrage || r.ablauf.length);
 }
-/* Termine der Reihe nach auf Zeilen ohne Datum verteilen (bereits gesetzte Daten bleiben) */
-export function assignDates(rows, slots) {
-  const free = lessonSlots(slots).filter((s) => !rows.some((r) => r.date === s.date));
+/* Kompetenz einer Stunde (Umbau 3.H2, docs/umbau/DATENMODELL.md 8.1) → {bereich, text} (text darf leer sein) oder null. Eingabe und Prüfung kommen mit 3.H3 */
+export const COMPETENCE_LIMITS = { bereich: 80, text: 240 };
+export function normalizeCompetence(x) {
+  const line = (s, max) => (typeof s === "string" ? s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
+  const bereich = line(x && x.bereich, COMPETENCE_LIMITS.bereich);
+  return bereich ? { bereich, text: line(x.text, COMPETENCE_LIMITS.text) } : null;
+}
+/* Termine der Reihe nach auf Zeilen ohne Datum verteilen, samt Beginn und Dauer (bereits gesetzte Daten bleiben; reichen die Termine nicht, bleibt die Zeile ohne Termin). ok = darf
+   eine Stunde diesen Termin noch bekommen (slotLeft)? */
+export function assignDates(rows, slots, ok = null) {
+  const all = sortSlots(lessonSlots(slots)), used = takenSlots(all, rows), free = all.filter((s, i) => !used.has(i) && (!ok || ok(s)));
   let k = 0;
-  return rows.map((r) => { if (r.date) return r; const sl = free[k++]; return sl ? { ...r, date: sl.date, minutes: r.minutes || sl.minutes, time: r.time || sl.time || null } : r; });
+  return rows.map((r) => { if (r.date) return r; const s = free[k++]; return s ? { ...r, date: s.date, minutes: s.minutes ?? r.minutes ?? null, time: s.time || null } : r; });
 }
 
 /* ---------- Krankmeldung in der Grundschule: Stunden rücken um einen Termin nach hinten (Wunsch der Lehrkraft vom 12.11.2026) ----------
@@ -389,6 +513,20 @@ export function occupy(slots, rows) {
   }
   return used;
 }
+/* Strenger, für assignDates (Umbau 3.H2; bis dahin belegte dort jede Stunde den ganzen Tag): Jede Zeile mit Datum belegt den Termin mit ihrem Beginn, sonst (Beginn von Hand geändert oder
+   leer) den nächstgelegenen freien ihres Tages – dazu jeden weiteren, in den sie hineinreicht (eine Stunde über zwei Termine). → Menge der Stellen in slots */
+export function takenSlots(slots, rows) {
+  const used = new Set(), dated = rows.filter((r) => r && r.date), at = (x) => clockMinutes(x.time);
+  const others = dated.filter((r) => { const k = slots.findIndex((s, i) => !used.has(i) && s.date === r.date && (s.time || null) === (r.time || null)); if (k >= 0) used.add(k); return k < 0; });
+  for (const r of others) {
+    const m = at(r), far = (s) => (m == null || at(s) == null ? 0 : Math.abs(at(s) - m));
+    let best = -1;
+    slots.forEach((s, i) => { if (!used.has(i) && s.date === r.date && (best < 0 || far(s) < far(slots[best]))) best = i; });
+    if (best >= 0) used.add(best);
+  }
+  for (const r of dated) if (at(r) != null) slots.forEach((s, i) => { if (s.date === r.date && at(s) != null && at(s) < at(r) + (r.minutes || 0) && at(r) < at(s) + (s.minutes || 0)) used.add(i); });
+  return used;
+}
 /* rows[0..start-1] bleiben; die Zeilen ab start bekommen der Reihe nach die freien Termine nach pivot ({date, time}; null = alle) – samt deren
    Länge; fehlt ein Termin, bleibt die Zeile ohne Datum (ihre Länge bleibt). slots: sortSlots(lessonSlots(computeSlots(params))) */
 export function packFrom(rows, slots, start, pivot) {
@@ -402,7 +540,8 @@ export function packFrom(rows, slots, start, pivot) {
 }
 const cancelErr = (status, code, message) => Object.assign(new Error(message), { status, code });
 // Termine, die noch nicht vorbei sind (Ende nach now; ohne Uhrzeit: heute oder später) – eine verschobene Stunde landet nie in der Vergangenheit
-const upcoming = (slots, now) => slots.filter((s) => parentOpensAt({ date: s.date, startTime: s.time, durationMin: s.minutes }) > now);
+const isUpcoming = (s, now) => parentOpensAt({ date: s.date, startTime: s.time, durationMin: s.minutes }) > now;
+const upcoming = (slots, now) => slots.filter((s) => isUpcoming(s, now));
 /* Der Termin laut Stundenplan, den die Sitzung X (Zeile s) belegt – daySlots: die Termine ihres Tages (sortiert). Derselbe Beginn; sonst der
    einzige Termin des Tages; sonst der nächstgelegene, den keine andere Zeile belegt. So trifft die Krankmeldung auch dann den Termin, wenn der
    Beginn der Sitzung von Hand geändert wurde (z. B. 07:50 statt 08:00; Abschlussprüfung F04). null = an diesem Tag kein Termin. */
@@ -440,7 +579,9 @@ export function planCancellation({ params, rows, lessons, lessonId, now = Date.n
     const l = byRow.get(r.uid), open = l ? parentOpensAt({ date: l.date, startTime: l.time, durationMin: l.minutes }) : null;
     if (open != null && open <= now) throw cancelErr(409, "already_held", "Die Stunde „" + (l.title || r.stundenfrage || "") + "“ am " + fmtDay(l.date) + " hat schon stattgefunden – verschieben lässt sich nur, solange die folgenden Stunden noch ausstehen.");
   }
-  const next = packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(p2))), now), s, slot);
+  // Beginne, die für den Tag von Hand eingetragen sind, bleiben an ihrem Tag; der der ausgefallenen Stunde gehört zum Ausfall-Eintrag
+  const had = rows.filter((r, i) => i !== s).map((r) => { const l = byRow.get(r.uid); return { uid: r.uid, date: (l ? l.date : r.date) || null, time: (l && l.time) || r.time || null }; });
+  const next = keepStarts(packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(p2))), now), s, slot), had, new Set(rows.slice(0, s).map((r) => r.uid)));
   const title = (r) => r.stundenfrage || (byRow.get(r.uid) || {}).title || "";
   const moves = [], lengthChanges = [];
   next.forEach((r, i) => {
@@ -455,9 +596,25 @@ export function planCancellation({ params, rows, lessons, lessonId, now = Date.n
   return { params: p2, rows: next, s, moves, undated: undatedRows.map((r) => r.uid), undatedRows, lengthChanges,
     cancelled: { date: X.date, time: X.time || null, minutes: X.minutes ?? null }, slot };
 }
+/* Termine ohne Uhrzeit (docs/umbau/DATENMODELL.md 4.1, 5.1): Den Beginn hat die Lehrkraft dann für den Tag von Hand eingetragen. Bekommen Stunden neue Termine (→ next), gilt an ihrem Tag
+   weiter, was dort stand: zuerst für die Stunde, die ihn schon hatte, sonst für die nächste – bei mehreren am selben Tag in der Reihenfolge der Einheit. had = die Zeilen davor samt den
+   Beginnen aus den Sitzungen, auch weggefallene; fest = Kennungen der Zeilen, die unberührt bleiben. → rows */
+export function keepStarts(next, had, fest = new Set()) {
+  const out = next.slice(), days = new Map();
+  out.forEach((r, i) => { if (r.date && !r.time && !fest.has(r.uid)) days.set(r.date, [...(days.get(r.date) || []), i]); });
+  for (const [date, at] of days) {
+    const there = had.filter((x) => x && x.date === date && x.time), free = new Set(there.map((x) => x.time).sort()), got = new Map();
+    for (const r of out) if (r.date === date && r.time) free.delete(r.time);
+    for (const i of at) { const own = there.find((x) => x.uid === out[i].uid); if (own && free.delete(own.time)) got.set(i, own.time); }
+    for (const i of at) { const [first] = free; if (!got.has(i) && first) { free.delete(first); got.set(i, first); } }
+    const starts = [...got.values()].sort();
+    at.filter((i) => got.has(i)).forEach((i, k) => { out[i] = { ...out[i], time: starts[k] }; });
+  }
+  return out;
+}
 /* Nach einer Überarbeitung (save_unit_plan mit uid, Grundschule): alle Stunden nach der letzten, die schon stattgefunden hat (bzw. ohne
-   Sitzung: deren Datum vor heute liegt), bekommen der Reihe nach die freien Termine, die noch nicht vorbei sind. lessons wie bei planCancellation. → rows */
-export function repackFuture({ params, rows, lessons, now = Date.now() }) {
+   Sitzung: deren Datum vor heute liegt), bekommen der Reihe nach die freien Termine, die noch nicht vorbei sind. lessons wie bei planCancellation; before wie bei keepStarts. → rows */
+export function repackFuture({ params, rows, lessons, before = rows, now = Date.now() }) {
   const byRow = new Map((Array.isArray(lessons) ? lessons : []).filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   const today = berlinToday(now);
   let h = -1;
@@ -466,7 +623,38 @@ export function repackFuture({ params, rows, lessons, now = Date.now() }) {
     const open = l ? parentOpensAt({ date: l.date, startTime: l.time, durationMin: l.minutes }) : null;
     if (l ? open != null && open <= now : !!r.date && r.date < today) h = i;
   });
-  return packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(params))), now), h + 1, h >= 0 && rows[h].date ? { date: rows[h].date, time: rows[h].time || null } : null);
+  return keepStarts(packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(params))), now), h + 1, h >= 0 && rows[h].date ? { date: rows[h].date, time: rows[h].time || null } : null), before, new Set(rows.slice(0, h + 1).map((r) => r.uid)));
+}
+/* ---------- Begonnene Sitzungen bleiben stehen (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.4) ----------
+ * Begonnen hat eine Sitzung ab ihrem Beginn, ohne Beginn ab 0:00 Uhr ihres Tages. l = {date, time, cancelled?} (linkedLessons in worker/units.js) */
+export const lessonBegun = (l, now = Date.now()) => !!(l && !l.cancelled && l.date) && (l.time ? lessonStarted(l.date, l.time, now) : l.date <= berlinToday(now));
+/* Darf eine Stunde diesen Termin der Einheit noch bekommen? Gibt es Sitzungen, nur, wenn er noch nicht vorbei ist und nach der letzten begonnenen liegt – keine Sitzung rückt in die
+   Vergangenheit. Ohne Sitzungen alle: So lässt sich eine Einheit auch nachträglich planen. → Termin => ja/nein (für assignDates) */
+export function slotLeft(lessons, now = Date.now()) {
+  const live = (lessons || []).filter((l) => !l.cancelled);
+  if (!live.length) return () => true;
+  const last = live.filter((l) => lessonBegun(l, now)).reduce((a, b) => (!a || slotAfter(b, a) ? b : a), null);
+  return (s) => (!last || slotAfter(s, last)) && isUpcoming(s, now);
+}
+/* Von Hand gesetztes Datum (docs/umbau/DATENMODELL.md 5.1): Die Tabelle nennt keinen Beginn, und ohne ihn öffnete sich die Sitzung für Schüler:innen nie. Eine Stunde mit neuem Datum und
+   ohne Beginn bekommt deshalb den Beginn (und eine fehlende Dauer) des Termins, der an diesem Tag laut Stundenplan noch frei ist; gibt es keinen, bleibt sie, wie sie ist. oldRows = Zeilen
+   vor der Änderung, params wie für computeSlots (Ferien und Ausfälle zählen nicht: Die Lehrkraft hat den Tag selbst gewählt). → rows */
+export function withStarts(rows, oldRows, params) {
+  const old = new Map((oldRows || []).filter(Boolean).map((r) => [r.uid, r.date || null])), open = (r) => !!r.date && !r.time && old.get(r.uid) !== r.date, placed = rows.filter((r) => !open(r));
+  return rows.map((r) => {
+    if (!open(r)) return r;
+    const day = sortSlots(lessonSlots(computeSlots({ ...params, start: r.date, end: r.date, exam: null, breaks: [], schoolBreaks: [], cancelled: [] }))), used = takenSlots(day, placed), s = day.find((x, i) => !used.has(i));
+    const next = s ? { ...r, time: s.time || null, minutes: r.minutes ?? s.minutes ?? null } : r;
+    placed.push(next);
+    return next;
+  });
+}
+/* „Termine neu verteilen“: Stunden mit begonnener Sitzung bleiben, wie sie sind; alle anderen bekommen der Reihe nach die übrigen Termine samt Beginn und Dauer (hat ein Termin keine Uhrzeit, bleibt der Beginn, der an diesem Tag schon stand). Reichen sie nicht,
+   bleibt die Stunde ohne Termin (ihre Länge bleibt). before = die gespeicherten Zeilen, auch die inzwischen gelöschten (keepStarts). → rows */
+export function redistribute({ params, rows, lessons, before = rows, now = Date.now() }) {
+  const begun = new Map((lessons || []).filter((l) => l.row && lessonBegun(l, now)).map((l) => [l.row, l]));
+  const kept = rows.map((r) => { const l = begun.get(r.uid); return !l ? { ...r, date: null, time: null } : r.date ? r : { ...r, date: l.date, time: l.time || null }; });
+  return keepStarts(assignDates(kept, computeSlots(params), slotLeft(lessons, now)), before, new Set(begun.keys()));
 }
 /* noch freie Termine bis zum Ende der Einheit (noch nicht vorbei; keine Zeile belegt sie) – für get_unit und den Überarbeitungs-Prompt */
 export function freeSlots(params, rows, now = Date.now()) {
@@ -477,8 +665,28 @@ export function freeSlots(params, rows, now = Date.now()) {
    nicht vorbei sind) – für extend_unit und den Hinweis „neues Ende“ in den Prompts. Ohne Ende oder Stundenplan: [] */
 export function slotsAfterEnd(params, n, now = Date.now()) {
   const p = normalizeParams(params);
-  if (!p.end || !p.weekdays.length || !(n > 0)) return [];
+  if (!p.end || !(n > 0)) return [];
   return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
+}
+
+/* ---------- Nummer und Stand (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2 und 5.5) ----------
+ * Die laufende Nummer einer Stunde ist ihr Platz in den Zeilen der Einheit (Stelle plus eins) – unabhängig vom Datum, ohne Lücken. Ausfall-Einträge und
+ * Sitzungen ohne Zeile haben keine: null */
+export function rowNumber(rows, uid) {
+  const i = uid ? (Array.isArray(rows) ? rows : []).findIndex((r) => !!r && r.uid === uid) : -1;
+  return i < 0 ? null : i + 1;
+}
+/* Stand einer Einheit → „abgeschlossen“ | „aktuell“ | „geplant“. unit = {params, rows, schoolYear (aus dem Eintrag ihrer Klasse)}, lessons = ihre Sitzungen
+   [{row bzw. unitRow, date, time bzw. startTime, minutes bzw. durationMin, cancelled}]. Abgeschlossen: Das Schuljahr ihrer Klasse ist vorbei, oder es gibt ein
+   Datum, jede nicht ausgefallene Sitzung ist vorbei und keine Zeile ist ohne Datum oder ohne Sitzung. Aktuell: Beginn oder erste Stunde erreicht. */
+export function unitState(unit, lessons, now = Date.now()) {
+  const u = unit || {}, today = berlinToday(now), sy = schoolYearInfo(u.schoolYear);
+  if (sy && today > sy.to) return "abgeschlossen";
+  const rows = (Array.isArray(u.rows) ? u.rows : []).filter(Boolean), list = (Array.isArray(lessons) ? lessons : []).filter((l) => l && !l.cancelled);
+  const have = new Set(list.map((l) => l.row || l.unitRow));
+  if (list.length && list.every((l) => lessonPast(l.date, l.time ?? l.startTime, l.minutes ?? l.durationMin, now)) && rows.every((r) => r.date && have.has(r.uid))) return "abgeschlossen";
+  const first = [(u.params || {}).start, ...list.map((l) => l.date), ...rows.map((r) => r.date)].filter(isIsoDate).sort()[0];
+  return first && first <= today ? "aktuell" : "geplant";
 }
 
 /* ```einheit {…}``` in einer Antwort des Planungsassistenten: vorgeschlagene Änderung der Zeile dieser Stunde */

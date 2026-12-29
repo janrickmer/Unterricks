@@ -4,7 +4,7 @@ import { h, clear, toast, errToast, busy, modal, confirmDialog, copyText, fmtByt
 import { render, go, onLeave } from "./app.js";
 import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbForget, askTeacherPassword, notfallBackfill } from "./teacher.js";
 import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, portalDoneForCopy, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
-  fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, courseMembers, homeworkForPortal, PUBLIC_URL, sessionLink,
+  fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
   withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
   fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove, FB_CHECK, fbCheckPoints, fbCheckIssues, fbCheckOpen, fbHasChecklist, fbHasSolution,
@@ -1762,7 +1762,7 @@ export async function sessionPage(id) {
       h("button", { class: "btn small", type: "button", onclick: async () => (await lazy(import("./presenter.js"))).showCode(formatCode(L().code), L().title) }, "Für den Beamer zeigen")),
     h("p", { class: "hint", text: "Der Link öffnet diese Sitzung direkt – erst ab ihrem Beginn laut Kalender (vorher steht dort, dass sie noch nicht begonnen hat). Der Code ist der Ersatz: " +
       "Auf " + PUBLIC_URL.replace(/^https:\/\//, "") + " eingegeben, öffnet er die Sitzung nur für Schüler:innen, die " + (isCourseClass(L().klass)
-      ? (courseMembers(cfg && cfg[L().subject], L().klass).length ? "eine der Klassen " + courseMembers(cfg[L().subject], L().klass).map(classShort).join(", ") : "eine Klasse dieses Kurses (noch keine eingetragen)")
+      ? ((d.courseMembers || []).length ? "eine der Klassen " + d.courseMembers.map(classShort).join(", ") : "eine Klasse dieses Kurses (noch keine eingetragen)")
       : classShort(L().klass)) + " und " + subjectName(L().subject) + " gewählt haben." }));
 
   const fTitle = h("input", { value: L().title, maxlength: "200" }), fTopic = h("input", { value: L().topic, maxlength: "500" });
@@ -1825,8 +1825,12 @@ export async function sessionPage(id) {
     if (free) { fDate.value = od || ""; toast(free, "err", 9000); return; }
     try {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { date: nd } });
-      L().date = r.lesson.date; L().nextDate = r.lesson.nextDate; L().freeDay = null; paintSubline(); paintTimes();
-      if (st.unit) { const x = (st.unit.rows || []).find((y) => y.uid === L().unitRow); if (x) x.date = nd; }
+      // ohne Beginn (oder Dauer) kommt der des Termins mit, den der Stundenplan der Einheit an diesem Tag hat
+      Object.assign(L(), { date: r.lesson.date, nextDate: r.lesson.nextDate, freeDay: null, startTime: r.lesson.startTime, durationMin: r.lesson.durationMin });
+      if (!fStart.value) fStart.value = L().startTime || "";
+      if (!fDur.value) fDur.value = L().durationMin || "";
+      paintSubline(); paintTimes();
+      if (st.unit) { const x = (st.unit.rows || []).find((y) => y.uid === L().unitRow); if (x) Object.assign(x, { date: nd, time: L().startTime, ...(L().durationMin ? { minutes: L().durationMin } : {}) }); }
       stateLine(metaState, "Gespeichert", "ok");
       toast("Datum geändert" + (st.unit ? " – auch in der Unterrichtseinheit." : "."), "ok");
     } catch (e) { fDate.value = od || ""; errToast(e); }

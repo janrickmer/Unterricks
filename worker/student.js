@@ -12,12 +12,12 @@ import { liveTicket, liveState, stub } from "./live.js";
 import { pollResultsForStudents, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
 import { collectResultsForStudents, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
 import { unlockedForStudents, plenumErrorText, PLENUM_ERRORS, WIPPE_KEY_RE, ARG_ID_RE } from "../public/wippe.js";
-import { normalizeCode, isValidCode, subjectName, classShort, isCourseClass, courseMembers, cleanWebUrl, lessonTimes, fmtClockBerlin, fmtDayBerlin, studentHelpPrompt, STUDENT_HELP_LIMITS, GS_SUBJECT, STUDENT_SLIDE_BLOCK,
+import { normalizeCode, isValidCode, subjectName, classShort, isCourseClass, groupKeyOf, cleanWebUrl, lessonTimes, fmtClockBerlin, fmtDayBerlin, studentHelpPrompt, STUDENT_HELP_LIMITS, GS_SUBJECT, STUDENT_SLIDE_BLOCK,
   isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards, lessonStartAt, lessonStarted } from "../public/shared.js";
 import { termsRead, termVisible } from "../public/terms.js";
 import { CONTENTS_SOURCE, CONTENTS_POLL_MS, contentsState } from "../public/phasetexts.js";
 import { contentsDueRow, contentsLater } from "./contents.js";
-import { loadSubjectConfigs } from "./bases.js";
+import { lessonMembers } from "./classes.js";
 import { videoSlidesData, videoSlidesOf, videoAt, videoWatchUrl, videoClipText } from "../public/videoslides.js";
 import { materialGate, revealFilterFiles, revealFilterSheets, revealRefOf, REVEAL_ABSENT } from "../public/reveal.js";
 import { tafelSlidesData, tafelPhotosData, tafelAt } from "../public/tafellib.js";
@@ -39,7 +39,8 @@ const termsShown = (l, now) => {
   const xs = termsRead(l.terms).items.filter((x) => termVisible(x, l.portal || ""));
   return xs.length ? xs.map((x) => ({ term: x.term, definition: x.definition })) : null;
 };
-const LESSON_COLS = "l.id, l.subject, l.klass, l.unit_id, l.title, l.lesson_date, l.start_time, l.duration_min, l.homework, l.student_ai, (SELECT s.status FROM substitutes s WHERE s.lesson_id=l.id) AS sub_status";
+// l.course_id: nur für die Nachbarsitzungen und den Beitritt (worker/classes.js) – nie in einer Antwort
+const LESSON_COLS = "l.id, l.subject, l.klass, l.course_id, l.unit_id, l.title, l.lesson_date, l.start_time, l.duration_min, l.homework, l.student_ai, (SELECT s.status FROM substitutes s WHERE s.lesson_id=l.id) AS sub_status";
 const CONTENTS_COLS = "l.portal, l.topic, l.phase_texts, l.contents";   // nur die Abfrage einer Sitzung (requireAccess), nie die Sitzungsliste
 // Material der Selbstlern-Phase (source 'selbstlern') sehen Schüler:innen nur, solange die Sitzung eine Selbstlern-Phase ist (vorher legt Claude es an, „Wiederherstellen“ löscht es)
 const SELBSTLERN_FILE_OK = "(source IS NOT 'selbstlern' OR EXISTS (SELECT 1 FROM substitutes s WHERE s.lesson_id=files.lesson_id AND s.status='selbstlern'))";
@@ -57,10 +58,10 @@ function selbstNotNow(win, now, who, gone) {
 }
 const lessonCard = (l, joinedAt, now) => ({ id: l.id, subject: l.subject, subjectName: subjectName(l.subject), klass: l.klass, title: l.title, date: l.lesson_date || null, joinedAt,
   hasHomework: homeworkShown(l, now) });
-/* „Nicht die aktuellste Sitzung“ (Nachtrag 44, Teil 2): die früheste spätere Sitzung desselben Kurses – gleiches Fach und dieselbe Klasse bzw. derselbe
-   Kurs (ein Kurs 8-K zählt nur mit seinen eigenen Sitzungen, GK und LK getrennt), nicht ausgefallen. Später = späteres Datum oder derselbe Tag mit späterem
+/* „Nicht die aktuellste Sitzung“ (Nachtrag 44, Teil 2): die früheste spätere Sitzung derselben Lerngruppe (neighbourSql in worker/classes.js: ein Kurs 8-K zählt nur
+   mit seinen eigenen Sitzungen, GK und LK getrennt, Q1 und Q2 gehören zusammen, jedes Schuljahr für sich), nicht ausgefallen. Später = späteres Datum oder derselbe Tag mit späterem
    Beginn (nur, wenn beide einen Beginn haben); ohne Datum der geöffneten Sitzung keine. Selbstlern-Phasen und Vertretungen zählen wie jede Sitzung.
-   Reihenfolge wie plannedStart (ohne Beginn = 0:00 Uhr); eine Anweisung im Batch der Sitzung, Index lessons_date. Nur für den Server: Kennung (für die
+   Reihenfolge wie plannedStart (ohne Beginn = 0:00 Uhr); eine Anweisung im Batch der Sitzung, Index lessons_course. Nur für den Server: Kennung (für die
    Live-Präsentation), Datum und Beginn – an den Browser gehen nie mehr als newer (ja/nein) und der geplante Beginn in changesAt. */
 // (seit Nachtrag 63 als nextSessionStmt in worker/lessons.js – dieselbe Anweisung bestimmt, ab wann die Musterlösung einer Selbstlern-Phase frei ist)
 const laterLessonStmt = nextSessionStmt;
@@ -123,7 +124,8 @@ async function grantAccess(c, s, l) {
 
 /* Sitzungscode eingeben (Startseite): erst der Code, danach Fach und Klasse (Nachtrag 50). Hat das Gerät noch keine Angabe und kommt keine mit
    (body.klass, body.subject), antwortet 409 need_profile – nur bei einem gültigen Code. Ein Code öffnet nur seine eigene Sitzung, und nur, wenn Klasse und
-   Fach passen. Kurse (Ev. Religion, Ethik): die eigene Klasse muss zu den Klassen gehören, die die Lehrkraft für den Kurs des Jahrgangs eingetragen hat.
+   Fach passen (Q-Phase: derselbe Kurs, auch im anderen Halbjahr). Kurse (Ev. Religion, Ethik): die eigene Klasse muss zu den Klassen gehören, die die Lehrkraft für den Kurs dieses
+   Schuljahres eingetragen hat (lessonMembers, docs/umbau/DATENMODELL.md 3.5).
    Eine noch nicht begonnene Sitzung → state "pending" (nichts freigeschaltet). */
 export async function routeStudentJoin(c) {
   let s = await requireStudent(c);
@@ -131,9 +133,9 @@ export async function routeStudentJoin(c) {
   const l = await lessonByCode(c, s, body.code);
   if (body.klass !== undefined || body.subject !== undefined) s = { ...s, ...(await saveProfile(c, s, body.klass, body.subject)) };
   if (!s.klass || !s.subject) throw new HttpError(409, "need_profile", "Bitte wähle noch dein Fach und deine Klasse.");
-  let fits = l.subject === s.subject && l.klass === s.klass;
+  let fits = l.subject === s.subject && groupKeyOf(l.klass) === groupKeyOf(s.klass);
   if (!fits && l.subject === s.subject && isCourseClass(l.klass)) {
-    fits = courseMembers((await loadSubjectConfigs(c.db))[l.subject], l.klass).includes(s.klass);
+    fits = (await lessonMembers(c.db, l)).includes(s.klass);
     if (!fits) throw new HttpError(403, "wrong_class", "Dieser Code gehört zum " + classShort(l.klass) + " in " + subjectName(l.subject) + ", für den deine Klasse " + classShort(s.klass) + " nicht eingetragen ist. Prüfe deine Auswahl.");
   }
   if (!fits)

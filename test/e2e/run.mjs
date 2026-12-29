@@ -1225,6 +1225,8 @@ async function main() {
       // auch das Präsentationsfenster bekommt die Nachricht nicht im selben Augenblick – erst darauf warten, dann lesen (sonst Wettlauf im Test)
       await jpr.locator(".stage .tband:not([hidden])").waitFor({ timeout: 10000 }).catch(() => {});
       const qb = await band(qp, ".live"), gb = await band(gp, ".beamer"), jb = await band(jp, ".presenter .stage");
+      // das Folienbild der Schülerin kommt mit einer eigenen Anfrage – erst wenn es da ist, lässt sich messen (sonst bricht der ganze Lauf ab)
+      await qp.locator(".live > img").waitFor({ timeout: 15000 });
       const geoQ = await qp.evaluate(() => { const b = document.querySelector(".live .tband").getBoundingClientRect(), i = document.querySelector(".live > img").getBoundingClientRect(), l = document.querySelector(".live").getBoundingClientRect(); return { top: Math.abs(b.top - l.top) < 1, under: i.top >= b.bottom - 0.5 }; });
       const geoG = await gp.evaluate(() => { const b = document.querySelector(".beamer .tband").getBoundingClientRect(), s = document.querySelector(".beamer .bm-stage").getBoundingClientRect(); return { top: Math.abs(b.top) < 1, under: s.top >= b.bottom - 0.5 }; });
       ok(/^Noch [23]:\d\d$/.test(qb && qb.text) && qb.phase === "tb-run" && /^Noch [23]:\d\d$/.test(gb && gb.text) && /^Noch [23]:\d\d$/.test(jb && jb.text) && geoQ.top && geoQ.under && geoG.top && geoG.under
@@ -1243,6 +1245,8 @@ async function main() {
       await tdlg.getByRole("button", { name: "Pause" }).click();
       await qp.locator(".live .tband.tb-paused").waitFor({ timeout: 10000 });
       await gp.locator(".beamer .tband.tb-paused").waitFor({ timeout: 10000 });
+      // auch das Feld im Präsentationsfenster erfährt die Pause mit eigener Nachricht
+      await jp.locator(".tmc .tmc-now.tb-paused").waitFor({ timeout: 10000 });
       const pq = await band(qp, ".live");
       await qp.screenshot({ ...SHOT, path: join(OUT, "timer-schueler-pausiert.png") });
       await sleep(1500);

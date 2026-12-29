@@ -41,8 +41,8 @@ const HOST = "https://unterricks.test", PAGES = "https://unterricks.janrickmer.d
 function routen() {
   const s = quelle("worker/index.js"), a = s.indexOf("const ROUTES = ["), e = s.indexOf("].map((", a);
   const block = s.slice(a, e), out = [];
-  for (const m of block.matchAll(/^\s*\["([A-Z*]+)",\s*((?:"[^"]*"|\s*\+\s*|ID|GSID|YEAR)+),/gm)) {
-    const muster = m[2].match(/"[^"]*"|GSID|ID|YEAR/g).map((x) => ({ ID: "([a-f0-9]{16})", GSID: "(gs[a-f0-9]{8})", YEAR: "(\\d{4}-\\d{2})" }[x] ?? JSON.parse(x))).join("");
+  for (const m of block.matchAll(/^\s*\["([A-Z*]+)",\s*((?:"[^"]*"|\s*\+\s*|ID|GSID|KLID|YEAR)+),/gm)) {
+    const muster = m[2].match(/"[^"]*"|GSID|KLID|ID|YEAR/g).map((x) => ({ ID: "([a-f0-9]{16})", GSID: "(gs[a-f0-9]{8})", KLID: "(g[sy][a-f0-9]{8})", YEAR: "(\\d{4}-\\d{2})" }[x] ?? JSON.parse(x))).join("");
     // ein Beispielpfad, den das Muster der Route wirklich trifft
     const pfad = muster.replace(/\(([^()]*)\)/g, (_, g) => ["0123456789abcdef", "gs01234567", "2026-27", "01234567", "1", "8a", "stand", g.split("|")[0]].find((x) => new RegExp("^(?:" + g + ")$").test(x)));
     assert.ok(new RegExp("^" + muster + "$").test(pfad), "Beispielpfad passt: " + muster);

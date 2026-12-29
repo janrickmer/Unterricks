@@ -160,7 +160,8 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `worker/mcp.js` | Connector für claude.ai (MCP) |
 | | `worker/bases.js` | Fach-Einstellungen, Planungsgrundlagen (Seitentexte), Zusammenstellung je Klasse/Kurs |
 | | `worker/units.js` | Unterrichtseinheiten (Versionsschutz), Sitzungen aus der Einheit, Stundenpläne für den Wochenkalender |
-| | `worker/courses.js` | Kurseinstellungen aller Kurse (Stundenplan, Schülerzahl): lesen, speichern, Standard für neue Einheiten und Ausdrucke |
+| | `worker/classes.js` | Klassen und Kurse beider Schulen je Schuljahr (Umbau 3.H2, Modell in `docs/umbau/DATENMODELL.md`): anlegen, ändern, zusammenlegen, löschen, Stundenplan mit Ständen und A-/B-Wochen, alte Daten zuordnen, Spiegel für das Zurückrollen; die gemeinsame Bedingung für die vorige und nächste Sitzung (`neighbourSql`) |
+| | `worker/courses.js` | Kurseinstellungen aller Kurse (Stundenplan, Schülerzahl), bisherige Routen auf dem Eintrag von heute: lesen, speichern, Standard für neue Einheiten und Ausdrucke |
 | | `worker/gs.js` | Grundschulkurse (Jahrgang, Klassen a–c, Fach, Beschreibung, Schuljahr): anlegen, ändern, löschen; Planungsgrundlagen eines Kurses; Krankmeldung (Stunden verschieben, Ausfall-Eintrag, rückgängig) |
 | | `worker/parents.js` | Elternansicht der Grundschule: geheimer Link je Sitzung (nur Hash + verschlüsselte Kopie in D1), öffentliche Routen `/api/eltern/*` (Zeitsperre bis zum Ende der Sitzung, Material bis zum Zwischenstopp, vorherige Sitzungen des Schuljahres, PDF-Links, Sperre je IP), Vorschau der Lehrkraft |
 | | `worker/cards.js` | Bildkarten der Grundschule: PDF hochladen (eine Seite = eine Karte), Kartenbilder mit Stand der PDF, Erzähltexte und Freigabe für Eltern, signierte Bilder (`/api/card/…`), von Claude gestaltete Bildkarten; neue Bildkarten mit `CARD_PRINT` auf der Druckliste (4za) |
@@ -404,7 +405,8 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   Datum steht auch in der Zeile der Unterrichtseinheit. Folgende Sitzungen werden nicht mehr mitverschoben (Vorgabe vom 10.11.2026).
 * **Hausaufgabe.** Feld „Hausaufgabe bis zur nächsten Sitzung“ in jeder Sitzung (automatisch gespeichert, Schulportal-Zeichen
   erlaubt, eigener Knopf zum Kopieren in das Hausaufgaben-Feld des Schulportals). Fällig ist sie zur zeitlich nächsten Sitzung
-  derselben Klasse im selben Fach; das Datum wird bei jeder Anzeige neu bestimmt.
+  derselben Klasse im selben Fach und Schuljahr (seit Umbau 3.H2 `neighbourSql` in `worker/classes.js`: gleicher Eintrag in `courses`, Q1 und
+  Q2 zählen als ein Kurs – diese Bedingung gilt überall, wo es unten „vorige“ oder „nächste Sitzung“ heißt); das Datum wird bei jeder Anzeige neu bestimmt.
   Schüler:innen sehen sie im Sitzungsraum direkt unter dem Live-Fenster („Bis zur nächsten Sitzung am Di, 17.11.2026:“) und als
   Markierung in ihrer Sitzungsliste. Sie geht außerdem in den KI-Kontext, den Connector und den Präsentations-Prompt (letzte Folie).
 * **Zwischenstopp.** Rechtsklick auf eine Zeile des Verlaufsplans – im Textfeld oder in der Vorschau – → „⏸ Zwischenstopp
@@ -421,8 +423,8 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   den Hinweis beim Anlegen ist die zuletzt gehaltene Sitzung (Datum bis heute).
 * **Offener Teil → nächste Sitzung → Einheit (Anforderung 13 vom 13.11.2026, beide Schulformen).** Der Zwischenstopp ist dieselbe Zeile
   im Schulportal-Eintrag (Gymnasium) bzw. im Verlaufsplan (Grundschule). `stopParts` (public/shared.js) teilt den Eintrag in „Geschafft“
-  (davor) und „Nicht geschafft“ (danach). `GET /api/teacher/lessons/<id>` liefert `previousStop` = die vorige Sitzung (`previousLesson`: Fach
-  und Klasse bzw. Kurs, nicht ausgefallen) mit Zwischenstopp: `{id, title, date, portal, portalVersion, done, open, unitId, unitRow (nur
+  (davor) und „Nicht geschafft“ (danach). `GET /api/teacher/lessons/<id>` liefert `previousStop` = die vorige Sitzung (`previousLesson`:
+  dieselbe Lerngruppe im selben Schuljahr, nicht ausgefallen) mit Zwischenstopp: `{id, title, date, portal, portalVersion, done, open, unitId, unitRow (nur
   dieselbe Einheit), sameUnit, unitTitle (andere Einheit), row: {uid, n, total, stundenfrage, ablauf} (geplante Zeile der vorigen Stunde),
   decision, settled (Nachtrag 26, siehe unten), openFiles (Grundschule: PDFs, auf die der offene Teil verweist)}` (`prevStopInfo` in worker/lessons.js)
   und `nextLesson` (die folgende Sitzung, `planned` = Eintrag bzw. Verlaufsplan oder ein Stundenentwurf von Claude).
@@ -457,7 +459,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
     Ferien, Ausfälle und Klausurtag wie `computeSlots`, nur kommende, keine schon belegten), das Ende rückt auf den letzten, zuerst bekommen
     Zeilen ohne Termin (Grundschule nach einer Krankmeldung; am Gymnasium nur Zeilen ohne Sitzung) diese Termine, dann die neuen Stunden;
     übrige bleiben frei; mehr Stunden als Platz → Fehler. Ist die Einheit festgelegt, entstehen die Sitzungen gleich mit (Gymnasium mit
-    Begrüßung des Planungschats; Grundschule: Sitzungen ohne Termin bekommen Datum, Beginn und Dauer per `mirrorStmt`). Ein Batch, an die
+    Begrüßung des Planungschats; Grundschule: Sitzungen folgen ihren Zeilen mit Datum, Beginn und Dauer per `mirrorStmt`, seit 3.H2 an beiden Schulen). Ein Batch, an die
     Version gebunden (Sitzungen, ggf. Termine, Einheit mit `RETURNING`, Liste der Sitzungen); bestehende Sitzungen und Klausurtermine bleiben.
     `save_schulportal_entry` und `save_verlaufsplan`: „Eine vorhandene Zeile „⏸ Zwischenstopp“ lässt du unverändert an ihrer Stelle; setze
     selbst keine.“ Der Prompt „Einheit nach Ausfällen überarbeiten“ bietet das Verlängern jetzt über `extend_unit` an (statt „das trage ich in
@@ -508,9 +510,10 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 
 * **Kurseinstellungen (Ergänzung vom 12.11.2026).** Zu jedem Kurs (Gymnasium: Fach + Klasse bzw. Kurs, z. B. `powi|8A`, `ethik|7-K`;
   Grundschule: `gs|<Kurs-ID>`) hinterlegt die Lehrkraft auf der Klassen- bzw. Kursseite, wann er stattfindet (Termine pro Woche wie in den
-  Rahmendaten einer Einheit) und wie viele Schüler:innen dazugehören (1–60). Tabelle `course_settings`, `GET`/`PUT
-  /api/teacher/course-settings` (`worker/courses.js`; nur Klassen, die laut Fach-Einstellungen unterrichtet werden; in der Grundschule
-  braucht jeder Termin eine Uhrzeit). Eine **neue Einheit** ohne eigenen Stundenplan übernimmt ihn (in der Einheit änderbar; ältere
+  Rahmendaten einer Einheit) und wie viele Schüler:innen dazugehören (1–60). Seit Umbau 3.H2 stehen beide je Schuljahr in `courses` und
+  `course_times` (`worker/classes.js`, `docs/umbau/DATENMODELL.md`); die Tabelle `course_settings` ist nur noch ein Spiegel für das Zurückrollen.
+  `GET`/`PUT /api/teacher/course-settings` (`worker/courses.js`) arbeitet auf dem Eintrag von heute (nur Klassen, die laut Fach-Einstellungen
+  unterrichtet werden; in der Grundschule braucht jeder Termin eine Uhrzeit). Eine **neue Einheit** ohne eigenen Stundenplan übernimmt ihn (in der Einheit änderbar; ältere
   Einheiten bieten „Stundenplan aus den Kurseinstellungen übernehmen“). Die **Schülerzahl** steht in `get_lesson`/`get_unit` und in den
   Prompts („Schülerzahl laut Kurseinstellungen: 24“ – ohne Angabe sind alle Texte wie bisher) und ist der Standard für die Zahl der
   Ausdrucke (`anzahl`; ohne Schülerzahl wie bisher die zuletzt verwendete Anzahl der Klasse). Ziehen Klassen in den Kurs ihres Jahrgangs
@@ -826,12 +829,14 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   `<Jahrgang>-K` (`8-K`, `E-K`; `public/shared.js`: `COURSE_CLASSES`, `isCourseClass`, Anzeige `classShort` → „Kurs Jg. 8“,
   „Kurs E-Phase“). Sitzungen und Einheiten des Kurses tragen diese Kennung wie sonst eine Klasse; Jahrgangsstufe, analoges
   Material in Jg. 5/6 und Planungsgrundlagen richten sich nach dem Jahrgang (`gradeKey`).
-* **Klassen des Kurses:** in den Fach-Einstellungen (`settings.subjects.<fach>.courses = {"8": ["8A", "8B", "8D"]}`), gesetzt über
-  `PUT /api/teacher/subjects/:fach` mit `courses` (nur echte Klassen dieses Jahrgangs, mindestens eine; Politik und Wirtschaft
-  → 400). Beim Speichern ziehen Sitzungen und Einheiten, die bisher in einer dieser Klassen lagen, in den Kurs um (je Jahrgang
-  gibt es nur einen Kurs); die Antwort nennt die Zahl (`moved`).
+* **Klassen des Kurses:** je Schuljahr im Eintrag des Kurses (`courses.members`, seit Umbau 3.H2; nur echte Klassen dieses Jahrgangs, mindestens
+  eine; Politik und Wirtschaft → 400), gesetzt über `/api/teacher/courses` oder die bisherige Route `PUT /api/teacher/subjects/:fach` mit
+  `courses`. Die Fach-Einstellungen (`settings.subjects.<fach>.courses = {"8": ["8A", "8B", "8D"]}`) sind nur noch der Spiegel für das
+  Zurückrollen. Beim Speichern ziehen Sitzungen und Einheiten, die in diesem Schuljahr in einer dieser Klassen lagen, in den Kurs um
+  (`saveMembers`; je Jahrgang und Schuljahr gibt es nur einen Kurs), andere Schuljahre bleiben unberührt; die Antwort nennt die Zahl (`moved`).
 * **Schüler:innen** wählen weiter ihre eigene Klasse. Beim Einlösen eines Codes prüft der Worker bei Kurs-Sitzungen, ob die
-  Klasse zum Kurs gehört (`courseMembers`, eine D1-Abfrage mehr nur in diesem Fall). Schüler:innen einer später entfernten
+  Klasse zum Kurs dieses Schuljahres gehört (`lessonMembers`: Klassen aus dem Eintrag der Sitzung, ohne ihn aus den Fach-Einstellungen; eine
+  Abfrage mehr nur in diesem Fall). Schüler:innen einer später entfernten
   Klasse behalten die schon freigeschalteten Sitzungen. Im Escape-Room wird ihre eigene Klasse vorbelegt, nicht die Kurskennung.
 * **Oberfläche:** Fach → je Jahrgang „Kurs anlegen“ bzw. „Kurs Jg. 8“ mit „Klassen ändern“; ältere Sitzungen in einzelnen
   Klassen außerhalb des Kurses bleiben verlinkt. Der Hinweis beim Sitzungscode nennt die Klassen des Kurses. Der Connector
@@ -1152,7 +1157,7 @@ Lehrkraft zieht die Datei einmal auf das Ablagefeld (keine automatische Übergab
   höchstens 200 Zeilen, jede Abfrage liest alle – deshalb ohne Index, das spart beim ersten Aufruf eines Isolats eine Anweisung). Kalendertage
   in Berlin (JJJJ-MM-TT), `date_from ≤ date_to`, höchstens 366 Tage je Eintrag, Bezeichnung einzeilig 1–80 Zeichen; geprüft in
   `normalizeFreeDay` (`public/planning.js`, gemeinsam für Browser und Server, Meldungen mit Feld). „Gymnasium“ = alle Fächer außer `gs`.
-* **Rechnen:** `schoolBreaks(freeDays, "gs"|"gym")` bildet die wirksamen Unterbrechungen; `withSchoolBreaks(params, freeDays, subject)` legt sie
+* **Rechnen:** `schoolBreaks(freeDays, "gs"|"gym")` bildet die wirksamen Unterbrechungen; `withCalendar(params, kalender, subject)` (Kalender = `loadCalendar`: freie Tage und A-/B-Wochen, eine Anweisung; bis 3.H2 `withSchoolBreaks`) legt sie
   als `params.schoolBreaks` an die Rahmendaten (nur die Einträge, die nicht vor dem Beginn der Einheit enden – ohne Beginn nicht vor dem Ende, ohne
   beides keine), `computeSlots` lässt diese Tage
   aus wie die `breaks` der Einheit – damit auch `lessonSlots`, `assignDates`, `repackFuture`, `planCancellation` (Krankmeldung), `freeSlots`,
@@ -1173,7 +1178,9 @@ Lehrkraft zieht die Datei einmal auf das Ablagefeld (keine automatische Übergab
 * **Datum direkt gesetzt:** Sitzung anlegen bzw. Datum ändern (`createLesson`, `updateLesson` – auch `update_lesson` des Connectors), ein neues
   Datum in der Tabelle der Einheit und `save_unit_plan` mit Datum, „Sitzungen anlegen“ für Zeilen ohne Sitzung: an einem unterrichtsfreien Tag
   der Schule 400 `free_day` „Am … ist unterrichtsfrei (Herbstferien, Gymnasium). Bitte einen anderen Tag wählen.“ (`freeDateError`). Im Browser
-  dieselbe Meldung sofort (`freeDateMessage`, Liste einmal je Seite geladen). Ein Datum, das schon dort liegt, bleibt speicherbar.
+  dieselbe Meldung sofort (`freeDateMessage`, Liste einmal je Seite geladen). Ein Datum, das schon dort liegt, bleibt speicherbar. Hat die Stunde
+  noch keinen Beginn, bekommt sie mit dem neuen Datum den des Termins, der an diesem Tag laut Stundenplan der Einheit noch frei ist (`withStarts` in
+  `public/planning.js`; Tabelle der Einheit und `updateLesson`), sonst öffnete sich ihre Sitzung für Schüler:innen nie.
 * **Routen** (`worker/freedays.js`): `GET /api/teacher/free-days`; `POST …/free-days/preview` (nichts gespeichert) → betroffene Sitzungen (heute
   oder später, ohne Ausfall-Einträge, nur die Schule des Eintrags; beim Ändern nur die neu hinzugekommenen Tage) und Stunden ohne Sitzung, je mit
   „ohne Einheit“ bzw. „wird nicht verschoben“; `POST …/free-days` bzw. `PUT …/free-days/<id>` mit `shift`; `DELETE …/free-days/<id>`. Ein Lese-Batch
@@ -3140,7 +3147,7 @@ laut Plan beginnt** (Datum + Startzeit) **oder früher, wenn sie schon live geze
   **Seit Nachtrag 59 (4zzf)** zwei gleichwertige Kästen: „Ich habe einen Zwischenstand“ (Feld, „Im Feibeitsblatt weiterarbeiten“) und „Ich habe noch keinen
   Zwischenstand“ (groß der Code, „Code kopieren und Feibeitsblatt öffnen“); „Von vorn beginnen“ ist entfallen.
 * **Erkennen** (`worker/lessons.js` `SHEETS_AGAIN_SQL`/`sheetsAgainStmt`, eine Abfrage statt der bisherigen Liste): je Feibeitsblatt der Sitzung `again` =
-  es gibt eine Verknüpfung desselben Codes mit einer **anderen, früheren** Sitzung desselben Fachs und derselben Klasse bzw. desselben Kurses (nicht
+  es gibt eine Verknüpfung desselben Codes mit einer **anderen, früheren** Sitzung derselben Lerngruppe (`neighbourSql`; nicht
   ausgefallen; früher = früheres Datum oder am selben Tag früherer Beginn – beide Zeiten nötig); nie beim Finale eines Escape-Rooms. Neuer Index
   `fb_sheets_code` auf `fb_sheets(code)`. Geliefert in `GET /api/teacher/lessons/:id` (Lehrkraft: Abzeichen „Wieder gebraucht“ mit „auch mit einer
   früheren Sitzung dieses Kurses verknüpft – die Schüler:innen arbeiten mit ihrer Zwischenstand-PDF weiter oder öffnen es ohne Zwischenstand mit dem Code (z. B. wer
@@ -3428,7 +3435,7 @@ unverändert für den nächsten Arbeitstag.
     Fehlversuche.
   * Neue Sitzungen sind nie betroffen (nur gemerkte Kennungen).
   * Nicht gelöscht: `teacher`, `teacher_tokens`, `trusted_devices`, `locks`, `settings`, `bases`, `base_pages` (samt Original-PDFs unter
-    `b/` in R2), `student_devices`, `course_settings` (Kurseinstellungen) und `gs_courses` (Grundschulkurse).
+    `b/` in R2), `student_devices`, `courses`, `course_times` und `school_weeks` (Klassen, Stundenplan, A-/B-Wochen; dazu ihr Spiegel `course_settings`) und `gs_courses` (Grundschulkurse).
   * Grundschule: Verlaufspläne, Inhalt und Hinweis für die Eltern stehen in `lessons`, Bildkarten in `files`/`slides` – sie gehen mit. Die
     Elternlinks enden mit ihren Sitzungen (`parent_hash` gibt es nicht mehr → 404). In der Sicherung liegen die Kurse unter
     „Grundschule/<Kurs> - <Einheit>/“; die Sitzungsdatei trägt zusätzlich `lesson.parentSummary`/`parentNote`, je Bildkarten-Datei
@@ -4580,7 +4587,7 @@ Gymnasium (Jg. 5–10, E- und Q-Phase), die Grundschule bleibt unverändert; (2)
   sofort). Die Server-Anweisungen (`INSTRUCTIONS`) bleiben unverändert.
 * **Freigabe** (`solutionRelease(next, releasedAt, now)` in `public/selbstlern.js`, für Browser und Worker): frei, wenn von Hand freigegeben oder `now ≥` Beginn der
   nächsten Sitzung (`berlinTime(date, startTime || "00:00")`, Europe/Berlin). Die nächste Sitzung (`nextSessionStmt` in `worker/lessons.js`, seit Nachtrag 63 auch die
-  Anweisung für „nicht die aktuellste Sitzung“ der Schüleransicht – derselbe Text wie vorher): gleiches Fach und dieselbe Klasse bzw. derselbe Kurs, nicht
+  Anweisung für „nicht die aktuellste Sitzung“ der Schüleransicht – derselbe Text wie vorher): dieselbe Lerngruppe (`neighbourSql`), nicht
   ausgefallen, späteres Datum oder derselbe Tag mit späterem Beginn (beide mit Uhrzeit), **auch eine Selbstlern-Phase** (Wortlaut „die danach folgende Sitzung“);
   beim Abruf berechnet – ein verschobener Termin gilt sofort. Ohne folgende Sitzung keine automatische Freigabe.
 * **Alle Wege zu den Schüler:innen geprüft:** (1) `GET /api/student/lessons/:id` – die Musterlösung steht nie in `files`; `solution = {files (freigegebene), pending,

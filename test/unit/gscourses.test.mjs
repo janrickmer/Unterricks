@@ -136,7 +136,7 @@ test("Wochenkalender: Einheiten beider Schulformen; Grundschule mit Kursnamen, n
   assert.deepEqual(units.map((x) => x.id).sort(), [g.id, s.id].sort(), "Einheit eines gelöschten Kurses fehlt");
   const gu = units.find((x) => x.id === g.id), su = units.find((x) => x.id === s.id);
   assert.deepEqual(gu.course, { id: k.id, short: "Religion 2ab", label: "Religion · Jahrgang 2 (Klassen 2a, 2b)" });
-  assert.deepEqual(Object.keys(su), ["id", "subject", "klass", "title", "params"], "Gymnasium ohne course");
+  assert.deepEqual(Object.keys(su), ["id", "subject", "klass", "title", "params", "courseId"], "Gymnasium ohne course");
   assert.equal(su.params.exam, "2026-11-12");
 });
 
@@ -234,11 +234,12 @@ test("Connector: list_gs_courses, Filter kurs/fach gs, get_unit und get_planning
   await L.createLessonsBulk(c.db, { subject: "gs", klass: k.id, topic: "Josef", unitId: u.id }, [{ title: "Wer war Josef?", date: "2026-11-10", durationMin: 45, startTime: "08:00", unitRow: unit.rows[0].uid }], c.now);
   const sek = await L.createLesson(c.db, { subject: "powi", klass: "8A", title: "Wahlen", date: "2026-11-10" }, c.now);
   r = await mcp("list_lessons", {});
-  assert.ok(r.content[0].text.includes(": Wer war Josef? (Grundschule: Religion 2ab, 2026-11-10)") && r.content[0].text.includes(": Wahlen (Politik und Wirtschaft, 8A, 2026-11-10)"));
+  const y = ", Schuljahr " + k.schoolYear;
+  assert.ok(r.content[0].text.includes(": Wer war Josef? (Grundschule: Religion 2ab" + y + ", 2026-11-10)") && r.content[0].text.includes(": Wahlen (Politik und Wirtschaft, 8A, Schuljahr 2026/27, 2026-11-10)"), r.content[0].text);
   r = await mcp("list_lessons", { kurs: k.id });
   assert.deepEqual(r.structuredContent.lessons.map((x) => x.titel), ["Wer war Josef?"]);
   r = await mcp("list_units", { fach: "gs" });
-  assert.equal(r.content[0].text, "- " + u.id + ": Josef (Grundschule: Religion 2ab, entwurf, 2 Stunden)");
+  assert.equal(r.content[0].text, "- " + u.id + ": Josef (Grundschule: Religion 2ab" + y + ", entwurf, 2 Stunden)");
   // Planungsgrundlagen
   r = await mcp("get_planning_basis", { unit_id: u.id });
   assert.ok(r.content[0].text.startsWith("# Planungsgrundlagen für Religion · Jahrgang 2 (Klassen 2a, 2b) (Grundschule)\n\nLerngruppe: "));

@@ -17,8 +17,9 @@ import { requireTeacher } from "./auth.js";
 import { getLesson } from "./lessons.js";
 import { getUnit } from "./units.js";
 import { gsCourseMap } from "./gs.js";
+import { assignCourses } from "./classes.js";
 import { fileKey, slideKey, deleteNotfallFiles } from "./files.js";
-import { GS_SUBJECT, normalizeCode, isValidCode, formatCode, berlinToday } from "../public/shared.js";
+import { GS_SUBJECT, normalizeCode, isValidCode, formatCode, berlinToday, isCourseClass } from "../public/shared.js";
 import { CONTENTS_SOURCE } from "../public/phasetexts.js";
 import { TRASH_DAYS } from "../public/trashlib.js";
 
@@ -206,13 +207,14 @@ async function needLesson(c, lessonId) {
     : "Die Sitzung „" + held.title + "“ liegt ebenfalls im Papierkorb – bitte zuerst die Sitzung wiederherstellen."));
   throw new HttpError(410, "gone", "Die Sitzung dazu gibt es nicht mehr – der Eintrag lässt sich nicht wiederherstellen.");
 }
-/* Sitzung(en) wieder in ihre Einheit: die Zeile muss es noch geben und frei sein; Datum und Beginn folgen der Zeile (die Einheit ist maßgeblich). Fehlt
+/* Sitzung(en) wieder in ihre Einheit: die Zeile muss es noch geben und frei sein; Klasse und Eintrag (klass, course_id) kommen von der Einheit, Datum, Beginn und Dauer von der Zeile
+   (sie ist maßgeblich, auch „ohne Termin“; docs/umbau/DATENMODELL.md 3.4, 5.1, 13). Fehlt
    die Einheit ganz, kommt eine Sitzung des Gymnasiums ohne Einheit zurück (wie ältere Sitzungen einer Klasse); in der Grundschule gehört jede Sitzung zu einer Einheit. */
 async function fitLessonIntoUnit(c, les, notes) {
   if (les.subject === GS_SUBJECT && !(await c.db.prepare("SELECT 1 AS x FROM gs_courses WHERE id=?1").bind(les.klass).first()))
     throw new HttpError(410, "gone", "Den Grundschulkurs dieser Sitzung gibt es nicht mehr – sie lässt sich nicht wiederherstellen.");
   if (!les.unit_id) return;
-  const u = await c.db.prepare("SELECT id, title, rows FROM units WHERE id=?1").bind(les.unit_id).first();
+  const u = await c.db.prepare("SELECT id, title, rows, klass, course_id FROM units WHERE id=?1").bind(les.unit_id).first();
   if (!u) {
     const held = await c.db.prepare("SELECT id, title FROM trash WHERE kind='unit' AND unit_id=?1 LIMIT 1").bind(les.unit_id).first();
     if (held) throw new HttpError(409, "parent_in_trash", "Die Sitzung gehört zur Einheit „" + held.title + "“, die ebenfalls im Papierkorb liegt – bitte zuerst die Einheit wiederherstellen.");
@@ -221,14 +223,22 @@ async function fitLessonIntoUnit(c, les, notes) {
     notes.push("Die Einheit dieser Sitzung gibt es nicht mehr – die Sitzung steht jetzt ohne Einheit in ihrer Klasse.");
     return;
   }
+  les.klass = u.klass;
+  les.course_id = les.subject === GS_SUBJECT ? u.klass : u.course_id ?? null;
   if (!les.unit_row) return;
   const rows = parse(u.rows, []), i = rows.findIndex((r) => r && r.uid === les.unit_row);
   if (i < 0) throw new HttpError(409, "row_gone", "Die Stunde dieser Sitzung steht nicht mehr in der Einheit „" + u.title + "“ – die Sitzung lässt sich nicht wiederherstellen.");
   const other = await c.db.prepare("SELECT title FROM lessons WHERE unit_id=?1 AND unit_row=?2").bind(u.id, les.unit_row).first();
   if (other) throw new HttpError(409, "row_taken", "Zur Stunde " + (i + 1) + " der Einheit „" + u.title + "“ gibt es inzwischen die Sitzung „" + other.title + "“. Soll die alte zurück, löschen Sie zuerst die neue.");
   const r = rows[i];
-  if (r.date && r.date !== les.lesson_date) { notes.push("Datum wie in der Einheit: " + r.date.split("-").reverse().join(".") + "."); les.lesson_date = r.date; }
-  if (r.time && r.time !== les.start_time) les.start_time = r.time;
+  if ((r.date || null) !== (les.lesson_date || null)) {
+    const dmy = (day) => day.split("-").reverse().join(".");
+    notes.push(r.date ? "Datum wie in der Einheit: " + dmy(r.date) + "." : "Die Stunde steht in der Einheit ohne Termin – die Sitzung hat deshalb kein Datum (vorher " + dmy(les.lesson_date) + ").");
+    les.lesson_date = r.date || null;
+  }
+  if (!les.lesson_date) les.start_time = null;
+  else if (r.time) les.start_time = r.time;
+  if (r.minutes) les.duration_min = r.minutes;
 }
 
 export async function restoreTrash(c, id) {
@@ -254,7 +264,8 @@ export async function restoreTrash(c, id) {
     const les = { ...rows.lessons[0] };
     await fitLessonIntoUnit(c, les, notes);
     target = { lessonId: les.id };
-    stmts.push(...insertStmts(c.db, "lessons", [les]), ...restoreChildren(c.db, rows));
+    // Klasse und Eintrag noch einmal in derselben Transaktion: Die Einheit kann inzwischen in das andere Halbjahr gewechselt sein
+    stmts.push(...insertStmts(c.db, "lessons", [les]), c.db.prepare("UPDATE lessons SET klass=u.klass, course_id=u.course_id FROM units u WHERE lessons.id=?1 AND u.id=lessons.unit_id").bind(les.id), ...restoreChildren(c.db, rows));
   } else if (t.kind === "unit") {
     const u = rows.units[0];
     if (u.subject === GS_SUBJECT && !(await c.db.prepare("SELECT 1 AS x FROM gs_courses WHERE id=?1").bind(u.klass).first()))
@@ -263,10 +274,18 @@ export async function restoreTrash(c, id) {
     stmts.push(...insertStmts(c.db, "units", rows.units), ...insertStmts(c.db, "lessons", rows.lessons), ...restoreChildren(c.db, rows));
   } else throw bad("Unbekannte Art im Papierkorb.");
   if (stmts.length > 45) throw new HttpError(413, "too_large", "Dieser Eintrag ist zu groß, um ihn auf einmal wiederherzustellen.");
+  const table = { lesson: "lessons", unit: "units" }[t.kind], had = table ? new Set(((await c.db.prepare("SELECT id FROM courses").all()).results || []).map((x) => x.id)) : null;
   try { await c.db.batch(stmts); }
   catch (e) {
     if (/UNIQUE|constraint/i.test(String(e && e.message))) throw new HttpError(409, "conflict", "Das lässt sich gerade nicht wiederherstellen – es ist schon (wieder) da. Bitte die Seite neu laden.");
     throw e;
+  }
+  // die Klasse von damals kann inzwischen fehlen (gelöscht oder in einen Kurs gezogen): neu zuordnen – entsteht sie dabei neu, fehlt ihr, was die Einheit nicht weiß
+  if (table && (await assignCourses(c.db, c.now))) {
+    const x = await c.db.prepare("SELECT course_id, klass FROM " + table + " WHERE id=?1").bind(target.unitId || target.lessonId).first();
+    // ein gemischter Kurs kommt ohne seine Klassen zurück: Bis sie wieder eingetragen sind, kommt niemand mit dem Sitzungscode hinein (lessonMembers)
+    if (x && x.course_id && !had.has(x.course_id)) notes.push(isCourseClass(x.klass) ? "Den Kurs dazu gab es nicht mehr, er ist neu angelegt – bitte dort Klassen, Stundenplan und Schülerzahl prüfen."
+      : "Die Klasse dazu gab es nicht mehr, sie ist neu angelegt – bitte dort Stundenplan und Schülerzahl prüfen.");
   }
   try { await c.env.FILES.delete(trashSnapKey(t.id)); } catch {}
   return { entry: trashOut(t, c.now), target, notes };
