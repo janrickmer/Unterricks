@@ -41,10 +41,11 @@ Variablen: `FEIBEITSBLATT_API` (`index.js:274`; nur für `/api/config` und CSP),
 - `fetch`: `/mcp` und `/mcp/<token>` → `mcp.js` · `/api/*` → CORS, dann `handleApi` (`:276–296`) · alles andere →
   `env.ASSETS.fetch` plus Sicherheits-Kopfzeilen samt CSP (`:314–331`).
 - **Eine zentrale Tabelle `ROUTES`** (`:38–272`, rund 225 Einträge `[Methode, Regex, Handler, {noDb}]`), linear
-  durchsucht; Pfad passt, Methode nicht → 405, sonst 404. Vor jeder Route mit Datenbank läuft `ensureSchema`.
-- `scheduled` (`:334–340`): `cleanupStatements` (`db.js:288`), `cleanupRound` (`reset.js`), `cleanupPodcasts`,
-  `purgeTrash` – läuft heute nie (kein Cron eingetragen). Stattdessen räumt jede hundertste `/api`-Anfrage auf
-  (`:286–290`, ohne `cleanupRound`). Protokolle bei Cloudflare sind aus (Adressen enthalten signierte Links).
+  durchsucht; Pfad passt, Methode nicht → 405, sonst 404. Vor jeder Route mit Datenbank laufen `ensureSchema` und
+  `coursesReady` (`classes.js`: Klassen für ältere Einheiten und Sitzungen, einmal je Prozess), ebenso vor `/mcp`.
+- `scheduled`: `cleanupStatements` (`db.js`), `cleanupRound` (`reset.js`), `cleanupPodcasts`, `purgeTrash`,
+  `assignCourses` (`classes.js`, 3.H2) – auf dem eigenen Server einmal je Nacht (Abschnitt 16), bei Cloudflare nie. Dazu räumt
+  jede hundertste `/api`-Anfrage auf (ohne `cleanupRound`). Protokolle bei Cloudflare sind aus (Adressen enthalten signierte Links).
 
 Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
 
@@ -52,7 +53,8 @@ Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
   `student/{login,profile}` · `student.js`: übrige `student/*` · `index.js`: `health`, `config`
 - `lessons.js`: `teacher/lessons*` (Kern, Chat, Schulportal, `fb-drafts`, `sheets`, `reveal`, Import) · `units.js`:
   `teacher/units*`, `teacher/schedule` · `gs.js`: `teacher/gs/courses*`, Ausfall (`…/cancel`) · `courses.js`:
-  `teacher/course-settings` · `freedays.js`: `teacher/free-days*` · `schoolyear.js`: `teacher/schoolyears*`
+  `teacher/course-settings` (der Eintrag von heute) · `classes.js` (3.H2): `teacher/courses*` ·
+  `freedays.js`: `teacher/free-days*` · `schoolyear.js`: `teacher/schoolyears*`
 - `files.js`: `teacher/files/*`, `…/{files,texts,links,print,designs,presentation,tafel}`, `render`, `storage`, öffentlich
   `dl`, `slide`, `tafel` · `cards.js`: `…/cards*`, `card/…` · `bases.js`: `subjects`, `teacher/subjects*`, `bases*`,
   `base/<id>` · `printjobs.js`: `teacher/print-next` · `podcast.js`: `teacher/podcast*`, `podcast/<id>`
@@ -72,10 +74,13 @@ Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, COR
 - `SCHEMA` (`:2 ff.`, `CREATE TABLE/INDEX IF NOT EXISTS`), `COLUMNS` (`:86 ff.`, nachträgliche Spalten), `INDEXES`
   (`:230 ff.`), `ensureSchema` (`:246–274`, einmal je Laufzeit-Instanz). Keine Migrationsdateien: fehlende Spalten ergänzt
   ein Batch `ALTER TABLE … ADD COLUMN` nach `PRAGMA table_info` – Schemaänderungen nur additiv.
-- **Ab 3.H2** kommen Tabellen und Spalten für Klassen, Stundenplan und Kompetenzen dazu; das gemeinsame Modell steht in
-  `docs/umbau/DATENMODELL.md`.
-- 28 Tabellen. Zugang: `settings`, `teacher`, `teacher_tokens`, `trusted_devices`, `locks` · Unterricht: `lessons`, `chat`,
-  `files`, `slides`, `units`, `substitutes`, `course_settings`, `gs_courses`, `free_days` · Schüler:innen:
+- **Klassen, Stundenplan, Kompetenzen (3.H2):** `courses` (ein Eintrag je Lerngruppe, Fach und Schuljahr, beide Schulen),
+  `course_times` (sein Stundenplan, je Zeile „gültig ab“), `school_weeks` (welche Woche eine A-Woche ist),
+  `competences` (Listen, ab 3.H3). Einheit und Sitzung zeigen mit `course_id` auf ihren Eintrag und behalten `klass`. Das
+  gemeinsame Modell steht in `docs/umbau/DATENMODELL.md`; geschrieben und gelesen wird es in `worker/classes.js`.
+- 32 Tabellen. Zugang: `settings`, `teacher`, `teacher_tokens`, `trusted_devices`, `locks` · Unterricht: `lessons`, `chat`,
+  `files`, `slides`, `units`, `substitutes`, `courses`, `course_times`, `school_weeks`, `competences`, `gs_courses`,
+  `free_days`, `course_settings` (nur noch Spiegel für das Zurückrollen; liest nur `classes.js`) · Schüler:innen:
   `student_devices`, `student_access` · altes Feibeitsblatt: `fb_sheets`, `fb_drafts`, `fb_revisions` · Grundlagen:
   `bases`, `base_pages` · Betrieb: `reset_queue`, `render_gate`, `render_usage`, `beamer_pairs`, `podcasts`,
   `colleague_links`, `trash`.
@@ -83,10 +88,13 @@ Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, COR
   `json_each`/`json_extract`/`json_valid`/`json_object`, ein partieller Index. Nicht benutzt: Fensterfunktionen, FTS, Trigger.
 - `settings` (`getSetting`/`setSetting`, `db.js:276–283`, Wert als JSON): `ai` (`ai.js:60`, `:297`), `subjects`
   (`bases.js`), `mcp` (`mcp.js:1784 ff.`), `fb_link` (`auth.js:182 ff.`), `storage_used` (`files.js:63–73`).
-- Für die Wünsche wichtig: Am Gymnasium gibt es **keine Kurs-Tabelle** (Klassen ergeben sich aus den Fach-Einstellungen
-  `subjects`); die Grundschule hat `gs_courses`. `units.rows` ist JSON (je Zeile u. a. `uid`, `date`, `minutes`, `time`);
-  Wochentage stehen in `course_settings.weekdays` (`db.js:51`, `courses.js:28–36`) und in `units.params.weekdays`. Eine
-  gespeicherte laufende Sitzungsnummer und ein Kompetenzfeld je Zeile gibt es nicht.
+- Für die Wünsche wichtig: `units.rows` ist JSON (je Zeile u. a. `uid`, `date`, `minutes`, `time`) und maßgeblich; Datum,
+  Beginn und Dauer der Sitzungen folgen ihr an beiden Schulen im selben Batch (`mirrorStmt` in `units.js`, umgekehrt
+  `updateLesson` in `lessons.js`). Wochentage stehen je Klasse in `course_times` und als Kopie der Einheit in
+  `units.params.weekdays` (jüngster Stand), `units.times_before` hält frühere. Wer `params` liest und daraus Termine rechnet,
+  liest `times_before` mit (`paramsOf`, `paramsCal`). Die laufende Nummer liefert `rowNumber` (`planning.js`), gespeichert
+  ist sie nicht. Die Kompetenz je Stunde steht in `units.competences`, an den Zeilen als `kompetenz` nur beim Lesen.
+- Vorige und nächste Sitzung suchen alle Abfragen mit **einer** Bedingung: `neighbourSql` und `courseIdOf` (`classes.js`).
 
 ## 5 Dateien (R2, `worker/files.js`)
 
@@ -158,6 +166,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   Selbstlern: `save_selbstlern` · Papierkorb: `list_trash`, `restore_from_trash` · altes Feibeitsblatt (7):
   `propose_feibeitsblatt`, `link_feibeitsblatt`, `get_feibeitsblatt_revision`, `save_feibeitsblatt_revision`,
   `request_feibeitsblatt_edit`, `save_feibeitsblatt_edit`, `delete_feibeitsblatt`.
+- `list_lessons` und `list_units` nennen je Eintrag das Schuljahr und nehmen `schuljahr` als freiwilliges Argument (3.H2).
 - **Antworten** (`toolText`): Schickt ein Werkzeug neben dem Text auch `structuredContent`, liest Claude nur noch diese
   Daten. Deshalb steht der volle Text dort als `antwort` noch einmal; die langen Lese-Werkzeuge (`get_lesson`,
   `get_unit`, `get_planning_basis`, `get_material`, `get_feibeitsblatt_revision`) schicken nur Text. Neue Werkzeuge

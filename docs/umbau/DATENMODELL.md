@@ -103,7 +103,8 @@ werden damit nie gefiltert, sonst verschwänden ältere Einheiten.
 - Liegt der Beginn einer Einheit außerhalb des Schuljahres ihrer Klasse oder außerhalb ihres Halbjahres, zeigen ihre
   Rahmendaten einen Hinweis. Verhindert wird es nicht.
 - Eine Einheit entsteht mit `course_id`. Kommen nur Fach und Klasse, gilt der Eintrag von heute, am Gymnasium aber nie ein
-  vergangener; fehlt einer, entsteht der des laufenden Schuljahres im selben Batch.
+  vergangener; fehlt einer, entsteht der des laufenden Schuljahres im selben Batch. Eine Sitzung ohne Einheit bekommt
+  ebenso den Eintrag des Schuljahres, in dem ihr Datum liegt.
 
 ### 3.5 Gemischte Kurse (Ev. Religion und Ethik)
 
@@ -147,7 +148,8 @@ einem Zusatz: `[{day 1–5, minutes 20–240, time „HH:MM“ oder null, week? 
 - In der Grundschule hat jeder Termin eine Uhrzeit. Wer einen Termin neu anlegt oder verschiebt, gibt an beiden Schulen
   eine an.
 - Geschrieben wird an allen Stellen mit derselben Funktion (Zeile und Spiegel in einem Batch). „Kurseinstellungen“ ändert
-  die heute gültige Zeile; eine Änderung ab einem Datum legt eine neue an (Abschnitt 6). Ab 3.H4 geht das Erste nur noch,
+  die heute gültige Zeile, am Gymnasium nie die eines vergangenen Schuljahres: Gibt es nur solche, entsteht der Eintrag des
+  laufenden; eine Änderung ab einem Datum legt eine neue an (Abschnitt 6). Ab 3.H4 geht das Erste nur noch,
   solange keine Zeile der Klasse je Termine hatte; sonst gäbe es zwei Wege mit verschiedener Wirkung auf die Sitzungen.
   Danach lehnt der Server geänderte Termine auf diesem Weg ab, auch über die alte Route.
 
@@ -205,6 +207,10 @@ derselben Datei:
 | `courseSlots(klasse, von, bis, kalender)` | Termine einer Klasse (Schule, Schuljahr, ihre Zeilen aus `course_times`), mit denselben Filtern und nie außerhalb ihres Schuljahres – für „noch nicht geplant“ |
 | `setTimesFrom(stände, tag, weekdays)` | setzt ab einem Tag einen neuen Stand: schneidet alles Spätere ab, hängt an, fasst gleiche Nachbarn zusammen |
 
+Stände sind dabei an beiden Stellen dieselbe Liste `[{from, weekdays}]` (`from` null: von Anfang an). `timesOf` und
+`timesToParams` übersetzen sie aus und nach `weekdays` und `times_before` einer Einheit; `timesAt` und `timesUntil` suchen den
+Stand eines Tages und schneiden nach einem Tag ab. Der Kalender ist `{freeDays, weeks: {gym, gs}}`.
+
 - Der Server lädt freie Tage und A-/B-Zeilen mit einer gemeinsamen Funktion `loadCalendar(db)`, und zwar in **einer**
   Anweisung (`UNION ALL`). Die Tests begrenzen die Zahl der Anweisungen je Seite, und diese Grenzen sind heute
   ausgeschöpft.
@@ -221,6 +227,9 @@ schreibt jede Änderung der Zeilen den Spiegel im selben Batch wie die Einheit, 
 für alle geänderten Sitzungen, auch für „ohne Termin“ und mit der Dauer. Verliert eine Sitzung ihr Datum, verliert sie
 auch den Beginn. Hat nur die Zeile keinen Beginn, behält die Sitzung ihren; ohne Beginn öffnete sie sich für Schüler:innen
 nie. Sitzungen ohne Einheit (ältere) haben nur ihr eigenes Datum, keine Nummer und keine Kompetenz.
+
+Vor 3.H2 folgten die Sitzungen am Gymnasium ihrer Zeile nicht immer. Steht eine Zeile schon gespeichert ohne Datum da und hat
+ihre Sitzung eines, war das nie „ohne Termin“ gemeint: Beim nächsten Speichern bekommt die Zeile den Termin der Sitzung.
 
 ### 5.2 Laufende Nummer (E37)
 
@@ -241,7 +250,10 @@ Papierkorb. In der Sitzung selbst lässt sich das Datum weiterhin nicht leeren (
 
 Tauscht die Lehrkraft den Platz zweier Zeilen, bleiben Datum, Beginn und Dauer am Platz; nur der Inhalt wandert. Das geht
 nur unter Sitzungen, die noch nicht begonnen haben. Laufen die Daten danach nicht aufsteigend, steht ein Hinweis in der
-Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins.
+Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins. Hat
+schon eine begonnen, kommen dafür nur Termine infrage, die nach der letzten begonnenen liegen und noch nicht vorbei sind;
+sonst alle aus dem Zeitraum. Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen. Speichert Claude den Plan am
+Gymnasium, gilt dasselbe für Zeilen ohne Termin.
 
 ### 5.5 Abgeschlossen
 
@@ -473,7 +485,8 @@ startet Unterricks trotzdem.
    keinem Schuljahr einen Eintrag gibt, bekommen einen im laufenden. Leere Einstellungen und Klassen, die zu einem
    gemischten Kurs gehören, werden übergangen und als gesehen vermerkt (`mirror_at` gleich `updated_at`, Abschnitt 11).
    Eine so vermerkte Zeile legt nie einen Eintrag an; sonst entstünde eine Klasse von selbst, sobald sie den gemischten
-   Kurs verlässt.
+   Kurs verlässt. Hat der vorige Stand eine Klasse geändert, die nur vergangene Einträge hat, entsteht der Eintrag des
+   Schuljahres, in dem er sie geändert hat.
 5. **Erster Stundenplan** eines Eintrags ohne Zeile in `course_times`: beim Eintrag von heute die Kurseinstellungen, sonst
    der Plan der jüngsten Einheit. Eine leere Liste in den Kurseinstellungen heißt „nicht eingetragen“, dann gilt die
    nächste Quelle. In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein
@@ -518,8 +531,8 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
   gleiche `course_id`, oder die andere Sitzung hat keine und Fach und Klasse gehören zur selben Lerngruppe. So wird die 8A
   des Vorjahres nie zur vorigen Stunde der neuen, und ein Zwischenstopp Ende Januar kommt in der ersten Q2-Stunde an. Hat
   die eigene Sitzung keine `course_id`, gilt für sie die heutige Bedingung (gleiches Fach, gleiches `klass`). Hat die
-  Abfrage die Spalte gar nicht mitgelesen (`undefined`), wirft die Funktion einen Fehler. An Schüler:innen geht
-  `course_id` nie.
+  Abfrage die Spalte gar nicht mitgelesen (`undefined`), wirft die Funktion einen Fehler. Die Bedingung steht als drei
+  einzelne Zweige da (`neighbourSql`), damit SQLite für jeden einen Index nimmt. An Schüler:innen geht `course_id` nie.
 - **Indizes:** `lessons(course_id, lesson_date)` und `units(course_id)`.
 
 ## 13 Umzug, Papierkorb, Schuljahr

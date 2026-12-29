@@ -457,7 +457,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
     Ferien, Ausfälle und Klausurtag wie `computeSlots`, nur kommende, keine schon belegten), das Ende rückt auf den letzten, zuerst bekommen
     Zeilen ohne Termin (Grundschule nach einer Krankmeldung; am Gymnasium nur Zeilen ohne Sitzung) diese Termine, dann die neuen Stunden;
     übrige bleiben frei; mehr Stunden als Platz → Fehler. Ist die Einheit festgelegt, entstehen die Sitzungen gleich mit (Gymnasium mit
-    Begrüßung des Planungschats; Grundschule: Sitzungen ohne Termin bekommen Datum, Beginn und Dauer per `mirrorStmt`). Ein Batch, an die
+    Begrüßung des Planungschats; Grundschule: Sitzungen folgen ihren Zeilen mit Datum, Beginn und Dauer per `mirrorStmt`, seit 3.H2 an beiden Schulen). Ein Batch, an die
     Version gebunden (Sitzungen, ggf. Termine, Einheit mit `RETURNING`, Liste der Sitzungen); bestehende Sitzungen und Klausurtermine bleiben.
     `save_schulportal_entry` und `save_verlaufsplan`: „Eine vorhandene Zeile „⏸ Zwischenstopp“ lässt du unverändert an ihrer Stelle; setze
     selbst keine.“ Der Prompt „Einheit nach Ausfällen überarbeiten“ bietet das Verlängern jetzt über `extend_unit` an (statt „das trage ich in
@@ -508,9 +508,10 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 
 * **Kurseinstellungen (Ergänzung vom 12.11.2026).** Zu jedem Kurs (Gymnasium: Fach + Klasse bzw. Kurs, z. B. `powi|8A`, `ethik|7-K`;
   Grundschule: `gs|<Kurs-ID>`) hinterlegt die Lehrkraft auf der Klassen- bzw. Kursseite, wann er stattfindet (Termine pro Woche wie in den
-  Rahmendaten einer Einheit) und wie viele Schüler:innen dazugehören (1–60). Tabelle `course_settings`, `GET`/`PUT
-  /api/teacher/course-settings` (`worker/courses.js`; nur Klassen, die laut Fach-Einstellungen unterrichtet werden; in der Grundschule
-  braucht jeder Termin eine Uhrzeit). Eine **neue Einheit** ohne eigenen Stundenplan übernimmt ihn (in der Einheit änderbar; ältere
+  Rahmendaten einer Einheit) und wie viele Schüler:innen dazugehören (1–60). Seit Umbau 3.H2 stehen beide je Schuljahr in `courses` und
+  `course_times` (`worker/classes.js`, `docs/umbau/DATENMODELL.md`); die Tabelle `course_settings` ist nur noch ein Spiegel für das Zurückrollen.
+  `GET`/`PUT /api/teacher/course-settings` (`worker/courses.js`) arbeitet auf dem Eintrag von heute (nur Klassen, die laut Fach-Einstellungen
+  unterrichtet werden; in der Grundschule braucht jeder Termin eine Uhrzeit). Eine **neue Einheit** ohne eigenen Stundenplan übernimmt ihn (in der Einheit änderbar; ältere
   Einheiten bieten „Stundenplan aus den Kurseinstellungen übernehmen“). Die **Schülerzahl** steht in `get_lesson`/`get_unit` und in den
   Prompts („Schülerzahl laut Kurseinstellungen: 24“ – ohne Angabe sind alle Texte wie bisher) und ist der Standard für die Zahl der
   Ausdrucke (`anzahl`; ohne Schülerzahl wie bisher die zuletzt verwendete Anzahl der Klasse). Ziehen Klassen in den Kurs ihres Jahrgangs
@@ -1152,7 +1153,7 @@ Lehrkraft zieht die Datei einmal auf das Ablagefeld (keine automatische Übergab
   höchstens 200 Zeilen, jede Abfrage liest alle – deshalb ohne Index, das spart beim ersten Aufruf eines Isolats eine Anweisung). Kalendertage
   in Berlin (JJJJ-MM-TT), `date_from ≤ date_to`, höchstens 366 Tage je Eintrag, Bezeichnung einzeilig 1–80 Zeichen; geprüft in
   `normalizeFreeDay` (`public/planning.js`, gemeinsam für Browser und Server, Meldungen mit Feld). „Gymnasium“ = alle Fächer außer `gs`.
-* **Rechnen:** `schoolBreaks(freeDays, "gs"|"gym")` bildet die wirksamen Unterbrechungen; `withSchoolBreaks(params, freeDays, subject)` legt sie
+* **Rechnen:** `schoolBreaks(freeDays, "gs"|"gym")` bildet die wirksamen Unterbrechungen; `withCalendar(params, kalender, subject)` (Kalender = `loadCalendar`: freie Tage und A-/B-Wochen, eine Anweisung; bis 3.H2 `withSchoolBreaks`) legt sie
   als `params.schoolBreaks` an die Rahmendaten (nur die Einträge, die nicht vor dem Beginn der Einheit enden – ohne Beginn nicht vor dem Ende, ohne
   beides keine), `computeSlots` lässt diese Tage
   aus wie die `breaks` der Einheit – damit auch `lessonSlots`, `assignDates`, `repackFuture`, `planCancellation` (Krankmeldung), `freeSlots`,
@@ -3428,7 +3429,7 @@ unverändert für den nächsten Arbeitstag.
     Fehlversuche.
   * Neue Sitzungen sind nie betroffen (nur gemerkte Kennungen).
   * Nicht gelöscht: `teacher`, `teacher_tokens`, `trusted_devices`, `locks`, `settings`, `bases`, `base_pages` (samt Original-PDFs unter
-    `b/` in R2), `student_devices`, `course_settings` (Kurseinstellungen) und `gs_courses` (Grundschulkurse).
+    `b/` in R2), `student_devices`, `courses`, `course_times` und `school_weeks` (Klassen, Stundenplan, A-/B-Wochen; dazu ihr Spiegel `course_settings`) und `gs_courses` (Grundschulkurse).
   * Grundschule: Verlaufspläne, Inhalt und Hinweis für die Eltern stehen in `lessons`, Bildkarten in `files`/`slides` – sie gehen mit. Die
     Elternlinks enden mit ihren Sitzungen (`parent_hash` gibt es nicht mehr → 404). In der Sicherung liegen die Kurse unter
     „Grundschule/<Kurs> - <Einheit>/“; die Sitzungsdatei trägt zusätzlich `lesson.parentSummary`/`parentNote`, je Bildkarten-Datei
