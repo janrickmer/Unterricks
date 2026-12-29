@@ -5,7 +5,8 @@ import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, page
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast } from "./shared.js";
-import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX } from "./planning.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS } from "./planning.js";
+import { applicableList, withoutUnlisted, droppedNote } from "./competences.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
 import { baseLink } from "./bases.js";
@@ -24,6 +25,9 @@ const GS_CONTENT = "Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgab
 let fieldNo = 0;
 const labelled = (text, el, ...more) => { if (!el.id) el.id = "uf" + (++fieldNo); return h("div", { class: "field" }, h("label", { for: el.id }, text), el, more); };
 const questionText = (row, lesson) => (row && row.stundenfrage) || (lesson && lesson.title) || "Stundenfrage noch offen";
+/* Kompetenz einer Stunde (Umbau 3.H3): Name, dahinter der Satz */
+const competenceParts = (k) => [h("span", { class: "sr-only", text: "Kompetenz: " }), h("strong", { text: k.bereich }), k.text ? " – " + k.text : null];
+const sameName = (a, b) => String(a).toLocaleLowerCase("de") === String(b).toLocaleLowerCase("de");
 export function leupoldView(unit, { own, onOpen = null, now = Date.now() } = {}) {
   const plan = unit.plan || {}, steps = plan.schritte || [], rows = unit.rows || [], compact = own !== undefined, groups = stepGroups(steps, rows, unit.lessons || unit.sessions);
   const mine = compact ? rows.find((r) => r.uid && r.uid === own) || null : null, ownStep = mine && steps[mine.schritt] ? mine.schritt : null;
@@ -32,7 +36,9 @@ export function leupoldView(unit, { own, onOpen = null, now = Date.now() } = {})
     const inner = nn(past ? h("span", { class: "sr-only", text: "Vergangen: " }) : null, n ? h("span", { class: "nr" }, h("span", { class: "sr-only", text: "Stunde " }), String(n)) : null,
       h("span", { class: "lp-when", text: x.date ? fmtDay(x.date) + (time ? ", " + time : "") : "ohne Termin" }),
       h("span", { class: "lp-q", "data-n": n, text: questionText(row, lesson) }),
-      here ? h("span", { class: "lp-none", text: "diese Sitzung" }) : lesson ? null : h("span", { class: "lp-none", text: "noch keine Sitzung" }));
+      here ? h("span", { class: "lp-none", text: "diese Sitzung" }) : lesson ? null : h("span", { class: "lp-none", text: "noch keine Sitzung" }),
+      // die verdichtete Ansicht der Sitzungsseite nennt die Kompetenz in der Karte „Unterrichtseinheit“
+      !compact && row && row.kompetenz ? h("span", { class: "lp-komp", "data-n": n }, nn(...competenceParts(row.kompetenz))) : null);
     return h("li", { class: "lp-s" + (past ? " past" : "") + (here ? " here" : ""), "aria-current": here ? "true" : null }, lesson && !here ? h("a", { href: "#/lk/s/" + lesson.id, onclick: onOpen }, inner) : h("div", null, inner));
   };
   const list = (stunden, label) => h("ul", { class: "lp-sessions", "aria-label": label }, stunden.map(entry));
@@ -65,6 +71,10 @@ export async function unitPage(id) {
   catch (e) { clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), h("a", { class: "btn", href: "#/lk/klassen" }, "Zur Übersicht"))); return; }
   // Grundschule: Kurs statt Klasse, ohne Klausur, eigener Prompt
   const gs = u.subject === GS_SUBJECT, gsc = gs && u.course && u.course.gs ? u.course.gs : null;
+  // Kompetenzbereiche des Fachs (Umbau 3.H3, Jahrgänge 5–13); ohne Antwort bleibt der Hinweis „keine hinterlegt“ aus, gespeicherte Kompetenzen stehen trotzdem da
+  const loadAreas = () => tapi("GET", "/api/teacher/competences/" + u.subject);
+  let areas = gs ? null : await loadAreas().catch(() => null);
+  const areaNames = () => (areas ? applicableList(areas.lists, u.klass) : []);
   let rows, plan, dirty = false, framed = false;   // ungespeichert: dirty = Schema und Tabelle, framed = Rahmendaten
   const moved = new Set();   // Stunden, die seit dem letzten Speichern den Platz getauscht haben
   // places[k] = Stunde, die den Platz k (Datum, Beginn, Dauer) mitgebracht hat; eine neue heißt bis zum Speichern nach ihrer Nummer (neu)
@@ -318,10 +328,38 @@ export async function unitPage(id) {
     let late = 0;   // Ein Statusbereich liest jede Änderung vor: nur neu schreiben, wenn sich die Stunde ändert
     const paintOrder = () => { const n = outOfOrder(rows); if (n === late) return; late = n; clear(order).append(...nn(n ? h("p", { class: "notice warn unit-order", text: "Die Termine laufen nicht der Reihe nach: Stunde " + n + " liegt früher als eine Stunde vor ihr." +
       (rows.some((r) => !lessonBegun(lessonByRow.get(r.uid))) ? " Mit „Termine neu verteilen“ bekommen die Stunden, die noch nicht begonnen haben, ihre Termine wieder der Reihe nach." : "") }) : null)); };
-    const changed = () => { markDirty(); paintOrder(); paintSchema(); };
+    /* Über der Tabelle (Umbau 3.H3): offene Stunden, die Reihenfolge in Politik und Wirtschaft und eine fehlende Liste – nur bei einer Änderung neu schreiben (Statusbereich) */
+    const komp = h("div", { class: "unit-komp", role: "status" }); let kompSeen = "";
+    const paintKomp = () => {
+      if (gs) return;
+      const open = rows.filter((r) => !r.kompetenz).length, names = areaNames(), warns = u.subject === "powi" ? kompetenzFolge(rows, names) : [], none = !!areas && !names.length;
+      const now = JSON.stringify([open, warns, none]);
+      if (now === kompSeen) return;
+      kompSeen = now;
+      clear(komp).append(...nn(
+        open ? h("p", { class: "small muted unit-komp-open", text: open === 1 ? "1 Stunde hat noch keine Kompetenz." : open + " Stunden haben noch keine Kompetenz." }) : null,
+        warns.map((w) => h("p", { class: "notice warn", text: w })),
+        none ? h("p", { class: "notice" }, "Für " + subjectName(u.subject) + " sind noch keine Kompetenzbereiche hinterlegt. ", h("a", { href: "#/lk/grundlagen/" + u.subject, text: "Zu den Planungsgrundlagen" })) : null));
+    };
+    const schemaCompetence = (n, k) => document.querySelectorAll('.unit-schema .lp-komp[data-n="' + n + '"]').forEach((el) => { clear(el).append(...nn(...competenceParts(k))); });
+    /* Zelle „Kompetenz“: Auswahl aus den geltenden Bereichen (ein nicht mehr gelisteter bleibt wählbar) und der freiwillige Satz. Ohne Bereich gibt es keinen Satz */
+    const competenceCell = (r, n) => {
+      const names = areaNames(), current = r.kompetenz ? r.kompetenz.bereich : "", listed = current ? names.find((x) => sameName(x, current)) : "";
+      let sentence = r.kompetenz ? r.kompetenz.text : "";
+      const id = "ut-kt" + (++fieldNo);
+      const text = h("textarea", { id, rows: "2", maxlength: String(COMPETENCE_LIMITS.text), value: sentence, disabled: current ? null : true, "aria-label": "Was können die Schüler:innen danach? (freiwillig), Stunde " + n,
+        oninput: (e) => { sentence = e.target.value; r.kompetenz = { bereich: r.kompetenz.bereich, text: sentence }; markDirty(); schemaCompetence(n, r.kompetenz); } });
+      // null leert die gespeicherte; ohne Angabe bliebe sie stehen
+      const choose = h("select", { class: "ut-komp-sel", "aria-label": "Kompetenz Stunde " + n, onchange: (e) => { const v = e.target.value; r.kompetenz = v ? { bereich: v, text: sentence } : null; text.disabled = !v; changed(); } },
+        h("option", { value: "" }, "– noch offen –"),
+        names.map((x) => h("option", { value: x, selected: x === listed ? true : null }, x)),
+        current && !listed ? h("option", { value: current, selected: true }, current + " (nicht in der Liste)") : null);
+      return h("td", { "data-label": "Kompetenz", role: "cell" }, choose, h("label", { class: "ut-kl", for: id }, "Was können die Schüler:innen danach? (freiwillig)"), text);
+    };
+    const changed = () => { markDirty(); paintOrder(); paintKomp(); paintSchema(); };
     /* Tippen ändert nur die eine Stelle: Baute sich die Seite beim Verlassen eines Feldes neu auf, ginge der Klick verloren, der es verlassen hat (z. B. auf eine Sitzung im Schema) */
     const optionText = (s, k) => (k + 1) + ". " + (s.titel || "").slice(0, 40);
-    stepText = (k, titel) => tbody.querySelectorAll("select").forEach((el) => { const o = el.querySelectorAll("option")[k + 1]; if (o) o.textContent = optionText({ titel }, k); });
+    stepText = (k, titel) => tbody.querySelectorAll("select.ut-step").forEach((el) => { const o = el.querySelectorAll("option")[k + 1]; if (o) o.textContent = optionText({ titel }, k); });
     const schemaText = (n, text) => document.querySelectorAll('.unit-schema .lp-q[data-n="' + n + '"]').forEach((el) => { el.textContent = text; });
     // Stunde löschen: Hat eine neue Stunde beim Verschieben den Termin einer anderen übernommen, rücken die anderen auf ihre Termine zurück (weg fällt der Platz, den sie mitgebracht hat)
     const remove = (i) => {
@@ -368,8 +406,9 @@ export async function unitPage(id) {
             h("div", { class: "muted", text: r.minutes ? r.minutes + " min" : "" })),
           h("td", { "data-label": "Stundenfrage", role: "cell" }, h("textarea", { rows: "3", value: r.stundenfrage, "aria-label": "Stundenfrage " + n, oninput: (e) => { r.stundenfrage = e.target.value; markDirty(); schemaText(n, questionText(r, l)); } })),
           h("td", { "data-label": "Grober Stundenablauf", role: "cell" }, h("textarea", { rows: "4", value: r.ablauf.map((a) => "- " + a).join("\n"), "aria-label": "Ablauf " + n, oninput: (e) => { r.ablauf = e.target.value.split("\n").map((x) => x.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean); markDirty(); } })),
-          h("td", { "data-label": "Lernschritt", role: "cell" }, h("select", { "aria-label": "Lernschritt " + n, onchange: (e) => { r.schritt = e.target.value === "" ? null : Number(e.target.value); changed(); } },
+          h("td", { "data-label": "Lernschritt", role: "cell" }, h("select", { class: "ut-step", "aria-label": "Lernschritt " + n, onchange: (e) => { r.schritt = e.target.value === "" ? null : Number(e.target.value); changed(); } },
             h("option", { value: "" }, "–"), steps.map((s, k) => h("option", { value: k, selected: r.schritt === k ? true : null }, optionText(s, k))))),
+          gs ? null : competenceCell(r, n),
           h("td", { class: "small", "data-label": "Sitzung", role: "cell" }, l ? h("a", { class: "btn small", href: "#/lk/s/" + l.id, onclick: openSession }, "Sitzung öffnen") : h("span", { class: "muted", text: "noch keine Sitzung" }),
             pendFor(r.uid) ? h("div", null, h("span", { class: "badge", title: "Den Inhalt bekommt die Sitzung beim Anlegen (aus der geladenen Datei)", text: l ? "Inhalt aus Datei steht aus" : "Inhalt aus Datei" })) : null,
             h("div", { class: "row", style: { marginTop: ".3rem" } }, arrow(i, i - 1, "up", "oben"), arrow(i, i + 1, "down", "unten"),
@@ -380,9 +419,10 @@ export async function unitPage(id) {
       const r = { uid: "", neu: "neu" + ++added, stundenfrage: "", ablauf: [], schritt: null, date: null, minutes: null };
       rows.push(r); places.push(keyOf(r)); paintTable(); changed();
     } }, "+ Stunde");
-    paintTable(); paintOrder();
-    return h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "Ablauf der Unterrichtseinheit" }), saveState), order,
-      h("div", { class: "table-wrap" }, h("table", { class: "unit-table", role: "table" }, h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, ["Stunde", "Stundenfrage", "Grober Stundenablauf", "Lernschritt", "Sitzung"].map((t) => h("th", { text: t, role: "columnheader" })))), tbody)),
+    paintTable(); paintOrder(); paintKomp();
+    const columns = ["Stunde", "Stundenfrage", "Grober Stundenablauf", "Lernschritt", ...(gs ? [] : ["Kompetenz"]), "Sitzung"];
+    return h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "Ablauf der Unterrichtseinheit" }), saveState), order, gs ? null : komp,
+      h("div", { class: "table-wrap" + (gs ? "" : " komp") }, h("table", { class: "unit-table" + (gs ? "" : " komp"), role: "table" }, h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, columns.map((t) => h("th", { text: t, role: "columnheader" })))), tbody)),
       h("div", { class: "row between", style: { marginTop: ".6rem" } },
         h("div", { class: "row" }, add,
           h("button", { class: "btn small", type: "button", title: "Termine der Rahmendaten der Reihe nach neu zuordnen", onclick: (e) => busy(e.currentTarget, () => save(true)) }, "Termine neu verteilen")),
@@ -508,8 +548,15 @@ export async function unitPage(id) {
         actions: [{ label: "Abbrechen", onClick: () => { done = true; resolve(false); } }, { label: "Übernehmen", class: "primary", onClick: () => { done = true; resolve(true); } }] });
     });
     if (!ok) return;
+    let dropped = 0;   // Kompetenzen, deren Name nicht in der geltenden Liste steht (Umbau 3.H3)
     try {
-      const res = await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: x.title || u.title, plan: x.plan, rows: x.rows, assignDates: true, baseVersion: u.version } });
+      let fileRows = x.rows;
+      if (!gs && x.rows.some((row) => row.kompetenz)) {
+        if (!areas) areas = await loadAreas();
+        const names = areaNames();
+        ({ rows: fileRows, dropped } = withoutUnlisted(x.rows, names));
+      }
+      const res = await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: x.title || u.title, plan: x.plan, rows: fileRows, assignDates: true, baseVersion: u.version } });
       take(res.unit);
       titleEl.value = u.title || "";   // die Datei bringt ihren Titel mit; andere ungespeicherte Rahmendaten bleiben stehen
     } catch (e) {
@@ -527,7 +574,8 @@ export async function unitPage(id) {
       }
     }
     paint();
-    toast("Einheit „" + (u.title || "ohne Titel") + "“ übernommen." + (pend ? " Die gesicherten Sitzungen bekommen ihren Inhalt beim Anlegen der Sitzungen." : "") + note, note ? "err" : "ok", note ? 12000 : 6000);
+    const lost = droppedNote(dropped);
+    toast("Einheit „" + (u.title || "ohne Titel") + "“ übernommen." + (pend ? " Die gesicherten Sitzungen bekommen ihren Inhalt beim Anlegen der Sitzungen." : "") + lost + note, note ? "err" : "ok", note || lost ? 12000 : 6000);
   }
   /* Gesicherte Inhalte in die angelegten Sitzungen übernehmen (Fortschritt im Dialog; Seite bitte offen lassen) */
   async function fillSessions() {

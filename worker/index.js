@@ -28,6 +28,7 @@ import * as TR from "./trash.js";
 import * as SI from "./sicherung.js";
 import * as UZ from "./umzug.js";
 import * as KS from "./classes.js";
+import * as KO from "./competences.js";
 import { eingefroren, istExport, istMcp, umgezogenApi, umgezogenMcp, umleitung } from "./umgezogen.js";
 
 export { LiveRoom } from "./live.js";
@@ -85,6 +86,8 @@ const ROUTES = [
   ["GET", "/api/subjects", B.routeSubjectsPublic],
   ["GET", "/api/teacher/subjects", B.routeSubjectsGet],
   ["PUT", "/api/teacher/subjects/(powi|evrel|ethik)", B.routeSubjectPut],
+  ["GET", "/api/teacher/competences/(powi|evrel|ethik)", KO.routeCompetencesGet],
+  ["PUT", "/api/teacher/competences/(powi|evrel|ethik)", KO.routeCompetencesPut],
   ["GET", "/api/teacher/bases", B.routeBasesList],
   ["POST", "/api/teacher/bases", B.routeBaseCreate],
   ["PUT", "/api/teacher/bases/" + ID + "/pages", B.routeBasePages],

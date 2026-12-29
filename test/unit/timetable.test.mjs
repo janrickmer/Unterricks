@@ -643,6 +643,7 @@ async function unitPage(weekdays, school = "gym") {   // st.fail = Fehler beim S
     [/^GET \/api\/teacher\/units\/\w+\/share$/, () => ({ lessons: [] })],
     [/^GET \/api\/teacher\/courses$/, () => ({ ok: true, courses: [course], schoolYear: "2026/27", weeks: all, freeDays: [] })],
     [/^GET \/api\/teacher\/basis\?/, () => ({ missing: [], docs: [] })],
+    [/^GET \/api\/teacher\/competences\/\w+$/, () => ({ lists: { sek1: null, ob: null }, docs: { kcSek1: false, kcgo: false } })],
     [/^PATCH \/api\/teacher\/units\/\w+$/, (b) => {
       if (st.fail) throw st.fail;
       keepWeek(all, school, b.params.weekdays, b.schoolWeek);

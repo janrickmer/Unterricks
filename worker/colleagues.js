@@ -10,12 +10,14 @@ import { HttpError, bad, json, readJson, randomToken, randomId, sha256Hex, sealS
 import { requireTeacher } from "./auth.js";
 import { getLesson } from "./lessons.js";
 import { getUnit } from "./units.js";
+import { loadCompetences } from "./competences.js";
 import { gsCourseStmt, gsCourseOut } from "./gs.js";
 import { downloadUrl } from "./files.js";
 import { GS_SUBJECT, PUBLIC_URL, hideCodes, removeStops, subjectName, classShort } from "../public/shared.js";
 import { teacherPlanOf } from "../public/teacherplan.js";
 import { rowNumber } from "../public/planning.js";
 import { hasKnowledge } from "../public/knowledge.js";
+import { upperListApplies } from "../public/competences.js";
 
 export const TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
 export const colleagueHash = (token) => sha256Hex("kollegium|v1|" + token);
@@ -117,13 +119,19 @@ async function lessonsOf(c, link) {
 }
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v == null ? d : v; } catch { return d; } };
 // Leupold-Schema der Einheit, so weit es eine Kollegin bzw. ein Kollege zum Nachvollziehen braucht (Planungsgrundlage, Ziel, Ausgangslage, Lernschritte, Stunden)
-export function colleagueUnitOut(u) {
+export function colleagueUnitOut(u, upperList = false) {
   const p = parseJ(u.plan, {}), rows = parseJ(u.rows, []);
+  // Kompetenz je Stunde (3.H3, Jahrgänge 5–13): steht neben den Zeilen (Spalte competences)
+  const comps = u.subject === GS_SUBJECT ? {} : parseJ(u.competences, {}) || {};
   const s = (v, n) => String(v == null ? "" : v).slice(0, n);
-  return { title: s(u.title || p.titel, 200), thema: s(p.thema, 500), lernaufgabe: s(p.lernaufgabe, 2000), ausgangslage: s(p.ausgangslage, 2000),
+  return { ...(upperList ? { upperList: true } : {}), title: s(u.title || p.titel, 200), thema: s(p.thema, 500), lernaufgabe: s(p.lernaufgabe, 2000), ausgangslage: s(p.ausgangslage, 2000),
     basis: p.planungsgrundlage && p.planungsgrundlage.name ? s(p.planungsgrundlage.name, 200) : "",
     schritte: (Array.isArray(p.schritte) ? p.schritte : []).slice(0, 30).map((x) => ({ titel: s(x && x.titel, 200), beschreibung: s(x && x.beschreibung, 1000) })),
-    stunden: (Array.isArray(rows) ? rows : []).slice(0, 80).map((r) => ({ n: rowNumber(rows, r), frage: s(r && r.stundenfrage, 300), date: r && typeof r.date === "string" ? r.date : null, minutes: r && Number.isInteger(r.minutes) ? r.minutes : null })) };
+    stunden: (Array.isArray(rows) ? rows : []).slice(0, 80).map((r) => {
+      const k = r && r.uid ? comps[r.uid] : null;
+      return { n: rowNumber(rows, r), frage: s(r && r.stundenfrage, 300), date: r && typeof r.date === "string" ? r.date : null, minutes: r && Number.isInteger(r.minutes) ? r.minutes : null,
+        ...(k && k.bereich ? { kompetenz: s(k.bereich, 80) + (k.text ? " – " + s(k.text, 240) : "") } : {}) };
+    }) };
 }
 /* Sitzungen einer geteilten Einheit in ihrer Reihenfolge, mit laufender Nummer (docs/umbau/DATENMODELL.md 5.2); ohne Zeile in der Einheit folgen sie nach Datum, ohne Nummer */
 function inOrder(unit, lessons) {
@@ -143,7 +151,7 @@ export async function routeColleagueView(c) {
   const course = gs && gr && (gr.results || [])[0] ? gsCourseOut(gr.results[0]) : null;
   return out({ scope: link.scope, name: link.name, school: gs ? "gs" : "gym", subject: first.subject, subjectName: gs ? (course ? course.subjectName : "Grundschule") : subjectName(first.subject),
     group: gs ? (course ? course.label : "Grundschule") : classShort(first.klass),
-    unit: unit ? colleagueUnitOut(unit) : null,
+    unit: unit ? colleagueUnitOut(unit, !gs && upperListApplies((await loadCompetences(c.db, unit.subject)).lists, unit.klass)) : null,
     lessons: (unit ? inOrder(unit, lessons) : lessons.map((l) => ({ l, n: null }))).map(({ l, n }) => ({ ...(n ? { n } : {}), ...colleagueLessonOut(l, files.filter((f) => f.lesson_id === l.id), sheets.filter((s) => s.lesson_id === l.id)) })) });
 }
 /* Datei holen: Dateien als signierter Link (10 Minuten), Textmaterial als Text (der Browser macht daraus eine PDF), Links als Adresse – nur Dateien der

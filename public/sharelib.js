@@ -42,6 +42,15 @@ export function shareTextOf(raw) {
 export const shareTextStore = (t, at) => (t ? JSON.stringify({ v: 1, passiert: t.passiert, kompetenz: t.kompetenz, ziel: t.ziel, at }) : null);
 // vollständig = alle drei Teile da (sonst zeigt die Karte „unvollständig“)
 export const shareTextComplete = (t) => !!(t && t.passiert && t.kompetenz && t.ziel);
+/* Kompetenz der Stunde (3.H3): Hat die Zeile eine, zeigt die Weitergabe sie statt des Absatzteils, und er zählt als ausgefüllt; der gespeicherte Text bleibt. s = Eintrag von shareSessions */
+export const rowCompetenceText = (row) => { const k = row && row.kompetenz; return k && k.bereich ? k.bereich + (k.text ? " – " + k.text : "") : ""; };
+export const sessionShareText = (s) => {
+  const t = (s.lesson && s.lesson.shareText) || null, own = rowCompetenceText(s.row);
+  return own ? { ...(t || { passiert: "", ziel: "", at: null }), kompetenz: own } : t;
+};
+export const sessionTextComplete = (s) => shareTextComplete(sessionShareText(s));
+/* Beschriftung vor der Kompetenz: Die der Zeile trägt „(KCGO)“ nur, wenn die Liste der Oberstufe gilt (upperList); sonst wie die Quelle (competenceSource) */
+export const competenceLabel = (src, row, upperList) => (rowCompetenceText(row) ? "Zentrale Kompetenz" + (upperList ? " (KCGO)" : "") : src.label);
 
 /* Geplant ist eine Sitzung, sobald ihr Verlaufsplan (Gymnasium: Schulportal-Eintrag) Inhalt hat – die interne Zeile „⏸ Zwischenstopp“ zählt nicht */
 export const isPlannedText = (portal) => str(portal).split("\n").some((l) => l.trim() && !isStopLine(l));
@@ -197,7 +206,7 @@ export function fbExplainBlocks() {
   ];
 }
 /* „Fehlende Sitzungen“: list = shareSessions(…) ohne die geplanten; steps = Lernschritte des Leupold-Schemas */
-export function missingBlocks(list, steps, { unitTitle = "", gs = false } = {}) {
+export function missingBlocks(list, steps, { unitTitle = "", gs = false, upperList = false } = {}) {
   const out = [{ t: "title", text: "Fehlende Sitzungen" }];
   if (unitTitle) out.push({ t: "muted", text: "Unterrichtseinheit: " + unitTitle });
   out.push({ t: "p", runs: [R("Noch nicht alle Sitzungen dieser Unterrichtseinheit sind bisher geplant und mit Material ausgestattet. Die folgenden " + (list.length === 1 ? "Sitzung gibt" : list.length + " Sitzungen gibt") +
@@ -206,6 +215,8 @@ export function missingBlocks(list, steps, { unitTitle = "", gs = false } = {}) 
     const r = s.row || {}, st = Number.isInteger(r.schritt) && steps && steps[r.schritt] ? steps[r.schritt] : null;
     out.push({ t: "h", text: shareFolder(s.n) + (r.stundenfrage ? ": " + r.stundenfrage : s.lesson && s.lesson.title ? ": " + s.lesson.title : "") });
     if (st) out.push({ t: "muted", text: "Lernschritt " + (r.schritt + 1) + ": " + (st.titel || "") + (st.beschreibung ? " – " + st.beschreibung : "") });
+    const komp = gs ? "" : rowCompetenceText(r);
+    if (komp) out.push({ t: "p", runs: [R(competenceLabel(null, r, upperList) + ": ", { b: true }), R(komp)] });
     const ab = Array.isArray(r.ablauf) ? r.ablauf.filter(Boolean) : [];
     if (ab.length) { out.push({ t: "p", runs: [R("Grober " + (gs ? "Ablauf" : "Stundenablauf") + ":", { b: true })] }); for (const a of ab) out.push({ t: "li", runs: [R(a)] }); }
     else out.push({ t: "p", runs: [R("Noch ohne groben Ablauf.", { i: true })] });
@@ -236,7 +247,10 @@ export const shareRules = (src = null, gs = false) => "Je Sitzung drei Teile, sa
 export const SHARE_RULES = shareRules(null, "beide");
 export function claudeSharePrompt(ctx) {
   const src = competenceSource(ctx.subject, ctx.klass), planned = (ctx.sessions || []).filter((s) => s.planned), open = (ctx.sessions || []).filter((s) => !s.planned);
-  const list = planned.map((s) => "- Sitzung " + s.n + ": „" + (s.title || "ohne Titel") + "“ (lesson_id " + s.lessonId + ")" + (s.has ? " – hat schon einen Absatz (prüfe und verbessere ihn nur, wenn nötig)" : "")).join("\n");
+  // Umbau 3.H3 F: die Kompetenz der Stunde (nur Gymnasium; ohne sie bleibt die Zeile gleich)
+  const list = planned.map((s) => "- Sitzung " + s.n + ": „" + (s.title || "ohne Titel") + "“ (lesson_id " + s.lessonId + ")" + (s.kompetenz ? " – Kompetenz der Stunde: „" + s.kompetenz + "“" : "") +
+    (s.has ? " – hat schon einen Absatz (prüfe und verbessere ihn nur, wenn nötig)" : "")).join("\n");
+  const eigene = planned.some((s) => s.kompetenz) ? " " + SHARE_KOMPETENZ_LISTE : "";
   return [
     "Du bist eine erfahrene Fachdidaktikerin bzw. ein erfahrener Fachdidaktiker. Ich möchte meine Unterrichtseinheit „" + (ctx.title || "ohne Titel") + "“ (" + (ctx.gs ? "Grundschule" : subjectName(ctx.subject) + ", " + classShort(ctx.klass)) +
       ") mit Kolleginnen und Kollegen teilen. Unterricks erstellt dafür eine PDF-Datei mit dem Leupold-Schema; darunter steht zu jeder geplanten Sitzung ein kurzer Absatz – den schreibst du mit mir.",
@@ -245,7 +259,7 @@ export function claudeSharePrompt(ctx) {
     "1. Lies mit dem Connector „Unterricks“ die Einheit mit `get_unit` (unit_id " + ctx.unitId + ") und die Planungsgrundlagen mit `get_planning_basis` (unit_id " + ctx.unitId + "). Für die Kompetenz gilt " + src.basis + ".",
     "2. Lies jede der folgenden geplanten Sitzungen mit `get_lesson` (Verlaufsplan, Zusammenfassung für die Lehrkraft, Material):",
     list || "- (noch keine geplante Sitzung)",
-    "3. Schreibe zu jeder dieser Sitzungen den Absatz: " + shareRules(src, !!ctx.gs),
+    "3. Schreibe zu jeder dieser Sitzungen den Absatz: " + shareRules(src, !!ctx.gs) + eigene,
     "4. Zeige mir alle Absätze im Chat. Wenn ich zustimme, speichere sie mit `save_weitergabe` (unit_id " + ctx.unitId + ", sitzungen: [{lesson_id, passiert, kompetenz, ziel}]) – alle in einem Aufruf. Ich prüfe sie danach in Unterricks und kann sie dort ändern.",
     open.length ? "\nNoch nicht geplant (" + open.map((s) => "Sitzung " + s.n).join(", ") + "): Dazu schreibst du nichts – Unterricks listet sie im Dokument „Fehlende Sitzungen“ mit Stundenfrage und grobem Ablauf aus der Einheit." : "",
     "",
@@ -254,12 +268,15 @@ export function claudeSharePrompt(ctx) {
   ].filter((l) => l !== "").join("\n").replace(/\n{3,}/g, "\n\n");
 }
 /* Schritt im Prompt „Stunde mit Claude planen“ (Gymnasium und Grundschule): den Absatz beim Planen gleich mit (Wunsch der Lehrkraft vom 18.11.2026) */
+/* Umbau 3.H3 F (nur Gymnasium): Hat die Stunde eine Kompetenz aus der Einheit, bekommt der Absatz genau diese */
+export const SHARE_KOMPETENZ = "Hat die Stunde eine Kompetenz (`get_lesson` nennt sie), übernimm für `kompetenz` genau diese.";
+export const SHARE_KOMPETENZ_LISTE = "Steht bei einer Sitzung eine Kompetenz, übernimm für `kompetenz` genau diese.";
 export const shareSaveStep = (subject, klass) => {
   const gs = subject === GS_SUBJECT || isGsCourseId(klass), k = kidsOf(gs);
   return "   - Außerdem den „" + SHARE_TEXT_TITLE + "“ (für das Leupold-Schema, wenn ich die Einheit mit Kolleg:innen teile) → `update_lesson` mit `weitergabe` " +
     "{passiert, kompetenz, ziel} – zusammen mit der Zusammenfassung. passiert: zwei bis drei Sätze, was in der Stunde passiert; kompetenz: die zentrale Kompetenz der Stunde aus " + competenceSource(subject, klass).from +
     " (möglichst im Wortlaut, nie erfunden – fehlt die Grundlage, aus der Einheit formuliert mit dem Zusatz „(ohne Vorlage formuliert)“); ziel: ein Satz, was die Lerngruppe am Ende kann. Ohne Namen von " + k[1] +
-    ", ohne Codes, kein Markdown, " + (gs ? "keine Zeichen des Verlaufsplans, keine Verweise [[pdf:…]]." : "keine Schulportal-Zeichen.");
+    ", ohne Codes, kein Markdown, " + (gs ? "keine Zeichen des Verlaufsplans, keine Verweise [[pdf:…]]." : "keine Schulportal-Zeichen. " + SHARE_KOMPETENZ);
 };
 
 /* ---------- Verlaufsplan einer Sitzung als Blöcke ----------

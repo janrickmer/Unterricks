@@ -457,6 +457,10 @@ a.item:hover { border-color: color-mix(in srgb, var(--fach-text) 55%, var(--line
 .bring-note { margin: .15rem 0 0; font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
 .bring-acts { display: flex; gap: .15rem; flex: none; }
 .bring-acts .iconbtn { min-width: 44px; min-height: 44px; }
+/* Kompetenzbereiche auf „Planungsgrundlagen“ (3.H3) */
+.comp-block + .comp-block { margin-top: 1.4rem; }
+.comp-block .iconbtn { min-width: 44px; min-height: 44px; }
+.comp-actions { margin-top: .8rem; }
 .bring-empty { margin: 0; }
 .bring-form { margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
 .bring-form-h { margin: 0 0 .5rem; font-size: 1rem; }
@@ -1311,6 +1315,29 @@ details.box[open] > summary { margin-bottom: .55rem; }
 /* Ablauf-Tabelle: Pfeile und Löschen ≥ 44 px; Hinweis, wenn die Termine nicht der Reihe nach laufen */
 .unit-table .iconbtn { min-width: 44px; min-height: 44px; }
 .unit-order { margin: 0 0 .8rem; }
+/* Kompetenz je Stunde (3.H3, Jahrgänge 5–13): eigene Spalte mit Auswahl und freiwilligem Satz; im Leupold-Schema unter der Sitzung */
+.unit-komp:empty { display: none; }
+.unit-komp > p { margin: 0 0 .8rem; }
+.unit-table.komp td textarea { min-width: 11rem; }
+.unit-table.komp td[data-label="Stundenfrage"] textarea { min-width: 13rem; }
+.unit-table .ut-komp-sel { width: 100%; min-width: 11rem; }
+.unit-table .ut-kl { display: block; font-size: .8rem; font-weight: 700; margin: .45rem 0 .15rem; }
+.lp-komp { flex-basis: 100%; font-size: .9rem; font-weight: 400; overflow-wrap: anywhere; }
+.lp-s .nr ~ .lp-komp { padding-left: 2.4rem; }
+@media (max-width: 900px) { .lp-komp { order: 2; } }
+/* mit der sechsten Spalte braucht die Tabelle gut 1150 px: darunter Karten, ab 961 px zweispaltig */
+@media (min-width: 961px) and (max-width: 1199px) {
+  .table-wrap.komp { overflow: visible; border: 0; border-radius: 0; }
+  .unit-table.komp, .unit-table.komp tbody { display: block; width: 100%; }
+  .unit-table.komp thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .unit-table.komp tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; border: 1px solid var(--line); border-radius: 12px; padding: .55rem .75rem .65rem; background: var(--surface); }
+  .unit-table.komp tr + tr { margin-top: .6rem; }
+  .unit-table.komp td { display: block; border: 0; padding: .35rem 0; }
+  .unit-table.komp td:first-child { grid-column: 1 / -1; }
+  .unit-table.komp td[data-label]::before { content: attr(data-label); content: attr(data-label) / ""; display: block; font-size: .8rem; font-weight: 800; color: var(--fach-text); margin-bottom: .15rem; }
+  .unit-table.komp td:first-child::before { display: inline; margin-right: .3rem; }
+  .unit-table.komp td[data-label] textarea { min-width: 0; }
+}
 /* Rahmendaten: Schuljahr und Halbjahr mit ihrem Hinweis, der Stundenplan ohne Rahmen */
 .unit-home .hint { grid-column: 1 / -1; margin: -.7rem 0 .8rem; }
 .unit-params .warnc:empty { display: none; }

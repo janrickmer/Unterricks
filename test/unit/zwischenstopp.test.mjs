@@ -209,11 +209,20 @@ const withoutPlenum = (p, analog) => {
   assert.equal(analog, !rule.includes("Feibeitsblatt"), "Jg. 5/6 ohne Feibeitsblatt, sonst mit");
   return p.replace(rule, "");
 };
+// Umbau 3.H3 F: am Gymnasium bei Stunden einer Einheit genau eine Vorgabe zur Kompetenz direkt nach der Regel zur Einheit – ohne sie byte-gleich; ohne Einheit und in der
+// Grundschule steht sie nie
+const withoutKompetenz = (p, kompetenz) => {
+  const line = "\n" + P.kompetenzVorgabe(kompetenz);
+  assert.equal(p.split(line).length - 1, 1, "die Vorgabe zur Kompetenz steht genau einmal im Prompt");
+  assert.ok(p.includes("halte das mit `update_unit_row` in der Einheit fest." + line), "direkt nach der Regel zur Einheit");
+  return p.replace(line, "");
+};
 test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium: bis auf den Satz zu Links in Feibeitsblättern und die Vorgabe zu Wortwolke und Textbündel; beide bis auf die Zusammenfassung und die Gegenstände zum Mitbringen; Grundschule bis auf die Konzentrationsaufgabe)", () => {
   const s = F.sekCtx(P.unitContext), g = F.gsCtx(P.unitContext);
-  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutCollect(withoutPlenum(withoutCheck(withoutWippeExample(P.claudeLessonPrompt(s))), false)), s.klass), s.klass), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
+  assert.equal(sha(withoutImagePlan(withoutBoxPlan(withoutGapPlan(withoutLinkRule(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutCollect(withoutPlenum(withoutCheck(withoutWippeExample(withoutKompetenz(P.claudeLessonPrompt(s)))), false)), s.klass), s.klass), s.klass), false, s.subject, s.klass), s.subject, s.klass), false), false)))))), BEFORE.sek);
   const sek6 = P.claudeLessonPrompt({ ...s, klass: "6B", unit: null, row: null, unitText: "", messages: [] }), gs = G.claudeGsLessonPrompt(g), gs0 = G.claudeGsLessonPrompt({ ...g, unit: null, row: null, unitText: "" });
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_LINK_RULE) && !p.includes("[Linktext](https://…)"));
+  for (const p of [sek6, gs, gs0]) assert.ok(!p.includes("didaktisches Zentrum") && !p.includes("noch keine Kompetenz") && !p.includes("save_kompetenzbereiche"), "Kompetenz nie ohne Einheit und nie in der Grundschule");
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FB_BOX_PLAN) && !p.includes("Infok"), "Infokästen nie in Jg. 5/6 und in der Grundschule (Nachtrag 62)");
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(S.FEIBEITSBLATT_INFO) && !p.includes("`checkliste`") && !p.includes("`musterloesung`"), "Checkliste und Lösungsteil nie in Jg. 5/6 und in der Grundschule (Nachtrag 66)");
   for (const p of [sek6, gs, gs0]) assert.ok(!p.includes(CO.collectPlanningRule()) && !p.includes("Wortwolke"), "Wortwolke und Textbündel nie in Jg. 5/6 und in der Grundschule");
@@ -222,7 +231,7 @@ test("ohne Zwischenstopp: beide Prompts byte-gleich zum Stand vor S11 (Gymnasium
   for (const p of [gs, gs0]) assert.ok(!p.includes(PT.PHASE_TEXTS_TOOL) && !p.includes(PT.CONTENTS_TITLE), "Phasentexte nie in der Grundschule (Nachtrag 65)");
   assert.ok(sek6.includes(TM.termsSaveStep("6B")) && TM.termsSaveStep("6B").includes("Jahrgang 6: Definitionen in einfachen, kurzen Sätzen"), "Jg. 6: Fachbegriffe in einfacher Sprache (Nachtrag 47)");
   for (const p of [P.claudeLessonPrompt(s), sek6]) assert.ok(!p.includes("Konzentrationsaufgabe"), "Gymnasium (auch Jg. 5/6) ohne Konzentrationsaufgabe");
-  assert.ok(P.claudeLessonPrompt(s).includes(OLD_BASES) && !P.claudeLessonPrompt(s).includes("Kerncurriculum Sekundarstufe I"), "Oberstufe: Satz zu den Planungsgrundlagen unverändert");
+  assert.ok(P.claudeLessonPrompt(s).includes(OLD_BASES) && !withoutKompetenz(P.claudeLessonPrompt(s)).includes("Kerncurriculum Sekundarstufe I"), "Oberstufe: Satz zu den Planungsgrundlagen unverändert");
   assert.equal(sha(withoutKcSek1(withoutSummary(withoutBring(withoutShare(withoutTeacherPlan(withoutTerms(withoutPhaseTexts(withoutKnowledge(withoutPlenum(withoutWippeExample(sek6), true), "6B"), "6B"), "6B"), false, s.subject, "6B"), s.subject, "6B"), false), false, true))), BEFORE.sek6);
   for (const p of [gs, gs0]) assert.ok(!p.includes(KN.KNOWLEDGE_TITLE) && !p.includes(KN.KNOWLEDGE_ARG) && !p.includes(KN.KNOWLEDGE_FALLBACK), "Fachwissen für die Lehrkraft nie in der Grundschule (Nachtrag 68)");
   for (const p of [gs, gs0]) assert.ok(!p.includes("Besprechung der Ergebnisse im Plenum") && !p.includes(S.plenumRule(false)) && !p.includes(S.plenumRule(true)), "Besprechung im Plenum nie in der Grundschule (Nachtrag 63)");
@@ -257,7 +266,7 @@ test("Gymnasium mit Zwischenstopp: Geschafft/Nicht geschafft, eigener Schritt na
     "die folgenden Stunden bleiben unverändert", "Sage mir danach, was sich in der Einheit geändert hat."])
     assert.ok(v.includes(s), s);
   // Rückfall ohne Connector: Tabelle zum Übertragen und das neue Ende (nächster Termin nach dem 26.11. laut Stundenplan; Projektwoche übersprungen)
-  assert.ok(p.endsWith("Ändert sich wegen des offenen Teils der vorigen Stunde die Einheit, gib mir die geänderten Zeilen als Tabelle (Stunde, Stundenfrage, grober Ablauf) zum Übertragen aus " +
+  assert.ok(p.endsWith("Ändert sich wegen des offenen Teils der vorigen Stunde die Einheit, gib mir die geänderten Zeilen als Tabelle (Stunde, Stundenfrage, grober Ablauf, Kompetenz) zum Übertragen aus " +
     "und sage mir bei einer Verlängerung, welches neue Ende ich in den Rahmendaten eintrage (laut Stundenplan der nächste Termin nach dem bisherigen Ende: Di, 08.12.2026)."), p.slice(-400));
   // ohne Zwischenstopp sind die Teile davor und danach gleich
   const q = P.claudeLessonPrompt({ ...ctx, previousStop: null });
@@ -437,14 +446,14 @@ test("Gymnasium: update_unit_row mit stunden – eine Speicherung, Version, Numm
   assert.equal((await unitGet(c, u.id)).version, u.version, "nichts gespeichert");
   c.db.counter.n = 0;
   r = await mcp(c, "update_unit_row", { unit_id: u.id, base_version: u.version, stunden: [{ nr: 3, stundenfrage: "Neu 3", ablauf: ["Rest aus Stunde 2", "Diskussion"] }, { nr: 2, stundenfrage: "Neu 2" }] });
-  assert.ok(!r.isError && r.text === "In der Einheit festgehalten (Version " + (u.version + 1) + ", 2 Stunden): Stunde 2 „Neu 2“; Stunde 3 „Neu 3“.", r.text);
+  assert.ok(!r.isError && r.text === "In der Einheit festgehalten (Version " + (u.version + 1) + ", 2 Stunden): Stunde 2 „Neu 2“; Stunde 3 „Neu 3“. Noch ohne Kompetenz: Stunde 1–4.", r.text);
   assert.ok(c.db.counter.n <= 8, "D1-Anweisungen: " + c.db.counter.n);
   const after = await unitGet(c, u.id);
   assert.equal(after.version, u.version + 1, "eine Speicherung");
   assert.deepEqual(after.rows.map((x) => [x.stundenfrage, x.ablauf, x.date]), [["Stunde 1", ["Ablauf 1"], "2026-11-03"], ["Neu 2", ["Ablauf 2"], "2026-11-05"], ["Neu 3", ["Rest aus Stunde 2", "Diskussion"], "2026-11-10"], ["Stunde 4", ["Ablauf 4"], "2026-11-12"]]);
   // die bisherige Ein-Zeilen-Form bleibt
   r = await mcp(c, "update_unit_row", { unit_id: u.id, uid: after.rows[3].uid, stundenfrage: "Abschluss" });
-  assert.equal(r.text, "In der Einheit festgehalten: Abschluss");
+  assert.equal(r.text, "In der Einheit festgehalten: Abschluss. Noch ohne Kompetenz: Stunde 1–4.");
 });
 
 test("Gymnasium: extend_unit – nächster Termin nach dem Ende (Ferien übersprungen), Sitzung angelegt, Version, zu viele Stunden, Anweisungen", async () => {
@@ -462,7 +471,7 @@ test("Gymnasium: extend_unit – nächster Termin nach dem Ende (Ferien überspr
   const after = await unitGet(c, u.id);
   const nl = after.lessons.find((l) => l.row === after.rows[4].uid);
   assert.ok(!r.isError && r.text.startsWith("Einheit verlängert (Version " + after.version + "): Ende bisher Do, 12.11.2026, jetzt Di, 24.11.2026. Stunde 5 „Puffer: Diskussion“ (neu): Di, 24.11.2026 08:00 (45 Min.) – Sitzung " + nl.id + " angelegt."), r.text);
-  assert.ok(r.text.endsWith("Für update_unit_row gilt jetzt base_version " + after.version + "."));
+  assert.ok(r.text.endsWith("Für update_unit_row gilt jetzt base_version " + after.version + ". Noch ohne Kompetenz: Stunde 1–5."), r.text);
   assert.equal(after.version, u.version + 1);
   assert.equal(after.params.end, "2026-11-24");
   assert.deepEqual(after.params.breaks, [{ from: "2026-11-16", to: "2026-11-20", label: "Ferien" }]);

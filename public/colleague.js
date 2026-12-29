@@ -72,7 +72,8 @@ function unitDom(u) {
     u.lernaufgabe ? h("div", { class: "kl-sec" }, h("h4", { text: "Zentrale Lernaufgabe" }), h("p", { class: "prewrap", text: u.lernaufgabe })) : null,
     u.ausgangslage ? h("div", { class: "kl-sec" }, h("h4", { text: "Ausgangslage" }), h("p", { class: "prewrap", text: u.ausgangslage })) : null,
     u.schritte.length ? h("div", { class: "kl-sec" }, h("h4", { text: "Lernschritte" }), h("ol", null, u.schritte.map((s) => h("li", null, h("strong", { text: s.titel }), s.beschreibung ? " – " + s.beschreibung : "")))) : null,
-    u.stunden.length ? h("div", { class: "kl-sec" }, h("h4", { text: "Stunden der Einheit" }), h("ol", { class: "kl-stunden" }, u.stunden.map((s) => h("li", { text: (s.frage || "(noch offen)") + " – " + (s.date ? fmtDay(s.date) : "ohne Termin") })))) : null);
+    u.stunden.length ? h("div", { class: "kl-sec" }, h("h4", { text: "Stunden der Einheit" }), h("ol", { class: "kl-stunden" }, u.stunden.map((s) => h("li", null, (s.frage || "(noch offen)") + " – " + (s.date ? fmtDay(s.date) : "ohne Termin"),
+      s.kompetenz ? h("div", { class: "small muted", text: "Kompetenz" + (u.upperList ? " (KCGO)" : "") + ": " + s.kompetenz }) : null)))) : null);
 }
 
 /* #/kollegium/<Token> */

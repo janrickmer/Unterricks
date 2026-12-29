@@ -27,9 +27,10 @@ const base = (id, kind, title, sections, extra = {}) => ({ id, subject: "ethik",
 const SC = base("a1".repeat(8), "schulcurriculum", "Schulcurriculum Ethik", { 7: [1], 8: [2] });
 const KC = base("b2".repeat(8), "kc-sek1", "KC Ethik", { 7: [3], 8: [3] }, { scope: ["7", "8"] });
 const CFG = { ethik: { grades: ["7", "8", "9", "E"], gradeNotes: {}, rules: "", complete: false } };
+const COMPS = { ok: true, subject: "ethik", lists: { sek1: null, ob: null }, docs: { kcSek1: true, kcgo: false } };
 
 test("Planungsgrundlagen eines Fachs: Status je Jahrgang mit dem Kerncurriculum Sek I, Auswahl beim Hochladen, Dokumentliste", async () => {
-  server([[/^GET \/api\/teacher\/bases\?subject=ethik$/, () => ({ bases: [SC, KC] })], [/^GET \/api\/teacher\/subjects$/, () => ({ subjects: CFG })]]);
+  server([[/^GET \/api\/teacher\/competences\/ethik$/, () => COMPS], [/^GET \/api\/teacher\/bases\?subject=ethik$/, () => ({ bases: [SC, KC] })], [/^GET \/api\/teacher\/subjects$/, () => ({ subjects: CFG })]]);
   await BA.basesPage("ethik");
   await D.sleep(5);
   const row = (label) => $$(".unit-table tr").find((tr) => tr.querySelector("td") && tr.querySelector("td").textContent === label);
@@ -63,7 +64,7 @@ test("Übersicht über alle Fächer: nennt das Kerncurriculum Sek I und zählt f
 });
 
 test("Hochladen: erkannte Abschnitte des Kerncurriculums (Doppeljahrgang bei beiden Jahrgängen) bzw. Hinweis, wenn es keine Jahrgänge gibt", async () => {
-  server([[/^GET \/api\/teacher\/bases\?subject=ethik$/, () => ({ bases: [] })], [/^GET \/api\/teacher\/subjects$/, () => ({ subjects: CFG })]]);
+  server([[/^GET \/api\/teacher\/competences\/ethik$/, () => COMPS], [/^GET \/api\/teacher\/bases\?subject=ethik$/, () => ({ bases: [] })], [/^GET \/api\/teacher\/subjects$/, () => ({ subjects: CFG })]]);
   await BA.basesPage("ethik");
   await D.sleep(5);
   const card = () => $$("section.card").find((s) => s.querySelector("h2").textContent === "Neue Planungsgrundlage hochladen");
@@ -85,4 +86,21 @@ test("Hochladen: erkannte Abschnitte des Kerncurriculums (Doppeljahrgang bei bei
   assert.deepEqual(secs(), ["Allgemein/Übersicht: 1–2"]);
   assert.equal(card().querySelector(".notice").textContent, "Abschnitte je Jahrgang hat die Plattform nicht gefunden – das Kerncurriculum gilt deshalb für alle Jahrgänge 5–10. " +
     "Gibt es Abschnitte je Doppeljahrgang (z. B. „Jahrgangsstufen 7/8“), tragen Sie die Seiten bei beiden Jahrgängen ein (z. B. bei „Jahrgang 7“ und „Jahrgang 8“).");
+});
+
+test("Kompetenzbereiche speichern: Die ganze Karte zeigt den neuen Stand – die Liste der Sekundarstufe I gilt sofort auch im Block der Oberstufe", async () => {
+  let lists = { sek1: null, ob: null };
+  server([[/^GET \/api\/teacher\/competences\/ethik$/, () => ({ ...COMPS, lists })], [/^GET \/api\/teacher\/bases\?subject=ethik$/, () => ({ bases: [KC] })], [/^GET \/api\/teacher\/subjects$/, () => ({ subjects: CFG })],
+    [/^PUT \/api\/teacher\/competences\/ethik$/, (m, body) => { lists = { ...lists, [body.level]: { names: body.names, source: "lehrkraft", previous: null, updatedAt: 1 } }; return { ...COMPS, lists, changed: true }; }]]);
+  await BA.basesPage("ethik");
+  await D.sleep(5);
+  const state = (level) => $('.comp-block[data-level="' + level + '"] .comp-state').textContent;
+  const before = state("ob");
+  const input = $('.comp-block[data-level="sek1"] input');
+  input.value = "Erfundene Analyse"; D.fire(input, "input");
+  D.fire($('.comp-block[data-level="sek1"] .comp-save'), "click");
+  for (let i = 0; i < 200 && state("ob") === before; i++) await D.sleep(5);
+  assert.equal(state("sek1"), "Diese Liste gilt (von Ihnen gespeichert).");
+  assert.ok(state("ob").includes("Sekundarstufe I") && state("ob") !== before, state("ob"));
+  assert.equal($$(".comp-card").length, 1);
 });

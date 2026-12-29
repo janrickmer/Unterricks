@@ -366,10 +366,13 @@ test("Server: Planungsbasis der Jahrgänge 5–10 mit Kerncurriculum (nach dem S
   const cut = await B.planningBasis(c.db, "ethik", "8A", 300);
   assert.equal(cut.truncated, true);
   assert.ok(cut.text.includes("U".repeat(200)) && cut.text.includes("Gewissen") && cut.text.includes("Kompetenzbereiche") && !cut.text.includes("KKK"), cut.text);
-  // Jahrgang 9: nur die allgemeinen Teile; E-Phase und Q-Kurse: nie
+  // Jahrgang 9: nur die allgemeinen Teile
   pb = await B.planningBasis(c.db, "ethik", "9A");
   assert.deepEqual(pb.docs.map((d) => [d.kind, d.pages]), [["kc-sek1", "1"]]);
   assert.deepEqual(pb.missing, ["Schulcurriculum Ethik für Jahrgang 9"]);
+  // E-Phase und Q-Kurse (3.H3): ohne KCGO und ohne Kompetenzliste nur die Seiten „kompetenzen“, damit Claude die Bereiche vorlegen kann
+  for (const k of ["EA", "E-K", "Q1-GK"]) assert.deepEqual((await B.planningBasis(c.db, "ethik", k)).docs.filter((d) => d.kind === "kc-sek1").map((d) => d.pages), ["1"], k);
+  c.db.raw.prepare("INSERT INTO competences(subject, level, names, source, updated_at) VALUES('ethik', 'sek1', '[\"Bereich Eins\"]', 'lehrkraft', 1)").run();
   for (const k of ["EA", "E-K", "Q1-GK"]) assert.equal((await B.planningBasis(c.db, "ethik", k)).docs.some((d) => d.kind === "kc-sek1"), false, k);
   const prev = await call(c, B.routeBasisPreview, "GET", "/api/teacher/basis?subject=ethik&klass=7-K");
   assert.deepEqual([prev.data.docs.map((d) => [d.kind, d.pages]), prev.data.missing], [[["kc-sek1", "1–2"]], ["Schulcurriculum Ethik für Jahrgang 7"]], "Kurs des Jahrgangs 7");
@@ -399,11 +402,15 @@ test("Connector: get_planning_basis liefert das Kerncurriculum für Jg. 5–10 m
   await newBase(c, { subject: "powi", kind: "kc-sek1", title: "KC lang", sections: { 7: [1], 8: [1] } }, ["L".repeat(12000)]);
   const cutT = (await mcp("get_planning_basis", { unit_id: sek.id, max_zeichen: 10000 })).content[0].text;
   assert.ok(cutT.includes("(Gekürzt – weitere Seiten über max_zeichen anfordern. Passende Dokumente insgesamt: ") && cutT.includes("„KC lang“ (Seiten 1)") && cutT.includes("„KC PoWi“ (Seiten 1–2)") && !cutT.includes("### KC lang"), cutT.slice(0, 600));
+  // Oberstufe: mit KCGO nie das Kerncurriculum Sek I; ohne KCGO und ohne Liste (3.H3) seine Seiten, damit Claude die Kompetenzbereiche vorlegen kann
   r = await mcp("get_planning_basis", { unit_id: ob.id });
-  assert.ok(!r.content[0].text.includes("KC PoWi") && r.content[0].text.includes("- KCGO Politik und Wirtschaft"));
+  assert.ok(r.content[0].text.includes("### KC PoWi (Kerncurriculum Sekundarstufe I") && r.content[0].text.includes("- KCGO Politik und Wirtschaft"), r.content[0].text);
+  await newBase(c, { subject: "powi", kind: "kcgo", title: "KCGO PoWi", sections: { E1: [1] } }, ["Kompetenzbereiche der Oberstufe"]);
+  r = await mcp("get_planning_basis", { unit_id: ob.id });
+  assert.ok(!r.content[0].text.includes("KC PoWi") && !r.content[0].text.includes("KC lang"), r.content[0].text);
   // get_unit: in Jg. 5–10 eine Zeile zu den Planungsgrundlagen, in der Oberstufe nicht
   const us = (await mcp("get_unit", { unit_id: sek.id })).content[0].text, uq = (await mcp("get_unit", { unit_id: ob.id })).content[0].text;
-  assert.ok(us.includes("\nPlanungsgrundlagen (Schulcurriculum und Kerncurriculum Sekundarstufe I) liefert get_planning_basis mit der unit_id.\n\n## Plan\n"), us);
+  assert.ok(us.includes("\nPlanungsgrundlagen (Schulcurriculum und Kerncurriculum Sekundarstufe I) liefert get_planning_basis mit der unit_id.\nEs gelten noch keine Kompetenzbereiche – kläre sie vor dem Planen mit der Lehrkraft (get_planning_basis sagt, was zu tun ist).\n\n## Plan\n"), us);
   assert.ok(!uq.includes("Planungsgrundlagen (") && uq.includes("\n\n## Plan\n"));
   // get_lesson: die Zeile zur Einheit nennt in Jg. 5–10 Schulcurriculum und Kerncurriculum, sonst bleibt sie wie bisher
   for (const [id, u] of [["a1".repeat(8), sek], ["b2".repeat(8), ob]])

@@ -10,6 +10,7 @@
 // ctx = {tp (Seite der Lehrkraft, angemeldet; Zwischenablage erlaubt), BASE, tool (Connector), ok, OUT, SHOT}
 import { join } from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { kompetenzVorgabe } from "../../public/planning.js";
 
 // PDF mit echter Textebene: pages = [[Zeile, …], …]
 async function textPdf(pages) {
@@ -183,8 +184,10 @@ export async function kcSek1E2E({ tp, BASE, tool, ok, OUT, SHOT }) {
     const pr8 = await promptOf(g8.lesson), prq = await promptOf(q1.lesson);
     ok(pr8.includes("Brauchst du die Vorgaben im Wortlaut (Schulcurriculum und Kerncurriculum Sekundarstufe I), liefert sie `get_planning_basis` mit der Sitzungs-ID."),
       "Prompt „Stunde mit Claude planen“ in Jahrgang 8 nennt Schulcurriculum und Kerncurriculum Sekundarstufe I");
-    ok(prq.includes("Brauchst du die Vorgaben im Wortlaut (Schulcurriculum, KCGO, Abiturerlass), liefert sie `get_planning_basis` mit der Sitzungs-ID.") && !prq.includes("Kerncurriculum Sekundarstufe I"),
-      "… in der Oberstufe (Q1 GK) wie bisher: Schulcurriculum, KCGO, Abiturerlass – ohne das Kerncurriculum Sekundarstufe I");
+    // Umbau 3.H3: Der Satz zur fehlenden Kompetenz nennt das Kerncurriculum Sekundarstufe I als Quelle, wenn es gar kein Dokument gibt – er kommt vorher heraus
+    const komp = kompetenzVorgabe(null), rest = prq.replace(komp, "");
+    ok(prq.includes(komp) && rest.includes("Brauchst du die Vorgaben im Wortlaut (Schulcurriculum, KCGO, Abiturerlass), liefert sie `get_planning_basis` mit der Sitzungs-ID.") && !rest.includes("Kerncurriculum Sekundarstufe I"),
+      "… in der Oberstufe (Q1 GK) wie bisher: Schulcurriculum, KCGO, Abiturerlass – ohne das Kerncurriculum Sekundarstufe I (außer im Satz zur Kompetenz)");
     // wieder löschen: danach fehlt es wie vorher
     await tp.goto(BASE + "/#/lk/grundlagen/powi"); await tp.locator("h1", { hasText: "Planungsgrundlagen · " + NAME }).waitFor({ timeout: 15000 });
     if (bB) await del(bB);

@@ -337,7 +337,7 @@ test("Connector: get_unit mit Ausfällen, freien Terminen, „Muss überarbeitet
   // Gymnasium: ohne uid wie bisher (nach Position)
   const sek = (await call(c, U.routeUnitCreate, "POST", "/api/teacher/units", { subject: "powi", klass: "8B", title: "Wahlen" })).data.unit;
   const sp = await mcp(c, "save_unit_plan", { unit_id: sek.id, plan: { lernaufgabe: "x", schritte: [] }, stunden: [{ stundenfrage: "a", ablauf: ["b"] }] });
-  assert.equal(sp.text, "Plan gespeichert (Version 1, 1 Stunden). Die Lehrkraft prüft ihn in der Plattform und legt dort die Sitzungen an.");
+  assert.equal(sp.text, "Plan gespeichert (Version 1, 1 Stunden). Die Lehrkraft prüft ihn in der Plattform und legt dort die Sitzungen an. Noch ohne Kompetenz: Stunde 1.");
   // Prompt zum Überarbeiten (roter Kasten): uid, „ohne Termin“, freie Termine, geänderte Längen
   const { c: c2, unitId: u3, ids: i3 } = await setup();
   const v3 = (await call(c2, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, i3[2])).data.version;
@@ -515,7 +515,7 @@ test("F08: save_unit_plan am Gymnasium mit leerer oder erfundener uid – nach P
   const before = await linked();
   for (const uid of ["", "neu"]) {
     const s = await mcp(c, "save_unit_plan", { unit_id: sek.id, plan: { lernaufgabe: "Wahlplakat", schritte: [] }, stunden: [1, 2, 3].map((i) => ({ uid, stundenfrage: "Neue Stunde " + i, ablauf: ["y"] })) });
-    assert.ok(!s.isError && /^Plan gespeichert \(Version \d+, 3 Stunden\)\. Die Lehrkraft prüft ihn in der Plattform und legt dort die Sitzungen an\.$/.test(s.text), s.text);
+    assert.ok(!s.isError && /^Plan gespeichert \(Version \d+, 3 Stunden\)\. Die Lehrkraft prüft ihn in der Plattform und legt dort die Sitzungen an\. Noch ohne Kompetenz: Stunde 1–3\.$/.test(s.text), s.text);
     const now = await linked();
     assert.equal(now.n, 3, "keine Sitzung gelöscht (uid „" + uid + "“)");
     if (uid === "") assert.deepEqual([now.rows, now.uids], [3, before.uids], "leere uid: die Zeilen behalten ihre Kennung nach Position");

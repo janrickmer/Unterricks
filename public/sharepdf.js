@@ -4,7 +4,7 @@
 // Fußzeile jeder Seite: „Copyright Jan-Rickmer Feindt“ und „Seite n von N“. Die Standardschriften kennen nur WinAnsi (sanitizer aus pdfmaker.js).
 import { pdfLib } from "./pdfcut.js";
 import { sanitizer } from "./pdfmaker.js";
-import { SHARE_COPYRIGHT, competenceSource, shareFolder, shareTextComplete } from "./sharelib.js";
+import { SHARE_COPYRIGHT, competenceSource, shareFolder, sessionShareText, sessionTextComplete, rowCompetenceText, competenceLabel } from "./sharelib.js";
 
 const INK = [0.09, 0.11, 0.16], MUTED = [0.38, 0.42, 0.5], ACCENT = [0.11, 0.3, 0.58], LINE = [0.78, 0.81, 0.87], FILL = [0.95, 0.96, 0.98], GOAL = [0.99, 0.95, 0.88];
 const A4 = [595.28, 841.89], A4Q = [841.89, 595.28];
@@ -166,7 +166,7 @@ function leupoldPage(D, plan, header) {
   }
   return false;   // zu viel Text für eine Seite: als Fließtext (siehe leupoldPdf)
 }
-/* Absatz je Sitzung als Blöcke: sessions = shareSessions(…), steps = Lernschritte, unit = {subject, klass} */
+/* Absatz je Sitzung als Blöcke: sessions = shareSessions(…), steps = Lernschritte, unit = {subject, klass, upperList (es gilt die Kompetenzliste der Oberstufe)} */
 export function sessionBlocks(sessions, steps, unit) {
   const src = competenceSource(unit.subject, unit.klass), out = [{ t: "title", text: "Die Sitzungen der Einheit" }];
   const head = (s) => shareFolder(s.n) + ": " + ((s.row && s.row.stundenfrage) || (s.lesson && s.lesson.title) || "ohne Stundenfrage");
@@ -174,15 +174,17 @@ export function sessionBlocks(sessions, steps, unit) {
     out.push({ t: "h2", text: head(s) });
     const st = s.row && Number.isInteger(s.row.schritt) && steps[s.row.schritt] ? steps[s.row.schritt] : null;
     if (st) out.push({ t: "muted", text: "Lernschritt " + (s.row.schritt + 1) + ": " + (st.titel || "") });
-    const t = s.lesson && s.lesson.shareText, ab = s.row && Array.isArray(s.row.ablauf) ? s.row.ablauf.filter(Boolean) : [];
+    const t = sessionShareText(s), own = rowCompetenceText(s.row), label = competenceLabel(src, s.row, unit.upperList), ab = s.row && Array.isArray(s.row.ablauf) ? s.row.ablauf.filter(Boolean) : [];
     // geplant: die Teile des Absatzes; fehlt einer (oder der ganze Absatz), dazu der grobe Ablauf aus der Tabelle der Einheit
     if (s.planned && t) {
       if (t.passiert) out.push({ t: "p", runs: [{ text: "Was passiert: ", b: true }, { text: t.passiert }] });
-      if (t.kompetenz) out.push({ t: "p", runs: [{ text: src.label + ": ", b: true }, { text: t.kompetenz }] });
+      if (t.kompetenz) out.push({ t: "p", runs: [{ text: label + ": ", b: true }, { text: t.kompetenz }] });
       if (t.ziel) out.push({ t: "p", runs: [{ text: "Ziel: ", b: true }, { text: t.ziel }] });
     }
     if (!s.planned) out.push({ t: "p", runs: [{ text: "Noch nicht geplant – siehe „Fehlende Sitzungen“.", i: true }] });
-    if (!(s.planned && shareTextComplete(t)) && ab.length) out.push({ t: "p", runs: [{ text: "Grober Ablauf: ", b: true }, { text: ab.join(" · ") }] });
+    // die Kompetenz der Stunde steht auch ohne Planung bzw. Absatz da
+    if (own && !(s.planned && t)) out.push({ t: "p", runs: [{ text: label + ": ", b: true }, { text: own }] });
+    if (!(s.planned && sessionTextComplete(s)) && ab.length) out.push({ t: "p", runs: [{ text: "Grober Ablauf: ", b: true }, { text: ab.join(" · ") }] });
   }
   return out;
 }
