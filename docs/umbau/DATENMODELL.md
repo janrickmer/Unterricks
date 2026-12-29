@@ -274,8 +274,8 @@ der bisher am Stichtag gilt.
 - Einen eigenen Termin, den die Klasse nicht kennt, behält die Einheit, und die Vorschau nennt ihn.
 - Kein Termin steht doppelt da: Fällt ein neuer oder geänderter Termin der Klasse auf Tag und Uhrzeit eines Termins, den
   die Einheit sonst behielte (also keines, der durch dieselbe Änderung wandert oder entfällt), ersetzt er ihn in den
-  gemeinsamen Wochen, auch bei einer Einheit, die sonst keine neuen bekommt. Hat ein eigener keine Uhrzeit, genügt der
-  Tag.
+  gemeinsamen Wochen, auch bei einer Einheit, die sonst keine neuen bekommt; für sie gilt er nur in diesen Wochen. Hat ein
+  eigener keine Uhrzeit, genügt der Tag.
 - Nimmt die Lehrkraft die Klasse ganz heraus, hat die Einheit ab dem Stichtag keine Termine mehr, auch keine eigenen.
   Dasselbe gilt, wenn alle Termine der Klasse entfallen und keiner dazukommt.
 - **Ohne Angabe der Lehrkraft:** Wird eine Einheit verlängert (4.3) oder kehrt eine herausgenommene Klasse zurück, hat
@@ -298,8 +298,9 @@ nur, wenn eine Stunde durch diese Änderung einen anderen Termin oder eine ander
 eines davon nach „Nur speichern“ noch aussteht.
 
 **Verteilen:** `planTimesChange({params, rows, lessons, from, now, keep})` ist rein und rechnet mit dem neuen Stand.
-`live` an einer Sitzung sagt, ob ihre Live-Präsentation läuft. Beginn und Ende nach Nr. 3 setzt der Aufrufer ein; er kennt
-die anderen Einheiten der Klasse.
+`live` an einer Sitzung sagt, ob ihre Live-Präsentation läuft. Beginn und Ende nach Nr. 3 setzt der Aufrufer ein, bevor er
+`withCalendar` aufruft (ohne Beginn ließe es die unterrichtsfreien Tage vor dem Ende weg); er kennt die anderen Einheiten
+der Klasse.
 
 1. **Fest** sind begonnene Sitzungen (Beginn erreicht; heute ohne Uhrzeit; Live-Präsentation läuft) und Zeilen mit einem
    Datum vor dem Stichtag oder vor heute. Liegt der Stichtag nicht in der Zukunft und hat eine Einheit heute eine feste
@@ -448,9 +449,11 @@ nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Termin
   Claude die Einheit überarbeitet hat: mit `save_unit_plan` wie heute, künftig auch mit `update_unit_row` und der Angabe
   `ueberarbeitet: true`. Steht das Verschieben noch aus (`pending`, nach „Nur speichern“), bleibt er stehen (Ausnahme in
   der Grundschule: 3.H4, A5).
-- **Erledigtes kehrt nicht zurück:** Kommt zu einem geschlossenen Hinweis (`open` falsch) ein neuer Eintrag dazu, bekommen
-  die vorhandenen `done`. Hinweis, Liste und Prompt lassen solche weg, und `reviseSeen` vergleicht nur die übrigen; heute
-  kehren sie zurück. Gespeichert und ausgeliefert werden sie weiter, denn die Seite des Ausfall-Eintrags liest sie.
+- **Erledigtes kehrt nicht zurück:** Wird der Hinweis geschlossen (`open` falsch), verlieren seine Einträge `pending`;
+  kommt danach ein neuer dazu, bekommen sie `done`. Hinweis, Liste, Prompts, `get_unit` und `get_lesson` lassen solche
+  weg, und `reviseSeen` vergleicht nur die übrigen; heute kehren sie zurück. Gespeichert und an die Seiten ausgeliefert
+  werden sie weiter, denn die Seite des Ausfall-Eintrags liest sie. Bleibt kein Eintrag ohne `done` übrig (etwa beim
+  Berichtigen), wird der Hinweis geschlossen.
 
 ## 10 Alte Daten zuordnen
 
