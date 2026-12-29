@@ -311,7 +311,10 @@ test("Wochenkalender: Grundschul-Einheiten mit Kurs (Kennzeichnung „Grundschul
   const di = w.days[1].timed;
   assert.equal(di.length, 2);
   const g = di.find((e) => e.subject === "gs");
-  assert.deepEqual([g.subjectShort, g.label, g.href, g.gs, g.title, g.time, g.endTime], ["Grundschule", "Religion 2ab", "#/lk/grundschule/k/gs1a2b3c4d", true, "Josef", "08:00", "08:45"]);
+  assert.deepEqual([g.subjectShort, g.label, g.href, g.gs, g.title, g.time, g.endTime], ["Grundschule", "Religion 2ab", "#/lk/klassen/gs1a2b3c4d", true, "Josef", "08:00", "08:45"]);
+  // Gymnasium: mit Eintrag direkt auf seine Seite; ohne die Adresse von früher, die weiterleitet (Umbau 3.H2)
+  assert.equal(di.find((e) => e.subject === "powi").href, "#/lk/f/powi/8C");
+  assert.equal(weekSchedule([{ ...sek, courseId: "gy1a2b3c4d" }], "2026-11-09").days[1].timed[0].href, "#/lk/klassen/gy1a2b3c4d");
   assert.deepEqual(di.find((e) => e.subject === "powi"), before.days[1].timed[0], "Eintrag des Gymnasiums unverändert");
   assert.equal(before.days[1].timed[0].gs, undefined);
   assert.deepEqual(weekSchedule([gs], "2026-11-16").days[1].off, [{ subject: "gs", subjectShort: "Grundschule", klass: "gs1a2b3c4d", label: "Religion 2ab", reason: "Studientag" }]);
