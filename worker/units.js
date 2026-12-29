@@ -10,7 +10,7 @@ import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, timesForUn
 import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, groupKeyOf, courseGroupClasses, klassPeriod, klassForNewUnit } from "../public/shared.js";
-import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, slotLeft, redistribute, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
+import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
   timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError } from "../public/planning.js";
 import { loadCalendar, calendarStmt, calendarOf } from "./freedays.js";
 
@@ -99,14 +99,15 @@ export function assertRowDates(rows, oldRows, cal, subject) {
   });
 }
 /* Maßgeblich ist die Zeile (mirrorStmt). Bis 3.H2 folgten die Sitzungen am Gymnasium ihr aber nicht immer: Stand eine Zeile schon vorher ohne Datum da und hat ihre Sitzung eines, war
-   das nie „ohne Termin“ gemeint. Dann bekommt die Zeile den Termin der Sitzung, statt dass die Sitzung ihn beim nächsten Speichern verliert; ebenso eine Dauer, die nur in der Sitzung steht */
+   das nie „ohne Termin“ gemeint. Dann bekommt die Zeile den Termin der Sitzung, statt dass die Sitzung ihn beim nächsten Speichern verliert; ebenso einen Beginn und eine Dauer, die nur in
+   der Sitzung stehen */
 function fromLessons(rows, oldRows, lessons) {
   const old = new Map(oldRows.filter(Boolean).map((r) => [r.uid, r])), by = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   return rows.map((r) => {
     const o = old.get(r.uid), l = by.get(r.uid);
     if (!o || !l) return r;
-    const date = !r.date && !o.date && l.date, minutes = r.minutes == null && o.minutes == null && l.minutes != null;
-    return date || minutes ? { ...r, ...(date ? { date: l.date, time: l.time || null } : {}), ...(minutes ? { minutes: l.minutes } : {}) } : r;
+    const next = { ...(!r.date && !o.date && l.date ? { date: l.date, time: l.time || null } : r.date && !r.time && l.time ? { time: l.time } : {}), ...(r.minutes == null && o.minutes == null && l.minutes != null ? { minutes: l.minutes } : {}) };
+    return Object.keys(next).length ? { ...r, ...next } : r;
   });
 }
 
@@ -155,7 +156,8 @@ async function applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source,
   });
   assertRowDates(rows, oldRows, cal, u.subject);
   // Zeilen ohne Termin bekommen nie einen vor der letzten begonnenen Sitzung (Umbau 3.H2)
-  rows = assignDates(fromLessons(rows, oldRows, lessons), computeSlots(paramsCal(u, cal)), slotLeft(lessons, now));
+  const calc = paramsCal(u, cal);
+  rows = assignDates(withStarts(fromLessons(rows, oldRows, lessons), fromLessons(oldRows, oldRows, lessons), calc), computeSlots(calc), slotLeft(lessons, now));
   const fields = { plan: JSON.stringify(plan), ...rowFields(u, rows) };
   if (plan.titel && !u.title) fields.title = plan.titel;
   // Gymnasium nach unterrichtsfreien Tagen: Hinweis zum Überarbeiten erledigt
@@ -230,7 +232,7 @@ async function applyPlanByUid(db, u, planRaw, rowsRaw, baseVersion, source, now)
   return { version: last.version, uid: true, moves, undated, deleted: dropLessons.length, reviseClosed: !!(rev && rev.open) };
 }
 /* Maßgeblich ist die Zeile (docs/umbau/DATENMODELL.md 5.1, beide Schulen): Datum, Beginn und Dauer der Sitzungen folgen ihr – eine Anweisung für alle, deren Angaben abweichen, auch „ohne
-   Termin“ und mit einer geleerten Dauer, nie für Ausfall-Einträge. Ohne Datum verliert die Sitzung auch den Beginn; hat nur die Zeile keinen, behält sie ihren (sonst öffnete sie sich für Schüler:innen nie). Sie steht
+   Termin“ und mit einer geleerten Dauer, nie für Ausfall-Einträge. Ohne Datum verliert die Sitzung auch den Beginn; hat nur die Zeile keinen, behält sie ihren (sonst öffnete sie sich für Schüler:innen nie), und fromLessons trägt ihn in der Zeile nach. Sie steht
    im selben Batch vor dem Speichern der Einheit und gilt nur für deren gelesene Version: Eine veraltete Seite schreibt nie alte Termine in die Sitzungen */
 export function mirrorStmt(db, rows, lessons, now, unitId, ver) {
   const byRow = new Map(rows.map((r) => [r.uid, r])), x = (k) => "json_extract(x.value,'$." + k + "')";
@@ -390,12 +392,10 @@ export async function routeUnitPatch(c, id) {
     const oldRows = parseJ(u.rows, []), lessons = await linkedLessons(c.db, id, gs);
     cal = await loadCalendar(c.db);
     if (params) cal = withWeekAnswer(cal, u.subject, body.schoolWeek);
-    const typed = normalizeRows(body.rows, newUid);
+    const typed = normalizeRows(body.rows, newUid), { weekdays, before: earlier } = timesToParams(times), calc = withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject);
     rows = fromLessons(typed, oldRows, lessons);
-    if (body.assignDates) {
-      const { weekdays, before: earlier } = timesToParams(times);
-      rows = redistribute({ params: withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject), rows, lessons, now: c.now });
-    }
+    // „Termine neu verteilen“; sonst bekommt eine Stunde mit neuem Datum und ohne Beginn den ihres Termins an diesem Tag
+    rows = body.assignDates ? redistribute({ params: calc, rows, lessons, now: c.now }) : withStarts(rows, fromLessons(oldRows, oldRows, lessons), calc);
     // ein neues Datum auf einem unterrichtsfreien Tag: Meldung statt Speichern (nicht für eines, das „Termine neu verteilen“ gerade ersetzt hat)
     assertRowDates(typed.map((r, i) => (rows[i].date === r.date ? r : { ...r, date: null })), oldRows, cal, u.subject);
     Object.assign(fields, rowFields(u, rows));

@@ -366,11 +366,12 @@ export async function unitPage(id) {
   function finishCard() {
     // Stunden ohne Termin (z. B. nach einer Krankmeldung) bekommen noch keine Sitzung
     const missing = rows.filter((r) => !u.lessons.some((l) => l.row === r.uid)), open = missing.filter((r) => r.date).length, undated = missing.length - open, waiting = pendOpen().length;
-    const fromFile = missing.filter((r) => pendFor(r.uid)).length;
+    const fromFile = missing.filter((r) => r.date && pendFor(r.uid)).length;
     return h("section", { class: "card" }, h("h2", { text: "Einheit festlegen und Sitzungen anlegen" }),
       h("p", { class: "small", text: open ? "Legt für " + open + " Stunde(n) eine Sitzung mit Datum und Dauer an. Erst danach beginnt die Planung der einzelnen Stunden; die Stundenfrage wird zum Titel der Sitzung." +
         (fromFile ? " " + fromFile + " davon bekommen gleich ihren Inhalt aus der geladenen Datei (" + (gs ? GS_CONTENT : "Materialien, Präsentation, Planungsverlauf, Hausaufgabe") + " – Datumsangaben angepasst)." : "")
-        : undated ? undated + " Stunde(n) haben noch keinen Termin – dafür entsteht noch keine Sitzung." : "Zu allen Stunden gibt es eine Sitzung." }),
+        : undated ? undated + " Stunde(n) haben noch keinen Termin – dafür entsteht noch keine Sitzung. Bitte in der Tabelle ein Datum eintragen und speichern oder „Termine neu verteilen“."
+        : "Zu allen Stunden gibt es eine Sitzung." }),
       h("div", { class: "row" },
         h("button", { class: "btn primary", type: "button", disabled: open && !filling ? null : true, onclick: (e) => busy(e.currentTarget, async () => {
           if (dirty) { await save(false); if (dirty) return; }   // nicht gespeichert (Meldung steht da): erst das klären

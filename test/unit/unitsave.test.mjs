@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 register("data:text/javascript," + encodeURIComponent('export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript,export class DurableObject {}", shortCircuit: true } : n(s, c); }'));
-const { fakeCtx } = await import("./fake-d1.mjs"), { addDays } = await import("../../public/shared.js"), { sha256Hex } = await import("../../worker/lib.js"), { setSetting } = await import("../../worker/db.js");
+const { fakeCtx } = await import("./fake-d1.mjs"), { addDays } = await import("../../public/shared.js"), { withStarts } = await import("../../public/planning.js"), { sha256Hex } = await import("../../worker/lib.js"), { setSetting } = await import("../../worker/db.js");
 const U = await import("../../worker/units.js"), L = await import("../../worker/lessons.js"), FD = await import("../../worker/freedays.js"), { routeMcp } = await import("../../worker/mcp.js");
 
 const TOKEN = "lehrkraft-token-123", GS = "gs1a2b3c4d", NEXT = "gy00000099", PLAN = { lernaufgabe: "Ein Streitgespräch führen", schritte: [] };
@@ -63,10 +63,10 @@ const both = async (fn) => { for (const school of ["Gymnasium", "Grundschule"]) 
 /* ---------- Einheit und Sitzungen stehen gleich (DM 5.1, Kriterium 11) ---------- */
 test("Tabelle speichern (DM 5.1, beide Schulen): Datum, Beginn und Dauer der Sitzungen folgen der Zeile, auch „ohne Termin“; nur geänderte Sitzungen bekommen ein neues updated_at", () => both(async (c, u, school) => {
   gleich(c, u, FOUR, school);
-  const t0 = c.now, want = [A, "– – 90", "11-17 11:35 60", "11-11 – 90"], now = c.now += 1000;
+  const t0 = c.now, want = [A, "– – 90", "11-17 11:35 60", D], now = c.now += 1000;
   const r = await save(c, u, { 1: { date: null, time: null }, 2: { date: "2026-11-17", time: "11:35", minutes: 60 }, 3: { time: null } });
-  // Hat nur die Zeile keinen Beginn (Stunde D), behält die Sitzung ihren
-  assert.deepEqual([r.status, inRows(c, u), inLessons(c, u), stamps(c, u)], [200, want, [...want.slice(0, 3), D], [t0, now, now, t0]], school);
+  // Hat nur die Zeile keinen Beginn (Stunde D), behält die Sitzung ihren, und die Zeile übernimmt ihn
+  assert.deepEqual([r.status, inRows(c, u), inLessons(c, u), stamps(c, u)], [200, want, want, [t0, now, now, t0]], school);
   const before = lessons(c, u);
   c.now += 1000; done(await save(c, r.unit));
   assert.deepEqual(lessons(c, u), before, school + ": Ein zweiter Lauf mit denselben Zeilen fasst keine Sitzung an");
@@ -107,9 +107,54 @@ test("Datum, Beginn oder Dauer in der Sitzung geändert (beide Schulen): Die Zei
   for (const date of [null, "", "2026-02-30"]) assert.equal((await patchLesson(c, b, { date, durationMin: 60 })).status, 400, school + " " + date);
   assert.deepEqual(dump(c), before);
   done(await save(c, await get(c, u), { 2: { date: null, time: null } }));
-  done(await patchLesson(c, lid(u, 2), { date: "2026-11-20", startTime: "07:50" }));
+  // ohne Termin kein Beginn (DM 5.1): Er wird abgelehnt statt gespeichert und beim nächsten Speichern der Einheit verworfen; leeren und die Dauer ändern geht
+  const undated = dump(c);
+  for (const r of [await patchLesson(c, lid(u, 2), { startTime: "09:40", title: "Neu" }), await mcp(c, "update_lesson", { lesson_id: lid(u, 2), beginn: "09:40" })])
+    assert.match(r.error || r.content[0].text, /noch keinen Termin.*zuerst das Datum/, school);
+  assert.deepEqual(dump(c), undated);
+  done(await patchLesson(c, lid(u, 2), { startTime: null, durationMin: 50 }));
+  gleich(c, u, [A, "11-13 – 30", "– – 50", D], school);
+  done(await patchLesson(c, lid(u, 2), { date: "2026-11-20", startTime: "07:50", durationMin: 45 }));
   gleich(c, u, [A, "11-13 – 30", "11-20 07:50 45", D], school);
 }));
+/* Eine Stunde ohne Termin bekommt von Hand nur ein Datum. Der Stundenplan hat montags 08:00 (45 Minuten) und mittwochs 10:00 (90 Minuten) einen Termin, sonst keinen */
+const BY_HAND = [[{ date: "2026-11-16" }, "11-16 08:00 45", "freier Termin"], [{ date: "2026-11-18", minutes: null }, "11-18 10:00 90", "samt fehlender Dauer"], [{ date: "2026-11-18" }, "11-18 10:00 45", "eine eigene Dauer bleibt"],
+  [{ date: "2026-11-11" }, "11-11 – 45", "der Termin dieses Tages ist schon belegt (Stunde D)"], [{ date: "2026-11-13" }, "11-13 – 45", "kein Termin an diesem Tag"], [{ date: "2027-01-11" }, "01-11 08:00 45", "nach dem Ende der Einheit"]];
+test("Datum in der Tabelle von Hand gesetzt, ohne Beginn (beide Schulen): Stunde und Sitzung bekommen Beginn und fehlende Dauer des freien Termins an diesem Tag (DM 5.1) – sonst öffnete sich die Sitzung nie", () => both(async (c, u, school) => {
+  done(await save(c, u, { 2: { date: null, time: null } }));
+  for (const [change, want, why] of BY_HAND) {
+    done(await save(c, await get(c, u), { 2: { time: null, minutes: 45, ...change } })); gleich(c, u, [A, B, want, D], school + ": " + why);
+    done(await save(c, await get(c, u), { 2: { date: null, time: null, minutes: 45 } }));
+  }
+  // zwei Stunden an einem Tag mit nur einem Termin: Ihn bekommt die erste. Wer schon einen Beginn hat, behält ihn – auch wenn die Tabelle das Datum erst leert und dann neu setzt
+  done(await save(c, await get(c, u), { 1: { date: null, time: null } }));
+  done(await save(c, await get(c, u), { 1: { date: "2026-11-23" }, 2: { date: "2026-11-23" } })); gleich(c, u, [A, "11-23 08:00 90", "11-23 – 45", D], school);
+  done(await save(c, await get(c, u), { 1: { date: "2026-11-24" }, 3: { date: "2026-11-30", time: null } })); gleich(c, u, [A, "11-24 08:00 90", "11-23 – 45", "11-30 10:00 90"], school);
+}));
+test("… ebenso in der Sitzung und über update_lesson (beide Schulen); ausdrücklich ohne Beginn bleibt sie ohne", () => both(async (c, u, school) => {
+  const l = lid(u, 2), clear = async () => done(await save(c, await get(c, u), { 2: { date: null, time: null, minutes: 45 } }));
+  await clear();
+  for (const [{ minutes, ...change }, want, why] of BY_HAND) {
+    if (minutes === null) done(await patchLesson(c, l, { durationMin: null }));
+    done(await patchLesson(c, l, change)); gleich(c, u, [A, B, want, D], school + ": " + why); await clear();
+  }
+  done(await mcp(c, "update_lesson", { lesson_id: l, datum: "2026-11-16" })); gleich(c, u, [A, B, "11-16 08:00 45", D], school + ": update_lesson");
+  done(await patchLesson(c, l, { date: "2026-11-13" })); gleich(c, u, [A, B, "11-13 08:00 45", D], school + ": Wer schon einen Beginn hat, behält ihn"); await clear();
+  done(await patchLesson(c, l, { date: "2026-11-16", startTime: null })); gleich(c, u, [A, B, "11-16 – 45", D], school + ": ausdrücklich ohne");
+  done(await patchLesson(c, l, { date: "2026-11-18", durationMin: 30 })); gleich(c, u, [A, B, "11-18 10:00 30", D], school + ": erst mit dem nächsten Datum, mit eigener Dauer");
+  // steht der Beginn nur in der Zeile (von vor 3.H2), gilt er: Die Sitzung liegt wieder an ihrem Termin
+  c.db.raw.prepare("UPDATE lessons SET lesson_date='2026-11-13', start_time=NULL WHERE id=?").run(l); setRows(c, u, { 2: { date: "2026-11-18", time: "10:15" } });
+  done(await patchLesson(c, l, { date: "2026-11-18" })); gleich(c, u, [A, B, "11-18 10:15 30", D], school + ": aus der Zeile");
+}));
+test("withStarts rechnet rein: nur Stunden mit neuem Datum und ohne Beginn, zwei Termine am selben Tag der Reihe nach, A-/B-Wochen und frühere Stände des Stundenplans zählen, Ferien und Klausur nicht", () => {
+  const r = (uid, date, time = null, minutes = null) => ({ uid, date, time, minutes }), old = [r("a", null), r("b", null), r("c", "2026-11-17")], early = { day: 2, minutes: 45, time: "07:50" };
+  const params = { ...TIME, weekdays: [DI, early, { ...DO, week: "A" }], exam: { date: "2026-11-10", minutes: 90 }, breaks: [{ from: "2026-11-09", to: "2026-11-13" }], abWeeks: [{ monday: "2026-11-02", week: "A" }], before: [{ until: "2026-11-08", weekdays: [MO] }] };
+  const run = (rows) => { const input = JSON.stringify(rows), out = withStarts(rows, old, params); assert.equal(JSON.stringify(rows), input, "die Eingabe bleibt"); return out.map((x) => text(x.date, x.time, x.minutes)); };
+  assert.deepEqual(run([r("b", "2026-11-10"), r("neu", "2026-11-10", null, 30), r("a", "2026-11-10")]), ["11-10 07:50 45", "11-10 09:00 30", "11-10 – –"]);   // auch in den Ferien und am Tag der Klausur
+  assert.deepEqual(run([r("a", "2026-11-19"), r("b", "2026-11-12"), r("c", "2026-11-17")]), ["11-19 12:00 60", "11-12 – –", "11-17 – –"]);   // Do nur in der A-Woche; c hat kein neues Datum
+  assert.deepEqual(run([r("a", "2026-11-02"), r("b", "2026-11-03")]), ["11-02 08:00 45", "11-03 – –"]);   // bis 08.11. galt der frühere Stundenplan
+  assert.deepEqual(withStarts([r("a", "2026-11-10")], null, { weekdays: [] }), [r("a", "2026-11-10")]);
+});
 test("extend_unit: Die Stunde ohne Termin und die neue bekommen Datum, Beginn und Dauer des Termins, ihre Sitzungen ebenso; die übrigen bleiben unberührt", async () => {
   const c = await ctx(), u = await base(c), [a, b, , d] = stamps(c, u), now = c.now += 1000;
   done(await PATHS.extend_unit(c, u, u.version));
@@ -144,6 +189,19 @@ test("Eine Sitzung mit eigenem Termin anlegen (POST /api/teacher/lessons, beide 
     done(await single(1, { date: "2026-11-05", startTime: "11:00", durationMin: 60 }));
     assert.deepEqual([inRows(c, u), inLessons(c, u), unit(c, u).version], [[A, "11-05 11:00 60", C, D], [A, "11-05 11:00 60", null, null], version + 1], school);
   }
+});
+
+test("… und nie weicht die neue Sitzung von ihr ab: Ändert ein anderer Weg gerade die Einheit, geht es mit dem neuen Stand noch einmal; kommt jedes Mal einer dazwischen, entsteht keine; Unbrauchbares ändert nichts", async () => {
+  const c = await ctx(), { unit: u } = await create(c, { subject: "powi", klass: "8A" }), own = { date: "2026-11-05", startTime: "11:00", durationMin: 60 };
+  done(await patch(c, u, { plan: PLAN, rows: hours("ABCD"), assignDates: true })); u.rows = rowsOf(c, u);
+  const single = (i, body = own) => send(c, L.routeLessonCreate, { unitId: u.id, unitRow: u.rows[i].uid, ...body });
+  let end = between(c, () => setRows(c, u, { 0: { stundenfrage: "Neu von Claude" } })), r = await single(1);
+  assert.deepEqual([r.status, end(), rowsOf(c, u)[0].stundenfrage, inRows(c, u)[1], inLessons(c, u)[1]], [200, 1, "Neu von Claude", "11-05 11:00 60", "11-05 11:00 60"]);
+  end = between(c, () => setRows(c, u, {}), Infinity); r = await single(2); end();
+  assert.deepEqual([r.status, r.code, inRows(c, u)[2], inLessons(c, u)[2]], [409, "unit_conflict", C, null]);
+  insert(c, "free_days", "id, date_from, date_to, label, scope", "f1f1f1f1f1f1f1f1", "2026-11-05", "2026-11-05", "Studientag", "gym"); const before = dump(c);
+  for (const body of [own, { ...own, date: "2026-02-30" }, { ...own, date: "2026-11-06", startTime: "25:00" }, { ...own, date: "2026-11-06", durationMin: 3 }]) assert.equal((await single(3, body)).status, 400, JSON.stringify(body));
+  assert.equal((await single(1)).code, "exists"); assert.deepEqual(dump(c), before);
 });
 
 /* ---------- Versionskonflikt: ganz oder gar nicht (Kriterium 11) ---------- */
@@ -201,8 +259,8 @@ test("Einheit und Sitzungen ändern sich in EINEM Batch: Scheitert das Speichern
 }));
 test("Jede Änderung der Zeilen ist an die Version gebunden (DM 5.1): Wer nur den Inhalt einer Stunde ändert, setzt keinen Termin zurück, den ein anderer Weg gerade geändert hat", () => each(ONE_ROW, async (c, u, go, name) => {
   const end = between(c, () => moveB(c, u));
-  await go(c, u);
-  assert.equal(end(), 1, name);
+  done(await go(c, u), name);
+  assert.deepEqual([end(), rowsOf(c, u).map((r) => r.stundenfrage)], [1, ["Neu", "B", "C", "D"]], name + ": Die Änderung geht mit dem neuen Stand noch einmal");
   gleich(c, u, [A, "11-18 10:00 90", "– – 45", D], name);
 }));
 test("Sitzung ändern, während ein anderer Weg die Einheit ändert: Beides bleibt erhalten; kommt jedes Mal einer dazwischen, ändert sich nichts, und es steht eine Meldung da", async () => {
@@ -221,12 +279,26 @@ test("„Termine neu verteilen“ (beide Schulen): begonnene Sitzungen bleiben s
   const t0 = c.now, now = c.now = Date.parse("2026-11-04T09:30:00Z");   // Mi 04.11., 10:30 Uhr: A ist vorbei, B hat begonnen
   const again = { params: { ...TIME, end: "2026-11-09", weekdays: [DI, DO] }, assignDates: true }, want = [A, B, "11-05 12:00 60", "– – 90"], r = await save(c, u, {}, again);
   gleich(c, u, want, school); assert.deepEqual(stamps(c, u), [t0, t0, now, now], school);
-  await save(c, r.unit, {}, again);
+  done(await save(c, r.unit, {}, again), school + ": zweiter Lauf");
   gleich(c, u, want, school + ": zweiter Lauf");
-  // hat noch keine begonnen, zählen alle Termine aus dem Zeitraum, auch vergangene
+  // ohne Sitzungen zählen alle Termine aus dem Zeitraum, auch vergangene: So lässt sich eine Einheit nachträglich planen
   const { unit: e } = await create(c, { subject: u.subject, klass: u.klass });
   await patch(c, e, { rows: hours("ABCD"), assignDates: true });
   assert.deepEqual(inRows(c, e), FOUR, school);
+}));
+test("Gibt es Sitzungen, hat aber noch keine begonnen, rückt keine in die Vergangenheit: „Termine neu verteilen“ (beide Schulen) und save_unit_plan (nach Position und mit uid) vergeben nur kommende Termine", () => both(async (c, u, school) => {
+  const [e, f, g, h] = ["11-16 08:00 45", "11-18 10:00 90", "11-23 08:00 45", "11-25 10:00 90"], on = (x) => ({ date: "2026-" + x.slice(0, 5), time: x.slice(6, 11), minutes: +x.slice(12) });
+  // Die Einheit ist nach hinten gerückt; D steht ohne Termin da. Die ersten vier Termine sind wieder frei, am Donnerstag, 12.11., aber vorbei
+  const r = done(await save(c, u, { 0: on(e), 1: on(f), 2: on(g), 3: { date: null, time: null } }));
+  c.now = Date.parse("2026-11-12T07:00:00Z");
+  if (school === "Gymnasium") for (const uid of [false, true]) {
+    const v = await get(c, u);
+    done(await claude(c, v, "ABCD", uid));
+    gleich(c, u, [e, f, g, h], uid ? "mit uid" : "nach Position");
+    done(await save(c, await get(c, u), { 3: { date: null, time: null } }));
+  }
+  done(await save(c, await get(c, r.unit), {}, { assignDates: true }));
+  gleich(c, u, [e, f, g, h], school);
 }));
 test("Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen; mit von Hand geändertem Beginn belegt eine begonnene Sitzung weiter ihren Termin", async () => {
   // in Berlin Di 03.11., 23:59 Uhr, Mi 04.11., 0:00 Uhr und Mi 04.11., 10:20 Uhr

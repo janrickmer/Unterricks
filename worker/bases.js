@@ -2,7 +2,7 @@
 // Der Text je Seite wird im Browser der Lehrkraft aus der PDF gezogen (PDF.js) und hier gespeichert; die Abschnitte (Kurshalbjahre,
 // Jahrgänge, Fachteil des Erlasses) erkennt ebenfalls der Browser (public/bases-detect.js), die Lehrkraft kann sie korrigieren.
 import { HttpError, bad, json, readJson, randomId, cleanText, cleanLine, isId, isObj, requireSecret, signLink, checkLink, contentDisposition } from "./lib.js";
-import { saveCourseClasses } from "./classes.js";
+import { assignCourses, saveCourseClasses } from "./classes.js";
 import { planningBasisGs, getGsCourse, gsCourseOut } from "./gs.js";
 import { checkStorage, uploadLength, MAX_FILE } from "./files.js";
 import { getSetting, setSettingStmt } from "./db.js";
@@ -30,6 +30,9 @@ export async function routeSubjectPut(c, subject) {
   await requireTeacher(c);
   if (!isValidSubject(subject)) throw bad("Unbekanntes Fach.");
   const body = await readJson(c.request, 60000);
+  // Kurse zuerst zuordnen: Was noch keinen Eintrag hätte, zöge nicht mit um. Dabei werden die Klassen der Kurse womöglich neu in die Fach-Einstellungen gespiegelt – deshalb vor dem Lesen,
+  // sonst schriebe das Speichern unten den alten Stand der anderen Kurse zurück
+  if (isObj(body.courses)) await assignCourses(c.db, c.now);
   const all = (await getSetting(c.db, "subjects")) || {};
   const cur = subjectConfig(all, subject);
   const next = { ...cur };

@@ -620,13 +620,26 @@ export function repackFuture({ params, rows, lessons, now = Date.now() }) {
 /* ---------- Begonnene Sitzungen bleiben stehen (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.4) ----------
  * Begonnen hat eine Sitzung ab ihrem Beginn, ohne Beginn ab 0:00 Uhr ihres Tages. l = {date, time, cancelled?} (linkedLessons in worker/units.js) */
 export const lessonBegun = (l, now = Date.now()) => !!(l && !l.cancelled && l.date) && (l.time ? lessonStarted(l.date, l.time, now) : l.date <= berlinToday(now));
-/* Darf eine Stunde diesen Termin der Einheit noch bekommen? Hat schon eine Sitzung begonnen, nur die nach der letzten begonnenen, die noch nicht vorbei sind – sonst alle.
-   → Termin => ja/nein (für assignDates) */
+/* Darf eine Stunde diesen Termin der Einheit noch bekommen? Gibt es Sitzungen, nur, wenn er noch nicht vorbei ist und nach der letzten begonnenen liegt – keine Sitzung rückt in die
+   Vergangenheit. Ohne Sitzungen alle: So lässt sich eine Einheit auch nachträglich planen. → Termin => ja/nein (für assignDates) */
 export function slotLeft(lessons, now = Date.now()) {
-  const begun = (lessons || []).filter((l) => lessonBegun(l, now));
-  if (!begun.length) return () => true;
-  const last = begun.reduce((a, b) => (slotAfter(b, a) ? b : a));
-  return (s) => slotAfter(s, last) && isUpcoming(s, now);
+  const live = (lessons || []).filter((l) => !l.cancelled);
+  if (!live.length) return () => true;
+  const last = live.filter((l) => lessonBegun(l, now)).reduce((a, b) => (!a || slotAfter(b, a) ? b : a), null);
+  return (s) => (!last || slotAfter(s, last)) && isUpcoming(s, now);
+}
+/* Von Hand gesetztes Datum (docs/umbau/DATENMODELL.md 5.1): Die Tabelle nennt keinen Beginn, und ohne ihn öffnete sich die Sitzung für Schüler:innen nie. Eine Stunde mit neuem Datum und
+   ohne Beginn bekommt deshalb den Beginn (und eine fehlende Dauer) des Termins, der an diesem Tag laut Stundenplan noch frei ist; gibt es keinen, bleibt sie, wie sie ist. oldRows = Zeilen
+   vor der Änderung, params wie für computeSlots (Ferien und Ausfälle zählen nicht: Die Lehrkraft hat den Tag selbst gewählt). → rows */
+export function withStarts(rows, oldRows, params) {
+  const old = new Map((oldRows || []).filter(Boolean).map((r) => [r.uid, r.date || null])), open = (r) => !!r.date && !r.time && old.get(r.uid) !== r.date, placed = rows.filter((r) => !open(r));
+  return rows.map((r) => {
+    if (!open(r)) return r;
+    const day = sortSlots(lessonSlots(computeSlots({ ...params, start: r.date, end: r.date, exam: null, breaks: [], schoolBreaks: [], cancelled: [] }))), used = takenSlots(day, placed), s = day.find((x, i) => !used.has(i));
+    const next = s ? { ...r, time: s.time || null, minutes: r.minutes ?? s.minutes ?? null } : r;
+    placed.push(next);
+    return next;
+  });
 }
 /* „Termine neu verteilen“: Stunden mit begonnener Sitzung bleiben, wie sie sind; alle anderen bekommen der Reihe nach die übrigen Termine samt Beginn und Dauer. Reichen sie nicht,
    bleibt die Stunde ohne Termin (ihre Länge bleibt). → rows */

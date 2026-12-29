@@ -244,6 +244,11 @@ test("Gab es den Eintrag schon, seine Zeile in course_settings aber noch nicht (
   uhr(c, "2026-11-20"); await alt.kurs(c, "powi 8A", "Mo", 24); await alt.kurs(c, "powi Q3-GK", "Di", 17); await vor(c, "2026-11-25");
   await sind(c, { "powi 8A 2026/27": "24 | 2026-08-01 – | 2026-11-20 Mo", "powi Q34-GK 2026/27": "17 | 2026-08-01 – | 2026-11-20 Di | 2027-02-01 –" });
 });
+test("Ist unbekannt, was gespiegelt war, zählt nur, was dasteht – Leeres löscht nichts: Trägt der vorige Stand erst in der Q1 alles, dann in der Q2 nur den Stundenplan ein, bleibt die Schülerzahl", async () => {
+  const c = await ctx("2026-11-09"); await neu.klasse(c, "powi Q12-GK 2026/27", "", null);
+  uhr(c, "2026-11-20"); await alt.kurs(c, "powi Q1-GK", "Do", 20); uhr(c, "2026-11-21"); await alt.kurs(c, "powi Q2-GK", "Fr", null); await vor(c, "2026-11-25");
+  await sind(c, { "powi Q12-GK 2026/27": "20 | 2026-08-01 – | 2026-11-20 Do | 2027-02-01 Fr" });
+});
 test("Q-Phase: Eine übernommene Zeile gilt nur für ihr Halbjahr – nur Q1-GK bzw. nur Q2-LK geändert, auch wenn das erste Halbjahr schon vorbei ist", async () => {
   const c = await ctx("2026-11-09"); await neu.klasse(c, "powi Q12-GK 2026/27", "Di", 20); await neu.klasse(c, "powi Q12-LK 2026/27", "Di", 15);
   uhr(c, "2026-11-20"); await alt.kurs(c, "powi Q1-GK", "Do", 20); await alt.kurs(c, "powi Q2-LK", "Fr", 14); await vor(c, "2026-11-25");
@@ -268,10 +273,22 @@ test("Gemischter Kurs: Im vorigen Stand geänderte Klassen stehen im Eintrag; um
   await vor(c, "2026-11-10");
   assert.deepEqual(await wohin(c), { früher: "8C → 8C 2025/26", heute: "8C → 8C 2026/27", "heute 2026-11-10": "8C → 8C 2026/27" });
   uhr(c, "2026-11-20"); await alt.klassen(c, "evrel 8", "8A+8B+8C"); await alt.klassen(c, "ethik 9", "9A+9B"); await alt.kurs(c, "evrel 8A", "Fr", 9); const { settings } = await dump(c); await vor(c, "2026-11-25");
-  // 9-K im vorigen Stand neu: mit den Kurseinstellungen der ersten Klasse; Einstellungen zu 8A, die zum Kurs gehört, gelten nur als gesehen (10.4)
-  await sind(c, { "evrel 8-K 2026/27": "18 | 2026-08-01 Mo | 8A+8B+8C", "ethik 9-K 2026/27": "14 | 2026-08-01 Do | 9A+9B", "evrel 8A 2026/27": null });
+  // 9-K im vorigen Stand neu: mit den Kurseinstellungen der ersten Klasse; Einstellungen zu 8A, die zum Kurs gehört, gelten nur als gesehen (10.4); leere Einträge der Klassen fallen weg (3.5)
+  await sind(c, { "evrel 8-K 2026/27": "18 | 2026-08-01 Mo | 8A+8B+8C", "ethik 9-K 2026/27": "14 | 2026-08-01 Do | 9A+9B", "evrel 8A 2026/27": null, "evrel 8C 2026/27": null, "ethik 9A 2026/27": null });
   assert.deepEqual(await wohin(c), { früher: "8-K → 8-K 2025/26", heute: "8-K → 8-K 2026/27", "heute 2026-11-10": "8-K → 8-K 2026/27" }); assert.deepEqual((await dump(c)).settings, settings);
   uhr(c, "2026-12-01"); await alt.klassen(c, "evrel 8", "8B+8C"); await vor(c, "2026-12-02"); await sind(c, { "evrel 8-K 2026/27": "18 | 2026-08-01 Mo | 8B+8C" });
+});
+test("Gemischter Kurs: Leere Einträge der Klassen fallen nur weg, wenn der vorige Stand sie zusammengelegt hat, und nur in diesem Schuljahr – eine danach von Hand angelegte Klasse bleibt", async () => {
+  const c = await ctx("2026-06-15"); await neu.klasse(c, "evrel 8C 2025/26", "Di", 12); await neu.klasse(c, "evrel 8C 2026/27", "Di", 13); await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 18, "8A+8B"); await vor(c, "2026-08-03");
+  await sind(c, { "evrel 8C 2025/26": "12 | 2025-08-01 Di", "evrel 8C 2026/27": "13 | 2026-08-01 Di" });
+  uhr(c, "2026-09-07"); await alt.klassen(c, "evrel 8", "8A+8B+8C"); await vor(c, "2026-09-09");
+  await sind(c, { "evrel 8C 2025/26": "12 | 2025-08-01 Di", "evrel 8C 2026/27": null, "evrel 8-K 2026/27": "18 | 2026-08-01 Mo | 8A+8B+8C" });
+  await neu.klasse(c, "evrel 8C 2026/27", "Do", 5); for (const tag of ["2026-09-10", "2027-08-02"]) { await vor(c, tag); await sind(c, { "evrel 8C 2026/27": "5 | 2026-08-01 Do" }); }
+});
+test("Gehörte eine Klasse nur im vorigen Schuljahr zum gemischten Kurs, bekommt sie durch neue Kurseinstellungen ihren Eintrag; gehört sie jetzt dazu, bekommt sie keinen", async () => {
+  const c = await ctx("2026-06-15"); await neu.klasse(c, "evrel 8-K 2025/26", "Mo", 18, "8A+8B"); await neu.klasse(c, "evrel 8-K 2026/27", "Do", 17, "8B+8C"); await nachts(c, "2026-08-01");
+  uhr(c, "2026-11-20"); for (const k of ["8A", "8B", "8C"]) await alt.kurs(c, "evrel " + k, "Fr", 9); await vor(c, "2026-11-25");
+  await sind(c, { "evrel 8A 2026/27": "9 | 2026-08-01 Fr", "evrel 8B 2026/27": null, "evrel 8C 2026/27": null, "evrel 8-K 2026/27": "17 | 2026-08-01 Do | 8B+8C" });
 });
 test("Grundschulkurs im vorigen Stand angelegt, geändert (Stundenplan, Schuljahr) und gelöscht: Der Eintrag mit derselben Kennung folgt", async () => {
   const c = await ctx("2026-11-09"), a = await neu.gs(c, 2, "2026/27", "Di", 21), b = await neu.gs(c, 3, "2026/27", "Do", 19), weg = await neu.gs(c, 4, "2026/27", "Mo", 17), n = "gs0a1b2c3d";
@@ -325,6 +342,22 @@ test("Nach dem 1. August zählt nur, was der vorige Stand wirklich geändert hat
   uhr(c, "2027-08-16"); await liest(c, { "powi 8A": "Mo 24", "powi 9A": "Mo 24" });   // der vorige Stand zeigt noch 2026/27; er ändert in der 8A nur die Zahl, in der 9A nur den Plan
   await alt.kurs(c, "powi 8A", "Mo", 25); await alt.kurs(c, "powi 9A", "Do", 24); await vor(c, "2027-08-20");
   await sind(c, { "powi 8A 2027/28": "25 | 2027-08-01 Fr", "powi 9A 2027/28": "22 | 2027-08-01 Fr | 2027-08-16 Do", "powi 8A 2026/27": "24 | 2026-08-01 Mo", "powi 9A 2026/27": "24 | 2026-08-01 Mo" });
+});
+test("… auch wenn es nur den vergangenen Eintrag gibt: Der neue hat genau das Geänderte; unverändert oder leer gespeichert, entsteht keiner; der vergangene bleibt", async () => {
+  const c = await sommer(), old = {}; for (const k of ["8C", "8D", "8E"]) await neu.klasse(c, "powi " + k + " 2026/27", "Di", 23);
+  uhr(c, "2027-08-16"); await alt.kurs(c, "powi 8B", "Di", 25); await alt.kurs(c, "powi 8C", "Do", 23); await alt.kurs(c, "powi 8D", "Di", 23); await alt.kurs(c, "powi 8E", "", null);
+  await alt.kurs(c, "powi Q2-GK", "Mo", 21); await vor(c, "2027-08-20"); for (const k of "BCDE") old["powi 8" + k + " 2026/27"] = "23 | 2026-08-01 Di";
+  await sind(c, { "powi 8B 2027/28": "25 | 2027-08-01 –", "powi 8C 2027/28": "– | 2027-08-01 Do", "powi 8D 2027/28": null, "powi 8E 2027/28": null, ...old });
+  const d = await ctx("2027-06-15"); await neu.klasse(d, "powi Q34-GK 2026/27", "Mo", 13);   // … ebenso in der Q-Phase: nur die Zahl, danach in der anderen Hälfte nur der Plan
+  uhr(d, "2027-08-16"); await alt.kurs(d, "powi Q3-GK", "Mo", 14); uhr(d, "2027-08-17"); await alt.kurs(d, "powi Q4-GK", "Fr", 13); await vor(d, "2027-08-20");
+  await sind(d, { "powi Q34-GK 2026/27": "13 | 2026-08-01 Mo", "powi Q34-GK 2027/28": "14 | 2027-08-01 – | 2028-02-01 Fr" });
+});
+test("Eine Änderung aus dem Juli bleibt im alten Schuljahr, auch wenn der neue Eintrag erst danach aus einem anderen Grund entsteht (eine Einheit des vorigen Standes)", async () => {
+  const c = await sommer(); await neu.klasse(c, "powi Q34-GK 2026/27", "Mo", 13);
+  uhr(c, "2027-07-12"); await alt.kurs(c, "powi 8B", "Di", 25); await alt.kurs(c, "powi Q4-GK", "Do", 14); uhr(c, "2027-08-16");
+  for (const k of ["8B", "Q3-GK"]) await alt.einheit(c, "powi " + k, "neu " + k, { start: "2027-08-30", weekdays: plan("Fr") });
+  await vor(c, "2027-08-20");
+  await sind(c, { "powi 8B 2026/27": "25 | 2026-08-01 Di", "powi 8B 2027/28": "– | 2027-08-01 Fr", "powi Q34-GK 2026/27": "14 | 2026-08-01 Mo | 2027-07-12 Do", "powi Q34-GK 2027/28": "– | 2027-08-01 Fr" });
 });
 test("Q-Phase nach dem 1. August: Entsteht der Eintrag durch die Änderung an einem Halbjahr, bekommt das andere nicht den gespiegelten Stundenplan des Vorjahres", async () => {
   const c = await ctx("2027-06-15"); await neu.klasse(c, "powi Q12-LK 2026/27", "Mo", 15); await neu.klasse(c, "powi Q34-LK 2026/27", "Mo", 13);

@@ -481,7 +481,11 @@ export async function gsSessionPage(id, d) {
     if (free) { fDate.value = od || ""; toast(free, "err", 9000); return; }
     try {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { date: nd } });
-      L().date = r.lesson.date; L().nextDate = r.lesson.nextDate; L().freeDay = null; syncRow({ date: nd }); paintSubline(); paintParents(); stateLine(metaState, "Gespeichert", "ok");
+      // ohne Beginn (oder Dauer) kommt der des Termins mit, den der Stundenplan der Einheit an diesem Tag hat
+      Object.assign(L(), { date: r.lesson.date, nextDate: r.lesson.nextDate, freeDay: null, startTime: r.lesson.startTime, durationMin: r.lesson.durationMin });
+      if (!fStart.value) fStart.value = L().startTime || "";
+      if (!fDur.value) fDur.value = L().durationMin || "";
+      syncRow({ date: nd, time: L().startTime, ...(L().durationMin ? { minutes: L().durationMin } : {}) }); paintSubline(); paintParents(); stateLine(metaState, "Gespeichert", "ok");
       toast("Datum geändert" + (st.unit ? " – auch in der Unterrichtseinheit." : "."), "ok");
     } catch (e) { fDate.value = od || ""; errToast(e); }
   });
