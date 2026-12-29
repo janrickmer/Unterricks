@@ -131,6 +131,7 @@ export function sammle(P, { jetzt = Date.now(), platte = plattenProzent(P.wurzel
     erzeugt: jetzt,
     installation: { kennung: inst.kennung, eingerichtet: inst.eingerichtet, stand: inst.stand, einrichtung: einr.zustand, fehlschritt: einr.fehlschritt },
     server: { gestartet: gestartet ?? undefined },
+    reste: aus.reste,
     freigabe: {
       passwort: (leseFremd(join(P.systemEigen, "passwort.json")) ? true : false) ? "festgelegt" : "fehlt",
       fehlversuche: anzahlStunde(leseFremd(join(P.systemEigen, "fehlversuche.json")), jetzt),

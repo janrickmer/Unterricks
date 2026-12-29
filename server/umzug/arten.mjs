@@ -12,7 +12,9 @@
 // Bericht unlesbar, lehnen alle drei Arten ab („bericht_unlesbar“), und nichts ersetzt die Datei (sie könnte den Vermerk tragen). Der Spiegel
 // (alle Daten des Altsystems, unentschärft, nur root) wird 28 Tage nach diesem Tausch gelöscht, spätestens wenn der Export abläuft (aufraeumen(),
 // vom Zeitgeber „Ausrollen“ mit dem Verfall der Testkopie aufgerufen); scheitert das Löschen, zeigt die Statusseite es.
-import { existsSync, rmSync, statSync, statfsSync } from "node:fs";
+// Nach jedem Aufräumen prüft aufraeumen(), was noch da ist, obwohl es weg sein müsste (3.H3, E45; Kurznamen REST_ORDNER) – auch die alten Stände
+// von „live“, die die Nachtsicherung hätte löschen sollen. Die Löschregeln sind dieselben Funktionen fürs Löschen und fürs Prüfen.
+import { existsSync, rmSync, statSync, statfsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SEITE_ZEILEN, SEITE_ZEILEN_GEOEFFNET, SEITE_BYTES, DATEIEN_SEITE, UMZUG_ABLAUF } from "../../worker/umzug.js";
@@ -21,11 +23,11 @@ import { erzeugeAbruf, UmzugFehler } from "./abruf.mjs";
 import { oeffneSpiegel, holeTabellen, pruefeTabellen, holeListe, holeDateien, pruefeInhalte, holeRaeume, dateienGeaendert, GEOEFFNET, RESERVE } from "./spiegel.mjs";
 import { baue, baueLeer, setzeTestzugang } from "./aufbau.mjs";
 import { pruefeAufbau, pruefeRaeume, berichtSchluessel, offeneRunden, alteAdressen, pruefsummen, vergleiche } from "./pruefung.mjs";
-import { tausche, loescheTestBeiseite, beiseitePfad } from "./tausch.mjs";
+import { tausche, loescheTestBeiseite, uebrigeTestBeiseite, beiseitePfad } from "./tausch.mjs";
 import { eigenerOrdner, geheimnisAus } from "./daten.mjs";
 import { abzugDatenbank, objektPfad } from "../sicherung/abzug.mjs";
 import { schreibeAtomar, leseUmzugsbericht } from "../status/schreiben.mjs";
-import { BENUTZER } from "../system/pfade.mjs";
+import { BENUTZER, LIVE_ALT_RE } from "../system/pfade.mjs";
 import { ortsdatum } from "../auftraege/auftraege.mjs";
 
 export const FRIST_MS = 30 * 60e3;            // so lange holt ein Lauf höchstens (danach geht der Zeitgeber weiter; der Auftrag „wartet“)
@@ -53,6 +55,9 @@ const zahl = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 /** Zwischenordner am Ende eines Laufs löschen. Ein Fehler dabei (etwa der Platte) ersetzt nie den eigentlichen Ausgang des Laufs (1.H8B); was liegen
  *  bleibt, versucht aufraeumen() in jedem Durchgang erneut. */
 const raeumeWeg = (ordner) => { try { rmSync(ordner, { recursive: true, force: true }); } catch {} };
+/** Für die Prüfung nach dem Aufräumen: Nur ENOENT heißt „weg“ – jeder andere Fehler gilt als „noch da“ */
+const nochDa = (p) => { try { lstatSync(p); return true; } catch (e) { return e?.code !== "ENOENT"; } };
+/** Beim Ernstfall beiseitegelegter (leerer) und beim Umzug ersetzter Bestand von „live“ – löschen soll ihn die Nachtsicherung */
 const TEACHER_OK = (t) => t && typeof t === "object" && t.id === 1 && typeof t.username === "string" && t.username.length >= 1 && t.username.length <= 100 &&
   !/[\u0000-\u001f\u007f]/.test(t.username) && typeof t.salt === "string" && /^[A-Za-z0-9_-]{22,88}$/.test(t.salt) &&
   Number.isSafeInteger(t.iterations) && t.iterations >= 100000 && t.iterations <= 10000000 && typeof t.auth_hash === "string" && /^[0-9a-f]{64}$/.test(t.auth_hash) &&
@@ -376,27 +381,63 @@ export function erzeugeUmzugArten({ sys, P, node, codeDir = join(P.system, "aktu
     schreibeZustand(x);
     return "geloescht";
   }
+  /* Zwischenordner eines Laufs; jeder muss nach ihm weg sein: [Kurzname für die Statusseite, Pfad] */
+  const zwischenordner = () => [["abzug-live", join(P.umzug, "abzug-live")], ["live-neu", join(P.daten, "live.umzug-neu")], ["test-neu", join(P.daten, "test.umzug-neu")]];
+  /* Löschregel für beiseite gelegte Stände von „test“ (fürs Löschen und für die Prüfung danach): nach 7 Tagen, zu seiner Frist (Verfall der Kopie
+     darin) oder sobald die jetzige Kopie verfallen ist – die ist jünger als jede beiseite gelegte, auch wenn ihr eigener Verfall (Tausch) scheitert.
+     Ein älterer als der vermerkte jüngste geht sofort: Den hat tausche nach dem Tausch nicht löschen können (1.H8B), und seine Frist steht nicht
+     mehr im Bericht. */
+  const testBeiseiteFaellig = (x) => {
+    const b = x.testBeiseite, t = x.test;
+    const kopieVerfallen = !!t && Number.isSafeInteger(t.verfall) && t.verfall <= jetzt();
+    const juengster = b ? Number(String(b.ordner).split("-").pop()) : NaN;   // Zeitpunkt im Namen, wie bei zeit
+    return (n, zeit) => kopieVerfallen || jetzt() - zeit >= TEST_BEISEITE_MS || zeit < juengster || (!!b && b.ordner === n && !(b.loeschen > jetzt()));
+  };
+  /* Vergleichsdaten von testdaten-auffrischen (Dateischlüssel von „live“, nur root) gehen mit der Testkopie – bei unlesbarem Bericht ebenso
+     (sie dienen nur dem Vergleich beim nächsten Auffrischen) */
+  const vergleichLiveFaellig = (x) => { const t = x.test; return !t || !!t.geloescht || !(t.verfall > jetzt()); };
+  /* Zeitpunkt der letzten Nachtsicherung, wenn sie gelungen ist; sonst null. Eine fehlende Datei heißt „noch keine“, jeder andere Fehler wirft */
+  const letzteGelungeneSicherung = () => {
+    let s;
+    try { s = JSON.parse(readFileSync(join(P.zustand, "sicherung.json"), "utf8")); } catch (e) { if (e?.code === "ENOENT") return null; throw e; }
+    return s?.letzte?.ok === true && Number.isSafeInteger(s.letzte.zeit) ? s.letzte.zeit : null;
+  };
+
+  /**
+   * Was ist noch da, obwohl es weg sein müsste (3.H3, E45)? Nur lesend → {ordner: [Kurznamen]}. Wirft, wenn sich das nicht feststellen lässt.
+   * „live-alt“: ein alter Bestand von „live“, den die letzte gelungene Sicherung danach hätte löschen sollen.
+   */
+  function pruefeReste() {
+    const x = leseBericht(), ordner = zwischenordner().filter(([, p]) => nochDa(p)).map(([name]) => name);
+    const faellig = testBeiseiteFaellig(x);
+    if (uebrigeTestBeiseite(P, faellig).some((n) => nochDa(join(beiseitePfad(P), n)))) ordner.push("test-alt");
+    if (vergleichLiveFaellig(x) && mitWal("vergleich-live.sqlite").some((n) => nochDa(join(P.umzug, n)))) ordner.push("vergleich-live");
+    const gesichert = letzteGelungeneSicherung();
+    if (gesichert !== null) {
+      let namen = [];
+      try { namen = readdirSync(P.daten); } catch (e) { if (e?.code !== "ENOENT") throw e; }
+      if (namen.some((n) => { const m = LIVE_ALT_RE.exec(n); return !!m && Number(m[1]) < gesichert && nochDa(join(P.daten, n)); })) ordner.push("live-alt");
+    }
+    return { ordner };
+  }
+
   /** vom Zeitgeber „Ausrollen“ nach den Aufträgen (kein Umzug läuft dann): Reste hart abgebrochener Läufe weg (der unentschärfte Abzug von
-   *  „live“, halb gebaute Verzeichnisse), Verfall der Testkopie, dann Frist des Spiegels */
+   *  „live“, halb gebaute Verzeichnisse), Verfall der Testkopie, dann Frist des Spiegels; zuletzt prüfen, was liegen geblieben ist
+   *  → {verfall, spiegel, reste}; reste ist null, wenn die Prüfung selbst scheitert */
   async function aufraeumen() {
-    let v = null, s = null;
-    for (const d of [join(P.umzug, "abzug-live"), join(P.daten, "live.umzug-neu"), join(P.daten, "test.umzug-neu")]) raeumeWeg(d);
-    // beiseite gelegter Stand von „test“: nach 7 Tagen, zu seiner Frist (Verfall der Kopie darin) oder sobald die jetzige Kopie verfallen ist – die
-    // ist jünger als jede beiseite gelegte, auch wenn ihr eigener Verfall (Tausch) scheitert. Ein älterer als der vermerkte jüngste geht sofort:
-    // Den hat tausche nach dem Tausch nicht löschen können (1.H8B), und seine Frist steht nicht mehr im Bericht.
+    let v = null, s = null, reste = null;
+    for (const [, d] of zwischenordner()) raeumeWeg(d);
+    // beiseite gelegter Stand von „test“ (Löschregel: testBeiseiteFaellig)
     try {
-      const x = leseBericht(), b = x.testBeiseite, t = x.test;
-      const kopieVerfallen = !!t && Number.isSafeInteger(t.verfall) && t.verfall <= jetzt();
-      const juengster = b ? Number(String(b.ordner).split("-").pop()) : NaN;   // Zeitpunkt im Namen, wie bei zeit
-      try { loescheTestBeiseite(P, (n, zeit) => kopieVerfallen || jetzt() - zeit >= TEST_BEISEITE_MS || zeit < juengster || (b && b.ordner === n && !(b.loeschen > jetzt()))); } catch {}
+      const x = leseBericht(), b = x.testBeiseite;
+      try { loescheTestBeiseite(P, testBeiseiteFaellig(x)); } catch {}
       if (b && !(typeof b.ordner === "string" && existsSync(join(beiseitePfad(P), b.ordner)))) { delete x.testBeiseite; schreibeZustand(x); }   // Statusseite
     } catch {}
     try { v = await verfall(); } catch {}
-    // Vergleichsdaten von testdaten-auffrischen (Dateischlüssel von „live“, nur root) gehen mit der Testkopie – bei unlesbarem Bericht ebenso
-    // (sie dienen nur dem Vergleich beim nächsten Auffrischen)
-    try { const t = leseBericht().test; if (!t || t.geloescht || !(t.verfall > jetzt())) for (const n of mitWal("vergleich-live.sqlite")) rmSync(join(P.umzug, n), { force: true }); } catch {}
+    try { if (vergleichLiveFaellig(leseBericht())) for (const n of mitWal("vergleich-live.sqlite")) rmSync(join(P.umzug, n), { force: true }); } catch {}
     try { s = spiegelAufraeumen(); } catch {}
-    return { verfall: v, spiegel: s };
+    try { reste = pruefeReste(); } catch {}
+    return { verfall: v, spiegel: s, reste };
   }
 
   const art = (lauf) => ({ felder: FELDER, fortsetzbar: true, lauf });

@@ -413,7 +413,7 @@ test("unlesbarer Bericht: Aufräumen hält die Fristen ein (beiseite gelegter St
     await assert.rejects(u.arten["umzug-probe"].lauf({ nummer: 1, auftrag: AUFTRAG }), (e) => e.klasse === "bericht_unlesbar");
     assert.equal(schreibeStatus(P, { jetzt: uhr.t, platte: 10, gestartet: HEUTE }).umzug.unlesbar, true);
     assert.match(readFileSync(join(P.status, "index.html"), "utf8"), /<strong>Prüfbericht nicht lesbar\.<\/strong>/);
-    assert.deepEqual(await u.aufraeumen(), { verfall: null, spiegel: null }, kaputt);
+    assert.deepEqual(await u.aufraeumen(), { verfall: null, spiegel: null, reste: { ordner: [] } }, kaputt);
     assert.equal(["", "-wal", "-shm"].some((n) => existsSync(vglLive + n)), false, "Vergleichsdaten von „live“ sofort weg");
     assert.ok(existsSync(beiseite) && existsSync(spiegel) && existsSync(vglAlt));
     uhr.t = HEUTE + TEST_BEISEITE_MS;
@@ -1055,4 +1055,76 @@ test("Spiegel: beschädigter Inhalt → kein Tausch („dateien“); der nächst
 test("erwartete Anfragen aus stand", () => {
   const n = erwarteteAnfragen({ tabellen: { chat: { zeilen: 1001, bytes: 10 }, lessons: { zeilen: 30, bytes: 10 * 1024 * 1024 }, leer: { zeilen: 0 } }, dateien: { anzahl: 2500 } });
   assert.equal(n, 1 + 3 + Math.ceil(10 * 1024 * 1024 / UZ.SEITE_BYTES) + 3 + 2500 + 30);
+});
+
+// 3.H3 (E45): Was beim Aufräumen liegen bleibt, nennt die Rückgabe mit festen Kurznamen; dieselben Regeln wie beim Löschen
+const reste = async (u) => (await u.aufraeumen()).reste.ordner;
+const legeOrdner = (p) => { mkdirSync(p, { recursive: true }); writeFileSync(join(p, "db.sqlite"), "erfunden"); };
+const sicherungVermerk = (P, letzte) => writeFileSync(join(P.zustand, "sicherung.json"), JSON.stringify({ letzte }));
+
+test("Liegen gebliebene Ordner: jeder Rest steht im Ergebnis, solange er sich nicht löschen lässt, danach nicht mehr", async () => {
+  for (const [name, pfadVon] of [["abzug-live", (P) => join(P.umzug, "abzug-live")], ["live-neu", (P) => join(P.daten, "live.umzug-neu")], ["test-neu", (P) => join(P.daten, "test.umzug-neu")],
+    ["test-alt", (P) => join(P.daten, "beiseite", "test.vor-umzug-" + (HEUTE - TEST_BEISEITE_MS))]]) {
+    const P = server(), u = aufbau({ c: null, P }), ziel = pfadVon(P);
+    assert.deepEqual(await reste(u), [], "leer: " + name);
+    legeOrdner(ziel);
+    const f = plattenfehler("rmSync", (p) => p === ziel);
+    try {
+      assert.deepEqual(await reste(u), [name]);
+      assert.deepEqual(await reste(u), [name], "auch im nächsten Durchgang");
+    } finally { f.weg(); }
+    assert.deepEqual(await reste(u), [], "nach dem Löschen nicht mehr: " + name);
+    assert.equal(existsSync(ziel), false);
+  }
+});
+
+test("Liegen gebliebene Ordner: Vergleichsdaten von „live“ nur, wenn die Löschregel zutrifft – samt Nebendateien", async () => {
+  const P = server(), uhr = { t: HEUTE }, u = aufbau({ c: null, P, uhr }), vgl = join(P.umzug, "vergleich-live.sqlite");
+  mkdirSync(P.umzug, { recursive: true });
+  // die Testkopie besteht noch: die Vergleichsdaten dürfen bleiben – kein Rest
+  writeFileSync(join(P.zustand, BERICHT), JSON.stringify({ test: { importiert: HEUTE, verfall: HEUTE + VERFALL_MS } }));
+  writeFileSync(vgl, "erfunden");
+  assert.deepEqual(await reste(u), []);
+  assert.ok(existsSync(vgl));
+  // die Kopie ist gelöscht: jetzt müssen sie weg – hier hält sie ein Ordner unter dem Namen der Nebendatei fest (rmSync ohne „recursive“)
+  writeFileSync(join(P.zustand, BERICHT), JSON.stringify({ test: { importiert: HEUTE, geloescht: HEUTE } }));
+  mkdirSync(vgl + "-wal");
+  assert.deepEqual(await reste(u), ["vergleich-live"]);
+  rmSync(vgl + "-wal", { recursive: true });
+  assert.deepEqual(await reste(u), []);
+  assert.equal(existsSync(vgl), false);
+});
+
+test("Liegen gebliebene Ordner: alter Bestand von „live“ nur, wenn eine später gelungene Sicherung ihn hätte löschen sollen", async () => {
+  const P = server(), u = aufbau({ c: null, P });
+  for (const art of ["live.leer-", "live.vor-umzug-"]) {
+    const alt = join(P.daten, art + (HEUTE - 1000));
+    legeOrdner(alt);
+    assert.deepEqual(await reste(u), [], "noch nie gesichert");
+    sicherungVermerk(P, { zeit: HEUTE - 2000, ok: true });
+    assert.deepEqual(await reste(u), [], "Sicherung älter als der Ordner");
+    sicherungVermerk(P, { zeit: HEUTE, ok: false, klasse: "platte" });
+    assert.deepEqual(await reste(u), [], "letzte Sicherung gescheitert");
+    sicherungVermerk(P, { zeit: HEUTE, ok: true });
+    assert.deepEqual(await reste(u), ["live-alt"], art);
+    assert.ok(existsSync(alt), "aufraeumen löscht ihn nicht selbst");
+    rmSync(alt, { recursive: true });
+    assert.deepEqual(await reste(u), []);
+    rmSync(join(P.zustand, "sicherung.json"));
+  }
+});
+
+test("Liegen gebliebene Ordner: Scheitert die Prüfung selbst, ist reste null – das Aufräumen läuft trotzdem, der Bericht bleibt unverändert", async () => {
+  const P = server(), u = aufbau({ c: null, P }), neu = join(P.daten, "test.umzug-neu"), pfad = join(P.zustand, BERICHT);
+  writeFileSync(pfad, JSON.stringify({ test: { importiert: HEUTE, verfall: HEUTE + VERFALL_MS } }));
+  const vorher = readFileSync(pfad, "utf8");
+  for (const [fn, wenn] of [["readdirSync", (p) => p === join(P.daten, "beiseite")], ["readFileSync", (p) => p === join(P.zustand, "sicherung.json")]]) {
+    legeOrdner(neu);
+    const f = plattenfehler(fn, wenn);
+    try { assert.deepEqual(await u.aufraeumen(), { verfall: null, spiegel: null, reste: null }, fn); } finally { f.weg(); }
+    assert.ok(f.pfade.length > 0, fn);
+    assert.equal(existsSync(neu), false, "gelöscht wird trotzdem");
+  }
+  await u.aufraeumen();
+  assert.equal(readFileSync(pfad, "utf8"), vorher, "die Prüfung schreibt den Bericht des Umzugs nicht");
 });

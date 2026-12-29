@@ -631,3 +631,37 @@ test("Ernstfall über den ganzen Lauf: „eingespielt“ bleibt stehen, auch wen
     assert.equal(z.ernstfall.ergebnis, "abgelehnt"); assert.equal(umzugBelegt(P), true);
   } finally { rmSync(w, { recursive: true, force: true }); }
 });
+
+// 3.H3 (E45): Schritt 3a vermerkt, was beim Aufräumen liegen geblieben ist – scheitert die Prüfung, steht „nicht geprüft“, nie ein alter Wert
+test("Schritt 3a: liegen gebliebene Ordner stehen in ausrollen.json und auf der Statusseite; ein Fehler hält den Lauf nicht an", async () => {
+  const { w, P, quelle } = umgebung();
+  try {
+    let t = 1_800_000_000_000;
+    const rollen = [];
+    const o = { P, sys: fakeSys(), url: quelle, jetzt: () => (t += 1000), caddy: null, arten: {}, dienstPauseMs: 0,
+      systemAktualisieren: async () => ({ ok: true }), rolle: async ({ instanz, stand }) => { rollen.push(instanz); return { stand, zeit: t, zustand: "läuft" }; } };
+    await lauf(o);   // Systemebene
+    const seite = () => readFileSync(join(P.status, "index.html"), "utf8");
+    const gespeichert = () => JSON.parse(readFileSync(join(P.zustand, "ausrollen.json"), "utf8")).reste;
+    // die echte Aufräum-Funktion: ein Zwischenordner ist danach weg, die Zeile sagt „keine“
+    mkdirSync(join(P.daten, "test.umzug-neu"), { recursive: true });
+    let z = await lauf(o);
+    assert.equal(z.reste.geprueft, true); assert.deepEqual(z.reste.ordner, []);
+    assert.equal(existsSync(join(P.daten, "test.umzug-neu")), false);
+    assert.match(seite(), /Liegen gebliebene Ordner<\/th><td>keine \(geprüft /);
+    // etwas bleibt liegen
+    z = await lauf({ ...o, verfall: async () => ({ verfall: null, spiegel: null, reste: { ordner: ["test-alt", "abzug-live"] } }) });
+    assert.deepEqual(gespeichert(), { zeit: z.reste.zeit, geprueft: true, ordner: ["test-alt", "abzug-live"] });
+    assert.match(seite(), /<strong>2 ließen sich nicht löschen:<\/strong> test-alt, abzug-live – wird weiter versucht/);
+    // Prüfung gescheitert (reste null) oder das Aufräumen selbst wirft: „nicht geprüft“, kein älterer Wert; der Lauf geht weiter
+    for (const verfall of [async () => ({ verfall: null, spiegel: null, reste: null }), async () => { throw new Error("erfunden"); },
+      // ein Name, den die Statusseite nicht kennt, fiele dort weg – also „nicht geprüft“ statt „keine“
+      async () => ({ verfall: null, spiegel: null, reste: { ordner: ["ganz-neu"] } })]) {
+      z = await lauf({ ...o, verfall });
+      assert.equal(gespeichert().geprueft, false); assert.deepEqual(gespeichert().ordner, []);
+      assert.match(seite(), /Liegen gebliebene Ordner<\/th><td><strong>nicht geprüft<\/strong>/);
+      assert.ok(z.instanzen.live, "weiter ausgerollt"); assert.ok(z.dienste, "bis zum Ende gelaufen");
+    }
+    assert.deepEqual(rollen, ["live", "test"]);
+  } finally { rmSync(w, { recursive: true, force: true }); }
+});
