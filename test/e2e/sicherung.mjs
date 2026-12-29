@@ -77,7 +77,7 @@ export async function sicherungE2E({ browser, ROOT, ok, watch, OUT, SHOT, T_PW }
     await p.locator("#tu").waitFor({ timeout: 30000 });
     await p.fill("#tu", "Probe"); await p.fill("#tp", T_PW); await p.fill("#tp2", T_PW);
     await p.getByRole("button", { name: "Zugang einrichten" }).click();
-    await p.waitForFunction(() => location.hash === "#/lk" && !!document.querySelector(".tiles .tile"), null, { timeout: 60000 });
+    await p.waitForFunction(() => location.hash === "#/lk" && !!document.querySelector("main .weekcal"), null, { timeout: 60000 });
     const token = await p.evaluate(() => localStorage.getItem("u.ttoken"));
     const T = api(W, token);
     ok((await T("GET", "/api/teacher/sicherung")).status === 200 && (await api(W, null)("GET", "/api/teacher/sicherung")).status === 401,
@@ -196,7 +196,7 @@ export async function sicherungE2E({ browser, ROOT, ok, watch, OUT, SHOT, T_PW }
     await p.waitForFunction(() => /\(nur Neues\)$/.test((document.getElementById("sich-geladen") || {}).textContent || ""), null, { timeout: 60000 });
     ok(true, "„Zuletzt heruntergeladen: … (nur Neues)“");
     await p.goto(W + "/#/lk");
-    await p.locator(".tiles .tile").first().waitFor(); await sleep(1500);
+    await p.locator("main .weekcal").waitFor(); await sleep(1500);
     ok(await p.locator('#sich-hinweise [data-hinweis="download"]').count() === 0, "Startseite: nach dem Download keine Erinnerung mehr");
 
     /* ---- Gestaltung: dunkel, iPad, Kennzeichnung „Testserver“ (nur mit <meta name="unterricks-instanz" content="test">) ---- */
@@ -240,7 +240,7 @@ export async function sicherungE2E({ browser, ROOT, ok, watch, OUT, SHOT, T_PW }
     ok(await q.locator("#tp2").count() === 0, "wiederhergestellte Instanz: Anmeldung statt Ersteinrichtung");
     await q.fill("#tu", "Probe"); await q.fill("#tp", T_PW);
     await q.getByRole("button", { name: "Anmelden" }).click();
-    await q.waitForFunction(() => location.hash === "#/lk" && !!document.querySelector(".tiles .tile"), null, { timeout: 60000 });
+    await q.waitForFunction(() => location.hash === "#/lk" && !!document.querySelector("main .weekcal"), null, { timeout: 60000 });
     const T2 = api(C.base, await q.evaluate(() => localStorage.getItem("u.ttoken")));
     const units = [];   // die Liste gibt es je Fach und Klasse
     for (const k of ["8A", "8B"]) units.push(...(((await T2("GET", "/api/teacher/units?subject=powi&klass=" + k)).data || {}).units || []));

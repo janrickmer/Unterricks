@@ -293,6 +293,8 @@ export async function unitPage(id) {
   /* Ablauf der Unterrichtseinheit */
   function tableCard() {
     const lessonByRow = new Map(u.lessons.map((l) => [l.row, l]));
+    // gespeichert mit Datum, aber ohne Beginn (kein freier Termin an diesem Tag), obwohl die Einheit sonst Uhrzeiten hat: sagen – ohne Beginn öffnet sich die Sitzung für die Klasse nie
+    const timed = u.rows.some((r) => r.date && r.time), startless = (r) => timed && !!r.date && !r.time && u.rows.some((x) => x.uid === r.uid && x.date === r.date && !x.time);
     const sbs = normalizeParams(u.params).schoolBreaks || [];
     const freeOn = (d) => (d ? sbs.find((b) => d >= b.from && d <= b.to) || null : null);
     const tbody = h("tbody", { role: "rowgroup" }), order = h("div", { role: "status" });
@@ -323,6 +325,7 @@ export async function unitPage(id) {
               none.classList.toggle("hidden", !!v); changed();
             } }),
             none,
+            startless(r) ? h("div", { class: "small warnc ut-start", text: "ohne Beginn" + (l ? " – bitte in der Sitzung eintragen" : "") }) : null,
             freeOn(r.date) ? h("div", { class: "small fd-row" }, "Liegt auf einem unterrichtsfreien Tag (" + freeOn(r.date).label + ")") : null,
             h("div", { class: "muted", text: r.minutes ? r.minutes + " min" : "" })),
           h("td", { "data-label": "Stundenfrage", role: "cell" }, h("textarea", { rows: "3", value: r.stundenfrage, "aria-label": "Stundenfrage " + n, oninput: (e) => { r.stundenfrage = e.target.value; markDirty(); }, onchange: () => paintSchema() })),

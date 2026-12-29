@@ -156,7 +156,7 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
     "zweite Woche: jeder Tag „Herbstferien – unterrichtsfrei (Grundschule und Gymnasium)“, ganz schraffiert, ohne Einträge");
   await shotWeek("kalender-beide-schulen");
   // derselbe Kalender auf der Startseite der Grundschule (Woche 1): Mittwoch frei fürs Gymnasium, die Stunden der Grundschule wie immer
-  await p.goto(BASE + "/#/lk/gymnasium"); await p.goto(BASE + "/#/lk"); await p.locator(".weekcal .wk-ev").first().waitFor({ timeout: 20000 });   // Kalender nur noch auf der Startseite
+  await p.goto(BASE + "/#/lk/klassen"); await p.goto(BASE + "/#/lk"); await p.locator(".weekcal .wk-ev").first().waitFor({ timeout: 20000 });   // Kalender nur noch auf der Startseite
   ok((await day(2).locator(".wk-free").textContent()) === "Pädagogischer Tag – unterrichtsfrei (Gymnasium)" && await day(1).locator(".wk-ev", { hasText: "Religion 2ab" }).count() === 1
     && await day(3).locator(".wk-ev", { hasText: "Religion 2ab" }).count() === 1 && await day(2).locator(".wk-ev.onfree", { hasText: "8A" }).count() === 1,
     "Startseite (beide Schulformen): Wochenkalender mit dem Band am Mittwoch, Grundschule Di/Do wie immer");
@@ -179,7 +179,7 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
   const fu = await p.locator(".fd-unit").textContent();
   ok(fu.includes("Unterrichtsfreie Tage des Gymnasiums") && fu.includes("Pädagogischer Tag: " + fmtDay(D(2))) && fu.includes("Herbstferien: " + freeRangeText({ from: D(7), to: D(11) }))
     && await p.locator(".fd-unit a", { hasText: "In den Einstellungen bearbeiten" }).getAttribute("href") === "#/lk/einstellungen"
-    && (await p.locator(".card", { hasText: "1. Rahmendaten der Einheit" }).textContent()).includes("3 Sitzungen verfügbar"),
+    && (await p.locator("section.unit-params").textContent()).includes("3 Sitzungen verfügbar"),
     "Rahmendaten: unterrichtsfreie Tage des Gymnasiums zur Ansicht mit Link in die Einstellungen; „3 Sitzungen verfügbar“ zählt sie nicht mit");
   ok(await p.locator('input[aria-label="Beginn"]').inputValue() === M && await p.locator(".unit-table .fd-row", { hasText: "Pädagogischer Tag" }).count() === 1,
     "Tabelle: Stunde 2 „Liegt auf einem unterrichtsfreien Tag (Pädagogischer Tag)“");
@@ -188,7 +188,7 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
     && !(await rv.textContent()).includes("krank") && await rv.getByRole("button", { name: "Einheit mit Claude überarbeiten" }).count() === 1 && await rv.getByRole("button", { name: /rückgängig/ }).count() === 0,
     "Gymnasium: Hinweis „… wegen unterrichtsfreier Tage überarbeitet werden“ mit „Einheit mit Claude überarbeiten“ (ohne „krank“, ohne Rückgängig)");
   const shotUnit = async (name) => { if (!shots) return; await p.locator(".revisebox").scrollIntoViewIfNeeded(); await p.screenshot({ path: join(shots, name + "-laptop-light.png"), fullPage: false });
-    await p.locator(".fd-unit").scrollIntoViewIfNeeded(); await p.locator(".card", { hasText: "1. Rahmendaten der Einheit" }).screenshot({ path: join(shots, name + "-rahmendaten-laptop-light.png") }); };
+    await p.locator(".fd-unit").scrollIntoViewIfNeeded(); await p.locator("section.unit-params").screenshot({ path: join(shots, name + "-rahmendaten-laptop-light.png") }); };
   await shotUnit("einheit-gym");
   await rv.getByRole("button", { name: "Einheit mit Claude überarbeiten" }).click();
   const cm = p.locator(".modal", { hasText: "Einheit nach unterrichtsfreien Tagen überarbeiten" }); await cm.waitFor({ timeout: 10000 });
@@ -207,7 +207,7 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
     "Sitzung (Gymnasium, verschoben): neues Datum " + fmtDay(D(14)) + ", Hinweis zum Überarbeiten vor „Stunde mit Claude planen“ mit „Zur Einheit“");
   await p.goto(BASE + "/#/lk/s/" + byRow(g1, 4).id); await p.locator(".pagehead .chip", { hasText: "ohne Termin" }).waitFor({ timeout: 15000 }); await p.locator(".revisebox").waitFor({ timeout: 15000 });
   ok((await p.locator(".pagehead .chip").allTextContents()).includes("ohne Termin") && await p.locator('input[aria-label="Datum der Sitzung"]').inputValue() === "", "Sitzung (Gymnasium) ohne Termin: Chip „ohne Termin“");
-  await p.goto(BASE + "/#/lk/f/powi/8A"); await p.locator(".unit-card .item").first().waitFor({ timeout: 15000 });
+  await p.goto(BASE + "/#/lk/klassen/" + gym.courseId); await p.locator(".unit-card .item").first().waitFor({ timeout: 15000 });
   ok(JSON.stringify(await p.locator(".unit-card .item .name").allTextContents()) === JSON.stringify(gym.rows.map((r) => r.stundenfrage)) && await p.locator(".unit-card .badge", { hasText: "überarbeiten" }).count() === 1,
     "Klasse 8A: Sitzungen in der Reihenfolge der Einheit (ohne Termin am Ende), Abzeichen „überarbeiten“");
   await p.goto(BASE + "/#/lk/u/" + gym.id); await p.locator(".revisebox").waitFor({ timeout: 15000 });
@@ -291,7 +291,7 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
       for (const [u, n] of [[gym, "gym"], [gs, "gs"]]) {
         await q.goto(BASE + "/#/lk/u/" + u.id); await q.locator(".revisebox").waitFor({ timeout: 15000 }); await q.waitForTimeout(200);
         await q.locator(".revisebox").screenshot({ path: join(shots, "hinweis-" + n + "-" + vn + "-" + scheme + ".png") });
-        await q.locator(".card", { hasText: "1. Rahmendaten der Einheit" }).screenshot({ path: join(shots, "rahmendaten-" + n + "-" + vn + "-" + scheme + ".png") }); await over("Einheit " + n);
+        await q.locator("section.unit-params").screenshot({ path: join(shots, "rahmendaten-" + n + "-" + vn + "-" + scheme + ".png") }); await over("Einheit " + n);
       }
       await q.goto(BASE + "/#/lk/s/" + wed.id); await q.locator(".chip.freechip").waitFor({ timeout: 15000 });
       await q.screenshot({ path: join(shots, "sitzung-" + vn + "-" + scheme + ".png") });

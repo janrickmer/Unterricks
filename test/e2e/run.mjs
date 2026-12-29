@@ -15,6 +15,7 @@ import { startMockAI, startMockFeibeitsblatt, startMockPrinter } from "./mocks.m
 import { readZip, uniqueNames } from "../../public/zip.js";
 import { horizontalIssues, strayTexts } from "./mobile-audit.mjs";
 import { freeDaysE2E } from "./freedays.mjs";
+import { classesE2E } from "./klassen.mjs";
 import { dialogsE2E } from "./dialogs.mjs";
 import { updateE2E } from "./update.mjs";
 import { CONC_HTML, CONC_HTML_LONG, CONC_HTML_4 } from "./konzentration.mjs";
@@ -121,10 +122,10 @@ function summaryLine() { return "E2E: " + checks + " Prüfungen, " + failures + 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Ortszeit der Schule (Europe/Berlin) zu einem Zeitpunkt: { date: "JJJJ-MM-TT", time: "HH:MM" }
 const berlinAt = (ms) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return { date: p.year + "-" + p.month + "-" + p.day, time: p.hour + ":" + p.minute }; };
-// Nach Anmeldung/Einrichtung: auf die Übersicht warten (Zustand der Seite statt Navigationsereignis) und die Dauer melden
+// Nach Anmeldung/Einrichtung: auf die Startseite warten (Zustand der Seite statt Navigationsereignis) und die Dauer melden
 async function waitTeacherHome(page, t0, label) {
-  try { await page.waitForFunction(() => location.hash === "#/lk" && !!document.querySelector(".tiles .tile"), null, { timeout: 60000 }); }
-  catch (e) { console.log("    " + label + ": Übersicht nicht erreicht. URL:", page.url(), "Meldung:", await page.locator(".err").allTextContents()); throw e; }
+  try { await page.waitForFunction(() => location.hash === "#/lk" && [...document.querySelectorAll("main h1")].some((x) => x.textContent === "Startseite"), null, { timeout: 60000 }); }
+  catch (e) { console.log("    " + label + ": Startseite nicht erreicht. URL:", page.url(), "Meldung:", await page.locator(".err").allTextContents()); throw e; }
   const ms = Date.now() - t0;
   if (ms > 8000) console.log("    Hinweis: " + label + " dauerte " + ms + " ms");
 }
@@ -336,6 +337,7 @@ async function main() {
     let l6;
     let u7a;
     let old7a;
+    let kursEthik = null;   // Kennung des Kurses Ethik Jg. 7
     let cm;
     let txtBaseId = null;
     let gsRelId = null, gsUnitId = null;
@@ -436,47 +438,74 @@ async function main() {
     }
 
     /* ---------- Unterrichtseinheit ---------- */
-    if (await gate("menue", "Menü: Startseite · Gymnasium · Grundschule · Planungsgrundlagen · Einstellungen · Abmelden; eigene Startseite mit Kalender, Bereich Grundschule nur mit den Kursen")) {
+    if (await gate("menue", "Menü: Startseite · Klassen & Unterrichtseinheiten · Planungsgrundlagen · Einstellungen · Abmelden; Startseite mit Druckaufträgen und Kalender (ohne Kacheln), Übersicht noch leer")) {
       const navTexts = (await tp.locator(".topbar nav").first().locator("a, button").allTextContents()).map((t) => t.trim());
-      ok(JSON.stringify(navTexts) === JSON.stringify(["Startseite", "Gymnasium", "Grundschule", "Planungsgrundlagen", "Einstellungen", "Abmelden"]), "Menü: " + navTexts.join(" · "));
-      // Startseite (Wunsch der Lehrkraft vom 29.11.2026): oben Druckaufträge, Kalender usw., darunter Gymnasium und Grundschule
+      ok(JSON.stringify(navTexts) === JSON.stringify(["Startseite", "Klassen & Unterrichtseinheiten", "Planungsgrundlagen", "Einstellungen", "Abmelden"]), "Menü: " + navTexts.join(" · "));
+      // Startseite: Druckaufträge, Kalender usw.; Gymnasium und Grundschule sind keine eigenen Bereiche mehr (Umbau 3.H2)
       await tp.getByRole("link", { name: "Startseite", exact: true }).click();
       await tp.waitForURL(/#\/lk$/);
       await tp.locator(".weekcal .wk-body:not(.skeleton)").waitFor({ timeout: 15000 });
       await tp.locator(".printnext .pn-empty").waitFor({ timeout: 15000 });
-      ok(await printTop() && (await tp.locator('.topbar nav a[aria-current="page"]').allTextContents()).join("|") === "Startseite"
-        && JSON.stringify(await tp.locator(".home-tiles .tile .t").allTextContents()) === JSON.stringify(["Gymnasium", "Grundschule"]),
-        "Startseite: Menüpunkt markiert, oben Druckaufträge vor dem Wochenkalender, darunter die Kacheln Gymnasium und Grundschule");
-      await tp.getByRole("link", { name: "Grundschule", exact: true }).click();
-      await tp.waitForURL(/#\/lk\/grundschule$/);
-      await tp.locator("h1", { hasText: "Grundschule" }).waitFor({ timeout: 10000 });
-      await tp.getByText("Noch keine Kurse – legen Sie mit „Neuen Kurs anlegen“ den ersten an.").waitFor({ timeout: 10000 });
-      ok((await tp.locator('.topbar nav a[aria-current="page"]').allTextContents()).join("|") === "Grundschule" && await tp.locator("html").getAttribute("data-fach") === "gs"
-        && await tp.locator(".weekcal").count() === 0 && await tp.locator(".printnext").count() === 0,
-        "Grundschule: Menüpunkt markiert (aria-current), grüne Bereichsfarbe, nur die Kurse (Kalender und Druckaufträge stehen auf der Startseite), noch keine Kurse");
+      ok(await printTop() && (await tp.locator('.topbar nav a[aria-current="page"]').allTextContents()).join("|") === "Startseite" && await tp.locator(".pagehead .pagesub").textContent() === "Ihr Überblick über den Unterricht"
+        && await tp.locator("main .tile").count() === 0 && await tp.locator("main").getByRole("heading", { name: "Bereiche" }).count() === 0 && await tp.getByRole("link", { name: /^(Gymnasium|Grundschule)$/ }).count() === 0,
+        "Startseite: Menüpunkt markiert, oben Druckaufträge vor dem Wochenkalender; keine Kacheln, kein Weg „Gymnasium“ oder „Grundschule“");
+      await tp.locator(".topbar nav").getByRole("link", { name: "Klassen & Unterrichtseinheiten", exact: true }).click();
+      await tp.waitForURL(/#\/lk\/klassen$/);
+      await tp.locator("h1", { hasText: "Klassen & Unterrichtseinheiten" }).waitFor({ timeout: 10000 });
+      await tp.getByText("Noch keine Klassen – legen Sie mit „Neue Klasse / neuer Kurs“ die erste an.").waitFor({ timeout: 10000 });
+      ok((await tp.locator('.topbar nav a[aria-current="page"]').allTextContents()).join("|") === "Klassen & Unterrichtseinheiten" && await tp.locator(".pagehead").getByRole("link", { name: "Neue Klasse / neuer Kurs" }).getAttribute("href") === "#/lk/klassen/neu"
+        && await tp.locator(".class-school, .class-old, .class-recent").count() === 0 && await tp.locator("main:not([data-alt]) .weekcal, main:not([data-alt]) .printnext").count() === 0,
+        "Übersicht: Menüpunkt markiert (aria-current), Knopf „Neue Klasse / neuer Kurs“, noch keine Klassen – leere Gruppen fehlen (Kalender und Druckaufträge stehen auf der Startseite)");
     }
 
-    if (await gate("einheit-anlegen", "Fach → Kurs → Unterrichtseinheit: Rahmendaten, Planung mit Claude (Connector), Leupold-Schema, Tabelle")) {
-    await tp.getByRole("link", { name: "Gymnasium", exact: true }).click();
-    await tp.getByRole("link", { name: /Politik und Wirtschaft/ }).click();
-    await tp.locator(".class-btn").first().waitFor();
-    ok(await tp.getByRole("link", { name: "7A", exact: true }).count() === 0 && await tp.getByRole("link", { name: "8A", exact: true }).count() === 1 && await tp.getByRole("link", { name: "6A", exact: true }).count() === 1, "PoWi: Jahrgänge laut Fach-Einstellungen (ohne Jahrgang 7)");
-    ok(await tp.getByRole("link", { name: "Q2 GK", exact: true }).count() === 1 && await tp.getByRole("link", { name: "Q2 LK", exact: true }).count() === 1, "Q-Phase: Grund- und Leistungskurs je Kurshalbjahr");
-    await tp.getByRole("link", { name: "Q2 GK", exact: true }).click();
+    if (await gate("klassen", "Klassen & Unterrichtseinheiten (Umbau 3.H2): Klasse mit A-Wochen-Termin, Einheit, Leupold-Schema mit Sitzungen, Stunde verschieben, Übersicht, Kalender, alte Adressen, Löschen")) {
+      await classesE2E({ tp, BASE, T, ok, OUT, SHOT });
+    }
+
+    if (await gate("einheit-anlegen", "Neuer Kurs → Unterrichtseinheit: Halbjahr, Rahmendaten, Planung mit Claude (Connector), Leupold-Schema, Tabelle")) {
+    await tp.locator(".topbar nav").getByRole("link", { name: "Klassen & Unterrichtseinheiten", exact: true }).click();
+    await tp.locator(".pagehead").getByRole("link", { name: "Neue Klasse / neuer Kurs" }).click();
+    const kf = tp.locator("form.class-form");
+    await kf.getByLabel("Gymnasium", { exact: true }).check();
+    await kf.getByLabel("Politik und Wirtschaft", { exact: true }).check();
+    ok(await kf.getByLabel("Jahrgang 7", { exact: true }).count() === 0 && await kf.getByLabel("Jahrgang 8", { exact: true }).count() === 1 && await kf.getByLabel("Jahrgang 6", { exact: true }).count() === 1
+      && await kf.getByRole("link", { name: "Jahrgang fehlt? In den Fach-Einstellungen ergänzen" }).getAttribute("href") === "#/lk/grundlagen/powi", "PoWi: Jahrgänge laut Fach-Einstellungen (ohne Jahrgang 7), mit dem Weg dorthin");
+    await kf.getByLabel("Q-Phase", { exact: true }).check();
+    ok((await Promise.all(["Q1/Q2", "Q3/Q4", "Grundkurs", "Leistungskurs"].map((x) => kf.getByLabel(x, { exact: true }).count()))).join("") === "1111", "Q-Phase: ein Kurs über beide Halbjahre, als Grund- oder Leistungskurs");
+    await kf.getByLabel("Q1/Q2", { exact: true }).check(); await kf.getByLabel("Grundkurs", { exact: true }).check();
+    await kf.getByRole("button", { name: "Anlegen", exact: true }).click();
+    await tp.waitForURL(/#\/lk\/klassen\/gy[a-f0-9]{8}$/, { timeout: 15000 });
+    await tp.locator("h1", { hasText: "Politik und Wirtschaft · Q1/Q2 GK" }).waitFor({ timeout: 15000 });
     ok(await tp.locator("#nt").count() === 0, "keine Sitzung ohne Einheit: zuerst wird die Einheit geplant");
+    // vorausgewählt ist das laufende Halbjahr (das erste bis zum 31. Januar) – geplant wird hier das zweite
+    ok(await tp.locator('input[name="ut-half"]').count() === 2 && await tp.locator('input[name="ut-half"]:checked').getAttribute("value") === (["01", "08", "09", "10", "11", "12"].includes(today.slice(5, 7)) ? "Q1-GK" : "Q2-GK"),
+      "Q-Phase: Die neue Einheit fragt nach dem Halbjahr, das laufende ist vorausgewählt");
+    await tp.getByLabel("Q2 (ab 1. Februar)", { exact: true }).check();
     await tp.fill("#ut", "Gewaltenteilung und BVerfG");
-    await tp.getByRole("button", { name: "Einheit anlegen" }).click();
+    await tp.getByRole("button", { name: "Einheit anlegen (Q2)", exact: true }).click();
     await tp.waitForURL(/#\/lk\/u\/[a-f0-9]{16}$/);
     unitId = tp.url().split("/").pop();
-    await tp.locator('input[aria-label="Minuten"]').first().fill("90");
-    await tp.getByRole("button", { name: "+ Sitzung pro Woche" }).click();
-    await tp.locator('select[aria-label="Wochentag"]').nth(1).selectOption("3"); await tp.locator('input[aria-label="Minuten"]').nth(1).fill("90");
-    await tp.getByRole("button", { name: "+ Sitzung pro Woche" }).click();
-    await tp.locator('select[aria-label="Wochentag"]').nth(2).selectOption("5"); await tp.locator('input[aria-label="Minuten"]').nth(2).fill("90");
+    const uframe = tp.locator("section.unit-params");
+    await uframe.getByText("Noch kein Termin eingetragen.").waitFor({ timeout: 15000 });
+    ok(await uframe.locator(".cs-row").count() === 0, "ohne Stundenplan in den Kurseinstellungen beginnt auch die Einheit ohne Termine");
+    for (const [i, day] of ["Montag", "Mittwoch", "Freitag"].entries()) {
+      await uframe.getByRole("button", { name: "+ Termin pro Woche" }).click();
+      await uframe.getByLabel("Wochentag des Termins " + (i + 1)).selectOption({ label: day });
+      await uframe.getByLabel("Dauer des Termins " + (i + 1) + " in Minuten").fill("90");
+    }
     await tp.locator('input[aria-label="Beginn"]').fill(today); await tp.locator('input[aria-label="Ende"]').fill(addDays(today, 13));
     await tp.getByRole("button", { name: "Speichern und Termine berechnen" }).click();
+    await tp.locator(".toast", { hasText: "Termin 1: Bitte den Beginn eintragen." }).waitFor({ timeout: 10000 });
+    ok(await tp.evaluate(() => document.activeElement && document.activeElement.getAttribute("aria-label")) === "Beginn des Termins 1 (Uhrzeit)", "ein neuer Termin braucht einen Beginn: Meldung, Fokus im Feld");
+    for (let i = 1; i <= 3; i++) await uframe.getByLabel("Beginn des Termins " + i + " (Uhrzeit)").fill("14:00");
+    await tp.getByRole("button", { name: "Speichern und Termine berechnen" }).click();
     await tp.locator(".toast", { hasText: "6 Sitzungen verfügbar." }).waitFor({ timeout: 10000 });
-    ok(true, "Rahmendaten (Mo/Mi/Fr à 90 min, zwei Wochen) → 6 Termine");
+    ok(true, "Rahmendaten (Mo/Mi/Fr 14:00 à 90 min, zwei Wochen) → 6 Termine");
+    // Die folgenden Schritte rechnen mit Sitzungen ohne Beginn – sonst hinge die Suite von der Uhrzeit des Laufs ab. Solche älteren Termine gibt es weiter; die Route nimmt sie am Gymnasium an
+    const tu = (await T("GET", "/api/teacher/units/" + unitId)).data.unit;
+    const tn = await T("PATCH", "/api/teacher/units/" + unitId, { params: { weekdays: [1, 3, 5].map((day) => ({ day, minutes: 90 })), breaks: [], start: tu.params.start, end: tu.params.end, exam: null, notes: "" }, baseVersion: tu.version });
+    ok(tn.status === 200 && tu.params.weekdays.every((w) => w.time === "14:00") && tn.data.unit.params.weekdays.length === 3 && tn.data.unit.params.weekdays.every((w) => !w.time), "gespeichert; ältere Termine ohne Beginn nimmt der Server am Gymnasium weiter an");
+    await tp.reload(); await uframe.locator(".cs-row").nth(2).waitFor({ timeout: 15000 });
     }
 
     if (await gate("wochenkalender-plan", "Wochenkalender auf der Startseite: Unterricht der Woche aus den Stundenplänen, Klick öffnet die Klasse")) {
@@ -496,8 +525,8 @@ async function main() {
       await tp.goto(BASE + "/#/lk"); await tp.locator(".weekcal .wk-ev").first().waitFor({ timeout: 15000 });
       const want = weekSchedule(sch.data.units, mon).days.reduce((n, d) => n + d.timed.length + d.untimed.length, 0);
       ok((await tp.locator("#wk-range").textContent()) === weekRangeText(mon) + " · KW " + isoWeek(mon) && await tp.locator(".weekcal .wk-ev").count() === want
-        && await tp.locator(".weekcal").evaluate((c) => c.compareDocumentPosition(document.querySelector(".tiles")) & Node.DOCUMENT_POSITION_FOLLOWING) > 0,
-        "Startseite: Wochenkalender ganz oben (vor den Fächern), Woche " + weekRangeText(mon) + ", " + want + " Einträge");
+        && await printTop() && await tp.locator("main .tile").count() === 0,
+        "Startseite: Wochenkalender gleich nach den Druckaufträgen, keine Kacheln darunter, Woche " + weekRangeText(mon) + ", " + want + " Einträge");
       const monCol = tp.locator(".wk-day").nth(0);
       const ev9 = monCol.locator(".wk-ev", { hasText: "9B" }), ev10 = monCol.locator(".wk-ev", { hasText: "10C" });
       const [b9, b10, bc] = [await ev9.boundingBox(), await ev10.boundingBox(), await monCol.boundingBox()];
@@ -518,12 +547,12 @@ async function main() {
       await tp.emulateMedia({ colorScheme: "dark" }); await tp.waitForTimeout(200); await tp.locator(".weekcal").screenshot({ path: join(OUT, "lehrkraft-woche-dunkel.png") }); await tp.emulateMedia({ colorScheme: "light" });
       // Klick öffnet die Klasse
       await ev9.click();
-      await tp.waitForURL(/#\/lk\/f\/evrel\/9B$/);
+      await tp.waitForURL(/#\/lk\/klassen\/gy[a-f0-9]{8}$/);
       await tp.locator("h1", { hasText: "9B" }).waitFor({ timeout: 10000 });
       ok((await tp.locator("h1").textContent()).includes("Evangelische Religion"), "Klick auf den Eintrag öffnet die Klasse (Ev. Religion · 9B)");
       await tp.goto(BASE + "/#/lk"); await tp.locator(".weekcal .wk-ev").first().waitFor({ timeout: 15000 });
       await tp.locator(".weekcal .wk-ev", { hasText: "10C" }).first().focus(); await tp.keyboard.press("Enter");
-      await tp.waitForURL(/#\/lk\/f\/ethik\/10C$/);
+      await tp.waitForURL(/#\/lk\/klassen\/gy[a-f0-9]{8}$/); await tp.locator("h1", { hasText: "Ethik · 10C" }).waitFor({ timeout: 10000 });
       ok(true, "… auch per Tastatur (Enter): Ethik · 10C");
       await tp.goto(BASE + "/#/lk/u/" + unitId); await tp.locator('input[aria-label="Beginn"]').waitFor({ timeout: 10000 });
     }
@@ -2379,7 +2408,7 @@ async function main() {
     if (await gate("datum-hausaufgabe", "Datum (änderbar, ohne Verschieben), Hausaufgabe, Zwischenstopp")) {
     ok((await T("POST", "/api/teacher/lessons", { subject: "powi", klass: "Q2-GK", title: "Ohne Einheit", date: today })).status === 400, "Sitzung ohne Einheit wird abgelehnt");
     l2 = (await T("GET", "/api/teacher/lessons/" + byRow(1).id)).data.lesson, l3 = (await T("GET", "/api/teacher/lessons/" + byRow(2).id)).data.lesson;
-    await tp.goto(BASE + "/#/lk/gymnasium"); await tp.locator(".tiles .tile").first().waitFor(); await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-faecher.png") });
+    await tp.goto(BASE + "/#/lk/klassen"); await tp.locator(".class-school .tile").first().waitFor(); await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-uebersicht.png") });
     await tp.goto(BASE + "/#/lk/einstellungen");
     await tp.locator("#ai-order li").first().waitFor({ timeout: 10000 });
     await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-einstellungen.png") });
@@ -2676,7 +2705,7 @@ async function main() {
     await tp.goto(BASE + "/#/lk/s/" + l3.id);
     await tp.locator("#chatin").waitFor();
     ok(await tp.locator(".prevstop").count() === 0, "übernächste Sitzung: kein Hinweis (die direkt vorige Stunde endete normal)");
-    await tp.goto(BASE + "/#/lk/f/powi/Q2-GK");
+    await tp.goto(BASE + "/#/lk/klassen/" + unit.courseId);
     await tp.locator(".prevstop").waitFor({ timeout: 10000 });
     ok(await tp.locator(".prevstop .stopfield").count() === 1 && (await tp.locator(".prevstop h2").textContent()) === "Die letzte Stunde wurde nicht vollständig beendet",
       "beim Planen einer neuen Stunde: Hinweis auf die zuletzt gehaltene Stunde (Seite der Klasse – unverändert, auch wenn er in der nächsten Sitzung erledigt ist)");
@@ -3094,17 +3123,19 @@ async function main() {
     const made7a = await T("POST", "/api/teacher/units/" + u7a.id + "/sessions");
     old7a = (made7a.data.unit.lessons || [])[0];
     ok(made7a.status === 200 && old7a && (await T("GET", "/api/teacher/lessons/" + old7a.id)).data.lesson.klass === "7A", "Vorbereitung: Sitzung einer Einheit in der Klasse 7A");
-    await tp.goto(BASE + "/#/lk/f/ethik");
-    const g7 = tp.locator(".class-group").filter({ has: tp.locator("h3", { hasText: /^Jahrgangsstufe 7$/ }) });
-    await g7.getByRole("button", { name: "Kurs anlegen" }).waitFor();
-    ok(await g7.locator(".class-btn").count() === 0 && await g7.locator("a", { hasText: "7A (1)" }).count() === 1, "Ethik Jg. 7: ein Kurs statt einzelner Klassen; die ältere Sitzung in 7A bleibt erreichbar");
-    await g7.getByRole("button", { name: "Kurs anlegen" }).click();
-    cm = tp.locator(".modal");
-    await cm.getByRole("button", { name: "Kurs anlegen" }).click();
-    ok(await cm.locator(".err", { hasText: "mindestens eine Klasse" }).count() === 1, "ohne Klasse kein Kurs");
-    await cm.getByRole("button", { name: "7A", exact: true }).click(); await cm.getByRole("button", { name: "7C", exact: true }).click();
-    await cm.getByRole("button", { name: "Kurs anlegen" }).click();
-    await tp.waitForURL(/#\/lk\/f\/ethik\/7-K$/);
+    await tp.goto(BASE + "/#/lk/klassen");
+    await tp.locator(".class-school .tile", { hasText: "7A" }).waitFor({ timeout: 15000 });
+    await tp.locator(".pagehead").getByRole("link", { name: "Neue Klasse / neuer Kurs" }).click();
+    const kf = tp.locator("form.class-form");
+    await kf.getByLabel("Gymnasium", { exact: true }).check(); await kf.getByLabel("Ethik", { exact: true }).check(); await kf.getByLabel("Jahrgang 7", { exact: true }).check();
+    ok(await kf.getByRole("group", { name: "Klassen im Kurs" }).count() === 1 && await kf.getByRole("group", { name: "Klasse", exact: true }).count() === 0, "Ethik Jg. 7: ein Kurs mit mehreren Klassen statt einer einzelnen Klasse");
+    await kf.getByRole("button", { name: "Anlegen", exact: true }).click();
+    ok(await kf.locator(".err", { hasText: "Bitte mindestens eine Klasse wählen." }).count() === 1, "ohne Klasse kein Kurs");
+    await kf.getByLabel("7A", { exact: true }).check(); await kf.getByLabel("7C", { exact: true }).check();
+    await kf.getByRole("button", { name: "Anlegen", exact: true }).click();
+    await tp.locator(".toast", { hasText: "„Kurs Jg. 7“ angelegt; 1 Sitzung und 1 Einheit in den Kurs übernommen." }).waitFor({ timeout: 15000 });
+    await tp.waitForURL(/#\/lk\/klassen\/gy[a-f0-9]{8}$/);
+    kursEthik = tp.url().split("/").pop();
     await tp.locator(".pagehead h1", { hasText: "Ethik · Kurs Jg. 7" }).waitFor();
     ok(await tp.locator(".pagehead .pagesub", { hasText: "Klassen 7A, 7C" }).count() === 1, "Kurs Jg. 7 mit den gewählten Klassen 7A, 7C angelegt");
     const moved7 = (await T("GET", "/api/teacher/lessons/" + old7a.id)).data.lesson;
@@ -3118,10 +3149,12 @@ async function main() {
     ok((await kursJoin(await kursStudent("7C"), moved7.code)).status === 200, "Schüler:in aus 7C öffnet die Sitzung des Kurses");
     const j7b = await kursJoin(await kursStudent("7B"), moved7.code);
     ok(j7b.status === 403 && j7b.data.error.includes("Kurs Jg. 7") && j7b.data.error.includes("7B"), "7B gehört nicht zum Kurs: klare Meldung (" + j7b.data.error + ")");
-    await tp.goto(BASE + "/#/lk/f/ethik");
-    await g7.getByRole("button", { name: "Klassen ändern" }).click();
+    await tp.goto(BASE + "/#/lk/klassen/" + kursEthik);
+    const cmem = tp.locator(".class-members");
+    await cmem.getByRole("button", { name: "Klassen ändern" }).click();
+    cm = tp.locator(".modal");
     await cm.getByRole("button", { name: "7B", exact: true }).click(); await cm.getByRole("button", { name: "Speichern" }).click();
-    await g7.locator(".course-members", { hasText: "Klassen 7A, 7B, 7C" }).waitFor();
+    await cmem.locator(".course-members", { hasText: "Klassen 7A, 7B, 7C" }).waitFor({ timeout: 15000 });
     ok((await kursJoin(await kursStudent("7B"), moved7.code)).status === 200, "nach dem Ändern: Schüler:in aus 7B kommt hinein");
     await tp.goto(BASE + "/#/lk/s/" + old7a.id);
     await tp.locator(".hint", { hasText: "eine der Klassen 7A, 7B, 7C und Ethik gewählt haben" }).waitFor({ timeout: 15000 });
@@ -3131,7 +3164,7 @@ async function main() {
 
     /* ---------- Kurseinstellungen (alle Kurse): Stundenplan und Schülerzahl ---------- */
     if (await gate("kurseinstellungen", "Kurseinstellungen (alle Kurse): Stundenplan und Schülerzahl; neue Einheit übernimmt den Stundenplan; Claude kennt die Schülerzahl")) {
-      await tp.goto(BASE + "/#/lk/f/ethik/7-K");
+      await tp.goto(BASE + "/#/lk/klassen/" + kursEthik);
       const csCard = tp.locator("section.cs-card");
       await csCard.locator("h2", { hasText: "Kurseinstellungen" }).waitFor({ timeout: 15000 });
       ok(await csCard.locator("legend", { hasText: "Wann findet der Kurs statt?" }).count() === 1 && await csCard.getByLabel("Schülerzahl", { exact: true }).count() === 1, "Klassenseite 7-K: Karte „Kurseinstellungen“ mit Stundenplan und Schülerzahl");
@@ -3163,10 +3196,8 @@ async function main() {
       await tp.fill("#ut", "Verantwortung");
       await tp.getByRole("button", { name: "Einheit anlegen" }).click();
       await tp.waitForURL(/#\/lk\/u\/[a-f0-9]{16}$/);
-      await tp.locator('select[aria-label="Wochentag"]').first().waitFor({ timeout: 15000 });
-      const dayVals = await tp.locator('select[aria-label="Wochentag"]').evaluateAll((els) => els.map((e) => e.value));
-      const minVals = await tp.locator('input[aria-label="Minuten"]').evaluateAll((els) => els.map((e) => e.value));
-      const timeVals = await tp.locator('input[aria-label="Uhrzeit (Beginn)"]').evaluateAll((els) => els.map((e) => e.value));
+      await tp.locator(".unit-params .cs-row").first().waitFor({ timeout: 15000 });
+      const [dayVals, minVals, timeVals] = await Promise.all(["cs-day", "cs-min", "cs-time"].map((c) => tp.locator(".unit-params ." + c).evaluateAll((els) => els.map((e) => e.value))));
       ok(JSON.stringify([dayVals, minVals, timeVals]) === JSON.stringify([["1", "3"], ["45", "90"], ["08:00", "09:50"]]), "neue Einheit hat die zwei Termine aus den Kurseinstellungen");
       ok(await tp.getByRole("button", { name: "Stundenplan aus den Kurseinstellungen übernehmen" }).count() === 0, "Knopf „Stundenplan aus den Kurseinstellungen übernehmen“ fehlt, wenn der Stundenplan gleich ist");
       // ältere Einheit (vor den Kurseinstellungen angelegt): Übernehmen per Knopf
@@ -3175,7 +3206,11 @@ async function main() {
       await take.waitFor({ timeout: 15000 });
       await take.click();
       await tp.getByText("Übernommen – zum Speichern „Speichern und Termine berechnen“ wählen.").waitFor();
-      ok(await tp.locator('select[aria-label="Wochentag"]').count() === 2 && await take.count() === 0, "ältere Einheit: Stundenplan übernommen (noch nicht gespeichert)");
+      ok(await tp.locator(".unit-params .cs-row").count() === 2 && await take.count() === 0, "ältere Einheit: Stundenplan übernommen (noch nicht gespeichert)");
+      await tp.getByRole("button", { name: "Speichern und Termine berechnen" }).click();
+      await tp.locator(".toast", { hasText: "Sitzungen verfügbar." }).last().waitFor({ timeout: 10000 });
+      const took = (await T("GET", "/api/teacher/units/" + u7a.id)).data.unit;
+      ok(JSON.stringify(took.params.weekdays) === JSON.stringify(WD7) && took.rows.length === 1 && took.rows[0].date === today && took.lessons[0].date === today, "… und gespeichert; die vorhandene Stunde und ihre Sitzung behalten ihren Termin");
       // Claude kennt die Schülerzahl
       const gl = await tool("get_lesson", { lesson_id: old7a.id });
       ok(gl.content[0].text.includes("\nSchülerzahl laut Kurseinstellungen: 24\n"), "get_lesson einer Sitzung des Kurses: „Schülerzahl laut Kurseinstellungen: 24“");
@@ -3192,7 +3227,7 @@ async function main() {
     {
       // a) Einheit Q2 GK: die Planungsgrundlagen sind Links in einen neuen Tab; KCGO und Erlass wurden über die Oberfläche hochgeladen → Original-PDF
       await tp.goto(BASE + "/#/lk/u/" + unitId);
-      const bl = tp.locator("section.card", { hasText: "2. Planungsgrundlagen" }).locator("a.baselink").first();
+      const bl = tp.locator("section.card").filter({ has: tp.locator("h2", { hasText: /^Planungsgrundlagen$/ }) }).locator("a.baselink").first();
       await bl.waitFor({ timeout: 15000 });
       ok(await bl.getAttribute("target") === "_blank" && /^#\/lk\/grundlage\/[a-f0-9]{16}$/.test(await bl.getAttribute("href")) && /\(S\. [0-9–, ]+\)/.test(await bl.textContent())
         && (await bl.textContent()).includes("(öffnet in neuem Tab)"), "Einheit: Planungsgrundlage als Link in einen neuen Tab („" + (await bl.textContent()) + "“)");
@@ -3275,48 +3310,52 @@ async function main() {
     }
 
     /* ---------- Grundschule: Kurse, Einheit, Wochenkalender beider Schulformen ---------- */
-    if (await gate("gs-kurse", "Grundschule: Menü, Kurse, Einheit, Wochenkalender beider Schulformen")) {
+    if (await gate("gs-kurse", "Grundschule: Kurse anlegen, Übersicht beider Schulen, Einheit, Wochenkalender beider Schulformen, alte Adressen")) {
 
     {
       const { berlinToday } = await import("../../public/shared.js");
       const { calendarWeek } = await import("../../public/planning.js");
       const navCur = async () => (await tp.locator('.topbar nav a[aria-current="page"]').allTextContents()).join("|");
       // a) neuer Kurs Religion Jg. 2 (2a, 2b), Mo–Fr 08:00 je 45 Minuten, 22 Kinder – mit Fehlermeldungen
-      await tp.goto(BASE + "/#/lk/grundschule");
-      const nf = tp.locator("form.gs-new");
-      await nf.waitFor({ timeout: 15000 });
-      ok(await navCur() === "Grundschule" && await nf.locator("h2").textContent() === "Neuen Kurs anlegen" && await nf.getByLabel("Religion (evangelisch)").isChecked(), "Übersicht: Formular „Neuen Kurs anlegen“ (Religion vorgewählt)");
-      // Wunsch der Lehrkraft vom 12.11.2026: Knopf „Neuen Kurs anlegen“ gleich oben; nur Jahrgang 1–4; Religion wählbar, sonst Name des Fachs
-      const addBtn = tp.locator(".pagehead").getByRole("button", { name: "Neuen Kurs anlegen", exact: true });
-      const gradeVals = await nf.locator('input[type="radio"][name="gsn-grade"]').evaluateAll((els) => els.map((e) => e.value));
-      ok(await addBtn.count() === 1 && JSON.stringify(gradeVals) === JSON.stringify(["1", "2", "3", "4"]) && await nf.getByLabel("Anderes Fach").count() === 1
-        && await tp.getByText("Noch keine Kurse – legen Sie mit „Neuen Kurs anlegen“ den ersten an.").count() === 1, "Knopf „Neuen Kurs anlegen“ im Kopf der Seite; Jahrgang nur 1–4; Fach Religion oder ein anderes");
+      const KL = "Klassen & Unterrichtseinheiten", addBtn = tp.locator(".pagehead").getByRole("link", { name: "Neue Klasse / neuer Kurs" });
+      await tp.goto(BASE + "/#/lk/klassen");
       await addBtn.click();
-      await tp.waitForFunction(() => { const f = document.querySelector("form.gs-new"), r = f && f.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < innerHeight - 80; }, null, { timeout: 10000 });
-      ok(await tp.evaluate(() => document.activeElement && document.activeElement.name === "gsn-grade" && document.activeElement.value === "1"), "Klick auf „Neuen Kurs anlegen“: Formular im Blick, Fokus auf „Jahrgang 1“");
+      await tp.waitForURL(/#\/lk\/klassen\/neu$/);
+      const nf = tp.locator("form.class-form:not(.unit-new)");
+      await nf.waitFor({ timeout: 15000 });
+      await nf.getByRole("button", { name: "Anlegen", exact: true }).click();
+      await nf.getByText("Bitte zuerst die Schule wählen.").waitFor({ timeout: 10000 });
+      ok(await navCur() === KL && await tp.locator("h1", { hasText: "Neue Klasse" }).count() === 1 && await tp.evaluate(() => document.activeElement && document.activeElement.name) === "kn-school",
+        "Formular „Neue Klasse / neuer Kurs“: zuerst die Schule (sonst Meldung, Fokus auf „Schule“)");
+      await nf.getByLabel("Grundschule", { exact: true }).check();
+      // Wunsch der Lehrkraft vom 12.11.2026: nur Jahrgang 1–4; Religion wählbar (vorausgewählt), sonst Name des Fachs
+      const gradeVals = await nf.locator('input[type="radio"][name="gsn-grade"]').evaluateAll((els) => els.map((e) => e.value));
+      ok(JSON.stringify(gradeVals) === JSON.stringify(["1", "2", "3", "4"]) && await nf.getByLabel("Religion (evangelisch)").isChecked() && await nf.getByLabel("Anderes Fach").count() === 1 && await nf.getByLabel("Politik und Wirtschaft").count() === 0,
+        "Grundschule: Jahrgang nur 1–4; Fach Religion (vorgewählt) oder ein anderes");
       for (const bad of [0, 5]) ok((await T("POST", "/api/teacher/gs/courses", { grade: bad, classes: ["a"], religion: true, weekdays: [], classSize: null })).status === 400, "Server: Jahrgang " + bad + " abgelehnt");
       await nf.getByLabel("Jahrgang 2", { exact: true }).check();
       ok(await nf.getByLabel("2a", { exact: true }).count() === 1 && await nf.getByLabel("2c", { exact: true }).count() === 1, "Klassen folgen dem Jahrgang: 2a, 2b, 2c");
-      await nf.getByRole("button", { name: "Kurs anlegen" }).click();
+      await nf.getByRole("button", { name: "Anlegen", exact: true }).click();
       await nf.getByText("Bitte mindestens eine Klasse wählen (höchstens drei: a, b, c).").waitFor({ timeout: 10000 });
       ok(await tp.evaluate(() => document.activeElement && document.activeElement.type) === "checkbox", "ohne Klasse: Hinweis, Fokus auf die Klassen");
       await nf.getByLabel("2a", { exact: true }).check(); await nf.getByLabel("2b", { exact: true }).check();
       for (let i = 0; i < 5; i++) await nf.getByRole("button", { name: "+ Termin pro Woche" }).click();
       for (let i = 1; i <= 4; i++) await nf.getByLabel("Beginn des Termins " + i + " (Uhrzeit)").fill("08:00");
       await nf.getByLabel("Zahl der Kinder im Kurs").fill("22");
-      await nf.getByRole("button", { name: "Kurs anlegen" }).click();
+      await nf.getByRole("button", { name: "Anlegen", exact: true }).click();
       await nf.getByText("Bitte bei jedem Termin die Uhrzeit eintragen – daraus ergibt sich, ab wann Eltern eine Sitzung sehen können.").waitFor({ timeout: 10000 });
       ok(await tp.evaluate(() => document.activeElement && document.activeElement.getAttribute("aria-label")) === "Beginn des Termins 5 (Uhrzeit)"
         && ((await T("GET", "/api/teacher/gs/courses")).data.courses || []).length === 0, "Termin ohne Uhrzeit: Hinweis, Fokus ins Feld, nichts angelegt");
       await nf.getByLabel("Beginn des Termins 5 (Uhrzeit)").fill("08:00");
-      await nf.getByRole("button", { name: "Kurs anlegen" }).click();
-      await tp.waitForURL(/#\/lk\/grundschule\/k\/gs[a-f0-9]{8}$/, { timeout: 15000 });
+      await nf.getByRole("button", { name: "Anlegen", exact: true }).click();
+      await tp.waitForURL(/#\/lk\/klassen\/gs[a-f0-9]{8}$/, { timeout: 15000 });
       gsRelId = tp.url().split("/").pop();
       await tp.locator("h1", { hasText: "Religion · Jahrgang 2 (Klassen 2a, 2b)" }).waitFor({ timeout: 15000 });
       const WD5 = [1, 2, 3, 4, 5].map((d) => ({ day: d, minutes: 45, time: "08:00" }));
       const csRel = (await T("GET", "/api/teacher/course-settings?subject=gs&klass=" + gsRelId)).data.settings;
       ok(JSON.stringify(csRel.weekdays) === JSON.stringify(WD5) && csRel.classSize === 22, "Kurs angelegt, Kurseinstellungen gespeichert (Mo–Fr 08:00, 45 Minuten, 22 Kinder)");
-      ok(await navCur() === "Grundschule" && (await tp.locator(".pagehead .pagesub").textContent()).includes("Jahrgang 2 · 22 Kinder · Mo 08:00–08:45, Di 08:00–08:45")
+      const gsSub = (await tp.locator(".pagehead .pagesub").textContent()).replace(/\s+/g, " ");
+      ok(await navCur() === KL && gsSub.includes("22 Kinder · Schuljahr ") && gsSub.includes("Mo 08:00–08:45, Di 08:00–08:45")
         && await tp.locator("section.cs-card").getByLabel("Zahl der Kinder im Kurs").inputValue() === "22" && await tp.locator("section.gs-edit h2").textContent() === "Fach, Klassen und Beschreibung",
         "Kursseite: Menüpunkt markiert, Kopfzeile mit Kindern und Stundenplan, Kurseinstellungen, Fach/Klassen/Beschreibung");
       ok((await tp.locator("section.gs-bases").textContent()).includes("Das Schulcurriculum Ev. Religion (Grundschule) für Jahrgang 2 liegt vor."), "Religion: Curriculum der Grundschule (Ev. Religion) liegt vor");
@@ -3329,11 +3368,12 @@ async function main() {
       ok(st[1].endsWith("fehlt: Schulcurriculum Ev. Religion (Grundschule) für Jahrgang 2") && st[0].endsWith("–") && st[2].endsWith("vollständig"), "Planungsgrundlagen Ev. Religion: „fehlt“ nur beim Jahrgang des Religionskurses (" + st[1] + ")");
       await T("PATCH", "/api/teacher/bases/" + gsCur.id, { scope: [] });
       // c) zweiter Kurs: Sachunterricht Jg. 3 (3c) mit Beschreibung und Curriculum als PDF
-      await tp.goto(BASE + "/#/lk/grundschule");
+      await tp.goto(BASE + "/#/lk/klassen/neu");
       await nf.waitFor({ timeout: 15000 });
+      await nf.getByLabel("Grundschule", { exact: true }).check();
       await nf.getByLabel("Jahrgang 3", { exact: true }).check(); await nf.getByLabel("3c", { exact: true }).check();
       await nf.getByLabel("Anderes Fach").check();
-      await nf.getByRole("button", { name: "Kurs anlegen" }).click();
+      await nf.getByRole("button", { name: "Anlegen", exact: true }).click();
       await nf.getByText("Bitte den Namen des Fachs eintragen.").waitFor({ timeout: 10000 });
       ok(await tp.evaluate(() => document.activeElement && document.activeElement.id) === "gsn-name", "anderes Fach ohne Namen: Hinweis, Fokus auf „Name des Fachs“");
       await nf.getByLabel("Name des Fachs").fill("Sachunterricht");
@@ -3342,8 +3382,8 @@ async function main() {
       await nf.getByLabel("Wochentag des Termins 1").selectOption("3"); await nf.getByLabel("Beginn des Termins 1 (Uhrzeit)").fill("09:50");
       ok(await nf.getByLabel("Planungsgrundlage (optional)").isVisible(), "anderes Fach: Planungsgrundlage optional beim Anlegen");
       await nf.getByLabel("PDF-Datei (optional)").setInputFiles({ name: "Curriculum_Sachunterricht.pdf", mimeType: "application/pdf", buffer: await textPdf([["Schulcurriculum Sachunterricht"], ["Klasse 3", "Wasser im Alltag"], ["Klasse 4", "Strom und Magnetismus"]]) });
-      await nf.getByRole("button", { name: "Kurs anlegen" }).click();
-      await tp.waitForURL((u) => /#\/lk\/grundschule\/k\/gs[a-f0-9]{8}$/.test(u.href) && !u.href.endsWith(gsRelId), { timeout: 30000 });
+      await nf.getByRole("button", { name: "Anlegen", exact: true }).click();
+      await tp.waitForURL((u) => /#\/lk\/klassen\/gs[a-f0-9]{8}$/.test(u.href) && !u.href.endsWith(gsRelId), { timeout: 30000 });
       const sachId = tp.url().split("/").pop();
       await tp.locator("h1", { hasText: "Sachunterricht · Jahrgang 3 (Klasse 3c)" }).waitFor({ timeout: 15000 });
       await tp.locator("section.gs-bases a.baselink", { hasText: "Curriculum Sachunterricht" }).waitFor({ timeout: 15000 });
@@ -3351,27 +3391,28 @@ async function main() {
       const sk = (await T("GET", "/api/teacher/gs/courses/" + sachId)).data.course;
       ok(sk.description === "Wir erkunden Natur und Technik in unserer Umgebung." && sb.docs.length === 1 && sb.docs[0].kind === "gs-curriculum" && sb.docs[0].pdf && !sb.missing.length,
         "Sachunterricht 3c: Beschreibung gespeichert, Curriculum mit Original-PDF (Seiten des Jahrgangs 3: " + (sb.docs[0] && sb.docs[0].pages) + ")");
-      await tp.goto(BASE + "/#/lk/grundschule");
-      await tp.locator(".gs-courses .tile").nth(1).waitFor({ timeout: 15000 });
-      const tiles = (await tp.locator(".gs-courses .tile").allTextContents()).join(" | ");
-      ok(await tp.locator(".gs-courses h3", { hasText: "Jahrgang 2" }).count() === 1 && await tp.locator(".gs-courses h3", { hasText: "Jahrgang 3" }).count() === 1
-        && tiles.includes("Religion 2ab") && tiles.includes("Mo 08:00, Di 08:00, Mi 08:00, Do 08:00, Fr 08:00 · 22 Kinder · 0 Sitzungen") && tiles.includes("Sachunterricht 3c"),
-        "Übersicht: Kurse nach Jahrgang („" + tiles + "“)");
+      await tp.goto(BASE + "/#/lk/klassen");
+      const gsTiles = tp.locator('.class-school[data-school="gs"] .tile');
+      await gsTiles.nth(1).waitFor({ timeout: 15000 });
+      const tiles = (await gsTiles.allTextContents()).map((t) => t.replace(/\s+/g, " ").trim());
+      ok(tiles.length === 2 && tiles[0].startsWith("Religion 2ab") && tiles[0].includes("Mo 08:00, Di 08:00, Mi 08:00, Do 08:00, Fr 08:00") && tiles[0].includes("22 Kinder · noch keine Sitzungen") && tiles[1].startsWith("Sachunterricht 3c")
+        && (await tp.locator(".class-school > h2").allTextContents()).join("|") === "Gymnasium|Grundschule",
+        "Übersicht: Gruppen „Gymnasium“ und „Grundschule“, die Kurse nach Jahrgang („" + tiles.join(" | ") + "“)");
       // d) Einheit im Religionskurs: Stundenplan mit Uhrzeit aus den Kurseinstellungen, keine Klausur, Grundschul-Curriculum, eigener Prompt
-      await tp.goto(BASE + "/#/lk/grundschule/k/" + gsRelId);
+      await tp.goto(BASE + "/#/lk/klassen/" + gsRelId);
       await tp.getByLabel("Thema der neuen Einheit").fill("Josef und seine Brüder");
       await tp.getByRole("button", { name: "Einheit anlegen" }).click();
       await tp.waitForURL(/#\/lk\/u\/[a-f0-9]{16}$/);
       gsUnitId = tp.url().split("/").pop();
-      await tp.locator('select[aria-label="Wochentag"]').first().waitFor({ timeout: 15000 });
-      const tv = await tp.locator('input[aria-label="Uhrzeit (Beginn)"]').evaluateAll((els) => els.map((e) => e.value));
-      ok(JSON.stringify(tv) === JSON.stringify(["08:00", "08:00", "08:00", "08:00", "08:00"]) && await tp.locator('input[aria-label="Klausurtermin"]').count() === 0 && await navCur() === "Grundschule"
-        && (await tp.locator(".crumbs").textContent()).includes("Religion 2ab"), "Grundschul-Einheit: fünf Termine mit Uhrzeit aus den Kurseinstellungen, kein Klausurtermin, Menüpunkt Grundschule");
+      await tp.locator(".unit-params .cs-row").first().waitFor({ timeout: 15000 });
+      const tv = await tp.locator(".unit-params .cs-time").evaluateAll((els) => els.map((e) => e.value));
+      ok(JSON.stringify(tv) === JSON.stringify(["08:00", "08:00", "08:00", "08:00", "08:00"]) && await tp.locator('input[aria-label="Klausurtermin"]').count() === 0 && await navCur() === KL
+        && (await tp.locator(".crumbs").textContent()).includes("Religion 2ab"), "Grundschul-Einheit: fünf Termine mit Uhrzeit aus den Kurseinstellungen, kein Klausurtermin, Menüpunkt „Klassen & Unterrichtseinheiten“");
       const mon = calendarWeek(berlinToday());
       await tp.locator('input[aria-label="Beginn"]').fill(mon); await tp.locator('input[aria-label="Ende"]').fill(addDays(mon, 4));
       await tp.getByRole("button", { name: "Speichern und Termine berechnen" }).click();
       await tp.locator(".toast", { hasText: "5 Sitzungen verfügbar." }).waitFor({ timeout: 10000 });
-      const gbl = tp.locator("section.card", { hasText: "2. Planungsgrundlagen" });
+      const gbl = tp.locator("section.card").filter({ has: tp.locator("h2", { hasText: /^Planungsgrundlagen$/ }) });
       await gbl.locator("a.baselink").first().waitFor({ timeout: 15000 });
       ok((await gbl.locator("a.baselink").first().textContent()).includes("Schulcurriculum evRel GS") && (await gbl.textContent()).includes("Grundschule: keine Tablets – die KI plant nur analoges, ausdruckbares Material.")
         && await gbl.getByRole("link", { name: "Verwalten" }).getAttribute("href") === "#/lk/grundlagen/evrel", "Planungsgrundlagen der Einheit: Curriculum der Grundschule (Ev. Religion), nur analoges Material");
@@ -3412,7 +3453,7 @@ async function main() {
         && (await tool("save_selbstlern", { lesson_id: gsLessons[0].id, schulportal: "x", stationen: [{ titel: "a", typ: "aufgabe", anleitung: "b" }] })).isError === true,
         "Connector: kein Feibeitsblatt und keine Selbstlern-Phase in der Grundschule");
       // f) Kursseite: Einheit mit ihren Sitzungen (ohne Sitzungscode und Schüler:innen)
-      await tp.goto(BASE + "/#/lk/grundschule/k/" + gsRelId);
+      await tp.goto(BASE + "/#/lk/klassen/" + gsRelId);
       const uc = tp.locator(".unit-card", { hasText: "Josef und seine Brüder" });
       await uc.locator(".item").nth(3).waitFor({ timeout: 15000 });
       ok(await uc.locator(".item").count() === 4 && !(await uc.textContent()).includes("SuS") && await uc.locator(".item .badge", { hasText: "Inhalt für Eltern fehlt" }).count() === 4
@@ -3424,11 +3465,11 @@ async function main() {
       await tp.locator(".toast", { hasText: "Kurs gespeichert." }).waitFor({ timeout: 10000 });
       await tp.waitForFunction(() => !!document.activeElement && document.activeElement.classList.contains("gse-save"), null, { timeout: 10000 });
       ok((await T("GET", "/api/teacher/gs/courses/" + gsRelId)).data.course.description === "Wir lernen Geschichten aus der Bibel kennen.", "Kurs ändern: Beschreibung gespeichert, Fokus bleibt auf „Speichern“");
-      // g) Wochenkalender auf der Startseite (seit dem 29.11.2026 nur dort, nicht mehr auf der Übersicht Grundschule): Termine beider Schulformen, Klick öffnet den Grundschulkurs
-      await tp.goto(BASE + "/#/lk/grundschule"); await tp.locator("main h1", { hasText: "Grundschule" }).waitFor({ timeout: 15000 });
-      ok(await tp.locator("main .weekcal").count() === 0, "Übersicht Grundschule: kein Wochenkalender (er steht auf der Startseite)");
+      // g) Wochenkalender auf der Startseite (seit dem 29.11.2026 nur dort): Termine beider Schulformen, Klick öffnet den Grundschulkurs
+      await tp.goto(BASE + "/#/lk/klassen"); await tp.locator(".class-school").first().waitFor({ timeout: 15000 });
+      ok(await tp.locator("main .weekcal").count() === 0, "Übersicht: kein Wochenkalender (er steht auf der Startseite)");
       for (const [hash, label] of [["#/lk", "Startseite"]]) {
-        // der Wechsel #/lk → #/lk/grundschule lädt die Seite nicht neu: ohne das Entfernen fände waitFor noch den Kalender der vorigen Seite,
+        // der Wechsel #/lk/klassen → #/lk lädt die Seite nicht neu: ohne das Entfernen fände waitFor noch den Kalender der vorigen Seite,
         // die danach ersetzt wird (Wettlauf, am 13.11.2026 einmal aufgetreten)
         await tp.evaluate(() => document.querySelectorAll(".weekcal").forEach((el) => el.remove()));
         await tp.goto(BASE + "/" + hash);
@@ -3441,18 +3482,26 @@ async function main() {
         ok(wkOk, label + ": Wochenkalender mit den Terminen beider Schulformen (Grundschule gekennzeichnet)");
       }
       await tp.locator('.weekcal .wk-ev[data-fach="gs"]').first().click();
-      await tp.waitForURL(new RegExp("#/lk/grundschule/k/" + gsRelId + "$"));
+      await tp.waitForURL(new RegExp("#/lk/klassen/" + gsRelId + "$"));
       await tp.locator("h1", { hasText: "Religion · Jahrgang 2 (Klassen 2a, 2b)" }).waitFor({ timeout: 10000 });
       ok(true, "Klick auf den Grundschul-Eintrag öffnet den Kurs");
       await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-grundschulkurs.png"), fullPage: true });
-      // iPad (quer und hoch): „Neuen Kurs anlegen“ ohne Scrollen sichtbar – auch mit Einträgen im Wochenkalender darüber
+      // Adressen von früher: Übersicht der Grundschule und Seite eines Kurses
+      for (const [from, to, wait] of [["#/lk/grundschule", "#/lk/klassen", ".class-school .tile"], ["#/lk/grundschule/k/" + gsRelId, "#/lk/klassen/" + gsRelId, "section.gs-edit"]]) {
+        await tp.goto(BASE + "/#/lk"); await tp.locator("main .weekcal").waitFor({ timeout: 15000 });
+        await tp.evaluate((x) => { location.hash = x; }, from);
+        await tp.waitForURL((x) => x.hash === to, { timeout: 15000 }); await tp.locator(wait).first().waitFor({ timeout: 15000 });
+        await tp.goBack(); await tp.waitForURL((x) => x.hash === "#/lk", { timeout: 10000 }); await tp.waitForTimeout(300);
+        ok(tp.url().endsWith("#/lk"), "alte Adresse " + from.replace(gsRelId, "…") + " öffnet die neue Seite, „Zurück“ führt nicht wieder auf sie");
+      }
+      // iPad (quer und hoch): „Neue Klasse / neuer Kurs“ ohne Scrollen sichtbar
       const vp = tp.viewportSize();
       for (const [w, hh] of [[1024, 768], [768, 1024]]) {
         await tp.setViewportSize({ width: w, height: hh });
-        await tp.goto(BASE + "/#/lk/grundschule");
-        await tp.locator(".gs-courses .tile").first().waitFor({ timeout: 15000 });   // (seit der eigenen Startseite ohne Wochenkalender darüber)
-        const bb = await tp.locator(".pagehead").getByRole("button", { name: "Neuen Kurs anlegen", exact: true }).boundingBox();
-        ok(!!bb && await tp.evaluate(() => scrollY) === 0 && bb.y >= 0 && bb.y + bb.height <= hh && bb.height >= 44, "iPad " + w + "×" + hh + ": „Neuen Kurs anlegen“ ohne Scrollen sichtbar (≥ 44 px)");
+        await tp.goto(BASE + "/#/lk"); await tp.goto(BASE + "/#/lk/klassen");
+        await tp.locator(".class-school .tile").first().waitFor({ timeout: 15000 });
+        const bb = await addBtn.boundingBox();
+        ok(!!bb && await tp.evaluate(() => scrollY) === 0 && bb.y >= 0 && bb.y + bb.height <= hh && bb.height >= 44, "iPad " + w + "×" + hh + ": „Neue Klasse / neuer Kurs“ ohne Scrollen sichtbar (≥ 44 px)");
       }
       await tp.setViewportSize(vp);
     }
@@ -3500,8 +3549,8 @@ async function main() {
         "Grundschul-Sitzung: Zusammenfassung ganz oben (vor dem Verlaufsplan) mit Kopfzeile und Text");
       await tp.evaluate(() => window.scrollTo(0, 0)); await tp.screenshot({ ...SHOT, path: join(OUT, "grundschule-zusammenfassung.png") });
       ok(await tp.evaluate(() => { const s = document.querySelector(".gs-session > .stack"); return !!s && s.firstElementChild && s.firstElementChild.id === "gsplan"; })
-        && await tp.locator('.topbar nav a[aria-current="page"]').textContent() === "Grundschule" && (await plan.locator(".save-state").textContent()).includes("Version 2 · zuletzt von Claude"),
-        "Sitzungsseite: Verlaufsplan als erste Karte, Menüpunkt Grundschule, „Version 2 · zuletzt von Claude“");
+        && await tp.locator('.topbar nav a[aria-current="page"]').textContent() === "Klassen & Unterrichtseinheiten" && (await plan.locator(".save-state").textContent()).includes("Version 2 · zuletzt von Claude"),
+        "Sitzungsseite: Verlaufsplan als erste Karte, Menüpunkt „Klassen & Unterrichtseinheiten“, „Version 2 · zuletzt von Claude“");
       const refs = await plan.locator("a.pdfref").evaluateAll((els) => els.map((e) => ({ t: e.firstChild.textContent, bg: getComputedStyle(e).backgroundColor, u: getComputedStyle(e).textDecorationLine, tg: e.target, h: e.getAttribute("href") })));
       ok(refs.length === 3 && refs.map((r) => r.t).join("|") === "Vorlesetext Josef.pdf|Arbeitsblatt Josef in Ägypten.pdf|Rätsel Pyramide.pdf" && refs.every((r) => r.bg === "rgb(255, 212, 59)" && r.u.includes("underline") && r.tg === "_blank")
         && refs[1].h === "#/lk/datei/" + abId && await plan.locator("u a.pdfref").count() === 1, "PDF-Namen im Verlaufsplan: gelb markiert, unterstrichen, Link in einen neuen Tab (Aufforderung an die Lehrkraft unterstrichen)");
@@ -3828,7 +3877,7 @@ async function main() {
       watch(pv, "Vorschau Eltern");
       await pv.locator(".pv-banner").waitFor({ timeout: 15000 });
       ok((await pv.locator(".pv-banner").textContent()).startsWith("Vorschau: So sehen Eltern diese Sitzung nach dem Unterricht (freigeschaltet ab ") && await pv.locator(".pv-cards").count() === 1
-        && await pv.locator('.topbar nav a[aria-current="page"]').textContent() === "Grundschule" && await pv.locator(".pv-files a").getAttribute("href") === "#/lk/datei/" + abId,
+        && await pv.locator('.topbar nav a[aria-current="page"]').textContent() === "Klassen & Unterrichtseinheiten" && await pv.locator(".pv-files a").getAttribute("href") === "#/lk/datei/" + abId,
         "„Elternansicht ausprobieren“: Vorschau mit Hinweis, Bildkarten und Material (Dateien über die Lehrkraft)");
       let cg = (await T("GET", "/api/teacher/files/" + cardId + "/cards")).data;
       await T("PUT", "/api/teacher/files/" + cardId + "/cards", { share: false, rev: cg.rev });
@@ -3902,7 +3951,7 @@ async function main() {
       // erst prüfen, wenn die Einheit aufgebaut ist – der rote Kasten der Sitzung davor erfüllt das Warten sonst schon (selten: Zählung zu früh)
       await tp.locator(".unit-table .badge", { hasText: "ohne Termin" }).first().waitFor({ timeout: 15000 }).catch(() => {});
       ok(await tp.locator("main > .revisebox, main .revisebox").count() === 1 && (await tp.locator(".unit-cancelled").textContent()).includes("Ausgefallen: " + fmtDay(old[1]) + " – Inhalt verschoben auf die nächste Stunde")
-        && await tp.locator(".unit-table .badge", { hasText: "ohne Termin" }).count() === 1 && (await tp.locator(".card", { hasText: "1. Rahmendaten der Einheit" }).textContent()).includes("Ausgefallen (Krankmeldung): " + fmtDay(old[1]) + ", 08:00 – die Stunden wurden verschoben."),
+        && await tp.locator(".unit-table .badge", { hasText: "ohne Termin" }).count() === 1 && (await tp.locator("section.unit-params").textContent()).includes("Ausgefallen (Krankmeldung): " + fmtDay(old[1]) + ", 08:00 – die Stunden wurden verschoben."),
         "Einheit: roter Kasten, Ausfall unter der Tabelle, „ohne Termin“, Ausfall in den Rahmendaten");
       await tp.goto(BASE + "/#/lk/s/" + nl[3].id);
       await tp.locator(".revisebox").waitFor({ timeout: 15000 });
@@ -4073,10 +4122,10 @@ async function main() {
       await tp.screenshot({ ...SHOT, path: join(OUT, "druckauftraege-gymnasium-ipad-dunkel.png") });
       await tp.emulateMedia({ colorScheme: "light" }); await tp.waitForTimeout(200);
       await tp.screenshot({ ...SHOT, path: join(OUT, "druckauftraege-gymnasium-ipad.png") });
-      // Übersicht Grundschule: seit der eigenen Startseite (Wunsch der Lehrkraft vom 29.11.2026) ohne das Feld – es steht mit beiden Schulformen auf der Startseite
-      await tp.goto(BASE + "/#/lk/grundschule");
-      await tp.locator("main h1", { hasText: "Grundschule" }).waitFor({ timeout: 15000 });
-      ok(await tp.locator("main .printnext").count() === 0, "Übersicht „Grundschule“: nur die Kurse – die Druckaufträge beider Schulformen stehen auf der Startseite");
+      // Übersicht „Klassen & Unterrichtseinheiten“: ohne das Feld – es steht mit beiden Schulformen auf der Startseite (Wunsch der Lehrkraft vom 29.11.2026)
+      await tp.goto(BASE + "/#/lk/klassen");
+      await tp.locator(".class-school").first().waitFor({ timeout: 15000 });
+      ok(await tp.locator("main .printnext").count() === 0, "Übersicht: nur Klassen und Kurse – die Druckaufträge beider Schulformen stehen auf der Startseite");
       await tp.goto(BASE + "/#/lk");
       await gymG.waitFor({ timeout: 15000 }); await gsG.waitFor({ timeout: 15000 });
       ok(await printTop() && JSON.stringify(await gsG.locator(".pn-row .name").allTextContents()) === JSON.stringify(gsNames) && JSON.stringify(await gymG.locator(".pn-row .name").allTextContents()) === JSON.stringify(gymNames),
@@ -4336,9 +4385,9 @@ async function main() {
         "Startseite: Knopf mit Kopfhörer-Symbol direkt unter dem Wochenkalender");
       await qp.locator(".podcast").evaluate((el) => el.scrollIntoView({ block: "center" }));
       await qp.screenshot({ ...SHOT, path: join(OUT, "podcast-knopf-gymnasium.png") });
-      // die Übersicht Grundschule zeigt seit der eigenen Startseite nur die Kurse (kein Podcast-Feld)
-      await qp.goto(BASE + "/#/lk/grundschule"); await qp.locator(".gs-courses").waitFor({ timeout: 20000 });
-      ok(await qp.locator("main .podcast").count() === 0, "Übersicht Grundschule: nur die Kurse – der Podcast steht auf der Startseite");
+      // die Übersicht zeigt nur Klassen und Kurse (kein Podcast-Feld)
+      await qp.goto(BASE + "/#/lk/klassen"); await qp.locator(".class-school").first().waitFor({ timeout: 20000 });
+      ok(await qp.locator("main .podcast").count() === 0, "Übersicht: nur Klassen und Kurse – der Podcast steht auf der Startseite");
       await qp.goto(BASE + "/#/lk"); await qp.locator(".podcast .pc-go").waitFor({ timeout: 20000 });
       // Rückfrage: heute oder nächster Schultag
       await qp.locator(".podcast .pc-go").click();
@@ -4416,8 +4465,8 @@ async function main() {
       ok(kPause && kPlay && await play.getAttribute("aria-disabled") === "false" && await pause.getAttribute("aria-disabled") === "true",
         "Tastatur: Enter auf „Abspielen“ → Fokus auf „Pause“, Enter → angehalten, Fokus zurück auf „Abspielen“");
       ok(media.some((m) => m.status === 206 && /^bytes \d+-\d+\/96044$/.test(m.range)), "Abspielen über den signierten Link mit Range-Anfragen (206): " + media.map((m) => m.status + " " + m.range).slice(0, 3).join(", "));
-      // derselbe Podcast nach einem neuen Aufruf der Startseite (über „Gymnasium“ und zurück)
-      await qp.goto(BASE + "/#/lk/gymnasium"); await qp.locator(".tiles .tile").first().waitFor({ timeout: 20000 });
+      // derselbe Podcast nach einem neuen Aufruf der Startseite (über die Übersicht und zurück)
+      await qp.goto(BASE + "/#/lk/klassen"); await qp.locator(".class-school .tile").first().waitFor({ timeout: 20000 });
       await qp.goto(BASE + "/#/lk"); await qp.locator(".pc-item h2").first().waitFor({ timeout: 15000 });
       ok(await underCal() && (await qp.locator(".pc-item h2").allTextContents()).join() === PL.podcastTitle(next), "Startseite neu aufgerufen: derselbe Player unter dem Kalender");
       // „Podcast für einen anderen Tag entwickeln“ (6:00 Uhr: heute) → Datei hineinziehen
@@ -4663,11 +4712,11 @@ async function main() {
       const ufile = await udl.path(), uz = await readZip(new Uint8Array(readFileSync(ufile)));
       const uj = uz.find((x) => /^Unterrichtseinheit - PoWi - Q2 GK - .+\.json$/.test(x.name)), ud = uj && JSON.parse(new TextDecoder().decode(uj.data));
       const folders = uz.filter((x) => /\.zip$/.test(x.name)).map((x) => x.name.split("/")[0]);
-      const chrono = [...srcU.lessons].sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+      const inOrder = srcU.rows.map((r, i) => ({ n: i + 1, l: srcU.lessons.find((l) => l.row === r.uid) })).filter((x) => x.l);   // die Nummer ist der Platz in der Einheit
       ok(udl.suggestedFilename() === "Unterrichtseinheit - PoWi - Q2 GK - Gewaltenteilung und BVerfG.zip" && ud && ud.kind === "unterricks-einheit" && ud.unit.rows.length === srcU.rows.length,
         "Dateiname und Einheitsdatei („" + udl.suggestedFilename() + "“)");
-      ok(folders.length === srcU.lessons.length && folders.every((f, i) => f.startsWith(String(i + 1).padStart(2, "0") + " - " + num(chrono[i].date))),
-        "je Sitzung ein Ordner, chronologisch nummeriert: " + folders.slice(0, 2).join(" | ") + " …");
+      ok(folders.length === srcU.lessons.length && inOrder.length === folders.length && folders.every((f, i) => f.startsWith(String(inOrder[i].n).padStart(2, "0") + " - " + num(inOrder[i].l.date))),
+        "je Sitzung ein Ordner, in der Reihenfolge der Einheit nummeriert: " + folders.slice(0, 2).join(" | ") + " …");
       ok(ud.unit.rows.every((r) => r.session && uz.some((x) => x.name === r.session)), "jede Zeile der Einheitsdatei verweist auf ihre Sitzungsdatei");
       const row0 = srcU.rows[0], s0id = srcU.lessons.find((l) => l.row === row0.uid).id;
       const inner = await readZip(uz.find((x) => x.name === ud.unit.rows[0].session).data);
@@ -4850,17 +4899,18 @@ async function main() {
         } catch (e) { ok(false, dev + (dark ? " (dunkel)" : "") + ": " + label + " – Prüfung nicht möglich: " + e.message.split("\n")[0]); }
         await ctx.close();
       };
-      const T_PAGES = [["Fächer", "#/lk"], ["Klassen PoWi", "#/lk/f/powi"], ["Kurse Ethik", "#/lk/f/ethik"], ["Sitzungen Q2 GK", "#/lk/f/powi/Q2-GK"], ["Unterrichtseinheit", "#/lk/u/" + unitId],
+      const q12 = (await TT("GET", "/api/teacher/units/" + unitId)).unit.courseId;
+      const T_PAGES = [["Startseite der Lehrkraft", "#/lk"], ["Klassen & Unterrichtseinheiten", "#/lk/klassen"], ["Neue Klasse, neuer Kurs", "#/lk/klassen/neu"], ["Kurs Q1-Q2 GK", "#/lk/klassen/" + q12], ["Kurs Ethik Jg. 7", "#/lk/klassen/" + kursEthik], ["Unterrichtseinheit", "#/lk/u/" + unitId],
         ["Sitzung", "#/lk/s/" + lessonId], ["Sitzung nach der Selbstlern-Phase", "#/lk/s/" + l2.id], ["Sitzung mit Selbstlern-Phase (Escape-Room)", "#/lk/s/" + l3.id], ["Selbstlern-Phase Jg. 6", "#/lk/s/" + l6.id], ["Planungsgrundlagen", "#/lk/grundlagen"],
         ["Planungsgrundlagen PoWi", "#/lk/grundlagen/powi"], ["Einstellungen", "#/lk/einstellungen"], ["Escape-Room-Vorschau", "#/lk/escape/" + l3.id],
         ["Planungsgrundlagen Ev. Religion", "#/lk/grundlagen/evrel"], ["Planungsgrundlage (Text)", "#/lk/grundlage/" + txtBaseId], ["Elternansicht (Vorschau)", "#/lk/eltern/" + parentLessonId]];
-      // Grundschule: Übersicht, Kurs, Einheit, Sitzung (Verlaufsplan, Bildkarten, Material, Elternkarte) und nach einer Krankmeldung roter Kasten und
+      // Grundschule: Kurs, Einheit, Sitzung (Verlaufsplan, Bildkarten, Material, Elternkarte) und nach einer Krankmeldung roter Kasten und
       // Ausfall-Eintrag – dafür fällt die 3. Stunde der Einheit „Noah“ (Wochen voraus) noch einmal aus
       const npv = await TT("POST", "/api/teacher/lessons/" + gsNoah.lessons[2] + "/cancel", { dryRun: true });
       await TT("POST", "/api/teacher/lessons/" + gsNoah.lessons[2] + "/cancel", { version: npv.version });
       const noahU = (await TT("GET", "/api/teacher/units/" + gsNoah.unitId)).unit, noahPh = noahU.lessons.filter((l) => l.cancelled).pop();
       ok(noahU.revise && noahU.revise.open && !!noahPh, "Mobil-Prüfung: Einheit „Noah“ mit rotem Kasten und Ausfall-Eintrag");
-      const GS_PAGES = [["Grundschule", "#/lk/grundschule"], ["Grundschulkurs", "#/lk/grundschule/k/" + gsRelId], ["Grundschul-Einheit", "#/lk/u/" + gsUnitId],
+      const GS_PAGES = [["Grundschulkurs", "#/lk/klassen/" + gsRelId], ["Grundschul-Einheit", "#/lk/u/" + gsUnitId],
         ["Grundschul-Einheit mit rotem Kasten", "#/lk/u/" + gsNoah.unitId], ["Grundschul-Sitzung", "#/lk/s/" + parentLessonId], ["Grundschul-Sitzung mit rotem Kasten", "#/lk/s/" + gsNoah.lessons[2]],
         ["Ausfall-Eintrag", "#/lk/s/" + noahPh.id], ["Elternansicht (Vorschau)", "#/lk/eltern/" + parentLessonId], ["Elternansicht des Ausfall-Eintrags (Vorschau)", "#/lk/eltern/" + noahPh.id]];
       T_PAGES.push(...GS_PAGES.filter(([label]) => !T_PAGES.some((x) => x[0] === label)));
@@ -4969,7 +5019,7 @@ async function main() {
       if (!(unitJsons.length === before.units && sess.length === before.lessons)) console.log("    Inhalt:", names.join(" | "));
       ok(unitJsons.length === before.units && unitJsons.every((n) => n.split("/").length === 3) && sess.length === before.lessons
         && sess.every((n) => n.split("/").length === 4 && /^\d{2,} - /.test(n.split("/")[2]) && n.endsWith("/Unterrickssitzung.zip") && n.length < 160),
-        "1. Ebene Fächer, 2. Ebene Einheiten mit Einheitsdatei, 3. Ebene Sitzungen (chronologisch nummeriert, je eine Sitzungsdatei)");
+        "1. Ebene Fächer, 2. Ebene Einheiten mit Einheitsdatei, 3. Ebene Sitzungen (in der Reihenfolge der Einheit nummeriert, je eine Sitzungsdatei)");
       ok(names.some((n) => n.startsWith("Politik und Wirtschaft/Q2 GK - Gewaltenteilung und BVerfG/01 - ")) && names.some((n) => n.startsWith("Politik und Wirtschaft/Q2 GK - Gewaltenteilung und BVerfG (2)/") || n.startsWith("Politik und Wirtschaft/Q2 GK - Gewaltenteilung und BVerfG/"))
         && names.some((n) => n.startsWith("Ethik/")), "Ordner je Fach und Einheit, gleichnamige Einheiten getrennt (z. B. „Politik und Wirtschaft/Q2 GK - Gewaltenteilung und BVerfG/01 - …“)");
       ok(names.some((n) => n.startsWith("Grundschule/Religion 2ab - Josef und seine Brüder/Unterrichtseinheit - Grundschule - Religion 2ab - Josef und seine Brüder.json"))

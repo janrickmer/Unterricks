@@ -298,7 +298,7 @@ export async function inClassE2E({ browser, tp, BASE, T, token, ok, OUT, SHOT, g
   await tp.reload();
   await tp.locator("#inclass .inclass-view").waitFor({ timeout: 15000 });
   ok(await hiddenFull() && await vis("#inclass-back") && !(await vis("#inclass-go")), "Neuladen dieses Tabs: die kompakte Ansicht bleibt");
-  await tp.goto(BASE + "/#/lk"); await tp.locator(".tiles .tile").first().waitFor();
+  await tp.goto(BASE + "/#/lk"); await tp.locator("main .weekcal").waitFor();
   await tp.goto(BASE + "/#/lk/s/" + A); await go.waitFor({ timeout: 15000 });
   ok(!(await hiddenFull()) && await tp.locator("#inclass .inclass-view").count() === 0, "Sitzung verlassen und wieder geöffnet: vollständige Ansicht (der Zustand endet beim Verlassen)");
   // iPad hochkant: Bildschirmfoto der kompakten Ansicht samt Material (eigener Kontext mit Touch)
