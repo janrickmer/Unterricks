@@ -336,23 +336,24 @@ export function planAssign(d, now) {
   const changeOf = (r) => { const y = yearOf(r), e = todayEntry(inGroup(r.subject, groupKeyOf(r.klass)), y); return e && (r.subject === GS_SUBJECT || e.year >= y) ? e : null; };
   // Klassen eines gemischten Kurses nach diesem Lauf: die der Fach-Einstellungen, wenn er noch keine hat oder der vorige Stand sie geändert hat
   const membersNow = (e) => { const cur = todayEntry(inGroup(e.subject, e.group), Y) === e ? listed(e.subject, e.group) : []; return cur.length && (!e.members || (e.mirror && !same(e.mirror, cur))) ? cur : e.members || []; };
-  // gehört die Klasse im Schuljahr der Änderung zum gemischten Kurs ihres Jahrgangs?
-  const inMixed = (r) => {
+  // gehört die Klasse in diesem Schuljahr zum gemischten Kurs ihres Jahrgangs?
+  const inMixed = (r, year) => {
     const g = gradeKey(r.klass), course = courseKey(g);
     if (!COURSE_GRADES.includes(g) || isCourseClass(r.klass) || !isCourseSubject(r.subject)) return false;
-    const e = todayEntry(inGroup(r.subject, course), yearOf(r));
+    const e = todayEntry(inGroup(r.subject, course), year);
     return (e ? membersNow(e) : listed(r.subject, course)).includes(r.klass);
   };
   for (const r of d.settings) {
     if (r.subject === GS_SUBJECT || seen(r) || changeOf(r)) continue;
-    const group = groupKeyOf(r.klass), list = inGroup(r.subject, group), n = news(r);
-    if (((n.plan && r.weekdays.length) || (n.size && r.size != null)) && isValidSubject(r.subject) && isValidClass(r.klass) && !inMixed(r)) create(r.subject, group, list.length ? yearOf(r) : Y);
+    const group = groupKeyOf(r.klass), list = inGroup(r.subject, group), n = news(r), year = list.length ? yearOf(r) : Y;
+    // … gehörte sie bei der Änderung zu einem gemischten Kurs oder gehört sie in dem Schuljahr dazu, in dem ihr Eintrag stünde, bekommt sie keinen eigenen
+    if (((n.plan && r.weekdays.length) || (n.size && r.size != null)) && isValidSubject(r.subject) && isValidClass(r.klass) && ![yearOf(r), year].some((y) => inMixed(r, y))) create(r.subject, group, year);
     else if (!list.length) marks.push(r);
   }
   for (const s of SUBJECTS) for (const g of COURSE_GRADES) {
     const group = courseKey(g), cur = listed(s.id, group), e = todayEntry(inGroup(s.id, group), Y);
     // … ebenso, wenn er die Klassen eines Kurses geändert hat, den es nur in vergangenen Schuljahren gibt (wann, steht nirgends)
-    if (cur.length && (!e || (e.year < Y && e.mirror && !same(e.mirror, cur) && !same(e.members, cur)))) create(s.id, group, Y);
+    if (cur.length && (!e || (e.year < Y && !same(e.members, cur) && (e.mirror ? !same(e.mirror, cur) : !e.members)))) create(s.id, group, Y);
   }
   // 5. Erster Stundenplan, Schülerzahl: beim Eintrag von heute die Kurseinstellungen, sonst der Plan der jüngsten Einheit. In der Q-Phase gilt der des zweiten Halbjahres ab dem
   //    1. Februar, wenn er nicht leer und ein anderer ist; als Schülerzahl die des Halbjahres, das gerade läuft, sonst der letzte bekannte Wert. Hat die Lerngruppe schon einen anderen
@@ -386,13 +387,18 @@ export function planAssign(d, now) {
     changed.add(e);
   }
   // … und an den Klassen gemischter Kurse: verglichen mit dem, was zu diesem Eintrag zuletzt gespiegelt wurde. Steht dort nichts und hat er eigene Klassen, wird nur gespiegelt. Hat er
-  // sie selbst zusammengelegt (dann sind sie so nirgends gespiegelt), fallen wie in saveMembers ihre leeren Einträge dieses Schuljahres weg
+  // sie selbst zusammengelegt (dann sind sie so nirgends gespiegelt), gilt dasselbe wie in saveMembers: Hat der Kurs weder Stundenplan noch Schülerzahl, übernimmt er die der ersten Klasse,
+  // die etwas hat; danach fallen ihre leeren Einträge dieses Schuljahres weg
   const empty = [];
   for (const list of groups.values()) {
     const e = isMixed(list[0].subject, list[0].group) ? todayEntry(list, Y) : null, cur = e ? listed(e.subject, e.group) : [];
     if (!cur.length) continue;
-    if (!same(e.members, cur) && same(membersNow(e), cur)) { e.members = cur; if (!fresh.has(e)) { e.updatedAt = now; changed.add(e); } }
-    if (same(e.members, cur) && !list.some((x) => x.mirror && same(x.mirror, cur))) for (const k of cur) empty.push(...inGroup(e.subject, k).filter((x) => x.year === e.year && !fresh.has(x)).map((x) => x.id));
+    const take = (x) => { Object.assign(e, x); if (!fresh.has(e)) { e.updatedAt = now; changed.add(e); } };
+    if (!same(e.members, cur) && same(membersNow(e), cur)) take({ members: cur });
+    if (!same(e.members, cur) || list.some((x) => x.mirror && same(x.mirror, cur))) continue;
+    const from = cur.flatMap((k) => inGroup(e.subject, k).filter((x) => x.year === e.year && !fresh.has(x))), giver = isEmpty(e) ? from.find((x) => !isEmpty(x)) : null;
+    if (giver) take({ times: giver.times, size: giver.size });
+    empty.push(...from.map((x) => x.id));
   }
   return { fresh: [...fresh], changed: [...changed].filter((e) => !fresh.has(e)), drop, empty, units: units.map(([u, e]) => target(u, e)), lessons: lessons.map(([l, e]) => target(l, e)),
     marks: marks.map((r) => ({ s: r.subject, k: r.klass, u: r.updated_at })), groups: [...groups.values()].map((list) => ({ subject: list[0].subject, group: list[0].group })) };
