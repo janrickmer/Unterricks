@@ -330,6 +330,19 @@ test("Papierkorb, Einheit: Klasse inzwischen gelöscht, neu angelegt oder in ein
   assert.deepEqual([k2, now !== was, y2], ["8A", true, [Y27, 3]], "zusammengelegt");
 });
 
+test("Papierkorb: Entsteht die Klasse beim Wiederherstellen neu, sagt es ein Hinweis (Stundenplan und Schülerzahl prüfen) – sonst nicht, auch nicht, wenn die Lehrkraft sie inzwischen selbst neu angelegt hat", async () => {
+  const c = await base(), NEW = /Klasse dazu gab es nicht mehr, sie ist neu angelegt.*Stundenplan und Schülerzahl/, ids = () => all(c, "SELECT id FROM courses").map((x) => x.id);
+  let e = await entry(c, "powi", "8A"); const u = await planned(c, { courseId: e }, ["2027-02-16", "2027-02-23"]); await bulk(c, u);
+  const back = async (between = () => {}) => { const t = await bin(c, u.id, true); await between(); const r = await put1(c, t); assert.equal(r.status, 200, r.text); return r.data.notes.some((n) => NEW.test(n)); };
+  const drop = async () => { for (const id of ids()) await ok(c, "DELETE", "/api/teacher/courses/" + id); };
+  assert.deepEqual([await back(), ids()], [false, [e]], "Klasse noch da");
+  assert.deepEqual([await back(drop), ids().length, ids()[0] !== e], [true, 1, true], "Klasse gelöscht");
+  assert.deepEqual([await back(async () => { await drop(); e = await entry(c, "powi", "8A"); }), ids()], [false, [e]], "von Hand neu angelegt");
+  // eine einzelne Sitzung, deren Einheit und Klasse es nicht mehr gibt; Claude bekommt denselben Hinweis
+  const t = await bin(c, all(c, "SELECT id FROM lessons ORDER BY lesson_date")[0].id); await ok(c, "DELETE", "/api/teacher/trash/" + await bin(c, u.id, true)); await drop();
+  assert.match((await tool(c, "restore_from_trash", { eintrag_id: t })).text, NEW);
+});
+
 test("Grundschule: Einheit, Sitzungen, Ausfall-Eintrag der Krankmeldung und Papierkorb tragen course_id = klass = Kennung des Kurses; Nachbarn wie bisher; fehlt der Kurs, bleibt die Meldung", async () => {
   const c = await base(), gs = (await ok(c, "POST", "/api/teacher/gs/courses", { grade: 2, classes: ["a", "b"], religion: true, weekdays: PARAMS.weekdays, classSize: 22 })).course.id, dates = ["2027-02-11", "2027-02-18", "2027-02-25"];
   const v = await newUnit(c, { courseId: gs }), u = await planned(c, { subject: "gs", klass: gs }, dates), one = await single(c, u), X = "/api/teacher/lessons/" + one;
@@ -377,8 +390,11 @@ test("Gleichzeitig: Wird die noch leere Klasse gelöscht oder in einen gemischte
   const bad = [];
   for (const [by, gone] of [["Fach und Klasse", "gelöscht"], ["courseId", "gelöscht"], ["Fach und Klasse", "zusammengelegt"]]) {
     const c = await base(), e = await entry(c, "evrel", "8A"), m = meanwhile(c, () => (gone === "gelöscht" ? ok(c, "DELETE", "/api/teacher/courses/" + e) : ok(c, "POST", "/api/teacher/courses", MIX)));
-    await api(m, "POST", "/api/teacher/units", { title: "Macht", params: PARAMS, ...(by === "courseId" ? { courseId: e } : { subject: "evrel", klass: "8A" }) });
-    assert.ok(m.ran()); bad.push(...wrong(c).map((x) => by + ", " + gone + ": " + x.klass + " " + x.course_id));
+    const r = await api(m, "POST", "/api/teacher/units", { title: "Macht", params: PARAMS, ...(by === "courseId" ? { courseId: e } : { subject: "evrel", klass: "8A" }) }), n = count(c, "units"), was = by + ", " + gone;
+    // entweder steht die Einheit mit ihrem Eintrag da, oder es kommt eine Meldung und nichts ist angelegt
+    if (r.status === 200) assert.deepEqual([n, home(c, "units", r.data.unit.id)[0], !!r.data.unit.courseId], [1, "8A", true], was);
+    else assert.deepEqual([n, [404, 409].includes(r.status), r.data.error.length > 10], [0, true, true], was + ": " + r.text);
+    assert.ok(m.ran()); bad.push(...wrong(c).map((x) => was + ": " + x.klass + " " + x.course_id));
   }
   assert.deepEqual(bad, []);
 });

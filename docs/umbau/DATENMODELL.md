@@ -245,15 +245,17 @@ auch wenn sich sonst nur Inhalte ändern; ebenso eine Dauer, die nur in der Sitz
 
 Eine Zeile ohne Datum ist an beiden Schulen ein gültiger Zustand. Sie behält Platz, Nummer, Inhalt, Kompetenz und Sitzung.
 Überall steht dann „ohne Termin“; der Kalender zeigt sie nicht. Dorthin führen nur Ablauf-Tabelle, Verteilen, Ausfall und
-Papierkorb. In der Sitzung selbst lässt sich das Datum weiterhin nicht leeren (Vorgabe der Lehrkraft).
+Papierkorb. In der Sitzung selbst lässt sich das Datum weiterhin nicht leeren (Vorgabe der Lehrkraft), und einen Beginn
+bekommt sie dort erst mit einem Datum.
 
 ### 5.4 Von Hand verschieben
 
 Tauscht die Lehrkraft den Platz zweier Zeilen, bleiben Datum, Beginn und Dauer am Platz; nur der Inhalt wandert. Das geht
 nur unter Sitzungen, die noch nicht begonnen haben. Laufen die Daten danach nicht aufsteigend, steht ein Hinweis in der
-Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins. Hat
-schon eine begonnen, kommen dafür nur Termine infrage, die nach der letzten begonnenen liegen und noch nicht vorbei sind;
-sonst alle aus dem Zeitraum. Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen. Speichert Claude den Plan am
+Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins. Gibt es
+schon Sitzungen, kommen dafür nur Termine infrage, die noch nicht vorbei sind und nach der letzten begonnenen liegen: Keine
+Sitzung rückt in die Vergangenheit. Ohne Sitzungen sind es alle aus dem Zeitraum; so lässt sich eine Einheit auch
+nachträglich planen. Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen. Speichert Claude den Plan am
 Gymnasium, gilt dasselbe für Zeilen ohne Termin.
 
 Beim Verteilen ist ein Termin belegt, wenn eine bleibende Stunde zu seiner Zeit beginnt, sonst der nächstgelegene ihres Tages,
@@ -477,7 +479,7 @@ nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Termin
 `assignCourses(db)` gibt Einheiten, Sitzungen und Kurseinstellungen, die es schon gibt, einen Eintrag. Es läuft nach
 `ensureSchema`, nach dem Wiederherstellen aus dem Papierkorb und beim nächtlichen Aufräumen. Mehrfach ausgeführt ändert es
 nichts. Es rechnet mit wenigen Anweisungen für alle Zeilen auf einmal. Nach `ensureSchema` läuft es je Prozess einmal (ein
-gemerktes Versprechen, nach einem Fehler neu), nach dem Wiederherstellen und nachts jedes Mal. Es wirft nie: Scheitert es,
+gemerktes Versprechen, nach einem Fehler neu, höchstens alle zehn Sekunden), nach dem Wiederherstellen und nachts jedes Mal. Es wirft nie: Scheitert es,
 startet Unterricks trotzdem.
 
 1. Jeder Grundschulkurs bekommt seinen Eintrag mit derselben Kennung. Einträge der Grundschule ohne Kurs, Einheit und
@@ -548,7 +550,8 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
 - **Kopie für „test“:** Die neuen Tabellen und Spalten sind Inhalt (`test/unit/server-umzug-schema.test.mjs`). Der
   Prüfbericht zeigt ihre Zeilenzahl öffentlich; das ist unbedenklich.
 - **Papierkorb:** Ein Schnappschuss kommt mit allen Spalten zurück, auch mit einer `course_id`, die es nicht mehr gibt.
-  Eine einzelne Sitzung übernimmt `klass` und `course_id` von ihrer Einheit; danach läuft `assignCourses`. In der
+  Eine einzelne Sitzung übernimmt `klass` und `course_id` von ihrer Einheit; danach läuft `assignCourses`. Entsteht dabei
+  die Klasse neu, weil sie inzwischen gelöscht ist, sagt es ein Hinweis: Ihre Schülerzahl kennt niemand mehr. In der
   Grundschule bleibt die heutige Meldung, wenn der Kurs fehlt.
 - **„Schuljahr löschen“ und „Zurücksetzen“** lassen Klassen und Stundenpläne stehen, wie es dort heute steht. Leere
   Klassen löscht die Lehrkraft von Hand.

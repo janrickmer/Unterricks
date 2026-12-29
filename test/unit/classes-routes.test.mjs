@@ -311,6 +311,16 @@ test("Alte Route, Kurs nur aus dem Vorjahr: Es entsteht der Eintrag des laufende
   assert.deepEqual((await all(c)).map((x) => [x.schoolYear, x.members, x.counts.units]), [["2025/26", ["8A", "8B"], 1], ["2026/27", ["8C"], 0]]);
   await rejects(c, 400, "bad_request", [{ 8: ["8A"], 9: [] }, { 8: ["8A"], Q: ["8A"] }, { 8: "8A" }].map((courses) => ["PUT", "/subjects/evrel", { rules: "neu", courses }]));
 });
+test("Alte Route am 1. August, noch vor dem nächtlichen Lauf: Gespeichert wird nur der genannte Kurs – die anderen stehen danach mit den Klassen des neuen Schuljahres in den Fach-Einstellungen, und ihr Eintrag bleibt", async () => {
+  const c = await ctx("2027-06-15"), nine = async () => Object.fromEntries((await all(c)).filter((x) => x.groupKey === "9-K").map((x) => [x.schoolYear, x.members]));
+  for (const [groupKey, schoolYear, members] of [["8-K", "2026/27", ["8A", "8B"]], ["9-K", "2026/27", ["9A", "9B"]], ["9-K", "2027/28", ["9C", "9D"]]]) await make(c, gym("evrel", groupKey, { schoolYear, members }));
+  assert.deepEqual(await listed(c), { 8: ["8A", "8B"], 9: ["9A", "9B"] });
+  at("2027-08-01", "00:30");
+  await setClasses(c, ["8C"]);
+  assert.deepEqual(await listed(c), { 8: ["8C"], 9: ["9C", "9D"] });
+  await nightly(c, "2027-08-02");
+  assert.deepEqual(await nine(), { "2026/27": ["9A", "9B"], "2027/28": ["9C", "9D"] });
+});
 test("Der Kurs übernimmt Stundenplan und Schülerzahl der ersten Klasse nur, wenn er selbst nichts hat", async () => {
   for (const [weekdays, classSize, want] of [[[], null, "3/09:50 21"], [W3, null, "5/11:35 null"], [[], 9, " 9"]]) for (const way of ["PATCH", "PUT", "POST"]) {
     const c = await ctx(), members = ["8C", "8B", "8A"];

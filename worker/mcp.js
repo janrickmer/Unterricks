@@ -1308,7 +1308,8 @@ async function callTool(c, name, a) {
         (away ? " – gespeichert; solange für diese Sitzung eine Selbstlern-Phase gilt (die Lehrkraft kommt nicht), zeigt Unterricks sie nicht auf der Startseite (nach „Wiederherstellen“ wieder)."
           : " – Unterricks zeigt sie der Lehrkraft am Vortag auf der Startseite („Für den nächsten Arbeitstag einpacken“).") : " Die Liste „Mitbringen“ ist leer.";
       const termsNoteText = a.fachbegriffe !== undefined ? termsNote(l) : "";
-      return toolText("Gespeichert." + stopNote + sumNote + knowNote + planNote + bringNote + termsNoteText, { lesson: lessonOut(l), ...(stopPrev ? { zwischenstopp: a.zwischenstopp } : {}) });
+      const { courseId, ...lesson } = lessonOut(l);   // die Kennung der Klasse braucht Claude nicht
+      return toolText("Gespeichert." + stopNote + sumNote + knowNote + planNote + bringNote + termsNoteText, { lesson, ...(stopPrev ? { zwischenstopp: a.zwischenstopp } : {}) });
     }
     case "save_weitergabe": {
       const u = await getUnit(c.db, a.unit_id);

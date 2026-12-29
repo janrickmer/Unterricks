@@ -312,6 +312,18 @@ test("Konnektor: schuljahr filtert list_units und list_lessons, auch zusammen mi
     assert.match((await tool(c, name, { schuljahr: "2027/28" })).text, /^Keine (Einheiten|Sitzungen) gefunden\.$/);
   }
 });
+test("Konnektor: Außer dem Schuljahr kommt nichts dazu (Kriterium 13) – die interne Kennung der Klasse steht in keiner Antwort, auch nicht in der ganzen Sitzung, die update_lesson zurückgibt", async () => {
+  const c = await lists(), id = hex("a1"), out = {};
+  const keys = (await c.db.prepare("SELECT course_id AS k FROM units UNION SELECT course_id FROM lessons").all()).results.map((x) => x.k).filter((k) => k && k !== GS);
+  assert.ok(keys.length >= 4 && keys.every((k) => /^gy[a-f0-9]{8}$/.test(k)), J(keys));
+  for (const [name, args] of [["list_units", {}], ["list_lessons", {}], ["get_unit", { unit_id: id }], ["get_lesson", { lesson_id: id }], ["update_lesson", { lesson_id: id, thema: "Wahlrecht" }]]) {
+    const r = await tool(c, name, args), all = J(r);
+    assert.equal(r.isError, false, name + ": " + r.text);
+    assert.deepEqual([keys.filter((k) => all.includes(k)), /courseId|course_id/.test(all)], [[], false], name);
+    out[name] = r.data;
+  }
+  assert.deepEqual([out.update_lesson.lesson.id, out.update_lesson.lesson.topic, out.update_lesson.lesson.klass], [id, "Wahlrecht", "8A"], "alles andere bleibt in der Antwort");
+});
 test("Konnektor über den Einstieg: Ältere Einheiten ohne Eintrag haben schon beim ersten Aufruf nach dem Umbau ihr Schuljahr – es wechselt am 1. August", async () => {
   const c = fakeCtx({ SETTINGS_SECRET: "nur-test-geheimnis-1234" });
   c.now = at("2027-01-04");

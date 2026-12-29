@@ -273,13 +273,17 @@ export async function restoreTrash(c, id) {
     stmts.push(...insertStmts(c.db, "units", rows.units), ...insertStmts(c.db, "lessons", rows.lessons), ...restoreChildren(c.db, rows));
   } else throw bad("Unbekannte Art im Papierkorb.");
   if (stmts.length > 45) throw new HttpError(413, "too_large", "Dieser Eintrag ist zu groß, um ihn auf einmal wiederherzustellen.");
+  const table = { lesson: "lessons", unit: "units" }[t.kind], had = table ? new Set(((await c.db.prepare("SELECT id FROM courses").all()).results || []).map((x) => x.id)) : null;
   try { await c.db.batch(stmts); }
   catch (e) {
     if (/UNIQUE|constraint/i.test(String(e && e.message))) throw new HttpError(409, "conflict", "Das lässt sich gerade nicht wiederherstellen – es ist schon (wieder) da. Bitte die Seite neu laden.");
     throw e;
   }
-  // die Klasse von damals kann inzwischen fehlen (gelöscht oder in einen Kurs gezogen): neu zuordnen
-  if (t.kind === "lesson" || t.kind === "unit") await assignCourses(c.db, c.now);
+  // die Klasse von damals kann inzwischen fehlen (gelöscht oder in einen Kurs gezogen): neu zuordnen – entsteht sie dabei neu, fehlt ihr, was die Einheit nicht weiß
+  if (table && (await assignCourses(c.db, c.now))) {
+    const x = await c.db.prepare("SELECT course_id FROM " + table + " WHERE id=?1").bind(target.unitId || target.lessonId).first();
+    if (x && x.course_id && !had.has(x.course_id)) notes.push("Die Klasse dazu gab es nicht mehr, sie ist neu angelegt – bitte dort Stundenplan und Schülerzahl prüfen.");
+  }
   try { await c.env.FILES.delete(trashSnapKey(t.id)); } catch {}
   return { entry: trashOut(t, c.now), target, notes };
 }

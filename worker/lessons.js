@@ -662,6 +662,8 @@ export async function updateLesson(db, id, body, now) {
   }
   // Ausfall-Eintrag (Krankmeldung, Grundschule): nur der Hinweis für die Eltern lässt sich ändern
   if (old.cancelled && keys.some((k) => k !== "parent_note")) throw bad("Bei einem Ausfall-Eintrag lässt sich nur der Hinweis der Lehrkraft für die Eltern ändern.");
+  // ohne Termin kein Beginn (docs/umbau/DATENMODELL.md 5.1): Das nächste Speichern der Einheit nähme ihn sonst stillschweigend wieder weg
+  if (f.start_time && !f.lesson_date && !old.lesson_date) throw bad("Diese Sitzung hat noch keinen Termin. Bitte zuerst das Datum eintragen, dann den Beginn.");
   // ein neues Datum nie an einem unterrichtsfreien Tag der Schule (Nachtrag 24) – ein bisheriges bleibt, auch wenn es inzwischen frei ist
   if (f.lesson_date && f.lesson_date !== old.lesson_date) await assertNotFree(db, f.lesson_date, old.subject);
   if (f.share_text !== undefined) f.share_text = shareTextStore(f.share_text, now);   // mit Zeitpunkt (Stand in der Karte der Einheit)

@@ -412,11 +412,16 @@ export async function assignCourses(db, now = Date.now()) {
     return false;
   }
 }
-/* nach ensureSchema: je Prozess und Datenbank einmal (ein gemerktes Versprechen, nach einem Fehler beim nächsten Aufruf neu) */
-const READY = new WeakMap();
-export function coursesReady(db) {
-  if (!READY.has(db)) READY.set(db, assignCourses(db).then((ok) => { if (!ok) READY.delete(db); }));
-  return READY.get(db);
+/* nach ensureSchema: je Prozess und Datenbank einmal (ein gemerktes Versprechen). Nach einem Fehler neu, aber höchstens alle zehn Sekunden: Jede Anfrage kommt hier vorbei, auch eine ohne
+   Anmeldung – bliebe der Fehler, läse sonst jede von ihnen alle Einheiten und Sitzungen */
+const READY = new WeakMap(), RETRY_MS = 10000;
+export function coursesReady(db, now = Date.now()) {
+  const r = READY.get(db);
+  if (r && !(r.failed && now - r.at >= RETRY_MS)) return r.done;
+  const x = { at: now, failed: false };
+  x.done = assignCourses(db).then((ok) => { x.failed = !ok; });
+  READY.set(db, x);
+  return x.done;
 }
 
 /* ---------- Wohin eine neue Einheit bzw. eine Sitzung ohne Einheit gehört (DATENMODELL 3.4) ----------
@@ -452,9 +457,9 @@ async function saveMembers(db, list, now, extra = []) {
   move.forEach((_, i) => { moved[i % 2 ? "units" : "lessons"] += (res[before.length + i].meta || {}).changes || 0; });
   return moved;
 }
-/* … aus den Fach-Einstellungen (bisherige Route, nur Fach und Jahrgang genannt): courses = [[Jahrgang, Klassen]]; es gilt der Eintrag von heute, nie ein vergangener */
+/* … aus den Fach-Einstellungen (bisherige Route, nur Fach und Jahrgang genannt): courses = [[Jahrgang, Klassen]]; es gilt der Eintrag von heute, nie ein vergangener. assignCourses läuft
+   vorher in der Route, noch bevor sie die Fach-Einstellungen liest */
 export async function saveCourseClasses(db, subject, courses, now, extra) {
-  await assignCourses(db, now);   // was noch keinen Eintrag hätte, zöge nicht mit um
   const list = [];
   for (const [g, members] of courses) {
     const { entry, isNew } = await entryForNew(db, { subject, klass: courseKey(g) }, now);
