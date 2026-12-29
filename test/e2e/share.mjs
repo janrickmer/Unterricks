@@ -59,7 +59,10 @@ export async function shareE2E({ tp, BASE, T, tool, ok, OUT, SHOT }) {
     schritte: [{ titel: "Problem erschließen", beschreibung: "Karikatur zur Wahlbeteiligung" }, { titel: "Wahlrecht verstehen", beschreibung: "Wahlgrundsätze und Auszählung" }] };
   const ROWS = [["Warum wählen so wenige?", ["Karikatur", "Gründe sammeln"], 0], ["Wer darf wählen?", ["Wahlgrundsätze", "Fallbeispiele"], 1], ["Wie wird ausgezählt?", ["Sitzverteilung"], 1]];
   const u = (await T("POST", "/api/teacher/units", { subject: "powi", klass: "Q3-GK", title: "Wahlen in Deutschland", params: { start: days[0], end: days[2], weekdays } })).data.unit;
-  await T("PATCH", "/api/teacher/units/" + u.id, { plan: PLAN, rows: ROWS.map(([q, ab, s], i) => ({ stundenfrage: q, ablauf: ab, schritt: s, date: days[i], time: "08:00", minutes: 90 })) });
+  // Umbau 3.H3: die ungeplante Stunde 2 trägt eine Kompetenz (Namen erfunden; ohne eigene Liste der Oberstufe gilt die der Sekundarstufe I)
+  await T("PUT", "/api/teacher/competences/powi", { level: "sek1", names: ["Erfundene Analyse", "Erfundenes Urteil", "Erfundene Handlung"] });
+  await T("PATCH", "/api/teacher/units/" + u.id, { plan: PLAN, rows: ROWS.map(([q, ab, s], i) => ({ stundenfrage: q, ablauf: ab, schritt: s, date: days[i], time: "08:00", minutes: 90,
+    ...(i === 1 ? { kompetenz: { bereich: "Erfundenes Urteil", text: "Sie prüfen die Wahlgrundsätze." } } : {}) })) });
   const unit = (await T("POST", "/api/teacher/units/" + u.id + "/sessions")).data.unit, rowLesson = (i) => unit.lessons.find((l) => l.row === unit.rows[i].uid);
   const [L1, L2, L3] = [0, 1, 2].map(rowLesson);
   ok(!!L1 && !!L2 && !!L3, "Einheit PoWi Q3-GK mit drei Sitzungen angelegt");
@@ -218,13 +221,13 @@ export async function shareE2E({ tp, BASE, T, tool, ok, OUT, SHOT }) {
   ok(nt.all.includes("Begrüßen und die Karikatur zeigen") && nt.all.includes("Pro und Contra sammeln") && !nt.all.includes("Diese Folie fällt weg"), "Notizen zu den Folien: nur gebliebene Folien");
   const lp = await textOf(get("Leupold-Schema - Wahlen in Deutschland.pdf"));
   ok(["Ausgangslage", "Problem erschließen", "Einen Aufruf zur Wahl schreiben", "Sitzung 1: Warum wählen so wenige?", TXT.passiert, "Zentrale Kompetenz (KCGO):", TXT.kompetenz, TXT.ziel,
-    "Sitzung 2: Wer darf wählen?", "Noch nicht geplant", "Die Klasse zählt eine Probewahl aus"].every((s) => lp.all.includes(s)) && lp.pages.every((p) => p.includes("Copyright Jan-Rickmer Feindt")),
+    "Sitzung 2: Wer darf wählen?", "Noch nicht geplant", "Zentrale Kompetenz: Erfundenes Urteil", "Die Klasse zählt eine Probewahl aus"].every((s) => lp.all.includes(s)) && lp.pages.every((p) => p.includes("Copyright Jan-Rickmer Feindt")),
     "Leupold-Schema mit den Absätzen je Sitzung");
   const vp = await textOf(get("Sitzung 1/Verlaufsplan - Sitzung 1.pdf"));
   ok(vp.all.includes("Stundenverlauf") && vp.all.includes("Nichtwähler") && !vp.all.includes("Zwischenstopp") && vp.all.includes("Hausaufgabe") && vp.all.includes("Wahl-O-Mat") && vp.all.includes("https://www.wahl-o-mat.de/")
     && vp.all.includes("Zusammenfassung der Sitzung für die Lehrkraft"), "Verlaufsplan: Stundenverlauf ohne Zwischenstopp, Hausaufgabe, Links, Zusammenfassung");
   const ms = await textOf(get("Fehlende Sitzungen.pdf"));
-  ok(ms.all.includes("Noch nicht alle Sitzungen dieser Unterrichtseinheit sind bisher geplant") && ms.all.includes("Sitzung 2: Wer darf wählen?") && ms.all.includes("Fallbeispiele") && !ms.all.includes("Sitzung 1:"),
+  ok(ms.all.includes("Noch nicht alle Sitzungen dieser Unterrichtseinheit sind bisher geplant") && ms.all.includes("Sitzung 2: Wer darf wählen?") && ms.all.includes("Fallbeispiele") && ms.all.includes("Zentrale Kompetenz: Erfundenes Urteil") && !ms.all.includes("Sitzung 1:"),
     "Fehlende Sitzungen: Erklärung und nur die ungeplante Stunde mit grobem Ablauf");
   ok((await textOf(get("Sitzung 1/M1 Wer darf wählen.pdf"))).all.includes("Arbeitsblatt M1") && (await textOf(get("Sitzung 1/Tafelbild Wahlrecht.pdf"))).all.includes("passives Wahlrecht"),
     "Material als PDF (auch das Textmaterial)");

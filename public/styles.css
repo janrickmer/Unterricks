@@ -1319,6 +1319,7 @@ details.box[open] > summary { margin-bottom: .55rem; }
 .unit-komp:empty { display: none; }
 .unit-komp > p { margin: 0 0 .8rem; }
 .unit-table.komp td textarea { min-width: 11rem; }
+.unit-table.komp td[data-label="Stundenfrage"] textarea { min-width: 13rem; }
 .unit-table .ut-komp-sel { width: 100%; min-width: 11rem; }
 .unit-table .ut-kl { display: block; font-size: .8rem; font-weight: 700; margin: .45rem 0 .15rem; }
 .lp-komp { flex-basis: 100%; font-size: .9rem; font-weight: 400; overflow-wrap: anywhere; }
@@ -1335,7 +1336,7 @@ details.box[open] > summary { margin-bottom: .55rem; }
   .unit-table.komp td:first-child { grid-column: 1 / -1; }
   .unit-table.komp td[data-label]::before { content: attr(data-label); content: attr(data-label) / ""; display: block; font-size: .8rem; font-weight: 800; color: var(--fach-text); margin-bottom: .15rem; }
   .unit-table.komp td:first-child::before { display: inline; margin-right: .3rem; }
-  .unit-table.komp td textarea { min-width: 0; }
+  .unit-table.komp td[data-label] textarea { min-width: 0; }
 }
 /* Rahmendaten: Schuljahr und Halbjahr mit ihrem Hinweis, der Stundenplan ohne Rahmen */
 .unit-home .hint { grid-column: 1 / -1; margin: -.7rem 0 .8rem; }

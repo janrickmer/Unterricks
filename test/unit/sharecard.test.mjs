@@ -238,3 +238,16 @@ test("Gegenprüfung: Speichern beendet die Wiederholung (kein Abruf während des
     globalThis.__tapi = real;
   } finally { clean(); }
 });
+
+test("Hat die Zeile eine Kompetenz (3.H3), steht sie als Text statt des Eingabefelds; der Absatz gilt ohne diesen Teil als vorhanden", async () => {
+  clean();
+  const unit = { ...UNIT, rows: [{ uid: "r1", stundenfrage: "Warum wählen?", kompetenz: { bereich: "Erfundene Analyse", text: "Satz" } }, UNIT.rows[1]] };
+  server([{ id: L1, row: "r1", title: "A", planned: true, shareText: { passiert: "p", kompetenz: "", ziel: "z", at: 1 } }, { id: L2, row: "r2", title: "B", planned: true, shareText: null }]);
+  mount({ getUnit: () => unit });
+  assert.ok(await until(() => document.querySelector("fieldset.sharetext")));
+  openDetails();
+  const [a, b] = document.querySelectorAll("fieldset.sharetext");
+  assert.equal(a.querySelector(".sharecomp").textContent.includes("Erfundene Analyse – Satz"), true);
+  assert.ok(!field(L1, "kompetenz") && field(L2, "kompetenz"), "nur ohne Kompetenz an der Zeile gibt es das Feld");
+  assert.ok(a.querySelector("legend .badge").textContent.startsWith("Absatz vorhanden"));
+});

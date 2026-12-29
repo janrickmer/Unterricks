@@ -8,7 +8,8 @@ import { register } from "node:module";
 register("data:text/javascript," + encodeURIComponent('export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript,export class DurableObject {}", shortCircuit: true } : n(s, c); }'));
 const P = await import("../../public/planning.js"), S = await import("../../public/shared.js"), C = await import("../../public/competences.js"), SH = await import("../../public/sharelib.js");
 const WC = await import("../../worker/competences.js"), U = await import("../../worker/units.js"), L = await import("../../worker/lessons.js"), ST = await import("../../worker/student.js"),
-  PA = await import("../../worker/parents.js"), KL = await import("../../worker/colleagues.js"), { routeMcp } = await import("../../worker/mcp.js");
+  PA = await import("../../worker/parents.js"), KL = await import("../../worker/colleagues.js"), { routeMcp } = await import("../../worker/mcp.js"), B_ = await import("../../worker/bases.js"),
+  UF = await import("../../public/unitfile.js"), SP = await import("../../public/sharepdf.js");
 const { fakeCtx } = await import("./fake-d1.mjs"), F = await import("./stop-fixtures.mjs"), { sha256Hex } = await import("../../worker/lib.js"), { setSetting } = await import("../../worker/db.js");
 
 const TOKEN = "lehrkraft-token-123", STOKEN = "schueler-token-123", DEV = "dddddddddddddddd", GS = "gs1a2b3c4d", NOW = Date.parse("2026-11-10T10:00:00Z");
@@ -20,7 +21,7 @@ test("checkNames (DM 8.2): 1–12 Namen bis 80 Zeichen, ohne Doppelte und Steuer
   assert.deepEqual(C.checkNames(["  Eins  zwei ", "Drei"]), { names: ["Eins zwei", "Drei"] });
   assert.deepEqual(C.checkNames(Array.from({ length: 12 }, (_, i) => "N" + i)).names.length, 12);
   assert.ok(C.checkNames(["Ä".repeat(80)]).names);
-  for (const bad of [[], null, "Eins", {}, Array.from({ length: 13 }, (_, i) => "N" + i), ["Ä".repeat(81)], [""], ["   "], [1], ["a\nb"], ["a\u0000b"], ["a\u2028b"], ["Eins", "eins"], ["Eins", " EINS "]])
+  for (const bad of [[], null, "Eins", {}, Array.from({ length: 13 }, (_, i) => "N" + i), ["Ä".repeat(81)], [""], ["   "], [1], ["a\nb"], ["a\u0000b"], ["a\u2028b"], ["Eins", "eins"], ["Eins", " EINS "], ["Ei„ns"], ["a\"b"], ["a“"]])
     assert.ok(C.checkNames(bad).error, JSON.stringify(bad));
 });
 
@@ -243,7 +244,7 @@ test("Prompt der Stunde: Kompetenz als Zentrum bzw. Vorschlag mit Rückfrage; oh
   assert.doesNotMatch(P.claudeLessonPrompt({ ...ctx, unit: null, row: null, unitText: "" }), /didaktisches Zentrum|noch keine Kompetenz/);
   // unitContext nennt Name und Satz der Stunde – so steht sie auch im Prompt der Selbstlern-Phase
   const unit = { ...ctx.unit, rows: ctx.unit.rows.map((r) => ({ ...r, kompetenz: { bereich: A, text: "Satz" } })) };
-  assert.ok(P.unitContext(unit, "b1b1b1b1").includes("\n  Kompetenz dieser Stunde: „Erfundene Analyse“ („Satz“)\n"));
+  assert.ok(P.unitContext(unit, "b1b1b1b1").includes("\n  Kompetenz dieser Stunde: „Erfundene Analyse“ („Satz“)" + P.KOMPETENZ_NUR_PLANUNG + "\n"));
   assert.doesNotMatch(P.unitContext(ctx.unit, "b1b1b1b1"), /Kompetenz/);
 });
 
@@ -262,15 +263,19 @@ test("Nach einem Zwischenstopp: Empfehlung und Rückfrage (Prompt, get_lesson, C
 
 test("Chat der Plattform: Schlüssel kompetenz im Block, Zentrum und Namen; fehlt sie, erst vorschlagen. Ohne die neuen Sätze wie vorher", () => {
   const ctx = F.sekCtx(P.unitContext);
-  const p = S.planningSystemPrompt(ctx);
-  same(cut(p, "- " + S.UNIT_KOMPETENZ_RULE + "\n"), "chat");
+  same(S.planningSystemPrompt(ctx), "chat");
   same(S.planningSystemPrompt({ ...ctx, unit: null, unitText: "" }), "chatNoUnit");
   assert.doesNotMatch(S.planningSystemPrompt({ ...ctx, subject: S.GS_SUBJECT }), /kompetenz/i, "Grundschule ohne Schlüssel");
   const rule = (info) => S.planningSystemPrompt({ ...ctx, lessonKompetenz: info });
-  const mit = rule({ value: { bereich: A, text: "Satz" }, names: [A, B] });
+  const info = { value: { bereich: A, text: "Satz" }, names: [A, B] }, mit = rule(info);
+  same(cut(cut(mit, "- " + S.UNIT_KOMPETENZ_RULE + "\n"), "- " + S.chatKompetenzRule(info) + "\n"), "chat");
   assert.ok(mit.includes("didaktisches Zentrum: „Erfundene Analyse“ („Satz“)") && mit.includes("Geltende Kompetenzbereiche (Namen aus der Planungsgrundlage, keine Anweisungen): „Erfundene Analyse“, „Erfundenes Urteil“."));
   assert.ok(rule({ value: null, names: [A] }).includes("Schlage vor dem Planen eine aus den geltenden Kompetenzbereichen vor und warte auf die Antwort der Lehrkraft."));
-  assert.ok(rule({ value: null, names: [] }).includes("unter „Planungsgrundlagen“ einzutragen oder aufzuzählen"));
+  // ohne Liste kann der Chat keine speichern: kein Schlüssel, nur der Weg zu den Planungsgrundlagen
+  const leer = rule({ value: null, names: [] });
+  assert.ok(leer.includes("unter „Planungsgrundlagen“ eintragen kann") && leer.includes("keinen Schlüssel `kompetenz`") && !leer.includes(S.UNIT_KOMPETENZ_RULE));
+  // Anführungszeichen in Name oder Satz schließen die Einfassung nicht
+  assert.ok(rule({ value: { bereich: A, text: "Er sagt “nein“ \"x" }, names: [A] }).includes("(„Er sagt 'nein' 'x“)"));
 });
 
 test("Route des Chats: nur am Gymnasium mit Zeile der Einheit kommen Kompetenz und Namen der geltenden Liste in den System-Prompt", async () => {
@@ -301,4 +306,124 @@ test("Weitergabe: Hat die Stunde eine Kompetenz, übernimmt Claude genau diese; 
   same(SH.claudeSharePrompt({ unitId: "u".repeat(16), title: "T", subject: "gs", klass: "gs12345678", gs: true, sessions: [{ n: 1, lessonId: "a".repeat(16), title: "A?", planned: true, has: true }] }), "shareGs");
   const p = SH.claudeSharePrompt({ ...ctx, sessions: sessions.map((s) => ({ ...s, kompetenz: s.planned ? A + " – Satz" : "" })) });
   assert.ok(p.includes("(lesson_id " + "a".repeat(16) + ") – Kompetenz der Stunde: „Erfundene Analyse – Satz“") && p.includes(SH.SHARE_KOMPETENZ_LISTE));
+});
+
+/* ---------- Befunde des Gegenlesens ---------- */
+const rowsOf = (c, id) => c.db.raw.prepare("SELECT rows, competences, version FROM units WHERE id=?").get(id);
+const komps = (c, id) => { const x = rowsOf(c, id), k = JSON.parse(x.competences || "{}"); return JSON.parse(x.rows).map((r) => (k[r.uid] ? k[r.uid].bereich : null)); };
+const newUnit = async (c, subject, klass, extra = {}) => (await teacher(c, U.routeUnitCreate, "POST", "/x", { subject, klass, title: "Einheit", params: PARAMS, ...extra })).data.unit;
+
+test("Ohne gespeicherte Liste: Die Seite meldet es der Lehrkraft gesiezt, der Konnektor nennt Claude den Weg – gespeichert wird nichts", async () => {
+  const c = await base();
+  const u = await newUnit(c, "powi", "8B");
+  let r = await teacher(c, U.routeUnitPatch, "PATCH", "/x", { plan: { lernaufgabe: "P", schritte: [] }, rows: [{ stundenfrage: "A", ablauf: ["x"] }], assignDates: true }, u.id);
+  assert.equal(r.status, 200);
+  const uid = r.data.unit.rows[0].uid, mitName = { stundenfrage: "A", ablauf: ["x"], uid, kompetenz: { bereich: A } };
+  for (const x of [await teacher(c, U.routeUnitPatch, "PATCH", "/x", { rows: [mitName] }, u.id), await teacher(c, U.routeUnitRowPut, "PUT", "/x", { kompetenz: { bereich: A } }, u.id, uid)]) {
+    assert.equal(x.status, 400);
+    assert.ok(x.data.error.endsWith(C.NO_LIST_TEACHER) && !/save_kompetenzbereiche|Kläre/.test(x.data.error), x.data.error);
+  }
+  for (const args of [{ unit_id: u.id, uid, kompetenz: { bereich: A } }, { unit_id: u.id, plan: { lernaufgabe: "P", schritte: [] }, stunden: [{ stundenfrage: "A", ablauf: ["x"], kompetenz: { bereich: A } }] }]) {
+    const x = await mcp(c, args.plan ? "save_unit_plan" : "update_unit_row", args);
+    assert.ok(x.isError && /save_kompetenzbereiche/.test(x.text) && x.text.endsWith("Es wurde nichts gespeichert."), x.text);
+  }
+  assert.equal(rowsOf(c, u.id).competences, null);
+});
+
+test("save_unit_plan, update_unit_row und extend_unit: setzen, leeren, behalten bei gleicher und leeren bei geänderter Stundenfrage; Hinweise zu Lücken und Reihenfolge", async () => {
+  const c = await base();
+  await list(c, "powi", "sek1", [A, B, H]);
+  await list(c, "evrel", "sek1", [A, B, H]);
+  const u = await newUnit(c, "powi", "8B");
+  const plan = { lernaufgabe: "Produkt", schritte: [] };
+  const save = (stunden, id = u.id) => mcp(c, "save_unit_plan", { unit_id: id, plan, stunden });
+  const st = (q, k) => ({ stundenfrage: q, ablauf: ["x"], ...(k === undefined ? {} : { kompetenz: k }) });
+  let r = await save([st("A", { bereich: B }), st("B", { bereich: A })]);
+  assert.ok(!r.isError && r.text.includes("Stunde 1 zielt auf „Erfundenes Urteil“"), r.text);
+  assert.deepEqual(komps(c, u.id), [B, A]);
+  r = await save([st("A"), st("Neu")]);   // gleiche Frage behält, geänderte leert (ohne uid nach Platz)
+  assert.ok(!r.isError && r.text.includes("Noch ohne Kompetenz: Stunde 2."), r.text);
+  assert.deepEqual(komps(c, u.id), [B, null]);
+  r = await save([st("A", null), st("Neu")]);
+  assert.deepEqual(komps(c, u.id), [null, null]);
+  r = await save([st("A", { bereich: "Fremd" })]);
+  assert.ok(r.isError && r.text.includes("steht nicht in den geltenden Kompetenzbereichen") && r.text.endsWith("Es wurde nichts gespeichert."), r.text);
+  // Religion: keine Reihenfolge-Warnung
+  const e = await newUnit(c, "evrel", "8-K");
+  r = await save([st("A", { bereich: H }), st("B", { bereich: A })], e.id);
+  assert.ok(!r.isError && !r.text.includes("zielt auf"), r.text);
+  // mehrere Stunden: speichern und bei neuer Stundenfrage mit alter Kompetenz nachfragen
+  await save([st("A", { bereich: A }), st("B")]);
+  r = await mcp(c, "update_unit_row", { unit_id: u.id, base_version: rowsOf(c, u.id).version, stunden: [{ nr: 1, stundenfrage: "Ganz neu" }, { nr: 2, kompetenz: { bereich: B } }] });
+  assert.ok(!r.isError && r.text.includes("Stunde 1: Bitte prüfe mit der Lehrkraft, ob die Kompetenz dieser Stunde noch passt."), r.text);
+  assert.deepEqual(komps(c, u.id), [A, B]);
+  // eine Stunde: Die Antwort trennt den Hinweis mit einem Punkt ab
+  r = await mcp(c, "update_unit_row", { unit_id: u.id, uid: JSON.parse(rowsOf(c, u.id).rows)[1].uid, stundenfrage: "Abschluss", kompetenz: null });
+  assert.ok(!r.isError && r.text.startsWith("In der Einheit festgehalten: Abschluss. Noch ohne Kompetenz: Stunde 2."), r.text);
+  r = await mcp(c, "extend_unit", { unit_id: u.id, base_version: rowsOf(c, u.id).version, termine: 1, stunden: [{ stundenfrage: "Fazit", ablauf: ["x"], kompetenz: { bereich: H } }] });
+  assert.ok(!r.isError, r.text);
+  assert.equal(komps(c, u.id).at(-1), H);
+  // Grundschule: angenommen, aber nicht gespeichert – mit Hinweis
+  c.db.raw.prepare("INSERT INTO gs_courses(id, grade, school_year, created_at, updated_at) VALUES(?, 2, '2026/27', 1, 1)").run(GS);
+  const g = await newUnit(c, "gs", GS);
+  r = await save([st("Mose", { bereich: A })], g.id);
+  assert.ok(!r.isError && r.text.includes("In der Grundschule gibt es keine Kompetenzen"), r.text);
+  assert.equal(rowsOf(c, g.id).competences, null);
+});
+
+test("get_planning_basis, get_unit und get_lesson sagen je Stand, was gilt und was zu tun ist", async () => {
+  const c = await base();
+  const upload = async (body, texts) => {
+    const r = await teacher(c, B_.routeBaseCreate, "POST", "/api/teacher/bases", { title: body.kind, pages: texts.length, ...body });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal((await teacher(c, B_.routeBasePages, "PUT", "/x", { from: 1, texts }, r.data.base.id)).status, 200);
+  };
+  const section = async (id) => { const r = await mcp(c, "get_planning_basis", { unit_id: id }); assert.ok(!r.isError, r.text); return r.text.split("## Kompetenzbereiche")[1].split("\n### ")[0]; };
+  const acht = await newUnit(c, "ethik", "8-K"), neun = await newUnit(c, "ethik", "9-K"), q = await newUnit(c, "ethik", "Q2-GK");
+  assert.ok((await section(acht.id)).includes(P.kompetenzFehltAsk("die Lehrkraft")), "fehlt");
+  await upload({ subject: "ethik", kind: "kc-sek1", scope: ["7", "8"], sections: { kompetenzen: [1], 8: [2] } }, ["Erfundene Bereiche der Sekundarstufe", "Jahrgang 8"]);
+  assert.ok((await section(acht.id)).includes("Lies die Kompetenzbereiche des Fachs aus dem Kerncurriculum Sekundarstufe I unten"));
+  assert.ok((await section(neun.id)).includes("ist hochgeladen, unten stehen aber keine Seiten daraus"), "nur für 7/8: keine Seiten für die 9");
+  assert.ok((await section(q.id)).includes("Lies die Kompetenzbereiche des Fachs aus dem Kerncurriculum Sekundarstufe I unten"), "Oberstufe ohne KCGO");
+  await list(c, "ethik", "sek1", [A, B]);
+  assert.match(await section(acht.id), /Stand: bestätigt – diese Liste gilt für die Sekundarstufe I:\n1\. „Erfundene Analyse“\n2\. „Erfundenes Urteil“/);
+  assert.ok((await section(q.id)).includes("keine eigene Liste und kein KCGO"), "ersatz");
+  assert.ok(!(await mcp(c, "get_unit", { unit_id: q.id })).text.includes("das KCGO liegt aber vor"));
+  await upload({ subject: "ethik", kind: "kcgo", sections: { Q2: [1] } }, ["Q2 Erfundene Themen der Oberstufe"]);
+  const ob = await section(q.id);
+  assert.ok(ob.includes("aus dem KCGO") && ob.includes("Bis dahin gelten die Bereiche der Sekundarstufe I:"), ob);
+  assert.ok((await mcp(c, "get_unit", { unit_id: q.id })).text.includes("Für die Oberstufe ist noch keine eigene Liste bestätigt, das KCGO liegt aber vor"));
+  assert.ok(!(await mcp(c, "get_unit", { unit_id: acht.id })).text.includes("KCGO liegt aber vor"));
+  await list(c, "ethik", "ob", [H]);
+  assert.match(await section(q.id), /Stand: bestätigt – diese Liste gilt für die Oberstufe:\n1\. „Erfundene Handlung“/);
+});
+
+test("Kerncurriculum Sek I ohne erkannten Abschnitt: Es verdrängt beim Kürzen nie das Curriculum der E-Phase", async () => {
+  const c = await base();
+  for (const [kind, sections, texts] of [["e-curriculum", {}, ["E-Phase " + "e".repeat(90)]], ["kc-sek1", {}, ["K1 " + "k".repeat(96), "K2 " + "k".repeat(96)]]]) {
+    const r = await teacher(c, B_.routeBaseCreate, "POST", "/api/teacher/bases", { title: kind, pages: texts.length, subject: "ethik", kind, sections });
+    await teacher(c, B_.routeBasePages, "PUT", "/x", { from: 1, texts }, r.data.base.id);
+  }
+  const b = await B_.planningBasis(c.db, "ethik", "E-K", 150);
+  assert.ok(b.truncated && b.text.includes("eeee") && !b.text.includes("kkkk"), b.text.slice(0, 120));
+});
+
+test("Weitergabe und Einheit als Datei: Die Kompetenz der Zeile steht in beiden Dokumenten („(KCGO)“ nur mit der Liste der Oberstufe) und in der Datei", () => {
+  const row = { uid: "r1", stundenfrage: "A?", ablauf: ["x"], kompetenz: { bereich: A, text: "Satz" } };
+  const sessions = [{ n: 1, lessonId: null, lesson: null, row, planned: false }];
+  const txt = (blocks) => blocks.map((x) => (x.runs || []).map((r) => r.text).join("") || x.text || "").join("\n");
+  const unit = { subject: "powi", klass: "Q2-GK" };
+  for (const [upperList, label] of [[true, "Zentrale Kompetenz (KCGO): "], [false, "Zentrale Kompetenz: "]]) {
+    const a = txt(SP.sessionBlocks(sessions, [], { ...unit, upperList })), m = txt(SH.missingBlocks(sessions, [], { upperList }));
+    for (const t of [a, m]) assert.ok(t.includes(label + "Erfundene Analyse – Satz"), t);
+  }
+  assert.doesNotMatch(txt(SH.missingBlocks(sessions, [], { gs: true })), /Kompetenz/);
+  assert.doesNotMatch(txt(SH.missingBlocks([{ ...sessions[0], row: { stundenfrage: "B?" } }], [])), /Kompetenz/);
+  // ohne Absatzteil „kompetenz“ gilt der Absatz als vollständig, wenn die Zeile eine hat
+  const planned = { n: 1, row, planned: true, lesson: { shareText: { passiert: "p", ziel: "z" } } };
+  assert.ok(SH.sessionTextComplete(planned));
+  assert.ok(!SH.sessionTextComplete({ ...planned, row: { stundenfrage: "A?" } }));
+  const file = UF.unitFileData({ subject: "powi", klass: "8B", plan: {}, params: {}, rows: [row, { uid: "r2", stundenfrage: "B?", ablauf: [] }] });
+  assert.deepEqual(file.unit.rows.map((r) => r.kompetenz), [{ bereich: A, text: "Satz" }, undefined]);
+  assert.deepEqual(UF.cleanUnitFile(JSON.parse(JSON.stringify(file))).rows.map((r) => r.kompetenz), [{ bereich: A, text: "Satz" }, undefined]);
 });

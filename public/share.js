@@ -146,7 +146,7 @@ export async function buildShareZip(unit, { onStep = () => {}, cancelled = () =>
   onStep("Leupold-Schema …");
   zip.add(SHARE_DOCS.leupold(unit.title || (unit.plan && unit.plan.titel) || ""), await leupoldPdf({ ...unit, upperList: !!data.upperList }, sessions, { title: unit.title || (unit.plan && unit.plan.titel) || "", meta }));
   if (fbUsed && !gs) zip.add(SHARE_DOCS.feibeitsblatt, await blocksPdf("Das ist ein Feibeitsblatt", fbExplainBlocks()));
-  if (open.length) zip.add(SHARE_DOCS.missing, await blocksPdf("Fehlende Sitzungen", missingBlocks(open, (unit.plan && unit.plan.schritte) || [], { unitTitle: unit.title || "", gs })));
+  if (open.length) zip.add(SHARE_DOCS.missing, await blocksPdf("Fehlende Sitzungen", missingBlocks(open, (unit.plan && unit.plan.schritte) || [], { upperList: !!data.upperList, unitTitle: unit.title || "", gs })));
   check();
   return { blob: zip.finish(), name: shareZipName(unit, gsShort), sessions: planned.length, missing: open.length, notes,
     noText: planned.filter((s) => !sessionTextComplete(s)).map((s) => s.n), fb: fbUsed && !gs };

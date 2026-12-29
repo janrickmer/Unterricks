@@ -206,7 +206,7 @@ export function fbExplainBlocks() {
   ];
 }
 /* „Fehlende Sitzungen“: list = shareSessions(…) ohne die geplanten; steps = Lernschritte des Leupold-Schemas */
-export function missingBlocks(list, steps, { unitTitle = "", gs = false } = {}) {
+export function missingBlocks(list, steps, { unitTitle = "", gs = false, upperList = false } = {}) {
   const out = [{ t: "title", text: "Fehlende Sitzungen" }];
   if (unitTitle) out.push({ t: "muted", text: "Unterrichtseinheit: " + unitTitle });
   out.push({ t: "p", runs: [R("Noch nicht alle Sitzungen dieser Unterrichtseinheit sind bisher geplant und mit Material ausgestattet. Die folgenden " + (list.length === 1 ? "Sitzung gibt" : list.length + " Sitzungen gibt") +
@@ -215,6 +215,8 @@ export function missingBlocks(list, steps, { unitTitle = "", gs = false } = {}) 
     const r = s.row || {}, st = Number.isInteger(r.schritt) && steps && steps[r.schritt] ? steps[r.schritt] : null;
     out.push({ t: "h", text: shareFolder(s.n) + (r.stundenfrage ? ": " + r.stundenfrage : s.lesson && s.lesson.title ? ": " + s.lesson.title : "") });
     if (st) out.push({ t: "muted", text: "Lernschritt " + (r.schritt + 1) + ": " + (st.titel || "") + (st.beschreibung ? " – " + st.beschreibung : "") });
+    const komp = gs ? "" : rowCompetenceText(r);
+    if (komp) out.push({ t: "p", runs: [R(competenceLabel(null, r, upperList) + ": ", { b: true }), R(komp)] });
     const ab = Array.isArray(r.ablauf) ? r.ablauf.filter(Boolean) : [];
     if (ab.length) { out.push({ t: "p", runs: [R("Grober " + (gs ? "Ablauf" : "Stundenablauf") + ":", { b: true })] }); for (const a of ab) out.push({ t: "li", runs: [R(a)] }); }
     else out.push({ t: "p", runs: [R("Noch ohne groben Ablauf.", { i: true })] });

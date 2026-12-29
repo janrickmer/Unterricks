@@ -253,10 +253,12 @@ export async function basesPage(subject) {
   }
 
   /* Kompetenzbereiche (Umbau 3.H3): je Stufe der Stand in einem Satz und die Namen als Zeilen; alles lässt sich ohne Claude eintragen */
+  let compEl = null;
   function competenceCard() {
-    return h("section", { class: "card comp-card" }, h("h2", { text: "Kompetenzbereiche" }),
+    compEl = h("section", { class: "card comp-card" }, h("h2", { text: "Kompetenzbereiche" }),
       h("p", { class: "hint", text: "Zu jeder Stunde wählt Claude beim Planen einen dieser Bereiche. Sie können die Namen hier selbst eintragen oder ändern." }),
       LEVELS.map(competenceBlock));
+    return compEl;
   }
   function stateSentence(level, st) {
     const list = comps.lists[level], doc = st.doc === "kcgo" ? "dem KCGO" : "dem Kerncurriculum Sekundarstufe I";
@@ -284,7 +286,8 @@ export async function basesPage(subject) {
     const put = async (body, done, focus) => {
       comps = await tapi("PUT", "/api/teacher/competences/" + subject, { body: { level, ...body } });
       delete drafts[level];
-      block.replaceWith(competenceBlock(level));
+      // die ganze Karte neu: Die Liste der Sekundarstufe I ändert auch den Stand der Oberstufe (Entwürfe des anderen Blocks bleiben in drafts)
+      const old = compEl; old.replaceWith(competenceCard());
       toast(done, "ok");
       main.querySelector('.comp-block[data-level="' + level + '"] ' + focus)?.focus();
     };

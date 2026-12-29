@@ -13,7 +13,7 @@ import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, groupKeyOf, courseGroupClasses, klassPeriod, klassForNewUnit } from "../public/shared.js";
 import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
   timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError } from "../public/planning.js";
-import { applicableList, cleanKompetenz, upperListApplies } from "../public/competences.js";
+import { applicableList, cleanKompetenz, upperListApplies, NO_LIST_TEACHER } from "../public/competences.js";
 import { loadCalendar, calendarStmt, calendarOf } from "./freedays.js";
 
 const newUid = () => randomId(4);
@@ -66,10 +66,11 @@ export async function unitCompetences(db, u) {
   return u.subject === GS_SUBJECT ? [] : applicableList((await loadCompetences(db, u.subject)).lists, u.klass);
 }
 const storedCompetences = (u) => parseJ(u.competences, null) || {};
-/* Eine genannte Kompetenz prüfen (3.H3 C): raw wie gesendet, names = geltende Liste, before = an dieser Zeile gespeichert. → {bereich, text} | null | undefined; sonst Meldung mit tag */
-function checkedCompetence(raw, names, before, tag = "") {
+/* Eine genannte Kompetenz prüfen (3.H3 C): raw wie gesendet, names = geltende Liste, before = an dieser Zeile gespeichert. → {bereich, text} | null | undefined; sonst Meldung mit tag.
+   page = true: Die Lehrkraft liest die Meldung auf der Seite. competence an der Meldung: Der Konnektor sagt dazu, dass nichts gespeichert wurde */
+function checkedCompetence(raw, names, before, tag = "", page = false) {
   const r = cleanKompetenz(raw, names, before);
-  if (r.error) throw bad(tag + r.error);
+  if (r.error) throw Object.assign(bad(tag + (page && r.noList ? NO_LIST_TEACHER : r.error)), { competence: true });
   return r.value;
 }
 /* cal = Kalender (loadCalendar): dann stehen die unterrichtsfreien Tage der Schule in params.schoolBreaks und, wenn nötig, ihre A-/B-Wochen in params.abWeeks
@@ -460,7 +461,7 @@ export async function routeUnitPatch(c, id) {
       n++;
       if (x.platz === true) placed.add(r.uid);
       // geprüft wird die gelesene Angabe (normalizeRows): Eine, die keine ist, bleibt wie bisher unbeachtet
-      if (!gs && r.kompetenz) r.kompetenz = checkedCompetence(r.kompetenz, names, stored[r.uid], "Stunde " + n + ": ");
+      if (!gs && r.kompetenz) r.kompetenz = checkedCompetence(r.kompetenz, names, stored[r.uid], "Stunde " + n + ": ", true);
       return [r];
     });
     const { weekdays, before: earlier } = timesToParams(times), calc = withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject);
@@ -541,7 +542,7 @@ export async function updateRow(db, unitId, rowUid, change, source, now) {
     const u = await getUnit(db, unitId), rows = await rowsToChange(db, u), k = rows.findIndex((r) => r.uid === rowUid);
     if (k < 0) throw new HttpError(404, "not_found", "Diese Stunde steht nicht (mehr) in der Einheit.");
     const gs = u.subject === GS_SUBJECT, raw = gs ? undefined : change.kompetenz;
-    rows[k] = rowChange(rows[k], { ...change, kompetenz: raw === undefined ? undefined : checkedCompetence(raw, await unitCompetences(db, u), storedCompetences(u)[rowUid]) });
+    rows[k] = rowChange(rows[k], { ...change, kompetenz: raw === undefined ? undefined : checkedCompetence(raw, await unitCompetences(db, u), storedCompetences(u)[rowUid], "", source === "lehrkraft") });
     const fields = rowFields(u, rows);
     try { await saveUnit(db, unitId, fields, u.version, source, now); return withCompetences({ ...u, rows: fields.rows, competences: "competences" in fields ? fields.competences : u.competences })[k]; }
     catch (e) { if (e.code !== "unit_conflict" || i === 3) throw e; }

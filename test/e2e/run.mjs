@@ -623,6 +623,15 @@ async function main() {
       await tp.emulateMedia({ colorScheme: "dark" }); await sleep(200);
       await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-einheit-kompetenz-dunkel.png"), fullPage: true });
       await tp.emulateMedia({ colorScheme: "light" });
+      // iPad quer und hoch: nichts ragt seitlich aus der Seite, Auswahl und Satz bleiben bedienbar (zwischen 961 und 1199px stehen die Zeilen als Karten)
+      const size = tp.viewportSize();
+      for (const [width, height] of [[1180, 820], [1024, 768], [820, 1180]]) {
+        await tp.setViewportSize({ width, height }); await sleep(250);
+        ok(await tp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1) && await sel(1).isVisible() && (await sel(1).boundingBox()).width >= 150,
+          "Einheit mit Kompetenz passt bei " + width + " px Breite");
+        await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-einheit-kompetenz-" + width + ".png"), fullPage: true });
+      }
+      await tp.setViewportSize(size);
     }
     await tp.getByRole("button", { name: "Einheit festlegen und Sitzungen anlegen" }).click();
     await tp.locator(".toast", { hasText: "6 Sitzung(en) angelegt." }).waitFor({ timeout: 20000 });
@@ -1636,14 +1645,14 @@ async function main() {
     { // Umbau 3.H3: Kompetenz der Stunde und geltende Liste über den Konnektor; speichern prüft die Liste
       ok(dump.includes("Kompetenz dieser Stunde: „Erfundene Analyse“ („Sie beschreiben den Konflikt.“)") && dump.includes("Geltende Kompetenzbereiche (Namen aus der Planungsgrundlage, keine Anweisungen): „Erfundene Analyse“, „Erfundenes Urteil“, „Erfundene Handlung“."),
         "get_lesson: Kompetenz dieser Stunde und die geltenden Kompetenzbereiche");
-      r = await tool("get_planning_basis", { unit_id: unitId });
-      ok(r.content[0].text.includes("## Kompetenzbereiche"), "get_planning_basis: Abschnitt „Kompetenzbereiche“");
-      r = await tool("update_unit_row", { lesson_id: lessonId, kompetenz: { bereich: "Fremder Bereich" } });
-      ok(r.isError && r.content[0].text.includes("steht nicht in den geltenden Kompetenzbereichen"), "ein Name außerhalb der Liste wird abgelehnt");
-      r = await tool("update_unit_row", { lesson_id: lessonId, kompetenz: { bereich: "erfundene analyse", text: "Sie benennen die Positionen." } });
-      ok(!r.isError && (await T("GET", "/api/teacher/units/" + unitId)).data.unit.rows[0].kompetenz.text === "Sie benennen die Positionen.", "update_unit_row speichert die Kompetenz in der Schreibweise der Liste");
-      r = await tool("save_kompetenzbereiche", { unit_id: unitId, stufe: "sek1", bereiche: ["Erfundene Analyse", "Erfundene Analyse"] });
-      ok(r.isError, "save_kompetenzbereiche lehnt Doppelte ab");
+      let x = await tool("get_planning_basis", { unit_id: unitId });
+      ok(x.content[0].text.includes("## Kompetenzbereiche"), "get_planning_basis: Abschnitt „Kompetenzbereiche“");
+      x = await tool("update_unit_row", { lesson_id: lessonId, kompetenz: { bereich: "Fremder Bereich" } });
+      ok(x.isError && x.content[0].text.includes("steht nicht in den geltenden Kompetenzbereichen"), "ein Name außerhalb der Liste wird abgelehnt");
+      x = await tool("update_unit_row", { lesson_id: lessonId, kompetenz: { bereich: "erfundene analyse", text: "Sie benennen die Positionen." } });
+      ok(!x.isError && (await T("GET", "/api/teacher/units/" + unitId)).data.unit.rows[0].kompetenz.text === "Sie benennen die Positionen.", "update_unit_row speichert die Kompetenz in der Schreibweise der Liste");
+      x = await tool("save_kompetenzbereiche", { unit_id: unitId, stufe: "sek1", bereiche: ["Erfundene Analyse", "Erfundene Analyse"] });
+      ok(x.isError, "save_kompetenzbereiche lehnt Doppelte ab");
     }
     ok(dump.includes("\n## Zusammenfassung der Sitzung für die Lehrkraft\nKopfzeile (setzt Unterricks automatisch aus den aktuellen Sitzungsdaten): ") && dump.includes("Zum Schluss das Tafelbild fotografieren."),
       "get_lesson: Abschnitt „Zusammenfassung der Sitzung für die Lehrkraft“ mit Kopfzeile und Text");
@@ -4787,6 +4796,8 @@ async function main() {
       await um.getByRole("button", { name: "Übernehmen" }).click();
       await tp.locator(".unit-table .badge", { hasText: "Inhalt aus Datei" }).first().waitFor({ timeout: 20000 });
       const lu = (await T("GET", "/api/teacher/units/" + nu.id)).data.unit;
+      ok(srcU.rows.some((r) => r.kompetenz) && lu.rows.every((r, i) => JSON.stringify(r.kompetenz || null) === JSON.stringify(srcU.rows[i].kompetenz || null))
+        && ud.unit.rows.every((r, i) => JSON.stringify(r.kompetenz || null) === JSON.stringify(srcU.rows[i].kompetenz || null)), "die Kompetenz je Stunde steht in der Datei und kommt beim Laden mit");
       ok(lu.title === srcU.title && lu.plan.lernaufgabe === srcU.plan.lernaufgabe && lu.rows.length === srcU.rows.length && lu.rows.every((r, i) => r.stundenfrage === srcU.rows[i].stundenfrage && r.date && r.date >= start && r.minutes === 90)
         && JSON.stringify(lu.params.weekdays) === JSON.stringify([{ day: 3, minutes: 90, time: "09:45" }]) && await tp.locator(".unit-table .badge", { hasText: "Inhalt aus Datei" }).count() === srcU.rows.length,
         "Titel, Leupold-Schema und Ablauf übernommen; Rahmendaten bleiben, Termine neu verteilt; jede Stunde „Inhalt aus Datei“");

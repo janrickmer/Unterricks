@@ -453,7 +453,7 @@ test("Gymnasium: update_unit_row mit stunden – eine Speicherung, Version, Numm
   assert.deepEqual(after.rows.map((x) => [x.stundenfrage, x.ablauf, x.date]), [["Stunde 1", ["Ablauf 1"], "2026-11-03"], ["Neu 2", ["Ablauf 2"], "2026-11-05"], ["Neu 3", ["Rest aus Stunde 2", "Diskussion"], "2026-11-10"], ["Stunde 4", ["Ablauf 4"], "2026-11-12"]]);
   // die bisherige Ein-Zeilen-Form bleibt
   r = await mcp(c, "update_unit_row", { unit_id: u.id, uid: after.rows[3].uid, stundenfrage: "Abschluss" });
-  assert.equal(r.text, "In der Einheit festgehalten: Abschluss Noch ohne Kompetenz: Stunde 1–4.");
+  assert.equal(r.text, "In der Einheit festgehalten: Abschluss. Noch ohne Kompetenz: Stunde 1–4.");
 });
 
 test("Gymnasium: extend_unit – nächster Termin nach dem Ende (Ferien übersprungen), Sitzung angelegt, Version, zu viele Stunden, Anweisungen", async () => {

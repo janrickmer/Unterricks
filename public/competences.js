@@ -22,6 +22,7 @@ export function checkNames(raw) {
     const name = raw[i].replace(/\s+/g, " ").trim();
     if (!name) return { error: tag + " ist leer." };
     if (name.length > NAME_MAX) return { error: tag + " ist zu lang (höchstens " + NAME_MAX + " Zeichen)." };
+    if (/["„“”]/.test(name)) return { error: tag + " enthält Anführungszeichen. Bitte ohne sie eintragen." };
     const key = name.toLocaleLowerCase("de");
     if (seen.has(key)) return { error: "„" + name + "“ steht doppelt in der Liste." };
     seen.add(key);
@@ -77,7 +78,9 @@ export function cleanKompetenz(raw, names, before = null) {
   const listed = (names || []).find((n) => low(n) === want);
   if (listed) return { value: { bereich: listed, text: k.text } };
   if (before && before.bereich && low(before.bereich) === want) return { value: { bereich: before.bereich, text: k.text } };
-  return { error: (names || []).length
-    ? "„" + k.bereich + "“ steht nicht in den geltenden Kompetenzbereichen (" + quoted(names) + "). Bitte genau einen davon angeben."
-    : "Für dieses Fach sind noch keine Kompetenzbereiche hinterlegt. Kläre sie zuerst mit der Lehrkraft und speichere sie nach ihrer Zustimmung mit save_kompetenzbereiche." };
+  return (names || []).length
+    ? { error: "„" + k.bereich + "“ steht nicht in den geltenden Kompetenzbereichen (" + quoted(names) + "). Bitte genau einen davon angeben." }
+    // noList: Der Satz hier ist für Claude; die Seite zeigt der Lehrkraft stattdessen NO_LIST_TEACHER
+    : { error: "Für dieses Fach sind noch keine Kompetenzbereiche hinterlegt. Kläre sie zuerst mit der Lehrkraft und speichere sie nach ihrer Zustimmung mit save_kompetenzbereiche.", noList: true };
 }
+export const NO_LIST_TEACHER = "Für dieses Fach sind noch keine Kompetenzbereiche gespeichert. Tragen Sie sie zuerst unter „Planungsgrundlagen“ ein – es wurde nichts geändert.";

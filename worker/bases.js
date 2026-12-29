@@ -230,7 +230,8 @@ export async function planningBasis(db, subject, klass, maxChars = MAX_BASIS_CHA
   if (state.doc === KC_SEK1 && levelOfClass(klass) === "ob") {
     for (const b of bases.filter((x) => x.kind === KC_SEK1)) {
       const pages = parseJ(b.sections, {}).kompetenzen || [], all = Array.from({ length: b.pages }, (_, i) => i + 1);
-      docs.push({ base: b, want: (pages.length ? pages : all).map((n) => ({ n, part: "kompetenzen" })), must: true });
+      // ohne erkannten Abschnitt kommt das ganze Dokument – dann zuletzt, damit es beim Kürzen nie das Schulcurriculum verdrängt
+      docs.push({ base: b, want: (pages.length ? pages : all).map((n) => ({ n, part: "kompetenzen" })), must: pages.length > 0 });
     }
   }
   // das Kerncurriculum Sekundarstufe I ergänzt das Schulcurriculum: es steht danach (sortiert wäre es nach der Art davor)

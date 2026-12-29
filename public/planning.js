@@ -538,8 +538,11 @@ export const kompetenzUnitStep = (n, powi) => n + ". Lege zu jeder Stunde **gena
   "was die Lerngruppe danach kann. " + kompetenzQuelle("mich") + (powi ? " " + KOMPETENZ_KETTE_SATZ : "");
 export const KOMPETENZ_SPALTE = " Spalte 3: Kompetenz (der Bereich und der kurze Satz).";
 export const KOMPETENZ_SPEICHERN = " Gib bei jeder Stunde auch `kompetenz` mit (`bereich` = der Name genau wie in der Liste, `text` = der kurze Satz).";
-// „Name“ („Satz“) – Name und Satz sind Daten aus der Einheit
-const kompetenzNennung = (k) => "„" + k.bereich + "“" + (k.text ? " („" + k.text + "“)" : "");
+// „Name“ („Satz“) – Name und Satz sind Daten aus der Einheit; Anführungszeichen darin werden einfach, damit sie die Einfassung nicht schließen
+export const kompetenzZitat = (s) => "„" + String(s).replace(/["„“”]/g, "'") + "“";
+const kompetenzNennung = (k) => kompetenzZitat(k.bereich) + (k.text ? " (" + kompetenzZitat(k.text) + ")" : "");
+// hinter der Kompetenz in unitContext: Der Text geht auch in die Aufträge für Material und Folien
+export const KOMPETENZ_NUR_PLANUNG = " – nur zur Planung, nicht wörtlich in Material oder Folien für Schüler:innen schreiben";
 // „Feste Vorgaben“ der Stunde (nur, wenn sie zu einer Zeile einer Einheit gehört)
 export const kompetenzVorgabe = (k) => (k
   ? "- Kompetenz dieser Stunde – ihr **didaktisches Zentrum**: " + kompetenzNennung(k) + ". Einstieg, Arbeitsphase, Aufgaben und Sicherung zielen auf sie; sage im Stundenentwurf, wo sie sichtbar wird."
@@ -862,7 +865,7 @@ export function unitContext(unit, rowUid) {
   if (row) {
     L.push("Diese Sitzung ist Stunde " + (idx + 1) + " von " + rows.length + (row.date ? " am " + fmtDay(row.date) : "") + (row.minutes ? " (" + row.minutes + " Minuten)" : "") + ":");
     L.push("  Stundenfrage: " + (row.stundenfrage || "(noch offen)"));
-    if (row.kompetenz) L.push("  Kompetenz dieser Stunde: " + kompetenzNennung(row.kompetenz));
+    if (row.kompetenz) L.push("  Kompetenz dieser Stunde: " + kompetenzNennung(row.kompetenz) + KOMPETENZ_NUR_PLANUNG);
     if (row.ablauf.length) L.push("  Grober Ablauf laut Einheit (nur Inspiration):\n" + row.ablauf.map((a) => "  - " + a).join("\n"));
     if (idx > 0) L.push("  Vorige Stunde: " + rows[idx - 1].stundenfrage);
     if (idx < rows.length - 1) L.push("  Nächste Stunde: " + rows[idx + 1].stundenfrage);
