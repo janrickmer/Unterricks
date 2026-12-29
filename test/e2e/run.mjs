@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, extname } from "node:path";
 import { createRequire } from "node:module";
 import { inflateSync } from "node:zlib";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { PDFDocument, StandardFonts, rgb, PDFName, PDFString } from "pdf-lib";
 import { startMockAI, startMockFeibeitsblatt, startMockPrinter } from "./mocks.mjs";
 import { readZip, uniqueNames } from "../../public/zip.js";
@@ -3141,8 +3141,9 @@ async function main() {
     const moved7 = (await T("GET", "/api/teacher/lessons/" + old7a.id)).data.lesson;
     ok(moved7.klass === "7-K" && (await T("GET", "/api/teacher/units/" + u7a.id)).data.unit.klass === "7-K", "Sitzung und Einheit aus 7A sind in den Kurs umgezogen");
     const kursStudent = async (klass) => {
-      const lg = await (await fetch(BASE + "/api/student/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "Feindt", deviceId: "e2e-kurs-" + klass + "-" + Math.random().toString(36).slice(2) }) })).json();
+      const lg = await (await fetch(BASE + "/api/student/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "Feindt", deviceId: "e2e-kurs-" + klass + "-" + randomBytes(12).toString("hex") }) })).json();   // der Server verlangt mindestens 22 Zeichen
       await fetch(BASE + "/api/student/profile", { method: "PUT", headers: { Authorization: "Bearer " + lg.token, "Content-Type": "application/json" }, body: JSON.stringify({ klass, subject: "ethik" }) });
+      if (!lg.token) throw new Error("Gerät für " + klass + " nicht angemeldet: " + JSON.stringify(lg));
       return lg.token;
     };
     const kursJoin = async (tok, code) => { const x = await fetch(BASE + "/api/student/join", { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ code }) }); return { status: x.status, data: await x.json() }; };
@@ -3155,7 +3156,8 @@ async function main() {
     cm = tp.locator(".modal");
     await cm.getByRole("button", { name: "7B", exact: true }).click(); await cm.getByRole("button", { name: "Speichern" }).click();
     await cmem.locator(".course-members", { hasText: "Klassen 7A, 7B, 7C" }).waitFor({ timeout: 15000 });
-    ok((await kursJoin(await kursStudent("7B"), moved7.code)).status === 200, "nach dem Ändern: Schüler:in aus 7B kommt hinein");
+    const j7bNow = await kursJoin(await kursStudent("7B"), moved7.code);
+    ok(j7bNow.status === 200, "nach dem Ändern: Schüler:in aus 7B kommt hinein" + (j7bNow.status === 200 ? "" : " (" + j7bNow.status + " " + j7bNow.data.error + ")"));
     await tp.goto(BASE + "/#/lk/s/" + old7a.id);
     await tp.locator(".hint", { hasText: "eine der Klassen 7A, 7B, 7C und Ethik gewählt haben" }).waitFor({ timeout: 15000 });
     ok(await tp.locator(".pagehead .chip", { hasText: "Kurs Jg. 7" }).count() === 1, "Sitzungsseite: Kurs Jg. 7 und die Klassen beim Code");

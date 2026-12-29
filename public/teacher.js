@@ -763,6 +763,7 @@ function showPrintCard(hash) {
 export async function route(hash) {
   const lazy = lazyWhile(() => location.hash === hash);   // wer schon weitergegangen ist, bekommt die langsamere Seite nicht mehr
   await config();
+  if (location.hash !== hash) return;   // ebenso, solange beim ersten Laden die Einstellungen des Servers noch fehlten
   if (hash === "#/lehrkraft") return loginPage();
   if (!T.token) { rememberReturn(hash); return go("#/lehrkraft"); }
   notfallBackfill();   // Notfall-Feibeitsblätter bestehender Sitzungen (einmal je Seitenaufruf, im Hintergrund)
