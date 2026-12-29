@@ -136,7 +136,7 @@ test("Wochenkalender: Einheiten beider Schulformen; Grundschule mit Kursnamen, n
   assert.deepEqual(units.map((x) => x.id).sort(), [g.id, s.id].sort(), "Einheit eines gelöschten Kurses fehlt");
   const gu = units.find((x) => x.id === g.id), su = units.find((x) => x.id === s.id);
   assert.deepEqual(gu.course, { id: k.id, short: "Religion 2ab", label: "Religion · Jahrgang 2 (Klassen 2a, 2b)" });
-  assert.deepEqual(Object.keys(su), ["id", "subject", "klass", "title", "params"], "Gymnasium ohne course");
+  assert.deepEqual(Object.keys(su), ["id", "subject", "klass", "title", "params", "courseId"], "Gymnasium ohne course");
   assert.equal(su.params.exam, "2026-11-12");
 });
 

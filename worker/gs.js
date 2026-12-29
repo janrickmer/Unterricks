@@ -7,10 +7,10 @@ import { requireTeacher } from "./auth.js";
 import { basisText, basePdfKey, rangeText } from "./bases.js";
 import { courseSettingsOut } from "./courses.js";
 import { GS_SUBJECT, isGsCourseId, normalizeGsCourse, gsCourseShort, gsCourseLabel, gsGradeText, schoolYearOf, berlinToday, fmtDay } from "../public/shared.js";
-import { normalizeCourseSettings, planCancellation, normalizeParams, withSchoolBreaks, storeParams, freeDayOn, freeScopeText } from "../public/planning.js";
-import { loadFreeDays } from "./freedays.js";
+import { normalizeCourseSettings, planCancellation, normalizeParams, storeParams, freeDayOn, freeScopeText } from "../public/planning.js";
+import { loadCalendar } from "./freedays.js";
 import { getLesson } from "./lessons.js";
-import { getUnit, linkedLessons, reviseData, unitFull } from "./units.js";
+import { getUnit, linkedLessons, reviseData, unitFull, paramsCal } from "./units.js";
 import { wantedGsSections, missingForGs } from "../public/bases-detect.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -144,10 +144,10 @@ async function cancelContext(c, id) {
   if (!X.unit_id || !X.unit_row) throw new HttpError(400, "no_unit", "Diese Sitzung gehört zu keiner Einheit – bitte das Datum von Hand ändern.");
   if (!X.lesson_date) throw new HttpError(400, "no_date", "Diese Sitzung hat keinen Termin.");
   const u = await getUnit(c.db, X.unit_id);
-  const [lessons, fd] = await Promise.all([linkedLessons(c.db, u.id, true), loadFreeDays(c.db)]);
+  const [lessons, cal] = await Promise.all([linkedLessons(c.db, u.id, true), loadCalendar(c.db)]);
   let plan;
   // die Stunden rücken nur auf Tage, die für die Grundschule nicht unterrichtsfrei sind (Nachtrag 24); gespeichert werden die Rahmendaten ohne sie
-  try { plan = planCancellation({ params: withSchoolBreaks(parseJ(u.params, {}), fd, u.subject), rows: parseJ(u.rows, []), lessons, lessonId: X.id, now: c.now }); }
+  try { plan = planCancellation({ params: paramsCal(u, cal), rows: parseJ(u.rows, []), lessons, lessonId: X.id, now: c.now }); }
   catch (e) { if (e && e.code) throw new HttpError(e.status || 400, e.code, e.message); throw e; }
   return { X, u, lessons, plan };
 }
@@ -204,7 +204,7 @@ export async function routeCancelUndo(c, id) {
   const u = await getUnit(c.db, id), rev = reviseData(u.revise), undo = rev && rev.undo;
   const STALE = "Seit der Krankmeldung wurde die Einheit geändert – bitte die Termine von Hand anpassen.";
   if (!undo || undo.id !== body.undoId || undo.version !== u.version) throw new HttpError(409, "undo_stale", STALE);
-  const [lessons, fd] = await Promise.all([linkedLessons(c.db, u.id, true), loadFreeDays(c.db)]);
+  const [lessons, { freeDays }] = await Promise.all([linkedLessons(c.db, u.id, true), loadCalendar(c.db)]);
   const params = normalizeParams(parseJ(u.params, {})), list = params.cancelled || [], slot = undo.slot || {};
   // der ausgefallene Termin: genau dieser (Tag und Uhrzeit), sonst der letzte Ausfall desselben Tages
   let k = list.findIndex((x) => x.date === slot.date && (x.time || null) === (slot.time || null));
@@ -227,9 +227,9 @@ export async function routeCancelUndo(c, id) {
   /* unterrichtsfreie Tage (Nachtrag 24): Ist ein Tag, auf den eine Stunde zurückkäme (heute oder später), seit der Krankmeldung für die Grundschule
      unterrichtsfrei geworden (z. B. ohne Rückfrage eingetragen, weil dort gerade keine Stunde lag), legt „rückgängig“ nichts dorthin zurück */
   const today = berlinToday(c.now);
-  const freeHit = [...back.map((x) => x.d), ...rows.filter((r) => snap.has(r.uid)).map((r) => r.date)].filter((d) => d && d >= today).sort().find((d) => freeDayOn(d, fd, "gs"));
+  const freeHit = [...back.map((x) => x.d), ...rows.filter((r) => snap.has(r.uid)).map((r) => r.date)].filter((d) => d && d >= today).sort().find((d) => freeDayOn(d, freeDays, "gs"));
   if (freeHit) {
-    const f = freeDayOn(freeHit, fd, "gs");
+    const f = freeDayOn(freeHit, freeDays, "gs");
     throw new HttpError(409, "free_day", "Am " + fmtDay(freeHit) + " ist inzwischen unterrichtsfrei (" + f.label + ", " + freeScopeText(f.scope) + ") – die Krankmeldung lässt sich deshalb nicht mehr " +
       "rückgängig machen. Bitte die Termine von Hand anpassen.");
   }

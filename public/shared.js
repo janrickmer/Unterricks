@@ -1433,6 +1433,33 @@ export function schoolYearOf(iso) {
   const y = Number(iso.slice(0, 4)), start = iso.slice(5) >= "08-01" ? y : y - 1;
   return { from: start + "-08-01", to: (start + 1) + "-07-31", label: start + "/" + String((start + 1) % 100).padStart(2, "0") };
 }
+/* „2026/27“ → {from, to, label} wie schoolYearOf; null, wenn es kein Schuljahr ist */
+export function schoolYearInfo(label) {
+  const m = /^(\d{4})\/\d{2}$/.exec(typeof label === "string" ? label : ""), sy = m ? schoolYearOf(m[1] + "-08-01") : null;
+  return sy && sy.label === label ? sy : null;
+}
+
+/* ---------- Lerngruppe einer Klasse bzw. eines Kurses (Umbau 3.H2, docs/umbau/DATENMODELL.md 3.2) ----------
+ * Ein Eintrag der Tabelle courses ist eine Lerngruppe in einem Fach und einem Schuljahr. Klassen (8A, EA), gemischte Kurse (8-K) und Grundschulkurse (gs…) sind
+ * ihre eigene Lerngruppe; in der Q-Phase laufen beide Halbjahre als ein Kurs: Q1-GK und Q2-GK → „Q12-GK“. Einheiten und Sitzungen behalten ihr Halbjahr in
+ * klass. Eine Lerngruppe geht nie in Funktionen, die ein klass erwarten (gradeInfo, classAllowed …) – dafür den ersten Wert aus courseGroupClasses nehmen. */
+export const groupKeyOf = (klass) => { const m = /^Q([1-4])-(GK|LK)$/.exec(klass); return m ? (m[1] < "3" ? "Q12-" : "Q34-") + m[2] : klass; };
+export const courseGroupClasses = (groupKey) => { const m = /^Q(12|34)-(GK|LK)$/.exec(groupKey); return m ? [...m[1]].map((n) => "Q" + n + "-" + m[2]) : [groupKey]; };
+/* „8A“, „Kurs Jg. 8“, „Q1/Q2 GK“ (Grundschule: der Name kommt aus gsCourseOut) */
+export const courseGroupLabel = (groupKey) => { const m = /^Q(12|34)-(GK|LK)$/.exec(groupKey); return m ? "Q" + m[1][0] + "/Q" + m[1][1] + " " + m[2] : classShort(groupKey); };
+/* Zeitraum einer Klasse in ihrem Schuljahr → {from, to}: in der Q-Phase das Halbjahr (Q1/Q3 bis zum 31. Januar, Q2/Q4 ab dem 1. Februar), sonst das ganze */
+export function klassPeriod(klass, schoolYear) {
+  const sy = schoolYearInfo(schoolYear), q = /^Q([1-4])-/.exec(typeof klass === "string" ? klass : "");
+  if (!sy) return null;
+  const y = sy.to.slice(0, 4);
+  return !q ? { from: sy.from, to: sy.to } : Number(q[1]) % 2 ? { from: sy.from, to: y + "-01-31" } : { from: y + "-02-01", to: sy.to };
+}
+/* Halbjahr, das beim Anlegen einer Einheit vorausgewählt ist → klass: in einem kommenden Schuljahr das erste, in einem vergangenen das zweite, im laufenden bis
+   zum 31. Januar das erste, danach das zweite. Ohne Halbjahre die Klasse selbst */
+export function klassForNewUnit(groupKey, schoolYear, today) {
+  const [first, second] = courseGroupClasses(groupKey), p = second ? klassPeriod(first, schoolYear) : null;
+  return p && today > p.to ? second : first;
+}
 /* Ab wann Eltern eine Sitzung sehen: zum geplanten Ende (Beginn + Dauer); ohne Beginn oder Dauer am Folgetag 0:00 Uhr (Europe/Berlin);
    ohne Datum nie (null). l = {date, startTime, durationMin} */
 export function parentOpensAt(l) {

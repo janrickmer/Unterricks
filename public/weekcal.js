@@ -10,7 +10,7 @@ import { weekSchedule, assignLanes, calendarWeek, weekRangeText, dayMonthText } 
 const MIN_SPAN = 40;   // Mindesthöhe eines Eintrags im Raster in Minuten (54 px bei --ppm 1.35px)
 const setVars = (el, vars) => { for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, String(v)); return el; };
 
-/* load() → Promise mit der Antwort von GET /api/teacher/schedule ({units, freeDays, freeLessons}; ein Array = nur die Einheiten); today = Datum an
+/* load() → Promise mit der Antwort von GET /api/teacher/schedule ({units, freeDays, weeks, freeLessons}; ein Array = nur die Einheiten); today = Datum an
    der Schule (für Tests fest einstellbar, sonst jedes Mal neu – ein Tab, der übers Wochenende offen bleibt, zeigt danach die richtige Woche) */
 export function weekCard(load, { today: fixed = null, now: fixedNow = null } = {}) {
   let today = fixed || berlinToday(), home = calendarWeek(today), monday = home, units = null, extra = {};
@@ -41,7 +41,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null } = {
   paint();
   Promise.resolve().then(load).then((u) => {
     if (Array.isArray(u)) units = u;
-    else { units = Array.isArray(u && u.units) ? u.units : []; extra = { freeDays: (u && u.freeDays) || [], lessons: (u && u.freeLessons) || [] }; }
+    else { units = Array.isArray(u && u.units) ? u.units : []; extra = { freeDays: (u && u.freeDays) || [], weeks: (u && u.weeks) || null, lessons: (u && u.freeLessons) || [] }; }
     paint();
   }, (e) => {
     clear(body); body.classList.remove("skeleton");

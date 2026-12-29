@@ -8,7 +8,7 @@ import { requireTeacher } from "./auth.js";
 import { getLesson, lessonCtx, chatMessages, updateLesson, savePortal, insertDraft, lessonOut, fileOut, LIMITS, previousLesson, cardData, cardVersion, prevStopInfo, openFilesOf, stopDecision, stopDecisionJson, printNameOf,
   linkSheet, sheetsAgainStmt } from "./lessons.js";
 import { getUnit, unitFull, applyPlan, updateRow, updateRows, extendUnit, ROWS_MAX, EXTEND_MAX, shareLessons } from "./units.js";
-import { loadFreeDays } from "./freedays.js";
+import { loadCalendar } from "./freedays.js";
 import { planningBasis } from "./bases.js";
 import { isSek1Class } from "../public/bases-detect.js";
 import { gsCourseMap, gsCourseOut, getGsCourse, planningBasisGs } from "./gs.js";
@@ -1133,7 +1133,7 @@ async function callTool(c, name, a) {
       else if (a.lesson_id) { const l = await getLesson(c.db, a.lesson_id); subject = l.subject; klass = l.klass; }
       else return toolError("Bitte unit_id oder lesson_id angeben.");
       // unterrichtsfreie Tage (Nachtrag 24): ein kurzer Satz, nur wenn die Schule heute oder später welche hat (sonst bleibt die Antwort wie bisher)
-      const freeNote = schoolBreaks(await loadFreeDays(c.db), schoolOf(subject), { from: berlinToday(c.now) }).length
+      const freeNote = schoolBreaks((await loadCalendar(c.db)).freeDays, schoolOf(subject), { from: berlinToday(c.now) }).length
         ? "Unterrichtsfreie Tage: Die Lehrkraft hat in den Einstellungen unterrichtsfreie Tage für " + (subject === GS_SUBJECT ? "die Grundschule" : "das Gymnasium") +
           " eingetragen. An ihnen gibt es keine Termine – Unterricks lässt sie bei allen Terminen schon aus (die Tage im Zeitraum einer Einheit nennt get_unit)." : "";
       if (subject === GS_SUBJECT) {   // Grundschulkurs: Curriculum des Jahrgangs (Religion) bzw. die Grundlagen des Kurses

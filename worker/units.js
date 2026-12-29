@@ -9,9 +9,9 @@ import { courseInfo, getCourseSettings, courseRef } from "./courses.js";
 import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay } from "../public/shared.js";
-import { normalizeParams, computeSlots, normalizePlan, normalizeRows, assignDates, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withSchoolBreaks,
+import { normalizeParams, computeSlots, normalizePlan, normalizeRows, assignDates, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
   freeDateError } from "../public/planning.js";
-import { loadFreeDays, freeDaysStmt, freeDaysOf } from "./freedays.js";
+import { loadCalendar, calendarStmt, calendarOf } from "./freedays.js";
 
 const newUid = () => randomId(4);
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -33,9 +33,18 @@ export const reviseOut = (u) => {
     ...(x.kind === "free" ? { kind: "free", label: String(x.label || ""), from: x.from || null, to: x.to || null, scope: x.scope || null } : {}) })),
     undated: r.undated, undoId: r.undo ? r.undo.id : null, canUndo: !!r.undo && r.undo.version === u.version };
 };
-/* fd = unterrichtsfreie Tage der Einstellungen (loadFreeDays): dann stehen die der Schule in params.schoolBreaks (nur ausgeliefert, nie gespeichert) */
-export const unitOut = (u, extra = {}, fd = null) => ({
-  id: u.id, subject: u.subject, klass: u.klass, title: u.title, status: u.status, params: fd ? withSchoolBreaks(parseJ(u.params, {}), fd, u.subject) : parseJ(u.params, {}), plan: parseJ(u.plan, {}), rows: parseJ(u.rows, []),
+/* Rahmendaten einer Zeile aus units zum Rechnen und Ausliefern: die gespeicherten (oder p: neue, noch nicht gespeicherte), dazu als before die früheren Stände
+   ihres Stundenplans (units.times_before, Umbau 3.H2). before steht nie in params (storeParams beim Speichern) */
+export function paramsOf(u, p = null) {
+  const own = storeParams(p || (typeof u.params === "string" ? parseJ(u.params, {}) : u.params || {})), before = parseJ(u.times_before, null);
+  return Array.isArray(before) && before.length ? { ...own, before } : own;
+}
+/* … und mit dem Kalender ihrer Schule (loadCalendar in freedays.js: unterrichtsfreie Tage, A-/B-Wochen) – zum Rechnen */
+export const paramsCal = (u, cal, p = null) => withCalendar(paramsOf(u, p), cal, u.subject);
+/* cal = Kalender (loadCalendar): dann stehen die unterrichtsfreien Tage der Schule in params.schoolBreaks und, wenn nötig, ihre A-/B-Wochen in params.abWeeks
+   (nur ausgeliefert, nie gespeichert) */
+export const unitOut = (u, extra = {}, cal = null) => ({
+  id: u.id, subject: u.subject, klass: u.klass, title: u.title, status: u.status, params: cal ? paramsCal(u, cal) : paramsOf(u), plan: parseJ(u.plan, {}), rows: parseJ(u.rows, []),
   version: u.version, source: u.source || null, createdAt: u.created_at, updatedAt: u.updated_at, ...(u.revise != null && reviseOut(u) ? { revise: reviseOut(u) } : {}), ...extra,
 });
 export async function getUnit(db, id) {
@@ -54,20 +63,17 @@ export async function linkedLessons(db, unitId, gs = false) {
   return (r.results || []).map((l) => ({ id: l.id, title: l.title, date: l.lesson_date, time: l.start_time || null, row: l.unit_row, code: l.code,
     ...(gs ? { minutes: l.duration_min ?? null, cancelled: !!l.cancelled, hasPlan: !!l.has_plan, pdfs: l.pdfs || 0, cards: l.cardsets || 0, hasContent: !!l.has_content } : {}) }));
 }
-export async function unitFull(db, u, fd = null) {
-  const [lessons, free] = await Promise.all([linkedLessons(db, u.id, u.subject === GS_SUBJECT), fd ? fd : loadFreeDays(db)]);
-  const params = withSchoolBreaks(parseJ(u.params, {}), free, u.subject);
-  return unitOut(u, { slots: computeSlots(params), lessons, course: await courseInfo(db, u.subject, u.klass) }, free);
+export async function unitFull(db, u, calendar = null) {
+  const [lessons, cal] = await Promise.all([linkedLessons(db, u.id, u.subject === GS_SUBJECT), calendar || loadCalendar(db)]);
+  return unitOut(u, { slots: computeSlots(paramsCal(u, cal)), lessons, course: await courseInfo(db, u.subject, u.klass) }, cal);
 }
-/* Rahmendaten aus der Datenbank mit den unterrichtsfreien Tagen der Schule (zum Rechnen) */
-export const paramsFree = (u, fd) => withSchoolBreaks(parseJ(u.params, {}), fd, u.subject);
 /* Neue Daten in Zeilen (Lehrkraft in der Tabelle, Claude mit save_unit_plan): ein Tag, der für die Schule unterrichtsfrei ist, wird abgelehnt – nur,
    wenn sich das Datum der Zeile ändert (bestehende Zeilen auf einem freien Tag, z. B. nach „Nur speichern“, bleiben speicherbar) */
-export function assertRowDates(rows, oldRows, fd, subject) {
+export function assertRowDates(rows, oldRows, cal, subject) {
   const old = new Map((oldRows || []).map((r) => [r && r.uid, r && r.date]));
   rows.forEach((r, i) => {
     if (!r.date || old.get(r.uid) === r.date) return;
-    const msg = freeDateError(r.date, fd, subject);
+    const msg = freeDateError(r.date, cal.freeDays, subject);
     if (msg) throw new HttpError(400, "free_day", "Stunde " + (i + 1) + ": " + msg);
   });
 }
@@ -115,12 +121,12 @@ export async function applyPlan(db, u, planRaw, rowsRaw, baseVersion, source, no
   return { version: await applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source, now), uid: false, reviseClosed: !!(rev && rev.open) };
 }
 async function applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source, now) {
-  const plan = normalizePlan(planRaw), oldRows = parseJ(u.rows, []), fd = await loadFreeDays(db);
+  const plan = normalizePlan(planRaw), oldRows = parseJ(u.rows, []), cal = await loadCalendar(db);
   let rows = normalizeRows(rowsRaw, newUid);
   // bestehende Zeilen mit Sitzung behalten ihre Kennung (gleiche Position), damit die Verknüpfung erhalten bleibt
   rows = rows.map((r, i) => (oldRows[i] && !rowsRaw[i]?.uid ? { ...r, uid: oldRows[i].uid, date: r.date || oldRows[i].date, minutes: r.minutes || oldRows[i].minutes, time: r.time || oldRows[i].time || null } : r));
-  assertRowDates(rows, oldRows, fd, u.subject);
-  rows = assignDates(rows, computeSlots(paramsFree(u, fd)));
+  assertRowDates(rows, oldRows, cal, u.subject);
+  rows = assignDates(rows, computeSlots(paramsCal(u, cal)));
   const fields = { plan: JSON.stringify(plan), rows: JSON.stringify(rows) };
   if (plan.titel && !u.title) fields.title = plan.titel;
   // Gymnasium nach unterrichtsfreien Tagen: Hinweis zum Überarbeiten erledigt; Sitzungen ohne Termin bekommen den ihrer Zeile (sonst wie bisher)
@@ -163,8 +169,8 @@ async function applyPlanByUid(db, u, planRaw, rowsRaw, baseVersion, source, now)
     if (keep.length) throw new HttpError(409, "rows_with_lessons", "Diese Stunden haben schon geplante Sitzungen und müssen mit ihrer uid erhalten bleiben (Inhalt darfst du ändern): " +
       keep.map((l) => "„" + (oldBy.get(l.row) || {}).stundenfrage + "“ (uid " + l.row + ", Sitzung " + l.id + ")").join(", "), { uids: keep.map((l) => l.row) });
   }
-  const before = new Map(rows.map((r) => [r.uid, r])), fd = await loadFreeDays(db);
-  rows = gs ? repackFuture({ params: paramsFree(u, fd), rows, lessons, now }) : assignDates(rows, computeSlots(paramsFree(u, fd)));
+  const before = new Map(rows.map((r) => [r.uid, r])), cal = await loadCalendar(db);
+  rows = gs ? repackFuture({ params: paramsCal(u, cal), rows, lessons, now }) : assignDates(rows, computeSlots(paramsCal(u, cal)));
   const byRow = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   const moves = [];
   rows.forEach((r, i) => {
@@ -216,9 +222,9 @@ export async function routeUnitsList(c) {
   if (subject === GS_SUBJECT) await courseRef(c.db, subject, klass);   // Grundschule: der Kurs muss existieren
   else if (!isValidSubject(subject) || !isValidClass(klass)) throw bad("Fach oder Klasse ungültig.");
   const [r, f] = await c.db.batch([c.db.prepare("SELECT u.*, (SELECT COUNT(*) FROM lessons l WHERE l.unit_id=u.id) AS n FROM units u WHERE subject=?1 AND klass=?2 ORDER BY created_at DESC").bind(subject, klass),
-    freeDaysStmt(c.db)]);
-  const fd = freeDaysOf(f);
-  return json({ ok: true, units: (r.results || []).map((x) => { const o = unitOut(x, { lessonCount: x.n || 0 }, fd); return { ...o, slotCount: lessonSlots(computeSlots(o.params)).length }; }) });
+    calendarStmt(c.db)]);
+  const cal = calendarOf(f);
+  return json({ ok: true, units: (r.results || []).map((x) => { const o = unitOut(x, { lessonCount: x.n || 0 }, cal); return { ...o, slotCount: lessonSlots(computeSlots(o.params)).length }; }) });
 }
 /* Wochenkalender der Startseite (beider Schulformen): alle Einheiten mit Stundenplan und Zeitraum (nur Rahmendaten – nie Plan, Ablauf oder
    Notizen), am Gymnasium nur Klassen, die laut Fach-Einstellungen unterrichtet werden, in der Grundschule nur vorhandene Kurse (mit ihrem
@@ -229,9 +235,9 @@ export function scheduleUnit(x, gs, cfgs) {
   const course = x.subject === GS_SUBJECT ? gs.get(x.klass) : null;
   if (course === undefined) return null;
   if (!course && (!isValidSubject(x.subject) || !classAllowed(cfgs[x.subject], x.klass))) return null;
-  const p = normalizeParams(parseJ(x.params, {}));
-  if (!p.start || !p.end || p.end < p.start || !p.weekdays.length) return null;
-  return { id: x.id, subject: x.subject, klass: x.klass, title: x.title, params: { start: p.start, end: p.end, exam: p.exam, weekdays: p.weekdays, breaks: p.breaks, ...(p.cancelled ? { cancelled: p.cancelled } : {}) },
+  const p = normalizeParams(paramsOf(x));
+  if (!p.start || !p.end || p.end < p.start || !hasTimes(p)) return null;
+  return { id: x.id, subject: x.subject, klass: x.klass, title: x.title, params: { start: p.start, end: p.end, exam: p.exam, weekdays: p.weekdays, ...(p.before ? { before: p.before } : {}), breaks: p.breaks, ...(p.cancelled ? { cancelled: p.cancelled } : {}) },
     ...(course ? { course: { id: course.id, short: course.short, label: course.label } } : {}) };
 }
 /* Sitzungen, die auf einem unterrichtsfreien Tag ihrer Schule liegen (z. B. nach „Nur speichern – Sitzungen bleiben“) – für den Wochenkalender;
@@ -239,23 +245,24 @@ export function scheduleUnit(x, gs, cfgs) {
 export const FREE_LESSONS_SQL = "SELECT l.id, l.subject, l.klass, l.title, l.lesson_date, l.start_time, l.duration_min FROM lessons l WHERE l.cancelled=0 AND l.lesson_date IS NOT NULL " +
   "AND l.lesson_date >= (SELECT MIN(date_from) FROM free_days) AND l.lesson_date <= (SELECT MAX(date_to) FROM free_days) AND EXISTS(SELECT 1 FROM free_days f " +
   "WHERE l.lesson_date BETWEEN f.date_from AND f.date_to AND (f.scope='both' OR (f.scope='gs') = (l.subject='" + GS_SUBJECT + "'))) ORDER BY l.lesson_date LIMIT 500";
-/* → {units, freeDays: [{id, from, to, label, scope}], freeLessons: [{id, subject, klass, title, date, time, minutes, course?}]} (weekSchedule rechnet die
-   unterrichtsfreien Tage selbst ein) */
+/* → {units, freeDays: [{id, from, to, label, scope}], weeks: {gym: [{monday, week}], gs: […]} (A-/B-Wochen je Schule), freeLessons: [{id, subject, klass, title, date,
+   time, minutes, course?}]} (weekSchedule rechnet unterrichtsfreie Tage und A-/B-Wochen selbst ein) */
 export async function routeSchedule(c) {
   await requireTeacher(c);
   const cfgs = await loadSubjectConfigs(c.db);
   const [r, g, f, fl] = await c.db.batch([
-    c.db.prepare("SELECT id, subject, klass, title, params FROM units ORDER BY created_at DESC LIMIT 2000"),   // die neuesten zuerst
+    c.db.prepare("SELECT id, subject, klass, title, params, times_before, course_id FROM units ORDER BY created_at DESC LIMIT 2000"),   // die neuesten zuerst
     c.db.prepare("SELECT * FROM gs_courses"),
-    freeDaysStmt(c.db),
+    calendarStmt(c.db),
     c.db.prepare(FREE_LESSONS_SQL),
   ]);
   const gs = new Map((g.results || []).map((x) => [x.id, gsCourseOut(x)]));
   const units = [];
-  for (const x of r.results || []) { const u = scheduleUnit(x, gs, cfgs); if (u) units.push(u); }
+  for (const x of r.results || []) { const u = scheduleUnit(x, gs, cfgs); if (u) units.push({ ...u, courseId: x.course_id || null }); }
+  const cal = calendarOf(f);
   const freeLessons = (fl.results || []).map((l) => { const k = l.subject === GS_SUBJECT ? gs.get(l.klass) : null;
     return { id: l.id, subject: l.subject, klass: l.klass, title: l.title || "", date: l.lesson_date, time: l.start_time || null, minutes: l.duration_min ?? null, ...(k ? { course: { short: k.short } } : {}) }; });
-  return json({ ok: true, units, freeDays: freeDaysOf(f), freeLessons });
+  return json({ ok: true, units, freeDays: cal.freeDays, weeks: cal.weeks, freeLessons });
 }
 export async function routeUnitCreate(c) {
   await requireTeacher(c);
@@ -323,12 +330,12 @@ export async function routeUnitPatch(c, id) {
     if (r) fields.revise = JSON.stringify({ ...r, open: false, undo: null });
   }
   const before = [];
-  let fd = null;   // unterrichtsfreie Tage – einmal gelesen, auch für die Antwort (D1: bis zu 40 Sitzungen am Gymnasium in dieser Anfrage)
+  let cal = null;   // Kalender der Schulen – einmal gelesen, auch für die Antwort
   if (body.rows !== undefined) {
     let rows = normalizeRows(body.rows, newUid);
-    fd = await loadFreeDays(c.db);
-    if (body.assignDates) rows = assignDates(rows.map((r) => ({ ...r, date: null, time: null })), computeSlots(withSchoolBreaks(params || parseJ(u.params, {}), fd, u.subject)));
-    else assertRowDates(rows, parseJ(u.rows, []), fd, u.subject);   // ein neues Datum auf einem unterrichtsfreien Tag: Meldung statt Speichern
+    cal = await loadCalendar(c.db);
+    if (body.assignDates) rows = assignDates(rows.map((r) => ({ ...r, date: null, time: null })), computeSlots(paramsCal(u, cal, params)));
+    else assertRowDates(rows, parseJ(u.rows, []), cal, u.subject);   // ein neues Datum auf einem unterrichtsfreien Tag: Meldung statt Speichern
     fields.rows = JSON.stringify(rows);
     // Datum/Dauer verknüpfter Sitzungen mitführen. Grundschule: eine Anweisung (auch „ohne Termin“ und die Dauer) im selben Batch wie die Einheit
     // und an deren Version gebunden – eine veraltete Seite schreibt nie alte Termine in die Sitzungen (Abschlussprüfung F03)
@@ -344,9 +351,9 @@ export async function routeUnitPatch(c, id) {
       if (stmts.length) await c.db.batch(stmts.slice(0, 40));
     }
   }
-  if (!Object.keys(fields).length) return json({ ok: true, unit: await unitFull(c.db, u, fd) });
+  if (!Object.keys(fields).length) return json({ ok: true, unit: await unitFull(c.db, u, cal) });
   await saveUnit(c.db, id, fields, ver, "lehrkraft", c.now, before);
-  return json({ ok: true, unit: await unitFull(c.db, await getUnit(c.db, id), fd) });
+  return json({ ok: true, unit: await unitFull(c.db, await getUnit(c.db, id), cal) });
 }
 export async function routeUnitDelete(c, id) {
   await requireTeacher(c);
@@ -367,8 +374,8 @@ export async function routeUnitSessions(c, id) {
   const have = new Set((await linkedLessons(c.db, id)).map((l) => l.row));
   const missingDate = rows.filter((r) => !have.has(r.uid) && !r.date);
   // keine neue Sitzung an einem unterrichtsfreien Tag der Schule (z. B. Zeilen von vor dem Eintrag, „Nur speichern“)
-  const fd = await loadFreeDays(c.db);
-  rows.forEach((r, i) => { if (!have.has(r.uid) && r.date) { const msg = freeDateError(r.date, fd, u.subject);
+  const cal = await loadCalendar(c.db);
+  rows.forEach((r, i) => { if (!have.has(r.uid) && r.date) { const msg = freeDateError(r.date, cal.freeDays, u.subject);
     if (msg) throw new HttpError(400, "free_day", "Stunde " + (i + 1) + ": " + msg.replace(" Bitte einen anderen Tag wählen.", "") + " Bitte „Termine neu verteilen“ oder in der Tabelle ein anderes Datum eintragen."); } });
   // Grundschule: Stunden ohne Termin (z. B. nach einer Krankmeldung) bekommen noch keine Sitzung
   const skipped = u.subject === GS_SUBJECT ? missingDate.length : 0;
@@ -377,7 +384,7 @@ export async function routeUnitSessions(c, id) {
   const created = await createLessonsBulk(c.db, { subject: u.subject, klass: u.klass, topic: u.title || plan.titel || "", unitId: u.id },
     todo.map((r) => ({ title: r.stundenfrage || plan.titel || u.title, date: r.date, durationMin: r.minutes, startTime: r.time || null, unitRow: r.uid })), c.now);
   if (u.status !== "geplant") await c.db.prepare("UPDATE units SET status='geplant', updated_at=?2 WHERE id=?1").bind(id, c.now).run();
-  return json({ ok: true, created, ...(skipped ? { skipped } : {}), unit: await unitFull(c.db, await getUnit(c.db, id), fd) });
+  return json({ ok: true, created, ...(skipped ? { skipped } : {}), unit: await unitFull(c.db, await getUnit(c.db, id), cal) });
 }
 /* Zeile einer Stunde ändern (Abweichung im Stunden-Chat übernommen; auch per Connector) */
 function rowChange(row, change) {
@@ -438,8 +445,8 @@ export async function extendUnit(db, u, opts, source, now) {
   if (!Number.isInteger(ver)) throw bad("Bitte base_version aus get_unit angeben.");
   if (ver !== u.version) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte neu laden.", { version: u.version });
   if (!Number.isInteger(n) || n < 1 || n > EXTEND_MAX) throw bad("termine muss 1, 2 oder 3 sein (so viele Termine laut Stundenplan kommen nach dem bisherigen Ende dazu).");
-  const params = normalizeParams(parseJ(u.params, {})), fd = await loadFreeDays(db);
-  if (!params.end || !params.weekdays.length) throw bad("Die Einheit hat in den Rahmendaten noch kein Ende oder keinen Stundenplan – das trägt die Lehrkraft in der Plattform ein.");
+  const params = normalizeParams(paramsOf(u)), cal = await loadCalendar(db);
+  if (!params.end || !hasTimes(params)) throw bad("Die Einheit hat in den Rahmendaten noch kein Ende oder keinen Stundenplan – das trägt die Lehrkraft in der Plattform ein.");
   const raw = Array.isArray(opts.stunden) ? opts.stunden : [];
   if (raw.length > n) throw bad("Mehr neue Stunden (" + raw.length + ") als Termine (" + n + "): Jede neue Stunde braucht einen Termin – erhöhe termine (höchstens " + EXTEND_MAX + ") oder schicke weniger Stunden.");
   const fresh = raw.map((r, k) => {
@@ -449,7 +456,7 @@ export async function extendUnit(db, u, opts, source, now) {
   });
   const rows = parseJ(u.rows, []), lessons = await linkedLessons(db, u.id, gs);
   // Termine nach dem Ende, die keine Zeile schon belegt (z. B. von Hand dahinter eingetragen)
-  const after = slotsAfterEnd(withSchoolBreaks(params, fd, u.subject), n + rows.length, now), used = occupy(after, rows), slots = after.filter((s, i) => !used.has(i)).slice(0, n);
+  const after = slotsAfterEnd(withCalendar(params, cal, u.subject), n + rows.length, now), used = occupy(after, rows), slots = after.filter((s, i) => !used.has(i)).slice(0, n);
   if (slots.length < n) throw bad("Nach dem Ende der Einheit (" + fmtDay(params.end) + ") gibt es laut Stundenplan " + (slots.length ? "nur " + slots.length + (slots.length === 1 ? " weiteren Termin" : " weitere Termine") : "keinen weiteren Termin") + ".");
   const byRow = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   // Zeilen ohne Termin: Grundschule alle (ihre Sitzungen stehen dann „ohne Termin“), Gymnasium ohne Sitzung oder mit einer Sitzung ohne Termin (nach

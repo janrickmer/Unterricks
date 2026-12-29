@@ -1,15 +1,16 @@
 // freedays.js – Unterrichtsfreie Tage (Einstellungen, Nachtrag 24 vom 13.11.2026): Zeiträume mit Bezeichnung, je Eintrag für die Grundschule, das
 // Gymnasium oder beide Schulen. An diesen Tagen hat die Schule keine Termine – alle Terminberechnungen (computeSlots über params.schoolBreaks)
 // lassen sie aus. Gespeichert in free_days (wenige Zeilen, höchstens 200 – jede Abfrage liest alle, deshalb ohne Index), nie in units.params.
+// Hier liegt auch der Kalender beider Schulen (loadCalendar, Umbau 3.H2): unterrichtsfreie Tage und A-/B-Wochen (school_weeks) in einer Anweisung.
 // Vor dem Speichern nennt die Vorschau die betroffenen Sitzungen (heute oder später, ohne Ausfall-Einträge) und Stunden ohne Sitzung; auf Wunsch
 // rücken sie samt allen folgenden Stunden ihrer Einheit auf die nächsten freien Termine (Packlogik der Krankmeldung, ohne Ausfall-Eintrag) – je
 // Einheit versionsgebunden, alles in einem Batch; danach der Hinweis zum Überarbeiten (units.revise, Eintrag kind "free"). Zurückverschoben wird nie.
 import { HttpError, bad, json, readJson, randomId, isId } from "./lib.js";
 import { requireTeacher } from "./auth.js";
-import { reviseData } from "./units.js";
+import { reviseData, paramsCal } from "./units.js";
 import { gsCourseOut } from "./gs.js";
 import { berlinToday, GS_SUBJECT, classShort, subjectShort, subjectName } from "../public/shared.js";
-import { normalizeFreeDay, cleanFreeDays, withSchoolBreaks, planFreeShift, schoolOf, freeDayCovers, freeDayOn, freeDateError, FREE_DAYS_MAX } from "../public/planning.js";
+import { normalizeFreeDay, cleanFreeDays, cleanWeeks, planFreeShift, schoolOf, freeDayCovers, freeDayOn, freeDateError, FREE_DAYS_MAX } from "../public/planning.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
 
@@ -17,10 +18,17 @@ const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch
 export const FREE_DAYS_SQL = "SELECT id, date_from, date_to, label, scope, created_at, updated_at FROM free_days ORDER BY date_from, date_to, label LIMIT " + FREE_DAYS_MAX;
 export const freeDaysStmt = (db) => db.prepare(FREE_DAYS_SQL);
 export const freeDaysOf = (res) => cleanFreeDays(((res && res.results) || []).map((x) => ({ id: x.id, from: x.date_from, to: x.date_to, label: x.label, scope: x.scope })));
-export async function loadFreeDays(db) { return freeDaysOf(await freeDaysStmt(db).all()); }
+/* Kalender beider Schulen (Umbau 3.H2): unterrichtsfreie Tage und welche Woche eine A-Woche ist – EINE Anweisung → {freeDays: [{id, from, to, label, scope}], weeks:
+   {gym: [{monday, week}], gs: […]}}. withCalendar (public/planning.js) legt davon in die Rahmendaten, was für die Schule der Einheit gilt */
+const CALENDAR_SQL = "SELECT 'free' AS kind, id, date_from, date_to, label, scope FROM (SELECT id, date_from, date_to, label, scope FROM free_days ORDER BY date_from, date_to, label LIMIT " + FREE_DAYS_MAX + ") " +
+  "UNION ALL SELECT 'week', school, monday, NULL, week, NULL FROM school_weeks";
+export const calendarStmt = (db) => db.prepare(CALENDAR_SQL);
+export function calendarOf(res) {
+  const rows = (res && res.results) || [], weeks = (school) => cleanWeeks(rows.filter((x) => x.kind === "week" && x.id === school).map((x) => ({ monday: x.date_from, week: x.label })));
+  return { freeDays: freeDaysOf({ results: rows.filter((x) => x.kind === "free") }), weeks: { gym: weeks("gym"), gs: weeks("gs") } };
+}
+export async function loadCalendar(db) { return calendarOf(await calendarStmt(db).all()); }
 const out = (x) => ({ id: x.id, from: x.date_from, to: x.date_to, label: x.label, scope: x.scope, createdAt: x.created_at, updatedAt: x.updated_at });
-/* Rahmendaten einer Einheit (Zeile aus units bzw. unitOut) mit den unterrichtsfreien Tagen ihrer Schule – nur zum Rechnen und Ausliefern */
-export const unitParamsFree = (u, fd) => withSchoolBreaks(typeof u.params === "string" ? parseJ(u.params, {}) : u.params || {}, fd, u.subject);
 
 /* GET /api/teacher/free-days → {today, freeDays: [{id, from, to, label, scope, createdAt, updatedAt}]} (sortiert nach Beginn) */
 export async function routeFreeDaysList(c) {
@@ -30,7 +38,7 @@ export async function routeFreeDaysList(c) {
 }
 
 /* ---------- Betroffene Sitzungen und Stunden ----------
- * Ein Batch (5 Anweisungen): alle Einträge, die Sitzungen der Schule im Zeitraum (heute oder später, ohne Ausfall-Einträge), die betroffenen
+ * Ein Batch (5 Anweisungen): der Kalender, die Sitzungen der Schule im Zeitraum (heute oder später, ohne Ausfall-Einträge), die betroffenen
  * Einheiten (mit einer solchen Sitzung oder einer Zeile mit Datum im Zeitraum) samt ihrer Sitzungen und die Grundschulkurse (Namen).
  * entry = neuer Stand {from, to, label, scope}; old = bisheriger Stand beim Ändern (dessen Tage galten schon – die fragt die Vorschau nicht erneut). */
 const SCHOOL = (alias, n) => "(?" + n + "='both' OR (?" + n + "='gs') = (" + alias + ".subject='" + GS_SUBJECT + "'))";
@@ -40,12 +48,12 @@ const UNIT_HIT = "u.id IN (SELECT l.unit_id FROM lessons l WHERE l.cancelled=0 A
 async function affectedData(c, entry) {
   const today = berlinToday(c.now), args = [entry.from, entry.to, today, entry.scope];
   const units = "SELECT u.id FROM units u WHERE " + SCHOOL("u", 4) + " AND (" + UNIT_HIT + ")";
-  const [fd, ls, us, ul, gc] = await c.db.batch([
-    c.db.prepare(FREE_DAYS_SQL),
+  const [cr, ls, us, ul, gc] = await c.db.batch([
+    calendarStmt(c.db),
     c.db.prepare("SELECT l.id, l.subject, l.klass, l.title, l.lesson_date, l.start_time, l.duration_min, l.unit_id, l.unit_row, u.title AS unit_title FROM lessons l " +
       "LEFT JOIN units u ON u.id=l.unit_id WHERE l.cancelled=0 AND l.lesson_date " + IN_RANGE.replace("{d}", "l.lesson_date") + " AND " + SCHOOL("l", 4) +
       " ORDER BY l.lesson_date, COALESCE(l.start_time,'99:99'), l.created_at LIMIT 500").bind(...args),
-    c.db.prepare("SELECT id, subject, klass, title, status, params, rows, version, revise FROM units WHERE id IN (" + units + ") LIMIT 200").bind(...args),
+    c.db.prepare("SELECT id, subject, klass, title, status, params, times_before, rows, version, revise FROM units WHERE id IN (" + units + ") LIMIT 200").bind(...args),
     c.db.prepare("SELECT id, title, lesson_date, start_time, duration_min, unit_id, unit_row, cancelled FROM lessons WHERE unit_id IN (" + units + ")").bind(...args),
     c.db.prepare("SELECT * FROM gs_courses"),
   ]);
@@ -55,7 +63,8 @@ async function affectedData(c, entry) {
     if (!lessonsOf.has(l.unit_id)) lessonsOf.set(l.unit_id, []);
     lessonsOf.get(l.unit_id).push({ id: l.id, title: l.title, date: l.lesson_date || null, time: l.start_time || null, row: l.unit_row, minutes: l.duration_min ?? null, cancelled: !!l.cancelled });
   }
-  return { today, all: freeDaysOf(fd), lessons: ls.results || [], units: us.results || [], lessonsOf, gs };
+  const cal = calendarOf(cr);
+  return { today, all: cal.freeDays, weeks: cal.weeks, lessons: ls.results || [], units: us.results || [], lessonsOf, gs };
 }
 // Kurs bzw. Klasse wie im Wochenkalender
 const whoOf = (subject, klass, gs) => (subject === GS_SUBJECT ? { school: "gs", label: (gs.get(klass) || {}).short || "Grundschule", subject: "Grundschule", fach: GS_SUBJECT }
@@ -63,13 +72,13 @@ const whoOf = (subject, klass, gs) => (subject === GS_SUBJECT ? { school: "gs", 
 /* Für jede betroffene Einheit der Plan (planFreeShift) und – für die Vorschau – die Liste. after = alle Einträge nach dem Speichern (mit entry),
    hit(date, school) = Tag ist neu unterrichtsfrei. → {items, plans: [{u, plan|null, error|null}]} */
 function analyse(c, data, entry, old, afterRaw) {
-  const after = cleanFreeDays(afterRaw);   // einmal säubern – je Einheit nur noch nachschlagen (CPU)
+  const cal = { freeDays: cleanFreeDays(afterRaw), weeks: data.weeks };   // einmal säubern – je Einheit nur noch nachschlagen (CPU)
   const hit = (d, school) => d >= entry.from && d <= entry.to && d >= data.today && freeDayCovers(entry, school) && !(old && freeDayCovers(old, school) && d >= old.from && d <= old.to);
   const plans = [], blocked = new Map(), unitById = new Map(data.units.map((u) => [u.id, u]));
   for (const u of data.units) {
     const school = schoolOf(u.subject), rows = parseJ(u.rows, []), lessons = data.lessonsOf.get(u.id) || [];
     let plan = null, error = null;
-    try { plan = planFreeShift({ params: withSchoolBreaks(parseJ(u.params, {}), after, u.subject), rows, lessons, hit: (d) => hit(d, school), now: c.now }); }
+    try { plan = planFreeShift({ params: paramsCal(u, cal), rows, lessons, hit: (d) => hit(d, school), now: c.now }); }
     catch (e) { if (e && e.code === "already_held") error = e.message; else throw e; }
     if (error) blocked.set(u.id, error);
     if (plan || error) plans.push({ u, rows, lessons, plan, error });
@@ -201,11 +210,8 @@ export async function routeFreeDayDelete(c, id) {
   return json({ ok: true });
 }
 
-/* Datum, das die Lehrkraft (bzw. Claude) direkt setzt: auf einem unterrichtsfreien Tag der Schule → 400 mit klarer Meldung. fd = Einträge
-   (sonst geladen). Gibt die Einträge zurück (für weitere Prüfungen). */
-export async function assertNotFree(db, date, subject, fd = null, prefix = "") {
-  const list = fd || (await loadFreeDays(db));
-  const msg = freeDateError(date, list, subject);
-  if (msg) { const f = freeDayOn(date, list, schoolOf(subject)); throw new HttpError(400, "free_day", prefix + msg, { freeDay: { from: f.from, to: f.to, label: f.label, scope: f.scope } }); }
-  return list;
+/* Datum, das die Lehrkraft (bzw. Claude) direkt setzt: auf einem unterrichtsfreien Tag der Schule → 400 mit klarer Meldung */
+export async function assertNotFree(db, date, subject) {
+  const { freeDays } = await loadCalendar(db), msg = freeDateError(date, freeDays, subject);
+  if (msg) { const f = freeDayOn(date, freeDays, schoolOf(subject)); throw new HttpError(400, "free_day", msg, { freeDay: { from: f.from, to: f.to, label: f.label, scope: f.scope } }); }
 }

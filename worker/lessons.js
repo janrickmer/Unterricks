@@ -16,7 +16,7 @@ import {
   portalPhases,
 } from "../public/shared.js";
 import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf } from "../public/planning.js";
-import { loadFreeDays, assertNotFree } from "./freedays.js";
+import { loadCalendar, assertNotFree } from "./freedays.js";
 import { validateBring, cleanBring, bringStore, bringRead, BRING_REV_SQL } from "../public/bring.js";
 import { selbstlernHomeworkNow } from "../public/selbstlern.js";
 import { videoSlidesData } from "../public/videoslides.js";
@@ -191,8 +191,8 @@ export async function lessonCtx(db, lesson) {
   const settings = courseSettingsOut((cs.results || [])[0]);
   if (gs) return gsLessonCtx(db, lesson, files.results || [], settings, gsCourseOut((gc.results || [])[0]));
   let unit = null;
-  // mit den unterrichtsfreien Tagen der Schule (Termine nach dem Ende der Einheit in den Regeln zum Zwischenstopp)
-  if (lesson.unit_id) { try { const [u, fd] = await Promise.all([getUnit(db, lesson.unit_id), loadFreeDays(db)]); unit = unitOut(u, {}, fd); } catch {} }
+  // mit dem Kalender der Schule (Termine nach dem Ende der Einheit in den Regeln zum Zwischenstopp)
+  if (lesson.unit_id) { try { const [u, cal] = await Promise.all([getUnit(db, lesson.unit_id), loadCalendar(db)]); unit = unitOut(u, {}, cal); } catch {} }
   const cfg = (await loadSubjectConfigs(db))[lesson.subject] || { gradeNotes: {} };
   return {
     lessonId: lesson.id, subject: lesson.subject, klass: lesson.klass,
@@ -208,7 +208,7 @@ export const GS_CTX_FILES = "SELECT id, lesson_id, name, area, kind, mime, pages
   "print_copies, print_duplex, print_color, (html IS NOT NULL) AS designed, substr(text, 1, 6000) AS text FROM files";
 async function gsLessonCtx(db, lesson, files, settings, course) {
   let unit = null;
-  if (lesson.unit_id) { try { const [u, fd] = await Promise.all([getUnit(db, lesson.unit_id), loadFreeDays(db)]); unit = unitOut(u, {}, fd); } catch {} }
+  if (lesson.unit_id) { try { const [u, cal] = await Promise.all([getUnit(db, lesson.unit_id), loadCalendar(db)]); unit = unitOut(u, {}, cal); } catch {} }
   return {
     lessonId: lesson.id, subject: lesson.subject, klass: lesson.klass, course,
     lesson: { title: lesson.title, topic: lesson.topic, durationMin: lesson.duration_min, date: lesson.lesson_date, startTime: lesson.start_time || null, ideas: lesson.ideas,
@@ -416,9 +416,9 @@ export async function routeLessonGet(c, id) {
   // nextDate = Fälligkeit der Hausaufgabe (erstes späteres Datum); next = die folgende Sitzung (gleiches Datum zählt mit) für den Hinweis nach einem Zwischenstopp
   const [prev, nextDate, next, course] = await Promise.all([previousLesson(c.db, l), nextLessonDate(c.db, l), followingLesson(c.db, l), courseInfo(c.db, l.subject, l.klass)]);
   // unterrichtsfreie Tage (Nachtrag 24): die Einheit rechnet mit denen ihrer Schule; liegt die Sitzung auf einem, sagt es die Sitzungsseite
-  const fd = await loadFreeDays(c.db), fday = freeDayOn(l.lesson_date, fd, schoolOf(l.subject));
+  const cal = await loadCalendar(c.db), fday = freeDayOn(l.lesson_date, cal.freeDays, schoolOf(l.subject));
   let unit = null;
-  if (l.unit_id) { try { unit = unitOut(await getUnit(c.db, l.unit_id), {}, fd); } catch {} }
+  if (l.unit_id) { try { unit = unitOut(await getUnit(c.db, l.unit_id), {}, cal); } catch {} }
   const previousStop = await prevStopInfo(c.db, l, prev, unit);
   // Grundschule: PDFs anderer Sitzungen des Kurses, auf die der Verlaufsplan (oder der der vorigen Sitzung) verweist, und die der vorigen Sitzung
   // Grundschule: dazu die Bildkarten des Kurses aus anderen Sitzungen und die Druckangaben dieser Sitzung für die, auf die ihr Verlaufsplan verweist (Nachtrag 31b)
