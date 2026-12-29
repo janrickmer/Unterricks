@@ -68,7 +68,7 @@ function fitBands(grid) {
 function weekBody(w, today, now = Date.now()) {
   const all = w.days.flatMap((d) => [...d.timed, ...d.untimed]), anyFree = w.days.some((d) => d.free.length);
   if (!all.length && !w.days.some((d) => d.off.length) && !anyFree)
-    return [h("p", { class: "muted wk-empty", text: "In dieser Woche ist kein Unterricht eingetragen. Den Stundenplan übernehmen neue Unterrichtseinheiten aus den Kurseinstellungen; ändern lässt er sich in jeder Einheit unter „1. Rahmendaten der Einheit“." })];
+    return [h("p", { class: "muted wk-empty", text: "In dieser Woche ist kein Unterricht eingetragen. Den Stundenplan übernehmen neue Unterrichtseinheiten aus den Kurseinstellungen; ändern lässt er sich in jeder Einheit unter „Rahmendaten der Einheit“." })];
   const timed = w.days.flatMap((d) => d.timed), urows = Math.max(0, ...w.days.map((d) => d.untimed.length));
   const from = timed.length ? Math.floor(Math.min(...timed.map((e) => e.start)) / 60) * 60 : 0;
   const to = timed.length ? Math.min(24 * 60, Math.ceil(Math.max(...timed.map((e) => Math.max(e.end, e.start + MIN_SPAN))) / 60) * 60) : 0;

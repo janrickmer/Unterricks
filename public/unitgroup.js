@@ -1,13 +1,14 @@
-// unitgroup.js – Seite einer Lerngruppe mit mehreren Unterrichtseinheiten (Nachtrag 57, Wunsch der Lehrkraft vom 29.11.2026), Gymnasium (teacher.js,
-// lessonsPage) und Grundschule (grundschule.js, gsCoursePage):
-//  • Hat die Lerngruppe mehr als eine Einheit, steht jede aufklappbar da: die aktuelle aufgeklappt, alle anderen zugeklappt. Aktuell ist die Einheit, in deren
-//    Zeitraum heute liegt (Antwort auf die Rückfrage; überschneiden sich zwei, die zuletzt begonnene) – zwischen zwei Einheiten (z. B. in den Ferien) die als
-//    Nächstes beginnende. Eine einzige Einheit bleibt wie bisher eine feste Karte.
+// unitgroup.js – Einheiten einer Lerngruppe auf ihrer Seite (classes.js; Nachtrag 57, Wunsch der Lehrkraft vom 29.11.2026, seit dem Umbau 3.H2 für beide Schulen):
+//  • Zuerst stehen die laufenden und geplanten Einheiten nach ihrem Beginn, dann die abgeschlossenen, die jüngste zuerst (unitsByState). Sind es mehrere laufende und geplante, lässt sich
+//    jede aufklappen, und offen ist die, in deren Zeitraum heute liegt (überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als Nächstes
+//    beginnende. Eine einzige bleibt eine feste Karte. Abgeschlossene sind immer zugeklappt.
+//  • Die Sitzungen einer Einheit stehen in ihrer Reihenfolge und zeigen ihre Nummer (unitSessions, docs/umbau/DATENMODELL.md 5.2).
 //  • „Per Link mit Kolleg:in teilen“ auf der Seite der Lerngruppe: Der Dialog fragt zuerst, welche der Einheiten geteilt wird (vorausgewählt die aktuelle);
 //    der Link gehört dann fest zu dieser Einheit (wie der Knopf auf der Seite der Einheit, Nachtrag 51).
-// Reine Helfer (currentUnitId, unitRange) mit Unit-Test test/unit/unitgroup.test.mjs; Anzeige nur über DOM-APIs.
+// Reine Helfer mit Unit-Test test/unit/unitgroup.test.mjs; Anzeige nur über DOM-APIs.
 import { h } from "./ui.js";
 import { fmtDay } from "./shared.js";
+import { rowNumber, unitState } from "./planning.js";
 import { colleagueLinkButton } from "./colleaguelink.js";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,21 +30,45 @@ export function currentUnitId(units, lessons, today) {
   const undated = xs.filter((x) => !x.from).sort((a, b) => (a.u.createdAt || 0) - (b.u.createdAt || 0));
   return undated.length ? undated[0].u.id : null;
 }
+/* Sitzungen nach Datum und Beginn, ohne Termin am Ende */
+export function byDate(a, b) {
+  const [x, y] = [a, b].map((l) => (l.date || "\uffff") + " " + (l.startTime || ""));
+  return x < y ? -1 : x > y ? 1 : (a.createdAt || 0) - (b.createdAt || 0);
+}
+/* Sitzungen einer Einheit in der Reihenfolge der Einheit → [{n, lesson}]. n = Nummer der Stunde (rowNumber); Ausfall-Einträge und Sitzungen ohne Stunde haben keine (null) und stehen dort,
+   wo sie nach ihrem Datum hingehören, ohne Termin am Ende */
+export function unitSessions(u, lessons) {
+  const all = (Array.isArray(lessons) ? lessons : []).filter((l) => l && l.unitId === u.id).map((lesson) => ({ n: lesson.cancelled ? null : rowNumber(u.rows, lesson.unitRow), lesson }));
+  const out = all.filter((x) => x.n).sort((a, b) => a.n - b.n);
+  for (const x of all.filter((x) => !x.n).sort((a, b) => byDate(a.lesson, b.lesson))) {
+    const i = x.lesson.date ? out.findIndex((y) => y.lesson.date && byDate(y.lesson, x.lesson) > 0) : -1;
+    if (i < 0) out.push(x); else out.splice(i, 0, x);
+  }
+  return out;
+}
+/* Einheiten nach ihrem Stand (unitState) → {active, done}, je [{u, state}]: laufende und geplante nach Beginn (ohne Termin am Ende, die zuerst angelegte zuerst), abgeschlossene nach Ende,
+   die jüngste zuerst. schoolYear = Schuljahr der Klasse */
+export function unitsByState(units, lessons, schoolYear, now = Date.now()) {
+  const xs = (Array.isArray(units) ? units : []).filter((u) => u && u.id).map((u) => ({ u, state: unitState({ ...u, schoolYear }, (lessons || []).filter((l) => l && l.unitId === u.id), now), ...unitRange(u, lessons) }));
+  const by = (k, dir) => (a, b) => { const [x, y] = [a[k] || "\uffff", b[k] || "\uffff"]; return x === y ? dir * ((a.u.createdAt || 0) - (b.u.createdAt || 0)) : x < y ? -dir : dir; };
+  const pick = (list) => list.map(({ u, state }) => ({ u, state }));
+  return { active: pick(xs.filter((x) => x.state !== "abgeschlossen").sort(by("from", 1))), done: pick(xs.filter((x) => x.state === "abgeschlossen").sort(by("to", -1))) };
+}
 /* Zeitraum als Text („12.11.2026 – 18.12.2026“), leer ohne Termin */
 export const rangeText = (r) => (r.from ? fmtDay(r.from) + (r.to && r.to !== r.from ? " – " + fmtDay(r.to) : "") : "");
 
 /* Karte einer Einheit: mehrere Einheiten → <details class="card fold unit-card"> (Überschrift im summary ohne Link – ein Link im summary wäre ein zweites Bedienelement
    im Knopf; „Einheit öffnen“ steht deshalb darunter), sonst wie bisher <section class="card unit-card"> mit dem Titel als Link.
-   o = {u, open, collapsible, badges: [Knoten], meta (Text), body: [Knoten], current} */
-export function unitCard({ u, open = false, collapsible = false, badges = [], meta = "", body = [], current = false }) {
-  const title = u.title || "Unterrichtseinheit ohne Titel";
+   o = {u, open, collapsible, badges: [Knoten], meta (Text), body: [Knoten], current, done: abgeschlossen (grau), level: Ebene der Überschrift} */
+export function unitCard({ u, open = false, collapsible = false, badges = [], meta = "", body = [], current = false, done = false, level = 2 }) {
+  const title = u.title || "Unterrichtseinheit ohne Titel", head = "h" + level;
   const metaP = h("p", { class: "small muted", text: meta });
   if (!collapsible) {
     return h("section", { class: "card unit-card" },
-      h("div", { class: "section-title" }, h("h2", null, h("a", { href: "#/lk/u/" + u.id, text: title })), ...badges), metaP, ...body);
+      h("div", { class: "section-title" }, h(head, null, h("a", { href: "#/lk/u/" + u.id, text: title })), ...badges), metaP, ...body);
   }
-  const d = h("details", { class: "card fold unit-card" + (current ? " current" : ""), dataset: { unit: u.id } },
-    h("summary", { class: "fold-sum" }, h("div", { class: "section-title" }, h("h2", { text: title }), current ? h("span", { class: "badge", text: "aktuell" }) : null, ...badges)),
+  const d = h("details", { class: "card fold unit-card" + (current ? " current" : "") + (done ? " done" : ""), dataset: { unit: u.id } },
+    h("summary", { class: "fold-sum" }, h("div", { class: "section-title" }, h(head, { text: title }), current ? h("span", { class: "badge", text: "aktuell" }) : null, ...badges)),
     metaP, ...body, h("p", { class: "small" }, h("a", { class: "btn small", href: "#/lk/u/" + u.id, "aria-label": "Einheit „" + title + "“ öffnen" }, "Einheit öffnen")));
   d.open = !!open;
   return d;

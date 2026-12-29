@@ -14,6 +14,7 @@ import { CONTENTS_SOURCE } from "./phasetexts.js";
 import { hasKnowledge, knowledgeOutdated } from "./knowledge.js";
 import { SESSION_FILE, SESSION_LIMITS, sessionFileName, sheetToDraft, cleanSessionFile, adaptDates, adaptBringGroup } from "./sessionfile.js";
 import { schoolMismatch, schoolMismatchText } from "./unitfile.js";
+import { rowNumber } from "./planning.js";
 import { makeZip, readZip } from "./zip.js";
 
 const te = new TextEncoder();
@@ -54,7 +55,7 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
   const L = detail.lesson, unit = detail.unit || null;
   // Grundschule (Nachtrag 55): die bisherige Kennung jeder Datei – beim Laden zeigen die PDF-Verweise des Verlaufsplans damit auf die neuen Dateien
   const refOf = (f) => (L.subject === GS_SUBJECT && f.id ? { ref: f.id } : {});
-  const rows = unit ? unit.rows || [] : [], idx = rows.findIndex((r) => r.uid === L.unitRow);
+  const sessionNo = rowNumber(unit ? unit.rows : [], L.unitRow);
   const entries = [], files = [], drafts = [], notes = [], missing = [], archived = [];
   let k = 0, a = 0;
   const grab = async (f) => {
@@ -161,7 +162,7 @@ export async function buildSessionZip(detail, { fb = T.fb, onStep = () => {}, ho
     catch (e) { notes.push("Feibeitsblatt „" + s.title + "“ (" + formatCode(s.code) + "): Inhalt nicht geladen – " + e.message); }
   }
   const data = { kind: SESSION_FILE.kind, v: SESSION_FILE.v, exportedAt: Date.now(),
-    source: { subject: L.subject, klass: L.klass, unitTitle: unit ? unit.title || "" : "", sessionNo: idx >= 0 ? idx + 1 : null, date: L.date, nextDate: L.nextDate || null,
+    source: { subject: L.subject, klass: L.klass, unitTitle: unit ? unit.title || "" : "", sessionNo, date: L.date, nextDate: L.nextDate || null,
       startTime: L.startTime || null, durationMin: L.durationMin || null, title: L.title },
     lesson: { title: L.title, topic: L.topic, ideas: L.ideas || "", homework: homework !== undefined ? homework : L.homework || "", portal: portal !== undefined ? portal : L.portal || "",
       // Zusammenfassung der Sitzung für die Lehrkraft (Nachtrag 21) – nur, wenn es eine gibt (sonst bleibt die Datei, wie sie war); die Kopfzeile nicht.

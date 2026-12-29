@@ -16,7 +16,7 @@ import { gsCourseMap, gsCourseOut, getGsCourse, planningBasisGs } from "./gs.js"
 import { getSubstitute, saveSelbstlern, selbstlernReply, selbstlernLines, selbstlernBeforeLines, OLD_TOOL_TEXT, isAbsent, GS_NO_SELBSTLERN } from "./substitute.js";
 import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, selbstlernHomeworkNow, parseYouTube, SOLUTION_RELEASE, solutionClaudeText } from "../public/selbstlern.js";
 import { nextTeacherLessonDate, nextSession } from "./lessons.js";
-import { paramsText, lessonSlots, WEEKDAYS, WEEK_TEXT, freeSlots, stopLessonLines, STOP_CHOICES, STOP_CHOICE_TEXT, normalizeParams, schoolOf, FREE_DAY_SCOPES, freeRangeText, schoolBreaks, freeBreakOf } from "../public/planning.js";
+import { paramsText, lessonSlots, rowNumber, WEEKDAYS, WEEK_TEXT, freeSlots, stopLessonLines, STOP_CHOICES, STOP_CHOICE_TEXT, normalizeParams, schoolOf, FREE_DAY_SCOPES, freeRangeText, schoolBreaks, freeBreakOf } from "../public/planning.js";
 import { insertTextMaterial, insertPrintText, saveDesign, renderDesign, getFile } from "./files.js";
 import { shortImages } from "./render.js";
 import { ESCAPE_FORMAT_HINT, PART_TYPES } from "../public/escape-data.js";
@@ -994,8 +994,8 @@ function gsUnitText(u, now = Date.now()) {
     "Titel: " + (u.title || "(offen)"), ...(n ? ["Schülerzahl laut Kurseinstellungen: " + n] : []), ...(g && g.description ? ["Ziel des Kurses: " + g.description] : []),
     paramsText(u.params, { exam: false }), "Verfügbare Sitzungen: " + slots.length, ...slots.map((x, i) => "  " + (i + 1) + ". " + fmtDay(x.date) + (x.time ? " " + x.time : "") + " (" + x.minutes + " min)"),
     "", "## Plan", JSON.stringify(u.plan, null, 1), "", "## Ablauf (Zeilen; uid = Kennung der Stunde)",
-    ...u.rows.map((r, i) => { const l = byRow.get(r.uid);
-      return (i + 1) + ". [uid " + r.uid + "] " + (r.date ? fmtDay(r.date) + (r.time ? " " + r.time : "") : "[ohne Termin]") + (r.minutes ? " (" + r.minutes + " min)" : "") + ": " + r.stundenfrage +
+    ...u.rows.map((r) => { const l = byRow.get(r.uid);
+      return rowNumber(u.rows, r) + ". [uid " + r.uid + "] " + (r.date ? fmtDay(r.date) + (r.time ? " " + r.time : "") : "[ohne Termin]") + (r.minutes ? " (" + r.minutes + " min)" : "") + ": " + r.stundenfrage +
         (r.schritt != null ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + (l ? " (Sitzung " + l.id + gsLessonState(l) + ")" : "") + (r.ablauf.length ? "\n   - " + r.ablauf.join("\n   - ") : ""); }),
     "", "## Sitzungen", ...(u.lessons.length ? u.lessons.map((l) => "- " + l.id + " " + (l.date ? fmtDay(l.date) : "[ohne Termin]") + ": " + l.title + (l.cancelled ? " (ausgefallen – Ausfall-Eintrag für die Eltern)" : "")) : ["(noch keine)"])];
   lines.push(...freeDaysLines(u, now));
@@ -1115,7 +1115,7 @@ async function callTool(c, name, a) {
         "Titel: " + (u.title || "(offen)"), ...(u.course && Number.isInteger(u.course.classSize) ? ["Schülerzahl laut Kurseinstellungen: " + u.course.classSize] : []), paramsText(u.params), "Verfügbare Sitzungen: " + lessonSlots(u.slots).length, ...lessonSlots(u.slots).map((x, i) => "  " + (i + 1) + ". " + fmtDay(x.date) + " (" + x.minutes + " min)"),
         // Jahrgänge 5–10 (Nachtrag 56): welche Planungsgrundlagen dort gelten – in der Oberstufe bleibt get_unit, wie es war
         ...(isSek1Class(u.klass) ? ["Planungsgrundlagen (Schulcurriculum und Kerncurriculum Sekundarstufe I) liefert get_planning_basis mit der unit_id."] : []),
-        "", "## Plan", JSON.stringify(u.plan, null, 1), "", "## Ablauf (Zeilen)", ...u.rows.map((r, i) => (i + 1) + ". " + (r.date ? fmtDay(r.date) + ": " : "") + r.stundenfrage + (r.schritt != null ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + "\n   - " + r.ablauf.join("\n   - ")),
+        "", "## Plan", JSON.stringify(u.plan, null, 1), "", "## Ablauf (Zeilen)", ...u.rows.map((r) => rowNumber(u.rows, r) + ". " + (r.date ? fmtDay(r.date) + ": " : "") + r.stundenfrage + (r.schritt != null ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + "\n   - " + r.ablauf.join("\n   - ")),
         // ohne Termin nur nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24) – sonst hat am Gymnasium jede Sitzung ein Datum
         "", "## Sitzungen", ...(u.lessons.length ? u.lessons.map((l) => "- " + l.id + " " + (l.date ? fmtDay(l.date) : "[ohne Termin]") + ": " + l.title) : ["(noch keine)"]),
         ...freeDaysLines(u, c.now)];

@@ -157,7 +157,7 @@ export async function basesOverview() {
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Planungsgrundlagen" }),
     h("p", { class: "small", text: "Die KI plant Unterrichtseinheiten auf Grundlage dieser Vorgaben: in den Jahrgängen 5–10 das Schulcurriculum und das Kerncurriculum Sekundarstufe I, in der E-Phase das KCGO (und für Politik und Wirtschaft das schulinterne E-Phasen-Curriculum), in Q1–Q4 das KCGO und den Abiturerlass des Kurses. Laden Sie die Dokumente einmal je Fach hoch; für jeden neuen Abiturjahrgang kommt der aktuelle Abiturerlass dazu." }),
-    h("p", { class: "small", text: "Grundschule: Das Schulcurriculum Ev. Religion (Grundschule) laden Sie bei „Evangelische Religion“ hoch; Planungsgrundlagen anderer Grundschulfächer beim jeweiligen Kurs (Menü „Grundschule“)." }),
+    h("p", { class: "small", text: "Grundschule: Das Schulcurriculum Ev. Religion (Grundschule) laden Sie bei „Evangelische Religion“ hoch; Planungsgrundlagen anderer Grundschulfächer auf der Seite des jeweiligen Kurses (Menü „Klassen & Unterrichtseinheiten“)." }),
     h("div", { class: "tiles" }, SUBJECTS.map((s) => {
       const mine = bases.filter((b) => b.subject === s.id), cfg = cfgs[s.id];
       const gaps = statusRows(cfg.grades).filter((r) => missingFor(mine, s.id, s.name, r.klass).length).length;
@@ -421,7 +421,7 @@ function textView(main, b, head, onlyText) {
   clear(main).append(head(),
     // eigene Planungsgrundlage eines Grundschulkurses: „Original-PDF hinzufügen“ steht auf der Kursseite (F12)
     onlyText ? (/^gs[a-f0-9]{8}$/.test(b.subject)
-      ? h("div", { class: "notice" }, "Für diese Planungsgrundlage ist nur der Text gespeichert (so liest ihn auch die KI). Laden Sie auf der ", h("a", { href: "#/lk/grundschule/k/" + b.subject }, "Seite des Kurses"),
+      ? h("div", { class: "notice" }, "Für diese Planungsgrundlage ist nur der Text gespeichert (so liest ihn auch die KI). Laden Sie auf der ", h("a", { href: "#/lk/klassen/" + b.subject }, "Seite des Kurses"),
         " unter „Planungsgrundlagen“ mit „Original-PDF hinzufügen“ dieselbe PDF hoch – dann öffnet sich hier das Original.")
       : h("div", { class: "notice" }, "Für diese Planungsgrundlage ist nur der Text gespeichert (so liest ihn auch die KI). Laden Sie unter „Planungsgrundlagen“ mit „Original-PDF hinzufügen“ dieselbe PDF hoch – dann öffnet sich hier das Original.")) : null,
     h("div", { class: "field row", style: { alignItems: "end", marginTop: ".8rem" } }, h("div", null, h("label", { for: "bt-jump" }, "Zu Seite springen"), jump),

@@ -1,4 +1,4 @@
-// printnext.js – Feld „Druckaufträge“ ganz oben auf beiden Startseiten der Lehrkraft (Gymnasium und Übersicht „Grundschule“; Anforderung 14): die
+// printnext.js – Feld „Druckaufträge“ ganz oben auf der Startseite der Lehrkraft (Anforderung 14): die
 // Druckaufträge BEIDER Schulformen für den nächsten Tag mit Unterricht (GET /api/teacher/print-next, worker/printjobs.js), nach Sitzung gruppiert –
 // seit Nachtrag 33 daneben die Sitzungen von heute, bis die jeweilige Sitzung vorbei ist (geplantes Ende = Beginn + Dauer; ohne Uhrzeit bis zum Ende
 // des Tages): dann zwei Tagesabschnitte („Heute, Montag, 16.11.2026“ / „Morgen, Dienstag, 17.11.2026“), jeder mit eigenem „Alle Dateien

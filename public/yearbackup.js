@@ -112,7 +112,7 @@ export function yearReadme({ text, when, counts, gsExample = null, notes = [], m
     "Aufbau:",
     "- „" + RELOAD_DIR + "“ – zum Wiederverwenden in Unterricks: je Fach (Grundschule: Ordner „Grundschule“) eine ZIP-Datei je",
     "  Unterrichtseinheit („Klasse bzw. Kurs - Titel.zip“). Das ist dieselbe Datei wie „Einheit als Datei herunterladen“: die Einheitsdatei",
-    "  (Rahmendaten, Leupold-Schema und Ablauf) und je Sitzung ein Ordner (chronologisch nummeriert) mit der Sitzungsdatei – Planung,",
+    "  (Rahmendaten, Leupold-Schema und Ablauf) und je Sitzung ein Ordner (in der Reihenfolge der Einheit nummeriert) mit der Sitzungsdatei – Planung,",
     "  Schulportal-Eintrag bzw. Verlaufsplan, Hausaufgabe, Zusammenfassung und Kurzplan für die Lehrkraft, Gegenstände zum Mitbringen,",
     "  Fachbegriffe, Planungsverlauf, Materialien, Präsentation, Druckliste und Feibeitsblätter (als Entwürfe).",
     "  Sitzungen ohne Einheit liegen je Lerngruppe im Ordner „… - Sitzungen ohne Einheit“, je Sitzung eine Sitzungsdatei.",

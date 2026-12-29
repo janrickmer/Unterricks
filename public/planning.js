@@ -1,6 +1,6 @@
 // planning.js – Unterrichtseinheiten (Leupold-Schema + Ablaufplan), Terminberechnung, Claude-Prompts (Selbstlern-Phase: public/selbstlern.js).
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
-import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
+import { subjectName, gradeInfo, classShort, classPath, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
   GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
@@ -239,6 +239,15 @@ export function freeDayOn(date, freeDays, school) {
   if (!isIsoDate(date)) return null;
   return cleanFreeDays(freeDays).find((f) => freeDayCovers(f, school) && date >= f.from && date <= f.to) || null;
 }
+/* Montage der nächsten n Wochen, in denen die Schule noch einen Schultag hat (Montag bis Freitag, nicht unterrichtsfrei; in der laufenden Woche nur ab heute) – für die Frage, welche
+   Woche eine A-Woche ist (Umbau 3.H2, docs/umbau/DATENMODELL.md 4.2). Ohne solche Woche im nächsten Jahr: die laufende */
+export function schoolWeeks(freeDays, school, today, n = 8) {
+  const free = cleanFreeDays(freeDays).filter((f) => freeDayCovers(f, school)), out = [];
+  for (let m = mondayOf(today), k = 0; k < 53 && out.length < n; m = addDays(m, 7), k++) {
+    if (WEEKDAYS.some((w) => { const d = addDays(m, w.d - 1); return d >= today && !free.some((f) => d >= f.from && d <= f.to); })) out.push(m);
+  }
+  return out.length ? out : [mondayOf(today)];
+}
 /* Nachschlagen in den Rahmendaten einer Einheit (params.schoolBreaks vom Server): freeBreakOf(params)(date) → der unterrichtsfreie Eintrag der Schule,
    in den der Tag fällt, sonst null – z. B. für Stunden, die nach „Nur speichern – Sitzungen bleiben“ an einem solchen Tag liegen */
 export function freeBreakOf(params) {
@@ -327,7 +336,7 @@ export function weekSchedule(units, monday, opt = {}) {
       const start = clockMinutes(s.time), end = start == null ? null : Math.min(24 * 60, start + s.minutes);
       const e = { key, date: s.date, day: day.day, time: s.time || null, endTime: end == null ? null : minutesClock(end), start, end, minutes: s.minutes, kind: s.kind,
         subject: u.subject, ...who, klass: u.klass, title: str(u.title, 200), unitIds: [u.id],
-        href: gs ? "#/lk/grundschule/k/" + u.klass : "#/lk/f/" + u.subject + "/" + u.klass };
+        href: classPath(u) };
       byKey.set(key, e);
       (e.time ? day.timed : day.untimed).push(e);
     }
@@ -425,6 +434,9 @@ export function assignLanes(entries, minSpan = 0) {
 /* Stundenplan in Worten: „Montag ab 08:00 Uhr (45 Minuten), Dienstag (45 Minuten, nur A-Woche)“. Galten im Zeitraum der Einheit mehrere Stände, steht ihre
    Gültigkeit dabei: „bis 12.01.: … · ab 13.01.: …“. Fehlt der Beginn, beginnt der Zeitraum dafür heute; fehlt das Ende, ist er offen. Ohne Termine "" */
 const timesWords = (weekdays) => (weekdays.length ? weekdays.map((w) => wdName(w.day) + (w.time ? " ab " + w.time + " Uhr" : "") + " (" + w.minutes + " Minuten" + (w.week ? ", " + WEEK_TEXT[w.week] : "") + ")").join(", ") : "kein Unterricht");
+/* … kurz für Kacheln und Kopfzeilen: „Di 08:00, Do 09:50 (nur A-Woche)“, mit Ende „Di 08:00–08:45“ */
+export const timesShort = (weekdays, withEnd = false) => (weekdays || []).map((w) => wdName(w.day).slice(0, 2) + (w.time ? " " + w.time + (withEnd ? "–" + minutesClock(Math.min(24 * 60 - 1, clockMinutes(w.time) + w.minutes)) : "") : "") +
+  (w.week ? " (" + WEEK_TEXT[w.week] + ")" : "")).join(", ");
 const dayMonth = (iso) => iso.slice(8, 10) + "." + iso.slice(5, 7) + ".";
 export function timesText(raw, now = Date.now()) {
   const p = normalizeParams(raw), list = statesIn(p, p.start || berlinToday(now), p.end);
@@ -458,7 +470,7 @@ export function normalizePlan(raw) {
     titel: str(p.titel || p.title, 200).trim(), thema: str(p.thema, 500).trim(),
     planungsgrundlage: { name: str(pg.name, 120).trim(), begruendung: str(pg.begruendung, 3000).trim(), ...(alt && alt.name ? { alternative: alt } : {}) },
     lernaufgabe: str(p.lernaufgabe, 4000).trim(), ausgangslage: str(p.ausgangslage, 4000).trim(),
-    schritte: (Array.isArray(p.schritte) ? p.schritte : []).slice(0, 15).map((x) => ({ titel: str(x && x.titel, 160).trim(), beschreibung: str(x && x.beschreibung, 600).trim() })).filter((x) => x.titel || x.beschreibung),
+    schritte: (Array.isArray(p.schritte) ? p.schritte : []).slice(0, STEPS_MAX).map((x) => ({ titel: str(x && x.titel, 160).trim(), beschreibung: str(x && x.beschreibung, 600).trim() })).filter((x) => x.titel || x.beschreibung),
   };
 }
 export function normalizeRows(raw, newUid) {
@@ -620,9 +632,9 @@ export function slotsAfterEnd(params, n, now = Date.now()) {
 
 /* ---------- Nummer und Stand (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2 und 5.5) ----------
  * Die laufende Nummer einer Stunde ist ihr Platz in den Zeilen der Einheit (Stelle plus eins) – unabhängig vom Datum, ohne Lücken. Ausfall-Einträge und
- * Sitzungen ohne Zeile haben keine: null */
-export function rowNumber(rows, uid) {
-  const i = uid ? (Array.isArray(rows) ? rows : []).findIndex((r) => !!r && r.uid === uid) : -1;
+ * Sitzungen ohne Zeile haben keine: null. of = Kennung der Zeile (uid) oder die Zeile selbst (eine neue hat bis zum Speichern keine Kennung) */
+export function rowNumber(rows, of) {
+  const i = of ? (Array.isArray(rows) ? rows : []).findIndex((r) => !!r && (r === of || r.uid === of)) : -1;
   return i < 0 ? null : i + 1;
 }
 /* Stand einer Einheit → „abgeschlossen“ | „aktuell“ | „geplant“. unit = {params, rows, schoolYear (aus dem Eintrag ihrer Klasse)}, lessons = ihre Sitzungen
@@ -636,6 +648,54 @@ export function unitState(unit, lessons, now = Date.now()) {
   if (list.length && list.every((l) => lessonPast(l.date, l.time ?? l.startTime, l.minutes ?? l.durationMin, now)) && rows.every((r) => r.date && have.has(r.uid))) return "abgeschlossen";
   const first = [(u.params || {}).start, ...list.map((l) => l.date), ...rows.map((r) => r.date)].filter(isIsoDate).sort()[0];
   return first && first <= today ? "aktuell" : "geplant";
+}
+
+/* ---------- Ablauf-Tabelle und Lernschritte bearbeiten (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.4) ----------
+ * Zwei Stunden tauschen den Platz: Datum, Beginn und Dauer bleiben am Platz, nur der Inhalt wandert (mit seiner Kennung, also samt Sitzung). → neue Zeilen */
+export function swapRows(rows, i, j) {
+  const list = (Array.isArray(rows) ? rows : []).slice(), a = list[i], b = list[j];
+  if (!a || !b || i === j) return list;
+  const place = (r) => ({ date: r.date ?? null, time: r.time ?? null, minutes: r.minutes ?? null });
+  list[i] = { ...b, ...place(a) };
+  list[j] = { ...a, ...place(b) };
+  return list;
+}
+/* Dürfen zwei Plätze tauschen? Nur, solange zu keiner der beiden Stunden schon eine Sitzung begonnen hat (lessons = linkedLessons in worker/units.js) */
+export function canSwap(rows, i, j, lessons, now = Date.now()) {
+  const list = Array.isArray(rows) ? rows : [], begun = new Set((Array.isArray(lessons) ? lessons : []).filter((l) => l && l.row && lessonBegun(l, now)).map((l) => l.row));
+  return i !== j && [i, j].every((k) => !!list[k] && !begun.has(list[k].uid));
+}
+/* Laufen die Termine der Reihenfolge nach? → Nummer der ersten Stunde, die vor der vorigen liegt, sonst null (Stunden ohne Termin zählen nicht mit) */
+export function outOfOrder(rows) {
+  let prev = null;
+  for (const [i, r] of (Array.isArray(rows) ? rows : []).entries()) {
+    if (!r || !r.date) continue;
+    if (prev && (r.date < prev.date || (r.date === prev.date && !!r.time && !!prev.time && r.time < prev.time))) return i + 1;
+    prev = r;
+  }
+  return null;
+}
+/* Lernschritte sind verschoben, entfernt oder eingefügt: order[k] = bisherige Stelle des Schritts, der jetzt an Stelle k steht (null: neu). Jede Stunde zeigt danach auf denselben
+   Schritt wie vorher; die eines entfernten Schritts stehen ohne Lernschritt da. → neue Zeilen */
+export function remapSteps(rows, order) {
+  return (Array.isArray(rows) ? rows : []).map((r) => { const k = r && Number.isInteger(r.schritt) ? order.indexOf(r.schritt) : null; return k === null ? r : { ...r, schritt: k < 0 ? null : k }; });
+}
+/* Lernschritte ohne Titel und Beschreibung speichert der Server nicht (normalizePlan): vor dem Speichern weglassen und die Stunden mitziehen → {schritte, rows} */
+export const STEPS_MAX = 15;   // so viele Lernschritte hat eine Einheit höchstens (normalizePlan)
+export function dropEmptySteps(schritte, rows) {
+  const list = Array.isArray(schritte) ? schritte : [], keep = list.map((_, i) => i).filter((i) => !!list[i] && !!(str(list[i].titel).trim() || str(list[i].beschreibung).trim()));
+  return keep.length === list.length ? { schritte: list, rows } : { schritte: keep.map((i) => list[i]), rows: remapSteps(rows, keep) };
+}
+/* Stunden je Lernschritt für das Leupold-Schema: [{schritt: 0 … | null, stunden: [{n, row, lesson}]}] – je Schritt eine Gruppe, danach (nur, wenn es welche gibt) die ohne Lernschritt.
+   Jede Zeile steht genau einmal da, mit ihrer Sitzung (lesson, sonst null). Sitzungen, deren Zeile es in der Einheit nicht mehr gibt, folgen ohne Nummer (row null) in der letzten Gruppe;
+   Ausfall-Einträge gehören nicht hierher */
+export function stepGroups(schritte, rows, lessons) {
+  const steps = Array.isArray(schritte) ? schritte.length : 0, list = (Array.isArray(rows) ? rows : []).filter(Boolean), all = (Array.isArray(lessons) ? lessons : []).filter((l) => l && !l.cancelled);
+  const by = new Map(all.filter((l) => l.row).map((l) => [l.row, l])), uids = new Set(list.map((r) => r.uid));
+  const groups = Array.from({ length: steps }, (_, i) => ({ schritt: i, stunden: [] })), rest = { schritt: null, stunden: [] };
+  for (const r of list) (groups[Number.isInteger(r.schritt) ? r.schritt : -1] || rest).stunden.push({ n: rowNumber(list, r), row: r, lesson: (r.uid && by.get(r.uid)) || null });
+  for (const l of all) if (!uids.has(l.row)) rest.stunden.push({ n: null, row: null, lesson: l });
+  return rest.stunden.length ? [...groups, rest] : groups;
 }
 
 /* ```einheit {…}``` in einer Antwort des Planungsassistenten: vorgeschlagene Änderung der Zeile dieser Stunde */
@@ -855,9 +915,9 @@ export function claudeUnitPrompt(ctx) {
  * Unterrichtseinheit (ohne Einheit entfällt sie), Titel der Sitzung */
 export function lessonChatName(ctx) {
   const L = (ctx && ctx.lesson) || {}, rows = (ctx && ctx.unit && ctx.unit.rows) || [];
-  const i = ctx && ctx.row ? rows.findIndex((r) => r && r.uid === ctx.row.uid) : -1;
+  const n = rowNumber(rows, ctx && ctx.row ? ctx.row.uid : null);
   const title = str(L.title).replace(/\s+/g, " ").trim().slice(0, 90);
-  return [groupShort(ctx && ctx.klass), subjectShort(ctx && ctx.subject), i >= 0 ? "Sitzung " + (i + 1) : null, title || null].filter(Boolean).join(" - ");
+  return [groupShort(ctx && ctx.klass), subjectShort(ctx && ctx.subject), n ? "Sitzung " + n : null, title || null].filter(Boolean).join(" - ");
 }
 
 /* Planungsgrundlagen, die der Prompt einer Stunde nennt (Nachtrag 56): in den Jahrgängen 5–10 Schulcurriculum und Kerncurriculum Sekundarstufe I,

@@ -3,7 +3,7 @@ import { HttpError, bad, json, readJson, randomId, generateCode, cleanText, clea
 import { cleanWebUrl, cleanCopies, cleanCodeSlides, cleanSlideNotes, NOTES_LIMITS, slidePhasesData, cardPrintsOf, CARD_REFS_MAX, CARD_PRINT } from "../public/shared.js";
 import { requireTeacher } from "./auth.js";
 import { callTask, PROVIDERS } from "./ai.js";
-import { getUnit, unitOut } from "./units.js";
+import { getUnit, unitOut, unitSessions } from "./units.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { deleteNotfallFiles } from "./files.js";
 import { forgetLessonTrash, TRASH_MS } from "./trash.js";
@@ -16,7 +16,7 @@ import {
   planRefs, replacePlanRefs, parentOpensAt, stopParts, planFingerprint, PLAN_FINGERPRINT_STALE, TEACHER_SUMMARY_MAX, savedSinceDecision, lessonTimes, isAnalogClass, hasTermCards,
   portalPhases, isCourseClass,
 } from "../public/shared.js";
-import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf } from "../public/planning.js";
+import { unitContext, STOP_CHOICE_TEXT, stopChatSection, freeDayOn, schoolOf, rowNumber } from "../public/planning.js";
 import { loadCalendar, assertNotFree } from "./freedays.js";
 import { validateBring, cleanBring, bringStore, bringRead, BRING_REV_SQL } from "../public/bring.js";
 import { selbstlernHomeworkNow } from "../public/selbstlern.js";
@@ -356,12 +356,14 @@ export async function routeLessonsList(c) {
   await requireTeacher(c);
   const u = new URL(c.request.url);
   const subject = u.searchParams.get("subject"), klass = u.searchParams.get("klass"), school = u.searchParams.get("school"), course = u.searchParams.get("course");
-  let q = "SELECT l.id, l.subject, l.klass, l.course_id, l.title, l.topic, l.lesson_date, l.duration_min, l.code, l.unit_id, l.created_at, l.updated_at, length(l.portal) > 0 AS has_portal, " +
+  const recent = Math.min(50, Number.parseInt(u.searchParams.get("recent"), 10) || 0);   // die zuletzt geänderten beider Schulen („Zuletzt bearbeitet“)
+  let q = "SELECT l.id, l.subject, l.klass, l.course_id, l.title, l.topic, l.lesson_date, l.duration_min, l.code, l.unit_id, l.unit_row, l.created_at, l.updated_at, length(l.portal) > 0 AS has_portal, " +
     "(SELECT s.status FROM substitutes s WHERE s.lesson_id = l.id) AS sub_status, " +
     "(instr(l.portal, '⏸') > 0 AND instr(l.portal, 'Zwischenstopp') > 0) AS has_stop, length(l.homework) > 0 AS has_homework, " +
     "(SELECT COUNT(*) FROM student_access a WHERE a.lesson_id = l.id) AS students, l.start_time, l.cancelled, l.parent_hash IS NOT NULL AS has_link, length(l.parent_summary) > 0 AS has_summary FROM lessons l";
   const args = [], where = [];
-  if (course !== null) { args.push((await getCourse(c.db, course)).id); where.push("l.course_id=?1"); }   // Sitzungen einer Klasse bzw. eines Kurses in ihrem Schuljahr
+  if (recent > 0) where.push("1");
+  else if (course !== null) { args.push((await getCourse(c.db, course)).id); where.push("l.course_id=?1"); }   // Sitzungen einer Klasse bzw. eines Kurses in ihrem Schuljahr
   else if (subject === GS_SUBJECT) {   // Sitzungen eines Grundschulkurses
     await courseRef(c.db, subject, klass);
     args.push(klass); where.push("l.subject='gs' AND l.klass=?" + args.length);
@@ -372,10 +374,10 @@ export async function routeLessonsList(c) {
     else where.push("l.subject <> 'gs'");
     if (klass) { if (!isValidClass(klass)) throw bad("Unbekannte Klasse."); args.push(klass); where.push("l.klass=?" + args.length); }
   }
-  q += " WHERE " + where.join(" AND ") + " ORDER BY COALESCE(l.lesson_date, '') DESC, l.created_at DESC LIMIT 2000";
+  q += " WHERE " + where.join(" AND ") + (recent > 0 ? " ORDER BY l.updated_at DESC, l.created_at DESC LIMIT " + recent : " ORDER BY COALESCE(l.lesson_date, '') DESC, l.created_at DESC LIMIT 2000");
   const r = await c.db.prepare(q).bind(...args).all();
   return json({ ok: true, lessons: (r.results || []).map((x) => ({ id: x.id, subject: x.subject, klass: x.klass, title: x.title, topic: x.topic, date: x.lesson_date, durationMin: x.duration_min,
-    code: x.code, unitId: x.unit_id || null, courseId: x.course_id || null, substitute: x.sub_status || null, createdAt: x.created_at, updatedAt: x.updated_at, hasPortal: !!x.has_portal,
+    code: x.code, unitId: x.unit_id || null, unitRow: x.unit_row || null, courseId: x.course_id || null, substitute: x.sub_status || null, createdAt: x.created_at, updatedAt: x.updated_at, hasPortal: !!x.has_portal,
     hasStop: !!x.has_stop, hasHomework: !!x.has_homework, studentCount: x.students || 0, startTime: x.start_time || null,
     ...(x.subject === GS_SUBJECT ? { cancelled: !!x.cancelled, hasParentLink: !!x.has_link, hasSummary: !!x.has_summary } : {}) })) });
 }
@@ -425,7 +427,7 @@ export async function routeLessonGet(c, id) {
   // unterrichtsfreie Tage (Nachtrag 24): die Einheit rechnet mit denen ihrer Schule; liegt die Sitzung auf einem, sagt es die Sitzungsseite
   const cal = await loadCalendar(c.db), fday = freeDayOn(l.lesson_date, cal.freeDays, schoolOf(l.subject));
   let unit = null;
-  if (l.unit_id) { try { unit = unitOut(await getUnit(c.db, l.unit_id), {}, cal); } catch {} }
+  if (l.unit_id) { try { const u = await getUnit(c.db, l.unit_id, true); unit = unitOut(u, unitSessions(u), cal); } catch {} }   // mit ihren Sitzungen (Leupold-Schema)
   const previousStop = await prevStopInfo(c.db, l, prev, unit);
   // Grundschule: PDFs anderer Sitzungen des Kurses, auf die der Verlaufsplan (oder der der vorigen Sitzung) verweist, und die der vorigen Sitzung
   // Grundschule: dazu die Bildkarten des Kurses aus anderen Sitzungen und die Druckangaben dieser Sitzung für die, auf die ihr Verlaufsplan verweist (Nachtrag 31b)
@@ -579,8 +581,8 @@ export async function prevStopInfo(db, l, prev, unit) {
   let u = same ? unit : null, row = null;
   if (prev.unit_id && prev.unit_row && !u) { try { u = unitOut(await getUnit(db, prev.unit_id)); } catch {} }
   if (u && prev.unit_row) {
-    const rows = u.rows || [], i = rows.findIndex((r) => r && r.uid === prev.unit_row);
-    if (i >= 0) row = { uid: rows[i].uid, n: i + 1, total: rows.length, stundenfrage: rows[i].stundenfrage || "", ablauf: Array.isArray(rows[i].ablauf) ? rows[i].ablauf : [] };
+    const rows = u.rows || [], n = rowNumber(rows, prev.unit_row), r = n ? rows[n - 1] : null;
+    if (r) row = { uid: r.uid, n, total: rows.length, stundenfrage: r.stundenfrage || "", ablauf: Array.isArray(r.ablauf) ? r.ablauf : [] };
   }
   // note: Vermerk der Stopp-Zeile (Nachtrag 61, „weiter bei Bildkarte 4“) – nur, wenn es einen gibt; openTerms (Nachtrag 65, Gymnasium): Fachbegriffe der vorigen Sitzung,
   // deren Stelle nach dem Zwischenstopp liegt (den Schüler:innen nicht gezeigt) – nur, wenn es welche gibt; homework (Nachtrag 69): die Hausaufgabe der vorigen Sitzung,

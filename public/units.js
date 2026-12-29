@@ -1,48 +1,76 @@
-// units.js – Seite einer Unterrichtseinheit: Rahmendaten → Termine, Planungsgrundlagen, Planung mit Claude, Leupold-Schema, Ablauf-Tabelle,
-// Sitzungen anlegen. Außerdem: Darstellung des Leupold-Schemas (auch in der Sitzungsansicht, aktuelle Stunde fett).
+// units.js – Seite einer Unterrichtseinheit: Leupold-Schema mit den Sitzungen jedes Lernschritts, Ablauf-Tabelle, Sitzungen anlegen, Rahmendaten → Termine, Planungsgrundlagen, Planung mit
+// Claude. Eine leere Einheit beginnt mit den Rahmendaten (Umbau 3.H2). Außerdem: Darstellung des Leupold-Schemas (auch in der Sitzungsansicht, dort kompakt).
 import { lazy } from "./update.js";
 import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, pageHead, modal, stateLine, downloadBlob, fmtBytes } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
-import { T, tapi, teacherBar, teacherFoot, markNav } from "./teacher.js";
-import { subjectName, gradeInfo, classShort, fmtDay, isAnalogClass, GS_SUBJECT } from "./shared.js";
-import { WEEKDAYS, computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText } from "./planning.js";
+import { tapi, teacherBar, teacherFoot } from "./teacher.js";
+import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast } from "./shared.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, canSwap, outOfOrder, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX } from "./planning.js";
 import { freeDateMessage } from "./freedays.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
 import { baseLink } from "./bases.js";
 import { reviseBox } from "./grundschule.js";
 import { shareCard } from "./sharecard.js";
+import { timetable } from "./coursecard.js";
 
 // was eine gesicherte Sitzung der Grundschule mitbringt (Nachtrag 55; Texte im Dialog „Einheit aus Datei laden?“ und in „Einheit festlegen und Sitzungen anlegen“)
 const GS_CONTENT = "Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung, PDFs, Bildkarten samt Erzähltexten, Druckliste";
 
-/* ---------- Leupold-Schema (links Ausgangslage, Mitte Lernschritte, rechts Lernaufgabe) ---------- */
-export function leupoldView(unit, highlight) {
-  const plan = unit.plan || {}, steps = plan.schritte || [];
-  if (!plan.lernaufgabe && !steps.length) return h("p", { class: "muted small", text: "Noch kein Leupold-Schema – es entsteht bei der Planung mit Claude oder von Hand (Bearbeiten)." });
+/* ---------- Leupold-Schema (links Ausgangslage, Mitte Lernschritte mit ihren Sitzungen, rechts Lernaufgabe) ----------
+ * unit = Einheit mit plan, rows und ihren Sitzungen (lessons, auf der Sitzungsseite sessions). Jede Stunde steht genau einmal da: in ihrem Lernschritt, sonst unter „Noch ohne Lernschritt“
+ * (auch, wenn es noch kein Schema gibt). opt: own = Kennung der Zeile, zu der die geöffnete Sitzung gehört – dann kompakt: alle Lernschritte, Sitzungen nur im eigenen, die geöffnete
+ * hervorgehoben; onOpen(Ereignis) = Klick auf eine Sitzung (die Einheit fragt bei ungespeicherten Änderungen nach). */
+export function leupoldView(unit, { own, onOpen = null, now = Date.now() } = {}) {
+  const plan = unit.plan || {}, steps = plan.schritte || [], rows = unit.rows || [], compact = own !== undefined, groups = stepGroups(steps, rows, unit.lessons || unit.sessions);
+  const mine = compact ? rows.find((r) => r.uid && r.uid === own) || null : null, ownStep = mine && steps[mine.schritt] ? mine.schritt : null;
+  const entry = ({ n, row, lesson }) => {
+    const x = row || lesson, time = (row && row.time) || (lesson && lesson.time) || null, past = lessonPast(x.date, time, (row && row.minutes) || (lesson && lesson.minutes), now), here = !!mine && row === mine;
+    const inner = nn(past ? h("span", { class: "sr-only", text: "Vergangen: " }) : null, n ? h("span", { class: "nr" }, h("span", { class: "sr-only", text: "Stunde " }), String(n)) : null,
+      h("span", { class: "lp-when", text: x.date ? fmtDay(x.date) + (time ? ", " + time : "") : "ohne Termin" }),
+      h("span", { class: "lp-q", text: (row && row.stundenfrage) || (lesson && lesson.title) || "Stundenfrage noch offen" }),
+      here ? h("span", { class: "lp-none", text: "diese Sitzung" }) : lesson ? null : h("span", { class: "lp-none", text: "noch keine Sitzung" }));
+    return h("li", { class: "lp-s" + (past ? " past" : "") + (here ? " here" : ""), "aria-current": here ? "true" : null }, lesson && !here ? h("a", { href: "#/lk/s/" + lesson.id, onclick: onOpen }, inner) : h("div", null, inner));
+  };
+  const list = (stunden, label) => h("ul", { class: "lp-sessions", "aria-label": label }, stunden.map(entry));
+  const exam = compact ? null : (unit.params || {}).exam || null, rest = groups.find((g) => g.schritt === null && (!compact || (mine && ownStep === null)));
+  // Klausur laut Rahmendaten: letzte Zeile der Liste, mit dem Beginn ihres Termins
+  const examSlot = exam ? (unit.slots || []).find((x) => x.kind === "klausur" && x.date === exam) : null, examTime = examSlot ? examSlot.time || null : null, examPast = !!exam && lessonPast(exam, examTime, examSlot ? examSlot.minutes : null, now);
+  const examLine = exam ? h("p", { class: "lp-exam" + (examPast ? " past" : "") }, examPast ? h("span", { class: "sr-only", text: "Vergangen: " }) : null, h("strong", { text: "Klausur" }), " · " + fmtDay(exam) + (examTime ? ", " + examTime : "")) : null;
+  const loose = rest ? h("div", { class: "lp-rest" }, h("p", { class: "lp-cap", text: "Noch ohne Lernschritt" }), list(rest.stunden, "Sitzungen ohne Lernschritt")) : null;
+  if (!plan.lernaufgabe && !steps.length) {
+    return h("div", { class: "leupold" }, h("p", { class: "muted small", text: "Noch kein Leupold-Schema – es entsteht bei der Planung mit Claude oder von Hand" + (compact ? " in der Einheit." : " (Bearbeiten).") }), loose, examLine);
+  }
   return h("div", { class: "leupold", role: "group", "aria-label": "Leupold-Schema" },
     h("div", { class: "lp-head" }, h("strong", { text: "Leupold-Schema" }), " ", h("span", { text: (unit.title || plan.titel || "") + (plan.thema ? " – " + plan.thema : "") })),
     h("div", { class: "lp-grid" },
       h("div", { class: "lp-side lp-start" }, h("div", { class: "lp-cap", text: "Ausgangslage" }), h("div", { text: plan.ausgangslage || "–" })),
-      h("div", { class: "lp-steps" }, steps.map((s, i) => h("div", { class: "lp-row" + (highlight === i ? " current" : "") },
-        h("div", { class: "lp-desc", text: s.beschreibung || "" }), h("div", { class: "lp-title", text: s.titel || "" })))),
+      h("div", { class: "lp-steps" }, steps.map((s, i) => h("div", { class: "lp-row" + (i === ownStep ? " current" : "") },
+        h("div", { class: "lp-desc", text: s.beschreibung || "" }), h("div", { class: "lp-title", text: s.titel || "" }),
+        groups[i].stunden.length && (!compact || i === ownStep) ? list(groups[i].stunden, "Sitzungen zum Lernschritt " + (i + 1)) : null)), loose, examLine),
       h("div", { class: "lp-side lp-goal" }, h("div", { class: "lp-cap", text: "Lernaufgabe" }), h("div", { text: plan.lernaufgabe || "–" }))),
     plan.planungsgrundlage && plan.planungsgrundlage.name ? h("p", { class: "small", style: { marginTop: ".5rem" } }, h("strong", { text: "Planungsgrundlage: " }), plan.planungsgrundlage.name,
       plan.planungsgrundlage.begruendung ? " – " + plan.planungsgrundlage.begruendung : "") : null);
 }
 
+const swapped = (list, i, j) => { const out = list.slice(); [out[i], out[j]] = [out[j], out[i]]; return out; };
 export async function unitPage(id) {
   const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade die Unterrichtseinheit …" }));
-  render(teacherBar("lessons"), main, teacherFoot());
-  let u;
-  try { u = (await tapi("GET", "/api/teacher/units/" + id)).unit; }
-  catch (e) { clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), h("a", { class: "btn", href: "#/lk" }, "Zur Übersicht"))); return; }
-  // Grundschule: Kurs statt Klasse, ohne Klausur, eigener Prompt; Menüpunkt „Grundschule“
+  render(teacherBar("classes"), main, teacherFoot());
+  let u, all = null;   // all = Klassen beider Schulen mit ihren Schuljahren und dem Kalender (für die Rahmendaten; ohne sie fehlen dort nur „Schuljahr“ und „Halbjahr“)
+  try { [{ unit: u }, all] = await Promise.all([tapi("GET", "/api/teacher/units/" + id), tapi("GET", "/api/teacher/courses").catch(() => null)]); }
+  catch (e) { clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), h("a", { class: "btn", href: "#/lk/klassen" }, "Zur Übersicht"))); return; }
+  // Grundschule: Kurs statt Klasse, ohne Klausur, eigener Prompt
   const gs = u.subject === GS_SUBJECT, gsc = gs && u.course && u.course.gs ? u.course.gs : null;
-  const coursePage = "#/lk/grundschule/k/" + u.klass;
-  if (gs) markNav("primary");
-  let rows = u.rows.map((r) => ({ ...r })), plan = JSON.parse(JSON.stringify(u.plan || {}));
-  let dirty = false;
+  let rows, plan, dirty = false;
+  // Stand der Bearbeitung (Schema und Tabelle werden zusammen gespeichert): steht an beiden Karten; am Schema erscheint dann auch sein Knopf zum Speichern
+  const saveState = h("span", { class: "save-state" }), schemaState = h("span", { class: "save-state" }), schemaSave = h("div", { class: "row end" });
+  let editing = false, paintTable = () => {}, paintSchema = () => {};
+  const showDirty = () => { for (const x of [saveState, schemaState]) x.textContent = dirty ? "Ungespeicherte Änderungen" : ""; schemaSave.classList.toggle("hidden", !(dirty || editing)); };
+  // gespeicherten Stand übernehmen
+  const copy = () => { rows = u.rows.map((r) => ({ ...r })); plan = JSON.parse(JSON.stringify(u.plan || {})); };
+  const take = (nu) => { u = nu; copy(); dirty = false; showDirty(); };
+  copy();
   // gesicherte Sitzungen aus „Einheit aus Datei laden“, bis die Sitzungen angelegt sind (backup.js, IndexedDB dieses Geräts)
   let pend = null, filling = false;
   const pendFor = (uid) => !!(pend && pend.rows && pend.rows[uid]);
@@ -51,82 +79,115 @@ export async function unitPage(id) {
   lazy(import("./backup.js")).then((B) => B.loadPending(id)).then((p) => { if (p && Object.keys(p.rows || {}).length) { pend = p; paint(); } }).catch(() => {});
   const unitInput = h("input", { type: "file", class: "hidden", accept: ".zip,.json,application/zip,application/json", "aria-label": "Gesicherte Unterrichtseinheit (ZIP- oder JSON-Datei) auswählen" });
   unitInput.addEventListener("change", () => { const f = unitInput.files[0]; unitInput.value = ""; if (f) importUnit(f); });
-  const markDirty = () => { dirty = true; saveState.textContent = "Ungespeicherte Änderungen"; };
-  // 8) Mit Kolleg:innen teilen (Nachtrag 39) – ganz unten; dasselbe Element über paint() hinweg (ungespeicherte Absätze bleiben, auch über
+  const markDirty = () => { dirty = true; showDirty(); };
+  // Sitzung öffnen: Bei ungespeicherten Änderungen fragt die Seite nach (ein neuer Tab geht ohne Frage – hier bleibt dann alles stehen)
+  const openSession = (e) => {
+    if (!dirty || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const href = e.currentTarget.getAttribute("href");
+    modal({ title: "Ungespeicherte Änderungen", body: h("p", { text: "An dieser Einheit gibt es Änderungen, die noch nicht gespeichert sind. Öffnen Sie die Sitzung ohne zu speichern, gehen sie verloren." }),
+      actions: [{ label: "Abbrechen" }, { label: "Ohne Speichern öffnen", onClick: () => go(href) }, { label: "Speichern und öffnen", class: "primary", onClick: async () => { await save(false); if (!dirty) go(href); } }] });
+  };
+  // Mit Kolleg:innen teilen (Nachtrag 39) – ganz unten; dasselbe Element über paint() hinweg (ungespeicherte Absätze bleiben, auch über
   // einen Neuaufbau der Seite mit unitPage(id): share.keep() legt sie vorher ab)
   const share = shareCard({ getUnit: () => u, gs, isDirty: () => dirty, saveUnit: () => save(false) });
 
+  // Eine Einheit mit Schema oder Stunden beginnt mit dem Leupold-Schema; eine leere mit den Rahmendaten und der Planung (Umbau 3.H2, B5)
+  const filled = () => !!(u.rows.length || (u.plan && ((u.plan.lernaufgabe || "").trim() || (u.plan.schritte || []).length)));
+  let first = null;
   const paint = () => {
+    const content = filled(), turned = first !== null && first !== content;
+    first = content; editing = false;
     clear(main);
     const badge = h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt · Sitzungen angelegt" : "Entwurf" });
+    const crumbs = [["#/lk/klassen", "Klassen & Unterrichtseinheiten"], [classPath(u), gs ? (gsc ? gsc.short : "Kurs") : courseGroupLabel(groupKeyOf(u.klass))], u.title || "Neue Einheit"];
+    const plan1 = () => [schemaCard(), tableCard(), finishCard()], frame = () => [paramsCard(), basisCard(), claudeCard()];
     main.append(...nn(gs
-      ? pageHead({ fach: "gs", crumbs: [["#/lk/grundschule", "Grundschule"], [coursePage, gsc ? gsc.short : "Kurs"], u.title || "Neue Einheit"],
-        title: u.title || "Neue Unterrichtseinheit", aside: badge, sub: gsc ? gsc.label + " · " + gsc.gradeText : "Grundschule" })
-      : pageHead({ fach: u.subject, crumbs: [["#/lk/gymnasium", "Fächer"], ["#/lk/f/" + u.subject, subjectName(u.subject)], ["#/lk/f/" + u.subject + "/" + u.klass, classShort(u.klass)], u.title || "Neue Einheit"],
-        title: u.title || "Neue Unterrichtseinheit", aside: badge,
+      ? pageHead({ fach: "gs", crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge, sub: gsc ? gsc.label + " · " + gsc.gradeText : "Grundschule" })
+      : pageHead({ fach: u.subject, crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge,
         sub: subjectName(u.subject) + " · " + classShort(u.klass) + " · " + gradeInfo(u.klass).text }),
       // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ neu laden. Am Gymnasium gibt es den
       // Hinweis nur nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24)
-      reviseBox(u, { onChange: (nu) => { if (nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows)) { u = nu; if (!dirty) { rows = u.rows.map((x) => ({ ...x })); plan = JSON.parse(JSON.stringify(u.plan || {})); } paint(); } else { share.keep(); unitPage(id); } } }),
-      paramsCard(), basisCard(), claudeCard(), schemaCard(), tableCard(), finishCard(), ioCard(), share.el));
+      reviseBox(u, { onChange: (nu) => { if (nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows)) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
+      content ? [plan1(), frame()] : [frame(), plan1()], ioCard(), share.el));
+    showDirty();
     share.refresh();
+    if (turned) window.scrollTo(0, 0);   // das Schema steht jetzt oben
+  };
+  /* Die Einheit hat inzwischen einen neueren Stand (z. B. von Claude): neu laden oder hier weiterarbeiten */
+  const conflict = async () => {
+    if (await confirmDialog("Einheit wurde geändert", "Die Einheit wurde inzwischen an anderer Stelle geändert (z. B. von Claude). Neu laden? Ihre ungespeicherten Änderungen an der Einheit gehen dann verloren" + (share.dirty() ? " (ungespeicherte Absätze unter „Mit Kolleg:innen teilen“ bleiben)." : "."), "Neu laden")) { share.keep(); unitPage(id); }
   };
 
-  /* 1) Rahmendaten */
+  /* Rahmendaten */
   function paramsCard() {
-    const p = normalizeParams(u.params);
+    const p = normalizeParams(u.params), group = groupKeyOf(u.klass);
     const title = h("input", { value: u.title || "", maxlength: "200", placeholder: "z. B. Herausforderungen des sozialen Wandels", "aria-label": "Thema der Einheit" });
-    const wdBox = h("div", { class: "stack" }), brBox = h("div", { class: "stack" });
-    const wds = p.weekdays.length ? p.weekdays.map((w) => ({ ...w })) : [{ day: 1, minutes: 45 }];
-    const brs = p.breaks.map((b) => ({ ...b }));
-    const paintWd = () => clear(wdBox).append(...wds.map((w, i) => h("div", { class: "row" },
-      h("select", { style: { width: "auto" }, "aria-label": "Wochentag", onchange: (e) => { w.day = Number(e.target.value); } }, WEEKDAYS.map((d) => h("option", { value: d.d, selected: d.d === w.day ? true : null }, d.n))),
-      h("input", { type: "time", step: "300", value: w.time || "", style: { maxWidth: "8.5rem" }, "aria-label": "Uhrzeit (Beginn)", oninput: (e) => { w.time = e.target.value || null; } }), h("span", { class: "small", text: "Uhr," }),
-      h("input", { type: "number", min: "20", max: "240", step: "5", value: w.minutes, style: { maxWidth: "7rem" }, "aria-label": "Minuten", oninput: (e) => { w.minutes = Number(e.target.value); } }), h("span", { class: "small", text: "Minuten" }),
-      h("button", { class: "btn small ghost", type: "button", "aria-label": "Entfernen", onclick: () => { wds.splice(i, 1); paintWd(); } }, icon("x")))),
-      h("button", { class: "btn small", type: "button", onclick: () => { wds.push({ day: 4, minutes: 45 }); paintWd(); } }, "+ Sitzung pro Woche"));
+    const brBox = h("div", { class: "stack" }), brs = p.breaks.map((b) => ({ ...b }));
+    const tt = timetable({ weekdays: p.weekdays, school: gs ? "gs" : "gym", weeks: all ? all.weeks[gs ? "gs" : "gym"] : p.abWeeks || [], freeDays: all ? all.freeDays : [] });
     const paintBr = () => clear(brBox).append(...brs.map((b, i) => h("div", { class: "row" },
       h("input", { type: "date", value: b.from || "", style: { maxWidth: "11rem" }, "aria-label": "von", oninput: (e) => { b.from = e.target.value; } }), "–",
       h("input", { type: "date", value: b.to || "", style: { maxWidth: "11rem" }, "aria-label": "bis", oninput: (e) => { b.to = e.target.value; } }),
       h("input", { value: b.label || "", placeholder: "z. B. Weihnachtsferien", style: { maxWidth: "16rem" }, oninput: (e) => { b.label = e.target.value; } }),
       h("button", { class: "btn small ghost", type: "button", "aria-label": "Entfernen", onclick: () => { brs.splice(i, 1); paintBr(); } }, icon("x")))),
       h("button", { class: "btn small", type: "button", onclick: () => { brs.push({ from: "", to: "", label: "" }); paintBr(); } }, "+ Ferien/Ausfall"));
-    paintWd(); paintBr();
+    paintBr();
     // Stundenplan aus den Kurseinstellungen: der am Ende der Einheit gültige (nur, wenn er dort eingetragen ist und sich von dem der Einheit unterscheidet). Übernommen gilt er ab dem Tag,
     // ab dem er in der Klasse gilt (validFrom, null = von Anfang an) – frühere Termine der Einheit bleiben
     let timesFrom;
     const cw = u.course && Array.isArray(u.course.weekdays) ? u.course.weekdays : [];
-    const sameWd = () => JSON.stringify(normalizeParams({ weekdays: wds }).weekdays) === JSON.stringify(normalizeParams({ weekdays: cw }).weekdays);
     const wdState = h("p", { class: "small", role: "status" });
-    const takeWd = cw.length && !sameWd() ? h("button", { class: "btn small", type: "button", onclick: () => {
-      wds.splice(0, wds.length, ...cw.map((w) => ({ ...w }))); timesFrom = u.course.validFrom ?? null;
-      paintWd(); takeWd.remove();
+    const takeWd = cw.length && !sameTimes(p.weekdays, cw) ? h("button", { class: "btn small", type: "button", onclick: () => {
+      timesFrom = u.course.validFrom ?? null;
+      tt.set(cw); takeWd.remove();
       wdState.textContent = "Übernommen – zum Speichern „Speichern und Termine berechnen“ wählen.";
-      const first = wdBox.querySelector("select"); if (first) first.focus();
+      const sel = tt.el.querySelector("select"); if (sel) sel.focus();
     } }, "Stundenplan aus den Kurseinstellungen übernehmen") : null;
+    // mehrere Stundenpläne im Zeitraum der Einheit (z. B. nach einer Änderung mitten im Schuljahr): hier steht nur der jüngste zum Ändern
+    const states = (p.before || []).length ? timesText(p) : "";
+    const statesLine = / · ab /.test(states) ? h("p", { class: "small", text: "Im Zeitraum der Einheit: " + states + ". Oben ändern Sie den letzten; die früheren Termine bleiben." }) : null;
     const start = h("input", { type: "date", value: p.start || "", "aria-label": "Beginn" }), end = h("input", { type: "date", value: p.end || "", "aria-label": "Ende" });
     const exam = h("input", { type: "date", value: p.exam || "", "aria-label": "Klausurtermin" }), notes = h("textarea", { rows: "2", value: p.notes || "", placeholder: "Weitere Hinweise (optional)" });
+    // Schuljahr und Halbjahr: nur zur Wahl, wenn es mehr als eine Möglichkeit gibt; ein Wechsel nimmt die Sitzungen mit (docs/umbau/DATENMODELL.md 3.4)
+    const mine = all ? all.courses.find((c) => c.id === u.courseId) || null : null, years = mine && !gs ? all.courses.filter((c) => c.subject === u.subject && c.groupKey === group).sort((a, b) => (a.schoolYear < b.schoolYear ? -1 : 1)) : [];
+    const halves = gs ? [] : courseGroupClasses(group), note = h("p", { class: "small warnc", role: "status" });
+    const year = years.length > 1 ? h("select", { id: "up-year", onchange: () => check() }, years.map((c) => h("option", { value: c.id, selected: c.id === u.courseId ? true : null }, c.schoolYear))) : null;
+    const half = halves.length > 1 ? h("select", { id: "up-half", onchange: () => check() }, halves.map((k, i) => h("option", { value: k, selected: k === u.klass ? true : null }, k.slice(0, 2) + (i ? " (ab 1. Februar)" : " (bis 31. Januar)")))) : null;
+    const check = () => {
+      const c = year ? years.find((x) => x.id === year.value) : mine, klass = half ? half.value : u.klass, span = c && klassPeriod(gs ? c.groupKey : klass, c.schoolYear), d = start.value;
+      note.textContent = !span || !d || (d >= span.from && d <= span.to) ? "" : "Der Beginn liegt nicht im " + (half ? "Halbjahr " + klass.slice(0, 2) + " des Schuljahres " : "Schuljahr ") + c.schoolYear +
+        " (" + fmtDay(span.from).slice(4) + " bis " + fmtDay(span.to).slice(4) + "). Bitte prüfen Sie die Angaben; speichern lässt sich die Einheit trotzdem.";
+    };
+    start.addEventListener("input", check);
+    check();
     const slots = computeSlots(u.params), ls = lessonSlots(slots);
     const slotInfo = h("div", { class: "small" }, ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
       slots.some((s) => s.kind === "klausur") ? h("div", { class: "warnc", text: "Klausur: " + slots.filter((s) => s.kind === "klausur").map((s) => fmtDay(s.date)).join(", ") }) : null] : h("span", { class: "muted", text: "Noch keine Termine – bitte Stundenplan, Beginn und Ende eintragen." }));
-    return h("section", { class: "card" }, h("h2", { text: "1. Rahmendaten der Einheit" }),
+    return h("section", { class: "card unit-params" }, h("h2", { text: "Rahmendaten der Einheit" }),
       h("div", { class: "field" }, h("label", null, "Thema / Arbeitstitel"), title),
+      year || half ? h("div", { class: "meta-grid unit-home" }, year ? h("div", { class: "field" }, h("label", { for: "up-year" }, "Schuljahr"), year) : null, half ? h("div", { class: "field" }, h("label", { for: "up-half" }, "Halbjahr"), half) : null,
+        h("p", { class: "hint", text: "Ein Wechsel verschiebt die Einheit mit ihren Sitzungen; Termine und Inhalte bleiben." })) : null,
       h("div", { class: "meta-grid" },
-        h("div", { class: "field" }, h("label", null, "Sitzungen pro Woche (Wochentag, Beginn und Länge)"), wdBox, takeWd, wdState),
+        h("fieldset", { class: "field unit-when" }, h("legend", { text: "Sitzungen pro Woche (Wochentag, Beginn und Länge)" }), tt.el, statesLine, takeWd, wdState),
         h("div", { class: "field" }, h("label", null, "Ferien und bekannte Ausfälle im Zeitraum"), brBox,
           ...(p.cancelled || []).map((x) => h("p", { class: "small warnc", text: "Ausgefallen (Krankmeldung): " + fmtDay(x.date) + (x.time ? ", " + x.time : "") + " – die Stunden wurden verschoben." })),
           schoolFreeBox(p)),
-        h("div", { class: "field" }, h("label", null, "Beginn der Einheit"), start),
+        h("div", { class: "field" }, h("label", null, "Beginn der Einheit"), start, note),
         h("div", { class: "field" }, h("label", null, "Abgeschlossen sein bis"), end),
         gs ? null : h("div", { class: "field" }, h("label", null, "Klausurtermin (falls vorhanden)"), exam),
         h("div", { class: "field" }, h("label", null, "Hinweise"), notes)),
       h("div", { class: "row between" }, slotInfo,
         h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
+          let times;
+          try { times = tt.read(); } catch (err) { errToast(err); return; }   // der Fokus liegt schon im Feld
+          const { weekdays, ...answer } = times, params = { weekdays, breaks: brs.filter((b) => b.from), start: start.value || null, end: end.value || null, exam: gs ? null : exam.value || null, notes: notes.value };
+          const home = { ...(year && year.value !== u.courseId ? { courseId: year.value } : {}), ...(half && half.value !== u.klass ? { klass: half.value } : {}) };
           try {
-            const params = { weekdays: wds, breaks: brs.filter((b) => b.from), start: start.value || null, end: end.value || null, exam: gs ? null : exam.value || null, notes: notes.value };
-            u = (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(timesFrom !== undefined ? { timesFrom } : {}) } })).unit;
+            const nu = (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(timesFrom !== undefined ? { timesFrom } : {}), ...answer, ...home, baseVersion: u.version } })).unit;
+            if (answer.schoolWeek && all) all.weeks[gs ? "gs" : "gym"] = [answer.schoolWeek];
+            if (dirty) u = nu; else take(nu);   // ungespeicherte Änderungen an Schema und Tabelle bleiben stehen
             toast(lessonSlots(computeSlots(u.params)).length + " Sitzungen verfügbar.", "ok"); paint();
-          } catch (err) { errToast(err); }
+          } catch (err) { if (err.status === 409) await conflict(); else errToast(err); }
         }) }, "Speichern und Termine berechnen")));
   }
 
@@ -142,11 +203,11 @@ export async function unitPage(id) {
       h("p", { class: "small" }, h("a", { href: "#/lk/einstellungen", text: "In den Einstellungen bearbeiten" })));
   }
 
-  /* 2) Planungsgrundlagen */
+  /* Planungsgrundlagen */
   function basisCard() {
     const box = h("div", { class: "small muted", text: "Lade …" });
     // Grundschule: Religionskurse nutzen das Curriculum bei Ev. Religion, andere Fächer die Planungsgrundlagen auf der Kursseite
-    const manage = gs ? (gsc && !gsc.religion ? coursePage : "#/lk/grundlagen/evrel") : "#/lk/grundlagen/" + u.subject;
+    const manage = gs ? (gsc && !gsc.religion ? classPath(u) : "#/lk/grundlagen/evrel") : "#/lk/grundlagen/" + u.subject;
     tapi("GET", "/api/teacher/basis?subject=" + u.subject + "&klass=" + u.klass).then((b) => {
       clear(box).classList.remove("muted");
       box.append(...nn(b.docs.length ? h("ul", null, b.docs.map((d) => h("li", null, baseLink(d)))) : h("p", { class: "warnc", text: gs ? "Für diesen Kurs ist noch keine Planungsgrundlage hinterlegt." : "Für diese Klasse ist noch keine Planungsgrundlage hinterlegt." }),
@@ -155,10 +216,10 @@ export async function unitPage(id) {
         gs ? h("p", { class: "warnc", text: "Grundschule: keine Tablets – die KI plant nur analoges, ausdruckbares Material." })
           : isAnalogClass(u.klass) ? h("p", { class: "warnc", text: "Jahrgang 5/6: keine iPads – die KI plant nur analoge, ausdruckbare Materialien." }) : null));
     }).catch((e) => { box.textContent = e.message; });
-    return h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "2. Planungsgrundlagen" }), h("a", { class: "btn small", href: manage }, "Verwalten")), box);
+    return h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "Planungsgrundlagen" }), h("a", { class: "btn small", href: manage }, "Verwalten")), box);
   }
 
-  /* 3) Mit Claude planen */
+  /* Mit Claude planen */
   function claudeCard() {
     const ls = lessonSlots(computeSlots(u.params));
     const btn = h("button", { class: "btn primary big", type: "button", disabled: ls.length ? null : true }, "Einheit mit Claude planen");
@@ -168,7 +229,7 @@ export async function unitPage(id) {
       if (gs) {
         claudeHandoff({ title: "Unterrichtseinheit mit Claude planen",
           intro: "Claude klärt mit Ihnen Thema und Schwerpunkt, schlägt drei zentrale Lernaufgaben vor und erstellt danach Leupold-Schema und Ablauftabelle für " + ls.length + " Sitzungen.",
-          after: "Wenn Claude den Plan mit „save_unit_plan“ gespeichert hat, kommen Sie hierher zurück: Leupold-Schema und Tabelle erscheinen unten und lassen sich bearbeiten.",
+          after: "Wenn Claude den Plan mit „save_unit_plan“ gespeichert hat, kommen Sie hierher zurück: Leupold-Schema und Tabelle stehen dann oben auf dieser Seite und lassen sich bearbeiten.",
           prompt: () => claudeGsUnitPrompt({ unitId: u.id, course: gsc, title: u.title, params: u.params, slots: computeSlots(u.params), bases: b.docs.map((d) => d.title), missing: b.missing,
             classSize: u.course ? u.course.classSize : null, hasSessions: (u.lessons || []).some((l) => !l.cancelled) }) });
         return;
@@ -176,11 +237,11 @@ export async function unitPage(id) {
       const cfg = (await tapi("GET", "/api/teacher/subjects")).subjects[u.subject];
       claudeHandoff({ title: "Unterrichtseinheit mit Claude planen",
         intro: "Claude fragt Sie zuerst" + (u.subject === "powi" ? " nach der Planungsgrundlage (mit priorisiertem und sekundärem Vorschlag), " : " ") + "dann nach der zentralen Lernaufgabe (drei Vorschläge) und erstellt danach Leupold-Schema und Ablauftabelle für " + ls.length + " Sitzungen.",
-        after: "Wenn Claude den Plan mit „save_unit_plan“ gespeichert hat, kommen Sie hierher zurück: Leupold-Schema und Tabelle erscheinen unten und lassen sich bearbeiten.",
+        after: "Wenn Claude den Plan mit „save_unit_plan“ gespeichert hat, kommen Sie hierher zurück: Leupold-Schema und Tabelle stehen dann oben auf dieser Seite und lassen sich bearbeiten.",
         prompt: () => claudeUnitPrompt({ unitId: u.id, subject: u.subject, klass: u.klass, title: u.title, params: u.params, slots: computeSlots(u.params),
           rules: cfg.rules, gradeNote: b.gradeNote, bases: b.docs.map((d) => d.title), missing: b.missing, classSize: u.course ? u.course.classSize : null }) });
     });
-    return h("section", { class: "card claudeplan" }, h("div", { class: "section-title" }, h("h2", { text: "3. Planung mit Claude" }), h("span", { class: "badge", text: "Hauptweg" })),
+    return h("section", { class: "card claudeplan" }, h("div", { class: "section-title" }, h("h2", { text: "Planung mit Claude" }), h("span", { class: "badge", text: "Hauptweg" })),
       h("p", { class: "small", text: "Die Planung der Einheit übernimmt Claude mit Ihrem Pro-Abo in claude.ai. Claude liest die Planungsgrundlagen über den Connector, stimmt Planungsgrundlage und Lernaufgabe mit Ihnen ab und speichert Leupold-Schema und Ablauf direkt hier." }),
       ls.length ? null : h("p", { class: "warnc small", text: "Bitte zuerst die Rahmendaten eintragen und Termine berechnen." }), btn,
       // auch in der Grundschule (Nachtrag 55) – dort nur Einheiten der Grundschule
@@ -189,10 +250,17 @@ export async function unitPage(id) {
       u.source === "claude" ? h("p", { class: "ok small", text: "Zuletzt von Claude gespeichert: " + fmtTime(u.updatedAt) }) : null);
   }
 
-  /* 4) Leupold-Schema (Ansicht + Bearbeitung) */
+  /* Leupold-Schema (Ansicht + Bearbeitung). Gespeichert wird es zusammen mit der Tabelle – direkt hier oder dort */
   function schemaCard() {
-    const view = h("div", null, leupoldView({ ...u, plan }));
-    const edit = h("div", { class: "hidden stack" });
+    const view = h("div"), edit = h("div", { class: "hidden stack" });
+    paintSchema = () => { if (!editing) clear(view).append(leupoldView({ ...u, plan, rows }, { onOpen: openSession })); };
+    // Schritte verschieben, entfernen, einfügen: order[k] = bisherige Stelle des Schritts, der jetzt an Stelle k steht. Die Stunden behalten ihren Schritt; die eines entfernten stehen ohne da
+    const steps = (order, focus) => {
+      rows = remapSteps(rows, order);
+      plan.schritte = order.map((k) => (k === null ? { titel: "", beschreibung: "" } : plan.schritte[k]));
+      markDirty(); paintEdit(); paintTable();
+      const el = edit.querySelector(focus); if (el) el.focus();
+    };
     const paintEdit = () => {
       clear(edit);
       const pg = plan.planungsgrundlage || (plan.planungsgrundlage = { name: "", begruendung: "" });
@@ -201,64 +269,82 @@ export async function unitPage(id) {
       edit.append(f("Planungsgrundlage", h("input", { value: pg.name || "", oninput: (e) => { pg.name = e.target.value; markDirty(); } })), f("Begründung", ta(pg.begruendung, (v) => { pg.begruendung = v; })),
         f("Zentrale Lernaufgabe (Ziel der Einheit)", ta(plan.lernaufgabe, (v) => { plan.lernaufgabe = v; }, 4)), f("Ausgangslage der Lerngruppe", ta(plan.ausgangslage, (v) => { plan.ausgangslage = v; }, 4)),
         h("h3", { text: "Lernschritte" }));
-      (plan.schritte || (plan.schritte = [])).forEach((s, i) => edit.append(h("div", { class: "task-edit" },
+      const list = plan.schritte || (plan.schritte = []), at = list.map((_, i) => i);
+      list.forEach((s, i) => edit.append(h("div", { class: "task-edit" },
         h("div", { class: "row between" }, h("strong", { text: "Lernschritt " + (i + 1) }), h("div", { class: "row" },
-          h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Lernschritt " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, onclick: () => { plan.schritte.splice(i - 1, 0, plan.schritte.splice(i, 1)[0]); markDirty(); paintEdit(); } }, icon("up")),
-          h("button", { class: "btn small ghost danger", type: "button", onclick: () => { plan.schritte.splice(i, 1); markDirty(); paintEdit(); } }, "Entfernen"))),
-        f("Titel", h("input", { value: s.titel || "", oninput: (e) => { s.titel = e.target.value; markDirty(); } })), f("Tätigkeitsbeschreibung (mit Operatoren)", ta(s.beschreibung, (v) => { s.beschreibung = v; }, 2)))));
-      edit.append(h("button", { class: "btn small", type: "button", onclick: () => { plan.schritte.push({ titel: "", beschreibung: "" }); markDirty(); paintEdit(); } }, "+ Lernschritt"));
+          h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Lernschritt " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, "data-up": i,
+            onclick: () => steps(swapped(at, i - 1, i), i > 1 ? '[data-up="' + (i - 1) + '"]' : '[data-del="0"]') }, icon("up")),
+          h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Lernschritt " + (i + 1) + " entfernen", "data-del": i, onclick: () => steps(at.filter((k) => k !== i), "button.lp-add") }, "Entfernen"))),
+        f("Titel", h("input", { value: s.titel || "", "data-titel": i, oninput: (e) => { s.titel = e.target.value; markDirty(); }, onchange: () => paintTable() })), f("Tätigkeitsbeschreibung (mit Operatoren)", ta(s.beschreibung, (v) => { s.beschreibung = v; }, 2)))));
+      edit.append(h("button", { class: "btn small lp-add", type: "button", disabled: list.length >= STEPS_MAX, onclick: () => steps([...at, null], '[data-titel="' + list.length + '"]') }, "+ Lernschritt"));
     };
     const toggle = h("button", { class: "btn small", type: "button", onclick: () => {
-      const editing = edit.classList.toggle("hidden") === false;
-      if (editing) paintEdit(); else { clear(view).append(leupoldView({ ...u, plan })); }
+      editing = !editing;
+      edit.classList.toggle("hidden", !editing); view.classList.toggle("hidden", editing);
+      if (editing) paintEdit(); else paintSchema();
       toggle.textContent = editing ? "Ansicht" : "Bearbeiten";
+      showDirty();
     } }, "Bearbeiten");
-    return h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "4. Leupold-Schema" }), toggle), view, edit);
+    clear(schemaSave).append(h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, () => save(false)) }, "Leupold-Schema speichern"));
+    paintSchema();
+    return h("section", { class: "card unit-schema" }, h("div", { class: "section-title" }, h("h2", { text: "Leupold-Schema" }), schemaState, toggle), view, edit, schemaSave);
   }
 
-  /* 5) Ablauf der Unterrichtseinheit */
-  const saveState = h("span", { class: "save-state" });
+  /* Ablauf der Unterrichtseinheit */
   function tableCard() {
-    const steps = plan.schritte || [], lessonByRow = new Map(u.lessons.map((l) => [l.row, l]));
+    const lessonByRow = new Map(u.lessons.map((l) => [l.row, l]));
     const sbs = normalizeParams(u.params).schoolBreaks || [];
     const freeOn = (d) => (d ? sbs.find((b) => d >= b.from && d <= b.to) || null : null);
-    const tbody = h("tbody", { role: "rowgroup" });
-    const paintRows = () => {
+    const tbody = h("tbody", { role: "rowgroup" }), order = h("div", { role: "status" });
+    // laufen die Termine nicht der Reihe nach, sagt es ein Hinweis über der Tabelle (docs/umbau/DATENMODELL.md 5.4)
+    const paintOrder = () => { const n = outOfOrder(rows); clear(order).append(...nn(n ? h("p", { class: "notice warn unit-order", text: "Die Termine laufen nicht der Reihe nach: Stunde " + n + " liegt früher als eine Stunde vor ihr. Mit „Termine neu verteilen“ bekommen die Stunden, die noch nicht begonnen haben, ihre Termine wieder der Reihe nach." }) : null)); };
+    const changed = () => { markDirty(); paintOrder(); paintSchema(); };
+    // Platz tauschen: Datum, Beginn und Dauer bleiben am Platz, nur der Inhalt wandert; der Fokus geht mit der Stunde
+    const move = (i, j) => {
+      rows = swapRows(rows, i, j);
+      paintTable(); changed();
+      const up = tbody.querySelectorAll("button.ut-up")[j], down = tbody.querySelectorAll("button.ut-down")[j], el = [j < i ? up : down, j < i ? down : up].find((b) => b && !b.disabled);
+      if (el) el.focus();
+    };
+    const arrow = (i, j, dir, text) => h("button", { class: "btn small ghost iconbtn ut-" + dir, type: "button", "aria-label": "Stunde " + (i + 1) + " nach " + text, disabled: canSwap(rows, i, j, u.lessons) ? null : true,
+      title: rows[j] && !canSwap(rows, i, j, u.lessons) ? "Eine der beiden Stunden hat schon begonnen." : null, onclick: () => move(i, j) }, icon(dir));
+    paintTable = () => {
+      const steps = plan.schritte || [];
       clear(tbody);
       rows.forEach((r, i) => {
-        const l = lessonByRow.get(r.uid);
+        const l = lessonByRow.get(r.uid), n = rowNumber(rows, r), none = h("div", { class: r.date ? "hidden" : null }, h("span", { class: "badge", text: "ohne Termin" }));
         tbody.append(h("tr", { role: "row" },
-          h("td", { class: "small", "data-label": "Stunde", role: "cell" }, h("strong", { text: String(i + 1) }), h("br"), h("input", { type: "date", value: r.date || "", "aria-label": "Datum Stunde " + (i + 1), style: { maxWidth: "10.5rem", fontSize: ".85rem" }, onchange: async (e) => {
+          h("td", { class: "small", "data-label": "Stunde", role: "cell" }, h("strong", { text: String(n) }), h("br"), h("input", { type: "date", value: r.date || "", "aria-label": "Datum Stunde " + n, style: { maxWidth: "10.5rem", fontSize: ".85rem" }, onchange: async (e) => {
               const el = e.target, v = el.value || null, before = r.date;
               // ein neues Datum nie an einem unterrichtsfreien Tag der Schule (Nachtrag 24) – sofort sagen, der Server prüft noch einmal
               const msg = v && v !== before ? await freeDateMessage(v, u.subject) : null;
-              if (msg) { el.value = before || ""; toast("Stunde " + (i + 1) + ": " + msg, "err", 9000); return; }
-              r.date = v; markDirty();
+              if (msg) { el.value = before || ""; toast("Stunde " + n + ": " + msg, "err", 9000); return; }
+              r.date = v; if (!v) r.time = null;   // ohne Datum gibt es auch keinen Beginn
+              none.classList.toggle("hidden", !!v); changed();
             } }),
-            (gs || u.revise) && !r.date ? h("div", null, h("span", { class: "badge warnc", text: "ohne Termin" })) : null,
+            none,
             freeOn(r.date) ? h("div", { class: "small fd-row" }, "Liegt auf einem unterrichtsfreien Tag (" + freeOn(r.date).label + ")") : null,
             h("div", { class: "muted", text: r.minutes ? r.minutes + " min" : "" })),
-          h("td", { "data-label": "Stundenfrage", role: "cell" }, h("textarea", { rows: "3", value: r.stundenfrage, "aria-label": "Stundenfrage " + (i + 1), oninput: (e) => { r.stundenfrage = e.target.value; markDirty(); } })),
-          h("td", { "data-label": "Grober Stundenablauf", role: "cell" }, h("textarea", { rows: "4", value: r.ablauf.map((a) => "- " + a).join("\n"), "aria-label": "Ablauf " + (i + 1), oninput: (e) => { r.ablauf = e.target.value.split("\n").map((x) => x.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean); markDirty(); } })),
-          h("td", { "data-label": "Lernschritt", role: "cell" }, h("select", { "aria-label": "Lernschritt " + (i + 1), onchange: (e) => { r.schritt = e.target.value === "" ? null : Number(e.target.value); markDirty(); } },
+          h("td", { "data-label": "Stundenfrage", role: "cell" }, h("textarea", { rows: "3", value: r.stundenfrage, "aria-label": "Stundenfrage " + n, oninput: (e) => { r.stundenfrage = e.target.value; markDirty(); }, onchange: () => paintSchema() })),
+          h("td", { "data-label": "Grober Stundenablauf", role: "cell" }, h("textarea", { rows: "4", value: r.ablauf.map((a) => "- " + a).join("\n"), "aria-label": "Ablauf " + n, oninput: (e) => { r.ablauf = e.target.value.split("\n").map((x) => x.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean); markDirty(); } })),
+          h("td", { "data-label": "Lernschritt", role: "cell" }, h("select", { "aria-label": "Lernschritt " + n, onchange: (e) => { r.schritt = e.target.value === "" ? null : Number(e.target.value); changed(); } },
             h("option", { value: "" }, "–"), steps.map((s, k) => h("option", { value: k, selected: r.schritt === k ? true : null }, (k + 1) + ". " + (s.titel || "").slice(0, 40))))),
-          h("td", { class: "small", "data-label": "Sitzung", role: "cell" }, l ? h("a", { class: "btn small", href: "#/lk/s/" + l.id }, "Sitzung öffnen") : h("span", { class: "muted", text: "noch keine Sitzung" }),
+          h("td", { class: "small", "data-label": "Sitzung", role: "cell" }, l ? h("a", { class: "btn small", href: "#/lk/s/" + l.id, onclick: openSession }, "Sitzung öffnen") : h("span", { class: "muted", text: "noch keine Sitzung" }),
             pendFor(r.uid) ? h("div", null, h("span", { class: "badge", title: "Den Inhalt bekommt die Sitzung beim Anlegen (aus der geladenen Datei)", text: l ? "Inhalt aus Datei steht aus" : "Inhalt aus Datei" })) : null,
-            h("div", { class: "row", style: { marginTop: ".3rem" } },
-              h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Stunde " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, onclick: () => { rows.splice(i - 1, 0, rows.splice(i, 1)[0]); markDirty(); paintRows(); } }, icon("up")),
-              h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Stunde " + (i + 1) + " nach unten", disabled: i === rows.length - 1 ? true : null, onclick: () => { rows.splice(i + 1, 0, rows.splice(i, 1)[0]); markDirty(); paintRows(); } }, icon("down")),
-              l ? null : h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Stunde " + (i + 1) + " löschen", onclick: () => { rows.splice(i, 1); markDirty(); paintRows(); } }, icon("x"))))));
+            h("div", { class: "row", style: { marginTop: ".3rem" } }, arrow(i, i - 1, "up", "oben"), arrow(i, i + 1, "down", "unten"),
+              l ? null : h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Stunde " + n + " löschen", onclick: () => { rows.splice(i, 1); paintTable(); changed(); add.focus(); } }, icon("x"))))));
       });
     };
-    paintRows();
-    return h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "5. Ablauf der Unterrichtseinheit" }), saveState),
+    const add = h("button", { class: "btn small", type: "button", onclick: () => { rows.push({ uid: "", stundenfrage: "", ablauf: [], schritt: null, date: null, minutes: null }); paintTable(); changed(); } }, "+ Stunde");
+    paintTable(); paintOrder();
+    return h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "Ablauf der Unterrichtseinheit" }), saveState), order,
       h("div", { class: "table-wrap" }, h("table", { class: "unit-table", role: "table" }, h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, ["Stunde", "Stundenfrage", "Grober Stundenablauf", "Lernschritt", "Sitzung"].map((t) => h("th", { text: t, role: "columnheader" })))), tbody)),
       h("div", { class: "row between", style: { marginTop: ".6rem" } },
-        h("div", { class: "row" }, h("button", { class: "btn small", type: "button", onclick: () => { rows.push({ uid: "", stundenfrage: "", ablauf: [], schritt: null, date: null, minutes: null }); markDirty(); paintRows(); } }, "+ Stunde"),
+        h("div", { class: "row" }, add,
           h("button", { class: "btn small", type: "button", title: "Termine der Rahmendaten der Reihe nach neu zuordnen", onclick: (e) => busy(e.currentTarget, () => save(true)) }, "Termine neu verteilen")),
         h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, () => save(false)) }, "Änderungen speichern")),
       gs ? cancelledList() : null,
-      h("p", { class: "hint", text: "Spalte 1: Stundenfrage, Spalte 2: grober Ablauf in Stichpunkten (eine Zeile = ein Stichpunkt). Die Einheit bleibt das ganze Schuljahr über änderbar; Abweichungen aus der Stundenplanung landen hier." }));
+      h("p", { class: "hint", text: "Spalte 1: Stundenfrage, Spalte 2: grober Ablauf in Stichpunkten (eine Zeile = ein Stichpunkt). Mit den Pfeilen tauschen zwei Stunden ihren Platz; die Termine bleiben dabei stehen. Die Einheit bleibt das ganze Schuljahr über änderbar; Abweichungen aus der Stundenplanung landen hier." }));
   }
   // Grundschule: ausgefallene Termine (Ausfall-Einträge der Krankmeldung) unter der Tabelle
   function cancelledList() {
@@ -268,31 +354,29 @@ export async function unitPage(id) {
       h("a", { href: "#/lk/s/" + l.id, text: "Ausgefallen: " + (l.date ? fmtDay(l.date) : "ohne Termin") }), " – Inhalt verschoben auf die nächste Stunde")));
   }
   async function save(redistribute) {
+    // leere Lernschritte speichert der Server nicht – die Stunden ziehen dabei mit (dropEmptySteps)
+    const d = dropEmptySteps(plan.schritte, rows);
     try {
-      const r = await tapi("PATCH", "/api/teacher/units/" + id, { body: { plan, rows: rows.map((x) => ({ ...x, uid: x.uid || undefined })), baseVersion: u.version, assignDates: !!redistribute } });
-      u = r.unit; rows = u.rows.map((x) => ({ ...x })); plan = JSON.parse(JSON.stringify(u.plan || {})); dirty = false;
+      take((await tapi("PATCH", "/api/teacher/units/" + id, { body: { plan: { ...plan, schritte: d.schritte }, rows: d.rows.map((x) => ({ ...x, uid: x.uid || undefined })), baseVersion: u.version, assignDates: !!redistribute } })).unit);
       toast("Einheit gespeichert.", "ok"); paint();
-    } catch (e) {
-      if (e.status === 409) { if (await confirmDialog("Einheit wurde geändert", "Die Einheit wurde inzwischen an anderer Stelle geändert (z. B. von Claude). Neu laden? Ihre ungespeicherten Änderungen an der Einheit gehen dann verloren" + (share.dirty() ? " (ungespeicherte Absätze unter „Mit Kolleg:innen teilen“ bleiben)." : "."), "Neu laden")) { share.keep(); unitPage(id); } }
-      else errToast(e);
-    }
+    } catch (e) { if (e.status === 409) await conflict(); else errToast(e); }
   }
 
-  /* 6) Festlegen und Sitzungen anlegen */
+  /* Festlegen und Sitzungen anlegen */
   function finishCard() {
     // Stunden ohne Termin (z. B. nach einer Krankmeldung) bekommen noch keine Sitzung
     const missing = rows.filter((r) => !u.lessons.some((l) => l.row === r.uid)), open = missing.filter((r) => r.date).length, undated = missing.length - open, waiting = pendOpen().length;
     const fromFile = missing.filter((r) => pendFor(r.uid)).length;
-    return h("section", { class: "card" }, h("h2", { text: "6. Einheit festlegen und Sitzungen anlegen" }),
+    return h("section", { class: "card" }, h("h2", { text: "Einheit festlegen und Sitzungen anlegen" }),
       h("p", { class: "small", text: open ? "Legt für " + open + " Stunde(n) eine Sitzung mit Datum und Dauer an. Erst danach beginnt die Planung der einzelnen Stunden; die Stundenfrage wird zum Titel der Sitzung." +
         (fromFile ? " " + fromFile + " davon bekommen gleich ihren Inhalt aus der geladenen Datei (" + (gs ? GS_CONTENT : "Materialien, Präsentation, Planungsverlauf, Hausaufgabe") + " – Datumsangaben angepasst)." : "")
         : undated ? undated + " Stunde(n) haben noch keinen Termin – dafür entsteht noch keine Sitzung." : "Zu allen Stunden gibt es eine Sitzung." }),
       h("div", { class: "row" },
         h("button", { class: "btn primary", type: "button", disabled: open && !filling ? null : true, onclick: (e) => busy(e.currentTarget, async () => {
-          if (dirty) await save(false);
+          if (dirty) { await save(false); if (dirty) return; }   // nicht gespeichert (Meldung steht da): erst das klären
           let r;
           try {
-            r = await tapi("POST", "/api/teacher/units/" + id + "/sessions"); u = r.unit; rows = u.rows.map((x) => ({ ...x })); toast(r.created + " Sitzung(en) angelegt.", "ok");
+            r = await tapi("POST", "/api/teacher/units/" + id + "/sessions"); take(r.unit); toast(r.created + " Sitzung(en) angelegt.", "ok");
             if (r.skipped) toast(r.skipped + " Stunde(n) ohne Termin – dafür entsteht noch keine Sitzung.", "", 8000);
             paint();
           }
@@ -307,19 +391,19 @@ export async function unitPage(id) {
           if (!(await confirmDialog("Einheit löschen", "Diese Einheit mit Plan und Tabelle löschen?" + (gone === 1
             ? " Der Ausfall-Eintrag dieser Einheit wird ebenfalls gelöscht; der Elternlink des ausgefallenen Termins funktioniert danach nicht mehr."
             : gone ? " Die " + gone + " Ausfall-Einträge dieser Einheit werden ebenfalls gelöscht; die Elternlinks der ausgefallenen Termine funktionieren danach nicht mehr." : ""), "Löschen", true))) return;
-          try { await tapi("DELETE", "/api/teacher/units/" + id); go(gs ? coursePage : "#/lk/f/" + u.subject + "/" + u.klass); } catch (e) { errToast(e); }
+          try { await tapi("DELETE", "/api/teacher/units/" + id); go(classPath(u)); } catch (e) { errToast(e); }
         } }, "Einheit löschen")));
   }
 
-  /* 7) Einheit als Datei: herunterladen (Einheit + Sitzungen) und in eine Einheit ohne Sitzungen laden – auch in der Grundschule (Nachtrag 55; nur Einheiten der Grundschule) */
+  /* Einheit als Datei: herunterladen (Einheit + Sitzungen) und in eine Einheit ohne Sitzungen laden – auch in der Grundschule (Nachtrag 55; nur Einheiten der Grundschule) */
   function ioCard() {
     const state = h("span", { class: "save-state", role: "status" }), locked = u.lessons.length > 0;
     const dl = h("button", { class: "btn", type: "button", onclick: (e) => busy(e.currentTarget, () => exportUnit(state), "Stelle die Datei zusammen …") }, icon("download"), "Einheit als Datei herunterladen");
     const ld = h("button", { class: "btn", type: "button", disabled: locked || filling ? true : null, "aria-describedby": "uio-hint", onclick: () => unitInput.click() }, icon("up"), "Einheit aus Datei laden");
     return h("section", { class: "card sessionio unitio", id: "unitio" }, h("div", { class: "section-title" }, h("h2", { text: "Einheit als Datei" }), state),
       h("p", { class: "small", text: gs
-        ? "Eine Datei mit der ganzen Einheit: Leupold-Schema und Ablauf und – je Sitzung ein Ordner, chronologisch nummeriert – die Sitzungsdateien mit Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung und Kurzplan für die Lehrkraft, Gegenständen zum Mitbringen, PDFs, Bildkarten samt Erzähltexten und Druckliste. So lässt sich eine Einheit in einem anderen Kurs oder im nächsten Schuljahr wiederverwenden und leicht abändern."
-        : "Eine Datei mit der ganzen Einheit: Leupold-Schema und Ablauf und – je Sitzung ein Ordner, chronologisch nummeriert – die Sitzungsdateien mit Planung, Schulportal-Eintrag, Hausaufgabe, Zusammenfassung für die Lehrkraft, Gegenständen zum Mitbringen, Planungsverlauf, Materialien, Präsentation, Druckliste und Feibeitsblättern (als Entwürfe). So lässt sich eine Einheit in einer anderen Lerngruppe oder im nächsten Schuljahr wiederverwenden und leicht abändern." }),
+        ? "Eine Datei mit der ganzen Einheit: Leupold-Schema und Ablauf und – je Sitzung ein Ordner, in der Reihenfolge der Einheit nummeriert – die Sitzungsdateien mit Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung und Kurzplan für die Lehrkraft, Gegenständen zum Mitbringen, PDFs, Bildkarten samt Erzähltexten und Druckliste. So lässt sich eine Einheit in einem anderen Kurs oder im nächsten Schuljahr wiederverwenden und leicht abändern."
+        : "Eine Datei mit der ganzen Einheit: Leupold-Schema und Ablauf und – je Sitzung ein Ordner, in der Reihenfolge der Einheit nummeriert – die Sitzungsdateien mit Planung, Schulportal-Eintrag, Hausaufgabe, Zusammenfassung für die Lehrkraft, Gegenständen zum Mitbringen, Planungsverlauf, Materialien, Präsentation, Druckliste und Feibeitsblättern (als Entwürfe). So lässt sich eine Einheit in einer anderen Lerngruppe oder im nächsten Schuljahr wiederverwenden und leicht abändern." }),
       h("div", { class: "row" }, dl, ld, unitInput),
       h("p", { class: "hint", id: "uio-hint", text: locked
         ? "Laden geht nur in eine Einheit, zu der es noch keine Sitzungen gibt – legen Sie dafür " + (gs ? "auf der Seite des Kurses eine neue Einheit an („Neue Unterrichtseinheit planen“)." : "auf der Seite der Klasse eine neue Einheit an („Neue Unterrichtseinheit planen“).")
@@ -368,7 +452,7 @@ export async function unitPage(id) {
     if (!ok) return;
     try {
       const res = await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: x.title || u.title, plan: x.plan, rows: x.rows, assignDates: true, baseVersion: u.version } });
-      u = res.unit; rows = u.rows.map((y) => ({ ...y })); plan = JSON.parse(JSON.stringify(u.plan || {})); dirty = false;
+      take(res.unit);
     } catch (e) {
       if (e.status === 409) toast("Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Datei erneut wählen.", "err");
       else errToast(e);
@@ -404,7 +488,7 @@ export async function unitPage(id) {
       pend = await B.loadPending(id);
     } catch (e) { errToast(e); }
     finally { window.removeEventListener("beforeunload", guard); filling = false; dlg.close(); }
-    try { u = (await tapi("GET", "/api/teacher/units/" + id)).unit; rows = u.rows.map((y) => ({ ...y })); } catch {}
+    try { const nu = (await tapi("GET", "/api/teacher/units/" + id)).unit; if (dirty) u = nu; else take(nu); } catch {}
     paint();
     if (!report) return;
     const list = (title, xs) => (xs.length ? [h("h3", { text: title }), h("ul", { class: "small" }, xs.slice(0, 30).map((x) => h("li", { text: x })))] : []);
@@ -423,7 +507,7 @@ export async function unitPage(id) {
   const onVis = async () => {
     if (document.visibilityState === "visible") share.refresh();   // von Claude gespeicherte Absätze (ändern die Einheit nicht)
     if (document.visibilityState !== "visible" || dirty) return;
-    try { const r = (await tapi("GET", "/api/teacher/units/" + id)).unit; if (r.version !== u.version) { u = r; rows = u.rows.map((x) => ({ ...x })); plan = JSON.parse(JSON.stringify(u.plan || {})); paint(); toast("Die Einheit wurde aktualisiert" + (u.source === "claude" ? " (von Claude)." : "."), "ok"); } } catch {}
+    try { const r = (await tapi("GET", "/api/teacher/units/" + id)).unit; if (r.version !== u.version && !dirty) { take(r); paint(); toast("Die Einheit wurde aktualisiert" + (u.source === "claude" ? " (von Claude)." : "."), "ok"); } } catch {}
   };
   document.addEventListener("visibilitychange", onVis);
   onLeave(() => document.removeEventListener("visibilitychange", onVis));

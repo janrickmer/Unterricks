@@ -65,12 +65,15 @@ export const unitOut = (u, extra = {}, cal = null) => ({
   id: u.id, subject: u.subject, klass: u.klass, courseId: u.course_id || null, title: u.title, status: u.status, params: cal ? paramsCal(u, cal) : paramsOf(u), plan: parseJ(u.plan, {}), rows: withCompetences(u),
   version: u.version, source: u.source || null, createdAt: u.created_at, updatedAt: u.updated_at, ...(u.revise != null && reviseOut(u) ? { revise: reviseOut(u) } : {}), ...extra,
 });
-export async function getUnit(db, id) {
+/* withLessons: dazu ihre Sitzungen ohne Ausfall-Einträge, für das kompakte Schema der Sitzungsseite (unitSessions) – in derselben Anweisung */
+export async function getUnit(db, id, withLessons = false) {
   if (!isId(id)) throw new HttpError(404, "not_found", "Diese Unterrichtseinheit gibt es nicht (mehr).");
-  const u = await db.prepare("SELECT * FROM units WHERE id=?1").bind(id).first();
+  const u = await db.prepare("SELECT *" + (withLessons ? ", (SELECT json_group_array(json_object('id', l.id, 'row', l.unit_row, 'title', l.title, 'date', l.lesson_date, 'time', l.start_time, 'minutes', l.duration_min)) " +
+    "FROM lessons l WHERE l.unit_id=units.id AND l.cancelled=0) AS sessions" : "") + " FROM units WHERE id=?1").bind(id).first();
   if (!u) throw new HttpError(404, "not_found", "Diese Unterrichtseinheit gibt es nicht (mehr).");
   return u;
 }
+export const unitSessions = (u) => ({ sessions: parseJ(u.sessions, []) });
 /* Sitzungen der Einheit. gs: zusätzlich Dauer, Ausfall-Eintrag und was schon geplant ist (Verlaufsplan, PDFs, Bildkarten) und ob die Sitzung
    überhaupt Inhalte hat (hasContent = nicht leer im Sinne von EMPTY_LESSON: dann darf ihre Stunde beim Überarbeiten nicht wegfallen – Abschlussprüfung F21)
    – nur in der Grundschule, damit die Ausgabe am Gymnasium gleich bleibt */

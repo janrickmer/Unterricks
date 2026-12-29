@@ -1,7 +1,7 @@
 // gsplanning.js – Prompts für Claude in der Grundschule (Wunsch der Lehrkraft vom 12.11.2026): Einheit planen. Gemeinsam für Browser und
 // Worker (keine DOM-Zugriffe). Die Kinder arbeiten nicht digital: nur analoges, ausdruckbares Material.
 import { fmtDay, SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, materialDesignText, summarySaveStep, SUMMARY_FALLBACK, berlinToday, CARD_PRINT, printFileName } from "./shared.js";
-import { lessonSlots, paramsText, freeSlots, normalizeParams, stopCarrySection, stopCarryStep, stopFallbackText, freeShiftText, freeDaysInRange, freeBreakOf, freeRowNote } from "./planning.js";
+import { lessonSlots, paramsText, rowNumber, freeSlots, normalizeParams, stopCarrySection, stopCarryStep, stopFallbackText, freeShiftText, freeDaysInRange, freeBreakOf, freeRowNote } from "./planning.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep, TEACHER_PLAN_TITLE } from "./teacherplan.js";
@@ -342,9 +342,9 @@ export function gsLessonContext(ctx, opt = {}) {
 /* Name des Chats in claude.ai, z. B. „GS Religion 2ab - Sitzung 3 - Josef in Ägypten“ */
 export function gsChatName(ctx) {
   const L = (ctx && ctx.lesson) || {}, rows = (ctx && ctx.unit && ctx.unit.rows) || [], c = (ctx && ctx.course) || {};
-  const i = ctx && ctx.row ? rows.findIndex((r) => r && r.uid === ctx.row.uid) : -1;
+  const n = rowNumber(rows, ctx && ctx.row ? ctx.row.uid : null);
   const title = gstr(L.title).replace(/\s+/g, " ").trim().slice(0, 90);
-  return ["GS " + (c.short || "Grundschule"), i >= 0 ? "Sitzung " + (i + 1) : null, title || null].filter(Boolean).join(" - ");
+  return ["GS " + (c.short || "Grundschule"), n ? "Sitzung " + n : null, title || null].filter(Boolean).join(" - ");
 }
 
 /* ---------- Prompt für Claude: eine Stunde der Grundschule planen (claude.ai + Connector) ----------

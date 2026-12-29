@@ -1,11 +1,8 @@
-// teacher.js – Lehrkräfteansicht: Anmeldung/Einrichtung, Fach- und Klassenauswahl, Sitzungslisten, Einstellungen.
+// teacher.js – Lehrkräfteansicht: Anmeldung/Einrichtung, Menü, Startseite, Einstellungen und Router. Klassen und ihre Einheiten: classes.js.
 import { lazy } from "./update.js";
-import { h, clear, store, deviceId, api, apiUrl, toast, errToast, busy, modal, confirmDialog, copyText, fmtDate, fmtTime, topbar, nn, pageHead, setFach, icon, downloadBlob, fmtBytes, stateLine, logoMark, loginFoils, firstLay } from "./ui.js";
+import { h, clear, store, deviceId, api, apiUrl, toast, errToast, busy, modal, confirmDialog, copyText, fmtTime, topbar, nn, pageHead, icon, downloadBlob, fmtBytes, stateLine, logoMark, loginFoils, firstLay } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
-import { SUBJECTS, subjectName, gradeInfo, isValidClass, isValidSubject, formatCode, fmtDay, classGroupsFor, classAllowed, classShort, gradeKey, isAnalogClass, ANALOG_RULE,
-  COURSE_GRADES, courseKey, isCourseClass, courseMembers, lessonPast, berlinToday } from "./shared.js";
-import { missingFor } from "./bases-detect.js";
-import { portalPreview } from "./portalview.js";
+import { formatCode, fmtDay, classShort } from "./shared.js";
 import { homeTop } from "./hometop.js";
 import { freeDaysCard } from "./freedays.js";
 import { FbClient } from "./fbclient.js";
@@ -219,11 +216,10 @@ export function notfallBackfill(opt = {}) {
 /* Abmelden bzw. neu anmelden: ein laufendes Nachholen endet, beim nächsten Seitenaufruf beginnt es neu */
 function nfReset() { nfRun++; nfJob = null; Object.assign(NF, { state: "idle", failed: [], step: "", msg: "" }); }
 
-export const GYM_HOME = "#/lk/gymnasium";   // Fächer des Gymnasiums (bis zur eigenen Startseite lag das unter #/lk)
 export function teacherBar(active) {
   const link = (href, label, key) => h("a", { href, "aria-current": active === key ? "page" : null, dataset: { nav: key } }, label);
-  // „Startseite“ (Wunsch der Lehrkraft vom 29.11.2026): eigene Seite mit Kalender, Druckaufträgen, Gegenständen und Podcast; „Gymnasium“ zeigt nur noch die Fächer
-  return topbar({ home: "#/lk" }, [link("#/lk", "Startseite", "home"), link(GYM_HOME, "Gymnasium", "lessons"), link("#/lk/grundschule", "Grundschule", "primary"), link("#/lk/grundlagen", "Planungsgrundlagen", "bases"),
+  // „Startseite“ (Wunsch der Lehrkraft vom 29.11.2026): Kalender, Druckaufträge, Gegenstände und Podcast. „Klassen & Unterrichtseinheiten“ (Umbau 3.H2, Wunsch 3): beide Schulen zusammen
+  return topbar({ home: "#/lk" }, [link("#/lk", "Startseite", "home"), link("#/lk/klassen", "Klassen & Unterrichtseinheiten", "classes"), link("#/lk/grundlagen", "Planungsgrundlagen", "bases"),
     link("#/lk/einstellungen", "Einstellungen", "settings"), h("button", { type: "button", onclick: logout }, "Abmelden")]);
 }
 /* Fußzeile jeder Seite der Lehrkraft (Nachtrag 30): „Speicher: n % belegt“, aufklappbar mit Dateien und Datenbank (public/storagefoot.js) –
@@ -236,10 +232,6 @@ export const teacherFoot = () => {
     h("a", { href: "#/lk/papierkorb", text: "Papierkorb" }), " gelöscht ist."));
   return foot;
 };
-/* Menüpunkt nachträglich markieren (z. B. Einheiten und Sitzungen der Grundschule: erst nach dem Laden steht fest, wohin sie gehören) */
-export function markNav(key) {
-  for (const a of document.querySelectorAll(".topbar nav a[data-nav]")) { if (a.dataset.nav === key) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
-}
 /* Die Anmeldung endet zuerst hier, die Abmeldung beim Server läuft ohne tapi (ihre 401 bei einem schon ungültigen Token führt nicht
    vorzeitig zur Anmeldeseite) und am Ende geht es nur einmal dorthin (toLogin). */
 async function logout() {
@@ -317,14 +309,11 @@ async function loginPage() {
   setTimeout(() => { if (!wrap.contains(document.activeElement)) user.focus(); }, 50);
 }
 
-/* ---------- Übersicht: Fach → Klasse → Sitzungen ---------- */
-async function loadLessons() { return (await tapi("GET", "/api/teacher/lessons")).lessons; }
-
 /* ---------- Startseite #/lk (Wunsch der Lehrkraft vom 29.11.2026: Menüpunkt „Startseite“) ----------
- * Ganz oben (hometop.js, Nachtrag 53): Druckaufträge (zugeklappt; nächster Arbeitstag und – Nachtrag 33 – heute bis zum Ende der jeweiligen Sitzung, beide
+ * hometop.js (Nachtrag 53): Druckaufträge (zugeklappt; nächster Arbeitstag und – Nachtrag 33 – heute bis zum Ende der jeweiligen Sitzung, beide
  * Schulformen), darunter der rote Kasten „… einpacken“ (Nachtrag 28), der Wochenkalender und „Podcast für den kommenden Unterricht“ (Nachtrag 22); in den 90
  * Minuten vor der ersten Stunde des Tages Podcast und Gegenstände zuerst; läuft gerade eine Sitzung, ganz oben der Vorschlag, sie zu öffnen. Alles lädt
- * eigenständig. Darunter die Wege zu Gymnasium und Grundschule. Nach der Anmeldung landet die Lehrkraft hier. */
+ * eigenständig. Zu den Klassen geht es über das Menü und den Kalender. Nach der Anmeldung landet die Lehrkraft hier. */
 async function startPage() {
   const main = h("main", { "data-settle": "" });
   render(teacherBar("home"), main, teacherFoot());
@@ -332,187 +321,11 @@ async function startPage() {
   resumeCleanup();
   printPending();
   cardsPendingRun();
-  main.append(pageHead({ title: "Startseite", sub: "Ihr Überblick über den Unterricht – darunter geht es zu Gymnasium und Grundschule." }),
-    top.el, h("h2", { class: "sr-only", text: "Bereiche" }),
-    h("div", { class: "tiles home-tiles" },
-      h("a", { class: "tile", href: GYM_HOME }, h("div", { class: "t", text: "Gymnasium" }), h("div", { class: "s", text: SUBJECTS.map((x) => x.name).join(" · ") })),
-      h("a", { class: "tile", href: "#/lk/grundschule", dataset: { fach: "gs" } }, h("div", { class: "t", text: "Grundschule" }), h("div", { class: "s", text: "Kurse der Jahrgänge 1–4" }))));
+  main.append(pageHead({ title: "Startseite", sub: "Ihr Überblick über den Unterricht" }), top.el);
   sicherungHinweise(top.el);   // Paket 1.H6: gescheiterte Sicherung, Download älter als sieben Tage, Platte, zurückgerollt – nur mit Laufzeit des Servers
 }
 
-/* ---------- Gymnasium: Fächer #/lk/gymnasium ---------- */
-async function subjectsPage() {
-  const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
-  render(teacherBar("lessons"), main, teacherFoot());
-  printPending();
-  cardsPendingRun();
-  const head = () => pageHead({ title: "Welches Fach unterrichten Sie?", sub: "Planung in Unterrichtseinheiten – jede Sitzung gehört zu einer Stunde ihrer Einheit." });
-  let all; try { all = await loadLessons(); } catch (e) { clear(main).append(head(), h("p", { class: "err", text: e.message })); return; }
-  clear(main).append(...nn(head(),
-    h("h2", { class: "sr-only", text: "Fächer" }),
-    h("div", { class: "tiles" }, SUBJECTS.map((s) => {
-      const n = all.filter((l) => l.subject === s.id).length;
-      return h("a", { class: "tile", href: "#/lk/f/" + s.id, dataset: { fach: s.id } }, h("div", { class: "t", text: s.name }), h("div", { class: "s", text: n ? n + " Sitzung" + (n === 1 ? "" : "en") : "Noch keine Sitzungen" }));
-    })),
-    h("p", { class: "hint", style: { marginTop: ".8rem" } }, "Die Unterrichtsplanung beginnt mit der Unterrichtseinheit; Grundlage sind die ", h("a", { href: "#/lk/grundlagen" }, "Planungsgrundlagen"), " (Schulcurriculum, Kerncurriculum Sekundarstufe I, KCGO, Abiturerlass) – bitte einmal je Fach hochladen."),
-    all.length ? h("div", { class: "card", style: { marginTop: "1.2rem" } }, h("h2", { text: "Zuletzt bearbeitet" }), lessonList(all.slice().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6), true)) : null));
-}
-
 export async function subjectConfigs() { return (await tapi("GET", "/api/teacher/subjects")).subjects; }
-
-async function classesPage(subject) {
-  if (!isValidSubject(subject)) return go("#/lk");
-  const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
-  render(teacherBar("lessons"), main, teacherFoot());
-  let all, cfg;
-  try { [all, cfg] = await Promise.all([loadLessons().then((x) => x.filter((l) => l.subject === subject)), subjectConfigs().then((c) => c[subject])]); }
-  catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
-  const notes = cfg.gradeNotes || {};
-  const count = (k) => all.filter((l) => l.klass === k).length;
-  const classGrid = (g) => h("div", { class: "class-grid" + (g.key === "Q" ? " q" : "") }, g.classes.map((k) => { const n = count(k); return h("a", { class: "class-btn", href: "#/lk/f/" + subject + "/" + k }, classShort(k), n ? h("span", { class: "n", text: String(n) }) : null); }));
-  // Ev. Religion und Ethik (Jg. 5–10, E-Phase): je Jahrgang ein Kurs; die Lehrkraft wählt, welche Klassen darin vertreten sind
-  const courseBlock = (g) => {
-    const k = courseKey(g.key), members = (cfg.courses || {})[g.key] || [], n = count(k);
-    const loose = g.classes.map((c) => [c, count(c)]).filter(([, m]) => m);   // ältere Sitzungen in einzelnen Klassen (nicht im Kurs)
-    return [members.length
-      ? h("div", { class: "course-row" },
-          h("a", { class: "class-btn course", href: "#/lk/f/" + subject + "/" + k }, classShort(k), n ? h("span", { class: "n", text: String(n) }) : null),
-          h("span", { class: "course-members", text: "Klassen " + members.map(classShort).join(", ") }),
-          h("button", { class: "btn small ghost", type: "button", onclick: () => editCourse(subject, g, members, () => classesPage(subject)) }, icon("edit"), "Klassen ändern"))
-      : h("div", { class: "course-row" },
-          h("button", { class: "btn", type: "button", onclick: () => editCourse(subject, g, [], () => go("#/lk/f/" + subject + "/" + k)) }, "Kurs anlegen"),
-          h("span", { class: "course-members", text: "Sie wählen, welche Klassen im Kurs vertreten sind." })),
-      loose.length ? h("p", { class: "small" }, "Ältere Sitzungen in einzelnen Klassen: ", loose.map(([c, m], i) => [i ? ", " : "", h("a", { href: "#/lk/f/" + subject + "/" + c }, classShort(c) + " (" + m + ")")])) : null];
-  };
-  clear(main).append(pageHead({ fach: subject, crumbs: [[GYM_HOME, "Fächer"], subjectName(subject)], title: "In welcher Klasse bzw. welchem Kurs unterrichten Sie " + subjectName(subject) + "?" }),
-    h("div", { class: "card" }, classGroupsFor(cfg).map((g) => h("div", { class: "class-group" }, h("h3", { text: g.label }),
-      notes[g.key] ? h("p", { class: "hint", text: notes[g.key] }) : null,
-      cfg.courseMode && COURSE_GRADES.includes(g.key) ? courseBlock(g) : classGrid(g)))),
-    h("p", { class: "hint" }, "Angezeigt werden die Jahrgänge, in denen " + subjectName(subject) + " laut Fach-Einstellungen unterrichtet wird (", h("a", { href: "#/lk/grundlagen/" + subject }, "ändern"), ")." +
-      (cfg.courseMode ? " In den Jahrgängen 5–10 und in der E-Phase gibt es je Jahrgang einen Kurs mit Schüler:innen aus mehreren Klassen." : "")));
-}
-
-/* Kurs eines Jahrgangs anlegen bzw. seine Klassen ändern (Ev. Religion, Ethik) */
-function editCourse(subject, g, current, after) {
-  const sel = new Set(current), k = courseKey(g.key);
-  const grid = h("div", { class: "class-grid", role: "group", "aria-label": "Klassen im " + classShort(k) }, g.classes.map((c) => h("button", { class: "class-btn", type: "button", "aria-pressed": String(sel.has(c)),
-    onclick: (e) => { if (sel.has(c)) sel.delete(c); else sel.add(c); e.currentTarget.setAttribute("aria-pressed", String(sel.has(c))); err.textContent = ""; } }, classShort(c))));
-  const err = h("p", { class: "err", role: "alert" });
-  modal({ title: subjectName(subject) + ": " + classShort(k), body: h("div", null,
-      h("p", { text: "Welche Klassen sind in Ihrem Kurs vertreten? Schüler:innen wählen weiter ihre eigene Klasse – die Plattform ordnet sie diesem Kurs zu." }),
-      grid, err,
-      h("p", { class: "hint", text: "Sitzungen und Einheiten dieses Schuljahres, die bisher in einer der gewählten Klassen liegen, ziehen in den Kurs um; andere Schuljahre bleiben, wie sie sind. Schüler:innen einer später entfernten Klasse behalten die Sitzungen, die sie schon geöffnet haben." })),
-    actions: [{ label: "Abbrechen" }, { label: current.length ? "Speichern" : "Kurs anlegen", class: "primary", onClick: async () => {
-      if (!sel.size) { err.textContent = "Bitte mindestens eine Klasse wählen."; return false; }
-      try {
-        const r = await tapi("PUT", "/api/teacher/subjects/" + subject, { body: { courses: { [g.key]: [...sel] } } });
-        const m = r.moved || {}, parts = [m.lessons ? m.lessons + " Sitzung" + (m.lessons === 1 ? "" : "en") : null, m.units ? m.units + " Einheit" + (m.units === 1 ? "" : "en") : null].filter(Boolean);
-        toast((current.length ? "Klassen des Kurses gespeichert." : classShort(k) + " angelegt.") + (parts.length ? " " + parts.join(" und ") + " in den Kurs übernommen." : ""), "ok", 6000);
-        if (after) after();
-      } catch (e) { err.textContent = e.message; return false; }
-    } }] });
-}
-
-function lessonList(lessons, showContext) {
-  const list = h("div", { class: "list" });
-  if (!lessons.length) list.append(h("p", { class: "muted", text: "Noch keine Sitzungen." }));
-  const now = Date.now();
-  for (const l of lessons) {
-    // vergangene Sitzungen (Nachtrag 49): grau, aber weiter anklickbar
-    const past = lessonPast(l.date, l.startTime, l.durationMin, now);
-    list.append(h("a", { class: "item" + (past ? " past" : ""), href: "#/lk/s/" + l.id },
-    past ? h("span", { class: "sr-only", text: "Vergangen: " }) : null,
-    showContext ? h("span", { class: "ftag", dataset: { fach: l.subject }, text: (SUBJECTS.find((s) => s.id === l.subject) || {}).short || "" }) : null,
-    h("div", { class: "main" }, h("div", { class: "name", text: l.title }),
-      h("div", { class: "meta", text: [showContext ? subjectName(l.subject) + " · " + classShort(l.klass) : null, l.date ? fmtDay(l.date) : "ohne Termin", showContext ? l.topic || null : null, l.durationMin ? l.durationMin + " min" : null].filter(Boolean).join(" · ") })),
-    h("div", { class: "row" }, l.substitute === "selbstlern" ? h("span", { class: "badge ink", text: "Selbstlern-Phase" }) : l.substitute === "aktiv" ? h("span", { class: "badge ink", text: "Vertretung aktiv" }) : l.substitute === "vorschlag" ? h("span", { class: "badge", text: "Vertretungsvorschlag" }) : null,
-      l.hasStop ? h("span", { class: "badge stop" }, icon("pause"), "Zwischenstopp") : null, l.hasHomework ? h("span", { class: "badge", text: "Hausaufgabe" }) : null,
-      l.hasPortal ? h("span", { class: "badge ok" }, icon("check"), "Schulportal") : null, h("span", { class: "badge", text: l.studentCount + " SuS" }), h("span", { class: "badge mono", text: formatCode(l.code) }))));
-  }
-  return list;
-}
-
-async function lessonsPage(subject, klass) {
-  if (!isValidSubject(subject) || !isValidClass(klass)) return go("#/lk");
-  const main = h("main", { "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
-  render(teacherBar("lessons"), main, teacherFoot());
-  let list, units, cfg, bases, cs, CC;
-  try {
-    [list, units, cfg, bases, cs, CC] = await Promise.all([
-      tapi("GET", "/api/teacher/lessons?subject=" + subject + "&klass=" + klass).then((r) => r.lessons),
-      tapi("GET", "/api/teacher/units?subject=" + subject + "&klass=" + klass).then((r) => r.units),
-      subjectConfigs().then((c) => c[subject]),
-      tapi("GET", "/api/teacher/bases?subject=" + subject).then((r) => r.bases),
-      // Kurseinstellungen (Stundenplan, Schülerzahl) – nur für Klassen, die laut Fach-Einstellungen unterrichtet werden (sonst null)
-      tapi("GET", "/api/teacher/course-settings?subject=" + subject + "&klass=" + klass).then((r) => ({ settings: r.settings })).catch(() => null),
-      lazy(import("./coursecard.js"))]);
-  } catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
-  const name = subjectName(subject), gk = gradeKey(klass), members = courseMembers(cfg, klass);
-  if (!classAllowed(cfg, klass)) {
-    clear(main).append(h("div", { class: "card" }, h("p", { text: name + " wird in " + classShort(klass) + " laut Fach-Einstellungen nicht unterrichtet." }),
-      h("a", { class: "btn", href: "#/lk/grundlagen/" + subject }, "Fach-Einstellungen öffnen")));
-    return;
-  }
-  const missing = missingFor(bases, subject, name, klass);
-  // Neue Einheit
-  const title = h("input", { id: "ut", maxlength: "200", placeholder: "z. B. Wirtschaftspolitik in der Sozialen Marktwirtschaft" });
-  const btn = h("button", { class: "btn primary", type: "submit" }, "Einheit anlegen");
-  const form = h("form", { class: "card", onsubmit: async (e) => {
-    e.preventDefault();
-    await busy(btn, async () => {
-      try { const r = await tapi("POST", "/api/teacher/units", { body: { subject, klass, title: title.value } }); go("#/lk/u/" + r.unit.id); }
-      catch (err) { errToast(err); }
-    }, "Lege an …");
-  } }, h("h2", { text: "Neue Unterrichtseinheit planen" }),
-    h("p", { class: "small", text: "Zuerst wird die Einheit geplant: Rahmendaten (Sitzungen pro Woche, Länge, Klausur, Ende), dann mit Claude Planungsgrundlage, zentrale Lernaufgabe, Leupold-Schema und Ablauf. Aus der festgelegten Einheit entstehen die Sitzungen mit Datum – erst dann beginnt die Planung der einzelnen Stunden." }),
-    h("div", { class: "field" }, h("label", { for: "ut" }, "Thema / Arbeitstitel (optional, später änderbar)"), title), btn);
-  // Einheiten mit ihren Sitzungen (nach Datum)
-  // Sitzungen ohne Termin (nach dem Verschieben wegen unterrichtsfreier Tage hinter das Ende gerutscht) am Ende – wie in der Grundschule
-  const byDateAsc = (a, b) => (a.date === b.date ? a.createdAt - b.createdAt : (a.date || "\uffff") < (b.date || "\uffff") ? -1 : 1);
-  const unitBox = h("div", { class: "stack" });
-  if (!units.length) unitBox.append(h("p", { class: "muted", text: "Noch keine Unterrichtseinheit. Legen Sie rechts die erste an." }));
-  // Nachtrag 57: mehrere Einheiten aufklappbar – die aktuelle (heute laufend, sonst die nächste) offen, die übrigen zu; dazu „Per Link mit Kolleg:in teilen“
-  // mit der Frage, welche Einheit geteilt wird
-  const UG = await lazy(import("./unitgroup.js"));
-  const curId = UG.currentUnitId(units, list, berlinToday()), many = units.length > 1;
-  if (units.length) unitBox.append(h("div", { class: "row unitgroup-acts" }, UG.groupLinkButton({ units, lessons: list, currentId: curId })));
-  for (const u of units) {
-    const ls = list.filter((l) => l.unitId === u.id).sort(byDateAsc);
-    const dates = ls.map((l) => l.date).filter(Boolean);
-    unitBox.append(UG.unitCard({ u, collapsible: many, open: u.id === curId, current: many && u.id === curId,
-      badges: [h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt" : "in Planung" }),
-        // nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24): Hinweis zum Überarbeiten in der Einheit
-        u.revise && u.revise.open ? h("span", { class: "badge stop", text: "überarbeiten" }) : null].filter(Boolean),
-      meta: [u.plan && u.plan.lernaufgabe ? "Lernaufgabe: " + u.plan.lernaufgabe.slice(0, 160) + (u.plan.lernaufgabe.length > 160 ? " …" : "") : "Lernaufgabe noch offen",
-        u.rows.length ? u.rows.length + " Stunden geplant" : null, dates.length ? fmtDay(dates[0]) + " – " + fmtDay(dates[dates.length - 1]) : null].filter(Boolean).join(" · "),
-      body: [ls.length ? lessonList(ls, false) : h("p", { class: "small" }, u.status === "geplant" ? "Noch keine Sitzungen." : "Sitzungen entstehen, sobald die Einheit festgelegt ist. ", many ? null : h("a", { href: "#/lk/u/" + u.id }, "Einheit öffnen"))] }));
-  }
-  const loose = list.filter((l) => !l.unitId || !units.some((u) => u.id === l.unitId)).sort(byDateAsc);
-  if (loose.length) unitBox.append(h("section", { class: "card" }, h("h2", { text: "Sitzungen ohne Einheit" }), lessonList(loose, false)));
-  const stopNote = h("div");
-  const courseSub = isCourseClass(klass) ? (members.length ? "Klassen " + members.map(classShort).join(", ") : "Noch keine Klassen eingetragen") + " · " + gradeInfo(klass).text.split(",")[0] : null;
-  clear(main).append(...nn(pageHead({ fach: subject, crumbs: [[GYM_HOME, "Fächer"], ["#/lk/f/" + subject, name], classShort(klass)], title: name + " · " + classShort(klass), sub: courseSub || gradeInfo(klass).text }),
-    isCourseClass(klass) && !members.length ? h("div", { class: "notice warn", style: { marginBottom: ".8rem" } }, "Für diesen Kurs sind noch keine Klassen eingetragen – Schüler:innen können seine Sitzungen erst öffnen, wenn ihre Klasse dazugehört. ",
-      h("a", { href: "#/lk/f/" + subject }, "Klassen wählen")) : null,
-    (cfg.gradeNotes || {})[gk] ? h("div", { class: "notice", style: { marginBottom: ".8rem" } }, h("strong", { text: "Hinweis: " }), cfg.gradeNotes[gk]) : null,
-    isAnalogClass(klass) ? h("div", { class: "notice", style: { marginBottom: ".8rem" } }, h("strong", { text: "Jahrgang " + gk + ": " }), ANALOG_RULE) : null,
-    missing.length ? h("div", { class: "notice warn", style: { marginBottom: ".8rem" } }, "Für die Planung fehlt noch: " + missing.join("; ") + ". ", h("a", { href: "#/lk/grundlagen/" + subject }, "Planungsgrundlagen hochladen"))
-      : subject !== "powi" && !cfg.complete ? h("div", { class: "notice", style: { marginBottom: ".8rem" } }, "Bitte prüfen Sie, ob alle Vorgaben für " + name + " hochgeladen sind, und bestätigen Sie die Vollständigkeit. ", h("a", { href: "#/lk/grundlagen/" + subject }, "Planungsgrundlagen")) : null,
-    h("div", { class: "session-grid" }, unitBox, h("div", { class: "side" }, stopNote, cs ? CC.courseSettingsCard({ subject, klass, settings: cs.settings }) : null, form))));
-  // Beginnt die Planung der nächsten Stunde: Hinweis, wenn die letzte Sitzung mit einem Zwischenstopp endete
-  // maßgeblich ist die zuletzt gehaltene Sitzung (Datum bis heute); sind alle in der Zukunft, die neueste
-  const today = new Date().toLocaleDateString("sv-SE");
-  const byDate = list.filter((l) => l.date).sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1));
-  const last = byDate.find((l) => l.date <= today) || byDate[0];
-  if (last && last.hasStop) {
-    try {
-      const d = await tapi("GET", "/api/teacher/lessons/" + last.id);
-      stopNote.append(h("section", { class: "card prevstop", role: "note" }, h("h2", { text: "Die letzte Stunde wurde nicht vollständig beendet" }),
-        h("p", { class: "small" }, "„", h("strong", { text: last.title }), "“ (" + fmtDay(last.date) + ") endet mit einem Zwischenstopp:"),
-        portalPreview(d.lesson.portal), h("a", { class: "btn small", href: "#/lk/s/" + last.id, style: { marginTop: ".6rem" } }, "Sitzung öffnen")));
-    } catch {}
-  }
-}
 
 /* ---------- Einstellungen ---------- */
 async function settingsPage() {
@@ -557,7 +370,7 @@ function resetSection() {
   tapi("GET", "/api/teacher/reset").then((r) => { if (r.pending) finishCleanup(status, r.pending); }).catch(() => {});
   return h("section", { class: "card dangerzone", id: "resetcard" }, h("h2", { text: "Unterricks zurücksetzen" }),
     h("p", { class: "small", text: DELETED_TEXT }), h("p", { class: "small", text: KEPT_TEXT }),
-    h("p", { class: "small", text: "Vor dem Löschen fragt Unterricks Ihr Passwort ab und bietet eine Sicherung als ZIP-Datei an: je Fach die Unterrichtseinheiten, darin die Einheitsdatei und die Sitzungen (chronologisch nummeriert) als Sitzungsdateien – zum Wiederverwenden über „Einheit aus Datei laden“ bzw. „Sitzung aus Datei laden“." }),
+    h("p", { class: "small", text: "Vor dem Löschen fragt Unterricks Ihr Passwort ab und bietet eine Sicherung als ZIP-Datei an: je Fach die Unterrichtseinheiten, darin die Einheitsdatei und die Sitzungen (in der Reihenfolge der Einheit nummeriert) als Sitzungsdateien – zum Wiederverwenden über „Einheit aus Datei laden“ bzw. „Sitzung aus Datei laden“." }),
     h("div", { class: "row" }, btn), status);
 }
 /* Passwort abfragen und prüfen → authKey (oder null) */
@@ -591,7 +404,7 @@ function askBackup() {
     const pick = (v) => () => { done = true; resolve(v); };
     modal({ title: "Vorher eine Sicherung herunterladen?", wide: true, onClose: () => { if (!done) resolve(null); },
       body: (el) => el.append(
-        h("p", { class: "small", text: "Die Sicherung ist eine ZIP-Datei mit allen Unterrichtsinhalten. Aufbau: 1. Ebene die Fächer, 2. Ebene die Unterrichtseinheiten (mit der Einheitsdatei), 3. Ebene die Sitzungen – chronologisch nummeriert, jede als Sitzungsdatei. So lassen sich Einheiten und Sitzungen später wieder in Unterricks laden." }),
+        h("p", { class: "small", text: "Die Sicherung ist eine ZIP-Datei mit allen Unterrichtsinhalten. Aufbau: 1. Ebene die Fächer, 2. Ebene die Unterrichtseinheiten (mit der Einheitsdatei), 3. Ebene die Sitzungen – in der Reihenfolge der Einheit nummeriert, jede als Sitzungsdatei. So lassen sich Einheiten und Sitzungen später wieder in Unterricks laden." }),
         h("p", { class: "small", text: "Je nach Menge der Präsentationen und Materialien kann die Datei groß werden und das Zusammenstellen einige Minuten dauern. Die Inhalte der Feibeitsblätter kommen als Entwürfe mit, wenn Unterricks mit Feibeitsblatt verbunden ist; sonst nur ihre Codes." })),
       actions: [{ label: "Abbrechen", onClick: pick(null) }, { label: "Ohne Sicherung fortfahren", class: "danger", onClick: pick("skip") }, { label: "Sicherung herunterladen", class: "primary", onClick: pick("backup") }] });
   });
@@ -954,17 +767,19 @@ export async function route(hash) {
   notfallBackfill();   // Notfall-Feibeitsblätter bestehender Sitzungen (einmal je Seitenaufruf, im Hintergrund)
   let m;
   if (hash === "#/lk" || hash === "#/lk/") return startPage();
-  if (hash === GYM_HOME) return subjectsPage();
+  // Klassen beider Schulen (Umbau 3.H2, public/classes.js); die Adressen von früher leiten weiter, ohne im Verlauf stehen zu bleiben
+  if (hash === "#/lk/klassen") return (await lazy(import("./classes.js"))).classesPage();
+  if (hash === "#/lk/klassen/neu") return (await lazy(import("./classes.js"))).newClassPage();
+  if ((m = /^#\/lk\/klassen\/(g[sy][a-f0-9]{8})$/.exec(hash))) return (await lazy(import("./classes.js"))).classPage(m[1]);
+  if ((m = /^#\/lk\/f\/([a-z]+)\/([A-Z0-9-]{2,5})$/.exec(hash))) return (await lazy(import("./classes.js"))).oldClassPage(m[1], m[2]);
+  if ((m = /^#\/lk\/grundschule\/k\/(gs[a-f0-9]{8})$/.exec(hash))) return location.replace("#/lk/klassen/" + m[1]);
+  if (/^#\/lk\/(?:klassen\/|gymnasium\/?|grundschule\/?|f\/[a-z]+\/?)$/.test(hash)) return location.replace("#/lk/klassen");
   if (hash === "#/lk/einstellungen") return settingsPage();
   if (hash === "#/lk/papierkorb") return (await lazy(import("./papierkorb.js"))).trashPage();   // Nachtrag 74: was Claude gelöscht hat
-  if ((m = /^#\/lk\/f\/([a-z]+)$/.exec(hash))) return classesPage(m[1]);
-  if ((m = /^#\/lk\/f\/([a-z]+)\/([A-Z0-9-]{2,5})$/.exec(hash))) return lessonsPage(m[1], m[2]);
   // „/druckliste“ (aus dem Feld „Druckaufträge“ der Startseiten): die Sitzung mit ihrer Druckliste „Von der Lehrkraft auszudrucken“ im Blick
   if ((m = /^#\/lk\/s\/([a-f0-9]{16})(\/druckliste)?$/.exec(hash))) { await (await lazy(import("./session.js"))).sessionPage(m[1]); if (m[2]) showPrintCard(hash); return; }
   if ((m = /^#\/lk\/u\/([a-f0-9]{16})$/.exec(hash))) return (await lazy(import("./units.js"))).unitPage(m[1]);
   if ((m = /^#\/lk\/escape\/([a-f0-9]{16})$/.exec(hash))) return (await lazy(import("./escape.js"))).escapePage(m[1], { teacher: true });
-  if (hash === "#/lk/grundschule" || hash === "#/lk/grundschule/") return (await lazy(import("./grundschule.js"))).gsOverviewPage();
-  if ((m = /^#\/lk\/grundschule\/k\/(gs[a-f0-9]{8})$/.exec(hash))) return (await lazy(import("./grundschule.js"))).gsCoursePage(m[1]);
   if ((m = /^#\/lk\/grundlage\/([a-f0-9]{16})$/.exec(hash))) return (await lazy(import("./bases.js"))).baseDocPage(m[1]);
   if ((m = /^#\/lk\/datei\/([a-f0-9]{16})$/.exec(hash))) return fileOpenPage(m[1]);
   // Nachtrag 67: Checkliste und Musterlösungen eines Feibeitsblatts mit Claude (auch Ziel des Knopfs im Feibeitsblatt)
