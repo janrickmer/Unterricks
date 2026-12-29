@@ -10,7 +10,7 @@ import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, timesForUn
 import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, groupKeyOf, courseGroupClasses, klassPeriod, klassForNewUnit } from "../public/shared.js";
-import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
+import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
   timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError } from "../public/planning.js";
 import { loadCalendar, calendarStmt, calendarOf } from "./freedays.js";
 
@@ -132,6 +132,9 @@ export async function rowsReady(db) {   // je Prozess einmal; scheitert es, holt
   try { await fillRows(db); } catch { console.error("Termine der Stunden nachtragen: gescheitert"); }
 }
 
+/* Stunden ohne Datum bekommen der Reihe nach die noch freien Termine; hat ein Termin keine Uhrzeit, gilt der Beginn, der an diesem Tag schon stand (was = gespeicherte Zeilen, keepStarts) */
+const fillDates = (rows, params, was, lessons, now) => keepStarts(assignDates(rows, computeSlots(params), slotLeft(lessons, now)), was, new Set(rows.filter((r) => r.date).map((r) => r.uid)));
+
 /* Speichern mit Versionsprüfung (Claude über den Connector und die Lehrkraft im Browser schreiben dieselbe Einheit). before: Anweisungen, die im
    selben Batch davor laufen (sie prüfen die Version selbst – z. B. die Termine der Sitzungen in der Grundschule) */
 export async function saveUnit(db, id, fields, baseVersion, source, now, before = []) {
@@ -178,7 +181,8 @@ async function applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source,
   assertRowDates(rows, oldRows, cal, u.subject);
   // Zeilen ohne Termin bekommen nie einen vor der letzten begonnenen Sitzung (Umbau 3.H2)
   const calc = paramsCal(u, cal);
-  rows = assignDates(withStarts(fromLessons(rows, oldRows, lessons), fromLessons(oldRows, oldRows, lessons), calc), computeSlots(calc), slotLeft(lessons, now));
+  const was = fromLessons(oldRows, oldRows, lessons);
+  rows = fillDates(withStarts(fromLessons(rows, oldRows, lessons), was, calc), calc, was, lessons, now);
   const fields = { plan: JSON.stringify(plan), ...rowFields(u, rows) };
   if (plan.titel && !u.title) fields.title = plan.titel;
   // Gymnasium nach unterrichtsfreien Tagen: Hinweis zum Überarbeiten erledigt
@@ -217,8 +221,8 @@ async function applyPlanByUid(db, u, planRaw, rowsRaw, baseVersion, source, now)
       keep.map((l) => "„" + (oldBy.get(l.row) || {}).stundenfrage + "“ (uid " + l.row + ", Sitzung " + l.id + ")").join(", "), { uids: keep.map((l) => l.row) });
   }
   rows = fromLessons(rows, oldRows, lessons);
-  const before = new Map(rows.map((r) => [r.uid, r])), cal = await loadCalendar(db);
-  rows = gs ? repackFuture({ params: paramsCal(u, cal), rows, lessons, now }) : assignDates(rows, computeSlots(paramsCal(u, cal)), slotLeft(lessons, now));
+  const before = new Map(rows.map((r) => [r.uid, r])), cal = await loadCalendar(db), was = fromLessons(oldRows, oldRows, lessons), params = paramsCal(u, cal);
+  rows = gs ? repackFuture({ params, rows, lessons, before: was, now }) : fillDates(rows, params, was, lessons, now);
   const byRow = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   const moves = [];
   rows.forEach((r, i) => {
