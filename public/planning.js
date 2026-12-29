@@ -489,7 +489,7 @@ export function normalizeCompetence(x) {
 /* Termine der Reihe nach auf Zeilen ohne Datum verteilen, samt Beginn und Dauer (bereits gesetzte Daten bleiben; reichen die Termine nicht, bleibt die Zeile ohne Termin). ok = darf
    eine Stunde diesen Termin noch bekommen (slotLeft)? */
 export function assignDates(rows, slots, ok = null) {
-  const all = sortSlots(lessonSlots(slots)), used = occupy(all, rows), free = all.filter((s, i) => !used.has(i) && (!ok || ok(s)));
+  const all = sortSlots(lessonSlots(slots)), used = takenSlots(all, rows), free = all.filter((s, i) => !used.has(i) && (!ok || ok(s)));
   let k = 0;
   return rows.map((r) => { if (r.date) return r; const s = free[k++]; return s ? { ...r, date: s.date, minutes: s.minutes ?? r.minutes ?? null, time: s.time || null } : r; });
 }
@@ -501,9 +501,19 @@ export function assignDates(rows, slots, ok = null) {
 // Termine stabil sortiert: nach Datum, dann Uhrzeit (ohne Uhrzeit zuerst), sonst in der bisherigen Reihenfolge
 export const sortSlots = (slots) => (slots || []).map((s, i) => [s, i]).sort((a, b) => (a[0].date < b[0].date ? -1 : a[0].date > b[0].date ? 1 : (a[0].time || "") < (b[0].time || "") ? -1 : (a[0].time || "") > (b[0].time || "") ? 1 : a[1] - b[1])).map((x) => x[0]);
 export const slotAfter = (a, pivot) => a.date > pivot.date || (a.date === pivot.date && (a.time || "") > (pivot.time || ""));
-/* Termine, die Zeilen mit Datum belegen: jede den mit ihrem Beginn, sonst (Beginn von Hand geändert oder leer) den nächstgelegenen freien ihres Tages – dazu jeden weiteren, in den sie
-   hineinreicht (eine Stunde über zwei Termine). → Menge der Stellen in slots */
+// Termine, die von Zeilen mit Datum belegt sind: je Zeile der erste noch freie Termin am selben Tag (zur selben Uhrzeit, wenn beide eine haben)
 export function occupy(slots, rows) {
+  const used = new Set();
+  for (const r of rows) {
+    if (!r || !r.date) continue;
+    const k = slots.findIndex((s, i) => !used.has(i) && s.date === r.date && (r.time == null || s.time == null || s.time === r.time));
+    if (k >= 0) used.add(k);
+  }
+  return used;
+}
+/* Strenger, für assignDates (Umbau 3.H2; bis dahin belegte dort jede Stunde den ganzen Tag): Jede Zeile mit Datum belegt den Termin mit ihrem Beginn, sonst (Beginn von Hand geändert oder
+   leer) den nächstgelegenen freien ihres Tages – dazu jeden weiteren, in den sie hineinreicht (eine Stunde über zwei Termine). → Menge der Stellen in slots */
+export function takenSlots(slots, rows) {
   const used = new Set(), dated = rows.filter((r) => r && r.date), at = (x) => clockMinutes(x.time);
   const others = dated.filter((r) => { const k = slots.findIndex((s, i) => !used.has(i) && s.date === r.date && (s.time || null) === (r.time || null)); if (k >= 0) used.add(k); return k < 0; });
   for (const r of others) {
