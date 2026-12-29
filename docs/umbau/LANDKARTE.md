@@ -187,15 +187,18 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 
 ## 12 Oberfläche (`public/`)
 
-- Einstieg `index.html` → `app.js` (Router `ROUTES`, `:829–845`; Schüleransicht). Lehrkraft: `teacher.js` (`route()`,
-  `:946–974`). Server-Adresse: `ui.js:44–49` (gleiche Herkunft; auf GitHub Pages aus `<meta name="unterricks-api">`).
+- Einstieg `index.html` → `app.js` (Router `ROUTES`, `:830–846`; Schüleransicht). Lehrkraft: `teacher.js` (`route()`,
+  ab `:763`). Server-Adresse: `ui.js:44–49` (gleiche Herkunft; auf GitHub Pages aus `<meta name="unterricks-api">`).
 - Routen: `#/`, `#/schueler…` → `app.js` · `#/schueler/escape/<id>` → `escape.js` · `#/eltern/<32>` → `parents.js` ·
-  `#/kollegium/<32>` → `colleague.js` · `#/beamer` → `beamer.js` · `#/lk`, `#/lk/gymnasium`, `#/lk/einstellungen`,
-  `#/lk/f/<fach>[/<klasse>]` → `teacher.js` · `#/lk/s/<id>` → `session.js` · `#/lk/u/<id>` → `units.js` ·
-  `#/lk/grundschule…`, `#/lk/eltern/<id>` → `grundschule.js` · `#/lk/grundlagen…` → `bases.js` · `#/lk/papierkorb`,
-  `#/lk/feibeitsblatt/<Code>` (`fbrevise.js`), `#/lk/tafel/…` (`tafelbild.js`).
-- Große Module: `shared.js` (2 635 Zeilen, Logik für Browser **und** Worker), `session.js` (2 187; `markedDialog` `:440`),
-  `presenter.js` (1 501), `planning.js` (853, Claude-Prompts), `selbstlern.js` (613), `units.js` (`leupoldView` `:20`).
+  `#/kollegium/<32>` → `colleague.js` · `#/beamer` → `beamer.js` · `#/lk`, `#/lk/einstellungen` → `teacher.js` ·
+  `#/lk/klassen`, `…/neu`, `…/<gy…|gs…>` → `classes.js` · `#/lk/s/<id>` → `session.js` · `#/lk/u/<id>` → `units.js` · `#/lk/eltern/<id>` → `grundschule.js` · `#/lk/grundlagen…` → `bases.js` · `#/lk/papierkorb`,
+  `#/lk/feibeitsblatt/<Code>` (`fbrevise.js`), `#/lk/tafel/…` (`tafelbild.js`). Alte Adressen (`#/lk/gymnasium`, `#/lk/grundschule…`, `#/lk/f/…`) leiten
+  mit `location.replace` weiter. Links auf eine Klasse baut `classPath()` (`shared.js`).
+- Klassen (3.H2): `classes.js` (Übersicht `classesPage`, Formular `newClassPage`, Seite `classPage`), `coursecard.js` (`timetable` = Stundenplan mit A-/B-Wochen,
+  `courseSettingsCard`), `unitgroup.js` (`unitsByState`, `unitCard`), `grundschule.js` (`courseFields`, `gsCourseCard`, `gsBasesCard`, `reviseBox`).
+- Große Module: `shared.js` (2 693 Zeilen, Logik für Browser **und** Worker), `session.js` (2 191; `markedDialog` `:441`),
+  `presenter.js` (1 501), `planning.js` (1 088: Stundenplan, Termine, Nummern `rowNumber`, Schema `stepGroups`, Claude-Prompts), `selbstlern.js` (614),
+  `units.js` (`leupoldView` `:24`, `unitPage`).
 - Startseite: `hometop.js` bindet den Wochenkalender `weekcal.js` (`weekCard`, Daten aus `GET /api/teacher/schedule`)
   ein. Podcast: `podcast.js`, `podcastlib.js` (Löschfrist `podcastDeleteAfter`, `:33`: 0 Uhr am übernächsten Tag) und
   `worker/podcast.js` (`cleanupPodcasts`, `:60`). Kerncurriculum erkennen: `bases-detect.js`.

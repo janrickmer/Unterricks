@@ -1,5 +1,5 @@
 // podcast.js – „Podcast für den kommenden Unterricht“ (Nachtrag 22) auf der Startseite der Lehrkraft (beide Schulen),
-// direkt unter dem Wochenkalender. Ein Podcast deckt alle Sitzungen eines Tages beider Schulformen ab und ist auf beiden Seiten derselbe.
+// direkt unter dem Wochenkalender. Ein Podcast deckt alle Sitzungen eines Tages beider Schulformen ab.
 //   Knopf „Podcast für den kommenden Unterricht entwickeln“ → Prüfung (GET /api/teacher/podcast/plan): steht heute noch Unterricht bevor, fragt ein
 //   Dialog „heute oder nächster Schultag?“, sonst gilt der nächste Schultag → Karte mit den Sitzungen, „Auftrag für Claude in Chrome kopieren“ (der Auftrag
 //   steht nur in der Zwischenablage – eine Webseite gibt Claude nie selbst einen Auftrag), drei Schritten und dem Ablagefeld für die Datei aus Gemini
