@@ -428,7 +428,7 @@ export async function assignCourses(db, now = Date.now()) {
 }
 /* nach ensureSchema: je Prozess und Datenbank einmal (ein gemerktes Versprechen). Nach einem Fehler neu, aber höchstens alle zehn Sekunden: Jede Anfrage kommt hier vorbei, auch eine ohne
    Anmeldung – bliebe der Fehler, läse sonst jede von ihnen alle Einheiten und Sitzungen */
-const READY = new WeakMap(), RETRY_MS = 10000;
+const RETRY_MS = 10000, READY = new WeakMap();
 export function coursesReady(db, now = Date.now()) {
   const r = READY.get(db);
   if (r && !(r.failed && now - r.at >= RETRY_MS)) return r.done;
