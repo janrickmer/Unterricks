@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 register("data:text/javascript," + encodeURIComponent('export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript,export class DurableObject {}", shortCircuit: true } : n(s, c); }'));
-const { fakeCtx } = await import("./fake-d1.mjs"), { addDays } = await import("../../public/shared.js"), { withStarts, keepStarts } = await import("../../public/planning.js"), { sha256Hex } = await import("../../worker/lib.js"), { setSetting } = await import("../../worker/db.js");
+const { fakeCtx } = await import("./fake-d1.mjs"), { addDays } = await import("../../public/shared.js"), { withStarts, keepStarts, swapRows } = await import("../../public/planning.js"), { sha256Hex } = await import("../../worker/lib.js"), { setSetting } = await import("../../worker/db.js");
 const U = await import("../../worker/units.js"), L = await import("../../worker/lessons.js"), FD = await import("../../worker/freedays.js"), G = await import("../../worker/gs.js"), { routeMcp } = await import("../../worker/mcp.js");
 
 const TOKEN = "lehrkraft-token-123", GS = "gs1a2b3c4d", NEXT = "gy00000099", PLAN = { lernaufgabe: "Ein Streitgespräch führen", schritte: [] };
@@ -216,6 +216,22 @@ test("keepStarts: Der Beginn gehört zum Tag – zuerst der Stunde, die ihn hatt
   assert.deepEqual(run([r("a", T), r("b", T), r("c", null)], [r("x", T, "08:00")], ["a"]), ["a –", "b 08:00", "c –"], "a bleibt unberührt, c hat keinen Termin");
   assert.deepEqual(run([r("a", T), r("b", T)], [r("a", T, "10:00"), r("b", T, "08:00")]), ["a 08:00", "b 10:00"], "der Reihe nach");
   assert.deepEqual(run([r("a", T), r("b", T)], [r("a", T, "08:00"), r("b", V)], ["a"]), ["a –", "b –"], "08:00 steht nur in der Sitzung der unberührten Stunde und bleibt ihr");
+});
+test("Zwei Stunden tauschen den Platz, einer der Plätze hat keinen Beginn: Er hat auch nach dem Speichern keinen, in Zeile und Sitzung; zurückgetauscht steht alles wie vorher (DM 5.4, Kriterium 22)", () =>
+  vonHand(async (c, u, wie) => {
+    const soll = [inRows(c, u), inLessons(c, u)][1], tausch = async (i, j) => { const now = await get(c, u); done(await patch(c, u, { rows: swapRows(now.rows, i, j), baseVersion: now.version }), wie); };
+    const wo = () => (JSON.parse(unit(c, u).rows)).map((r) => r.stundenfrage);
+    const vorher = wo();
+    await tausch(1, 2); gleich(c, u, soll, wie); assert.deepEqual(wo(), [vorher[0], vorher[2], vorher[1], vorher[3]], wie);
+    await tausch(1, 2); gleich(c, u, soll, wie); assert.deepEqual(wo(), vorher, wie);
+    // über zwei Plätze gewandert
+    const now = await get(c, u); done(await patch(c, u, { rows: swapRows(swapRows(now.rows, 2, 1), 1, 0), baseVersion: now.version }), wie); gleich(c, u, soll, wie);
+  }));
+test("… auch wenn der Stundenplan an diesem Tag einen Beginn hätte: Ein Tausch trägt keinen ein, ein von Hand gesetztes Datum schon (DM 5.1, 5.4)", async () => {
+  const c = await ctx(), u = await planned(c), l = lid(u, 1);
+  setRows(c, u, { 1: { time: null } }); c.db.raw.prepare("UPDATE lessons SET start_time=NULL WHERE id=?").run(l);
+  const soll = inRows(c, u), now = await get(c, u);
+  done(await patch(c, u, { rows: swapRows(now.rows, 1, 2), baseVersion: now.version })); gleich(c, u, soll);
 });
 const BY_HAND = [[{ date: "2026-11-16" }, "11-16 08:00 45", "freier Termin"], [{ date: "2026-11-18", minutes: null }, "11-18 10:00 90", "samt fehlender Dauer"], [{ date: "2026-11-18" }, "11-18 10:00 45", "eine eigene Dauer bleibt"],
   [{ date: "2026-11-11" }, "11-11 – 45", "der Termin dieses Tages ist schon belegt (Stunde D)"], [{ date: "2026-11-13" }, "11-13 – 45", "kein Termin an diesem Tag"], [{ date: "2027-01-11" }, "01-11 08:00 45", "nach dem Ende der Einheit"]];

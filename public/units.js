@@ -569,5 +569,8 @@ export async function unitPage(id) {
     try { const r = (await tapi("GET", "/api/teacher/units/" + id)).unit; if (r.version !== u.version && free(r)) { take(r); paint(); toast("Die Einheit wurde aktualisiert" + (u.source === "claude" ? " (von Claude)." : "."), "ok"); } } catch {}
   };
   document.addEventListener("visibilitychange", onVis);
-  onLeave(() => document.removeEventListener("visibilitychange", onVis));
+  // Schließen oder neu laden mit ungespeicherten Änderungen: Der Browser fragt nach, und ein Update wartet damit (update.js)
+  const beforeUnload = (e) => { if (unsaved()) { e.preventDefault(); e.returnValue = ""; } };
+  window.addEventListener("beforeunload", beforeUnload);
+  onLeave(() => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("beforeunload", beforeUnload); });
 }

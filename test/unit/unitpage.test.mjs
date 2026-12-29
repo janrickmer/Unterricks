@@ -883,3 +883,12 @@ test("Jede sichtbare Beschriftung in den Rahmendaten und im Leupold-Schema gehö
     assert.ok(id ? $$("#" + id).length === 1 && l.parentNode.contains($("#" + id)) : group && group.getAttribute("aria-labelledby") === l.id, wo + ": „" + l.textContent + "“");
   }
 });
+test("Schließen oder neu laden mit ungespeicherten Änderungen: Der Browser fragt nach – bei der Tabelle und bei den Rahmendaten, sonst und nach dem Speichern nicht", async () => {
+  const asks = () => { const e = new D.Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+  await open(unitOf());
+  assert.equal(asks(), false, "nichts geändert");
+  type(by("Stundenfrage 4"), "Neu"); assert.equal(asks(), true, "Tabelle");
+  await saveTable(); assert.equal(asks(), false, "gespeichert");
+  type(by("Beginn"), "2026-11-03"); assert.equal(asks(), true, "Rahmendaten");
+  globalThis.__leave(); assert.equal(asks(), false, "Seite verlassen");
+});

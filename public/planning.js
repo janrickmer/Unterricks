@@ -648,11 +648,24 @@ export function slotLeft(lessons, now = Date.now()) {
   const last = live.filter((l) => lessonBegun(l, now)).reduce((a, b) => (!a || slotAfter(b, a) ? b : a), null);
   return (s) => (!last || slotAfter(s, last)) && isUpcoming(s, now);
 }
+/* Stunden, die ohne Beginn auf dem Platz einer anderen stehen (docs/umbau/DATENMODELL.md 5.4: Datum, Beginn und Dauer bleiben am Platz): Es gilt der Beginn, den der Platz hatte – auch
+   keiner. Nur, wenn die andere Stunde noch da ist und jetzt an einem anderen Tag oder ohne Termin steht; sonst ist es ein von Hand gesetztes Datum (5.1).
+   rows = neue Zeilen, was = die gespeicherten samt den Beginnen aus den Sitzungen. → Map Kennung → Beginn oder null */
+export function placeStarts(rows, was) {
+  const old = new Map((was || []).filter(Boolean).map((r) => [r.uid, r])), now = new Map(rows.map((r) => [r.uid, r])), out = new Map();
+  const left = [...old.values()].filter((x) => x.date && now.has(x.uid) && now.get(x.uid).date !== x.date && !(x.time && rows.some((r) => r.date === x.date && r.time === x.time)));
+  for (const r of rows) {
+    if (!r.date || r.time || !old.has(r.uid) || old.get(r.uid).date === r.date) continue;
+    const i = left.findIndex((x) => x.uid !== r.uid && x.date === r.date);
+    if (i >= 0) out.set(r.uid, left.splice(i, 1)[0].time || null);
+  }
+  return out;
+}
 /* Von Hand gesetztes Datum (docs/umbau/DATENMODELL.md 5.1): Die Tabelle nennt keinen Beginn, und ohne ihn öffnete sich die Sitzung für Schüler:innen nie. Eine Stunde mit neuem Datum und
    ohne Beginn bekommt deshalb den Beginn (und eine fehlende Dauer) des Termins, der an diesem Tag laut Stundenplan noch frei ist; gibt es keinen, bleibt sie, wie sie ist. oldRows = Zeilen
-   vor der Änderung, params wie für computeSlots (Ferien und Ausfälle zählen nicht: Die Lehrkraft hat den Tag selbst gewählt). → rows */
+   vor der Änderung, params wie für computeSlots (Ferien und Ausfälle zählen nicht: Die Lehrkraft hat den Tag selbst gewählt). Ein getauschter Platz bleibt, wie er war (placeStarts). → rows */
 export function withStarts(rows, oldRows, params) {
-  const old = new Map((oldRows || []).filter(Boolean).map((r) => [r.uid, r.date || null])), open = (r) => !!r.date && !r.time && old.get(r.uid) !== r.date, placed = rows.filter((r) => !open(r));
+  const old = new Map((oldRows || []).filter(Boolean).map((r) => [r.uid, r.date || null])), swapped = placeStarts(rows, oldRows), open = (r) => !!r.date && !r.time && old.get(r.uid) !== r.date && !swapped.has(r.uid), placed = rows.filter((r) => !open(r));
   return rows.map((r) => {
     if (!open(r)) return r;
     const day = sortSlots(lessonSlots(computeSlots({ ...params, start: r.date, end: r.date, exam: null, breaks: [], schoolBreaks: [], cancelled: [] }))), used = takenSlots(day, placed), s = day.find((x, i) => !used.has(i));

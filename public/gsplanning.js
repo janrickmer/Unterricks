@@ -437,7 +437,7 @@ export function claudeUnitRevisionPrompt(ctx) {
     return "Sitzung " + l.id + (has.length ? " – schon geplant: " + has.join(", ") : l.hasContent === true ? " – hat schon Inhalte (z. B. Ideen, Hinweis oder Inhalt für die Eltern, Elternlink, Material, Planungsverlauf), nicht weglassen" : " – noch nicht geplant"); };
   // Stunden, die trotzdem an einem unterrichtsfreien Tag liegen („Nur speichern“, Nachtrag 24) – ohne solche bleibt der Prompt wie bisher
   const onFree = freeBreakOf(u.params), today = berlinToday(now);
-  const rowLines = rows.map((r, i) => (i + 1) + ". [uid " + r.uid + "] " + (r.date ? at(r.date, r.time) : "ohne Termin") + (r.minutes ? " (" + r.minutes + " Min.)" : "") + ": „" + r.stundenfrage + "“" +
+  const rowLines = rows.map((r) => rowNumber(rows, r) + ". [uid " + r.uid + "] " + (r.date ? at(r.date, r.time) : "ohne Termin") + (r.minutes ? " (" + r.minutes + " Min.)" : "") + ": „" + r.stundenfrage + "“" +
     (r.schritt != null && (plan.schritte || [])[r.schritt] ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + " – " + state(byRow.get(r.uid)) + freeRowNote(onFree, r.date, today));
   const steps = (plan.schritte || []).map((x, i) => (i + 1) + ". " + x.titel + (x.beschreibung ? " – " + x.beschreibung : ""));
   return [

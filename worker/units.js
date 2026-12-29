@@ -10,7 +10,7 @@ import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, timesForUn
 import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, groupKeyOf, courseGroupClasses, klassPeriod, klassForNewUnit } from "../public/shared.js";
-import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
+import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, placeStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
   timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError } from "../public/planning.js";
 import { loadCalendar, calendarStmt, calendarOf } from "./freedays.js";
 
@@ -103,13 +103,14 @@ export function assertRowDates(rows, oldRows, cal, subject) {
 }
 /* Maßgeblich ist die Zeile (mirrorStmt). Bis 3.H2 folgten die Sitzungen am Gymnasium ihr aber nicht immer: Stand eine Zeile schon vorher ohne Datum da und hat ihre Sitzung eines, war
    das nie „ohne Termin“ gemeint. Dann bekommt die Zeile den Termin der Sitzung, statt dass die Sitzung ihn beim nächsten Speichern verliert; ebenso einen Beginn und eine Dauer, die nur in
-   der Sitzung stehen */
+   der Sitzung stehen. Hat die Stunde den Platz einer anderen übernommen, gilt dessen Beginn, nicht ihr bisheriger (placeStarts) */
 function fromLessons(rows, oldRows, lessons) {
   const old = new Map(oldRows.filter(Boolean).map((r) => [r.uid, r])), by = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
+  const swapped = rows === oldRows ? new Map() : placeStarts(rows, fromLessons(oldRows, oldRows, lessons));
   return rows.map((r) => {
     const o = old.get(r.uid), l = by.get(r.uid);
-    if (!o || !l) return r;
-    const next = { ...(!r.date && !o.date && l.date ? { date: l.date, time: l.time || null } : r.date && !r.time && l.time ? { time: l.time } : {}), ...(r.minutes == null && o.minutes == null && l.minutes != null ? { minutes: l.minutes } : {}) };
+    if (!o || (!l && !swapped.has(r.uid))) return r;
+    const next = { ...(swapped.has(r.uid) ? { time: swapped.get(r.uid) } : !l ? {} : !r.date && !o.date && l.date ? { date: l.date, time: l.time || null } : r.date && !r.time && l.time ? { time: l.time } : {}), ...(l && r.minutes == null && o.minutes == null && l.minutes != null ? { minutes: l.minutes } : {}) };
     return Object.keys(next).length ? { ...r, ...next } : r;
   });
 }
