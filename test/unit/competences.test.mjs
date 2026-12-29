@@ -58,6 +58,18 @@ test("cleanKompetenz: nur Namen der Liste (Schreibweise der Liste), früher gesp
   for (const bad of ["x", [], {}, { bereich: "  " }]) assert.ok(C.cleanKompetenz(bad, names).error, JSON.stringify(bad));
 });
 
+test("Laden einer Datei: Kompetenzen außerhalb der geltenden Liste fallen weg, die Meldung nennt ihre Zahl", () => {
+  const rows = [{ stundenfrage: "1", kompetenz: { bereich: A.toUpperCase(), text: "bleibt" } }, { stundenfrage: "2", kompetenz: { bereich: X, text: "" } }, { stundenfrage: "3" }];
+  const one = C.withoutUnlisted(rows, [A, B]);
+  assert.deepEqual([one.dropped, one.rows.map((r) => r.kompetenz && r.kompetenz.text), one.rows[1], rows[1].kompetenz.bereich], [1, ["bleibt", undefined, undefined], { stundenfrage: "2" }, X]);
+  assert.equal(C.withoutUnlisted(rows, []).dropped, 2, "ohne Liste fällt jede weg");
+  assert.equal(C.droppedNote(0), "");
+  assert.equal(C.droppedNote(1), " 1 Kompetenz steht nicht in den geltenden Kompetenzbereichen und wurde nicht übernommen.");
+  assert.equal(C.droppedNote(2), " 2 Kompetenzen stehen nicht in den geltenden Kompetenzbereichen und wurden nicht übernommen.");
+  const units = src("public/units.js");
+  assert.ok(units.includes("withoutUnlisted(x.rows, names)") && units.includes("droppedNote(dropped)"), "die Seite nutzt beide");
+});
+
 test("Reihenfolge in Politik und Wirtschaft (DM 8.3, E41): Analyse → Urteil → Handlung; Zurückgehen erlaubt, fehlende Kompetenz bricht ab", () => {
   const rows = (...b) => b.map((bereich) => ({ kompetenz: bereich ? { bereich, text: "" } : undefined }));
   assert.deepEqual(P.kompetenzFolge(rows(A, B, H, A), [A, B, H]), []);
@@ -254,6 +266,7 @@ test("Nach einem Zwischenstopp: Empfehlung und Rückfrage (Prompt, get_lesson, C
   assert.ok(rules({ gs: false, unitId: "u".repeat(16) }).includes(P.stopKompetenz(false, true)));
   assert.ok(rules({ gs: false, unitId: "u".repeat(16), who: "lk" }).includes(P.stopKompetenz(true, true)));
   assert.ok(P.stopChatSection(ps, { gs: false, unitId: "u".repeat(16) }).includes(P.stopKompetenz(true, false)));
+  assert.match(P.stopKompetenz(true, false), /Gilt für dieses Fach noch keine Liste, entfällt die Empfehlung\.$/);
   for (const t of [P.stopKompetenz(false, true), P.stopKompetenz(true, false)]) assert.match(t, /frage (mich, ob ich|sie, ob sie) der Empfehlung (folge|folgt) oder eine andere Idee (habe|hat)/);
   for (const opt of [{ gs: true, unitId: "u".repeat(16) }, { gs: false, unitId: null }]) assert.doesNotMatch(rules(opt), /Kompetenz/);
   assert.doesNotMatch(rules({ gs: false, unitId: "u".repeat(16) }, { ...ps, decision: { choice: "verzichten", at: NOW } }), /Kompetenz/);
@@ -383,6 +396,7 @@ test("get_planning_basis, get_unit und get_lesson sagen je Stand, was gilt und w
   assert.ok((await section(acht.id)).includes(P.kompetenzFehltAsk("die Lehrkraft")), "fehlt");
   await upload({ subject: "ethik", kind: "kc-sek1", scope: ["7", "8"], sections: { kompetenzen: [1], 8: [2] } }, ["Erfundene Bereiche der Sekundarstufe", "Jahrgang 8"]);
   assert.ok((await section(acht.id)).includes("Lies die Kompetenzbereiche des Fachs aus dem Kerncurriculum Sekundarstufe I unten"));
+  assert.ok((await section(acht.id)).includes("Stehen sie dort nicht, frage die Lehrkraft danach und erfinde keine."), "vorhandene Seiten können die falschen sein");
   assert.ok((await section(neun.id)).includes("ist hochgeladen, unten stehen aber keine Seiten daraus"), "nur für 7/8: keine Seiten für die 9");
   assert.ok((await section(q.id)).includes("Lies die Kompetenzbereiche des Fachs aus dem Kerncurriculum Sekundarstufe I unten"), "Oberstufe ohne KCGO");
   await list(c, "ethik", "sek1", [A, B]);

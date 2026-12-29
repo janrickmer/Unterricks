@@ -558,7 +558,7 @@ export const stopKompetenz = (lk, save) => {
   return "Kompetenz: Soll der offene Teil in diese Stunde, empfiehl " + w("mir", "der Lehrkraft") + " mit kurzer Begründung, welche fachliche Kompetenz aus der geltenden Liste im Zentrum dieser Stunde stehen könnte, " +
     "und frage " + w("mich, ob ich", "sie, ob sie") + " der Empfehlung " + w("folge", "folgt") + " oder eine andere Idee " + w("habe", "hat") + ". Plane erst nach " + w("meiner", "ihrer") + " Antwort weiter" +
     (save ? " und speichere die Kompetenz mit der Anpassung der Einheit (`kompetenz` bei `update_unit_row`). Die Liste zeigt `get_lesson`; gilt noch keine, kläre sie vorher mit " + w("mir", "ihr") +
-      " und speichere sie nach Bestätigung mit `save_kompetenzbereiche`." : ".");
+      " und speichere sie nach Bestätigung mit `save_kompetenzbereiche`." : ". Gilt für dieses Fach noch keine Liste, entfällt die Empfehlung.");
 };
 export const STOP_KOMPETENZ_SPALTE = ", Kompetenz";
 /* Termine der Reihe nach auf Zeilen ohne Datum verteilen, samt Beginn und Dauer (bereits gesetzte Daten bleiben; reichen die Termine nicht, bleibt die Zeile ohne Termin). ok = darf

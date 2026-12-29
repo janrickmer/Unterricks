@@ -84,3 +84,15 @@ export function cleanKompetenz(raw, names, before = null) {
     : { error: "Für dieses Fach sind noch keine Kompetenzbereiche hinterlegt. Kläre sie zuerst mit der Lehrkraft und speichere sie nach ihrer Zustimmung mit save_kompetenzbereiche.", noList: true };
 }
 export const NO_LIST_TEACHER = "Für dieses Fach sind noch keine Kompetenzbereiche gespeichert. Tragen Sie sie zuerst unter „Planungsgrundlagen“ ein – es wurde nichts geändert.";
+
+// Laden einer Einheit als Datei: Zeilen ohne die Kompetenzen, deren Name nicht in der geltenden Liste steht, und der Satz dazu für die Meldung
+export function withoutUnlisted(rows, names) {
+  const low = (s) => String(s).toLocaleLowerCase("de"), known = new Set((names || []).map(low));
+  let dropped = 0;
+  const out = rows.map((row) => {
+    if (!row.kompetenz || known.has(low(row.kompetenz.bereich))) return row;
+    const { kompetenz, ...rest } = row; dropped++; return rest;
+  });
+  return { rows: out, dropped };
+}
+export const droppedNote = (n) => (n ? " " + (n === 1 ? "1 Kompetenz steht" : n + " Kompetenzen stehen") + " nicht in den geltenden Kompetenzbereichen und wurde" + (n === 1 ? "" : "n") + " nicht übernommen." : "");

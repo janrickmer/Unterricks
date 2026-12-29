@@ -6,7 +6,7 @@ import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast } from "./shared.js";
 import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS } from "./planning.js";
-import { applicableList } from "./competences.js";
+import { applicableList, withoutUnlisted, droppedNote } from "./competences.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
 import { baseLink } from "./bases.js";
@@ -554,10 +554,7 @@ export async function unitPage(id) {
       if (!gs && x.rows.some((row) => row.kompetenz)) {
         if (!areas) areas = await loadAreas();
         const names = areaNames();
-        fileRows = x.rows.map((row) => {
-          if (!row.kompetenz || names.some((name) => sameName(name, row.kompetenz.bereich))) return row;
-          const { kompetenz, ...rest } = row; dropped++; return rest;
-        });
+        ({ rows: fileRows, dropped } = withoutUnlisted(x.rows, names));
       }
       const res = await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: x.title || u.title, plan: x.plan, rows: fileRows, assignDates: true, baseVersion: u.version } });
       take(res.unit);
@@ -577,7 +574,7 @@ export async function unitPage(id) {
       }
     }
     paint();
-    const lost = dropped ? " " + (dropped === 1 ? "1 Kompetenz steht" : dropped + " Kompetenzen stehen") + " nicht in den geltenden Kompetenzbereichen und wurde" + (dropped === 1 ? "" : "n") + " nicht übernommen." : "";
+    const lost = droppedNote(dropped);
     toast("Einheit „" + (u.title || "ohne Titel") + "“ übernommen." + (pend ? " Die gesicherten Sitzungen bekommen ihren Inhalt beim Anlegen der Sitzungen." : "") + lost + note, note ? "err" : "ok", note || lost ? 12000 : 6000);
   }
   /* Gesicherte Inhalte in die angelegten Sitzungen übernehmen (Fortschritt im Dialog; Seite bitte offen lassen) */
