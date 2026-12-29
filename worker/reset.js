@@ -2,7 +2,7 @@
 // Gelöscht werden alle Unterrichtseinheiten und Sitzungen mit allem, was an ihnen hängt (Materialien, Präsentationen, Planungschats,
 // Schulportal-Einträge, Drucklisten, Feibeitsblatt-Verknüpfungen und -Entwürfe, Vertretungen, Freischaltungen der Schüler:innen) – und die
 // Podcasts für den kommenden Unterricht (Nachtrag 22).
-// Es bleiben: Zugang und Geräte der Lehrkraft, Planungsgrundlagen, Fach-Einstellungen mit Kursen, KI, Connector, Feibeitsblatt-Verbindung,
+// Es bleiben: Zugang und Geräte der Lehrkraft, Planungsgrundlagen, Fach-Einstellungen, die Klassen und Kurse mit ihrem Stundenplan (Umbau 3.H2), KI, Connector, Feibeitsblatt-Verbindung,
 // Schülergeräte; die Feibeitsblätter selbst bleiben im Feibeitsblatt (Entscheidung der Lehrkraft vom 11.11.2026). Die
 // unterrichtsfreien Tage (Nachtrag 24) gehören zu den Einstellungen: Sie bleiben und stehen zum Nachlesen in der Sicherung.
 // Ablauf: D1 in EINEM Batch (danach ist alles weg, für Unterricks sofort konsistent); die Dateien in R2 (Präfix l/<Sitzung>/) und der

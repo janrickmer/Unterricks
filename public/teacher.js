@@ -401,7 +401,7 @@ function editCourse(subject, g, current, after) {
   modal({ title: subjectName(subject) + ": " + classShort(k), body: h("div", null,
       h("p", { text: "Welche Klassen sind in Ihrem Kurs vertreten? Schüler:innen wählen weiter ihre eigene Klasse – die Plattform ordnet sie diesem Kurs zu." }),
       grid, err,
-      h("p", { class: "hint", text: "Sitzungen und Einheiten, die bisher in einer der gewählten Klassen liegen, ziehen in den Kurs um. Schüler:innen einer später entfernten Klasse behalten die Sitzungen, die sie schon geöffnet haben." })),
+      h("p", { class: "hint", text: "Sitzungen und Einheiten dieses Schuljahres, die bisher in einer der gewählten Klassen liegen, ziehen in den Kurs um; andere Schuljahre bleiben, wie sie sind. Schüler:innen einer später entfernten Klasse behalten die Sitzungen, die sie schon geöffnet haben." })),
     actions: [{ label: "Abbrechen" }, { label: current.length ? "Speichern" : "Kurs anlegen", class: "primary", onClick: async () => {
       if (!sel.size) { err.textContent = "Bitte mindestens eine Klasse wählen."; return false; }
       try {

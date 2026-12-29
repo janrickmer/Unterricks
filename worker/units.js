@@ -11,7 +11,7 @@ import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, groupKeyOf, courseGroupClasses, klassPeriod, klassForNewUnit } from "../public/shared.js";
 import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, slotsLeft, redistribute, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
-  timesOf, timesUntil, timesToParams, setTimesFrom, freeDateError } from "../public/planning.js";
+  timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError } from "../public/planning.js";
 import { loadCalendar, calendarStmt, calendarOf } from "./freedays.js";
 
 const newUid = () => randomId(4);
@@ -400,7 +400,7 @@ export async function routeUnitPatch(c, id) {
     const own = params || storeParams(parseJ(u.params, {}));
     if (times.length > 1) times = timesUntil(times, await lastDayOf(c.db, klass, courseId, own.end || null, rows || parseJ(u.rows, [])));
     const t = timesToParams(times), earlier = t.before.length ? JSON.stringify(t.before) : null;
-    if (params || JSON.stringify(t.weekdays) !== JSON.stringify(own.weekdays || [])) fields.params = JSON.stringify({ ...own, weekdays: t.weekdays });
+    if (params || !sameTimes(t.weekdays, normalizeParams(own).weekdays)) fields.params = JSON.stringify({ ...own, weekdays: t.weekdays });
     if (earlier !== (u.times_before ?? null)) fields.times_before = earlier;
   }
   if (!Object.keys(fields).length) return json({ ok: true, unit: await unitFull(c.db, u, cal, c.now) });
@@ -432,6 +432,8 @@ export async function routeUnitSessions(c, id) {
   // Stunden ohne Termin (z. B. nach einer Krankmeldung) bekommen noch keine Sitzung – gemeldet wird, wie viele es sind
   const skipped = missingDate.length;
   const todo = rows.filter((r) => !have.has(r.uid) && r.date).slice(0, 150);
+  // Gymnasium: Steht noch gar kein Termin fest, gibt es nichts festzulegen
+  if (u.subject !== GS_SUBJECT && skipped && !todo.length && !have.size) throw bad(skipped + " Zeile(n) haben noch kein Datum. Bitte Termine berechnen oder Datum eintragen.");
   const created = await createLessonsBulk(c.db, { subject: u.subject, klass: u.klass, topic: u.title || plan.titel || "", unitId: u.id },
     todo.map((r) => ({ title: r.stundenfrage || plan.titel || u.title, date: r.date, durationMin: r.minutes, startTime: r.time || null, unitRow: r.uid })), c.now);
   if (u.status !== "geplant") await c.db.prepare("UPDATE units SET status='geplant', updated_at=?2 WHERE id=?1").bind(id, c.now).run();
