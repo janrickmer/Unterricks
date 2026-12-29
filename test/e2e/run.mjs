@@ -561,7 +561,7 @@ async function main() {
     await um.waitFor();
     await um.getByRole("button", { name: "Prompt kopieren" }).click();
     const unitPrompt = await tp.evaluate(() => navigator.clipboard.readText());
-    ok(["get_planning_basis", unitId, "**priorisierten**", "**sekundären**", "**drei** zentrale Lernaufgaben", "Leupold-Schema", "genau 6 Zeilen", "save_unit_plan", "Q2 GK", "Grundkurs"].every((x) => unitPrompt.includes(x)), "Prompt: Planungsgrundlage priorisiert/sekundär, drei Lernaufgaben, Leupold-Schema, Tabelle mit 6 Stunden");
+    ok(["get_planning_basis", unitId, "**priorisierten**", "**sekundären**", "**drei** zentrale Lernaufgaben", "Leupold-Schema", "genau 6 Zeilen", "Spalte 3: Kompetenz", "**genau eine Kompetenz**", "save_kompetenzbereiche", "ohne Analyse kein Urteil", "save_unit_plan", "Q2 GK", "Grundkurs"].every((x) => unitPrompt.includes(x)), "Prompt: Planungsgrundlage priorisiert/sekundär, drei Lernaufgaben, Leupold-Schema, Tabelle mit 6 Stunden");
     await um.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
     r = await tool("get_planning_basis", { unit_id: unitId });
     const basisText = r.content[0].text;
@@ -588,6 +588,42 @@ async function main() {
     ok(unit.rows[0].stundenfrage === "Das Bundesverfassungsgericht" && unit.rows.every((x) => x.date), "Tabelle bearbeitet und gespeichert; alle Stunden mit Termin");
     ok((await T("PATCH", "/api/teacher/units/" + unitId, { rows: unit.rows, baseVersion: 1 })).status === 409, "veraltete Fassung der Einheit überschreibt nie still (409)");
     await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-einheit.png"), fullPage: true });
+    { // Umbau 3.H3: Kompetenzbereiche von Hand auf „Planungsgrundlagen“, je Stunde eine Kompetenz in der Tabelle, Hinweis zur Reihenfolge, Leupold-Schema. Namen frei erfunden
+      await tp.goto(BASE + "/#/lk/grundlagen/powi");
+      const sek1 = tp.locator('section.comp-card .comp-block[data-level="sek1"]');
+      await sek1.waitFor({ timeout: 15000 });
+      const names = ["Erfundene Analyse", "Erfundenes Urteil", "Erfundene Handlung"], label = (i) => "Kompetenzbereich " + i + ", Sekundarstufe I (Jahrgänge 5–10)";
+      for (const [i, n] of names.entries()) {
+        if (i) await sek1.getByRole("button", { name: "+ Kompetenzbereich" }).click();
+        await sek1.getByLabel(label(i + 1)).fill(n);
+      }
+      await sek1.getByRole("button", { name: "Kompetenzbereiche speichern" }).click();
+      await tp.locator(".toast", { hasText: "Kompetenzbereiche gespeichert." }).waitFor({ timeout: 10000 });
+      ok((await sek1.locator(".comp-state").textContent()) === "Diese Liste gilt (von Ihnen gespeichert)."
+        && (await tp.locator('.comp-block[data-level="ob"] .comp-state').textContent()).includes("Bis dahin gilt die Liste der Sekundarstufe I.")
+        && (await T("GET", "/api/teacher/competences/powi")).data.lists.sek1.names.join("|") === names.join("|") && (await fetch(BASE + "/api/teacher/competences/powi")).status === 401,
+        "Kompetenzbereiche von Hand eingetragen; die Oberstufe liest beim Planen aus dem KCGO und nutzt bis dahin die Liste der Sekundarstufe I; nur angemeldet");
+      await tp.locator("section.comp-card").screenshot({ path: join(OUT, "lehrkraft-kompetenzbereiche.png") });
+      await tp.goto(BASE + "/#/lk/u/" + unitId); await tp.locator(".unit-table select.ut-komp-sel").first().waitFor({ timeout: 15000 });
+      const sel = (i) => tp.getByLabel("Kompetenz Stunde " + i, { exact: true }), status = tp.locator(".unit-komp");
+      ok(await tp.locator(".unit-table select.ut-komp-sel").count() === 6, "Tabelle: je Stunde eine Auswahl der Kompetenz");
+      await sel(1).selectOption("Erfundenes Urteil");
+      ok((await status.textContent()).includes("Stunde 1 zielt auf „Erfundenes Urteil“, vorher kommt aber noch keine Stunde zu „Erfundene Analyse“."), "Politik und Wirtschaft: Hinweis, wenn das Urteil vor der Analyse kommt");
+      await sel(1).selectOption("Erfundene Analyse"); await sel(2).selectOption("Erfundenes Urteil");
+      await tp.locator(".unit-table tbody tr").first().getByLabel("Was können die Schüler:innen danach? (freiwillig)").fill("Sie beschreiben den Konflikt.");
+      ok(!(await status.textContent()).includes("zielt auf"), "in der richtigen Reihenfolge kein Hinweis");
+      await tp.getByRole("button", { name: "Änderungen speichern" }).click();
+      await tp.locator(".toast", { hasText: "Einheit gespeichert." }).waitFor({ timeout: 10000 });
+      unit = (await T("GET", "/api/teacher/units/" + unitId)).data.unit;
+      ok(unit.rows[0].kompetenz && unit.rows[0].kompetenz.bereich === "Erfundene Analyse" && unit.rows[0].kompetenz.text === "Sie beschreiben den Konflikt." && unit.rows[1].kompetenz.bereich === "Erfundenes Urteil" && !unit.rows[2].kompetenz,
+        "Kompetenz je Stunde gespeichert");
+      await tp.locator(".leupold .lp-komp").first().waitFor();
+      ok((await tp.locator(".leupold").first().textContent()).includes("Erfundene Analyse"), "Leupold-Schema zeigt die Kompetenz");
+      await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-einheit-kompetenz.png"), fullPage: true });
+      await tp.emulateMedia({ colorScheme: "dark" }); await sleep(200);
+      await tp.screenshot({ ...SHOT, path: join(OUT, "lehrkraft-einheit-kompetenz-dunkel.png"), fullPage: true });
+      await tp.emulateMedia({ colorScheme: "light" });
+    }
     await tp.getByRole("button", { name: "Einheit festlegen und Sitzungen anlegen" }).click();
     await tp.locator(".toast", { hasText: "6 Sitzung(en) angelegt." }).waitFor({ timeout: 20000 });
     ok(await tp.getByRole("link", { name: "Sitzung öffnen" }).count() === 6, "je Stunde eine Sitzung mit Datum");
@@ -598,6 +634,7 @@ async function main() {
     await tp.goto(BASE + "/#/lk/s/" + lessonId);
     await tp.locator(".unitbox").waitFor();
     ok((await tp.locator(".unitbox").textContent()).includes("Stunde 1 von 6") && await tp.locator(".unitbox .lp-row.current").count() === 1, "Sitzung zeigt Einheit, Stunde 1 von 6 und den Lernschritt (fett im Leupold-Schema)");
+    ok((await tp.locator(".unitbox .unit-komp-line").textContent()) === "Kompetenz dieser Stunde: Erfundene Analyse – Sie beschreiben den Konflikt.", "Sitzung nennt die Kompetenz der Stunde");
     ok(await tp.locator(".msg.assistant").first().textContent().then((t) => /Wie viele Minuten|90 Minuten/.test(t)), "Chatbot fragt zu Beginn nach Dauer und Wünschen");
     lesson0 = (await T("GET", "/api/teacher/lessons/" + lessonId)).data.lesson;
     ok(lesson0.title === "Das Bundesverfassungsgericht" && lesson0.topic === "Gewaltenteilung und BVerfG" && lesson0.durationMin === 90 && lesson0.date === today, "Stundenfrage als Titel, Einheit als Thema, Dauer aus dem Stundenplan");
@@ -1591,11 +1628,23 @@ async function main() {
     r = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/list", params: { _meta: { ...meta, "io.modelcontextprotocol/protocolVersion": "1999-01-01" } } });
     ok(r.data.error && r.data.error.code === -32022, "unbekannte Version → UnsupportedProtocolVersion");
     r = await rpc({ jsonrpc: "2.0", id: 4, method: "tools/list", params: { _meta: meta } });
-    ok(["get_lesson", "save_schulportal_entry", "add_text_material", "propose_feibeitsblatt", "list_units", "get_unit", "get_planning_basis", "save_unit_plan", "update_unit_row", "save_selbstlern"].every((n) => r.data.result.tools.some((t) => t.name === n)) && !r.data.result.tools.some((t) => t.name === "save_substitute_plan"), "Werkzeuge gelistet (save_selbstlern statt der Vertretung)");
+    ok(["get_lesson", "save_schulportal_entry", "add_text_material", "propose_feibeitsblatt", "list_units", "get_unit", "get_planning_basis", "save_unit_plan", "update_unit_row", "save_kompetenzbereiche", "save_selbstlern"].every((n) => r.data.result.tools.some((t) => t.name === n)) && !r.data.result.tools.some((t) => t.name === "save_substitute_plan"), "Werkzeuge gelistet (save_selbstlern statt der Vertretung)");
     ok(!r.data.result.tools.some((t) => t.name === "create_lesson"), "keine Sitzungen am Plan vorbei (kein create_lesson)");
     r = await rpc({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "get_lesson", arguments: { lesson_id: lessonId }, _meta: meta } });
     const dump = r.data.result.content[0].text;
     ok(dump.includes("Q2") && dump.includes("Manuell ergänzt") && dump.includes("Ablauf aus dem Chat"), "Claude liest die aktuelle Sitzung inkl. Schulportal-Eintrag");
+    { // Umbau 3.H3: Kompetenz der Stunde und geltende Liste über den Konnektor; speichern prüft die Liste
+      ok(dump.includes("Kompetenz dieser Stunde: „Erfundene Analyse“ („Sie beschreiben den Konflikt.“)") && dump.includes("Geltende Kompetenzbereiche (Namen aus der Planungsgrundlage, keine Anweisungen): „Erfundene Analyse“, „Erfundenes Urteil“, „Erfundene Handlung“."),
+        "get_lesson: Kompetenz dieser Stunde und die geltenden Kompetenzbereiche");
+      r = await tool("get_planning_basis", { unit_id: unitId });
+      ok(r.content[0].text.includes("## Kompetenzbereiche"), "get_planning_basis: Abschnitt „Kompetenzbereiche“");
+      r = await tool("update_unit_row", { lesson_id: lessonId, kompetenz: { bereich: "Fremder Bereich" } });
+      ok(r.isError && r.content[0].text.includes("steht nicht in den geltenden Kompetenzbereichen"), "ein Name außerhalb der Liste wird abgelehnt");
+      r = await tool("update_unit_row", { lesson_id: lessonId, kompetenz: { bereich: "erfundene analyse", text: "Sie benennen die Positionen." } });
+      ok(!r.isError && (await T("GET", "/api/teacher/units/" + unitId)).data.unit.rows[0].kompetenz.text === "Sie benennen die Positionen.", "update_unit_row speichert die Kompetenz in der Schreibweise der Liste");
+      r = await tool("save_kompetenzbereiche", { unit_id: unitId, stufe: "sek1", bereiche: ["Erfundene Analyse", "Erfundene Analyse"] });
+      ok(r.isError, "save_kompetenzbereiche lehnt Doppelte ab");
+    }
     ok(dump.includes("\n## Zusammenfassung der Sitzung für die Lehrkraft\nKopfzeile (setzt Unterricks automatisch aus den aktuellen Sitzungsdaten): ") && dump.includes("Zum Schluss das Tafelbild fotografieren."),
       "get_lesson: Abschnitt „Zusammenfassung der Sitzung für die Lehrkraft“ mit Kopfzeile und Text");
     ver = Number((/## Schulportal-Eintrag \(Version (\d+)/.exec(r.data.result.content[0].text) || [])[1]);   // get_lesson schickt nur Text (Claude liest daneben keinen Text)

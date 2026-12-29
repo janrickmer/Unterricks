@@ -54,7 +54,7 @@ Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
   `student/{login,profile}` · `student.js`: übrige `student/*` · `index.js`: `health`, `config`
 - `lessons.js`: `teacher/lessons*` (Kern, Chat, Schulportal, `fb-drafts`, `sheets`, `reveal`, Import) · `units.js`:
   `teacher/units*`, `teacher/schedule` · `gs.js`: `teacher/gs/courses*`, Ausfall (`…/cancel`) · `courses.js`:
-  `teacher/course-settings` (der Eintrag von heute) · `classes.js` (3.H2): `teacher/courses*` ·
+  `teacher/course-settings` (der Eintrag von heute) · `classes.js` (3.H2): `teacher/courses*` · `competences.js` (3.H3): `teacher/competences/<fach>` ·
   `freedays.js`: `teacher/free-days*` · `schoolyear.js`: `teacher/schoolyears*`
 - `files.js`: `teacher/files/*`, `…/{files,texts,links,print,designs,presentation,tafel}`, `render`, `storage`, öffentlich
   `dl`, `slide`, `tafel` · `cards.js`: `…/cards*`, `card/…` · `bases.js`: `subjects`, `teacher/subjects*`, `bases*`,
@@ -77,7 +77,7 @@ Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, COR
   ein Batch `ALTER TABLE … ADD COLUMN` nach `PRAGMA table_info` – Schemaänderungen nur additiv.
 - **Klassen, Stundenplan, Kompetenzen (3.H2):** `courses` (ein Eintrag je Lerngruppe, Fach und Schuljahr, beide Schulen),
   `course_times` (sein Stundenplan, je Zeile „gültig ab“), `school_weeks` (welche Woche eine A-Woche ist),
-  `competences` (Listen, ab 3.H3). Einheit und Sitzung zeigen mit `course_id` auf ihren Eintrag und behalten `klass`. Das
+  `competences` (Kompetenzbereiche je Fach und Stufe, `worker/competences.js`, reine Regeln `public/competences.js`, seit 3.H3). Einheit und Sitzung zeigen mit `course_id` auf ihren Eintrag und behalten `klass`. Das
   gemeinsame Modell steht in `docs/umbau/DATENMODELL.md`; geschrieben und gelesen wird es in `worker/classes.js`.
 - 32 Tabellen. Zugang: `settings`, `teacher`, `teacher_tokens`, `trusted_devices`, `locks` · Unterricht: `lessons`, `chat`,
   `files`, `slides`, `units`, `substitutes`, `courses`, `course_times`, `school_weeks`, `competences`, `gs_courses`,
@@ -159,11 +159,11 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 
 - Kein OAuth: Schlüssel in der Adresse (`/mcp/<token>`) oder als Bearer; geprüft als `sha256("mcp|" + token)` gegen
   `settings.mcp.hash` (`checkToken`, `:1781`), mit IP-Sperre. Verwaltung: `/api/teacher/mcp`.
-- Werkzeuge (`TOOLS`, `:146 ff.`, 35 Stück) – Sitzungen: `list_lessons`, `list_gs_courses`, `get_lesson`,
+- Werkzeuge (`TOOLS`, `:146 ff.`, 36 Stück) – Sitzungen: `list_lessons`, `list_gs_courses`, `get_lesson`,
   `update_lesson`, `save_weitergabe`, `save_planning_result`, `save_schulportal_entry`, `save_verlaufsplan`,
   `save_phasentexte`, `save_unterrichtsablauf` (Namen als Konstanten in `public/`), `delete_lesson` · Material: `add_material_pdf`, `add_picture_cards`,
   `set_picture_card_texts`, `get_material`, `add_text_material`, `add_print_material`, `delete_material` · Einheiten:
-  `list_units`, `get_unit`, `get_planning_basis`, `save_unit_plan`, `update_unit_row`, `extend_unit`, `delete_unit` ·
+  `list_units`, `get_unit`, `get_planning_basis`, `save_unit_plan`, `update_unit_row`, `extend_unit`, `delete_unit`, `save_kompetenzbereiche` (3.H3) ·
   Selbstlern: `save_selbstlern` · Papierkorb: `list_trash`, `restore_from_trash` · altes Feibeitsblatt (7):
   `propose_feibeitsblatt`, `link_feibeitsblatt`, `get_feibeitsblatt_revision`, `save_feibeitsblatt_revision`,
   `request_feibeitsblatt_edit`, `save_feibeitsblatt_edit`, `delete_feibeitsblatt`.
@@ -200,6 +200,8 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 - Große Module: `shared.js` (2 699 Zeilen, Logik für Browser **und** Worker), `session.js` (2 195; `markedDialog` `:441`),
   `presenter.js` (1 501), `planning.js` (1 146: Stundenplan, Termine, Nummern `rowNumber`, Schema `stepGroups`, Claude-Prompts), `selbstlern.js` (613),
   `units.js` (`leupoldView` `:27`, `unitPage`).
+- Kompetenz je Stunde (3.H3, nur Jahrgänge 5–13): `competences.js` (Listen, `cleanKompetenz`, Stand je Stufe); in `planning.js` die Reihenfolge `kompetenzFolge` und alle
+  Sätze für Claude (`kompetenz…`, `KOMPETENZ_…`), im Chat der Plattform `UNIT_KOMPETENZ_RULE`/`chatKompetenzRule` (`shared.js`), für die Weitergabe `SHARE_KOMPETENZ…` (`sharelib.js`).
 - Startseite: `hometop.js` bindet den Wochenkalender `weekcal.js` (`weekCard`, Daten aus `GET /api/teacher/schedule`)
   ein. Podcast: `podcast.js`, `podcastlib.js` (Löschfrist `podcastDeleteAfter`, `:33`: 0 Uhr am übernächsten Tag) und
   `worker/podcast.js` (`cleanupPodcasts`, `:60`). Kerncurriculum erkennen: `bases-detect.js`.
