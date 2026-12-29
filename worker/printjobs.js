@@ -1,4 +1,4 @@
-// printjobs.js – „Druckaufträge“ (Anforderung 14, Feld ganz oben auf beiden Startseiten der Lehrkraft): der nächste Tag mit Unterricht
+// printjobs.js – „Druckaufträge“ (Anforderung 14, Feld auf der Startseite der Lehrkraft): der nächste Tag mit Unterricht
 // (Europe/Berlin; Mo–Do der folgende Tag, Fr/Sa/So der Montag; ist dort laut Stundenplan kein Unterricht – Ferien, Feiertag, ausgefallener
 // Termin –, der nächste Tag mit Unterricht) und – seit Nachtrag 33 – daneben die Sitzungen von heute, deren geplantes Ende (Beginn + Dauer)
 // noch nicht erreicht ist; je Sitzung die Dateien ihrer Druckliste „Von der Lehrkraft auszudrucken“ – beide Schulformen, dieselbe Auswahl wie

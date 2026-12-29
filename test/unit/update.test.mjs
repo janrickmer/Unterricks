@@ -140,6 +140,15 @@ test("Build: Worker und GitHub Pages bekommen denselben Stand; jedes Modul liegt
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
 
+test("lazyWhile: Ist die Seite beim Eintreffen des Programmteils schon verlassen, geht es nicht weiter – weder mit dem Teil noch mit einem Fehler", async () => {
+  const U = await loadUpdate(); setup(U, {}); let here = true; const got = [];
+  const run = (p) => { U.lazyWhile(() => here)(p).then((m) => got.push(m.x), (e) => got.push(e.name)); };
+  run(Promise.resolve({ x: 1 })); run(Promise.reject(new TypeError("weg"))); await D.sleep(5);
+  assert.deepEqual(got.sort(), [1, "ModuleLoadError"]);
+  let late; run(new Promise((r) => { late = r; })); run(Promise.resolve().then(() => D.sleep(1)).then(() => { throw new TypeError("weg"); }));
+  here = false; late({ x: 2 }); await D.sleep(20);
+  assert.equal(got.length, 2);
+});
 test("Quelltext: jedes Nachladen geht über lazy(); Module, die der Worker mitbündelt, laden update.js nicht", () => {
   const dir = join(ROOT, "public"), bad = [];
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".js") && x !== "boot.js")) {

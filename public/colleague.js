@@ -72,7 +72,7 @@ function unitDom(u) {
     u.lernaufgabe ? h("div", { class: "kl-sec" }, h("h4", { text: "Zentrale Lernaufgabe" }), h("p", { class: "prewrap", text: u.lernaufgabe })) : null,
     u.ausgangslage ? h("div", { class: "kl-sec" }, h("h4", { text: "Ausgangslage" }), h("p", { class: "prewrap", text: u.ausgangslage })) : null,
     u.schritte.length ? h("div", { class: "kl-sec" }, h("h4", { text: "Lernschritte" }), h("ol", null, u.schritte.map((s) => h("li", null, h("strong", { text: s.titel }), s.beschreibung ? " – " + s.beschreibung : "")))) : null,
-    u.stunden.length ? h("div", { class: "kl-sec" }, h("h4", { text: "Stunden der Einheit" }), h("ol", { class: "kl-stunden" }, u.stunden.map((s) => h("li", { text: (s.frage || "(noch offen)") + (s.date ? " – " + fmtDay(s.date) : "") })))) : null);
+    u.stunden.length ? h("div", { class: "kl-sec" }, h("h4", { text: "Stunden der Einheit" }), h("ol", { class: "kl-stunden" }, u.stunden.map((s) => h("li", { text: (s.frage || "(noch offen)") + " – " + (s.date ? fmtDay(s.date) : "ohne Termin") })))) : null);
 }
 
 /* #/kollegium/<Token> */
@@ -99,7 +99,7 @@ export async function colleaguePage(token) {
   const body = d.scope === "unit"
     // Wunsch der Lehrkraft vom 29.11.2026: oben die aufklappbaren Sitzungen, darunter die Angaben zur Einheit (Leupold-Schema, Stunden)
     ? [h("h2", { class: "kl-h2", text: d.lessons.length ? "Sitzungen (" + d.lessons.length + ")" : "Noch keine Sitzungen" }),
-      ...d.lessons.map((l, i) => lessonDom(token, l, gs, { fold: true, n: i + 1, open: d.lessons.length === 1 })), d.unit ? unitDom(d.unit) : null]
+      ...d.lessons.map((l) => lessonDom(token, l, gs, { fold: true, n: l.n || null, open: d.lessons.length === 1 })), d.unit ? unitDom(d.unit) : null]
     : d.lessons.map((l) => lessonDom(token, l, gs));
   // erste Seite nach dem Öffnen des Links: der Fokus bleibt am Anfang (wie in der Elternansicht)
   clear(main).append(h("header", { class: "page-head" }, h1, sub, hello), ...body.filter(Boolean));

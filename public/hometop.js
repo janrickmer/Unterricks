@@ -1,4 +1,4 @@
-// hometop.js – oberer Teil der beiden Startseiten der Lehrkraft (Gymnasium und Übersicht „Grundschule“; Nachtrag 53, Wunsch der Lehrkraft vom 29.11.2026):
+// hometop.js – oberer Teil der Startseite der Lehrkraft (beide Schulen; Nachtrag 53, Wunsch der Lehrkraft vom 29.11.2026):
 // Druckaufträge (zugeklappt), Gegenstände zum Einpacken, Wochenkalender und Podcast – in dieser Reihenfolge wie bisher. In den 90 Minuten vor dem Beginn der
 // ersten Stunde eines Tages (in der die Lehrkraft selbst unterrichtet) ordnet die Seite um: ganz oben der Podcast (nur, wenn einer hochgeladen und abspielbar
 // ist), darunter die Gegenstände, darunter die zugeklappte Druckliste, dann Kalender und Rest. Läuft laut Termin gerade eine Sitzung (Beginn bis geplantes

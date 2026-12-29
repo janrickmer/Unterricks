@@ -188,11 +188,11 @@ export async function updateE2E({ browser, devices, ROOT, BASE, FB, PAGES, PAGES
       S.serve({ root: A.out, version: "000000000000" });
       await makeDue(p);
       await p.evaluate(() => { location.hash = "#/lk"; });
-      await p.locator(".tiles .tile").first().waitFor({ timeout: 30000 });
+      await p.locator("main .weekcal").first().waitFor({ timeout: 30000 });
       await sleep(4500);   // Prüfung kurz nach dem Start (meldet wieder den Stand ohne Dateien)
       ok(loads.n === 1 && await metaBuild(p) === A.id && await outdated(p) && (await p.evaluate(() => JSON.parse(sessionStorage.getItem("u.reload")).to)) === "000000000000",
         "Stand ohne Dateien gemeldet: genau einmal neu geladen (Merker), die Seite läuft mit dem vorhandenen Stand A weiter");
-      await p.evaluate(() => { location.hash = "#/lk/grundschule"; });
+      await p.evaluate(() => { location.hash = "#/lk/klassen"; });
       await p.locator("main h1").first().waitFor({ timeout: 30000 }); await sleep(2500);
       ok(loads.n === 1 && !/konnte nicht geladen|aktualisiert/.test(await p.locator("main").innerText()), "nächster Seitenwechsel: kein zweites automatisches Neuladen (Merker), die Seite arbeitet weiter – keine Schleife");
       await p.context().close();

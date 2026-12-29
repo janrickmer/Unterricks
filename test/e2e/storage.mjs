@@ -20,7 +20,7 @@ export async function storageE2E({ browser, tp, sp, BASE, T, ok, OUT, SHOT, gymL
   const reqs = [];
   tp.on("request", (r) => { if (r.url().includes("/api/teacher/storage")) reqs.push(r.url()); });
   // auf jeder Seite der Lehrkraft ganz unten; ein Tab fragt nur einmal (gemerkter Stand)
-  for (const [hash, label, ready] of [["#/lk/grundschule", "Übersicht Grundschule", "main h1"], ["#/lk", "Startseite Gymnasium", ".tiles .tile"],
+  for (const [hash, label, ready] of [["#/lk/klassen", "Übersicht „Klassen & Unterrichtseinheiten“", ".class-school .tile"], ["#/lk", "Startseite", "main .weekcal"],
     ["#/lk/s/" + gymL, "Sitzung Gymnasium", "#printcard"], ["#/lk/s/" + gsL, "Sitzung Grundschule", "#gsplan"], ["#/lk/einstellungen", "Einstellungen", "main h1"]]) {
     await tp.goto(BASE + "/" + hash);
     await tp.locator(ready).first().waitFor({ timeout: 20000 });
@@ -73,7 +73,7 @@ export async function storageE2E({ browser, tp, sp, BASE, T, ok, OUT, SHOT, gymL
   await shots("hinweis-offen");
   await tp.unroute("**/api/teacher/storage*");
   await tp.route("**/api/teacher/storage*", fake(1.1 * 1024 ** 3, 481e6));
-  await tp.goto(BASE + "/#/lk/grundschule"); await tp.reload();
+  await tp.goto(BASE + "/#/lk/klassen"); await tp.reload();
   await btn.waitFor({ timeout: 15000 });
   await btn.click();
   const d1 = await look();

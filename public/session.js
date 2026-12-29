@@ -3,14 +3,14 @@ import { lazy } from "./update.js";
 import { h, clear, toast, errToast, busy, modal, confirmDialog, copyText, fmtBytes, fmtDate, fmtTime, fileIcon, downloadBlob, upload, api, apiUrl, nn, icon, pageHead, setFach, stateLine } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbForget, askTeacherPassword, notfallBackfill } from "./teacher.js";
-import { subjectName, gradeInfo, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, portalDoneForCopy, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
+import { subjectName, gradeInfo, classPath, courseGroupLabel, groupKeyOf, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, portalDoneForCopy, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
   withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
   fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove, FB_CHECK, fbCheckPoints, fbCheckIssues, fbCheckOpen, fbHasChecklist, fbHasSolution,
   fbChecklistTasks, fbSolutionBody, FB_WIPPE, fbWippeQ, fbWippePair } from "./shared.js";
 import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbEditHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO, FB_CK_WIPPE } from "./fbcheck.js";
-import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName } from "./planning.js";
+import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName, rowNumber } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
 import { substituteCards } from "./substitute.js";
@@ -53,10 +53,10 @@ const MODES = [["planning", "Planung"], ["ideas", "Ideen weiterentwickeln"], ["m
 
 export async function sessionPage(id) {
   const main = h("main", null, h("div", { class: "skeleton", text: "Lade die Sitzung …" }));
-  render(teacherBar("lessons"), main, teacherFoot());
+  render(teacherBar("classes"), main, teacherFoot());
   let d, cfg = null;
   try { [d, cfg] = await Promise.all([tapi("GET", "/api/teacher/lessons/" + id), tapi("GET", "/api/teacher/subjects").then((r) => r.subjects).catch(() => null)]); }
-  catch (e) { clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), h("a", { class: "btn", href: "#/lk" }, "Zur Übersicht"))); return; }
+  catch (e) { clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), h("a", { class: "btn", href: "#/lk/klassen" }, "Zur Übersicht"))); return; }
   // Grundschule: eigene Sitzungsseite (Verlaufsplan statt Schulportal-Eintrag, keine Präsentation, Elternansicht)
   // (nur, wenn die Seite noch angezeigt wird – sonst würde sie eine inzwischen geöffnete andere Seite überschreiben)
   if (isGsLesson(d.lesson)) { const gs = await lazy(import("./gssession.js")); return main.isConnected ? gs.gsSessionPage(id, d) : undefined; }
@@ -78,8 +78,8 @@ export async function sessionPage(id) {
   const heading = h("h1", { text: L().title });
   const subline = h("div", { class: "chips" });
   const paintSubline = () => {
-    const r = row(), idx = r && st.unit ? (st.unit.rows || []).indexOf(r) : -1;
-    clear(subline).append(...nn(idx >= 0 ? h("span", { class: "chip strong", text: "Stunde " + (idx + 1) + " von " + st.unit.rows.length }) : null,
+    const n = st.unit ? rowNumber(st.unit.rows, L().unitRow) : null;
+    clear(subline).append(...nn(n ? h("span", { class: "chip strong", text: "Stunde " + n + " von " + st.unit.rows.length }) : null,
       h("span", { class: "chip", text: subjectName(L().subject) }), h("span", { class: "chip", text: classShort(L().klass), title: gradeInfo(L().klass).text }),
       // ohne Termin nur, wenn eine Stunde beim Verschieben wegen unterrichtsfreier Tage hinter das Ende ihrer Einheit gerutscht ist (Nachtrag 24)
       h("span", { class: "chip", text: L().date ? fmtDay(L().date) : "ohne Termin" }), L().durationMin ? h("span", { class: "chip", text: L().durationMin + " Minuten" }) : null,
@@ -102,7 +102,7 @@ export async function sessionPage(id) {
   const icOn = { plan: new Set(), files: new Set(), knowledge: new Set() };   // Nachtrag 68: „knowledge“ – das Fachwissen für die Lehrkraft hat sich geändert
   const icEmit = (k) => { for (const f of icOn[k]) { try { f(); } catch (e) { console.warn("Ansicht für den Unterricht:", e && e.message); } } };
   clear(main).append(pageHead({ fach: L().subject, title: heading, sub: subline,
-    crumbs: [["#/lk/gymnasium", "Fächer"], ["#/lk/f/" + L().subject, subjectName(L().subject)], ["#/lk/f/" + L().subject + "/" + L().klass, classShort(L().klass)],
+    crumbs: [["#/lk/klassen", "Klassen & Unterrichtseinheiten"], [classPath(L()), courseGroupLabel(groupKeyOf(L().klass))],
       ...(st.unit ? [["#/lk/u/" + st.unit.id, st.unit.title || "Einheit"]] : []), L().title] }));
 
   /* ======================= Zusammenfassung der Sitzung für die Lehrkraft (Nachtrag 21): ganz oben, vor allem anderen ======================= */
@@ -117,18 +117,19 @@ export async function sessionPage(id) {
   /* ======================= Unterrichtseinheit ======================= */
   const unitCard = h("section", { class: "card unitbox" });
   function paintUnit() {
+    const open = !!unitCard.querySelector("details.unit-schema[open]");   // ein geöffnetes Schema bleibt offen
     clear(unitCard);
     if (!st.unit) {
       unitCard.append(h("p", { class: "small muted", text: "Diese Sitzung gehört zu keiner Unterrichtseinheit (angelegt vor Einführung der Einheitenplanung)." }));
       return;
     }
-    const u = st.unit, r = row(), idx = r ? u.rows.indexOf(r) : -1, step = r && r.schritt != null ? (u.plan.schritte || [])[r.schritt] : null;
+    const u = st.unit, r = row(), n = rowNumber(u.rows, r), step = r && r.schritt != null ? (u.plan.schritte || [])[r.schritt] : null;
     unitCard.append(...nn(h("div", { class: "section-title" }, h("h2", { text: "Unterrichtseinheit: " + (u.title || (u.plan && u.plan.titel) || "ohne Titel") }), h("a", { class: "btn small", href: "#/lk/u/" + u.id }, "Einheit öffnen")),
-      r ? h("p", { class: "small" }, h("strong", { text: "Stunde " + (idx + 1) + " von " + u.rows.length }), step ? " · Lernschritt " + (r.schritt + 1) + ": " + step.titel : "") : h("p", { class: "small warnc", text: "Die Zeile dieser Sitzung steht nicht mehr in der Einheit." }),
+      r ? h("p", { class: "small" }, h("strong", { text: "Stunde " + n + " von " + u.rows.length }), step ? " · Lernschritt " + (r.schritt + 1) + ": " + step.titel : "") : h("p", { class: "small warnc", text: "Die Zeile dieser Sitzung steht nicht mehr in der Einheit." }),
       r ? h("div", { class: "unit-row" }, h("div", null, h("div", { class: "lp-cap", text: "Stundenfrage" }), h("div", { text: r.stundenfrage || "(noch offen)" })),
         h("div", null, h("div", { class: "lp-cap", text: "Grober Ablauf (Inspiration)" }), r.ablauf.length ? h("ul", null, r.ablauf.map((a) => h("li", { text: a }))) : h("div", { class: "muted", text: "–" }))) : null,
       u.plan && u.plan.lernaufgabe ? h("p", { class: "small", style: { marginTop: ".5rem" } }, h("strong", { text: "Zentrale Lernaufgabe: " }), u.plan.lernaufgabe) : null,
-      h("details", { class: "box" }, h("summary", null, "Leupold-Schema der Einheit"), leupoldView(u, r ? r.schritt : null)),
+      h("details", { class: "box unit-schema", open: open ? true : null }, h("summary", null, "Leupold-Schema der Einheit"), leupoldView(u, { own: r ? r.uid : null })),
       h("p", { class: "hint", text: "Die Planungsassistenz bezieht sich auf die Einheit; der Ablauf dort ist nur Inspiration. Schlägt sie eine Änderung der Stundenfrage oder des Ablaufs vor, können Sie diese mit einem Klick in die Einheit übernehmen." })));
   }
   function unitChangeBox(ch) {
@@ -139,7 +140,7 @@ export async function sessionPage(id) {
     if (st.unit && row()) box.append(h("button", { class: "btn small primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
       try {
         const r = await tapi("PUT", "/api/teacher/units/" + st.unit.id + "/rows/" + L().unitRow, { body: { stundenfrage: ch.stundenfrage, ablauf: ch.ablauf } });
-        st.unit = r.unit; paintUnit(); toast("In die Einheit übernommen (Stunde " + (st.unit.rows.findIndex((x) => x.uid === L().unitRow) + 1) + ").", "ok");
+        st.unit = r.unit; paintUnit(); toast("In die Einheit übernommen (Stunde " + rowNumber(st.unit.rows, L().unitRow) + ").", "ok");
       } catch (err) { errToast(err); }
     }) }, "In die Einheit übernehmen"));
     else box.append(h("p", { class: "small muted", text: "Diese Sitzung ist mit keiner Zeile einer Einheit verknüpft." }));
@@ -1799,12 +1800,14 @@ export async function sessionPage(id) {
     try {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { startTime: nv } });
       L().startTime = r.lesson.startTime; paintTimes();
-      if (st.unit) { const x = (st.unit.rows || []).find((y) => y.uid === L().unitRow); if (x) x.time = L().startTime; }
+      syncRow({ time: L().startTime });
       stateLine(metaState, "Gespeichert", "ok");
     } catch (e) { fStart.value = ov || ""; errToast(e); }
   });
   const fIdeas = h("textarea", { rows: "4", value: L().ideas, placeholder: "Ideen, Wünsche, Materialhinweise …" });
   const metaState = h("span", { class: "save-state" });
+  // Datum, Beginn und Dauer stehen auch in der Zeile der Einheit – das Schema auf dieser Seite folgt
+  const syncRow = (patch) => { if (row()) { Object.assign(row(), patch); paintUnit(); } };
   let metaT = null;
   const saveMeta = async () => {
     clearTimeout(metaT);
@@ -1812,6 +1815,7 @@ export async function sessionPage(id) {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { title: fTitle.value, topic: fTopic.value, durationMin: fDur.value ? Number(fDur.value) : null, ideas: fIdeas.value } });
       Object.assign(st.lesson, { title: r.lesson.title, topic: r.lesson.topic, durationMin: r.lesson.durationMin, ideas: r.lesson.ideas });
       heading.textContent = r.lesson.title; paintSubline(); paintTimes(); stateLine(metaState, "Gespeichert", "ok");
+      if (row() && (row().minutes ?? null) !== (L().durationMin ?? null)) syncRow({ minutes: L().durationMin });
     } catch (e) { stateLine(metaState, e.message, "err"); }
   };
   for (const el of [fTitle, fTopic, fDur, fIdeas]) { el.addEventListener("input", () => { stateLine(metaState, "…"); clearTimeout(metaT); metaT = setTimeout(saveMeta, 900); }); el.addEventListener("change", saveMeta); }
@@ -1830,7 +1834,7 @@ export async function sessionPage(id) {
       if (!fStart.value) fStart.value = L().startTime || "";
       if (!fDur.value) fDur.value = L().durationMin || "";
       paintSubline(); paintTimes();
-      if (st.unit) { const x = (st.unit.rows || []).find((y) => y.uid === L().unitRow); if (x) Object.assign(x, { date: nd, time: L().startTime, ...(L().durationMin ? { minutes: L().durationMin } : {}) }); }
+      syncRow({ date: nd, time: L().startTime, ...(L().durationMin ? { minutes: L().durationMin } : {}) });
       stateLine(metaState, "Gespeichert", "ok");
       toast("Datum geändert" + (st.unit ? " – auch in der Unterrichtseinheit." : "."), "ok");
     } catch (e) { fDate.value = od || ""; errToast(e); }
@@ -1843,7 +1847,7 @@ export async function sessionPage(id) {
     h("div", { class: "field" }, h("label", null, "Ideen und Wünsche"), fIdeas),
     h("button", { class: "btn small danger", type: "button", onclick: async () => {
       if (!(await confirmDialog("Sitzung löschen", "Die Sitzung mit Planung, Schulportal-Eintrag, allen Dateien und Freischaltungen endgültig löschen?", "Endgültig löschen", true))) return;
-      try { await tapi("DELETE", "/api/teacher/lessons/" + id); toast("Sitzung gelöscht.", "ok"); go("#/lk/f/" + L().subject + "/" + L().klass); } catch (e) { errToast(e); }
+      try { await tapi("DELETE", "/api/teacher/lessons/" + id); toast("Sitzung gelöscht.", "ok"); go(classPath(L())); } catch (e) { errToast(e); }
     } }, "Sitzung löschen"));
 
   /* ======================= Hauptweg: Stunde mit Claude planen (claude.ai, Connector) ======================= */
@@ -2139,7 +2143,7 @@ export async function sessionPage(id) {
         st.drafts = r.drafts; st.sub = r.substitute; st.sheets = r.sheets; sub.paint(); tsum.paintNote(); paintFb(); paintTimes(); bring.paintAbsent(); paintPrev(); inClass.paint();
         if (r.substitute && r.substitute.status === "selbstlern") toast(was === "selbstlern" ? "Claude hat die Selbstlern-Phase überarbeitet." : "Claude hat die Sitzung in eine Selbstlern-Phase umgebaut – die Karte steht oben.", "ok", 6000);
       } else if (st.sub && st.sub.status === "selbstlern" && JSON.stringify(r.drafts.map((x) => x.id + x.status)) !== JSON.stringify(st.drafts.map((x) => x.id + x.status))) { st.drafts = r.drafts; sub.paint(); }
-      if (r.unit && st.unit && r.unit.version !== st.unit.version) { st.unit = r.unit; paintUnit(); if (!reviseEl || !reviseEl.contains(document.activeElement)) paintRevise(); }
+      if (r.unit && st.unit && r.unit.version !== st.unit.version) { st.unit = r.unit; paintUnit(); paintSubline(); if (!reviseEl || !reviseEl.contains(document.activeElement)) paintRevise(); }
       // Zwischenstopp der vorigen Sitzung: inzwischen gesetzt, verschoben oder (mit Claude) entschieden – auch der Prompt nimmt dann den neuen Stand
       if (JSON.stringify(r.previousStop || null) !== JSON.stringify(d.previousStop || null)) { d.previousStop = r.previousStop; paintPrev(); }
       d.nextLesson = r.nextLesson;
@@ -2167,7 +2171,7 @@ export async function sessionPage(id) {
           const cur = String(L()[k] ?? ""), nv = String(r.lesson[k] ?? "");
           if (nv !== cur && el.value === cur) { L()[k] = r.lesson[k]; el.value = nv; changed = true; }   // nur Felder ohne ungespeicherte eigene Änderung
         }
-        if (r.lesson.date && r.lesson.date !== L().date) { L().date = r.lesson.date; L().nextDate = r.lesson.nextDate; fDate.value = r.lesson.date; changed = true; }
+        if ((r.lesson.date || null) !== (L().date || null)) { L().date = r.lesson.date; L().nextDate = r.lesson.nextDate; fDate.value = r.lesson.date || ""; changed = true; }
         if (JSON.stringify(r.lesson.freeDay || null) !== JSON.stringify(L().freeDay || null)) { L().freeDay = r.lesson.freeDay || null; changed = true; }
         if ((r.lesson.startTime || null) !== (L().startTime || null) && !busyField(fStart)) { L().startTime = r.lesson.startTime; fStart.value = r.lesson.startTime || ""; changed = true; }
         if (changed) paintTimes();

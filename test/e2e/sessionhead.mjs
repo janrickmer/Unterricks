@@ -126,9 +126,9 @@ export async function sessionHeadE2E({ browser, BASE, T, tStore, lessonId, lesso
     { stundenfrage: "Was wollen Parteien?", ablauf: ["Einstieg"], date: p1.date, time: "10:00", minutes: 45 },
     { stundenfrage: "Wie finanzieren sie sich?", ablauf: ["Einstieg"], date: p2.date, time: "10:00", minutes: 45 }] });
   const ls0 = (await T("POST", "/api/teacher/units/" + u0.id + "/sessions")).data.unit.lessons;
-  await p.goto(BASE + "/#/lk/f/powi/10F");
+  await p.goto(BASE + "/#/lk/klassen/" + u0.courseId);
   await p.locator("details.unit-card").nth(1).waitFor({ timeout: 15000 });
-  const cards = await p.evaluate(() => [...document.querySelectorAll("details.unit-card")].map((d) => ({ t: d.querySelector("summary h2").textContent, open: d.open, cur: d.classList.contains("current") })));
+  const cards = await p.evaluate(() => [...document.querySelectorAll("details.unit-card")].map((d) => ({ t: d.querySelector("summary h3").textContent, open: d.open, cur: d.classList.contains("current") })));
   const curC = cards.find((c) => c.t === "Wahlen (bisherige Sitzungen)"), oldC = cards.find((c) => c.t === "Parteien (vergangen)");
   ok(cards.length === 2 && curC && curC.open && curC.cur && oldC && !oldC.open, "Lerngruppe mit zwei Einheiten: die laufende aufgeklappt (mit „aktuell“), die vergangene zugeklappt (" + JSON.stringify(cards) + ")");
   await p.locator("details.unit-card", { hasText: "Parteien (vergangen)" }).locator("summary").click();

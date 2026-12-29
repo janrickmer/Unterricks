@@ -1,5 +1,5 @@
 // backup.js – Einheit als Datei (Planungsseite der Einheit) und die große Sicherung vor dem Zurücksetzen (Einstellungen).
-//   Einheit als Datei: ZIP mit der Einheitsdatei und je Sitzung einem chronologisch nummerierten Ordner mit der Sitzungsdatei (unitfile.js).
+//   Einheit als Datei: ZIP mit der Einheitsdatei und je Sitzung einem Ordner mit der Sitzungsdatei, in der Reihenfolge der Einheit nummeriert (unitfile.js).
 //   Laden in eine Einheit ohne Sitzungen: Leupold-Schema, Ablauf und Titel kommen aus der Datei, die Rahmendaten bleiben, die Termine werden
 //   neu verteilt; die gesicherten Sitzungen warten auf diesem Gerät (IndexedDB) und füllen beim „Einheit festlegen und Sitzungen anlegen“
 //   die neuen Sitzungen (Datumsangaben angepasst).
@@ -22,16 +22,14 @@ async function fbReady() { try { await fbAutoConnect(); } catch {} return T.fb; 
 /* Sitzungen einer Einheit als Liste wie in der großen Sicherung: {id, date, unitRow, title, createdAt} */
 const unitLessons = (unit) => (unit.lessons || []).map((l) => ({ id: l.id, date: l.date || null, unitRow: l.row || l.unitRow || null, title: l.title || "", createdAt: l.createdAt || 0 }));
 
-/* Einheitsordner in eine ZIP-Datei schreiben (prefix = Ordner, "" = oben): Sitzungen chronologisch, dann die Einheitsdatei.
+/* Einheitsordner in eine ZIP-Datei schreiben (prefix = Ordner, "" = oben): Sitzungen in der Reihenfolge der Einheit, dann die Einheitsdatei.
    → {sessions, notes, missing} */
 async function addUnit(zip, prefix, unit, lessons, { fb, onStep = () => {}, cancelled = () => false, full = true, gsShort = null } = {}) {
-  const list = UF.chronoLessons(lessons, unit.rows || []), width = Math.max(2, String(list.length).length), paths = new Map();
+  const list = UF.unitFolders(lessons, unit.rows || []), width = Math.max(2, ...list.map((x) => String(x.n).length)), paths = new Map();
   const notes = [], missing = [], at = (p) => (prefix ? prefix + "/" : "") + p;
-  let n = 0;
-  for (const l of list) {
+  for (const [i, { lesson: l, n }] of list.entries()) {
     if (cancelled()) throw new Cancelled();
-    n++;
-    const label = "Sitzung " + n + " von " + list.length + (unit.title ? " („" + unit.title + "“)" : "");
+    const label = "Sitzung " + (i + 1) + " von " + list.length + (unit.title ? " („" + unit.title + "“)" : "");
     onStep(label + " …");
     const detail = await retry(() => tapi("GET", "/api/teacher/lessons/" + l.id + "?full=1"));
     const s = await buildSessionZip(detail, { fb, full, cancelled, fileName: UF.SESSION_IN_FOLDER, onStep: (m) => onStep(label + ": " + m) });
@@ -154,7 +152,7 @@ export async function applyPending(unitId, lessons, rec, { onStep = () => {} } =
 const README = (when, counts, gs, free = false) => [
   "Sicherung aus Unterricks vom " + when + ".",
   "",
-  "Aufbau: Fach / Unterrichtseinheit / Sitzungen (chronologisch nummeriert).",
+  "Aufbau: Fach / Unterrichtseinheit / Sitzungen (in der Reihenfolge der Einheit nummeriert).",
   "- Im Ordner einer Einheit liegt die Einheitsdatei („Unterrichtseinheit - … .json“): Rahmendaten, Leupold-Schema und Ablauf.",
   "- Jeder Sitzungsordner enthält die Sitzungsdatei („Unterrickssitzung.zip“) mit Planung, Schulportal-Eintrag, Hausaufgabe,",
   "  Zusammenfassung und Kurzplan für die Lehrkraft, Gegenständen zum Mitbringen, Fachbegriffen dieser Sitzung (Gymnasium), Planungsverlauf, Materialien, Präsentation,",
@@ -179,7 +177,7 @@ const freeText = (list) => ["Unterrichtsfreie Tage (Einstellungen von Unterricks
 const GS_README = (example) => [
   "Grundschule:",
   "- Die Kurse der Grundschule liegen im Ordner „Grundschule“, z. B. „" + example + "/“ – aufgebaut wie die Fächer:",
-  "  Unterrichtseinheit / Sitzungen (chronologisch nummeriert).",
+  "  Unterrichtseinheit / Sitzungen (in der Reihenfolge der Einheit nummeriert).",
   "- Die Sitzungsdatei einer Grundschul-Sitzung enthält den Verlaufsplan (in sitzung.json unter „portal“, mit den PDF-Verweisen",
   "  [[pdf:…]] und dem Zwischenstopp), Inhalt und Hinweis für die Eltern („parentSummary“, „parentNote“), die Hausaufgabe, die PDFs",
   "  und die Bildkarten samt Erzähltexten (bei der Datei unter „cards“; stehen sie auf der Druckliste, unter „print“ auch Anzahl,",

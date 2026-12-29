@@ -58,7 +58,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | Kurseinstellungen | **Je Kurs** (Gymnasium und Grundschule): Stundenplan (wann der Kurs stattfindet) und Schülerzahl. Neue Einheiten übernehmen den Stundenplan (in der Einheit änderbar); Claude kennt die Schülerzahl (z. B. als Zahl der Ausdrucke) |
 | Menü | „**Gymnasium** · **Grundschule** · Planungsgrundlagen · Einstellungen · Abmelden“ („Unterricht“ heißt seitdem „Gymnasium“) |
 | Wochenkalender | zeigt **immer beide Schulformen** – seit Nachtrag 58 auf der eigenen Startseite (4zzc); Grundschul-Termine gekennzeichnet, Klick öffnet den Kurs |
-| Grundschulkurse | Jahrgang 1–4, eine bis drei Klassen (a–c), Fach Religion oder ein frei benanntes Fach mit optionaler Beschreibung; Knopf **„Neuen Kurs anlegen“** gleich oben im Bereich; bei einem anderen Fach optional ein Curriculum als PDF |
+| Grundschulkurse | Jahrgang 1–4, eine bis drei Klassen (a–c), Fach Religion oder ein frei benanntes Fach mit optionaler Beschreibung; Anlegen über **„Neue Klasse / neuer Kurs“** (seit Umbau 3.H2); bei einem anderen Fach optional ein Curriculum als PDF |
 | Planungsgrundlagen | **überall anklickbar** in einem neuen Tab: neu hochgeladene als Original-PDF (in R2), ältere als lesbarer Text, bis die PDF nachgereicht wird; Ev. Religion auch Jahrgänge 1–4 (Schulcurriculum der Grundschule) |
 | Grundschul-Sitzung | **kein Schulportal-Eintrag**, keine Präsentation: ganz oben der **Verlaufsplan** (Button „Bearbeiten“, Zwischenstopp) mit den PDF-Namen **gelb markiert** (dunkle Schrift auf gelbem Grund, als Link unterstrichen), Materialkasten, ganz unten Elternlink, „Elternansicht ausprobieren“ und „Hinweis der Lehrkraft“ |
 | Elternlink | nur ein **geheimer, unerratbarer Link je Sitzung**; wer ihn hat, sieht diese und die vorherigen Sitzungen des Kurses im Schuljahr – jede erst nach ihrem Ende |
@@ -185,8 +185,9 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/teacherplan.js` | „Kurzplan für die Lehrkraft“ (Nachtrag 42): Prüfung, Speicherform, ob er noch zur Planung passt, Regeln und Speicherschritt der Prompts – gemeinsam für Browser und Worker, siehe 4zm |
 | | `public/terms.js`, `public/termsedit.js`, `public/termcards.js` | „Fachbegriffe dieser Sitzung“ (Nachtrag 44, Teil 3, nur Oberstufe): Prüfung (3–8, Längen, Doppelte), Speicherform mit Stand, Bausteine für Prompt und `get_lesson` (gemeinsam für Browser und Worker); Karte der Sitzungsseite; Karteikarten der Schüler:innen (Umdrehen per Knopf, 3D nur ohne reduzierte Bewegung), siehe 4zr |
 | | `public/polls.js`, `public/pollview.js`, `public/pollpanel.js` | Anonyme Umfrage in der Live-Präsentation (Nachtrag 46): Umfragefolie erkennen und prüfen, Regeln der Abstimmung (je Gerät einmal, Ende 2 Minuten nach der ersten Antwort), was jede Rolle bekommt, Speicherform der Ergebnisse, Abschnitt des Präsentations-Prompts (gemeinsam für Browser und Worker); Abstimmen und „Abstimmungsergebnis“ der Schüler:innen, Balken, Anzeige am Beamer; Feld „Umfragefolien“ der Sitzungsseite mit dem Stand der Umfragen, siehe 4zs; seit Nachtrag 68 „Ergebnis schon jetzt für alle zeigen“, siehe 4zzo |
-| | `public/coursecard.js` | Karte „Kurseinstellungen“ auf der Klassen- bzw. Kursseite (Termine pro Woche, Schülerzahl) |
-| | `public/grundschule.js` | Bereich „Grundschule“ (Menüpunkt zwischen „Gymnasium“ und „Planungsgrundlagen“): Übersicht mit dem Wochenkalender beider Schulformen, den Kursen und „Neuen Kurs anlegen“ (Knopf im Kopf der Seite führt zum Formular; Jahrgang 1–4, Religion oder ein anderes Fach mit Namen); Kursseite (Einheiten, Kurseinstellungen, Fach/Klassen, Planungsgrundlagen); roter Kasten nach Ausfällen (`reviseBox`) |
+| | `public/classes.js`, `public/unitgroup.js` | „Klassen & Unterrichtseinheiten“ beider Schulen (Umbau 3.H2): Übersicht `#/lk/klassen`, Formular `…/neu`, Seite einer Klasse bzw. eines Kurses `…/<Kennung>`, Weiterleitung der alten Adressen; Einheiten einer Lerngruppe nach Stand (`unitState`) |
+| | `public/coursecard.js` | Baustein „Stundenplan“ (`timetable()`: Termine pro Woche, A- und B-Wochen; auch im Formular und in den Rahmendaten einer Einheit) und Karte „Kurseinstellungen“ der Klassenseite |
+| | `public/grundschule.js` | Bausteine der Grundschule: Kursfelder des Formulars (`courseFields`), Karten „Fach, Klassen und Beschreibung“ und „Planungsgrundlagen“ der Kursseite, Elternansicht zum Ausprobieren; roter Kasten nach Ausfällen (`reviseBox`, beide Schulen) |
 | | `public/gsplanning.js` | Prompts für Claude in der Grundschule (Einheit und Stunde planen, Einheit nach Ausfällen überarbeiten, Verlaufsplan-Regeln; nur analoges Material) |
 | | `public/gssession.js` | Sitzungsseite der Grundschule: Verlaufsplan ganz oben (PDF-Namen gelb markiert als Links in einen neuen Tab, Zwischenstopp per Dialog und Kontextmenü), Materialkasten mit dem Hinweis, was Eltern sehen, Druckliste, Inhalt und Hausaufgabe für die Eltern, Karte „Elternansicht“, Karte „Krankheit“ (Stunden verschieben) und Seite eines Ausfall-Eintrags – kein Schulportal-Eintrag, keine Präsentation, kein Sitzungscode |
 | | `public/parents.js` | Elternansicht (`#/eltern/<Token>`): eigene Kopfzeile, Hinweis der Lehrkraft (rot), Bildkarten, Inhalt, Hausaufgabe, Material, vorherige Sitzungen – speichert nichts im Browser, lädt keine Module der Lehrkraft; `parentViewDom` auch für die Vorschau (`grundschule.js`, `#/lk/eltern/<id>`) |
@@ -205,7 +206,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
 | | `public/sessionio.js` | Sitzungsdatei zusammenstellen und in eine Sitzung übernehmen – ohne geöffnete Sitzungsseite (Sitzung, Einheit, Sicherung) |
 | | `public/lessondocs.js`, `public/lessonzip.js` | „Alle Unterlagen dieser Sitzung“ (Nachtrag 41): Karte ganz unten und der ZIP-Ordner (erst beim Klick geladen), siehe 4zj |
 | | `public/printpack.js` | Sitzungspaket (Nachtrag 42): Dateien gleicher Druckangaben im Browser zu einer PDF zusammenfügen (pdf-lib, erst bei Bedarf), Hinweise; die Gruppierung selbst `printPacks` in `public/shared.js`, siehe 4zl |
-| | `public/unitfile.js`, `public/backup.js` | Einheit als Datei (Format, Ordnernamen, chronologische Ordnung) und große Sicherung; gesicherte Sitzungen bis zum Anlegen in IndexedDB |
+| | `public/unitfile.js`, `public/backup.js` | Einheit als Datei (Format, Ordnernamen, Reihenfolge der Einheit) und große Sicherung; gesicherte Sitzungen bis zum Anlegen in IndexedDB |
 | | `worker/reset.js` | Zurücksetzen (Passwort, ein Batch für D1, Dateien in Runden über `reset_queue`) und Übersicht für die Sicherung |
 | | `worker/schoolyear.js`, `public/yearbackup.js` | „Bisheriges Schuljahr sichern und löschen“ (Nachtrag 55): Zuordnung zu Schuljahren, Übersicht und Löschen nur eines Schuljahres; Karte, Dialoge und ZIP-Datei mit zwei Ordnern, siehe 4zzd |
 | | `public/notfall.js`, `public/fbanalog.js` | Notfall-Feibeitsblatt: Blatt, Checkliste und Bilder laden; das analoge Arbeitsblatt (aus dem Feibeitsblatt übernommen per `scripts/fbanalog-sync.mjs`) |
@@ -505,7 +506,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   schraffiertes Band oben am Tag, die Klassen der betroffenen Schule nicht unter „Entfällt“. „Heute“ ist das Datum in Europe/Berlin
   (`berlinToday`); am Wochenende zeigt der Kalender die kommende Woche (`calendarWeek`). Ab 1000 px Breite ein Zeitraster (Einträge
   nach Uhrzeit, Überschneidungen in Spuren nebeneinander – `assignLanes`), darunter eine Liste je Tag; Unterricht ohne Uhrzeit steht in
-  einer eigenen Zeile „ohne Uhrzeit“. Jeder Eintrag ist ein Link auf die Klasse bzw. den Kurs (`#/lk/f/<Fach>/<Klasse>`). Der Kalender
+  einer eigenen Zeile „ohne Uhrzeit“. Jeder Eintrag ist ein Link auf die Seite der Klasse bzw. des Kurses (`classPath`, `#/lk/klassen/<Kennung>`). Der Kalender
   lädt unabhängig von den Fächern (ein Fehler dort verhindert die Startseite nicht).
 
 * **Kurseinstellungen (Ergänzung vom 12.11.2026).** Zu jedem Kurs (Gymnasium: Fach + Klasse bzw. Kurs, z. B. `powi|8A`, `ethik|7-K`;
@@ -519,7 +520,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   Ausdrucke (`anzahl`; ohne Schülerzahl wie bisher die zuletzt verwendete Anzahl der Klasse). Ziehen Klassen in den Kurs ihres Jahrgangs
   um (Ev. Religion, Ethik), übernimmt der Kurs die Einstellungen der ersten Klasse, wenn er noch keine hat.
 
-* **Grundschule: Kurse und Einheiten (Ergänzung vom 12.11.2026).** Im Bereich *Grundschule* legt die Lehrkraft Kurse an (`gs_courses`,
+* **Grundschule: Kurse und Einheiten (Ergänzung vom 12.11.2026).** Unter „Klassen & Unterrichtseinheiten“ legt die Lehrkraft Kurse an (`gs_courses`,
   `worker/gs.js`, `/api/teacher/gs/courses`): Jahrgang 1–4, eine bis drei Klassen (a–c), Fach (Religion oder ein frei benanntes Fach mit
   optionaler Beschreibung des Kursziels für Claude), Schuljahr, dazu im selben Schritt Stundenplan (mit Uhrzeit) und Zahl der Kinder. Ist das
   Fach nicht Religion, lässt sich beim Anlegen gleich ein Curriculum oder eine andere Planungsgrundlage hochladen (`bases.subject` = Kurs-ID).
@@ -535,7 +536,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   verweist auf die Seite des Kurses). Danach – wie nach Bearbeiten und Löschen – baut die Kursseite nur die Karte „Planungsgrundlagen“ neu auf,
   nach „Fach, Klassen und Beschreibung“ zusätzlich den Kopf (und die Planungsgrundlagen nur, wenn sich Fach oder Jahrgang geändert haben):
   ungespeicherte Eingaben in „Kurseinstellungen“ und „Thema der neuen Einheit“ bleiben stehen. Der Fokus geht nur dann an den Knopf zurück, wenn er
-  mit dem alten Aufbau verloren ging (auch unter *Planungsgrundlagen* eines Fachs). „Kurs anlegen“ wechselt nach dem Hochladen der Planungsgrundlage
+  mit dem alten Aufbau verloren ging (auch unter *Planungsgrundlagen* eines Fachs). „Anlegen“ wechselt nach dem Hochladen der Planungsgrundlage
   nur dann zur Kursseite, wenn das Formular noch zu sehen ist (sonst nur die Meldung). Bis Nachtrag 55 boten Einheiten der Grundschule kein
   „Gesicherte Einheit laden“, und `POST /api/teacher/lessons/<id>/import` lehnte Grundschul-Sitzungen ab; seitdem geht beides, nur innerhalb derselben
   Schulform (siehe 4zzd, „Grundschule laden“). Planungschat und Feibeitsblatt-Entwürfe gibt es dort weiterhin nicht. „Einheit löschen“ gibt es auch, wenn an der Einheit nur noch Ausfall-Einträge hängen – sie gehen
@@ -589,7 +590,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   `set_picture_card_texts`), oder die Lehrkraft lädt eine PDF hoch („Eltern dürfen diese Bildkarten sehen“ zunächst aus – Verlagskarten dürfen
   meist nicht online weitergegeben werden). Die Kartenbilder rendert der Browser der Lehrkraft mit PDF.js (wie die Folien einer Präsentation,
   längste Seite 1600 px, höchstens 40 Karten) in `slides`; `files.card_img_at` merkt sich, aus welchem Stand der PDF sie stammen
-  (`COALESCE(pdf_at, created_at)`). Fehlen sie oder passen sie nicht mehr (neu gestaltet), holen die Sitzungsseite und beide Startseiten sie nach
+  (`COALESCE(pdf_at, created_at)`). Fehlen sie oder passen sie nicht mehr (neu gestaltet), holen die Sitzungsseite, die Startseite und die Übersicht sie nach
   (`GET /api/teacher/cards/pending`). Eltern sehen Bildkarten nur freigegeben und mit aktuellen Bildern; die Bilder kommen über einen signierten
   Link je Kartensatz (`/api/card/<id>/<n>`, eine Signatur für alle Karten). Erzähltexte schützt `rev` vor dem Überschreiben einer neueren Fassung.
   Ergänzungen der Abschlussprüfung: Gestaltet Claude Bildkarten mit `file_id` neu, gelten sie für Eltern erst wieder als aktuell, wenn die neue
@@ -838,7 +839,7 @@ implementiert und im End-to-End-Test geprüft (Ausnahmen unten ausdrücklich gen
   Klasse zum Kurs dieses Schuljahres gehört (`lessonMembers`: Klassen aus dem Eintrag der Sitzung, ohne ihn aus den Fach-Einstellungen; eine
   Abfrage mehr nur in diesem Fall). Schüler:innen einer später entfernten
   Klasse behalten die schon freigeschalteten Sitzungen. Im Escape-Room wird ihre eigene Klasse vorbelegt, nicht die Kurskennung.
-* **Oberfläche:** Fach → je Jahrgang „Kurs anlegen“ bzw. „Kurs Jg. 8“ mit „Klassen ändern“; ältere Sitzungen in einzelnen
+* **Oberfläche** (seit Umbau 3.H2): Formular „Neue Klasse / neuer Kurs“; „Klassen ändern“ steht auf der Seite des Kurses; ältere Sitzungen in einzelnen
   Klassen außerhalb des Kurses bleiben verlinkt. Der Hinweis beim Sitzungscode nennt die Klassen des Kurses. Der Connector
   (`worker/mcp.js`) kennt die Kurse (`8-K` in der Klassenliste, Hinweis in den Anweisungen).
 
@@ -3388,8 +3389,8 @@ unverändert für den nächsten Arbeitstag.
   unit: {title, plan, rows: [{stundenfrage, ablauf, schritt, date, minutes, time, session}]}}`. `session` ist der Pfad der
   Sitzungsdatei relativ zur Einheitsdatei oder `null`.
 * **Einheit als Datei**: ZIP mit der Einheitsdatei und je Sitzung einem Ordner „01 - TT.MM.JJJJ - Stundenfrage/“ mit der
-  Sitzungsdatei `Unterrickssitzung.zip`. Die Ordner sind chronologisch nummeriert (`chronoLessons`: Datum, ohne Datum zuletzt, dann
-  Lage der Zeile).
+  Sitzungsdatei `Unterrickssitzung.zip`. Die Ordner sind in der Reihenfolge der Einheit nummeriert (`unitFolders`: Nummer der Stunde
+  laut `rowNumber`; Sitzungen ohne Zeile danach, nach Datum).
   * Namen: Titel im Einheitsordner höchstens 40, im Sitzungsordner höchstens 30 Zeichen, möglichst an einer Wortgrenze, ohne Punkt am
     Ende. So bleiben die Pfade beim Entpacken unter Windows unter 260 Zeichen, und Windows entfernt keine Punkte aus Ordnernamen.
   * Ein neu gepackter Einheitsordner wird erkannt. Namen ohne UTF-8-Kennzeichen liest `readZip` als Codepage 437 (so packt Windows),
@@ -3846,8 +3847,8 @@ Hochladen durch die Lehrkraft (ohne Gestaltung) kommt eine zweite dazu, mit Warn
 
 Wunsch der Lehrkraft (29.11.2026): Vergangene Sitzungen in der Übersicht der Sitzungen einer Klasse bzw. Einheit grau hinterlegt (weiter anklickbar), im
 Kalender vergangene Termine als graue Blöcke. `lessonPast(date, startTime, durationMin, now)` (`public/shared.js`): wahr ab dem geplanten Ende (Beginn +
-Dauer, Berliner Zeit); fehlt Beginn oder Dauer, ab dem Ende des Tages; ohne gültiges Datum nie. Genutzt in `lessonList` (Gymnasium), `gsLessonList`
-(Grundschule) und `weekcal.js` (`.wk-ev.past`); Screenreader hören „Vergangen:“ bzw. „, vergangen“. `GET /api/teacher/lessons` liefert dafür `startTime`
+Dauer, Berliner Zeit); fehlt Beginn oder Dauer, ab dem Ende des Tages; ohne gültiges Datum nie. Genutzt in `sessionList` (`public/classes.js`,
+beide Schulen) und `weekcal.js` (`.wk-ev.past`); Screenreader hören „Vergangen:“ bzw. „, vergangen“. `GET /api/teacher/lessons` liefert dafür `startTime`
 für alle Sitzungen. Tests: `test/unit/past.test.mjs`.
 
 ## 4zw. Schülerzugang ohne Passwort, Schüler-Link, QR-Code (Nachtrag 50)
@@ -3991,7 +3992,8 @@ die nächste**; **auch in der Grundschule**.
   Karte wie bisher), `groupLinkButton` → `colleagueLinkButton({scope:"unit", id, choices})`.
 * `public/colleaguelink.js`: mit `choices` zeigt der Dialog `fieldset.kl-pick` „Welche Unterrichtseinheit möchten Sie teilen?“ (Optionsfelder, vorausgewählt
   die aktuelle) und lädt beim Wechsel die Links der gewählten Einheit; ein neuer Link gilt fest für sie.
-* Verwendet in `teacher.js` (`lessonsPage`) und `grundschule.js` (`gsCoursePage`).
+* Verwendet auf der Klassenseite beider Schulen (`public/classes.js`, seit Umbau 3.H2): zuerst die laufenden und geplanten Einheiten, dann die abgeschlossenen (`unitsByState`,
+  Regel in `docs/umbau/DATENMODELL.md` 5.5). Aufgeklappt ist eine laufende, ohne laufende die nach `currentUnitId` (`openUnitId`).
 * **Ansicht für Kolleg:innen** (`public/colleague.js`, Wunsch vom selben Tag): bei einer Einheit zuerst „Sitzungen (n)“ mit den aufklappbaren Sitzungen,
   darunter die Angaben zur Einheit.
 * Nebenbei: „Bisherige Unterrichtssitzungen zu diesem Thema“ bei den Schüler:innen (`worker/student.js`) zählt nur Sitzungen, die laut Termin begonnen haben –
@@ -4004,6 +4006,8 @@ Unterricht“, Druckaufträge, Gegenstände, Wochenkalender und Podcast beider S
 „Gymnasium“ und der Übersicht „Grundschule“), darunter die Kacheln „Gymnasium“ (mit den Fächern) und „Grundschule“ (Kurse der Jahrgänge 1–4). Die Fächerseite
 liegt jetzt unter `#/lk/gymnasium` (`GYM_HOME`, Brotkrumen und Rücklinks zeigen dorthin), die Übersicht „Grundschule“ zeigt nur noch Kurse und „Zuletzt
 bearbeitet“. Nach der Anmeldung landet die Lehrkraft auf der Startseite. Menü: Startseite · Gymnasium · Grundschule · Planungsgrundlagen · Einstellungen.
+**Seit Umbau 3.H2** gibt es die beiden Kacheln und die Seiten „Gymnasium“ und „Grundschule“ nicht mehr: Menüpunkt „Klassen & Unterrichtseinheiten“
+(`public/classes.js`); die alten Adressen leiten mit `location.replace` weiter.
 
 ## 4zzd. Bisheriges Schuljahr sichern und löschen (Nachtrag 55)
 

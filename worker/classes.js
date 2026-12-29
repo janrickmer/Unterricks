@@ -9,8 +9,9 @@ import { requireTeacher } from "./auth.js";
 import { getSetting } from "./db.js";
 import { assignYears, yearInfo } from "./schoolyear.js";
 import { gsCourseOut, gsCourseStmt, createGsCourse, gsCoursePatch, deleteGsCourse } from "./gs.js";
+import { calendarStmt, calendarOf } from "./freedays.js";
 import { SUBJECTS, GS_SUBJECT, Q_COURSES, COURSE_GRADES, courseKey, isCourseSubject, isCourseClass, isValidSubject, isValidClass, isGsCourseId, classAllowed, subjectConfig, subjectName, classShort,
-  courseMembers, courseMembersClean, gradeKey, groupKeyOf, courseGroupClasses, courseGroupLabel, klassPeriod, schoolYearOf, schoolYearInfo, berlinToday, addDays, mondayOf, isIsoDate } from "../public/shared.js";
+  courseMembers, courseMembersClean, gradeKey, groupKeyOf, courseGroupClasses, courseGroupLabel, klassPeriod, schoolYearOf, schoolYearInfo, todayEntry as entryToday, berlinToday, addDays, mondayOf, isIsoDate } from "../public/shared.js";
 import { normalizeWeekdays, normalizeCourseSettings, sameTimes, timesAt, timesUntil, timesToParams, usesWeeks, schoolOf, WEEKS_MISSING, CLASS_SIZE_MAX, TIMES_MAX } from "../public/planning.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -33,10 +34,7 @@ export function groupSql(col) { return "CASE " + col + Q_COURSES.map((k) => " WH
 export const todayIdSql = (subject, group, y) => "(SELECT tc.id FROM courses tc WHERE tc.subject=" + subject + " AND tc.group_key=" + group + " ORDER BY CASE WHEN tc.school_year=" + y +
   " THEN 0 WHEN tc.school_year>" + y + " THEN 1 ELSE 2 END, CASE WHEN tc.school_year>" + y + " THEN tc.school_year END, tc.school_year DESC LIMIT 1)";
 /* … dasselbe für eine Liste von Einträgen einer Lerngruppe */
-export function todayEntry(list, y) {
-  const by = (a, b) => (a.year < b.year ? -1 : 1), same = (list || []).filter((e) => e.year === y), later = (list || []).filter((e) => e.year > y).sort(by), past = (list || []).filter((e) => e.year < y).sort(by);
-  return same[0] || later[0] || past[past.length - 1] || null;
-}
+export const todayEntry = (list, y) => entryToday(list, y, (e) => e.year);
 // Spalten eines Eintrags (Tabelle courses als c), sein Stundenplan als eine JSON-Spalte – so lesen auch Listen beides in einer Anweisung
 const TIMES = "(SELECT json_group_array(json_array(t.valid_from, t.weekdays)) FROM course_times t WHERE t.course_id=c.id)";
 const ENTRIES = "SELECT c.id, c.subject, c.group_key, c.school_year, c.members, c.members_mirror, c.class_size, c.updated_at, " + TIMES + " AS times FROM courses c";
@@ -503,16 +501,16 @@ export async function saveCourseClasses(db, subject, courses, now, extra) {
 }
 
 /* ---------- Routen (DATENMODELL 12) ---------- */
-/* Einträge mit allem, was Übersicht und Klassenseite brauchen, in einem Batch (mit id nur dieser) → {courses, weeks: {gym, gs}} (Zeilen aus school_weeks) */
+/* Einträge mit allem, was Übersicht, Formular und Klassenseite brauchen, in einem Batch (mit id nur dieser) → {courses, freeDays, weeks: {gym, gs}} (Kalender beider Schulen wie loadCalendar) */
 async function loadCourses(db, now, id = null) {
   const only = (col) => (id ? " WHERE " + col + "=?1" : ""), q = (sql) => (id ? db.prepare(sql).bind(id) : db.prepare(sql));
-  const [es, n, gs, subj, wk] = await db.batch([
+  const [es, n, gs, subj, cal] = await db.batch([
     q(ENTRIES + only("c.id") + " ORDER BY c.school_year DESC, c.subject, c.group_key"),
     q("SELECT course_id, SUM(u) AS units, SUM(l) AS lessons, SUM(r) AS revise, COUNT(*) AS n FROM (SELECT course_id, 1 AS u, 0 AS l, CASE WHEN json_valid(revise) THEN COALESCE(json_extract(revise, '$.open'), 0) ELSE 0 END AS r FROM units" +
       only("course_id") + " UNION ALL SELECT course_id, 0, CASE WHEN cancelled=0 THEN 1 ELSE 0 END, 0 FROM lessons" + only("course_id") + ") GROUP BY course_id"),
     q("SELECT * FROM gs_courses" + only("id")),
     db.prepare("SELECT value FROM settings WHERE key='subjects'"),
-    db.prepare("SELECT school, monday, week FROM school_weeks ORDER BY monday"),
+    calendarStmt(db),
   ]);
   const counts = new Map((n.results || []).map((x) => [x.course_id, x])), kurse = new Map((gs.results || []).map((x) => [x.id, gsCourseOut(x)])), all = parseJ(((subj.results || [])[0] || {}).value, {}), today = berlinToday(now);
   const courses = entriesOf(es).map((e) => {
@@ -521,12 +519,12 @@ async function loadCourses(db, now, id = null) {
       label: g ? g.label : e.subject === GS_SUBJECT ? "Gelöschter Kurs" : courseGroupLabel(e.group), members: isMixed(e.subject, e.group) ? e.members || courseMembers(subjectConfig(all, e.subject), e.group) : null,
       classSize: e.size, weekdays: plan.weekdays, times: e.times, updatedAt: e.updatedAt, gs: g, counts: { units: k.units || 0, lessons: k.lessons || 0 }, hasContent: !!k.n, revise: k.revise || 0 };
   });
-  return { courses, weeks: Object.fromEntries(["gym", "gs"].map((s) => [s, (wk.results || []).filter((x) => x.school === s).map(({ monday, week }) => ({ monday, week }))])) };
+  return { courses, ...calendarOf(cal) };
 }
 async function answer(c, id, extra = {}) {
-  const { courses, weeks } = await loadCourses(c.db, c.now, id);
+  const { courses, ...calendar } = await loadCourses(c.db, c.now, id);
   if (!courses.length) throw new HttpError(404, "not_found", COURSE_GONE);
-  return json({ ok: true, course: courses[0], weeks, ...extra });
+  return json({ ok: true, course: courses[0], ...calendar, ...extra });
 }
 // GET /api/teacher/courses – Klassen und Kurse beider Schulen aus allen Schuljahren
 export async function routeCourses(c) {

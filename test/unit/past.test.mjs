@@ -8,7 +8,7 @@ register(stubs);
 const D = installDom({ hash: "#/lk" });
 const S = await import("../../public/shared.js");
 const WC = await import("../../public/weekcal.js");
-const GS = await import("../../public/grundschule.js");
+const CL = await import("../../public/classes.js");
 
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const at = (iso, hhmm) => S.berlinTime(iso, hhmm);
@@ -67,16 +67,30 @@ test("Wochenkalender: vergangene Termine grau (Klasse past), kommende farbig, al
   assert.ok(a.getAttribute("href").startsWith("#/lk/f/") && /vergangen/.test(a.textContent), a.textContent);
 });
 
-test("Liste der Sitzungen eines Grundschulkurses: vergangene Sitzungen grau, kommende nicht, alle Links", async () => {
+test("Sitzungen einer Klasse bzw. eines Kurses: vergangene Sitzungen grau, kommende nicht, alle Links (Gymnasium und Grundschule)", async () => {
   const now = Date.now();
   const iso = (d) => S.berlinToday(now + d * 864e5);
   const ls = [
-    { id: "1".repeat(16), title: "Gestern", date: iso(-2), startTime: "08:00", durationMin: 45, klass: "gsx" },
-    { id: "2".repeat(16), title: "Übermorgen", date: iso(2), startTime: "08:00", durationMin: 45, klass: "gsx" },
-    { id: "3".repeat(16), title: "Ohne Termin", date: null, startTime: null, durationMin: 45, klass: "gsx" },
+    { id: "1".repeat(16), title: "Gestern", date: iso(-2), startTime: "08:00", durationMin: 45 },
+    { id: "2".repeat(16), title: "Übermorgen", date: iso(2), startTime: "08:00", durationMin: 45 },
+    { id: "3".repeat(16), title: "Ohne Termin", date: null, startTime: null, durationMin: 45 },
   ];
-  const list = GS.gsLessonList(ls);
-  const items = $$("a.item", list);
-  assert.deepEqual(items.map((a) => a.getAttribute("href") + "|" + a.classList.contains("past")), ["#/lk/s/" + "1".repeat(16) + "|true", "#/lk/s/" + "2".repeat(16) + "|false", "#/lk/s/" + "3".repeat(16) + "|false"]);
-  assert.match(items[0].textContent, /^Vergangen: /);
+  const gs = { id: "gs1a2b3c4d", grade: 2, classes: ["a"], religion: true, subjectName: "Religion", description: "", short: "Religion 2a", label: "Religion · Jahrgang 2 (Klasse 2a)" };
+  for (const [id, course, where] of [["gy1a2b3c4d", { school: "gym", subject: "powi", groupKey: "8A", klasses: ["8A"], label: "8A", gs: null }, { subject: "powi", klass: "8A", code: "1234567", studentCount: 0 }],
+    ["gs1a2b3c4d", { school: "gs", subject: "gs", groupKey: "gs1a2b3c4d", klasses: ["gs1a2b3c4d"], label: gs.label, gs }, { subject: "gs", klass: "gs1a2b3c4d" }]]) {
+    globalThis.__tapi = async (method, path) => {
+      if (path === "/api/teacher/courses/" + id) return { course: { id, members: null, classSize: 20, weekdays: [], times: [], schoolYear: S.schoolYearOf(S.berlinToday(now)).label, counts: { units: 0, lessons: 3 }, hasContent: true, ...course }, weeks: { gym: [], gs: [] }, freeDays: [] };
+      if (path.startsWith("/api/teacher/units?")) return { units: [] };
+      if (path.startsWith("/api/teacher/lessons?")) return { lessons: ls.map((l) => ({ ...l, ...where })) };
+      if (path.startsWith("/api/teacher/bases?")) return { bases: [] };
+      if (path.startsWith("/api/teacher/basis?")) return { missing: [], docs: [] };
+      if (path === "/api/teacher/subjects") return { subjects: { powi: { grades: ["8"], gradeNotes: {}, rules: "", complete: true } } };
+      throw new Error("nicht nachgebildet: " + method + " " + path);
+    };
+    await CL.classPage(id);
+    await D.sleep(5);
+    const items = $$("main .item");
+    assert.deepEqual(items.map((a) => a.getAttribute("href") + "|" + a.classList.contains("past")), ["#/lk/s/" + "1".repeat(16) + "|true", "#/lk/s/" + "2".repeat(16) + "|false", "#/lk/s/" + "3".repeat(16) + "|false"], id);
+    assert.match(items[0].textContent, /^Vergangen: /);
+  }
 });

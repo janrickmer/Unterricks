@@ -3,9 +3,9 @@
 //   Einheitsdatei (JSON): „Unterrichtseinheit - PoWi - Jg. 8 - <Titel>.json“ = Rahmendaten (nur zur Information), Leupold-Schema und Ablauf;
 //   jede Zeile nennt den Pfad ihrer gesicherten Sitzung (relativ zur Einheitsdatei) oder null.
 //   Einheit als Datei (ZIP): die Einheitsdatei + je Sitzung ein Ordner „01 - 12.11.2026 - <Stundenfrage>“ mit der Sitzungsdatei (sessionfile.js),
-//   chronologisch nummeriert. Die große Sicherung legt genau diese Ordner unter Fach/Einheit ab.
+//   in der Reihenfolge der Einheit nummeriert. Die große Sicherung legt genau diese Ordner unter Fach/Einheit ab.
 import { SUBJECTS, subjectName, subjectShort, groupShort, classShort, isIsoDate, isValidSubject, isValidClass, GS_SUBJECT, isGsCourseId } from "./shared.js";
-import { normalizePlan, normalizeRows, storeParams } from "./planning.js";
+import { normalizePlan, normalizeRows, storeParams, rowNumber } from "./planning.js";
 import { zipPath } from "./zip.js";
 
 export const UNIT_FILE = { kind: "unterricks-einheit", v: 1 };
@@ -36,7 +36,7 @@ export const SESSION_IN_FOLDER = "Unterrickssitzung.zip";
 const groupOf = (klass, gsShort) => (isGsCourseId(klass) ? part(gsShort, 40) || "Kurs" : classShort(klass) || "Lerngruppe");
 export const unitFolderName = ({ klass, title }, gsShort = null) => groupOf(klass, gsShort) + " - " + (part(title, 40) || "ohne Titel");
 export const looseFolderName = (klass, gsShort = null) => groupOf(klass, gsShort) + " - Sitzungen ohne Einheit";
-/* Ordner einer Sitzung: „03 - 12.11.2026 - Wer kontrolliert wen“ (n = chronologische Nummer, width = Stellen) */
+/* Ordner einer Sitzung: „03 - 12.11.2026 - Wer kontrolliert wen“ (n = Nummer aus unitFolders, width = Stellen) */
 export function sessionFolderName(n, { date, title }, width = 2) {
   return String(n).padStart(width, "0") + " - " + (dmy(date) || "ohne Datum") + (part(title, 30) ? " - " + part(title, 30) : "");
 }
@@ -58,16 +58,14 @@ export function schoolMismatchText(fromGs, what = "Sitzung") {
 /* Schulform zweier Fächer passt nicht? (unbekannte Herkunft – z. B. eine Einheitsdatei ohne Fach – passt immer) */
 export const schoolMismatch = (fromSubject, toSubject) => !!fromSubject && !!toSubject && (fromSubject === GS_SUBJECT) !== (toSubject === GS_SUBJECT);
 
-/* Sitzungen chronologisch: Datum (ohne Datum zuletzt), dann Lage der Zeile in der Einheit, dann Anlage */
-export function chronoLessons(lessons, rows = []) {
-  const pos = new Map((rows || []).map((r, i) => [r.uid, i]));
-  return [...(lessons || [])].sort((a, b) => {
-    const da = a.date || "￿", db = b.date || "￿";
-    if (da !== db) return da < db ? -1 : 1;
-    const pa = pos.has(a.unitRow) ? pos.get(a.unitRow) : 1e6, pb = pos.has(b.unitRow) ? pos.get(b.unitRow) : 1e6;
-    if (pa !== pb) return pa - pb;
-    return (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id));
-  });
+/* Ordner der Sitzungen in der Reihenfolge der Einheit → [{lesson, n}]: n ist die laufende Nummer der Stunde (rowNumber), auch wenn eine Stunde dazwischen noch keine Sitzung hat.
+   Ordner ohne Zeile (Ausfall-Einträge, Sitzungen ohne Einheit) zählen hinter der letzten Zeile nach Datum weiter – ohne Datum zuletzt, sonst nach der Anlage */
+export function unitFolders(lessons, rows = []) {
+  const all = (lessons || []).map((lesson) => ({ lesson, n: rowNumber(rows, lesson.unitRow) })), day = (x) => x.lesson.date || "￿";
+  const added = (a, b) => (a.lesson.createdAt || 0) - (b.lesson.createdAt || 0) || String(a.lesson.id).localeCompare(String(b.lesson.id));
+  let next = (rows || []).length;
+  return [...all.filter((x) => x.n).sort((a, b) => a.n - b.n || added(a, b)),
+    ...all.filter((x) => !x.n).sort((a, b) => (day(a) === day(b) ? added(a, b) : day(a) < day(b) ? -1 : 1)).map((x) => ({ ...x, n: ++next }))];
 }
 
 /* Inhalt der Einheitsdatei: sessionPath = Map Zeilen-uid → Pfad der Sitzungsdatei (relativ zur Einheitsdatei) */

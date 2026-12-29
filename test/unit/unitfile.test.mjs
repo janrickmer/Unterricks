@@ -1,4 +1,4 @@
-// Einheit als Datei und große Sicherung: Namen, chronologische Ordnung, Einheitsdatei (Schreiben, Prüfen), Fundort in der ZIP, ZipBlob mit ZIP64
+// Einheit als Datei und große Sicherung: Namen, Ordner in der Reihenfolge der Einheit, Einheitsdatei (Schreiben, Prüfen), Fundort in der ZIP, ZipBlob mit ZIP64
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -30,11 +30,18 @@ test("Namen: Einheitsdatei, Einheits- und Sitzungsordner, Sicherung", () => {
   assert.equal(UF.subjectFolderName("evrel"), "Evangelische Religion");
 });
 
-test("Sitzungen chronologisch: Datum, ohne Datum zuletzt, bei gleichem Datum die Lage der Zeile", () => {
-  const rows = [{ uid: "aaaaaaaa" }, { uid: "bbbbbbbb" }, { uid: "cccccccc" }];
+test("Ordner der Sitzungen: Nummer der Stunde in der Einheit (auch mit Lücken und gegen die Termine), ohne Zeile dahinter nach Datum", () => {
+  const rows = [{ uid: "aaaaaaaa" }, { uid: "bbbbbbbb" }, { uid: "cccccccc" }, { uid: "dddddddd" }];
   const ls = [{ id: "1", date: "2026-11-20", unitRow: "aaaaaaaa" }, { id: "2", date: null, unitRow: "bbbbbbbb" }, { id: "3", date: "2026-11-13", unitRow: "cccccccc" },
-    { id: "4", date: "2026-11-20", unitRow: "bbbbbbbb", createdAt: 5 }, { id: "5", date: "2026-11-13", unitRow: null }];
-  assert.deepEqual(UF.chronoLessons(ls, rows).map((l) => l.id), ["3", "5", "1", "4", "2"]);
+    { id: "4", date: null, unitRow: null, createdAt: 5 }, { id: "5", date: "2026-11-13", unitRow: null }, { id: "6", date: "2026-11-06", unitRow: null },
+    { id: "7", date: "2026-11-13", unitRow: "weg00000", createdAt: 9 }];
+  const nums = (list) => list.map((x) => x.lesson.id + ":" + x.n);
+  assert.deepEqual(nums(UF.unitFolders(ls, rows)), ["1:1", "2:2", "3:3", "6:5", "5:6", "7:7", "4:8"], "Stunde 4 hat noch keine Sitzung: Ordner ohne Zeile zählen hinter der letzten Zeile weiter");
+  assert.deepEqual(nums(UF.unitFolders([...ls].reverse(), rows)), nums(UF.unitFolders(ls, rows)), "unabhängig von der Reihenfolge der Antwort");
+  // eine Stunde ohne Sitzung lässt ihre Nummer aus – dieselbe Nummer wie auf den Seiten
+  assert.deepEqual(nums(UF.unitFolders([ls[2], ls[0]], rows)), ["1:1", "3:3"]);
+  // „Sitzungen ohne Einheit“: keine Zeilen, also ab 1 nach Datum
+  assert.deepEqual(nums(UF.unitFolders([{ id: "a", date: null }, { id: "b", date: "2026-11-20" }, { id: "c", date: "2026-11-13" }])), ["c:1", "b:2", "a:3"]);
 });
 
 test("Einheitsdatei: schreiben und prüfen – Planung bleibt, Termine, Zeilen-Kennungen und Dauer kommen aus der Ziel-Einheit", () => {

@@ -10,6 +10,7 @@ export const SCHRITTE = [
   B("dienste"), B("zugang"), B("ki-connector"),
   W("planungsgrundlagen", []),
   W("menue", []),
+  W("klassen", []),
   W("einheit-anlegen", ["planungsgrundlagen"]),
   W("wochenkalender-plan", ["planungsgrundlagen", "einheit-anlegen"]),
   W("planung-chat", PLAN),

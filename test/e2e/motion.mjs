@@ -144,19 +144,18 @@ export async function motionE2E({ browser, BASE, tp, ok, OUT, SHOT }) {
   const mark = () => tp.evaluate(() => { for (const el of document.querySelectorAll("#app > main, #app > main header.pagehead")) el.dataset.alt = "1"; });
   const fresh = (re, more = "") => tp.waitForFunction(([re, more]) => new RegExp(re).test(location.hash) && !!document.querySelector("#app > main:not([data-alt])" + more + " > header.pagehead"), [re, more], { timeout: 10000, polling: 20 });
   const toOverview = async () => {   // schon dort (gleiche Adresse): nichts neu laden – es gäbe keinen Seitenwechsel, auf den sich warten ließe
-    // die Fächer des Gymnasiums (seit der eigenen Startseite unter #/lk/gymnasium)
-    if (await tp.evaluate(() => location.hash) !== "#/lk/gymnasium") { await mark(); await tp.evaluate(() => { location.hash = "#/lk/gymnasium"; }); await fresh("^#/lk/gymnasium$"); }
-    await tp.locator("#app > main:not([data-alt]) .tiles .tile").first().waitFor();
+    if (await tp.evaluate(() => location.hash) !== "#/lk/klassen") { await mark(); await tp.evaluate(() => { location.hash = "#/lk/klassen"; }); await fresh("^#/lk/klassen$"); }
+    await tp.locator("#app > main:not([data-alt]) .class-school .tile").first().waitFor();
     await tp.waitForFunction(() => document.documentElement.hasAttribute("data-laid"), null, { timeout: 5000 }); };   // „Folie wechseln“ erst nach dem ersten Kopfband
   await toOverview();
-  ok(await tp.locator("main[data-settle]").count() === 1, "Fächer: die Seite lässt ihre Karten auflegen (data-settle)");
+  ok(await tp.locator("main[data-settle]").count() === 1, "Übersicht „Klassen & Unterrichtseinheiten“: die Seite lässt ihre Karten auflegen (data-settle)");
   await mark();
-  await tp.locator("#app > main a.tile", { hasText: "Politik und Wirtschaft" }).click();   // auf der eben markierten Übersicht
-  // nach dem Laden legen sich die Karten der Fachseite auf (main.settle hält gut eine Sekunde)
-  const settle = await tp.waitForFunction(() => { const m = location.hash === "#/lk/f/powi" && document.querySelector("#app > main.settle:not([data-alt])"); if (!m || !m.querySelector(":scope > header.pagehead")) return null;
+  await tp.locator("#app > main a.tile", { hasText: "Politik und Wirtschaft" }).first().click();   // auf der eben markierten Übersicht
+  // nach dem Laden legen sich die Karten der Klassenseite auf (main.settle hält gut eine Sekunde)
+  const settle = await tp.waitForFunction(() => { const m = /^#\/lk\/klassen\/gy[a-f0-9]{8}$/.test(location.hash) && document.querySelector("#app > main.settle:not([data-alt])"); if (!m || !m.querySelector(":scope > header.pagehead")) return null;
     return [...m.children].slice(0, 7).map((c) => { const s = getComputedStyle(c); return c.classList.contains("pagehead") ? "kopf" : s.animationName + " " + s.animationDelay; }); },
   null, { timeout: 6000, polling: 20 }).then((x) => x.jsonValue(), () => null);
-  ok(!!settle, "Karten legen sich auf: nach dem Laden der Fachseite (main.settle)");
+  ok(!!settle, "Karten legen sich auf: nach dem Laden der Klassenseite (main.settle)");
   // die Staffelung greift wirklich (früher setzte die Kurzform „animation“ die Verzögerungen zurück)
   const delays = ["0s", "0s", "0.05s", "0.1s", "0.15s", "0.2s", "0.25s"];
   ok(!!settle && settle.length >= 3 && settle[0] === "kopf" && settle.slice(1).every((x, i) => x === "karten " + delays[i + 1]),
@@ -164,13 +163,13 @@ export async function motionE2E({ browser, BASE, tp, ok, OUT, SHOT }) {
   const band = () => tp.evaluate(() => { const hd = document.querySelector("#app > main:not([data-alt]) > header.pagehead"), i = hd && hd.querySelector(".foils i");
     return hd ? { hash: location.hash, relay: hd.classList.contains("relay"), band: hd.dataset.band, anim: i ? getComputedStyle(i).animationName : "" } : null; });
   const b1 = await band();
-  ok(!!b1 && b1.relay && b1.band === "powi" && b1.anim === "auflegen", "Folie wechseln: vom Fach-Überblick ins Fach legt sich die Fachfolie neu auf (Bewegung „auflegen“) – " + JSON.stringify(b1));
+  ok(!!b1 && b1.relay && b1.band === "powi" && b1.anim === "auflegen", "Folie wechseln: von der Übersicht in die Klasse legt sich die Fachfolie neu auf (Bewegung „auflegen“) – " + JSON.stringify(b1));
   await mark();
-  await tp.locator("#app > main a.class-btn").first().click();
-  await fresh("^#/lk/f/powi/");
+  await tp.evaluate((h) => { location.hash = h; }, "#/lk/u/" + mu.id);
+  await fresh("^#/lk/u/");
   const b2 = await band();
-  ok(!!b2 && !b2.relay && b2.band === "powi", "Folie wechseln: innerhalb desselben Fachs (Lerngruppe) legt sich nichts neu auf – " + JSON.stringify(b2));
-  // die Sitzung hat ein Kopfband mit Fach, bleibt aber ruhig: von „Fächer“ (ohne Fach) in eine Sitzung legt sich nichts neu auf
+  ok(!!b2 && !b2.relay && b2.band === "powi", "Folie wechseln: innerhalb desselben Fachs (von der Klasse in die Einheit) legt sich nichts neu auf – " + JSON.stringify(b2));
+  // die Sitzung hat ein Kopfband mit Fach, bleibt aber ruhig: von der Übersicht (ohne Fach) in eine Sitzung legt sich nichts neu auf
   await toOverview();
   if (mLessons.length) {
     await mark();

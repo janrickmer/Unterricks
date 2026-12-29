@@ -22,7 +22,9 @@ class FEvent {
 }
 
 class FNode {
-  constructor(doc) { this.ownerDocument = doc; this.parentNode = null; this.childNodes = []; this._ls = []; }
+  // Verweise auf andere Knoten sind nicht aufzählbar: Scheitert eine Prüfung mit einem Knoten (etwa assert.equal(dialog(), null)), druckte Node sonst die ganze Seite samt allen Verweisen und
+  // brauchte dafür viele Gigabyte
+  constructor(doc) { for (const [k, value] of [["ownerDocument", doc], ["parentNode", null], ["childNodes", []], ["_ls", []]]) Object.defineProperty(this, k, { value, writable: true, configurable: true }); }
   get firstChild() { return this.childNodes[0] || null; }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
   get nextSibling() { const p = this.parentNode; return p ? p.childNodes[p.childNodes.indexOf(this) + 1] || null : null; }
@@ -463,7 +465,8 @@ globalThis.__leave = leave;`;
 const TEACHER = `
 export const T = { token: "lehrkraft", config: null, fb: null, wrapKey: null, fbLink: { state: "none" } };
 export async function tapi(method, path, o = {}) { if (!globalThis.__tapi) throw new Error("kein Server: " + method + " " + path); return globalThis.__tapi(method, path, o); }
-export const teacherBar = () => document.createElement("header"), teacherFoot = () => document.createElement("footer"), markNav = () => {}, printPending = () => {}, cardsPendingRun = () => {};
+export const teacherBar = () => document.createElement("header"), teacherFoot = () => document.createElement("footer"), printPending = () => {}, cardsPendingRun = () => {};
+export const subjectConfigs = async () => (await tapi("GET", "/api/teacher/subjects")).subjects;
 export const askTeacherPassword = async () => null, fbAutoConnect = async () => {}, fbForget = () => {}, fbStore = async () => {}, fbUnlock = async () => {}, notfallBackfill = async () => {};`;
 export const stubs = "data:text/javascript," + encodeURIComponent(`
 const APP = ${JSON.stringify("data:text/javascript," + encodeURIComponent(APP))}, TEACHER = ${JSON.stringify("data:text/javascript," + encodeURIComponent(TEACHER))};

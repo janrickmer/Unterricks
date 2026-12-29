@@ -13,10 +13,11 @@ const PDFJS = "export const GlobalWorkerOptions = {}; export function getDocumen
   "getPage: async (i) => ({ getTextContent: async () => ({ items: [{ str: 'Seite ' + i + ' Wasser im Alltag' }] }), cleanup() {} }) }) }; }";
 register("data:text/javascript," + encodeURIComponent("export async function resolve(s, c, n) { return s === '/vendor/pdf.min.mjs' ? { url: " +
   JSON.stringify("data:text/javascript," + encodeURIComponent(PDFJS)) + ", shortCircuit: true } : n(s, c); }"));
-const D = installDom({ hash: "#/lk/grundschule" });
+const D = installDom({ hash: "#/lk/klassen" });
 const { ApiError } = await import("../../public/ui.js");
 const BA = await import("../../public/bases.js");
 const GSP = await import("../../public/grundschule.js");
+const CL = await import("../../public/classes.js");
 const UN = await import("../../public/units.js");
 const PA = await import("../../public/parents.js");
 
@@ -54,18 +55,22 @@ const waitFor = async (fn, msg) => { for (let i = 0; i < 300; i++) { if (fn()) r
 const GSID = "gs1a2b3c4d", B1 = "b1".repeat(8), B2 = "b2".repeat(8);
 const baseOf = (id, extra = {}) => ({ id, subject: GSID, kind: "sonstiges", kindLabel: "Sonstige Vorgabe", title: "Curriculum Sachunterricht", pages: 2, scope: [], sections: {}, note: "", fileName: "Curriculum.pdf", createdAt: 1, pdf: false, ...extra });
 const courseOf = (extra = {}) => ({ id: GSID, grade: 3, classes: ["c"], religion: false, subjectName: "Sachunterricht", description: "", schoolYear: "2026/27", short: "Sachunterricht 3c", label: "Sachunterricht · Jahrgang 3 (Klasse 3c)", ...extra });
+/* Eintrag des Kurses, wie ihn GET /api/teacher/courses liefert (worker/classes.js) */
+const entryOf = (gs) => ({ id: gs.id, school: "gs", subject: "gs", groupKey: gs.id, klasses: [gs.id], schoolYear: gs.schoolYear, label: gs.label, members: null, classSize: 22,
+  weekdays: [{ day: 3, minutes: 45, time: "09:50" }], times: [], updatedAt: 1, gs, counts: { units: 0, lessons: 0 }, hasContent: false, revise: false });
+const answer = (gs, extra = {}) => ({ ok: true, course: entryOf(gs), weeks: { gym: [], gs: [] }, freeDays: [], ...extra });
 
 /* Kursseite eines Grundschulkurses mit einer eigenen Planungsgrundlage ohne Original-PDF */
 async function coursePage(extraBases = []) {
   const st = { base: baseOf(B1), course: courseOf() };
   st.calls = server([
-    [/^GET \/api\/teacher\/gs\/courses\/gs1a2b3c4d$/, () => ({ course: st.course, settings: { weekdays: [{ day: 3, minutes: 45, time: "09:50" }], classSize: 22, updatedAt: 1 } })],
-    [/^GET \/api\/teacher\/units\?/, () => ({ units: [] })], [/^GET \/api\/teacher\/lessons\?/, () => ({ lessons: [] })],
+    [/^GET \/api\/teacher\/courses\/gs1a2b3c4d$/, () => answer(st.course)],
+    [/^GET \/api\/teacher\/units\?course=gs1a2b3c4d$/, () => ({ units: [] })], [/^GET \/api\/teacher\/lessons\?course=gs1a2b3c4d$/, () => ({ lessons: [] })],
     [/^GET \/api\/teacher\/bases\?subject=gs1a2b3c4d$/, () => ({ bases: [st.base, ...extraBases] })], [/^GET \/api\/teacher\/basis\?/, () => ({ missing: [], docs: [] })],
-    [/^PATCH \/api\/teacher\/gs\/courses\/gs1a2b3c4d$/, (m, b) => ({ course: (st.course = { ...st.course, description: b.description }) })],
+    [/^PATCH \/api\/teacher\/courses\/gs1a2b3c4d$/, (m, b) => answer((st.course = { ...st.course, description: b.description }))],
     [/^DELETE \/api\/teacher\/bases\/(\w+)$/, (m) => { extraBases.splice(extraBases.findIndex((x) => x.id === m[1]), 1); return {}; }],
   ]);
-  await GSP.gsCoursePage(GSID);
+  await CL.classPage(GSID);
   await D.sleep(5);
   st.reloads = () => st.calls.filter((c) => c.method === "GET" && c.path.startsWith("/api/teacher/bases?")).length;
   return st;
@@ -147,7 +152,7 @@ test("F12: Textseite einer eigenen Grundlage eines Grundschulkurses verweist auf
   await D.sleep(5);
   const note = $("main .notice");
   assert.equal(note.textContent, "Für diese Planungsgrundlage ist nur der Text gespeichert (so liest ihn auch die KI). Laden Sie auf der Seite des Kurses unter „Planungsgrundlagen“ mit „Original-PDF hinzufügen“ dieselbe PDF hoch – dann öffnet sich hier das Original.");
-  assert.equal(note.querySelector("a").getAttribute("href"), "#/lk/grundschule/k/" + GSID);
+  assert.equal(note.querySelector("a").getAttribute("href"), "#/lk/klassen/" + GSID);
   // Gymnasium: Wortlaut unverändert (E2E prüft ihn)
   fresh();
   await BA.baseDocPage(B2);
@@ -173,17 +178,18 @@ test("F39: Planungsgrundlagen eines Fachs – nach „Original-PDF hinzufügen�
   assert.ok(document.activeElement === btn(), "Fokus auf „Original-PDF ersetzen“ desselben Dokuments – ist " + desc(document.activeElement));
 });
 
-test("F40: „Kurs anlegen“ mit Planungsgrundlage – wer während des Hochladens woanders hin gewechselt ist, bleibt dort", async () => {
+test("F40: „Neue Klasse / neuer Kurs“, Grundschulkurs mit Planungsgrundlage – wer während des Hochladens woanders hin gewechselt ist, bleibt dort", async () => {
   for (const away of [true, false]) {
     fresh();
     let n = 0;
-    server([[/^GET \/api\/teacher\/schedule$/, () => ({ units: [] })], [/^GET \/api\/teacher\/gs\/courses$/, () => ({ courses: [] })], [/^GET \/api\/teacher\/lessons\?school=gs$/, () => ({ lessons: [] })],
-      [/^POST \/api\/teacher\/gs\/courses$/, () => ({ course: courseOf({ id: "gs0000000" + ++n }) })],
+    const calls = server([[/^GET \/api\/teacher\/courses$/, () => ({ courses: [], schoolYear: "2026/27", weeks: { gym: [], gs: [] }, freeDays: [] })], [/^GET \/api\/teacher\/subjects$/, () => ({ subjects: {} })],
+      [/^POST \/api\/teacher\/courses$/, () => answer(courseOf({ id: "gs0000000" + ++n }), { moved: { lessons: 0, units: 0 } })],
       [/^POST \/api\/teacher\/bases$/, (m, b) => ({ base: { ...baseOf(B1), subject: b.subject, title: b.title } })], [/^PUT \/api\/teacher\/bases\/\w+\/pages$/, () => ({})]]);
-    await GSP.gsOverviewPage();
+    await CL.newClassPage();
     await D.sleep(5);
-    const form = $("form.gs-new");
+    const form = $("form.class-form");
     const input = (name, value) => [...form.querySelectorAll("input")].find((i) => i.getAttribute("name") === name && i.value === value);
+    input("kn-school", "gs").click();
     input("gsn-grade", "3").click();
     [...form.querySelectorAll('input[type="checkbox"]')].find((c) => c.value === "c").click();
     input("gsn-subj", "other").click();
@@ -193,18 +199,20 @@ test("F40: „Kurs anlegen“ mit Planungsgrundlage – wer während des Hochlad
     Object.defineProperty($("#gsn-file"), "files", { value: [pdfFile("Curriculum_Sachunterricht.pdf")], configurable: true });
     D.fire(form, "submit");
     const x = await nextXhr();
-    assert.equal($("#gsn-err").textContent, "", "keine Meldung");
+    assert.equal(form.querySelector("p.err").textContent, "", "keine Meldung");
+    const sent = calls.find((c) => c.method === "POST" && c.path === "/api/teacher/courses").body;
+    assert.deepEqual([sent.school, sent.grade, sent.classes, sent.religion, sent.subjectName, sent.schoolYear, sent.weekdays, sent.classSize], ["gs", 3, ["c"], false, "Sachunterricht", "2026/27", [{ day: 1, minutes: 45, time: "09:50" }], null]);
     if (away) { globalThis.__leave(); const app = $("#app"); while (app.firstChild) app.firstChild.remove(); }
     x.respond(200, { ok: true, base: { ...baseOf(B1), pdf: true } });
     if (away) {
-      await waitFor(() => toasts().some((t) => t.startsWith("Kurs „")), "Meldung");
-      assert.deepEqual(toasts().filter((t) => t.startsWith("Kurs „")), ["Kurs „Sachunterricht 3c“ angelegt – Sie finden ihn unter „Grundschule“."]);
+      await waitFor(() => toasts().some((t) => t.startsWith("„Sachunterricht")), "Meldung");
+      assert.deepEqual(toasts().filter((t) => t.startsWith("„Sachunterricht")), ["„Sachunterricht 3c“ angelegt. Sie finden den Kurs unter „Klassen & Unterrichtseinheiten“."]);
       await D.sleep(10);
       assert.deepEqual(globalThis.__go, [], "kein Sprung zurück auf die Kursseite");
     } else {
       await waitFor(() => globalThis.__go.length, "weiter zur Kursseite");
-      assert.deepEqual(globalThis.__go, ["#/lk/grundschule/k/gs0000000" + n], "Formular noch zu sehen: weiter zur Kursseite");
-      assert.ok(toasts().includes("Kurs „Sachunterricht 3c“ angelegt."));
+      assert.deepEqual(globalThis.__go, ["#/lk/klassen/gs0000000" + n], "Formular noch zu sehen: weiter zur Kursseite");
+      assert.ok(toasts().includes("„Sachunterricht 3c“ angelegt."));
     }
   }
 });
@@ -249,7 +257,7 @@ test("F13/F27 + F16 (Nachtrag 55): Einheitsseite der Grundschule – „Gesicher
   button($(".modal"), "Löschen").click();
   await waitFor(() => deleted === 1, "gelöscht");
   await waitFor(() => globalThis.__go.length, "weiter");
-  assert.deepEqual(globalThis.__go, ["#/lk/grundschule/k/" + GSID]);
+  assert.deepEqual(globalThis.__go, ["#/lk/klassen/" + GSID]);
   // c2) zwei Ausfall-Einträge: die Rückfrage nennt beide (und dass ihre Elternlinks danach nicht mehr gelten)
   fresh();
   server(unitRoutes(() => gsUnit({ lessons: [...cancelled, { ...cancelled[0], id: L2, date: "2026-11-18" }] })));

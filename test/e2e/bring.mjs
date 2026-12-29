@@ -25,9 +25,9 @@ export async function bringE2E({ tp, BASE, T, tool, ok, OUT, SHOT, gymL, gsL, ho
   // Startseite Gymnasium: roter Kasten direkt unter dem Feld der Druckaufträge
   const pack = tp.locator("#packnext");
   const under = () => tp.evaluate(() => { const c = document.querySelector("main .printnext"), p = document.querySelector("main #packnext"); return !!c && !!p && c.nextElementSibling === p && !p.classList.contains("hidden"); });
-  // zuerst die Übersicht „Grundschule“ (die Seite steht womöglich schon auf #/lk – derselbe Hash lädt nicht neu): seit der eigenen Startseite (29.11.2026) ohne den Kasten
-  await tp.goto(BASE + "/#/lk/grundschule"); await tp.locator("main h1", { hasText: "Grundschule" }).waitFor({ timeout: 15000 });
-  ok(await tp.locator("main #packnext").count() === 0, "Übersicht Grundschule: kein Kasten „einpacken“ (er steht auf der Startseite)");
+  // zuerst die Übersicht „Klassen & Unterrichtseinheiten“ (die Seite steht womöglich schon auf #/lk – derselbe Hash lädt nicht neu): ohne den Kasten
+  await tp.goto(BASE + "/#/lk/klassen"); await tp.locator(".class-school").first().waitFor({ timeout: 15000 });
+  ok(await tp.locator("main #packnext").count() === 0, "Übersicht: kein Kasten „einpacken“ (er steht auf der Startseite)");
   for (const [hash, label] of [["#/lk", "Startseite"]]) {
     await tp.goto(BASE + "/" + hash);
     await pack.locator("button.pk-item").first().waitFor({ timeout: 15000 });
@@ -71,10 +71,10 @@ export async function bringE2E({ tp, BASE, T, tool, ok, OUT, SHOT, gymL, gsL, ho
     await tp.emulateMedia({ colorScheme: "light" }); await tp.setViewportSize(vp0);
   };
   await shots("startseite", "#packnext");
-  // die Übersicht „Grundschule“ zeigt seit der eigenen Startseite (Wunsch der Lehrkraft vom 29.11.2026) nur die Kurse – die Gegenstände stehen auf der Startseite
-  await tp.goto(BASE + "/#/lk/grundschule");
-  await tp.locator("main h1", { hasText: "Grundschule" }).waitFor({ timeout: 15000 });
-  ok(await tp.locator("#packnext").count() === 0, "Übersicht Grundschule: nur die Kurse – die Gegenstände stehen auf der Startseite");
+  // die Übersicht zeigt nur Klassen und Kurse – die Gegenstände stehen auf der Startseite (Wunsch der Lehrkraft vom 29.11.2026)
+  await tp.goto(BASE + "/#/lk/klassen");
+  await tp.locator(".class-school").first().waitFor({ timeout: 15000 });
+  ok(await tp.locator("#packnext").count() === 0, "Übersicht: nur Klassen und Kurse – die Gegenstände stehen auf der Startseite");
   await tp.goto(BASE + "/#/lk");
   await pack.locator("button.pk-item").first().waitFor({ timeout: 15000 });
   await tp.setViewportSize({ width: 1366, height: 900 });

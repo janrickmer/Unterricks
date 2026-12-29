@@ -8,11 +8,11 @@ Einzelheiten stehen in `docs/ARCHITEKTUR.md` (rund 5 300 Zeilen – nie ganz les
 
 | Ordner | Umfang | Inhalt |
 |---|---|---|
-| `public/` | 130 Dateien (121 Text), rund 39 100 Zeilen | Oberfläche ohne Framework: ES-Module, eine `styles.css`, `fonts/` |
-| `worker/` | 31 Dateien, rund 11 900 Zeilen | Server (Cloudflare Worker): Routen, Datenbank, Live-Raum, KI, Konnektor |
+| `public/` | 132 Dateien (123 Text), rund 40 000 Zeilen | Oberfläche ohne Framework: ES-Module, eine `styles.css`, `fonts/` |
+| `worker/` | 35 Dateien, rund 13 200 Zeilen | Server (Cloudflare Worker): Routen, Datenbank, Live-Raum, KI, Konnektor |
 | `server/` | `start.mjs` + `laufzeit/` (11 Dateien, rund 1 850 Zeilen) | Node-Laufzeit für den eigenen Server (seit 1.H2/1.H3, Abschnitt 16) |
-| `test/unit/` | 141 Testdateien + 3 Hilfsdateien, rund 43 200 Zeilen | `node --test`, rund 1 500 Tests |
-| `test/e2e/` | `run.mjs` (rund 5 000 Zeilen) + Module, `schritte.mjs`, `filter.mjs`, rund 13 200 Zeilen | Playwright gegen `wrangler dev --local`, etwa 30 Minuten |
+| `test/unit/` | 153 Testdateien + 3 Hilfsdateien, rund 49 100 Zeilen | `node --test`, rund 1 880 Tests |
+| `test/e2e/` | `run.mjs` (rund 5 100 Zeilen) + Module, `schritte.mjs`, `filter.mjs`, rund 14 100 Zeilen | Playwright gegen `wrangler dev --local`, etwa 30 Minuten |
 | `scripts/`, `docs/` | `build.mjs`, `fbanalog-sync.mjs`; `ARCHITEKTUR.md`, `umbau/` | dazu `README.md` (rund 1 600 Zeilen), `DESIGN.md` (rund 980), `PRODUCT.md` |
 
 Befehle: `npm run build` · `npm test` (Unit) · `npm run test:e2e` · `npm run dev` (lokal mit wrangler) · `npm run start` (Node-Laufzeit,
@@ -38,13 +38,14 @@ Variablen: `FEIBEITSBLATT_API` (`index.js:274`; nur für `/api/config` und CSP),
 ## 3 Server: Einstieg und Routen (`worker/index.js`)
 
 - `export default { scheduled, fetch }` (`:333–363`); `LiveRoom` wird aus `live.js` re-exportiert (`:30`).
-- `fetch`: `/mcp` und `/mcp/<token>` → `mcp.js` · `/api/*` → CORS, dann `handleApi` (`:276–296`) · alles andere →
-  `env.ASSETS.fetch` plus Sicherheits-Kopfzeilen samt CSP (`:314–331`).
-- **Eine zentrale Tabelle `ROUTES`** (`:38–272`, rund 225 Einträge `[Methode, Regex, Handler, {noDb}]`), linear
+- `fetch`: `/mcp` und `/mcp/<token>` → `mcp.js` · `/api/*` → CORS, dann `handleApi` (`:289–311`) · alles andere →
+  `env.ASSETS.fetch` plus Sicherheits-Kopfzeilen samt CSP (ab `:386`).
+- **Eine zentrale Tabelle `ROUTES`** (`:42–285`, rund 225 Einträge `[Methode, Regex, Handler, {noDb}]`), linear
   durchsucht; Pfad passt, Methode nicht → 405, sonst 404. Vor jeder Route mit Datenbank laufen `ensureSchema` und
-  `coursesReady` (`classes.js`: Klassen für ältere Einheiten und Sitzungen, einmal je Prozess), ebenso vor `/mcp`.
+  `coursesReady` (`classes.js`: Klassen für ältere Einheiten und Sitzungen, einmal je Prozess) und `rowsReady`
+  (`units.js`: Termine, die nur in der Sitzung stehen, in die Zeile der Einheit), ebenso vor `/mcp`.
 - `scheduled`: `cleanupStatements` (`db.js`), `cleanupRound` (`reset.js`), `cleanupPodcasts`, `purgeTrash`,
-  `assignCourses` (`classes.js`, 3.H2) – auf dem eigenen Server einmal je Nacht (Abschnitt 16), bei Cloudflare nie. Dazu räumt
+  `assignCourses` (`classes.js`, 3.H2), `fillRows` (`units.js`) – auf dem eigenen Server einmal je Nacht (Abschnitt 16), bei Cloudflare nie. Dazu räumt
   jede hundertste `/api`-Anfrage auf (ohne `cleanupRound`). Protokolle bei Cloudflare sind aus (Adressen enthalten signierte Links).
 
 Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
@@ -187,15 +188,18 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
 
 ## 12 Oberfläche (`public/`)
 
-- Einstieg `index.html` → `app.js` (Router `ROUTES`, `:829–845`; Schüleransicht). Lehrkraft: `teacher.js` (`route()`,
-  `:946–974`). Server-Adresse: `ui.js:44–49` (gleiche Herkunft; auf GitHub Pages aus `<meta name="unterricks-api">`).
+- Einstieg `index.html` → `app.js` (Router `ROUTES`, `:830–844`; Schüleransicht). Lehrkraft: `teacher.js` (`route()`,
+  ab `:763`). Server-Adresse: `ui.js:44–49` (gleiche Herkunft; auf GitHub Pages aus `<meta name="unterricks-api">`).
 - Routen: `#/`, `#/schueler…` → `app.js` · `#/schueler/escape/<id>` → `escape.js` · `#/eltern/<32>` → `parents.js` ·
-  `#/kollegium/<32>` → `colleague.js` · `#/beamer` → `beamer.js` · `#/lk`, `#/lk/gymnasium`, `#/lk/einstellungen`,
-  `#/lk/f/<fach>[/<klasse>]` → `teacher.js` · `#/lk/s/<id>` → `session.js` · `#/lk/u/<id>` → `units.js` ·
-  `#/lk/grundschule…`, `#/lk/eltern/<id>` → `grundschule.js` · `#/lk/grundlagen…` → `bases.js` · `#/lk/papierkorb`,
-  `#/lk/feibeitsblatt/<Code>` (`fbrevise.js`), `#/lk/tafel/…` (`tafelbild.js`).
-- Große Module: `shared.js` (2 635 Zeilen, Logik für Browser **und** Worker), `session.js` (2 187; `markedDialog` `:440`),
-  `presenter.js` (1 501), `planning.js` (853, Claude-Prompts), `selbstlern.js` (613), `units.js` (`leupoldView` `:20`).
+  `#/kollegium/<32>` → `colleague.js` · `#/beamer` → `beamer.js` · `#/lk`, `#/lk/einstellungen` → `teacher.js` ·
+  `#/lk/klassen`, `…/neu`, `…/<gy…|gs…>` → `classes.js` · `#/lk/s/<id>` → `session.js` · `#/lk/u/<id>` → `units.js` · `#/lk/eltern/<id>` → `grundschule.js` · `#/lk/grundlagen…` → `bases.js` · `#/lk/papierkorb`,
+  `#/lk/feibeitsblatt/<Code>` (`fbrevise.js`), `#/lk/tafel/…` (`tafelbild.js`). Alte Adressen (`#/lk/gymnasium`, `#/lk/grundschule…`, `#/lk/f/…`) leiten
+  mit `location.replace` weiter. Links auf eine Klasse baut `classPath()` (`shared.js`).
+- Klassen (3.H2): `classes.js` (Übersicht `classesPage`, Formular `newClassPage`, Seite `classPage`), `coursecard.js` (`timetable` = Stundenplan mit A-/B-Wochen,
+  `courseSettingsCard`), `unitgroup.js` (`unitsByState`, `openUnitId`, `unitCard`), `grundschule.js` (`courseFields`, `gsCourseCard`, `gsBasesCard`, `reviseBox`).
+- Große Module: `shared.js` (2 699 Zeilen, Logik für Browser **und** Worker), `session.js` (2 195; `markedDialog` `:441`),
+  `presenter.js` (1 501), `planning.js` (1 146: Stundenplan, Termine, Nummern `rowNumber`, Schema `stepGroups`, Claude-Prompts), `selbstlern.js` (613),
+  `units.js` (`leupoldView` `:27`, `unitPage`).
 - Startseite: `hometop.js` bindet den Wochenkalender `weekcal.js` (`weekCard`, Daten aus `GET /api/teacher/schedule`)
   ein. Podcast: `podcast.js`, `podcastlib.js` (Löschfrist `podcastDeleteAfter`, `:33`: 0 Uhr am übernächsten Tag) und
   `worker/podcast.js` (`cleanupPodcasts`, `:60`). Kerncurriculum erkennen: `bases-detect.js`.
@@ -211,6 +215,8 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   Beitritt, Kennungen), `classes-times` (Kalender, Druck, freie Tage), `classes-routes`, `unitsave` (Zeilen und Sitzungen, Verteilen), `abweeks`
   (A-/B-Wochen, Stände, Nummer, Stand einer Einheit; reine Funktionen). Über den Einstieg `worker/index.js` samt Routentabelle laufen
   `classes-routes`, `classes-neighbours` und `classes-times`; `unitsave`, `classes` und `classes-rollback` rufen Funktionen meist direkt auf. Uhr meist fest.
+  Die Seiten dazu: `planlogic` (Nummern, Tauschen, Lernschritte mitrechnen; reine Funktionen), `timetable` (Eingabe von Terminen und A-/B-Wochen),
+  `classpages` (Übersicht, Formular, Klassenseite), `unitpage` (Einheit: Reihenfolge der Karten, Schema, Tabelle, was gespeichert wird), `gspages` (Grundschule).
 - **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794, Pages 8792), die **Node-Laufzeit** (`server/start.mjs`, Port 8787,
   Abschnitt 16) und – als Vorgabe seit 1.H5 – den echten Drucker-Dienst (`server/druck/dienst.mjs`, Port 8796; die Attrappe auf 8794 reicht jeden Druckauftrag
   weiter und bedient selbst nur die Fehler-Modi `busy`, `rate`, `fail`, `quota`), dann Chromium. `E2E_LAUFZEIT=wrangler` startet statt der Laufzeit `wrangler dev --local` (nur für
@@ -218,7 +224,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   stehen in `schritte.mjs`, die Auswahl in `filter.mjs` (Unit-Test `e2efilter.test.mjs`). `-- --liste` zeigt alle Schritte; `-- --nur polls,wippes`
   führt Grundlauf (`dienste`, `zugang`, `ki-connector`), Auswahl und ihr `braucht` in der alten Reihenfolge aus (unbekannter Name → Exit 2, kein
   Server); „braucht: alles davor“ = nicht einzeln geprüft. Neuer Schritt: `gate` **und** Tabelle (gleiche Reihenfolge). Zustand für spätere Schritte
-  steht als `let` oben im `try`. `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
+  steht als `let` oben im `try`. Schritt `klassen` (`klassen.mjs`) fährt Klasse, Einheit, Schema, Kalender und alte Adressen einmal durch und räumt hinter sich auf (bis auf die Angabe zur A-Woche des Gymnasiums). `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
   fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`, Ausgabe des Servers in `test-results/laufzeit.log`. Gekapselt in `run.mjs`: `startServer`, `dbQuery`,
   `fileExists`; `update.mjs` Teil 6 startet seine eigene Laufzeit auf 8795 (`UPDATE_PORT`).
   `E2E_CHROMIUM` = anderer Chromium-Pfad (nur falls der vorinstallierte nicht passt).

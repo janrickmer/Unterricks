@@ -5,7 +5,7 @@
 // Hausaufgabe, Prompt für Claude (Gymnasium ab Jg. 7 und Jg. 5/6 analog) und der System-Prompt des Erklär-Chatbots (explainBotPrompt – gebaut auf dem
 // Worker aus gespeicherten Daten, nie aus dem Browser).
 import { subjectName, gradeInfo, classShort, isAnalogClass, fmtDay, formatCode, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_HINT, FB_BOX_PLAN, FB_CHECK_PLAN, materialDesignText, isValidCode, normalizeCode,
-  groupShort, subjectShort, TEACHER_SUMMARY_TITLE, lessonTimes, berlinTime, isClockTime } from "./shared.js";
+  groupShort, subjectShort, TEACHER_SUMMARY_TITLE, lessonTimes, berlinTime, isClockTime, rowNumber } from "./shared.js";
 import { ESCAPE_FORMAT_HINT } from "./escape-data.js";
 import { isSek1Class } from "./bases-detect.js";
 
@@ -365,9 +365,9 @@ const MEDIA_TEXT = "Gemini Notebook (früher NotebookLM) von Google erstellt aus
   "In der Station gibst du keine file_id an. Geht es nicht (kein Claude in Chrome, Gemini Notebook in meinem Konto nicht verfügbar, die Datei hat ein anderes Format), sag es mir und wähle eine andere Methode.";
 export function selbstlernChatName(ctx) {
   const L = (ctx && ctx.lesson) || {}, rows = (ctx && ctx.unit && ctx.unit.rows) || [];
-  const i = ctx && ctx.row ? rows.findIndex((r) => r && r.uid === ctx.row.uid) : -1;
+  const n = rowNumber(rows, ctx && ctx.row ? ctx.row.uid : null);
   const title = str(L.title).replace(/\s+/g, " ").trim().slice(0, 80);
-  return [groupShort(ctx && ctx.klass), subjectShort(ctx && ctx.subject), i >= 0 ? "Sitzung " + (i + 1) : null, "Selbstlern-Phase", title || null].filter(Boolean).join(" - ");
+  return [groupShort(ctx && ctx.klass), subjectShort(ctx && ctx.subject), n ? "Sitzung " + n : null, "Selbstlern-Phase", title || null].filter(Boolean).join(" - ");
 }
 // Planungsgrundlagen im Wortlaut (Nachtrag 56, Prüfung): in den Jahrgängen 5–10 das Schulcurriculum und das Kerncurriculum Sekundarstufe I (ein KCGO gibt es
 // dort nicht), in der Oberstufe wie bisher Schulcurriculum und KCGO – wie basisKindsText in planning.js („Stunde mit Claude planen“)

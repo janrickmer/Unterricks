@@ -169,17 +169,18 @@ main.narrow { max-width: 780px; }
 @media (max-width: 900px) {
   :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(1) { right: 18%; width: 16%; }
   :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(2) { right: 9%; width: 14%; }
-  :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(3) { right: -2%; width: 8%; }
+  :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(3) { right: 0; width: 8%; }   /* gedreht darf sie nicht über den Rand ragen, sonst lässt sich die Seite seitlich schieben */
 }
 .pagehead .pagesub { margin: -.2rem 0 .7rem; font-weight: 700; color: #fff; max-width: 70ch; text-wrap: balance; }
+.pagehead .pagesub > span { display: block; }
 .pagehead .row.between { align-items: flex-start; }
-:root[data-fach="gs"] .pagehead .row.between > :last-child { margin-bottom: .6rem; }   /* Grundschule: umgebrochener Knopf („Neuen Kurs anlegen“) nicht direkt am Untertitel */
+.pagehead .row.between > .btn:last-child { margin-bottom: .6rem; }   /* umgebrochener Knopf („Neue Klasse / neuer Kurs“, „Neue Unterrichtseinheit“) nicht direkt am Untertitel */
 .pagehead .btn { --ring: #fff; background: rgba(10, 16, 30, .22); border-color: rgba(255, 255, 255, .55); color: #fff; }
 .pagehead .btn:hover { background: rgba(10, 16, 30, .34); }
 .chips { display: flex; flex-wrap: wrap; gap: .45rem; }
 .chip { display: inline-flex; align-items: center; gap: .35rem; font-weight: 700; font-size: .92rem; line-height: 1.2; padding: .32rem .8rem; border-radius: 999px; background: rgba(10, 16, 30, .2); color: #fff; }
 .chip.strong { background: #fff; color: var(--fach); }
-.pagehead .badge { background: rgba(255, 255, 255, .94); color: var(--fach); } .pagehead .badge.ok { color: #116a40; }
+.pagehead .badge { background: rgba(255, 255, 255, .94); color: var(--fach); } .pagehead .badge.ok { background: rgba(255, 255, 255, .94); color: #116a40; }
 /* „Folie auflegen“: sichtbar von Anfang an, kurz abgesenkt, der Schatten setzt sich – nur beim ersten Kopfband nach dem Laden */
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-laid]) .pagehead .foils i:nth-child(1) { animation: auflegen .75s var(--ease) both; }
@@ -355,6 +356,8 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 3
   transition: transform .35s var(--ease); }
 .tile[data-fach="powi"] { --tc: var(--blau); --tt: var(--blau-t); } .tile[data-fach="evrel"] { --tc: var(--violett); --tt: var(--violett-t); } .tile[data-fach="ethik"] { --tc: var(--kupfer); --tt: var(--kupfer-t); }
 .tile[data-fach="gs"] { --tc: var(--gruen); --tt: var(--gruen-t); }
+/* Übersicht „Klassen & Unterrichtseinheiten“: Farbe der Schule – Gymnasium blau, Grundschule grün; genannt ist sie immer in der Überschrift der Gruppe, das Fach steht als Text in der Kachel */
+.tile[data-school="gym"], .class-school[data-school="gym"] { --tc: var(--blau); --tt: var(--blau-t); } .tile[data-school="gs"], .class-school[data-school="gs"] { --tc: var(--gruen); --tt: var(--gruen-t); }
 /* Heben nur mit Maus: auf dem iPad bliebe der Zustand nach dem Tippen stehen */
 @media (hover: hover) and (pointer: fine) {
   .tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); border-color: color-mix(in srgb, var(--tc) 45%, var(--line)); }
@@ -371,11 +374,22 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 3
 .class-btn:hover { border-color: var(--fach-text); background: var(--fach-t); }
 .class-btn:active { transform: translateY(1px); }
 .class-btn[aria-pressed="true"] { background: var(--fach); border-color: var(--fach); color: #fff; }
-.class-btn .n { position: absolute; top: -7px; right: -7px; background: var(--fach); color: #fff; border-radius: 999px; font-size: .74rem; font-weight: 800; padding: .05rem .42rem; box-shadow: 0 0 0 2px var(--surface); }
-/* Kurs eines Jahrgangs (Ev. Religion, Ethik): ein Knopf für den Kurs, daneben seine Klassen */
-.course-row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .9rem; }
-.class-btn.course { min-width: 9.5rem; padding-inline: .9rem; }
-.course-members { font-weight: 700; color: var(--muted); font-size: .95rem; }
+.course-members { font-weight: 700; color: var(--muted); font-size: .95rem; }   /* Klassen eines gemischten Kurses (Ev. Religion, Ethik) */
+
+/* ---------- Klassen & Unterrichtseinheiten (classes.js): Übersicht ---------- */
+.class-school + .class-school { margin-top: 2.1rem; }
+.class-school > h2 { display: flex; align-items: center; gap: .6rem; margin: 0; }
+.class-school > h2::before { content: ""; flex: none; width: .95em; height: .95em; border-radius: .24em; background: var(--tc); transform: rotate(14deg); }   /* dieselbe Folie wie auf den Kacheln */
+.class-school .tiles, .class-old .tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); } .class-school .tiles { margin-top: .8rem; }
+:is(.class-school, .class-old) .tile { padding-right: 1.2rem; } :is(.class-school, .class-old) .tile :is(.t, .t + .s) { padding-right: 2.5rem; }   /* nur Name und Fach stehen neben der Folie */
+.tile .s.when { color: var(--text); }
+.class-recent .ftag { min-width: 6.2rem; }
+.box.class-old { margin: 2.1rem 0 1.4rem; } .class-old > summary { min-height: 44px; } .class-old h2 { font-size: 1.08rem; margin: 1rem 0 .55rem; }
+.class-school ~ .hint, .class-none ~ .hint { margin: 1.4rem 0; }
+/* Nummer einer Stunde in ihrer Einheit: in den Listen der Klassenseite und im Leupold-Schema */
+.nr { flex: none; display: inline-grid; place-items: center; min-width: 2.1rem; height: 2.1rem; padding: 0 .3rem; border-radius: 9px; background: var(--fach-t); color: var(--fach-text); font-weight: 800; font-variant-numeric: tabular-nums; }
+a.item:hover .nr, .lp-s a:hover .nr { background: var(--surface); }
+.item > :is(.nr, .ftag) ~ .main { flex: 1 1 0; min-width: 14rem; } .item > :is(.nr, .ftag) ~ .row { justify-content: flex-end; }   /* erst bricht der Titel um, dann die Marken */
 
 /* ---------- Listen ---------- */
 .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
@@ -1202,11 +1216,13 @@ details.box[open] > summary { margin-bottom: .55rem; }
   .card { padding: 1rem .95rem; }
   .meta-grid { grid-template-columns: 1fr; }
   .item { flex-wrap: wrap; } .item .acts { width: 100%; justify-content: flex-start; }
+  .item > .nr ~ .main { min-width: 0; } .item > .ftag ~ .main { flex-basis: 100%; } .item > :is(.nr, .ftag) ~ .row { flex-basis: 100%; justify-content: flex-start; } .item > .nr ~ .row { padding-left: 2.95rem; }   /* Nummer und Titel nebeneinander, Marken darunter */
   .topbar { position: static; }
   .topbar .inner { flex-wrap: wrap; row-gap: .15rem; gap: .5rem; padding-bottom: .35rem; min-height: 0; }
   .topbar nav { order: 3; width: 100%; margin: 0 -.25rem; flex-wrap: wrap; row-gap: .1rem; }
   .topbar nav a, .topbar nav button { padding: .45rem .6rem; font-size: .92rem; white-space: nowrap; }
   .pagehead { margin-bottom: 1.8rem; }
+  :root:not([data-fach]) .pagehead .foils i:nth-child(3) { right: 0; }
   .pagehead .crumbs { font-size: .84rem; gap: .25rem; }
   .crumbs .cur, .crumbs .cur-sep { display: none; }
   .chip { font-size: .86rem; padding: .28rem .65rem; }
@@ -1234,7 +1250,7 @@ details.box[open] > summary { margin-bottom: .55rem; }
 .chk { display: inline-flex; gap: .45rem; align-items: center; font-weight: 400; margin-right: .7rem; }
 .chk input { width: auto; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 12px; }
-.unit-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.unit-table { width: 100%; border-collapse: collapse; font-size: .95rem; overflow-anchor: none; }   /* nach einem Pfeil wandert die Seite nicht mit der Zeile mit */
 .unit-table th, .unit-table td { border-bottom: 1px solid var(--line); padding: .55rem .6rem; vertical-align: top; text-align: left; }
 .unit-table th { background: var(--fach-t); font-size: .85rem; font-weight: 800; color: var(--fach-text); }
 .unit-table td textarea { min-width: 15rem; font-size: .94rem; }
@@ -1253,21 +1269,52 @@ details.box[open] > summary { margin-bottom: .55rem; }
   .unit-table td textarea { min-width: 0; }
   .unit-table td:first-child::before { display: inline; margin-right: .3rem; }
 }
-.unit-card h2 a { color: inherit; text-decoration: none; } .unit-card h2 a:hover { text-decoration: underline; }
+.unit-card :is(h2, h3) a { color: inherit; text-decoration: none; } .unit-card :is(h2, h3) a:hover { text-decoration: underline; }
+.unit-tags { gap: .4rem; } .unit-open { margin: .9rem 0 0; }
+.unit-part > h2 { margin: 0; } .unit-part + .unit-part { margin-top: .6rem; }
+.unit-card h3 { font-size: 1.2rem; font-weight: 800; letter-spacing: -.01em; }
+/* abgeschlossene Einheit: grau (die Schrift bleibt mit --muted lesbar), dazu immer das Abzeichen „abgeschlossen“ */
+.unit-card.done, .unit-card.done .item .name { color: var(--muted); }
 /* Leupold-Schema: links Ausgangslage, Mitte Lernschritte (Beschreibung | Titel), rechts Lernaufgabe; aktuelle Stunde hervorgehoben */
 .leupold { border-radius: 12px; padding: .2rem 0 0; margin-top: .5rem; }
-.lp-head { margin-bottom: .6rem; }
+.lp-head { margin: 0 0 .6rem; }
 .lp-grid { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 3fr) minmax(140px, 1fr); gap: .65rem; align-items: stretch; }
-.lp-side { border-radius: 12px; padding: .7rem; font-size: .92rem; display: flex; flex-direction: column; justify-content: center; }
+.lp-side { border-radius: 12px; padding: .7rem; font-size: .92rem; display: flex; flex-direction: column; justify-content: center; hyphens: auto; -webkit-hyphens: auto; }
+.leupold:not(.compact) .lp-side { justify-content: flex-start; }   /* neben den Sitzungen wird die Mitte lang: Ausgangslage und Lernaufgabe beginnen oben */
 .lp-start { background: var(--fach-t); }
 .lp-goal { background: var(--gelb-t); }
 .lp-goal .lp-cap { color: var(--text); }
-.lp-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+.lp-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; align-content: start; }
 .lp-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: .4rem; font-size: .9rem; }
 .lp-desc, .lp-title { border: 1px solid var(--line); border-radius: 8px; padding: .4rem .55rem; background: var(--surface); }
 .lp-title { font-weight: 700; }
 .lp-row.current .lp-desc, .lp-row.current .lp-title { font-weight: 800; border-color: var(--fach); background: var(--fach); color: #fff; }
+/* Sitzungen im Leupold-Schema (Umbau 3.H2): Liste unter ihrem Lernschritt – Nummer, Termin, Stundenfrage; angelegte Sitzungen sind Links (Zeilen ≥ 44 px) */
+.lp-sessions { grid-column: 1 / -1; list-style: none; margin: 0 0 .35rem; padding: 0; font-size: .95rem; }
+.lp-s + .lp-s { border-top: 1px solid var(--line); }
+.lp-s > * { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .65rem; min-height: 44px; padding: .3rem .45rem; border-radius: 8px; color: var(--text); text-decoration: none; }
+.lp-s .nr { min-width: 1.75rem; height: 1.75rem; border-radius: 7px; font-size: .92rem; }
+.lp-when { flex: none; font-variant-numeric: tabular-nums; }
+.lp-q { flex: 1 1 13rem; min-width: 0; overflow-wrap: anywhere; font-weight: 700; } .lp-s a .lp-q { color: var(--fach-text); text-decoration: underline; text-underline-offset: .2em; }
+.lp-none { flex: none; font-size: .88rem; color: var(--muted); }
+@media (min-width: 901px) { .leupold:not(.compact) .lp-when { min-width: 10.5rem; } }   /* die Stundenfragen beginnen untereinander, auch „ohne Termin“ */
+/* schmale Spalte (Sitzungsseite, iPad hochkant, Handy): Nummer, Termin und Stand in einer Zeile, die Stundenfrage darunter */
+.leupold.compact .lp-q { order: 1; flex-basis: 100%; } .leupold.compact .nr ~ .lp-q { padding-left: 2.4rem; }
+@media (max-width: 900px) { .lp-q { order: 1; flex-basis: 100%; } .lp-s .nr ~ .lp-q { padding-left: 2.4rem; } }
+@media (hover: hover) { .lp-s a:hover { background: var(--fach-t); } }
+.lp-s.here > div { background: var(--fach-t); } .lp-s.here .nr { background: var(--fach); color: #fff; } .lp-s.here .lp-none { font-weight: 700; color: var(--fach-text); }
+.lp-s.past, .lp-exam.past { --fach-t: var(--surface-2); --fach-text: var(--muted); } .lp-s.past > *, .lp-exam.past { color: var(--muted); } .lp-s.past .lp-q { font-weight: 600; }
+.lp-s.here.past > div { color: var(--text); }
+.lp-rest { margin-top: .5rem; }
+.lp-exam { margin: .2rem 0 0; padding: .55rem .6rem; border: 1px solid var(--line-ui); border-radius: 8px; background: var(--paper); font-size: .95rem; }
 @media (max-width: 800px) { .lp-grid { grid-template-columns: minmax(0, 1fr); } .lp-row { grid-template-columns: minmax(0, 1fr); } }
+/* Ablauf-Tabelle: Pfeile und Löschen ≥ 44 px; Hinweis, wenn die Termine nicht der Reihe nach laufen */
+.unit-table .iconbtn { min-width: 44px; min-height: 44px; }
+.unit-order { margin: 0 0 .8rem; }
+/* Rahmendaten: Schuljahr und Halbjahr mit ihrem Hinweis, der Stundenplan ohne Rahmen */
+.unit-home .hint { grid-column: 1 / -1; margin: -.7rem 0 .8rem; }
+.unit-params .warnc:empty { display: none; }
+@media (max-width: 1000px) { .unit-params .unit-when { grid-column: 1 / -1; } }
 /* Planungsgrundlagen */
 pre.basetext { white-space: pre-wrap; font-size: .85rem; background: var(--surface-2); border-radius: 10px; padding: .65rem; max-height: 40vh; overflow: auto; margin: .2rem 0 0; }
 /* Planungsgrundlage als Text (neuer Tab, ältere ohne Original-PDF) */
@@ -1586,7 +1633,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
   .wk-onfree { grid-column: 2; justify-self: start; }
 }
 
-/* ---------- Druckaufträge für den nächsten Arbeitstag (printnext.js, ganz oben auf beiden Startseiten der Lehrkraft) ----------
+/* ---------- Druckaufträge für den nächsten Arbeitstag (printnext.js, Startseite der Lehrkraft) ----------
    Orange ist die Kennfarbe genau dieses Feldes (Wunsch der Lehrkraft): Fläche --orange-t, 2px-Kante und Drucker-Schild in --orange, Schrift
    immer --text/--muted (Kontrast AA hell und dunkel); je Sitzung eine Gruppe mit Haarlinie, Fach-Schild wie im Wochenkalender. */
 .card.printnext { background: var(--orange-t); border: 2px solid var(--orange); }
@@ -1645,7 +1692,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .nl-line { margin: 0; font-weight: 700; min-width: 0; flex: 1 1 16rem; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .nl-open { width: 100%; } }
 
-/* ---------- Für den nächsten Arbeitstag einpacken (printnext.js, Nachtrag 28: direkt unter den Druckaufträgen auf beiden Startseiten) ----------
+/* ---------- Für den nächsten Arbeitstag einpacken (printnext.js, Nachtrag 28: Startseite, direkt unter den Druckaufträgen) ----------
    Rot ist die Kennfarbe genau dieses Kastens (Wunsch der Lehrkraft: „in einem roten Kasten“) – Fläche --rot-t, 2px-Kante, Taschen-Schild und Stichpunkte
    in --err (hell #c8281e, dunkel #ff8a80), Schrift immer --text/--muted. Kontrast: Schrift 13,7 : 1 (dunkel 13,1 : 1), Kante/Stichpunkte 4,7 : 1 (6,8 : 1),
    Symbol weiß auf Rot 5,6 : 1 (dunkel Tinte auf #ff8a80 7,0 : 1). Ein Gegenstand ist ein Knopf (≥ 44 px) mit aria-expanded; aufgeklappt ein Textfeld in
@@ -1682,7 +1729,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 @media (max-width: 560px) { .pk-ico { width: 42px; height: 42px; } .pk-ico .ico { width: 24px; height: 24px; } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .card.packnext { --pk-ink: #13213b; } }
 
-/* ---------- Podcast für den kommenden Unterricht (podcast.js, Nachtrag 22: direkt unter dem Wochenkalender auf beiden Startseiten der Lehrkraft) ----------
+/* ---------- Podcast für den kommenden Unterricht (podcast.js, Nachtrag 22: Startseite der Lehrkraft, direkt unter dem Wochenkalender) ----------
    Ohne eigene Farbe: Knopf bzw. Karte wie alle anderen, das Kopfhörer-Schild in Tinte. Im Player ist der gerade mögliche Knopf (Abspielen bzw. Pause)
    primär, der andere gesperrt; der Schieberegler zum Spulen ist mindestens 44px hoch, die Zeit steht in tabellarischen Ziffern. */
 .podcast { margin: 0 0 1.15rem; }
@@ -1761,30 +1808,35 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
   .pc-copy { width: 100%; }
 }
 
-/* Grundschule: Übersicht der Kurse (unter dem Wochenkalender) */
-.gs-courses { margin-top: 1.2rem; }
-.gs-courses h3 { margin: 1rem 0 .55rem; }
-/* Karten der Grundschul-Seiten untereinander mit Abstand (.stack setzt ihn bei aufeinanderfolgenden Karten sonst auf 0) */
+/* Karten der Klassen- und Grundschul-Seiten untereinander mit Abstand (.stack setzt ihn bei aufeinanderfolgenden Karten sonst auf 0) */
 .gs-units, .gs-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.15rem; } .gs-units > * + *, .gs-stack > * + * { margin-top: 0; }
-.gs-courses .tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
 .nowrap { white-space: nowrap; }
-.gs-courses details.box { margin-top: 1rem; }
 
-/* Kurseinstellungen (coursecard.js): Termine pro Woche und Schülerzahl; dieselben Termine im Formular „Neuen Kurs anlegen“ (Grundschule) */
-.cs-card fieldset, .gs-form fieldset { border: 0; padding: 0; margin: 0 0 .95rem; min-width: 0; }
-.cs-card legend, .gs-form legend { padding: 0; font-weight: 700; font-size: .95rem; margin-bottom: .4rem; }
-.cs-card .cs-row, .gs-form .cs-row { gap: .45rem; }
-.cs-card select.cs-day, .gs-form select.cs-day { width: auto; }
-.cs-card input.cs-time, .gs-form input.cs-time { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line-ui); border-radius: var(--radius-s); padding: .45rem .55rem; min-height: 44px; max-width: 8.5rem; }
-.cs-card input.cs-min, .gs-form input.cs-min { max-width: 6rem; }
-.cs-card #cs-size, .gs-form #gsn-size { max-width: 8rem; }
-.cs-card .cs-row .iconbtn, .gs-form .cs-row .iconbtn { min-width: 44px; min-height: 44px; }
-.cs-card .cs-add, .gs-form .cs-add { min-height: 44px; }
-/* Grundschule: Auswahl Jahrgang, Klassen, Fach (ganze Beschriftung als Fläche ≥ 44 px, iPad) */
+/* Kurseinstellungen und Stundenplan (coursecard.js): Termine pro Woche – Wochentag, Beginn, Dauer, auf Wunsch die Woche – auf der Klassenseite, im Formular „Neue Klasse / neuer Kurs“
+   und in den Rahmendaten einer Einheit */
+.cs-card fieldset, .class-form fieldset, fieldset.unit-when { border: 0; padding: 0; margin: 0 0 .95rem; min-width: 0; }
+.cs-card legend, .class-form legend, .unit-when legend { padding: 0; font-weight: 700; font-size: .95rem; margin-bottom: .4rem; }
+.tt .cs-row { gap: .45rem; } .tt .cs-row + .cs-row { margin-top: .8rem; }
+.tt-part { display: inline-flex; align-items: center; gap: .4rem; }
+.tt select { width: auto; }
+.tt input.cs-time { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line-ui); border-radius: var(--radius-s); padding: .45rem .55rem; min-height: 44px; max-width: 8.5rem; }
+.tt input.cs-min { max-width: 6rem; }
+#cs-size, #kn-size { max-width: 8rem; } #kn-year { max-width: 14rem; }
+.tt .cs-row .iconbtn { min-width: 44px; min-height: 44px; }
+.tt .cs-add { min-height: 44px; }
+.tt .chk { min-height: 44px; margin: 0 .5rem 0 0; cursor: pointer; }
+/* A- und B-Wochen: die Frage nach der A-Woche auf Papier, damit sie als Frage auffällt (keine Warnfarbe) */
+.tt-ask:empty { display: none; } .tt-ask p { margin: 0; }
+.tt-ask fieldset { margin: 0; padding: .7rem .85rem .8rem; border: 1px solid var(--line-ui); border-radius: var(--radius-s); background: var(--paper); }
+.tt-ask legend { float: left; width: 100%; margin: 0 0 .3rem; } .tt-ask legend + * { clear: both; }
+.tt-week { gap: .3rem .6rem; } .tt-week > label:first-child { margin: 0; font-weight: 400; } .tt-ask .hint { margin-top: .35rem; }
+/* Auswahl mit Optionsfeldern und Kästchen: Schule, Fach, Jahrgang, Klassen (ganze Beschriftung als Fläche ≥ 44 px, iPad) */
 .gs-radios { gap: .2rem .4rem; }
 .gs-radios .chk { min-height: 44px; padding: 0 .35rem; margin-right: .2rem; cursor: pointer; }
-.gs-new { margin-top: 1.2rem; scroll-margin-top: 5rem; }   /* Ziel des Knopfs „Neuen Kurs anlegen“ (nicht unter der klebenden Menüleiste) */
-.gs-recent { margin-top: 1.2rem; }
+.class-form > p:empty { display: none; } .class-form .stack > p { margin-bottom: 0; }
+.unit-new { scroll-margin-top: 5rem; }   /* Ziel des Knopfs „Neue Unterrichtseinheit“ (nicht unter der klebenden Menüleiste) */
+.class-note { margin: 0 0 1rem; } .class-note .btn { margin: .3rem 0 0 .2rem; min-height: 44px; }
+.class-members p { margin: 0 0 .7rem; } .class-members .btn, .class-delete .btn { min-height: 44px; } .class-delete .hint { margin: 0; }
 .gs-side .gs-bases .row { gap: .45rem; }
 .gs-side .gs-bases select { width: auto; max-width: 100%; }
 /* eigene Planungsgrundlagen des Kurses: „Original-PDF hinzufügen“, „Bearbeiten“, Löschen in eigener Zeile unter dem Namen (schmale Spalte), Ziele ≥ 44 px */
@@ -1792,6 +1844,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 /* Klassenseite: mit der Karte „Kurseinstellungen“ ist die rechte Spalte oft höher als der Bildschirm – dann nicht kleben (sonst bliebe
    das Formular „Neue Unterrichtseinheit planen“ unter dem unteren Rand, bis man ans Seitenende scrollt) */
 .side:has(> .cs-card) { position: static; }
+.side > div:empty { display: none; }   /* Platz für den Hinweis zum letzten Zwischenstopp */
 /* Sitzung (Gymnasium): Sitzungscode, Sitzungsdaten, „Mitbringen“ (Nachtrag 28) und „Ohne Lehrkraft“ (Nachtrag 29) sind zusammen fast immer höher als der
    Bildschirm (1366 × 900: ≈ 1970 px) – klebend blieben „Mitbringen“ und der Knopf zur Selbstlern-Phase bis zum Seitenende unsichtbar (Abschlussprüfung Nr. 27–30) */
 .side:has(> .bring) { position: static; }
@@ -2381,7 +2434,7 @@ ul.cloud { --cw0: var(--blau); --cw1: var(--violett); --cw2: var(--kupfer); --cw
 .card.fold > summary.fold-sum::-webkit-details-marker { display: none; }
 .card.fold > summary.fold-sum::before { content: ""; flex: none; width: .55rem; height: .55rem; border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s var(--ease); margin-right: .2rem; }
 .card.fold[open] > summary.fold-sum::before { transform: rotate(45deg); }
-.card.fold > summary.fold-sum h2 { margin: 0; }
+.card.fold > summary.fold-sum :is(h2, h3) { margin: 0; }
 .card.fold > summary.fold-sum .section-title { margin: 0; flex: 1 1 auto; }
 .card.fold[open] > summary.fold-sum { margin-bottom: .7rem; }
 .fold-body { min-width: 0; }

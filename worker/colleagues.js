@@ -14,6 +14,7 @@ import { gsCourseStmt, gsCourseOut } from "./gs.js";
 import { downloadUrl } from "./files.js";
 import { GS_SUBJECT, PUBLIC_URL, hideCodes, removeStops, subjectName, classShort } from "../public/shared.js";
 import { teacherPlanOf } from "../public/teacherplan.js";
+import { rowNumber } from "../public/planning.js";
 import { hasKnowledge } from "../public/knowledge.js";
 
 export const TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
@@ -122,7 +123,12 @@ export function colleagueUnitOut(u) {
   return { title: s(u.title || p.titel, 200), thema: s(p.thema, 500), lernaufgabe: s(p.lernaufgabe, 2000), ausgangslage: s(p.ausgangslage, 2000),
     basis: p.planungsgrundlage && p.planungsgrundlage.name ? s(p.planungsgrundlage.name, 200) : "",
     schritte: (Array.isArray(p.schritte) ? p.schritte : []).slice(0, 30).map((x) => ({ titel: s(x && x.titel, 200), beschreibung: s(x && x.beschreibung, 1000) })),
-    stunden: (Array.isArray(rows) ? rows : []).slice(0, 80).map((r, i) => ({ n: i + 1, frage: s(r && r.stundenfrage, 300), date: r && typeof r.date === "string" ? r.date : null, minutes: r && Number.isInteger(r.minutes) ? r.minutes : null })) };
+    stunden: (Array.isArray(rows) ? rows : []).slice(0, 80).map((r) => ({ n: rowNumber(rows, r), frage: s(r && r.stundenfrage, 300), date: r && typeof r.date === "string" ? r.date : null, minutes: r && Number.isInteger(r.minutes) ? r.minutes : null })) };
+}
+/* Sitzungen einer geteilten Einheit in ihrer Reihenfolge, mit laufender Nummer (docs/umbau/DATENMODELL.md 5.2); ohne Zeile in der Einheit folgen sie nach Datum, ohne Nummer */
+function inOrder(unit, lessons) {
+  const rows = parseJ(unit.rows, []), all = lessons.map((l) => ({ l, n: rowNumber(rows, l.unit_row) }));
+  return [...all.filter((x) => x.n).sort((a, b) => a.n - b.n), ...all.filter((x) => !x.n)];
 }
 export async function routeColleagueView(c) {
   const body = await readJson(c.request, 2000);
@@ -138,7 +144,7 @@ export async function routeColleagueView(c) {
   return out({ scope: link.scope, name: link.name, school: gs ? "gs" : "gym", subject: first.subject, subjectName: gs ? (course ? course.subjectName : "Grundschule") : subjectName(first.subject),
     group: gs ? (course ? course.label : "Grundschule") : classShort(first.klass),
     unit: unit ? colleagueUnitOut(unit) : null,
-    lessons: lessons.map((l) => colleagueLessonOut(l, files.filter((f) => f.lesson_id === l.id), sheets.filter((s) => s.lesson_id === l.id))) });
+    lessons: (unit ? inOrder(unit, lessons) : lessons.map((l) => ({ l, n: null }))).map(({ l, n }) => ({ ...(n ? { n } : {}), ...colleagueLessonOut(l, files.filter((f) => f.lesson_id === l.id), sheets.filter((s) => s.lesson_id === l.id)) })) });
 }
 /* Datei holen: Dateien als signierter Link (10 Minuten), Textmaterial als Text (der Browser macht daraus eine PDF), Links als Adresse – nur Dateien der
    Sitzungen dieses Links (dieselbe Auswahl wie die Ansicht) */

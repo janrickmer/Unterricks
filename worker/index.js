@@ -98,8 +98,8 @@ const ROUTES = [
   // Unterrichtseinheiten
   ["GET", "/api/teacher/units", U.routeUnitsList],
   ["GET", "/api/teacher/schedule", U.routeSchedule],
-  ["GET", "/api/teacher/print-next", PJ.routePrintNext],   // Druckaufträge: nächster Arbeitstag und heute bis zum Ende der jeweiligen Sitzung (beide Startseiten)
-  // Podcast für den kommenden Unterricht (Nachtrag 22, beide Startseiten): Grundlage, Ablage der Audiodatei, Link zum Abspielen, Löschen
+  ["GET", "/api/teacher/print-next", PJ.routePrintNext],   // Druckaufträge: nächster Arbeitstag und heute bis zum Ende der jeweiligen Sitzung (Startseite)
+  // Podcast für den kommenden Unterricht (Nachtrag 22, Startseite): Grundlage, Ablage der Audiodatei, Link zum Abspielen, Löschen
   ["GET", "/api/teacher/podcast", PC.routePodcastList],
   ["POST", "/api/teacher/podcast", PC.routePodcastUpload],
   ["GET", "/api/teacher/podcast/plan", PC.routePodcastPlan],
@@ -297,6 +297,7 @@ async function handleApi(request, env, ctx, path) {
       c.warm = schemaWarm();   // Schema schon vor dieser Anfrage angelegt (siehe db.js)
       await ensureSchema(env.DB);
       await KS.coursesReady(env.DB);   // Klassen für ältere Einheiten und Sitzungen (einmal je Prozess)
+      await U.rowsReady(env.DB);   // Termine, die in älteren Einheiten nur in der Sitzung stehen (ebenso)
       if (Math.random() < 0.01) {
         c.waitUntil(env.DB.batch(cleanupStatements(env.DB, c.now)).catch(() => {}));
         c.waitUntil(PC.cleanupPodcasts(c, { sweep: true }).catch(() => {}));   // abgelaufene Podcasts und liegen gebliebene Dateien
@@ -355,6 +356,7 @@ export default {
     try { await PC.cleanupPodcasts({ db: env.DB, env, now: Date.now() }, { sweep: true }); } catch {}   // Podcasts zwei Tage nach dem Unterricht
     try { await TR.purgeTrash({ db: env.DB, env, now: Date.now() }); } catch {}   // Papierkorb (Nachtrag 74)
     try { await KS.assignCourses(env.DB); } catch {}   // Klassen: was noch keinen Eintrag hat, und der Spiegel für den vorigen Stand (Umbau 3.H2)
+    try { await U.fillRows(env.DB); } catch {}   // Termine, die nur in der Sitzung stehen
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -365,7 +367,7 @@ export default {
         const tok = path.startsWith("/mcp/") ? decodeURIComponent(path.slice(5)) : "";
         const c = { request, env, db: env.DB, now: Date.now(), ip: clientIp(request), waitUntil: (p) => ctx && ctx.waitUntil && ctx.waitUntil(p) };
         await ensureSchema(env.DB);
-        await KS.coursesReady(env.DB);
+        await KS.coursesReady(env.DB); await U.rowsReady(env.DB);
         return await M.routeMcp(c, tok);
       }
       if (path === "/api" || path.startsWith("/api/")) {

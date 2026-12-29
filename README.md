@@ -78,9 +78,10 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   KCGO, E-Phasen-Curriculum und Abiturerlass (je Q-Kurs; bei Ev. Religion auch das Schulcurriculum der Grundschule, Jahrgänge 1–4) als
   PDF hochladen und die Fach-Einstellungen
   prüfen. Jede Planungsgrundlage lässt sich aus der Planung heraus in einem neuen Tab öffnen (Original-PDF; ältere ohne PDF als Text,
-  bis Sie mit „Original-PDF hinzufügen“ dieselbe Datei nachreichen). Dann: Fach → Klasse/Kurs → **Kurseinstellungen** (wann der Kurs
-  stattfindet und wie viele Schüler:innen dazugehören – neue Einheiten übernehmen den Stundenplan, Claude nimmt die Schülerzahl als Zahl
-  der Ausdrucke) → **Unterrichtseinheit planen**
+  bis Sie mit „Original-PDF hinzufügen“ dieselbe Datei nachreichen). Dann: Menü **„Klassen &
+  Unterrichtseinheiten“** → **„Neue Klasse / neuer Kurs“** (Schule, Fach, Jahrgang, Klasse, Stundenplan – auf Wunsch mit A- und B-Wochen –
+  und Schülerzahl; später auf der Seite der Klasse unter **Kurseinstellungen** änderbar – neue Einheiten übernehmen den Stundenplan, Claude
+  nimmt die Schülerzahl als Zahl der Ausdrucke) → **Neue Unterrichtseinheit planen**
   (Rahmendaten → „Einheit mit Claude planen“ → Leupold-Schema und Tabelle prüfen → „Einheit festlegen und Sitzungen anlegen“) →
   Sitzung öffnen → **„Stunde mit Claude planen“** (Prompt kopieren, in claude.ai mit dem Connector einfügen; Claude speichert
   Schulportal-Eintrag, Hausaufgabe, Materialien und Feibeitsblatt-Entwurf auf Wunsch direkt in der Sitzung – beim Zurückkehren
@@ -504,7 +505,7 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 * **Einheit als Datei:** Auf der Planungsseite einer Einheit, Karte **„Einheit als Datei“**, gibt es zwei Knöpfe – am Gymnasium und
   seit Nachtrag 55 auch in der Grundschule.
   * **„Einheit als Datei herunterladen“** erzeugt eine ZIP-Datei. Darin liegt die Einheitsdatei mit Rahmendaten, Leupold-Schema und
-    Ablauf. Dazu kommt je Sitzung ein Ordner, chronologisch nummeriert („01 - 12.11.2026 - …“), mit der Sitzungsdatei.
+    Ablauf. Dazu kommt je Sitzung ein Ordner, in der Reihenfolge der Einheit nummeriert („01 - 12.11.2026 - …“), mit der Sitzungsdatei.
   * **„Einheit aus Datei laden“** geht nur in eine Einheit, zu der es noch keine Sitzungen gibt (auch über „Gesicherte Einheit laden“ in
     „Planung mit Claude“). Titel, Leupold-Schema und Ablauf kommen aus der Datei. Die Rahmendaten bleiben, die Termine werden neu
     verteilt. Die gesicherten Sitzungen warten auf diesem Gerät. Bei „Einheit festlegen und Sitzungen anlegen“ bekommt jede Sitzung
@@ -544,8 +545,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
     Die Feibeitsblätter und ihre Abgaben bleiben im Feibeitsblatt. Die unterrichtsfreien Tage stehen zum Nachlesen in der Sicherung
     („Unterrichtsfreie Tage.txt“).
   * Zuerst fragt Unterricks Ihr Passwort ab (zwei Fehlversuche sperren wie bei der Anmeldung 30 Minuten). Dann bietet es eine
-    Sicherung als ZIP-Datei an: 1. Ebene Fächer, 2. Ebene Einheiten mit der Einheitsdatei, 3. Ebene die Sitzungen, chronologisch
-    nummeriert, je als Sitzungsdatei. Sitzungen ohne Einheit liegen in „… - Sitzungen ohne Einheit“.
+    Sicherung als ZIP-Datei an: 1. Ebene Fächer, 2. Ebene Einheiten mit der Einheitsdatei, 3. Ebene die Sitzungen, in der
+    Reihenfolge der Einheit nummeriert, je als Sitzungsdatei. Sitzungen ohne Einheit liegen in „… - Sitzungen ohne Einheit“.
   * Vertretene Sitzungen bringen ihre ursprüngliche Planung mit (in der Sitzungsdatei unter „archive“ und im Ordner „archiv/“).
   * Die Grundschule liegt im Ordner „Grundschule/<Kurs> - <Einheit>/…“. Ihre Sitzungsdateien enthalten Verlaufsplan, Inhalt und
     Hinweis für die Eltern, Material und Bildkarten mit Erzähltexten; ein ausgefallener Termin steht als eigener Ordner
@@ -628,8 +629,8 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Präsentationsansicht oder unter „Umfragefolien“). Abgestimmt werden kann nur, solange Ihre Präsentation geöffnet ist. „Je Gerät“ meint das angemeldete Gerät:
   Wer die Daten der Seite löscht und sich neu anmeldet, könnte noch einmal abstimmen.
 * **Kurse in Ev. Religion und Ethik (Jg. 5–10, E-Phase):** Je Jahrgang gibt es einen Kurs mit Schüler:innen aus mehreren
-  Klassen. Fach wählen → beim Jahrgang **„Kurs anlegen“** → alle Klassen ankreuzen, die im Kurs vertreten sind (später über
-  „Klassen ändern“ anpassbar). Sitzungen und Einheiten, die bisher in einer dieser Klassen lagen, ziehen dabei in den Kurs um.
+  Klassen. **„Neue Klasse / neuer Kurs“** → Fach und Jahrgang → alle Klassen ankreuzen, die im Kurs vertreten sind (später auf der Seite des
+  Kurses über „Klassen ändern“ anpassbar). Sitzungen und Einheiten dieses Schuljahres, die bisher in einer dieser Klassen lagen, ziehen dabei in den Kurs um.
   Politik und Wirtschaft bleibt im Klassenverband, die Qualifikationsphase bei GK/LK.
   Ist das Claude-Kontingent erschöpft, plant der Chat **„Backup: Planung mit kostenloser KI“** in derselben Sitzung weiter
   (Groq, danach automatisch Workers AI); „Schulportal-Eintrag erstellen“ baut dann auf diesem Verlauf auf.
@@ -817,15 +818,15 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   Schulcurriculum). `get_lesson`, `get_unit`, „Stunde mit Claude planen“ und der Prompt der Selbstlern-Phase nennen es in den Jahrgängen
   5–10; die Absätze für Kolleg:innen nehmen die zentrale Kompetenz dort vorrangig daraus.
 * **Lerngruppe mit mehreren Einheiten (57):** Hat eine Klasse (Gymnasium) bzw. ein Kurs (Grundschule) mehr als eine Unterrichtseinheit,
-  steht jede aufklappbar da: die aktuelle aufgeklappt und mit „aktuell“ gekennzeichnet, alle anderen zugeklappt. Aktuell ist die Einheit,
-  in deren Zeitraum heute liegt (überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als
-  Nächstes beginnende. Eine einzige Einheit bleibt eine feste Karte. Auf der Seite der Lerngruppe gibt es „Per Link mit Kolleg:in teilen“:
+  steht jede aufklappbar da: die laufende aufgeklappt und mit „aktuell“ gekennzeichnet, alle anderen zugeklappt; abgeschlossene stehen
+  grau unter „Abgeschlossen“. Laufen zwei, ist die zuletzt begonnene offen; zwischen zwei Einheiten (z. B. in den Ferien) ist die als
+  Nächstes beginnende offen, ohne „aktuell“. Eine einzige Einheit bleibt eine feste Karte, solange sie nicht abgeschlossen ist. Auf der Seite der Lerngruppe gibt es „Per Link mit Kolleg:in teilen“:
   Der Dialog fragt zuerst, welche der Einheiten geteilt wird (vorausgewählt die aktuelle); der Link gehört dann fest zu dieser Einheit.
 * **Ansicht für Kolleg:innen:** Bei einer geteilten Einheit stehen die aufklappbaren Sitzungen oben, die Angaben zur Einheit
   (Leupold-Schema, Ablauf) darunter.
 * **Startseite (58):** Menüpunkt **„Startseite“** ganz vorn; nach der Anmeldung landen Sie dort. Sie zeigt für beide Schulformen „Sie sind
-  gerade im Unterricht“, die Druckaufträge, die Gegenstände zum Mitbringen, den Wochenkalender und den Podcast, darunter zwei Kacheln
-  „Gymnasium“ und „Grundschule“. Der Menüpunkt „Gymnasium“ zeigt nur noch die Fächer, „Grundschule“ nur noch die Kurse.
+  gerade im Unterricht“, die Druckaufträge, die Gegenstände zum Mitbringen, den Wochenkalender und den Podcast. Alle Klassen und Kurse
+  beider Schulen stehen im Menü unter „Klassen & Unterrichtseinheiten“ (siehe unten).
 
 ## Nachtrag vom 30.11.2026 (59)
 
@@ -1433,12 +1434,27 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
     * Notebooks in Gemini sind laut Google für Workspace-for-Education-Konten nicht verfügbar – deshalb Ihr eigenes Konto.
     * Nicht geprüft habe ich, ob Googles Bedingungen erlauben, solche Übersichten an Schüler:innen weiterzugeben.
 
+## Klassen & Unterrichtseinheiten (Umbau, Paket 3.H2)
+
+* **Eine Übersicht für beide Schulen:** Menü **„Klassen & Unterrichtseinheiten“** zeigt Ihre Klassen und Kurse am Gymnasium und an der
+  Grundschule mit Stundenplan, Schülerzahl und Zahl der Sitzungen, darunter zugeklappt „Frühere Schuljahre“ und die zuletzt bearbeiteten
+  Sitzungen. Lesezeichen auf die alten Seiten „Gymnasium“ und „Grundschule“ führen dorthin.
+* **Neue Klasse oder neuer Kurs:** ein Formular für beide Schulen, für das laufende oder das nächste Schuljahr. Jede Klasse gehört zu einem
+  Schuljahr und behält dessen Stundenplan; im neuen Schuljahr legen Sie sie neu an.
+* **Seite einer Klasse:** oben „Aktuell und geplant“, darunter zugeklappt und grau „Abgeschlossen“. Löschen lässt sich eine Klasse nur ohne
+  Unterrichtseinheiten und Sitzungen.
+* **A- und B-Wochen:** Haken „Es gibt A- und B-Wochen“ im Stundenplan, dann je Termin „jede Woche“, „nur A-Woche“ oder „nur B-Woche“. Welche
+  Woche eine A-Woche ist, fragt Unterricks je Schule einmal.
+* **Einheit:** Gibt es schon ein Leupold-Schema, steht es oben und zeigt zu jedem Lernschritt seine Sitzungen mit Nummer, Datum und Link. Die Nummer
+  zählt die Reihenfolge in der Einheit, nicht das Datum. Tauschen Sie in der Tabelle zwei Stunden, bleiben die Termine an ihrem Platz.
+  Schuljahr und (in der Q-Phase) Halbjahr einer Einheit ändern Sie in den Rahmendaten.
+
 ## Grundschule
 
-Menü **„Grundschule“** (zwischen „Gymnasium“ und „Planungsgrundlagen“) mit „Ihre Kurse“ und „Zuletzt bearbeitet“. Druckaufträge,
+Kurse der Grundschule stehen im Menü unter **„Klassen & Unterrichtseinheiten“**. Druckaufträge,
 Gegenstände, Wochenkalender und Podcast beider Schulformen stehen seit Nachtrag 58 auf der Startseite (Menüpunkt „Startseite“).
 
-* **Kurs anlegen:** Knopf **„Neuen Kurs anlegen“** im Kopf der Seite → Jahrgang 1–4, eine bis drei Klassen (a, b, c – z. B. alle Kinder aus
+* **Kurs anlegen:** Knopf **„Neue Klasse / neuer Kurs“** → „Grundschule“ → Jahrgang 1–4, eine bis drei Klassen (a, b, c – z. B. alle Kinder aus
   2a oder gemischt 2a und 2b), Fach **„Religion (evangelisch)“** oder **„Anderes Fach“** mit Namen und optional einer Beschreibung, was
   die Kinder in diesem Kurs lernen sollen (Claude kennt so das Ziel des Kurses). Dazu im selben Schritt die Termine pro Woche (mit
   Uhrzeit), die Zahl der Kinder und das Schuljahr; bei einem anderen Fach als Religion lässt sich gleich ein Curriculum oder eine andere

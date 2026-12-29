@@ -241,7 +241,8 @@ Stundenplan der Einheit noch frei ist (`withStarts`). Gibt es keinen, bleibt sie
 
 Vor 3.H2 folgten die Sitzungen am Gymnasium ihrer Zeile nicht immer. Steht eine Zeile schon gespeichert ohne Datum da und hat
 ihre Sitzung eines, war das nie „ohne Termin“ gemeint: Beim nächsten Speichern bekommt die Zeile den Termin der Sitzung,
-auch wenn sich sonst nur Inhalte ändern; ebenso einen Beginn und eine Dauer, die nur in der Sitzung stehen.
+auch wenn sich sonst nur Inhalte ändern; ebenso einen Beginn und eine Dauer, die nur in der Sitzung stehen. Dasselbe trägt
+der Server beim Start und jede Nacht nach (`fillRows`), damit die Einheit nicht „ohne Termin“ zeigt, was in der Sitzung steht.
 
 ### 5.2 Laufende Nummer (E37)
 
@@ -261,9 +262,12 @@ bekommt sie dort erst mit einem Datum.
 
 ### 5.4 Von Hand verschieben
 
-Tauscht die Lehrkraft den Platz zweier Zeilen, bleiben Datum, Beginn und Dauer am Platz; nur der Inhalt wandert. Das geht
-nur unter Sitzungen, die noch nicht begonnen haben. Laufen die Daten danach nicht aufsteigend, steht ein Hinweis in der
-Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins. Gibt es
+Tauscht die Lehrkraft den Platz zweier Zeilen, bleiben Datum, Beginn und Dauer am Platz; nur der Inhalt wandert. Hat ein
+Platz ein Datum, aber keinen Beginn, bleibt er auch danach ohne: Die Seite nennt diese Stunden beim Speichern (`platz`
+an der Zeile, wird nicht gespeichert). Ändert die Lehrkraft im selben Zug das Datum von Hand, gilt 5.1. Das geht
+nur unter Sitzungen, die noch nicht begonnen haben, und keine Sitzung kommt an einen Platz, dessen Termin schon begonnen
+hat. Eine leere Stunde mit Termin wird nicht gespeichert, sondern gemeldet; wird eine neue wieder gelöscht, haben alle
+anderen ihre Termine zurück. Laufen die Daten danach nicht aufsteigend, steht ein Hinweis in der Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins. Gibt es
 schon Sitzungen, kommen dafür nur Termine infrage, die noch nicht vorbei sind und nach der letzten begonnenen liegen: Keine
 Sitzung rückt in die Vergangenheit. Ohne Sitzungen sind es alle aus dem Zeitraum; so lässt sich eine Einheit auch
 nachträglich planen. Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen. Speichert Claude den Plan am

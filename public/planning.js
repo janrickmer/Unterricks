@@ -1,8 +1,8 @@
 // planning.js – Unterrichtseinheiten (Leupold-Schema + Ablaufplan), Terminberechnung, Claude-Prompts (Selbstlern-Phase: public/selbstlern.js).
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
-import { subjectName, gradeInfo, classShort, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
+import { subjectName, gradeInfo, classShort, classPath, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
-  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
+  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, rowNumber, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
@@ -239,6 +239,15 @@ export function freeDayOn(date, freeDays, school) {
   if (!isIsoDate(date)) return null;
   return cleanFreeDays(freeDays).find((f) => freeDayCovers(f, school) && date >= f.from && date <= f.to) || null;
 }
+/* Montage der nächsten n Wochen, in denen die Schule noch einen Schultag hat (Montag bis Freitag, nicht unterrichtsfrei; in der laufenden Woche nur ab heute) – für die Frage, welche
+   Woche eine A-Woche ist (Umbau 3.H2, docs/umbau/DATENMODELL.md 4.2). Ohne solche Woche im nächsten Jahr: die laufende */
+export function schoolWeeks(freeDays, school, today, n = 8) {
+  const free = cleanFreeDays(freeDays).filter((f) => freeDayCovers(f, school)), out = [];
+  for (let m = mondayOf(today), k = 0; k < 53 && out.length < n; m = addDays(m, 7), k++) {
+    if (WEEKDAYS.some((w) => { const d = addDays(m, w.d - 1); return d >= today && !free.some((f) => d >= f.from && d <= f.to); })) out.push(m);
+  }
+  return out.length ? out : [mondayOf(today)];
+}
 /* Nachschlagen in den Rahmendaten einer Einheit (params.schoolBreaks vom Server): freeBreakOf(params)(date) → der unterrichtsfreie Eintrag der Schule,
    in den der Tag fällt, sonst null – z. B. für Stunden, die nach „Nur speichern – Sitzungen bleiben“ an einem solchen Tag liegen */
 export function freeBreakOf(params) {
@@ -329,7 +338,7 @@ export function weekSchedule(units, monday, opt = {}) {
       const start = clockMinutes(s.time), end = start == null ? null : Math.min(24 * 60, start + s.minutes);
       const e = { key, date: s.date, day: day.day, time: s.time || null, endTime: end == null ? null : minutesClock(end), start, end, minutes: s.minutes, kind: s.kind,
         subject: u.subject, ...who, klass: u.klass, title: str(u.title, 200), unitIds: [u.id],
-        href: gs ? "#/lk/grundschule/k/" + u.klass : "#/lk/f/" + u.subject + "/" + u.klass };
+        href: classPath(u) };
       byKey.set(key, e);
       (e.time ? day.timed : day.untimed).push(e);
     }
@@ -374,7 +383,7 @@ export function weekSchedule(units, monday, opt = {}) {
 /* Welche Woche zeigt der Kalender zuerst? Die laufende – am Wochenende die kommende (Montag bis Freitag). */
 export const calendarWeek = (today) => { const m = mondayOf(today); return isWeekend(today) ? addDays(m, 7) : m; };
 
-/* ---------- Druckaufträge für den nächsten Arbeitstag (beide Startseiten der Lehrkraft, Anforderung 14) ----------
+/* ---------- Druckaufträge für den nächsten Arbeitstag (Startseite der Lehrkraft, Anforderung 14) ----------
  * Nomineller nächster Arbeitstag nach today (Datum an der Schule, Europe/Berlin): Montag bis Donnerstag der folgende Tag, Freitag, Samstag
  * und Sonntag der Montag. */
 export function nextWorkday(today) {
@@ -427,6 +436,9 @@ export function assignLanes(entries, minSpan = 0) {
 /* Stundenplan in Worten: „Montag ab 08:00 Uhr (45 Minuten), Dienstag (45 Minuten, nur A-Woche)“. Galten im Zeitraum der Einheit mehrere Stände, steht ihre
    Gültigkeit dabei: „bis 12.01.: … · ab 13.01.: …“. Fehlt der Beginn, beginnt der Zeitraum dafür heute; fehlt das Ende, ist er offen. Ohne Termine "" */
 const timesWords = (weekdays) => (weekdays.length ? weekdays.map((w) => wdName(w.day) + (w.time ? " ab " + w.time + " Uhr" : "") + " (" + w.minutes + " Minuten" + (w.week ? ", " + WEEK_TEXT[w.week] : "") + ")").join(", ") : "kein Unterricht");
+/* … kurz für Kacheln und Kopfzeilen: „Di 08:00, Do 09:50 (nur A-Woche)“, mit Ende „Di 08:00–08:45“ */
+export const timesShort = (weekdays, withEnd = false) => (weekdays || []).map((w) => wdName(w.day).slice(0, 2) + (w.time ? " " + w.time + (withEnd ? "–" + minutesClock(Math.min(24 * 60 - 1, clockMinutes(w.time) + w.minutes)) : "") : "") +
+  (w.week ? " (" + WEEK_TEXT[w.week] + ")" : "")).join(", ");
 const dayMonth = (iso) => iso.slice(8, 10) + "." + iso.slice(5, 7) + ".";
 export function timesText(raw, now = Date.now()) {
   const p = normalizeParams(raw), list = statesIn(p, p.start || berlinToday(now), p.end);
@@ -460,7 +472,7 @@ export function normalizePlan(raw) {
     titel: str(p.titel || p.title, 200).trim(), thema: str(p.thema, 500).trim(),
     planungsgrundlage: { name: str(pg.name, 120).trim(), begruendung: str(pg.begruendung, 3000).trim(), ...(alt && alt.name ? { alternative: alt } : {}) },
     lernaufgabe: str(p.lernaufgabe, 4000).trim(), ausgangslage: str(p.ausgangslage, 4000).trim(),
-    schritte: (Array.isArray(p.schritte) ? p.schritte : []).slice(0, 15).map((x) => ({ titel: str(x && x.titel, 160).trim(), beschreibung: str(x && x.beschreibung, 600).trim() })).filter((x) => x.titel || x.beschreibung),
+    schritte: (Array.isArray(p.schritte) ? p.schritte : []).slice(0, STEPS_MAX).map((x) => ({ titel: str(x && x.titel, 160).trim(), beschreibung: str(x && x.beschreibung, 600).trim() })).filter((x) => x.titel || x.beschreibung),
   };
 }
 export function normalizeRows(raw, newUid) {
@@ -597,14 +609,14 @@ export function planCancellation({ params, rows, lessons, lessonId, now = Date.n
     cancelled: { date: X.date, time: X.time || null, minutes: X.minutes ?? null }, slot };
 }
 /* Termine ohne Uhrzeit (docs/umbau/DATENMODELL.md 4.1, 5.1): Den Beginn hat die Lehrkraft dann für den Tag von Hand eingetragen. Bekommen Stunden neue Termine (→ next), gilt an ihrem Tag
-   weiter, was dort stand: zuerst für die Stunde, die ihn schon hatte, sonst für die nächste – bei mehreren am selben Tag in der Reihenfolge der Einheit. had = die Zeilen davor samt den
+   weiter, was dort stand: zuerst für die Stunde, die ihn schon hatte, sonst für die nächste. Stehen dort mehrere Stunden, folgen die Beginne der Reihenfolge der Einheit. had = die Zeilen davor samt den
    Beginnen aus den Sitzungen, auch weggefallene; fest = Kennungen der Zeilen, die unberührt bleiben. → rows */
 export function keepStarts(next, had, fest = new Set()) {
   const out = next.slice(), days = new Map();
   out.forEach((r, i) => { if (r.date && !r.time && !fest.has(r.uid)) days.set(r.date, [...(days.get(r.date) || []), i]); });
   for (const [date, at] of days) {
     const there = had.filter((x) => x && x.date === date && x.time), free = new Set(there.map((x) => x.time).sort()), got = new Map();
-    for (const r of out) if (r.date === date && r.time) free.delete(r.time);
+    for (const r of [...out, ...there.filter((x) => fest.has(x.uid))]) if (r.date === date && r.time) free.delete(r.time);
     for (const i of at) { const own = there.find((x) => x.uid === out[i].uid); if (own && free.delete(own.time)) got.set(i, own.time); }
     for (const i of at) { const [first] = free; if (!got.has(i) && first) { free.delete(first); got.set(i, first); } }
     const starts = [...got.values()].sort();
@@ -638,14 +650,15 @@ export function slotLeft(lessons, now = Date.now()) {
 }
 /* Von Hand gesetztes Datum (docs/umbau/DATENMODELL.md 5.1): Die Tabelle nennt keinen Beginn, und ohne ihn öffnete sich die Sitzung für Schüler:innen nie. Eine Stunde mit neuem Datum und
    ohne Beginn bekommt deshalb den Beginn (und eine fehlende Dauer) des Termins, der an diesem Tag laut Stundenplan noch frei ist; gibt es keinen, bleibt sie, wie sie ist. oldRows = Zeilen
-   vor der Änderung, params wie für computeSlots (Ferien und Ausfälle zählen nicht: Die Lehrkraft hat den Tag selbst gewählt). → rows */
-export function withStarts(rows, oldRows, params) {
-  const old = new Map((oldRows || []).filter(Boolean).map((r) => [r.uid, r.date || null])), open = (r) => !!r.date && !r.time && old.get(r.uid) !== r.date, placed = rows.filter((r) => !open(r));
+   vor der Änderung, params wie für computeSlots (Ferien und Ausfälle zählen nicht: Die Lehrkraft hat den Tag selbst gewählt).
+   placed = Kennungen der Stunden auf einem getauschten Platz ohne Beginn (5.4): Er bleibt ohne. → rows */
+export function withStarts(rows, oldRows, params, placed = new Set()) {
+  const old = new Map((oldRows || []).filter(Boolean).map((r) => [r.uid, r.date || null])), open = (r) => !!r.date && !r.time && old.get(r.uid) !== r.date && !placed.has(r.uid), taken = rows.filter((r) => !open(r));
   return rows.map((r) => {
     if (!open(r)) return r;
-    const day = sortSlots(lessonSlots(computeSlots({ ...params, start: r.date, end: r.date, exam: null, breaks: [], schoolBreaks: [], cancelled: [] }))), used = takenSlots(day, placed), s = day.find((x, i) => !used.has(i));
+    const day = sortSlots(lessonSlots(computeSlots({ ...params, start: r.date, end: r.date, exam: null, breaks: [], schoolBreaks: [], cancelled: [] }))), used = takenSlots(day, taken), s = day.find((x, i) => !used.has(i));
     const next = s ? { ...r, time: s.time || null, minutes: r.minutes ?? s.minutes ?? null } : r;
-    placed.push(next);
+    taken.push(next);
     return next;
   });
 }
@@ -669,13 +682,8 @@ export function slotsAfterEnd(params, n, now = Date.now()) {
   return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
 }
 
-/* ---------- Nummer und Stand (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2 und 5.5) ----------
- * Die laufende Nummer einer Stunde ist ihr Platz in den Zeilen der Einheit (Stelle plus eins) – unabhängig vom Datum, ohne Lücken. Ausfall-Einträge und
- * Sitzungen ohne Zeile haben keine: null */
-export function rowNumber(rows, uid) {
-  const i = uid ? (Array.isArray(rows) ? rows : []).findIndex((r) => !!r && r.uid === uid) : -1;
-  return i < 0 ? null : i + 1;
-}
+/* ---------- Nummer und Stand (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2 und 5.5) ---------- */
+export { rowNumber };   // steht in shared.js, damit die Schülerseiten dafür nicht die ganze Planung laden
 /* Stand einer Einheit → „abgeschlossen“ | „aktuell“ | „geplant“. unit = {params, rows, schoolYear (aus dem Eintrag ihrer Klasse)}, lessons = ihre Sitzungen
    [{row bzw. unitRow, date, time bzw. startTime, minutes bzw. durationMin, cancelled}]. Abgeschlossen: Das Schuljahr ihrer Klasse ist vorbei, oder es gibt ein
    Datum, jede nicht ausgefallene Sitzung ist vorbei und keine Zeile ist ohne Datum oder ohne Sitzung. Aktuell: Beginn oder erste Stunde erreicht. */
@@ -687,6 +695,83 @@ export function unitState(unit, lessons, now = Date.now()) {
   if (list.length && list.every((l) => lessonPast(l.date, l.time ?? l.startTime, l.minutes ?? l.durationMin, now)) && rows.every((r) => r.date && have.has(r.uid))) return "abgeschlossen";
   const first = [(u.params || {}).start, ...list.map((l) => l.date), ...rows.map((r) => r.date)].filter(isIsoDate).sort()[0];
   return first && first <= today ? "aktuell" : "geplant";
+}
+
+/* ---------- Ablauf-Tabelle und Lernschritte bearbeiten (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.4) ----------
+ * Zwei Stunden tauschen den Platz: Datum, Beginn und Dauer bleiben am Platz, nur der Inhalt wandert (mit seiner Kennung, also samt Sitzung). → neue Zeilen */
+export function swapRows(rows, i, j) {
+  const list = (Array.isArray(rows) ? rows : []).slice(), a = list[i], b = list[j];
+  if (!a || !b || i === j) return list;
+  const place = (r) => ({ date: r.date ?? null, time: r.time ?? null, minutes: r.minutes ?? null });
+  list[i] = { ...b, ...place(a) };
+  list[j] = { ...a, ...place(b) };
+  return list;
+}
+/* Stunde i löschen: Ihr Inhalt fällt weg und mit ihm der Platz p (meist ihr eigener; bei einer neuen, leeren Stunde, die nach vorn geschoben wurde, der, den sie mitgebracht hat). Alle
+   anderen behalten ihre Reihenfolge und bekommen die übrigen Plätze */
+export function dropRow(rows, i, p = i) {
+  const places = rows.filter((_, k) => k !== p);
+  return rows.filter((_, k) => k !== i).map((r, k) => ({ ...r, date: places[k].date ?? null, time: places[k].time ?? null, minutes: places[k].minutes ?? null }));
+}
+/* Dürfen zwei Plätze tauschen? Nur, solange zu keiner der beiden Stunden schon eine Sitzung begonnen hat – und keine Sitzung an einen Platz käme, dessen Termin schon begonnen hat: Sie wäre
+   damit sofort offen (lessons = linkedLessons in worker/units.js) */
+export function canSwap(rows, i, j, lessons, now = Date.now()) {
+  const list = Array.isArray(rows) ? rows : [], by = new Map((Array.isArray(lessons) ? lessons : []).filter((l) => l && l.row && !l.cancelled).map((l) => [l.row, l])), a = list[i], b = list[j];
+  if (i === j || !a || !b) return false;
+  return [[a, b], [b, a]].every(([r, to]) => { const l = r.uid ? by.get(r.uid) : null; return !l || !(lessonBegun(l, now) || lessonBegun(to, now)); });
+}
+/* Verschoben, aber noch nicht gespeichert – und inzwischen hat die Sitzung einer dieser Stunden begonnen (moved = Kennungen der verschobenen, saved = gespeicherte Zeilen): Sie kommt an den
+   Platz mit ihrem gespeicherten Termin zurück, die anderen rücken in ihrer neuen Reihenfolge nach. Gibt es den Platz nicht mehr (gelöscht, von Hand umdatiert), bleibt sie, wo sie ist, und
+   behält ihren Termin. → {rows, back: Nummern dieser Stunden} */
+export function keepBegun(rows, saved, moved, lessons, now = Date.now()) {
+  const begun = new Set((lessons || []).filter((l) => l.row && lessonBegun(l, now)).map((l) => l.row)), was = new Map(saved.map((r) => [r.uid, r])), home = new Map(), stay = new Map(), back = [];
+  const same = (a, b) => (a.date || null) === (b.date || null) && (a.time || null) === (b.time || null);
+  const away = (r) => moved.has(r.uid) && was.has(r.uid) && !same(r, was.get(r.uid)), held = rows.filter((r) => begun.has(r.uid));
+  for (const r of held) if (!away(r)) home.set(rows.indexOf(r), r);   // steht richtig und rückt nicht mit
+  for (const r of held.filter(away)) {
+    const i = rows.findIndex((x, n) => !home.has(n) && same(x, was.get(r.uid)));
+    if (i >= 0) { home.set(i, r); back.push(i + 1); } else stay.set(r.uid, was.get(r.uid));
+  }
+  if (!back.length && !stay.size) return { rows, back };
+  const kept = new Set(home.values()), rest = rows.filter((r) => !kept.has(r));
+  const out = rows.map((p, i) => {
+    const r = home.get(i) || rest.shift(), at = stay.get(r.uid) || p;
+    if (at !== p) back.push(i + 1);
+    return { ...r, date: at.date ?? null, time: at.time ?? null, minutes: at.minutes ?? null };
+  });
+  return { rows: out, back: back.sort((a, b) => a - b) };
+}
+/* Laufen die Termine der Reihenfolge nach? → Nummer der ersten Stunde, die vor der vorigen liegt, sonst null (Stunden ohne Termin zählen nicht mit) */
+export function outOfOrder(rows) {
+  let prev = null;
+  for (const [i, r] of (Array.isArray(rows) ? rows : []).entries()) {
+    if (!r || !r.date) continue;
+    if (prev && (r.date < prev.date || (r.date === prev.date && !!r.time && !!prev.time && r.time < prev.time))) return i + 1;
+    prev = r;
+  }
+  return null;
+}
+/* Lernschritte sind verschoben, entfernt oder eingefügt: order[k] = bisherige Stelle des Schritts, der jetzt an Stelle k steht (null: neu). Jede Stunde zeigt danach auf denselben
+   Schritt wie vorher; die eines entfernten Schritts stehen ohne Lernschritt da. → neue Zeilen */
+export function remapSteps(rows, order) {
+  return (Array.isArray(rows) ? rows : []).map((r) => { const k = r && Number.isInteger(r.schritt) ? order.indexOf(r.schritt) : null; return k === null ? r : { ...r, schritt: k < 0 ? null : k }; });
+}
+/* Lernschritte ohne Titel und Beschreibung speichert der Server nicht (normalizePlan): vor dem Speichern weglassen und die Stunden mitziehen → {schritte, rows} */
+export const STEPS_MAX = 15;   // so viele Lernschritte hat eine Einheit höchstens (normalizePlan)
+export function dropEmptySteps(schritte, rows) {
+  const list = Array.isArray(schritte) ? schritte : [], keep = list.map((_, i) => i).filter((i) => !!list[i] && !!(str(list[i].titel).trim() || str(list[i].beschreibung).trim()));
+  return keep.length === list.length ? { schritte: list, rows } : { schritte: keep.map((i) => list[i]), rows: remapSteps(rows, keep) };
+}
+/* Stunden je Lernschritt für das Leupold-Schema: [{schritt: 0 … | null, stunden: [{n, row, lesson}]}] – je Schritt eine Gruppe, danach (nur, wenn es welche gibt) die ohne Lernschritt.
+   Jede Zeile steht genau einmal da, mit ihrer Sitzung (lesson, sonst null). Sitzungen, deren Zeile es in der Einheit nicht mehr gibt, folgen ohne Nummer (row null) in der letzten Gruppe;
+   Ausfall-Einträge gehören nicht hierher */
+export function stepGroups(schritte, rows, lessons) {
+  const steps = Array.isArray(schritte) ? schritte.length : 0, list = (Array.isArray(rows) ? rows : []).filter(Boolean), all = (Array.isArray(lessons) ? lessons : []).filter((l) => l && !l.cancelled);
+  const by = new Map(all.filter((l) => l.row).map((l) => [l.row, l])), uids = new Set(list.map((r) => r.uid));
+  const groups = Array.from({ length: steps }, (_, i) => ({ schritt: i, stunden: [] })), rest = { schritt: null, stunden: [] };
+  for (const r of list) (groups[Number.isInteger(r.schritt) ? r.schritt : -1] || rest).stunden.push({ n: rowNumber(list, r), row: r, lesson: (r.uid && by.get(r.uid)) || null });
+  for (const l of all) if (!uids.has(l.row)) rest.stunden.push({ n: null, row: null, lesson: l });
+  return rest.stunden.length ? [...groups, rest] : groups;
 }
 
 /* ```einheit {…}``` in einer Antwort des Planungsassistenten: vorgeschlagene Änderung der Zeile dieser Stunde */
@@ -906,9 +991,9 @@ export function claudeUnitPrompt(ctx) {
  * Unterrichtseinheit (ohne Einheit entfällt sie), Titel der Sitzung */
 export function lessonChatName(ctx) {
   const L = (ctx && ctx.lesson) || {}, rows = (ctx && ctx.unit && ctx.unit.rows) || [];
-  const i = ctx && ctx.row ? rows.findIndex((r) => r && r.uid === ctx.row.uid) : -1;
+  const n = rowNumber(rows, ctx && ctx.row ? ctx.row.uid : null);
   const title = str(L.title).replace(/\s+/g, " ").trim().slice(0, 90);
-  return [groupShort(ctx && ctx.klass), subjectShort(ctx && ctx.subject), i >= 0 ? "Sitzung " + (i + 1) : null, title || null].filter(Boolean).join(" - ");
+  return [groupShort(ctx && ctx.klass), subjectShort(ctx && ctx.subject), n ? "Sitzung " + n : null, title || null].filter(Boolean).join(" - ");
 }
 
 /* Planungsgrundlagen, die der Prompt einer Stunde nennt (Nachtrag 56): in den Jahrgängen 5–10 Schulcurriculum und Kerncurriculum Sekundarstufe I,

@@ -158,6 +158,12 @@ export async function sha256Text(text) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text == null ? "" : text)));
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
+/* Laufende Nummer einer Stunde (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2): ihr Platz in den Zeilen der Einheit (Stelle plus eins) – unabhängig vom Datum, ohne Lücken. Ausfall-Einträge und
+   Sitzungen ohne Zeile haben keine: null. of = Kennung der Zeile (uid) oder die Zeile selbst (eine neue hat bis zum Speichern keine Kennung) */
+export function rowNumber(rows, of) {
+  const i = of ? (Array.isArray(rows) ? rows : []).findIndex((r) => !!r && (r === of || r.uid === of)) : -1;
+  return i < 0 ? null : i + 1;
+}
 /* Ist eine Sitzung bzw. ein Termin im Kalender vorbei? (Nachtrag 49, Wunsch der Lehrkraft vom 29.11.2026: vergangene Sitzungen erscheinen grau.)
    Mit Datum, Beginn und Dauer: sobald das Ende erreicht ist; ohne Beginn oder Dauer: wenn der Tag vorbei ist (Datum vor heute, Berliner Zeit); ohne Datum nie. */
 export function lessonPast(date, startTime, durationMin, now = Date.now()) {
@@ -1447,6 +1453,20 @@ export const groupKeyOf = (klass) => { const m = /^Q([1-4])-(GK|LK)$/.exec(klass
 export const courseGroupClasses = (groupKey) => { const m = /^Q(12|34)-(GK|LK)$/.exec(groupKey); return m ? [...m[1]].map((n) => "Q" + n + "-" + m[2]) : [groupKey]; };
 /* „8A“, „Kurs Jg. 8“, „Q1/Q2 GK“ (Grundschule: der Name kommt aus gsCourseOut) */
 export const courseGroupLabel = (groupKey) => { const m = /^Q(12|34)-(GK|LK)$/.exec(groupKey); return m ? "Q" + m[1][0] + "/Q" + m[1][1] + " " + m[2] : classShort(groupKey); };
+/* „Eintrag von heute“ (DATENMODELL 3.3): Eine Lerngruppe hat je Schuljahr einen Eintrag; gemeint ist, wo keiner genannt ist, der des laufenden (year), sonst der nächste kommende, sonst der
+   jüngste vergangene. of = Schuljahr eines Eintrags. Ohne Einträge null */
+export function todayEntry(list, year, of = (e) => e.schoolYear) {
+  const by = (a, b) => (of(a) < of(b) ? -1 : 1), all = list || [];
+  return all.find((e) => of(e) === year) || all.filter((e) => of(e) > year).sort(by)[0] || all.filter((e) => of(e) < year).sort(by).slice(-1)[0] || null;
+}
+/* … zu Fach und Klasse einer alten Adresse (#/lk/f/<Fach>/<Klasse>, #/lk/grundschule/k/<Kurs>): der Eintrag ihrer Lerngruppe; steht eine Klasse nur noch in einem gemischten Kurs, dieser.
+   courses = GET /api/teacher/courses. → Eintrag oder null */
+export function courseForKlass(courses, subject, klass, year) {
+  const of = (courses || []).filter((c) => c.subject === subject), group = groupKeyOf(String(klass || ""));
+  return todayEntry(of.filter((c) => c.groupKey === group), year) || todayEntry(of.filter((c) => (c.members || []).includes(klass)), year);
+}
+/* Adresse der Seite einer Klasse bzw. eines Kurses, zu der eine Einheit, eine Sitzung oder ein Kalendereintrag gehört. Ohne Eintrag die frühere Adresse; sie leitet zu dem von heute weiter */
+export const classPath = ({ subject, klass, courseId }) => (courseId || subject === GS_SUBJECT ? "#/lk/klassen/" + (courseId || klass) : "#/lk/f/" + subject + "/" + klass);
 /* Zeitraum einer Klasse in ihrem Schuljahr → {from, to}: in der Q-Phase das Halbjahr (Q1/Q3 bis zum 31. Januar, Q2/Q4 ab dem 1. Februar), sonst das ganze */
 export function klassPeriod(klass, schoolYear) {
   const sy = schoolYearInfo(schoolYear), q = /^Q([1-4])-/.exec(typeof klass === "string" ? klass : "");

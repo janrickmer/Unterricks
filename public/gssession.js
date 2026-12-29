@@ -6,9 +6,9 @@
 // Ganz unten im Raster „Sitzung als Datei“ (Nachtrag 55): herunterladen und eine gesicherte Grundschul-Sitzung in diese Sitzung laden (sessionio.js).
 import { h, clear, nn, toast, errToast, modal, confirmDialog, copyText, fmtTime, icon, pageHead, stateLine, busy, downloadBlob } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
-import { tapi, teacherBar, teacherFoot, markNav } from "./teacher.js";
-import { fmtDay, insertStop, removeStops, hasStop, isStopLine, parsePlanMarkup, parentMaterial, parentOpensAt, pdfRef, lessonTimes, fmtClockBerlin, TEACHER_SUMMARY_TITLE, CARD_PRINT, printCourse, GS_SUBJECT } from "./shared.js";
-import { unitContext } from "./planning.js";
+import { tapi, teacherBar, teacherFoot } from "./teacher.js";
+import { fmtDay, classPath, insertStop, removeStops, hasStop, isStopLine, parsePlanMarkup, parentMaterial, parentOpensAt, pdfRef, lessonTimes, fmtClockBerlin, TEACHER_SUMMARY_TITLE, CARD_PRINT, printCourse, GS_SUBJECT } from "./shared.js";
+import { unitContext, rowNumber } from "./planning.js";
 import { claudeGsLessonPrompt, gsChatName, CONC_TITLE, CONC_PRINT } from "./gsplanning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -100,14 +100,13 @@ const shortWhen = (x) => (x && x.date ? fmtDay(x.date).slice(0, 10) + (x.time ? 
 
 export async function gsSessionPage(id, d) {
   const main = h("main");
-  render(teacherBar("primary"), main, teacherFoot());
-  markNav("primary");
+  render(teacherBar("classes"), main, teacherFoot());
   // courseCards/cardPrints (Nachtrag 31b): Bildkarten des Kurses aus anderen Sitzungen und die Druckangaben dieser Sitzung für die, auf die der Verlaufsplan verweist
   const st = { lesson: d.lesson, files: d.files, refFiles: d.refFiles || [], courseCards: d.courseCards || [], cardPrints: d.cardPrints || {}, unit: d.unit, messages: d.messages || [], sheets: [], drafts: [] };
   let box = null;   // Material und Druckliste (weiter unten angelegt – paintPlan läuft womöglich schon vorher)
   const L = () => st.lesson;
   const course = (d.course && d.course.gs) || null, classSize = d.course ? d.course.classSize : null;
-  const coursePage = "#/lk/grundschule/k/" + L().klass;
+  const coursePage = classPath(L());
   const row = () => (st.unit && L().unitRow ? (st.unit.rows || []).find((r) => r.uid === L().unitRow) || null : null);
   // PDF zu einem Verweis: Datei dieser Sitzung, Bildkarten einer anderen Sitzung des Kurses (st.courseCards, Nachtrag 31b – stehen auch auf der Druckliste,
   // also auch gleich nach dem Tippen eines Verweises mit Namen statt „PDF nicht gefunden“, Prüfung; ihr Stand folgt dem Drucken) bzw. verwiesene PDFs (refFiles)
@@ -129,8 +128,8 @@ export async function gsSessionPage(id, d) {
   let tsum = null;   // Zusammenfassung für die Lehrkraft (Nachtrag 21) – entsteht, sobald der Verlaufsplan da ist (ihr Hinweis vergleicht mit ihm)
   const paintSubline = () => {
     if (tsum) tsum.paintHead();   // Kopfzeile folgt Datum und Beginn
-    const r = row(), idx = r && st.unit ? (st.unit.rows || []).indexOf(r) : -1;
-    clear(subline).append(...nn(idx >= 0 ? h("span", { class: "chip strong", text: "Stunde " + (idx + 1) + " von " + st.unit.rows.length }) : null,
+    const n = st.unit ? rowNumber(st.unit.rows, L().unitRow) : null;
+    clear(subline).append(...nn(n ? h("span", { class: "chip strong", text: "Stunde " + n + " von " + st.unit.rows.length }) : null,
       course ? h("span", { class: "chip", text: course.subjectName }) : null, course ? h("span", { class: "chip", text: course.grade + course.classes.join(""), title: course.gradeText }) : null,
       h("span", { class: "chip", text: L().date ? fmtDay(L().date) + (L().startTime ? ", " + L().startTime : "") : "ohne Termin" }), L().durationMin ? h("span", { class: "chip", text: L().durationMin + " Minuten" }) : null,
       // liegt auf einem unterrichtsfreien Tag der Grundschule (Einstellungen, Nachtrag 24)
@@ -138,7 +137,7 @@ export async function gsSessionPage(id, d) {
   };
   paintSubline();
   main.append(pageHead({ fach: "gs", title: heading, sub: subline,
-    crumbs: [["#/lk/grundschule", "Grundschule"], [coursePage, course ? course.short : "Kurs"], ...(st.unit ? [["#/lk/u/" + st.unit.id, st.unit.title || "Einheit"]] : []), L().title] }));
+    crumbs: [["#/lk/klassen", "Klassen & Unterrichtseinheiten"], [coursePage, course ? course.short : "Kurs"], ...(st.unit ? [["#/lk/u/" + st.unit.id, st.unit.title || "Einheit"]] : []), L().title] }));
 
   /* ======================= Verlaufsplan (ganz oben) ======================= */
   const plan = { version: L().portalVersion, dirty: false, timer: null, chain: Promise.resolve(), editing: false };
@@ -323,15 +322,16 @@ export async function gsSessionPage(id, d) {
   paintDraft();
   const unitCard = h("section", { class: "card unitbox", id: "gs-unit" });
   function paintUnit() {
+    const open = !!unitCard.querySelector("details.unit-schema[open]");   // ein geöffnetes Schema bleibt offen
     clear(unitCard).append(h("div", { class: "section-title" }, h("h2", { text: "Einordnung in die Einheit" }), st.unit ? h("a", { class: "btn small", href: "#/lk/u/" + st.unit.id }, "Einheit öffnen") : null));
     if (!st.unit) { unitCard.append(h("p", { class: "small muted", text: "Diese Sitzung gehört zu keiner Unterrichtseinheit." })); return; }
-    const u = st.unit, r = row(), idx = r ? u.rows.indexOf(r) : -1, step = r && r.schritt != null ? (u.plan.schritte || [])[r.schritt] : null;
+    const u = st.unit, r = row(), n = rowNumber(u.rows, r), step = r && r.schritt != null ? (u.plan.schritte || [])[r.schritt] : null;
     unitCard.append(...nn(
-      r ? h("p", { class: "small" }, h("strong", { text: "Stunde " + (idx + 1) + " von " + u.rows.length }), step ? " · Lernschritt " + (r.schritt + 1) + ": " + step.titel : "") : h("p", { class: "small warnc", text: "Die Zeile dieser Sitzung steht nicht mehr in der Einheit." }),
+      r ? h("p", { class: "small" }, h("strong", { text: "Stunde " + n + " von " + u.rows.length }), step ? " · Lernschritt " + (r.schritt + 1) + ": " + step.titel : "") : h("p", { class: "small warnc", text: "Die Zeile dieser Sitzung steht nicht mehr in der Einheit." }),
       r ? h("div", { class: "unit-row" }, h("div", null, h("div", { class: "lp-cap", text: "Stundenfrage" }), h("div", { text: r.stundenfrage || "(noch offen)" })),
         h("div", null, h("div", { class: "lp-cap", text: "Grober Ablauf (Inspiration)" }), r.ablauf.length ? h("ul", null, r.ablauf.map((a) => h("li", { text: a }))) : h("div", { class: "muted", text: "–" }))) : null,
       u.plan && u.plan.lernaufgabe ? h("p", { class: "small", style: { marginTop: ".5rem" } }, h("strong", { text: "Zentrale Lernaufgabe: " }), u.plan.lernaufgabe) : null,
-      h("details", { class: "box" }, h("summary", null, "Leupold-Schema der Einheit"), leupoldView(u, r ? r.schritt : null))));
+      h("details", { class: "box unit-schema", open: open ? true : null }, h("summary", null, "Leupold-Schema der Einheit"), leupoldView(u, { own: r ? r.uid : null }))));
   }
   paintUnit();
   const planWithClaude = () => {
@@ -454,7 +454,7 @@ export async function gsSessionPage(id, d) {
   const fStart = h("input", { id: "gs-m-start", type: "time", step: "300", value: L().startTime || "", "aria-label": "Beginn der Sitzung (Uhrzeit)" });
   const fIdeas = h("textarea", { id: "gs-m-ideas", rows: "4", value: L().ideas, placeholder: "Ideen, Wünsche, Materialhinweise …" });
   const metaState = h("span", { class: "save-state" });
-  const syncRow = (patch) => { if (st.unit) { const x = (st.unit.rows || []).find((y) => y.uid === L().unitRow); if (x) Object.assign(x, patch); } };
+  const syncRow = (patch) => { if (row()) { Object.assign(row(), patch); paintUnit(); } };
   let metaT = null;
   const saveMeta = async () => {
     clearTimeout(metaT); metaT = null;
@@ -743,7 +743,7 @@ async function gsPlaceholderPage(id, d, main, course, coursePage) {
   const heading = h("h1", { text: "Ausgefallen: " + (l.date ? longDay(l.date) : "ohne Termin") });
   main.append(pageHead({ fach: "gs", title: heading, sub: h("div", { class: "chips" }, ...nn(course ? h("span", { class: "chip", text: course.short }) : null, l.startTime ? h("span", { class: "chip", text: l.startTime + " Uhr" }) : null,
       l.durationMin ? h("span", { class: "chip", text: l.durationMin + " Minuten" }) : null)),
-    crumbs: [["#/lk/grundschule", "Grundschule"], [coursePage, course ? course.short : "Kurs"], ...(unit ? [["#/lk/u/" + unit.id, unit.title || "Einheit"]] : []), "Ausgefallen"] }));
+    crumbs: [["#/lk/klassen", "Klassen & Unterrichtseinheiten"], [coursePage, course ? course.short : "Kurs"], ...(unit ? [["#/lk/u/" + unit.id, unit.title || "Einheit"]] : []), "Ausgefallen"] }));
   const lead = h("p", { class: "lead", text: "An diesem Termin konnte der Unterricht nicht stattfinden." });
   const info = h("section", { class: "card", id: "gs-cancelled" }, h("h2", { text: "Unterricht ausgefallen" }), lead);
   if (item && item.lessonId && unit) {
