@@ -118,6 +118,14 @@ test("Datum, Beginn oder Dauer in der Sitzung geändert (beide Schulen): Die Zei
   gleich(c, u, [A, "11-13 – 30", "11-20 07:50 45", D], school);
 }));
 /* Eine Stunde ohne Termin bekommt von Hand nur ein Datum. Der Stundenplan hat montags 08:00 (45 Minuten) und mittwochs 10:00 (90 Minuten) einen Termin, sonst keinen */
+test("Bekommt eine Stunde einen Termin ohne Uhrzeit (Verteilen, unterrichtsfreier Tag), hat auch ihre Sitzung keinen Beginn; das nächste Speichern trägt keinen alten ein (DM 5.1, 5.4)", async () => {
+  const start = async () => { const c = await ctx(); return [c, await planned(c, { titles: "AB", params: { ...TIME, weekdays: [MI, { day: 1, minutes: 45, time: null }] } })]; };
+  const [c, u] = await start(); done(await save(c, u, { 0: { date: "2026-11-04", time: "10:00" } }));   // A von Hand auf den Mittwoch
+  done(await patch(c, u, { rows: (await get(c, u)).rows, assignDates: true })); gleich(c, u, ["11-02 – 45", "11-04 10:00 90"]);
+  done(await save(c, await get(c, u))); gleich(c, u, ["11-02 – 45", "11-04 10:00 90"]);
+  const [d, v] = await start(); done(await send(d, FD.routeFreeDayCreate, { from: "2026-11-02", to: "2026-11-02", label: "Pädagogischer Tag", scope: "gym", shift: true }));
+  assert.deepEqual(inLessons(d, v), inRows(d, v)); assert.deepEqual(inRows(d, v), ["11-04 10:00 90", "11-09 – 45"]);
+});
 const BY_HAND = [[{ date: "2026-11-16" }, "11-16 08:00 45", "freier Termin"], [{ date: "2026-11-18", minutes: null }, "11-18 10:00 90", "samt fehlender Dauer"], [{ date: "2026-11-18" }, "11-18 10:00 45", "eine eigene Dauer bleibt"],
   [{ date: "2026-11-11" }, "11-11 – 45", "der Termin dieses Tages ist schon belegt (Stunde D)"], [{ date: "2026-11-13" }, "11-13 – 45", "kein Termin an diesem Tag"], [{ date: "2027-01-11" }, "01-11 08:00 45", "nach dem Ende der Einheit"]];
 test("Datum in der Tabelle von Hand gesetzt, ohne Beginn (beide Schulen): Stunde und Sitzung bekommen Beginn und fehlende Dauer des freien Termins an diesem Tag (DM 5.1) – sonst öffnete sich die Sitzung nie", () => both(async (c, u, school) => {

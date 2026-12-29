@@ -330,13 +330,18 @@ test("Alte Route am 1. August, noch vor dem nächtlichen Lauf: Gespeichert wird 
   await nightly(c, "2027-08-02");
   assert.deepEqual(await nine(), { "2026/27": ["9A", "9B"], "2027/28": ["9C", "9D"] });
 });
-test("Der Kurs übernimmt Stundenplan und Schülerzahl der ersten Klasse nur, wenn er selbst nichts hat", async () => {
-  for (const [weekdays, classSize, want] of [[[], null, "3/09:50 21"], [W3, null, "5/11:35 null"], [[], 9, " 9"]]) for (const way of ["PATCH", "PUT", "POST"]) {
+test("Ohne eigenen Stundenplan übernimmt der Kurs den der ersten Klasse, die einen hat, samt ihrer Schülerzahl, wenn er keine hat; mit eigenem bleibt er, wie er ist (DM 3.5)", async () => {
+  for (const [weekdays, classSize, want] of [[[], null, "3/09:50 21"], [W3, null, "5/11:35 null"], [[], 9, "3/09:50 9"]]) for (const way of ["PATCH", "PUT", "POST"]) {
     const c = await ctx(), members = ["8C", "8B", "8A"];
     for (const [g, w, n] of [["8A", [], null], ["8B", W2, 21], ["8C", W, 22]]) await make(c, gym("evrel", g, { weekdays: w, classSize: n }));   // die 8A hat selbst noch nichts
     const id = way === "POST" ? null : (await make(c, kurs(["8D"], { weekdays, classSize }))).id;
     if (way === "PATCH") await patch(c, id, { members }); else if (way === "PUT") await setClasses(c, members); else await make(c, kurs(members, { weekdays, classSize }));
     assert.deepEqual([(await all(c)).map((k) => plan(k.weekdays) + " " + k.classSize), rows(c, "SELECT * FROM course_times").length, mirror(c)], [[want], 1, { "evrel 8-K": want }], way);
+  }
+  // die erste Klasse hat nur eine Schülerzahl: Der Stundenplan der zweiten zählt mit deren Zahl; hat keine einen Stundenplan, die erste Schülerzahl
+  for (const [b, want] of [[W2, "3/09:50 21"], [[], " 20"]]) {
+    const c = await ctx(); for (const [g, w, n] of [["8A", [], 20], ["8B", b, 21]]) await make(c, gym("evrel", g, { weekdays: w, classSize: n }));
+    await make(c, kurs(["8A", "8B"], { weekdays: [], classSize: null })); assert.deepEqual((await all(c)).map((k) => plan(k.weekdays) + " " + k.classSize), [want]);
   }
 });
 test("Zusammenlegen ist ganz oder gar nicht gespeichert: Scheitert der Batch an irgendeiner Stelle, steht alles wie vorher – auch bei zwei Kursen in einer Anfrage", async () => {
