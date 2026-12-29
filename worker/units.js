@@ -136,7 +136,7 @@ function lastDay(e, klass, end, rows) {
 /* Stände einer Einheit, die über ihren bisherigen letzten Tag last hinaus läuft: Was sich danach am Stundenplan ihrer Klasse ändert (bis until), kommt dazu, soweit es fehlt */
 async function continued(db, u, times, e, last, until = null) {
   if (!e || !last || !e.times.some((x) => x.from > last && (!until || x.from <= until))) return times;
-  const r = await db.prepare("SELECT klass, params, rows FROM units WHERE course_id=?1 AND id<>?2").bind(e.id, u.id).all();
+  const r = await db.prepare("SELECT klass, params, times_before, rows FROM units WHERE course_id=?1 AND id<>?2").bind(e.id, u.id).all();
   const others = (r.results || []).map((o) => ({ klass: o.klass, params: parseJ(o.params, {}), rows: parseJ(o.rows, []) }));
   return continueTimes(times, e.times, last, until, besideOn(others, (o) => spanOf(e, o.klass)));
 }

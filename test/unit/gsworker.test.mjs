@@ -44,13 +44,16 @@ test("Kurseinstellungen (Gymnasium): speichern, lesen, Grenzen; nur unterrichtet
   r = await get(c, "powi", "8A");
   assert.deepEqual(r.data.settings.weekdays, WD); assert.equal(r.data.settings.classSize, 24);
   // Termine ohne Uhrzeit sind am Gymnasium erlaubt, Schülerzahl darf fehlen
-  r = await put(c, { subject: "powi", klass: "8A", weekdays: [{ day: 2, minutes: 45 }], classSize: null });
+  r = await put(c, { subject: "powi", klass: "8B", weekdays: [{ day: 2, minutes: 45 }], classSize: null });
   assert.equal(r.status, 200); assert.deepEqual(r.data.settings, { weekdays: [{ day: 2, minutes: 45, time: null }], classSize: null, updatedAt: c.now });
   for (const bad of [0, 61, 2.5, "x", true]) {
     r = await put(c, { subject: "powi", klass: "8A", weekdays: [], classSize: bad });
     assert.equal(r.status, 400); assert.equal(r.data.error, "Die Schülerzahl muss zwischen 1 und 60 liegen.");
   }
-  assert.equal((await put(c, { subject: "powi", klass: "8A", weekdays: [], classSize: "28" })).data.settings.classSize, 28, "Zahl als Text");
+  assert.equal((await put(c, { subject: "powi", klass: "8A", weekdays: WD, classSize: "28" })).data.settings.classSize, 28, "Zahl als Text");
+  // seit Umbau 3.H4 (A7): Termine, die es schon gibt, ändern sich hier nicht mehr
+  r = await put(c, { subject: "powi", klass: "8A", weekdays: [], classSize: 3 });
+  assert.deepEqual([r.status, r.data.code, (await get(c, "powi", "8A")).data.settings.classSize], [409, "timetable", 28]);
   // PoWi wird laut Fach-Einstellungen in Jg. 7 nicht unterrichtet; unbekanntes Fach/Klasse
   for (const [s, k] of [["powi", "7A"], ["mathe", "8A"], ["powi", "8Z"], ["gs", "8A"]]) {
     assert.equal((await put(c, { subject: s, klass: k, weekdays: [], classSize: 20 })).data.error, "Fach oder Klasse ungültig.");
@@ -158,7 +161,7 @@ test("Umzug in einen Kurs (Ethik Jg. 7): der Kurs übernimmt die Kurseinstellung
   const k7 = await CS.getCourseSettings(c.db, "ethik", "7-K"), k8 = await CS.getCourseSettings(c.db, "ethik", "8-K");
   assert.deepEqual([k7.weekdays, k7.classSize], [WD, 18]);
   assert.deepEqual([k8.weekdays, k8.classSize], [[{ day: 4, minutes: 45, time: null }], 27]);
-  await put(c, { subject: "ethik", klass: "7-K", weekdays: [], classSize: 25 });
+  assert.equal((await put(c, { subject: "ethik", klass: "7-K", weekdays: WD, classSize: 25 })).status, 200);
   await subj({ 7: ["7A", "7B", "7C"] });
   assert.equal((await CS.getCourseSettings(c.db, "ethik", "7-K")).classSize, 25, "vorhandene Kurseinstellungen bleiben");
 });

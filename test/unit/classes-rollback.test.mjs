@@ -13,6 +13,8 @@ const GS = await import("../../worker/gs.js");
 const U = await import("../../worker/units.js");
 const L = await import("../../worker/lessons.js");
 const B = await import("../../worker/bases.js");
+const TT = await import("../../worker/timetable.js");
+const { timesAt } = await import("../../public/planning.js");
 const { sha256Hex } = await import("../../worker/lib.js");
 const worker = (await import("../../worker/index.js")).default;
 
@@ -103,8 +105,14 @@ const neu = {
   kurs: (c, was, termine, classSize) => ruf(c, CS.routeCourseSettingsPut, "PUT", { subject: was.split(" ")[0], klass: was.split(" ")[1], weekdays: plan(termine), classSize }),
   gs: async (c, grade, schoolYear, termine, classSize) => (await ruf(c, GS.routeGsCourseCreate, "POST", { grade, classes: ["a"], religion: true, schoolYear, weekdays: plan(termine), classSize })).course.id,
   einheit: async (c, was, title, params) => (await ruf(c, U.routeUnitCreate, "POST", { subject: was.split(" ")[0], klass: was.split(" ")[1], title, params })).unit,
-  // geplante Änderung ab einem Tag: Die Route kommt erst mit 3.H4, hier über dieselbe Schreibfunktion
-  geplant: async (c, id, tag, termine) => { const e = await K.entryById(c.db, id); await c.db.batch(K.saveStmts(c.db, [{ ...e, times: [...e.times, { from: tag, weekdays: plan(termine) }] }], c.now)); },
+  // „Stundenplan ändern“ ab einem Tag (3.H4), mit Vorschau: Alle bisherigen Termine entfallen, diese kommen dazu. Klassen mit Terminen ändern sich nur so
+  geplant: async (c, id, tag, termine) => {
+    const e = await K.entryById(c.db, id), terms = [...(timesAt(e.times, tag) || { weekdays: [] }).weekdays.map((from) => ({ from, to: null })), ...plan(termine).map((to) => ({ from: null, to }))], body = { from: tag, classes: [{ id, terms }] };
+    const { check } = await ruf(c, TT.routeTimetablePreview, "POST", body);
+    await ruf(c, TT.routeTimetableSave, "POST", { ...body, check, shift: true });
+  },
+  // so stand ein Eintrag da, dessen Kurseinstellungen vor 3.H4 geleert wurden
+  geleert: async (c, id) => { const e = await K.entryById(c.db, id); await c.db.batch(K.saveStmts(c.db, [{ ...e, size: null, times: [{ from: e.times[0].from, weekdays: [] }] }], c.now)); },
 };
 
 /* ---------- Voriger Stand: schreibt nur mit ALT ---------- */
@@ -166,15 +174,16 @@ test("Spiegel: Mit jeder Änderung schreibt der neue Stand course_settings (in d
   const c = await ctx("2026-11-09"), stimmt = async (soll = {}) => { await liest(c, soll); assert.deepEqual(await spiegelFehler(c), []); };
   const a = await neu.klasse(c, "powi 8A 2026/27", "Mo", 24), a2 = await neu.klasse(c, "powi 8A 2027/28", "Fr", 22); await stimmt({ "powi 8A": "Mo 24" });
   await neu.aendern(c, a2, { classSize: 21 }); await stimmt({ "powi 8A": "Mo 24" });   // kommendes Schuljahr: Gespiegelt wird der Eintrag von heute
-  uhr(c, "2026-11-10"); await neu.aendern(c, a, { weekdays: plan("Mo Do") }); await stimmt({ "powi 8A": "Mo Do 24" });
-  await neu.kurs(c, "powi 8A", "Di", 25); await stimmt({ "powi 8A": "Di 25" });
-  await neu.klasse(c, "powi Q12-GK 2026/27", "Di", 20); await stimmt({ "powi Q1-GK": "Di 20", "powi Q2-GK": "Di 20" });
-  await neu.kurs(c, "powi Q2-GK", "Fr", 19); await stimmt({ "powi Q1-GK": "Di 19", "powi Q2-GK": "Fr 19" });
+  uhr(c, "2026-11-10"); await neu.geplant(c, a, "2026-11-10", "Mo Do"); await stimmt({ "powi 8A": "Mo Do 24" });
+  await neu.geplant(c, a, "2026-11-10", "Di"); await stimmt({ "powi 8A": "Di 24" }); await neu.kurs(c, "powi 8A", "Di", 25); await stimmt({ "powi 8A": "Di 25" });
+  const o = await neu.klasse(c, "powi 10A 2026/27", "", 26); await stimmt({ "powi 10A": "– 26" }); await neu.aendern(c, o, { weekdays: plan("Fr") }); await stimmt({ "powi 10A": "Fr 26" });
+  const q = await neu.klasse(c, "powi Q12-GK 2026/27", "Di", 20); await stimmt({ "powi Q1-GK": "Di 20", "powi Q2-GK": "Di 20" });
+  await neu.geplant(c, q, "2027-02-01", "Fr"); await neu.kurs(c, "powi Q2-GK", "Fr", 19); await stimmt({ "powi Q1-GK": "Di 19", "powi Q2-GK": "Fr 19" });
   const k = await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 18, "8A+8B"), k2 = await neu.klasse(c, "evrel 8-K 2027/28", "Do", 17, "8C+8D"); await stimmt({ "evrel 8-K": "Mo 18 | 8A+8B" });
   await neu.aendern(c, k, { members: ["8A", "8C"] }); await stimmt({ "evrel 8-K": "Mo 18 | 8A+8C" });
   await ruf(c, B.routeSubjectPut, "PUT", { courses: { 8: ["8B", "8C", "8D"] } }, "evrel"); await stimmt({ "evrel 8-K": "Mo 18 | 8B+8C+8D" });
   const g = await neu.gs(c, 2, "2026/27", "Di", 21); await stimmt({ ["gs " + g]: "Di 21" });
-  await neu.kurs(c, "gs " + g, "Do", 22); await stimmt({ ["gs " + g]: "Do 22" });
+  await neu.geplant(c, g, "2026-11-10", "Do"); await neu.kurs(c, "gs " + g, "Do", 22); await stimmt({ ["gs " + g]: "Do 22" });
   await ruf(c, GS.routeGsCoursePatch, "PATCH", { schoolYear: "2027/28" }, g); await stimmt({ ["gs " + g]: "Do 22" });
   await neu.einheit(c, "powi 9B", "Neue Klasse durch eine Einheit", { start: "2026-11-16" }); assert.ok(await eintrag(c, "powi 9B 2026/27")); await stimmt();
   // Löschen: Der Spiegel folgt einem anderen Eintrag derselben Lerngruppe oder verschwindet (3.6)
@@ -192,7 +201,7 @@ test("Der vorige Stand liest aus dem Spiegel sinnvolle Werte: die Schülerzahl z
 });
 test("Beim nächtlichen Aufräumen schreibt der neue Stand den Spiegel neu, wenn eine geplante Änderung gültig wird oder das Schuljahr wechselt", async () => {
   const c = await ctx("2026-11-09"), a = await neu.klasse(c, "powi 8A 2026/27", "Mo", 24); await neu.geplant(c, a, "2027-01-13", "Do"); await neu.klasse(c, "powi 8A 2027/28", "Fr", 22);
-  await neu.klasse(c, "powi Q12-GK 2026/27", "Di", 20); await neu.kurs(c, "powi Q2-GK", "Do", 20); await neu.klasse(c, "powi Q12-GK 2027/28", "Mo", 18);
+  await neu.geplant(c, await neu.klasse(c, "powi Q12-GK 2026/27", "Di", 20), "2027-02-01", "Do"); await neu.klasse(c, "powi Q12-GK 2027/28", "Mo", 18);
   await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 16, "8A+8B"); await neu.klasse(c, "evrel 8-K 2027/28", "Do", 17, "8C+8D");
   const winter = { "powi 8A": "Do 24", "powi Q1-GK": "Di 20", "powi Q2-GK": "Do 20", "evrel 8-K": "Mo 16 | 8A+8B" };
   const neues = { "powi 8A": "Fr 22", "powi Q1-GK": "Mo 18", "powi Q2-GK": "Mo 18", "evrel 8-K": "Do 17 | 8C+8D" };
@@ -217,7 +226,7 @@ test("Ein gelöschter gemischter Kurs entsteht nicht wieder, auch wenn ein früh
 });
 test("Hat der vorige Stand nichts geändert, ändert sich in keiner Tabelle etwas; hat er Unverändertes gespeichert, bekommt nur die Kurseinstellung ihren Vermerk", async () => {
   const c = await ctx("2026-11-09"), a = await neu.klasse(c, "powi 8A 2026/27", "Mo", 24); await neu.geplant(c, a, "2027-01-13", "Do"); await neu.klasse(c, "powi 9A 2026/27", "", null);
-  await neu.klasse(c, "powi Q12-GK 2026/27", "Di", 20); await neu.kurs(c, "powi Q2-GK", "Fr", 20); await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 16, "8A+8B"); await neu.gs(c, 2, "2026/27", "Di", 21);
+  await neu.geplant(c, await neu.klasse(c, "powi Q12-GK 2026/27", "Di", 20), "2027-02-01", "Fr"); await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 16, "8A+8B"); await neu.gs(c, 2, "2026/27", "Di", 21);
   await neu.einheit(c, "powi 8A", "Einheit", { start: "2026-11-02", end: "2026-12-18" }); await L.createLesson(c.db, { subject: "powi", klass: "Q1-GK", title: "lose", date: "2026-11-30" }, c.now);
   const davor = await dump(c); await vor(c, "2026-11-25"); assert.deepEqual(await dump(c), davor);
   uhr(c, "2026-11-26"); await alt.kurs(c, "powi 8A", "Mo", 24); await alt.kurs(c, "powi Q2-GK", "Fr", 20); await alt.kurs(c, "evrel 8-K", "Mo", 16); await alt.klassen(c, "evrel 8", "8A+8B");
@@ -305,7 +314,7 @@ test("… hat der gemischte Kurs in diesem Schuljahr weder Stundenplan noch Sch�
     await sind(c, { "evrel 8-K 2027/28": "12 | 2027-08-01 Di | 8B+8C+8D", "evrel 8B 2027/28": null, "evrel 8C 2027/28": null, "evrel 8D 2027/28": null });
   }
   // … oder er ist wieder geleert worden
-  const c = await ctx("2026-11-09"); await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 18, "8A+8B"); await neu.klasse(c, "evrel 8C 2026/27", "Di", 12); await neu.kurs(c, "evrel 8-K", "", null);
+  const c = await ctx("2026-11-09"), kurs = await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 18, "8A+8B"); await neu.klasse(c, "evrel 8C 2026/27", "Di", 12); await neu.geleert(c, kurs);
   uhr(c, "2026-11-20"); await alt.klassen(c, "evrel 8", "8A+8B+8C"); await vor(c, "2026-11-25");
   await sind(c, { "evrel 8-K 2026/27": "12 | 2026-08-01 Di | 8A+8B+8C", "evrel 8C 2026/27": null });
   // nur die Schülerzahl eingetragen: Sie bleibt, und den Stundenplan übernimmt er

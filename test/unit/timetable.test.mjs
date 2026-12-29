@@ -771,7 +771,8 @@ test("B8/DM 4.2: Hat inzwischen ein anderes Gerät geantwortet, gilt in den Rahm
     const c = (await api("POST", "/api/teacher/courses", { body: { school, ...who, schoolYear: "2026/27", weekdays: [MO], classSize: 24 } })).course;
     const { unit } = await api("POST", "/api/teacher/units", { body: { subject: c.subject, klass: c.groupKey, title: "Wahlen" } }), u = await openUnit(unit.id, calls);
     box(u.frame()).click(); change(u.frame(), 1, { week: "nur B-Woche" }); answer(u.frame(), "B", "18.01.2027");
-    await api("PATCH", "/api/teacher/courses/" + c.id, { body: { weekdays: [{ ...MO, week: "A" }], classSize: 24, schoolWeek: { monday: "2027-01-18", week: "A" } } });
+    const other = school === "gym" ? { subject: "powi", groupKey: "8B" } : { grade: 3, classes: ["a"], religion: true };
+    await api("POST", "/api/teacher/courses", { body: { school, ...other, schoolYear: "2026/27", weekdays: [{ ...MO, week: "A" }], classSize: 24, schoolWeek: { monday: "2027-01-18", week: "A" } } });
     await u.save();
     assert.match(prose(u.frame()), /Diese Woche.*ist eine B-Woche/, school);
   }

@@ -137,8 +137,12 @@ test("Gibt es den Eintrag schon: 409 exists mit der Kennung, der vorhandene blei
   for (const body of [gym("ethik", "8A"), gym("powi", "8A", { schoolYear: "2027/28" }), gym("powi", "Q12-LK"), gym("powi", "Q34-GK")]) await make(c, body);   // anderes Fach, Schuljahr oder anderer Kurs
   const [late, first] = await race(c, ["POST", "/courses", gym("powi", "9A", { weekdays: W2 })], ["POST", "/courses", gym("powi", "9A")]);
   assert.deepEqual([first.status, late.status, late.code, late.courseId, (await get(c, first.course.id)).weekdays], [200, 409, "exists", first.course.id, W]);
-  const both = await race(c, ["PUT", "/course-settings", { subject: "powi", klass: "9B", weekdays: W2 }], ["POST", "/courses", gym("powi", "9B")]);   // die alte Route ändert dann den eben angelegten
-  assert.deepEqual([both.map((r) => r.status), times(await get(c, both[1].course.id)), (await all(c)).length], [[200, 200], ["2026-08-01 3/09:50"], 9]);
+  // die alte Route ändert dann den eben angelegten – außer er hat schon Termine: Dann ändert sie nur „Stundenplan ändern“ (Umbau 3.H4, A7)
+  for (const [klass, weekdays, status, want] of [["9B", [], 200, "2026-08-01 3/09:50"], ["9C", W, 409, "2026-08-01 1/08:00"]]) {
+    const both = await race(c, ["PUT", "/course-settings", { subject: "powi", klass, weekdays: W2 }], ["POST", "/courses", gym("powi", klass, { weekdays })]);
+    assert.deepEqual([both.map((r) => r.status), times(await get(c, both[1].course.id))], [[status, 200], [want]], klass);
+  }
+  assert.equal((await all(c)).length, 10);
 });
 test("Gemischter Kurs fürs neue Schuljahr: Er entsteht am 1. August nicht von selbst, und der des Vorjahres steht dem Anlegen nicht im Weg", async () => {
   const c = await ctx("2026-05-18"), old = await make(c, kurs(["8A", "8B"]));
@@ -158,7 +162,7 @@ test("Anlegen nur im laufenden oder nächsten Schuljahr, an beiden Schulen; das 
   }
 });
 test("Ob der Jahrgang unterrichtet wird, prüfen nur das Anlegen und die alten Routen: Vorhandene Einträge bleiben les-, änder- und löschbar", async () => {
-  const c = await ctx(), list = [await make(c, kurs(["8A"])), await make(c, gym("powi", "8A"))];
+  const c = await ctx(), list = [await make(c, kurs(["8A"], { weekdays: [] })), await make(c, gym("powi", "8A", { weekdays: [] }))];
   for (const s of ["powi", "evrel"]) await ok(c, "PUT", "/subjects/" + s, { grades: ["9", "Q"] });
   assert.deepEqual(await all(c), list);
   for (const k of list) {
@@ -172,9 +176,9 @@ test("Ob der Jahrgang unterrichtet wird, prüfen nur das Anlegen und die alten R
 
 /* ---------- Ändern (DM 4.1, 4.2) ---------- */
 test("PATCH ändert nur die genannten Felder – Klasse, gemischter Kurs und Grundschulkurs (samt Schuljahr: Eintrag und Stundenplan ziehen mit)", async () => {
-  const c = await ctx(), m = (await make(c, kurs(["8A"]))).id, g = (await make(c, gs())).id, plans = ["times", "weekdays"];
-  for (const [id, body, want] of [[m, { classSize: 21 }, ["classSize"]], [m, { classSize: null }, ["classSize"]], [m, { weekdays: W2 }, plans], [m, { members: ["8C", "8B"] }, ["members"]], [m, { weekdays: [] }, plans],
-    [m, { classSize: 5, weekdays: W3 }, ["classSize", ...plans]], [m, {}, []], [g, { classSize: 7 }, ["classSize"]], [g, { weekdays: W2 }, plans], [g, { description: "Neu" }, ["gs"]], [g, { grade: 3 }, ["gs", "label"]],
+  const c = await ctx(), [m, m2] = [(await make(c, kurs(["8A"], { weekdays: [] }))).id, (await make(c, gym("powi", "8A", { weekdays: [] }))).id], g = (await make(c, gs({ weekdays: [] }))).id, plans = ["times", "weekdays"];
+  for (const [id, body, want] of [[m, { classSize: 21 }, ["classSize"]], [m, { classSize: null }, ["classSize"]], [m, { weekdays: [] }, []], [m, { weekdays: W2 }, plans], [m, { members: ["8C", "8B"] }, ["members"]], [m, { weekdays: W2, classSize: 4 }, ["classSize"]],
+    [m2, { classSize: 5, weekdays: W3 }, ["classSize", ...plans]], [m, {}, []], [g, { classSize: 7 }, ["classSize"]], [g, { weekdays: W2 }, plans], [g, { description: "Neu" }, ["gs"]], [g, { grade: 3 }, ["gs", "label"]],
     [g, { schoolYear: "2027/28" }, ["gs", "schoolYear", "times"]], [g, {}, []]]) {
     const old = await get(c, id), { course } = await patch(c, id, body);
     assert.deepEqual(Object.keys(course).filter((f) => f !== "updatedAt" && JSON.stringify(course[f]) !== JSON.stringify(old[f])).sort(), want, JSON.stringify(body));
@@ -185,41 +189,55 @@ test("PATCH ändert nur die genannten Felder – Klasse, gemischter Kurs und Gru
   assert.deepEqual([(await get(c, m)).members, k.gs.schoolYear, k.gs.grade, k.gs.classes, k.gs.description, times(k)], [["8B", "8C"], "2027/28", 3, ["a", "b"], "Neu", ["2027-08-01 3/09:50"]]);
 });
 test("Eintrag, Stundenplan, Spiegel und die Angabe der Schule stehen in einem Batch: Scheitert eines davon, ist nichts angelegt, geändert oder gelöscht", async () => {
-  const c = await ctx(), k = (await make(c, gym("powi", "8A"))).id, g = (await make(c, gs())).id, paths = ["/courses/" + k, "/courses/" + g, "/gs/courses/" + g];
+  const c = await ctx(), k = (await make(c, gym("powi", "8A", { weekdays: [] }))).id, g = (await make(c, gs({ weekdays: [] }))).id, paths = ["/courses/" + k, "/courses/" + g, "/gs/courses/" + g];
   for (const t of ["course_times", "course_settings", "school_weeks"]) for (const call of saving(k, g, { weekdays: AB, classSize: 3, schoolWeek: { monday: "2026-11-09", week: "A" } })) await breaks(c, "INSERT ON " + t, ...call);
   for (const path of paths.slice(1)) await breaks(c, "UPDATE OF school_year ON courses", "PATCH", path, { schoolYear: "2027/28" });
   for (const t of ["course_times", "course_settings"]) for (const path of paths) await breaks(c, "DELETE ON " + t, "DELETE", path);
 });
-test("„Kurseinstellungen“ ändern die heute gültige Zeile: Eine spätere, geplante bleibt und ändert sich erst ab ihrem Tag – auch in der Q-Phase im zweiten Halbjahr", async () => {
+test("Hatte eine Klasse je Termine, ändert sie nur noch „Stundenplan ändern“ (3.H4, A7): 409 timetable auf beiden Wegen, auch für eine geplante Zeile; Unverändertes und die Schülerzahl gehen durch", async () => {
   for (const [g, day, eve] of [["8A", "2027-01-13", "2027-01-12"], ["Q12-LK", "2027-02-01", "2027-01-31"]]) {
-    const c = await ctx(), id = (await make(c, gym("powi", g))).id, one = (await make(c, gym("ethik", g))).id;
+    const c = await ctx(), id = (await make(c, gym("powi", g))).id, one = (await make(c, gym("ethik", g, { weekdays: [] }))).id, half = (date) => (g === "8A" ? g : date < "2027-02-01" ? "Q1-LK" : "Q2-LK"), want = ["2026-08-01 1/08:00", day + " 3/09:50"];
     addRow(c, id, day, W2);
-    for (const [date, time, old, w, want] of [[eve, "23:59", W, W3, ["2026-08-01 5/11:35", day + " 3/09:50"]], [day, "00:00", W2, W, ["2026-08-01 5/11:35", day + " 1/08:00"]]]) {
+    let size = 10;
+    for (const [date, time, now, later] of [[eve, "23:59", W, W2], [day, "00:00", W2, W]]) {
       at(date, time);
-      assert.deepEqual((await get(c, id)).weekdays, old, g + " " + date);
-      const k = (await patch(c, id, { weekdays: w })).course;
-      assert.deepEqual([times(k), k.weekdays, k.updatedAt], [want, w, clock], g + " " + date);
+      assert.deepEqual((await get(c, id)).weekdays, now, g + " " + date);
+      const old = (weekdays) => ["PUT", "/course-settings", { subject: "powi", klass: half(date), weekdays, classSize: 3 }];
+      const r = await rejects(c, 409, "timetable", [W3, later, []].flatMap((weekdays) => [["PATCH", "/courses/" + id, { weekdays, classSize: 3 }], old(weekdays)]));
+      assert.match(r.error, /in den Einstellungen mit „Stundenplan ändern“/);
+      const k = (await patch(c, id, { weekdays: now, classSize: ++size })).course;
+      assert.deepEqual([times(k), k.weekdays, k.classSize, k.updatedAt], [want, now, size, clock], g + " " + date);
+      await ok(c, "PUT", "/course-settings", { ...old(now)[2], classSize: ++size });
+      assert.deepEqual([times(await get(c, id)), (await get(c, id)).classSize], [want, size], g + " " + date + ", alte Route");
     }
-    assert.deepEqual(times((await patch(c, one, { weekdays: W3 })).course), ["2026-08-01 5/11:35"], g + " mit nur einer Zeile");
+    assert.deepEqual(times((await patch(c, one, { weekdays: W3 })).course), ["2026-08-01 5/11:35"], g + ": Wer noch nie Termine hatte, bekommt sie hier weiter direkt");
+    await rejects(c, 409, "timetable", [["PATCH", "/courses/" + one, { weekdays: W }]]);
+    // herausgenommen (spätere leere Zeile) heißt: Sie hatte welche – der Rückweg ist „Stundenplan ändern“
+    addRow(c, one, day, []);
+    await rejects(c, 409, "timetable", [["PATCH", "/courses/" + one, { weekdays: W }]]);
+    assert.equal((await patch(c, one, { weekdays: [], classSize: 9 })).course.classSize, 9);
   }
 });
 test("Am Gymnasium braucht ein neuer oder geänderter Termin seinen Beginn (DM 4.1); ein älterer ohne lässt sich weiter speichern, und die bisherige Route nimmt ihn weiter an", async () => {
-  const c = await ctx(), id = (await make(c, gym("powi", "8A"))).id, path = "/courses/" + id, old = { day: 2, minutes: 45, time: null }, no = (...weekdays) => ["PATCH", path, { weekdays, classSize: 3 }];
-  await ok(c, "PUT", "/course-settings", { subject: "powi", klass: "8A", weekdays: [...W, old], classSize: 24 });
+  const c = await ctx(), id = (await make(c, gym("powi", "8A", { weekdays: [] }))).id, none = (await make(c, gym("powi", "9A", { weekdays: [] }))).id, old = { day: 2, minutes: 45, time: null }, no = (k, ...weekdays) => ["PATCH", "/courses/" + k, { weekdays, classSize: 3 }];
+  await ok(c, "PUT", "/course-settings", { subject: "powi", klass: "8A", weekdays: [old, ...W2], classSize: 24 });
   assert.deepEqual((await patch(c, id, { weekdays: [old, ...W2], classSize: 25 })).course.weekdays, [old, ...W2]);
-  for (const [n, call] of [[2, no(old, { ...old, day: 5 })], [1, no({ ...old, minutes: 90 }, ...W2)], [2, no(old, { day: 3, minutes: 90 })], [3, no(old, ...W2, { ...old, day: 1 })]])
+  for (const [n, call] of [[2, no(id, old, { ...old, day: 5 })], [1, no(id, { ...old, minutes: 90 }, ...W2)], [2, no(id, old, { day: 3, minutes: 90 })], [3, no(id, old, ...W2, { ...old, day: 1 })], [1, no(none, old)], [2, no(none, ...W2, old)]])
     assert.match((await rejects(c, 400, "bad_request", [call])).error, new RegExp("^Termin " + n + ": Bitte den Beginn eintragen"), JSON.stringify(call[2]));
   assert.deepEqual((await patch(c, id, { classSize: 26 })).course.weekdays, [old, ...W2]);   // ohne Stundenplan in der Anfrage wird nichts geprüft
   await rejects(c, 400, "bad_request", [["POST", "/courses", gym("powi", "8B", { weekdays: [old] })]]);
 });
 test("Vergangenes und kommendes Schuljahr: Statt heute zählt der 31. Juli bzw. der 1. August des Eintrags; am Gymnasium bleibt ein vergangener Stundenplan, wie er war", async () => {
   const c = await ctx("2026-05-18"), next = (await make(c, gym("powi", "8A", { schoolYear: "2026/27", weekdays: W2 }))).id, old = (await make(c, gym("powi", "8A"))).id, oldGs = (await make(c, gs())).id;
+  const [next2, old2, oldGs2] = [(await make(c, gym("powi", "9A", { schoolYear: "2026/27", weekdays: [] }))).id, (await make(c, gym("powi", "9A", { weekdays: [] }))).id, (await make(c, gs({ grade: 3, weekdays: [] }))).id];
   addRow(c, next, "2027-02-02", W3); addRow(c, old, "2026-02-02", W3); addRow(c, oldGs, "2026-02-02", W3);
-  assert.deepEqual([(await get(c, next)).weekdays, times((await patch(c, next, { weekdays: W })).course)], [W2, ["2026-08-01 1/08:00", "2027-02-02 5/11:35"]]);
+  assert.deepEqual([(await get(c, next)).weekdays, times((await patch(c, next2, { weekdays: W })).course)], [W2, ["2026-08-01 1/08:00"]]);
+  await rejects(c, 409, "timetable", [["PATCH", "/courses/" + next, { weekdays: W3 }]]);
   at("2026-11-10");
   assert.deepEqual([(await get(c, old)).weekdays, (await get(c, oldGs)).weekdays], [W3, W3]);
-  await rejects(c, 400, "bad_request", [["PATCH", "/courses/" + old, { weekdays: W2, classSize: 3 }]]);
-  assert.deepEqual(times((await patch(c, oldGs, { weekdays: W2 })).course), ["2025-08-01 1/08:00", "2026-02-02 3/09:50"]);
+  await rejects(c, 400, "bad_request", [old, old2].map((id) => ["PATCH", "/courses/" + id, { weekdays: W2, classSize: 3 }]));
+  await rejects(c, 409, "timetable", [["PATCH", "/courses/" + oldGs, { weekdays: W2, classSize: 3 }]]);
+  assert.deepEqual(times((await patch(c, oldGs2, { weekdays: W2 })).course), ["2025-08-01 3/09:50"]);
 });
 test("A-/B-Termine ohne Angabe der Schule: Jede Route, die einen Stundenplan speichert, lehnt mit verständlicher Meldung ab und speichert nichts", async () => {
   const c = await ctx(), ids = [(await make(c, gym("powi", "8A"))).id, (await make(c, gs())).id], wrong = { monday: "2026-11-09", week: "C" };
@@ -264,9 +282,18 @@ test("Alte Route /course-settings schreibt in den Eintrag von heute, am Gymnasiu
   assert.deepEqual([old.schoolYear, old.weekdays[0].time, await read(c, "8B"), await read(c, "9A")], ["2024/25", null, null, null]);   // ohne Eintrag wie ohne Stundenplan und Schülerzahl: nichts
   await save("8A", W2); await save("9A", W3);
   assert.deepEqual([await keys(c), await get(c, old.id), times(await get(c, next.id))], [["powi 8A 2024/25", "powi 8A 2026/27", "powi 9A 2027/28"], old, ["2027-08-01 5/11:35"]]);
-  for (const day of ["2026-11-10", "2027-02-10"]) for (const [klass, w, q1, q2] of [["Q2-GK", W2, null, W2], ["Q1-GK", W3, W3, W2], ["Q2-GK", W, W3, W]]) {
+  const now = async (first, second) => [first, second, first.replace("1", "12").replace("3", "34")].map(async (x, i) => (i < 2 ? ((await read(c, x)) || {}).weekdays : (await keys(c)).filter((k) => k.includes(x))));
+  // Das zweite Halbjahr bekommt eine eigene Zeile, das erste gilt weiter, außer es ist schon vorbei – je Kurs, der noch keine Termine hatte
+  for (const [day, first, second, klass, w, want] of [["2026-11-10", "Q1-GK", "Q2-GK", "Q2-GK", W2, [[], W2]], ["2026-11-10", "Q1-LK", "Q2-LK", "Q1-LK", W3, [W3, W3]], ["2027-02-10", "Q3-GK", "Q4-GK", "Q3-GK", W3, [W3, []]], ["2027-02-10", "Q3-LK", "Q4-LK", "Q4-LK", W, [[], W]]]) {
     at(day); await save(klass, w);
-    assert.deepEqual([q1 && (await read(c, "Q1-GK")).weekdays, (await read(c, "Q2-GK")).weekdays, (await keys(c)).filter((x) => x.includes("Q"))], [q1, q2, ["powi Q12-GK 2026/27"]], day + " " + klass);
+    const entry = ["powi " + first.replace("1", "12").replace("3", "34") + " 2026/27"], same = async (what) => assert.deepEqual(await Promise.all(await now(first, second)), [...want, entry], day + " " + klass + what);
+    await same("");
+    for (const later of [day, "2027-02-10"]) {   // danach ändert ihn nur noch „Stundenplan ändern“ (Umbau 3.H4, A7); was heute im Halbjahr gilt, lässt sich weiter mitschicken
+      at(later);
+      await rejects(c, 409, "timetable", [first, second].map((k) => ["PUT", "/course-settings", { subject: "powi", klass: k, weekdays: [...W, ...W2], classSize: 3 }]));
+      await save(first, want[0]); await save(second, want[1]);
+      await same(", noch einmal am " + later);
+    }
   }
 });
 test("Alte Routen der Grundschule schreiben Eintrag und Stundenplan mit: Anlegen, Schuljahr ändern, Löschen; ohne Stundenplan eine leere Liste", async () => {

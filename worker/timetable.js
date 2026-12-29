@@ -88,7 +88,7 @@ async function freshFrom(c, d, list, year, from, ids) {
     if (!weekdays.length) throw bad(label + ": Bitte mindestens einen Termin eintragen.");
     if (seen.has(key)) throw bad(label + " steht doppelt in der Liste.");
     seen.add(key);
-    out.push({ entry, members: made.members || null, stmt: made.stmt || null, label, weekdays, key: gs ? JSON.stringify(made.course) : key });
+    out.push({ entry, course: made.course || null, members: made.members || null, stmt: made.stmt || null, label, weekdays, key: gs ? JSON.stringify(made.course) : key });
   }
   const keys = JSON.stringify(out.filter((x) => !x.stmt).map(({ entry: e }) => ({ s: e.subject, g: e.group, y: e.year }))), mixed = out.filter((x) => x.members);
   const [there, used] = await c.db.batch([
@@ -96,6 +96,9 @@ async function freshFrom(c, d, list, year, from, ids) {
     c.db.prepare("SELECT c.id, c.subject, c.group_key FROM courses c WHERE c.school_year=?1 AND (c.id IN (SELECT value FROM json_each(?2)) OR EXISTS(SELECT 1 FROM units u WHERE u.course_id=c.id) OR EXISTS(SELECT 1 FROM lessons l WHERE l.course_id=c.id))")
       .bind(year, JSON.stringify([...ids])),
   ]);
+  // derselbe Grundschulkurs noch einmal (etwa nach einer verlorenen Antwort): Auch ihn gibt es dann schon
+  const same = out.find((x) => x.stmt && [...d.gs.values()].some((g) => g.schoolYear === year && g.label === x.label && g.description === x.course.description));
+  if (same) throw new HttpError(409, "exists", same.label + " gibt es im Schuljahr " + year + " schon. Bitte wählen Sie den Kurs aus der Liste.");
   const old = (there.results || [])[0];
   if (old) throw new HttpError(409, "exists", courseGroupLabel(old.group_key) + " (" + subjectName(old.subject) + ") gibt es im Schuljahr " + year + " schon. Bitte wählen Sie die Klasse aus der Liste.", { courseId: old.id });
   for (const x of mixed) if ((used.results || []).some((r) => r.subject === x.entry.subject && x.members.includes(r.group_key)))
@@ -124,7 +127,8 @@ function runsFrom(x, e, day) {
 }
 const firstDay = (x) => x.params.start || x.rows.map((r) => r.date).filter(Boolean).sort()[0] || null;
 
-/* Änderung am Stundenplan → {kind, from, classes: [{e, label, old, next, times, replaced}], fresh, units: [{x, e, old, next, own, part, touched, draft, plan, times, end, offer, always}], weeks} */
+/* Änderung am Stundenplan → {kind, from, classes: [{e, label, old, next, times, replaced}], fresh, units: [{x, e, old, next, own, part, touched, draft, plan, times, end, offer, always}], weeks,
+   loose: Klassen, deren Sitzungen ohne Einheit die Vorschau nennt} */
 async function planChange(c, body) {
   const today = berlinToday(c.now), from = dayFrom(body.from, today), year = schoolYearOf(from).label, first = schoolYearInfo(year).from, list = body.classes === undefined ? [] : body.classes, extend = idList(body.extend, UNITS_MAX);
   if (!Array.isArray(list) || list.length > 100 || !list.every((k) => isObj(k) && isCourseId(k.id)) || new Set(list.map((k) => k.id)).size !== list.length) throw bad("Die Angaben zu den Klassen sind unvollständig.");
@@ -164,7 +168,7 @@ async function planChange(c, body) {
       } else if (runs && r.part) units.push({ ...info, touched: false, draft: false, times: x.times, plan: null, end: null, offer: null });
     }
   }
-  return { kind: "plan", d, cal, from, classes, fresh, units, weeks: null, weekSql };
+  return { kind: "plan", d, cal, from, classes, fresh, loose: classes.map((k) => k.e), units, weeks: null, weekSql };
 }
 /* „Sitzungen jetzt verschieben“: nur diese Einheit, nach ihrem gespeicherten Stand, ab dem älteren der ausstehenden Einträge, frühestens ab heute */
 async function planUnit(c, body) {
@@ -175,7 +179,7 @@ async function planUnit(c, body) {
   const due = x.rev && x.rev.open ? pendingPlan(x.rev) : null;
   if (!due) throw bad("Die Sitzungen dieser Einheit liegen schon auf den Terminen ihres Stundenplans.");
   const from = due.date > d.today ? due.date : d.today, e = d.entries[0] || blankEntry(x.u.subject, groupKeyOf(x.klass), schoolYearOf(from).label), others = d.units.filter((o) => o !== x);
-  return { kind: "unit", d, cal: d.cal, from, classes: [], fresh: [], weeks: null, weekSql: [], units: [again(c, d, d.cal, x, e, others, from, extend)] };
+  return { kind: "unit", d, cal: d.cal, from, classes: [], fresh: [], loose: [], weeks: null, weekSql: [], units: [again(c, d, d.cal, x, e, others, from, extend)] };
 }
 /* eine Einheit, deren Stand bleibt, neu verteilen; verlängert bekommt sie auch, was sich danach am Stundenplan ihrer Klasse ändert */
 function again(c, d, cal, x, e, others, from, extend) {
@@ -195,11 +199,12 @@ async function planWeek(c, body) {
   const has = (col) => "instr(COALESCE(" + col + ",''), '\"week\"')>0", mine = (a) => "(" + a + ".subject='" + GS_SUBJECT + "')=" + (school === "gs" ? 1 : 0);
   const d = await load(c, "SELECT t.course_id FROM course_times t JOIN courses k ON k.id=t.course_id WHERE " + mine("k") + " AND k.school_year>=?1 AND " + has("t.weekdays") + " UNION SELECT v.course_id FROM units v WHERE " + mine("v") + " AND (" + has("v.params") + " OR " + has("v.times_before") + ")", [yearLabel(c.now)]);
   const old = d.cal.weeks[school], rows = setWeekFrom(old, from, week), cal = { ...d.cal, weeks: { ...d.cal.weeks, [school]: rows } }, units = [], changed = JSON.stringify(rows) !== JSON.stringify(old);
-  for (const e of changed ? d.entries : []) {
+  const usesOn = (times) => times.some((t, i) => usesWeeks(t.weekdays) && !(times[i + 1] && times[i + 1].from <= from)), entries = changed ? d.entries.filter((e) => schoolYearInfo(e.year).to >= from) : [];
+  for (const e of entries) {
     const all = d.units.filter((x) => x.courseId === e.id);
-    for (const x of all) if (x.times.some((t, i) => usesWeeks(t.weekdays) && !(x.times[i + 1] && x.times[i + 1].from <= from)) && runsFrom(x, e, from) && !isDraft(x)) units.push(again(c, d, cal, x, e, all.filter((o) => o !== x), from, extend));
+    for (const x of all) if (usesOn(x.times) && runsFrom(x, e, from) && !isDraft(x)) units.push(again(c, d, cal, x, e, all.filter((o) => o !== x), from, extend));
   }
-  return { kind: "week", d, cal, from, classes: [], fresh: [], units, weekSql: [], weeks: { school, monday: from, week, rows, changed, replaced: old.filter((w) => w.monday > from) } };
+  return { kind: "week", d, cal, from, classes: [], fresh: [], loose: entries.filter((e) => usesOn(e.times)), units, weekSql: [], weeks: { school, monday: from, week, rows, changed, replaced: old.filter((w) => w.monday > from) } };
 }
 const planFor = (c, body) => (body.unitId !== undefined ? planUnit(c, body) : body.school !== undefined ? planWeek(c, body) : planChange(c, body));
 
@@ -213,7 +218,7 @@ function selbstlernOf(r, courseId) {
   return list.map((l, i) => ({ l, after: now[i] })).filter(({ l }) => l.selbstlern && (l.date === null || l.date >= r.d.today)).map(({ l, after }) => {
     const a = next(list, l), b = next(now, after);
     return { lessonId: l.id, unitId: l.unitId, title: l.title, from: place(l), to: place(after), nextFrom: a ? place(a) : null, nextTo: b ? place(b) : null };
-  }).filter((s) => s.from.date !== s.to.date || (s.nextFrom || {}).date !== (s.nextTo || {}).date);
+  }).filter((s) => JSON.stringify([s.from, s.nextFrom]) !== JSON.stringify([s.to, s.nextTo]));
 }
 /* Klausurtermin, der bisher auf einem Unterrichtstag lag und jetzt nicht mehr */
 function examOf(r, u) {
@@ -221,7 +226,7 @@ function examOf(r, u) {
   return day && day >= r.from && u.plan && weekdaysOn(withCalendar(paramsOf(u.x.u), r.d.cal, u.x.u.subject), day).length && !weekdaysOn(u.params, day).length ? day : null;
 }
 function view(r) {
-  const ids = new Set(r.classes.map((k) => k.e.id)), linked = new Set(r.d.units.flatMap((x) => x.rows.map((w) => x.u.id + w.uid)));
+  const loose = new Map(r.loose.map((e) => [e.id, labelOf(r.d, e)])), linked = new Set(r.d.units.flatMap((x) => x.rows.map((w) => x.u.id + w.uid)));
   return {
     kind: r.kind, from: r.from, today: r.d.today, weeks: r.weeks && { school: r.weeks.school, monday: r.weeks.monday, week: r.weeks.week, changed: r.weeks.changed, replaced: r.weeks.replaced },
     classes: [...r.classes.map((k) => ({ id: k.e.id, label: k.label, old: k.old, next: k.next, out: !k.next.length, fresh: false, replaced: k.replaced })),
@@ -232,10 +237,10 @@ function view(r) {
         moves: p && u.touched ? p.moves.map(({ n, title, lessonId, from, to }) => ({ n, title, lessonId, from, to })) : [], undated: p ? p.undatedRows.map(({ n, title }) => ({ n, title })) : [], lengths: p && u.touched ? p.lengthChanges.map(({ n, title, from, to }) => ({ n, title, from, to })) : [],
         exam: u.touched ? examOf(r, u) : null, end: u.x.params.end || null, offer: u.offer, extended: !!u.end };
     }),
-    selbstlern: [...new Set([...ids, ...r.units.map((u) => u.x.courseId)])].flatMap((id) => selbstlernOf(r, id)),
+    selbstlern: [...new Set(r.units.map((u) => u.x.courseId))].flatMap((id) => selbstlernOf(r, id)),
     // Sitzungen ohne Einheit bleiben, wo sie sind
-    loose: r.d.lessons.filter((l) => ids.has(l.courseId) && !l.cancelled && l.date && l.date >= r.from && !(l.unitId && l.row && linked.has(l.unitId + l.row)))
-      .map((l) => { const k = r.classes.find((y) => y.e.id === l.courseId); return { lessonId: l.id, label: k.label, title: l.title, ...place(l) }; }),
+    loose: r.d.lessons.filter((l) => loose.has(l.courseId) && !l.cancelled && l.date && l.date >= r.from && !(l.unitId && l.row && linked.has(l.unitId + l.row)))
+      .map((l) => ({ lessonId: l.id, label: loose.get(l.courseId), title: l.title, ...place(l) })),
   };
 }
 /* Prüfsumme des Ergebnisses: gelesene Versionen und alles, was gespeichert würde – ohne zufällige Kennungen, für beide Knöpfe dieselbe */
@@ -243,12 +248,13 @@ const checkOf = (r) => sha256Hex(JSON.stringify([r.kind, r.from, r.d.weekRows, r
   r.units.map((u) => [u.x.u.id, u.x.u.version, u.touched, u.times, u.end, u.offer, u.plan && u.plan.rows.map((w) => [w.uid, w.date, w.time, w.minutes])])]));
 
 /* ---------- Speichern ---------- */
-/* Bedingung für alles zusammen: jede betroffene Einheit hat noch die gelesene Version, jede Klasse noch den gelesenen Stand, jede neue Klasse gibt es noch nicht, und die A-/B-Wochen sind
-   dieselben. guardStmt bricht den Batch sonst mit einem Fehler ab (json('-')): Dann gilt keine seiner Anweisungen */
+/* Bedingung für alles zusammen: jede betroffene Einheit hat noch die gelesene Version, jede Klasse noch den gelesenen Stand und keine weitere Einheit (sie hätte noch den alten Stundenplan),
+   jede neue Klasse gibt es noch nicht, und die A-/B-Wochen sind dieselben. guardStmt bricht den Batch sonst mit einem Fehler ab (json('-')): Dann gilt keine seiner Anweisungen */
 const HOLDS = "(NOT EXISTS(SELECT 1 FROM json_each(?1) x LEFT JOIN units u ON u.id=" + X("id") + " WHERE u.version IS NOT " + X("v") + ") AND NOT EXISTS(SELECT 1 FROM json_each(?2) x LEFT JOIN courses c ON c.id=" + X("id") + " WHERE c.updated_at IS NOT " + X("u") + ") " +
+  "AND NOT EXISTS(SELECT 1 FROM json_each(?2) x JOIN units u ON u.course_id=" + X("id") + " WHERE u.id NOT IN (SELECT value FROM json_each(?5))) " +
   "AND NOT EXISTS(SELECT 1 FROM json_each(?3) x JOIN courses c ON " + KEY + ") AND (SELECT json_group_array(w) FROM (SELECT school||monday||week AS w FROM school_weeks ORDER BY w)) IS ?4)";
 const holdArgs = (r) => [JSON.stringify(r.units.map((u) => ({ id: u.x.u.id, v: u.x.u.version }))), JSON.stringify(r.classes.map((k) => ({ id: k.e.id, u: k.e.updatedAt }))),
-  JSON.stringify(r.fresh.map(({ entry: e }) => ({ s: e.subject, g: e.group, y: e.year }))), r.d.weekRows];
+  JSON.stringify(r.fresh.map(({ entry: e }) => ({ s: e.subject, g: e.group, y: e.year }))), r.d.weekRows, JSON.stringify(r.d.units.map((x) => x.u.id))];
 const guardStmt = (db, args) => db.prepare("SELECT json(CASE WHEN " + HOLDS + " THEN '1' ELSE '-' END) AS ok").bind(...args);
 /* Was an einer Einheit gespeichert wird → Felder oder null (nichts). shift = verteilen; sonst bleiben ihre Stunden stehen, und der Eintrag sagt, dass das noch aussteht */
 function unitFields(c, r, u, shift) {

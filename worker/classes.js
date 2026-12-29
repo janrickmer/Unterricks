@@ -597,6 +597,8 @@ export async function routeCoursePatch(c, id) {
   let e = await getCourse(c.db, id);
   const extra = [], gs = e.subject === GS_SUBJECT, s = settingsFrom({ weekdays: body.weekdays, classSize: body.classSize }, gs && body.weekdays !== undefined);
   if (gs) { const p = await gsCoursePatch(c.db, id, body, c.now); extra.push(...p.stmts); e = movedTo(e, p.year, c.now); }
+  if (body.members !== undefined && !isMixed(e.subject, e.group)) throw bad("Mehrere Klassen gibt es nur in den Kursen in Ev. Religion und Ethik.");
+  const members = body.members === undefined ? null : membersFrom(e, body.members);
   if (body.weekdays !== undefined && !gs && e.year < yearLabel(c.now)) throw bad("Das Schuljahr " + e.year + " ist vorbei – sein Stundenplan bleibt, wie er ist. Für das laufende Schuljahr legen Sie die Klasse neu an.");
   // ein neuer oder geänderter Termin braucht seinen Beginn (DATENMODELL 4.1); ältere ohne Beginn lassen sich weiter speichern (in der Grundschule hat jeder einen)
   if (body.weekdays !== undefined && !gs) {
@@ -605,9 +607,8 @@ export async function routeCoursePatch(c, id) {
   }
   if (body.weekdays !== undefined) { extra.push(...(await weekStmts(c.db, e.subject, [s.weekdays], body.schoolWeek, c.now))); e = { ...e, times: timesFor(e, null, berlinToday(c.now), s.weekdays) }; }
   if (body.classSize !== undefined) e = { ...e, size: s.classSize };
-  if (body.members === undefined) { await c.db.batch([...extra, ...saveStmts(c.db, [e], c.now)]); return answer(c, id); }
-  if (!isMixed(e.subject, e.group)) throw bad("Mehrere Klassen gibt es nur in den Kursen in Ev. Religion und Ethik.");
-  return answer(c, id, { moved: await saveMembers(c.db, [{ entry: e, isNew: false, members: membersFrom(e, body.members) }], c.now, extra) });
+  if (!members) { await c.db.batch([...extra, ...saveStmts(c.db, [e], c.now)]); return answer(c, id); }
+  return answer(c, id, { moved: await saveMembers(c.db, [{ entry: e, isNew: false, members }], c.now, extra) });
 }
 // DELETE – nur ohne Einheiten und Sitzungen (E47); der Stundenplan geht mit, der Spiegel folgt einem anderen Eintrag derselben Lerngruppe oder verschwindet
 export async function routeCourseDelete(c, id) {
