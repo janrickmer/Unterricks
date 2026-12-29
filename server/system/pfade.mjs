@@ -9,6 +9,8 @@ export const BENUTZER = {
   system: "uk-system", oeffner: "uk-oeffner", bau: "uk-bau", caddy: "uk-caddy",
 };
 export const DRUCK_PORT = { live: 8801, test: 8802 };
+/* Beiseitegelegte Bestände von „live“ (Ernstfall, Umzug), Zahl = Zeit: Die Nachtsicherung löscht sie, das Ausrollen meldet, was danach noch da ist. */
+export const LIVE_ALT_RE = /^live\.(?:leer|vor-umzug)-(\d+)$/;
 /* Adresse des Druckers für die Instanz (RENDER_MOCK_URL in ihrer Umgebungsdatei). Mit Pfad: worker/render.js nimmt nur http://127.0.0.1:<Port>/… an
    (printerUrlOk) – ohne Pfad lehnte die Laufzeit jeden Druck mit „nur für lokale Tests“ ab (so bis 1.H6 Teil B auf dem Server). */
 export const druckerAdresse = (instanz) => "http://127.0.0.1:" + DRUCK_PORT[instanz] + "/pdf";

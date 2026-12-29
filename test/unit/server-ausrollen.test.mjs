@@ -654,7 +654,9 @@ test("Schritt 3a: liegen gebliebene Ordner stehen in ausrollen.json und auf der 
     assert.deepEqual(gespeichert(), { zeit: z.reste.zeit, geprueft: true, ordner: ["test-alt", "abzug-live"] });
     assert.match(seite(), /<strong>2 ließen sich nicht löschen:<\/strong> test-alt, abzug-live – wird weiter versucht/);
     // Prüfung gescheitert (reste null) oder das Aufräumen selbst wirft: „nicht geprüft“, kein älterer Wert; der Lauf geht weiter
-    for (const verfall of [async () => ({ verfall: null, spiegel: null, reste: null }), async () => { throw new Error("erfunden"); }]) {
+    for (const verfall of [async () => ({ verfall: null, spiegel: null, reste: null }), async () => { throw new Error("erfunden"); },
+      // ein Name, den die Statusseite nicht kennt, fiele dort weg – also „nicht geprüft“ statt „keine“
+      async () => ({ verfall: null, spiegel: null, reste: { ordner: ["ganz-neu"] } })]) {
       z = await lauf({ ...o, verfall });
       assert.equal(gespeichert().geprueft, false); assert.deepEqual(gespeichert().ordner, []);
       assert.match(seite(), /Liegen gebliebene Ordner<\/th><td><strong>nicht geprüft<\/strong>/);

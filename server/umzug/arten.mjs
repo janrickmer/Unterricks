@@ -27,7 +27,7 @@ import { tausche, loescheTestBeiseite, uebrigeTestBeiseite, beiseitePfad } from 
 import { eigenerOrdner, geheimnisAus } from "./daten.mjs";
 import { abzugDatenbank, objektPfad } from "../sicherung/abzug.mjs";
 import { schreibeAtomar, leseUmzugsbericht } from "../status/schreiben.mjs";
-import { BENUTZER } from "../system/pfade.mjs";
+import { BENUTZER, LIVE_ALT_RE } from "../system/pfade.mjs";
 import { ortsdatum } from "../auftraege/auftraege.mjs";
 
 export const FRIST_MS = 30 * 60e3;            // so lange holt ein Lauf höchstens (danach geht der Zeitgeber weiter; der Auftrag „wartet“)
@@ -58,7 +58,6 @@ const raeumeWeg = (ordner) => { try { rmSync(ordner, { recursive: true, force: t
 /** Für die Prüfung nach dem Aufräumen: Nur ENOENT heißt „weg“ – jeder andere Fehler gilt als „noch da“ */
 const nochDa = (p) => { try { lstatSync(p); return true; } catch (e) { return e?.code !== "ENOENT"; } };
 /** Beim Ernstfall beiseitegelegter (leerer) und beim Umzug ersetzter Bestand von „live“ – löschen soll ihn die Nachtsicherung */
-const LIVE_ALT_RE = /^live\.(?:leer|vor-umzug)-(\d+)$/;
 const TEACHER_OK = (t) => t && typeof t === "object" && t.id === 1 && typeof t.username === "string" && t.username.length >= 1 && t.username.length <= 100 &&
   !/[\u0000-\u001f\u007f]/.test(t.username) && typeof t.salt === "string" && /^[A-Za-z0-9_-]{22,88}$/.test(t.salt) &&
   Number.isSafeInteger(t.iterations) && t.iterations >= 100000 && t.iterations <= 10000000 && typeof t.auth_hash === "string" && /^[0-9a-f]{64}$/.test(t.auth_hash) &&

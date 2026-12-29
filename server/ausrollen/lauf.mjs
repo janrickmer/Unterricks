@@ -11,6 +11,7 @@ import { fuehreAus, DATEI_RE, MAX_GROESSE } from "../auftraege/auftraege.mjs";
 import { erzeugeArten } from "../auftraege/arten.mjs";
 import { erzeugeUmzugArten } from "../umzug/arten.mjs";
 import { schreibeStatus, schreibeAtomar, leseFremd } from "../status/schreiben.mjs";
+import { REST_ORDNER } from "../status/felder.mjs";
 import { sichere, aufbewahren } from "../sicherung/nacht.mjs";
 import { pfade, REPO_URL, BENUTZER, DIENSTE } from "../system/pfade.mjs";
 import { erzeugeSys } from "../system/sys.mjs";
@@ -100,8 +101,10 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
   // gleich gespeichert. Ein Fehler hier hält den Lauf nie an.
   let reste = null;
   try { reste = (await (verfall || erzeugeUmzugArten({ sys, P, node }).aufraeumen)())?.reste?.ordner; } catch {}
-  z.reste = { zeit: jetzt(), geprueft: Array.isArray(reste), ordner: Array.isArray(reste) ? reste : [] };
-  speichern();
+  // Ein Name, den die Statusseite nicht kennt, fiele dort weg und sähe nach „keine“ aus – dann lieber „nicht geprüft“.
+  const bekannt = Array.isArray(reste) && reste.every((n) => REST_ORDNER.includes(n));
+  z.reste = { zeit: jetzt(), geprueft: bekannt, ordner: bekannt ? reste : [] };
+  try { speichern(); } catch {}
 
   // 4. Ernstfall: vom Öffner bereitgelegte Daten in die leere Instanz „live“
   if (v.ernstfall) {

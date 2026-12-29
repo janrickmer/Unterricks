@@ -6,7 +6,7 @@ import { istHauptmodul } from "../system/hauptmodul.mjs";
 import { sichere, aufbewahren, probe, NachtFehler } from "./nacht.mjs";
 import { schreibeStatus, schreibeAtomar } from "../status/schreiben.mjs";
 import { speichereProbe } from "../ausrollen/lauf.mjs";
-import { pfade } from "../system/pfade.mjs";
+import { pfade, LIVE_ALT_RE } from "../system/pfade.mjs";
 
 const leseJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 export const PROBE_ALLE_MS = 30 * 864e5;
@@ -14,7 +14,7 @@ export const PROBE_ALLE_MS = 30 * 864e5;
 function raeumeAlteBestaende(daten) {
   let namen = [];
   try { namen = readdirSync(daten); } catch {}
-  for (const n of namen) if (/^live\.(leer|vor-umzug)-\d+$/.test(n)) { try { rmSync(join(daten, n), { recursive: true, force: true }); } catch {} }
+  for (const n of namen) if (LIVE_ALT_RE.test(n)) { try { rmSync(join(daten, n), { recursive: true, force: true }); } catch {} }
 }
 
 export async function nachtlauf({ P = pfade(), jetzt = () => Date.now() } = {}) {
