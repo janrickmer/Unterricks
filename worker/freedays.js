@@ -154,8 +154,11 @@ async function saveEntry(c, id) {
     const byRow = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
     for (const r of plan.rows.slice(plan.s)) {
       const l = byRow.get(r.uid);
-      if (l && (l.date !== (r.date || null) || (r.date && r.time && l.time !== r.time) || (r.date && r.minutes != null && l.minutes !== r.minutes)))
-        lessonsJ.push({ id: l.id, d: r.date || null, t: r.time || null, m: r.minutes ?? null });
+      if (!l) continue;
+      // bleibt der Tag, bleibt auch ein Beginn, der nur in der Sitzung steht (ältere Zeilen)
+      const time = !r.date ? null : r.time || (r.date === l.date ? l.time : null);
+      if (l.date !== (r.date || null) || (r.date && l.time !== time) || (r.date && r.minutes != null && l.minutes !== r.minutes))
+        lessonsJ.push({ id: l.id, d: r.date || null, t: time, m: r.minutes ?? null });
     }
     const rev = reviseData(u.revise) || { v: 1, open: false, items: [], undated: [], undo: null };
     const item = { id: randomId(4), kind: "free", label: entry.label, from: entry.from, to: entry.to, scope: entry.scope, date: plan.first.date, time: null, minutes: null,
@@ -171,7 +174,7 @@ async function saveEntry(c, id) {
   if (lessonsJ.length) {
     const pick = (k) => "(SELECT json_extract(x.value,'$." + k + "') FROM json_each(?1) x WHERE json_extract(x.value,'$.id')=lessons.id)";
     // Datum, Beginn und Dauer wie die Zeile (ohne Termin: auch ohne Beginn); nur, solange die Einheit noch die gelesene Version hat
-    stmts.push(c.db.prepare("UPDATE lessons SET lesson_date=" + pick("d") + ", start_time=CASE WHEN " + pick("d") + " IS NULL THEN NULL ELSE COALESCE(" + pick("t") + ", start_time) END, " +
+    stmts.push(c.db.prepare("UPDATE lessons SET lesson_date=" + pick("d") + ", start_time=" + pick("t") + ", " +
       "duration_min=COALESCE(" + pick("m") + ", duration_min), updated_at=?2 WHERE id IN (SELECT json_extract(x.value,'$.id') FROM json_each(?1) x) AND cancelled=0 " +
       "AND EXISTS(SELECT 1 FROM units u, json_each(?3) y WHERE u.id=lessons.unit_id AND json_extract(y.value,'$.id')=u.id AND json_extract(y.value,'$.v')=u.version) AND " + SAVED)
       .bind(JSON.stringify(lessonsJ), c.now, versions, fid));

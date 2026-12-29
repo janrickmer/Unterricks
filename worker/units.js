@@ -232,12 +232,13 @@ async function applyPlanByUid(db, u, planRaw, rowsRaw, baseVersion, source, now)
   return { version: last.version, uid: true, moves, undated, deleted: dropLessons.length, reviseClosed: !!(rev && rev.open) };
 }
 /* Maßgeblich ist die Zeile (docs/umbau/DATENMODELL.md 5.1, beide Schulen): Datum, Beginn und Dauer der Sitzungen folgen ihr – eine Anweisung für alle, deren Angaben abweichen, auch „ohne
-   Termin“ und mit einer geleerten Dauer, nie für Ausfall-Einträge. Ohne Datum verliert die Sitzung auch den Beginn; hat nur die Zeile keinen, behält sie ihren (sonst öffnete sie sich für Schüler:innen nie), und fromLessons trägt ihn in der Zeile nach. Sie steht
+   Termin“ und mit einer geleerten Dauer, nie für Ausfall-Einträge. Ohne Datum verliert die Sitzung auch den Beginn. Stand er vorher nur in der Sitzung, hat fromLessons ihn schon in die Zeile
+   übernommen; ein Termin ohne Uhrzeit, den eine Stunde neu bekommt, gilt dagegen auch für ihre Sitzung. Sie steht
    im selben Batch vor dem Speichern der Einheit und gilt nur für deren gelesene Version: Eine veraltete Seite schreibt nie alte Termine in die Sitzungen */
 export function mirrorStmt(db, rows, lessons, now, unitId, ver) {
   const byRow = new Map(rows.map((r) => [r.uid, r])), x = (k) => "json_extract(x.value,'$." + k + "')";
   const list = lessons.filter((l) => !l.cancelled && l.row && byRow.has(l.row)).map((l) => { const r = byRow.get(l.row); return { id: l.id, d: r.date || null, t: r.time || null, m: r.minutes ?? null }; });
-  const start = "CASE WHEN " + x("d") + " IS NULL THEN NULL ELSE COALESCE(" + x("t") + ", start_time) END", min = x("m");
+  const start = "CASE WHEN " + x("d") + " IS NULL THEN NULL ELSE " + x("t") + " END", min = x("m");
   return db.prepare("UPDATE lessons SET lesson_date=" + x("d") + ", start_time=" + start + ", duration_min=" + min + ", updated_at=?2 FROM json_each(?1) x WHERE lessons.id=" + x("id") + " AND lessons.cancelled=0 " +
     "AND (lesson_date IS NOT " + x("d") + " OR start_time IS NOT " + start + " OR duration_min IS NOT " + min + ") AND EXISTS(SELECT 1 FROM units WHERE units.id=?3 AND units.version=?4)").bind(JSON.stringify(list), now, unitId, ver);
 }

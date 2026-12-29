@@ -69,7 +69,13 @@ const planAt = (e, day, klass = null) => timesAt(e.times, clampDay(day, periodOf
 // letzter Tag, dessen Stundenplan für eine Einheit zählt: ihr Ende, ohne Ende in der Q-Phase das des Halbjahres, sonst keiner (null: alle Stände)
 const lastDay = (e, klass, end) => end || (e.group !== klass ? periodOf(e, klass).to : null);
 const planAtEnd = (e, klass, end) => timesAt(e.times, lastDay(e, klass, end)) || NO_PLAN;
-const isEmpty = (e) => e.size == null && !e.times.some((x) => x.weekdays.length);
+const hasPlan = (e) => e.times.some((x) => x.weekdays.length), isEmpty = (e) => e.size == null && !hasPlan(e);
+/* Was ein gemischter Kurs beim Zusammenlegen von seinen Klassen übernimmt (3.5) → {times?, size?} oder null: ohne Stundenplan den der ersten Klasse, die einen hat, und mit ihm ihre
+   Schülerzahl, wenn er keine hat. Hat keine Klasse einen Stundenplan, bekommt er nur die erste Schülerzahl. Hat er selbst einen Stundenplan, bleibt er, wie er ist */
+function fromClasses(e, list) {
+  const giver = hasPlan(e) ? null : list.find(hasPlan) || (e.size == null ? list.find((x) => x.size != null) : null);
+  return giver ? { ...(hasPlan(giver) ? { times: giver.times } : {}), ...(e.size == null ? { size: giver.size } : {}) } : null;
+}
 
 /* Kurseinstellungen wie bisher: {weekdays, classSize, updatedAt}. Ohne Stundenplan und Schülerzahl null (empty: true = dann eine leere Liste) */
 export function settingsOut(e, klass, now, { empty = false } = {}) {
@@ -203,24 +209,28 @@ export function mirrorStmts(db, groups, now) {
   if (!list.length) return [];
   const y = yearLabel(now), rows = JSON.stringify(list.flatMap(({ subject, group }) => courseGroupClasses(group).map((klass) => ({ s: subject, g: group, k: klass, ...boundsOf(klass) }))));
   const day = (o, s) => "((CAST(substr(c.school_year,1,4) AS INTEGER)+" + X(o) + ")||" + X(s) + ")", same = "(course_settings.weekdays IS excluded.weekdays AND course_settings.class_size IS excluded.class_size)";
-  const at = "CASE WHEN " + same + " THEN course_settings.updated_at ELSE excluded.updated_at END";
+  // … auch dann neu, wenn seit dem letzten Spiegeln ein Eintrag der Lerngruppe entstanden ist oder sich geändert hat: planAssign sucht zu diesem Zeitpunkt den gespiegelten (mirroredAt)
+  const newer = "EXISTS(SELECT 1 FROM courses n WHERE n.subject=course_settings.subject AND n.group_key=" + groupSql("course_settings.klass") + " AND MAX(n.created_at, n.updated_at)>course_settings.updated_at)";
+  const at = "CASE WHEN " + same + " AND NOT " + newer + " THEN course_settings.updated_at ELSE excluded.updated_at END";
   const out = [
     db.prepare("INSERT INTO course_settings(subject, klass, weekdays, class_size, updated_at, mirror_at) SELECT s, k, w, n, ?4, ?4 FROM (SELECT " + X("s") + " AS s, " + X("k") + " AS k, c.class_size AS n, " +
       "COALESCE((SELECT ct.weekdays FROM course_times ct WHERE ct.course_id=c.id AND ct.valid_from<=MIN(MAX(?3, " + day("fo", "f") + "), " + day("to", "t") + ") ORDER BY ct.valid_from DESC LIMIT 1), '[]') AS w " +
       "FROM json_each(?1) x JOIN courses c ON c.id=" + todayIdSql(X("s"), X("g"), "?2") + ") WHERE w<>'[]' OR n IS NOT NULL OR EXISTS(SELECT 1 FROM course_settings o WHERE o.subject=s AND o.klass=k) " +
-      "ON CONFLICT(subject, klass) DO UPDATE SET weekdays=excluded.weekdays, class_size=excluded.class_size, updated_at=" + at + ", mirror_at=" + at + " WHERE NOT (" + same + " AND course_settings.mirror_at IS course_settings.updated_at)")
+      "ON CONFLICT(subject, klass) DO UPDATE SET weekdays=excluded.weekdays, class_size=excluded.class_size, updated_at=" + at + ", mirror_at=" + at + " WHERE NOT (" + same + " AND course_settings.mirror_at IS course_settings.updated_at AND NOT " + newer + ")")
       .bind(rows, y, berlinToday(now), now),
     db.prepare("DELETE FROM course_settings WHERE EXISTS(SELECT 1 FROM json_each(?1) x WHERE " + X("s") + "=course_settings.subject AND " + X("k") + "=course_settings.klass AND NOT EXISTS(SELECT 1 FROM courses c WHERE c.subject=" + X("s") + " AND c.group_key=" + X("g") + "))").bind(rows),
   ];
   for (const { subject, group } of list.filter((x) => isMixed(x.subject, x.group))) {
     const id = todayIdSql("?1", "?2", "?3"), members = "(SELECT json(c.members) FROM courses c WHERE c.id=" + id + " AND json_valid(c.members))", path = "'$.\"" + subject + "\".courses.\"" + gradeKey(group) + "\"'";
     const value = "CASE WHEN json_valid(value) THEN value ELSE '{}' END", none = "NOT EXISTS(SELECT 1 FROM courses WHERE subject=?1 AND group_key=?2)";
+    const mark = "CASE WHEN id=" + id + " THEN COALESCE(members, (SELECT json_extract(value, " + path + ") FROM settings WHERE key='subjects' AND json_valid(value))) END";
     out.push(
       db.prepare("INSERT OR IGNORE INTO settings(key, value) SELECT 'subjects', '{}' WHERE " + members + " IS NOT NULL").bind(subject, group, y),
       db.prepare("UPDATE settings SET value=json_set(" + value + ", " + path + ", json(" + members + ")) WHERE key='subjects' AND " + members + " IS NOT NULL AND json_extract(" + value + ", " + path + ") IS NOT " + members).bind(subject, group, y),
       db.prepare("UPDATE settings SET value=json_remove(value, " + path + ") WHERE key='subjects' AND json_valid(value) AND json_type(value, " + path + ") IS NOT NULL AND " + none).bind(subject, group),
-      // gespiegelt ist immer nur ein Eintrag der Lerngruppe: Stellt der vorige Stand die Liste eines anderen Schuljahres wieder her, ist das eine Änderung
-      db.prepare("UPDATE courses SET members_mirror=CASE WHEN id=" + id + " THEN members END WHERE subject=?1 AND group_key=?2 AND " + members + " IS NOT NULL AND members_mirror IS NOT CASE WHEN id=" + id + " THEN members END").bind(subject, group, y));
+      // gespiegelt ist immer nur ein Eintrag der Lerngruppe: Stellt der vorige Stand die Liste eines anderen Schuljahres wieder her, ist das eine Änderung. Hat der Eintrag keine eigenen
+      // Klassen, ist die Liste, die gerade gilt, damit gesehen – sonst hielte planAssign die eines gelöschten Kurses für eine Änderung und legte ihn wieder an
+      db.prepare("UPDATE courses SET members_mirror=" + mark + " WHERE subject=?1 AND group_key=?2 AND members_mirror IS NOT " + mark).bind(subject, group, y));
   }
   return out;
 }
@@ -332,29 +342,32 @@ export function planAssign(d, now) {
   const news = (r) => { const was = mirroredAt(r); return was ? { plan: !sameTimes(bare(was.weekdays), bare(r.weekdays)), size: was.size !== r.size } : { plan: r.weekdays.length > 0, size: r.size != null }; };
   // … und der Eintrag, zu dem das gehört: der des Tages seiner Änderung, am Gymnasium nie einer, dessen Schuljahr damals schon vorbei war (dann null)
   const changeOf = (r) => { const y = yearOf(r), e = todayEntry(inGroup(r.subject, groupKeyOf(r.klass)), y); return e && (r.subject === GS_SUBJECT || e.year >= y) ? e : null; };
-  // Klassen eines gemischten Kurses nach diesem Lauf: die der Fach-Einstellungen, wenn er noch keine hat oder der vorige Stand sie geändert hat
-  const membersNow = (e) => { const cur = todayEntry(inGroup(e.subject, e.group), Y) === e ? listed(e.subject, e.group) : []; return cur.length && (!e.members || (e.mirror && !same(e.mirror, cur))) ? cur : e.members || []; };
-  // gehört die Klasse im Schuljahr der Änderung zum gemischten Kurs ihres Jahrgangs?
-  const inMixed = (r) => {
+  // Klassen eines gemischten Kurses nach diesem Lauf: die der Fach-Einstellungen, wenn er noch keine hat oder der vorige Stand sie geändert hat. Verglichen wird auch der Eintrag, der zuletzt
+  // gespiegelt war (mirror): Seitdem kann einer für ein neues Schuljahr dazugekommen sein
+  const membersNow = (e) => { const cur = e.mirror || todayEntry(inGroup(e.subject, e.group), Y) === e ? listed(e.subject, e.group) : []; return cur.length && (!e.members || (e.mirror && !same(e.mirror, cur))) ? cur : e.members || []; };
+  // gehört die Klasse in diesem Schuljahr zum gemischten Kurs ihres Jahrgangs?
+  const inMixed = (r, year) => {
     const g = gradeKey(r.klass), course = courseKey(g);
     if (!COURSE_GRADES.includes(g) || isCourseClass(r.klass) || !isCourseSubject(r.subject)) return false;
-    const e = todayEntry(inGroup(r.subject, course), yearOf(r));
+    const e = todayEntry(inGroup(r.subject, course), year);
     return (e ? membersNow(e) : listed(r.subject, course)).includes(r.klass);
   };
   for (const r of d.settings) {
     if (r.subject === GS_SUBJECT || seen(r) || changeOf(r)) continue;
-    const group = groupKeyOf(r.klass), list = inGroup(r.subject, group), n = news(r);
-    if (((n.plan && r.weekdays.length) || (n.size && r.size != null)) && isValidSubject(r.subject) && isValidClass(r.klass) && !inMixed(r)) create(r.subject, group, list.length ? yearOf(r) : Y);
+    const group = groupKeyOf(r.klass), list = inGroup(r.subject, group), n = news(r), year = list.length ? yearOf(r) : Y;
+    // … gehörte sie bei der Änderung zu einem gemischten Kurs oder gehört sie in dem Schuljahr dazu, in dem ihr Eintrag stünde, bekommt sie keinen eigenen
+    if (((n.plan && r.weekdays.length) || (n.size && r.size != null)) && isValidSubject(r.subject) && isValidClass(r.klass) && ![yearOf(r), year].some((y) => inMixed(r, y))) create(r.subject, group, year);
     else if (!list.length) marks.push(r);
   }
   for (const s of SUBJECTS) for (const g of COURSE_GRADES) {
     const group = courseKey(g), cur = listed(s.id, group), e = todayEntry(inGroup(s.id, group), Y);
     // … ebenso, wenn er die Klassen eines Kurses geändert hat, den es nur in vergangenen Schuljahren gibt (wann, steht nirgends)
-    if (cur.length && (!e || (e.year < Y && e.mirror && !same(e.mirror, cur) && !same(e.members, cur)))) create(s.id, group, Y);
+    if (cur.length && (!e || (e.year < Y && !same(e.members, cur) && (e.mirror ? !same(e.mirror, cur) : !e.members)))) create(s.id, group, Y);
   }
   // 5. Erster Stundenplan, Schülerzahl: beim Eintrag von heute die Kurseinstellungen, sonst der Plan der jüngsten Einheit. In der Q-Phase gilt der des zweiten Halbjahres ab dem
   //    1. Februar, wenn er nicht leer und ein anderer ist; als Schülerzahl die des Halbjahres, das gerade läuft, sonst der letzte bekannte Wert. Hat die Lerngruppe schon einen anderen
   //    Eintrag, zeigt die Zeile dessen Schuljahr: Dann gilt aus ihr nur, was der vorige Stand geändert hat, und nur im Eintrag, zu dem das gehört
+  const lent = new Set();   // neue Einträge, zu denen in den Kurseinstellungen nichts stand: Ihr Stundenplan kommt höchstens aus einer Einheit
   for (const list of groups.values()) for (const e of list) {
     if (e.times.length) continue;
     const isToday = todayEntry(list, Y) === e, other = list.some((x) => x !== e && !fresh.has(x)), classes = courseGroupClasses(e.group), used = [];
@@ -371,7 +384,7 @@ export function planAssign(d, now) {
     const sizes = rows.filter((r) => r.size != null && (!other || news(r).size)).sort((a, b) => b.updated_at - a.updated_at), runs = (r) => { const p = klassPeriod(r.klass, e.year); return !!p && p.from <= today && today <= p.to; };
     const sized = (!other && sizes.find(runs)) || sizes[0];
     if (sized) { e.size = sized.size; if (isToday || other) used.push(sized.updated_at); }
-    if (used.length) e.updatedAt = Math.max(...used);
+    if (used.length) e.updatedAt = Math.max(...used); else lent.add(e);
   }
   // Zurückrollen und wieder vorwärts (11): was der vorige Stand an Kurseinstellungen geändert hat (news), gilt ab dem Tag seiner Änderung im Eintrag dieses Tages (changeOf) – in ihrer
   // Reihenfolge. Alles andere sind alte Werte – sie kämen sonst zurück, sobald eine geplante Änderung oder ein neues Schuljahr begonnen hat. In einem neuen Eintrag stehen sie schon (5.)
@@ -384,13 +397,18 @@ export function planAssign(d, now) {
     changed.add(e);
   }
   // … und an den Klassen gemischter Kurse: verglichen mit dem, was zu diesem Eintrag zuletzt gespiegelt wurde. Steht dort nichts und hat er eigene Klassen, wird nur gespiegelt. Hat er
-  // sie selbst zusammengelegt (dann sind sie so nirgends gespiegelt), fallen wie in saveMembers ihre leeren Einträge dieses Schuljahres weg
+  // sie selbst zusammengelegt (dann sind sie so nirgends gespiegelt), gilt dasselbe wie in saveMembers: Was dem Kurs fehlt, übernimmt er von
+  // ihnen (fromClasses); danach fallen ihre leeren Einträge dieses Schuljahres weg
   const empty = [];
   for (const list of groups.values()) {
     const e = isMixed(list[0].subject, list[0].group) ? todayEntry(list, Y) : null, cur = e ? listed(e.subject, e.group) : [];
     if (!cur.length) continue;
-    if (!same(e.members, cur) && same(membersNow(e), cur)) { e.members = cur; if (!fresh.has(e)) { e.updatedAt = now; changed.add(e); } }
-    if (same(e.members, cur) && !list.some((x) => x.mirror && same(x.mirror, cur))) for (const k of cur) empty.push(...inGroup(e.subject, k).filter((x) => x.year === e.year && !fresh.has(x)).map((x) => x.id));
+    const take = (x) => { Object.assign(e, x); if (!fresh.has(e)) { e.updatedAt = now; changed.add(e); } };
+    if (e.year >= Y && !same(e.members, cur) && same(membersNow(e), cur)) take({ members: cur });   // ein vergangener bekommt sie nicht nachträglich
+    if (!same(e.members, cur) || list.some((x) => x.mirror && same(x.mirror, cur))) continue;
+    const from = cur.flatMap((k) => inGroup(e.subject, k).filter((x) => x.year === e.year && !fresh.has(x))), given = fromClasses(lent.has(e) ? { ...e, times: [] } : e, from);
+    if (given) take(given);
+    empty.push(...from.map((x) => x.id));
   }
   return { fresh: [...fresh], changed: [...changed].filter((e) => !fresh.has(e)), drop, empty, units: units.map(([u, e]) => target(u, e)), lessons: lessons.map(([l, e]) => target(l, e)),
     marks: marks.map((r) => ({ s: r.subject, k: r.klass, u: r.updated_at })), groups: [...groups.values()].map((list) => ({ subject: list[0].subject, group: list[0].group })) };
@@ -450,16 +468,16 @@ export async function entryForNew(db, { subject, klass, date = null, year = null
 }
 
 /* ---------- Klassen eines gemischten Kurses (DATENMODELL 3.5) ----------
- * list = [{entry, isNew, members}]. Einheiten und Sitzungen, die in diesem Schuljahr in einer der Klassen liegen, ziehen in den Kurs um; hat er weder Stundenplan noch Schülerzahl,
- * übernimmt er die der ersten Klasse, die etwas hat; danach fallen die leeren Einträge dieser Klassen weg. Andere Schuljahre bleiben unberührt. Alles in EINEM Batch, auch extra (steht
+ * list = [{entry, isNew, members}]. Einheiten und Sitzungen, die in diesem Schuljahr in einer der Klassen liegen, ziehen in den Kurs um; was ihm an Stundenplan und Schülerzahl fehlt,
+ * übernimmt er von den Klassen (fromClasses); danach fallen ihre leeren Einträge weg. Andere Schuljahre bleiben unberührt. Alles in EINEM Batch, auch extra (steht
  * davor). → {lessons, units}: wie viele umgezogen sind */
 const EMPTY = " AND NOT EXISTS(SELECT 1 FROM units WHERE course_id=courses.id) AND NOT EXISTS(SELECT 1 FROM lessons WHERE course_id=courses.id)";
 async function saveMembers(db, list, now, extra = []) {
   const before = [...extra], move = [], after = [], groups = [];
   for (const { entry: e, isNew, members } of list) {
     const from = entriesOf(await db.prepare(ENTRIES + " WHERE c.subject=?1 AND c.school_year=?2 AND c.group_key IN (SELECT value FROM json_each(?3)) ORDER BY c.group_key").bind(e.subject, e.year, JSON.stringify(members)).all());
-    const giver = isEmpty(e) ? from.find((x) => !isEmpty(x)) : null, ids = from.map((x) => x.id);
-    before.push(...(isNew ? ensureStmts : updateStmts)(db, [{ ...e, members, ...(giver ? { times: giver.times, size: giver.size } : {}), updatedAt: now }], now));
+    const ids = from.map((x) => x.id);
+    before.push(...(isNew ? ensureStmts : updateStmts)(db, [{ ...e, members, ...fromClasses(e, from), updatedAt: now }], now));
     move.push(...["lessons", "units"].map((t) => db.prepare("UPDATE " + t + " SET klass=?2, course_id=" + courseIdSql("?1", "?2", "?3") + ", updated_at=?4 WHERE subject=?1 AND course_id IN (SELECT value FROM json_each(?5))")
       .bind(e.subject, e.group, e.year, now, JSON.stringify(ids))));
     after.push(...dropStmts(db, ids, EMPTY));

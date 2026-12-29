@@ -82,7 +82,7 @@ export const SCHEMA = [
     "deleted_at INTEGER NOT NULL)",
   // Klassen und Kurse beider Schulen (Umbau 3.H2, docs/umbau/DATENMODELL.md 3): ein Eintrag = eine Lerngruppe in einem Fach und einem Schuljahr („2026/27“).
   // id = Kurskennung aus gs_courses (Grundschule) bzw. "gy" + 8 Hex; group_key = Lerngruppe (groupKeyOf in public/shared.js: Q1 und Q2 sind ein Kurs);
-  // members = Klassen eines gemischten Kurses (…-K) als JSON, sonst NULL; members_mirror = was davon zuletzt in die Fach-Einstellungen gespiegelt wurde;
+  // members = Klassen eines gemischten Kurses (…-K) als JSON, sonst NULL; members_mirror = die Klassen in den Fach-Einstellungen, wie sie zuletzt gesehen wurden (nur beim Eintrag von heute);
   // class_size 1–60 oder NULL. Lesen und Schreiben: worker/classes.js
   "CREATE TABLE IF NOT EXISTS courses (id TEXT PRIMARY KEY, subject TEXT NOT NULL, group_key TEXT NOT NULL, school_year TEXT NOT NULL, members TEXT, " +
     "members_mirror TEXT, class_size INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (subject, group_key, school_year))",

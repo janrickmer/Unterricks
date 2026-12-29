@@ -56,7 +56,7 @@ gebaut (`gs_courses.school_year`); das Gymnasium zieht nach.
 | `group_key` | Lerngruppe nach 3.2; Grundschule: gleich `id` |
 | `school_year` | „2026/27“ wie `schoolYearOf(…).label` (1. August bis 31. Juli) |
 | `members` | nur gemischte Kurse (`…-K`): JSON-Liste der Klassen, sonst `NULL` |
-| `members_mirror` | was der neue Code zuletzt nach `subjects.courses` gespiegelt hat, sonst `NULL` (Abschnitt 11) |
+| `members_mirror` | nur beim Eintrag von heute: die Klassen in `subjects.courses`, wie der neue Code sie zuletzt gespiegelt oder gesehen hat, sonst `NULL` (Abschnitt 11) |
 | `class_size` | Schülerzahl 1–60 oder `NULL` |
 | `created_at`, `updated_at` | Zeitstempel |
 
@@ -117,6 +117,8 @@ werden damit nie gefiltert, sonst verschwänden ältere Einheiten.
   Schuljahre. Künftig gilt es nur für das Schuljahr des bearbeiteten Eintrags. Alles läuft in einem Batch: Kurseintrag
   suchen oder anlegen, `klass` und `course_id` setzen, Stundenplan und Schülerzahl übernehmen, wenn der Kurs keine hat,
   danach leere Klasseneinträge samt `course_times` entfernen. Der Text im Fenster sagt, dass nur dieses Schuljahr umzieht.
+  Übernommen wird der Stundenplan der ersten Klasse, die einen hat, und mit ihm ihre Schülerzahl, wenn der Kurs keine hat.
+  Hat keine Klasse einen Stundenplan, zählt die erste Schülerzahl. Ein Kurs mit eigenem Stundenplan bleibt, wie er ist.
 
 ### 3.6 Anlegen und Löschen
 
@@ -482,10 +484,10 @@ nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Termin
 ## 10 Alte Daten zuordnen
 
 `assignCourses(db)` gibt Einheiten, Sitzungen und Kurseinstellungen, die es schon gibt, einen Eintrag. Es läuft nach
-`ensureSchema`, nach dem Wiederherstellen aus dem Papierkorb und beim nächtlichen Aufräumen. Mehrfach ausgeführt ändert es
-nichts. Es rechnet mit wenigen Anweisungen für alle Zeilen auf einmal. Nach `ensureSchema` läuft es je Prozess einmal (ein
-gemerktes Versprechen, nach einem Fehler neu, höchstens alle zehn Sekunden), nach dem Wiederherstellen und nachts jedes Mal. Es wirft nie: Scheitert es,
-startet Unterricks trotzdem.
+`ensureSchema`, nach dem Wiederherstellen aus dem Papierkorb und beim nächtlichen Aufräumen. Mehrfach ausgeführt ändert
+es nichts. Es rechnet mit wenigen Anweisungen für alle Zeilen auf einmal. Nach `ensureSchema` läuft es je Prozess einmal
+(ein gemerktes Versprechen, nach einem Fehler neu, höchstens alle zehn Sekunden), nach dem Wiederherstellen und nachts
+jedes Mal. Es wirft nie: Scheitert es, startet Unterricks trotzdem.
 
 1. Jeder Grundschulkurs bekommt seinen Eintrag mit derselben Kennung. Einträge der Grundschule ohne Kurs, Einheit und
    Sitzung fallen weg.
@@ -499,7 +501,11 @@ startet Unterricks trotzdem.
    Eine so vermerkte Zeile legt nie einen Eintrag an; sonst entstünde eine Klasse von selbst, sobald sie den gemischten
    Kurs verlässt. Hat der vorige Stand eine Klasse geändert, die nur vergangene Einträge hat, entsteht der Eintrag des
    Schuljahres, in dem er sie geändert hat, mit genau dem Geänderten (Abschnitt 11). Hat er sie unverändert gespeichert
-   oder nur geleert, entsteht keiner. Ob eine Klasse zu einem gemischten Kurs gehört, richtet sich nach demselben Schuljahr.
+   oder nur geleert, entsteht keiner; ebenso, wenn die Klasse damals oder im Schuljahr des neuen Eintrags zu einem
+   gemischten Kurs gehört. Hat er auch dessen Klassen geändert, zählen für damals ebenfalls die neuen. Wann er das tat,
+   steht nirgends, und eine Klasse, die er aus dem Kurs genommen hat, soll ihren Stundenplan nicht verlieren. Hat er die
+   Klassen eines Kurses geändert, den es nur in vergangenen Schuljahren gibt, entsteht der Eintrag des laufenden; der
+   vergangene behält seine.
 5. **Erster Stundenplan** eines Eintrags ohne Zeile in `course_times`: beim Eintrag von heute die Kurseinstellungen, sonst
    der Plan der jüngsten Einheit. Eine leere Liste in den Kurseinstellungen heißt „nicht eingetragen“, dann gilt die
    nächste Quelle. In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein
@@ -525,8 +531,10 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
   zusammen. In der Q-Phase gilt eine übernommene Zeile nur für ihr Halbjahr. Für gemischte Kurse vergleicht es
   `subjects.courses` mit `members_mirror`, das nur der Eintrag von heute trägt: Steht dort nichts und hat der Eintrag
   eigene Klassen, wird nur gespiegelt, nicht übernommen; sonst wanderten nach dem 1. August die Klassen des Vorjahres in
-  den neuen Eintrag. Hat der vorige Stand Klassen zusammengelegt, fallen ihre leeren Einträge dieses Schuljahres weg wie
-  in Abschnitt 3.5.
+  den neuen Eintrag. Hat der Eintrag von heute keine eigenen, trägt er dort die Liste, die gerade gilt: Sie ist damit
+  gesehen und legt keinen Eintrag an, sonst entstünde ein gelöschter Kurs wieder. Hat der vorige Stand Klassen
+  zusammengelegt, gilt Abschnitt 3.5: Was dem Kurs an Stundenplan und Schülerzahl fehlt, übernimmt er von ihnen, danach
+  fallen ihre leeren Einträge dieses Schuljahres weg.
 - **Was dabei verloren gehen darf:** Der vorige Stand kennt keine A-/B-Wochen und rechnet solche Termine wöchentlich;
   speichert er eine Einheit oder Kurseinstellung, fällt die Angabe weg. Eine Änderung, die erst in der Zukunft gilt,
   rechnet er sofort. Den Hinweis `plan` zeigt er als Krankmeldung; speichert er ihn, geht `keep` (Abschnitt 7) verloren.
