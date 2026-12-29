@@ -263,7 +263,8 @@ export async function restoreTrash(c, id) {
     const les = { ...rows.lessons[0] };
     await fitLessonIntoUnit(c, les, notes);
     target = { lessonId: les.id };
-    stmts.push(...insertStmts(c.db, "lessons", [les]), ...restoreChildren(c.db, rows));
+    // Klasse und Eintrag noch einmal in derselben Transaktion: Die Einheit kann inzwischen in das andere Halbjahr gewechselt sein
+    stmts.push(...insertStmts(c.db, "lessons", [les]), c.db.prepare("UPDATE lessons SET klass=u.klass, course_id=u.course_id FROM units u WHERE lessons.id=?1 AND u.id=lessons.unit_id").bind(les.id), ...restoreChildren(c.db, rows));
   } else if (t.kind === "unit") {
     const u = rows.units[0];
     if (u.subject === GS_SUBJECT && !(await c.db.prepare("SELECT 1 AS x FROM gs_courses WHERE id=?1").bind(u.klass).first()))

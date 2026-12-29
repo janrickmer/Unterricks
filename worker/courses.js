@@ -9,7 +9,7 @@ import { isValidSubject, classAllowed, GS_SUBJECT, isGsCourseId } from "../publi
 import { normalizeCourseSettings } from "../public/planning.js";
 import { gsCourseOut } from "./gs.js";
 import { getCourseSettings, saveSettings } from "./classes.js";
-export { getCourseSettings, courseInfo, courseClassSize } from "./classes.js";
+export { getCourseSettings, courseInfo, courseEntry, courseClassSize } from "./classes.js";
 
 const GS_GONE = "Diesen Grundschulkurs gibt es nicht (mehr).";
 

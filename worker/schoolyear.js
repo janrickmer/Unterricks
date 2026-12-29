@@ -35,7 +35,7 @@ export function yearOfKey(s) {
   if (y < 2000 || y > 2199 || String((y + 1) % 100).padStart(2, "0") !== m[2]) return null;
   return yearInfo(y);
 }
-const startYear = (iso) => { const sy = schoolYearOf(iso); return sy ? Number(sy.from.slice(0, 4)) : null; };
+const startYear = (iso) => { const sy = schoolYearOf(iso), y = sy ? Number(sy.from.slice(0, 4)) : NaN; return Number.isInteger(y) ? y : null; };   // ein vertipptes Jahr wie 0026 zählt als ohne Termin
 
 /* Zuordnung zu Schuljahren (rein, ohne Datenbank; Regeln oben): units [{id, start}] (start = params.start), lessons [{id, unit_id, lesson_date}]
    → {units: Map(id → Startjahr | null), lessons: Map(id → Startjahr | null)}; Startjahr = Jahr des 1. August, null = ohne Termin */

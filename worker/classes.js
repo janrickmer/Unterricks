@@ -19,6 +19,9 @@ export const isCourseId = (id) => typeof id === "string" && /^(gs|gy)[a-f0-9]{8}
 const newId = () => "gy" + randomId(4);
 export const yearLabel = (now) => schoolYearOf(berlinToday(now)).label;
 const nextYear = (year) => schoolYearOf(addDays(schoolYearInfo(year).to, 1)).label;
+/* Schuljahr zu seinem Startjahr; ein vertipptes Jahr (0026, 2206) sagt nichts über die Klasse: null (dieselben Grenzen wie yearOfKey in schoolyear.js) */
+const yearFrom = (y) => (Number.isInteger(y) && y >= 2000 && y <= 2199 ? yearInfo(y).label : null);
+const yearOfDay = (iso) => (isIsoDate(iso) ? yearFrom(Number(schoolYearOf(iso).from.split("-")[0])) : null);
 const sizeOk = (n) => (Number.isInteger(n) && n >= 1 && n <= CLASS_SIZE_MAX ? n : null);
 const isMixed = (subject, group) => isCourseSubject(subject) && isCourseClass(group);
 
@@ -81,13 +84,15 @@ export async function getCourseSettings(db, subject, klass, now = Date.now()) {
 /* Kurs-Angaben für Einheit und Sitzung → {weekdays, classSize, gs} oder null (nichts eingetragen und kein Grundschulkurs); gs = Grundschulkurs (gsCourseOut) oder null.
    courseId = Eintrag der Einheit bzw. Sitzung, ohne ihn gilt der von heute. weekdays: der heute gültige Stundenplan; mit unit = {end} der am Ende der Einheit gültige (ohne Ende in der
    Q-Phase der am Ende ihres Halbjahres, sonst der jüngste) und dazu validFrom, sein erster Tag (null = von Anfang an). 1 Anweisung, Grundschule 2 in einem Batch */
-export async function courseInfo(db, subject, klass, { courseId = null, unit = null, now = Date.now() } = {}) {
+export const courseInfo = async (db, subject, klass, opt) => (await courseEntry(db, subject, klass, opt)).info;
+/* … zusammen mit dem gelesenen Eintrag (oder null) → {info, entry}: wer auch die Klassen des Kurses braucht (lessonMembers), liest ihn nicht noch einmal */
+export async function courseEntry(db, subject, klass, { courseId = null, unit = null, now = Date.now() } = {}) {
   const gs = subject === GS_SUBJECT && isGsCourseId(klass);
   const res = await db.batch([entryStmt(db, { subject, klass, courseId }, now), ...(gs ? [gsCourseStmt(db, klass)] : [])]);
   const e = entryOf(res[0]), course = gs ? gsCourseOut((res[1].results || [])[0]) : null;
-  if (!course && (!e || isEmpty(e))) return null;
+  if (!course && (!e || isEmpty(e))) return { info: null, entry: e };
   const plan = !e ? NO_PLAN : unit ? planAtEnd(e, klass, unit.end) : planAt(e, berlinToday(now), klass);
-  return { weekdays: plan.weekdays, classSize: e ? e.size : null, gs: course, ...(unit ? { validFrom: e && plan !== e.times[0] ? plan.from : null } : {}) };
+  return { info: { weekdays: plan.weekdays, classSize: e ? e.size : null, gs: course, ...(unit ? { validFrom: e && plan !== e.times[0] ? plan.from : null } : {}) }, entry: e };
 }
 /* Schülerzahl der Klasse einer Sitzung (Standard für die Zahl der Ausdrucke) – eine Abfrage */
 export async function courseClassSize(db, lessonId, now = Date.now()) {
@@ -95,9 +100,11 @@ export async function courseClassSize(db, lessonId, now = Date.now()) {
     todayIdSql("l.subject", "(" + groupSql("l.klass") + ")", "?2") + ") WHERE l.id=?1").bind(lessonId, yearLabel(now)).first();
   return sizeOk(r && r.n);
 }
-/* Klassen des gemischten Kurses, zu dem eine Sitzung gehört (Beitritt mit dem Sitzungscode, DATENMODELL 3.5): aus ihrem Eintrag; fehlt er oder nennt er keine, aus den Fach-Einstellungen */
-export async function lessonMembers(db, l) {
+/* Klassen des gemischten Kurses, zu dem eine Sitzung gehört (Beitritt mit dem Sitzungscode, DATENMODELL 3.5): aus ihrem Eintrag; fehlt er oder nennt er keine, aus den Fach-Einstellungen.
+   entry = Eintrag, der schon gelesen ist (courseEntry) */
+export async function lessonMembers(db, l, entry = null) {
   if (!isCourseClass(l.klass)) return [];
+  if (entry && entry.members && entry.id === l.course_id) return entry.members;
   const r = await db.prepare("SELECT (SELECT members FROM courses WHERE id=?1 AND subject=?2) AS members, (SELECT value FROM settings WHERE key='subjects') AS subjects").bind(l.course_id || null, l.subject).first();
   const own = parseJ(r && r.members, null);
   return Array.isArray(own) && own.length ? own : courseMembers(subjectConfig(parseJ(r && r.subjects, {}), l.subject), l.klass);
@@ -165,7 +172,8 @@ export function ensureStmts(db, list, now) {
   return [
     db.prepare("INSERT OR IGNORE INTO courses(id, subject, group_key, school_year, members, class_size, created_at, updated_at) SELECT " + ["id", "s", "g", "y", "m", "n"].map(X).join(", ") + ", ?2, " + X("u") + " FROM json_each(?1) x RETURNING id")
       .bind(JSON.stringify(e.map(({ times, ...r }) => r)), now),
-    db.prepare("INSERT OR IGNORE INTO course_times(course_id, valid_from, weekdays, created_at, updated_at) SELECT c.id, " + X("f") + ", " + X("w") + ", ?2, ?2 FROM json_each(?1) x JOIN courses c ON " + KEY).bind(JSON.stringify(rows), now),
+    db.prepare("INSERT OR IGNORE INTO course_times(course_id, valid_from, weekdays, created_at, updated_at) SELECT c.id, " + X("f") + ", " + X("w") + ", ?2, ?2 FROM json_each(?1) x JOIN courses c ON " + KEY +
+      " WHERE NOT EXISTS(SELECT 1 FROM course_times t WHERE t.course_id=c.id)").bind(JSON.stringify(rows), now),
   ];
 }
 /* vorhandene Einträge ändern (Schuljahr, Klassen, Schülerzahl, Stundenplan) – ohne Spiegel */
@@ -213,7 +221,8 @@ export function mirrorStmts(db, groups, now) {
       db.prepare("INSERT OR IGNORE INTO settings(key, value) SELECT 'subjects', '{}' WHERE " + members + " IS NOT NULL").bind(subject, group, y),
       db.prepare("UPDATE settings SET value=json_set(" + value + ", " + path + ", json(" + members + ")) WHERE key='subjects' AND " + members + " IS NOT NULL AND json_extract(" + value + ", " + path + ") IS NOT " + members).bind(subject, group, y),
       db.prepare("UPDATE settings SET value=json_remove(value, " + path + ") WHERE key='subjects' AND json_valid(value) AND json_type(value, " + path + ") IS NOT NULL AND " + none).bind(subject, group),
-      db.prepare("UPDATE courses SET members_mirror=members WHERE id=" + id + " AND members IS NOT NULL AND members_mirror IS NOT members").bind(subject, group, y));
+      // gespiegelt ist immer nur ein Eintrag der Lerngruppe: Stellt der vorige Stand die Liste eines anderen Schuljahres wieder her, ist das eine Änderung
+      db.prepare("UPDATE courses SET members_mirror=CASE WHEN id=" + id + " THEN members END WHERE subject=?1 AND group_key=?2 AND " + members + " IS NOT NULL AND members_mirror IS NOT CASE WHEN id=" + id + " THEN members END").bind(subject, group, y));
   }
   return out;
 }
@@ -242,10 +251,16 @@ export async function saveSettings(db, { subject, klass, year = null }, s, answe
  * Solange für die Schule nicht eingetragen ist, welche Woche eine A-Woche ist, nimmt der Server keine Termine mit week an. Das Formular schickt die Antwort im selben Aufruf mit:
  * answer = {monday, week „A“|„B“} → Anweisung, die die erste Zeile anlegt (nur, wenn es noch keine gibt) */
 export async function weekStmts(db, subject, lists, answer, now) {
-  const school = schoolOf(subject), a = answer && typeof answer === "object" && isIsoDate(answer.monday) && (answer.week === "A" || answer.week === "B") ? answer : null;
+  const school = schoolOf(subject), a = weekAnswer(answer);
   if (!a && lists.some(usesWeeks) && !(await db.prepare("SELECT 1 AS x FROM school_weeks WHERE school=?1 LIMIT 1").bind(school).first()))
     throw new HttpError(400, "weeks_missing", WEEKS_MISSING + " Bitte geben Sie beim Stundenplan einer Klasse an, ob diese Woche eine A- oder eine B-Woche ist – vorher lassen sich Termine nur für A- oder B-Wochen nicht speichern.");
-  return a ? [db.prepare("INSERT INTO school_weeks(school, monday, week, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?4 WHERE NOT EXISTS(SELECT 1 FROM school_weeks WHERE school=?1)").bind(school, mondayOf(a.monday), a.week, now)] : [];
+  return a ? [db.prepare("INSERT INTO school_weeks(school, monday, week, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?4 WHERE NOT EXISTS(SELECT 1 FROM school_weeks WHERE school=?1)").bind(school, a.monday, a.week, now)] : [];
+}
+const weekAnswer = (x) => (x && typeof x === "object" && isIsoDate(x.monday) && (x.week === "A" || x.week === "B") ? { monday: mondayOf(x.monday), week: x.week } : null);
+/* Kalender der Schulen (loadCalendar), wie er nach diesem Speichern aussieht: Wer im selben Aufruf schon mit den Terminen rechnet, kennt die Antwort, bevor sie gespeichert ist */
+export function withWeekAnswer(cal, subject, answer) {
+  const school = schoolOf(subject), a = weekAnswer(answer);
+  return !a || cal.weeks[school].length ? cal : { ...cal, weeks: { ...cal.weeks, [school]: [a] } };
 }
 
 /* ---------- Alte Daten zuordnen (DATENMODELL 10 und 11) ----------
@@ -268,7 +283,7 @@ async function readAssign(db) {
     db.prepare("SELECT value FROM settings WHERE key='subjects'"),
   ]);
   const [entries, gs, gsUsed, units, unitLessons, loose, settings, subjects] = r.map((x) => x.results || []);
-  return { entries: entriesOf(entries), gs, gsUsed: new Set(gsUsed.map((x) => x.klass)), units: units.map((u) => ({ ...u, needs: !!u.needs, weekdays: normalizeWeekdays(parseJ(u.weekdays, [])) })), unitLessons, loose,
+  return { entries: entries.map(toEntry).filter(Boolean), gs, gsUsed: new Set(gsUsed.map((x) => x.klass)), units: units.map((u) => ({ ...u, needs: !!u.needs, weekdays: normalizeWeekdays(parseJ(u.weekdays, [])) })), unitLessons, loose,
     settings: settings.map((s) => ({ ...s, weekdays: normalizeWeekdays(parseJ(s.weekdays, [])), size: sizeOk(s.class_size) })), subjects: parseJ((subjects[0] || {}).value, {}) };
 }
 /* rein: Bestand → {fresh: neue Einträge, changed: geänderte, drop: [Kennung], units und lessons: [{id, o: bisherige course_id, s, g, y}], marks: [{s, k, u}], groups: [{subject, group}]} */
@@ -287,10 +302,10 @@ export function planAssign(d, now) {
   for (const g of d.gs) {
     const year = schoolYearInfo(g.school_year) ? g.school_year : Y, e = byId.get(g.id);
     if (!e) create(GS_SUBJECT, g.id, year, g.id);
-    else if (e.year !== year) { e.times = timesMoved(e, year, today); e.year = year; changed.add(e); }
+    else if (e.year !== year) { Object.assign(e, { times: timesMoved(e, year, today), year, updatedAt: now }); changed.add(e); }
   }
   // 2. und 3. Einheiten nach ihrem Schuljahr (assignYears), lose Sitzungen nach ihrem eigenen Datum; Sitzungen mit Einheit folgen ihr beim Schreiben
-  const years = assignYears(d.units.filter((u) => u.needs), [...d.unitLessons, ...d.loose]), label = (y) => (y == null ? Y : yearInfo(y).label), plans = new Map(entries.map((e) => [e.id, []]));
+  const years = assignYears(d.units.filter((u) => u.needs), [...d.unitLessons, ...d.loose]), label = (y) => yearFrom(y) || Y, plans = new Map(entries.map((e) => [e.id, []]));
   const place = (x, y) => {
     if (x.subject === GS_SUBJECT) return isGsCourseId(x.klass) ? byId.get(x.klass) || create(GS_SUBJECT, x.klass, label(y), x.klass) : null;
     return isValidSubject(x.subject) && x.klass ? need(x.subject, groupKeyOf(x.klass), label(y)) : null;
@@ -316,41 +331,55 @@ export function planAssign(d, now) {
     if ((r.weekdays.length || r.size != null) && isValidSubject(r.subject) && isValidClass(r.klass) && !inMixed(r)) create(r.subject, group, list.length ? year : Y);
     else if (!list.length) marks.push(r);
   }
-  for (const s of SUBJECTS) for (const g of COURSE_GRADES) { const group = courseKey(g); if (listed(s.id, group).length && !inGroup(s.id, group).length) create(s.id, group, Y); }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const s of SUBJECTS) for (const g of COURSE_GRADES) {
+    const group = courseKey(g), cur = listed(s.id, group), e = todayEntry(inGroup(s.id, group), Y);
+    // … ebenso, wenn er die Klassen eines Kurses geändert hat, den es nur in vergangenen Schuljahren gibt (wann, steht nirgends)
+    if (cur.length && (!e || (e.year < Y && e.mirror && !same(e.mirror, cur) && !same(e.members, cur)))) create(s.id, group, Y);
+  }
   // 5. Erster Stundenplan, Schülerzahl (der letzte bekannte Wert): beim Eintrag von heute die Kurseinstellungen, sonst der Plan der jüngsten Einheit. In der Q-Phase gilt der des zweiten
-  //    Halbjahres ab dem 1. Februar, wenn er nicht leer und ein anderer ist
+  //    Halbjahres ab dem 1. Februar, wenn er nicht leer und ein anderer ist. Eine nur gespiegelte Zeile ist keine Quelle, wenn die Lerngruppe schon einen anderen Eintrag hat: Sie zeigt
+  //    dessen Schuljahr
   for (const list of groups.values()) for (const e of list) {
     if (e.times.length) continue;
-    const isToday = todayEntry(list, Y) === e, classes = courseGroupClasses(e.group), rows = classes.map((k) => rowOf.get(gk(e.subject, k))).filter(Boolean), used = [];
+    const isToday = todayEntry(list, Y) === e, other = list.some((x) => x !== e && !fresh.has(x)), classes = courseGroupClasses(e.group), used = [];
+    const rows = classes.map((k) => rowOf.get(gk(e.subject, k))).filter((r) => r && !(other && seen(r)));
     const planOf = (klass) => {
-      const r = isToday ? rowOf.get(gk(e.subject, klass)) : null;
+      const r = isToday ? rows.find((x) => x.klass === klass) : null;
       if (r && r.weekdays.length) { used.push(r.updated_at); return r.weekdays; }
       const u = (plans.get(e.id) || []).filter((x) => x.klass === klass && x.weekdays.length).sort((a, b) => b.created_at - a.created_at)[0];
       return u ? u.weekdays : [];
     };
     const first = planOf(classes[0]), second = classes[1] ? planOf(classes[1]) : [];
     e.times = [...firstRow(e.year, first), ...(second.length && !sameTimes(first, second) ? [{ from: klassPeriod(classes[1], e.year).from, weekdays: second }] : [])];
-    if (!fresh.has(e)) { changed.add(e); continue; }
+    if (!fresh.has(e)) { e.updatedAt = now; changed.add(e); continue; }
     const sized = rows.filter((r) => r.size != null).sort((a, b) => b.updated_at - a.updated_at)[0];
     if (sized) { e.size = sized.size; if (isToday) used.push(sized.updated_at); }
     if (used.length) e.updatedAt = Math.max(...used);
   }
-  // Zurückrollen und wieder vorwärts (11): was der vorige Stand an Kurseinstellungen geändert hat, gilt ab dem Tag seiner Änderung im Eintrag dieses Tages – in ihrer Reihenfolge
+  // Zurückrollen und wieder vorwärts (11): was der vorige Stand an Kurseinstellungen geändert hat, gilt ab dem Tag seiner Änderung im Eintrag dieses Tages – in ihrer Reihenfolge.
+  // Er speichert Stundenplan und Schülerzahl immer zusammen; geändert hat er nur, was von dem abweicht, was hier zuletzt gespiegelt war (mirroredAt; A- und B-Wochen kennt er nicht).
+  // Alles andere sind alte Werte – sie kämen sonst zurück, sobald eine geplante Änderung oder ein neues Schuljahr begonnen hat
+  const mirroredAt = (r) => {
+    if (r.mirror_at == null) return null;   // die Zeile kennt der neue Stand noch nicht: Sie gilt ganz
+    const day = berlinToday(r.mirror_at), group = groupKeyOf(r.klass), e = todayEntry(d.entries.filter((x) => x.subject === r.subject && x.group === group), schoolYearOf(day).label);
+    return e && { weekdays: (timesAt(e.times, clampDay(day, periodOf(e, r.klass))) || { weekdays: [] }).weekdays, size: e.size };
+  };
+  const bare = (weekdays) => weekdays.map(({ week, ...w }) => w);
   for (const r of d.settings.filter((x) => !seen(x)).sort((a, b) => a.updated_at - b.updated_at)) {
     const day = berlinToday(r.updated_at), year = schoolYearOf(day).label, gs = r.subject === GS_SUBJECT, e = gs ? byId.get(r.klass) : todayEntry(inGroup(r.subject, groupKeyOf(r.klass)), year);
     // neu in diesem Lauf: es gelten schon die Kurseinstellungen (5.); am Gymnasium ändert sich nie ein Eintrag, dessen Schuljahr damals schon vorbei war
     if (!e || fresh.has(e) || drop.includes(e.id) || (!gs && e.year < year)) continue;
-    const times = timesTaken(e, r.klass, day, r.weekdays);
-    if (times === e.times && e.size === r.size) continue;
-    Object.assign(e, { times, size: r.size, updatedAt: r.updated_at });
+    const was = mirroredAt(r), times = was && sameTimes(bare(was.weekdays), bare(r.weekdays)) ? e.times : timesTaken(e, r.klass, day, r.weekdays), size = was && was.size === r.size ? e.size : r.size;
+    if (times === e.times && size === e.size) continue;
+    Object.assign(e, { times, size, updatedAt: r.updated_at });
     changed.add(e);
   }
-  // … und an den Klassen gemischter Kurse: verglichen mit dem, was zuletzt gespiegelt wurde. Steht dort nichts und hat der Eintrag eigene Klassen, wird nur gespiegelt
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // … und an den Klassen gemischter Kurse: verglichen mit dem, was zu diesem Eintrag zuletzt gespiegelt wurde. Steht dort nichts und hat er eigene Klassen, wird nur gespiegelt
   for (const list of groups.values()) {
     const e = isMixed(list[0].subject, list[0].group) ? todayEntry(list, Y) : null, cur = e ? listed(e.subject, e.group) : [];
-    if (!cur.length || (e.members && (!e.mirror || list.some((x) => same(x.mirror, cur))))) continue;
-    if (!same(e.members, cur)) { e.members = cur; if (!fresh.has(e)) changed.add(e); }
+    if (!cur.length || (e.members && (!e.mirror || same(e.mirror, cur)))) continue;
+    if (!same(e.members, cur)) { e.members = cur; if (!fresh.has(e)) { e.updatedAt = now; changed.add(e); } }
   }
   return { fresh: [...fresh], changed: [...changed].filter((e) => !fresh.has(e)), drop, units: units.map(([u, e]) => target(u, e)), lessons: lessons.map(([l, e]) => target(l, e)),
     marks: marks.map((r) => ({ s: r.subject, k: r.klass, u: r.updated_at })), groups: [...groups.values()].map((list) => ({ subject: list[0].subject, group: list[0].group })) };
@@ -391,16 +420,16 @@ export function coursesReady(db) {
 }
 
 /* ---------- Wohin eine neue Einheit bzw. eine Sitzung ohne Einheit gehört (DATENMODELL 3.4) ----------
- * Bekannt sind nur Fach und Klasse: Es gilt der Eintrag von heute, am Gymnasium nie ein vergangener; mit date (lose Sitzung) der des Schuljahres dieses Tages. Fehlt er, entsteht er im
- * selben Batch (stmts) – in der Grundschule im Schuljahr des Kurses (year). → {entry, key, stmts}; das INSERT liest die Kennung mit courseIdSql nach (Fach und key = [Lerngruppe,
- * Schuljahr]), damit zwei gleichzeitige Wege denselben Eintrag treffen */
+ * Bekannt sind nur Fach und Klasse: Es gilt der Eintrag von heute, am Gymnasium nie ein vergangener; mit date (lose Sitzung) der des Schuljahres dieses Tages. Fehlt er (oder
+ * wird er gerade gelöscht), entsteht er im selben Batch (stmts) – in der Grundschule im Schuljahr des Kurses (year). → {entry, isNew, key, stmts}; das INSERT liest die Kennung mit courseIdSql nach (Fach und key =
+ * [Lerngruppe, Schuljahr]), damit zwei gleichzeitige Wege denselben Eintrag treffen */
 export async function entryForNew(db, { subject, klass, date = null, year = null }, now) {
-  const gs = subject === GS_SUBJECT, group = groupKeyOf(klass), Y = yearLabel(now), day = !gs && isIsoDate(date) ? schoolYearOf(date).label : null;
+  const gs = subject === GS_SUBJECT, group = groupKeyOf(klass), Y = yearLabel(now), day = gs ? null : yearOfDay(date);
   let e;
   if (day) e = await entryByKey(db, { subject, group, year: day });
   else { e = entryOf(await entryStmt(db, { subject, klass, courseId: gs ? klass : null }, now).all()); if (e && !gs && e.year < Y) e = null; }
   const entry = e || blankEntry(subject, group, day || (gs && schoolYearInfo(year) ? year : Y), gs ? klass : null);
-  return { entry, key: [entry.group, entry.year], stmts: e ? [] : createStmts(db, [entry], now) };
+  return { entry, isNew: !e, key: [entry.group, entry.year], stmts: e ? ensureStmts(db, [entry], now) : createStmts(db, [entry], now) };
 }
 
 /* ---------- Klassen eines gemischten Kurses (DATENMODELL 3.5) ----------
@@ -428,8 +457,8 @@ export async function saveCourseClasses(db, subject, courses, now, extra) {
   await assignCourses(db, now);   // was noch keinen Eintrag hätte, zöge nicht mit um
   const list = [];
   for (const [g, members] of courses) {
-    const { entry, stmts } = await entryForNew(db, { subject, klass: courseKey(g) }, now);
-    list.push({ entry, isNew: stmts.length > 0, members });
+    const { entry, isNew } = await entryForNew(db, { subject, klass: courseKey(g) }, now);
+    list.push({ entry, isNew, members });
   }
   return saveMembers(db, list, now, extra);
 }
@@ -479,14 +508,14 @@ function membersFrom(e, list) {
    schoolWeek?}. Gibt es den Eintrag schon: 409 exists mit courseId */
 export async function routeCourseCreate(c) {
   await requireTeacher(c);
-  const body = await readJson(c.request, 40000);
-  if (body.school === "gs") return answer(c, (await createGsCourse(c, body)).id);
+  const body = await readJson(c.request, 40000), Y = yearLabel(c.now), year = body.schoolYear === undefined ? Y : body.schoolYear, wrong = year !== Y && year !== nextYear(Y) ? bad("Bitte das laufende oder das nächste Schuljahr wählen.") : null;
+  if (body.school === "gs") { if (wrong) throw wrong; return answer(c, (await createGsCourse(c, { ...body, schoolYear: year })).id); }
   if (body.school !== "gym") throw bad("Bitte zuerst die Schule wählen.");
-  const { subject } = body, group = groupKeyOf(String(body.groupKey || "")), klass = courseGroupClasses(group)[0], Y = yearLabel(c.now), year = body.schoolYear === undefined ? Y : body.schoolYear;
+  const { subject } = body, group = groupKeyOf(String(body.groupKey || "")), klass = courseGroupClasses(group)[0];
   if (!isValidSubject(subject)) throw bad("Bitte ein Fach wählen.");
   if (!isValidClass(klass)) throw bad("Bitte eine Klasse oder einen Kurs wählen.");
   if (!classAllowed(subjectConfig(await getSetting(c.db, "subjects"), subject), klass)) throw bad(subjectName(subject) + " wird in " + courseGroupLabel(group) + " laut Fach-Einstellungen nicht unterrichtet.");
-  if (year !== Y && year !== nextYear(Y)) throw bad("Bitte das laufende oder das nächste Schuljahr wählen.");
+  if (wrong) throw wrong;
   const s = settingsFrom(body, false), entry = { ...blankEntry(subject, group, year), size: s.classSize };
   if (s.weekdays.some((w) => !w.time)) throw bad("Bitte bei jedem Termin den Beginn eintragen.");
   entry.times[0].weekdays = s.weekdays;
@@ -511,6 +540,7 @@ export async function routeCoursePatch(c, id) {
   let e = await getCourse(c.db, id);
   const extra = [], gs = e.subject === GS_SUBJECT, s = settingsFrom({ weekdays: body.weekdays, classSize: body.classSize }, gs && body.weekdays !== undefined);
   if (gs) { const p = await gsCoursePatch(c.db, id, body, c.now); extra.push(...p.stmts); e = movedTo(e, p.year, c.now); }
+  if (body.weekdays !== undefined && !gs && e.year < yearLabel(c.now)) throw bad("Das Schuljahr " + e.year + " ist vorbei – sein Stundenplan bleibt, wie er ist. Für das laufende Schuljahr legen Sie die Klasse neu an.");
   if (body.weekdays !== undefined) { extra.push(...(await weekStmts(c.db, e.subject, [s.weekdays], body.schoolWeek, c.now))); e = { ...e, times: timesNow(e, null, berlinToday(c.now), s.weekdays) }; }
   if (body.classSize !== undefined) e = { ...e, size: s.classSize };
   if (body.members === undefined) { await c.db.batch([...extra, ...saveStmts(c.db, [e], c.now)]); return answer(c, id); }
