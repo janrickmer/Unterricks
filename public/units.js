@@ -39,9 +39,9 @@ export function leupoldView(unit, { own, onOpen = null, now = Date.now() } = {})
   const examLine = exam ? h("p", { class: "lp-exam" + (examPast ? " past" : "") }, examPast ? h("span", { class: "sr-only", text: "Vergangen: " }) : null, h("strong", { text: "Klausur" }), " · " + fmtDay(exam) + (examTime ? ", " + examTime : "")) : null;
   const loose = rest ? h("div", { class: "lp-rest" }, h("p", { class: "lp-cap", text: "Noch ohne Lernschritt" }), list(rest.stunden, "Sitzungen ohne Lernschritt")) : null;
   if (!plan.lernaufgabe && !steps.length) {
-    return h("div", { class: "leupold" }, h("p", { class: "muted small", text: "Noch kein Leupold-Schema – es entsteht bei der Planung mit Claude oder von Hand" + (compact ? " in der Einheit." : " (Bearbeiten).") }), loose, examLine);
+    return h("div", { class: "leupold" + (compact ? " compact" : "") }, h("p", { class: "muted small", text: "Noch kein Leupold-Schema – es entsteht bei der Planung mit Claude oder von Hand" + (compact ? " in der Einheit." : " (Bearbeiten).") }), loose, examLine);
   }
-  return h("div", { class: "leupold", role: "group", "aria-label": "Leupold-Schema" },
+  return h("div", { class: "leupold" + (compact ? " compact" : ""), role: "group", "aria-label": "Leupold-Schema" },
     h("div", { class: "lp-head" }, h("strong", { text: "Leupold-Schema" }), " ", h("span", { text: (unit.title || plan.titel || "") + (plan.thema ? " – " + plan.thema : "") })),
     h("div", { class: "lp-grid" },
       h("div", { class: "lp-side lp-start" }, h("div", { class: "lp-cap", text: "Ausgangslage" }), h("div", { text: plan.ausgangslage || "–" })),

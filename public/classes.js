@@ -7,7 +7,7 @@ import { render, go } from "./app.js";
 import { tapi, teacherBar, teacherFoot, printPending, cardsPendingRun, subjectConfigs } from "./teacher.js";
 import { SUBJECTS, CLASS_GROUPS, COURSE_GRADES, GS_SUBJECT, ANALOG_RULE, subjectName, classShort, gradeInfo, gradeKey, courseKey, isAnalogClass, isCourseClass, formatCode, fmtDay, addDays, berlinToday, lessonPast,
   schoolYearOf, schoolYearInfo, klassForNewUnit, courseForKlass, normalizeGsCourse } from "./shared.js";
-import { CLASS_SIZE_MAX, normalizeCourseSettings, timesShort, unitState } from "./planning.js";
+import { CLASS_SIZE_MAX, normalizeCourseSettings, timesShort } from "./planning.js";
 import { missingFor } from "./bases-detect.js";
 import { uploadBaseFile } from "./bases.js";
 import { portalPreview } from "./portalview.js";
@@ -127,7 +127,7 @@ export async function newClassPage() {
     branch = key === "gs" ? gsBranch(status) : gymBranch(all.courses, cfg);
     branch.year(year.value);
     // schon eingetragene Termine bleiben beim Wechsel stehen
-    tt = timetable({ weekdays: tt ? tt.list() : [], fresh: true, school: key, weeks: all.weeks[key], freeDays: all.freeDays });
+    tt = timetable({ weekdays: tt ? tt.list() : [], unsaved: true, school: key, weeks: all.weeks[key], freeDays: all.freeDays });
     clear(fields).append(branch.el); clear(times).append(tt.el);
     sizeLabel.textContent = key === "gs" ? "Zahl der Kinder im Kurs" : "Schülerzahl";
     rest.classList.remove("hidden");
@@ -307,7 +307,7 @@ function gradeText(c) {
 
 /* Einheiten mit ihren Sitzungen: zuerst „Aktuell und geplant“ nach Beginn (die aktuelle offen), dann „Abgeschlossen“ (die jüngste zuerst, zugeklappt, grau) – DATENMODELL 5.5 */
 function unitsBox(course, units, lessons) {
-  const box = h("div", { class: "stack gs-units" }), today = berlinToday(), gs = course.school === "gs";
+  const box = h("div", { class: "stack gs-units" }), today = berlinToday();
   if (!units.length) box.append(h("p", { class: "muted", text: "Noch keine Unterrichtseinheit. Legen Sie mit „Neue Unterrichtseinheit“ die erste an." }));
   const { active, done } = UG.unitsByState(units, lessons, course.schoolYear), current = UG.currentUnitId(active.map((x) => x.u), lessons, today) || (active.length ? active[active.length - 1].u.id : null);
   // „Per Link mit Kolleg:in teilen“ fragt, welche Einheit geteilt wird (Nachtrag 57)

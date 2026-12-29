@@ -11,12 +11,13 @@ import { WEEKDAYS, WEEK_TEXT, CLASS_SIZE_MAX, TIMES_MAX, normalizeCourseSettings
  *  • Ein neuer oder geänderter Termin braucht einen Beginn. Am Gymnasium gibt es noch ältere ohne; sie lassen sich unverändert weiter speichern.
  *  • Weiß Unterricks für diese Schule noch nicht, welche Woche eine A-Woche ist, fragt der Baustein danach: Die Antwort geht mit dem Stundenplan in derselben Anfrage mit (schoolWeek) und
  *    gilt für alle Klassen der Schule. Steht sie fest, sagt er nur, was diese Woche ist.
- * o = {weekdays, school: „gym“|„gs“, weeks: Zeilen aus school_weeks dieser Schule, freeDays: unterrichtsfreie Tage, onChange}. → {el, list() → Termine, wie sie gerade dastehen,
+ * o = {weekdays, school: „gym“|„gs“, weeks: Zeilen aus school_weeks dieser Schule, freeDays: unterrichtsfreie Tage, unsaved: weekdays sind noch nirgends gespeichert (Formular
+ * „Neue Klasse / neuer Kurs“: jeder Termin ist neu), onChange}. → {el, list() → Termine, wie sie gerade dastehen,
  * read() → {weekdays, schoolWeek?} zum Speichern – oder es wirft eine Meldung für die Lehrkraft, und der Fokus liegt im Feld –, set(weekdays, weeks?) → neuer gespeicherter Stand} */
 const plain = (w) => ({ day: w.day, minutes: w.minutes, time: w.time || null, ...(w.week ? { week: w.week } : {}) });
 const sameRow = (a, b) => !!b && a.day === b.day && a.minutes === b.minutes && a.time === b.time && a.week === b.week;
 let count = 0;
-export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays = [], onChange = () => {} }) {
+export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays = [], unsaved = false, onChange = () => {} }) {
   const id = "tt" + (++count), gs = school === "gs", today = berlinToday(), mondays = schoolWeeks(freeDays, school, today);
   let list = [], known = weeks, ab = false, monday = mondays[0], letter = null;
   const rows = h("div", { class: "stack cs-rows" }), ask = h("div", { class: "tt-ask" });
@@ -65,7 +66,7 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
   };
   const paint = () => { paintRows(); paintAsk(); };
   const set = (weekdaysNow, weeksNow) => {
-    list = (weekdaysNow || []).map((w) => ({ ...plain(w), was: plain(w) }));
+    list = (weekdaysNow || []).map((w) => ({ ...plain(w), was: unsaved ? null : plain(w) }));
     if (weeksNow) known = weeksNow;
     ab = usesWeeks(list); box.checked = ab;
     paint();

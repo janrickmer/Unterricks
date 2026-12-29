@@ -4,7 +4,7 @@
 import { h, clear, nn, pageHead, toast, errToast, busy, confirmDialog, icon, stateLine, setFach } from "./ui.js";
 import { render, go } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
-import { fmtClockBerlin, normalizeGsCourse, GS_CLASS_LETTERS, GS_LIMITS } from "./shared.js";
+import { fmtClockBerlin, fmtDay, normalizeGsCourse, GS_CLASS_LETTERS, GS_LIMITS } from "./shared.js";
 import { claudeGymRevisionPrompt } from "./planning.js";
 import { baseLink, uploadBaseFile, editBase, basePdfButton } from "./bases.js";
 import { parentViewDom } from "./parents.js";
