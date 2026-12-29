@@ -500,7 +500,8 @@ jedes Mal. Es wirft nie: Scheitert es, startet Unterricks trotzdem.
    Kurs verlässt. Hat der vorige Stand eine Klasse geändert, die nur vergangene Einträge hat, entsteht der Eintrag des
    Schuljahres, in dem er sie geändert hat, mit genau dem Geänderten (Abschnitt 11). Hat er sie unverändert gespeichert
    oder nur geleert, entsteht keiner; ebenso, wenn die Klasse damals oder im Schuljahr des neuen Eintrags zu einem
-   gemischten Kurs gehört.
+   gemischten Kurs gehört. Hat er auch dessen Klassen geändert, zählen für damals ebenfalls die neuen. Wann er das tat,
+   steht nirgends, und eine Klasse, die er aus dem Kurs genommen hat, soll ihren Stundenplan nicht verlieren.
 5. **Erster Stundenplan** eines Eintrags ohne Zeile in `course_times`: beim Eintrag von heute die Kurseinstellungen, sonst
    der Plan der jüngsten Einheit. Eine leere Liste in den Kurseinstellungen heißt „nicht eingetragen“, dann gilt die
    nächste Quelle. In der Q-Phase gilt der Plan des zweiten Halbjahres ab dem 1. Februar, wenn er nicht leer und ein
@@ -526,7 +527,8 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
   zusammen. In der Q-Phase gilt eine übernommene Zeile nur für ihr Halbjahr. Für gemischte Kurse vergleicht es
   `subjects.courses` mit `members_mirror`, das nur der Eintrag von heute trägt: Steht dort nichts und hat der Eintrag
   eigene Klassen, wird nur gespiegelt, nicht übernommen; sonst wanderten nach dem 1. August die Klassen des Vorjahres in
-  den neuen Eintrag. Hat der vorige Stand Klassen zusammengelegt, gilt Abschnitt 3.5: Ein Kurs ohne Stundenplan und
+  den neuen Eintrag. Hat der Eintrag von heute keine eigenen, trägt er dort die Liste, die gerade gilt: Sie ist damit
+  gesehen und legt keinen Eintrag an, sonst entstünde ein gelöschter Kurs wieder. Hat der vorige Stand Klassen zusammengelegt, gilt Abschnitt 3.5: Ein Kurs ohne Stundenplan und
   Schülerzahl übernimmt beides von der ersten Klasse, die etwas hat, danach fallen ihre leeren Einträge dieses
   Schuljahres weg.
 - **Was dabei verloren gehen darf:** Der vorige Stand kennt keine A-/B-Wochen und rechnet solche Termine wöchentlich;

@@ -217,12 +217,14 @@ export function mirrorStmts(db, groups, now) {
   for (const { subject, group } of list.filter((x) => isMixed(x.subject, x.group))) {
     const id = todayIdSql("?1", "?2", "?3"), members = "(SELECT json(c.members) FROM courses c WHERE c.id=" + id + " AND json_valid(c.members))", path = "'$.\"" + subject + "\".courses.\"" + gradeKey(group) + "\"'";
     const value = "CASE WHEN json_valid(value) THEN value ELSE '{}' END", none = "NOT EXISTS(SELECT 1 FROM courses WHERE subject=?1 AND group_key=?2)";
+    const mark = "CASE WHEN id=" + id + " THEN COALESCE(members, (SELECT json_extract(value, " + path + ") FROM settings WHERE key='subjects' AND json_valid(value))) END";
     out.push(
       db.prepare("INSERT OR IGNORE INTO settings(key, value) SELECT 'subjects', '{}' WHERE " + members + " IS NOT NULL").bind(subject, group, y),
       db.prepare("UPDATE settings SET value=json_set(" + value + ", " + path + ", json(" + members + ")) WHERE key='subjects' AND " + members + " IS NOT NULL AND json_extract(" + value + ", " + path + ") IS NOT " + members).bind(subject, group, y),
       db.prepare("UPDATE settings SET value=json_remove(value, " + path + ") WHERE key='subjects' AND json_valid(value) AND json_type(value, " + path + ") IS NOT NULL AND " + none).bind(subject, group),
-      // gespiegelt ist immer nur ein Eintrag der Lerngruppe: Stellt der vorige Stand die Liste eines anderen Schuljahres wieder her, ist das eine Änderung
-      db.prepare("UPDATE courses SET members_mirror=CASE WHEN id=" + id + " THEN members END WHERE subject=?1 AND group_key=?2 AND " + members + " IS NOT NULL AND members_mirror IS NOT CASE WHEN id=" + id + " THEN members END").bind(subject, group, y));
+      // gespiegelt ist immer nur ein Eintrag der Lerngruppe: Stellt der vorige Stand die Liste eines anderen Schuljahres wieder her, ist das eine Änderung. Hat der Eintrag keine eigenen
+      // Klassen, ist die Liste, die gerade gilt, damit gesehen – sonst hielte planAssign die eines gelöschten Kurses für eine Änderung und legte ihn wieder an
+      db.prepare("UPDATE courses SET members_mirror=" + mark + " WHERE subject=?1 AND group_key=?2 AND members_mirror IS NOT " + mark).bind(subject, group, y));
   }
   return out;
 }
@@ -394,7 +396,7 @@ export function planAssign(d, now) {
     const e = isMixed(list[0].subject, list[0].group) ? todayEntry(list, Y) : null, cur = e ? listed(e.subject, e.group) : [];
     if (!cur.length) continue;
     const take = (x) => { Object.assign(e, x); if (!fresh.has(e)) { e.updatedAt = now; changed.add(e); } };
-    if (!same(e.members, cur) && same(membersNow(e), cur)) take({ members: cur });
+    if (e.year >= Y && !same(e.members, cur) && same(membersNow(e), cur)) take({ members: cur });   // ein vergangener bekommt sie nicht nachträglich
     if (!same(e.members, cur) || list.some((x) => x.mirror && same(x.mirror, cur))) continue;
     const from = cur.flatMap((k) => inGroup(e.subject, k).filter((x) => x.year === e.year && !fresh.has(x))), giver = isEmpty(e) ? from.find((x) => !isEmpty(x)) : null;
     if (giver) take({ times: giver.times, size: giver.size });

@@ -204,6 +204,17 @@ test("Beim nächtlichen Aufräumen schreibt der neue Stand den Spiegel neu, wenn
 });
 
 /* ---------- Wieder vorwärts im selben Schuljahr ---------- */
+test("Ein gelöschter gemischter Kurs entsteht nicht wieder, auch wenn ein früheres Schuljahr einen Eintrag ohne eigene Klassen hat; der bekommt sie nicht nachträglich", async () => {
+  // … den früheren Eintrag gibt es aus den Kurseinstellungen oder nur durch eine Sitzung mit älterem Datum
+  const c = await ctx("2027-06-15"); await neu.kurs(c, "evrel 8-K", "Mo", 18);
+  uhr(c, "2027-08-16"); await neu.loeschen(c, await neu.klasse(c, "evrel 8-K 2027/28", "Di", 17, "8C+8D"));
+  for (const tag of ["2027-08-17", "2027-08-18"]) { await nachts(c, tag); await sind(c, { "evrel 8-K 2026/27": "18 | 2026-08-01 Mo", "evrel 8-K 2027/28": null }, tag); }
+  // ändert der vorige Stand die Klassen danach, ist das eine Änderung
+  uhr(c, "2027-09-06"); await alt.klassen(c, "evrel 8", "8B+8C"); await vor(c, "2027-09-07"); await sind(c, { "evrel 8-K 2026/27": "18 | 2026-08-01 Mo", "evrel 8-K 2027/28": "– | 2027-08-01 – | 8B+8C" });
+  const d = await ctx("2026-11-09"), id = await neu.klasse(d, "evrel 8-K 2026/27", "Di", 17, "8C+8D");
+  await L.createLesson(d.db, { subject: "evrel", klass: "8-K", title: "älter", date: "2026-06-10", durationMin: 45 }, d.now); await neu.loeschen(d, id);
+  await nachts(d, "2026-11-10"); await sind(d, { "evrel 8-K 2025/26": "– | 2025-08-01 –", "evrel 8-K 2026/27": null });
+});
 test("Hat der vorige Stand nichts geändert, ändert sich in keiner Tabelle etwas; hat er Unverändertes gespeichert, bekommt nur die Kurseinstellung ihren Vermerk", async () => {
   const c = await ctx("2026-11-09"), a = await neu.klasse(c, "powi 8A 2026/27", "Mo", 24); await neu.geplant(c, a, "2027-01-13", "Do"); await neu.klasse(c, "powi 9A 2026/27", "", null);
   await neu.klasse(c, "powi Q12-GK 2026/27", "Di", 20); await neu.kurs(c, "powi Q2-GK", "Fr", 20); await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 16, "8A+8B"); await neu.gs(c, 2, "2026/27", "Di", 21);
@@ -311,6 +322,13 @@ test("… auch über den 1. August: Gehört die Klasse im neuen Schuljahr zum ge
   const c = await ctx("2027-07-12"); await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 18, "8A"); await neu.klasse(c, "evrel 8-K 2027/28", "Do", 17, "8B");
   uhr(c, "2027-07-20"); for (const k of ["8A", "8B", "8C"]) await alt.kurs(c, "evrel " + k, "Fr", 9); await vor(c, "2027-08-24");
   await sind(c, { "evrel 8A 2026/27": null, "evrel 8A 2027/28": null, "evrel 8B 2026/27": null, "evrel 8B 2027/28": null, "evrel 8C 2027/28": "9 | 2027-08-01 Fr" });
+});
+test("… hat der vorige Stand sie aus dem Kurs genommen und ihr eigene Kurseinstellungen gegeben, bekommt sie ihren Eintrag, auch im neuen Schuljahr – wann er sie herausnahm, steht nirgends", async () => {
+  for (const [tag, jahr, kurs] of [["2026-11-25", "2026/27", { "evrel 8-K 2026/27": "18 | 2026-08-01 Mo | 8A" }], ["2027-08-24", "2027/28", { "evrel 8-K 2026/27": "18 | 2026-08-01 Mo | 8A+8B", "evrel 8-K 2027/28": "– | 2027-08-01 – | 8A", "evrel 8B 2026/27": null }]]) {
+    const c = await ctx("2026-11-09"); await neu.klasse(c, "evrel 8-K 2026/27", "Mo", 18, "8A+8B");
+    uhr(c, "2026-11-20"); await alt.klassen(c, "evrel 8", "8A"); await alt.kurs(c, "evrel 8B", "Fr", 9); await vor(c, tag);
+    await sind(c, { ...kurs, ["evrel 8B " + jahr]: "9 | " + jahr.slice(0, 4) + "-08-01 Fr" }, tag);
+  }
 });
 test("Grundschulkurs im vorigen Stand angelegt, geändert (Stundenplan, Schuljahr) und gelöscht: Der Eintrag mit derselben Kennung folgt", async () => {
   const c = await ctx("2026-11-09"), a = await neu.gs(c, 2, "2026/27", "Di", 21), b = await neu.gs(c, 3, "2026/27", "Do", 19), weg = await neu.gs(c, 4, "2026/27", "Mo", 17), n = "gs0a1b2c3d";
