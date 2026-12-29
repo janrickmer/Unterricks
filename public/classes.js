@@ -20,6 +20,7 @@ const CLASS_NEW = CLASSES_HOME + "/neu", NEW_LABEL = "Neue Klasse / neuer Kurs";
 export const classHref = (id) => CLASSES_HOME + "/" + id;
 const SCHOOLS = [["gym", "Gymnasium"], ["gs", "Grundschule"]];
 const count = (n, one, many) => n + " " + (n === 1 ? one : many);
+const dots = (xs) => nn(xs).join("\u00a0· ");   // der Punkt bleibt beim Umbruch am Ende der Zeile
 const pupils = (c) => (Number.isInteger(c.classSize) ? count(c.classSize, c.school === "gs" ? "Kind" : "Schüler:in", c.school === "gs" ? "Kinder" : "Schüler:innen") : null);
 /* Name einer Klasse bzw. eines Kurses: „8A“, „Kurs Jg. 8“, „Q1/Q2 GK“, in der Grundschule „Religion 2ab“ */
 export const className = (c) => (c.gs ? c.gs.short : c.label);
@@ -82,21 +83,18 @@ export async function classesPage() {
 }
 const gradeOf = (c) => (c.gs ? String(c.gs.grade) : gradeKey(c.groupKey));
 const gradeRank = (c) => (c.school === "gs" ? 100 + Number(gradeOf(c) || 0) : CLASS_GROUPS.findIndex((g) => g.key === gradeOf(c)));
-/* erst Gymnasium, dann Grundschule, je nach Jahrgang; darin nach Namen, Fach und Schuljahr */
+/* je Schule nach Jahrgang (die Namen nennen ihn); darin nach Namen, Fach und Schuljahr */
 const sortClasses = (list) => list.slice().sort((a, b) => gradeRank(a) - gradeRank(b) || className(a).localeCompare(className(b), "de", { numeric: true }) || subjectName(a.subject).localeCompare(subjectName(b.subject), "de") || (a.schoolYear < b.schoolYear ? -1 : 1));
 function schoolGroup(key, label, list, year) {
-  if (!list.length) return null;
-  const groups = new Map();
-  for (const c of sortClasses(list)) { const g = gradeOf(c); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
-  return h("section", { class: "class-school", dataset: { school: key }, "aria-labelledby": "class-" + key }, h("h2", { id: "class-" + key, text: label }),
-    [...groups].map(([g, xs]) => [h("h3", { text: key === "gs" ? "Jahrgang " + g : (CLASS_GROUPS.find((x) => x.key === g) || { label: "Jahrgangsstufe " + g }).label }), h("div", { class: "tiles" }, xs.map((c) => classTile(c, year)))]));
+  return list.length ? h("section", { class: "class-school", dataset: { school: key }, "aria-labelledby": "class-" + key }, h("h2", { id: "class-" + key, text: label }),
+    h("div", { class: "tiles" }, sortClasses(list).map((c) => classTile(c, year)))) : null;
 }
-/* Kachel: Name, Fach (mit den Klassen eines Kurses), Termine, Schülerzahl, Sitzungen – je Angabe ein unteilbares Stück; year = laufendes Schuljahr (ein kommendes wird genannt) */
+/* Kachel: Name, Fach (mit den Klassen eines Kurses), Termine (jeder unteilbar), Schülerzahl und Sitzungen; year = laufendes Schuljahr (ein kommendes wird genannt) */
 function classTile(c, year = null) {
-  const facts = [c.weekdays.map((w) => timesShort([w])), nn(pupils(c)), [count(c.counts.lessons, "Sitzung", "Sitzungen")]].filter((xs) => xs.length);
   return h("a", { class: "tile", href: classHref(c.id), dataset: { school: c.school } }, h("div", { class: "t", text: className(c) }),
-    h("div", { class: "s", text: nn(c.gs ? c.gs.subjectName : subjectName(c.subject), withClasses(c)).join(" · ") }),
-    h("div", { class: "s" }, facts.map((xs, i) => [i ? " · " : null, xs.map((t, k) => [k ? ", " : null, h("span", { class: "nowrap", text: t })])])),
+    h("div", { class: "s", text: dots([c.gs ? c.gs.subjectName : subjectName(c.subject), withClasses(c)]) }),
+    c.weekdays.length ? h("div", { class: "s when" }, c.weekdays.map((w, i) => h("span", { class: "nowrap", text: timesShort([w]) + (i < c.weekdays.length - 1 ? "," : "") + " " }))) : null,
+    h("div", { class: "s", text: dots([pupils(c), c.counts.lessons ? count(c.counts.lessons, "Sitzung", "Sitzungen") : "noch keine Sitzungen"]) }),
     year && c.schoolYear > year ? h("div", { class: "s" }, h("strong", { text: "Schuljahr " + c.schoolYear })) : null,
     c.revise ? h("div", { class: "s" }, h("span", { class: "badge stop", text: "überarbeiten" })) : null);
 }
@@ -159,7 +157,7 @@ export async function newClassPage() {
       go(classHref(r.course.id));
     }, "Lege an …");
   } }, group("Schule", schools), rest, err, status, h("div", { class: "row end" }, btn));
-  clear(main).append(pageHead({ title: NEW_LABEL, crumbs, sub: "Danach planen Sie auf der Seite der Klasse die erste Unterrichtseinheit." }), form);
+  clear(main).append(pageHead({ title: NEW_LABEL.replace(" /", "\u00a0/"), crumbs, sub: "Danach planen Sie auf der Seite der Klasse die erste Unterrichtseinheit." }), form);
 }
 const movedText = (m) => { const xs = m ? nn(m.lessons ? count(m.lessons, "Sitzung", "Sitzungen") : null, m.units ? count(m.units, "Einheit", "Einheiten") : null) : []; return xs.length ? "; " + xs.join(" und ") + " in den Kurs übernommen" : ""; };
 
@@ -264,10 +262,11 @@ export async function classPage(id) {
       if (focus && (!a || a === document.body || !a.isConnected)) { const t = main.querySelector(focus); if (t) t.focus(); }
     } catch (e) { errToast(e); }
   };
-  const subText = () => nn(gs ? (course.gs ? "Jahrgang " + course.gs.grade : null) : [isCourseClass(course.groupKey) ? withClasses(course) || "Noch keine Klassen eingetragen" : null, gradeText(course)], pupils(course),
-    course.weekdays.length ? timesShort(course.weekdays, true) : null, "Schuljahr " + course.schoolYear).join(" · ");
+  // zwei Zeilen: Jahrgang, Schülerzahl und Schuljahr, darunter die Termine
+  const sub = () => h("p", { class: "pagesub" }, [dots([gs ? (course.gs ? "Jahrgang " + course.gs.grade : null) : [isCourseClass(course.groupKey) ? withClasses(course) || "Noch keine Klassen eingetragen" : null, gradeText(course)], pupils(course), "Schuljahr " + course.schoolYear]),
+    timesShort(course.weekdays, true)].filter(Boolean).map((text) => h("span", { text })));
   function head() {
-    return pageHead({ fach: course.subject, crumbs: [[CLASSES_HOME, CLASSES_TITLE], className(course)], title: gs ? course.label : name() + " · " + course.label, sub: subText(),
+    return pageHead({ fach: course.subject, crumbs: [[CLASSES_HOME, CLASSES_TITLE], className(course)], title: gs ? course.label : name() + " · " + course.label, sub: sub(),
       aside: h("button", { class: "btn", type: "button", onclick: () => {
         const form = main.querySelector("form.unit-new"), reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         form.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
@@ -277,7 +276,7 @@ export async function classPage(id) {
   const courseCard = () => gsCourseCard({ course, empty: !course.hasContent, reload }), basesCard = () => Object.assign(gsBasesCard({ course, bases, basis, reload }), { _key: basesKey() });
   const settingsCard = () => (over() ? pastSettings(course) : courseSettingsCard({ course, weeks: calendar.weeks, freeDays: calendar.freeDays, onSaved: (r) => {
     course = r.course; calendar.weeks = r.weeks;
-    const sub = main.querySelector(".pagehead .pagesub"); if (sub) sub.textContent = subText();
+    const old = main.querySelector(".pagehead .pagesub"); if (old) old.replaceWith(sub());
   } }));
   const changeMembers = () => membersDialog(course, () => reload(".class-members button"));
   function paint() {

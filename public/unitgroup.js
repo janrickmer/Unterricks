@@ -62,14 +62,14 @@ export const rangeText = (r) => (r.from ? fmtDay(r.from) + (r.to && r.to !== r.f
    o = {u, open, collapsible, badges: [Knoten], meta (Text), body: [Knoten], current, done: abgeschlossen (grau), level: Ebene der Überschrift} */
 export function unitCard({ u, open = false, collapsible = false, badges = [], meta = "", body = [], current = false, done = false, level = 2 }) {
   const title = u.title || "Unterrichtseinheit ohne Titel", head = "h" + level;
-  const metaP = h("p", { class: "small muted", text: meta });
+  const metaP = h("p", { class: "small muted", text: meta }), tags = (list) => h("span", { class: "row unit-tags" }, list);
   if (!collapsible) {
     return h("section", { class: "card unit-card" },
-      h("div", { class: "section-title" }, h(head, null, h("a", { href: "#/lk/u/" + u.id, text: title })), ...badges), metaP, ...body);
+      h("div", { class: "section-title" }, h(head, null, h("a", { href: "#/lk/u/" + u.id, text: title })), tags(badges)), metaP, ...body);
   }
   const d = h("details", { class: "card fold unit-card" + (current ? " current" : "") + (done ? " done" : ""), dataset: { unit: u.id } },
-    h("summary", { class: "fold-sum" }, h("div", { class: "section-title" }, h(head, { text: title }), current ? h("span", { class: "badge", text: "aktuell" }) : null, ...badges)),
-    metaP, ...body, h("p", { class: "small" }, h("a", { class: "btn small", href: "#/lk/u/" + u.id, "aria-label": "Einheit „" + title + "“ öffnen" }, "Einheit öffnen")));
+    h("summary", { class: "fold-sum" }, h("div", { class: "section-title" }, h(head, { text: title }), tags([current ? h("span", { class: "badge", text: "aktuell" }) : null, ...badges]))),
+    metaP, ...body, h("p", { class: "small unit-open" }, h("a", { class: "btn small", href: "#/lk/u/" + u.id, "aria-label": "Einheit „" + title + "“ öffnen" }, "Einheit öffnen")));
   d.open = !!open;
   return d;
 }

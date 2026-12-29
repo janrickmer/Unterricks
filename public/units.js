@@ -42,7 +42,7 @@ export function leupoldView(unit, { own, onOpen = null, now = Date.now() } = {})
     return h("div", { class: "leupold" + (compact ? " compact" : "") }, h("p", { class: "muted small", text: "Noch kein Leupold-Schema – es entsteht bei der Planung mit Claude oder von Hand" + (compact ? " in der Einheit." : " (Bearbeiten).") }), loose, examLine);
   }
   return h("div", { class: "leupold" + (compact ? " compact" : ""), role: "group", "aria-label": "Leupold-Schema" },
-    h("div", { class: "lp-head" }, h("strong", { text: "Leupold-Schema" }), " ", h("span", { text: (unit.title || plan.titel || "") + (plan.thema ? " – " + plan.thema : "") })),
+    plan.thema ? h("p", { class: "lp-head" }, h("strong", { text: "Thema: " }), plan.thema) : null,
     h("div", { class: "lp-grid" },
       h("div", { class: "lp-side lp-start" }, h("div", { class: "lp-cap", text: "Ausgangslage" }), h("div", { text: plan.ausgangslage || "–" })),
       h("div", { class: "lp-steps" }, steps.map((s, i) => h("div", { class: "lp-row" + (i === ownStep ? " current" : "") },

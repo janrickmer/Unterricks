@@ -172,6 +172,7 @@ main.narrow { max-width: 780px; }
   :root:not([data-fach]) main.narrow .pagehead .foils i:nth-child(3) { right: -2%; width: 8%; }
 }
 .pagehead .pagesub { margin: -.2rem 0 .7rem; font-weight: 700; color: #fff; max-width: 70ch; text-wrap: balance; }
+.pagehead .pagesub > span { display: block; }
 .pagehead .row.between { align-items: flex-start; }
 .pagehead .row.between > .btn:last-child { margin-bottom: .6rem; }   /* umgebrochener Knopf („Neue Klasse / neuer Kurs“, „Neue Unterrichtseinheit“) nicht direkt am Untertitel */
 .pagehead .btn { --ring: #fff; background: rgba(10, 16, 30, .22); border-color: rgba(255, 255, 255, .55); color: #fff; }
@@ -380,9 +381,10 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 3
 .class-school + .class-school { margin-top: 2.1rem; }
 .class-school > h2 { display: flex; align-items: center; gap: .6rem; margin: 0; }
 .class-school > h2::before { content: ""; flex: none; width: .95em; height: .95em; border-radius: .24em; background: var(--tc); transform: rotate(14deg); }   /* dieselbe Folie wie auf den Kacheln */
-.class-school h3, .class-old h3 { font-size: .98rem; color: var(--muted); margin: 1.05rem 0 .5rem; }
-.class-school .tiles, .class-old .tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
+.class-school .tiles, .class-old .tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); } .class-school .tiles { margin-top: .8rem; }
 .class-school .tile, .class-old .tile { padding-right: 3.6rem; }
+.tile .s.when { color: var(--text); }
+.class-recent .ftag { min-width: 6.2rem; }
 .class-old { margin: 1.9rem 0 1.4rem; } .class-old > summary { min-height: 44px; } .class-old h2 { font-size: 1.08rem; margin: 1rem 0 .55rem; }
 .class-school ~ .hint, .class-none ~ .hint { margin: 1.4rem 0; }
 /* Nummer einer Stunde in ihrer Einheit: in den Listen der Klassenseite und im Leupold-Schema */
@@ -1266,13 +1268,14 @@ details.box[open] > summary { margin-bottom: .55rem; }
   .unit-table td:first-child::before { display: inline; margin-right: .3rem; }
 }
 .unit-card :is(h2, h3) a { color: inherit; text-decoration: none; } .unit-card :is(h2, h3) a:hover { text-decoration: underline; }
+.unit-tags { gap: .4rem; } .unit-open { margin: .9rem 0 0; }
 .unit-part > h2 { margin: 0; } .unit-part + .unit-part { margin-top: .6rem; }
 .unit-card h3 { font-size: 1.2rem; font-weight: 800; letter-spacing: -.01em; }
 /* abgeschlossene Einheit: grau (die Schrift bleibt mit --muted lesbar), dazu immer das Abzeichen „abgeschlossen“ */
 .unit-card.done, .unit-card.done .item .name { color: var(--muted); }
 /* Leupold-Schema: links Ausgangslage, Mitte Lernschritte (Beschreibung | Titel), rechts Lernaufgabe; aktuelle Stunde hervorgehoben */
 .leupold { border-radius: 12px; padding: .2rem 0 0; margin-top: .5rem; }
-.lp-head { margin-bottom: .6rem; }
+.lp-head { margin: 0 0 .6rem; }
 .lp-grid { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 3fr) minmax(140px, 1fr); gap: .65rem; align-items: stretch; }
 .lp-side { border-radius: 12px; padding: .7rem; font-size: .92rem; display: flex; flex-direction: column; justify-content: center; }
 .leupold:not(.compact) .lp-side { justify-content: flex-start; }   /* neben den Sitzungen wird die Mitte lang: Ausgangslage und Lernaufgabe beginnen oben */
@@ -1292,6 +1295,7 @@ details.box[open] > summary { margin-bottom: .55rem; }
 .lp-when { flex: none; font-variant-numeric: tabular-nums; }
 .lp-q { flex: 1 1 13rem; min-width: 0; overflow-wrap: anywhere; font-weight: 700; } .lp-s a .lp-q { color: var(--fach-text); text-decoration: underline; text-underline-offset: .2em; }
 .lp-none { flex: none; font-size: .88rem; color: var(--muted); }
+@media (min-width: 801px) { .leupold:not(.compact) .lp-when { min-width: 10.5rem; } }   /* die Stundenfragen beginnen untereinander, auch „ohne Termin“ */
 @media (hover: hover) { .lp-s a:hover { background: var(--fach-t); } }
 .lp-s.here > div { background: var(--fach-t); } .lp-s.here .nr { background: var(--fach); color: #fff; } .lp-s.here .lp-none { font-weight: 700; color: var(--fach-text); }
 .lp-s.past, .lp-exam.past { --fach-t: var(--surface-2); --fach-text: var(--muted); } .lp-s.past > *, .lp-exam.past { color: var(--muted); } .lp-s.past .lp-q { font-weight: 600; }
