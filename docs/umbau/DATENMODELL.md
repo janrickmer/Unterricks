@@ -264,7 +264,7 @@ bekommt sie dort erst mit einem Datum.
 
 Tauscht die Lehrkraft den Platz zweier Zeilen, bleiben Datum, Beginn und Dauer am Platz; nur der Inhalt wandert. Hat ein
 Platz ein Datum, aber keinen Beginn, bleibt er auch danach ohne: Die Seite nennt diese Stunden beim Speichern (`platz`
-an der Zeile, wird nicht gespeichert). Das geht
+an der Zeile, wird nicht gespeichert). Ändert die Lehrkraft im selben Zug das Datum von Hand, gilt 5.1. Das geht
 nur unter Sitzungen, die noch nicht begonnen haben, und keine Sitzung kommt an einen Platz, dessen Termin schon begonnen
 hat. Eine leere Stunde mit Termin wird nicht gespeichert, sondern gemeldet; wird eine neue wieder gelöscht, haben alle
 anderen ihre Termine zurück. Laufen die Daten danach nicht aufsteigend, steht ein Hinweis in der Tabelle. „Termine neu verteilen“ lässt begonnene Sitzungen stehen und übernimmt Beginn und Dauer des neuen Termins. Gibt es
