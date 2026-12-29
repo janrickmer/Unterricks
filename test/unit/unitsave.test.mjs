@@ -126,6 +126,19 @@ test("Bekommt eine Stunde einen Termin ohne Uhrzeit (Verteilen, unterrichtsfreie
   const [d, v] = await start(); done(await send(d, FD.routeFreeDayCreate, { from: "2026-11-02", to: "2026-11-02", label: "Pädagogischer Tag", scope: "gym", shift: true }));
   assert.deepEqual(inLessons(d, v), inRows(d, v)); assert.deepEqual(inRows(d, v), ["11-04 10:00 90", "11-09 – 45"]);
 });
+test("„Termine neu verteilen“ lässt bei Terminen ohne Uhrzeit den Beginn stehen, der für den Tag von Hand eingetragen ist – ob er in der Zeile oder nur in der Sitzung steht (DM 4.1, 5.1)", async () => {
+  const OHNE = [{ day: 1, minutes: 45, time: null }], tage = ["11-02", "11-09", "11-16", "11-23"], mit = ["08:00", "09:00", null, "10:00"];
+  for (const nurSitzung of [false, true]) {
+    const c = await ctx(), u = await planned(c, { params: { ...TIME, end: "2026-12-16", weekdays: OHNE } });
+    for (const [i, t] of mit.entries()) if (t) done(await patchLesson(c, lid(u, i), { startTime: t }));
+    if (nurSitzung) setRows(c, u, Object.fromEntries(mit.map((_, i) => [i, { time: null }])));
+    const soll = tage.map((d, i) => d + " " + (mit[i] || "–") + " 45"), verteilen = async (rows) => done(await patch(c, u, { rows, assignDates: true }));
+    await verteilen((await get(c, u)).rows); gleich(c, u, soll);
+    // eine Stunde fällt weg: Der Beginn gehört zum Tag, nicht zur Stunde
+    const rest = (await get(c, u)).rows; await verteilen([rest[0], rest[2], rest[3]]);
+    assert.deepEqual(inRows(c, u), soll.slice(0, 3)); assert.deepEqual(inLessons(c, u), soll.slice(0, 3));
+  }
+});
 const BY_HAND = [[{ date: "2026-11-16" }, "11-16 08:00 45", "freier Termin"], [{ date: "2026-11-18", minutes: null }, "11-18 10:00 90", "samt fehlender Dauer"], [{ date: "2026-11-18" }, "11-18 10:00 45", "eine eigene Dauer bleibt"],
   [{ date: "2026-11-11" }, "11-11 – 45", "der Termin dieses Tages ist schon belegt (Stunde D)"], [{ date: "2026-11-13" }, "11-13 – 45", "kein Termin an diesem Tag"], [{ date: "2027-01-11" }, "01-11 08:00 45", "nach dem Ende der Einheit"]];
 test("Datum in der Tabelle von Hand gesetzt, ohne Beginn (beide Schulen): Stunde und Sitzung bekommen Beginn und fehlende Dauer des freien Termins an diesem Tag (DM 5.1) – sonst öffnete sich die Sitzung nie", () => both(async (c, u, school) => {

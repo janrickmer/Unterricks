@@ -393,7 +393,8 @@ export async function routeUnitPatch(c, id) {
     const typed = normalizeRows(body.rows, newUid), { weekdays, before: earlier } = timesToParams(times), calc = withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject);
     rows = fromLessons(typed, oldRows, lessons);
     // „Termine neu verteilen“; sonst bekommt eine Stunde mit neuem Datum und ohne Beginn den ihres Termins an diesem Tag
-    rows = body.assignDates ? redistribute({ params: calc, rows, lessons, now: c.now }) : withStarts(rows, fromLessons(oldRows, oldRows, lessons), calc);
+    const was = fromLessons(oldRows, oldRows, lessons);
+    rows = body.assignDates ? redistribute({ params: calc, rows, lessons, before: was, now: c.now }) : withStarts(rows, was, calc);
     // ein neues Datum auf einem unterrichtsfreien Tag: Meldung statt Speichern (nicht für eines, das „Termine neu verteilen“ gerade ersetzt hat)
     assertRowDates(typed.map((r, i) => (rows[i].date === r.date ? r : { ...r, date: null })), oldRows, cal, u.subject);
     Object.assign(fields, rowFields(u, rows));
