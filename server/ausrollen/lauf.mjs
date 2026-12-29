@@ -95,8 +95,13 @@ export async function lauf({ P = pfade(), sys = erzeugeSys(), jetzt = () => Date
       kennung: inst.kennung, jetzt, kontext: { speichereProbe: (r) => speichereProbe(P, r, jetzt()) } });
   }
   // 3a. Aufräumen des Umzugs (1.H7): 30 Tage nach dem Import bekommt „test“ ein leeres Datenverzeichnis (der Testzugang bleibt); der Spiegel des
-  // Altsystems wird 28 Tage nach dem endgültigen Umzug gelöscht, spätestens wenn der Export abläuft
-  try { await (verfall || erzeugeUmzugArten({ sys, P, node }).aufraeumen)(); } catch {}
+  // Altsystems wird 28 Tage nach dem endgültigen Umzug gelöscht, spätestens wenn der Export abläuft. Was danach noch da ist, obwohl es weg sein
+  // müsste, kommt auf die Statusseite (3.H3, E45). Scheitert die Prüfung, steht dort „nicht geprüft“ – nie ein älterer guter Wert, deshalb wird
+  // gleich gespeichert. Ein Fehler hier hält den Lauf nie an.
+  let reste = null;
+  try { reste = (await (verfall || erzeugeUmzugArten({ sys, P, node }).aufraeumen)())?.reste?.ordner; } catch {}
+  z.reste = { zeit: jetzt(), geprueft: Array.isArray(reste), ordner: Array.isArray(reste) ? reste : [] };
+  speichern();
 
   // 4. Ernstfall: vom Öffner bereitgelegte Daten in die leere Instanz „live“
   if (v.ernstfall) {

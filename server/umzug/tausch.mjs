@@ -67,6 +67,15 @@ export function loescheTestBeiseite(P, loeschen = () => true) {
   return n;
 }
 
+/** beiseite gelegte Stände von „test“, die es noch gibt, obwohl trifft(name, zeit) zutrifft – nur lesend, für die Prüfung nach dem Aufräumen (3.H3)
+ *  → Namen. Nur ENOENT heißt „weg“; lässt sich der Ordner sonst nicht auflisten, wirft die Funktion */
+export function uebrigeTestBeiseite(P, trifft) {
+  const d = beiseitePfad(P);
+  let namen;
+  try { namen = readdirSync(d); } catch (e) { if (e && e.code === "ENOENT") return []; throw e; }
+  return namen.filter((name) => { const m = TEST_BEISEITE_RE.exec(name); return !!m && !!trifft(name, Number(m[1])); });
+}
+
 export async function tausche({ sys, P, instanz, neu, jetzt = Date.now, vorher = null, pruefe = pruefeLaufzeit, behalten = true }) {
   if (instanz !== "live" && instanz !== "test") throw new Error("Instanz");
   const daten = join(P.daten, instanz);

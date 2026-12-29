@@ -330,3 +330,21 @@ test("schreibeAtomar mit sync: liegt unter dem Namen der Zwischendatei schon ein
     assert.deepEqual(readdirSync(w).sort(), ["zustand.json", "zustand.json." + "ab".repeat(6)]);
   } finally { crypto.randomBytes = echt; syncBuiltinESMExports(); rmSync(w, { recursive: true, force: true }); }
 });
+
+// 3.H3 (E45): Zeile „Liegen gebliebene Ordner“ in der Tabelle „Server“ – nur feste Kurznamen, auch bei unlesbarem Prüfbericht des Umzugs
+test("Statusseite: liegen gebliebene Ordner – keine, Anzahl mit Kurznamen, nicht geprüft oder „–“; Fremdes erscheint nie", () => {
+  const zeile = (roh) => /<h2>Server<\/h2><table>.*?Liegen gebliebene Ordner<\/th><td>(.*?)<\/td>/s.exec(statusHtml(erzeugeStatus(roh)))[1];
+  assert.equal(zeile({}), "–");
+  assert.match(zeile({ reste: { zeit: JETZT, geprueft: true, ordner: [] } }), /^keine \(geprüft 15\.01\.2027, 09:00 Uhr\)$/);
+  assert.equal(zeile({ reste: { zeit: JETZT, geprueft: true, ordner: ["test-alt"] } }), "<strong>1 ließ sich nicht löschen:</strong> test-alt – wird weiter versucht");
+  const alle = ["abzug-live", "live-neu", "test-neu", "test-alt", "vergleich-live", "live-alt"];
+  assert.equal(zeile({ reste: { zeit: JETZT, geprueft: true, ordner: alle } }), "<strong>6 ließen sich nicht löschen:</strong> " + alle.join(", ") + " – wird weiter versucht");
+  assert.equal(zeile({ reste: { zeit: JETZT, geprueft: false, ordner: [] } }), "<strong>nicht geprüft</strong>");
+  // nur Kurznamen der festen Liste: kein Pfad, kein Freitext
+  const s = erzeugeStatus({ reste: { zeit: JETZT, geprueft: true, ordner: ["/var/lib/unterricks/umzug/abzug-live", "live-neu", "EIO: i/o error"], fehler: "/etc/x", groesse: 5 } });
+  assert.deepEqual(s.reste, { zeit: JETZT, geprueft: true, ordner: ["live-neu"] });
+  const html = statusHtml(erzeugeStatus({ reste: { zeit: JETZT, geprueft: true, ordner: alle }, umzug: { unlesbar: true } }));
+  assert.match(html, /Liegen gebliebene Ordner<\/th><td><strong>6 ließen/);
+  assert.match(html, /Prüfbericht nicht lesbar/);
+  assert.deepEqual(verboteneFunde(html), []);
+});

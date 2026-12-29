@@ -14,6 +14,9 @@ import { erzeugeSicherung } from "../../server/sicherung/instanz.mjs";
 import { stelleKetteWieder, zaehle, ordneKette } from "../../server/sicherung/wiederherstellen.mjs";
 import { sichere, aufbewahren, behalten, staende, probe } from "../../server/sicherung/nacht.mjs";
 import { oeffneDateien } from "../../server/laufzeit/dateien.mjs";
+import { nachtlauf } from "../../server/sicherung/lauf.mjs";
+import { pfade } from "../../server/system/pfade.mjs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 
 const wegwerf = () => mkdtempSync(join(tmpdir(), "uk-sich-"));
 const sammle = async (it) => { const t = []; for await (const b of it) t.push(Buffer.from(b)); return Buffer.concat(t); };
@@ -302,3 +305,23 @@ test("Kette: Reihenfolge aus den Manifesten, Lücke erkannt", () => {
 });
 
 void mkdirSync;
+
+// 3.H3 (E45): Die Nachtsicherung vermerkt den Erfolg, bevor sie alte Bestände löscht – ein Fehler beim Löschen macht sie nicht „fehlend“
+test("Nacht: Ein alter Bestand lässt sich nicht löschen – die gelungene Sicherung ist trotzdem vermerkt, die übrigen gehen", async () => {
+  const wurzel = wegwerf(), P = pfade(wurzel), fs = createRequire(import.meta.url)("node:fs"), echt = fs.rmSync;
+  try {
+    for (const d of [P.zustand, P.status, P.systemEigen, P.sicherungen, join(P.daten, "live")]) mkdirSync(d, { recursive: true });
+    const q = instanzDaten();
+    fs.cpSync(q.d, join(P.daten, "live"), { recursive: true });
+    q.db.close(); q.files.close?.(); echt(q.d, { recursive: true, force: true });
+    const haengt = join(P.daten, "live.leer-1000"), geht = join(P.daten, "live.vor-umzug-2000");
+    mkdirSync(haengt); mkdirSync(geht);
+    fs.rmSync = (p, ...rest) => { if (String(p) === haengt) throw Object.assign(new Error("EIO (erfunden)"), { code: "EIO" }); return echt.call(fs, p, ...rest); };
+    syncBuiltinESMExports();
+    try { await nachtlauf({ P, jetzt: () => Date.parse("2027-01-15T02:00:00Z") }); } finally { fs.rmSync = echt; syncBuiltinESMExports(); }
+    const s = JSON.parse(readFileSync(join(P.zustand, "sicherung.json"), "utf8"));
+    assert.deepEqual(s.letzte, { zeit: Date.parse("2027-01-15T02:00:00Z"), ok: true });
+    assert.equal(existsSync(haengt), true);
+    assert.equal(existsSync(geht), false, "die anderen gehen trotz des Fehlers beim ersten");
+  } finally { rmSync(wurzel, { recursive: true, force: true }); }
+});

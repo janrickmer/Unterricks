@@ -450,6 +450,8 @@ an einer Stelle: `server/system/pfade.mjs` (Tests reichen `pfade(<Wegwerf-Wurzel
 - **Statusseite** (`server/status/`): `felder.mjs` (feste Feldliste `FELDER`, `statusHtml`, `verboteneFunde`), `schreiben.mjs` (`sammle`,
   `schreibeStatus`, `leseFremd` für Dateien anderer Benutzer). Seit 1.H7 Abschnitt „Umzug – Prüfbericht“ (Feld `umzug`, aus `zustand/umzug-bericht.json`);
   ist die Datei da, aber unlesbar, steht dort seit 1.H8B „Prüfbericht nicht lesbar.“ (`umzug.unlesbar`; `leseUmzugsbericht` gilt auch für die Aufträge).
+  **Liegen gebliebene Ordner** (3.H3, E45): Zeile in der Tabelle „Server“ (Feld `reste` = `{zeit, geprueft, ordner}`, Kurznamen nur aus `REST_ORDNER`:
+  `abzug-live`, `live-neu`, `test-neu`, `test-alt`, `vergleich-live`, `live-alt`; „keine (geprüft …)“, „… ließen sich nicht löschen“, „nicht geprüft“, „–“).
 - **Sicherung** (`server/sicherung/`): `format.mjs` (Schlüssel `UKS1-…`, X25519 + AES-256-GCM in 1-MiB-Blöcken, Archiv `UKARCH01`), `abzug.mjs`
   (stimmiger Abzug ohne `locks`), `instanz.mjs` (`env.SICHERUNG`), `wiederherstellen.mjs` (Kette, `pruefeZiel`), `nacht.mjs` (Stände mit
   Hardlinks, 14 täglich + 8 wöchentlich, Probe), `lauf.mjs` (Zeitgeber). Oberfläche: `public/sicherung.js`, Routen `worker/sicherung.js`.
@@ -514,7 +516,10 @@ Ablauf des Umschaltens Schritt für Schritt (Uhrzeiten, Freigaben, Abbruch und R
   Spiegel samt `vergleich-altsystem.sqlite` (beide Vergleichsdatenbanken jeweils mit `-wal`/`-shm`) wird 28 Tage nach dem endgültigen Umzug gelöscht (E34,
   `SPIEGEL_NACH_MS`; vor 1.H8B 14), spätestens am 01.03.2027 (scheitert das Löschen, zeigt die Statusseite „Löschen gescheitert am …“ – Felder `spiegel.versuch`/`klasse`
   –, neuer Versuch in jedem Durchgang; seit 1.H8). Zwischenordner löscht jeder Lauf am Ende selbst (`raeumeWeg`); scheitert das, bleibt der Ausgang des Laufs, wie er ist,
-  und Schritt 3a holt es nach (1.H8B).
+  und Schritt 3a holt es nach (1.H8B). Zuletzt prüft `aufraeumen` mit `lstat` (nur `ENOENT` heißt „weg“), was trotzdem noch da ist → `reste.ordner`;
+  Schritt 3a speichert es gleich in `ausrollen.json` (`reste`, bei gescheiterter Prüfung `geprueft: false`), 3.H3. Die Löschregeln sind dieselben Funktionen
+  fürs Löschen und Prüfen. `live-alt` prüft gegen `zustand/sicherung.json`: Die Nachtsicherung (`sicherung/lauf.mjs`) vermerkt zuerst den Erfolg und
+  löscht dann `live.leer-…`/`live.vor-umzug-…` einzeln abgesichert.
 - **Entschärfen (Ziel „test“, `ENTSCHAERFEN` in `aufbau.mjs`):** geleert `teacher` (der Testzugang der Instanz kommt beim Tausch hinein), `teacher_tokens`,
   `trusted_devices`, `beamer_pairs`, `student_devices`, `student_access`, `colleague_links`, `trash`, `podcasts`, `locks`; Spalten `lessons.parent_hash`,
   `lessons.parent_sealed`, `units.revise` auf NULL; von settings nur die Schlüssel aus `settingsErlaubt` (heute `subjects`); Dateien unter `trash/`,

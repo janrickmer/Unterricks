@@ -20,6 +20,8 @@ export const BERICHT_ZAHLEN = ["speicherMiB", "antwortMs", "fehler", "drucke", "
 export const UMZUG_SCHLUESSEL = ["ja", "nein", "nicht feststellbar", "entfällt"];
 export const UMZUG_ERGEBNIS = ["getauscht", "abweichung", "abgebrochen", "wartet", "abgelehnt"];
 export const UMZUG_ARTEN = ["umzug-probe", "umzug-endgueltig", "testdaten-auffrischen"];
+// Liegen gebliebene Ordner (3.H3, E45): nur diese Kurznamen, nie Pfade, Größen oder Fehlertexte
+export const REST_ORDNER = ["abzug-live", "live-neu", "test-neu", "test-alt", "vergleich-live", "live-alt"];
 
 // Typen → Prüfer (Wert oder undefined)
 const T = {
@@ -58,6 +60,7 @@ export const FELDER = {
   erzeugt: T.zeit,
   installation: { kennung: T.kennung, eingerichtet: T.zeit, stand: T.hash, einrichtung: T.liste(EINRICHTUNG), fehlschritt },
   server: { gestartet: T.zeit },
+  reste: { zeit: T.zeit, geprueft: T.bool, ordner: [T.liste(REST_ORDNER)] },   // eine leere Liste entfällt – „keine“ folgt aus „geprueft“
   dienste: { zeit: T.zeit, inaktiv: [T.liste(DIENSTE)], antwort: { live: T.bool, test: T.bool } },
   freigabe: {
     passwort: T.liste(["festgelegt", "fehlt"]), fehlversuche: T.zahl, freigegeben: T.hash,
@@ -120,6 +123,15 @@ const zeile = (k, v) => "<tr><th scope=\"row\">" + esc(k) + "</th><td>" + v + "<
 const fs = (f) => (f ? "Schritt " + esc(f.nummer ?? "?") + " (" + esc(f.klasse || "unbekannt") + ")" : "–");
 const zahl = (n) => String(Math.round(Number(n) || 0));   // ohne Tausenderpunkte (sähen sonst wie Adressen aus)
 
+/* Zeile „Liegen gebliebene Ordner“ (3.H3) – in der Tabelle „Server“, damit sie auch bei unlesbarem Prüfbericht des Umzugs erscheint */
+function resteText(r) {
+  if (!r || r.geprueft === undefined) return "–";
+  if (!r.geprueft) return "<strong>nicht geprüft</strong>";
+  const o = r.ordner || [];
+  if (!o.length) return "keine (geprüft " + zeit(r.zeit) + ")";
+  return "<strong>" + o.length + (o.length === 1 ? " ließ" : " ließen") + " sich nicht löschen:</strong> " + o.map(esc).join(", ") + " – wird weiter versucht";
+}
+
 /** Status → vollständige HTML-Seite (ohne Skripte, ohne fremde Quellen) */
 export function statusHtml(s) {
   const i = s.installation || {}, f = s.freigabe || {}, sy = s.system || {}, si = s.sicherung || {};
@@ -130,7 +142,8 @@ export function statusHtml(s) {
     zeile("Dienste", s.dienste ? (s.dienste.inaktiv ? "<strong>nicht aktiv:</strong> " + s.dienste.inaktiv.map(esc).join(", ") : "alle " + DIENSTE.length + " aktiv") +
       " (geprüft " + zeit(s.dienste.zeit) + ")" : "–") +
     (i.fehlschritt ? zeile("Einrichtung gescheitert an", fs(i.fehlschritt)) : "") +
-    zeile("Belegung der Platte", s.platte ? esc(s.platte.prozent) + " %" + (s.platte.prozent >= 80 ? " – <strong>Achtung: über 80 %</strong>" : "") : "–") + "</table>");
+    zeile("Belegung der Platte", s.platte ? esc(s.platte.prozent) + " %" + (s.platte.prozent >= 80 ? " – <strong>Achtung: über 80 %</strong>" : "") : "–") +
+    zeile("Liegen gebliebene Ordner", resteText(s.reste)) + "</table>");
   teile.push("<h2>Freigabe</h2><table>" + zeile("Freigabe-Passwort", f.passwort === "festgelegt" ? "festgelegt" : "<strong>noch nicht festgelegt</strong> – bis dahin wird nichts Neues übernommen") +
     zeile("Fehlversuche (letzte Stunde)", esc(f.fehlversuche ?? 0)) + zeile("Zuletzt freigegeben", "<code>" + esc(kurz(f.freigegeben)) + "</code>") +
     zeile("Wartet auf Freigabe", f.wartend ? "<code>" + esc(kurz(f.wartend.stand)) + "</code> · Systemebene: " + (f.wartend.systemebene ? "ja" : "nein") +
