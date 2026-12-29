@@ -5,8 +5,7 @@ import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, page
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast } from "./shared.js";
-import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, canSwap, keepBegun, outOfOrder, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX } from "./planning.js";
-import { freeDateMessage } from "./freedays.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
 import { baseLink } from "./bases.js";
@@ -21,14 +20,15 @@ const GS_CONTENT = "Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgab
  * unit = Einheit mit plan, rows und ihren Sitzungen (lessons, auf der Sitzungsseite sessions). Jede Stunde steht genau einmal da: in ihrem Lernschritt, sonst unter „Noch ohne Lernschritt“
  * (auch, wenn es noch kein Schema gibt). opt: own = Kennung der Zeile, zu der die geöffnete Sitzung gehört – dann kompakt: alle Lernschritte, Sitzungen nur im eigenen, die geöffnete
  * hervorgehoben; onOpen(Ereignis) = Klick auf eine Sitzung (die Einheit fragt bei ungespeicherten Änderungen nach). */
+const questionText = (row, lesson) => (row && row.stundenfrage) || (lesson && lesson.title) || "Stundenfrage noch offen";
 export function leupoldView(unit, { own, onOpen = null, now = Date.now() } = {}) {
   const plan = unit.plan || {}, steps = plan.schritte || [], rows = unit.rows || [], compact = own !== undefined, groups = stepGroups(steps, rows, unit.lessons || unit.sessions);
   const mine = compact ? rows.find((r) => r.uid && r.uid === own) || null : null, ownStep = mine && steps[mine.schritt] ? mine.schritt : null;
   const entry = ({ n, row, lesson }) => {
-    const x = row || lesson, time = (row && row.time) || (lesson && lesson.time) || null, past = lessonPast(x.date, time, (row && row.minutes) || (lesson && lesson.minutes), now), here = !!mine && row === mine;
+    const x = row || lesson, time = x.time || null, past = lessonPast(x.date, time, (row && row.minutes) || (lesson && lesson.minutes), now), here = !!mine && row === mine;
     const inner = nn(past ? h("span", { class: "sr-only", text: "Vergangen: " }) : null, n ? h("span", { class: "nr" }, h("span", { class: "sr-only", text: "Stunde " }), String(n)) : null,
       h("span", { class: "lp-when", text: x.date ? fmtDay(x.date) + (time ? ", " + time : "") : "ohne Termin" }),
-      h("span", { class: "lp-q", text: (row && row.stundenfrage) || (lesson && lesson.title) || "Stundenfrage noch offen" }),
+      h("span", { class: "lp-q", "data-n": n, text: questionText(row, lesson) }),
       here ? h("span", { class: "lp-none", text: "diese Sitzung" }) : lesson ? null : h("span", { class: "lp-none", text: "noch keine Sitzung" }));
     return h("li", { class: "lp-s" + (past ? " past" : "") + (here ? " here" : ""), "aria-current": here ? "true" : null }, lesson && !here ? h("a", { href: "#/lk/s/" + lesson.id, onclick: onOpen }, inner) : h("div", null, inner));
   };
@@ -64,12 +64,15 @@ export async function unitPage(id) {
   const gs = u.subject === GS_SUBJECT, gsc = gs && u.course && u.course.gs ? u.course.gs : null;
   let rows, plan, dirty = false, framed = false;   // ungespeichert: dirty = Schema und Tabelle, framed = Rahmendaten
   const moved = new Set();   // Stunden, die seit dem letzten Speichern den Platz getauscht haben
+  // places[k] = Stunde, die den Platz k (Datum, Beginn, Dauer) mitgebracht hat; eine neue heißt bis zum Speichern nach ihrer Nummer (neu)
+  let places = [], added = 0;
+  const keyOf = (r) => r.uid || r.neu;
   // Stand der Bearbeitung (Schema und Tabelle werden zusammen gespeichert): steht an beiden Karten; am Schema erscheint dann auch sein Knopf zum Speichern
   const saveState = h("span", { class: "save-state" }), schemaState = h("span", { class: "save-state" }), schemaSave = h("div", { class: "row end" });
-  let editing = false, paintTable = () => {}, paintSchema = () => {};
+  let editing = false, paintTable = () => {}, paintSchema = () => {}, stepText = () => {};   // stepText(k, Titel): Lernschritt k in den Auswahlfeldern der Tabelle
   const showDirty = () => { for (const x of [saveState, schemaState]) x.textContent = dirty ? "Ungespeicherte Änderungen" : ""; schemaSave.classList.toggle("hidden", !(dirty || editing)); };
   // gespeicherten Stand übernehmen
-  const copy = () => { rows = u.rows.map((r) => ({ ...r })); plan = JSON.parse(JSON.stringify(u.plan || {})); moved.clear(); };
+  const copy = () => { rows = u.rows.map((r) => ({ ...r })); plan = JSON.parse(JSON.stringify(u.plan || {})); moved.clear(); places = rows.map(keyOf); };
   const take = (nu) => { u = nu; copy(); dirty = false; showDirty(); };
   copy();
   // gesicherte Sitzungen aus „Einheit aus Datei laden“, bis die Sitzungen angelegt sind (backup.js, IndexedDB dieses Geräts)
@@ -88,7 +91,7 @@ export async function unitPage(id) {
     e.preventDefault();
     const href = e.currentTarget.getAttribute("href");
     modal({ title: "Ungespeicherte Änderungen", body: h("p", { text: "An dieser Einheit gibt es Änderungen, die noch nicht gespeichert sind. Öffnen Sie die Sitzung ohne zu speichern, gehen sie verloren." }),
-      actions: [{ label: "Abbrechen" }, { label: "Ohne Speichern öffnen", onClick: () => go(href) }, { label: "Speichern und öffnen", class: "primary", onClick: async () => { await saveAll(); if (!unsaved()) go(href); } }] });
+      actions: [{ label: "Abbrechen" }, { label: "Ohne Speichern öffnen", onClick: () => go(href) }, { label: "Speichern und öffnen", class: "primary", onClick: (e) => busy(e.currentTarget, async () => { await saveAll(); if (!unsaved()) go(href); }) }] });
   };
   // Mit Kolleg:innen teilen (Nachtrag 39) – ganz unten; dasselbe Element über paint() hinweg (ungespeicherte Absätze bleiben, auch über
   // einen Neuaufbau der Seite mit unitPage(id): share.keep() legt sie vorher ab)
@@ -281,9 +284,9 @@ export async function unitPage(id) {
       list.forEach((s, i) => edit.append(h("div", { class: "task-edit" },
         h("div", { class: "row between" }, h("strong", { text: "Lernschritt " + (i + 1) }), h("div", { class: "row" },
           h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Lernschritt " + (i + 1) + " nach oben", disabled: i === 0 ? true : null, "data-up": i,
-            onclick: () => steps(swapped(at, i - 1, i), i > 1 ? '[data-up="' + (i - 1) + '"]' : '[data-del="0"]') }, icon("up")),
+            onclick: () => steps(swapped(at, i - 1, i), i > 1 ? '[data-up="' + (i - 1) + '"]' : '[data-titel="0"]') }, icon("up")),
           h("button", { class: "btn small ghost danger", type: "button", "aria-label": "Lernschritt " + (i + 1) + " entfernen", "data-del": i, onclick: () => steps(at.filter((k) => k !== i), "button.lp-add") }, "Entfernen"))),
-        f("Titel", h("input", { value: s.titel || "", "data-titel": i, oninput: (e) => { s.titel = e.target.value; markDirty(); }, onchange: () => paintTable() })), f("Tätigkeitsbeschreibung (mit Operatoren)", ta(s.beschreibung, (v) => { s.beschreibung = v; }, 2)))));
+        f("Titel", h("input", { value: s.titel || "", "data-titel": i, oninput: (e) => { s.titel = e.target.value; markDirty(); stepText(i, s.titel); } })), f("Tätigkeitsbeschreibung (mit Operatoren)", ta(s.beschreibung, (v) => { s.beschreibung = v; }, 2)))));
       edit.append(h("button", { class: "btn small lp-add", type: "button", disabled: list.length >= STEPS_MAX, onclick: () => steps([...at, null], '[data-titel="' + list.length + '"]') }, "+ Lernschritt"));
     };
     const toggle = h("button", { class: "btn small", type: "button", onclick: () => {
@@ -307,8 +310,20 @@ export async function unitPage(id) {
     const freeOn = (d) => (d ? sbs.find((b) => d >= b.from && d <= b.to) || null : null);
     const tbody = h("tbody", { role: "rowgroup" }), order = h("div", { role: "status" });
     // laufen die Termine nicht der Reihe nach, sagt es ein Hinweis über der Tabelle (docs/umbau/DATENMODELL.md 5.4)
-    const paintOrder = () => { const n = outOfOrder(rows); clear(order).append(...nn(n ? h("p", { class: "notice warn unit-order", text: "Die Termine laufen nicht der Reihe nach: Stunde " + n + " liegt früher als eine Stunde vor ihr. Mit „Termine neu verteilen“ bekommen die Stunden, die noch nicht begonnen haben, ihre Termine wieder der Reihe nach." }) : null)); };
+    let late = 0;   // Ein Statusbereich liest jede Änderung vor: nur neu schreiben, wenn sich die Stunde ändert
+    const paintOrder = () => { const n = outOfOrder(rows); if (n === late) return; late = n; clear(order).append(...nn(n ? h("p", { class: "notice warn unit-order", text: "Die Termine laufen nicht der Reihe nach: Stunde " + n + " liegt früher als eine Stunde vor ihr. Mit „Termine neu verteilen“ bekommen die Stunden, die noch nicht begonnen haben, ihre Termine wieder der Reihe nach." }) : null)); };
     const changed = () => { markDirty(); paintOrder(); paintSchema(); };
+    /* Tippen ändert nur die eine Stelle: Baute sich die Seite beim Verlassen eines Feldes neu auf, ginge der Klick verloren, der es verlassen hat (z. B. auf eine Sitzung im Schema) */
+    const optionText = (s, k) => (k + 1) + ". " + (s.titel || "").slice(0, 40);
+    stepText = (k, titel) => tbody.querySelectorAll("select").forEach((el) => { const o = el.querySelectorAll("option")[k + 1]; if (o) o.textContent = optionText({ titel }, k); });
+    const schemaText = (n, text) => document.querySelectorAll('.unit-schema .lp-q[data-n="' + n + '"]').forEach((el) => { el.textContent = text; });
+    // Stunde löschen: Hat eine neue Stunde beim Verschieben den Termin einer anderen übernommen, rücken die anderen auf ihre Termine zurück (weg fällt der Platz, den sie mitgebracht hat)
+    const remove = (i) => {
+      const b = places.indexOf(keyOf(rows[i])), p = b >= 0 && rows[i].date && !rows[b].date ? b : i;
+      for (const r of rows.slice(Math.min(i, p), Math.max(i, p) + 1)) if (r.uid) moved.add(r.uid);
+      rows = dropRow(rows, i, p); places.splice(p, 1);
+      paintTable(); changed(); add.focus();
+    };
     // Platz tauschen: Datum, Beginn und Dauer bleiben am Platz, nur der Inhalt wandert; der Fokus geht mit der Stunde
     const BEGUN = "Eine der beiden Stunden hat schon begonnen.";
     const move = (i, j) => {
@@ -327,32 +342,38 @@ export async function unitPage(id) {
       clear(tbody);
       rows.forEach((r, i) => {
         const l = lessonByRow.get(r.uid), n = rowNumber(rows, r), none = h("div");
+        let start = null;   // Beginn, solange das Datum geleert ist
         const paintNone = () => clear(none).append(...nn(r.date ? null : h("span", { class: "badge", text: "ohne Termin" })));
         paintNone();
         tbody.append(h("tr", { role: "row" },
-          h("td", { class: "small", "data-label": "Stunde", role: "cell" }, h("strong", { text: String(n) }), h("br"), h("input", { type: "date", value: r.date || "", "aria-label": "Datum Stunde " + n, style: { maxWidth: "10.5rem", fontSize: ".85rem" }, onchange: async (e) => {
+          h("td", { class: "small", "data-label": "Stunde", role: "cell" }, h("strong", { text: String(n) }), h("br"), h("input", { type: "date", value: r.date || "", "aria-label": "Datum Stunde " + n, style: { maxWidth: "10.5rem", fontSize: ".85rem" }, onchange: (e) => {
               const el = e.target, v = el.value || null, before = r.date;
               // ein neues Datum nie an einem unterrichtsfreien Tag der Schule (Nachtrag 24) – sofort sagen, der Server prüft noch einmal
-              const msg = v && v !== before ? await freeDateMessage(v, u.subject) : null;
+              const msg = v && v !== before && all ? freeDateError(v, all.freeDays, u.subject) : null;
               if (msg) { el.value = before || ""; toast("Stunde " + n + ": " + msg, "err", 9000); return; }
-              r.date = v; if (!v) r.time = null;   // ohne Datum gibt es auch keinen Beginn
+              // ohne Datum gibt es auch keinen Beginn; mit einem neuen Datum gilt der bisherige wieder, wie beim direkten Ändern
+              if (!v) { start = r.time || start; r.time = null; } else if (!r.time) r.time = start;
+              r.date = v;
               paintNone(); changed();
             } }),
             none,
             startless(r) ? h("div", { class: "small warnc ut-start", text: "ohne Beginn" + (l ? " – bitte in der Sitzung eintragen" : "") }) : null,
             freeOn(r.date) ? h("div", { class: "small fd-row" }, "Liegt auf einem unterrichtsfreien Tag (" + freeOn(r.date).label + ")") : null,
             h("div", { class: "muted", text: r.minutes ? r.minutes + " min" : "" })),
-          h("td", { "data-label": "Stundenfrage", role: "cell" }, h("textarea", { rows: "3", value: r.stundenfrage, "aria-label": "Stundenfrage " + n, oninput: (e) => { r.stundenfrage = e.target.value; markDirty(); }, onchange: () => paintSchema() })),
+          h("td", { "data-label": "Stundenfrage", role: "cell" }, h("textarea", { rows: "3", value: r.stundenfrage, "aria-label": "Stundenfrage " + n, oninput: (e) => { r.stundenfrage = e.target.value; markDirty(); schemaText(n, questionText(r, l)); } })),
           h("td", { "data-label": "Grober Stundenablauf", role: "cell" }, h("textarea", { rows: "4", value: r.ablauf.map((a) => "- " + a).join("\n"), "aria-label": "Ablauf " + n, oninput: (e) => { r.ablauf = e.target.value.split("\n").map((x) => x.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean); markDirty(); } })),
           h("td", { "data-label": "Lernschritt", role: "cell" }, h("select", { "aria-label": "Lernschritt " + n, onchange: (e) => { r.schritt = e.target.value === "" ? null : Number(e.target.value); changed(); } },
-            h("option", { value: "" }, "–"), steps.map((s, k) => h("option", { value: k, selected: r.schritt === k ? true : null }, (k + 1) + ". " + (s.titel || "").slice(0, 40))))),
+            h("option", { value: "" }, "–"), steps.map((s, k) => h("option", { value: k, selected: r.schritt === k ? true : null }, optionText(s, k))))),
           h("td", { class: "small", "data-label": "Sitzung", role: "cell" }, l ? h("a", { class: "btn small", href: "#/lk/s/" + l.id, onclick: openSession }, "Sitzung öffnen") : h("span", { class: "muted", text: "noch keine Sitzung" }),
             pendFor(r.uid) ? h("div", null, h("span", { class: "badge", title: "Den Inhalt bekommt die Sitzung beim Anlegen (aus der geladenen Datei)", text: l ? "Inhalt aus Datei steht aus" : "Inhalt aus Datei" })) : null,
             h("div", { class: "row", style: { marginTop: ".3rem" } }, arrow(i, i - 1, "up", "oben"), arrow(i, i + 1, "down", "unten"),
-              l ? null : h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Stunde " + n + " löschen", onclick: () => { rows.splice(i, 1); paintTable(); changed(); add.focus(); } }, icon("x"))))));
+              l ? null : h("button", { class: "btn small ghost iconbtn", type: "button", "aria-label": "Stunde " + n + " löschen", onclick: () => remove(i) }, icon("x"))))));
       });
     };
-    const add = h("button", { class: "btn small", type: "button", onclick: () => { rows.push({ uid: "", stundenfrage: "", ablauf: [], schritt: null, date: null, minutes: null }); paintTable(); changed(); } }, "+ Stunde");
+    const add = h("button", { class: "btn small", type: "button", onclick: () => {
+      const r = { uid: "", neu: "neu" + ++added, stundenfrage: "", ablauf: [], schritt: null, date: null, minutes: null };
+      rows.push(r); places.push(keyOf(r)); paintTable(); changed();
+    } }, "+ Stunde");
     paintTable(); paintOrder();
     return h("section", { class: "card" }, h("div", { class: "section-title" }, h("h2", { text: "Ablauf der Unterrichtseinheit" }), saveState), order,
       h("div", { class: "table-wrap" }, h("table", { class: "unit-table", role: "table" }, h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, ["Stunde", "Stundenfrage", "Grober Stundenablauf", "Lernschritt", "Sitzung"].map((t) => h("th", { text: t, role: "columnheader" })))), tbody)),
@@ -361,7 +382,7 @@ export async function unitPage(id) {
           h("button", { class: "btn small", type: "button", title: "Termine der Rahmendaten der Reihe nach neu zuordnen", onclick: (e) => busy(e.currentTarget, () => save(true)) }, "Termine neu verteilen")),
         h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, () => save(false)) }, "Änderungen speichern")),
       gs ? cancelledList() : null,
-      h("p", { class: "hint", text: "Spalte 1: Stundenfrage, Spalte 2: grober Ablauf in Stichpunkten (eine Zeile = ein Stichpunkt). Mit den Pfeilen tauschen zwei Stunden ihren Platz; die Termine bleiben dabei stehen. Die Einheit bleibt das ganze Schuljahr über änderbar; Abweichungen aus der Stundenplanung landen hier." }));
+      h("p", { class: "hint", text: "Spalte 1: Stundenfrage, Spalte 2: grober Ablauf in Stichpunkten (eine Zeile = ein Stichpunkt). Mit den Pfeilen tauschen zwei Stunden ihren Platz; die Termine bleiben dabei stehen. Was schon begonnen hat, lässt sich nicht verschieben. Die Einheit bleibt das ganze Schuljahr über änderbar; Abweichungen aus der Stundenplanung landen hier." }));
   }
   // Grundschule: ausgefallene Termine (Ausfall-Einträge der Krankmeldung) unter der Tabelle
   function cancelledList() {
@@ -371,13 +392,22 @@ export async function unitPage(id) {
       h("a", { href: "#/lk/s/" + l.id, onclick: openSession, text: "Ausgefallen: " + (l.date ? fmtDay(l.date) : "ohne Termin") }), " – Inhalt verschoben auf die nächste Stunde")));
   }
   async function save(redistribute) {
+    /* Eine leere Stunde speichert der Server nicht. Ohne Termin und ohne Sitzung darf sie wegfallen; sonst nähme sie einen Termin mit, der zu einer anderen Stunde gehören kann, oder ihre
+       Sitzung stünde ohne Stunde da: erst nachfragen */
+    const blank = rows.findIndex((r) => !String(r.stundenfrage || "").trim() && !r.ablauf.length && (r.date || (r.uid && u.lessons.some((l) => l.row === r.uid))));
+    if (blank >= 0) {
+      const has = !!rows[blank].uid && u.lessons.some((l) => l.row === rows[blank].uid);
+      toast("Stunde " + (blank + 1) + " ist noch leer. Bitte eine Stundenfrage eintragen" + (has ? "." : " oder die Stunde löschen."), "err", 9000);
+      const el = main.querySelector('[aria-label="Stundenfrage ' + (blank + 1) + '"]'); if (el) el.focus();
+      return;
+    }
     // hat eine verschobene Stunde begonnen, bevor gespeichert ist, bleibt ihre Sitzung, wo sie war
     const k = keepBegun(rows, u.rows, moved, u.lessons);
     if (k.back.length) { rows = k.rows; paintTable(); paintSchema(); }
     // leere Lernschritte speichert der Server nicht – die Stunden ziehen dabei mit (dropEmptySteps)
     const d = dropEmptySteps(plan.schritte, rows);
     try {
-      take((await tapi("PATCH", "/api/teacher/units/" + id, { body: { plan: { ...plan, schritte: d.schritte }, rows: d.rows.map((x) => ({ ...x, uid: x.uid || undefined })), baseVersion: u.version, assignDates: !!redistribute } })).unit);
+      take((await tapi("PATCH", "/api/teacher/units/" + id, { body: { plan: { ...plan, schritte: d.schritte }, rows: d.rows.map(({ neu, ...x }) => ({ ...x, uid: x.uid || undefined })), baseVersion: u.version, assignDates: !!redistribute } })).unit);
       toast("Einheit gespeichert.", "ok"); paint();
     } catch (e) { if (e.status === 409) await conflict(); else errToast(e); }
     if (k.back.length) toast(k.back.map((n) => "Stunde " + n).join(" und ") + (k.back.length > 1 ? " haben inzwischen begonnen und stehen" : " hat inzwischen begonnen und steht") + " wieder an ihrem Platz.", "", 9000);

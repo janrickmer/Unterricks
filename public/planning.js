@@ -2,7 +2,7 @@
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
 import { subjectName, gradeInfo, classShort, classPath, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
-  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
+  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, rowNumber, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
@@ -661,13 +661,8 @@ export function slotsAfterEnd(params, n, now = Date.now()) {
   return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
 }
 
-/* ---------- Nummer und Stand (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2 und 5.5) ----------
- * Die laufende Nummer einer Stunde ist ihr Platz in den Zeilen der Einheit (Stelle plus eins) – unabhängig vom Datum, ohne Lücken. Ausfall-Einträge und
- * Sitzungen ohne Zeile haben keine: null. of = Kennung der Zeile (uid) oder die Zeile selbst (eine neue hat bis zum Speichern keine Kennung) */
-export function rowNumber(rows, of) {
-  const i = of ? (Array.isArray(rows) ? rows : []).findIndex((r) => !!r && (r === of || r.uid === of)) : -1;
-  return i < 0 ? null : i + 1;
-}
+/* ---------- Nummer und Stand (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2 und 5.5) ---------- */
+export { rowNumber };   // steht in shared.js, damit die Schülerseiten dafür nicht die ganze Planung laden
 /* Stand einer Einheit → „abgeschlossen“ | „aktuell“ | „geplant“. unit = {params, rows, schoolYear (aus dem Eintrag ihrer Klasse)}, lessons = ihre Sitzungen
    [{row bzw. unitRow, date, time bzw. startTime, minutes bzw. durationMin, cancelled}]. Abgeschlossen: Das Schuljahr ihrer Klasse ist vorbei, oder es gibt ein
    Datum, jede nicht ausgefallene Sitzung ist vorbei und keine Zeile ist ohne Datum oder ohne Sitzung. Aktuell: Beginn oder erste Stunde erreicht. */
@@ -690,6 +685,12 @@ export function swapRows(rows, i, j) {
   list[i] = { ...b, ...place(a) };
   list[j] = { ...a, ...place(b) };
   return list;
+}
+/* Stunde i löschen: Ihr Inhalt fällt weg und mit ihm der Platz p (meist ihr eigener; bei einer neuen, leeren Stunde, die nach vorn geschoben wurde, der, den sie mitgebracht hat). Alle
+   anderen behalten ihre Reihenfolge und bekommen die übrigen Plätze */
+export function dropRow(rows, i, p = i) {
+  const places = rows.filter((_, k) => k !== p);
+  return rows.filter((_, k) => k !== i).map((r, k) => ({ ...r, date: places[k].date ?? null, time: places[k].time ?? null, minutes: places[k].minutes ?? null }));
 }
 /* Dürfen zwei Plätze tauschen? Nur, solange zu keiner der beiden Stunden schon eine Sitzung begonnen hat – und keine Sitzung an einen Platz käme, dessen Termin schon begonnen hat: Sie wäre
    damit sofort offen (lessons = linkedLessons in worker/units.js) */

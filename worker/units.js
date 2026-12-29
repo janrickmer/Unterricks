@@ -88,12 +88,15 @@ export async function unitFull(db, u, calendar = null, now = Date.now()) {
   const [lessons, cal] = await Promise.all([linkedLessons(db, u.id, u.subject === GS_SUBJECT), calendar || loadCalendar(db)]), params = paramsCal(u, cal);
   return unitOut(u, { slots: computeSlots(params), lessons, course: await courseInfo(db, u.subject, u.klass, { courseId: u.course_id, unit: { end: params.end }, now }) }, cal);
 }
-/* Neue Daten in Zeilen (Lehrkraft in der Tabelle, Claude mit save_unit_plan): ein Tag, der für die Schule unterrichtsfrei ist, wird abgelehnt – nur,
-   wenn sich das Datum der Zeile ändert (bestehende Zeilen auf einem freien Tag, z. B. nach „Nur speichern“, bleiben speicherbar) */
+/* Neue Daten in Zeilen (Lehrkraft in der Tabelle, Claude mit save_unit_plan): Ein Tag, der für die Schule unterrichtsfrei ist, wird abgelehnt – nur, wenn er in den Zeilen öfter vorkommt
+   als vorher. Bestehende Zeilen auf einem freien Tag (z. B. nach „Nur speichern“) bleiben speicherbar, auch wenn zwei Stunden den Platz getauscht haben: Das Datum bleibt am Platz */
 export function assertRowDates(rows, oldRows, cal, subject) {
-  const old = new Map((oldRows || []).map((r) => [r && r.uid, r && r.date]));
+  const old = new Map((oldRows || []).filter(Boolean).map((r) => [r.uid, r.date])), left = new Map(), same = (r) => old.get(r.uid) === r.date;
+  for (const d of old.values()) left.set(d, (left.get(d) || 0) + 1);
+  for (const r of rows) if (r.date && same(r)) left.set(r.date, left.get(r.date) - 1);
   rows.forEach((r, i) => {
-    if (!r.date || old.get(r.uid) === r.date) return;
+    if (!r.date || same(r)) return;
+    if (left.get(r.date) > 0) { left.set(r.date, left.get(r.date) - 1); return; }
     const msg = freeDateError(r.date, cal.freeDays, subject);
     if (msg) throw new HttpError(400, "free_day", "Stunde " + (i + 1) + ": " + msg);
   });
@@ -109,6 +112,24 @@ function fromLessons(rows, oldRows, lessons) {
     const next = { ...(!r.date && !o.date && l.date ? { date: l.date, time: l.time || null } : r.date && !r.time && l.time ? { time: l.time } : {}), ...(r.minutes == null && o.minutes == null && l.minutes != null ? { minutes: l.minutes } : {}) };
     return Object.keys(next).length ? { ...r, ...next } : r;
   });
+}
+/* Zeilen, denen Termin, Beginn oder Dauer fehlen, obwohl ihre Sitzung sie hat (ältere Einheiten am Gymnasium): einmal beim Start und jede Nacht nachtragen (worker/index.js) – sonst
+   stünde an der Einheit „ohne Termin“ oder „ohne Beginn“, bis sie jemand speichert. Gebunden an die gelesene Version; „zuletzt geändert“ bleibt. Den vorigen Stand stört es nicht: Er liest dieselben Felder */
+export async function fillRows(db) {
+  const x = (k) => "json_extract(x.value,'$." + k + "')";
+  const { results = [] } = await db.prepare("SELECT DISTINCT u.id, u.subject, u.rows, u.version FROM units u, json_each(CASE WHEN json_valid(u.rows) THEN u.rows ELSE '[]' END) x " +
+    "JOIN lessons l ON l.unit_id=u.id AND l.unit_row=" + x("uid") + " AND l.cancelled=0 WHERE x.type='object' AND ((" + x("date") + " IS NULL AND l.lesson_date IS NOT NULL) OR (" +
+    x("date") + " IS NOT NULL AND " + x("time") + " IS NULL AND l.start_time IS NOT NULL) OR (" + x("minutes") + " IS NULL AND l.duration_min IS NOT NULL))").all();
+  for (const u of results) {
+    const stored = parseJ(u.rows, []), rows = fromLessons(stored, stored, await linkedLessons(db, u.id, u.subject === GS_SUBJECT));
+    if (JSON.stringify(rows) !== JSON.stringify(stored)) await db.prepare("UPDATE units SET rows=?2, version=version+1 WHERE id=?1 AND version=?3").bind(u.id, JSON.stringify(rows), u.version).run();
+  }
+}
+const FILLED = new WeakSet();
+export async function rowsReady(db) {   // je Prozess einmal; scheitert es, holt es die Nacht nach
+  if (FILLED.has(db)) return;
+  FILLED.add(db);
+  try { await fillRows(db); } catch { console.error("Termine der Stunden nachtragen: gescheitert"); }
 }
 
 /* Speichern mit Versionsprüfung (Claude über den Connector und die Lehrkraft im Browser schreiben dieselbe Einheit). before: Anweisungen, die im

@@ -160,6 +160,12 @@ export async function sha256Text(text) {
 }
 /* Ist eine Sitzung bzw. ein Termin im Kalender vorbei? (Nachtrag 49, Wunsch der Lehrkraft vom 29.11.2026: vergangene Sitzungen erscheinen grau.)
    Mit Datum, Beginn und Dauer: sobald das Ende erreicht ist; ohne Beginn oder Dauer: wenn der Tag vorbei ist (Datum vor heute, Berliner Zeit); ohne Datum nie. */
+/* Laufende Nummer einer Stunde (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2): ihr Platz in den Zeilen der Einheit (Stelle plus eins) – unabhängig vom Datum, ohne Lücken. Ausfall-Einträge und
+   Sitzungen ohne Zeile haben keine: null. of = Kennung der Zeile (uid) oder die Zeile selbst (eine neue hat bis zum Speichern keine Kennung) */
+export function rowNumber(rows, of) {
+  const i = of ? (Array.isArray(rows) ? rows : []).findIndex((r) => !!r && (r === of || r.uid === of)) : -1;
+  return i < 0 ? null : i + 1;
+}
 export function lessonPast(date, startTime, durationMin, now = Date.now()) {
   if (!isIsoDate(date)) return false;
   const t = lessonTimes({ date, startTime, durationMin });

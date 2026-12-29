@@ -126,6 +126,26 @@ test("Bekommt eine Stunde einen Termin ohne Uhrzeit (Verteilen, unterrichtsfreie
   const [d, v] = await start(); done(await send(d, FD.routeFreeDayCreate, { from: "2026-11-02", to: "2026-11-02", label: "Pädagogischer Tag", scope: "gym", shift: true }));
   assert.deepEqual(inLessons(d, v), inRows(d, v)); assert.deepEqual(inRows(d, v), ["11-04 10:00 90", "11-09 – 45"]);
 });
+test("Steht eine Stunde schon auf einem unterrichtsfreien Tag, dürfen zwei Stunden den Platz tauschen; ein weiterer freier Tag wird weiter abgelehnt, mit der Nummer der Stunde (DM 5.4)", async () => {
+  await both(async (c, u, school) => {
+    done(await send(c, FD.routeFreeDayCreate, { from: "2026-11-09", to: "2026-11-09", label: "Studientag", scope: "both", shift: false }));
+    const [a, b, x, d] = (await get(c, u)).rows, at = (r, p) => ({ ...r, date: p.date, time: p.time, minutes: p.minutes }), now = await get(c, u);
+    done(await patch(c, u, { rows: [a, at(x, b), at(b, x), d], baseVersion: now.version }), school); gleich(c, u, FOUR, school);
+    const v = await get(c, u), r = await save(c, v, { 3: { date: "2026-11-09" } });
+    assert.deepEqual([r.status, /^Stunde 4: /.test(r.error)], [400, true], school + " " + r.error); gleich(c, u, FOUR, school);
+  });
+});
+test("Ältere Zeilen ohne Termin, Beginn oder Dauer bekommen sie beim Start und in der Nacht von ihrer Sitzung – einmal, gebunden an die Version, ohne „zuletzt geändert“ zu ändern", async () => {
+  const c = await ctx(), u = await planned(c), stand = unit(c, u).updated_at;
+  setRows(c, u, { 0: { date: null, time: null, minutes: null }, 1: { time: null }, 2: { minutes: null } });
+  const v = unit(c, u).version, saetze = JSON.stringify(sql(c, "SELECT * FROM lessons"));
+  await U.fillRows(c.db); gleich(c, u, FOUR); assert.deepEqual([unit(c, u).version, unit(c, u).updated_at, JSON.stringify(sql(c, "SELECT * FROM lessons"))], [v + 1, stand, saetze]);
+  await U.fillRows(c.db); assert.equal(unit(c, u).version, v + 1, "ein zweiter Lauf ändert nichts");
+  // wirklich ohne Termin (auch in der Sitzung) bleibt so; kaputte Zeilen stören nicht; je Prozess einmal
+  done(await save(c, await get(c, u), { 3: { date: null } })); c.db.raw.prepare("INSERT INTO units(id, subject, klass, title, params, plan, rows, status, version, created_at, updated_at) VALUES('kaputt', 'powi', '8A', 't', '{}', '{}', 'x', 'entwurf', 1, 1, 1)").run();
+  const w = unit(c, u).version; await U.rowsReady(c.db); assert.deepEqual([inRows(c, u)[3], unit(c, u).version], ["– – 90", w]);
+  setRows(c, u, { 0: { date: null, time: null } }); await U.rowsReady(c.db); assert.equal(inRows(c, u)[0], "– – 45"); await U.fillRows(c.db); gleich(c, u, [A, B, C, "– – 90"]);
+});
 const BY_HAND = [[{ date: "2026-11-16" }, "11-16 08:00 45", "freier Termin"], [{ date: "2026-11-18", minutes: null }, "11-18 10:00 90", "samt fehlender Dauer"], [{ date: "2026-11-18" }, "11-18 10:00 45", "eine eigene Dauer bleibt"],
   [{ date: "2026-11-11" }, "11-11 – 45", "der Termin dieses Tages ist schon belegt (Stunde D)"], [{ date: "2026-11-13" }, "11-13 – 45", "kein Termin an diesem Tag"], [{ date: "2027-01-11" }, "01-11 08:00 45", "nach dem Ende der Einheit"]];
 test("Datum in der Tabelle von Hand gesetzt, ohne Beginn (beide Schulen): Stunde und Sitzung bekommen Beginn und fehlende Dauer des freien Termins an diesem Tag (DM 5.1) – sonst öffnete sich die Sitzung nie", () => both(async (c, u, school) => {

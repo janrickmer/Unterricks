@@ -54,13 +54,13 @@ const COURSES = [entry(C26, "8A", "2026/27"), entry(GSID, GSID, "2026/27", { sch
  * st.unit = gespeicherte Einheit, st.patches = Rümpfe der PATCH-Anfragen (wie sie über die Leitung gehen), st.loads = wie oft die Seite die Einheit geholt hat,
  * st.refuse = Fehler, mit dem die nächste PATCH-Anfrage scheitert */
 let unknown = [], uids = 0;
-function serve(unit, { courses = COURSES, weeks = {} } = {}) {
+function serve(unit, { courses = COURSES, weeks = {}, freeDays = [] } = {}) {
   const st = { unit: clone(unit), patches: [], loads: 0, refuse: null, weeks: { gym: [], gs: [], ...weeks } }, url = "/api/teacher/units/" + UID;
   const answers = {
     ["GET " + url]: () => { st.loads++; return { unit: st.unit }; },
     ["PATCH " + url]: (body) => { st.patches.push(clone(body)); const e = st.refuse; st.refuse = null; if (e) throw e; st.unit = clone(stored(st, body)); return { unit: st.unit }; },
     ["GET " + url + "/share"]: () => ({ lessons: st.unit.lessons.map((l) => ({ ...l, planned: false, shareText: null })) }),
-    "GET /api/teacher/courses": () => ({ schoolYear: "2026/27", courses, weeks: st.weeks, freeDays: [] }),
+    "GET /api/teacher/courses": () => ({ schoolYear: "2026/27", courses, weeks: st.weeks, freeDays }),
     "GET /api/teacher/basis": () => ({ docs: [], missing: [], rules: "", gradeNote: "" }), "GET /api/teacher/free-days": () => ({ freeDays: [] }),
     "GET /api/teacher/subjects": () => ({ subjects: { powi: { rules: "" } } }),
   };
@@ -452,6 +452,69 @@ test("K22, DM 5.4: Beginnt eine schon verschobene Sitzung, bevor gespeichert ist
   const soll = ROWS();
   soll[5].stundenfrage = "Was bleibt offen?";
   assert.deepEqual([st.unit.rows, table().map((r) => [r[0], r[1], r[3]])], [soll, soll.map((r, i) => [i + 1, r.date, r.stundenfrage])]);
+});
+
+test("DM 5.4: Eine neue, leere Stunde nach vorn geschoben und wieder gelöscht: Alle Stunden haben ihre Termine wieder, keine Sitzung verliert ihren", async () => {
+  const mit = ["a1", "b2", "c3", "d4", "e5", "f6"], voll = () => ROWS().map((r, i) => (i === 4 ? { ...r, date: "2026-11-26", time: "08:00" } : r));
+  for (const ziel of [6, 5, 3]) {
+    const st = await open(unitOf({ rows: voll(), mit }));
+    button(ablauf(), "+ Stunde").click();
+    for (let n = 7; n > ziel; n--) by("Stunde " + n + " nach oben").click();
+    assert.deepEqual([table()[ziel - 1][1], table()[6][1]], [voll()[ziel - 1].date, null], "die letzte Stunde ist jetzt ohne Termin");
+    if (ziel === 5) type(by("Stundenfrage 1"), "Worüber streiten wir heute?");
+    by("Stunde " + ziel + " löschen").click();
+    await saveTable();
+    assert.deepEqual(st.unit.rows, voll().map((r, i) => (ziel === 5 && i === 0 ? { ...r, stundenfrage: "Worüber streiten wir heute?" } : r)), "Platz " + ziel);
+    assert.deepEqual(st.unit.lessons.map((l) => l.date), voll().map((r) => r.date));
+  }
+  // eine Stunde mit eigenem Termin löschen: Ihr Termin fällt weg, auch nach dem Verschieben; die anderen bleiben
+  const st = await open(unitOf({ rows: voll(), mit: mit.slice(0, 4) }));
+  by("Stunde 6 nach oben").click(); by("Stunde 5 löschen").click();
+  await saveTable();
+  assert.deepEqual(st.unit.rows.map((r) => [r.stundenfrage, r.date]), [0, 1, 2, 3, 4].map((i) => [FRAGEN[i], i === 4 ? "2026-11-30" : voll()[i].date]));
+});
+
+test("DM 5.4: Eine leere Stunde mit Termin oder mit Sitzung speichert die Seite nicht still weg, sondern fragt nach; ohne beides fällt sie wie bisher weg", async () => {
+  const leer = (n, ende) => "Stunde " + n + " ist noch leer. Bitte eine Stundenfrage eintragen" + ende, fokus = () => document.activeElement.getAttribute("aria-label");
+  let st = await open(unitOf());
+  button(ablauf(), "+ Stunde").click(); by("Stunde 7 nach oben").click();   // übernimmt den Termin der letzten Stunde
+  for (const knopf of ["Änderungen speichern", "Termine neu verteilen"]) {
+    await act(button(ablauf(), knopf), leer(6, " oder die Stunde löschen."));
+    assert.deepEqual([st.patches, fokus(), !!unsaved(ablauf())], [[], "Stundenfrage 6", true], knopf);
+  }
+  type(by("Stundenfrage 6"), "Was nehmen wir mit?");
+  await saveTable();
+  assert.deepEqual(st.unit.rows.slice(5).map((r) => [r.stundenfrage, r.date]), [["Was nehmen wir mit?", "2026-11-30"], [FRAGEN[5], null]]);
+  st = await open(unitOf());
+  type(by("Stundenfrage 1"), " "); type(by("Ablauf 1"), "");   // hat eine Sitzung
+  await act(button(ablauf(), "Änderungen speichern"), leer(1, "."));
+  assert.deepEqual([st.patches, fokus()], [[], "Stundenfrage 1"]);
+  st = await open(unitOf());
+  button(ablauf(), "+ Stunde").click();
+  await saveTable();
+  assert.deepEqual([st.unit.rows, table().length], [ROWS(), 6]);
+});
+
+test("Tippen und Verlassen eines Feldes baut Schema und Tabelle nicht neu auf: Ein Klick, der das Feld verlässt, geht nicht verloren; Stundenfrage und Lernschritt stehen trotzdem sofort da", async () => {
+  await open(unitOf());
+  const a = $$("a", schema())[0]; a.dataset.probe = "1";
+  type(by("Stundenfrage 4"), "Wer darf mitreden?");
+  assert.deepEqual([entries(schema()).find((e) => e[1] === 4)[3], $$("a", schema())[0].dataset.probe], ["Wer darf mitreden?", "1"]);
+  type(by("Stundenfrage 4"), "");
+  assert.equal(entries(schema()).find((e) => e[1] === 4)[3], "Stundenfrage noch offen");
+  edit(); const sel = by("Lernschritt 2"); sel.dataset.probe = "1";
+  type(field($$(".task-edit", schema())[1], "Titel"), "Neuer Titel");
+  assert.deepEqual([$$("option", by("Lernschritt 2"))[2].textContent, by("Lernschritt 2").dataset.probe], ["2. Neuer Titel", "1"]);
+});
+
+test("Datum geleert und wieder eingetragen: Der Beginn ist wieder da; ein unterrichtsfreier Tag wird sofort abgelehnt", async () => {
+  const st = await open(unitOf(), { freeDays: [{ id: "f1", from: "2026-12-03", to: "2026-12-04", label: "Projekttage", scope: "gym" }] });
+  type(by("Datum Stunde 4"), ""); type(by("Datum Stunde 4"), "2026-11-25");
+  clearToasts(); type(by("Datum Stunde 6"), "2026-12-03");
+  assert.ok(toasts().some((t) => t.startsWith("Stunde 6: ") && t.includes("Projekttage")), toasts().join());
+  assert.equal(by("Datum Stunde 6").value, ROWS()[5].date);
+  await saveTable();
+  assert.deepEqual(st.unit.rows, ROWS());
 });
 
 test("B7: Laufen die Termine nicht der Reihe nach, steht ein Hinweis über der Tabelle – sofort nach der Eingabe; Stunden ohne Termin stören nicht", async () => {

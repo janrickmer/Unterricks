@@ -5,10 +5,9 @@
 // Hausaufgabe, Prompt für Claude (Gymnasium ab Jg. 7 und Jg. 5/6 analog) und der System-Prompt des Erklär-Chatbots (explainBotPrompt – gebaut auf dem
 // Worker aus gespeicherten Daten, nie aus dem Browser).
 import { subjectName, gradeInfo, classShort, isAnalogClass, fmtDay, formatCode, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_HINT, FB_BOX_PLAN, FB_CHECK_PLAN, materialDesignText, isValidCode, normalizeCode,
-  groupShort, subjectShort, TEACHER_SUMMARY_TITLE, lessonTimes, berlinTime, isClockTime } from "./shared.js";
+  groupShort, subjectShort, TEACHER_SUMMARY_TITLE, lessonTimes, berlinTime, isClockTime, rowNumber } from "./shared.js";
 import { ESCAPE_FORMAT_HINT } from "./escape-data.js";
 import { isSek1Class } from "./bases-detect.js";
-import { rowNumber } from "./planning.js";
 
 export const SELBSTLERN = "selbstlern";   // Stand der Sitzung in substitutes.status (neben den älteren Vertretungen „vorschlag“ und „aktiv“)
 // Knopf in der Sitzung (Wortlaut der Lehrkraft; sie tippte einen Bindestrich – Unterricks setzt wie überall den Gedankenstrich)
