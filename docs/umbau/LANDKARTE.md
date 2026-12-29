@@ -11,7 +11,7 @@ Einzelheiten stehen in `docs/ARCHITEKTUR.md` (rund 5 300 Zeilen – nie ganz les
 | `public/` | 130 Dateien (121 Text), rund 39 100 Zeilen | Oberfläche ohne Framework: ES-Module, eine `styles.css`, `fonts/` |
 | `worker/` | 31 Dateien, rund 11 900 Zeilen | Server (Cloudflare Worker): Routen, Datenbank, Live-Raum, KI, Konnektor |
 | `server/` | `start.mjs` + `laufzeit/` (11 Dateien, rund 1 850 Zeilen) | Node-Laufzeit für den eigenen Server (seit 1.H2/1.H3, Abschnitt 16) |
-| `test/unit/` | 116 Testdateien + 3 Hilfsdateien, rund 36 300 Zeilen | `node --test`, rund 1 320 Tests |
+| `test/unit/` | 141 Testdateien + 3 Hilfsdateien, rund 43 200 Zeilen | `node --test`, rund 1 500 Tests |
 | `test/e2e/` | `run.mjs` (rund 5 000 Zeilen) + Module, `schritte.mjs`, `filter.mjs`, rund 13 200 Zeilen | Playwright gegen `wrangler dev --local`, etwa 30 Minuten |
 | `scripts/`, `docs/` | `build.mjs`, `fbanalog-sync.mjs`; `ARCHITEKTUR.md`, `umbau/` | dazu `README.md` (rund 1 600 Zeilen), `DESIGN.md` (rund 980), `PRODUCT.md` |
 
@@ -72,6 +72,8 @@ Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, COR
 - `SCHEMA` (`:2 ff.`, `CREATE TABLE/INDEX IF NOT EXISTS`), `COLUMNS` (`:86 ff.`, nachträgliche Spalten), `INDEXES`
   (`:230 ff.`), `ensureSchema` (`:246–274`, einmal je Laufzeit-Instanz). Keine Migrationsdateien: fehlende Spalten ergänzt
   ein Batch `ALTER TABLE … ADD COLUMN` nach `PRAGMA table_info` – Schemaänderungen nur additiv.
+- **Ab 3.H2** kommen Tabellen und Spalten für Klassen, Stundenplan und Kompetenzen dazu; das gemeinsame Modell steht in
+  `docs/umbau/DATENMODELL.md`.
 - 28 Tabellen. Zugang: `settings`, `teacher`, `teacher_tokens`, `trusted_devices`, `locks` · Unterricht: `lessons`, `chat`,
   `files`, `slides`, `units`, `substitutes`, `course_settings`, `gs_courses`, `free_days` · Schüler:innen:
   `student_devices`, `student_access` · altes Feibeitsblatt: `fb_sheets`, `fb_drafts`, `fb_revisions` · Grundlagen:

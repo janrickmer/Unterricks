@@ -10,5 +10,26 @@ Jeder Punkt ist ohne Vorwissen prüfbar und besteht aus:
 - **Erwartet:** was dann zu sehen ist (auch: am iPad, im Dunkelmodus, wenn es darauf ankommt).
 - **Paket:** Kennung des Pakets, das den Punkt gebaut hat.
 
+## Für die Chrome-Erweiterung schreiben
+
+Viele Punkte lässt die Lehrkraft von der Claude-Erweiterung in Chrome abarbeiten. Deren Prompt setzt Grenzen, und jede
+Checkliste muss dazu passen (Vorgabe der Lehrkraft, 3.H1):
+
+- Die Erweiterung gibt keine Passwörter und keine Schlüssel ein, löscht nichts, ändert keine Einstellungen und notiert keine
+  Codes, Links oder Namen von Schüler:innen. Sie macht nur die Eingaben, die in der Liste stehen.
+- Weicht ein Punkt davon ab oder braucht er ein anderes Gerät, den Konnektor oder das Urteil der Lehrkraft, steht „Ihr
+  Schritt“ in seiner Überschrift und hinter dem Paket. Die Erweiterung trägt dort nur „mache ich selbst“ ein.
+- „Ihr Schritt“-Punkte, auf denen andere aufbauen, stehen vor diesen; der abhängige Punkt sagt, was ohne sie gilt („unklar“
+  eintragen). So kommt die Erweiterung nie ins Stocken.
+- Jeder andere Punkt nennt genau, was einzugeben ist (erfundene Testdaten), und endet mit etwas Sichtbarem, zu dem man
+  „bestanden“, „nicht bestanden“ oder „unklar“ sagen kann.
+- Was über den Konnektor läuft, wird nie am Testserver geprüft (ZIELBILD 6), sondern nach der Freigabe auf unterricks.de –
+  in einem eigenen Teil der Liste, der ganz „Ihr Schritt“ ist.
+- Die Klärungsrunde nennt alle „Ihr Schritt“-Punkte in ihrer Abschlussnachricht. Ob die Erweiterung für einzelne eine
+  Ausnahme bekommt, entscheidet die Lehrkraft im Prompt der Abnahme – nie für Passwörter und Schlüssel und nie dafür,
+  Codes, Links oder Namen von Schüler:innen zu notieren.
+
+## Danach
+
 Fällt ein Punkt durch, schreibt die Lehrkraft dazu, was sie stattdessen gesehen hat; die Freigabe-Sitzung macht daraus
 Nacharbeit im passenden Paket.

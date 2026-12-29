@@ -126,6 +126,7 @@ Freigabe.
 
 - Standard-Ausgangspunkt ist `umbau`. Nie auf `ccr-a0b9567a-04ain7` committen oder pushen (einzige Ausnahme: ausdrückliche Freigabe im Prompt, siehe „Freigaben“).
 - Vor dem Push prüfen, wohin er geht (`git push -u origin <branch>` mit ausgeschriebenem Namen).
-- Auf `umbau` gibt es keinen Deploy-Workflow für Cloudflare; er bleibt auf dem alten Branch. Von `umbau` wird nichts
-  veröffentlicht, bis Paket 1.H6 das Ausrollen auf den neuen Server einrichtet.
+- Auf `umbau` gibt es keinen Deploy-Workflow für Cloudflare; er bleibt auf dem alten Branch. Den Stand von `umbau` holt der
+  eigene Server alle zwei Minuten von selbst nach test.unterricks.de (LANDKARTE 17). Nach unterricks.de kommt ein Stand nur
+  über den Branch `live` und die Freigabe der Lehrkraft (Abschnitt 7).
 - Kein Force-Push auf `umbau`. Arbeitsbranches werden nach dem Mergen gelöscht.
