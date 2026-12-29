@@ -214,6 +214,8 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   Beitritt, Kennungen), `classes-times` (Kalender, Druck, freie Tage), `classes-routes`, `unitsave` (Zeilen und Sitzungen, Verteilen), `abweeks`
   (A-/B-Wochen, Stände, Nummer, Stand einer Einheit; reine Funktionen). Über den Einstieg `worker/index.js` samt Routentabelle laufen
   `classes-routes`, `classes-neighbours` und `classes-times`; `unitsave`, `classes` und `classes-rollback` rufen Funktionen meist direkt auf. Uhr meist fest.
+  Die Seiten dazu: `planlogic` (Nummern, Tauschen, Lernschritte mitrechnen; reine Funktionen), `timetable` (Eingabe von Terminen und A-/B-Wochen),
+  `classpages` (Übersicht, Formular, Klassenseite), `unitpage` (Einheit: Reihenfolge der Karten, Schema, Tabelle, was gespeichert wird), `gspages` (Grundschule).
 - **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794, Pages 8792), die **Node-Laufzeit** (`server/start.mjs`, Port 8787,
   Abschnitt 16) und – als Vorgabe seit 1.H5 – den echten Drucker-Dienst (`server/druck/dienst.mjs`, Port 8796; die Attrappe auf 8794 reicht jeden Druckauftrag
   weiter und bedient selbst nur die Fehler-Modi `busy`, `rate`, `fail`, `quota`), dann Chromium. `E2E_LAUFZEIT=wrangler` startet statt der Laufzeit `wrangler dev --local` (nur für
@@ -221,7 +223,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   stehen in `schritte.mjs`, die Auswahl in `filter.mjs` (Unit-Test `e2efilter.test.mjs`). `-- --liste` zeigt alle Schritte; `-- --nur polls,wippes`
   führt Grundlauf (`dienste`, `zugang`, `ki-connector`), Auswahl und ihr `braucht` in der alten Reihenfolge aus (unbekannter Name → Exit 2, kein
   Server); „braucht: alles davor“ = nicht einzeln geprüft. Neuer Schritt: `gate` **und** Tabelle (gleiche Reihenfolge). Zustand für spätere Schritte
-  steht als `let` oben im `try`. `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
+  steht als `let` oben im `try`. Schritt `klassen` (`klassen.mjs`) fährt Klasse, Einheit, Schema, Kalender und alte Adressen einmal durch und räumt hinter sich auf. `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
   fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`, Ausgabe des Servers in `test-results/laufzeit.log`. Gekapselt in `run.mjs`: `startServer`, `dbQuery`,
   `fileExists`; `update.mjs` Teil 6 startet seine eigene Laufzeit auf 8795 (`UPDATE_PORT`).
   `E2E_CHROMIUM` = anderer Chromium-Pfad (nur falls der vorinstallierte nicht passt).

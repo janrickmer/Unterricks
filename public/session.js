@@ -1834,7 +1834,7 @@ export async function sessionPage(id) {
       if (!fStart.value) fStart.value = L().startTime || "";
       if (!fDur.value) fDur.value = L().durationMin || "";
       paintSubline(); paintTimes();
-      syncRow({ date: nd, time: L().startTime, minutes: L().durationMin });
+      syncRow({ date: nd, time: L().startTime, ...(L().durationMin ? { minutes: L().durationMin } : {}) });
       stateLine(metaState, "Gespeichert", "ok");
       toast("Datum geändert" + (st.unit ? " – auch in der Unterrichtseinheit." : "."), "ok");
     } catch (e) { fDate.value = od || ""; errToast(e); }
