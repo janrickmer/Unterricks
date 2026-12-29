@@ -10,7 +10,7 @@ import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, timesForUn
 import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, groupKeyOf, courseGroupClasses, klassPeriod, klassForNewUnit } from "../public/shared.js";
-import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, placeStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
+import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
   timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError } from "../public/planning.js";
 import { loadCalendar, calendarStmt, calendarOf } from "./freedays.js";
 
@@ -103,14 +103,13 @@ export function assertRowDates(rows, oldRows, cal, subject) {
 }
 /* Maßgeblich ist die Zeile (mirrorStmt). Bis 3.H2 folgten die Sitzungen am Gymnasium ihr aber nicht immer: Stand eine Zeile schon vorher ohne Datum da und hat ihre Sitzung eines, war
    das nie „ohne Termin“ gemeint. Dann bekommt die Zeile den Termin der Sitzung, statt dass die Sitzung ihn beim nächsten Speichern verliert; ebenso einen Beginn und eine Dauer, die nur in
-   der Sitzung stehen. Hat die Stunde den Platz einer anderen übernommen, gilt dessen Beginn, nicht ihr bisheriger (placeStarts) */
-function fromLessons(rows, oldRows, lessons) {
+   der Sitzung stehen. placed = Kennungen der Stunden, die beim Tauschen auf einen Platz ohne Beginn gekommen sind (DM 5.4): Sie bringen den ihrer Sitzung nicht mit */
+function fromLessons(rows, oldRows, lessons, placed = new Set()) {
   const old = new Map(oldRows.filter(Boolean).map((r) => [r.uid, r])), by = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
-  const swapped = rows === oldRows ? new Map() : placeStarts(rows, fromLessons(oldRows, oldRows, lessons));
   return rows.map((r) => {
     const o = old.get(r.uid), l = by.get(r.uid);
-    if (!o || (!l && !swapped.has(r.uid))) return r;
-    const next = { ...(swapped.has(r.uid) ? { time: swapped.get(r.uid) } : !l ? {} : !r.date && !o.date && l.date ? { date: l.date, time: l.time || null } : r.date && !r.time && l.time ? { time: l.time } : {}), ...(l && r.minutes == null && o.minutes == null && l.minutes != null ? { minutes: l.minutes } : {}) };
+    if (!o || !l) return r;
+    const next = { ...(!r.date && !o.date && l.date ? { date: l.date, time: l.time || null } : r.date && !r.time && l.time && !placed.has(r.uid) ? { time: l.time } : {}), ...(r.minutes == null && o.minutes == null && l.minutes != null ? { minutes: l.minutes } : {}) };
     return Object.keys(next).length ? { ...r, ...next } : r;
   });
 }
@@ -419,11 +418,13 @@ export async function routeUnitPatch(c, id) {
     const oldRows = parseJ(u.rows, []), lessons = await linkedLessons(c.db, id, gs);
     cal = await loadCalendar(c.db);
     if (params) cal = withWeekAnswer(cal, u.subject, body.schoolWeek);
-    const typed = normalizeRows(body.rows, newUid), { weekdays, before: earlier } = timesToParams(times), calc = withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject);
-    rows = fromLessons(typed, oldRows, lessons);
+    // platz: Die Stunde steht nach einem Tausch auf dem Platz einer anderen, und der hat keinen Beginn. Das weiß nur die Seite – für den Server sähe es aus wie ein von Hand gesetztes Datum
+    const placed = new Set(), typed = (Array.isArray(body.rows) ? body.rows.slice(0, 150) : []).flatMap((x) => { const [r] = normalizeRows([x], newUid); if (r && x.platz === true) placed.add(r.uid); return r ? [r] : []; });
+    const { weekdays, before: earlier } = timesToParams(times), calc = withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject);
+    rows = fromLessons(typed, oldRows, lessons, placed);
     // „Termine neu verteilen“; sonst bekommt eine Stunde mit neuem Datum und ohne Beginn den ihres Termins an diesem Tag
     const was = fromLessons(oldRows, oldRows, lessons);
-    rows = body.assignDates ? redistribute({ params: calc, rows, lessons, before: was, now: c.now }) : withStarts(rows, was, calc);
+    rows = body.assignDates ? redistribute({ params: calc, rows, lessons, before: was, now: c.now }) : withStarts(rows, was, calc, placed);
     // ein neues Datum auf einem unterrichtsfreien Tag: Meldung statt Speichern (nicht für eines, das „Termine neu verteilen“ gerade ersetzt hat)
     assertRowDates(typed.map((r, i) => (rows[i].date === r.date ? r : { ...r, date: null })), oldRows, cal, u.subject);
     Object.assign(fields, rowFields(u, rows));

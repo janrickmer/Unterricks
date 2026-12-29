@@ -70,6 +70,8 @@ export async function unitPage(id) {
   // places[k] = Stunde, die den Platz k (Datum, Beginn, Dauer) mitgebracht hat; eine neue heißt bis zum Speichern nach ihrer Nummer (neu)
   let places = [], added = 0;
   const keyOf = (r) => r.uid || r.neu;
+  // Steht Stunde k auf dem Platz einer anderen, und hat der ein Datum, aber keinen Beginn? Dann bleibt er so (docs/umbau/DATENMODELL.md 5.4), statt dass der Server einen ergänzt
+  const openPlace = (k) => { const r = rows[k], p = keyOf(r) !== places[k] && u.rows.find((x) => x.uid === places[k]); return !!p && !!r.date && !r.time && !p.time && p.date === r.date; };
   // Stand der Bearbeitung (Schema und Tabelle werden zusammen gespeichert): steht an beiden Karten; am Schema erscheint dann auch sein Knopf zum Speichern
   const saveState = h("span", { class: "save-state" }), schemaState = h("span", { class: "save-state" }), schemaSave = h("div", { class: "row end" });
   let editing = false, paintTable = () => {}, paintSchema = () => {}, stepText = () => {};   // stepText(k, Titel): Lernschritt k in den Auswahlfeldern der Tabelle
@@ -411,7 +413,7 @@ export async function unitPage(id) {
     // leere Lernschritte speichert der Server nicht – die Stunden ziehen dabei mit (dropEmptySteps)
     const d = dropEmptySteps(plan.schritte, rows);
     try {
-      take((await tapi("PATCH", "/api/teacher/units/" + id, { body: { plan: { ...plan, schritte: d.schritte }, rows: d.rows.map(({ neu, ...x }) => ({ ...x, uid: x.uid || undefined })), baseVersion: u.version, assignDates: !!redistribute } })).unit);
+      take((await tapi("PATCH", "/api/teacher/units/" + id, { body: { plan: { ...plan, schritte: d.schritte }, rows: d.rows.map(({ neu, ...x }, i) => ({ ...x, uid: x.uid || undefined, ...(openPlace(i) ? { platz: true } : {}) })), baseVersion: u.version, assignDates: !!redistribute } })).unit);
       toast("Einheit gespeichert.", "ok"); paint();
     } catch (e) { if (e.status === 409) await conflict(); else errToast(e); }
     if (k.back.length) toast(k.back.map((n) => "Stunde " + n).join(" und ") + (k.back.length > 1 ? " haben inzwischen begonnen und behalten" : " hat inzwischen begonnen und behält") + " ihren Termin.", "", 9000);

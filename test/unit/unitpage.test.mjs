@@ -892,3 +892,15 @@ test("Schließen oder neu laden mit ungespeicherten Änderungen: Der Browser fra
   type(by("Beginn"), "2026-11-03"); assert.equal(asks(), true, "Rahmendaten");
   globalThis.__leave(); assert.equal(asks(), false, "Seite verlassen");
 });
+test("DM 5.4: Die Seite nennt beim Speichern jede Stunde, die durch Tauschen oder Löschen auf einem Platz ohne Beginn steht (platz) – ein von Hand gesetztes Datum nicht", async () => {
+  const rows = (...xs) => ROWS().slice(2, 2 + xs.length).map((r, i) => ({ ...r, date: xs[i][0], time: xs[i][1] })), T = "2026-11-23", V = "2026-11-30";
+  const sent = async (list, act) => { const st = await open(unitOf({ rows: rows(...list), mit: ["c3"] })); act(); await saveTable(); return st.patches[0].rows.map((r) => [r.uid ? r.uid.slice(0, 2) : "neu", r.date, r.time, r.platz === true]); };
+  const down = () => by("Stunde 1 nach unten").click();
+  assert.deepEqual(await sent([[T, "08:00"], [V, null]], down), [["d4", T, "08:00", false], ["c3", V, null, true]], "zwei Tage");
+  assert.deepEqual(await sent([[T, "08:00"], [T, null]], down), [["d4", T, "08:00", false], ["c3", T, null, true]], "derselbe Tag");
+  assert.deepEqual(await sent([[T, "08:00"], [V, null]], () => { down(); by("Stunde 1 löschen").click(); }), [["c3", V, null, true]], "danach gelöscht");
+  assert.deepEqual(await sent([[T, "08:00"], [V, null]], () => { down(); by("Stunde 2 nach oben").click(); }), [["c3", T, "08:00", false], ["d4", V, null, false]], "zurückgetauscht");
+  assert.deepEqual(await sent([[T, "08:00"], [V, null]], () => { down(); type(by("Datum Stunde 2"), "2026-12-07"); }), [["d4", T, "08:00", false], ["c3", "2026-12-07", null, false]], "danach von Hand umdatiert");
+  assert.deepEqual(await sent([[T, "08:00"], [V, null]], () => { button(ablauf(), "+ Stunde").click(); type(by("Stundenfrage 3"), "Neu"); by("Stunde 3 nach oben").click(); }),
+    [["c3", T, "08:00", false], ["neu", V, null, true], ["d4", null, null, false]], "eine neue Stunde");
+});
