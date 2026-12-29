@@ -736,12 +736,16 @@ export function freeSlots(params, rows, now = Date.now()) {
   return upcoming(slots.filter((s, i) => !used.has(i)), now);
 }
 /* die nächsten n Termine laut Stundenplan NACH dem Ende der Einheit (Ferien, Ausfälle und der Klausurtag wie computeSlots; nur Termine, die noch
-   nicht vorbei sind) – für extend_unit und den Hinweis „neues Ende“ in den Prompts. Ohne Ende oder Stundenplan: [] */
-export function slotsAfterEnd(params, n, now = Date.now()) {
+   nicht vorbei sind) – für extend_unit und den Hinweis „neues Ende“ in den Prompts. later = Änderungen am Stundenplan der Klasse nach diesem Ende (Umbau 3.H4,
+   joinTimes). Ohne Ende oder Stundenplan: [] */
+export function slotsAfterEnd(params, n, now = Date.now(), later = null) {
   const p = normalizeParams(params);
   if (!p.end || !(n > 0)) return [];
-  return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
+  const { weekdays, before } = timesToParams(joinTimes(timesOf(p), later));
+  return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, weekdays, before, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
 }
+/* Stände einer Einheit und dahinter die, die sie nach ihrem Ende bekäme (later = course.later aus GET /api/teacher/units/<id>, continueTimes) */
+export const joinTimes = (times, later) => (Array.isArray(later) ? later : []).reduce((list, x) => setTimesFrom(list, x.from, x.weekdays), times);
 
 /* ---------- Stundenplan ab einem Datum ändern (Umbau 3.H4, docs/umbau/DATENMODELL.md 6) ----------
  * Eine Einheit folgt ihrer Klasse Termin für Termin. Was sich an der Klasse ändert, steht als Liste von Paaren [{from, to}] da: „bleibt“ (beide gleich), „wird zu“ (verschieden), „entfällt“
@@ -822,7 +826,7 @@ export function followClass({ times, course, from, weekdays, pairs = null, start
 export function continueTimes(times, course, day, until = null, beside = false) {
   if (!day) return times;
   return (Array.isArray(course) ? course : []).filter((x) => x.from > day && (!until || x.from <= until))
-    .reduce((list, x) => setTimesFrom(list, x.from, followClass({ times: list, course: course.filter((y) => y.from < x.from), from: x.from, weekdays: x.weekdays, beside }).weekdays), times);
+    .reduce((list, x) => setTimesFrom(list, x.from, followClass({ times: list, course: course.filter((y) => y.from < x.from), from: x.from, weekdays: x.weekdays, beside: typeof beside === "function" ? beside(x.from) : beside }).weekdays), times);
 }
 /* A-/B-Wochen ab einem Montag tauschen (DATENMODELL 4.2): Zeilen ab diesem Montag fallen weg, dort steht der neue Buchstabe. Bliebe davor keine Zeile, kommt eine für den Montag davor dazu, mit
    dem Buchstaben, der dort bisher galt – so bleibt die Vergangenheit richtig. Zweimal dasselbe ändert nichts mehr */
@@ -843,6 +847,19 @@ export function unitPeriod(unit, others, from, period, half = false) {
   if (last && last > end && !starts.some((d) => d > end && d <= last)) end = last;
   return { start, end };
 }
+/* bis wohin sich eine Einheit verlängern lässt: vor den Beginn der nächsten Einheit der Klasse, höchstens bis zum Ende von period */
+export function endLimit(unit, others, from, period, half = false) {
+  const { start } = unitPeriod(unit, others, from, period, half), next = others.map(startOf).filter((d) => d && d > start).sort()[0], before = next ? addDays(next, -1) : null;
+  return before && before < period.to ? before : period.to;
+}
+/* läuft an diesem Tag eine der anderen Einheiten der Klasse? Eine ohne Beginn und ohne Stunde mit Datum zählt nicht mit. periodOf(Einheit) → {period, half} */
+export const besideOn = (others, periodOf) => (day) => others.some((o) => {
+  if (!startOf(o)) return false;
+  const { period, half } = periodOf(o), p = unitPeriod(o, others.filter((x) => x !== o), day, period, half);
+  return p.start <= day && day <= p.end;
+});
+/* dieselben Stände (Tag und Termine)? */
+export const sameStates = (a, b) => a.length === b.length && a.every((x, i) => (x.from || null) === (b[i].from || null) && sameTimes(x.weekdays, b[i].weekdays));
 /* Stunden einer Einheit nach ihrer Nummer auf die Termine des neuen Stundenplans verteilen (DATENMODELL 6). params = Rahmendaten mit dem neuen Stand, Beginn und Ende (unitPeriod) und Kalender;
    lessons = ihre Sitzungen [{id, title, date, time, row, minutes, cancelled, live: ihre Live-Präsentation läuft}]; from = Stichtag; keep = Kennungen der Zeilen, die nach einem Ausfall ohne
    Termin bleiben sollen. Fest sind begonnene Sitzungen und Zeilen vor dem Stichtag und vor heute; hat die Einheit heute eine feste Sitzung, geht es erst morgen los. Alle anderen
@@ -1293,6 +1310,35 @@ export function claudeLessonPrompt(ctx) {
     "Falls der Connector „Unterricks“ in diesem Chat nicht verfügbar ist, sage es mir sofort (beim ersten Mal muss er im Chat verbunden und sein Zugriff erlaubt werden). Plane dann mit den Angaben oben und gib mir den Schulportal-Eintrag am Ende zum Kopieren aus" + SUMMARY_FALLBACK + "." +
       (hasKnowledge(ctx.klass) ? KNOWLEDGE_FALLBACK : "") + (ps ? stopFallbackText(ps, stopOpt) : ""),   // Nachtrag 68: das Fachwissen zum Kopieren (vor dem Satz zur Einheit)
   ].filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+/* ---------- Hinweis „Einheit überarbeiten“ (Umbau 3.H4, docs/umbau/DATENMODELL.md 9) ----------
+ * Eine Stelle sagt, was mit einer Einheit geschehen ist: für den Kasten in der Einheit, die Liste unter dem Kalender und in den Einstellungen, die Prompts und get_unit. Einträge aus
+ * units.revise: kind "plan" = neuer Stundenplan, "free" = unterrichtsfreie Tage, sonst ein Ausfall. Erledigte (done) zählen nirgends mehr mit; gelesen werden sie nur noch vom Ausfall-Eintrag */
+export const reviseKind = (x) => (x && (x.kind === "plan" || x.kind === "free") ? x.kind : "ausfall");
+export const reviseItems = (rv, kind = null) => (rv && Array.isArray(rv.items) ? rv.items : []).filter((x) => x && !x.done && (!kind || reviseKind(x) === kind));
+/* „Nur speichern“: Der neue Stundenplan gilt, die Sitzungen liegen aber noch auf den alten Terminen */
+export const revisePending = (rv) => reviseItems(rv, "plan").some((x) => x.pending);
+export const listAnd = (xs) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " und " + xs[xs.length - 1]);
+export const planItemText = (x) => "Neuer Stundenplan ab " + fmtDay(x.date) + (x.pending ? ": Die Sitzungen sind noch nicht auf die neuen Termine verteilt." :
+  x.moved > 0 ? ": " + (x.moved === 1 ? "1 Stunde hat" : x.moved + " Stunden haben") + " einen neuen Termin." : ".");
+export const undatedText = (list) => (list.length === 1 ? "1 Stunde ist" : list.length + " Stunden sind") + " ohne Termin: " + list.map((r) => "Stunde " + r.n + " „" + (r.title || "Stunde ohne Titel") + "“").join(", ") + ".";
+export const undatedOf = (rows) => (rows || []).map((r, i) => ({ n: i + 1, title: r.stundenfrage || "", date: r.date })).filter((r) => !r.date).map(({ n, title }) => ({ n, title }));
+/* Weshalb überarbeitet werden muss: „der Ausfälle“, „unterrichtsfreier Tage“, „des neuen Stundenplans“ */
+export const reviseCause = (items) => listAnd([["ausfall", "der Ausfälle"], ["free", "unterrichtsfreier Tage"], ["plan", "des neuen Stundenplans"]].filter(([k]) => items.some((x) => reviseKind(x) === k)).map(([, t]) => t)) || "der Ausfälle";
+/* Die Sätze des Hinweises, überall dieselben: items = offene Einträge (reviseItems), undated = [{n, title}] (undatedOf), end = Ende der Einheit → [Satz] */
+export function reviseTexts({ items, undated = [], end = null }) {
+  const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), day = (x) => fmtDay(x.date);
+  const range = (x) => fmtDay(x.from || x.date) + ((x.to || x.date) !== (x.from || x.date) ? " – " + fmtDay(x.to || x.date) : "");
+  return [
+    sick.length || !items.length ? "Ausgefallen: " + (listAnd(sick.map(day)) || "–") + ". " + (sick.length > 1 ? "Unterricks hat jeweils die ausgefallene und alle folgenden Stunden um je einen Termin verschoben."
+      : "Unterricks hat diese und alle folgenden Stunden um je einen Termin verschoben.") : null,
+    free.length ? "Unterrichtsfrei: " + listAnd(free.map((x) => x.label + " (" + range(x) + ")")) + ". Unterricks hat die betroffenen und alle folgenden Stunden auf die nächsten freien Termine verschoben." : null,
+    ...plan.map(planItemText),
+    !undated.length ? null : plan.length ? undatedText(undated) : "Ohne Termin: " + undated.map((r) => "„" + (r.title || "Stunde ohne Titel") + "“").join(", ") + (end ? " (Ende der Einheit: " + fmtDay(end) + ")" : "") + ".",
+    ...items.flatMap((x) => x.lengths || []).map((g) => "Achtung: Stunde " + g.n + " dauert am neuen Termin " + g.to + " statt " + g.from + " Minuten."),
+    plan.length ? "Bitte überarbeiten Sie die Einheit." : null,
+  ].filter(Boolean);
 }
 
 /* ---------- Nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24): Texte und Prompt fürs Gymnasium ----------

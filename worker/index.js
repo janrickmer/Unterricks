@@ -14,6 +14,7 @@ import * as SUB from "./substitute.js";
 import * as R from "./reset.js";
 import * as RN from "./render.js";
 import * as CS from "./courses.js";
+import * as TT from "./timetable.js";
 import * as GS from "./gs.js";
 import * as CA from "./cards.js";
 import * as PA from "./parents.js";
@@ -114,6 +115,10 @@ const ROUTES = [
   ["POST", "/api/teacher/free-days", FD.routeFreeDayCreate],
   ["PUT", "/api/teacher/free-days/" + ID, FD.routeFreeDayPut],
   ["DELETE", "/api/teacher/free-days/" + ID, FD.routeFreeDayDelete],
+  // Stundenplan ab einem Datum ändern, A- und B-Wochen tauschen (Umbau 3.H4)
+  ["POST", "/api/teacher/timetable/preview", TT.routeTimetablePreview],
+  ["POST", "/api/teacher/timetable", TT.routeTimetableSave],
+  ["PUT", "/api/teacher/school-weeks", TT.routeSchoolWeeksPut],
   ["GET", "/api/teacher/course-settings", CS.routeCourseSettingsGet],
   ["PUT", "/api/teacher/course-settings", CS.routeCourseSettingsPut],
   // Klassen und Kurse beider Schulen je Schuljahr, mit ihrem Stundenplan (Umbau 3.H2)

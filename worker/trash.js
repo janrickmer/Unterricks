@@ -131,7 +131,7 @@ export async function trashSheetLink(c, lessonId, codeRaw) {
 }
 
 /* Läuft in der Sitzung gerade die Live-Präsentation? (Durable Object; ein Fehler gilt als „nein“) */
-async function liveNow(c, lessonId) {
+export async function liveNow(c, lessonId) {
   try { const r = await c.env.LIVE.get(c.env.LIVE.idFromName(lessonId)).fetch("https://live/state?role=teacher"); return !!(r.ok && (await r.json()).active); }
   catch { return false; }
 }

@@ -7,7 +7,7 @@
 // Einheit versionsgebunden, alles in einem Batch; danach der Hinweis zum Überarbeiten (units.revise, Eintrag kind "free"). Zurückverschoben wird nie.
 import { HttpError, bad, json, readJson, randomId, isId } from "./lib.js";
 import { requireTeacher } from "./auth.js";
-import { reviseData, paramsCal } from "./units.js";
+import { reviseData, addRevise, paramsCal } from "./units.js";
 import { gsCourseOut } from "./gs.js";
 import { berlinToday, GS_SUBJECT, classShort, subjectShort, subjectName } from "../public/shared.js";
 import { normalizeFreeDay, cleanFreeDays, cleanWeeks, planFreeShift, schoolOf, freeDayCovers, freeDayOn, freeDateError, FREE_DAYS_MAX } from "../public/planning.js";
@@ -67,7 +67,7 @@ async function affectedData(c, entry) {
   return { today, all: cal.freeDays, weeks: cal.weeks, lessons: ls.results || [], units: us.results || [], lessonsOf, gs };
 }
 // Kurs bzw. Klasse wie im Wochenkalender
-const whoOf = (subject, klass, gs) => (subject === GS_SUBJECT ? { school: "gs", label: (gs.get(klass) || {}).short || "Grundschule", subject: "Grundschule", fach: GS_SUBJECT }
+export const whoOf = (subject, klass, gs) => (subject === GS_SUBJECT ? { school: "gs", label: (gs.get(klass) || {}).short || "Grundschule", subject: "Grundschule", fach: GS_SUBJECT }
   : { school: "gym", label: classShort(klass), subject: subjectShort(subject) || subjectName(subject), fach: subject });
 /* Für jede betroffene Einheit der Plan (planFreeShift) und – für die Vorschau – die Liste. after = alle Einträge nach dem Speichern (mit entry),
    hit(date, school) = Tag ist neu unterrichtsfrei. → {items, plans: [{u, plan|null, error|null}]} */
@@ -160,11 +160,10 @@ async function saveEntry(c, id) {
       if (l.date !== (r.date || null) || (r.date && l.time !== time) || (r.date && r.minutes != null && l.minutes !== r.minutes))
         lessonsJ.push({ id: l.id, d: r.date || null, t: time, m: r.minutes ?? null });
     }
-    const rev = reviseData(u.revise) || { v: 1, open: false, items: [], undated: [], undo: null };
     const item = { id: randomId(4), kind: "free", label: entry.label, from: entry.from, to: entry.to, scope: entry.scope, date: plan.first.date, time: null, minutes: null,
       lessonId: null, placeholderId: null, title: plan.first.title, at: c.now, lengths: plan.lengthChanges.map(({ uid, n, from, to }) => ({ uid, n, from, to })) };
     // Hinweis zum Überarbeiten (roter Kasten der Grundschule, gleichwertiger Hinweis am Gymnasium); „Krankmeldung rückgängig“ gilt danach nicht mehr
-    const revise = { v: 1, open: true, items: [...rev.items, item].slice(-30), undated: plan.rows.filter((r) => !r.date).map((r) => r.uid), undo: null };
+    const revise = addRevise(reviseData(u.revise), item, plan.rows.filter((r) => !r.date).map((r) => r.uid));
     unitsJ.push({ id: u.id, v: u.version, rows: JSON.stringify(plan.rows), revise: JSON.stringify(revise) });
   }
   const versions = JSON.stringify(unitsJ.map((x) => ({ id: x.id, v: x.v })));
