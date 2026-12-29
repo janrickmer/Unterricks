@@ -62,7 +62,7 @@ export async function unitPage(id) {
   catch (e) { clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), h("a", { class: "btn", href: "#/lk/klassen" }, "Zur Übersicht"))); return; }
   // Grundschule: Kurs statt Klasse, ohne Klausur, eigener Prompt
   const gs = u.subject === GS_SUBJECT, gsc = gs && u.course && u.course.gs ? u.course.gs : null;
-  let rows, plan, dirty = false;
+  let rows, plan, dirty = false, framed = false;   // ungespeichert: dirty = Schema und Tabelle, framed = Rahmendaten
   const moved = new Set();   // Stunden, die seit dem letzten Speichern den Platz getauscht haben
   // Stand der Bearbeitung (Schema und Tabelle werden zusammen gespeichert): steht an beiden Karten; am Schema erscheint dann auch sein Knopf zum Speichern
   const saveState = h("span", { class: "save-state" }), schemaState = h("span", { class: "save-state" }), schemaSave = h("div", { class: "row end" });
@@ -82,12 +82,13 @@ export async function unitPage(id) {
   unitInput.addEventListener("change", () => { const f = unitInput.files[0]; unitInput.value = ""; if (f) importUnit(f); });
   const markDirty = () => { dirty = true; showDirty(); };
   // Sitzung öffnen: Bei ungespeicherten Änderungen fragt die Seite nach (ein neuer Tab geht ohne Frage – hier bleibt dann alles stehen)
+  const unsaved = () => dirty || framed, saveAll = async () => { if (dirty) await save(false); if (!dirty && framed) await saveFrame(); };
   const openSession = (e) => {
-    if (!dirty || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (!unsaved() || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     const href = e.currentTarget.getAttribute("href");
     modal({ title: "Ungespeicherte Änderungen", body: h("p", { text: "An dieser Einheit gibt es Änderungen, die noch nicht gespeichert sind. Öffnen Sie die Sitzung ohne zu speichern, gehen sie verloren." }),
-      actions: [{ label: "Abbrechen" }, { label: "Ohne Speichern öffnen", onClick: () => go(href) }, { label: "Speichern und öffnen", class: "primary", onClick: async () => { await save(false); if (!dirty) go(href); } }] });
+      actions: [{ label: "Abbrechen" }, { label: "Ohne Speichern öffnen", onClick: () => go(href) }, { label: "Speichern und öffnen", class: "primary", onClick: async () => { await saveAll(); if (!unsaved()) go(href); } }] });
   };
   // Mit Kolleg:innen teilen (Nachtrag 39) – ganz unten; dasselbe Element über paint() hinweg (ungespeicherte Absätze bleiben, auch über
   // einen Neuaufbau der Seite mit unitPage(id): share.keep() legt sie vorher ab)
@@ -95,14 +96,16 @@ export async function unitPage(id) {
 
   // Eine Einheit mit Schema oder Stunden beginnt mit dem Leupold-Schema; eine leere mit den Rahmendaten und der Planung (Umbau 3.H2, B5)
   const filled = () => !!(u.rows.length || (u.plan && ((u.plan.lernaufgabe || "").trim() || (u.plan.schritte || []).length)));
-  let first = null;
+  let first = null, frameEl = null, titleEl = null, saveFrame = async () => {};
+  // ungespeicherte Rahmendaten bleiben stehen; ein neuer Titel (Datei, Claude) kommt ins Feld, wenn dort nichts Eigenes steht
+  const keptFrame = () => { if (titleEl.value === titleEl._saved) titleEl.value = u.title || ""; titleEl._saved = u.title || ""; return frameEl; };
   const paint = () => {
     const content = filled(), turned = first !== null && first !== content;
     first = content; editing = false;
     clear(main);
     const badge = h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt · Sitzungen angelegt" : "Entwurf" });
     const crumbs = [["#/lk/klassen", "Klassen & Unterrichtseinheiten"], [classPath(u), gs ? (gsc ? gsc.short : "Kurs") : courseGroupLabel(groupKeyOf(u.klass))], u.title || "Neue Einheit"];
-    const plan1 = () => [schemaCard(), tableCard(), finishCard()], frame = () => [paramsCard(), basisCard(), claudeCard()];
+    const plan1 = () => [schemaCard(), tableCard(), finishCard()], frame = () => [frameEl = framed && frameEl ? keptFrame() : paramsCard(), basisCard(), claudeCard()];
     main.append(...nn(gs
       ? pageHead({ fach: "gs", crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge, sub: gsc ? gsc.label + " · " + gsc.gradeText : "Grundschule" })
       : pageHead({ fach: u.subject, crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge,
@@ -123,15 +126,17 @@ export async function unitPage(id) {
   /* Rahmendaten */
   function paramsCard() {
     const p = normalizeParams(u.params), group = groupKeyOf(u.klass);
-    const title = h("input", { value: u.title || "", maxlength: "200", placeholder: "z. B. Herausforderungen des sozialen Wandels", "aria-label": "Thema der Einheit" });
+    const title = titleEl = h("input", { value: u.title || "", maxlength: "200", placeholder: "z. B. Herausforderungen des sozialen Wandels", "aria-label": "Thema der Einheit" });
+    title._saved = u.title || "";
+    const touch = () => { framed = true; };   // Eingaben melden sich über das Ereignis an der Karte, Knöpfe selbst
     const brBox = h("div", { class: "stack" }), brs = p.breaks.map((b) => ({ ...b }));
-    const tt = timetable({ weekdays: p.weekdays, school: gs ? "gs" : "gym", weeks: all ? all.weeks[gs ? "gs" : "gym"] : p.abWeeks || [], freeDays: all ? all.freeDays : [] });
+    const tt = timetable({ weekdays: p.weekdays, school: gs ? "gs" : "gym", weeks: all ? all.weeks[gs ? "gs" : "gym"] : p.abWeeks || [], freeDays: all ? all.freeDays : [], onChange: touch });
     const paintBr = () => clear(brBox).append(...brs.map((b, i) => h("div", { class: "row" },
       h("input", { type: "date", value: b.from || "", style: { maxWidth: "11rem" }, "aria-label": "von", oninput: (e) => { b.from = e.target.value; } }), "–",
       h("input", { type: "date", value: b.to || "", style: { maxWidth: "11rem" }, "aria-label": "bis", oninput: (e) => { b.to = e.target.value; } }),
       h("input", { value: b.label || "", placeholder: "z. B. Weihnachtsferien", style: { maxWidth: "16rem" }, oninput: (e) => { b.label = e.target.value; } }),
-      h("button", { class: "btn small ghost", type: "button", "aria-label": "Entfernen", onclick: () => { brs.splice(i, 1); paintBr(); } }, icon("x")))),
-      h("button", { class: "btn small", type: "button", onclick: () => { brs.push({ from: "", to: "", label: "" }); paintBr(); } }, "+ Ferien/Ausfall"));
+      h("button", { class: "btn small ghost", type: "button", "aria-label": "Entfernen", onclick: () => { brs.splice(i, 1); touch(); paintBr(); } }, icon("x")))),
+      h("button", { class: "btn small", type: "button", onclick: () => { brs.push({ from: "", to: "", label: "" }); touch(); paintBr(); } }, "+ Ferien/Ausfall"));
     paintBr();
     // Stundenplan aus den Kurseinstellungen: der am Ende der Einheit gültige (nur, wenn er dort eingetragen ist und sich von dem der Einheit unterscheidet). Übernommen gilt er ab dem Tag,
     // ab dem er in der Klasse gilt (validFrom, null = von Anfang an) – frühere Termine der Einheit bleiben
@@ -140,7 +145,7 @@ export async function unitPage(id) {
     const wdState = h("p", { class: "small", role: "status" });
     const takeWd = cw.length && !sameTimes(p.weekdays, cw) ? h("button", { class: "btn small", type: "button", onclick: () => {
       timesFrom = u.course.validFrom ?? null;
-      tt.set(cw); takeWd.remove();
+      tt.set(cw); takeWd.remove(); touch();
       wdState.textContent = "Übernommen – zum Speichern „Speichern und Termine berechnen“ wählen.";
       const sel = tt.el.querySelector("select"); if (sel) sel.focus();
     } }, "Stundenplan aus den Kurseinstellungen übernehmen") : null;
@@ -164,7 +169,20 @@ export async function unitPage(id) {
     const slots = computeSlots(u.params), ls = lessonSlots(slots);
     const slotInfo = h("div", { class: "small" }, ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
       slots.some((s) => s.kind === "klausur") ? h("div", { class: "warnc", text: "Klausur: " + slots.filter((s) => s.kind === "klausur").map((s) => fmtDay(s.date)).join(", ") }) : null] : h("span", { class: "muted", text: "Noch keine Termine – bitte Stundenplan, Beginn und Ende eintragen." }));
-    return h("section", { class: "card unit-params" }, h("h2", { text: "Rahmendaten der Einheit" }),
+    saveFrame = async () => {
+      let times;
+      try { times = tt.read(); } catch (err) { errToast(err); return; }   // der Fokus liegt schon im Feld
+      const { weekdays, ...answer } = times, params = { weekdays, breaks: brs.filter((b) => b.from), start: start.value || null, end: end.value || null, exam: gs ? null : exam.value || null, notes: notes.value };
+      const home = { ...(year && year.value !== u.courseId ? { courseId: year.value } : {}), ...(half && half.value !== u.klass ? { klass: half.value } : {}) };
+      try {
+        const nu = (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(timesFrom !== undefined ? { timesFrom } : {}), ...answer, ...home, baseVersion: u.version } })).unit;
+        if (answer.schoolWeek && all) all.weeks[gs ? "gs" : "gym"] = [answer.schoolWeek];
+        framed = false;
+        if (dirty) u = nu; else take(nu);   // ungespeicherte Änderungen an Schema und Tabelle bleiben stehen
+        toast(lessonSlots(computeSlots(u.params)).length + " Sitzungen verfügbar.", "ok"); paint();
+      } catch (err) { if (err.status === 409) await conflict(); else errToast(err); }
+    };
+    return h("section", { class: "card unit-params", oninput: touch, onchange: touch }, h("h2", { text: "Rahmendaten der Einheit" }),
       h("div", { class: "field" }, h("label", null, "Thema / Arbeitstitel"), title),
       year || half ? h("div", { class: "meta-grid unit-home" }, year ? h("div", { class: "field" }, h("label", { for: "up-year" }, "Schuljahr"), year) : null, half ? h("div", { class: "field" }, h("label", { for: "up-half" }, "Halbjahr"), half) : null,
         h("p", { class: "hint", text: "Ein Wechsel verschiebt die Einheit mit ihren Sitzungen; Termine und Inhalte bleiben." })) : null,
@@ -178,18 +196,7 @@ export async function unitPage(id) {
         gs ? null : h("div", { class: "field" }, h("label", null, "Klausurtermin (falls vorhanden)"), exam),
         h("div", { class: "field" }, h("label", null, "Hinweise"), notes)),
       h("div", { class: "row between" }, slotInfo,
-        h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
-          let times;
-          try { times = tt.read(); } catch (err) { errToast(err); return; }   // der Fokus liegt schon im Feld
-          const { weekdays, ...answer } = times, params = { weekdays, breaks: brs.filter((b) => b.from), start: start.value || null, end: end.value || null, exam: gs ? null : exam.value || null, notes: notes.value };
-          const home = { ...(year && year.value !== u.courseId ? { courseId: year.value } : {}), ...(half && half.value !== u.klass ? { klass: half.value } : {}) };
-          try {
-            const nu = (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(timesFrom !== undefined ? { timesFrom } : {}), ...answer, ...home, baseVersion: u.version } })).unit;
-            if (answer.schoolWeek && all) all.weeks[gs ? "gs" : "gym"] = [answer.schoolWeek];
-            if (dirty) u = nu; else take(nu);   // ungespeicherte Änderungen an Schema und Tabelle bleiben stehen
-            toast(lessonSlots(computeSlots(u.params)).length + " Sitzungen verfügbar.", "ok"); paint();
-          } catch (err) { if (err.status === 409) await conflict(); else errToast(err); }
-        }) }, "Speichern und Termine berechnen")));
+        h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, () => saveFrame()) }, "Speichern und Termine berechnen")));
   }
 
   // Unterrichtsfreie Tage der Schule (Einstellungen, Nachtrag 24) im Zeitraum – nur zur Ansicht; „Ferien und bekannte Ausfälle“ bleibt für Ausfälle nur dieser Klasse
@@ -361,7 +368,7 @@ export async function unitPage(id) {
     const ph = u.lessons.filter((l) => l.cancelled).sort((a, b) => ((a.date || "") < (b.date || "") ? -1 : 1));
     if (!ph.length) return null;
     return h("ul", { class: "small unit-cancelled", "aria-label": "Ausgefallene Termine" }, ph.map((l) => h("li", null,
-      h("a", { href: "#/lk/s/" + l.id, text: "Ausgefallen: " + (l.date ? fmtDay(l.date) : "ohne Termin") }), " – Inhalt verschoben auf die nächste Stunde")));
+      h("a", { href: "#/lk/s/" + l.id, onclick: openSession, text: "Ausgefallen: " + (l.date ? fmtDay(l.date) : "ohne Termin") }), " – Inhalt verschoben auf die nächste Stunde")));
   }
   async function save(redistribute) {
     // hat eine verschobene Stunde begonnen, bevor gespeichert ist, bleibt ihre Sitzung, wo sie war
@@ -426,10 +433,10 @@ export async function unitPage(id) {
           (gs ? " Laden lassen sich hier nur Einheiten der Grundschule; der Zwischenstopp einer gehaltenen Stunde kommt nicht mit." : "") }));
   }
   async function exportUnit(state) {
-    if (dirty) {
+    if (unsaved()) {
       if (!(await confirmDialog("Ungespeicherte Änderungen", "Die Datei enthält den gespeicherten Stand der Einheit. Ihre Änderungen jetzt zuerst speichern?", "Speichern"))) return;
-      await save(false);
-      if (dirty) return;
+      await saveAll();
+      if (unsaved()) return;
     }
     try {
       const B = await lazy(import("./backup.js")), full = (await tapi("GET", "/api/teacher/units/" + id)).unit;
@@ -468,6 +475,7 @@ export async function unitPage(id) {
     try {
       const res = await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: x.title || u.title, plan: x.plan, rows: x.rows, assignDates: true, baseVersion: u.version } });
       take(res.unit);
+      titleEl.value = u.title || "";   // die Datei bringt ihren Titel mit; andere ungespeicherte Rahmendaten bleiben stehen
     } catch (e) {
       if (e.status === 409) toast("Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Datei erneut wählen.", "err");
       else errToast(e);
@@ -518,11 +526,13 @@ export async function unitPage(id) {
   }
 
   paint();
-  // Ergebnisse von Claude (Connector) beim Zurückkehren übernehmen, wenn hier nichts ungespeichert ist
+  // Ergebnisse von Claude (Connector) beim Zurückkehren übernehmen, wenn an Schema und Tabelle nichts ungespeichert ist. Ungespeicherte Rahmendaten bleiben dabei stehen – sind die
+  // gespeicherten inzwischen andere, kommt nichts Neues (dann fragt das Speichern nach)
+  const free = (r) => !dirty && (!framed || JSON.stringify([r.params, r.courseId, r.klass]) === JSON.stringify([u.params, u.courseId, u.klass]));
   const onVis = async () => {
     if (document.visibilityState === "visible") share.refresh();   // von Claude gespeicherte Absätze (ändern die Einheit nicht)
     if (document.visibilityState !== "visible" || dirty) return;
-    try { const r = (await tapi("GET", "/api/teacher/units/" + id)).unit; if (r.version !== u.version && !dirty) { take(r); paint(); toast("Die Einheit wurde aktualisiert" + (u.source === "claude" ? " (von Claude)." : "."), "ok"); } } catch {}
+    try { const r = (await tapi("GET", "/api/teacher/units/" + id)).unit; if (r.version !== u.version && free(r)) { take(r); paint(); toast("Die Einheit wurde aktualisiert" + (u.source === "claude" ? " (von Claude)." : "."), "ok"); } } catch {}
   };
   document.addEventListener("visibilitychange", onVis);
   onLeave(() => document.removeEventListener("visibilitychange", onVis));

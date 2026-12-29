@@ -381,7 +381,7 @@ export function weekSchedule(units, monday, opt = {}) {
 /* Welche Woche zeigt der Kalender zuerst? Die laufende – am Wochenende die kommende (Montag bis Freitag). */
 export const calendarWeek = (today) => { const m = mondayOf(today); return isWeekend(today) ? addDays(m, 7) : m; };
 
-/* ---------- Druckaufträge für den nächsten Arbeitstag (beide Startseiten der Lehrkraft, Anforderung 14) ----------
+/* ---------- Druckaufträge für den nächsten Arbeitstag (Startseite der Lehrkraft, Anforderung 14) ----------
  * Nomineller nächster Arbeitstag nach today (Datum an der Schule, Europe/Berlin): Montag bis Donnerstag der folgende Tag, Freitag, Samstag
  * und Sonntag der Montag. */
 export function nextWorkday(today) {
@@ -691,10 +691,12 @@ export function swapRows(rows, i, j) {
   list[j] = { ...a, ...place(b) };
   return list;
 }
-/* Dürfen zwei Plätze tauschen? Nur, solange zu keiner der beiden Stunden schon eine Sitzung begonnen hat (lessons = linkedLessons in worker/units.js) */
+/* Dürfen zwei Plätze tauschen? Nur, solange zu keiner der beiden Stunden schon eine Sitzung begonnen hat – und keine Sitzung an einen Platz käme, dessen Termin schon begonnen hat: Sie wäre
+   damit sofort offen (lessons = linkedLessons in worker/units.js) */
 export function canSwap(rows, i, j, lessons, now = Date.now()) {
-  const list = Array.isArray(rows) ? rows : [], begun = new Set((Array.isArray(lessons) ? lessons : []).filter((l) => l && l.row && lessonBegun(l, now)).map((l) => l.row));
-  return i !== j && [i, j].every((k) => !!list[k] && !begun.has(list[k].uid));
+  const list = Array.isArray(rows) ? rows : [], by = new Map((Array.isArray(lessons) ? lessons : []).filter((l) => l && l.row && !l.cancelled).map((l) => [l.row, l])), a = list[i], b = list[j];
+  if (i === j || !a || !b) return false;
+  return [[a, b], [b, a]].every(([r, to]) => { const l = r.uid ? by.get(r.uid) : null; return !l || !(lessonBegun(l, now) || lessonBegun(to, now)); });
 }
 /* Verschoben, aber noch nicht gespeichert – und inzwischen hat die Sitzung einer dieser Stunden begonnen (moved = Kennungen der verschobenen, saved = gespeicherte Zeilen): Sie kommt an den
    Platz mit ihrem gespeicherten Termin zurück, die anderen rücken in ihrer neuen Reihenfolge nach. → {rows, back: Nummern der Stunden, die zurückgekommen sind} */

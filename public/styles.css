@@ -374,7 +374,6 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 3
 .class-btn:hover { border-color: var(--fach-text); background: var(--fach-t); }
 .class-btn:active { transform: translateY(1px); }
 .class-btn[aria-pressed="true"] { background: var(--fach); border-color: var(--fach); color: #fff; }
-.class-btn .n { position: absolute; top: -7px; right: -7px; background: var(--fach); color: #fff; border-radius: 999px; font-size: .74rem; font-weight: 800; padding: .05rem .42rem; box-shadow: 0 0 0 2px var(--surface); }
 .course-members { font-weight: 700; color: var(--muted); font-size: .95rem; }   /* Klassen eines gemischten Kurses (Ev. Religion, Ethik) */
 
 /* ---------- Klassen & Unterrichtseinheiten (classes.js): Übersicht ---------- */
@@ -1634,7 +1633,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
   .wk-onfree { grid-column: 2; justify-self: start; }
 }
 
-/* ---------- Druckaufträge für den nächsten Arbeitstag (printnext.js, ganz oben auf beiden Startseiten der Lehrkraft) ----------
+/* ---------- Druckaufträge für den nächsten Arbeitstag (printnext.js, Startseite der Lehrkraft) ----------
    Orange ist die Kennfarbe genau dieses Feldes (Wunsch der Lehrkraft): Fläche --orange-t, 2px-Kante und Drucker-Schild in --orange, Schrift
    immer --text/--muted (Kontrast AA hell und dunkel); je Sitzung eine Gruppe mit Haarlinie, Fach-Schild wie im Wochenkalender. */
 .card.printnext { background: var(--orange-t); border: 2px solid var(--orange); }
@@ -1693,7 +1692,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .nl-line { margin: 0; font-weight: 700; min-width: 0; flex: 1 1 16rem; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .nl-open { width: 100%; } }
 
-/* ---------- Für den nächsten Arbeitstag einpacken (printnext.js, Nachtrag 28: direkt unter den Druckaufträgen auf beiden Startseiten) ----------
+/* ---------- Für den nächsten Arbeitstag einpacken (printnext.js, Nachtrag 28: Startseite, direkt unter den Druckaufträgen) ----------
    Rot ist die Kennfarbe genau dieses Kastens (Wunsch der Lehrkraft: „in einem roten Kasten“) – Fläche --rot-t, 2px-Kante, Taschen-Schild und Stichpunkte
    in --err (hell #c8281e, dunkel #ff8a80), Schrift immer --text/--muted. Kontrast: Schrift 13,7 : 1 (dunkel 13,1 : 1), Kante/Stichpunkte 4,7 : 1 (6,8 : 1),
    Symbol weiß auf Rot 5,6 : 1 (dunkel Tinte auf #ff8a80 7,0 : 1). Ein Gegenstand ist ein Knopf (≥ 44 px) mit aria-expanded; aufgeklappt ein Textfeld in
@@ -1730,7 +1729,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 @media (max-width: 560px) { .pk-ico { width: 42px; height: 42px; } .pk-ico .ico { width: 24px; height: 24px; } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .card.packnext { --pk-ink: #13213b; } }
 
-/* ---------- Podcast für den kommenden Unterricht (podcast.js, Nachtrag 22: direkt unter dem Wochenkalender auf beiden Startseiten der Lehrkraft) ----------
+/* ---------- Podcast für den kommenden Unterricht (podcast.js, Nachtrag 22: Startseite der Lehrkraft, direkt unter dem Wochenkalender) ----------
    Ohne eigene Farbe: Knopf bzw. Karte wie alle anderen, das Kopfhörer-Schild in Tinte. Im Player ist der gerade mögliche Knopf (Abspielen bzw. Pause)
    primär, der andere gesperrt; der Schieberegler zum Spulen ist mindestens 44px hoch, die Zeit steht in tabellarischen Ziffern. */
 .podcast { margin: 0 0 1.15rem; }

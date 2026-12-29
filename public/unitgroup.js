@@ -1,7 +1,7 @@
 // unitgroup.js – Einheiten einer Lerngruppe auf ihrer Seite (classes.js; Nachtrag 57, Wunsch der Lehrkraft vom 29.11.2026, seit dem Umbau 3.H2 für beide Schulen):
-//  • Zuerst stehen die laufenden und geplanten Einheiten nach ihrem Beginn, dann die abgeschlossenen, die jüngste zuerst (unitsByState). Sind es mehrere laufende und geplante, lässt sich
-//    jede aufklappen, und offen ist die laufende (openUnitId: überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als Nächstes beginnende.
-//    Eine einzige bleibt eine feste Karte. Abgeschlossene sind immer zugeklappt.
+//  • Zuerst stehen die laufenden und geplanten Einheiten nach ihrem Beginn, dann die abgeschlossenen, die jüngste zuerst (unitsByState). Ab zwei Einheiten lässt sich jede aufklappen:
+//    Offen ist die laufende (openUnitId: überschneiden sich zwei, die zuletzt begonnene), zwischen zwei Einheiten (z. B. in den Ferien) die als Nächstes beginnende. Eine einzige bleibt
+//    eine feste Karte, solange sie nicht abgeschlossen ist. Abgeschlossene sind immer zugeklappt.
 //  • Die Sitzungen einer Einheit stehen in ihrer Reihenfolge und zeigen ihre Nummer (unitSessions, docs/umbau/DATENMODELL.md 5.2).
 //  • „Per Link mit Kolleg:in teilen“ auf der Seite der Lerngruppe: Der Dialog fragt zuerst, welche der Einheiten geteilt wird (vorausgewählt die aktuelle);
 //    der Link gehört dann fest zu dieser Einheit (wie der Knopf auf der Seite der Einheit, Nachtrag 51).

@@ -1,4 +1,4 @@
-// classes.js – „Klassen & Unterrichtseinheiten“ (Umbau 3.H2, Wunsch 3): eine Übersicht aller Klassen und Kurse beider Schulen (#/lk/klassen), das Formular „Neue Klasse / neuer Kurs“
+// classes.js – „Klassen & Unterrichtseinheiten“ (Umbau 3.H2, Wunsch 2): eine Übersicht aller Klassen und Kurse beider Schulen (#/lk/klassen), das Formular „Neue Klasse / neuer Kurs“
 // (#/lk/klassen/neu) und die Seite einer Klasse bzw. eines Kurses (#/lk/klassen/<Kennung>) mit ihren Einheiten und Sitzungen. Die Kennung steht für die Klasse in EINEM Schuljahr
 // (docs/umbau/DATENMODELL.md 3). Was es nur in der Grundschule gibt (Fach, Klassen und Beschreibung, eigene Planungsgrundlagen), liegt in grundschule.js.
 // Hier auch: die alten Adressen (#/lk/f/<Fach>/<Klasse>) leiten zum Eintrag von heute weiter.
@@ -77,7 +77,8 @@ export async function classesPage() {
     now.length ? SCHOOLS.map(([key, label]) => schoolGroup(key, label, now.filter((c) => c.school === key), year))
       : h("p", { class: "muted class-none", text: (courses.length ? "Für das Schuljahr " + year + " gibt es noch keine Klassen" : "Noch keine Klassen") + " – legen Sie mit „" + NEW_LABEL + "“ die erste an." }),
     old.length ? h("details", { class: "box class-old" }, h("summary", null, "Frühere Schuljahre"),
-      [...new Set(old.map((c) => c.schoolYear))].map((y) => [h("h2", { text: "Schuljahr " + y }), h("div", { class: "tiles" }, sortClasses(old.filter((c) => c.schoolYear === y)).map((c) => classTile(c)))])) : null,
+      [...new Set(old.map((c) => c.schoolYear))].flatMap((y) => SCHOOLS.map(([key, label]) => [y, label, old.filter((c) => c.schoolYear === y && c.school === key)])).filter(([, , list]) => list.length)
+        .map(([y, label, list]) => [h("h2", { text: "Schuljahr " + y + " · " + label }), h("div", { class: "tiles" }, sortClasses(list).map((c) => classTile(c)))])) : null,
     h("p", { class: "hint" }, "Grundlage jeder Einheit sind die ", h("a", { href: "#/lk/grundlagen" }, "Planungsgrundlagen"), " (Schulcurriculum, Kerncurriculum Sekundarstufe I, KCGO, Abiturerlass) – bitte einmal je Fach hochladen."),
     recent.length ? h("section", { class: "card class-recent", "aria-labelledby": "class-recent-h" }, h("h2", { id: "class-recent-h", text: "Zuletzt bearbeitet" }), sessionList(recent, { whereOf })) : null));
 }
@@ -166,7 +167,7 @@ function gymBranch(courses, cfg) {
   let subject = null, grade = null, klass = null, half = null, level = null, year = null, own = false;
   const members = new Set(), grades = h("div"), classes = h("div");
   const known = () => CLASS_GROUPS.filter((g) => cfg[subject].grades.includes(g.key)), mixed = () => cfg[subject].courseMode && COURSE_GRADES.includes(grade);
-  const subjects = choice("kn-subject", SUBJECTS.map((s) => [s.id, s.name]), null, (v) => { subject = v; if (!known().some((g) => g.key === grade)) grade = null; paintGrades(); paintClasses(); });
+  const subjects = choice("kn-subject", SUBJECTS.map((s) => [s.id, s.name]), null, (v) => { subject = v; own = false; if (!known().some((g) => g.key === grade)) grade = null; paintGrades(); paintClasses(); });
   const paintGrades = () => clear(grades).append(group("Jahrgang", choice("kn-grade", known().map((g) => [g.key, g.key === "E" ? "E-Phase" : g.key === "Q" ? "Q-Phase" : "Jahrgang " + g.key]), grade, (v) => { grade = v; klass = null; own = false; paintClasses(); }),
     h("p", { class: "small" }, h("a", { href: "#/lk/grundlagen/" + subject, text: "Jahrgang fehlt? In den Fach-Einstellungen ergänzen" }))));
   // gemischter Kurs: vorausgewählt sind die Klassen des Vorjahres, bis die Lehrkraft selbst wählt
@@ -249,6 +250,8 @@ export async function classPage(id) {
   // part „bases“: nur „Planungsgrundlagen“): ungespeicherte Eingaben in den übrigen Karten (Kurseinstellungen, Thema der neuen Einheit) bleiben stehen (Abschlussprüfung F30). focus = Selektor
   // für das Element, das danach den Fokus bekommt – nur, wenn er mit dem alten Aufbau verloren ging (also nicht, wenn Nutzer:in oder Test ihn inzwischen woanders hingesetzt haben)
   let headEl = null, courseEl = null, basesEl = null;
+  // Kurseinstellungen und Thema der neuen Einheit: Steht dort etwas Ungespeichertes, bleibt die Karte auch, wenn die ganze Seite neu entsteht („Klassen ändern“); sonst zeigt sie den neuen Stand
+  const cards = {}, typed = new Set(), keep = (name, make) => (typed.has(name) ? cards[name] : (cards[name] = make(() => typed.add(name))));
   const swap = (old, nu) => { if (old && old.isConnected) old.replaceWith(nu); return nu; }, basesKey = () => (course.gs ? course.gs.religion + "|" + course.gs.grade : "");
   const reload = async (focus = null, part = null) => {
     try {
@@ -274,17 +277,17 @@ export async function classPage(id) {
       } }, icon("plus"), "Neue Unterrichtseinheit") });
   }
   const courseCard = () => gsCourseCard({ course, empty: !course.hasContent, reload }), basesCard = () => Object.assign(gsBasesCard({ course, bases, basis, reload }), { _key: basesKey() });
-  const settingsCard = () => (over() ? pastSettings(course) : courseSettingsCard({ course, weeks: calendar.weeks, freeDays: calendar.freeDays, onSaved: (r) => {
-    course = r.course; calendar.weeks = r.weeks;
+  const settingsCard = (onChange) => (over() ? pastSettings(course) : courseSettingsCard({ course, weeks: calendar.weeks, freeDays: calendar.freeDays, onChange, onSaved: (r) => {
+    course = r.course; calendar.weeks = r.weeks; typed.delete("settings");
     const old = main.querySelector(".pagehead .pagesub"); if (old) old.replaceWith(sub());
   } }));
   const changeMembers = () => membersDialog(course, () => reload(".class-members button"));
   function paint() {
     const stopNote = gs ? null : h("div");
     clear(main).append(...nn(headEl = head(), gs ? null : gymNotices(course, cfg, bases, over() ? null : changeMembers),
-      h("div", { class: "session-grid" }, unitsBox(course, units, lessons), h("div", { class: "side gs-side" }, stopNote, settingsCard(),
+      h("div", { class: "session-grid" }, unitsBox(course, units, lessons), h("div", { class: "side gs-side" }, stopNote, keep("settings", settingsCard),
         gs ? (course.gs ? [courseEl = courseCard(), basesEl = basesCard()] : null) : isCourseClass(course.groupKey) ? membersCard(course, over() ? null : changeMembers) : null,
-        newUnitCard(course), gs ? null : deleteCard(course)))));
+        keep("unit", (onChange) => newUnitCard(course, onChange)), gs ? null : deleteCard(course)))));
     if (stopNote) lastStop(lessons, stopNote);
   }
   function deleteCard(c) {
@@ -311,7 +314,7 @@ function unitsBox(course, units, lessons) {
   const { active, done } = UG.unitsByState(units, lessons, course.schoolYear), current = UG.openUnitId(active, lessons, today);
   // „Per Link mit Kolleg:in teilen“ fragt, welche Einheit geteilt wird (Nachtrag 57)
   if (units.length) box.append(h("div", { class: "row unitgroup-acts" }, UG.groupLinkButton({ units: [...active, ...done].map((x) => x.u), lessons, currentId: current })));
-  const many = active.length > 1;
+  const many = units.length > 1;
   const card = ({ u, state }) => {
     const ls = UG.unitSessions(u, lessons), nums = new Map(ls.map((x) => [x.lesson.id, x.n])), range = UG.rangeText(UG.unitRange({ id: u.id }, lessons)), closed = state === "abgeschlossen";
     return UG.unitCard({ u, level: 3, collapsible: many || closed, open: !closed && u.id === current, current: state === "aktuell", done: closed,
@@ -376,8 +379,8 @@ function membersDialog(c, after) {
 }
 
 /* „Neue Unterrichtseinheit planen“; in der Q-Phase mit der Frage nach dem Halbjahr (Vorauswahl: DATENMODELL 3.2) */
-function newUnitCard(c) {
-  const gs = c.school === "gs", idp = gs ? "gs-ut" : "ut", title = h("input", { id: idp, maxlength: "200", placeholder: gs ? "z. B. Josef und seine Brüder" : "z. B. Wirtschaftspolitik in der Sozialen Marktwirtschaft" });
+function newUnitCard(c, onChange) {
+  const gs = c.school === "gs", idp = gs ? "gs-ut" : "ut", title = h("input", { id: idp, maxlength: "200", oninput: onChange, placeholder: gs ? "z. B. Josef und seine Brüder" : "z. B. Wirtschaftspolitik in der Sozialen Marktwirtschaft" });
   let klass = c.klasses.length > 1 ? klassForNewUnit(c.groupKey, c.schoolYear, berlinToday()) : null;
   const btn = h("button", { class: "btn primary", type: "submit" }), label = () => { btn.textContent = "Einheit anlegen" + (klass ? " (" + klass.slice(0, 2) + ")" : ""); };
   label();
@@ -390,7 +393,7 @@ function newUnitCard(c) {
   } }, h("h2", { text: "Neue Unterrichtseinheit planen" }),
     h("p", { class: "small", text: gs ? "Zuerst wird die Einheit geplant (Rahmendaten, dann mit Claude Lernaufgabe, Leupold-Schema und Ablauf); aus der festgelegten Einheit entstehen die Sitzungen mit Datum. Den Stundenplan übernimmt die Einheit aus den Kurseinstellungen."
       : "Zuerst wird die Einheit geplant: Rahmendaten (Sitzungen pro Woche, Länge, Klausur, Ende), dann mit Claude Planungsgrundlage, zentrale Lernaufgabe, Leupold-Schema und Ablauf. Aus der festgelegten Einheit entstehen die Sitzungen mit Datum – erst dann beginnt die Planung der einzelnen Stunden." }),
-    klass ? group("Halbjahr", choice("ut-half", c.klasses.map((k, i) => [k, k.slice(0, 2) + (i ? " (ab 1. Februar)" : " (bis 31. Januar)")]), klass, (v) => { klass = v; label(); })) : null,
+    klass ? group("Halbjahr", choice("ut-half", c.klasses.map((k, i) => [k, k.slice(0, 2) + (i ? " (ab 1. Februar)" : " (bis 31. Januar)")]), klass, (v) => { klass = v; label(); onChange(); })) : null,
     h("div", { class: "field" }, h("label", { for: idp }, gs ? "Thema der neuen Einheit" : "Thema / Arbeitstitel (optional, später änderbar)"), title), btn);
 }
 

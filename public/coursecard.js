@@ -12,7 +12,7 @@ import { WEEKDAYS, WEEK_TEXT, CLASS_SIZE_MAX, TIMES_MAX, normalizeCourseSettings
  *  • Weiß Unterricks für diese Schule noch nicht, welche Woche eine A-Woche ist, fragt der Baustein danach: Die Antwort geht mit dem Stundenplan in derselben Anfrage mit (schoolWeek) und
  *    gilt für alle Klassen der Schule. Steht sie fest, sagt er nur, was diese Woche ist.
  * o = {weekdays, school: „gym“|„gs“, weeks: Zeilen aus school_weeks dieser Schule, freeDays: unterrichtsfreie Tage, unsaved: weekdays sind noch nirgends gespeichert (Formular
- * „Neue Klasse / neuer Kurs“: jeder Termin ist neu), onChange}. → {el, list() → Termine, wie sie gerade dastehen,
+ * „Neue Klasse / neuer Kurs“: jeder Termin ist neu), onChange: läuft nach jeder Eingabe}. → {el, list() → Termine, wie sie gerade dastehen,
  * read() → {weekdays, schoolWeek?} zum Speichern – oder es wirft eine Meldung für die Lehrkraft, und der Fokus liegt im Feld –, set(weekdays, weeks?) → neuer gespeicherter Stand} */
 const plain = (w) => ({ day: w.day, minutes: w.minutes, time: w.time || null, ...(w.week ? { week: w.week } : {}) });
 const sameRow = (a, b) => !!b && a.day === b.day && a.minutes === b.minutes && a.time === b.time && a.week === b.week;
@@ -59,9 +59,9 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
     if (now) { ask.append(h("p", { class: "small" }, "Diese Woche (ab Montag, " + fmtDate(mondayOf(today)) + ") ist eine ", h("strong", { class: "nowrap", text: now + "-Woche" }), ". Das gilt für " + whose + ".")); return; }
     ask.append(h("fieldset", null, h("legend", { text: "Welche Woche ist eine A-Woche?" }),
       h("div", { class: "row tt-week" }, h("label", { for: id + "-mon" }, "Die Woche ab Montag,"),
-        h("select", { id: id + "-mon", class: "tt-mon", onchange: (e) => { monday = e.target.value; } }, mondays.map((m) => h("option", { value: m, selected: m === monday ? true : null }, fmtDate(m)))),
+        h("select", { id: id + "-mon", class: "tt-mon", onchange: (e) => { monday = e.target.value; onChange(); } }, mondays.map((m) => h("option", { value: m, selected: m === monday ? true : null }, fmtDate(m)))),
         h("span", { text: "ist eine" }),
-        ["A", "B"].map((x) => h("label", { class: "chk" }, h("input", { type: "radio", name: id + "-ab", value: x, checked: letter === x ? true : null, onchange: () => { letter = x; } }), x + "-Woche"))),
+        ["A", "B"].map((x) => h("label", { class: "chk" }, h("input", { type: "radio", name: id + "-ab", value: x, checked: letter === x ? true : null, onchange: () => { letter = x; onChange(); } }), x + "-Woche"))),
       h("p", { class: "hint", text: "Danach wechseln sich A- und B-Wochen ab, auch über Ferien hinweg. Ihre Antwort gilt für " + whose + "." })));
   };
   const paint = () => { paintRows(); paintAsk(); };
@@ -91,9 +91,9 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
 }
 
 /* Karte „Kurseinstellungen“ der Klassenseite: course = Eintrag aus GET /api/teacher/courses/<id>, weeks = {gym, gs}, freeDays ebenso von dort; onSaved(Antwort) */
-export function courseSettingsCard({ course, weeks, freeDays, onSaved }) {
-  const gs = course.school === "gs", tt = timetable({ weekdays: course.weekdays, school: course.school, weeks: weeks[course.school], freeDays });
-  const size = h("input", { id: "cs-size", type: "number", min: "1", max: String(CLASS_SIZE_MAX), step: "1", inputmode: "numeric", value: Number.isInteger(course.classSize) ? String(course.classSize) : "" });
+export function courseSettingsCard({ course, weeks, freeDays, onSaved, onChange = () => {} }) {
+  const gs = course.school === "gs", tt = timetable({ weekdays: course.weekdays, school: course.school, weeks: weeks[course.school], freeDays, onChange });
+  const size = h("input", { id: "cs-size", type: "number", min: "1", max: String(CLASS_SIZE_MAX), step: "1", inputmode: "numeric", value: Number.isInteger(course.classSize) ? String(course.classSize) : "", oninput: onChange });
   const state = h("p", { class: "small muted", role: "status" });
   if (course.updatedAt) stateLine(state, "Zuletzt gespeichert: " + fmtTime(course.updatedAt));
   const save = h("button", { class: "btn primary", type: "button" }, "Kurseinstellungen speichern");

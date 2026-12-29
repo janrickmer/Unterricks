@@ -86,15 +86,23 @@ test("DM 5.4: Nach beliebig vielem Tauschen stehen die Termine wie zuvor, jede S
   }
 });
 test("DM 5.4: Tauschen geht bis zum Beginn der Sitzung, danach nicht mehr – auch wenn nur eine der beiden begonnen hat, in beiden Richtungen", () => {
-  const rows = fest([stunde("a", "2027-01-13"), stunde("b", "2027-01-14")]), les = (row, date) => ({ row, date, time: "08:00", minutes: 45 });
-  const winter = fest([les("a", "2027-01-13"), les("b", "2027-01-14")]), acht = Date.parse("2027-01-13T07:00:00Z");   // 8:00 Uhr in Berlin
-  const darf = (lessons, i, j) => (now) => P.canSwap(rows, i, j, lessons, now);
+  // zwei Stunden mit Sitzung um 8:00 Uhr: Zeilen und Sitzungen tragen dieselben Termine
+  const paar = (...tage) => { const rows = fest(tage.map((d, i) => stunde("ab"[i], d))); return [rows, fest(rows.map((r) => ({ row: r.uid, date: r.date, time: r.time, minutes: 45 })))]; };
+  const darf = ([rows, lessons], i, j) => (now) => P.canSwap(rows, i, j, lessons, now);
+  const winter = paar("2027-01-13", "2027-01-14"), acht = Date.parse("2027-01-13T07:00:00Z");   // 8:00 Uhr in Berlin
   for (const [i, j] of [[0, 1], [1, 0]]) assert.deepEqual([acht - 1, acht, acht + 864e5].map(darf(winter, i, j)), [true, false, false], i + " mit " + j);
-  const sommer = fest([les("a", "2027-06-15"), les("b", "2027-06-16")]), frueh = Date.parse("2027-06-15T06:00:00Z");   // Sommerzeit: ebenfalls 8:00 Uhr
+  const sommer = paar("2027-06-15", "2027-06-16"), frueh = Date.parse("2027-06-15T06:00:00Z");   // Sommerzeit: ebenfalls 8:00 Uhr
   assert.deepEqual([frueh - 1, frueh].map(darf(sommer, 0, 1)), [true, false]);
   // ohne Zeitangabe (so ruft die Seite) zählt der Augenblick des Aufrufs
   const tag = (n) => S.addDays(S.berlinToday(), n);
-  assert.deepEqual([-2, 2].map((n) => P.canSwap(rows, 0, 1, [les("a", tag(n)), les("b", tag(9))])), [false, true]);
+  assert.deepEqual([-2, 2].map((n) => darf(paar(tag(n), tag(9)), 0, 1)()), [false, true]);
+});
+test("DM 5.4: Keine Sitzung rückt an einen Platz, dessen Termin schon begonnen hat – sie wäre damit sofort offen; zwei Stunden ohne Sitzung tauschen auch dann", () => {
+  // „a“ und „c“ haben noch keine Sitzung, „b“ hat eine am 20.01.; jetzt ist der 13.01.2027, 10:00 Uhr
+  const mitB = (a, extra = {}) => P.canSwap(fest([stunde("a", a, extra), stunde("b", "2027-01-20")]), 0, 1, [{ row: "b", date: "2027-01-20", time: "08:00", minutes: 45 }], JETZT);
+  assert.deepEqual([mitB("2027-01-12"), mitB("2027-01-13", { time: "10:00" }), mitB("2027-01-13", { time: null }), mitB("2027-01-13", { time: "10:01" }), mitB("2027-01-14"), mitB(null)], [false, false, false, true, true, true]);
+  const ohne = fest([stunde("a", "2027-01-11"), stunde("c", "2027-01-12"), stunde("b", "2027-01-20")]);
+  assert.deepEqual([[0, 1], [1, 0], [1, 2], [2, 1]].map(([i, j]) => P.canSwap(ohne, i, j, [{ row: "b", date: "2027-01-20", time: "08:00", minutes: 45 }], JETZT)), [true, true, false, false]);
 });
 test("DM 5.4: Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen – Mitternacht in Berlin, im Winter wie im Sommer", () => {
   const rows = fest([stunde("a"), stunde("b")]);

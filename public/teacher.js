@@ -218,7 +218,7 @@ function nfReset() { nfRun++; nfJob = null; Object.assign(NF, { state: "idle", f
 
 export function teacherBar(active) {
   const link = (href, label, key) => h("a", { href, "aria-current": active === key ? "page" : null, dataset: { nav: key } }, label);
-  // „Startseite“ (Wunsch der Lehrkraft vom 29.11.2026): Kalender, Druckaufträge, Gegenstände und Podcast. „Klassen & Unterrichtseinheiten“ (Umbau 3.H2, Wunsch 3): beide Schulen zusammen
+  // „Startseite“ (Wunsch der Lehrkraft vom 29.11.2026): Kalender, Druckaufträge, Gegenstände und Podcast. „Klassen & Unterrichtseinheiten“ (Umbau 3.H2, Wunsch 2): beide Schulen zusammen
   return topbar({ home: "#/lk" }, [link("#/lk", "Startseite", "home"), link("#/lk/klassen", "Klassen & Unterrichtseinheiten", "classes"), link("#/lk/grundlagen", "Planungsgrundlagen", "bases"),
     link("#/lk/einstellungen", "Einstellungen", "settings"), h("button", { type: "button", onclick: logout }, "Abmelden")]);
 }
