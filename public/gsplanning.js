@@ -1,7 +1,7 @@
 // gsplanning.js – Prompts für Claude in der Grundschule (Wunsch der Lehrkraft vom 12.11.2026): Einheit planen. Gemeinsam für Browser und
 // Worker (keine DOM-Zugriffe). Die Kinder arbeiten nicht digital: nur analoges, ausdruckbares Material.
 import { fmtDay, SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, materialDesignText, summarySaveStep, SUMMARY_FALLBACK, berlinToday, CARD_PRINT, printFileName } from "./shared.js";
-import { lessonSlots, paramsText, rowNumber, freeSlots, normalizeParams, stopCarrySection, stopCarryStep, stopFallbackText, freeShiftText, freeDaysInRange, freeBreakOf, freeRowNote } from "./planning.js";
+import { lessonSlots, paramsText, rowNumber, freeSlots, normalizeParams, stopCarrySection, stopCarryStep, stopFallbackText, freeDaysInRange, freeBreakOf, freeRowNote, reviseItems, reviseKind, revisionFacts, revisionSteps, planCheckText, REVISED_ASK } from "./planning.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep, TEACHER_PLAN_TITLE } from "./teacherplan.js";
@@ -418,18 +418,15 @@ export function claudeGsLessonPrompt(ctx) {
   ].filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
-/* ---------- Prompt für Claude: Einheit nach Ausfällen überarbeiten (roter Kasten „Die Einheit muss … überarbeitet werden“) ----------
+/* ---------- Prompt für Claude: Einheit nach Ausfällen, unterrichtsfreien Tagen oder einem neuen Stundenplan überarbeiten (roter Kasten „Die Einheit muss … überarbeitet werden“) ----------
  * ctx = {unit (wie GET /api/teacher/units/<id>: rows, plan, params, revise, lessons mit hasPlan/pdfs/cards, course), now} */
 export function claudeUnitRevisionPrompt(ctx) {
   const u = ctx.unit || {}, rows = u.rows || [], plan = u.plan || {}, rv = u.revise || { items: [] }, now = ctx.now || Date.now();
   const c = (u.course && u.course.gs) || {}, n = u.course && Number.isInteger(u.course.classSize) ? u.course.classSize : null, fach = c.subjectName || "Religion";
   const p = normalizeParams(u.params), at = (d, t) => fmtDay(d) + (t ? " " + t : "");
   const byRow = new Map((u.lessons || []).filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
-  const all = rv.items || [], undated = rows.map((r, i) => ({ r, i })).filter((x) => !x.r.date);
-  // Krankmeldungen und Verschiebungen wegen unterrichtsfreier Tage (Nachtrag 24) getrennt – ohne letztere bleibt der Prompt wie bisher
-  const items = all.filter((x) => x.kind !== "free"), freeItems = all.filter((x) => x.kind === "free");
-  const sb = freeDaysInRange(u.params);
-  const lengths = all.flatMap((x) => x.lengths || []);
+  // offene Einträge: Ausfälle, unterrichtsfreie Tage (Nachtrag 24), neuer Stundenplan (Umbau 3.H4)
+  const items = reviseItems(rv), kinds = new Set(items.map(reviseKind)), sb = freeDaysInRange(u.params);
   const free = freeSlots(u.params, rows, now);
   // hasContent (Server: nicht leer wie beim Speichern geprüft – auch Ideen, Hinweis oder Inhalt für die Eltern, Elternlink, anderes Material, Planungsverlauf):
   // so nennt der Prompt nur Stunden „noch nicht geplant“, die die Plattform beim Speichern auch weglassen ließe (Abschlussprüfung F21)
@@ -444,10 +441,7 @@ export function claudeUnitRevisionPrompt(ctx) {
     "Du bist eine erfahrene Fachdidaktikerin bzw. ein erfahrener Fachdidaktiker für " + fach + " an einer Grundschule in Hessen und überarbeitest mit mir eine Unterrichtseinheit meiner Unterrichtsplattform „Unterricks“. Arbeite gründlich, kindgerecht und dialogisch: Warte an den markierten Stellen auf meine Entscheidung.",
     "",
     "## Was passiert ist",
-    (items.length || !freeItems.length ? "Wegen Ausfällen (Lehrkraft krank: " + (items.length ? items.map((x) => at(x.date, x.time)).join("; ") : "–") + ") hat Unterricks die ausgefallene und alle folgenden Stunden der Einheit " + u.id +
-      " („" + (u.title || plan.titel || "ohne Titel") + "“) um je einen Termin verschoben" : freeShiftText(freeItems, u.id, u.title || plan.titel || "ohne Titel")) +
-      (items.length && freeItems.length ? ". " + freeShiftText(freeItems, null, null) : "") + (undated.length ? "; ohne Termin: " + undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“").join(", ") +
-      " (Ende der Einheit am " + (p.end ? fmtDay(p.end) : "?") + ")" : "") + "." + (lengths.length ? " Geänderte Längen: " + lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : ""),
+    revisionFacts(u, items, true),
     "",
     "## Die Einheit jetzt",
     "- Kurs: " + (c.label || "Grundschule") + (c.gradeText ? " – " + c.gradeText : "") + (n ? ", " + n + " Kinder (laut Kurseinstellungen)" : ""),
@@ -459,11 +453,16 @@ export function claudeUnitRevisionPrompt(ctx) {
     sb.length ? "- Unterrichtsfreie Tage der Grundschule im Zeitraum (aus meinen Einstellungen, ohne Termine): " + sb.map((b) => b.label + " " + fmtDay(b.from) + (b.to !== b.from ? "–" + fmtDay(b.to) : "")).join("; ") : null,
     "",
     "## Vorgehen",
-    "1. Rufe mit dem Connector „Unterricks“ `get_unit` mit der ID " + u.id + " auf (Ausfälle, Stunden ohne Termin, freie Termine und die uid jeder Stunde). Für einzelne Sitzungen liefert `get_lesson` Verlaufsplan und Material.",
-    "2. Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der " + (items.length || !freeItems.length ? "Ausfälle" : "wegfallenden Termine") + " ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin streichen oder mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin und legt ihre Sitzungen an – sofort in der Einheit sichtbar). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
-    "3. Warte auf meine Entscheidung.",
-    "4. Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3; neue Stunden nur, wenn wir welche vereinbart haben). Speichere dann die überarbeitete Einheit mit `save_unit_plan` (mit `base_version` aus `get_unit` bzw. aus der Antwort von `extend_unit`) und gib bei jeder Stunde, die bleibt, ihre `uid` an. Stunden, deren Sitzung schon geplant ist oder schon Inhalte hat, lässt du nicht weg (Inhalt und Stundenfrage darfst du ändern); nur Stunden ohne Sitzung oder mit „noch nicht geplant“ dürfen wegfallen. Die Termine verteilt die Plattform neu.",
-    "5. Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_verlaufsplan`, `update_lesson` mit `inhalt_eltern` und – für mich – `zusammenfassung_lehrkraft`, die „Zusammenfassung der Sitzung für die Lehrkraft“, sowie `weitergabe`, den „Absatz für die Weitergabe“)." + CONC_REVISION + CARDS_REVISION,
+    ...revisionSteps(items, [
+      "Rufe mit dem Connector „Unterricks“ `get_unit` mit der ID " + u.id + " auf (Ausfälle, Stunden ohne Termin, freie Termine und die uid jeder Stunde). Für einzelne Sitzungen liefert `get_lesson` Verlaufsplan und Material.",
+      kinds.has("plan") ? planCheckText(false) : "Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der " + (kinds.has("ausfall") || !kinds.size ? "Ausfälle" : "wegfallenden Termine") + " ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin streichen oder mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin und legt ihre Sitzungen an – sofort in der Einheit sichtbar). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
+      "Warte auf meine Entscheidung.",
+      "Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3; neue Stunden nur, wenn wir welche vereinbart haben). " +
+        (kinds.has("plan") ? "Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der `uid` jeder geänderten Stunde) – in einer Speicherung. " + REVISED_ASK + " Nur wenn Stunden wegfallen oder dazukommen, speicherst du die ganze Einheit" : "Speichere dann die überarbeitete Einheit") +
+        " mit `save_unit_plan` (mit `base_version` aus `get_unit` bzw. aus der Antwort von `extend_unit`) und " + (kinds.has("plan") ? "gibst" : "gib") + " bei jeder Stunde, die bleibt, ihre `uid` an. Stunden, deren Sitzung schon geplant ist oder schon Inhalte hat, lässt du nicht weg (Inhalt und Stundenfrage darfst du ändern); nur Stunden ohne Sitzung oder mit „noch nicht geplant“ dürfen wegfallen. " +
+        (kinds.has("plan") ? "Dabei bekommt eine Stunde ohne Termin den nächsten freien, wenn es einen gibt, und die folgenden rücken nach." : "Die Termine verteilt die Plattform neu. Ist an den Stunden nichts zu ändern, genügt statt `save_unit_plan` ein Aufruf von `update_unit_row` mit `unit_id`, `base_version` und `ueberarbeitet: true` – dann verschwindet der rote Kasten."),
+      "Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_verlaufsplan`, `update_lesson` mit `inhalt_eltern` und – für mich – `zusammenfassung_lehrkraft`, die „Zusammenfassung der Sitzung für die Lehrkraft“, sowie `weitergabe`, den „Absatz für die Weitergabe“)." + CONC_REVISION + CARDS_REVISION,
+    ]),
     // Nachtrag 42: eigene Zeile direkt nach Schritt 5 (Schritt 5 selbst bleibt wörtlich, wie er war)
     "   Ändert sich dabei der Verlaufsplan einer Sitzung, schreibe auch ihren „" + TEACHER_PLAN_TITLE + "“ neu (`update_lesson` mit `kurzplan_lehrkraft`: je Phase 1–3 kurze Anweisungen, was ich tue).",
     // Nachtrag 61: eigene Zeile direkt danach

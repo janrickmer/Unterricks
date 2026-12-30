@@ -1348,18 +1348,38 @@ export function freeShiftText(items, unitId, title) {
   return "Wegen unterrichtsfreier Tage (" + items.map(freeItemText).join("; ") + ") hat Unterricks die betroffenen und alle folgenden Stunden" +
     (unitId ? " der Einheit " + unitId + " („" + title + "“)" : "") + " auf die nächsten freien Termine laut Stundenplan verschoben";
 }
+/* Neuer Stundenplan (Umbau 3.H4, DATENMODELL 9): Unterricks hat die Stunden schon nach ihrer Nummer verteilt – oder noch nicht („Nur speichern“). Claude ändert in keinem Fall Termine */
+export const planShiftText = (items, unitId, title) => items.map(planItemText).join(" ") + (items.some((x) => x.pending) ? " Die Stunden" : " Unterricks hat die Stunden") +
+  (unitId ? " der Einheit " + unitId + " („" + title + "“)" : "") + (items.some((x) => x.pending) ? " liegen noch auf den alten Terminen" : " schon nach ihrer Nummer auf die neuen Termine verteilt");
+export const planDueText = (lk) => "Die Sitzungen liegen noch auf den alten Terminen: Bitte " + (lk ? "die Lehrkraft" : "mich") + ", zuerst in der Einheit „Sitzungen jetzt verschieben“ zu wählen, und speichere vorher nichts.";
+export const planCheckText = (lk) => "Die Termine stehen fest: Ändere keine und plane die Einheit nicht neu. Prüfe nur, ob die Inhalte an den neuen Terminen passen (Länge der Stunde, Abstand zur vorigen und zur nächsten, Klausur) " +
+  "und was mit Stunden ohne Termin geschehen soll (mit einer anderen zusammenlegen, kürzen oder die Einheit verlängern). " + (lk ? "Schlage der Lehrkraft nur dort etwas vor, wo etwas nicht passt." : "Sage mir kurz, was passt, und schlage nur dort etwas vor, wo etwas nicht passt.");
+/* Abschnitt „Was passiert ist“ der Prompts zum Überarbeiten: Ausfälle, unterrichtsfreie Tage, neuer Stundenplan (items = reviseItems); die Einheit nennt der erste Satz */
+export function revisionFacts(unit, items, gs) {
+  const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), end = normalizeParams(unit.params).end, undated = undatedOf(unit.rows), lengths = items.flatMap((x) => x.lengths || []);
+  const title = unit.title || (unit.plan || {}).titel || "ohne Titel", parts = [], name = () => (parts.length ? [null, null] : [unit.id, title]);
+  if (sick.length || (gs && !items.length)) parts.push("Wegen Ausfällen (Lehrkraft krank: " + (sick.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "")).join("; ") || "–") + ") hat Unterricks die ausgefallene und alle folgenden Stunden der Einheit " +
+    unit.id + " („" + title + "“) um je einen Termin verschoben");
+  if (free.length || (!gs && !items.length)) parts.push(freeShiftText(free, ...name()));
+  if (plan.length) parts.push(planShiftText(plan, ...name()));
+  return parts.join(". ") + (undated.length ? "; ohne Termin: " + undated.map((x) => "Stunde " + x.n + " „" + x.title + "“").join(", ") + (end ? " (Ende der Einheit am " + fmtDay(end) + ")" : "") : "") + "." +
+    (lengths.length ? " Geänderte Längen: " + lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : "");
+}
+/* Der Hinweis verschwindet erst mit dieser Angabe (oder mit save_unit_plan) */
+export const REVISED_ASK = "Habe ich der Überarbeitung zugestimmt, setze dabei `ueberarbeitet: true` – ist keine Stunde zu ändern, ohne `stunden`, nur mit `unit_id` und `base_version`: Dann verschwindet der Hinweis in der Einheit.";
+/* „Vorgehen“ der Prompts: nummeriert; steht das Verschieben noch aus, kommt es zuerst */
+export const revisionSteps = (items, steps) => [...(items.some((x) => x.pending) ? [planDueText(false) + " Erst wenn ich dir sage, dass das erledigt ist, geht es weiter."] : []), ...steps].map((x, i) => (i + 1) + ". " + x);
 /* unterrichtsfreie Tage der Schule im Zeitraum der Einheit (params.schoolBreaks vom Server) */
 export function freeDaysInRange(params) {
   const p = normalizeParams(params);
   return p.start && p.end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= p.end) : [];
 }
-/* Prompt für Claude: Einheit des Gymnasiums nach unterrichtsfreien Tagen überarbeiten (Hinweis in der Einheit). ctx = {unit (wie GET
+/* Prompt für Claude: Einheit des Gymnasiums nach unterrichtsfreien Tagen oder einem neuen Stundenplan überarbeiten (Hinweis in der Einheit). ctx = {unit (wie GET
    /api/teacher/units/<id>: rows, plan, params, revise, lessons, course), now} */
 export function claudeGymRevisionPrompt(ctx) {
   const u = ctx.unit || {}, rows = u.rows || [], plan = u.plan || {}, rv = u.revise || { items: [] }, now = ctx.now || Date.now();
   const n = u.course && Number.isInteger(u.course.classSize) ? u.course.classSize : null, p = normalizeParams(u.params);
-  const items = (rv.items || []).filter((x) => x.kind === "free"), undated = rows.map((r, i) => ({ r, i })).filter((x) => !x.r.date);
-  const lengths = items.flatMap((x) => x.lengths || []), free = freeSlots(u.params, rows, now), sb = freeDaysInRange(u.params);
+  const items = reviseItems(rv), planNew = items.some((x) => x.kind === "plan"), free = freeSlots(u.params, rows, now), sb = freeDaysInRange(u.params);
   const byRow = new Map((u.lessons || []).filter((l) => l.row).map((l) => [l.row, l]));
   const steps = (plan.schritte || []).map((x, i) => (i + 1) + ". " + x.titel + (x.beschreibung ? " – " + x.beschreibung : ""));
   const onFree = freeBreakOf(u.params), today = berlinToday(now);   // Stunden, die trotzdem an einem unterrichtsfreien Tag liegen („Nur speichern“)
@@ -1369,8 +1389,7 @@ export function claudeGymRevisionPrompt(ctx) {
     "Du bist eine erfahrene Fachdidaktikerin bzw. ein erfahrener Fachdidaktiker für " + subjectName(u.subject) + " an einem Gymnasium in Hessen und überarbeitest mit mir eine Unterrichtseinheit meiner Unterrichtsplattform „Unterricks“. Arbeite gründlich, fachlich korrekt und dialogisch: Warte an den markierten Stellen auf meine Entscheidung.",
     "",
     "## Was passiert ist",
-    freeShiftText(items, u.id, u.title || plan.titel || "ohne Titel") + (undated.length ? "; ohne Termin: " + undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“").join(", ") +
-      " (Ende der Einheit am " + (p.end ? fmtDay(p.end) : "?") + ")" : "") + "." + (lengths.length ? " Geänderte Längen: " + lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : ""),
+    revisionFacts(u, items, false),
     "",
     "## Die Einheit jetzt",
     "- Klasse/Kurs: " + classShort(u.klass) + " – " + gradeInfo(u.klass).text + (n ? ", " + n + " Schüler:innen (laut Kurseinstellungen)" : ""),
@@ -1383,12 +1402,14 @@ export function claudeGymRevisionPrompt(ctx) {
     p.exam ? "- Klausurtermin: " + fmtDay(p.exam) : null,
     "",
     "## Vorgehen",
-    "1. Rufe mit dem Connector „Unterricks“ `get_unit` mit der ID " + u.id + " auf (Stunden ohne Termin, freie Termine, unterrichtsfreie Tage). Für einzelne Sitzungen liefert `get_lesson` Schulportal-Eintrag und Material.",
-    "2. Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der wegfallenden Termine ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin – auch ihren Sitzungen – und legt fehlende Sitzungen an). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
-    "3. Warte auf meine Entscheidung.",
-    "4. Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3). Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der Nummer `nr` jeder geänderten Stunde aus `get_unit`) – in einer Speicherung. " +
-      "Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine.",
-    "5. Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
+    ...revisionSteps(items, [
+      "Rufe mit dem Connector „Unterricks“ `get_unit` mit der ID " + u.id + " auf (Stunden ohne Termin, freie Termine, unterrichtsfreie Tage). Für einzelne Sitzungen liefert `get_lesson` Schulportal-Eintrag und Material.",
+      planNew ? planCheckText(false) : "Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der wegfallenden Termine ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin – auch ihren Sitzungen – und legt fehlende Sitzungen an). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
+      "Warte auf meine Entscheidung.",
+      "Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3). Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der Nummer `nr` jeder geänderten Stunde aus `get_unit`) – in einer Speicherung. " +
+        REVISED_ASK + " Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine.",
+      "Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
+    ]),
     // Nachtrag 63: auch eine dabei neu geplante Stunde bekommt nach jeder Arbeitsphase die Besprechung im Plenum
     "   Planst du dabei eine Stunde neu, gilt: " + plenumRule(isAnalogClass(u.klass)),
     "   " + kompetenzRevision(u.subject === "powi"),   // Umbau 3.H3 F

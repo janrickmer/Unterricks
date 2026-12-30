@@ -230,11 +230,11 @@ export async function applyPlan(db, u, planRaw, rowsRaw, baseVersion, source, no
   return { ...(await applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source, now)), uid: false };
 }
 /* Der Plan ist neu gespeichert: Damit ist der Hinweis erledigt. Nur wenn die Sitzungen nach „Nur speichern“ noch nicht auf den neuen Terminen liegen, bleibt er am Gymnasium stehen; in der
-   Grundschule verteilt save_unit_plan sie selbst neu (repackFuture) → {revise?: Spalte, closed} */
+   Grundschule verteilt save_unit_plan sie selbst neu (repackFuture) → {revise?: Spalte, closed, pending: bleibt deshalb stehen} */
 function planSaved(u, rev, rows, gs) {
-  if (!rev) return { closed: false };
+  if (!rev) return { closed: false, pending: false };
   const undated = undatedUids(rows), stays = rev.open && !gs && revisePending(rev);
-  return { ...(rev.open || gs ? { revise: JSON.stringify(stays ? { ...rev, undated, undo: null } : closeRevise(rev, undated)) } : {}), closed: rev.open && !stays };
+  return { ...(rev.open || gs ? { revise: JSON.stringify(stays ? { ...rev, undated, undo: null } : closeRevise(rev, undated)) } : {}), closed: rev.open && !stays, pending: stays };
 }
 /* Die Angaben eines Plans, so wie sie kamen, in derselben Reihenfolge wie die Zeilen von normalizeRows (leere fallen dort weg) */
 const sentRows = (rowsRaw) => (Array.isArray(rowsRaw) ? rowsRaw : []).slice(0, 150).filter((x) => normalizeRows([x], () => "0").length);
@@ -268,9 +268,9 @@ async function applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source,
   rows = gs && revisePending(rev) ? repackFuture({ params: calc, rows, lessons, before: was, now }) : fillDates(rows, calc, was, lessons, now);
   const fields = { plan: JSON.stringify(plan), ...rowFields(u, rows) };
   if (plan.titel && !u.title) fields.title = plan.titel;
-  const ver = baseVersion == null ? u.version : Number(baseVersion), { revise, closed } = planSaved(u, rev, rows, gs);
+  const ver = baseVersion == null ? u.version : Number(baseVersion), { revise, closed, pending } = planSaved(u, rev, rows, gs);
   if (revise && rev.open) fields.revise = revise;
-  return { version: await saveUnit(db, u.id, fields, ver, source, now, lessons.length ? [mirrorStmt(db, rows, lessons, now, u.id, ver)] : []), reviseClosed: closed };
+  return { version: await saveUnit(db, u.id, fields, ver, source, now, lessons.length ? [mirrorStmt(db, rows, lessons, now, u.id, ver)] : []), reviseClosed: closed, pending };
 }
 
 /* leere Sitzung (darf beim Überarbeiten mit ihrer Zeile wegfallen): nichts geplant, kein Material, kein Chat außer der Begrüßung, kein Elternlink – auch keine
@@ -315,7 +315,7 @@ async function applyPlanByUid(db, u, planRaw, rowsRaw, baseVersion, source, now)
   const undated = rows.map((r, i) => ({ n: i + 1, uid: r.uid, title: r.stundenfrage, date: r.date })).filter((r) => !r.date);
   const fields = { plan: JSON.stringify(plan), ...rowFields(u, rows) };
   if (plan.titel && !u.title) fields.title = plan.titel;
-  const { revise, closed } = planSaved(u, reviseData(u.revise), rows, gs);
+  const { revise, closed, pending } = planSaved(u, reviseData(u.revise), rows, gs);
   if (revise) fields.revise = revise;
   // ein Batch: leere Sitzungen weggefallener Stunden löschen, Termine der Sitzungen mitführen, Einheit mit Versionsprüfung zuletzt
   const GD = "EXISTS(SELECT 1 FROM units WHERE id=?2 AND version=?3)", dropIds = JSON.stringify(dropLessons.map((l) => l.id));
@@ -335,7 +335,7 @@ async function applyPlanByUid(db, u, planRaw, rowsRaw, baseVersion, source, now)
     const cur = await db.prepare("SELECT version FROM units WHERE id=?1").bind(u.id).first();
     throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte neu laden.", { version: cur ? cur.version : null });
   }
-  return { version: last.version, uid: true, moves, undated, deleted: dropLessons.length, reviseClosed: closed };
+  return { version: last.version, uid: true, moves, undated, deleted: dropLessons.length, reviseClosed: closed, pending };
 }
 /* Maßgeblich ist die Zeile (docs/umbau/DATENMODELL.md 5.1, beide Schulen): Datum, Beginn und Dauer der Sitzungen folgen ihr – eine Anweisung für alle, deren Angaben abweichen, auch „ohne
    Termin“ und mit einer geleerten Dauer, nie für Ausfall-Einträge. Ohne Datum verliert die Sitzung auch den Beginn. Stand er vorher nur in der Sitzung, hat fromLessons ihn schon in die Zeile
