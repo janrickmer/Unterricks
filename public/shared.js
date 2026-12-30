@@ -1300,6 +1300,13 @@ export const MD_COPY_LABEL = "Eintrag bis zum Zwischenstopp kopieren";
 export const MD_COPY_HINT = "Kopiert wird nur der Teil vor dem Zwischenstopp – das, was in dieser Stunde geschafft wurde (ohne „--> Nächste Stunde“).";
 export const MD_COPY_DONE = "Eintrag bis zum Zwischenstopp kopiert – im Schulportal einfügen.";
 export const MD_COPY_NOTHING = "Vor dem Zwischenstopp steht noch nichts – es wurde nichts kopiert.";
+/* Linke Seite desselben Fensters (Umbau 4.H2, Wunsch 6): nur das Geschaffte – text ist genau das, was gezeigt und kopiert wird. Liegt der Zwischenstopp vor der
+   ersten Phase, ist nichts geschafft (""). until = letzte Phase vor dem Zwischenstopp („Bisher: bis …“). */
+export function markedPlanView(portal) {
+  const heads = portalPhases(portal), at = splitLines(portal).findIndex(isStopLine);
+  const before = at < 0 ? heads : heads.filter((h) => h.line < at);
+  return { heads, stop: at >= 0, until: before.length ? before[before.length - 1].label : "", text: at >= 0 && heads.length && !before.length ? "" : portalDoneForCopy(portal) };
+}
 
 /* ---------- Zwischenstopp aus der Präsentation (Nachtrag 34) ----------
  * Phasen des Schulportal-Eintrags: nummerierte fette Überschriften „**3) Partnerarbeit**“ (auch „**3. …**“) → [{n, line (Index wie insertStop), title, label}]
@@ -1374,22 +1381,99 @@ export function parsePortalMarkup(text) {
   });
 }
 const MARKS = [["**", "b"], ["__", "u"], ["~~", "i"], ["--", "s"]];
-function parseRuns(s) {
+/* Fett, kursiv, unterstrichen am Hausaufgabenfeld (Umbau 4.H2): die Zeichen mark um die Auswahl setzen bzw. wegnehmen (weg nur, wenn alles Ausgewählte schon so
+   formatiert ist). Je Zeile einzeln (Vorschau und Kopieren arbeiten zeilenweise), ein führendes „- “ bleibt außerhalb. Gelesen wird die Zeile mit parseRuns, also
+   wie in der Vorschau; geschrieben wird sie neu mit sauber verschachtelten Zeichen. Lücken („______“) samt Satzzeichen daran werden nie unterstrichen; zeigte die
+   Vorschau danach etwas anderes als gewollt (Text oder Formatierung), bleibt die Zeile, wie sie ist. Ohne Auswahl beide Zeichen an die Schreibmarke.
+   → {from, to, insert (ersetzt value[from…to], ein einziger Schritt fürs Rückgängigmachen), start, end (Auswahl danach)} oder null (nichts zu tun) */
+export function toggleMark(value, start, end, mark) {
+  if (start === end) {
+    if (value.slice(start - 2, start) === mark && value.slice(start, start + 2) === mark) return { from: start - 2, to: start + 2, insert: "", start: start - 2, end: start - 2 };
+    return { from: start, to: start, insert: mark + mark, start: start + 2, end: start + 2 };
+  }
+  const key = MARKS.find((m) => m[0] === mark)[1];
+  const from = value.lastIndexOf("\n", start - 1) + 1, nl = value.indexOf("\n", value[end - 1] === "\n" ? end - 1 : end), to = nl < 0 ? value.length : nl;
+  let at = from;
+  const rows = value.slice(from, to).split("\n").map((line) => {
+    const lead = /^\s*(?:[-*•–]\s+)?/.exec(line)[0].length, s = Math.max(start - at, lead), e = end - at;
+    at += line.length + 1;
+    const atoms = [];   // Zeichen für Zeichen (Adresse, `Code`, hoch/tief am Stück) samt Formatierung; sel = ausgewählt
+    const gaps = key === "u" ? [...line.matchAll(/[^\s\p{L}\p{N}]*_{3,}[^\s\p{L}\p{N}]*/gu)] : [], inGap = (k) => gaps.some((g) => k >= g.index && k < g.index + g[0].length);
+    for (const r of parseRuns(line.slice(lead), true)) {
+      let k = lead + r.at;
+      for (const t of r.href || r.code || r.sup || r.sub ? [r.src] : r.src) {
+        atoms.push({ t, seen: r.href || r.code || r.sup || r.sub ? r.text : t, st: { b: r.b, u: r.u, i: r.i, s: r.s }, gap: inGap(k), sel: k < e && k + t.length > s && /\S/.test(t) && !inGap(k) });
+        k += t.length;
+      }
+    }
+    return { line, lead, atoms };
+  });
+  const hit = rows.filter((r) => r.atoms.some((a) => a.sel));
+  if (!hit.length) return null;
+  const off = hit.every((r) => r.atoms.every((a) => !a.sel || a.st[key]));
+  const look = (text, st) => [...text].map((c) => c + MARKS.map((m) => (st[m[1]] ? m[1] : "")).join("")).join("|");   // Text samt Formatierung, Zeichen für Zeichen
+  const write = (off) => {
+    let pos = from, first = null, last = 0;
+    const insert = rows.map((row) => {
+      const { line, lead, atoms } = row, a = atoms.findIndex((x) => x.sel);
+      if (a < 0) { pos += line.length + 1; return line; }
+      let b = atoms.length - 1;
+      while (!atoms[b].sel) b--;
+      for (let i = a; i <= b; i++) atoms[i].st[key] = !off && !atoms[i].gap;
+      // Leerzeichen am Anfang bzw. Ende einer formatierten Stelle bleiben draußen
+      for (let i = 0; i < atoms.length; i++) if (/^\s+$/.test(atoms[i].t) && !(i && atoms[i - 1].st[key])) atoms[i].st[key] = false;
+      for (let i = atoms.length - 1; i >= 0; i--) if (/^\s+$/.test(atoms[i].t) && !(atoms[i + 1] && atoms[i + 1].st[key])) atoms[i].st[key] = false;
+      const span = (i, k) => { let n = i; while (n < atoms.length && atoms[n].st[k]) n++; return n; };
+      let out = line.slice(0, lead), f = 0, l = 0;
+      const open = [], close = () => { const k = open.pop(); out += MARKS.find((m) => m[1] === k)[0]; };
+      atoms.forEach((x, i) => {
+        let keep = 0;
+        while (keep < open.length && x.st[open[keep]]) keep++;
+        while (open.length > keep) close();
+        // was länger gilt, liegt außen
+        for (const [m, k] of MARKS.filter((m) => x.st[m[1]] && !open.includes(m[1])).sort((p, q) => span(i, q[1]) - span(i, p[1]))) { open.push(k); out += m; }
+        if (i === a) f = pos + out.length;
+        out += x.t;
+        if (i === b) l = pos + out.length;
+      });
+      while (open.length) close();
+      if (parseRuns(out.slice(lead)).map((r) => look(r.text, r)).join("|") !== atoms.map((x) => look(x.seen, x.st)).join("|")) { pos += line.length + 1; return line; }
+      if (first === null) first = f;
+      last = l; pos += out.length + 1;
+      return out;
+    }).join("\n");
+    return first === null ? null : { from, to, insert, start: first, end: last };
+  };
+  // änderte das Setzen nichts (alles Schreibbare ist schon so, nur eine Zeile lässt sich nicht), nimmt der Klick die Formatierung weg
+  const done = write(off);
+  return !off && done && done.insert === value.slice(from, to) ? write(true) : done;
+}
+function parseRuns(s, pos) {
   const runs = [], st = { b: false, u: false, i: false, s: false };
-  let buf = "";
-  const flush = (extra) => { if (buf) runs.push({ text: buf, ...st, ...(extra || {}) }); buf = ""; };
+  let buf = "", from = 0;
+  const add = (run, at, len) => runs.push(pos ? { ...run, at, src: s.slice(at, at + len) } : run);
+  const flush = () => { if (buf) add({ text: buf, ...st }, from, buf.length); buf = ""; };
+  // ein Zeichen direkt hinter einer Adresse oder hoch-/tiefgestellten Stelle, das eine offene Marke schließt („**… https://…**.“), gehört nicht dazu
+  const cut = (text) => { for (let m; (m = /(\*\*|__|~~|--)[.,;:!?)\]“]*$/.exec(text)) && st[MARKS.find((x) => x[0] === m[1])[1]];) text = text.slice(0, m.index); return text; };
   for (let k = 0; k < s.length;) {
-    const url = /^https?:\/\/[^\s<>"]+/.exec(s.slice(k));
-    if (url) { flush(); runs.push({ text: url[0], ...st, href: url[0] }); k += url[0].length; continue; }
+    const link = /^https?:\/\/[^\s<>"]+/.exec(s.slice(k));
+    if (link) {
+      const url = cut(link[0]);
+      flush(); add({ text: url, ...st, href: url }, k, url.length); k += url.length; continue;
+    }
     if (s[k] === "`") {
       const end = s.indexOf("`", k + 1);
-      if (end > k) { flush(); runs.push({ text: s.slice(k + 1, end), ...st, code: true }); k = end + 1; continue; }
+      if (end > k) { flush(); add({ text: s.slice(k + 1, end), ...st, code: true }, k, end + 1 - k); k = end + 1; continue; }
     }
+    // Lücken zum Ausfüllen (drei und mehr Unterstriche) sind Text, nicht „unterstrichen“
+    const gap = s[k] === "_" && !st.u && /^_{3,}/.exec(s.slice(k));
+    if (gap) { if (!buf) from = k; buf += gap[0]; k += gap[0].length; continue; }
     if ((s[k] === "^" || s[k] === "_") && s[k + 1] !== "_") {
       const kind = s[k] === "^" ? "sup" : "sub";
       const paren = /^\(([^)]*)\)/.exec(s.slice(k + 1)), word = /^([^\s()]+) /.exec(s.slice(k + 1));
-      if (paren) { flush(); runs.push({ text: paren[1], ...st, [kind]: true }); k += 1 + paren[0].length; continue; }
-      if (word && k > 0 && s[k - 1] !== " ") { flush(); runs.push({ text: word[1], ...st, [kind]: true }); k += 1 + word[1].length; continue; }
+      if (paren) { flush(); add({ text: paren[1], ...st, [kind]: true }, k, 1 + paren[0].length); k += 1 + paren[0].length; continue; }
+      const w = word && cut(word[1]);
+      if (w && k > 0 && s[k - 1] !== " ") { flush(); add({ text: w, ...st, [kind]: true }, k, 1 + w.length); k += 1 + w.length; continue; }
     }
     let hit = null;
     for (const [m, key] of MARKS) {
@@ -1399,6 +1483,7 @@ function parseRuns(s) {
       }
     }
     if (hit) { flush(); st[hit[1]] = !st[hit[1]]; k += hit[0].length; continue; }
+    if (!buf) from = k;
     buf += s[k]; k++;
   }
   flush();

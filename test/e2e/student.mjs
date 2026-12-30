@@ -35,12 +35,32 @@ export const OPEN_FOLDS = () => {
 };
 
 /* Nach „Bis hier gezeigt“ in der Präsentation (Nachtrag 52) öffnet sich das Fenster „Verlaufsplan und Hausaufgabe“ über der Präsentation – schließen, damit die
-   Tasten wieder an die Präsentation gehen. → Text des Fensters (oder "" ohne Fenster) */
+   Tasten wieder an die Präsentation gehen. Fehlt das Fenster, ist das ein Fehler (Umbau 4.H2). → Text des Fensters */
+const MARKED = '.modal[aria-label="Verlaufsplan und Hausaufgabe"]';
 export async function closeMarked(page, timeout = 10000) {
-  const dlg = page.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"]');
-  if (!(await dlg.waitFor({ timeout }).then(() => true, () => false))) return "";
+  const dlg = page.locator(MARKED);
+  await dlg.waitFor({ timeout });
   const text = await dlg.textContent();
   await dlg.locator("header").getByRole("button", { name: "Schließen" }).click();
-  await dlg.waitFor({ state: "detached", timeout }).catch(() => {});
+  await dlg.waitFor({ state: "detached", timeout });
   return text;
 }
+/* Liegt das Fenster wirklich oben? In der Mitte und an den Ecken muss ein Klick das Fenster selbst treffen (isVisible() erkennt Verdecktes nicht) */
+export const markedOnTop = async (page) => {
+  const bad = await page.evaluate((sel) => {
+    const m = document.querySelector(sel);
+    if (!m) return "kein Fenster";
+    // elementFromPoint überspringt inert-Elemente (die Präsentation unter dem Fenster): kurz aufheben, sonst fiele Verdecktes nicht auf. Meldungen dürfen darüber liegen.
+    const held = [...document.querySelectorAll("[inert]")];
+    held.forEach((e) => { e.inert = false; });
+    const r = m.getBoundingClientRect(), x0 = r.left + 16, x1 = r.right - 16, y0 = r.top + 16, y1 = r.bottom - 16;
+    const out = [[(x0 + x1) / 2, (y0 + y1) / 2], [x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return m.contains(hit) || (hit && hit.closest("#toasts")) ? "" : Math.round(x) + "/" + Math.round(y) + ": " + (hit ? hit.tagName + "." + hit.className : "nichts (außerhalb des Bilds)");
+    }).filter(Boolean).join("; ");
+    held.forEach((e) => { e.inert = true; });
+    return out;
+  }, MARKED);
+  if (bad) console.log("markedOnTop: " + bad);
+  return !bad;
+};

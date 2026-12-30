@@ -967,11 +967,11 @@ main.narrow .homework { background: var(--gelb-t); border-color: color-mix(in sr
 .presenter .tmc .tmc-now.tb-paused { background: var(--timer-pause); color: var(--timer-pause-ink); }
 .presenter .tmc .tmc-ctl { display: flex; flex-wrap: wrap; gap: .5rem; }
 .presenter .tmc .tmc-ctl .btn[hidden], .presenter .tmc .hint[hidden] { display: none; }
-.codeshow { position: fixed; inset: 0; z-index: 90; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--fach); }
+.codeshow { position: fixed; inset: 0; z-index: 120; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--fach); }
 .codeshow .cs-close { position: absolute; right: 1.25rem; bottom: 1.25rem; background: rgba(10, 16, 30, .25); border-color: rgba(255, 255, 255, .6); color: #fff; --ring: #fff; }
 
 /* ---------- Dialoge und Hinweise ---------- */
-.modal-back { position: fixed; inset: 0; z-index: 80; background: rgba(11, 17, 30, .55); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 1rem; }
+.modal-back { position: fixed; inset: 0; z-index: 110; background: rgba(11, 17, 30, .55); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 1rem; }
 .modal { background: var(--surface); color: var(--text); border-radius: 18px; max-width: 760px; width: 100%; max-height: calc(100vh - 2rem); display: flex; flex-direction: column; box-shadow: 0 24px 64px -12px rgba(0, 0, 0, .45); border: 1px solid var(--line); }
 .modal.wide { max-width: 1100px; }
 .modal header { padding: 1.1rem 1.3rem .45rem; display: flex; align-items: center; gap: .6rem; }
@@ -1542,7 +1542,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .er-help-head { display: flex; gap: .5rem; align-items: center; } .er-help-head h3 { margin: 0; font-size: 1rem; }
 .er-help ul { margin: .4rem 0; padding-left: 1.2rem; }
 /* Buchstabe */
-.er-reveal { position: fixed; inset: 0; z-index: 90; background: rgba(13, 22, 34, .72); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.er-reveal { position: fixed; inset: 0; z-index: 120; background: rgba(13, 22, 34, .72); display: flex; align-items: center; justify-content: center; padding: 1rem; }
 .er-reveal-box { background: #fffdf8; border-radius: 12px; padding: 1.6rem 1.8rem; text-align: center; max-width: 420px; width: 100%; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
 .er-letter { font: 800 5.5rem/1 Georgia, "Times New Roman", serif; color: var(--er-och); margin: .3rem 0; animation: er-pop .5s ease-out; }
 @keyframes er-pop { from { transform: scale(.4) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -2555,6 +2555,14 @@ ul.cloud { --cw0: var(--blau); --cw1: var(--violett); --cw2: var(--kupfer); --cw
 .markdlg h3 { margin: 0 0 .5rem; font-size: 1rem; }
 .markdlg .md-hw-l { display: block; font-weight: 800; margin-bottom: .4rem; }
 .markdlg .md-hw textarea { width: 100%; min-height: 9rem; }
+.mkbar { display: flex; gap: .4rem; margin: 0 0 .4rem; }
+.mkbar .btn { min-width: 2.75rem; min-height: 2.75rem; justify-content: center; font-size: 1.05rem; }
+.mkprev { margin-top: .5rem; }
+.mkprev > p { margin: 0 0 .2rem; }
+.mkprev .hwtext { border: 1px solid var(--line); border-radius: 10px; padding: .5rem .8rem; overflow-wrap: anywhere; }
+.markdlg .md-ask { display: grid; gap: .45rem; justify-items: start; }
+.markdlg .md-ask .btn { min-height: 2.75rem; text-align: left; }
+.markdlg .md-until { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 0 0 .5rem; }
 .markdlg .row { margin-top: .6rem; }
 .markdlg .md-copy:empty, .markdlg .md-state:empty { display: none; }
 .markdlg .md-copy-hint { margin: .45rem 0 0; max-width: 60ch; }   /* Nachtrag 68: kopiert wird nur der Teil vor dem Zwischenstopp */

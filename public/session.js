@@ -3,7 +3,7 @@ import { lazy } from "./update.js";
 import { h, clear, toast, errToast, busy, modal, confirmDialog, copyText, fmtBytes, fmtDate, fmtTime, fileIcon, downloadBlob, upload, api, apiUrl, nn, icon, pageHead, setFach, stateLine } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { T, tapi, teacherBar, teacherFoot, fbAutoConnect, fbUnlock, fbStore, fbForget, askTeacherPassword, notfallBackfill } from "./teacher.js";
-import { subjectName, gradeInfo, GS_SUBJECT, classPath, courseGroupLabel, groupKeyOf, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, portalDoneForCopy, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
+import { subjectName, gradeInfo, GS_SUBJECT, classPath, courseGroupLabel, groupKeyOf, formatCode, claudePresentationPrompt, PORTAL_RULES, portalForCopy, markedPlanView, MD_COPY_LABEL, MD_COPY_HINT, MD_COPY_DONE, MD_COPY_NOTHING, insertStop, removeStops, hasStop, isStopLine, sha256Text,
   fmtDay, classShort, gradeKey, isAnalogClass, ANALOG_RULE, isCourseClass, homeworkForPortal, PUBLIC_URL, sessionLink,
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
   withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
@@ -17,7 +17,7 @@ import { substituteCards } from "./substitute.js";
 import { SELBSTLERN_HW_WHEN, selbstlernTimesText, SELBSTLERN_AI_LABEL, SELBSTLERN_AI_HINT, SELBSTLERN_BUTTON, youtubeUrl, fmtVideoStart, solutionRelease, solutionBadgeText } from "./selbstlern.js";
 import { mediaItems, problemOf, prepareMedia, uploadMedia, itemName } from "./fbmedia.js";
 import { WAAGE_SVG, WIPPE_SPEC_TEXT } from "./fbwippe.js";
-import { paintPortalPreview, portalPreview, contextMenu, prevStopCard, stopNextHint, prevStopShown, prevStopAfterSave, keepFocusOn, removeKeepingView } from "./portalview.js";
+import { paintPortalPreview, portalPreview, markBar, contextMenu, prevStopCard, stopNextHint, prevStopShown, prevStopAfterSave, keepFocusOn, removeKeepingView } from "./portalview.js";
 import { renderMarkdown } from "./markdown.js";
 import { materialBox, dropZone } from "./materialbox.js";
 import { notesPanel, notesDirty, NOTES_UNREADABLE, NOTES_DELETE_TEXT, NOTES_REPLACE_HINT } from "./notesedit.js";
@@ -425,10 +425,11 @@ export async function sessionPage(id) {
       : h("span", { class: "warnc", text: "Schüler:innen sehen die Hausaufgabe erst " + HOMEWORK_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung – dafür fehlt " + missingTimes() + " (bei den Sitzungsdaten)." }));
   }
   let hwT = null;
+  let hwUnsaved = false;   // letztes Speichern gescheitert: beim Verlassen der Seite noch einmal
   const { save: saveHw, settle: settleHw } = selfSaving(async () => {
     clearTimeout(hwT); hwT = null;
-    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { homework: hwTA.value } }); L().homework = r.lesson.homework; L().nextDate = r.lesson.nextDate; paintDue(); stateLine(hwState, "Gespeichert", "ok"); return true; }
-    catch (e) { stateLine(hwState, e.message, "err"); return false; }
+    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { homework: hwTA.value } }); hwUnsaved = false; L().homework = r.lesson.homework; L().nextDate = r.lesson.nextDate; paintDue(); stateLine(hwState, "Gespeichert", "ok"); return true; }
+    catch (e) { hwUnsaved = true; stateLine(hwState, e.message, "err"); return false; }
   }, () => !!hwT);
   hwTA.addEventListener("input", () => { stateLine(hwState, "…"); clearTimeout(hwT); hwT = setTimeout(saveHw, 900); });
   hwTA.addEventListener("blur", () => { if (hwTA.value !== (L().homework || "")) saveHw(); });
@@ -440,41 +441,96 @@ export async function sessionPage(id) {
     if (quiet !== true) toast(msg, "ok", 6000);
     return { ok, msg };
   }
-  /* Nachtrag 52 (Wunsch der Lehrkraft vom 29.11.2026): nach „Bis hier gezeigt“ in der laufenden Präsentation öffnet sich bei der Lehrkraft ein Fenster – links der
-     Verlaufsplan (Schulportal-Eintrag) samt eben eingetragenem Zwischenstopp, rechts die Hausaufgabe zur nächsten Sitzung (änderbar, gespeichert wie das Feld auf der
-     Sitzungsseite), darunter die Knöpfe zum Kopieren fürs Schulportal. Über der Präsentation (auch im Vollbild); Schüler:innen und Beamer sehen es nie. */
-  function markedDialog(n, pages, sy) {
+  let hwMirror = () => {};   // das Feld im Fenster nach „Bis hier gezeigt“, solange es offen ist
+  /* Nachtrag 52 und Umbau 4.H2 (Wunsch 6): Das Fenster nach „Bis hier gezeigt“ öffnet sich mit dem Klick bei der Lehrkraft, über der Präsentation – links, sobald
+     markiert ist, nur das in dieser Stunde Geschaffte (markedPlanView), rechts die Hausaufgabe zur nächsten Sitzung (gespeichert wie das Feld auf der Sitzungsseite).
+     Kann Unterricks keinen Zwischenstopp setzen (keine Phasen), fragt es nach. Schüler:innen und Beamer sehen es nie.
+     p = Präsentation, first = das laufende Markieren, mark() = noch einmal (setShown), done(sy) = die Präsentation erfährt vom geglückten zweiten Versuch */
+  function markedDialog(p, n, first, mark, done) {
     const ta = h("textarea", { id: "md-hw", rows: "7", value: hwTA.value, placeholder: "z. B. Lies M2 und beantworte Aufgabe 3 schriftlich." });
     const state = h("p", { class: "small md-state", role: "status" }), copyState = h("p", { class: "small md-copy", role: "status" });
-    let t = null;
+    const fmt = markBar(ta);
+    let t = null, edited = false;
+    // Liefert der Server inzwischen eine neuere Hausaufgabe (Claude, anderes Gerät), zieht das unberührte Feld nach; gespeichert wird nur, was die Lehrkraft hier ändert
+    hwMirror = () => { if (!edited && ta.value !== hwTA.value) { ta.value = hwTA.value; fmt.paint(); } };
     const push = async () => {
       clearTimeout(t); t = null;
-      if (ta.value === hwTA.value && ta.value === (L().homework || "")) return;
-      hwTA.value = ta.value; await saveHw();
+      if (!edited) return;
+      edited = false;   // ab hier folgt das Feld wieder dem Server, bis neu getippt wird
+      if (ta.value === hwTA.value && ta.value === (L().homework || "")) { state.textContent = ""; return; }
+      hwTA.value = ta.value; hwFmt.paint();
+      if (!(await saveHw())) {
+        edited = true;   // gescheitert: beim nächsten Anlass (Verlassen des Felds, Kopieren, Schließen) noch einmal
+        if (!ta.isConnected) toast("Die Hausaufgabe ist noch nicht gespeichert – bitte prüfen Sie das Feld auf der Sitzungsseite.", "err", 8000);
+      }
       state.textContent = hwState.textContent || "Gespeichert";
     };
-    ta.addEventListener("input", () => { state.textContent = "…"; clearTimeout(t); t = setTimeout(push, 900); });
-    ta.addEventListener("blur", () => { if (t) push(); });
-    const plan = portalTA ? portalTA.value : L().portal || "";
-    const head = n >= pages ? "Letzte Folie gezeigt – alle Folien freigegeben" : "Bis Folie " + n + " gezeigt";
-    /* Nachtrag 68, Änderung 2 (Wunsch der Lehrkraft vom 06.12.2026): mit Zwischenstopp kopiert der Knopf nur den Teil davor – das, was in dieser Stunde geschafft wurde
-       (portalDoneForCopy: wie bisher ohne interne Markierungen, ohne „--> Nächste Stunde“); ohne Zwischenstopp wie bisher alles. Der Kopierknopf der Sitzungsseite bleibt */
-    const untilStop = hasStop(plan);
-    modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { if (t) push(); },
+    ta.addEventListener("input", () => { edited = true; state.textContent = "…"; clearTimeout(t); t = setTimeout(push, 900); });
+    ta.addEventListener("blur", () => { if (t || edited) push(); });
+    const last = n >= p.pages, left = h("div", { class: "md-left" });
+    let sy = null, status = "wait", why = "", asking = false, chosen = "";
+    const plan = () => (portalTA ? portalTA.value : L().portal || "");
+    const focusIn = (sel) => { const el = left.querySelector(sel); if (el) el.focus(); };
+    // die Wahl setzt den Zwischenstopp wie „Zwischenstopp einfügen“: vor die Phase nach der gewählten (letzte Phase bzw. „Alles geschafft“: keiner)
+    const choose = (k, offered) => {
+      if (plan() !== offered) { paint(); return; }   // der Eintrag wurde inzwischen geändert: erst die neuen Phasen zeigen
+      showPortalEditor();
+      const next = k < 0 ? null : portalPhases(portalTA.value)[k + 1];
+      if (next) insertStopAt(next.line); else if (hasStop(portalTA.value)) dropStop();
+      stopSync = null; asking = false; copyState.textContent = "";
+      flushPortal().then(async (saved) => {
+        if (saved) return;
+        await portal.chain;   // bei „Meine Fassung speichern“ (Versionskonflikt) läuft noch ein zweiter Versuch
+        chosen = portal.dirty ? "Der Zwischenstopp ist noch nicht gespeichert – bitte prüfen Sie den Schulportal-Eintrag auf der Sitzungsseite." : "";
+        paint();
+      });
+      chosen = next ? "Zwischenstopp im Schulportal-Eintrag vor „" + next.label + "“ eingetragen." : "Alles geschafft – im Schulportal-Eintrag steht kein Zwischenstopp.";
+      paint(); focusIn("#md-copy-plan");
+    };
+    function paint() {
+      clear(left);
+      if (status === "wait") { left.append(h("p", { class: "muted", role: "status", text: "Zwischenstopp wird eingetragen …" })); return; }
+      if (status === "err") {
+        left.append(h("p", { class: "warnc", role: "alert", text: why }), h("button", { class: "btn small", type: "button", onclick: () => follow(mark(), done) }, "Noch einmal versuchen"));
+        return;
+      }
+      const text = plan(), view = markedPlanView(text), unset = !slidePhasesOf(p) || !!(sy && sy.unset);
+      if (!text.trim()) { left.append(h("p", { class: "muted", text: "Noch kein Schulportal-Eintrag." })); return; }
+      if (asking || (unset && !chosen && !last && !view.stop && view.heads.length)) {
+        const opt = (label, k) => h("button", { class: "btn small", type: "button", onclick: () => choose(k, text) }, label);
+        left.append(h("div", { class: "md-ask", role: "group", "aria-labelledby": "md-ask-q" }, h("strong", { id: "md-ask-q", text: "Bis wohin sind Sie gekommen?" }),
+          h("p", { class: "small muted", text: "Wählen Sie die letzte Phase, die Sie geschafft haben." }), view.heads.map((hd, k) => opt(hd.label, k)), opt("Alles geschafft", -1)));
+        return;
+      }
+      left.append(...nn(
+        (chosen || (unset && view.stop)) && view.heads.length ? h("p", { class: "md-until" },
+          h("span", { text: "Bisher: " + (!view.stop ? "alles geschafft" : view.until ? "bis „" + view.until + "“" : "noch keine Phase geschafft") }),
+          h("button", { class: "btn small", type: "button", onclick: () => { asking = true; paint(); focusIn(".md-ask button"); } }, "Ändern")) : null,
+        view.text.trim() ? portalPreview(view.text) : h("p", { class: "muted", text: "Noch ist keine Phase geschafft." })));
+      const note = chosen || (!unset ? (sy && sy.text) || "" : !view.heads.length && !view.stop && !last ? "Im Eintrag stehen keine nummerierten Phasen – deshalb steht hier der ganze Eintrag." : "");
+      left.append(...nn(note ? h("p", { class: "small md-note", text: note }) : null,
+        h("div", { class: "row" }, h("button", { class: "btn small", type: "button", id: "md-copy-plan", ...(view.stop ? { "aria-describedby": "md-copy-hint" } : {}), onclick: async () => {
+          const now = plan(), v = markedPlanView(now);
+          if (v.text !== view.text) { paint(); if (left.querySelector(".md-ask")) return; }   // der Eintrag wurde inzwischen geändert: erst zeigen, was kopiert wird
+          if (v.stop && !v.text.trim()) { copyState.textContent = MD_COPY_NOTHING; return; }
+          const ok = await copyText(v.text);
+          if (ok) markPortalCopied(now);
+          copyState.textContent = ok ? (v.stop ? MD_COPY_DONE : "Eintrag kopiert – im Schulportal einfügen.") : "Bitte manuell kopieren.";
+        } }, view.stop ? MD_COPY_LABEL : "Eintrag kopieren")),
+        view.stop ? h("p", { class: "small muted md-copy-hint", id: "md-copy-hint", text: MD_COPY_HINT }) : null));
+    }
+    function follow(run, after) {
+      status = "wait"; paint();
+      run.then((r) => { sy = r; status = "ok"; paint(); if (after) after(r); },
+        (e) => { status = "err"; why = "Nicht markiert: " + (e && e.message ? e.message : e); paint(); });
+    }
+    follow(first);
+    modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { hwMirror = () => {}; if (t || edited) push(); },
       body: h("div", { class: "markdlg" },
-        h("p", { class: "md-head" }, h("strong", { text: head }), sy && sy.text ? " – " + sy.text : ""),
+        h("p", { class: "md-head" }, h("strong", { text: last ? "Letzte Folie gezeigt – alle Folien freigegeben" : "Bis Folie " + n + " gezeigt" })),
         h("div", { class: "md-cols" },
-          h("section", { class: "md-plan", "aria-labelledby": "md-plan-h" }, h("h3", { id: "md-plan-h", text: "Verlaufsplan (Schulportal-Eintrag)" }),
-            plan.trim() ? portalPreview(plan) : h("p", { class: "muted", text: "Noch kein Schulportal-Eintrag." }),
-            h("div", { class: "row" }, h("button", { class: "btn small", type: "button", id: "md-copy-plan", ...(untilStop ? { "aria-describedby": "md-copy-hint" } : {}), onclick: async () => {
-              const now = portalTA ? portalTA.value : plan, part = hasStop(now), text = part ? portalDoneForCopy(now) : portalForCopy(now);
-              if (part && !text.trim()) { copyState.textContent = MD_COPY_NOTHING; return; }
-              const ok = await copyText(text);
-              if (ok) markPortalCopied(now);
-              copyState.textContent = ok ? (part ? MD_COPY_DONE : "Eintrag kopiert – im Schulportal einfügen.") : "Bitte manuell kopieren.";
-            } }, untilStop ? MD_COPY_LABEL : "Eintrag kopieren")),
-            untilStop ? h("p", { class: "small muted md-copy-hint", id: "md-copy-hint", text: MD_COPY_HINT }) : null),
-          h("section", { class: "md-hw" }, h("label", { for: "md-hw", class: "md-hw-l" }, "Hausaufgabe zur nächsten Sitzung"), ta, state,
+          h("section", { class: "md-plan", "aria-labelledby": "md-plan-h" }, h("h3", { id: "md-plan-h", text: "In dieser Stunde geschafft (Schulportal-Eintrag)" }), left),
+          h("section", { class: "md-hw" }, h("label", { for: "md-hw", class: "md-hw-l" }, "Hausaufgabe zur nächsten Sitzung"), fmt.bar, ta, state, fmt.preview,
             h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: async () => { await push(); const r = await copyHomework(true); copyState.textContent = r.msg; } }, "Für das Schulportal kopieren")))),
         copyState) });
   }
@@ -487,8 +543,9 @@ export async function sessionPage(id) {
       "Beim Kopieren für das Schulportal setzt Unterricks die fette Überschrift „Hausaufgabe zum …:“ (Datum der nächsten Sitzung" + (sl ? " mit Ihnen" : "") + ") davor, macht aus jeder Zeile einen Stichpunkt und ergänzt darunter den Abschnitt „Unterricks:“ mit dem Sitzungslink und – als Ersatz – dem Sitzungscode " + formatCode(L().code) + " – in Unterricks sehen die Schüler:innen diesen Hinweis nicht.";
   }
   paintHwTexts();
+  const hwFmt = markBar(hwTA);
   const hwCard = h("section", { class: "card homework" }, h("div", { class: "section-title" }, hwHead, hwState),
-    hwLabel, hwTA, hwDue, hwWhen,
+    hwLabel, hwFmt.bar, hwTA, hwFmt.preview, hwDue, hwWhen,
     h("div", { class: "row" }, h("button", { class: "btn small", type: "button", onclick: copyHomework }, "Für das Schulportal kopieren")),
     hwHint);
   /* ======================= Fachbegriffe dieser Sitzung (Nachtrag 44/47): Gymnasium ab Jg. 5 – Karteikarten für die Schüler:innen ======================= */
@@ -630,9 +687,9 @@ export async function sessionPage(id) {
       flushPortal();
     };
     if (res.error) {
-      out = res.error === "nomarks" ? { kind: "ok", short: "Zwischenstopp bitte selbst setzen (Folien ohne Phasen)",
+      out = res.error === "nomarks" ? { kind: "ok", unset: true, short: "Zwischenstopp bitte selbst setzen (Folien ohne Phasen)",
         text: "Den Zwischenstopp im Schulportal-Eintrag setzen Sie bitte selbst: Diese Präsentation trägt keine Phasen. Unter „Phasen der Folien“ können Sie die Folien zuordnen – dann trägt Unterricks ihn ein." }
-        : { kind: "err", short: "Zwischenstopp nicht eingetragen", text: "Den Zwischenstopp hat Unterricks nicht eingetragen: " +
+        : { kind: "err", unset: true, short: "Zwischenstopp nicht eingetragen", text: "Den Zwischenstopp hat Unterricks nicht eingetragen: " +
           (res.error === "noheads" ? "Im Schulportal-Eintrag stehen keine nummerierten Phasen wie „**3) Partnerarbeit**“."
             : res.error === "missing" ? "Die Phase " + res.phase + " der Präsentation steht nicht im Schulportal-Eintrag."
               : "Die Phase " + res.phase + " steht im Schulportal-Eintrag mehrmals.") + " Bitte setzen Sie ihn selbst" + (res.error === "noheads" ? "." : " oder passen Sie „Phasen der Folien“ an.") };
@@ -748,7 +805,11 @@ export async function sessionPage(id) {
       // collects: in Jg. 5/6 (ohne iPads) keine Wortwolken und Textbündel (Nachtrag 54) – dort fehlen Feld und Plaketten, die Lehrkraft könnte sie nicht abschalten
       await startPresenter({ lessonId: id, file: p, token: T.token, slides: st.slides, startSlide: running ? liveState.slide : 0, code: L().code, title: L().title, collects: !analog,
         onEnd: () => { const lost = !document.activeElement || document.activeElement === document.body; refreshLive(); paintPres();
-          if (lost) { const b = focusAfter ? focusAfter() : presCard.querySelector("button.onair.big"); if (b) b.focus({ preventScroll: true }); } }, shownUntil: shownOf(p), onMark: async (n, onStep) => { const sy = await setShown(n >= p.pages ? null : n, onStep); markedDialog(n, p.pages, sy); return sy; } });
+          if (lost) { const b = focusAfter ? focusAfter() : presCard.querySelector("button.onair.big"); if (b) b.focus({ preventScroll: true }); } }, shownUntil: shownOf(p), onMark: (n, onStep, done) => {
+          // auch ein gescheiterter zweiter Versuch steht neben dem Knopf (statt der letzten Fortschrittsmeldung)
+          const mark = () => setShown(n >= p.pages ? null : n, onStep).catch((e) => { onStep("Nicht markiert: " + (e && e.message ? e.message : e)); throw e; }), first = mark();
+          markedDialog(p, n, first, mark, done); return first;
+        } });
     } catch (e) { errToast(e); }
   }
   async function paintPres() { await paintPresCard(); icEmit("files"); }
@@ -2190,7 +2251,7 @@ export async function sessionPage(id) {
       // Hausaufgabe und Sitzungsdaten (z. B. von Claude mit update_lesson) – nie in ein Feld schreiben, das gerade bearbeitet wird
       const busyField = (el) => document.activeElement === el;
       if ((r.lesson.homework || "") !== (L().homework || "") && !busyField(hwTA) && !hwT && hwTA.value === (L().homework || "")) {
-        L().homework = r.lesson.homework || ""; L().nextDate = r.lesson.nextDate; hwTA.value = L().homework; paintDue(); stateLine(hwState, "Aktualisiert");
+        L().homework = r.lesson.homework || ""; L().nextDate = r.lesson.nextDate; hwTA.value = L().homework; hwFmt.paint(); hwMirror(); paintDue(); stateLine(hwState, "Aktualisiert");
       }
       const metaFields = [[fTitle, "title"], [fTopic, "topic"], [fDur, "durationMin"], [fIdeas, "ideas"]];
       if (metaState.textContent !== "…" && !metaFields.some(([el]) => busyField(el)) && !busyField(fDate)) {
@@ -2218,6 +2279,6 @@ export async function sessionPage(id) {
   const beforeUnload = (e) => { if (portal.dirty) { flushPortal(); e.preventDefault(); e.returnValue = ""; } else if (notesDirtyNow()) { e.preventDefault(); e.returnValue = ""; } };
   window.addEventListener("beforeunload", beforeUnload);
   onLeave(() => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("beforeunload", beforeUnload); if (portal.dirty) flushPortal(); clearTimeout(metaT);
-    if (hwT) { clearTimeout(hwT); saveHw(); } document.querySelectorAll(".ctxmenu").forEach((m) => m.remove()); });
+    if (hwT || hwUnsaved) { clearTimeout(hwT); saveHw(); } document.querySelectorAll(".ctxmenu").forEach((m) => m.remove()); });
 }
 

@@ -55,7 +55,7 @@ export function lessonDom(token, l, gs, { fold = false, open = false, n = null }
     h("section", { class: "kl-sec" }, h("h4", { text: gs ? "Verlaufsplan" : "Schulportal-Eintrag (Verlaufsplan)" }), plan),
     l.teacherPlan && l.teacherPlan.length ? h("section", { class: "kl-sec" }, h("h4", { text: "Kurzplan für die Lehrkraft" }),
       h("ol", { class: "kl-kurz" }, l.teacherPlan.map((p) => h("li", null, (p.steps || []).map((s) => h("p", { text: s })))))) : null,
-    l.homework ? h("section", { class: "kl-sec" }, h("h4", { text: "Hausaufgabe" }), h("p", { class: "prewrap", text: l.homework })) : null,
+    l.homework ? h("section", { class: "kl-sec" }, h("h4", { text: "Hausaufgabe" }), paintPortalPreview(h("div", { class: "hwtext" }), l.homework)) : null,
     l.sheets && l.sheets.length ? h("section", { class: "kl-sec" }, h("h4", { text: "Feibeitsblätter" }), h("ul", null, l.sheets.map((t) => h("li", { text: t })))) : null,
     h("section", { class: "kl-sec" }, h("h4", { text: "Dateien" }), filesDom(token, l.files)),
   ].filter(Boolean);
