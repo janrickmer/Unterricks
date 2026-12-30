@@ -370,7 +370,8 @@ function addUnitDays(days, units, opt, keyOf = (u) => u.subject + "|" + u.klass)
       const old = byKey.get(key);
       if (old) {   // dieselbe Klasse zur selben Zeit aus einer zweiten Einheit
         if (!old.unitIds.includes(u.id)) old.unitIds.push(u.id);
-        if (s.kind === "klausur") old.kind = "klausur";
+        // der Klausurtag führt zu der Einheit, die die Klausur schreibt
+        if (s.kind === "klausur" && old.kind !== "klausur") { old.kind = "klausur"; old.title = str(u.title, 200); old.unitIds = [u.id, ...old.unitIds.filter((x) => x !== u.id)]; old.href = classPath(u); }
         if (s.minutes > old.minutes) { old.minutes = s.minutes; if (old.start != null) { old.end = Math.min(24 * 60, old.start + s.minutes); old.endTime = minutesClock(old.end); } }
         continue;
       }
@@ -426,7 +427,8 @@ export function daysSchedule(data, from, to, now = Date.now()) {
     }
   }
   const unitsByClass = new Map();
-  for (const u of units) { const k = classKey(u); if (!unitsByClass.has(k)) unitsByClass.set(k, []); unitsByClass.get(k).push({ u, p: normalizeParams(fd.length || weeks ? withCalendar(u.params, { freeDays: fd, weeks }, u.subject) : u.params) }); }
+  const frames = (Array.isArray(d.frames) ? d.frames : []).filter(Boolean);   // Einheiten ohne Zeitraum oder Stundenplan: nur Ausfälle, Ferien, Klausurtag
+  for (const u of [...units, ...frames]) { const k = classKey(u); if (!unitsByClass.has(k)) unitsByClass.set(k, []); unitsByClass.get(k).push({ u, p: normalizeParams(fd.length || weeks ? withCalendar(u.params, { freeDays: fd, weeks }, u.subject) : u.params) }); }
   const lessonsByDay = new Map();
   for (const l of Array.isArray(d.lessons) ? d.lessons : []) {
     if (!l || typeof l.id !== "string" || !isIsoDate(l.date) || l.date < from || l.date > last) continue;
@@ -460,8 +462,19 @@ export function daysSchedule(data, from, to, now = Date.now()) {
         cs.forEach((s, i) => {
           if (known.has(i)) return;
           // ausgefallen oder in den Ferien einer Einheit dieser Klasse: kein Eintrag (die Zeile „Entfällt“ steht schon am Tag)
-          const gone = mine.some(({ p }) => p.start && p.end && date >= p.start && date <= p.end && (p.breaks.some((b) => date >= b.from && date <= b.to) || isCancelled(p, date, s.time, cs.length === 1)));
-          if (gone) return;
+          // Ein Ausfall gilt für seinen Tag auch ohne Beginn und Ende der Einheit, Ferien nur innerhalb des Zeitraums, soweit er bekannt ist
+          let out1 = null;
+          for (const { p } of mine) {
+            const b = (!p.start || date >= p.start) && (!p.end || date <= p.end) ? p.breaks.find((x) => date >= x.from && date <= x.to) : null;
+            if (b) out1 = { reason: b.label || "" };
+            else if (isCancelled(p, date, s.time, cs.length === 1)) out1 = { reason: "Unterricht ausgefallen", cancelled: true };
+            if (out1) break;
+          }
+          if (out1) {
+            if (!day.freeFor[schoolOf(c.subject)] && !day.off.some((o) => classKey(o) === key))
+              day.off.push({ subject: c.subject, ...whoOfClass(c.subject, c.subject === GS_SUBJECT ? c.id : null, c, date), klass: c.subject === GS_SUBJECT ? c.id : klassForNewUnit(c.group, c.schoolYear, date), courseId: c.id, ...out1 });
+            return;
+          }
           const cover = mine.find(({ p }) => p.start && p.end && date >= p.start && date <= p.end);
           const who = whoOfClass(c.subject, c.subject === GS_SUBJECT ? c.id : null, c, date), klass = c.subject === GS_SUBJECT ? c.id : klassForNewUnit(c.group, c.schoolYear, date);
           cand.push(entry(day, { key: "slot|" + key + "|" + date + "|" + (s.time || "") + "|" + i, time: s.time, minutes: s.minutes, kind: "stunde", subject: c.subject, ...who, klass, courseId: c.id, title: "",

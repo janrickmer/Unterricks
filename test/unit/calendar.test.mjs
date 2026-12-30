@@ -95,6 +95,29 @@ test("zusammengefasst wird nach der Kennung der Klasse: die 8A des Vorjahres und
   assert.deepEqual(short(run(d)).map((x) => x[2]), ["s", "offen"], "die Sitzung der alten 8A verbraucht den Termin der neuen nicht");
 });
 
+test("Einheit ohne Ende (frames): ein ausgefallener Termin und ihre Ferien kommen nicht als „noch nicht geplant“ zurück; der Klausurtag steht da", () => {
+  const frame = (params) => ({ id: "f1", subject: "powi", klass: "8A", courseId: "gy1", title: "Offene Einheit", params: { start: "2027-01-04", end: null, breaks: [], ...params } });
+  let day = run(data({ frames: [frame({ cancelled: [{ date: TODAY, time: "08:00" }] })] }))[0];
+  assert.deepEqual([all([day]).length, day.off.length, day.off[0].reason], [0, 1, "Unterricht ausgefallen"]);
+  day = run(data({ frames: [frame({ breaks: [{ from: TODAY, to: TODAY, label: "Exkursion" }] })] }))[0];
+  assert.deepEqual([all([day]).length, day.off[0].reason], [0, "Exkursion"]);
+  const e = all(run(data({ frames: [frame({ exam: TODAY })] })));
+  assert.deepEqual([e.length, e[0].kind, e[0].href, e[0].title], [1, "klausur", "#/lk/u/f1", "Offene Einheit"]);
+});
+
+test("Klausurtag bei zwei Einheiten zur selben Zeit führt zu der Einheit mit der Klausur", () => {
+  const a = unit({ id: "a", title: "Mit Klausur", params: { start: "2027-01-04", end: "2027-02-26", exam: TODAY, weekdays: MON, breaks: [] } }), b = unit({ id: "b", title: "Parallel" });
+  const e = all(run(data({ units: [b, a] })));
+  assert.deepEqual([e.length, e[0].kind, e[0].href, e[0].title], [1, "klausur", "#/lk/u/a", "Mit Klausur"]);
+});
+
+test("A-/B-Wochen: der Termin steht nur in seiner Woche, der Kopf nennt die richtige", () => {
+  const ab = [{ day: 1, minutes: 45, time: "08:00", week: "A" }];
+  const d = data({ courses: [course("gy1", "powi", "8A", { times: times(ab) })], weeks: { gym: [{ monday: "2027-01-11", week: "A" }], gs: [] } });
+  assert.deepEqual([0, 7, 14].map((n) => all(run(d, S.addDays(TODAY, n))).length), [1, 0, 1]);
+  assert.deepEqual([WC.weekLettersText(d, TODAY), WC.weekLettersText(d, "2027-01-18")], ["A-Woche", "B-Woche"]);
+});
+
 /* ---------- Liste gleich Kalender ---------- */
 const LESSONS = (() => {
   const out = [];
@@ -146,6 +169,28 @@ test("Liste: erst sieben Tage, „Frühere anzeigen“ holt ein älteres Schulja
   assert.ok(rows(card).length, "Liste beim nächsten Öffnen");
   assert.equal($$("h2", card)[0].textContent, "Ihre Sitzungen");
   localStorage.clear();
+});
+
+test("Knöpfe: nach einem Tageswechsel keine am vergangenen Tag; in einer langen Liste zählt das früheste Sitzungsende", async () => {
+  localStorage.clear();
+  const real = { ...WC.io }, timers = [];
+  let now = NOW;
+  Object.assign(WC.io, { now: () => now, timer: (fn, ms) => timers.push({ fn, ms }), untimer: () => {} });
+  try {
+    const counts = async (from) => ({ now, refreshAt: from <= S.berlinToday(now) ? now + 3600e3 : now + 17 * 3600e3, days: from <= TODAY ? [{ date: TODAY, files: 2, items: 0 }] : [] });
+    const card = await mount({ today: null, now: null, counts });
+    const knopf = () => $$(".wk-knopf", card).filter((b) => b.dataset.date === TODAY).flatMap((b) => $$("button", b)).length;
+    assert.equal(knopf(), 1);
+    now = at("2027-01-12", "07:00");
+    timers.pop().fn(); await D.sleep(5);
+    assert.equal(knopf(), 0, "gestern: kein Knopf");
+    // Liste über mehr als 62 Tage: der Zeitgeber richtet sich nach dem ersten Stück
+    now = NOW;
+    const list = await mount({ today: null, now: null, counts });
+    $$(".wk-mode", list)[0].click(); await D.sleep(5);
+    for (let i = 0; i < 5; i++) { $$(".dl-more", list)[0].click(); await D.sleep(5); }
+    assert.ok(timers.at(-1).ms < 2 * 3600e3, "Wartezeit " + timers.at(-1).ms);
+  } finally { Object.assign(WC.io, real); localStorage.clear(); }
 });
 
 test("ohne localStorage (privates Fenster) kein Fehler", async () => {

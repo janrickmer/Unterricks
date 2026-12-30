@@ -409,7 +409,7 @@ export async function routeUnitsList(c) {
 }
 /* Wochenkalender der Startseite (beider Schulformen): alle Einheiten mit Stundenplan und Zeitraum (nur Rahmendaten – nie Plan, Ablauf oder
    Notizen), am Gymnasium nur Klassen, die laut Fach-Einstellungen unterrichtet werden, in der Grundschule nur vorhandene Kurse (mit ihrem
-   Namen in course). Die Wochen rechnet der Browser (weekSchedule in public/planning.js). */
+   Namen in course). Die Tage rechnet der Browser (daysSchedule in public/planning.js). */
 /* Einheit (Zeile aus units) für den Wochenkalender und die Druckaufträge (printjobs.js): nur Klassen, die laut Fach-Einstellungen unterrichtet
    werden, bzw. bestehende Grundschulkurse (gs = Map Kennung → gsCourseOut), mit Zeitraum und Stundenplan – sonst null */
 export function scheduleUnit(x, gs, cfgs) {
@@ -420,6 +420,16 @@ export function scheduleUnit(x, gs, cfgs) {
   if (!p.start || !p.end || p.end < p.start || !hasTimes(p)) return null;
   return { id: x.id, subject: x.subject, klass: x.klass, title: x.title, params: { start: p.start, end: p.end, exam: p.exam, weekdays: p.weekdays, ...(p.before ? { before: p.before } : {}), breaks: p.breaks, ...(p.cancelled ? { cancelled: p.cancelled } : {}) },
     ...(course ? { course: { id: course.id, short: course.short, label: course.label } } : {}) };
+}
+/* Einheit, die nicht in den Kalender kommt, weil ihr Beginn, Ende oder Stundenplan fehlt (Umbau 3.H5): Die Termine ihrer Klasse laut Stundenplan stehen trotzdem da –
+   deshalb braucht der Browser ihre Ausfälle, Ferien und den Klausurtag (sonst käme ein ausgefallener Termin als „noch nicht geplant“ zurück); sonst null */
+function frameUnit(x, gs, cfgs) {
+  const course = x.subject === GS_SUBJECT ? gs.get(x.klass) : null;
+  if (course === undefined || (!course && (!isValidSubject(x.subject) || !classAllowed(cfgs[x.subject], x.klass)))) return null;
+  const p = normalizeParams(paramsOf(x)), cancelled = p.cancelled || [];
+  if (!cancelled.length && !p.breaks.length && !p.exam) return null;
+  return { id: x.id, subject: x.subject, klass: x.klass, title: x.title, params: { start: p.start, end: p.end, exam: p.exam, breaks: p.breaks, ...(cancelled.length ? { cancelled } : {}) },
+    ...(course ? { course: { short: course.short } } : {}) };
 }
 /* Sitzungen für Kalender und Liste der Startseite (Umbau 3.H5): nur Kopfdaten, nie Plan, Ablauf, Notizen, Codes oder Namen; ohne Ausfall-Einträge.
    ?1 = erster Tag, ?2 = letzter Tag (NULL = offen) – über den Index lessons_day */
@@ -450,7 +460,7 @@ export function hintOf(u, gs) {
   return w && { unitId: u.id, title: u.title || "", school: w.school, subject: u.subject, klass: u.klass, courseId: u.course_id || null, label: w.label, fach: w.subject, end: u.end || null, items, undated: undatedOf(parseJ(u.rows, [])) };
 }
 const OPEN_ONLY = (col) => "CASE WHEN json_valid(revise) AND json_extract(revise, '$.open') THEN " + col + " END";
-/* → {units, courses: [{id, school, subject, schoolYear, group, short, active, times: [{from, weekdays}]}] (ab dem vorigen Schuljahr), lessons: [{id, subject, klass, courseId,
+/* → {units, frames: [frameUnit], courses: [{id, school, subject, schoolYear, group, short, active, times: [{from, weekdays}]}] (ab dem vorigen Schuljahr), lessons: [{id, subject, klass, courseId,
    unitId, title, date, time, minutes, course?}] (alle Sitzungen mit Datum ab dem 1. August des vorigen Schuljahres), from (dieser Tag), freeDays:
    [{id, from, to, label, scope}], weeks: {gym: [{monday, week}], gs: […]} (A-/B-Wochen je Schule), hints: [hintOf]} – die Tage rechnet der Browser
    (daysSchedule in public/planning.js). ?year=2024/25 holt ein älteres Schuljahr nach: nur {year, from, to, lessons}. */
@@ -472,10 +482,11 @@ export async function routeSchedule(c) {
   const idOf = classIds(entries);
   const lessons = (ls.results || []).map((l) => headLesson(l, gs, idOf));
   if (older) return json({ ok: true, year: older.label, from: older.from, to: older.to, lessons });
-  const units = [], hints = [];
+  const units = [], frames = [], hints = [];
   for (const x of r.results || []) {
     const u = scheduleUnit(x, gs, cfgs), hint = x.revise ? hintOf({ ...x, end: endOf(parseJ(x.params, {})) }, gs) : null;
     if (u) units.push({ ...u, courseId: idOf(x, u.params.start) });
+    else { const fr = frameUnit(x, gs, cfgs); if (fr) frames.push({ ...fr, courseId: idOf(x, fr.params.start || today) }); }
     if (hint) hints.push(hint);
   }
   hints.sort((a, b) => a.label.localeCompare(b.label, "de", { numeric: true }) || a.title.localeCompare(b.title, "de"));
@@ -486,7 +497,7 @@ export async function routeSchedule(c) {
       active: k ? true : isValidSubject(e.subject) && classAllowed(cfgs[e.subject], klass), times: e.times };
   }).filter(Boolean);
   const cal = calendarOf(f);
-  return json({ ok: true, units, courses, lessons, from, freeDays: cal.freeDays, weeks: cal.weeks, hints });
+  return json({ ok: true, units, frames, courses, lessons, from, freeDays: cal.freeDays, weeks: cal.weeks, hints });
 }
 /* Neue Einheit: {courseId, klass? (Q-Phase: das Halbjahr), title, params} von der Seite einer Klasse, sonst {subject, klass, …} – dann im Eintrag von heute (DATENMODELL 3.4). Ohne eigenen
    Stundenplan übernimmt sie den der Klasse mit allen Ständen (in der Einheit änderbar) */

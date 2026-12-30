@@ -33,6 +33,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
   let today = fixed || berlinToday(nowMs()), home = calendarWeek(today), monday = home;
   let mode = store.get(MODE_KEY) === "liste" ? "liste" : "kalender", listFrom = today, listTo = null, data = null, stopped = false, gen = 0, timer = null, dueAt = null, countGen = 0;
   const dayCounts = new Map();
+  let lastSig = null;
   const refreshToday = () => { const t = fixed || berlinToday(nowMs()); if (t === today) return false; const wasHome = monday === home; today = t; home = calendarWeek(t); if (wasHome) monday = home; listFrom = t; listTo = null; return true; };
 
   const title = h("h2", { id: "wk-h" });
@@ -47,7 +48,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
     store.set(MODE_KEY, mode);
     paint();
   } });
-  const status = h("p", { class: "sr-only", role: "status" });
+  const status = h("p", { class: "wk-status muted", role: "status" });
   const body = h("div", { class: "wk-body skeleton", text: "Lade den Wochenkalender …" });
   const card = h("section", { class: "card weekcal", "aria-labelledby": "wk-h" },
     h("div", { class: "section-title" }, title, h("div", { class: "wk-tools" }, nav, toggle)), status, body);
@@ -83,6 +84,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
   // swap: nach dem Blättern blendet die neue Woche kurz ein („Folie wechseln“, Nachtrag 40 – nur die Deckkraft, keine Lage, nie beim ersten Laden)
   function paint(swap = false) {
     header();
+    status.textContent = "";
     if (!data) return;
     const mine = ++gen, first = mode === "liste" ? listFrom : monday;
     const wait = ensureFrom(first);
@@ -95,6 +97,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
     const now = nowMs();
     if (mode === "liste") body.append(...listBody(now));
     else body.append(...weekBody(data, monday, today, now));
+    lastSig = signature(now);
     paintCounts();
     loadCounts();
     if (swap) { body.classList.remove("wk-swap"); void body.offsetWidth; body.classList.add("wk-swap"); }
@@ -121,13 +124,39 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
     else { const b = body.querySelector(dir < 0 ? ".dl-earlier" : ".dl-more"); if (b) b.focus(); status.textContent = "In diesen zwei Wochen ist kein Unterricht eingetragen."; }
   }
 
+  /* Was die Ansicht gerade zeigen müsste (Einträge, „vergangen“, „Entfällt“) – nur wenn sich das ändert, wird neu gezeichnet, damit Fokus und Lage bleiben */
+  function signature(now) {
+    const days = mode === "liste" ? listDays(data, listFrom, listTo || addDays(today, LIST_FIRST - 1), now) : daysSchedule(data, monday, addDays(monday, 6), now).days;
+    return mode + today + JSON.stringify([days.map((d) => [d.date, d.off, d.free, [...d.timed, ...d.untimed].map((e) => [e.href, e.time, e.minutes, e.label, e.title, e.kind, e.planned, lessonPast(e.date, e.time, e.minutes, now)])]), data.weeks]);
+  }
+  // Zeit ist vergangen oder die Daten sind neu: Einträge nachziehen (nie unter einem offenen Fenster), sonst nur die Knöpfe neu laden
+  function refresh() {
+    if (refreshToday()) { paint(); return; }
+    if (!data || lastSig === null || document.querySelector(".modal-back") || signature(nowMs()) === lastSig) { loadCounts(); return; }
+    const a = document.activeElement, href = a && body.contains(a) && a.getAttribute("href");
+    paint();
+    if (href) { const again = [...body.querySelectorAll("a")].find((x) => x.getAttribute("href") === href); if (again) again.focus(); }
+  }
+  const dataOf = (r) => ({ units: (r && r.units) || [], frames: (r && r.frames) || [], courses: (r && r.courses) || [], lessons: (r && r.lessons) || [], freeDays: (r && r.freeDays) || [], weeks: (r && r.weeks) || null, from: (r && r.from) || null });
+  // zurück im Tab: die Daten neu holen (inzwischen angelegte Sitzungen); schon nachgeladene ältere Schuljahre bleiben
+  async function reload() {
+    if (!data) return;
+    let r;
+    try { r = await load(); } catch (e) { console.warn(e); return; }
+    if (stopped) return;
+    const fresh = dataOf(r);
+    if (fresh.from && data.from && data.from < fresh.from) { fresh.lessons = [...data.lessons.filter((l) => l.date < fresh.from), ...fresh.lessons]; fresh.from = data.from; }
+    data = fresh;
+    refresh();
+  }
+
   /* ---------- Knöpfe je Tag ---------- */
   const visibleRange = () => (mode === "liste" ? [listFrom, listTo || addDays(today, LIST_FIRST - 1)] : [monday, addDays(monday, 6)]);
   function paintCounts() {
     if (!counts) return;
     let rows = 0;
     for (const box of body.querySelectorAll(".wk-knopf")) {
-      const date = box.dataset.date, c = dayCounts.get(date);
+      const date = box.dataset.date, c = date < today ? undefined : dayCounts.get(date);   // vergangene Tage nie, auch nach einem Tageswechsel
       dayButtons(box, date, c);
       if (c && box.closest(".wk-day")) rows = Math.max(rows, (c.files > 0 ? 1 : 0) + (c.items > 0 ? 1 : 0));
     }
@@ -145,7 +174,8 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
       for (let a = from; a <= to; a = addDays(a, DAYS_PER_REQUEST)) {
         const b = addDays(a, DAYS_PER_REQUEST - 1), r = await counts(a, b < to ? b : to);
         found.push(...(r.days || []));
-        if (Number.isFinite(r.refreshAt) && Number.isFinite(r.now)) { refreshAt = r.refreshAt; serverNow = r.now; }
+        // der früheste Zeitpunkt zählt (in einer langen Liste liefert nur das erste Stück die Sitzungen von heute)
+        if (Number.isFinite(r.refreshAt) && Number.isFinite(r.now) && (refreshAt === null || r.refreshAt < refreshAt)) { refreshAt = r.refreshAt; serverNow = r.now; }
       }
     } catch (e) { console.warn(e); return; }   // beim nächsten Zurückkehren in den Tab erneut
     if (mine !== countGen || stopped) return;
@@ -158,7 +188,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
     if (refreshAt !== null) {
       const wait = Math.min(Math.max(refreshAt - serverNow, 1000), 25 * 3600e3) + 1500;
       dueAt = io.now() + wait;
-      timer = io.timer(() => { timer = null; if (!card.isConnected) return; if (refreshToday()) paint(); else loadCounts(); }, wait);
+      timer = io.timer(() => { timer = null; if (!card.isConnected) return; refresh(); }, wait);
     }
   }
 
@@ -167,18 +197,20 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
   function onVis() {
     if (!card.isConnected) { stop(); return; }
     if (document.visibilityState !== "visible") return;
-    if (refreshToday()) paint(); else loadCounts();
+    refresh();
+    reload();
   }
   document.addEventListener("visibilitychange", onVis);
   onLeave(stop);
 
   function showError(text, again) {
     clear(body); body.classList.remove("skeleton");
-    body.append(h("p", { class: "err", role: "alert", text }), again ? h("button", { class: "btn", type: "button", onclick: again }, "Erneut versuchen") : null);
+    body.append(h("p", { class: "err", role: "alert", text }));
+    if (again) body.append(h("button", { class: "btn", type: "button", onclick: again }, "Erneut versuchen"));
   }
   paint();
   Promise.resolve().then(load).then((r) => {
-    data = { units: (r && r.units) || [], courses: (r && r.courses) || [], lessons: (r && r.lessons) || [], freeDays: (r && r.freeDays) || [], weeks: (r && r.weeks) || null, from: (r && r.from) || null };
+    data = dataOf(r);
     paint();
   }, (e) => showError("Der Wochenkalender ließ sich nicht laden: " + ((e && e.message) || e)));
   return card;

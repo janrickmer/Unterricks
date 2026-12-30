@@ -201,5 +201,8 @@ export async function routePrintDay(c) {
   await requireTeacher(c);
   const date = readDay(c, "date");
   const { today, sessions, refreshAt } = await sessionsBetween(c, date, date);
-  return json({ ok: true, today, candidate: date, date, sessions, todaySessions: [], now: c.now, refreshAt });
+  return json({ ok: true, today, candidate: date, date, sessions: sessions.map((s) => ({ ...s, files: s.files.map(slim) })), todaySessions: [], now: c.now, refreshAt });
 }
+/* Datensparsamkeit im Fenster je Tag (Umbau 3.H5): ohne Feibeitsblatt-Code und -Signatur und ohne die Texte der Bildkarten – das Fenster braucht nur zu wissen,
+   dass eine Datei Bildkarten sind */
+const slim = ({ fbCode, fbSig, cards, ...f }) => ({ ...f, ...(cards ? { cards: true } : {}) });

@@ -1600,6 +1600,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .wk-time { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk-who { display: flex; align-items: center; gap: .3rem; min-width: 0; flex-wrap: nowrap; }   /* Fach und Klasse immer in einer Zeile – die Klasse bleibt sichtbar */
 .wk-who strong { flex: 0 0 auto; white-space: nowrap; }
+.wk-status { margin: .35rem 0 0; font-size: .9rem; } .wk-status:empty { margin: 0; }
 .wk-ev.short:not(.lane) .ftag { flex: 0 0 auto; }
 .wk-ev .ftag { flex: 0 1 auto; min-width: 1.6rem; overflow: hidden; text-overflow: ellipsis; padding: .1rem .38rem; font-size: .7rem; border-radius: 6px; }
 .wk-exam { font-weight: 800; color: var(--text); }

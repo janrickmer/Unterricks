@@ -6,6 +6,7 @@ import { register } from "node:module";
 register("data:text/javascript," + encodeURIComponent('export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript,export class DurableObject {}", shortCircuit: true } : n(s, c); }'));
 const { fakeCtx } = await import("./fake-d1.mjs");
 const PJ = await import("../../worker/printjobs.js");
+const UN = await import("../../worker/units.js");
 const { sha256Hex } = await import("../../worker/lib.js");
 const { bringStore, packList } = await import("../../public/bring.js");
 
@@ -82,6 +83,9 @@ test("je Tag zählt print-days genau das, was print-day zeigt", async () => {
   const gs = (await day(c, "2026-11-19")).data.sessions.find((s) => s.id === ids.g);
   assert.ok(gs.files.some((f) => f.name === "Bildkarten.pdf"), "die wiederverwendeten Bildkarten stehen im Fenster");
   assert.equal(r.data.days.find((d) => d.date === "2026-11-19").files, gs.files.length);
+  // Datensparsamkeit: keine Codes, Signaturen und Kartentexte im Fenster je Tag
+  assert.equal(gs.files.find((f) => f.name === "Bildkarten.pdf").cards, true);
+  for (const f of gs.files) assert.ok(!("fbCode" in f) && !("fbSig" in f), JSON.stringify(f));
 });
 
 test("heute nur bis zum Ende der jeweiligen Sitzung, vergangene Tage nie", async () => {
@@ -103,4 +107,19 @@ test("Anmeldung, Datum und Zeitraum werden geprüft; die Zählung enthält keine
   for (const date of ["", "morgen", "2026-13-01"]) assert.equal((await day(c, date)).status, 400, date);
   const body = JSON.stringify((await days(c, "2026-11-17", "2026-11-30")).data);
   assert.ok(!/GEHEIM|Geheimblatt|Bibel|Kerze|Religion|8A/.test(body), body);
+});
+
+test("schedule liefert von den Sitzungen und Klassen nur Kopfdaten; Anmeldung und Schuljahr werden geprüft", async () => {
+  const c = await ctx(berlin(17));
+  await school(c);
+  const sched = (q = "", auth = true) => call(c, UN.routeSchedule, "/api/teacher/schedule" + q, auth);
+  const r = await sched();
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(r.data.lessons.length >= 5);
+  for (const l of r.data.lessons) for (const k of ["code", "portal", "bring", "plan", "card_prints"]) assert.ok(!(k in l), k);
+  for (const x of r.data.courses) assert.ok(!("members" in x) && !("class_size" in x), JSON.stringify(x));
+  assert.ok(!/GEHEIM|Bibel|Kerze|Bildkarten/.test(JSON.stringify([r.data.lessons, r.data.courses])));
+  assert.equal((await sched("", false)).status, 401);
+  assert.equal((await sched("?year=2025/26", false)).status, 401);
+  assert.equal((await sched("?year=morgen")).status, 400);
 });

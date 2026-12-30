@@ -3,7 +3,7 @@
 // quer und Handy ohne seitliches Schieben. Eigene Klassen und Einheiten in der nächsten Woche (die Uhr der Seite steht auf deren Montag, 6:00), am Ende
 // gelöscht. Alles erfunden. ctx = {browser, BASE, T (Fetch mit Anmeldung), token, storage, ok, OUT, shots, watch, horizontalIssues}
 import { join } from "node:path";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { berlinToday, berlinTime, addDays, mondayOf } from "../../public/shared.js";
 
@@ -70,6 +70,12 @@ export async function kalenderE2E({ browser, BASE, T, token, storage, ok, OUT, s
   await dlg.locator(".pn-row .pn-dl").first().click();
   const file = await down;
   ok(/AB Kalender\.pdf$/.test(file.suggestedFilename()) && (await dlg.locator("h2").first().textContent()).startsWith("Druckaufträge für"), "Fenster „Druckaufträge für …“: Datei heruntergeladen (" + file.suggestedFilename() + ")");
+  const zipDown = p.waitForEvent("download", { timeout: 30000 });
+  await dlg.getByRole("button", { name: "Alle Dateien herunterladen" }).click();
+  const zip = await zipDown;
+  // Chromium dieser Testumgebung speichert Namen mit Umlauten („Druckaufträge - …“) als „download“ – deshalb zählt der Inhalt
+  const zipBytes = readFileSync(await zip.path());
+  ok(zipBytes.subarray(0, 2).toString() === "PK" && zipBytes.includes("AB Kalender.pdf"), "Fenster: „Alle Dateien herunterladen“ als ZIP mit der Datei (" + zip.suggestedFilename() + ")");
   await p.waitForTimeout(700); await shot(p, "fenster-druck");
   await p.keyboard.press("Escape"); await dlg.waitFor({ state: "detached", timeout: 5000 });
   ok(await p.evaluate(() => document.activeElement && document.activeElement.getAttribute("data-daybtn")) === "print|" + M, "Esc schließt, Fokus wieder auf dem Knopf des Tages");
