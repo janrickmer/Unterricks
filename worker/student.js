@@ -9,9 +9,9 @@ import { getSubstitute, studentSubstitute } from "./substitute.js";
 import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE,
   solutionRelease, isMediaMime, MEDIA_LINK_TTL_MS } from "../public/selbstlern.js";
 import { liveTicket, liveState, stub } from "./live.js";
-import { pollResultsForStudents, pollResultsData, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
-import { collectResultsForStudents, collectResultsData, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
-import { unlockedForStudents, unlockedData, wippeSlidesData, wippeKey, plenumErrorText, PLENUM_ERRORS, WIPPE_KEY_RE, ARG_ID_RE } from "../public/wippe.js";
+import { pollResultsForStudents, pollResultsData, pollSlidesData, pollSlidesOf, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
+import { collectResultsForStudents, collectResultsData, collectSlidesData, collectSlidesOf, withoutPollSlides, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
+import { unlockedForStudents, unlockedData, wippeSlidesData, withoutOtherSlides, wippeKey, plenumErrorText, PLENUM_ERRORS, WIPPE_KEY_RE, ARG_ID_RE } from "../public/wippe.js";
 import { normalizeCode, isValidCode, subjectName, classShort, isCourseClass, groupKeyOf, cleanWebUrl, lessonTimes, fmtClockBerlin, fmtDayBerlin, studentHelpPrompt, STUDENT_HELP_LIMITS, GS_SUBJECT, STUDENT_SLIDE_BLOCK,
   isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards, lessonStartAt, lessonStarted, berlinToday } from "../public/shared.js";
 import { termsRead, termVisible } from "../public/terms.js";
@@ -201,7 +201,7 @@ async function lessonAnswer(c, lesson, joinedAt, preview = null) {
   const stmts = ([
     c.db.prepare("SELECT id, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, source, fb_code, area, created_at, release_after, released_at FROM files WHERE lesson_id=?1 AND area='student' AND status='ready' AND " + SELBSTLERN_FILE_OK + " ORDER BY created_at").bind(lessonId),
     sheetsAgainStmt(c.db, lesson),
-    c.db.prepare("SELECT id, name, pages, shown_until, cut_size, code_slides, wippe_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(lessonId),
+    c.db.prepare("SELECT id, name, pages, shown_until, cut_size, code_slides, wippe_slides, poll_slides, collect_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(lessonId),
     laterLessonStmt(c.db, lesson),
   ]);
   // Nachtrag 50: die schon begonnenen Sitzungen derselben Einheit in dieser Lerngruppe („Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“)
@@ -213,12 +213,15 @@ async function lessonAnswer(c, lesson, joinedAt, preview = null) {
   // Musterlösung einer Selbstlern-Phase (Nachtrag 63): nie in der Liste des Materials – ab dem Beginn der nächsten Sitzung (later: dieselbe Anweisung) bzw. nach
   // „Jetzt freigeben“ als eigene Karte „Musterlösung“, vorher nur der Hinweis, wann sie erscheint (ohne Titel, ohne Kennung)
   let next = nextSessionOf((later.results || [])[0] || null);
-  // Vorschau „Ab der nächsten Stunde“ ohne nächste Sitzung: es zählt der Tag nach dieser (nur hier, nirgends gespeichert)
-  if (preview && !next && preview.stand === "naechste") next = { date: new Date(Date.parse(timed.lesson_date + "T12:00:00Z") + 864e5).toISOString().slice(0, 10), startTime: null };
-  const sol = solutionView((files0.results || []).filter((f) => f.release_after), next, c.now);
+  // Vorschau ohne nächste Sitzung: es zählt der Tag nach dieser (nur hier, nirgends gespeichert) – für die Musterlösung und das Ende der KI-Chatbots
+  const dayAfter = preview ? { date: new Date(Date.parse(timed.lesson_date + "T12:00:00Z") + 864e5).toISOString().slice(0, 10), startTime: timed.start_time } : null;
+  if (preview && !next && preview.stand === "naechste") next = dayAfter;
+  // Vorschau: „Jetzt freigeben“ zählt vor „Ab der nächsten Stunde“ erst ab seinem Zeitpunkt
+  const sols = (files0.results || []).filter((f) => f.release_after).map((f) => (preview && preview.stand !== "naechste" && f.released_at > c.now ? { ...f, released_at: null } : f));
+  const sol = solutionView(sols, next, c.now);
   // PDF „Inhalte dieser Sitzung“ (Nachtrag 65): nie in der Liste des Materials – eigene Zeile direkt unter der Präsentation, sobald sie gedruckt ist (nicht in einer
   // Selbstlern-Phase bzw. älteren Vertretung: dort entsteht keine)
-  const inh = (files0.results || []).find((f) => f.source === CONTENTS_SOURCE && !f.release_after && (!preview || f.created_at <= c.now)) || null;
+  const inh = (files0.results || []).find((f) => f.source === CONTENTS_SOURCE && !f.release_after && (!preview || preview.stand !== "beginn" || f.created_at <= c.now)) || null;
   const files = { results: (files0.results || []).filter((f) => !f.release_after) };
   files.results = files.results.filter((f) => f.source !== CONTENTS_SOURCE);
   // nach dem Ende der Sitzung bzw. nach einem gescheiterten Druck: im Hintergrund abgleichen – die offene Seite fragt dann in CONTENTS_POLL_MS noch einmal nach
@@ -241,7 +244,7 @@ async function lessonAnswer(c, lesson, joinedAt, preview = null) {
   const nextT = selbst ? await nextTeacherLesson(c.db, lesson) : null;
   // der Standardtext der Hausaufgabe nennt immer den aktuellen Termin der nächsten Stunde mit der Lehrkraft
   const hw = selbst && hw0 ? selbstlernHomeworkNow(hw0, nextT ? nextT.date : null) : hw0;
-  const win = sd ? selbstWindow(timed, nextT) : null;
+  const win = sd ? selbstWindow(timed, nextT || dayAfter) : null;
   const hasBot = sd && !!shown.selbstlern && shown.selbstlern.stationen.some((x) => x.typ === "erklaer_chatbot");
   const aiOn = sd ? !!win && lesson.student_ai !== 0 && c.now <= win.end : !!times && lesson.student_ai !== 0 && c.now <= times.end;
   const providers = aiOn || hasBot ? await taskProviders(c.db, "erklaeren", c.env) : null;
@@ -298,10 +301,11 @@ async function lessonAnswer(c, lesson, joinedAt, preview = null) {
 }
 /* Vorschau: die bis dahin live gezeigten Wippen; nach der Stunde dazu alle Wippe-Folien der Präsentation (bis „Bis hier gezeigt“) */
 function previewWippes(raw, p, stand, now) {
-  const list = unlockedData(raw).filter((x) => x.at <= now);
+  const list = unlockedData(raw).filter((x) => stand !== "beginn" || x.at <= now);
   if (p && stand !== "beginn") {
-    const d = wippeSlidesData(p.wippe_slides, p.pages);
-    for (const w of d.hand || d.pdf || []) if (w.kind === "wippe" && w.n <= studentSlideLimit(p)) list.push({ k: wippeKey(p.id, w.n), n: w.n, q: w.q, task: w.task, at: now });
+    const d = wippeSlidesData(p.wippe_slides, p.pages), polls = pollSlidesOf({ polls: pollSlidesData(p.poll_slides, p.pages) });
+    const collects = withoutPollSlides(collectSlidesOf({ collects: collectSlidesData(p.collect_slides, p.pages) }), polls);
+    for (const w of withoutOtherSlides(d.hand || d.pdf || [], polls, collects)) if (w.kind === "wippe" && w.n <= studentSlideLimit(p)) list.push({ k: wippeKey(p.id, w.n), n: w.n, q: w.q, task: w.task, at: now });
   }
   return unlockedForStudents({ list });
 }
@@ -327,8 +331,8 @@ export async function routeTeacherStudentView(c, lessonId) {
   const lesson = await c.db.prepare("SELECT l.collects, l.wippes, " + CONTENTS_COLS + ", " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
   if (!lesson || lesson.subject === GS_SUBJECT) throw new HttpError(404, "not_found", "Zu dieser Sitzung gibt es keine Schüleransicht.");
   const pt = previewTimes(lesson, nextSessionOf(await nextSessionStmt(c.db, lesson).first()), stand, c.now);
-  // Freigaben und Ergebnisse nur, soweit es sie zur gedachten Zeit schon gab
-  const before = (xs) => xs.filter((x) => x.at <= pt.now), r = revealsOf(lesson.reveals);
+  // „Zu Beginn“: Freigaben und Ergebnisse nur, soweit es sie da schon gab (später zählt alles – die gedachte Zeit ist bei Ersatzwerten nur ungefähr)
+  const before = (xs) => (stand === "beginn" ? xs.filter((x) => x.at <= pt.now) : xs), r = revealsOf(lesson.reveals);
   const then = { ...lesson, reveals: { v: 1, seen: before(r.seen), refs: before(r.refs) }, polls: { list: before(pollResultsData(lesson.polls)) }, collects: { list: before(collectResultsData(lesson.collects)) } };
   const data = await lessonAnswer({ ...c, now: pt.now }, then, c.now, { timed: { ...pt.timed, reveals: then.reveals }, stand });
   // ob gerade live gezeigt wird, entscheidet die echte Zeit – die Vorschau selbst verbindet sich nie

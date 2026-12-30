@@ -31,6 +31,13 @@ export async function schuelerAnsichtE2E({ tp, BASE, T, ok, OUT, SHOT }) {
   const text = () => pv.locator("#app").textContent();
   ok((await pv.locator(".preview-title").textContent()) === V.PREVIEW_TITLE && !(await text()).includes("Lies S. 12.") && !(await text()).includes("Nur für mich")
     && await pv.locator(".live, .newer-note, .topbar").count() === 0, "„Zu Beginn“: Material, keine Hausaufgabe, nichts von der Lehrkraft, kein Live-Fenster");
+  await pv.getByRole("button", { name: "KI-Begriffshilfe nutzen" }).click();
+  await pv.locator("#ki-ok").check();
+  await pv.getByRole("button", { name: "Einwilligen und starten" }).click();
+  await pv.locator("#ki-q").fill("Was ist eine Vorschau?");
+  await pv.locator("#ki-q").press("Enter");
+  await pv.locator(".kilog .err").waitFor({ timeout: 15000 });
+  ok((await pv.locator(".kilog .err").textContent()) === V.PREVIEW_NOT_SENT && await stored() === before, "KI-Frage in der Vorschau: „" + V.PREVIEW_NOT_SENT + "“, nichts gespeichert");
   await pv.getByRole("button", { name: "Nach der Stunde" }).press("Enter");
   await pv.locator(".homework").waitFor({ timeout: 15000 });
   ok((await pv.locator(".homework").textContent()).includes("Lies S. 12.") && (await pv.locator(".preview-since").textContent()).startsWith("Für Schüler:innen gilt das ab ")

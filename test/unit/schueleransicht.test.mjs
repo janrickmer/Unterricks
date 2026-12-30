@@ -56,7 +56,7 @@ test("Route: 401 ohne Anmeldung; je Stand nur, was Schüler:innen bekommen; nich
   await c.db.prepare("INSERT INTO teacher_tokens(token_hash, device_hash, created_at, expires_at, last_used) VALUES(?1, 'd', ?2, ?3, ?2)").bind(await sha256Hex(TOKEN), c.now, now + 1e10).run();
   const l = await LS.createLesson(c.db, { subject: "powi", klass: "8B", title: "Gewaltenteilung", date: L.lesson_date, startTime: L.start_time, durationMin: 90 }, c.now);
   await LS.savePortal(c.db, l.id, "**1) Einstieg**", null, "claude", c.now);
-  c.db.raw.prepare("UPDATE lessons SET homework='Lies S. 4.' WHERE id=?").run(l.id);
+  c.db.raw.prepare("UPDATE lessons SET homework='Lies S. 4.', teacher_knowledge='Fachwissen geheim' WHERE id=?").run(l.id);
   const add = (id, area, name) => c.db.raw.prepare("INSERT INTO files(id, lesson_id, area, kind, name, mime, size, status, created_at, updated_at) VALUES(?, ?, ?, 'file', ?, 'application/pdf', 1, 'ready', ?, ?)").run(id, l.id, area, name, now, now);
   add("1".repeat(16), "student", "Arbeitsblatt.pdf"); add("2".repeat(16), "teacher", "Loesung geheim.pdf"); add("3".repeat(16), "print", "Druckgeheim.pdf");
   assert.equal((await view(c, l.id, "beginn", null)).status, 401);
@@ -72,6 +72,11 @@ test("Route: 401 ohne Anmeldung; je Stand nur, was Schüler:innen bekommen; nich
   assert.equal(out.beginn.homework, null);
   assert.equal(out.danach.homework.text, "Lies S. 4.");
   assert.deepEqual([out.beginn.preview.from, out.danach.preview.from, out.danach.lesson.date], [null, real.presentationAt, L.lesson_date]);
+  const link = async (id) => {
+    const request = new Request("https://unterricks.test/x", { method: "POST", headers: { Authorization: "Bearer " + TOKEN }, body: "{}" });
+    try { return (await (await ST.routeTeacherStudentFileLink({ ...c, request }, id)).json()).url.startsWith("/api/dl/" + id); } catch (e) { return e.status; }
+  };
+  assert.deepEqual([await link("1".repeat(16)), await link("2".repeat(16)), await link("3".repeat(16))], [true, 404, 404]);
   assert.equal(dump(), before);
   assert.equal((await view(c, l.id, "quatsch")).status, 400);
 });
@@ -91,4 +96,18 @@ test("Musterlösung erst „Ab der nächsten Stunde“; Folien nur bis „Bis hi
     try { return (await (await ST.routeTeacherStudentPresentationSlides({ ...c, request }, l.id)).json()).total; } catch (e) { return e.code; }
   };
   assert.deepEqual([await slides(1), await slides(3)], [2, "not_shown"]);
+});
+
+test("Selbstlern-Phase ohne nächste Sitzung: „Ab der nächsten Stunde“ sind die KI-Chatbots vorbei; „Jetzt freigeben“ zählt erst ab seinem Zeitpunkt", async () => {
+  const c = fakeCtx({ SETTINGS_SECRET: "nur-test-geheimnis-1234" });
+  c.now = now;
+  await c.db.prepare("INSERT INTO teacher_tokens(token_hash, device_hash, created_at, expires_at, last_used) VALUES(?1, 'd', ?2, ?3, ?2)").bind(await sha256Hex(TOKEN), c.now, now + 1e11).run();
+  const l = await LS.createLesson(c.db, { subject: "powi", klass: "8B", title: "Allein", date: L.lesson_date, startTime: L.start_time, durationMin: 90 }, c.now);
+  c.db.raw.prepare("INSERT INTO substitutes(lesson_id, status, proposal, created_at, updated_at) VALUES(?, 'selbstlern', '{}', ?, ?)").run(l.id, now, now);
+  c.db.raw.prepare("INSERT INTO files(id, lesson_id, area, kind, name, mime, size, status, created_at, updated_at, release_after, released_at) VALUES(?, ?, 'student', 'file', 'Lösung.pdf', 'application/pdf', 1, 'ready', ?, ?, 'next', ?)").run("6".repeat(16), l.id, now, now, real.end + 3 * 864e5);
+  const get = async (stand) => (await view(c, l.id, stand)).data;
+  const a = await get("beginn"), b = await get("danach"), n = await get("naechste");
+  assert.ok(a.aiHelp && b.aiHelp, "Begriffshilfe bis zur nächsten Stunde");
+  assert.equal(n.aiHelp, null);
+  assert.deepEqual([a.solution.files.length, b.solution.files.length, n.solution.files.length], [0, 0, 1]);
 });
