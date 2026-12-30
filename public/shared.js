@@ -1443,23 +1443,27 @@ function parseRuns(s, pos) {
   let buf = "", from = 0;
   const add = (run, at, len) => runs.push(pos ? { ...run, at, src: s.slice(at, at + len) } : run);
   const flush = () => { if (buf) add({ text: buf, ...st }, from, buf.length); buf = ""; };
+  // ein Zeichen direkt hinter einer Adresse oder hoch-/tiefgestellten Stelle, das eine offene Marke schließt („**… https://…**.“), gehört nicht dazu
+  const cut = (text) => { for (let m; (m = /(\*\*|__|~~|--)[.,;:!?)\]“]*$/.exec(text)) && st[MARKS.find((x) => x[0] === m[1])[1]];) text = text.slice(0, m.index); return text; };
   for (let k = 0; k < s.length;) {
     const link = /^https?:\/\/[^\s<>"]+/.exec(s.slice(k));
     if (link) {
-      let url = link[0];
-      // ein Zeichen direkt dahinter, das eine offene Marke schließt („**… https://…**.“), gehört nicht zur Adresse
-      for (let m; (m = /(\*\*|__|~~|--)[.,;:!?)\]“]*$/.exec(url)) && st[MARKS.find((x) => x[0] === m[1])[1]];) url = url.slice(0, m.index);
+      const url = cut(link[0]);
       flush(); add({ text: url, ...st, href: url }, k, url.length); k += url.length; continue;
     }
     if (s[k] === "`") {
       const end = s.indexOf("`", k + 1);
       if (end > k) { flush(); add({ text: s.slice(k + 1, end), ...st, code: true }, k, end + 1 - k); k = end + 1; continue; }
     }
+    // Lücken zum Ausfüllen (drei und mehr Unterstriche) sind Text, nicht „unterstrichen“
+    const gap = s[k] === "_" && !st.u && /^_{3,}/.exec(s.slice(k));
+    if (gap) { if (!buf) from = k; buf += gap[0]; k += gap[0].length; continue; }
     if ((s[k] === "^" || s[k] === "_") && s[k + 1] !== "_") {
       const kind = s[k] === "^" ? "sup" : "sub";
       const paren = /^\(([^)]*)\)/.exec(s.slice(k + 1)), word = /^([^\s()]+) /.exec(s.slice(k + 1));
       if (paren) { flush(); add({ text: paren[1], ...st, [kind]: true }, k, 1 + paren[0].length); k += 1 + paren[0].length; continue; }
-      if (word && k > 0 && s[k - 1] !== " ") { flush(); add({ text: word[1], ...st, [kind]: true }, k, 1 + word[1].length); k += 1 + word[1].length; continue; }
+      const w = word && cut(word[1]);
+      if (w && k > 0 && s[k - 1] !== " ") { flush(); add({ text: w, ...st, [kind]: true }, k, 1 + w.length); k += 1 + w.length; continue; }
     }
     let hit = null;
     for (const [m, key] of MARKS) {

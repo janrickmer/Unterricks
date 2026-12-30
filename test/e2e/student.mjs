@@ -46,9 +46,21 @@ export async function closeMarked(page, timeout = 10000) {
   return text;
 }
 /* Liegt das Fenster wirklich oben? In der Mitte und an den Ecken muss ein Klick das Fenster selbst treffen (isVisible() erkennt Verdecktes nicht) */
-export const markedOnTop = (page) => page.evaluate((sel) => {
-  const m = document.querySelector(sel);
-  if (!m) return false;
-  const r = m.getBoundingClientRect(), x0 = r.left + 8, x1 = r.right - 8, y0 = r.top + 8, y1 = r.bottom - 8;
-  return [[(x0 + x1) / 2, (y0 + y1) / 2], [x0, y0], [x1, y0], [x0, y1], [x1, y1]].every(([x, y]) => m.contains(document.elementFromPoint(x, y)));
-}, MARKED);
+export const markedOnTop = async (page) => {
+  const bad = await page.evaluate((sel) => {
+    const m = document.querySelector(sel);
+    if (!m) return "kein Fenster";
+    // elementFromPoint überspringt inert-Elemente (die Präsentation unter dem Fenster): kurz aufheben, sonst fiele Verdecktes nicht auf. Meldungen dürfen darüber liegen.
+    const held = [...document.querySelectorAll("[inert]")];
+    held.forEach((e) => { e.inert = false; });
+    const r = m.getBoundingClientRect(), x0 = r.left + 16, x1 = r.right - 16, y0 = r.top + 16, y1 = r.bottom - 16;
+    const out = [[(x0 + x1) / 2, (y0 + y1) / 2], [x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return m.contains(hit) || (hit && hit.closest("#toasts")) ? "" : Math.round(x) + "/" + Math.round(y) + ": " + (hit ? hit.tagName + "." + hit.className : "nichts (außerhalb des Bilds)");
+    }).filter(Boolean).join("; ");
+    held.forEach((e) => { e.inert = true; });
+    return out;
+  }, MARKED);
+  if (bad) console.log("markedOnTop: " + bad);
+  return !bad;
+};

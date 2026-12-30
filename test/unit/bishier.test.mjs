@@ -60,6 +60,18 @@ test("Formatieren: auch die äußere von mehreren Formatierungen lässt sich ohn
   assert.equal(toggle("~~**[ab] cd**~~", "~~"), "**[ab] ~~cd~~**");
 });
 
+test("Formatieren: auch mit Unterstrichen im Text (Lücken, „Schüler_innen“) zeigt die Vorschau das Gewollte", () => {
+  const shown = (t, key) => S.parsePortalMarkup(t)[0].runs.filter((r) => r[key]).map((r) => r.text).join("");
+  const text = (t) => S.parsePortalMarkup(t)[0].runs.map((r) => r.text).join("");
+  const gap = toggle("______ [Wort]", "__").replace(/[[\]]/g, "");
+  assert.equal(shown(gap, "u"), "Wort"); assert.equal(text(gap), "______ Wort");
+  assert.equal(shown("Fülle ______ aus und __lies__", "u"), "lies");
+  const gender = toggle("[Schüler_innen] lesen", "**").replace(/[[\]]/g, "");
+  assert.equal(shown(gender, "b"), "Schülerinnen"); assert.ok(!text(gender).includes("*"), text(gender));
+  // der zweite Klick stellt den Text wieder her
+  assert.equal(toggle(toggle("[Schüler_innen] lesen", "**"), "**"), "[Schüler_innen] lesen");
+});
+
 test("Links: ein schließendes Zeichen direkt dahinter gehört nicht zur Adresse – auch mit Satzzeichen", () => {
   const link = (t) => S.parsePortalMarkup(t)[0].runs.filter((r) => r.href).map((r) => r.href);
   assert.deepEqual(link("**Schau https://example.org/video**."), ["https://example.org/video"]);

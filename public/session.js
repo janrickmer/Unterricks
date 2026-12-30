@@ -457,7 +457,7 @@ export async function sessionPage(id) {
       if (!edited) return;
       edited = false;   // ab hier folgt das Feld wieder dem Server, bis neu getippt wird
       if (ta.value === hwTA.value && ta.value === (L().homework || "")) return;
-      hwTA.value = ta.value; hwFmt.paint(); await saveHw();
+      hwTA.value = ta.value; hwFmt.paint(); if (!(await saveHw())) edited = true;   // gescheitert: beim nächsten Anlass noch einmal
       state.textContent = hwState.textContent || "Gespeichert";
     };
     ta.addEventListener("input", () => { edited = true; state.textContent = "…"; clearTimeout(t); t = setTimeout(push, 900); });
@@ -520,7 +520,7 @@ export async function sessionPage(id) {
         (e) => { status = "err"; why = "Nicht markiert: " + (e && e.message ? e.message : e); paint(); });
     }
     follow(first);
-    modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { hwMirror = () => {}; if (t) push(); },
+    modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { hwMirror = () => {}; if (t || edited) push(); },
       body: h("div", { class: "markdlg" },
         h("p", { class: "md-head" }, h("strong", { text: last ? "Letzte Folie gezeigt – alle Folien freigegeben" : "Bis Folie " + n + " gezeigt" })),
         h("div", { class: "md-cols" },
