@@ -1,7 +1,7 @@
 // planpreview.js – Vorschau eines neuen Stundenplans und ihre Knöpfe (Umbau 3.H4, docs/umbau/DATENMODELL.md 6): je Klasse die alten und neuen Termine, je Einheit die Tabelle „Stunde · bisher ·
 // neu“, darunter alles, was dabei noch wichtig ist. Gerechnet hat der Server (worker/timetable.js); gespeichert wird nur, was die Vorschau zeigt (check). Drei Stellen nutzen denselben Ablauf
 // (previewPane): die Seite „Stundenplan ändern“ (stundenplan.js) und die Fenster „Sitzungen jetzt verschieben“ (Hinweis in der Einheit) und „Ab einer Woche tauschen“ (Einstellungen).
-import { h, clear, nn, modal, busy, toast, stateLine, fmtDate } from "./ui.js";
+import { h, clear, nn, modal, busy, toast, stateLine, fmtDate, rand } from "./ui.js";
 import { tapi } from "./teacher.js";
 import { addDays, berlinToday, fmtDay, isoWeek, schoolYearOf } from "./shared.js";
 import { timesShort, undatedText, weekLetter, schoolWeeks } from "./planning.js";
@@ -19,7 +19,7 @@ function classPart(p) {
   const from = fromText(p.from, p.today);
   return [table(["Klasse oder Kurs", "bisher", from], p.classes.map((k) => h("tr", null, h("th", { scope: "row", text: k.label }),
     cell("bisher", k.fresh ? "neu angelegt" : terms(k.old)), cell(from, k.out ? h("strong", { text: "nicht mehr im Stundenplan" }) : terms(k.next))))),
-    p.classes.flatMap((k) => [...(k.crossed && k.crossed.length ? [h("p", { class: "small", text: k.label + ": " + k.crossed.map((x) => timesShort([x.from], true) + " wird zu " + timesShort([x.to], true)).join(", ") + ". Das ändert nur etwas für Einheiten, die nicht alle Termine der Klasse haben." })] : []),
+    p.classes.flatMap((k) => [...(k.crossed && k.crossed.length ? [h("p", { class: "small", text: k.label + ": " + k.crossed.map((x) => timesShort([x.from], true) + " wird zu " + timesShort([x.to], true)).join(", ") + ". Einheiten, die nur einen Teil dieser Termine haben, wechseln mit." })] : []),
       ...k.replaced.map((s) => h("p", { class: "small", text: k.label + ": Die bisher geplante Änderung ab " + fmtDay(s.from) + " (" + (timesShort(s.weekdays, true) || "nicht mehr im Stundenplan") + ") fällt damit weg." }))])];
 }
 function weekPart({ school, monday, week, changed, replaced }) {
@@ -51,6 +51,9 @@ export function previewSummary(p) {
   return nn(moved ? count(moved, "Stunde bekommt", "Stunden bekommen") + " einen neuen Termin" : null, lost ? count(lost, "Stunde verliert", "Stunden verlieren") + " ihren Termin" : null,
     sized ? count(sized, "Stunde hat", "Stunden haben") + " eine andere Länge" : null).join(", ") + (moved || lost || sized ? "." : "An den Terminen der Sitzungen ändert sich nichts.");
 }
+/* Was „Nur speichern“ heißt, über den Knöpfen; den Satz zur herausgenommenen Klasse nur, wenn die Vorschau eine nennt */
+const onlyText = (p) => "„Nur speichern“: " + (p && p.weeks ? "Der Tausch" : "Der neue Stundenplan") + " gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit." +
+  (p && p.classes.some((k) => k.out) ? " Bei einer Klasse, die nicht mehr im Stundenplan steht, verlieren sie ihren Termin in jedem Fall." : "");
 /* Vorschau (preview aus der Antwort des Servers) als Inhalt; extend(unitId, an) = „Ende verlängern“ an- oder abgewählt */
 export function previewBody(p, extend) {
   const loud = p.units.filter((u) => !quiet(u)), still = p.units.filter((u) => quiet(u) && u.touched);
@@ -65,17 +68,22 @@ export function previewBody(p, extend) {
 }
 
 const outdated = (e) => !!e && (e.code === "unit_conflict" || e.code === "exists");   // exists: eine neue Klasse gibt es inzwischen schon
-export const unsure = (e) => !(e && e.status >= 400 && e.status < 500);   // kein klares Nein des Servers (Verbindung weg, Antwort abgerissen): Vielleicht hat er trotzdem gespeichert
-/* Ablauf der Vorschau, überall derselbe: anzeigen, Ende verlängern (neu rechnen), speichern. Hat sich inzwischen etwas geändert (409), wird nichts gespeichert und neu gerechnet.
-   load(extend) → Antwort der Vorschau {preview, check}, dazu auf Wunsch said: ein Satz davor · save({check, shift, extend}) → Antwort des Speicherns · saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen
-   (z. B. die Klassen neu lesen) · cancel: „Abbrechen“ · single: Beschriftung, wenn es nur einen Knopf zum Speichern gibt.
+/* Kein klares Nein des Servers (Verbindung weg, Antwort abgerissen): Vielleicht hat er trotzdem gespeichert. again: Ein früherer Versuch ist noch offen, und über den sagt eine Abmeldung nichts */
+const unsure = (e, again) => !(e && e.status >= 400 && e.status < 500) || (again && [401, 403, 429].includes(e.status));
+const newKey = () => [...rand(8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/* Ablauf der Vorschau, überall derselbe: anzeigen, Ende verlängern (neu rechnen), speichern. Hat sich inzwischen etwas geändert (409), wird nichts gespeichert und neu gerechnet. Bleibt die
+   Antwort aus, geht nur noch derselbe Knopf: Mit derselben Kennung (key) speichert der Server höchstens einmal und sagt beim zweiten Versuch, was beim ersten herauskam.
+   load(extend) → Antwort der Vorschau {preview, check} · save({check, shift, extend, key}) → Antwort des Speicherns · saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen
+   (z. B. die Klassen neu lesen) · hold(Zustand): Eingaben sperren – „saving“ (es wird gespeichert), „open“ (die Antwort blieb aus), null = frei · cancel: „Abbrechen“ · single: Beschriftung,
+   wenn es nur einen Knopf zum Speichern gibt.
    → {box: Inhalt, foot: Knöpfe, show(): anzeigen, wirft bei einem Fehler, stale(Text): ungültig – beide Knöpfe zum Speichern sind aus, ready()} */
-export function previewPane({ load, save, saved, refresh = async () => {}, cancel, single = null }) {
-  const body = h("div", { class: "tp-preview" }), note = h("p", { class: "tp-note", role: "status", tabindex: "-1" }), err = h("p", { class: "err", role: "alert" }), extend = new Set();
-  let state = null, seq = 0, loading = 0;
+export function previewPane({ load, save, saved, refresh = async () => {}, hold = () => {}, cancel, single = null }) {
+  const body = h("div", { class: "tp-preview" }), note = h("p", { class: "tp-note", role: "status", tabindex: "-1" }), err = h("p", { class: "err", role: "alert" }), only = single ? null : h("p", { class: "small tp-only", text: onlyText(null) }), extend = new Set();
+  let state = null, seq = 0, loading = 0, key = null, open = null;   // open: der Knopf, auf den keine Antwort kam
   const keepBtn = single ? null : h("button", { class: "btn", type: "button", disabled: true, onclick: () => store(keepBtn, false) }, SAVE_ONLY);
   const shiftBtn = h("button", { class: "btn primary", type: "button", disabled: true, onclick: () => store(shiftBtn, true) }, single || SAVE_SHIFT + " (empfohlen)");
-  const lock = () => { for (const b of [keepBtn, shiftBtn]) if (b && !b.hasAttribute("aria-busy")) b.disabled = !state; };
+  const lock = () => { for (const b of [keepBtn, shiftBtn]) if (b && !b.hasAttribute("aria-busy")) b.disabled = !state || (!!open && open !== b); };
+  const holdAll = (x) => { for (const i of body.querySelectorAll("input")) i.disabled = !!x; hold(x); };
   const changed = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts – bitte prüfen Sie die neue Vorschau.";
   /* force: nach einem 409 beim Speichern zuerst neu lesen */
   async function show(force = null) {
@@ -95,7 +103,8 @@ export function previewPane({ load, save, saved, refresh = async () => {}, cance
     state = r;
     clear(body).append(...previewBody(r.preview, (id, on) => { if (on) extend.add(id); else extend.delete(id); again(); }));
     note.classList.toggle("warnc", late);
-    note.textContent = nn(late ? changed : null, r.said || null, previewSummary(r.preview)).join(" ");
+    note.textContent = (late ? changed + " " : "") + previewSummary(r.preview);
+    if (only) only.textContent = onlyText(r.preview);
     lock();
     return true;
   }
@@ -112,34 +121,38 @@ export function previewPane({ load, save, saved, refresh = async () => {}, cance
   async function store(btn, shift) {
     if (!state) return;
     clear(err);
-    const { check } = state;
-    const other = btn === keepBtn ? shiftBtn : keepBtn;
+    const { check } = state, other = btn === keepBtn ? shiftBtn : keepBtn, again = !!open;
     if (other) other.disabled = true;
+    key ||= newKey();
+    holdAll("saving");
     let done = null, bad = null;
     await busy(btn, async () => {
-      try { done = await save({ check, shift, extend: [...extend] }); }
-      catch (e) {
-        bad = e;
-        if (outdated(e) && !gone()) { try { await show(e); bad = null; } catch (x) { bad = x; } }
-      }
+      try { done = await save({ check, shift, extend: [...extend], key }); state = null; extend.clear(); } catch (e) { bad = e; }
+      open = bad && unsure(bad, again) ? btn : null;
+      if (!open) key = null;
+      holdAll(open ? "open" : null);
+      if (outdated(bad) && !gone()) { try { await show(bad); bad = null; } catch (x) { bad = x; } }
     }, "Speichere …");
     lock();
-    if (done) { state = null; lock(); saved(done, shift); return; }
-    if (bad && gone()) { toast("Stundenplan: " + (unsure(bad) ? "Ob gespeichert wurde, ist nicht sicher. " + bad.message : "Gespeichert wurde nichts. " + (outdated(bad) ? "Inzwischen hat sich etwas geändert." : bad.message)), "err", 9000); return; }
-    const a = document.activeElement, at = bad ? btn : note;   // der gesperrte Knopf hat den Fokus womöglich verloren
-    if (bad) fail(bad); else note.scrollIntoView({ block: "center" });
-    if (!a || a === document.body) at.focus({ preventScroll: true });
+    if (done) { saved(done, shift); return; }
+    if (bad && gone()) {
+      toast("Stundenplan: " + (open ? "Ob gespeichert wurde, ist nicht sicher. " + bad.message + " Was gilt, zeigt die Karte „Stundenplan“ in den Einstellungen." : "Gespeichert wurde nichts. " + (outdated(bad) ? "Inzwischen hat sich etwas geändert." : bad.message)), "err", 9000);
+      return;
+    }
+    const a = document.activeElement, lost = !a || a === document.body, at = bad ? btn : note;   // der gesperrte Knopf hat den Fokus womöglich verloren
+    if (bad) fail(open ? bad.message + " Ob schon gespeichert wurde, ist nicht sicher: Bitte wählen Sie denselben Knopf noch einmal – doppelt gespeichert wird dabei nichts." : bad);
+    if (!bad || lost || a === btn) at.scrollIntoView({ block: bad ? "nearest" : "center" });   // die Meldung schiebt den Knopf auf dem Handy aus dem Bild; liegt der Fokus in einem Feld, bleibt es dort
+    if (lost) at.focus({ preventScroll: true });
   }
   return { box: h("div", null, note, body), show, ready: () => !!state,
     stale: (text) => { if (!state && !body.firstChild && !loading) return; seq++; state = null; clear(body); clear(err); note.classList.remove("warnc"); note.textContent = text; lock(); },
-    fail, foot: [err, single ? null : h("p", { class: "small tp-only", text: "„Nur speichern“: Der neue Stundenplan gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit. Bei einer Klasse, die nicht mehr im Stundenplan steht, verlieren sie ihren Termin in jedem Fall." }),
-    h("div", { class: "row end tp-acts" }, h("button", { class: "btn", type: "button", onclick: () => cancel() }, "Abbrechen"), keepBtn, shiftBtn)] };
+    fail, foot: [err, only, h("div", { class: "row end tp-acts" }, h("button", { class: "btn", type: "button", onclick: () => cancel() }, "Abbrechen"), keepBtn, shiftBtn)] };
 }
-/* Fenster mit Vorschau: head = Eingaben darüber; die Knöpfe bleiben unten stehen */
-function previewDialog({ title, head, ...pane }) {
-  let dlg = null;
-  const p = previewPane({ ...pane, cancel: () => dlg.close(), saved: (r, shift) => { dlg.close(); pane.saved(r, shift); } });
-  dlg = modal({ title, wide: true, body: h("div", null, ...nn(head), p.box) });
+/* Fenster mit Vorschau: head = Eingaben darüber; die Knöpfe bleiben unten stehen. look(): Das Fenster ist zu, und ob gespeichert wurde, ist nicht sicher – die Seite dahinter liest neu */
+function previewDialog({ title, head, look, hold = () => {}, ...pane }) {
+  let dlg = null, phase = null, shut = false;
+  const p = previewPane({ ...pane, hold: (x) => { phase = x; hold(x); if (shut && x === "open") look(); }, cancel: () => dlg.close(), saved: (r, shift) => { dlg.close(); pane.saved(r, shift); } });
+  dlg = modal({ title, wide: true, body: h("div", null, ...nn(head), p.box), onClose: () => { shut = true; if (phase === "open") look(); } });
   dlg.el.after(h("footer", { class: "tp-foot" }, ...nn(p.foot)));
   const run = () => { const note = p.box.querySelector(".tp-note"); note.textContent = "Rechne die Vorschau …"; return p.show().catch((e) => { note.textContent = ""; p.fail(e); }); };
   run();
@@ -152,11 +165,12 @@ export function shiftDialog(unit, done) {
   const ask = (extend) => ({ unitId: unit.id, baseVersion: version, ...(extend.length ? { extend } : {}) });
   return previewDialog({ title: "Sitzungen jetzt verschieben", single: "Sitzungen verschieben",
     head: h("p", { class: "small", text: "Unterricks verteilt die noch nicht gehaltenen Stunden der Reihe nach auf die Termine des neuen Stundenplans. Gespeichert wird erst mit „Sitzungen verschieben“." }),
-    load: (extend) => tapi("POST", "/api/teacher/timetable/preview", { body: ask(extend) }), save: ({ check, extend }) => tapi("POST", "/api/teacher/timetable", { body: { ...ask(extend), check } }),
-    refresh: async (e) => { version = e.data && e.data.version ? e.data.version : (await tapi("GET", "/api/teacher/units/" + unit.id)).unit.version; },
+    load: (extend) => tapi("POST", "/api/teacher/timetable/preview", { body: ask(extend) }), save: ({ check, extend, key }) => tapi("POST", "/api/teacher/timetable", { body: { ...ask(extend), check, key } }),
+    refresh: async (e) => { version = e.data && e.data.version ? e.data.version : (await tapi("GET", "/api/teacher/units/" + unit.id)).unit.version; }, look: done,
     saved: (r) => { toast("Gespeichert: " + savedText(r, true, true), "ok"); done(); } });
 }
-/* „Ab einer Woche tauschen“ (Karte „Stundenplan“): die gewählte Woche bekommt den anderen Buchstaben. weeks = Zeilen aus school_weeks dieser Schule; done(Text) danach */
+/* „Ab einer Woche tauschen“ (Karte „Stundenplan“): die gewählte Woche bekommt den anderen Buchstaben. weeks = Zeilen aus school_weeks dieser Schule; done(Text) danach – ohne Text, wenn
+   nicht sicher ist, ob gespeichert wurde */
 export function weekDialog({ school, weeks, freeDays }, done) {
   const today = berlinToday(), last = schoolYearOf(addDays(schoolYearOf(today).to, 1)).to, mondays = schoolWeeks(freeDays, school, today, 106).filter((m) => m <= last);
   let known = weeks, monday = mondays[0], dlg = null;
@@ -166,8 +180,8 @@ export function weekDialog({ school, weeks, freeDays }, done) {
   const ask = (extend) => ({ school, monday, week: weekLetter(monday, known) === "A" ? "B" : "A", ...(extend.length ? { extend } : {}) });
   dlg = previewDialog({ title: "A- und B-Wochen tauschen",
     head: h("div", { class: "field" }, h("label", { for: "tp-week" }, "Tauschen ab der Woche ab Montag,"), sel),
-    load: (extend) => tapi("POST", "/api/teacher/timetable/preview", { body: ask(extend) }), save: ({ check, shift, extend }) => tapi("PUT", "/api/teacher/school-weeks", { body: { ...ask(extend), check, shift } }),
-    refresh: async () => { known = (await tapi("GET", "/api/teacher/courses")).weeks[school]; paint(); },
+    load: (extend) => tapi("POST", "/api/teacher/timetable/preview", { body: ask(extend) }), save: ({ check, shift, extend, key }) => tapi("PUT", "/api/teacher/school-weeks", { body: { ...ask(extend), check, shift, key } }),
+    refresh: async () => { known = (await tapi("GET", "/api/teacher/courses")).weeks[school]; paint(); }, hold: (x) => { sel.disabled = !!x; }, look: () => done(null),
     saved: (r, shift) => done("Gespeichert: A- und B-Wochen sind ab Montag, " + fmtDate(monday) + ", getauscht. " + savedText(r, shift)) });
   return dlg;
 }

@@ -448,14 +448,14 @@ export function timesText(raw, now = Date.now()) {
 }
 /* exam: false = ohne Zeile „Klausurtermin“ (Grundschule) */
 export function paramsText(raw, { exam = true, now = Date.now() } = {}) {
-  const p = normalizeParams(raw), times = timesText(p, now);
+  const p = normalizeParams(raw), times = timesText(p, now), end = endOf(p);   // ein Ende vor dem Beginn zählt wie ein fehlendes
   const lines = [];
   if (times) lines.push("Stundenplan: " + times);
-  if (p.start || p.end) lines.push("Zeitraum der Einheit: " + (p.start ? fmtDay(p.start) : "?") + " bis " + (p.end ? fmtDay(p.end) : "?") + " (bis dahin soll die Einheit abgeschlossen sein)");
+  if (p.start || end) lines.push("Zeitraum der Einheit: " + (p.start ? fmtDay(p.start) : "?") + " bis " + (end ? fmtDay(end) : "?") + " (bis dahin soll die Einheit abgeschlossen sein)");
   if (exam) lines.push("Klausurtermin: " + (p.exam ? fmtDay(p.exam) : "keiner angegeben"));
   if (p.breaks.length) lines.push("Ferien/Ausfälle: " + p.breaks.map((b) => (b.label ? b.label + " " : "") + fmtDay(b.from) + (b.to !== b.from ? "–" + fmtDay(b.to) : "")).join("; "));
   // unterrichtsfreie Tage der Schule (Einstellungen) im Zeitraum – ohne solche bleibt der Text wie bisher
-  const sb = p.start && p.end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= p.end) : [];
+  const sb = p.start && end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= end) : [];
   if (sb.length) lines.push("Unterrichtsfreie Tage: " + sb.map((b) => b.label + " " + fmtDay(b.from) + (b.to !== b.from ? "–" + fmtDay(b.to) : "")).join("; ") + " (aus den Einstellungen; ohne Termine)");
   if (p.cancelled) lines.push("Ausgefallene Termine (Krankmeldung): " + p.cancelled.map((c) => fmtDay(c.date) + (c.time ? " " + c.time : "")).join("; "));
   if (p.notes) lines.push("Hinweise der Lehrkraft: " + p.notes);
@@ -1379,8 +1379,8 @@ export const REVISED_ASK = "Habe ich der Überarbeitung zugestimmt, setze dabei 
 export const revisionSteps = (items, steps) => [...(items.some((x) => x.pending) ? [planDueText(false) + " Erst wenn ich dir sage, dass das erledigt ist, geht es weiter."] : []), ...steps].map((x, i) => (i + 1) + ". " + x);
 /* unterrichtsfreie Tage der Schule im Zeitraum der Einheit (params.schoolBreaks vom Server) */
 export function freeDaysInRange(params) {
-  const p = normalizeParams(params);
-  return p.start && p.end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= p.end) : [];
+  const p = normalizeParams(params), end = endOf(p);
+  return p.start && end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= end) : [];
 }
 /* Prompt für Claude: Einheit des Gymnasiums nach unterrichtsfreien Tagen oder einem neuen Stundenplan überarbeiten (Hinweis in der Einheit). ctx = {unit (wie GET
    /api/teacher/units/<id>: rows, plan, params, revise, lessons, course), now} */

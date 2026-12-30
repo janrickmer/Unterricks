@@ -869,6 +869,11 @@ test("B5, DM 3.4: Der Hinweis zum Beginn steht schon beim Öffnen da; ein Ende v
   assert.match(frame().textContent, /Das Ende der Einheit liegt vor ihrem Beginn und zählt deshalb nicht\./);
   type(ende, "2026-12-11");
   assert.doesNotMatch(frame().textContent, /vor ihrem Beginn/);
+  // was daran hängt: Fehlt das Ende, soll es eingetragen werden; steht ein falsches da, sind die Angaben zu prüfen
+  for (const [end, terms, free] of [[null, "Noch keine Termine – bitte Stundenplan, Beginn und Ende eintragen.", "Sie gelten, sobald Beginn und Ende eingetragen sind."], ["2026-07-01", "Noch keine Termine – bitte Beginn und Ende prüfen.", "Sie gelten, sobald Beginn und Ende zusammenpassen."]]) {
+    await open(unitOf({ params: { start: "2026-11-02", end } }));
+    assert.ok([terms, free].every((x) => frame().textContent.includes(x)), String(end));
+  }
 });
 test("K22: Kommt eine verschobene Stunde beim Speichern an ihren Platz zurück, sagt es eine Meldung", async () => {
   await open(unitOf());

@@ -89,7 +89,8 @@ Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, COR
 - SQL, das ein Ersatz für D1 können muss: `RETURNING`, `ON CONFLICT … DO UPDATE/NOTHING`, `INSERT OR IGNORE`,
   `json_each`/`json_extract`/`json_valid`/`json_object`, ein partieller Index. Nicht benutzt: Fensterfunktionen, FTS, Trigger.
 - `settings` (`getSetting`/`setSetting`, `db.js:314–321`, Wert als JSON): `ai` (`ai.js:60`, `:297`), `subjects`
-  (`bases.js`), `mcp` (`mcp.js:1784 ff.`), `fb_link` (`auth.js:182 ff.`), `storage_used` (`files.js:63–73`).
+  (`bases.js`), `mcp` (`mcp.js:1784 ff.`), `fb_link` (`auth.js:182 ff.`), `storage_used` (`files.js:63–73`),
+  `timetable:<Kennung>` (`timetable.js`, 3.H4: Antwort eines Speicherns, einen Tag lang).
 - Für die Wünsche wichtig: `units.rows` ist JSON (je Zeile u. a. `uid`, `date`, `minutes`, `time`) und maßgeblich; Datum,
   Beginn und Dauer der Sitzungen folgen ihr an beiden Schulen im selben Batch (`mirrorStmt` in `units.js`, umgekehrt
   `updateLesson` in `lessons.js`). Wochentage stehen je Klasse in `course_times` und als Kopie der Einheit in

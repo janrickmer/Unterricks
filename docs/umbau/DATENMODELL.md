@@ -189,7 +189,11 @@ Die Einheit behält ihre eigene Kopie, denn sie darf von der Klasse abweichen (z
   nicht, die schon vorher gilt, und ein vorgezogener Beginn rechnete mit dem falschen Plan. Nur Stände, die nach ihrem
   Ende und nach ihrer letzten Stunde beginnen, hat sie nie, auch nicht, wenn das Ende später nach vorn rückt. Steht das
   Ende noch nicht fest, zählt in der Q-Phase das Ende des Halbjahres; sonst bleiben alle späteren Stände, bis es
-  eingetragen ist. Ein Ende vor dem Beginn (vertippt) zählt überall wie ein fehlendes (`endOf`).
+  eingetragen ist. Ein Ende vor dem Beginn (vertippt) zählt überall wie ein fehlendes (`endOf`); nur die Rahmendaten zeigen
+  es noch und sagen, dass es nicht zählt.
+- Verliert die letzte Stunde hinter dem Ende ihren Termin auf einem anderen Weg (unterrichtsfreier Tag, Krankmeldung,
+  Datum der Sitzung), kann ein solcher Stand noch gespeichert sein. Er zählt trotzdem nicht mehr: `paramsOf` lässt ihn beim
+  Lesen weg, und das nächste Speichern der Rahmendaten entfernt ihn.
 - **Rückt das Ende nach hinten oder entfällt es** (Rahmendaten, `extend_unit`, der Vorschlag „neues Ende“ in den Prompts),
   zählt für die neue Zeit der Stundenplan der Klasse: Deren Änderungen aus dieser Zeit kommen dazu, soweit sie fehlen,
   nach der Zuordnung aus Abschnitt 6 (3.H4). War bisher kein Ende eingetragen, gilt in der Q-Phase das des Halbjahres als
@@ -304,6 +308,12 @@ Vorschau lädt neu. Dasselbe gilt, wenn der Server beim Speichern andere Termine
 inzwischen eine Sitzung begonnen hat oder freie Tage dazukamen: Die Vorschau trägt dafür eine Prüfsumme ihres Ergebnisses
 (für beide Knöpfe dieselbe), die das Speichern mitschickt.
 
+**Geht nur die Antwort verloren**, darf der nächste Versuch nicht doppelt speichern und keine fremde Änderung melden. Jedes
+Speichern trägt deshalb eine zufällige Kennung (`key`); unter ihr steht die Antwort einen Tag lang in `settings`
+(`timetable:<key>`, im selben Batch geschrieben: Kennungen der Einheiten und Zahlen, keine Titel; Älteres räumt das nächste
+Speichern weg). Dieselbe Anfrage mit derselben Kennung bekommt diese Antwort noch einmal und speichert nichts, auch wenn der
+erste Versuch da noch läuft.
+
 **Neue Klassen** entstehen erst mit dem Stundenplan (erste Zeile leer, 3.6). Einen neuen gemischten Kurs, zu dessen
 Klassen es in diesem Schuljahr schon Einheiten, Sitzungen oder Termine gibt (auch im selben Zug eingetragene), lehnt der
 Server hier ab: Er übernähme die Einheiten, und der Stundenplan der Klassen fiele weg (3.5). Er wird zuerst unter „Klassen
@@ -328,7 +338,8 @@ der bisher am Stichtag gilt.
   Uhrzeit.
 - Tauscht die Lehrkraft Termine einer Klasse gegeneinander („Mo wird zu Di“, „Di wird zu Mo“), bleiben deren Stand und
   `course_times` gleich. Eine Einheit, die nur einen davon hat, wechselt trotzdem; die Vorschau nennt den Tausch in einem
-  Satz (`pairsCrossed`).
+  Satz (`pairsCrossed`). Eine Einheit, die vor dem Stichtag endete und erst später verlängert wird, behält ihren alten
+  Termin: Den Tausch hält `course_times` nicht fest.
 - Kämen für eine Einheit mehr als zehn Termine zusammen, wird die Änderung mit ihrem Namen abgelehnt.
 - Nimmt die Lehrkraft die Klasse ganz heraus, hat die Einheit ab dem Stichtag keine Termine mehr, auch keine eigenen.
   Dasselbe gilt, wenn alle Termine der Klasse entfallen und keiner dazukommt.

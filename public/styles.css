@@ -2031,6 +2031,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .tp-addbox select { width: auto; flex: 0 1 auto; }
 .tp-addrow { padding-top: .9rem; border-top: 1px solid var(--line); } .tp-addrow:not(:has(> .btn:not(.hidden))) { display: none; }
 .tp-over, .tp-off { margin: .9rem 0 0; }
+.tp-held { opacity: .6; }
 /* Vorschau: Klassen, Einheiten, Selbstlern-Phasen; Knöpfe auf der Seite unten, im Fenster in der Fußzeile */
 .tp-note { font-weight: 700; margin: 1rem 0; scroll-margin-top: 5rem; }
 .tp-preview h3 { margin: 1.3rem 0 .3rem; } .tp-preview > h3:first-child { margin-top: 0; } .tp-preview p { margin: .35rem 0; }
@@ -2038,8 +2039,11 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .tp-table th[scope="row"] { font-weight: 700; width: 40%; overflow-wrap: anywhere; } .tp-table td { width: 30%; }
 .tp-extend { min-height: 44px; margin: 0; cursor: pointer; } .tp-extend input { flex: none; }
 .tp-list { margin: .3rem 0 .8rem; padding-left: 1.2rem; } .tp-list li { padding: .1rem 0; }
-.tp-step .tp-acts { margin-top: .8rem; } .tp-step .tp-only { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.tp-acts .btn { scroll-margin-bottom: 1rem; } .tp-step .tp-acts { margin-top: .8rem; } .tp-step .tp-only { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .modal .tp-foot > p { flex: 1 1 100%; margin: 0; } .modal .tp-foot .tp-acts { gap: .5rem; }
+.modal:has(> .tp-foot) { max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); }
+/* zu wenig Platz für stehende Knöpfe (Handy, stark vergrößerte Schrift): Das ganze Fenster rollt */
+@media (max-width: 560px), (max-height: 620px) { .modal:has(> .tp-foot) { display: block; overflow-y: auto; } .modal:has(> .tp-foot) > .body { overflow: visible; } }
 @media (max-width: 560px) {
   .tp-line { grid-template-columns: minmax(0, 1fr); } .tp-line > span { grid-column: 1; }
   .tp-table th[scope="row"], .tp-table td { display: block; width: 100%; border: 0; padding: .1rem .2rem; }

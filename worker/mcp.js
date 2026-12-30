@@ -19,7 +19,7 @@ import { getSubstitute, saveSelbstlern, selbstlernReply, selbstlernLines, selbst
 import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, selbstlernHomeworkNow, parseYouTube, SOLUTION_RELEASE, solutionClaudeText } from "../public/selbstlern.js";
 import { nextTeacherLessonDate, nextSession } from "./lessons.js";
 import { paramsText, lessonSlots, rowNumber, kompetenzFolge, kompetenzFehltAsk, kompetenzZitat, COMPETENCE_LIMITS, WEEKDAYS, WEEK_TEXT, freeSlots, stopLessonLines, STOP_CHOICES, STOP_CHOICE_TEXT, normalizeParams, schoolOf, FREE_DAY_SCOPES, freeRangeText, schoolBreaks, freeBreakOf,
-  reviseItems, planItemText, planDueText, planCheckText } from "../public/planning.js";
+  reviseItems, planItemText, planDueText, planCheckText, endOf } from "../public/planning.js";
 import { insertTextMaterial, insertPrintText, saveDesign, renderDesign, getFile } from "./files.js";
 import { shortImages } from "./render.js";
 import { ESCAPE_FORMAT_HINT, PART_TYPES } from "../public/escape-data.js";
@@ -1032,14 +1032,14 @@ function gsLessonState(l) {
 /* Unterrichtsfreie Tage der Schule (Einstellungen, Nachtrag 24) im Zeitraum der Einheit und bis acht Wochen danach (für extend_unit) – aus
    params.schoolBreaks (unitFull); ohne solche Tage kein Abschnitt (get_unit bleibt wie bisher) */
 export function freeDaysLines(u, now = Date.now()) {
-  const p = normalizeParams(u.params), until = p.end ? addDays(p.end, 56) : null;
+  const p = normalizeParams(u.params), end = endOf(p), until = end ? addDays(end, 56) : null;
   const list = (p.schoolBreaks || []).filter((b) => (!p.start || b.to >= p.start) && (!until || b.from <= until));
-  if (!list.length || !p.start || !p.end) return [];
+  if (!list.length || !p.start || !end) return [];
   // Stunden (heute oder später), die trotzdem an einem dieser Tage liegen – die Lehrkraft hat sie beim Eintragen dort gelassen („Nur speichern“)
   const onFree = freeBreakOf(u.params), today = berlinToday(now);
   const kept = (u.rows || []).map((r, i) => ({ r, i, b: r && r.date && r.date >= today ? onFree(r.date) : null })).filter((x) => x.b);
   return ["", "## Unterrichtsfreie Tage (" + FREE_DAY_SCOPES[schoolOf(u.subject)] + ") – aus den Einstellungen der Lehrkraft",
-    ...list.map((b) => "- " + b.label + ": " + freeRangeText(b) + (b.from > p.end ? " (nach dem Ende der Einheit)" : "")),
+    ...list.map((b) => "- " + b.label + ": " + freeRangeText(b) + (b.from > end ? " (nach dem Ende der Einheit)" : "")),
     "An diesen Tagen gibt es keine Termine: Die verfügbaren Termine, freie Termine und extend_unit lassen sie schon aus. Ändern kann sie nur die Lehrkraft in den Einstellungen.",
     ...(kept.length ? ["Trotzdem an einem dieser Tage (die Lehrkraft hat die Sitzungen beim Eintragen dort gelassen): " + kept.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“ am " +
       fmtDay(x.r.date) + " (" + x.b.label + ")").join("; ") + ". Frage die Lehrkraft, ob sie einen anderen Termin bekommen sollen – verschiebe sie nur mit ihrer Zustimmung."] : [])];

@@ -11,6 +11,7 @@ import { newGsCourse, gsCourseOut } from "./gs.js";
 import { calendarStmt, calendarOf, whoOf } from "./freedays.js";
 import { paramsOf, reviseData, planRevise, settleRevise, pendingPlan, isDraft, lastDay, fromLessons, mirrorStmt } from "./units.js";
 import { liveNow } from "./trash.js";
+import { getSetting, setSettingStmt } from "./db.js";
 import { GS_SUBJECT, berlinToday, addDays, mondayOf, isIsoDate, fmtDay, schoolYearOf, schoolYearInfo, groupKeyOf, courseGroupLabel, subjectName } from "../public/shared.js";
 import { normalizeParams, normalizeWeekdays, storeParams, withCalendar, timesOf, timesToParams, timesAt, timesUntil, setTimesFrom, sameTimes, sameStates, sameTerm, usesWeeks, weekdaysOn, schoolOf, lessonBegun, pairsNew, pairsCrossed, followClass, continueTimes,
   setWeekFrom, endOf, unitPeriod, endLimit, besideOn, planTimesChange, longerEnd, TIMES_MAX } from "../public/planning.js";
@@ -273,8 +274,13 @@ function unitFields(c, r, u, shift) {
   const same = r.kind !== "unit" && sameStates(times, x.times) && !u.end && !item && (!rev || (rev.open === x.rev.open && rev.items.length === x.rev.items.length));
   return same ? null : { id: x.u.id, v: x.u.version, ...next, moved: rows, item };
 }
-async function store(c, r, shift) {
+/* key = Kennung dieses Speicherns (oder null) → Antwort {from, units}. Derselbe Batch hebt sie einen Tag lang in settings auf (saved); was älter ist, räumt er weg */
+const SAVED = "timetable:", KEEP_MS = 24 * 3600e3;
+async function store(c, r, shift, key) {
   const args = holdArgs(r), stmts = [guardStmt(c.db, args)], list = r.units.filter((u) => u.touched).map((u) => ({ u, f: unitFields(c, r, u, shift) })).filter((y) => y.f);
+  // je Einheit: Stunden mit neuem Tag oder Beginn (moved), ohne Termin (lost) und mit anderer Länge (sized); nichts davon, wenn die Sitzungen liegen geblieben sind
+  const answer = { from: r.from, units: list.map(({ u: { plan }, f }) => ({ id: f.id, ...(f.moved ? { moved: plan.moved, lost: plan.moves.filter((m) => !m.to).length, sized: plan.lengthChanges.length } : { moved: 0, lost: 0, sized: 0 }), pending: !!(f.item && f.item.pending) })) };
+  if (key) stmts.push(c.db.prepare("DELETE FROM settings WHERE key GLOB ?1 AND CASE WHEN json_valid(value) THEN json_extract(value,'$.at')<?2 ELSE 1 END").bind(SAVED + "*", c.now - KEEP_MS), setSettingStmt(c.db, SAVED + key, { at: c.now, answer }));
   for (const k of r.fresh) {
     if (k.stmt) stmts.push(k.stmt);
     if (k.members) { const m = await memberStmts(c.db, [{ entry: k.entry, isNew: true, members: k.members }], c.now); stmts.push(...m.before, ...m.move, ...m.after); }
@@ -298,8 +304,7 @@ async function store(c, r, shift) {
     if (!(now && now.ok)) throw conflict();
     throw e;
   }
-  // je Einheit: Stunden mit neuem Tag oder Beginn (moved), ohne Termin (lost) und mit anderer Länge (sized); nichts davon, wenn die Sitzungen liegen geblieben sind
-  return list.map(({ u: { x, plan }, f }) => ({ id: f.id, title: x.u.title || "", ...(f.moved ? { moved: plan.moved, lost: plan.moves.filter((m) => !m.to).length, sized: plan.lengthChanges.length } : { moved: 0, lost: 0, sized: 0 }), pending: !!(f.item && f.item.pending) }));
+  return answer;
 }
 
 /* ---------- Routen ---------- */
@@ -310,26 +315,38 @@ export async function routeTimetablePreview(c) {
   const r = await planFor(c, bodyOf(await readJson(c.request, BODY_MAX)));
   return json({ ok: true, preview: view(r), check: await checkOf(r) });
 }
-/* POST /api/teacher/timetable – dieselben Angaben, dazu check aus der Vorschau und shift (true: Sitzungen verteilen, false: nur speichern) → {from, units: [{id, title, moved, lost, sized, pending}]} */
+/* POST /api/teacher/timetable – dieselben Angaben, dazu check aus der Vorschau, shift (true: Sitzungen verteilen, false: nur speichern) und key (16 Hex-Zeichen, die Kennung dieses Speicherns)
+   → {from, units: [{id, moved, lost, sized, pending}]} */
 export async function routeTimetableSave(c) {
   await requireTeacher(c);
   const body = bodyOf(await readJson(c.request, BODY_MAX));
   if (body.school !== undefined) throw bad("Die Angaben zum Stundenplan sind unvollständig.");
   return save(c, body);
 }
-/* PUT /api/teacher/school-weeks – {school: "gym"|"gs", monday, week: „A“|„B“, check, shift, extend?}: A- und B-Wochen ab dieser Woche. Zweimal dasselbe ändert nichts mehr */
+/* PUT /api/teacher/school-weeks – {school: "gym"|"gs", monday, week: „A“|„B“, check, shift, extend?, key?}: A- und B-Wochen ab dieser Woche. Zweimal dasselbe ändert nichts mehr */
 export async function routeSchoolWeeksPut(c) {
   await requireTeacher(c);
-  const { school = null, monday, week, check, shift, extend } = bodyOf(await readJson(c.request, 20000));
-  return save(c, { school, monday, week, check, shift, extend });
+  const { school = null, monday, week, check, shift, extend, key } = bodyOf(await readJson(c.request, 20000));
+  return save(c, { school, monday, week, check, shift, extend, key });
 }
 const bodyOf = (body) => { if (!isObj(body)) throw bad("Die Anfrage ist leer."); return body; };
+/* Ging die Antwort verloren, schickt die Seite dasselbe mit derselben Kennung noch einmal: Dann kommt die Antwort von damals, und gespeichert wird nichts mehr. War der erste Versuch da noch
+   unterwegs, passt danach nichts mehr zur Vorschau – auch dann zählt seine Antwort */
 async function save(c, body) {
-  const unit = body.unitId !== undefined;
+  const unit = body.unitId !== undefined, { key = null } = body;
   if (typeof body.check !== "string" || (!unit && typeof body.shift !== "boolean")) throw bad("Bitte zuerst die Vorschau anzeigen.");
-  const r = await planFor(c, body);
-  if (r.weeks && !r.weeks.changed) return json({ ok: true, from: r.from, units: [] });
-  if (body.check !== (await checkOf(r))) throw conflict();
-  if (r.kind === "plan" && !r.classes.length && !r.fresh.length) throw bad("Am Stundenplan ist noch nichts geändert.");
-  return json({ ok: true, from: r.from, units: await store(c, r, unit || body.shift) });
+  if (key !== null && !isId(key)) throw bad("Die Kennung des Speicherns ist ungültig.");
+  const saved = async () => { const x = key ? await getSetting(c.db, SAVED + key) : null; return x && x.answer ? json({ ok: true, ...x.answer }) : null; }, before = await saved();
+  if (before) return before;
+  try {
+    const r = await planFor(c, body);
+    if (r.weeks && !r.weeks.changed) return (await saved()) || json({ ok: true, from: r.from, units: [] });
+    if (body.check !== (await checkOf(r))) throw conflict();
+    if (r.kind === "plan" && !r.classes.length && !r.fresh.length) throw bad("Am Stundenplan ist noch nichts geändert.");
+    return json({ ok: true, ...(await store(c, r, unit || body.shift, key)) });
+  } catch (e) {
+    const late = await saved();
+    if (late) return late;
+    throw e;
+  }
 }

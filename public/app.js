@@ -847,13 +847,15 @@ const ROUTES = [
 // neuen Adresse neu, statt Programmteile des alten Stands nachzuladen – sonst geht es wie bisher weiter.
 let routeSeq = 0, routed = false;
 /* Seite mit ungespeicherten Eingaben (Umbau 3.H4, „Stundenplan ändern“): Will die Lehrkraft weg, fragt sie nach – beim Wechsel in Unterricks mit einem Fenster (die Adresse bleibt so lange
-   die der Seite), beim Neuladen und Schließen der Browser. dirty() → true, solange etwas ungespeichert ist; text = die Rückfrage (auch als Funktion). Gilt, bis eine andere Seite erscheint */
+   die der Seite), beim Neuladen und Schließen der Browser. dirty() → true, solange etwas ungespeichert ist; text = die Rückfrage (auch als Funktion). Gilt, bis eine andere Seite erscheint.
+   → Funktion, die eine offene Rückfrage wie „Abbrechen“ schließt: Was sie sagt („Das Speichern läuft noch“), stimmt nicht mehr, sobald das Ergebnis da ist */
 let guard = null;
 export function guardLeave(dirty, text) {
-  const g = { dirty, text, at: location.hash, asking: false }, unload = (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } };
+  const g = { dirty, text, at: location.hash, asking: false, close: null }, unload = (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } };
   guard = g;
   window.addEventListener("beforeunload", unload);
   onLeave(() => { if (guard === g) guard = null; window.removeEventListener("beforeunload", unload); });
+  return () => { if (g.close) g.close(); };
 }
 /* Darf die Lehrkraft die Seite verlassen? Fragt nur, wenn etwas ungespeichert ist; nach „Verlassen“ gilt es als aufgegeben. Auch vor dem Abmelden (teacher.js) */
 export async function mayLeave() {
@@ -861,8 +863,8 @@ export async function mayLeave() {
   if (!g || !g.dirty()) return true;
   if (g.asking) return false;
   g.asking = true;
-  const leave = await confirmDialog("Seite verlassen?", typeof g.text === "function" ? g.text() : g.text, "Verlassen", true);
-  g.asking = false;
+  const leave = await confirmDialog("Seite verlassen?", typeof g.text === "function" ? g.text() : g.text, "Verlassen", true, (close) => { g.close = close; });
+  g.asking = false; g.close = null;
   if (leave && guard === g) guard = null;
   return leave;
 }

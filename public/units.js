@@ -193,7 +193,7 @@ export async function unitPage(id) {
     check();
     const slots = computeSlots(u.params), ls = lessonSlots(slots);
     const slotInfo = h("div", { class: "small" }, ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
-      slots.some((s) => s.kind === "klausur") ? h("div", { class: "warnc", text: "Klausur: " + slots.filter((s) => s.kind === "klausur").map((s) => fmtDay(s.date)).join(", ") }) : null] : h("span", { class: "muted", text: "Noch keine Termine – bitte Stundenplan, Beginn und Ende eintragen." }));
+      slots.some((s) => s.kind === "klausur") ? h("div", { class: "warnc", text: "Klausur: " + slots.filter((s) => s.kind === "klausur").map((s) => fmtDay(s.date)).join(", ") }) : null] : h("span", { class: "muted", text: "Noch keine Termine – bitte " + (p.start && p.end && !endOf(p) ? "Beginn und Ende prüfen." : "Stundenplan, Beginn und Ende eintragen.") }));
     saveFrame = async () => {
       let weekdays, before, answer;
       try {   // der Fokus liegt sonst schon im Feld
@@ -237,7 +237,7 @@ export async function unitPage(id) {
     return h("div", { class: "fd-unit", role: "group", "aria-labelledby": "fd-unit-h" },
       h("p", { class: "small fd-unit-h", id: "fd-unit-h" }, h("strong", { text: "Unterrichtsfreie Tage " + who }), " (aus den Einstellungen, gelten für alle Einheiten " + who + "):"),
       list.length ? h("ul", { class: "small fd-unit-list" }, list.map((b) => h("li", { text: b.label + ": " + freeRangeText(b) })))
-        : h("p", { class: "small muted", text: p.start && end ? "Keine im Zeitraum der Einheit." : "Sie gelten, sobald Beginn und Ende eingetragen sind." }),
+        : h("p", { class: "small muted", text: p.start && end ? "Keine im Zeitraum der Einheit." : "Sie gelten, sobald Beginn und Ende " + (p.start && p.end ? "zusammenpassen." : "eingetragen sind.") }),
       h("p", { class: "small", text: "An diesen Tagen gibt es keine Termine; „Sitzungen verfügbar“ zählt sie schon nicht mit." }),
       h("p", { class: "small" }, h("a", { href: "#/lk/einstellungen", text: "In den Einstellungen bearbeiten" })));
   }

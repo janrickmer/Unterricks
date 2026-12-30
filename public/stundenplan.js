@@ -4,12 +4,12 @@
 import { h, clear, nn, busy, pageHead, stateLine, toast } from "./ui.js";
 import { render, go, guardLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot, subjectConfigs } from "./teacher.js";
-import { addDays, berlinToday, clockMinutes, fmtDay, isIsoDate, mondayOf, normalizeGsCourse, schoolYearInfo, schoolYearOf, subjectName } from "./shared.js";
-import { TIMES_MAX, pairsCrossed, sameStates, sameTerm, sameTimes, schoolOf, setTimesFrom, timesAt, timesShort, usesWeeks, weekLetter } from "./planning.js";
+import { addDays, berlinToday, clockMinutes, fmtDay, isIsoDate, mondayOf, schoolYearInfo, schoolYearOf, subjectName } from "./shared.js";
+import { TIMES_MAX, pairsCrossed, sameStates, sameTerm, schoolOf, setTimesFrom, timesAt, timesShort, usesWeeks, weekLetter } from "./planning.js";
 import { plainTerm, termFields, weekAsk, askWeeksOff, timesView, termSpans, twice, twiceText } from "./coursecard.js";
 import { SCHOOLS, className, classFields, sortClasses, word } from "./classes.js";
 import { hintList, HINTS_TITLE } from "./planhints.js";
-import { previewPane, weekDialog, savedText, fromText, unsure } from "./planpreview.js";
+import { previewPane, weekDialog, savedText, fromText } from "./planpreview.js";
 
 const SETTINGS = "#/lk/einstellungen", TITLE = "Stundenplan ändern";
 /* „8A (Politik und Wirtschaft)“, in der Grundschule „Religion · Jahrgang 4 (Klasse 4b)“ – so heißen sie auch in der Vorschau */
@@ -34,7 +34,11 @@ export function timetableCard() {
     const weeks = letter && (plan.some((c) => live(c.times)) || units.some((u) => schoolOf(u.subject) === key && [u.params, ...(u.params.before || [])].some((s) => usesWeeks(s.weekdays))));
     return h("section", { class: "tp-school", "aria-labelledby": "tp-" + key }, h("h3", { id: "tp-" + key, text: label }), ...nn(
       weeks ? h("div", { class: "row between tp-weekline" }, h("p", null, "Diese Woche ist eine ", h("strong", { class: "nowrap", text: letter + "-Woche" }), "."),
-        h("button", { class: "btn small", type: "button", onclick: () => weekDialog({ school: key, weeks: all.weeks[key], freeDays: all.freeDays }, (text) => { if (!card.isConnected) { toast(text, "ok", 7000); return; } stateLine(status, text, "ok"); load(); }) }, "Ab einer Woche tauschen")) : null,
+        h("button", { class: "btn small", type: "button", onclick: () => weekDialog({ school: key, weeks: all.weeks[key], freeDays: all.freeDays }, (text) => {
+          if (!card.isConnected) { if (text) toast(text, "ok", 7000); return; }
+          if (text) stateLine(status, text, "ok"); else clear(status);   // ohne Text: Wie es ausging, ist nicht sicher – die Karte liest, was gilt
+          load();
+        }) }, "Ab einer Woche tauschen")) : null,
       plan.length ? h("ul", { class: "tp-lines" }, plan.map((c) => line(c, all.schoolYear))) : null,
       none.length ? h("p", { class: "small muted", text: "Noch ohne Termine: " + none.map(fullName).join(", ") }) : null));
   };
@@ -281,7 +285,7 @@ export async function timetablePage(id = null) {
     const fresh = st.fresh.map((f) => {
       const shut = !f.el.open;
       f.el.open = true;   // ein zugeklapptes Feld bekäme den Fokus nicht
-      const b = f.sent = f.form.body();
+      const b = f.form.body();
       if (!b.weekdays.length) halt((f.form.name() || "Neue Klasse") + ": Bitte mindestens einen Termin eintragen.", f.form.times.querySelector("button.cs-add"));
       if (shut) f.el.open = false;
       used[b.school].push(b.weekdays);
@@ -291,39 +295,22 @@ export async function timetablePage(id = null) {
     const answers = Object.fromEntries(SCHOOLS.map(([k]) => [k, used[k].some(usesWeeks) ? asks[k].answer(true) : null]).filter(([, a]) => a));
     return { from: st.mode === "now" ? null : st.date, ...(classes.length ? { classes } : {}), ...(fresh.length ? { fresh } : {}), ...(Object.keys(answers).length ? { schoolWeek: answers } : {}) };
   };
-  /* Neu lesen: weil sich inzwischen etwas geändert hat (409) oder weil beim letzten Speichern die Antwort ausblieb (lost = {shift}). Erledigt sind Klassen, an deren Stundenplan Speichern nichts
-     mehr änderte. Vertauschten Terminen sieht man das nicht an: Dort zählt, ob die Klasse seit dem Speichern ohne Antwort einen neuen Stand hat */
-  let lost = null, said = "";
-  // Eingaben zu Terminen, die es ab heute nicht mehr gibt, sind hinfällig
+  /* Eingaben zu Terminen, die es ab heute nicht mehr gibt, sind hinfällig */
   const prune = () => {
     for (const [cid, m] of st.marks) {
       const c = all.courses.find((x) => x.id === cid), keys = new Set(c ? c.times.filter((t, i) => !(c.times[i + 1] && c.times[i + 1].from <= today)).flatMap((t) => t.weekdays.map(keyOf)) : []);
-      if (!c) st.marks.delete(cid); else for (const k of [...m.terms.keys()]) if (!keys.has(k)) m.terms.delete(k);
+      if (!c) { st.marks.delete(cid); continue; }
+      for (const k of [...m.terms.keys()]) if (!keys.has(k)) m.terms.delete(k);
+      if (!keys.size) m.out = false;
     }
   };
+  let behind = false;   // Nach dem letzten Speichern ging das Neulesen nicht: Die Seite zeigt noch die Termine von vorher
+  const learn = async () => { await read(); behind = false; prune(); for (const [k] of SCHOOLS) asks[k].learn(all.weeks[k]); }, reread = async () => { await learn(); paintClasses(true); };
   const notYet = (hidden) => "Noch nicht gespeichert sind Ihre Eingaben zu " + hidden + ".", leave = (text) => { st.saved = true; savedNote = text; go(SETTINGS); };
-  async function reread() {
-    const want = ofYear().filter(isChanged).map((c) => ({ id: c.id, since: c.updatedAt, next: nextOf(c), swap: crossed(c) })), more = st.fresh.length;
-    await read();
-    for (const [k] of SCHOOLS) asks[k].learn(all.weeks[k]);
-    prune();
-    const now = ofYear(), names = (b) => (b || []).slice().sort().join();
-    const done = want.map((x) => [x, now.find((c) => c.id === x.id)]).filter(([x, c]) => c && stands(c, x.next) && (!x.swap || (lost && c.updatedAt !== x.since)));
-    for (const [{ id }] of done) st.marks.delete(id);
-    const made = st.fresh.map((f) => [f, f.sent && now.find((c) => fullName(c) === f.form.name() && sameTimes(termsOf(c), f.form.tt().list()) && (c.classSize || null) === (Number(f.sent.classSize) || null) && names(c.members) === names(f.sent.members) &&
-      (!c.gs || c.gs.description === normalizeGsCourse(f.sent).description))]).filter(([, c]) => c);
-    for (const [f] of made) f.el.remove();
-    st.fresh = st.fresh.filter((f) => !made.some(([x]) => x === f));
-    const only = lost && !lost.shift ? " Liegen Sitzungen noch auf ihren alten Terminen, verteilen Sie sie in ihrer Einheit mit „Sitzungen jetzt verschieben“." : "", there = [...done, ...made].map(([, c]) => fullName(c)), every = there.length > 0 && there.length === want.length + more;
-    lost = null; said = there.length && !every ? "Schon so im Stundenplan: " + there.join("; ") + "." : "";
-    paintClasses(true);
-    const hidden = hiddenOf();
-    if (every) throw new Error("Ihre Änderungen stehen schon im Stundenplan. " + (hidden ? notYet(hidden) : "Zu speichern gibt es nichts mehr.") + only);
-  }
   /* Gespeichert, aber zu einem anderen Tag sind noch Eingaben da (hidden): Die Seite bleibt offen, nur das Gespeicherte ist daraus verschwunden. Fielen beim Speichern auch die Termine
      weg, um die es dort ging, geht es weiter wie sonst */
   async function stay(text, hidden) {
-    freeze(true);
+    freeze("reading");
     for (const c of shown()) {
       const m = mark(c), out = m.out;
       for (const w of termsOf(c)) m.terms.delete(keyOf(w));
@@ -333,36 +320,32 @@ export async function timetablePage(id = null) {
     }
     for (const f of st.fresh) f.el.remove();
     st.fresh = [];
-    try { await read(); prune(); hidden = hiddenOf(); for (const [k] of SCHOOLS) asks[k].learn(all.weeks[k]); } catch {}   // dann liest die nächste Vorschau neu (409)
-    freeze(false);
+    try { await learn(); hidden = hiddenOf(); } catch { behind = true; }
+    freeze(null); settled();
     if (!main.isConnected) { toast(text, "ok", 7000); return; }
     if (!hidden) { leave(text); return; }
     paintClasses(true);
-    pane.stale(text + " " + notYet(hidden));
+    pane.stale(text + " " + notYet(hidden) + (behind ? " Oben stehen noch die Termine von vorher, denn sie ließen sich nicht neu laden. „Vorschau anzeigen“ versucht es noch einmal." : ""));
     foot.classList.add("hidden"); showBtn.classList.add("primary");
     const note = pane.box.querySelector(".tp-note");
     note.scrollIntoView({ block: "center" }); note.focus({ preventScroll: true });
   }
-  let sent = null, saving = false;   // sent: genau das, was die Vorschau zeigt, wird gespeichert
-  const freeze = (on) => { for (const s of [step1, step2]) s.inert = on; };   // solange gespeichert wird, kommt keine Eingabe dazu
-  const pane = previewPane({ cancel: () => go(SETTINGS),
+  let sent = null, phase = null;   // sent: genau das, was die Vorschau zeigt, wird gespeichert
+  /* Zustand: „saving“ = es wird gespeichert, „open“ = die Antwort blieb aus, „reading“ = gespeichert, die Seite liest neu, null = Eingaben sind möglich */
+  const freeze = (x) => {
+    phase = x;
+    for (const s of [step1, step2]) { s.inert = !!x; s.classList.toggle("tp-held", x === "open"); }
+    showBtn.disabled = !!x;
+  };
+  const pane = previewPane({ cancel: () => go(SETTINGS), refresh: reread, hold: (x) => { freeze(x); if (x !== "saving") settled(); },
     load: async (extend) => {
-      if (lost) await reread();
+      if (behind) await reread();
       sent = { ...build(), ...(extend.length ? { extend } : {}) };
-      const r = await tapi("POST", "/api/teacher/timetable/preview", { body: sent }), text = said;
-      said = "";
-      return { ...r, said: text };
+      return tapi("POST", "/api/teacher/timetable/preview", { body: sent });
     },
-    save: async ({ check, shift }) => {
-      saving = true; freeze(true);
-      try { return await tapi("POST", "/api/teacher/timetable", { body: { ...sent, check, shift } }); }
-      catch (e) { if (unsure(e)) lost = { shift }; throw e; }
-      finally { saving = false; freeze(false); }
-    },
-    refresh: reread,
+    save: ({ check, shift, key }) => tapi("POST", "/api/teacher/timetable", { body: { ...sent, check, shift, key } }),
     saved: (r, shift) => {
       const text = "Gespeichert: Der neue Stundenplan gilt " + fromText(r.from) + ". " + savedText(r, shift), hidden = hiddenOf();
-      lost = null;
       if (!main.isConnected) { toast(text, "ok", 7000); return; }   // die Lehrkraft ist inzwischen woanders: dort bleibt sie
       if (hidden) stay(text, hidden); else leave(text);
     } });
@@ -380,7 +363,13 @@ export async function timetablePage(id = null) {
 
   clear(main).append(pageHead({ title: TITLE, crumbs, sub: "Für alle Klassen und Kurse zusammen, ab dem Tag, den Sie wählen." }), step1, step2, step3);
   dayChanged();
-  guardLeave(dirty, () => (saving ? "Das Speichern läuft noch. Gelingt es nicht, gehen Ihre Änderungen am Stundenplan verloren." : "Ihre Änderungen am Stundenplan sind noch nicht gespeichert und gehen dann verloren."));
+  const ASK = { saving: "Das Speichern läuft noch. Gelingt es nicht, gehen Ihre Änderungen am Stundenplan verloren.",
+    open: "Ob Ihre Änderungen am Stundenplan gespeichert sind, ist nicht sicher. Nach dem Verlassen zeigt die Karte „Stundenplan“ in den Einstellungen, was gilt." };
+  // sobald feststeht, wie das Speichern ausging, stimmt eine offene Rückfrage nicht mehr: settled schließt sie
+  const settled = guardLeave(dirty, () => {
+    const hidden = ASK[phase] ? hiddenOf() : "";
+    return (ASK[phase] || "Ihre Änderungen am Stundenplan sind noch nicht gespeichert und gehen dann verloren.") + (hidden ? " Nicht dabei sind Ihre Eingaben zu " + hidden + "; sie gehen in jedem Fall verloren." : "");
+  });
   const at = target && document.getElementById("tp-" + target.id);
   if (at) { at.scrollIntoView({ block: "start" }); at.querySelector("h4").focus({ preventScroll: true }); }
 }

@@ -39,6 +39,7 @@ test("Rumpf mit Grenze (413) und geprüfte Eingaben (400/404); geändert wird ni
   await rejects(c, 409, "unit_conflict", [["POST", "/timetable/preview", change(FROM, [[k, pairs("Mo 08:00>Do 08:00")]])], ["POST", "/timetable/preview", change(FROM, [[k, pairs("Mo 09:00>Do 08:00, Di 08:00")]])], ["POST", "/timetable/preview", { unitId: u, baseVersion: 2 }]]);
   const p = await preview(c, change(FROM, [[k, good]]));
   await rejects(c, 400, "bad_request", [["POST", "/timetable", change(FROM, [[k, good]])], ["POST", "/timetable", { ...change(FROM, [[k, good]]), check: p.check }], ["POST", "/timetable", { ...change(FROM, [[k, good]]), check: p.check, shift: "ja" }],
+    ...["x", 5, "", "A".repeat(16)].map((key) => ["POST", "/timetable", { ...change(FROM, [[k, good]]), check: p.check, shift: true, key }]), ["PUT", "/school-weeks", { school: "gym", monday: "2027-01-11", week: "A", check: "x", shift: true, key: "x" }],
     ["POST", "/timetable/preview", { unitId: u, baseVersion: 3 }], ["POST", "/timetable", { school: "gym", monday: "2027-01-11", week: "A", check: "x", shift: true }],
     ...[{ school: "uni" }, { week: "C" }, { monday: "2027-13-01" }, { monday: "2027-01-03" }, { monday: "2028-08-07" }, { extend: 5 }].flatMap((x) => [["POST", "/timetable/preview", { school: "gym", monday: "2027-01-11", week: "A", ...x }],
       ["PUT", "/school-weeks", { school: "gym", monday: "2027-01-11", week: "A", check: "x", shift: true, ...x }]]), ["PUT", "/school-weeks", { monday: "2027-01-11", week: "A", check: "x", shift: true }], ["PUT", "/school-weeks", { school: "gym", monday: "2027-01-11", week: "A", shift: true }]]);
@@ -62,7 +63,7 @@ test("Wunsch 4: Do statt Mo ab Mi, 13.01.2027 – die Stunden behalten Nummer, I
     assert.deepEqual([p.units.length, p.units[0].id, p.units[0].touched, moves(p.units[0])], [1, u, true, ["5: 01-18 08:00 → 01-14 08:00", "7: 01-25 08:00 → 01-21 08:00"]]);
     assert.deepEqual([p.units[0].undated, p.units[0].lengths, p.units[0].offer, p.units[0].exam, p.selbstlern, p.loose], [[], [], null, null, [], []]);
     const r = await save(c, body);
-    assert.deepEqual(r.saved.units, [{ id: u, title: "Einheit", moved: 2, lost: 0, sized: 0, pending: false }]);
+    assert.deepEqual(r.saved.units, [{ id: u, moved: 2, lost: 0, sized: 0, pending: false }]);
     assert.equal(plan(c, u), AFTER);
     assert.equal(JSON.stringify(parts()), was, "Inhalte, Material, Codes und Kompetenz bleiben");
     assert.equal(JSON.stringify(contents()), text, "Nummer, Kennung, Stundenfrage und Ablauf bleiben");
@@ -154,6 +155,12 @@ test("Verliert die letzte Stunde hinter dem Ende einer Einheit ihren Termin, hat
     assert.deepEqual(state(d, v), ["12-15 08:00, 01-15 08:00", "bis 2027-01-12: " + MODI, "Di 08:00, Do 08:00"], "nur gespeichert: Die Stunde liegt noch dort");
     await catchUp(d, v);
     assert.deepEqual(state(d, v), ["12-15 08:00, 01-14 08:00", "bis 2027-01-12: " + MODI, "Di 08:00, Do 08:00"]);
+    // verliert sie ihn danach auf einem anderen Weg, hier durch einen unterrichtsfreien Tag, zählt der Stand von dort ebenso wenig: Was die Lehrkraft in den Rahmendaten ändert, gilt
+    await ok(d, "POST", "/free-days", { label: "Studientag", from: "2027-01-14", scope: m.subject === "gs" ? "gs" : "gym", shift: true });
+    const { params, version } = (await ok(d, "GET", "/units/" + v)).unit;
+    assert.deepEqual([plan(d, v), show(params.weekdays), params.before, rows(d, "SELECT revise FROM units WHERE id=?", v)[0].revise !== null], ["12-15 08:00, –", MODI, undefined, true]);
+    await ok(d, "PATCH", "/units/" + v, { params: { ...params, weekdays: L("Mo 08:00, Mi 09:00") }, baseVersion: version });
+    assert.deepEqual(state(d, v).slice(1), ["", "Mo 08:00, Mi 09:00"]);
   }
 });
 test("Entwurf: Er bekommt nur den neuen Stand – keine Termine, keinen Hinweis; mit Beginn und Ende verteilt ihn danach die Seite wie immer", async () => {
@@ -207,6 +214,55 @@ test("Alles oder nichts: Scheitert eine Anweisung, steht alles wie vorher – an
   // dieselbe Anfrage noch einmal (Antwort verloren): Die neue Klasse gibt es schon, und der Stand der anderen passt nicht mehr
   await rejects(c, 409, "exists", [["POST", "/timetable", data]]);
   await rejects(c, 409, "unit_conflict", [["POST", "/timetable", { ...data, fresh: undefined }]]);
+});
+/* Kennung eines Speicherns (key): Ging nur die Antwort verloren, liefert derselbe Auftrag sie noch einmal */
+const ONE = "a1".repeat(8), TWO = "b2".repeat(8), THREE = "c3".repeat(8), keysIn = (c) => rows(c, "SELECT key FROM settings WHERE key GLOB 'timetable:*' ORDER BY key").map((x) => x.key.slice(10));
+test("Ging nur die Antwort verloren, liefert derselbe Auftrag mit derselben Kennung sie noch einmal, und gespeichert wird nichts mehr – beim Stundenplan (auch beim Tausch zweier Termine), in einer Einheit und bei A- und B-Wochen", async () => {
+  const c = await ctx(), k = await make(c, gym("8A", "Mo 08:00, Di 10:00")), u = unit(c, k, { start: "2027-01-04", end: "2027-01-31", weekdays: "Mo 08:00", dates: ["2027-01-04 08:00", "2027-01-18 08:00", "2027-01-25 08:00"] });
+  const twice = async (method, path, data, key) => {
+    const { check } = await preview(c, data), body = { ...data, check, ...(data.unitId ? {} : { shift: false }), key }, first = await ok(c, method, path, body), was = dump(c);
+    assert.deepEqual([await ok(c, method, path, body), dump(c) === was], [first, true], path);
+    assert.deepEqual([(await api(c, method, path, { ...body, key: THREE })).status, dump(c) === was], [409, true], "mit einer anderen Kennung ist es ein neuer Auftrag, und der passt nicht mehr");
+    return first;
+  };
+  const a = await twice("POST", "/timetable", change(FROM, [[k, pairs("Mo 08:00>Di 10:00, Di 10:00>Mo 08:00")]]), ONE);
+  assert.deepEqual([a.from, a.units, plan(c, u), stored(c, u).now], [FROM, [{ id: u, moved: 0, lost: 0, sized: 0, pending: true }], "01-04 08:00, 01-18 08:00, 01-25 08:00", "Di 10:00"]);
+  const b = await twice("POST", "/timetable", { unitId: u, baseVersion: stored(c, u).version }, TWO);
+  assert.deepEqual([b.units, plan(c, u)], [[{ id: u, moved: 2, lost: 0, sized: 0, pending: false }], "01-04 08:00, 01-19 10:00, 01-26 10:00"]);
+  const { c: w, u: x, v: y } = await weeksWorld(), data = { school: "gym", monday: "2027-01-18", week: "A" }, { check } = await preview(w, data), body = { ...data, check, shift: true, key: ONE }, first = await ok(w, "PUT", "/school-weeks", body), was = dump(w);
+  assert.deepEqual(first.units.map((z) => [z.id, z.moved]).sort(), [[x, 2], [y, 2]].sort());
+  assert.deepEqual([await ok(w, "PUT", "/school-weeks", body), dump(w) === was], [first, true], "nicht „An den Terminen der Sitzungen hat sich nichts geändert“");
+});
+test("War der erste Versuch noch unterwegs, als der zweite mit derselben Kennung ankam, bekommen beide dieselbe Antwort, und gespeichert ist es einmal; ein anderer Auftrag wird abgelehnt", async () => {
+  for (const [key, status] of [[ONE, 200], [TWO, 409]]) {
+    const { c, u, v, w, body } = await three(), { check } = await preview(c, body), data = { ...body, check, shift: true, key: ONE };
+    let first = null;
+    const r = await between(c, async () => { first = await ok(c, "POST", "/timetable", data); }, "POST", "/timetable", { ...data, key });
+    assert.deepEqual([r.status, r.same, r.units, [u, v, w].map((id) => plan(c, id))], [status, true, status === 200 ? first.units : undefined, [AFTER, AFTER, AFTER]]);
+    assert.equal((await ok(c, "GET", "/courses")).courses.filter((k) => k.groupKey === "10C").length, 1);
+  }
+  // A- und B-Wochen: Kam der erste Versuch zwischen Nachsehen und Lesen an, ist an der Woche nichts mehr zu ändern – auch dann zählt seine Antwort
+  const { c } = await weeksWorld(), data = { school: "gym", monday: "2027-01-18", week: "A" }, body = { ...data, check: (await preview(c, data)).check, shift: true, key: ONE }, db = c.db;
+  let asked = false, first = null;
+  const prepare = (sql) => { asked ||= sql === "SELECT value FROM settings WHERE key=?1"; return db.prepare(sql); }, batch = async (list) => { if (asked) first ||= await ok(c, "PUT", "/school-weeks", body); return db.batch(list); };
+  const late = await api({ ...c, env: { ...c.env, DB: { ...db, prepare, batch } } }, "PUT", "/school-weeks", body);
+  assert.deepEqual([late.status, late.units, first.units.map((x) => x.moved)], [200, first.units, [2, 2]]);
+});
+test("Aufgehoben wird die Antwort einen Tag lang, ohne Titel und Namen; ohne Kennung gar nicht, und scheitert das Speichern, gibt es auch keine", async () => {
+  const c = await ctx(), k = await make(c, gym("8A", MODI)), u = one(c, k, { title: "Demokratie" }), day = (d) => change(d, [[k, pairs(THU)]]), send = async (body, more) => ok(c, "POST", "/timetable", { ...body, check: (await preview(c, body)).check, shift: true, ...more });
+  await breaks(c, "UPDATE ON units", "POST", "/timetable", { ...day(FROM), check: (await preview(c, day(FROM))).check, shift: true, key: ONE });
+  assert.deepEqual(keysIn(c), []);
+  const first = await send(day(FROM), { key: ONE }), [{ value }] = rows(c, "SELECT value FROM settings WHERE key=?", "timetable:" + ONE);
+  assert.deepEqual([JSON.parse(value), /Demokratie|8A|Stunde/.test(value)], [{ at: Date.now(), answer: { from: FROM, units: [{ id: u, moved: 2, lost: 0, sized: 0, pending: false }] } }, false]);
+  at("2027-01-08", "09:59");
+  await send(change("2027-02-01", [[k, pairs("Do 08:00>Fr 08:00, Di 08:00")]]), { key: TWO });
+  assert.deepEqual([keysIn(c), (await ok(c, "POST", "/timetable", { ...day(FROM), check: "egal", shift: true, key: ONE })).units], [[ONE, TWO], first.units]);
+  at("2027-01-08", "10:01");
+  await send(change("2027-02-01", [[k, pairs("Fr 08:00>Mi 08:00, Di 08:00")]]));
+  assert.deepEqual(keysIn(c), [ONE, TWO], "ohne Kennung bleibt es dabei");
+  rows(c, "INSERT INTO settings(key, value) VALUES('kaputt', '{') RETURNING key");   // eine unlesbare Einstellung hält das Aufräumen nicht auf
+  await send(change("2027-02-01", [[k, pairs("Mi 08:00>Fr 08:00, Di 08:00")]]), { key: THREE });
+  assert.deepEqual(keysIn(c), [TWO, THREE]);
 });
 test("Beginnt zwischen Vorschau und Speichern eine Sitzung, kommt ein freier Tag dazu oder startet die Live-Präsentation: 409, nichts gespeichert; mit der neuen Vorschau geht es", async () => {
   const c = await ctx("2027-01-12", "07:50"), k = await make(c, gym("8A", MODI)), u = one(c, k), body = change(null, [[k, pairs("Mo 08:00, Di 08:00>Do 08:00")]]);
@@ -269,7 +325,7 @@ const catchUp = (c, id) => save(c, { unitId: id, baseVersion: stored(c, id).vers
 test("„Nur speichern“ bewegt keine Sitzung; „Sitzungen jetzt verschieben“ holt es nach – ab dem Tag des ältesten Eintrags, und nur der bleibt, jetzt mit dem Ergebnis", async () => {
   const c = await ctx(), k = await make(c, gym("8A", MODI)), u = one(c, k), sessions = () => JSON.stringify(rows(c, "SELECT * FROM lessons ORDER BY id")), was = sessions();
   const r = await save(c, change(FROM, [[k, pairs(THU)]]), false);
-  assert.deepEqual([r.saved.units, sessions(), plan(c, u)], [[{ id: u, title: "Einheit", moved: 0, lost: 0, sized: 0, pending: true }], was, BEFORE]);
+  assert.deepEqual([r.saved.units, sessions(), plan(c, u)], [[{ id: u, moved: 0, lost: 0, sized: 0, pending: true }], was, BEFORE]);
   assert.deepEqual([times(await get(c, k.id)), stored(c, u).now, stored(c, u).before, hints(c, u)], [["2026-08-01: " + MODI, FROM + ": Di 08:00, Do 08:00"], "Di 08:00, Do 08:00", "bis 2027-01-12: " + MODI, ["01-13 0 steht aus"]]);
   await save(c, change("2027-01-25", [[k, pairs("Do 08:00>Fr 08:00 90, Di 08:00")]]), false);
   assert.deepEqual([hints(c, u), plan(c, u)], [["01-13 0 steht aus", "01-25 0 steht aus"], BEFORE]);
@@ -277,7 +333,7 @@ test("„Nur speichern“ bewegt keine Sitzung; „Sitzungen jetzt verschieben�
   const before = dump(c), p = await preview(c, { unitId: u, baseVersion: 5 });
   assert.deepEqual([dump(c), p.preview.kind, p.preview.from, moves(p.preview.units[0]), p.preview.units[0].lengths.map((x) => [x.n, x.to])], [before, "unit", FROM, ["5: 01-18 08:00 → 01-14 08:00", "7: 01-25 08:00 → 01-21 08:00"], []]);
   const done = await catchUp(c, u);
-  assert.deepEqual([done.saved.units, plan(c, u), hints(c, u), stored(c, u).version], [[{ id: u, title: "Einheit", moved: 2, lost: 0, sized: 0, pending: false }], AFTER, ["01-13 2"], 6]);
+  assert.deepEqual([done.saved.units, plan(c, u), hints(c, u), stored(c, u).version], [[{ id: u, moved: 2, lost: 0, sized: 0, pending: false }], AFTER, ["01-13 2"], 6]);
   await rejects(c, 400, "bad_request", [["POST", "/timetable/preview", { unitId: u, baseVersion: 6 }]]);
   // eine Änderung, durch die alles wieder richtig liegt: Der ausstehende Eintrag fällt weg, und der Hinweis schließt sich
   const v = one(c, await make(c, gym("9B", MODI))), m = (await ok(c, "GET", "/courses")).courses.find((x) => x.groupKey === "9B");
@@ -487,6 +543,16 @@ test("Ein Ende vor dem Beginn ist keines: Die Einheit bekommt den neuen Stundenp
   // eine neue Einheit übernimmt auch so alle Stände ihrer Klasse
   const n = (await ok(c, "POST", "/units", { subject: "powi", klass: "8A", courseId: k.id, title: "Neu", params: { start: "2027-01-11", end: WRONG } })).unit;
   assert.deepEqual(state(n.id), BOTH);
+});
+test("Ein Ende vor dem Beginn zählt auch in den Angaben für Claude und in der Einheit wie ein fehlendes: kein falscher Zeitraum, keine unterrichtsfreien Tage dazu", async () => {
+  const c = await ctx(), k = await make(c, gym("8A", MODI)), of = (end) => unit(c, k, { start: "2027-01-11", end, dates: [null] });
+  for (const [from, label] of [["2026-06-15", "Hitzefrei"], ["2027-01-19", "Pädagogischer Tag"]]) await ok(c, "POST", "/free-days", { from, to: from, label, scope: "gym", shift: false });
+  const seen = async (id) => {
+    const { params } = (await ok(c, "GET", "/units/" + id)).unit, texts = [(await mcp(c, "get_unit", { unit_id: id })).text, P.paramsText(params)];   // Claude über den Konnektor und im Prompt
+    return [...texts.map((t) => [t.match(/Zeitraum der Einheit: (.*?) \(/)[1], ["Hitzefrei", "Pädagogischer Tag"].filter((x) => t.includes(x))]), P.freeDaysInRange(params).map((x) => x.label)];
+  };
+  const OPEN = ["Mo, 11.01.2027 bis ?", []], RIGHT = ["Mo, 11.01.2027 bis So, 31.01.2027", ["Pädagogischer Tag"]];
+  assert.deepEqual([await seen(of("2026-02-01")), await seen(of(null)), await seen(of("2027-01-31"))], [[OPEN, OPEN, []], [OPEN, OPEN, []], [RIGHT, RIGHT, ["Pädagogischer Tag"]]]);
 });
 
 /* ---------- Rahmendaten einer Einheit (A7) und Verlängern (DM 4.3) ---------- */

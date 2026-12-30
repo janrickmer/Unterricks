@@ -59,10 +59,14 @@ export const reviseOut = (u) => {
     undated: r.undated, undoId: r.undo ? r.undo.id : null, canUndo: !!r.undo && r.undo.version === u.version };
 };
 /* Rahmendaten einer Zeile aus units zum Rechnen und Ausliefern: die gespeicherten (oder p: neue, noch nicht gespeicherte), dazu als before die früheren Stände
-   ihres Stundenplans (units.times_before, Umbau 3.H2). before steht nie in params (storeParams beim Speichern) */
+   ihres Stundenplans (units.times_before, Umbau 3.H2). before steht nie in params (storeParams beim Speichern). Ein Stand, der erst nach dem Ende und nach der letzten Stunde beginnt, gehört
+   nicht dazu (DATENMODELL 4.3): Gespeichert kann er noch sein, wenn die letzte Stunde dahinter ihren Termin auf einem anderen Weg verlor (unterrichtsfrei, krank, Datum der Sitzung) */
 export function paramsOf(u, p = null) {
-  const own = storeParams(p || (typeof u.params === "string" ? parseJ(u.params, {}) : u.params || {})), before = parseJ(u.times_before, null);
-  return Array.isArray(before) && before.length ? { ...own, before } : own;
+  const own = storeParams(p || (typeof u.params === "string" ? parseJ(u.params, {}) : u.params || {})), before = parseJ(u.times_before, null), end = endOf(own);
+  if (!Array.isArray(before) || !before.length) return own;
+  if (!end || typeof u.rows !== "string") return { ...own, before };   // ohne Ende bleiben alle; Abfragen ohne rows rechnen nur im Zeitraum der Einheit
+  const t = timesToParams(timesUntil(timesOf({ ...own, before }), lastDay(null, u.klass, end, parseJ(u.rows, []))));
+  return { ...own, weekdays: t.weekdays, ...(t.before.length ? { before: t.before } : {}) };
 }
 /* … und mit dem Kalender ihrer Schule (loadCalendar in freedays.js: unterrichtsfreie Tage, A-/B-Wochen) – zum Rechnen */
 export const paramsCal = (u, cal, p = null) => withCalendar(paramsOf(u, p), cal, u.subject);

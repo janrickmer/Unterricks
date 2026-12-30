@@ -19,7 +19,9 @@ const { reviseBox } = await import("../../public/grundschule.js");
 /* ---------- Seite und Server ---------- */
 const $ = (s, root = document) => root.querySelector(s), $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const text = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : null);
-let c = null, calls = [], running = 0, hold = null, lose = null;   // hold: {re, gate} hält die nächste passende Anfrage an, bis gate erfüllt ist; lose: der Server führt sie aus, aber die Antwort geht verloren
+// hold: {re, gate} hält die nächste passende Anfrage an, bis gate erfüllt ist; lose: der Server führt sie aus, aber die Antwort geht verloren; miss: {re, status, message}: sie scheitert, ohne dass der Server etwas tut
+let c = null, calls = [], running = 0, hold = null, lose = null, miss = null;
+const GONE = "Keine Verbindung zum Server.", missing = (re, status = 0, message = GONE) => { miss = { re, status, message }; };
 globalThis.__tapi = async (method, path, o = {}) => {
   const body = o.body === undefined ? undefined : JSON.parse(JSON.stringify(o.body));
   calls.push({ method, path, body });
@@ -27,8 +29,9 @@ globalThis.__tapi = async (method, path, o = {}) => {
   try {
     if (/\/(ai|mcp)\b/.test(path)) throw new Error("KI-Aufruf: " + path);
     if (hold && hold.re.test(method + " " + path)) { const g = hold.gate; hold = null; await g; }
+    if (miss && miss.re.test(method + " " + path)) { const { status, message } = miss; miss = null; throw new ApiError(message, status, {}); }
     const { status, ...r } = await api(c, method, path.replace("/api/teacher", ""), body);
-    if (lose && lose.test(method + " " + path)) { lose = null; throw new ApiError("Keine Verbindung zum Server.", 0, {}); }
+    if (lose && lose.test(method + " " + path)) { lose = null; throw new ApiError(GONE, 0, {}); }
     if (status !== 200) throw new ApiError(r.error, status, r);
     return JSON.parse(JSON.stringify(r));
   } finally { running--; }
@@ -38,7 +41,7 @@ test.beforeEach(async () => {
   if (globalThis.__leave) globalThis.__leave();
   $$(".modal-back").forEach((x) => x.remove());
   $("#app").replaceChildren(); $("#toasts").replaceChildren(); document.body.focus && document._setFocus(null);
-  globalThis.__go = []; globalThis.__domErrors = []; calls = []; hold = null; lose = null;
+  globalThis.__go = []; globalThis.__domErrors = []; calls = []; hold = null; lose = null; miss = null;
   c = await ctx();
 });
 test.afterEach(() => { assert.deepEqual(globalThis.__domErrors, [], "kein Fehler in einem Ereignis der Seite"); assert.equal(outside(), 0, "kein Aufruf nach außen (Abnahme 11)"); });
@@ -86,6 +89,10 @@ const table = (root) => $$("tr", $("tbody", root)).map((tr) => [...tr.children].
 const unitsOf = (root = page()) => $$(".tp-unit", root).map((u) => ({ name: text($("h3, h4", u)), rows: $("table", u) ? table(u) : [], more: $$("p, label", u).map(text) }));
 const press = async (name, root = step(3)) => { click(root, name); await idle(); };
 const sent = (method, path) => calls.filter((x) => x.method === method && x.path === "/api/teacher" + path);
+const SAVE = /^POST .*\/timetable$/, UNSURE = " Ob schon gespeichert wurde, ist nicht sicher: Bitte wählen Sie denselben Knopf noch einmal – doppelt gespeichert wird dabei nichts.", LOST = GONE + UNSURE;
+/* Was nimmt die Seite an? [Schritt 1 gesperrt, Schritt 2 gesperrt, „Vorschau anzeigen“ gesperrt, Knöpfe zum Speichern …] */
+const locks = () => [step(1).inert, step(2).inert, field(step(3), "Vorschau anzeigen").disabled, ...buttons()], FREE = [false, false, false];
+const cardSays = async () => { const { el } = SP.timetableCard(); await idle(); return text($(".tp-status", el)); };
 
 const CAL = { start: "2027-01-07", end: "2027-01-29" };
 const eight = (k, more = {}) => unit(c, k, { title: "Demokratie", ...CAL, dates: ["2027-01-04 08:00", "2027-01-05 08:00", "2027-01-11 08:00", "2027-01-12 08:00", "2027-01-18 08:00", "2027-01-19 08:00", "2027-01-25 08:00", "2027-01-26 08:00"], ...more });
@@ -111,13 +118,15 @@ test("Wunsch 4 auf der Seite: Ab Mi, 13.01.2027 wird aus Montag Donnerstag – d
   target(block(k), "statt Mo 08:00–08:40", { day: "Donnerstag" });
   await show();
   assert.equal(note(), "2 Stunden bekommen einen neuen Termin.");
+  assert.equal(text($(".tp-only", page())), "„Nur speichern“: Der neue Stundenplan gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit.");
   assert.deepEqual([$$(".tp-preview .tp-table", page()).length, table($$(".tp-table", page())[0])], [2, ["8A (Politik und Wirtschaft) | Mo 08:00–08:40, Di 08:00–08:40 | Di 08:00–08:40, Do 08:00–08:40"]]);
   assert.deepEqual(unitsOf(), [{ name: "8A · PoWi: „Demokratie“", more: [], rows: ["Stunde 5 „Stunde 5“ | Mo, 18.01.2027, 08:00 Uhr | Do, 14.01.2027, 08:00 Uhr", "Stunde 7 „Stunde 7“ | Mo, 25.01.2027, 08:00 Uhr | Do, 21.01.2027, 08:00 Uhr"] }]);
   assert.deepEqual([buttons(), focused()], [["an", "an"], "3. Vorschau"]);
   await press(SHIFT);
   const [pre] = sent("POST", "/timetable/preview"), [save] = sent("POST", "/timetable");
   assert.deepEqual(pre.body, { from: "2027-01-13", classes: [{ id: k.id, terms: [{ from: T("Mo 08:00"), to: T("Do 08:00") }, { from: T("Di 08:00"), to: T("Di 08:00") }] }] });
-  assert.deepEqual({ ...save.body, check: undefined }, { ...pre.body, shift: true, check: undefined }); assert.ok(save.body.check);
+  assert.deepEqual({ ...save.body, check: undefined, key: undefined }, { ...pre.body, shift: true, check: undefined, key: undefined }); assert.ok(save.body.check);
+  assert.match(save.body.key, /^[0-9a-f]{16}$/);
   assert.deepEqual([globalThis.__go, times(await get(c, k.id))], [["#/lk/einstellungen"], ["2026-08-01: Mo 08:00, Di 08:00", "2027-01-13: Di 08:00, Do 08:00"]]);
   assert.equal(plan(c, u), "01-04 08:00, 01-05 08:00, 01-11 08:00, 01-12 08:00, 01-14 08:00, 01-19 08:00, 01-21 08:00, 01-26 08:00");
   // zurück in den Einstellungen: die Karte nennt das Ergebnis einmal, die geplante Änderung und den Hinweis
@@ -311,6 +320,7 @@ test("Abnahme 10: Eine Klasse herausnehmen – mit dem Knopf oder wenn alle Term
   assert.deepEqual([sent("POST", "/timetable/preview")[0].body.classes.map((x) => x.out || x.terms.map((t) => t.to)), table($$(".tp-table", page())[0])],
     [[[null, null], true], ["8A (Politik und Wirtschaft) | Mo 08:00–08:40, Di 08:00–08:40 | nicht mehr im Stundenplan", "9B (Politik und Wirtschaft) | Fr 08:00–08:40 | nicht mehr im Stundenplan"]]);
   assert.equal(note(), "4 Stunden verlieren ihren Termin.");
+  assert.equal(text($(".tp-only", page())), "„Nur speichern“: Der neue Stundenplan gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit. Bei einer Klasse, die nicht mehr im Stundenplan steht, verlieren sie ihren Termin in jedem Fall.");
   await press(ONLY);
   assert.deepEqual([times(await get(c, k.id)), plan(c, u).split(", ").slice(4)], [["2026-08-01: Mo 08:00, Di 08:00", "2027-01-18: "], ["–", "–", "–", "–"]]);
   const card = SP.timetableCard().el; await idle();
@@ -422,7 +432,8 @@ test("Derselbe Beginn zweimal in EINER Klasse geht nicht (wie im Formular der Kl
   assert.deepEqual([alerts(), table($$(".tp-table", page())[0])[1]], [[], "9B (Politik und Wirtschaft) | Fr 08:00–08:40, Fr 08:00–08:45, Do 10:00–10:40 | Fr 08:00–08:40, Fr 08:00–08:45"]);
 });
 
-test("Geht beim Speichern nur die Antwort verloren, ist nach dem nächsten Versuch nichts doppelt: Die Seite liest neu, sagt, dass alles schon so dasteht, und fragt beim Verlassen nicht mehr", async () => {
+const NOT_SURE = "Ob Ihre Änderungen am Stundenplan gespeichert sind, ist nicht sicher. Nach dem Verlassen zeigt die Karte „Stundenplan“ in den Einstellungen, was gilt.", UNSAVED = "Ihre Änderungen am Stundenplan sind noch nicht gespeichert und gehen dann verloren.";
+test("Geht beim Speichern nur die Antwort verloren, bleibt nur derselbe Knopf: Er fragt mit derselben Kennung nach, doppelt gespeichert wird nichts, und die Seite meldet, was beim ersten Mal herauskam", async () => {
   const a = await make(c, gym("8A", "Mo 08:00, Di 08:00")), b = await make(c, gym("9B", "")), d = await make(c, gym("9C", "Fr 08:00")), u = eight(a);
   await open();
   when("ab einem Datum", "2027-01-13");
@@ -437,19 +448,38 @@ test("Geht beim Speichern nur die Antwort verloren, ist nach dem nächsten Versu
   for (const x of ["Gymnasium", "Politik und Wirtschaft", "Jahrgang 10", "10C", "+ Termin pro Woche"]) click(fresh, x);
   put(field(fresh, "Beginn des Termins 1 (Uhrzeit)"), "11:40"); put(field(fresh, "Schülerzahl"), "26");
   await show();
-  lose = /^POST .*\/timetable$/;
+  assert.deepEqual([locks(), globalThis.__guard.text()], [[...FREE, "an", "an"], UNSAVED]);
+  lose = SAVE;
   await press(SHIFT);
-  assert.deepEqual([alerts(), buttons(), globalThis.__go], [["Keine Verbindung zum Server."], ["an", "an"], []]);
-  const state = async () => [(await ok(c, "GET", "/courses")).courses.map((k) => [k.groupKey, times(k).at(-1)]).sort(), plan(c, u), stored(c, u).version], after = await state();
-  assert.deepEqual(after[0], [["10C", "2027-01-13: Mo 11:40 45"], ["8A", "2027-01-13: Di 08:00, Mi 09:00, Do 10:00"], ["9B", "2027-01-13: Mo 12:00 45"], ["9C", "2027-01-13: "]]);
+  assert.deepEqual([alerts(), locks(), globalThis.__guard.text(), globalThis.__go], [[LOST], [true, true, true, "aus", "an"], NOT_SURE, []]);
+  assert.deepEqual([1, 2, 3].map((n) => step(n).classList.contains("tp-held")), [true, true, false], "gesperrt sieht auch so aus");
+  const state = async () => [(await ok(c, "GET", "/courses")).courses.map((k) => [k.groupKey, times(k).at(-1)]).sort(), plan(c, u).split(", ").slice(4), stored(c, u).version];
+  assert.deepEqual(await state(), [[["10C", "2027-01-13: Mo 11:40 45"], ["8A", "2027-01-13: Di 08:00, Mi 09:00, Do 10:00"], ["9B", "2027-01-13: Mo 12:00 45"], ["9C", "2027-01-13: "]], ["01-13 09:00", "01-14 10:00", "01-19 08:00", "01-20 09:00"], 4]);
+  const before = W.dump(c);
   await press(SHIFT);
-  assert.deepEqual([alerts(), buttons(), globalThis.__guard.dirty()], [["Ihre Änderungen stehen schon im Stundenplan. Zu speichern gibt es nichts mehr."], ["aus", "aus"], false]);
-  assert.deepEqual([$(".tp-fresh", page()), $$(".tp-class", page()).map((x) => [text($("h4", x)), ...$$(".tp-old", x).map(text), ...$$("select.tp-what", x).map(chosen)])], [null, [["8A (Politik und Wirtschaft)", "Di 08:00–08:40", "Mi 09:00–09:40", "Do 10:00–10:40", "bleibt", "bleibt", "bleibt"],
-    ["9B (Politik und Wirtschaft)", "Mo 12:00–12:45", "bleibt"], ["10C (Politik und Wirtschaft)", "Mo 11:40–12:25", "bleibt"]]]);
-  assert.deepEqual(await state(), after, "gespeichert ist es genau einmal");
+  const [first, second, ...more] = sent("POST", "/timetable").map((x) => x.body);
+  assert.deepEqual([second, more, W.dump(c) === before], [first, [], true], "dieselbe Anfrage, und gespeichert ist es genau einmal");
+  assert.deepEqual([globalThis.__go, globalThis.__guard.dirty(), await cardSays()], [["#/lk/einstellungen"], false, "Gespeichert: Der neue Stundenplan gilt ab Mi, 13.01.2027. 4 Stunden haben in 1 Einheit einen neuen Termin."]);
 });
-const PRE = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts – bitte prüfen Sie die neue Vorschau. ", ALL_DONE = "Ihre Änderungen stehen schon im Stundenplan. Zu speichern gibt es nichts mehr.";
-test("Ändert ein anderes Gerät inzwischen nur eine später geplante Änderung, sagt die Seite nicht „steht schon im Stundenplan“: Die neue Vorschau steht da, und gespeichert wird erst mit ihr", async () => {
+test("Ein klares Nein beim nächsten Versuch gibt die Eingaben wieder frei. Abgewiesen wegen Anmeldung oder zu vieler Anfragen sagt über den ersten Versuch nichts – ohne einen solchen ist es ein klares Nein", async () => {
+  const { u } = await swapping(), again = async (status, message) => { missing(SAVE, status, message); await press(SHIFT); }, keys = () => new Set(sent("POST", "/timetable").map((x) => x.body.key)).size;
+  await again(429, "Zu viele Anfragen.");
+  assert.deepEqual([alerts(), locks(), globalThis.__guard.text()], [["Zu viele Anfragen."], [...FREE, "an", "an"], UNSAVED]);
+  await again(0);
+  assert.equal(keys(), 2, "nach einem klaren Nein eine neue Kennung");
+  for (const [status, message] of [[500, "Interner Fehler."], [429, "Zu viele Anfragen."], [403, "Nicht erlaubt."], [401, "Bitte neu anmelden."], [0, GONE]]) {
+    await again(status, message);
+    assert.deepEqual([alerts(), locks(), globalThis.__guard.text()], [[message + UNSURE], [true, true, true, "aus", "an"], NOT_SURE], String(status));
+  }
+  assert.equal(keys(), 2, "solange es nicht sicher ist, bleibt es dieselbe");
+  await ok(c, "POST", "/free-days", { label: "Pädagogischer Tag", from: "2027-01-19", scope: "gym" });
+  await press(SHIFT);
+  assert.deepEqual([alerts(), note().startsWith(PRE), locks(), globalThis.__guard.text(), step(1).classList.contains("tp-held")], [[], true, [...FREE, "an", "an"], UNSAVED, false]);
+  await press(SHIFT);
+  assert.deepEqual([keys(), globalThis.__go.length, plan(c, u)], [3, 1, "01-11 08:00, 01-26 10:00, –"]);
+});
+const PRE = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts – bitte prüfen Sie die neue Vorschau. ";
+test("Ändert ein anderes Gerät inzwischen nur eine später geplante Änderung, steht die neue Vorschau da, und gespeichert wird erst mit ihr", async () => {
   const k = await make(c, gym("8A", "Mo 08:00, Di 08:00"));
   await saveNow(c, changeOf("2027-02-01", [[k, W.P("Mo 08:00>Do 08:00, Di 08:00")]]));
   await open();
@@ -476,8 +506,8 @@ async function swapping() {
   await show();
   return { k, u };
 }
-const SWAPPED = "01-11 08:00, 01-19 10:00, 01-26 10:00", CROSSED = "8A (Politik und Wirtschaft): Mo 08:00–08:40 wird zu Di 10:00–10:40, Di 10:00–10:40 wird zu Mo 08:00–08:40. Das ändert nur etwas für Einheiten, die nicht alle Termine der Klasse haben.";
-test("Zwei Termine einer Klasse tauschen: In der Tabelle steht beide Male dasselbe, darunter sagt es ein Satz; eine Einheit mit nur einem der Termine wechselt. Kommt etwas dazwischen, ist der Tausch nicht „schon gespeichert“", async () => {
+const SWAPPED = "01-11 08:00, 01-19 10:00, 01-26 10:00", CROSSED = "8A (Politik und Wirtschaft): Mo 08:00–08:40 wird zu Di 10:00–10:40, Di 10:00–10:40 wird zu Mo 08:00–08:40. Einheiten, die nur einen Teil dieser Termine haben, wechseln mit.";
+test("Zwei Termine einer Klasse tauschen: In der Tabelle steht beide Male dasselbe, darunter sagt es ein Satz; eine Einheit mit nur einem der Termine wechselt. Kommt etwas dazwischen, steht er in der neuen Vorschau noch da", async () => {
   const { u } = await swapping(), said = () => $$(".tp-preview > p", page()).map(text);
   assert.deepEqual([alerts(), table($$(".tp-table", page())[0]), said()], [[], ["8A (Politik und Wirtschaft) | Mo 08:00–08:40, Di 10:00–10:40 | Mo 08:00–08:40, Di 10:00–10:40"], [CROSSED]]);
   assert.equal(unitsOf()[0].rows.length, 2);
@@ -487,73 +517,19 @@ test("Zwei Termine einer Klasse tauschen: In der Tabelle steht beide Male dassel
   await press(SHIFT);
   assert.deepEqual([globalThis.__go.length, plan(c, u)], [1, "01-11 08:00, 01-26 10:00, –"]);
 });
-test("Geht beim Tauschen die Antwort verloren, wird nicht zurückgetauscht: Beim nächsten „Speichern“ wie bei „Vorschau anzeigen“ liest die Seite zuerst neu", async () => {
-  const OPEN = " Liegen Sitzungen noch auf ihren alten Terminen, verteilen Sie sie in ihrer Einheit mit „Sitzungen jetzt verschieben“.";
-  for (const [name, first, next] of [["Speichern", SHIFT, () => press(SHIFT)], ["Vorschau", SHIFT, () => show()], ["nur gespeichert", ONLY, () => press(ONLY)]]) {
-    c = await ctx();
-    const { u } = await swapping();
+test("Geht beim Tauschen die Antwort verloren, wird beim nächsten Versuch nicht zurückgetauscht – mit beiden Knöpfen; kam die Anfrage gar nicht an, wird jetzt getauscht", async () => {
+  for (const [name, arrived] of [[SHIFT, true], [ONLY, true], [SHIFT, false]]) {
+    c = await ctx(); globalThis.__go = [];
+    const { u } = await swapping(), what = name + (arrived ? "" : ", nicht angekommen");
     W.at("2027-01-07", "10:01");
-    lose = /^POST .*\/timetable$/;
-    await press(first);
-    assert.deepEqual([alerts(), plan(c, u) === SWAPPED, stored(c, u).now], [["Keine Verbindung zum Server."], first === SHIFT, "Di 10:00"], name);
+    if (arrived) lose = SAVE; else missing(SAVE);
+    await press(name);
+    assert.deepEqual([alerts(), buttons(), plan(c, u) === SWAPPED, stored(c, u).now], [[LOST], name === SHIFT ? ["aus", "an"] : ["an", "aus"], arrived && name === SHIFT, arrived ? "Di 10:00" : "Mo 08:00"], what);
     const before = W.dump(c);
-    await next();
-    assert.deepEqual([alerts(), buttons().includes("an"), globalThis.__guard.dirty(), W.dump(c) === before], [[ALL_DONE + (first === ONLY ? OPEN : "")], false, false, true], name);
+    await press(name);
+    assert.deepEqual([globalThis.__go, globalThis.__guard.dirty(), W.dump(c) === before, plan(c, u) === SWAPPED, stored(c, u).now], [["#/lk/einstellungen"], false, arrived, name === SHIFT, "Di 10:00"], what);
+    assert.equal(await cardSays(), "Gespeichert: Der neue Stundenplan gilt ab Mi, 13.01.2027. " + (name === SHIFT ? "2 Stunden haben in 1 Einheit einen neuen Termin." : "Die Sitzungen einer Einheit sind noch nicht auf die neuen Termine verteilt."), what);
   }
-});
-test("Kam die Anfrage gar nicht an, steht der Tausch beim nächsten Versuch noch da und wird gespeichert", async () => {
-  const { u } = await swapping(), tapi = globalThis.__tapi;
-  globalThis.__tapi = async (method, path, o) => {
-    if (method !== "POST" || !path.endsWith("/timetable")) return tapi(method, path, o);
-    globalThis.__tapi = tapi;
-    throw new ApiError("Keine Verbindung zum Server.", 0, {});
-  };
-  await press(SHIFT);
-  assert.deepEqual(alerts(), ["Keine Verbindung zum Server."]);
-  await show();
-  assert.deepEqual([alerts(), buttons()], [[], ["an", "an"]]);
-  await press(SHIFT);
-  assert.deepEqual([globalThis.__go.length, plan(c, u)], [1, SWAPPED]);
-});
-test("Geht die Antwort verloren und die Lehrkraft ändert danach noch etwas, sagt die nächste Vorschau, was schon im Stundenplan steht, und zeigt nur den Rest", async () => {
-  const a = await make(c, gym("8A", "Mo 08:00")), b = await make(c, gym("9B", "Di 08:00"));
-  await open();
-  when("ab sofort"); what(a, "Mo 08:00–08:40", "wird zu …"); target(block(a), "statt Mo 08:00–08:40", { day: "Freitag" });
-  await show();
-  lose = /^POST .*\/timetable$/;
-  await press(SHIFT);
-  what(b, "Di 08:00–08:40", "entfällt");
-  await show();
-  assert.deepEqual([alerts(), note(), table($$(".tp-table", page())[0])], [[], "Schon so im Stundenplan: 8A (Politik und Wirtschaft). An den Terminen der Sitzungen ändert sich nichts.", ["9B (Politik und Wirtschaft) | Di 08:00–08:40 | nicht mehr im Stundenplan"]]);
-  what(b, "Di 08:00–08:40", "wird zu …"); target(block(b), "statt Di 08:00–08:40", { time: "09:00" });
-  await show();
-  assert.equal(note(), "An den Terminen der Sitzungen ändert sich nichts.", "gesagt wird es einmal");
-});
-test("Eine neue Klasse gilt nur als schon angelegt, wenn alles übereinstimmt: bei einem gemischten Kurs auch seine Klassen, in der Grundschule auch die Beschreibung (ohne Leerzeichen am Rand)", async () => {
-  const add = () => { click(step(2), "+ Klasse oder Kurs"); if (named(step(2), "Neue Klasse oder neuen Kurs anlegen").length) click(step(2), "Neue Klasse oder neuen Kurs anlegen"); return $$(".tp-fresh", page()).at(-1); };
-  for (const [members, message, left] of [[["8A", "8C"], "exists", 1], [["8B", "8A"], ALL_DONE, 0]]) {
-    c = await ctx();
-    await open();
-    when("ab sofort");
-    const fresh = add();
-    for (const x of ["Gymnasium", "Evangelische Religion", "Jahrgang 8", "8A", "8B", "+ Termin pro Woche"]) click(fresh, x);
-    put(field(fresh, "Beginn des Termins 1 (Uhrzeit)"), "11:40");
-    await make(c, gym("8-K", "Mo 11:40 45", { subject: "evrel", members, classSize: null }));
-    await show();
-    assert.equal($$(".tp-fresh", page()).length, left, members.join());
-    if (left) assert.match(alerts().join(), /gibt es im Schuljahr 2026\/27 schon\. Bitte wählen Sie die Klasse aus der Liste\.$/); else assert.deepEqual(alerts(), [message]);
-  }
-  c = await ctx();
-  await open();
-  when("ab sofort");
-  const fresh = add();
-  for (const x of ["Grundschule", "Jahrgang 3", "3b", "Anderes Fach"]) click(fresh, x);
-  put(field(fresh, /^Name des Fachs/), "Sachunterricht"); put(field(fresh, /Beschreibung/), "  Wald und Wiese \n");
-  click(fresh, "+ Termin pro Woche"); put(field(fresh, "Beginn des Termins 1 (Uhrzeit)"), "08:00");
-  await show();
-  lose = /^POST .*\/timetable$/;
-  await press(SHIFT); await press(SHIFT);
-  assert.deepEqual([alerts(), $$(".tp-fresh", page()).length, (await ok(c, "GET", "/courses")).courses.length], [[ALL_DONE], 0, 1]);
 });
 test("„+ Klasse oder Kurs“: Gibt es die neue Klasse inzwischen schon (auf einem anderen Gerät angelegt), steht sie danach in der Liste; das Formular bleibt, bis die Lehrkraft es entfernt", async () => {
   await make(c, gym("8A", "Mo 08:00"));
@@ -637,6 +613,7 @@ test("Verlassen: Die Seite meldet ungespeicherte Eingaben, nicht das Datum allei
   assert.equal(dirty(), false);
 });
 
+const TODAY = "Gespeichert: Der neue Stundenplan gilt ab heute, Do, 07.01.2027. An den Terminen der Sitzungen hat sich nichts geändert.";
 /* Zwei Klassen, zwei Tage: Zur 8A ist etwas ab 08.02. eingetragen (dort gilt dann schon Do statt Mo), gewählt ist danach „ab sofort“ */
 const LATER = "8A (Politik und Wirtschaft)", NOT_YET = " Noch nicht gespeichert sind Ihre Eingaben zu " + LATER + ".";
 async function apart() {
@@ -657,7 +634,7 @@ test("Eingaben, die zum gewählten Tag nicht passen, nennt die Seite. Nach dem S
   await show();
   assert.deepEqual(table($$(".tp-table", page())[0]), ["9B (Politik und Wirtschaft) | Mi 08:00–08:40 | Fr 08:00–08:40"]);
   await press(SHIFT);
-  const done = "Gespeichert: Der neue Stundenplan gilt ab heute, Do, 07.01.2027. An den Terminen der Sitzungen hat sich nichts geändert." + NOT_YET;
+  const done = TODAY + NOT_YET;
   assert.deepEqual([globalThis.__go, note(), focused(), buttons(), dirty(), picks(b), !!off()], [[], done, done, ["–", "–"], true, ["Fr 08:00–08:40 bleibt"], true]);
   assert.deepEqual([step(1).inert, step(2).inert, field(step(3), "Vorschau anzeigen").classList.contains("primary")], [false, false, true]);
   await show();
@@ -688,32 +665,87 @@ test("Fallen durch das Speichern auch die Termine weg, zu denen noch etwas einge
   await press(SHIFT);
   assert.deepEqual([globalThis.__go, globalThis.__guard.dirty(), times(await get(c, a.id)).slice(1)], [["#/lk/einstellungen"], false, ["2027-01-07: Di 08:00, Mi 12:00"]]);
 });
-test("Geht die Antwort verloren und sind zu einem anderen Tag noch Eingaben da, sagt die Seite nicht „nichts mehr“, sondern nennt sie", async () => {
+test("Geht die Antwort verloren und sind zu einem anderen Tag noch Eingaben da, nennt sie die Rückfrage beim Verlassen; nach dem nächsten Versuch bleibt die Seite offen wie sonst", async () => {
   const { b } = await apart();
   what(b, "Mi 08:00–08:40", "wird zu …"); target(block(b), "statt Mi 08:00–08:40", { day: "Freitag" });
   await show();
-  lose = /^POST .*\/timetable$/;
-  await press(SHIFT); await press(SHIFT);
-  assert.deepEqual([alerts(), globalThis.__guard.dirty(), picks(b)], [["Ihre Änderungen stehen schon im Stundenplan." + NOT_YET], true, ["Fr 08:00–08:40 bleibt"]]);
+  lose = SAVE;
+  await press(SHIFT);
+  assert.equal(globalThis.__guard.text(), NOT_SURE + " Nicht dabei sind Ihre Eingaben zu " + LATER + "; sie gehen in jedem Fall verloren.");
+  await press(SHIFT);
+  assert.deepEqual([alerts(), note(), globalThis.__guard.dirty(), globalThis.__guard.text(), picks(b), locks()], [[], TODAY + NOT_YET, true, UNSAVED, ["Fr 08:00–08:40 bleibt"], [...FREE, "–", "–"]]);
+});
+test("Lässt sich die Seite nach dem Speichern nicht neu laden, sagt sie, dass oben noch die Termine von vorher stehen; „Vorschau anzeigen“ liest sie zuerst neu", async () => {
+  const { a, b } = await apart();
+  what(b, "Mi 08:00–08:40", "wird zu …"); target(block(b), "statt Mi 08:00–08:40", { day: "Freitag" });
+  await show();
+  missing(/^GET .*\/courses$/);
+  await press(SHIFT);
+  assert.deepEqual([note(), picks(b), locks()], [TODAY + NOT_YET + " Oben stehen noch die Termine von vorher, denn sie ließen sich nicht neu laden. „Vorschau anzeigen“ versucht es noch einmal.", ["Mi 08:00–08:40 bleibt"], [...FREE, "–", "–"]]);
+  when("ab einem Datum", "2027-02-08");
+  missing(/^GET .*\/courses$/);
+  await show();
+  assert.deepEqual([alerts(), picks(b)], [[GONE], ["Mi 08:00–08:40 bleibt"]]);
+  await show();
+  assert.deepEqual([alerts(), picks(b), table($$(".tp-table", page())[0])], [[], ["Fr 08:00–08:40 bleibt"], [LATER + " | Di 08:00–08:40, Do 08:00–08:40 | Di 08:00–08:40, Do 10:00–10:40"]]);
+  const reads = sent("GET", "/courses").length;
+  await show(); await press(SHIFT);
+  assert.deepEqual([sent("GET", "/courses").length, globalThis.__go.length, times(await get(c, a.id)).at(-1), times(await get(c, b.id)).at(-1)], [reads, 1, "2027-02-08: Di 08:00, Do 10:00", "2027-01-07: Fr 08:00"], "danach liest sie nicht noch einmal");
+});
+test("Bleibt die Seite nach dem Speichern offen, gilt ein angekreuztes „Ende verlängern“ für die nächste Vorschau nicht mehr; solange gespeichert wird und danach offen ist, wie es ausging, lässt es sich nicht ändern", async () => {
+  const a = await make(c, gym("8A", "Mo 08:00, Di 08:00")), b = await make(c, gym("9B", "Mo 08:00, Di 08:00")), u = eight(b, { end: "2027-01-26" }), box = () => field($(".tp-unit", page()), /^Ende der Einheit/);
+  await saveNow(c, changeOf("2027-02-01", [[a, W.P("Mo 08:00>Do 08:00, Di 08:00")]]));
+  await open();
+  when("ab einem Datum", "2027-02-08"); what(a, "Do 08:00–08:40", "entfällt");
+  put(field(step(1), "Datum"), "2027-01-18"); what(b, "Mo 08:00–08:40", "entfällt");
+  await show();
+  click(page(), nameOf(box())); await idle();
+  assert.deepEqual([box().checked, box().disabled, sent("POST", "/timetable/preview").at(-1).body.extend], [true, false, [u]]);
+  lose = SAVE;
+  const go = pause(SAVE);
+  click(step(3), SHIFT); await D.sleep(5);
+  assert.equal(box().disabled, true);
+  await go();
+  assert.deepEqual([alerts(), box().disabled], [[LOST], true]);
+  await press(SHIFT);
+  assert.deepEqual([stored(c, u).end, note().endsWith(NOT_YET), sent("POST", "/timetable").map((x) => x.body.extend)], ["2027-02-09", true, [[u], [u]]]);
+  put(field(step(1), "Datum"), "2027-02-08"); await show();
+  assert.deepEqual([alerts(), buttons(), sent("POST", "/timetable/preview").at(-1).body.extend], [[], ["an", "an"], undefined]);
 });
 
 const elsewhere = () => $("#app").replaceChildren(document.createElement("main")), toastText = () => text($$("#toasts > *").at(-1));
 /* hält die nächste passende Anfrage an → Funktion, die sie weiterlaufen lässt */
 const pause = (re) => { let free; hold = { re, gate: new Promise((r) => { free = r; }) }; return async () => { free(); await idle(); }; };
+const RUNNING = "Das Speichern läuft noch. Gelingt es nicht, gehen Ihre Änderungen am Stundenplan verloren.";
+test("Steht die Rückfrage „Seite verlassen?“ noch offen, wenn feststeht, wie das Speichern ausging, schließt die Seite sie – bevor sie weitergeht, neu rechnet oder den Fehler zeigt; auch nach dem Neulesen, wenn noch etwas offen ist", async () => {
+  const cases = { gespeichert: [() => {}, [0], 1], "etwas kam dazwischen": [async (b) => { W.at("2027-01-07", "10:01"); await saveNow(c, changeOf("2027-03-01", [[b, W.P("Mi 08:00>Do 12:00")]])); }, [0], 0], "Antwort verloren": [() => { lose = SAVE; }, [0], 0], "zu einem anderen Tag ist noch etwas offen": [() => {}, [0, 0], 0] };
+  for (const [name, [act, closed, gone]] of Object.entries(cases)) {
+    c = await ctx(); globalThis.__go = [];
+    const two = closed.length > 1, b = two ? (await apart()).b : await make(c, gym("9B", "Mi 08:00"));
+    if (!two) { await open(); when("ab sofort"); }
+    what(b, "Mi 08:00–08:40", "wird zu …"); target(block(b), "statt Mi 08:00–08:40", { day: "Freitag" });
+    await show();
+    const g = globalThis.__guard, free = pause(SAVE);
+    click(step(3), SHIFT); await D.sleep(5);
+    assert.deepEqual([g.settled, g.text()], [undefined, RUNNING + (two ? " Nicht dabei sind Ihre Eingaben zu " + LATER + "; sie gehen in jedem Fall verloren." : "")], name);
+    await act(b); await free();
+    assert.deepEqual([g.settled, globalThis.__go.length], [closed, gone], name);
+  }
+});
 test("Solange gespeichert wird, nimmt die Seite keine Eingaben an, und beim Verlassen sagt die Rückfrage, dass es noch läuft. Geht die Lehrkraft trotzdem, bleibt sie, wo sie ist; wie es ausging, sagt eine Meldung", async () => {
-  const cases = { gespeichert: [() => {}, "Gespeichert: Der neue Stundenplan gilt ab heute, Do, 07.01.2027. An den Terminen der Sitzungen hat sich nichts geändert."],
+  const cases = { gespeichert: [() => {}, TODAY],
     "etwas kam dazwischen": [async (k) => { W.at("2027-01-07", "10:01"); await saveNow(c, changeOf("2027-02-01", [[k, W.P("Mo 08:00>Fr 08:00")]])); }, "Stundenplan: Gespeichert wurde nichts. Inzwischen hat sich etwas geändert."],
-    "Antwort verloren": [() => { lose = /^POST .*\/timetable$/; }, "Stundenplan: Ob gespeichert wurde, ist nicht sicher. Keine Verbindung zum Server."] };
+    "Antwort verloren": [() => { lose = SAVE; }, "Stundenplan: Ob gespeichert wurde, ist nicht sicher. " + GONE + " Was gilt, zeigt die Karte „Stundenplan“ in den Einstellungen."] };
   for (const [name, [act, message]] of Object.entries(cases)) {
     c = await ctx();
     const k = await make(c, gym("8A", "Mo 08:00"));
     await open();
     when("ab sofort"); what(k, "Mo 08:00–08:40", "wird zu …"); target(block(k), "statt Mo 08:00–08:40", { day: "Freitag" });
     await show();
-    const ask = globalThis.__guard.text, free = pause(/^POST .*\/timetable$/);
-    assert.equal(ask(), "Ihre Änderungen am Stundenplan sind noch nicht gespeichert und gehen dann verloren.");
+    const ask = globalThis.__guard.text, free = pause(SAVE);
+    assert.equal(ask(), UNSAVED);
     click(step(3), SHIFT); await D.sleep(5);
-    assert.deepEqual([step(1).inert, step(2).inert, step(3).inert, ask()], [true, true, false, "Das Speichern läuft noch. Gelingt es nicht, gehen Ihre Änderungen am Stundenplan verloren."], name);
+    assert.deepEqual([locks(), step(3).inert, step(1).classList.contains("tp-held"), ask()], [[true, true, true, "aus"], false, false, RUNNING], name);   // der gewählte Knopf heißt solange „Speichere …“
     await act(k);
     const previews = sent("POST", "/timetable/preview").length;
     elsewhere(); await free();
@@ -730,7 +762,7 @@ test("Auch während die Seite nach dem Speichern neu liest, weil noch etwas offe
   assert.equal(sent("POST", "/timetable").length, 1, "gespeichert ist es schon");
   elsewhere();
   await goOn();
-  assert.deepEqual([globalThis.__go, toastText()], [[], "Gespeichert: Der neue Stundenplan gilt ab heute, Do, 07.01.2027. An den Terminen der Sitzungen hat sich nichts geändert."]);
+  assert.deepEqual([globalThis.__go, toastText()], [[], TODAY]);
 });
 test("Beantwortet inzwischen ein anderes Gerät, welche Woche eine A-Woche ist, weicht die Frage auf der Seite dieser Antwort – bei einer vorhandenen Klasse wie im Formular einer neuen", async () => {
   for (const fresh of [false, true]) {
@@ -808,6 +840,7 @@ test("A1, A6: Die Karte zeigt je Schule die Termine von heute; gibt es A- und B-
   put(week, "11.01.2027 (KW 2, bisher B-Woche)"); await idle();
   assert.match(text($(".tp-preview", root)), /^Die Woche ab Montag, 11\.01\.2027, wird eine A-Woche\. Danach wechseln sich A- und B-Wochen wieder ab, auch über Ferien hinweg\. Das gilt für alle Klassen und Kurse am Gymnasium\./);
   assert.deepEqual([unitsOf(root).map((x) => x.rows.length), buttons(root)], [[2], ["an", "an"]]);
+  assert.equal(text($(".tp-only", root)), "„Nur speichern“: Der Tausch gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit.");
   await press(SHIFT, root);
   assert.deepEqual([dialog(), sent("PUT", "/school-weeks").map((x) => [x.body.school, x.body.monday, x.body.week, x.body.shift])], [null, [["gym", "2027-01-11", "A", true]]]);
   assert.equal(text($(".tp-status", card)), "Gespeichert: A- und B-Wochen sind ab Montag, 11.01.2027, getauscht. 2 Stunden haben in 1 Einheit einen neuen Termin.");
@@ -868,6 +901,43 @@ test("Fenster geschlossen und weitergegangen, während noch gespeichert wird: Ei
   click(dialog(), "Sitzungen verschieben"); await D.sleep(5);
   click(dialog(), "Schließen"); elsewhere(); await free();
   assert.deepEqual([seen, dialog(), toastText(), stored(c, u).revise.items.some((x) => x.pending)], [[], null, "Gespeichert: 3 Stunden haben einen neuen Termin. 1 Stunde hat keinen Termin mehr.", false]);
+});
+test("Geht im Fenster die Antwort verloren, geht dort nur noch derselbe Knopf, und er meldet das Ergebnis des ersten Versuchs. Schließt die Lehrkraft das Fenster vorher, liest die Seite dahinter, was gilt", async () => {
+  const world = async () => { c = await ctx(); const k = await make(c, gym("8A", "Mo 08:00 A, Di 08:00", { schoolWeek: { monday: "2027-01-04", week: "A" } })); return { k, u: eight(k, { weekdays: "Di 08:00" }) }; };
+  const WEEKS = "Gespeichert: A- und B-Wochen sind ab Montag, 04.01.2027, getauscht. An den Terminen der Sitzungen hat sich nichts geändert.", PUT = /^PUT .*\/school-weeks$/;
+  for (const how of ["noch einmal", "geschlossen", "vorher geschlossen"]) {
+    await world();
+    const card = SP.timetableCard().el, state = () => [dialog(), text($(".tp-status", card)), text($(".tp-weekline p", card))];
+    $("#app").replaceChildren(card); $("#toasts").replaceChildren(); await idle();
+    await press("Ab einer Woche tauschen", card);
+    const root = dialog().parentNode, week = field(root, "Tauschen ab der Woche ab Montag,");
+    lose = PUT;
+    if (how === "vorher geschlossen") {
+      const go = pause(PUT);
+      click(root, SHIFT); await D.sleep(5); assert.equal(week.disabled, true); click(root, "Schließen"); await go();
+      assert.equal(toastText(), "Stundenplan: Ob gespeichert wurde, ist nicht sicher. " + GONE + " Was gilt, zeigt die Karte „Stundenplan“ in den Einstellungen.");
+    } else {
+      await press(SHIFT, root);
+      assert.deepEqual([alerts(root), buttons(root), week.disabled], [[LOST], ["aus", "an"], true]);
+      const before = W.dump(c);
+      await press(how === "geschlossen" ? "Abbrechen" : SHIFT, root);
+      assert.ok(W.dump(c) === before, how);
+    }
+    assert.deepEqual(state(), [null, how === "noch einmal" ? WEEKS : "", "Diese Woche ist eine B-Woche."], how);
+  }
+  for (const how of ["noch einmal", "geschlossen"]) {
+    const { k, u } = await world();
+    await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00 A, Di 08:00>Do 08:00")]]), false);
+    const main = document.createElement("main"), seen = [], box = reviseBox((await ok(c, "GET", "/units/" + u)).unit, { onChange: (x) => { seen.push(x.version); } });
+    main.append(box); $("#app").replaceChildren(main); $("#toasts").replaceChildren();
+    await press("Sitzungen jetzt verschieben", box);
+    lose = SAVE;
+    await press("Sitzungen verschieben", dialog());
+    assert.deepEqual([alerts(dialog()), buttons(dialog()), seen], [[LOST], ["an"], []]);
+    const before = W.dump(c);
+    await press(how === "geschlossen" ? "Abbrechen" : "Sitzungen verschieben", dialog());
+    assert.deepEqual([dialog(), seen, toastText(), W.dump(c) === before], [null, [stored(c, u).version], how === "geschlossen" ? null : "Gespeichert: 3 Stunden haben einen neuen Termin. 1 Stunde hat keinen Termin mehr.", true], how);
+  }
 });
 test("A1: Lässt sich der Stundenplan nicht laden, sagt es die Karte; die Seite nennt einen Fehler statt leerer Schritte", async () => {
   const tapi = globalThis.__tapi;

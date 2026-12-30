@@ -461,7 +461,7 @@ export const leave = () => { for (const fn of disposers.splice(0)) { try { fn();
 export function render(...nodes) { leave(); const app = document.getElementById("app"); while (app.firstChild) app.firstChild.remove(); app.append(...nodes); }
 export const go = (hash) => { (globalThis.__go || (globalThis.__go = [])).push(hash); };
 export const onStudentExpire = () => {}, studentAuthFailed = () => {}, studentAuthLeft = () => 0;
-export const guardLeave = (dirty, text) => { const g = { dirty, text }; globalThis.__guard = g; onLeave(() => { if (globalThis.__guard === g) globalThis.__guard = null; }); };
+export const guardLeave = (dirty, text) => { const g = { dirty, text }; globalThis.__guard = g; onLeave(() => { if (globalThis.__guard === g) globalThis.__guard = null; }); return () => { (g.settled ||= []).push((globalThis.__go || []).length); }; };
 export const mayLeave = async () => (globalThis.__mayLeave ? globalThis.__mayLeave() : true);
 globalThis.__leave = leave;`;
 const TEACHER = `

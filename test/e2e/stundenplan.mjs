@@ -121,11 +121,34 @@ export async function timetableE2E({ browser, BASE, T, storage, ok, OUT, tool = 
   await block(rel.id).getByLabel("Beginn statt Mo 08:00–08:40 (Uhrzeit)").fill("08:00");
   await button("Vorschau anzeigen").click(); await units.first().waitFor({ timeout: 15000 });
 
+  /* ---------- Die Antwort auf das Speichern geht verloren, während „Seite verlassen?“ offen steht ---------- */
+  const posts = [], SAVING = "**/api/teacher/timetable";
+  p.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/teacher/timetable")) posts.push(r.postData()); });
+  let drop = null;
+  const gate = new Promise((r) => { drop = r; });
+  await p.route(SAVING, async (r) => { await gate; await r.fetch(); await r.abort(); }, { times: 1 });   // der Server speichert, die Seite erfährt es nicht
+  await button(ONLY).click();
+  await crumb.click(); await leave.waitFor({ timeout: 5000 });
+  const asks = clean(await leave.locator("p").textContent());
+  drop();
+  await leave.waitFor({ state: "detached", timeout: 15000 });
+  const fault = p.locator(".tp-step .err", { hasText: "Ob schon gespeichert wurde, ist nicht sicher: Bitte wählen Sie denselben Knopf noch einmal" });
+  await fault.waitFor({ timeout: 5000 });
+  ok(asks.startsWith("Das Speichern läuft noch.") && p.url().endsWith("#/lk/stundenplan/" + rel.id), "Beim Verlassen, während gespeichert wird, sagt die Nachfrage es; sobald das Ergebnis da ist, schließt sie sich („" + asks + "“)");
+  const still = await p.evaluate((id) => { const s = document.querySelector("#tp-" + id + " select"); s.focus(); return document.activeElement !== s && !!s.closest("[inert]"); }, rel.id);
+  ok(still && await button(ONLY).isEnabled() && await button(SHIFT).isDisabled() && await button("Vorschau anzeigen").isDisabled() && await units.count() === 1, "Antwort verloren: Die Seite sagt, dass es nicht sicher ist, nimmt keine Eingaben an und bietet nur denselben Knopf noch einmal an");
+  if (shots) await p.screenshot({ path: join(shots, "stundenplan-antwort-verloren.png"), fullPage: true });
+  await crumb.click(); await leave.waitFor({ timeout: 5000 });
+  ok(clean(await leave.locator("p").textContent()).startsWith("Ob Ihre Änderungen am Stundenplan gespeichert sind, ist nicht sicher."), "auch die Nachfrage beim Verlassen sagt dann, dass es nicht sicher ist");
+  await leave.getByRole("button", { name: "Abbrechen" }).click(); await leave.waitFor({ state: "detached", timeout: 5000 });
+  const once = await getUnit(u0.id);
+
   /* ---------- „Nur speichern“: der Hinweis an drei Stellen, dann verteilen ---------- */
   await button(ONLY).click();
   await card.locator(".tp-status", { hasText: "Gespeichert: Der neue Stundenplan gilt ab " + fmtDay(S) + "." }).waitFor({ timeout: 15000 });
   await line(rel.id).waitFor({ timeout: 15000 });
   const u1 = await getUnit(u0.id);
+  ok(posts.length === 2 && posts[0] === posts[1] && once.version === u0.version + 1 && u1.version === once.version, "Derselbe Knopf noch einmal: dieselbe Anfrage, gespeichert ist es genau einmal, und die Karte nennt das Ergebnis des ersten Versuchs");
   ok(dates(u1) === OLD && bySession(u1) === OLD && rest(u1) === rest(u0) && (await lineText(rel.id)).endsWith("ab " + fmtDay(S) + ": Di 08:00–08:40, Do 08:00–08:40") && await focused() === "Stundenplan",
     "„Nur speichern“: Die Sitzungen bleiben, die Karte nennt das Ergebnis und die geplante Änderung („" + await lineText(rel.id) + "“)");
   const lines = (loc) => loc.evaluateAll((els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()).filter(Boolean));
