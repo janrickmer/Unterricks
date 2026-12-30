@@ -454,7 +454,9 @@ export async function sessionPage(id) {
     hwMirror = () => { if (!edited && ta.value !== hwTA.value) { ta.value = hwTA.value; fmt.paint(); } };
     const push = async () => {
       clearTimeout(t); t = null;
-      if (!edited || (ta.value === hwTA.value && ta.value === (L().homework || ""))) return;
+      if (!edited) return;
+      edited = false;   // ab hier folgt das Feld wieder dem Server, bis neu getippt wird
+      if (ta.value === hwTA.value && ta.value === (L().homework || "")) return;
       hwTA.value = ta.value; hwFmt.paint(); await saveHw();
       state.textContent = hwState.textContent || "Gespeichert";
     };
@@ -471,7 +473,12 @@ export async function sessionPage(id) {
       const next = k < 0 ? null : portalPhases(portalTA.value)[k + 1];
       if (next) insertStopAt(next.line); else if (hasStop(portalTA.value)) dropStop();
       stopSync = null; asking = false; copyState.textContent = "";
-      flushPortal().then((saved) => { if (!saved) { chosen = "Der Zwischenstopp ist noch nicht gespeichert – bitte prüfen Sie den Schulportal-Eintrag auf der Sitzungsseite."; paint(); } });
+      flushPortal().then(async (saved) => {
+        if (saved) return;
+        await portal.chain;   // bei „Meine Fassung speichern“ (Versionskonflikt) läuft noch ein zweiter Versuch
+        chosen = portal.dirty ? "Der Zwischenstopp ist noch nicht gespeichert – bitte prüfen Sie den Schulportal-Eintrag auf der Sitzungsseite." : "";
+        paint();
+      });
       chosen = next ? "Zwischenstopp im Schulportal-Eintrag vor „" + next.label + "“ eingetragen." : "Alles geschafft – im Schulportal-Eintrag steht kein Zwischenstopp.";
       paint(); focusIn("#md-copy-plan");
     };
@@ -499,7 +506,7 @@ export async function sessionPage(id) {
       left.append(...nn(note ? h("p", { class: "small md-note", text: note }) : null,
         h("div", { class: "row" }, h("button", { class: "btn small", type: "button", id: "md-copy-plan", ...(view.stop ? { "aria-describedby": "md-copy-hint" } : {}), onclick: async () => {
           const now = plan(), v = markedPlanView(now);
-          if (v.text !== view.text) paint();   // der Eintrag wurde inzwischen geändert: erst zeigen, was kopiert wird
+          if (v.text !== view.text) { paint(); if (left.querySelector(".md-ask")) return; }   // der Eintrag wurde inzwischen geändert: erst zeigen, was kopiert wird
           if (v.stop && !v.text.trim()) { copyState.textContent = MD_COPY_NOTHING; return; }
           const ok = await copyText(v.text);
           if (ok) markPortalCopied(now);

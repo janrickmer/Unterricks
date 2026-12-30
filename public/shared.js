@@ -1381,79 +1381,85 @@ export function parsePortalMarkup(text) {
   });
 }
 const MARKS = [["**", "b"], ["__", "u"], ["~~", "i"], ["--", "s"]];
-/* Adresse ab Stelle k (sonst ""). Ein Zeichen direkt dahinter, das eines davor in der Zeile schließt („**… https://…**.“), gehört nicht zu ihr. */
-function urlAt(s, k) {
-  const hit = /^https?:\/\/[^\s<>"]+/.exec(s.slice(k));
-  if (!hit) return "";
-  let url = hit[0];
-  for (let m; (m = /(\*\*|__|~~|--)[.,;:!?)\]“]*$/.exec(url)) && s.lastIndexOf(m[1], k - m[1].length) >= 0;) url = url.slice(0, m.index);
-  return url;
-}
 /* Fett, kursiv, unterstrichen am Hausaufgabenfeld (Umbau 4.H2): die Zeichen mark um die Auswahl setzen bzw. wegnehmen (weg nur, wenn alles Ausgewählte schon so
-   formatiert ist). Je Zeile einzeln (Vorschau und Kopieren arbeiten zeilenweise), ein führendes „- “ bleibt außerhalb. Ohne Auswahl beide Zeichen an die Schreibmarke.
+   formatiert ist). Je Zeile einzeln (Vorschau und Kopieren arbeiten zeilenweise), ein führendes „- “ bleibt außerhalb. Gelesen wird die Zeile mit parseRuns, also
+   wie in der Vorschau; geschrieben wird sie neu mit sauber verschachtelten Zeichen. Ohne Auswahl beide Zeichen an die Schreibmarke.
    → {from, to, insert (ersetzt value[from…to], ein einziger Schritt fürs Rückgängigmachen), start, end (Auswahl danach)} oder null (nichts zu tun) */
 export function toggleMark(value, start, end, mark) {
   if (start === end) {
     if (value.slice(start - 2, start) === mark && value.slice(start, start + 2) === mark) return { from: start - 2, to: start + 2, insert: "", start: start - 2, end: start - 2 };
     return { from: start, to: start, insert: mark + mark, start: start + 2, end: start + 2 };
   }
+  const key = MARKS.find((m) => m[0] === mark)[1];
   const from = value.lastIndexOf("\n", start - 1) + 1, nl = value.indexOf("\n", value[end - 1] === "\n" ? end - 1 : end), to = nl < 0 ? value.length : nl;
   let at = from;
   const rows = value.slice(from, to).split("\n").map((line) => {
-    const s = Math.max(start - at, /^\s*(?:[-*•–]\s+)?/.exec(line)[0].length), e = Math.min(end - at, line.length);
+    const lead = /^\s*(?:[-*•–]\s+)?/.exec(line)[0].length, s = Math.max(start - at, lead), e = end - at;
     at += line.length + 1;
-    // die Zeile Zeichen für Zeichen ohne mark; on[i] = steht zwischen zwei mark (wie parseRuns: ein Zeichen ohne Gegenstück ist Text); sel = Ausgewähltes
-    const chars = [], on = [], sel = [];
-    for (let k = 0, open = false; k < line.length;) {
-      const url = urlAt(line, k);
-      if (!url && line.startsWith(mark, k) && (open || line.indexOf(mark, k + mark.length) > k + mark.length)) { open = !open; k += mark.length; continue; }
-      for (const stop = k + (url.length || 1); k < stop; k++) {
-        if (k >= s && k < e && /\S/.test(line[k])) sel.push(chars.length);
-        chars.push(line[k]); on.push(open);
+    const atoms = [];   // Zeichen für Zeichen (Adresse, `Code`, hoch/tief am Stück) samt Formatierung; sel = ausgewählt
+    for (const r of parseRuns(line.slice(lead), true)) {
+      let k = lead + r.at;
+      for (const t of r.href || r.code || r.sup || r.sub ? [r.src] : r.src) {
+        atoms.push({ t, st: { b: r.b, u: r.u, i: r.i, s: r.s }, sel: k < e && k + t.length > s && /\S/.test(t) });
+        k += t.length;
       }
     }
-    return { line, chars, on, sel };
+    return { line, lead, atoms };
   });
-  const hit = rows.filter((r) => r.sel.length);
+  const hit = rows.filter((r) => r.atoms.some((a) => a.sel));
   if (!hit.length) return null;
-  const off = hit.every((r) => r.sel.every((i) => r.on[i]));
+  const off = hit.every((r) => r.atoms.every((a) => !a.sel || a.st[key]));
   let pos = from, first = null, last = 0;
-  const insert = rows.map(({ line, chars, on, sel }) => {
-    if (!sel.length) { pos += line.length + 1; return line; }
-    const a = sel[0], b = sel[sel.length - 1];
-    for (let i = a; i <= b; i++) on[i] = !off;
+  const insert = rows.map((row) => {
+    const { line, lead, atoms } = row, a = atoms.findIndex((x) => x.sel);
+    if (a < 0) { pos += line.length + 1; return line; }
+    let b = atoms.length - 1;
+    while (!atoms[b].sel) b--;
+    for (let i = a; i <= b; i++) atoms[i].st[key] = !off;
     // Leerzeichen am Anfang bzw. Ende einer formatierten Stelle bleiben draußen
-    for (let i = 0; i < chars.length; i++) if (/\s/.test(chars[i]) && !on[i - 1]) on[i] = false;
-    for (let i = chars.length - 1; i >= 0; i--) if (/\s/.test(chars[i]) && !on[i + 1]) on[i] = false;
-    let out = "", open = false;
-    chars.forEach((c, i) => {
-      if (on[i] !== open) { out += mark; open = on[i]; }
+    for (let i = 0; i < atoms.length; i++) if (/^\s+$/.test(atoms[i].t) && !(i && atoms[i - 1].st[key])) atoms[i].st[key] = false;
+    for (let i = atoms.length - 1; i >= 0; i--) if (/^\s+$/.test(atoms[i].t) && !(atoms[i + 1] && atoms[i + 1].st[key])) atoms[i].st[key] = false;
+    const span = (i, k) => { let n = i; while (n < atoms.length && atoms[n].st[k]) n++; return n; };
+    let out = line.slice(0, lead);
+    const open = [], close = () => { const k = open.pop(); out += MARKS.find((m) => m[1] === k)[0]; };
+    atoms.forEach((x, i) => {
+      let keep = 0;
+      while (keep < open.length && x.st[open[keep]]) keep++;
+      while (open.length > keep) close();
+      // was länger gilt, liegt außen
+      for (const [m, k] of MARKS.filter((m) => x.st[m[1]] && !open.includes(m[1])).sort((p, q) => span(i, q[1]) - span(i, p[1]))) { open.push(k); out += m; }
       if (i === a && first === null) first = pos + out.length;
-      out += c;
+      out += x.t;
       if (i === b) last = pos + out.length;
     });
-    if (open) out += mark;
+    while (open.length) close();
     pos += out.length + 1;
     return out;
   }).join("\n");
   return { from, to, insert, start: first, end: last };
 }
-function parseRuns(s) {
+function parseRuns(s, pos) {
   const runs = [], st = { b: false, u: false, i: false, s: false };
-  let buf = "";
-  const flush = (extra) => { if (buf) runs.push({ text: buf, ...st, ...(extra || {}) }); buf = ""; };
+  let buf = "", from = 0;
+  const add = (run, at, len) => runs.push(pos ? { ...run, at, src: s.slice(at, at + len) } : run);
+  const flush = () => { if (buf) add({ text: buf, ...st }, from, buf.length); buf = ""; };
   for (let k = 0; k < s.length;) {
-    const url = urlAt(s, k);
-    if (url) { flush(); runs.push({ text: url, ...st, href: url }); k += url.length; continue; }
+    const link = /^https?:\/\/[^\s<>"]+/.exec(s.slice(k));
+    if (link) {
+      let url = link[0];
+      // ein Zeichen direkt dahinter, das eine offene Marke schließt („**… https://…**.“), gehört nicht zur Adresse
+      for (let m; (m = /(\*\*|__|~~|--)[.,;:!?)\]“]*$/.exec(url)) && st[MARKS.find((x) => x[0] === m[1])[1]];) url = url.slice(0, m.index);
+      flush(); add({ text: url, ...st, href: url }, k, url.length); k += url.length; continue;
+    }
     if (s[k] === "`") {
       const end = s.indexOf("`", k + 1);
-      if (end > k) { flush(); runs.push({ text: s.slice(k + 1, end), ...st, code: true }); k = end + 1; continue; }
+      if (end > k) { flush(); add({ text: s.slice(k + 1, end), ...st, code: true }, k, end + 1 - k); k = end + 1; continue; }
     }
     if ((s[k] === "^" || s[k] === "_") && s[k + 1] !== "_") {
       const kind = s[k] === "^" ? "sup" : "sub";
       const paren = /^\(([^)]*)\)/.exec(s.slice(k + 1)), word = /^([^\s()]+) /.exec(s.slice(k + 1));
-      if (paren) { flush(); runs.push({ text: paren[1], ...st, [kind]: true }); k += 1 + paren[0].length; continue; }
-      if (word && k > 0 && s[k - 1] !== " ") { flush(); runs.push({ text: word[1], ...st, [kind]: true }); k += 1 + word[1].length; continue; }
+      if (paren) { flush(); add({ text: paren[1], ...st, [kind]: true }, k, 1 + paren[0].length); k += 1 + paren[0].length; continue; }
+      if (word && k > 0 && s[k - 1] !== " ") { flush(); add({ text: word[1], ...st, [kind]: true }, k, 1 + word[1].length); k += 1 + word[1].length; continue; }
     }
     let hit = null;
     for (const [m, key] of MARKS) {
@@ -1463,6 +1469,7 @@ function parseRuns(s) {
       }
     }
     if (hit) { flush(); st[hit[1]] = !st[hit[1]]; k += hit[0].length; continue; }
+    if (!buf) from = k;
     buf += s[k]; k++;
   }
   flush();

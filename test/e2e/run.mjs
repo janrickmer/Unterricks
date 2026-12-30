@@ -1015,10 +1015,15 @@ async function main() {
       "… auf Folie 2 zeigt die Vorschau die Platzhalterfolie 3 als Codefolie");
     await markB.click();
     await tp.locator(".presenter .markstate", { hasText: "Bis Folie 2 markiert" }).waitFor({ timeout: 20000 });
-    // Nachtrag 52: zusätzlich das Fenster „Verlaufsplan und Hausaufgabe“ – Verlaufsplan mit dem neuen Zwischenstopp, daneben die Hausaufgabe zum Bearbeiten, darunter das Kopieren
+    // Nachtrag 52: zusätzlich das Fenster „Verlaufsplan und Hausaufgabe“ – Verlaufsplan, daneben die Hausaufgabe zum Bearbeiten, darunter das Kopieren
     {
       const md = tp.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"]');
       await md.waitFor({ timeout: 10000 });
+      // Umbau 4.H2: Folien ohne Phasen – das Fenster fragt, bis wohin; „Alles geschafft“ setzt keinen Zwischenstopp (der Eintrag bleibt für die folgenden Schritte, wie er ist)
+      const entry = await tp.inputValue("#portal");
+      await md.locator(".md-ask").waitFor({ timeout: 10000 });
+      await md.getByRole("button", { name: "Alles geschafft" }).click();
+      ok((await tp.inputValue("#portal")) === entry, "„Bis hier gezeigt“ bei Folien ohne Phasen: erst die Frage „Bis wohin sind Sie gekommen?“, „Alles geschafft“ lässt den Eintrag ohne Zwischenstopp");
       ok(await md.locator(".md-plan .portal-preview").count() === 1 && await md.locator("#md-hw").count() === 1 && (await md.locator("#md-hw").inputValue()) === (await tp.inputValue("#hw"))
         && await md.getByRole("button", { name: "Für das Schulportal kopieren" }).count() === 1 && await md.locator("#md-copy-plan").count() === 1,
         "„Bis hier gezeigt“: Fenster mit Verlaufsplan, Hausaufgabe (bearbeitbar, aktueller Stand) und den Knöpfen zum Kopieren fürs Schulportal");
@@ -1092,7 +1097,7 @@ async function main() {
     // Umbau 4.H2: ohne Vollbild und mit offenem Beamerfenster liegt das Fenster nach „Bis hier gezeigt“ über der Präsentation; Beamer und Schüler:innen sehen nichts davon
     await tp.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
     await markB.click();
-    await tp.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"] .md-plan .portal-preview').waitFor({ timeout: 20000 });
+    await tp.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"] .md-plan .md-ask').waitFor({ timeout: 20000 });
     ok(await tp.evaluate(() => !document.fullscreenElement) && await markedOnTop(tp) && await bw.locator(".modal").count() === 0 && await sp.locator(".modal").count() === 0,
       "„Bis hier gezeigt“ ohne Vollbild und mit offenem Beamerfenster: das Fenster liegt oben, bei Beamer und Schüler:in ist nichts davon zu sehen");
     await closeMarked(tp);

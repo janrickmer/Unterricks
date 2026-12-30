@@ -1436,7 +1436,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   let tx = null;
   stageCell.addEventListener("click", (e) => { const r = stageCell.getBoundingClientRect(); if (e.clientX - r.left > r.width / 3) forward(); else goto(cur - 1); });
   nextPane.addEventListener("click", () => goto(cur + 1));
-  root.addEventListener("touchstart", (e) => { tx = dlgOpen() ? null : e.touches[0].clientX; }, { passive: true });
+  root.addEventListener("touchstart", (e) => { tx = dlgOpen() || e.target.closest(".modal-back") ? null : e.touches[0].clientX; }, { passive: true });   // Wischen in einem Fenster (z. B. Text markieren) blättert nicht
   root.addEventListener("touchend", (e) => { if (tx == null || dlgOpen()) { tx = null; return; } const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 50) { if (dx < 0) forward(); else goto(cur - 1); } tx = null; });
   root.addEventListener("mousemove", wake);
   root.addEventListener("focusin", wake);

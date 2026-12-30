@@ -51,13 +51,25 @@ test("Formatieren: trifft die Auswahl eine formatierte Stelle nur teilweise, ble
   assert.equal(toggle("______ [Wort]", "__"), "______ __[Wort]__");
 });
 
+test("Formatieren: auch die äußere von mehreren Formatierungen lässt sich ohne Reste wegnehmen", () => {
+  let t = toggle("[morgen]", "~~");
+  for (const mark of ["**", "~~"]) t = toggle(t, mark);
+  assert.equal(t, "**[morgen]**");
+  assert.equal(toggle("~~**[morgen]**~~", "~~"), "**[morgen]**");
+  assert.equal(toggle("**~~__[morgen]__~~**", "**"), "__~~[morgen]~~__");
+  assert.equal(toggle("~~**[ab] cd**~~", "~~"), "**[ab] ~~cd~~**");
+});
+
 test("Links: ein schließendes Zeichen direkt dahinter gehört nicht zur Adresse – auch mit Satzzeichen", () => {
   const link = (t) => S.parsePortalMarkup(t)[0].runs.filter((r) => r.href).map((r) => r.href);
-  assert.deepEqual(link(toggle("[Schau https://example.org/video].", "**").replace("[", "").replace("]", "")), ["https://example.org/video"]);
+  assert.deepEqual(link("**Schau https://example.org/video**."), ["https://example.org/video"]);
+  // beim Formatieren bleibt die Adresse dieselbe wie vorher (samt Punkt dahinter)
+  assert.deepEqual(link(toggle("[Schau https://example.org/video].", "**").replace(/[[\]]/g, "")), link("Schau https://example.org/video."));
   assert.deepEqual(link("**~~https://example.org/a~~**, dann"), ["https://example.org/a"]);
   assert.deepEqual(link("__https://example.org/a__"), ["https://example.org/a"]);
-  // ohne Zeichen davor bleibt die Adresse, wie sie ist
+  // ohne offene Marke davor bleibt die Adresse, wie sie ist
   assert.deepEqual(link("https://example.org/a__b--"), ["https://example.org/a__b--"]);
+  assert.deepEqual(link("__Video:__ https://example.org/v=abc__"), ["https://example.org/v=abc__"]);
   // die Adresse selbst wird beim Formatieren nicht zerlegt
   assert.equal(toggle("[https://example.org/a__b__c]", "__"), "__[https://example.org/a__b__c]__");
 });

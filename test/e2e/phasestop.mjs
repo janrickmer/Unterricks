@@ -359,11 +359,11 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
     await tp.getByRole("button", { name: "Präsentation für alle beenden" }).click();
     await pr.waitFor({ state: "detached", timeout: 10000 });
     // dieselbe Leiste am Hausaufgabenfeld der Sitzungsseite
-    const card = tp.locator(".card.homework");
-    await card.locator("#hw").fill("Testfrage");
-    await card.locator("#hw").evaluate((el) => { el.focus(); el.setSelectionRange(0, el.value.length); });
-    await card.getByRole("button", { name: "Fett" }).click();
-    ok((await card.locator("#hw").inputValue()) === "**Testfrage**" && (await card.locator(".mkprev strong").textContent()) === "Testfrage", "Sitzungsseite: dieselbe Leiste mit Vorschau am Feld „Hausaufgabe“");
+    const hwc = tp.locator(".card.homework");
+    await hwc.locator("#hw").fill("Testfrage");
+    await hwc.locator("#hw").evaluate((el) => { el.focus(); el.setSelectionRange(0, el.value.length); });
+    await hwc.getByRole("button", { name: "Fett" }).click();
+    ok((await hwc.locator("#hw").inputValue()) === "**Testfrage**" && (await hwc.locator(".mkprev strong").textContent()) === "Testfrage", "Sitzungsseite: dieselbe Leiste mit Vorschau am Feld „Hausaufgabe“");
   }
 
   for (const L of [A, B, C]) await T("DELETE", "/api/teacher/lessons/" + L.id);
