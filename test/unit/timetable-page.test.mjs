@@ -1104,7 +1104,7 @@ test("Fenster geschlossen und in der Einheit weitergearbeitet, während noch ver
   assert.deepEqual([seen, toastText()], [[], "Hier stehen noch die Termine von vorher. Bitte speichern Sie Ihre Änderungen an der Zusammenfassung für die Lehrkraft und laden Sie die Seite dann neu."]);
 });
 test("Ändert „Sitzungen jetzt verschieben“ an den Zeilen der Einheit nichts, ginge durch das Übernehmen nichts verloren: Eingaben bleiben samt Fokus und Schreibmarke, und der Hinweis ist weiter", async () => {
-  for (const [name, value, twin] of [["Thema der Einheit", "Demokratie heute"], ["Stundenfrage 1", "Wer bestimmt?"], ["Stundenfrage 1", "Wer bestimmt?", "Beginn des Termins 1 (Uhrzeit)"]]) {
+  for (const [name, value, look, count] of [["Thema der Einheit", "Demokratie heute"], ["Stundenfrage 1", "Wer bestimmt?"], ["Stundenfrage 1", "Wer bestimmt?", "Beginn des Termins 1 (Uhrzeit)", 2], ["Stundenfrage 1", "Wer bestimmt?", "Ende", 1]]) {
     c = await ctx(); $("#toasts").replaceChildren();
     const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k), frame = name === "Thema der Einheit", rolled = [], carets = [];
     await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00>Do 08:00, Di 08:00")]]), false);
@@ -1117,14 +1117,14 @@ test("Ändert „Sitzungen jetzt verschieben“ an den Zeilen der Einheit nichts
     const free = pause(SAVE);
     click(dialog(), "Sitzungen verschieben"); await D.sleep(5);
     click(dialog(), "Schließen"); put(el, value);
-    // danach ein Feld der Rahmendaten, das jeder der beiden Stundenpläne hat: Die Karte ist ohne Eingaben und neu gezeichnet, und der Fokus landet nicht im falschen von beiden
-    if (twin) { const both = named(main, twin); assert.equal(both.length, 2); both[1].focus(); }
+    // danach ein Feld der Rahmendaten: Die Karte ist ohne Eingaben und neu gezeichnet. Hat jeder der beiden Stundenpläne ein solches, landet der Fokus nicht im falschen von beiden
+    if (look) { const found = named(main, look); assert.equal(found.length, count); found[count - 1].focus(); }
     // die Rahmendaten bleiben dasselbe Element, die Tabelle ist neu gezeichnet (ihr neues Feld steht hier am oberen Rand)
     el.getBoundingClientRect = () => ({ top: 300, bottom: 400 }); Object.assign(el, { selectionStart: 4, selectionEnd: 6 });
     window.scrollBy = (...x) => { rolled.push(x); }; type.setSelectionRange = function (...x) { carets.push([nameOf(this), ...x]); };
     try { await free(); } finally { delete window.scrollBy; type.setSelectionRange = real; }
-    assert.deepEqual([page() === main, el.isConnected, field(main, name).value, focused(), named(main, "Sitzungen jetzt verschieben").length, $$("#toasts > *").map(text).filter((t) => t === OLD)], [true, frame, value, twin ? "" : name, 0, []], name);
-    assert.deepEqual([rolled, carets], frame || twin ? [[], []] : [[[0, -300]], [[name, 4, 6]]], name);
+    assert.deepEqual([page() === main, el.isConnected, field(main, name).value, focused(), named(main, "Sitzungen jetzt verschieben").length, $$("#toasts > *").map(text).filter((t) => t === OLD)], [true, frame, value, count === 2 ? "" : look || name, 0, []], name + " " + look);
+    assert.deepEqual([rolled, carets], frame || count === 2 ? [[], []] : look ? [[], [[look, 10, 10]]] : [[[0, -300]], [[name, 4, 6]]], name + " " + look);
   }
 });
 test("„Erledigt“, während etwas ungespeichert ist: Es bleibt stehen, und der Hinweis ist weg. Hat ein anderes Gerät inzwischen genau das geändert, sagt es eine Meldung, und das Speichern fragt nach, statt es zu überschreiben", async () => {

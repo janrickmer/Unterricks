@@ -132,8 +132,8 @@ export async function unitPage(id) {
   const paint = () => {
     const content = filled(), turned = first !== null && first !== content;
     // Bleibt Ungespeichertes stehen und schreibt die Lehrkraft gerade darin oder sieht sie die offenen Rahmendaten, bleibt es beim Neuzeichnen auch auf dem Bildschirm, wo es ist. Die Rahmendaten sind
-    // danach dasselbe Element; ein Feld der Tabelle ist ein neues mit demselben Namen (in den Rahmendaten kommen Namen mehrfach vor, etwa je Stundenplan)
-    const a = document.activeElement, kept = framed ? frameEl : null, inFrame = !!frameEl && frameEl.contains(a), name = dirty && !inFrame && main.contains(a) ? a.getAttribute("aria-label") : null, writing = name || (kept && kept.contains(a)) ? a : null;
+    // danach dasselbe Element; sonst ist das Feld ein neues mit demselben Namen (gibt es ihn mehrfach, etwa in den Rahmendaten je Stundenplan, steht der Fokus lieber nirgends als im falschen)
+    const a = document.activeElement, kept = framed ? frameEl : null, name = dirty && main.contains(a) ? a.getAttribute("aria-label") : null, writing = name || (kept && kept.contains(a)) ? a : null;
     const caret = writing && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null, box = kept && kept.getBoundingClientRect();
     const seen = writing || (box && box.top < window.innerHeight && box.bottom > 0 ? kept : null), y0 = seen && seen.getBoundingClientRect().top;
     first = content; editing = false;
@@ -155,8 +155,8 @@ export async function unitPage(id) {
     share.refresh();
     if (turned) window.scrollTo(0, 0);   // das Schema steht jetzt oben
     else if (seen) {
-      const el = seen.isConnected ? seen : [...main.querySelectorAll("[aria-label]")].find((x) => x.getAttribute("aria-label") === name);
-      if (!el) return;
+      const same = seen.isConnected ? [seen] : [...main.querySelectorAll("[aria-label]")].filter((x) => x.getAttribute("aria-label") === name), el = same[0];
+      if (same.length !== 1) return;
       if (writing) el.focus({ preventScroll: true });
       if (el !== seen && caret && el.setSelectionRange) el.setSelectionRange(...caret);
       const dy = el.getBoundingClientRect().top - y0;
@@ -202,7 +202,7 @@ export async function unitPage(id) {
     const takeWd = course && !sameTimes(p.weekdays, course.weekdays) ? h("button", { class: "btn small", type: "button", onclick: () => {
       const now = has(u.course) ? u.course : course;   // die Karte kann mit ungespeicherten Eingaben stehen geblieben sein, während die Seite schon einen neueren Stand hat
       timesFrom = now.validFrom ?? null;
-      tt.set(now.weekdays); takeWd.remove(); touch();
+      tt.set(now.weekdays); placeAsk(); takeWd.remove(); touch();
       wdState.textContent = "Übernommen – zum Speichern „Speichern und Termine berechnen“ wählen.";
       const sel = tt.el.querySelector("select"); if (sel) sel.focus();
     } }, "Stundenplan aus den Kurseinstellungen übernehmen") : null;

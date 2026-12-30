@@ -780,6 +780,20 @@ test("„Stundenplan aus den Kurseinstellungen übernehmen“ gibt es nur bei ei
   }
 });
 
+test("3.H4: Bringt „Stundenplan aus den Kurseinstellungen übernehmen“ die ersten Termine in A- oder B-Wochen mit, steht auch bei mehreren Stundenplänen sofort da, was diese Woche ist – oder die Frage danach", async () => {
+  const A = [{ monday: "2026-11-16", week: "A" }], DIA = { ...DI, week: "A" }, said = () => $$(".tt-ask", frame()).map((x) => x.textContent).join("");
+  for (const weeks of [{ gym: A }, {}]) {
+    const st = await open(unitOf({ params: { before: [{ until: "2026-11-29", weekdays: [MO] }], weekdays: [MI] }, course: { weekdays: [DIA], classSize: 24, gs: null, validFrom: "2026-11-30" } }), { weeks });
+    assert.deepEqual([$$(".unit-state", frame()).length, said()], [2, ""]);
+    button(frame(), "Stundenplan aus den Kurseinstellungen übernehmen").click();
+    const radios = $$('input[type="radio"]', frame());
+    assert.deepEqual([radios.length, /^Diese Woche .* ist eine A-Woche/.test(said())], weeks.gym ? [0, true] : [2, false]);
+    if (radios.length) radios.find((x) => x.value === "B").click();
+    await saveFrame();
+    assert.deepEqual([st.patches[0].params.weekdays, st.patches[0].timesFrom, st.patches[0].schoolWeek], [[DIA], "2026-11-30", weeks.gym ? undefined : { monday: "2026-11-16", week: "B" }]);
+  }
+});
+
 /* Stände im Zeitraum der Einheit, wie sie untereinander stehen → [[Überschrift, [Beginn je Zeile zum Ändern] oder null], …] */
 const states = () => $$(".unit-state", frame()).map((x) => [$("p", x).textContent.replace(/\s+/g, " ").trim(), $$(".cs-rows", x).length ? $$("input.cs-time", x).map((i) => i.value) : null]);
 test("DM 4.3, 3.H4 A7: In den Rahmendaten hat jeder Stand des Stundenplans aus dem Zeitraum der Einheit seine eigenen Zeilen, andere nicht; was vorbei ist, bleibt", async () => {
