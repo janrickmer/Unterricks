@@ -7,7 +7,7 @@ den Konnektor läuft, steht in Teil B; ihn prüft sie nach der Freigabe auf unte
 Jeder Punkt ist ohne Vorwissen prüfbar und besteht aus:
 
 - **Wo:** Adresse am Testserver und Klickweg.
-- **Was tun:** ein bis drei Schritte.
+- **Was tun:** ein bis drei Schritte, bei „Ihr Schritt“ auch mehr.
 - **Erwartet:** was dann zu sehen ist (auch: am iPad, im Dunkelmodus, wenn es darauf ankommt).
 - **Paket:** Kennung des Pakets, das den Punkt gebaut hat.
 
