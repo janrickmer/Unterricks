@@ -12,7 +12,7 @@ import { loadCalendar } from "./freedays.js";
 import { getLesson } from "./lessons.js";
 import { getUnit, linkedLessons, reviseData, addRevise, setKeep, splitCompetences, unitFull, paramsOf, spreadParams, fromLessons, rowsForTrash, trashFailed } from "./units.js";
 import { howFrom, markLive, answersOf, planTrash, cancelItems, keepWith, askHow } from "./ausfall.js";
-import { liveNow, trashForCancel } from "./trash.js";
+import { liveNow, trashForCancel, unitGuard } from "./trash.js";
 import { wantedGsSections, missingForGs } from "../public/bases-detect.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -238,12 +238,11 @@ export async function routeLessonCancel(c, id) {
    zum Ausfall-Eintrag (Grundschule), danach geht die Sitzung in den Papierkorb. Kommt kein Ausfall-Eintrag zustande (Sitzungscode vergeben), gilt nichts davon, und es geht noch einmal los */
 async function intoTrash(c, { x: { u, gs, rows, hits, base }, place, P, store, conflict }) {
   const trash = await trashForCancel(c, rowsForTrash(u, rows, hits, base.byRow), { noLink: gs });
-  const must = (sql, ...a) => c.db.prepare("SELECT json(CASE WHEN EXISTS(" + sql + ") THEN '1' ELSE '-' END) AS ok").bind(...a), there = async (sql, ...a) => !!(await c.db.prepare(sql).bind(...a).first());
-  const UNIT = "SELECT 1 FROM units WHERE id=?1 AND version=?2", ENTRY = "SELECT 1 FROM lessons WHERE id=?1";
+  const entry = () => c.db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM lessons WHERE id=?1) THEN '1' ELSE '-' END) AS ok").bind(P);
   for (let i = 0; ; i++) {
-    try { await c.db.batch([must(UNIT, u.id, u.version), trash.guard, ...place(), ...(gs ? [must(ENTRY, P)] : []), ...trash.stmts, store]); return; }
+    try { await c.db.batch([unitGuard(c.db, u.id, u.version), trash.guard, ...place(), ...(gs ? [entry()] : []), ...trash.stmts, store]); return; }
     catch (e) {
-      const same = await there(UNIT, u.id, u.version);
+      const same = !!(await c.db.prepare("SELECT 1 AS x FROM units WHERE id=?1 AND version=?2").bind(u.id, u.version).first());
       if (gs && same && i < 6 && (await trash.holds()) && /malformed JSON/i.test(String(e && e.message))) continue;
       const err = await trashFailed(trash, e);
       throw same ? err : conflict();

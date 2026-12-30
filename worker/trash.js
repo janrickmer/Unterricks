@@ -163,10 +163,12 @@ export async function trashLesson(c, lessonId) {
 /* ---------- Ausfall: Sitzungen in den Papierkorb (Umbau 3.H4 Teil B, DATENMODELL 7) ----------
  * list = [{lessonId, unitId, uid, index (Platz in der Einheit), order: Kennungen aller Stunden davor und danach, row, kompetenz}], je Sitzung ein Eintrag der Lehrkraft. Der Schnappschuss
  * trägt dazu ihre Stunde (row) samt Platz und Kompetenz. noLink: Der Elternlink wandert im selben Batch zum Ausfall-Eintrag (gs.js) – im Schnappschuss steht er deshalb nicht, sonst scheiterte
- * das Wiederherstellen am eindeutigen Index oder belebte einen widerrufenen Link. Die Anweisungen gehören in EINEN Batch mit dem Speichern der Einheit: guard zuerst (bricht ihn ab, wenn an den
+ * das Wiederherstellen am eindeutigen Index oder belebte einen widerrufenen Link. Die Anweisungen gehören in EINEN Batch mit dem Speichern der Einheit: zuerst unitGuard und guard (bricht ihn ab, wenn an den
  * Sitzungen inzwischen etwas anders ist als im Schnappschuss), stmts vor der Einheit. Kommt der Batch nicht zustande, räumt drop die Schnappschüsse weg; holds sagt danach, ob es an ihnen lag */
 const PRINT = "l.id||'|'||l.updated_at||'|'||(SELECT COUNT(*)||'|'||COALESCE(MAX(f.updated_at),0) FROM files f WHERE f.lesson_id=l.id)||'|'||(SELECT COUNT(*)||'|'||COALESCE(MAX(m.id),0) FROM chat m WHERE m.lesson_id=l.id)";
 const PRINTS = "(SELECT json_group_array(p) FROM (SELECT " + PRINT + " AS p FROM lessons l WHERE l.id IN " + IN_IDS + " AND l.cancelled=0 ORDER BY l.id))";
+/* Bricht den Batch ab, wenn die Einheit nicht mehr die gelesene Version hat: Das Löschen hängt damit an ihr, nicht nur das Speichern der Einheit */
+export const unitGuard = (db, id, version) => db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM units WHERE id=?1 AND version=?2) THEN '1' ELSE '-' END) AS ok").bind(id, version);
 export async function trashForCancel(c, list, { noLink = false } = {}) {
   const ids = list.map((x) => x.lessonId), prints = ((await c.db.prepare("SELECT " + PRINTS + " AS p").bind(idsJson(ids)).first()) || {}).p, all = await lessonsSnapshot(c, ids), entries = [];
   const drop = () => Promise.all(entries.map((e) => e.drop())), guard = (alias) => c.db.prepare("SELECT " + (alias ? PRINTS + " IS ?2 AS ok" : "json(CASE WHEN " + PRINTS + " IS ?2 THEN '1' ELSE '-' END) AS ok")).bind(idsJson(ids), prints);
@@ -270,7 +272,7 @@ async function fitLessonIntoUnit(c, les, notes, stunde = null) {
   if (!les.lesson_date) les.start_time = null;
   else if (r.time) les.start_time = r.time;
   if (r.minutes) les.duration_min = r.minutes;
-  return !back ? [] : [c.db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM units WHERE id=?1 AND version=?2) THEN '1' ELSE '-' END) AS ok").bind(u.id, u.version),
+  return !back ? [] : [unitGuard(c.db, u.id, u.version),
     c.db.prepare("UPDATE units SET rows=?3, competences=?4, revise=?5, version=version+1, updated_at=?6, source='lehrkraft' WHERE id=?1 AND version=?2").bind(u.id, u.version, JSON.stringify(rows), back.competences, back.revise, c.now)];
 }
 /* Die Stunde wieder in rows einsetzen (ohne Termin): hinter die nächste noch vorhandene Stunde, die damals davor stand, höchstens ans Ende → {competences, revise} (Spalten der Einheit) */

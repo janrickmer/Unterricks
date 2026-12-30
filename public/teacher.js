@@ -353,7 +353,7 @@ function trashSection() {
   }).catch(() => {});
   return h("section", { class: "card", id: "trashcard" }, h("h2", null, icon("trash"), h("span", { text: "Papierkorb" })),
     h("p", { class: "small", text: "Claude darf über den Konnektor Material, Feibeitsblatt-Entwürfe und -Verknüpfungen, Sitzungen und Unterrichtseinheiten löschen – " +
-      "nur, wenn Sie es im Chat ausdrücklich möchten. Gelöschtes liegt " + TRASH_DAYS + " Tage im Papierkorb und lässt sich dort mit einem Klick wiederherstellen." }),
+      "nur, wenn Sie es im Chat ausdrücklich möchten. Auch eine ausgefallene Sitzung können Sie hierher legen. Gelöschtes liegt " + TRASH_DAYS + " Tage im Papierkorb und lässt sich dort mit einem Klick wiederherstellen." }),
     count, h("div", { class: "row" }, h("a", { class: "btn", href: "#/lk/papierkorb", id: "trash-open" }, "Papierkorb öffnen")));
 }
 

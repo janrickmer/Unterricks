@@ -16,7 +16,7 @@ import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeC
 import { applicableList, cleanKompetenz, upperListApplies, NO_LIST_TEACHER } from "../public/competences.js";
 import { loadCalendar, calendarStmt, calendarOf, whoOf } from "./freedays.js";
 import { howFrom, breakHits, breakPlans, answersOf, askHow, cancelItems, keepWith } from "./ausfall.js";
-import { trashForCancel } from "./trash.js";
+import { trashForCancel, unitGuard } from "./trash.js";
 
 const newUid = () => randomId(4);
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -592,7 +592,7 @@ export async function routeUnitPatch(c, id) {
       rows = p.rows;
       Object.assign(fields, rowFields(u, rows), { revise: JSON.stringify(setKeep(addRevise(fields.revise ? reviseData(fields.revise) : rev, items, undatedUids(rows)), keepWith(keep, how, how === "trash" ? p.undated : hit.hits, rows))) });
       ver = u.version;
-      if (trash) { before.unshift(trash.guard); before.push(...trash.stmts); }
+      if (trash) { before.unshift(unitGuard(c.db, id, ver), trash.guard); before.push(...trash.stmts); }
       before.push(mirrorStmt(c.db, rows, lessons, c.now, id, ver));
     }
   }
