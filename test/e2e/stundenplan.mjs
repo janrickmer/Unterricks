@@ -72,6 +72,19 @@ export async function timetableE2E({ browser, BASE, T, storage, ok, OUT, tool = 
     "„Stundenplan ändern“ öffnet die Seite bei dieser Klasse; „ab wann“ ist nicht vorgewählt");
   ok(same(await p.locator("main h2").allTextContents(), ["1. Ab wann gilt der neue Stundenplan?", "2. Was ändert sich?", "3. Vorschau"]), "Seite „Stundenplan ändern“ mit drei Schritten untereinander");
 
+  /* ---------- Verlassen mit ungespeicherten Eingaben ---------- */
+  const crumb = p.locator(".crumbs").getByRole("link", { name: "Einstellungen" }), leave = p.locator(".modal", { hasText: "Seite verlassen?" });
+  await what(rel.id, "Mo 08:00–08:40").selectOption("drop");
+  await button("Abmelden").click(); await leave.waitFor({ timeout: 5000 });
+  await leave.getByRole("button", { name: "Abbrechen" }).click(); await leave.waitFor({ state: "detached", timeout: 5000 });
+  const token = await p.evaluate(() => localStorage.getItem("u.ttoken")), me = await fetch(BASE + "/api/teacher/me", { headers: { Authorization: "Bearer " + token } });
+  ok(!!token && me.status === 200 && p.url().endsWith("#/lk/stundenplan/" + rel.id) && await what(rel.id, "Mo 08:00–08:40").inputValue() === "drop", "„Abmelden“ mit ungespeicherten Änderungen: Nachfrage, bevor die Anmeldung endet; „Abbrechen“ bleibt angemeldet auf der Seite");
+  await crumb.click(); await leave.waitFor({ timeout: 5000 });
+  await leave.getByRole("button", { name: "Verlassen", exact: true }).click(); await line(rel.id).waitFor({ timeout: 15000 });
+  ok(p.url().endsWith("#/lk/einstellungen") && await leave.count() === 0 && (await lineText(rel.id)).endsWith("Mo 08:00–08:40, Di 08:00–08:40"), "„Verlassen“: Die Seite wechselt ohne zweite Nachfrage, gespeichert ist nichts");
+  await p.goto(BASE + "/#/lk/stundenplan/" + rel.id); await block(rel.id).waitFor({ timeout: 15000 });
+  ok(await what(rel.id, "Mo 08:00–08:40").inputValue() === "keep", "wieder auf der Seite: Die aufgegebenen Eingaben sind weg");
+
   /* ---------- Die drei Schritte ohne Maus ---------- */
   await p.getByLabel("ab einem Datum", { exact: true }).focus(); await p.keyboard.press("Space");
   await p.locator("#tp-from").fill(S);
@@ -80,8 +93,7 @@ export async function timetableE2E({ browser, BASE, T, storage, ok, OUT, tool = 
   await day.focus(); await p.keyboard.type("Don");
   ok(await what(rel.id, "Mo 08:00–08:40").inputValue() === "to" && await day.inputValue() === "4" && await block(rel.id).getByLabel("Beginn statt Mo 08:00–08:40 (Uhrzeit)").inputValue() === "08:00" && await what(rel.id, "Di 08:00–08:40").inputValue() === "keep",
     "ohne Maus: ab " + fmtDay(S) + ", „wird zu …“ Donnerstag (Uhrzeit und Länge vom alten Termin), der Dienstag bleibt");
-  // beim Verlassen fragt die Seite nach – in Unterricks mit einem Fenster, beim Schließen der Browser
-  const crumb = p.locator(".crumbs").getByRole("link", { name: "Einstellungen" }), leave = p.locator(".modal", { hasText: "Seite verlassen?" });
+  // „Abbrechen“ in der Nachfrage lässt alles stehen; beim Schließen fragt der Browser
   await crumb.click(); await leave.waitFor({ timeout: 5000 });
   await leave.getByRole("button", { name: "Abbrechen" }).click(); await leave.waitFor({ state: "detached", timeout: 5000 });
   ok(p.url().endsWith("#/lk/stundenplan/" + rel.id) && await day.inputValue() === "4", "Verlassen mit ungespeicherten Änderungen: Nachfrage; „Abbrechen“ bleibt auf der Seite, die Eingaben stehen noch da");

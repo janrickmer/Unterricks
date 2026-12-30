@@ -17,12 +17,13 @@ globalThis.fetch = async () => { calls++; throw new Error("Aufruf nach außen");
 export const outside = () => calls;
 export const at = (day, time = "10:00") => { clock = berlinTime(day, time); return clock; };
 
-/* leere Datenbank mit angemeldeter Lehrkraft; ohne Angabe Donnerstag, 07.01.2027 (Schuljahr 2026/27, erstes Halbjahr). c.live = Sitzungen, deren Live-Präsentation läuft, c.asked = nach denen gefragt wurde */
+/* leere Datenbank mit angemeldeter Lehrkraft; ohne Angabe Donnerstag, 07.01.2027 (Schuljahr 2026/27, erstes Halbjahr). c.live = Sitzung → wann ihre Live-Präsentation zuletzt weitergeschaltet wurde (sie läuft),
+   c.asked = Sitzungen, nach denen gefragt wurde */
 export async function ctx(day = "2027-01-07", time) {
   at(day, time);
   const c = fakeCtx();
-  c.live = new Set(); c.asked = new Set();
-  c.env.LIVE = { idFromName: (n) => n, get: (id) => ({ fetch: async () => { c.asked.add(id); return new Response(JSON.stringify({ active: c.live.has(id) })); } }) };
+  c.live = new Map(); c.asked = new Set();
+  c.env.LIVE = { idFromName: (n) => n, get: (id) => ({ fetch: async () => { c.asked.add(id); return new Response(JSON.stringify({ active: c.live.has(id), updatedAt: c.live.get(id) ?? null })); } }) };
   await c.db.prepare("INSERT INTO teacher_tokens(token_hash, device_hash, created_at, expires_at, last_used) VALUES(?1, 'd', 1, 4e12, 4e12)").bind(await sha256Hex(TOKEN)).run();
   return c;
 }

@@ -792,11 +792,13 @@ export function followTimes(list, pairs) {
   const all = old.length ? old.every((_, i) => hit.has(i)) : !mine.length, part = old.length > 0 && !all && mine.length > 0;
   if (!pairs.some((p) => p.to)) return { weekdays: [], own: [], part };   // die Klasse ist herausgenommen: auch keine eigenen mehr
   const changed = (p) => !!p.to && !sameTerm(p.from, p.to), gets = (p) => (p.from ? hit.has(old.indexOf(p)) : all);
-  let kept = [...mine.map((w, j) => ({ w, own: true, j })).filter((x) => !known.has(x.j)), ...old.map((p, i) => ({ p, i })).filter(({ p, i }) => hit.has(i) && sameTerm(p.from, p.to)).map(({ i }) => ({ w: mine[hit.get(i)], own: false }))]
+  let kept = [...mine.map((w, j) => ({ w, own: true, j })).filter((x) => !known.has(x.j)), ...old.map((p, i) => ({ p, i })).filter(({ p, i }) => hit.has(i) && sameTerm(p.from, p.to)).map(({ p, i }) => ({ w: mine[hit.get(i)], own: false, time: p.from.time }))]
     .map((x) => ({ ...x, bits: weekBits(x.w) }));
+  // Beginn eines bleibenden Termins ohne Uhrzeit: der seiner Klasse. Bei einem eigenen genügt der Tag
+  const meets = (k, to) => k.w.day === to.day && (k.own && !k.w.time ? true : (k.w.time || k.time || null) === (to.time || null));
   const got = [];
   for (const p of pairs.filter(changed)) {
-    const n = weekBits(p.to), hits = kept.filter((k) => k.w.day === p.to.day && (!k.w.time || k.w.time === (p.to.time || null)) && k.bits & n), common = hits.reduce((s, k) => s | (k.bits & n), 0);
+    const n = weekBits(p.to), hits = kept.filter((k) => meets(k, p.to) && k.bits & n), common = hits.reduce((s, k) => s | (k.bits & n), 0);
     for (const k of hits) k.bits &= ~n;
     if (gets(p)) got.push(p.to); else if (common) got.push(withBits(p.to, common));
     kept = kept.filter((k) => k.bits);
@@ -839,11 +841,12 @@ export function setWeekFrom(weeks, monday, week) {
    period = {from, to} ihres Schuljahres bzw. in der Q-Phase (half) ihres Halbjahres. Wer verteilt, setzt beides ein, bevor er withCalendar aufruft: Ohne Beginn fehlten dort die
    unterrichtsfreien Tage vor dem Ende. Ein Ende vor dem Beginn ist keines */
 const datesOf = (u) => (Array.isArray(u && u.rows) ? u.rows : []).map((r) => r && r.date).filter(isIsoDate).sort();
+export const endOf = (p) => (isIsoDate(p.end) && !(isIsoDate(p.start) && p.end < p.start) ? p.end : null);
 const startOf = (u) => (isIsoDate((u.params || {}).start) ? u.params.start : datesOf(u)[0] || null);
 export function unitPeriod(unit, others, from, period, half = false) {
   const p = unit.params || {}, dates = datesOf(unit), last = dates[dates.length - 1] || null, starts = others.map(startOf).filter(Boolean).sort();
   const start = startOf(unit) || (half && period.from > from ? period.from : from);
-  let end = isIsoDate(p.end) && !(isIsoDate(p.start) && p.end < p.start) ? p.end : null;
+  let end = endOf(p);
   if (!end) { const next = starts.find((d) => d > start && (!last || d > last)), before = next ? addDays(next, -1) : null; end = before && before < period.to ? before : period.to; }
   if (last && last > end && !starts.some((d) => d > end && d <= last)) end = last;
   return { start, end };
@@ -853,10 +856,11 @@ export function endLimit(unit, others, from, period, half = false) {
   const { start } = unitPeriod(unit, others, from, period, half), next = others.map(startOf).filter((d) => d && d > start).sort()[0], before = next ? addDays(next, -1) : null;
   return before && before < period.to ? before : period.to;
 }
-/* läuft an diesem Tag eine der anderen Einheiten der Klasse? Eine ohne Beginn und ohne Stunde mit Datum zählt nicht mit. periodOf(Einheit) → {period, half} */
-export const besideOn = (others, periodOf) => (day) => others.some((o) => {
+/* läuft an diesem Tag neben unit eine der anderen Einheiten der Klasse? Eine ohne Beginn und ohne Stunde mit Datum zählt nicht mit; eine Vorgängerin ohne Ende endet, bevor unit beginnt.
+   periodOf(Einheit) → {period, half} */
+export const besideOn = (unit, others, periodOf) => (day) => others.some((o) => {
   if (!startOf(o)) return false;
-  const { period, half } = periodOf(o), p = unitPeriod(o, others.filter((x) => x !== o), day, period, half);
+  const { period, half } = periodOf(o), p = unitPeriod(o, [unit, ...others.filter((x) => x !== o)], day, period, half);
   return p.start <= day && day <= p.end;
 });
 /* dieselben Stände (Tag und Termine)? */
@@ -1353,7 +1357,7 @@ export function freeShiftText(items, unitId, title) {
 export const planShiftText = (items, unitId, title) => items.map(planItemText).join(" ") + (items.some((x) => x.pending) ? " Die Stunden" : " Unterricks hat die Stunden") +
   (unitId ? " der Einheit " + unitId + " („" + title + "“)" : "") + (items.some((x) => x.pending) ? " liegen noch auf den alten Terminen" : " schon nach ihrer Nummer auf die neuen Termine verteilt");
 export const planDueText = (lk) => "Die Sitzungen liegen noch auf den alten Terminen: Bitte " + (lk ? "die Lehrkraft" : "mich") + ", zuerst in der Einheit „Sitzungen jetzt verschieben“ zu wählen, und speichere vorher nichts.";
-export const planCheckText = (lk) => "Die Termine stehen fest: Ändere keine und plane die Einheit nicht neu. Prüfe nur, ob die Inhalte an den neuen Terminen passen (Länge der Stunde, Abstand zur vorigen und zur nächsten, Klausur) " +
+export const planCheckText = (lk, gs = false) => "Die Termine stehen fest: Ändere keine und plane die Einheit nicht neu. Prüfe nur, ob die Inhalte an den neuen Terminen passen (Länge der Stunde, Abstand zur vorigen und zur nächsten" + (gs ? "" : ", Klausur") + ") " +
   "und was mit Stunden ohne Termin geschehen soll (mit einer anderen zusammenlegen, kürzen oder die Einheit verlängern). " + (lk ? "Schlage der Lehrkraft nur dort etwas vor, wo etwas nicht passt." : "Sage mir kurz, was passt, und schlage nur dort etwas vor, wo etwas nicht passt.");
 /* Abschnitt „Was passiert ist“ der Prompts zum Überarbeiten: Ausfälle, unterrichtsfreie Tage, neuer Stundenplan (items = reviseItems); die Einheit nennt der erste Satz */
 export function revisionFacts(unit, items, gs) {

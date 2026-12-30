@@ -179,7 +179,7 @@ export function reviseBox(unit, opt = {}) {
       intro: pending ? "Bitte wählen Sie zuerst „Sitzungen jetzt verschieben“. Danach prüft Claude, ob die Inhalte an den neuen Terminen passen, und speichert erst nach Ihrer Zustimmung."
         : only("plan") ? "Unterricks hat die Stunden schon auf die neuen Termine verteilt. Claude prüft, ob die Inhalte dort passen, und speichert erst nach Ihrer Zustimmung."
           : "Claude schlägt Ihnen vor, wie die Einheit trotz " + (kinds.has("free") && !kinds.has("ausfall") ? "der wegfallenden Termine" : "der Ausfälle") + " ihre Lernaufgabe erreicht, und speichert erst nach Ihrer Zustimmung.",
-      after: "Wenn Claude die Einheit gespeichert hat, kommen Sie hierher zurück: Die Seite lädt " + (only("plan") ? "den neuen Stand" : "die neuen Termine") + " beim Zurückkehren – der " + (gymU ? "" : "rote ") + "Hinweis verschwindet dann.",
+      after: pending ? "Der Hinweis bleibt, bis die Sitzungen verschoben sind und die Einheit überarbeitet ist." : "Wenn Claude die Einheit gespeichert hat, kommen Sie hierher zurück: Die Seite lädt " + (only("plan") ? "den neuen Stand" : "die neuen Termine") + " beim Zurückkehren – der " + (gymU ? "" : "rote ") + "Hinweis verschwindet dann.",
       prompt: () => (gymU ? claudeGymRevisionPrompt({ unit: u, now: Date.now() }) : claudeUnitRevisionPrompt({ unit: u, now: Date.now() })) });
   } }, "Einheit mit Claude überarbeiten");
   const doneBtn = h("button", { class: "btn", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
@@ -197,8 +197,9 @@ export function reviseBox(unit, opt = {}) {
   } }, "Krankmeldung rückgängig machen") : null;
   // „Nur speichern“ beim neuen Stundenplan: jetzt verteilen – mit einer neuen Vorschau nur dieser Einheit (planpreview.js)
   const shiftBtn = pending ? h("button", { class: "btn primary", type: "button", onclick: () => {
-    // danach lädt die Seite neu – ungespeicherte Änderungen (opt.unsaved) gingen dabei verloren
-    if (opt.unsaved && opt.unsaved()) { toast("Bitte speichern Sie zuerst Ihre Änderungen an der Einheit. Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
+    // danach lädt die Seite neu – ungespeicherte Änderungen gingen dabei verloren (opt.unsaved: ja/nein oder, woran: „den Gegenständen zum Mitbringen“)
+    const left = opt.unsaved && opt.unsaved();
+    if (left) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + (typeof left === "string" ? left : "der Einheit") + ". Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
     shiftDialog(unit, async () => { try { const r = await tapi("GET", "/api/teacher/units/" + unit.id); if (opt.onChange) opt.onChange(r.unit); refocus(); } catch (x) { errToast(x); } });
   } }, "Sitzungen jetzt verschieben") : null;
   // Verschwindet der Kasten (Erledigt, rückgängig), fiele der Fokus auf body: dann – und nur dann – auf die Überschrift der (neu aufgebauten) Seite

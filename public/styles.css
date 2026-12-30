@@ -2012,7 +2012,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .tp-school { margin-top: 1.2rem; } .tp-school h3 { margin: 0 0 .4rem; } .tp-school > p:last-child { margin: .6rem 0 0; }
 .tp-weekline p { margin: 0; } .tp-weekline { margin-bottom: .6rem; }
 .tp-line { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: .1rem 1rem; padding: .55rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.tp-line .tp-later { grid-column: 2; }
+.tp-line > span { grid-column: 2; }
 /* die drei Schritte */
 .tp-step h3 { margin: 1.2rem 0 .5rem; } .tp-step .fd-radios { margin-bottom: .2rem; }
 .tp-date { margin: .8rem 0 0; } .tp-date input { max-width: 14rem; }
@@ -2041,7 +2041,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .tp-step .tp-acts { margin-top: .8rem; } .tp-step .tp-only { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .modal .tp-foot > p { flex: 1 1 100%; margin: 0; } .modal .tp-foot .tp-acts { gap: .5rem; }
 @media (max-width: 560px) {
-  .tp-line { grid-template-columns: minmax(0, 1fr); } .tp-line .tp-later { grid-column: 1; }
+  .tp-line { grid-template-columns: minmax(0, 1fr); } .tp-line > span { grid-column: 1; }
   .tp-table th[scope="row"], .tp-table td { display: block; width: 100%; border: 0; padding: .1rem .2rem; }
   .tp-acts .btn { flex: 1 1 100%; white-space: normal; }
 }

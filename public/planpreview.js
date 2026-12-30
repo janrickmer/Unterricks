@@ -57,12 +57,13 @@ export function previewBody(p, extend) {
     loud.length ? [p.kind === "unit" ? null : h("h3", { text: "Einheiten" }), loud.map((u) => unitPart(u, extend, p.kind === "unit" ? "h3" : "h4"))] : null,
     still.length ? h("p", { class: "small", text: "An den Stunden dieser " + (still.length === 1 ? "Einheit" : "Einheiten") + " ändert sich nichts: " + still.map(unitName).join("; ") + "." }) : null,
     p.selbstlern.length ? [h("h3", { text: "Selbstlern-Phasen" }), h("p", { class: "small", text: "Bitte prüfen: An diesen Terminen und an der jeweils folgenden Sitzung hängen Stationen, Musterlösung und die Zeit der KI-Hilfen." }),
-      h("ul", { class: "tp-list" }, p.selbstlern.map((s) => h("li", { text: "„" + (s.title || "Selbstlern-Phase") + "“: " + (whenText(s.from) === whenText(s.to) ? "bleibt am " + whenText(s.to) : "bisher " + whenText(s.from) + ", neu " + whenText(s.to)) +
-        (JSON.stringify(s.nextFrom) === JSON.stringify(s.nextTo) ? "" : "; folgende Sitzung bisher " + (s.nextFrom ? whenText(s.nextFrom) : "keine") + ", neu " + (s.nextTo ? whenText(s.nextTo) : "keine")) + "." })))] : null,
+      h("ul", { class: "tp-list" }, p.selbstlern.map((s) => h("li", { text: "„" + (s.title || "Selbstlern-Phase") + "“: " + (whenText(s.from) === whenText(s.to) ? (s.from.date < p.today ? "war am " : "bleibt am ") + whenText(s.to) : "bisher " + whenText(s.from) + ", neu " + whenText(s.to)) +
+        (JSON.stringify(s.nextFrom) === JSON.stringify(s.nextTo) ? "" : "; " + (s.own ? "nächste Sitzung mit Ihnen" : "folgende Sitzung") + " bisher " + (s.nextFrom ? whenText(s.nextFrom) : "keine") + ", neu " + (s.nextTo ? whenText(s.nextTo) : "keine")) + "." })))] : null,
     p.loose.length ? [h("h3", { text: "Sitzungen ohne Einheit" }), h("p", { class: "small", text: "Sie bleiben, wo sie sind. Bitte verschieben Sie sie bei Bedarf selbst." }),
       h("ul", { class: "tp-list" }, p.loose.map((l) => h("li", { text: l.label + ": „" + (l.title || "Sitzung ohne Titel") + "“, " + whenText(l) })))] : null);
 }
 
+const outdated = (e) => !!e && (e.code === "unit_conflict" || e.code === "exists");   // exists: eine neue Klasse gibt es inzwischen schon
 /* Ablauf der Vorschau, überall derselbe: anzeigen, Ende verlängern (neu rechnen), speichern. Hat sich inzwischen etwas geändert (409), wird nichts gespeichert und neu gerechnet.
    load(extend) → Antwort der Vorschau {preview, check} · save({check, shift, extend}) → Antwort des Speicherns · saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen
    (z. B. die Klassen neu lesen) · cancel: „Abbrechen“ · single: Beschriftung, wenn es nur einen Knopf zum Speichern gibt.
@@ -84,7 +85,7 @@ export function previewPane({ load, save, saved, refresh = async () => {}, cance
       if (force) await refresh(force);
       try { r = await load([...extend]); }
       catch (e) {
-        if (late || !(e && e.code === "unit_conflict")) throw e;
+        if (late || !outdated(e)) throw e;
         late = true; await refresh(e); r = await load([...extend]);
       }
     } catch (e) { if (my !== seq) return false; clear(body); clear(note); throw e; } finally { loading--; }
@@ -116,7 +117,7 @@ export function previewPane({ load, save, saved, refresh = async () => {}, cance
       try { done = await save({ check, shift, extend: [...extend] }); }
       catch (e) {
         bad = e;
-        if (e && e.code === "unit_conflict") { try { await show(e); bad = null; } catch (x) { bad = x; } }
+        if (outdated(e)) { try { await show(e); bad = null; } catch (x) { bad = x; } }
       }
     }, "Speichere …");
     lock();
@@ -149,7 +150,7 @@ export function shiftDialog(unit, done) {
     head: h("p", { class: "small", text: "Unterricks verteilt die noch nicht gehaltenen Stunden der Reihe nach auf die Termine des neuen Stundenplans. Gespeichert wird erst mit „Sitzungen verschieben“." }),
     load: (extend) => tapi("POST", "/api/teacher/timetable/preview", { body: ask(extend) }), save: ({ check, extend }) => tapi("POST", "/api/teacher/timetable", { body: { ...ask(extend), check } }),
     refresh: async (e) => { version = e.data && e.data.version ? e.data.version : (await tapi("GET", "/api/teacher/units/" + unit.id)).unit.version; },
-    saved: () => { toast("Die Sitzungen liegen jetzt auf den neuen Terminen.", "ok"); done(); } });
+    saved: (r) => { toast("Gespeichert: " + savedText(r, true, true), "ok"); done(); } });
 }
 /* „Ab einer Woche tauschen“ (Karte „Stundenplan“): die gewählte Woche bekommt den anderen Buchstaben. weeks = Zeilen aus school_weeks dieser Schule; done(Text) danach */
 export function weekDialog({ school, weeks, freeDays }, done) {
@@ -166,10 +167,10 @@ export function weekDialog({ school, weeks, freeDays }, done) {
     saved: (r, shift) => done("Gespeichert: A- und B-Wochen sind ab Montag, " + fmtDate(monday) + ", getauscht. " + savedText(r, shift)) });
   return dlg;
 }
-/* Ergebnis nach dem Speichern in einem Satz (units aus der Antwort) */
-export function savedText({ units }, shift) {
+/* Ergebnis nach dem Speichern in einem Satz (units aus der Antwort); single: Es ging nur um eine Einheit */
+export function savedText({ units }, shift, single = false) {
   const sum = (k) => units.reduce((n, u) => n + u[k], 0), moved = sum("moved"), lost = sum("lost"), sized = sum("sized"), hit = units.filter((u) => u.moved).length, open = units.filter((u) => u.pending).length;
   return nn(!shift && open ? "Die Sitzungen " + (open === 1 ? "einer Einheit" : "von " + open + " Einheiten") + " sind noch nicht auf die neuen Termine verteilt." : null,
-    moved ? count(moved, "Stunde hat", "Stunden haben") + " in " + count(hit, "Einheit", "Einheiten") + " einen neuen Termin." : null, lost ? count(lost, "Stunde hat", "Stunden haben") + " keinen Termin mehr." : null,
+    moved ? count(moved, "Stunde hat", "Stunden haben") + (single ? "" : " in " + count(hit, "Einheit", "Einheiten")) + " einen neuen Termin." : null, lost ? count(lost, "Stunde hat", "Stunden haben") + " keinen Termin mehr." : null,
     sized ? count(sized, "Stunde hat", "Stunden haben") + " eine andere Länge." : null).join(" ") || "An den Terminen der Sitzungen hat sich nichts geändert.";
 }

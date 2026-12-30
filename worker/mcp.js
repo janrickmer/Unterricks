@@ -1048,9 +1048,11 @@ export function freeDaysLines(u, now = Date.now()) {
 const freeShiftLines = (items) => items.map((x) => "- " + x.label + " (" + freeRangeText({ from: x.from || x.date, to: x.to || x.date }) + "): „" + x.title + "“ und alle folgenden Stunden sind auf die nächsten freien Termine gerückt" +
   (x.lengths && x.lengths.length ? "; geänderte Länge: " + x.lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") : "") + ".");
 /* Neuer Stundenplan (Einträge kind "plan", Umbau 3.H4) – beide Schulformen: was geschehen ist und was Claude tun soll, solange der Hinweis offen ist */
-const planLines = (items, open) => (!items.length ? [] : ["", "## Neuer Stundenplan", ...items.map((x) => "- " + planItemText(x) + (x.lengths && x.lengths.length ? " Geänderte Länge: " + x.lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : "")),
-  ...(!open ? [] : items.some((x) => x.pending) ? [planDueText(true)] : ["Unterricks hat die Stunden schon nach ihrer Nummer auf die neuen Termine verteilt. " + planCheckText(true)])]);
+const planLines = (items, open, gs = false) => (!items.length ? [] : ["", "## Neuer Stundenplan", ...items.map((x) => "- " + planItemText(x) + (x.lengths && x.lengths.length ? " Geänderte Länge: " + x.lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : "")),
+  ...(!open ? [] : items.some((x) => x.pending) ? [planDueText(true)] : ["Unterricks hat die Stunden schon nach ihrer Nummer auf die neuen Termine verteilt. " + planCheckText(true, gs)])]);
 const HINT_STAYS = "Der Hinweis in der Einheit bleibt: Ihre Sitzungen liegen noch auf den alten Terminen. Bitte die Lehrkraft, in der Einheit „Sitzungen jetzt verschieben“ zu wählen.";
+// … solange die Sitzungen noch nicht verschoben sind, steht statt der Anleitung zum Überarbeiten nur das
+const MOVE_FIRST = "zuerst wählt die Lehrkraft in der Einheit „Sitzungen jetzt verschieben“ (siehe „Neuer Stundenplan“); speichere vorher nichts und rufe get_unit danach noch einmal auf";
 const REVISED = "ist die Überarbeitung mit ihr abgestimmt, setze in update_unit_row ueberarbeitet: true (mit unit_id und base_version; ohne stunden, wenn keine Stunde zu ändern ist) – dann verschwindet der Hinweis";
 /* get_unit einer Grundschul-Einheit: Kurs im Kopf, ohne Klausur, jede Stunde mit uid und Sitzung (bzw. „[ohne Termin]“) */
 function gsUnitText(u, now = Date.now()) {
@@ -1074,13 +1076,13 @@ function gsUnitText(u, now = Date.now()) {
       (x.lengths && x.lengths.length ? "; geänderte Länge: " + x.lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") : "") + "."));
   }
   if (free.length) lines.push("", "## Verschoben wegen unterrichtsfreier Tage", ...freeShiftLines(free));
-  lines.push(...planLines(plans, rv && rv.open));
+  lines.push(...planLines(plans, rv && rv.open, true));
   const undated = u.rows.map((r, i) => ({ r, i })).filter((x) => !x.r.date);
   if (items.length || undated.length) {
     const free = freeSlots(u.params, u.rows, now);
     lines.push("", "Stunden ohne Termin: " + (undated.length ? undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“ [uid " + x.r.uid + "]").join("; ") : "keine"),
       "Noch freie Termine bis zum Ende der Einheit: " + (free.length ? free.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "") + " (" + x.minutes + " min)").join("; ") : "keine"),
-      "Muss überarbeitet werden: " + (rv && rv.open ? "ja (roter Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; save_unit_plan mit der uid jeder Stunde, die bleibt – fällt keine weg und kommt keine dazu, genügt update_unit_row; " + REVISED + ")" : "nein"));
+      "Muss überarbeitet werden: " + (rv && rv.open && plans.some((x) => x.pending) ? "ja (roter Hinweis in der Einheit) – " + MOVE_FIRST + "." : rv && rv.open ? "ja (roter Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; save_unit_plan mit der uid jeder Stunde, die bleibt – fällt keine weg und kommt keine dazu, genügt update_unit_row; " + REVISED + ")" : "nein"));
   }
   return lines.join("\n");
 }
@@ -1196,7 +1198,7 @@ async function callTool(c, name, a) {
           "Stunden ohne Termin: " + (undated.length ? undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“").join("; ") : "keine"),
           "Noch freie Termine bis zum Ende der Einheit: " + (free.length ? free.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "") + " (" + x.minutes + " min)").join("; ") : "keine"),
           // Gymnasium: save_unit_plan ordnet nach Position den Sitzungen zu – Inhalte deshalb mit update_unit_row (wie im Prompt „Einheit mit Claude überarbeiten“)
-          "Muss überarbeitet werden: " + (rv.open ? "ja (Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; Inhalte und Stundenfragen mit update_unit_row und der Nummer nr jeder Stunde, " +
+          "Muss überarbeitet werden: " + (rv.open && plans.some((x) => x.pending) ? "ja (Hinweis in der Einheit) – " + MOVE_FIRST + "." : rv.open ? "ja (Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; Inhalte und Stundenfragen mit update_unit_row und der Nummer nr jeder Stunde, " +
             "verlängern nur nach Zustimmung mit extend_unit; save_unit_plan ordnet am Gymnasium die Stunden nach ihrer Position den Sitzungen zu – Anzahl und Reihenfolge der Stunden mit Sitzung beibehalten; " + REVISED + ")" : "nein"));
       }
       return toolText([...lines, ...shareL].join("\n"));

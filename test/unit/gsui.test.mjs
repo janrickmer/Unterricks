@@ -267,6 +267,24 @@ test("F11/F25: „Krankmeldung rückgängig machen“ auf der Seite des Ausfall-
   assert.deepEqual(globalThis.__go, ["#/lk/s/" + LID]);
 });
 
+test("3.H4: „Sitzungen jetzt verschieben“ baut die Sitzungsseite neu auf – ist an der Zusammenfassung etwas ungespeichert, kommt erst die Bitte, sie zu speichern; verloren geht nichts", async () => {
+  const revise = { open: true, canUndo: false, undated: [], items: [{ id: "i1", kind: "plan", date: "2026-11-09", moved: 0, pending: true, at: 1, lengths: [] }] }, unit = unitOf({ revise });
+  const calls = await page({ lesson: lessonOf({ unitId: UNIT, unitRow: "r1", teacherSummary: "Alt" }), unit }, [[/^GET \/api\/teacher\/units\/\w+$/, () => ({ unit: { ...unit, lessons: [] } })]]);
+  const said = () => [...document.querySelectorAll("#toasts > *")].map((t) => t.textContent), asked = () => calls.filter((x) => x.path.endsWith("/timetable/preview")).length;
+  const shift = async () => { button($(".revisebox"), "Sitzungen jetzt verschieben").click(); await D.sleep(20); };
+  const ASK = "Bitte speichern Sie zuerst Ihre Änderungen an der Zusammenfassung für die Lehrkraft. Danach lassen sich die Sitzungen verschieben.";
+  button($(".tsum"), "Bearbeiten").click();
+  const ta = $(".tsum textarea");
+  ta.value = "Neu"; D.fire(ta, "input");
+  await shift();
+  assert.deepEqual([said().filter((t) => t.includes(ASK)).length, ta.value, asked(), globalThis.__go], [1, "Neu", 0, []]);
+  none($(".modal"));
+  ta.value = "Alt"; D.fire(ta, "input");
+  await shift();
+  assert.deepEqual([$(".modal h2").textContent, asked()], ["Sitzungen jetzt verschieben", 1], "nichts ungespeichert: Die Vorschau öffnet sich");
+  D.press("Escape");
+});
+
 test("F35: Kontextmenü – Esc und Auswahl geben den Fokus an den Auslöser zurück, Tab über den letzten Eintrag hinaus schließt das Menü und geht vom Auslöser aus weiter", async () => {
   const before = h("button", { type: "button" }, "Davor"), opener = h("button", { type: "button" }, "PDF-Verweis einfügen …"), next = h("button", { type: "button" }, "Weiter");
   const wrap = h("div", null, before, opener, next); document.body.append(wrap);

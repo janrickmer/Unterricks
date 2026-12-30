@@ -3,7 +3,7 @@
 // dazugehören. Neue Unterrichtseinheiten übernehmen den Stundenplan (in der Einheit änderbar); Claude kennt die Schülerzahl.
 import { h, clear, nn, toast, errToast, busy, icon, stateLine, fmtTime, fmtDate, confirmDialog } from "./ui.js";
 import { tapi } from "./teacher.js";
-import { berlinToday, fmtDay, mondayOf } from "./shared.js";
+import { berlinToday, fmtDay, mondayOf, schoolYearInfo } from "./shared.js";
 import { WEEKDAYS, WEEK_TEXT, CLASS_SIZE_MAX, TIMES_MAX, normalizeCourseSettings, usesWeeks, weekLetter, schoolWeeks, timesShort, timesAt } from "./planning.js";
 
 /* ---------- Stundenplan eingeben (Umbau 3.H2, docs/umbau/DATENMODELL.md 4.1 und 4.2) ----------
@@ -19,6 +19,13 @@ export const plainTerm = (w) => ({ day: w.day, minutes: w.minutes, time: w.time 
 const plain = plainTerm;
 const sameRow = (a, b) => !!b && a.day === b.day && a.minutes === b.minutes && a.time === b.time && a.week === b.week;
 const halt = (msg, field) => { if (field) field.focus(); throw new Error(msg); };   // Meldung für die Lehrkraft, der Fokus liegt im Feld
+/* Zwei Termine einer Klasse zur selben Zeit gehen nur, wenn einer „nur A-Woche“ und der andere „nur B-Woche“ ist. twice(Liste, isNew) → {w: der spätere, x: der frühere} oder null; stehen beide
+   schon so da, bleiben sie (isNew(Termin): neu oder geändert) */
+export function twice(list, isNew) {
+  for (const [i, w] of list.entries()) { const x = w.time && list.slice(0, i).find((y) => y.day === w.day && y.time === w.time && !(y.week && w.week && y.week !== w.week) && (isNew(y) || isNew(w))); if (x) return { w, x }; }
+  return null;
+}
+export const twiceText = (w) => "Am " + WEEKDAYS.find((d) => d.d === w.day).n + " um " + w.time + " Uhr gibt es schon einen Termin. Zwei zur selben Zeit gehen nur, wenn einer „nur A-Woche“ und der andere „nur B-Woche“ ist.";
 let count = 0;
 /* Felder eines Termins (Wochentag, Beginn, Dauer, bei ab die Woche); set(Feld, Wert) nach jeder Eingabe, name = „des Termins 2“ (für die Beschriftungen), remove = Knopf am Ende */
 export function termFields(w, { name, ab, gs, set, remove = null }) {
@@ -97,11 +104,8 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
     // Grundschule: jeder Termin mit Beginn (dieselbe Meldung wie vom Server); Gymnasium: jeder neue oder geänderte
     if (gs) { const i = list.findIndex((w) => !w.time); try { normalizeCourseSettings({ weekdays: list }, { requireTime: true }); } catch (e) { stop(e.message, field("cs-time", i)); } }
     list.forEach((w, i) => { if (!w.time && fresh(w)) stop("Termin " + (i + 1) + ": Bitte den Beginn eintragen.", field("cs-time", i)); });
-    list.forEach((w, i) => {
-      if (w.time && list.some((x, k) => k < i && x.day === w.day && x.time === w.time && !(x.week && w.week && x.week !== w.week) && (fresh(x) || fresh(w)))) {
-        stop("Termin " + (i + 1) + ": Am " + WEEKDAYS.find((d) => d.d === w.day).n + " um " + w.time + " Uhr gibt es schon einen Termin. Zwei zur selben Zeit gehen nur, wenn einer „nur A-Woche“ und der andere „nur B-Woche“ ist.", field("cs-time", i));
-      }
-    });
+    const two = twice(list, fresh), at = two ? list.indexOf(two.w) : -1;
+    if (two) stop("Termin " + (at + 1) + ": " + twiceText(two.w), field("cs-time", at));
     const answer = ab && ask ? ask.answer(usesWeeks(list)) : null;
     return { weekdays: list.map(plain), ...(answer ? { schoolWeek: answer } : {}) };
   };
@@ -112,9 +116,10 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
 /* Schülerzahl aus dem Feld → Text oder null (leer). Steht dort etwas, das keine Zahl ist („2e“), meldet der Browser das Feld als leer: „?“ lehnt normalizeCourseSettings mit seiner Meldung ab */
 export const sizeText = (el) => (el.validity && el.validity.badInput ? "?" : el.value.trim() || null);
 
-/* Stundenplan einer Klasse nur zur Ansicht: was heute gilt und – darunter – was schon geplant ist („ab Mo, 01.02.2027: …“). times = [{from, weekdays}] */
+/* Stundenplan einer Klasse nur zur Ansicht: was heute gilt und – darunter – was schon geplant ist („ab Mo, 01.02.2027: …“). Vor ihrem Schuljahr zählt statt heute dessen 1. August: Dort beginnt
+   ihre erste Zeile (DATENMODELL 4.1). times = [{from, weekdays}] */
 export function timesView(times, today = berlinToday()) {
-  const now = times.some((t) => t.from <= today) ? timesAt(times, today).weekdays : [], later = times.filter((t) => t.from > today), had = times.some((t) => t.from <= today && t.weekdays.length);
+  const day = times.length && times[0].from > today ? times[0].from : today, now = times.length ? timesAt(times, day).weekdays : [], later = times.filter((t) => t.from > day), had = times.some((t) => t.from <= day && t.weekdays.length);
   return { now: timesShort(now, true) || (had ? "zurzeit nicht im Stundenplan" : "noch keine Termine"), later: later.map((t) => "ab " + fmtDay(t.from) + ": " + (timesShort(t.weekdays, true) || "nicht mehr im Stundenplan")) };
 }
 /* Text mit Terminen („ab Mo, 01.02.2027: Do 08:00–08:40, …“), jeder Termin unteilbar */
@@ -123,13 +128,15 @@ export const termSpans = (text) => text.split(/(\S+ \d\d:\d\d–\d\d:\d\d)/).fil
 export const hadTimes = (course) => (course.times || []).some((t) => t.weekdays.length > 0);
 /* Karte „Kurseinstellungen“ der Klassenseite: course = Eintrag aus GET /api/teacher/courses/<id>, weeks = {gym, gs}, freeDays ebenso von dort; onSaved(Antwort) */
 export function courseSettingsCard({ course, weeks, freeDays, onSaved, onChange = () => {} }) {
-  const gs = course.school === "gs", when = h("div", { class: "cs-when" });
+  const gs = course.school === "gs", when = h("div", { class: "cs-when" }), over = schoolYearInfo(course.schoolYear).to < berlinToday();
   let tt = null;
   const paint = (c) => {
     if (!hadTimes(c)) { tt = timetable({ weekdays: c.weekdays, school: course.school, weeks: weeks[course.school], freeDays, onChange }); clear(when).append(h("fieldset", null, h("legend", { text: "Wann findet der Kurs statt?" }), tt.el)); return; }
     tt = null;
     const v = timesView(c.times);
-    clear(when).append(h("p", null, h("strong", { text: "Termine: " }), termSpans(v.now)), ...v.later.map((text) => h("p", { class: "small" }, termSpans(text))), h("a", { class: "btn small", href: "#/lk/stundenplan/" + course.id }, "Stundenplan ändern"));
+    clear(when).append(h("p", null, h("strong", { text: "Termine: " }), termSpans(v.now)), ...v.later.map((text) => h("p", { class: "small" }, termSpans(text))),
+      // „Stundenplan ändern“ nimmt frühestens heute an: Ein Grundschulkurs aus einem vergangenen Schuljahr käme dort nicht vor (am Gymnasium zeigt die Klassenseite dann pastSettings)
+      over ? h("p", { class: "small", text: "Das Schuljahr " + course.schoolYear + " ist vorbei – der Stundenplan lässt sich nicht mehr ändern." }) : h("a", { class: "btn small", href: "#/lk/stundenplan/" + course.id }, "Stundenplan ändern"));
   };
   paint(course);
   const size = h("input", { id: "cs-size", type: "number", min: "1", max: String(CLASS_SIZE_MAX), step: "1", inputmode: "numeric", value: Number.isInteger(course.classSize) ? String(course.classSize) : "", oninput: onChange });

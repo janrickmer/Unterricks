@@ -462,6 +462,7 @@ export function render(...nodes) { leave(); const app = document.getElementById(
 export const go = (hash) => { (globalThis.__go || (globalThis.__go = [])).push(hash); };
 export const onStudentExpire = () => {}, studentAuthFailed = () => {}, studentAuthLeft = () => 0;
 export const guardLeave = (dirty, text) => { const g = { dirty, text }; globalThis.__guard = g; onLeave(() => { if (globalThis.__guard === g) globalThis.__guard = null; }); };
+export const mayLeave = async () => (globalThis.__mayLeave ? globalThis.__mayLeave() : true);
 globalThis.__leave = leave;`;
 const TEACHER = `
 export const T = { token: "lehrkraft", config: null, fb: null, wrapKey: null, fbLink: { state: "none" } };

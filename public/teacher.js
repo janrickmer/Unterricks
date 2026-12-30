@@ -1,7 +1,7 @@
 // teacher.js – Lehrkräfteansicht: Anmeldung/Einrichtung, Menü, Startseite, Einstellungen und Router. Klassen und ihre Einheiten: classes.js.
 import { lazy, lazyWhile } from "./update.js";
 import { h, clear, store, deviceId, api, apiUrl, toast, errToast, busy, modal, confirmDialog, copyText, fmtTime, topbar, nn, pageHead, icon, downloadBlob, fmtBytes, stateLine, logoMark, loginFoils, firstLay } from "./ui.js";
-import { render, go, onLeave } from "./app.js";
+import { render, go, onLeave, mayLeave } from "./app.js";
 import { formatCode, fmtDay, classShort } from "./shared.js";
 import { homeTop } from "./hometop.js";
 import { freeDaysCard } from "./freedays.js";
@@ -235,6 +235,7 @@ export const teacherFoot = () => {
 /* Die Anmeldung endet zuerst hier, die Abmeldung beim Server läuft ohne tapi (ihre 401 bei einem schon ungültigen Token führt nicht
    vorzeitig zur Anmeldeseite) und am Ende geht es nur einmal dorthin (toLogin). */
 async function logout() {
+  if (!(await mayLeave())) return;   // ungespeicherte Eingaben: erst fragen, dann abmelden
   const tok = T.token;
   T.token = null;
   try { if (tok) await api("POST", "/api/teacher/logout", { token: tok }); } catch {}
@@ -339,7 +340,8 @@ async function settingsPage() {
     lazy(import("./yearbackup.js")).catch(() => null), lazy(import("./stundenplan.js")).catch(() => null)]); }
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Einstellungen" }));
-  main.append(...nn(freeDaysCard(), P ? P.timetableCard() : null, aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), sicherungSection(), fbSection(), Y ? Y.yearCard() : null, resetSection()));
+  const plan = P ? P.timetableCard() : null;   // zeigt auch die Hinweise der Einheiten, die ein unterrichtsfreier Tag gerade verschoben hat
+  main.append(...nn(freeDaysCard(() => { if (plan) plan.load(); }), plan && plan.el, aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), sicherungSection(), fbSection(), Y ? Y.yearCard() : null, resetSection()));
 }
 
 /* ---------- Papierkorb (Nachtrag 74): was Claude über den Konnektor gelöscht hat – Zahl der Einträge im Hintergrund ---------- */

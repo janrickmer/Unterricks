@@ -855,16 +855,23 @@ export function guardLeave(dirty, text) {
   window.addEventListener("beforeunload", unload);
   onLeave(() => { if (guard === g) guard = null; window.removeEventListener("beforeunload", unload); });
 }
+/* Darf die Lehrkraft die Seite verlassen? Fragt nur, wenn etwas ungespeichert ist; nach „Verlassen“ gilt es als aufgegeben. Auch vor dem Abmelden (teacher.js) */
+export async function mayLeave() {
+  const g = guard;
+  if (!g || !g.dirty()) return true;
+  if (g.asking) return false;
+  g.asking = true;
+  const leave = await confirmDialog("Seite verlassen?", g.text, "Verlassen", true);
+  g.asking = false;
+  if (leave && guard === g) guard = null;
+  return leave;
+}
 export async function hashChanged() {
   const g = guard, want = location.hash;
   if (!g || !g.dirty()) return route();
   if (want === g.at) return;
   history.replaceState(history.state, "", g.at);
-  if (g.asking) return;
-  g.asking = true;
-  const leave = await confirmDialog("Seite verlassen?", g.text, "Verlassen", true);
-  g.asking = false;
-  if (leave && guard === g) { guard = null; location.hash = want; }
+  if (await mayLeave()) location.hash = want;
 }
 export function route() {
   const seq = ++routeSeq;

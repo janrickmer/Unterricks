@@ -24,6 +24,12 @@ const inList = async (c, u) => { const h = (await ok(c, "GET", "/schedule")).hin
 async function texts(c, u) { const a = inUnit(await full(c, u)), b = await inList(c, u); assert.deepEqual(a, b, "überall derselbe Hinweis"); return a; }
 const uids = (c, u) => JSON.parse(rows(c, "SELECT rows FROM units WHERE id=?", u)[0].rows).map((r) => r.uid);
 const done = (c, u, seen) => ok(c, "PATCH", "/units/" + u, { reviseDone: true, ...(seen ? { reviseSeen: seen } : {}) });
+/* denselben Plan noch einmal speichern, wie Claude es mit save_unit_plan tut – mit der uid jeder Stunde oder ohne → Antworttext */
+async function resend(c, u, uid) {
+  const x = await full(c, u), stunden = x.rows.map((y) => ({ ...(uid ? { uid: y.uid } : {}), stundenfrage: y.stundenfrage, ablauf: y.ablauf, schritt: 1 })), r = await mcp(c, "save_unit_plan", { unit_id: u, base_version: x.version, plan: x.plan, stunden });
+  assert.ok(!r.isError, r.text);
+  return r.text;
+}
 
 /* ---------- Kriterium 8: der Text ---------- */
 test("Der Hinweis nennt Datum, Zahl der Stunden mit neuem Termin, Stunden ohne Termin und geänderte Längen – in der Einheit und in der Liste gleich, für beide Schulen", async () => {
@@ -73,10 +79,11 @@ test("Prompts, get_unit und get_lesson beider Schulen nennen den neuen Stundenpl
     const { c, u } = await world(klasse, { terms: "Mo 08:00>, Di 08:00" }), x = await full(c, u), prompt = (school === "gs" ? claudeUnitRevisionPrompt : P.claudeGymRevisionPrompt)({ unit: x, now: Date.now() });
     const happened = prompt.slice(prompt.indexOf("## Was passiert ist"), prompt.indexOf("## Die Einheit jetzt")), steps = prompt.slice(prompt.indexOf("## Vorgehen"));
     assert.equal(happened.split("\n")[1], "Neuer Stundenplan ab Mi, 13.01.2027: 2 Stunden haben einen neuen Termin. Unterricks hat die Stunden der Einheit " + u + " („Wahlen“) schon nach ihrer Nummer auf die neuen Termine verteilt; ohne Termin: Stunde 7 „Stunde 7“, Stunde 8 „Stunde 8“ (Ende der Einheit am So, 31.01.2027).");
-    assert.ok(steps.includes("2. " + P.planCheckText(false)) && steps.includes(P.REVISED_ASK) && /^3\. Warte auf meine Entscheidung\./m.test(steps) && !steps.includes("zwei oder drei Möglichkeiten"), steps);
+    assert.ok(steps.includes("2. " + P.planCheckText(false, school === "gs")) && steps.includes(P.REVISED_ASK) && /^3\. Warte auf meine Entscheidung\./m.test(steps) && !steps.includes("zwei oder drei Möglichkeiten"), steps);
     assert.doesNotMatch(prompt, SICK, school);
     const g = (await mcp(c, "get_unit", { unit_id: u })).text;
-    assert.ok(g.includes("## Neuer Stundenplan\n- Neuer Stundenplan ab Mi, 13.01.2027: 2 Stunden haben einen neuen Termin.\nUnterricks hat die Stunden schon nach ihrer Nummer auf die neuen Termine verteilt. " + P.planCheckText(true)), g);
+    assert.ok(g.includes("## Neuer Stundenplan\n- Neuer Stundenplan ab Mi, 13.01.2027: 2 Stunden haben einen neuen Termin.\nUnterricks hat die Stunden schon nach ihrer Nummer auf die neuen Termine verteilt. " + P.planCheckText(true, school === "gs")), g);
+    assert.deepEqual([prompt, g].map((t) => /Klausur\)/.test(t)), [school !== "gs", school !== "gs"], "in der Grundschule gibt es keine Klausur");
     assert.ok(/Muss überarbeitet werden: ja .*ueberarbeitet: true/.test(g) && /Stunden ohne Termin: Stunde 7 „Stunde 7“( \[uid \w+\])?; Stunde 8 „Stunde 8“/.test(g), g);
     assert.doesNotMatch(g, SICK, school);
     for (const [date, extra] of [["2027-01-19", null], [null, "nach dem neuen Stundenplan ist für sie bis zum Ende der Einheit keiner frei"]]) {
@@ -87,7 +94,7 @@ test("Prompts, get_unit und get_lesson beider Schulen nennen den neuen Stundenpl
     // erledigt: Es steht noch da, was geschehen ist, aber keine Aufgabe mehr
     await done(c, u);
     const h = (await mcp(c, "get_unit", { unit_id: u })).text;
-    assert.ok(h.includes("- Neuer Stundenplan ab Mi, 13.01.2027") && h.includes("Muss überarbeitet werden: nein") && !h.includes(P.planCheckText(true)), h);
+    assert.ok(h.includes("- Neuer Stundenplan ab Mi, 13.01.2027") && h.includes("Muss überarbeitet werden: nein") && !h.includes("Die Termine stehen fest"), h);
   }
 });
 test("Nach „Nur speichern“ bitten Prompt, get_unit und get_lesson zuerst um „Sitzungen jetzt verschieben“; vorher speichert Claude nichts", async () => {
@@ -99,7 +106,10 @@ test("Nach „Nur speichern“ bitten Prompt, get_unit und get_lesson zuerst um 
     const raw = rows(c, "SELECT revise FROM units WHERE id=?", u)[0].revise;
     for (const [name, args] of [["get_unit", { unit_id: u }], ["get_lesson", { lesson_id: rows(c, "SELECT id FROM lessons WHERE unit_id=? ORDER BY lesson_date DESC", u)[0].id }]]) {
       const t = (await mcp(c, name, args)).text;
-      assert.ok(t.includes("Die Sitzungen sind noch nicht auf die neuen Termine verteilt.") && t.includes(P.planDueText(true)) && !t.includes(P.planCheckText(true)), name + ": " + t.slice(0, 1200));
+      assert.ok(t.includes("Die Sitzungen sind noch nicht auf die neuen Termine verteilt.") && t.includes(P.planDueText(true)) && !t.includes("Die Termine stehen fest"), name + ": " + t.slice(0, 1200));
+      // solange nichts verschoben ist, verspricht get_unit nicht, dass ueberarbeitet: true den Hinweis schließt
+      assert.doesNotMatch(t, /dann verschwindet der Hinweis|ueberarbeitet/, name);
+      if (name === "get_unit") assert.match(t, /^Muss überarbeitet werden: ja \((roter )?Hinweis in der Einheit\) – zuerst wählt die Lehrkraft in der Einheit „Sitzungen jetzt verschieben“ \(siehe „Neuer Stundenplan“\); speichere vorher nichts und rufe get_unit danach noch einmal auf\.$/m);
       // „Erledigt“, obwohl nicht verschoben wurde: kein Wort mehr davon
       await done(c, u);
       assert.doesNotMatch((await mcp(c, name, args)).text, /Neuer Stundenplan|noch auf den alten Terminen/, name);
@@ -147,14 +157,33 @@ test("Solange die Sitzungen nicht verteilt sind, bleibt der Hinweis: update_unit
   }
 });
 test("save_unit_plan schließt den Hinweis; in der Grundschule verteilt es ausstehende Stunden selbst, mit und (solange es keine Sitzungen gibt) ohne uid", async () => {
-  const stunden = (x, uid) => x.rows.map((y) => ({ ...(uid ? { uid: y.uid } : {}), stundenfrage: y.stundenfrage, ablauf: y.ablauf, schritt: 1 }));
-  const send = async (c, u, uid) => { const x = await full(c, u), r = await mcp(c, "save_unit_plan", { unit_id: u, base_version: x.version, plan: x.plan, stunden: stunden(x, uid) }); assert.ok(!r.isError, r.text); return r.text; };
   const a = await world(gym("8A", MODI));
-  assert.ok((await send(a.c, a.u, false)).includes("Der Hinweis zum Überarbeiten in der Einheit ist entfernt."));
+  assert.ok((await resend(a.c, a.u, false)).includes("Der Hinweis zum Überarbeiten in der Einheit ist entfernt."));
   assert.deepEqual([await texts(a.c, a.u), plan(a.c, a.u)], [null, NEW]);
   for (const [shift, lessons, uid] of [[true, true, true], [false, true, true], [false, false, true], [false, false, false], [true, false, false]]) {
-    const b = await world(gs(MODI), { shift, lessons }), text = await send(b.c, b.u, uid);
+    const b = await world(gs(MODI), { shift, lessons }), text = await resend(b.c, b.u, uid);
     assert.deepEqual([await texts(b.c, b.u), plan(b.c, b.u)], [null, NEW], JSON.stringify([shift, lessons, uid]) + ": " + text);
+  }
+});
+test("Fehlt der Einheit Beginn oder Ende, verlieren ihre Stunden beim Neuverteilen keinen Termin: save_unit_plan in der Grundschule, „Termine neu verteilen“ in beiden Schulen", async () => {
+  const again = async (c, u) => { const x = await full(c, u); await ok(c, "PATCH", "/units/" + u, { rows: x.rows, assignDates: true, baseVersion: x.version }); }, NONE = { start: null, end: null };
+  for (const gap of [{ end: null }, { start: null }, NONE]) {
+    for (const [shift, lessons, uid] of [[true, true, true], [false, true, true], [false, false, true], [false, false, false]]) {
+      const { c, u } = await world(gs(MODI), { shift, lessons, ...gap }), was = stored(c, u), text = await resend(c, u, uid), now = stored(c, u);
+      assert.deepEqual([await texts(c, u), plan(c, u), now.start, now.end], [null, NEW, was.start, was.end], JSON.stringify([gap, shift, lessons, uid]) + ": " + text);
+    }
+    for (const [, klasse] of SCHOOLS) {
+      const { c, u } = await world(klasse, { shift: false, ...gap });
+      await again(c, u);
+      assert.deepEqual([(await texts(c, u))[0], plan(c, u)], ["Neuer Stundenplan ab Mi, 13.01.2027: 2 Stunden haben einen neuen Termin.", NEW], JSON.stringify(gap));
+    }
+  }
+  // bis vor die nächste Einheit der Klasse; ein Entwurf bekommt auch so keine Termine
+  for (const way of [again, (c, u) => resend(c, u, true)]) {
+    const { c, k, u } = await world(gs(MODI), { shift: false, end: null, dates: [...JAN, null] }), draft = unit(c, k, { ...NONE, dates: [null, null], lessons: false, status: "entwurf" });
+    unit(c, k, { start: "2027-01-27", end: "2027-02-28", title: "Danach" });
+    await way(c, u); await way(c, draft);
+    assert.deepEqual([plan(c, u), plan(c, draft)], [NEW + ", –", "–, –"]);
   }
 });
 test("extend_unit lässt den Hinweis stehen; eine Stunde ohne Termin bekommt nach dem neuen Stundenplan ihren", async () => {

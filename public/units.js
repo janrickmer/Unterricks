@@ -5,7 +5,7 @@ import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, page
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast, berlinToday } from "./shared.js";
-import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesIn, timesShort, usesWeeks, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS } from "./planning.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, endOf, timesIn, timesShort, usesWeeks, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS } from "./planning.js";
 import { applicableList, withoutUnlisted, droppedNote } from "./competences.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
@@ -147,9 +147,9 @@ export async function unitPage(id) {
     title._saved = u.title || "";
     const touch = () => { framed = true; };   // Eingaben melden sich über das Ereignis an der Karte, Knöpfe selbst
     const brBox = h("div", { class: "stack" }), brs = p.breaks.map((b) => ({ ...b }));
-    // gelten im Zeitraum der Einheit mehrere Stundenpläne, hat jeder seine eigenen Zeilen; vergangene bleiben, wie sie waren (docs/umbau/DATENMODELL.md 4.3). Die Frage nach der A-Woche steht
-    // dann einmal: beim ersten, in dem es A- und B-Wochen gibt
-    const today = berlinToday(), period = timesIn(p, p.start || today, p.end || null), many = period.length > 1, cal = { school: gs ? "gs" : "gym", weeks: all ? all.weeks[gs ? "gs" : "gym"] : p.abWeeks || [], freeDays: all ? all.freeDays : [] };
+    // gelten im Zeitraum der Einheit mehrere Stundenpläne, hat jeder seine eigenen Zeilen; vergangene bleiben, wie sie waren (docs/umbau/DATENMODELL.md 4.3). Liegt noch eine Stunde nach ihrem
+    // Ende, zählt der Zeitraum bis dorthin: Der jüngste Plan kann erst danach beginnen. Die Frage nach der A-Woche steht dann einmal: beim ersten, in dem es A- und B-Wochen gibt
+    const today = berlinToday(), lastDate = (u.rows || []).map((r) => r.date).filter(Boolean).sort().pop() || "", until = endOf(p) && lastDate > p.end ? lastDate : endOf(p), period = timesIn(p, p.start || today, until), many = period.length > 1, cal = { school: gs ? "gs" : "gym", weeks: all ? all.weeks[gs ? "gs" : "gym"] : p.abWeeks || [], freeDays: all ? all.freeDays : [] };
     const ask = many ? weekAsk({ ...cal, onChange: touch }) : null, edit = (weekdays) => timetable({ weekdays, ...cal, asks: !many, onChange: () => { touch(); placeAsk(); } });
     const tt = edit(p.weekdays), older = many ? period.slice(0, -1).map((x) => ({ ...x, tt: x.until >= today ? edit(x.weekdays) : null })) : [], tables = () => [...older.map((x) => x.tt).filter(Boolean), tt];
     function placeAsk() {

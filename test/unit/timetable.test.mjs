@@ -191,6 +191,9 @@ test("3.H4 A7: Steht die Klasse im Stundenplan, zeigt die Karte ihre Termine und
     ["gym", GYM, [{ from: "2026-08-01", weekdays: [MO] }, { from: "2027-01-14", weekdays: [DI] }, { from: "2027-02-01", weekdays: [] }], "Mo 08:00–08:45", ["ab Do, 14.01.2027: Di 09:50–11:20", "ab Mo, 01.02.2027: nicht mehr im Stundenplan"]],
     ["gym", GYM, [{ from: "2026-08-01", weekdays: [] }, { from: "2027-02-01", weekdays: [MO] }], "noch keine Termine", ["ab Mo, 01.02.2027: Mo 08:00–08:45"]],
     ["gs", GS, [{ from: "2026-08-01", weekdays: [MO] }, { from: "2026-12-01", weekdays: [] }], "zurzeit nicht im Stundenplan", []],
+    // vor ihrem Schuljahr: der Stand an dessen 1. August
+    ["gym", GYM, [{ from: "2027-08-01", weekdays: [MO] }], "Mo 08:00–08:45", []],
+    ["gym", GYM, [{ from: "2027-08-01", weekdays: [] }, { from: "2027-08-09", weekdays: [MO] }, { from: "2028-02-01", weekdays: [] }], "noch keine Termine", ["ab Mo, 09.08.2027: Mo 08:00–08:45", "ab Di, 01.02.2028: nicht mehr im Stundenplan"]],
   ]) {
     fresh();
     const calls = server([[/^PATCH /, (b) => ({ ok: true, course: { ...entry(school, { times }), classSize: Number(b.classSize), updatedAt: clock }, weeks: { gym: [], gs: [] }, freeDays: [] })]]);
@@ -200,6 +203,14 @@ test("3.H4 A7: Steht die Klasse im Stundenplan, zeigt die Karte ihre Termine und
     put(field(st.el, SIZE[school]), "21");
     assert.deepEqual(await saved(st), { classSize: "21" }, now + ": die Termine gehen nicht mit");
     assert.deepEqual(see(), [["Termine: " + now, "#/lk/stundenplan/" + id], later, 0], now + ": auch nach dem Speichern");
+  }
+});
+test("3.H4 A7: Ein Grundschulkurs aus einem vergangenen Schuljahr zeigt seine Termine ohne „Stundenplan ändern“ – die Seite nähme frühestens heute an; ein laufender und ein kommender haben den Weg", () => {
+  const GONE = "Das Schuljahr 2025/26 ist vorbei – der Stundenplan lässt sich nicht mehr ändern.";
+  for (const [schoolYear, from, link, small] of [["2025/26", "2025-08-01", false, [GONE]], ["2026/27", "2026-08-01", true, []], ["2027/28", "2027-08-01", true, []]]) {
+    fresh();
+    const st = mount(entry("gs", { schoolYear, times: [{ from, weekdays: [MO] }], weekdays: [MO] }), { gym: [], gs: [] }, [], server([]));
+    assert.deepEqual([!!fixed(st), text($(".cs-when p", st.el)), $$(".cs-when p.small", st.el).map(text), named(st.el, /Termin/).length], [link, "Termine: Mo 08:00–08:45", small, 0], schoolYear);
   }
 });
 test("3.H4 A7: Hatte die Klasse noch nie Termine, trägt die Karte sie ein – mit dem ersten Speichern stehen sie fest", async () => {

@@ -6,14 +6,14 @@
 // 409 unit_conflict, und die Seite lädt sie neu. Protokolliert wird hier nichts; Meldungen an die Lehrkraft nennen Klasse und Zeit.
 import { HttpError, bad, json, readJson, randomId, isId, isObj, sha256Hex } from "./lib.js";
 import { requireTeacher } from "./auth.js";
-import { ENTRIES, KEY, COURSE_GONE, entriesOf, isCourseId, blankEntry, newGymEntry, memberStmts, saveStmts, createStmts, weekStmts, withWeekAnswer, spanOf, yearLabel } from "./classes.js";
+import { ENTRIES, KEY, COURSE_GONE, entriesOf, isCourseId, blankEntry, checkTimes, newGymEntry, memberStmts, saveStmts, createStmts, weekStmts, withWeekAnswer, spanOf, yearLabel } from "./classes.js";
 import { newGsCourse, gsCourseOut } from "./gs.js";
 import { calendarStmt, calendarOf, whoOf } from "./freedays.js";
-import { paramsOf, reviseData, planRevise, settleRevise, pendingPlan, fromLessons, mirrorStmt } from "./units.js";
+import { paramsOf, reviseData, planRevise, settleRevise, pendingPlan, isDraft, fromLessons, mirrorStmt } from "./units.js";
 import { liveNow } from "./trash.js";
 import { GS_SUBJECT, berlinToday, addDays, mondayOf, isIsoDate, fmtDay, schoolYearOf, schoolYearInfo, groupKeyOf, courseGroupLabel, subjectName } from "../public/shared.js";
 import { normalizeParams, normalizeWeekdays, storeParams, withCalendar, timesOf, timesToParams, timesAt, timesUntil, setTimesFrom, sameTimes, sameStates, sameTerm, usesWeeks, weekdaysOn, schoolOf, lessonBegun, pairsNew, followClass, continueTimes,
-  setWeekFrom, unitPeriod, endLimit, besideOn, planTimesChange, longerEnd, TIMES_MAX } from "../public/planning.js";
+  setWeekFrom, endOf, unitPeriod, endLimit, besideOn, planTimesChange, longerEnd, TIMES_MAX } from "../public/planning.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
 const X = (k) => "json_extract(x.value,'$." + k + "')";
@@ -22,8 +22,8 @@ const conflict = (msg = "Inzwischen hat sich etwas geändert – die Vorschau wi
 
 /* ---------- Lesen ----------
  * Alles in EINEM Batch. which = Unterabfrage mit den Kennungen der Klassen: ihr Stundenplan, ihre Einheiten und Sitzungen (auch die anderen Einheiten einer Klasse – ihr Beginn begrenzt
- * das Verteilen), dazu der Kalender beider Schulen, die Grundschulkurse und die Fach-Einstellungen. Nur bei kommenden Sitzungen mit einer PDF kann eine Live-Präsentation laufen: danach
- * wird gefragt */
+ * das Verteilen), dazu der Kalender beider Schulen, die Grundschulkurse und die Fach-Einstellungen. Ob schon die Live-Präsentation läuft, wird nur bei Sitzungen von heute mit einer PDF
+ * gefragt, die noch nicht begonnen haben; eine Probe an einem früheren Tag hält keine Sitzung fest (liveNow) */
 async function load(c, which, args) {
   const IDS = "(" + which + ")";
   const [cr, es, us, ls, gc, set] = await c.db.batch([
@@ -38,7 +38,7 @@ async function load(c, which, args) {
   ]);
   const today = berlinToday(c.now), lessons = (ls.results || []).map((l) => ({ id: l.id, courseId: l.course_id, unitId: l.unit_id || null, row: l.unit_row || null, title: l.title || "", date: l.lesson_date || null, time: l.start_time || null,
     minutes: l.duration_min ?? null, cancelled: !!l.cancelled, created: l.created_at || 0, selbstlern: l.sub === "selbstlern" || l.sub === "aktiv", pdf: !!l.pdf }));
-  await Promise.all(lessons.filter((l) => l.pdf && !l.cancelled && l.date && l.date >= today && !lessonBegun(l, c.now)).map(async (l) => { l.live = await liveNow(c, l.id); }));
+  await Promise.all(lessons.filter((l) => l.pdf && !l.cancelled && l.date === today && !lessonBegun(l, c.now)).map(async (l) => { l.live = await liveNow(c, l.id, today); }));
   const units = (us.results || []).map((u) => {
     const own = lessons.filter((l) => l.unitId === u.id), params = normalizeParams(paramsOf(u)), rows = parseJ(u.rows, []).filter(Boolean);
     return { u, klass: u.klass, courseId: u.course_id, params, times: timesOf(params), rows: fromLessons(rows, rows, own), lessons: own, rev: reviseData(u.revise), keep: [] };
@@ -75,13 +75,15 @@ function pairsFrom(terms, old, label) {
 }
 const idList = (v, max) => { if (v === undefined) return new Set(); if (!Array.isArray(v) || v.length > max || !v.every(isId)) throw bad("Ungültige Angabe zu den Einheiten."); return new Set(v); };
 const labelOf = (d, e) => (e.subject === GS_SUBJECT ? (d.gs.get(e.id) || {}).label || "Grundschule" : courseGroupLabel(e.group) + " (" + subjectName(e.subject) + ")");
-/* Neue Klassen und Kurse: geprüft wie beim Anlegen auf ihrer Seite. Ihr Stundenplan gilt ab dem Stichtag, davor haben sie keinen. Ein gemischter Kurs übernähme die Einheiten seiner Klassen;
-   haben sie schon welche oder ändert diese Eingabe auch ihren Stundenplan, legt die Lehrkraft ihn zuerst auf der Seite der Klassen an */
+/* Neue Klassen und Kurse: geprüft wie beim Anlegen auf ihrer Seite. Ihr Stundenplan gilt ab dem Stichtag, davor haben sie keinen. Ein gemischter Kurs übernähme die Einheiten seiner Klassen,
+   und ihre leeren Einträge fielen samt Stundenplan weg (DATENMODELL 3.5): Haben sie schon Einheiten, Sitzungen oder je Termine, oder ändert diese Eingabe ihren Stundenplan, legt die Lehrkraft
+   ihn zuerst auf der Seite der Klassen an */
 async function freshFrom(c, d, list, year, from, ids) {
   if (list === undefined) return [];
   if (!Array.isArray(list) || list.length > 30 || !list.every(isObj)) throw bad("Die neuen Klassen sind unvollständig.");
   const first = schoolYearInfo(year).from, out = [], seen = new Set();
   for (const x of list) {
+    if (x.school === "gs") checkTimes(x.weekdays);   // am Gymnasium prüft newGymEntry
     const gs = x.school === "gs", made = gs ? newGsCourse(c.db, { ...x, schoolYear: year }, c.now) : newGymEntry(x, d.subjects, year), weekdays = gs ? made.settings.weekdays : made.weekdays;
     const entry = { ...made.entry, times: from === first ? [{ from, weekdays }] : [{ from: first, weekdays: [] }, { from, weekdays }] }, key = entry.subject + "|" + entry.group;
     const label = gs ? gsCourseOut({ ...made.course, id: entry.id, classes: JSON.stringify(made.course.classes), religion: made.course.religion ? 1 : 0, subject_name: made.course.subjectName, school_year: year }).label : courseGroupLabel(entry.group) + " (" + subjectName(entry.subject) + ")";
@@ -93,7 +95,8 @@ async function freshFrom(c, d, list, year, from, ids) {
   const keys = JSON.stringify(out.filter((x) => !x.stmt).map(({ entry: e }) => ({ s: e.subject, g: e.group, y: e.year }))), mixed = out.filter((x) => x.members);
   const [there, used] = await c.db.batch([
     c.db.prepare("SELECT c.id, c.subject, c.group_key FROM courses c WHERE EXISTS(SELECT 1 FROM json_each(?1) x WHERE " + KEY + ")").bind(keys),
-    c.db.prepare("SELECT c.id, c.subject, c.group_key FROM courses c WHERE c.school_year=?1 AND (c.id IN (SELECT value FROM json_each(?2)) OR EXISTS(SELECT 1 FROM units u WHERE u.course_id=c.id) OR EXISTS(SELECT 1 FROM lessons l WHERE l.course_id=c.id))")
+    c.db.prepare("SELECT c.id, c.subject, c.group_key FROM courses c WHERE c.school_year=?1 AND (c.id IN (SELECT value FROM json_each(?2)) OR EXISTS(SELECT 1 FROM units u WHERE u.course_id=c.id) OR EXISTS(SELECT 1 FROM lessons l WHERE l.course_id=c.id)" +
+      " OR EXISTS(SELECT 1 FROM course_times t WHERE t.course_id=c.id AND t.weekdays<>'[]'))")
       .bind(year, JSON.stringify([...ids])),
   ]);
   // derselbe Grundschulkurs noch einmal (etwa nach einer verlorenen Antwort): Auch ihn gibt es dann schon
@@ -118,11 +121,9 @@ function spread(c, cal, x, e, others, times, from, extend, longer = times) {
   const more = run(longer, to), offer = { end: to, rest: open(more) };
   return extend ? { plan: more, times: timesUntil(longer, to), params: calc(longer, to), end: to, offer } : { plan, times, params: calc(times, end), end: null, offer };
 }
-/* Entwurf (DATENMODELL 6 Nr. 6): Beginn oder Ende fehlt, und noch keine Stunde hatte je einen Termin */
-const isDraft = (x) => (!x.params.start || !x.params.end) && !x.rows.some((r) => r.date) && !x.lessons.some((l) => !l.cancelled) && !(x.rev && x.rev.items.some((i) => i.kind === "plan"));
 /* läuft die Einheit an diesem Tag noch, oder beginnt sie erst? */
 function runsFrom(x, e, day) {
-  const { period, half } = spanOf(e, x.klass), end = x.params.end || (half ? period.to : null);
+  const { period, half } = spanOf(e, x.klass), end = endOf(x.params) || (half ? period.to : null);
   return !end || end >= day || x.rows.some((r) => r.date && r.date >= day);
 }
 const firstDay = (x) => x.params.start || x.rows.map((r) => r.date).filter(Boolean).sort()[0] || null;
@@ -156,12 +157,12 @@ async function planChange(c, body) {
     const all = d.units.filter((x) => x.courseId === k.e.id), back = !k.old.length && k.now && k.e.times.some((t) => t.from < k.now.from && t.weekdays.length) ? k.now.from : null;
     for (const x of all) {
       const others = all.filter((o) => o !== x), start = firstDay(x), day = start && start > from ? start : from;
-      const r = followClass({ times: x.times, course: k.e.times, from, weekdays: k.next, pairs: k.pairs, start, beside: besideOn(others, (o) => spanOf(k.e, o.klass))(day) });
+      const r = followClass({ times: x.times, course: k.e.times, from, weekdays: k.next, pairs: k.pairs, start, beside: besideOn(x, others, (o) => spanOf(k.e, o.klass))(day) });
       if (r.weekdays.length > TIMES_MAX) throw bad(k.label + ", Einheit „" + (x.u.title || "ohne Titel") + "“: Mit ihren eigenen Terminen wären es mehr als " + TIMES_MAX + " pro Woche. Bitte zuerst in den Rahmendaten der Einheit einen Termin entfernen.");
       const times = setTimesFrom(x.times, from, r.weekdays), runs = runsFrom(x, k.e, from), changed = !sameStates(times, x.times), draft = isDraft(x);
       // Die Klasse kehrt zurück, und das Ende der Einheit fiel in die Zeit ohne Stundenplan: Sie bekommt nur dann Termine, wenn die Lehrkraft sie verlängert
-      const ended = !runs && !!back && !!x.params.end && x.params.end >= back && r.weekdays.length > 0 && x.rows.some((w) => !w.date), info = { x, e: k.e, old: r.base, next: r.weekdays, own: r.own, part: r.part, always: !k.next.length };
-      if (draft && runs && changed) units.push({ ...info, touched: true, draft: true, times, plan: null, end: null, offer: null });
+      const ended = !runs && !!back && !!endOf(x.params) && endOf(x.params) >= back && r.weekdays.length > 0 && x.rows.some((w) => !w.date), info = { x, e: k.e, old: r.base, next: r.weekdays, own: r.own, part: r.part, always: !k.next.length };
+      if (draft && runs && changed) units.push({ ...info, touched: true, draft: true, times, params: withCalendar({ ...storeParams(x.params), ...timesToParams(times) }, cal, x.u.subject), plan: null, end: null, offer: null });
       else if ((runs && changed) || ended) {
         const s = spread(c, cal, x, k.e, others, times, from, extend.has(x.u.id));
         if (!ended || s.offer) units.push({ ...info, touched: !ended || !!s.end, draft: false, ...s });
@@ -184,7 +185,7 @@ async function planUnit(c, body) {
 /* eine Einheit, deren Stand bleibt, neu verteilen; verlängert bekommt sie auch, was sich danach am Stundenplan ihrer Klasse ändert */
 function again(c, d, cal, x, e, others, from, extend) {
   const { period, half } = spanOf(e, x.klass), last = unitPeriod(x, others, from, period, half).end, now = (timesAt(x.times, from) || { weekdays: [] }).weekdays;
-  const s = spread(c, cal, x, e, others, x.times, from, extend.has(x.u.id), continueTimes(x.times, e.times, last, null, besideOn(others, (o) => spanOf(e, o.klass))));
+  const s = spread(c, cal, x, e, others, x.times, from, extend.has(x.u.id), continueTimes(x.times, e.times, last, null, besideOn(x, others, (o) => spanOf(e, o.klass))));
   return { x, e, old: now, next: now, own: [], part: false, always: false, touched: true, draft: false, ...s };
 }
 /* A- und B-Wochen einer Schule ab einem Montag (DATENMODELL 4.2): Es ändert sich nur school_weeks; neu verteilt werden die Einheiten mit Terminen, die nur in A- oder B-Wochen stattfinden */
@@ -210,21 +211,24 @@ const planFor = (c, body) => (body.unitId !== undefined ? planUnit(c, body) : bo
 
 /* ---------- Vorschau ---------- */
 const place = (l) => ({ date: l.date, time: l.time || null });
-/* Selbstlern-Phasen einer Klasse, deren Termin oder deren folgende Sitzung sich ändert (daran hängen Stationen, Musterlösung und Hausaufgabe) – mit altem und neuem Datum */
+/* Selbstlern-Phasen einer Klasse, deren Termin oder deren folgende Sitzung sich ändert, mit altem und neuem Datum – auch eine schon vergangene, denn ihre Musterlösung öffnet erst mit der
+   folgenden (nextSession in lessons.js: späterer Tag oder am selben Tag späterer Beginn). Ändert sich nur die nächste mit der Lehrkraft (nextTeacherLesson: bis dahin sind die Stationen
+   Hausaufgabe und die KI-Hilfen offen), nennt der Eintrag diese (own) */
 function selbstlernOf(r, courseId) {
   const moved = new Map(r.units.filter((u) => u.touched && u.plan).flatMap((u) => u.plan.moves.filter((m) => m.lessonId).map((m) => [m.lessonId, m.to || { date: null, time: null }])));
   const list = r.d.lessons.filter((l) => l.courseId === courseId && !l.cancelled), now = list.map((l) => (moved.has(l.id) ? { ...l, ...place(moved.get(l.id)) } : l));
-  const next = (all, l) => (l.date ? all.filter((o) => o.id !== l.id && o.date && (o.date > l.date || (o.date === l.date && o.created > l.created))).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.created - b.created))[0] || null : null);
-  return list.map((l, i) => ({ l, after: now[i] })).filter(({ l }) => l.selbstlern && (l.date === null || l.date >= r.d.today)).map(({ l, after }) => {
-    const a = next(list, l), b = next(now, after);
-    return { lessonId: l.id, unitId: l.unitId, title: l.title, from: place(l), to: place(after), nextFrom: a ? place(a) : null, nextTo: b ? place(b) : null };
-  }).filter((s) => JSON.stringify([s.from, s.nextFrom]) !== JSON.stringify([s.to, s.nextTo]));
+  const when = (l) => l.date + (l.time || ""), first = (all, l, ok) => (l.date ? all.filter((o) => o.date && ok(o)).sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0))[0] || null : null);
+  const next = (all, l) => first(all, l, (o) => o.date > l.date || (o.date === l.date && !!l.time && !!o.time && o.time > l.time)), taught = (all, l) => first(all, l, (o) => o.date > l.date && !o.selbstlern);
+  return list.map((l, i) => ({ l, after: now[i] })).filter(({ l }) => l.selbstlern).flatMap(({ l, after }) => [[next, false], [taught, true]].map(([of, own]) => {
+    const a = of(list, l), b = of(now, after);
+    return { lessonId: l.id, unitId: l.unitId, title: l.title, from: place(l), to: place(after), nextFrom: a ? place(a) : null, nextTo: b ? place(b) : null, own };
+  }).filter((s) => JSON.stringify([s.from, s.nextFrom]) !== JSON.stringify([s.to, s.nextTo])).slice(0, 1));
 }
-/* Klausurtermin, der bisher auf einem Unterrichtstag lag und jetzt nicht mehr */
+/* Klausurtermin, der bisher auf einem Unterrichtstag lag und jetzt nicht mehr – auch bei einem Entwurf */
 const teachesOn = (params, day) => weekdaysOn(params, day).some((w) => addDays(mondayOf(day), w.day - 1) === day);
 function examOf(r, u) {
   const day = u.x.params.exam;
-  return day && day >= r.from && u.plan && teachesOn(withCalendar(paramsOf(u.x.u), r.d.cal, u.x.u.subject), day) && !teachesOn(u.params, day) ? day : null;
+  return day && day >= r.from && u.params && teachesOn(withCalendar(paramsOf(u.x.u), r.d.cal, u.x.u.subject), day) && !teachesOn(u.params, day) ? day : null;
 }
 function view(r) {
   const loose = new Map(r.loose.map((e) => [e.id, labelOf(r.d, e)])), linked = new Set(r.d.units.flatMap((x) => x.rows.map((w) => x.u.id + w.uid)));
@@ -236,7 +240,7 @@ function view(r) {
       const w = whoOf(u.x.u.subject, u.x.klass, r.d.gs), p = u.plan;
       return { id: u.x.u.id, courseId: u.x.courseId || null, title: u.x.u.title || "", school: w.school, label: w.label, fach: w.subject, version: u.x.u.version, old: u.old, next: u.next, own: u.own, part: u.part, touched: u.touched, draft: u.draft,
         moves: p && u.touched ? p.moves.map(({ n, title, lessonId, from, to }) => ({ n, title, lessonId, from, to })) : [], undated: p ? p.undatedRows.map(({ n, title }) => ({ n, title })) : [], lengths: p && u.touched ? p.lengthChanges.map(({ n, title, from, to }) => ({ n, title, from, to })) : [],
-        exam: u.touched ? examOf(r, u) : null, end: u.x.params.end || null, offer: u.offer, extended: !!u.end };
+        exam: u.touched ? examOf(r, u) : null, end: endOf(u.x.params), offer: u.offer, extended: !!u.end };
     }),
     selbstlern: [...new Set(r.units.map((u) => u.x.courseId))].flatMap((id) => selbstlernOf(r, id)),
     // Sitzungen ohne Einheit bleiben, wo sie sind
@@ -250,12 +254,12 @@ const checkOf = (r) => sha256Hex(JSON.stringify([r.kind, r.from, r.d.weekRows, r
 
 /* ---------- Speichern ---------- */
 /* Bedingung für alles zusammen: jede betroffene Einheit hat noch die gelesene Version, jede Klasse noch den gelesenen Stand und keine weitere Einheit (sie hätte noch den alten Stundenplan),
-   jede neue Klasse gibt es noch nicht, und die A-/B-Wochen sind dieselben. guardStmt bricht den Batch sonst mit einem Fehler ab (json('-')): Dann gilt keine seiner Anweisungen */
+   jede neue Klasse gibt es noch nicht (ein Grundschulkurs hat keinen Schlüssel: Soll einer entstehen, sind es noch so viele wie gelesen), und die A-/B-Wochen sind dieselben. guardStmt bricht den Batch sonst mit einem Fehler ab (json('-')): Dann gilt keine seiner Anweisungen */
 const HOLDS = "(NOT EXISTS(SELECT 1 FROM json_each(?1) x LEFT JOIN units u ON u.id=" + X("id") + " WHERE u.version IS NOT " + X("v") + ") AND NOT EXISTS(SELECT 1 FROM json_each(?2) x LEFT JOIN courses c ON c.id=" + X("id") + " WHERE c.updated_at IS NOT " + X("u") + ") " +
-  "AND NOT EXISTS(SELECT 1 FROM json_each(?2) x JOIN units u ON u.course_id=" + X("id") + " WHERE u.id NOT IN (SELECT value FROM json_each(?5))) " +
+  "AND NOT EXISTS(SELECT 1 FROM json_each(?2) x JOIN units u ON u.course_id=" + X("id") + " WHERE u.id NOT IN (SELECT value FROM json_each(?5))) AND (?6 IS NULL OR (SELECT COUNT(*) FROM gs_courses)=?6) " +
   "AND NOT EXISTS(SELECT 1 FROM json_each(?3) x JOIN courses c ON " + KEY + ") AND (SELECT json_group_array(w) FROM (SELECT school||monday||week AS w FROM school_weeks ORDER BY w)) IS ?4)";
 const holdArgs = (r) => [JSON.stringify(r.units.map((u) => ({ id: u.x.u.id, v: u.x.u.version }))), JSON.stringify(r.classes.map((k) => ({ id: k.e.id, u: k.e.updatedAt }))),
-  JSON.stringify(r.fresh.map(({ entry: e }) => ({ s: e.subject, g: e.group, y: e.year }))), r.d.weekRows, JSON.stringify(r.d.units.map((x) => x.u.id))];
+  JSON.stringify(r.fresh.map(({ entry: e }) => ({ s: e.subject, g: e.group, y: e.year }))), r.d.weekRows, JSON.stringify(r.d.units.map((x) => x.u.id)), r.fresh.some((k) => k.course) ? r.d.gs.size : null];
 const guardStmt = (db, args) => db.prepare("SELECT json(CASE WHEN " + HOLDS + " THEN '1' ELSE '-' END) AS ok").bind(...args);
 /* Was an einer Einheit gespeichert wird → Felder oder null (nichts). shift = verteilen; sonst bleiben ihre Stunden stehen, und der Eintrag sagt, dass das noch aussteht */
 function unitFields(c, r, u, shift) {

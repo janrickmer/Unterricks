@@ -550,7 +550,7 @@ export async function routeCourseGet(c, id) {
   return answer(c, id);
 }
 // Ein unbrauchbarer Termin wird gemeldet, nicht still weggelassen – sonst leerte eine fehlerhafte Anfrage den Stundenplan
-const checkTimes = (w) => { if (w !== undefined && !(Array.isArray(w) && normalizeWeekdays(w).length === w.length)) throw bad("Ein Termin pro Woche ist ungültig (Montag bis Freitag, 20 bis 240 Minuten, höchstens " + TIMES_MAX + " Termine)."); };
+export const checkTimes = (w) => { if (w !== undefined && !(Array.isArray(w) && normalizeWeekdays(w).length === w.length)) throw bad("Ein Termin pro Woche ist ungültig (Montag bis Freitag, 20 bis 240 Minuten, höchstens " + TIMES_MAX + " Termine)."); };
 const settingsFrom = (body, requireTime) => { checkTimes(body.weekdays); try { return normalizeCourseSettings(body, { requireTime }); } catch (e) { throw bad(e.message); } };
 function membersFrom(e, list) {
   const g = gradeKey(e.group), members = courseMembersClean(g, list);

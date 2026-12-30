@@ -19,7 +19,7 @@ const { reviseBox } = await import("../../public/grundschule.js");
 /* ---------- Seite und Server ---------- */
 const $ = (s, root = document) => root.querySelector(s), $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const text = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : null);
-let c = null, calls = [], running = 0, hold = null;   // hold: {re, gate} hält die nächste passende Anfrage an, bis gate erfüllt ist
+let c = null, calls = [], running = 0, hold = null, lose = null;   // hold: {re, gate} hält die nächste passende Anfrage an, bis gate erfüllt ist; lose: der Server führt sie aus, aber die Antwort geht verloren
 globalThis.__tapi = async (method, path, o = {}) => {
   const body = o.body === undefined ? undefined : JSON.parse(JSON.stringify(o.body));
   calls.push({ method, path, body });
@@ -28,6 +28,7 @@ globalThis.__tapi = async (method, path, o = {}) => {
     if (/\/(ai|mcp)\b/.test(path)) throw new Error("KI-Aufruf: " + path);
     if (hold && hold.re.test(method + " " + path)) { const g = hold.gate; hold = null; await g; }
     const { status, ...r } = await api(c, method, path.replace("/api/teacher", ""), body);
+    if (lose && lose.test(method + " " + path)) { lose = null; throw new ApiError("Keine Verbindung zum Server.", 0, {}); }
     if (status !== 200) throw new ApiError(r.error, status, r);
     return JSON.parse(JSON.stringify(r));
   } finally { running--; }
@@ -37,7 +38,7 @@ test.beforeEach(async () => {
   if (globalThis.__leave) globalThis.__leave();
   $$(".modal-back").forEach((x) => x.remove());
   $("#app").replaceChildren(); $("#toasts").replaceChildren(); document.body.focus && document._setFocus(null);
-  globalThis.__go = []; globalThis.__domErrors = []; calls = []; hold = null;
+  globalThis.__go = []; globalThis.__domErrors = []; calls = []; hold = null; lose = null;
   c = await ctx();
 });
 test.afterEach(() => { assert.deepEqual(globalThis.__domErrors, [], "kein Fehler in einem Ereignis der Seite"); assert.equal(outside(), 0, "kein Aufruf nach außen (Abnahme 11)"); });
@@ -120,13 +121,13 @@ test("Wunsch 4 auf der Seite: Ab Mi, 13.01.2027 wird aus Montag Donnerstag – d
   assert.deepEqual([globalThis.__go, times(await get(c, k.id))], [["#/lk/einstellungen"], ["2026-08-01: Mo 08:00, Di 08:00", "2027-01-13: Di 08:00, Do 08:00"]]);
   assert.equal(plan(c, u), "01-04 08:00, 01-05 08:00, 01-11 08:00, 01-12 08:00, 01-14 08:00, 01-19 08:00, 01-21 08:00, 01-26 08:00");
   // zurück in den Einstellungen: die Karte nennt das Ergebnis einmal, die geplante Änderung und den Hinweis
-  const card = SP.timetableCard();
+  const card = SP.timetableCard().el;
   $("#app").replaceChildren(card); document._setFocus(null);
   await idle();
   assert.equal(text($(".tp-status", card)), "Gespeichert: Der neue Stundenplan gilt ab Mi, 13.01.2027. 2 Stunden haben in 1 Einheit einen neuen Termin.");
   assert.deepEqual($$(".tp-line", card).map((li) => [...li.children].map(text)), [["8A (Politik und Wirtschaft)", "Mo 08:00–08:40, Di 08:00–08:40", "ab Mi, 13.01.2027: Di 08:00–08:40, Do 08:00–08:40"]]);
   assert.deepEqual([focused(), $$(".ph-item", card).length], ["Stundenplan", 1]);
-  const again = SP.timetableCard(); await idle();
+  const again = SP.timetableCard().el; await idle();
   assert.equal(text($(".tp-status", again)), "", "beim nächsten Mal nicht mehr");
 });
 
@@ -162,7 +163,7 @@ test("Abnahme 7, 8: „Nur speichern“ lässt die Sitzungen liegen; der Hinweis
   assert.deepEqual([sent("POST", "/timetable")[0].body.shift, plan(c, u)], [false, before], "nur gespeichert");
   /* dieselben Sätze an allen drei Stellen: [Einheit, Startseite, Karte] */
   const places = async () => {
-    const card = SP.timetableCard(), home = HT.homeTop(), { unit: x } = await ok(c, "GET", "/units/" + u), box = x.revise && x.revise.open ? reviseBox(x, { onChange: (y) => { changed = y; } }) : null;
+    const card = SP.timetableCard().el, home = HT.homeTop(), { unit: x } = await ok(c, "GET", "/units/" + u), box = x.revise && x.revise.open ? reviseBox(x, { onChange: (y) => { changed = y; } }) : null;
     $("#app").replaceChildren(card, home.el, ...(box ? [box] : [])); await idle();
     const lines = (root) => $$(".ph-item p", root).slice(1).map(text);
     return { box, card, home: home.el, texts: [box ? $$("p", box).map(text).filter(Boolean) : null, $(".planhints", home.el) ? lines($(".planhints", home.el)) : null, $$(".ph-item", card).length ? lines(card) : null] };
@@ -175,15 +176,20 @@ test("Abnahme 7, 8: „Nur speichern“ lässt die Sitzungen liegen; der Hinweis
   assert.deepEqual([text($("h2", $(".planhints", p.home))), $$("h3", p.card).map(text)[0], $$(".ph-item a", p.card).map((a) => [nameOf(a), a.getAttribute("href")])], ["1 Einheit muss überarbeitet werden", "1 Einheit muss überarbeitet werden", [["Zur Einheit „Demokratie“", "#/lk/u/" + u]]]);
   assert.deepEqual([text($("h2", p.box)), $$("button", p.box).map((b) => [text(b), b.classList.contains("primary")])], ["Die Einheit muss wegen des neuen Stundenplans überarbeitet werden",
     [["Sitzungen jetzt verschieben", true], ["Einheit mit Claude überarbeiten", false], ["Erledigt – Hinweis entfernen", false]]]);
+  // das Fenster für Claude: Solange nichts verschoben ist, verspricht es nicht, dass der Hinweis danach verschwindet
+  const claude = async (box) => { await press("Einheit mit Claude überarbeiten", box); const s = text($$("ol li", dialog()).at(-1)); $$("button", dialog()).filter((b) => text(b) === "Schließen").at(-1).click(); await idle(); return s; };
+  assert.equal(await claude(p.box), "Der Hinweis bleibt, bis die Sitzungen verschoben sind und die Einheit überarbeitet ist.");
   // „Sitzungen jetzt verschieben“: neue Vorschau nur dieser Einheit, ein Knopf zum Speichern
   await press("Sitzungen jetzt verschieben", p.box);
   assert.deepEqual([text($("h2", dialog())), unitsOf(dialog()).map((x) => x.rows.length), buttons(dialog().parentNode)], ["Sitzungen jetzt verschieben", [2], ["an"]]);
   assert.equal(plan(c, u), before, "die Vorschau schreibt nichts");
   await press("Sitzungen verschieben", dialog());
+  assert.equal(text($$("#toasts > *").at(-1)), "Gespeichert: 2 Stunden haben einen neuen Termin.");
   assert.deepEqual([dialog(), changed && changed.rows[4].date, plan(c, u)], [null, "2027-01-14", "01-04 08:00, 01-05 08:00, 01-11 08:00, 01-12 08:00, 01-14 08:00, 01-19 08:00, 01-21 08:00, 01-26 08:00"]);
   const DONE = ["Neuer Stundenplan ab Mi, 13.01.2027: 2 Stunden haben einen neuen Termin.", "Bitte überarbeiten Sie die Einheit."];
   p = await places();
   assert.deepEqual([p.texts, $$("button", p.box).map((b) => [text(b), b.classList.contains("primary")])], [[DONE, DONE, DONE], [["Einheit mit Claude überarbeiten", true], ["Erledigt – Hinweis entfernen", false]]]);
+  assert.match(await claude(p.box), /^Wenn Claude die Einheit gespeichert hat, .* der Hinweis verschwindet dann\.$/);
   await press("Erledigt – Hinweis entfernen", p.box);
   assert.deepEqual((await places()).texts, [null, null, null], "überall weg");
 });
@@ -307,7 +313,7 @@ test("Abnahme 10: Eine Klasse herausnehmen – mit dem Knopf oder wenn alle Term
   assert.equal(note(), "4 Stunden verlieren ihren Termin.");
   await press(ONLY);
   assert.deepEqual([times(await get(c, k.id)), plan(c, u).split(", ").slice(4)], [["2026-08-01: Mo 08:00, Di 08:00", "2027-01-18: "], ["–", "–", "–", "–"]]);
-  const card = SP.timetableCard(); await idle();
+  const card = SP.timetableCard().el; await idle();
   assert.deepEqual($$(".tp-line", card).map(text), ["8A (Politik und Wirtschaft)Mo 08:00–08:40, Di 08:00–08:40ab Mo, 18.01.2027: nicht mehr im Stundenplan", "9B (Politik und Wirtschaft)Fr 08:00–08:40ab Mo, 18.01.2027: nicht mehr im Stundenplan"]);
   assert.equal(text($(".tp-status", card)), "Gespeichert: Der neue Stundenplan gilt ab Mo, 18.01.2027. 4 Stunden haben keinen Termin mehr.");
 });
@@ -385,6 +391,79 @@ test("Zwei Termine zur selben Zeit sind nur ein Hinweis; A- und B-Woche derselbe
   assert.equal(over(), "Zur selben Zeit liegen: 8A (Politik und Wirtschaft) Do 08:00–08:40 (nur A-Woche) und Religion · Jahrgang 2 (Klassen 2a, 2b) Do 08:00–08:45 (nur B-Woche). Speichern können Sie trotzdem.");
 });
 
+const TWICE = (who, day, time) => who + ": Am " + day + " um " + time + " Uhr gibt es schon einen Termin. Zwei zur selben Zeit gehen nur, wenn einer „nur A-Woche“ und der andere „nur B-Woche“ ist.";
+test("Derselbe Beginn zweimal in EINER Klasse geht nicht (wie im Formular der Klasse): Meldung mit dem Fokus im neuen Termin; „nur A-Woche“ und „nur B-Woche“ gehen, ein anderer Beginn ist nur ein Hinweis, und was schon doppelt dasteht, bleibt", async () => {
+  const k = await make(c, gym("8A", "Mo 08:00, Di 08:00", { schoolWeek: { monday: "2027-01-04", week: "A" } })), old = await make(c, gym("9B", "Fr 08:00, Fr 08:00 45, Do 10:00")), who = "8A (Politik und Wirtschaft)", over = () => text($(".tp-over", page()));
+  await open();
+  when("ab sofort");
+  click(block(k), "+ Termin"); target(block(k), "des neuen Termins 1", { day: "Montag", time: "08:00" });
+  assert.equal(over(), "", "kein „Speichern können Sie trotzdem“");
+  await show();
+  assert.deepEqual([alerts(), focused(), sent("POST", "/timetable/preview").length], [[TWICE(who, "Montag", "08:00")], "Beginn des neuen Termins 1 (Uhrzeit)", 0]);
+  target(block(k), "des neuen Termins 1", { time: "08:20" });
+  assert.match(over(), /^Zur selben Zeit liegen: 8A \(Politik und Wirtschaft\) Mo 08:00–08:40 und 8A \(Politik und Wirtschaft\) Mo 08:20–09:00\. Speichern können Sie trotzdem\.$/);
+  await show();
+  assert.deepEqual([alerts(), buttons()], [[], ["an", "an"]]);
+  // „wird zu …“ auf einen Termin, der bleibt: Fokus im geänderten, auch wenn er in der Liste der frühere ist
+  click(block(k), "Neuen Termin 1 entfernen"); what(k, "Mo 08:00–08:40", "wird zu …"); target(block(k), "statt Mo 08:00–08:40", { day: "Dienstag" });
+  await show();
+  assert.deepEqual([alerts(), focused()], [[TWICE(who, "Dienstag", "08:00")], "Beginn statt Mo 08:00–08:40 (Uhrzeit)"]);
+  click(block(k), "Es gibt A- und B-Wochen");
+  target(block(k), "statt Mo 08:00–08:40", { week: "nur A-Woche" });
+  await show();
+  assert.deepEqual(alerts(), [TWICE(who, "Dienstag", "08:00")], "„nur A-Woche“ und „jede Woche“ treffen sich");
+  what(k, "Di 08:00–08:40", "wird zu …"); target(block(k), "statt Di 08:00–08:40", { week: "nur B-Woche" });
+  await show();
+  assert.deepEqual([alerts(), buttons()], [[], ["an", "an"]]);
+  // zwei gleiche aus früherer Zeit: Die Klasse lässt sich trotzdem ändern
+  what(old, "Do 10:00–10:40", "entfällt");
+  await show();
+  assert.deepEqual([alerts(), table($$(".tp-table", page())[0])[1]], [[], "9B (Politik und Wirtschaft) | Fr 08:00–08:40, Fr 08:00–08:45, Do 10:00–10:40 | Fr 08:00–08:40, Fr 08:00–08:45"]);
+});
+
+test("Geht beim Speichern nur die Antwort verloren, ist nach dem nächsten Versuch nichts doppelt: Die Seite liest neu, sagt, dass alles schon so dasteht, und fragt beim Verlassen nicht mehr", async () => {
+  const a = await make(c, gym("8A", "Mo 08:00, Di 08:00")), b = await make(c, gym("9B", "")), d = await make(c, gym("9C", "Fr 08:00")), u = eight(a);
+  await open();
+  when("ab einem Datum", "2027-01-13");
+  // eine Kette (Mo → Di, Di → Mi): Danach gibt es „Di 08:00“ immer noch, aber es ist der frühere Montag
+  what(a, "Mo 08:00–08:40", "wird zu …"); target(block(a), "statt Mo 08:00–08:40", { day: "Dienstag" });
+  what(a, "Di 08:00–08:40", "wird zu …"); target(block(a), "statt Di 08:00–08:40", { day: "Mittwoch", time: "09:00" });
+  click(block(a), "+ Termin"); target(block(a), "des neuen Termins 1", { day: "Donnerstag", time: "10:00" });
+  click(step(2), "+ Klasse oder Kurs"); click(step(2), "Aufnehmen"); target(block(b), "des neuen Termins 1", { day: "Montag", time: "12:00" });
+  click(block(d), "Klasse aus dem Stundenplan nehmen");
+  click(step(2), "+ Klasse oder Kurs");
+  const fresh = $(".tp-fresh", page());
+  for (const x of ["Gymnasium", "Politik und Wirtschaft", "Jahrgang 10", "10C", "+ Termin pro Woche"]) click(fresh, x);
+  put(field(fresh, "Beginn des Termins 1 (Uhrzeit)"), "11:40"); put(field(fresh, "Schülerzahl"), "26");
+  await show();
+  lose = /^POST .*\/timetable$/;
+  await press(SHIFT);
+  assert.deepEqual([alerts(), buttons(), globalThis.__go], [["Keine Verbindung zum Server."], ["an", "an"], []]);
+  const state = async () => [(await ok(c, "GET", "/courses")).courses.map((k) => [k.groupKey, times(k).at(-1)]).sort(), plan(c, u), stored(c, u).version], after = await state();
+  assert.deepEqual(after[0], [["10C", "2027-01-13: Mo 11:40 45"], ["8A", "2027-01-13: Di 08:00, Mi 09:00, Do 10:00"], ["9B", "2027-01-13: Mo 12:00 45"], ["9C", "2027-01-13: "]]);
+  await press(SHIFT);
+  assert.deepEqual([alerts(), buttons(), globalThis.__guard.dirty()], [["Ihre Änderungen stehen schon im Stundenplan. Zu speichern gibt es nichts mehr."], ["aus", "aus"], false]);
+  assert.deepEqual([$(".tp-fresh", page()), $$(".tp-class", page()).map((x) => [text($("h4", x)), ...$$(".tp-old", x).map(text), ...$$("select.tp-what", x).map(chosen)])], [null, [["8A (Politik und Wirtschaft)", "Di 08:00–08:40", "Mi 09:00–09:40", "Do 10:00–10:40", "bleibt", "bleibt", "bleibt"],
+    ["9B (Politik und Wirtschaft)", "Mo 12:00–12:45", "bleibt"], ["10C (Politik und Wirtschaft)", "Mo 11:40–12:25", "bleibt"]]]);
+  assert.deepEqual(await state(), after, "gespeichert ist es genau einmal");
+});
+test("„+ Klasse oder Kurs“: Gibt es die neue Klasse inzwischen schon (auf einem anderen Gerät angelegt), steht sie danach in der Liste; das Formular bleibt, bis die Lehrkraft es entfernt", async () => {
+  await make(c, gym("8A", "Mo 08:00"));
+  await open();
+  when("ab sofort");
+  click(step(2), "+ Klasse oder Kurs");
+  const fresh = $(".tp-fresh", page());
+  for (const x of ["Gymnasium", "Politik und Wirtschaft", "Jahrgang 10", "10C", "+ Termin pro Woche"]) click(fresh, x);
+  put(field(fresh, "Beginn des Termins 1 (Uhrzeit)"), "11:40");
+  const there = await make(c, gym("10C", "Fr 08:00"));
+  await show();
+  assert.deepEqual(alerts(), ["10C (Politik und Wirtschaft) gibt es im Schuljahr 2026/27 schon. Bitte wählen Sie die Klasse aus der Liste."]);
+  assert.deepEqual([$$("select.tp-what", block(there)).map(nameOf), $$(".tp-fresh", page()).length, buttons()], [["Fr 08:00–08:40: Was ändert sich?"], 1, ["–", "–"]]);
+  click(fresh, "Doch nicht anlegen"); what(there, "Fr 08:00–08:40", "entfällt");
+  await show();
+  assert.deepEqual([alerts(), buttons()], [[], ["an", "an"]]);
+});
+
 test("Abnahme 6: Ein späteres Datum zeigt den Stand dieses Tages; eine schon geplante spätere Änderung nennt die Seite, die Vorschau sagt, dass sie wegfällt; Eingaben überstehen den Wechsel", async () => {
   const k = await make(c, gym("8A", "Mo 08:00, Di 08:00"));
   await saveNow(c, changeOf("2027-02-01", [[k, W.P("Mo 08:00>Do 08:00, Di 08:00")]]));
@@ -412,6 +491,23 @@ test("Klassen des Schuljahres, in dem der Tag liegt: ab August stehen die des n�
   assert.deepEqual([!!block(bare), focused(), globalThis.__guard.dirty()], [true, "7C (Ethik)", false], "eine Klasse ohne Termine ist schon aufgenommen");
 });
 
+test("Eine aufgenommene Klasse beginnt mit einem leeren Termin: Hat sie am neu gewählten Tag schon Termine, ist er weg – die Vorschau verlangt nichts dazu, und beim Verlassen fragt die Seite nicht; Eingetragenes bleibt", async () => {
+  const k = await make(c, gym("9B", "")), added = () => $$(".tp-add", block(k)).length, dirty = () => globalThis.__guard.dirty();
+  await saveNow(c, changeOf("2027-02-01", [[k, W.P(">Mo 08:00")]]));
+  await open(k.id);
+  when("ab einem Datum", "2027-01-18");
+  assert.deepEqual([added(), dirty()], [1, false]);
+  put(field(step(1), "Datum"), "2027-02-08");
+  assert.deepEqual([added(), $$("select.tp-what", block(k)).map(nameOf), dirty()], [0, ["Mo 08:00–08:40: Was ändert sich?"], false]);
+  await show();
+  assert.deepEqual(alerts(), ["Am Stundenplan ist noch nichts geändert."]);
+  put(field(step(1), "Datum"), "2027-01-18");
+  assert.equal(added(), 1, "vorher hat sie noch keine");
+  target(block(k), "des neuen Termins 1", { day: "Mittwoch" });
+  put(field(step(1), "Datum"), "2027-02-08");
+  assert.deepEqual([added(), dirty()], [1, true], "der eingetragene Tag geht nicht verloren");
+});
+
 test("Verlassen: Die Seite meldet ungespeicherte Eingaben, nicht das Datum allein; nach dem Speichern keine mehr", async () => {
   const k = await make(c, gym("8A", "Mo 08:00")), dirty = () => globalThis.__guard.dirty();
   await open();
@@ -426,8 +522,25 @@ test("Verlassen: Die Seite meldet ungespeicherte Eingaben, nicht das Datum allei
   what(k, "Mo 08:00–08:40", "wird zu …"); target(block(k), "statt Mo 08:00–08:40", { day: "Freitag" });
   await show(); await press("Abbrechen");
   assert.deepEqual([globalThis.__go, dirty()], [["#/lk/einstellungen"], true], "„Abbrechen“ geht zurück, die Rückfrage stellt die Seite (app.js)");
+  put(field(step(1), "Datum"), "2027-08-02");
+  assert.deepEqual([block(k), dirty()], [null, true], "auch, wenn ein Datum im nächsten Schuljahr die Klasse gerade nicht zeigt");
+  put(field(step(1), "Datum"), "2027-01-13"); await show();
   await press(SHIFT);
   assert.equal(dirty(), false);
+});
+
+test("„Abmelden“ mit ungespeicherten Eingaben: Erst kommt die Rückfrage; bleibt die Lehrkraft, bleibt sie auch angemeldet", async () => {
+  const { T: login, teacherBar } = await import("../../public/teacher.js?abmelden");   // die echte Menüleiste – ohne den Zusatz käme die Attrappe
+  let asked = 0;
+  login.token = "erfunden";
+  globalThis.__mayLeave = async () => { asked++; return false; };
+  try {
+    const bar = teacherBar("settings");
+    document.body.append(bar);
+    click(bar, "Abmelden"); await idle();
+    assert.deepEqual([asked, login.token, globalThis.__go], [1, "erfunden", []]);
+    bar.remove();
+  } finally { globalThis.__mayLeave = null; login.token = null; }
 });
 
 test("A4: Reichen die Termine nicht, steht in der Vorschau „Ende verlängern“ zum Ankreuzen; damit rechnet sie neu, der Fokus bleibt, und gespeichert wird beides zusammen", async () => {
@@ -455,14 +568,14 @@ test("Nach dem Speichern sagt ein Satz, was sich getan hat: neue und verlorene T
 
 /* ---------- Karte „Stundenplan“ in den Einstellungen ---------- */
 test("A1, A6: Die Karte zeigt je Schule die Termine von heute; gibt es A- und B-Wochen, sagt sie, was diese Woche ist, und „Ab einer Woche tauschen“ geht über Vorschau und beide Knöpfe", async () => {
-  let card = SP.timetableCard(); await idle();
+  let card = SP.timetableCard().el; await idle();
   assert.match(text(card), /Noch keine Klassen – mit „Stundenplan ändern“ tragen Sie die ersten ein\./);
   assert.deepEqual($$("a", card).map((a) => [text(a), a.getAttribute("href")]), [["Stundenplan ändern", "#/lk/stundenplan"]]);
   const k = await make(c, gym("8A", "Mo 08:00 A, Di 08:00", { schoolWeek: { monday: "2027-01-04", week: "A" } })), u = unit(c, k, { ...CAL, dates: ["2027-01-12 08:00", "2027-01-18 08:00", "2027-01-19 08:00"] });
   await make(c, gym("9B", "")); await make(c, gs("Do 09:50 45")); await make(c, gym("9A", "Fr 08:00", { schoolYear: "2027/28" })); await make(c, gym("9C", "", { schoolYear: "2027/28" }));
-  card = SP.timetableCard(); $("#app").replaceChildren(card); await idle();
+  card = SP.timetableCard().el; $("#app").replaceChildren(card); await idle();
   assert.deepEqual($$(".tp-school", card).map((s) => [text($("h3", s)), $$(".tp-line", s).map(text), named(s, "Ab einer Woche tauschen").length, $$("p", s).map(text)]), [
-    ["Gymnasium", ["8A (Politik und Wirtschaft)Mo 08:00–08:40 (nur A-Woche), Di 08:00–08:40", "9A (Politik und Wirtschaft)Schuljahr 2027/28ab So, 01.08.2027: Fr 08:00–08:40"], 1, ["Diese Woche ist eine A-Woche.", "Noch ohne Termine: 9B (Politik und Wirtschaft)"]],
+    ["Gymnasium", ["8A (Politik und Wirtschaft)Mo 08:00–08:40 (nur A-Woche), Di 08:00–08:40", "9A (Politik und Wirtschaft)Schuljahr 2027/28Fr 08:00–08:40"], 1, ["Diese Woche ist eine A-Woche.", "Noch ohne Termine: 9B (Politik und Wirtschaft)"]],
     ["Grundschule", ["Religion · Jahrgang 2 (Klassen 2a, 2b)Do 09:50–10:35"], 0, []],
   ]);
   await press("Ab einer Woche tauschen", card);
@@ -476,11 +589,32 @@ test("A1, A6: Die Karte zeigt je Schule die Termine von heute; gibt es A- und B-
   assert.equal(text($(".tp-status", card)), "Gespeichert: A- und B-Wochen sind ab Montag, 11.01.2027, getauscht. 2 Stunden haben in 1 Einheit einen neuen Termin.");
   assert.deepEqual([plan(c, u), text($(".tp-weekline p", card)), $$(".ph-item", card).length], ["01-11 08:00, 01-12 08:00, 01-19 08:00", "Diese Woche ist eine A-Woche.", 1], "die Karte hat neu geladen");
 });
+test("A1: Beginnt der Plan einer Klasse des nächsten Schuljahres erst nach dem 1. August, steht das so in der Karte – nicht „nicht mehr im Stundenplan“", async () => {
+  const n = await make(c, gym("9A", "Fr 08:00", { schoolYear: "2027/28" })), bare = await make(c, gym("9C", "", { schoolYear: "2027/28" }));
+  await saveNow(c, changeOf("2027-08-09", [[bare, W.P(">Mo 08:00")]], { fresh: [gym("10B", "Di 08:00")] }));
+  await saveNow(c, changeOf("2028-02-01", [[n, "out"]]));
+  const card = SP.timetableCard().el; await idle();
+  assert.deepEqual($$(".tp-line", card).map(text), ["9A (Politik und Wirtschaft)Schuljahr 2027/28Fr 08:00–08:40ab Di, 01.02.2028: nicht mehr im Stundenplan",
+    "9C (Politik und Wirtschaft)Schuljahr 2027/28noch keine Termineab Mo, 09.08.2027: Mo 08:00–08:40", "10B (Politik und Wirtschaft)Schuljahr 2027/28noch keine Termineab Mo, 09.08.2027: Di 08:00–08:40"]);
+});
+test("A1, A5: Speichert die Lehrkraft unterrichtsfreie Tage auf derselben Seite, zeigt die Karte „Stundenplan“ den neuen Hinweis sofort; nach dem Löschen liest sie ebenso neu", async () => {
+  const { freeDaysCard } = await import("../../public/freedays.js"), k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k);
+  const plans = SP.timetableCard(), free = freeDaysCard(() => plans.load()), read = () => calls.filter((x) => x.path === "/api/teacher/schedule").length;
+  $("#app").replaceChildren(free, plans.el); await idle();
+  assert.deepEqual([$$(".ph-item", plans.el).length, read()], [0, 1]);
+  put(field(free, "Bezeichnung"), "Pädagogischer Tag"); put(field(free, "Von"), "2027-01-18"); click(free, "Gymnasium");
+  click(free, "Eintragen"); await idle();
+  click(dialog().parentNode, "Speichern und verschieben (empfohlen)"); await idle();
+  assert.deepEqual([$$(".ph-item", plans.el).map((x) => [x.dataset.unit, text($(".ph-who", x))]), read()], [[[u, "8A · PoWi: „Demokratie“"]], 2]);
+  click(free, "„Pädagogischer Tag“ löschen"); await idle();
+  click(dialog().parentNode, "Löschen"); await idle();
+  assert.equal(read(), 3);
+});
 test("A1: Lässt sich der Stundenplan nicht laden, sagt es die Karte; die Seite nennt einen Fehler statt leerer Schritte", async () => {
   const tapi = globalThis.__tapi;
   globalThis.__tapi = async () => { throw new ApiError("Der Server antwortet nicht.", 503, {}); };
   try {
-    const card = SP.timetableCard(); await idle();
+    const card = SP.timetableCard().el; await idle();
     assert.deepEqual(alerts(card), ["Der Stundenplan ließ sich nicht laden: Der Server antwortet nicht."]);
     await open();
     assert.deepEqual([alerts(), $$(".tp-step", page()).length], [["Der Server antwortet nicht."], 0]);

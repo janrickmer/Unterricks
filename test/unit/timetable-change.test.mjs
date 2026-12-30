@@ -78,6 +78,12 @@ test("Zuordnung: Kein Termin steht doppelt da – ein neuer ersetzt den eigenen 
   assert.equal(follow("Mo 08:00, Di 08:00, Do 10:00", "Mo 08:00>Do 08:00, Di 08:00"), "Di 08:00, Do 08:00, Do 10:00", "andere Uhrzeit: beide");
   assert.equal(followTimes(L("Mo 08:00, Di 08:00, Do 08:00 90"), P("Mo 08:00>Do 08:00, Di 08:00")).own.length, 0, "ein ersetzter Termin ist kein eigener mehr");
 });
+test("Zuordnung: Ein Termin der Einheit ohne Uhrzeit, den die Klasse behält, wird von einem neuen am selben Tag nicht verdrängt", () => {
+  assert.equal(follow("Mo", "Mo 08:00, >Mo 11:00"), "Mo, Mo 11:00", "er meint den Termin der Klasse um 8 Uhr");
+  assert.equal(follow("Mo", "Mo, >Mo 11:00"), "Mo, Mo 11:00", "auch, wenn dort ebenfalls keine Uhrzeit steht");
+  assert.equal(follow("Mo", "Mo 08:00, Di 08:00>Mo 11:00"), "Mo", "eine Einheit mit nur einem Teil der Termine bekommt den geänderten nicht dafür");
+  assert.equal(follow("Mo, Di 08:00", "Mo 08:00 A, Di 08:00>Mo 08:00 B"), "Mo A, Mo 08:00 B", "zur selben Zeit wie der Termin der Klasse: ersetzt in den gemeinsamen Wochen");
+});
 test("Zuordnung: Die Klasse tauscht zwei Termine, die Einheit hat nur einen davon", () => {
   assert.equal(follow("Di 10:00 90", "Mo 08:00 45>Di 10:00 90, Di 10:00 90>Mo 08:00 45"), "Mo 08:00 45", "ihr Termin wandert; der andere kommt nicht dazu, obwohl er auf dieselbe Zeit fällt");
   assert.equal(follow("Mo 08:00 45, Di 10:00 90", "Mo 08:00 45>Di 10:00 90, Di 10:00 90>Mo 08:00 45"), "Mo 08:00 45, Di 10:00 90");
@@ -269,12 +275,16 @@ test("endLimit: höchstens bis vor die nächste Einheit der Klasse, sonst bis zu
   assert.equal(endLimit(u, [o("2027-02-08")], "2027-01-13", half, true), "2027-01-31", "das Halbjahr endet früher");
 });
 test("besideOn: läuft an diesem Tag eine andere Einheit der Klasse? Eine ohne Beginn und ohne Stunde mit Datum zählt nicht", () => {
-  const periodOf = () => ({ period: { from: "2026-08-01", to: "2027-07-31" }, half: false }), on = (list, day) => besideOn(list, periodOf)(day), o = (start, end = null, rows = []) => ({ params: { start, end }, rows });
+  const periodOf = () => ({ period: { from: "2026-08-01", to: "2027-07-31" }, half: false }), on = (list, day, self = {}) => besideOn(self, list, periodOf)(day), o = (start, end = null, rows = []) => ({ params: { start, end }, rows });
   const list = [o("2027-01-04", "2027-01-15"), o("2027-02-01")];
   assert.deepEqual(["2027-01-03", "2027-01-04", "2027-01-15", "2027-01-16", "2027-02-01", "2027-07-31"].map((d) => on(list, d)), [false, true, true, false, true, true]);
   assert.equal(on([o(null)], "2027-01-10"), false);
   assert.equal(on([o(null, null, [row(1, "2027-01-08")])], "2027-01-10"), true);
   assert.equal(on([], "2027-01-10"), false);
+  // eine Vorgängerin ohne Ende läuft nur bis vor den Beginn der Einheit, um die es geht – außer, sie hat danach noch Stunden
+  const self = o("2027-01-04", "2027-01-31");
+  assert.equal(on([o("2026-09-01", null, [row(1, "2026-09-08")])], "2027-01-13", self), false);
+  assert.equal(on([o("2026-09-01", null, [row(1, "2026-09-08"), row(2, "2027-01-20")])], "2027-01-13", self), true);
 });
 test("sameStates und joinTimes: dieselben Stände; Änderungen der Klasse nach dem Ende hängen sich an", () => {
   const a = [{ from: null, weekdays: L("Mo 08:00, Di 08:00") }], b = [{ from: null, weekdays: L("Di 08:00, Mo 08:00") }];

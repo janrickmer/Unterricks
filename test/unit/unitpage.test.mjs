@@ -804,6 +804,11 @@ test("DM 4.3, 3.H4 A7: In den Rahmendaten hat jeder Stand des Stundenplans aus d
   // ohne Beginn zählt der Zeitraum ab heute, ohne Ende ist er offen
   await open(unitOf({ params: { start: null, end: null, before: [{ until: "2026-11-17", weekdays: [DI] }, { until: "2027-01-12", weekdays: [MO] }], weekdays: [MI] } }));
   assert.deepEqual(states(), [["bis Di, 12.01.:", ["08:00"]], ["ab Mi, 13.01.:", ["11:30"]]], "der Stand bis gestern fehlt");
+  // die letzte Stunde (30.11.) liegt nach dem Ende der Einheit, und der jüngste Plan beginnt erst dort: Er steht mit seinem Tag da, nicht als der, der bis zum Ende gilt. Ein Ende vor dem Beginn ist keines
+  for (const end of ["2026-11-27", "2026-10-02"]) {
+    await open(unitOf({ params: { end, before: [erst], weekdays: [MI] } }));
+    assert.deepEqual(states(), [["bis So, 29.11.:", ["08:00"]], ["ab Mo, 30.11.:", ["11:30"]]], end);
+  }
 });
 /* ---------- Was beim Prüfen der Tests noch unbemerkt geblieben wäre ---------- */
 test("K20, DM 5.2: Löschen lässt sich in der Tabelle nur eine Stunde ohne Sitzung", async () => {

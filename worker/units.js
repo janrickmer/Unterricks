@@ -7,12 +7,12 @@ import { createLessonsBulk, lessonOut } from "./lessons.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { loadCompetences } from "./competences.js";
 import { courseRef } from "./courses.js";
-import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, courseEntry, timesForUnit, spanOf, weekStmts, withWeekAnswer } from "./classes.js";
+import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, courseEntry, timesForUnit, spanOf, blankEntry, yearLabel, weekStmts, withWeekAnswer } from "./classes.js";
 import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, addDays, groupKeyOf, courseGroupClasses, klassForNewUnit } from "../public/shared.js";
 import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
-  timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError, normalizeWeekdays, continueTimes, besideOn, rowChanges, reviseItems, revisePending, undatedOf, usesWeeks, schoolOf, TIMES_MAX } from "../public/planning.js";
+  timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError, normalizeWeekdays, continueTimes, unitPeriod, besideOn, rowChanges, reviseItems, revisePending, undatedOf, usesWeeks, schoolOf, TIMES_MAX } from "../public/planning.js";
 import { applicableList, cleanKompetenz, upperListApplies, NO_LIST_TEACHER } from "../public/competences.js";
 import { loadCalendar, calendarStmt, calendarOf, whoOf } from "./freedays.js";
 
@@ -144,9 +144,24 @@ function lastDay(e, klass, end, rows) {
 /* Stände einer Einheit, die über ihren bisherigen letzten Tag last hinaus läuft: Was sich danach am Stundenplan ihrer Klasse ändert (bis until), kommt dazu, soweit es fehlt */
 async function continued(db, u, times, e, last, until = null) {
   if (!e || !last || !e.times.some((x) => x.from > last && (!until || x.from <= until))) return times;
-  const r = await db.prepare("SELECT klass, params, times_before, rows FROM units WHERE course_id=?1 AND id<>?2").bind(e.id, u.id).all();
-  const others = (r.results || []).map((o) => ({ klass: o.klass, params: parseJ(o.params, {}), rows: parseJ(o.rows, []) }));
-  return continueTimes(times, e.times, last, until, besideOn(others, (o) => spanOf(e, o.klass)));
+  const others = await siblings(db, u, e.id);
+  const read = (v, d) => (typeof v === "string" ? parseJ(v, d) : v || d);   // u = Zeile der Datenbank oder unitOut
+  return continueTimes(times, e.times, last, until, besideOn({ params: read(u.params, {}), rows: read(u.rows, []) }, others, (o) => spanOf(e, o.klass)));
+}
+// die anderen Einheiten der Klasse (courseId = ihr Eintrag)
+async function siblings(db, u, courseId) {
+  const r = await db.prepare("SELECT klass, params, times_before, rows FROM units WHERE course_id=?1 AND id<>?2").bind(courseId, u.id).all();
+  return (r.results || []).map((o) => ({ klass: o.klass, params: parseJ(o.params, {}), rows: parseJ(o.rows, []) }));
+}
+/* Entwurf (DATENMODELL 6 Nr. 6): Beginn oder Ende fehlt, und noch keine Stunde hatte je einen Termin. rev = reviseData */
+export const isDraft = ({ params, rows, lessons, rev }) => (!params.start || !params.end) && !rows.some((r) => r.date) && !lessons.some((l) => !l.cancelled) && !(rev && rev.items.some((i) => i.kind === "plan"));
+/* Rahmendaten zum Neuverteilen, mit Kalender: Fehlt der Einheit Beginn oder Ende, gilt dafür DATENMODELL 6 Nr. 3 (unitPeriod; gespeichert wird davon nichts) – ohne diese Tage gäbe es keine
+   Termine, und ihre Stunden verlören still die, die sie haben. Ein Entwurf bekommt so keine. params = mit Stundenplan und früheren Ständen, rows und lessons = bisherige Stunden und Sitzungen */
+async function spreadParams(db, u, params, rows, lessons, cal, now) {
+  const p = normalizeParams(params);
+  if ((p.start && p.end) || isDraft({ params: p, rows, lessons, rev: reviseData(u.revise) })) return withCalendar(params, cal, u.subject);
+  const today = berlinToday(now), e = (await entryById(db, u.course_id)) || blankEntry(u.subject, groupKeyOf(u.klass), yearLabel(now)), { period, half } = spanOf(e, u.klass);
+  return withCalendar({ ...params, ...unitPeriod({ params: p, rows }, await siblings(db, u, e.id), today, period, half) }, cal, u.subject);
 }
 /* Neue Daten in Zeilen (Lehrkraft in der Tabelle, Claude mit save_unit_plan): Ein Tag, der für die Schule unterrichtsfrei ist, wird abgelehnt – nur, wenn er in den Zeilen öfter vorkommt
    als vorher. Bestehende Zeilen auf einem freien Tag (z. B. nach „Nur speichern“) bleiben speicherbar, auch wenn zwei Stunden den Platz getauscht haben: Das Datum bleibt am Platz */
@@ -265,7 +280,7 @@ async function applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source,
   const was = fromLessons(oldRows, oldRows, lessons), gs = u.subject === GS_SUBJECT, rev = reviseData(u.revise);
   rows = withStarts(fromLessons(rows, oldRows, lessons), was, calc);
   // Grundschule nach „Nur speichern“: Die Stunden liegen noch auf den Terminen des alten Stundenplans – hier (ohne Sitzungen) verteilt sie der neue Plan gleich mit
-  rows = gs && revisePending(rev) ? repackFuture({ params: calc, rows, lessons, before: was, now }) : fillDates(rows, calc, was, lessons, now);
+  rows = gs && revisePending(rev) ? repackFuture({ params: await spreadParams(db, u, paramsOf(u), was, lessons, cal, now), rows, lessons, before: was, now }) : fillDates(rows, calc, was, lessons, now);
   const fields = { plan: JSON.stringify(plan), ...rowFields(u, rows) };
   if (plan.titel && !u.title) fields.title = plan.titel;
   const ver = baseVersion == null ? u.version : Number(baseVersion), { revise, closed, pending } = planSaved(u, rev, rows, gs);
@@ -304,8 +319,8 @@ async function applyPlanByUid(db, u, planRaw, rowsRaw, baseVersion, source, now)
       keep.map((l) => "„" + (oldBy.get(l.row) || {}).stundenfrage + "“ (uid " + l.row + ", Sitzung " + l.id + ")").join(", "), { uids: keep.map((l) => l.row) });
   }
   rows = fromLessons(rows, oldRows, lessons);
-  const before = new Map(rows.map((r) => [r.uid, r])), cal = await loadCalendar(db), was = fromLessons(oldRows, oldRows, lessons), params = paramsCal(u, cal);
-  rows = gs ? repackFuture({ params, rows, lessons, before: was, now }) : fillDates(rows, params, was, lessons, now);
+  const before = new Map(rows.map((r) => [r.uid, r])), cal = await loadCalendar(db), was = fromLessons(oldRows, oldRows, lessons);
+  rows = gs ? repackFuture({ params: await spreadParams(db, u, paramsOf(u), was, lessons, cal, now), rows, lessons, before: was, now }) : fillDates(rows, paramsCal(u, cal), was, lessons, now);
   const byRow = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   const moves = [];
   rows.forEach((r, i) => {
@@ -500,11 +515,13 @@ export async function routeUnitPatch(c, id) {
     if (body.times !== undefined) times = editTimes(times, body.times, berlinToday(c.now));
     times = setTimesFrom(times, body.timesFrom === undefined ? times[times.length - 1].from : body.timesFrom, params.weekdays);
     before.push(...(await weekStmts(c.db, u.subject, [params.weekdays, ...(body.times || []).map((x) => x.weekdays)], body.schoolWeek, c.now)));
-    // das Ende rückt nach hinten oder fällt weg (ohne Ende gilt in der Q-Phase bisher das des Halbjahres)
-    const later = old.end ? !params.end || params.end > old.end : !!params.end && groupKeyOf(u.klass) !== u.klass;
-    if (later && (body.courseId === undefined || body.courseId === u.course_id)) {
-      const e = await entryById(c.db, u.course_id), klass = typeof body.klass === "string" ? body.klass : u.klass;
-      times = await continued(c.db, u, times, e, lastDay(e, u.klass, old.end || null, parseJ(u.rows, [])), params.end || lastDay(e, klass, null, []));
+  }
+  // Das Ende rückt nach hinten oder fällt weg; ohne Ende gilt in der Q-Phase das des Halbjahres – auch, wenn die Einheit in das zweite umzieht
+  if ((params || body.klass !== undefined) && (body.courseId === undefined || body.courseId === u.course_id)) {
+    const was = normalizeParams(parseJ(u.params, {})).end || null, end = params ? params.end || null : was, klass = typeof body.klass === "string" ? body.klass : u.klass;
+    if (was ? !end || end > was : groupKeyOf(u.klass) !== u.klass && (!!end || klass !== u.klass)) {
+      const e = await entryById(c.db, u.course_id);
+      times = await continued(c.db, params ? { ...u, params } : u, times, e, lastDay(e, u.klass, was, parseJ(u.rows, [])), end || lastDay(e, klass, null, []));
     }
   }
   if (body.times !== undefined && !params) throw bad("Frühere Stundenpläne der Einheit werden nur zusammen mit ihren Rahmendaten geändert.");
@@ -543,11 +560,11 @@ export async function routeUnitPatch(c, id) {
       if (!gs && r.kompetenz) r.kompetenz = checkedCompetence(r.kompetenz, names, stored[r.uid], "Stunde " + n + ": ", true);
       return [r];
     });
-    const { weekdays, before: earlier } = timesToParams(times), calc = withCalendar({ ...(params || paramsOf(u)), weekdays, before: earlier }, cal, u.subject);
+    const { weekdays, before: earlier } = timesToParams(times), frame = { ...(params || paramsOf(u)), weekdays, before: earlier };
     rows = fromLessons(typed, oldRows, lessons, placed);
     // „Termine neu verteilen“; sonst bekommt eine Stunde mit neuem Datum und ohne Beginn den ihres Termins an diesem Tag
     const was = fromLessons(oldRows, oldRows, lessons);
-    rows = body.assignDates ? redistribute({ params: calc, rows, lessons, before: was, now: c.now }) : withStarts(rows, was, calc, placed);
+    rows = body.assignDates ? redistribute({ params: await spreadParams(c.db, u, frame, rows, lessons, cal, c.now), rows, lessons, before: was, now: c.now }) : withStarts(rows, was, withCalendar(frame, cal, u.subject), placed);
     // ein neues Datum auf einem unterrichtsfreien Tag: Meldung statt Speichern (nicht für eines, das „Termine neu verteilen“ gerade ersetzt hat)
     assertRowDates(typed.map((r, i) => (rows[i].date === r.date ? r : { ...r, date: null })), oldRows, cal, u.subject);
     Object.assign(fields, rowFields(u, rows));

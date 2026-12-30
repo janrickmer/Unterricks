@@ -23,7 +23,8 @@ const SCOPE_ORDER = ["gs", "gym", "both"];
 export const FREE_INTRO = "An diesen Tagen gibt es für die gewählte Schule keine Unterrichtssitzungen: Der Wochenkalender zeigt sie als unterrichtsfrei, " +
   "Unterricks legt keine Termine darauf, und Claude plant alle Unterrichtseinheiten drumherum. Ferien und Feiertage tragen Sie bitte selbst ein – " +
   "Unterricks kennt keine automatisch.";
-export function freeDaysCard() {
+/* changed(): nach jeder gespeicherten Änderung */
+export function freeDaysCard(changed = () => {}) {
   let list = null, editing = null, saving = false;
   const listBox = h("div", { class: "fd-listbox", "aria-live": "polite" }, h("p", { class: "small muted", text: "Lade …" }));
   const status = h("p", { class: "small fd-status", role: "status" });
@@ -96,7 +97,7 @@ export function freeDaysCard() {
       "für Termine ab jetzt. Schon verschobene Sitzungen bleiben, wo sie sind.", "Löschen", true))) return;
     await busy(btn, async () => {
       try {
-        await tapi("DELETE", "/api/teacher/free-days/" + f.id); invalidateFreeDays();
+        await tapi("DELETE", "/api/teacher/free-days/" + f.id); invalidateFreeDays(); changed();
         if (editing && editing.id === f.id) reset();
         list = list.filter((x) => x.id !== f.id); paint();
         status.textContent = "„" + f.label + "“ gelöscht."; toast("Gelöscht.", "ok");
@@ -125,7 +126,7 @@ export function freeDaysCard() {
           shift = choice === "shift";
         }
         const r = await tapi(id ? "PUT" : "POST", "/api/teacher/free-days" + (id ? "/" + id : ""), { body: { ...entry, shift } });
-        invalidateFreeDays();
+        invalidateFreeDays(); changed();
         list = cleanFreeDays(r.freeDays); reset(); paint();
         report(r, entry, shift, pre.items.length, wasEdit);
         back = label;
