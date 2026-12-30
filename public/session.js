@@ -1911,11 +1911,12 @@ export async function sessionPage(id) {
     // auch ein Konflikt, dessen Fenster ohne Wahl geschlossen wurde: Er fragt dann noch einmal
     const apart = () => !!portalTA && portalTA.value !== (L().portal || "").replace(/\r\n?/g, "\n");
     if (apart()) portal.dirty = true;
-    const left = [(await flushPortal()) === false || apart() ? "Schulportal-Eintrag" : "", (await settleMeta()) ? "" : "Sitzungsdaten", (await settleHw()) ? "" : "Hausaufgabe"].filter(Boolean);
+    const saved = async () => { await flushPortal(); await portal.chain; return !portal.dirty && !apart(); };   // chain: „Meine Fassung speichern“ aus dem Konfliktfenster
+    const left = [(await saved()) ? "" : "Schulportal-Eintrag", (await settleMeta()) ? "" : "Sitzungsdaten", (await settleHw()) ? "" : "Hausaufgabe"].filter(Boolean);
     if (left.length) { toast(NOT_SAVED(left), "err", 9000); return; }
     cancelLesson({ id, title: "Sitzung ausfallen lassen?",
       lead: (v) => [h("p", { class: "notice", text: "Soll die Klasse trotzdem arbeiten? Dann bauen Sie die Sitzung in eine Selbstlern-Phase um." }), h("p", { text: "Ausfallen soll die Sitzung am " + fmtDay(v.lessons[0].date) + (v.lessons[0].time ? ", " + v.lessons[0].time + " Uhr" : "") + "." }),
-        v.results ? h("p", { class: "warnc", text: "Die Sitzung hat schon begonnen, und es gibt Ergebnisse der Schüler:innen (Umfragen, Sammlungen)." }) : null],
+        v.results ? h("p", { class: "warnc", text: "Die Sitzung hat schon begonnen, und es gibt Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Argumentationswippen)." }) : null],
       done: (how) => { if (!main.isConnected) return; go(how === "trash" ? "#/lk/u/" + L().unitId : "#/lk/s/" + id); } });
   }
   // Stand der Musterlösung, wie Karte und Materialliste ihn gerade zeigen (Nachtrag 63; doRefresh zeichnet nur bei einer Änderung neu)

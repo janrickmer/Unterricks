@@ -462,10 +462,12 @@ test("Unterrichtsfreie Tage: „ohne Termin“ meldet nur Stunden, die das Versc
   const r = await ok(c, "POST", "/free-days", { label: "Studientag", from: "2027-01-18", to: "2027-01-19", scope: "gym", shift: true });
   assert.deepEqual(r.shifted.map((y) => y.undated.map((z) => z.n)), [[5]]);
 });
-test("Zu den Ergebnissen der Schüler:innen zählen Umfragen und Sammlungen, keine bloß freigeschaltete Argumentationswippe", async () => {
+test("Zu den Ergebnissen der Schüler:innen zählen Umfragen, Sammlungen und das Plenum einer Argumentationswippe, nicht die bloß freigeschaltete Wippe", async () => {
   const { c, ids } = await world(SCHOOLS[0][1]);
   c.db.raw.prepare("UPDATE lessons SET wippes='[{\"f\":1}]' WHERE id=?").run(ids[0]); at("2027-01-11", "12:00");
-  assert.equal((await dry(c, ids[0])).results, false);
+  let list = [];
+  const live = c.env.LIVE; c.env.LIVE = { ...live, get: (id) => ({ fetch: async (url) => (url === "https://live/plenums" ? Response.json({ plenums: list }) : live.get(id).fetch(url)) }) };
+  for (const [x, want] of [[[], false], [[{ k: "a", args: 0, voters: 0 }], false], [[{ k: "a", args: 2, voters: 0 }], true]]) { list = x; assert.equal((await dry(c, ids[0])).results, want); }
 });
 test("selfSaving: settle wartet auf ein laufendes Speichern, holt ein vorgemerktes oder gescheitertes nach und sagt, ob alles gespeichert ist", async () => {
   const { selfSaving } = await import("../../public/shared.js");

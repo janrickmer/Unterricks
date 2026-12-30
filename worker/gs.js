@@ -171,14 +171,15 @@ async function cancelContext(c, id) {
     return { X, gs, u, rev, keep, lessons, rows, hits, base, plans: { shift, held, undated: planUndated(rows, hits, base.byRow), trash: planTrash(rows, hits, base.byRow) } };
   } catch (e) { if (e && e.code) throw new HttpError(e.status || 400, e.code, e.message); throw e; }
 }
-/* Gibt es zu einer begonnenen Sitzung Ergebnisse der Schüler:innen (Umfragen, Sammlungen)? Argumente aus Wippen bleiben auf den Geräten. Beendete stehen an der Sitzung, laufende in ihrem Live-Zustand. Sagt das Fenster vor der Wahl;
+/* Gibt es zu einer begonnenen Sitzung Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Plenum einer Argumentationswippe)? Eine bloß freigeschaltete Wippe zählt nicht. Beendete stehen an der Sitzung, laufende in ihrem Live-Zustand. Sagt das Fenster vor der Wahl;
    mit „In den Papierkorb“ gehen sie mit und kommen beim Wiederherstellen zurück (trash.js) */
 const filled = (raw) => { const v = parseJ(raw, null); return Array.isArray(v) ? v.length > 0 : !!v && typeof v === "object" && Object.values(v).some((x) => (Array.isArray(x) ? x.length > 0 : !!x && typeof x === "object" && Object.keys(x).length > 0)); };
 async function hasResults(c, X) {
   if (X.subject === GS_SUBJECT || !lessonBegun({ date: X.lesson_date, time: X.start_time || null }, c.now)) return false;
   if ([X.polls, X.collects].some(filled)) return true;
   const ask = async (path) => { try { const r = await c.env.LIVE.get(c.env.LIVE.idFromName(X.id)).fetch("https://live/" + path); return r.ok ? await r.json() : {}; } catch { return {}; } };
-  const [p, k] = await Promise.all([ask("polls"), ask("collects")]);
+  const [p, k, w] = await Promise.all([ask("polls"), ask("collects"), ask("plenums")]);
+  if ((Array.isArray(w.plenums) ? w.plenums : []).some((x) => x && (x.args > 0 || x.voters > 0))) return true;
   return [...(Array.isArray(p.polls) ? p.polls : []), ...(Array.isArray(k.collects) ? k.collects : [])].some((x) => Number(x && x.total) > 0);
 }
 /* POST /api/teacher/lessons/<id>/cancel – {dryRun: true} → {plan: Vorschau zum Verschieben (null, wenn das nicht geht), version, lessons, answers: {shift, undated, trash}, results} (answersOf);

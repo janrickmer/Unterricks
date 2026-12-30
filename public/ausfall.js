@@ -35,7 +35,7 @@ function details(how, view) {
   if (how === "trash") {
     const open = view.lessons.filter((l) => !l.lessonId);
     if (open.length) out.push(h("p", { text: names(open) + (open.length === 1 ? " hat noch keine Sitzung und bleibt" : " haben noch keine Sitzung und bleiben") + " ohne Termin in der Einheit." }));
-    if (view.results) out.push(h("p", { class: "warnc", text: "Auch die Ergebnisse der Schüler:innen (Umfragen, Sammlungen) kommen in den Papierkorb. Stellen Sie die Sitzung wieder her, sind sie wieder da." }));
+    if (view.results) out.push(h("p", { class: "warnc", text: "Auch die Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Argumentationswippen) kommen in den Papierkorb. Stellen Sie die Sitzung wieder her, sind sie wieder da." }));
     out.push(h("p", { class: "small", text: "Wiederherstellen können Sie " + (many ? "sie" : "die Sitzung") + " in den Einstellungen unter „Papierkorb“; sie " + (many ? "kommen" : "kommt") + " dann ohne Termin an " + (many ? "ihre alten Plätze" : "ihren alten Platz") + " zurück." }));
   }
   const self = a.selbstlern || [];

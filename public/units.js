@@ -283,7 +283,8 @@ export async function unitPage(id) {
         h("ul", { class: "tp-list" }, view.lessons.map((l) => h("li", { text: "Stunde " + l.n + " „" + (l.title || "Stunde ohne Titel") + "“, " + fmtDay(l.date) + (l.time ? ", " + l.time + " Uhr" : "") })))],
       save: (how, v) => send({ how, baseVersion: v.version }),
       // die Meldung sagt, was wirklich geschah: Beim Verschieben kann ein Termin fehlen, und Stunden ohne Sitzung kommen nicht in den Papierkorb
-      done: (how, nu) => { const old = new Set(((u.revise || {}).items || []).map((x) => x.id)); if (main.isConnected) saved(nu); toast(cancelDoneAll(((nu.revise || {}).items || []).filter((x) => !old.has(x.id))), "ok", 7000); } });
+      done: (how, nu) => { const old = new Set(((u.revise || {}).items || []).map((x) => x.id)); if (main.isConnected) saved(nu); const said = cancelDoneAll(((nu.revise || {}).items || []).filter((x) => !old.has(x.id)));
+        toast(said || "Die Rahmendaten sind gespeichert. Die Stunden behalten ihre Termine: Sie haben inzwischen begonnen.", "ok", 7000); } });
   }
 
   // Unterrichtsfreie Tage der Schule (Einstellungen, Nachtrag 24) im Zeitraum – nur zur Ansicht; „Ferien und bekannte Ausfälle“ bleibt für Ausfälle nur dieser Klasse

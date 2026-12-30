@@ -546,6 +546,12 @@ export class LiveRoom extends DurableObject {
       }
       return Response.json({ collects: list, current: cur ? cur.k : null, fileId: st.active ? st.fileId : null });
     }
+    // Plenen der Argumentationswippen dieser Sitzung: je Plenum nur die Zahl der Argumente und der Geräte, die bewertet haben (Umbau 3.H4: Gibt es Ergebnisse?)
+    if (url.pathname === "/plenums") {
+      const list = [];
+      for (const e of Object.values(await this.plenums())) list.push({ k: e.k, args: e.args.length, voters: Object.keys((await this.ctx.storage.get("pr:" + e.k)) || {}).length });
+      return Response.json({ plenums: list });
+    }
     // einen Eintrag aus- bzw. einblenden (Sitzungsseite der Lehrkraft) – wie {t:"collect", op:"hide"} aus der Präsentationsansicht
     if (url.pathname === "/collect-hide" && request.method === "POST") {
       let b = null; try { b = await request.json(); } catch {}

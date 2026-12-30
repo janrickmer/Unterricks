@@ -448,7 +448,8 @@ export async function gsSessionPage(id, d) {
   const cancelStart = async () => {
     const open = unsaved();
     if (open.length) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + open.join(" und ") + ".", "err", 7000); return; }
-    const left = [(await flushPlan()) === false || plan.dirty ? "Verlaufsplan" : "", (await settleMeta()) ? "" : "Sitzungsdaten", (await sumF.settle()) ? "" : "Inhalt der Unterrichtsstunde", (await hwF.settle()) ? "" : "Hausaufgabe",
+    await flushPlan(); await plan.chain;   // chain: „Meine Fassung speichern“ aus dem Konfliktfenster
+    const left = [plan.dirty ? "Verlaufsplan" : "", (await settleMeta()) ? "" : "Sitzungsdaten", (await sumF.settle()) ? "" : "Inhalt der Unterrichtsstunde", (await hwF.settle()) ? "" : "Hausaufgabe",
       (await noteF.settle()) ? "" : "Hinweis für die Eltern"].filter(Boolean);
     if (left.length) { toast(NOT_SAVED(left), "err", 9000); return; }
     cancelLesson({ id, title: "Stunde ausfallen lassen?", lead: (v) => [h("p", { text: "Am " + longDay(v.lessons[0].date) + ", fällt der Unterricht aus." })],

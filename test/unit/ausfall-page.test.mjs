@@ -157,6 +157,14 @@ test("Rahmendaten: Beginnt währenddessen eine folgende Stunde, sagt das Fenster
   choose("trash"); await press("Speichern");
   assert.ok(toasts().includes("Die Stunde bleibt ohne Termin in der Einheit. Die Stunde liegt mit ihrem Material im Papierkorb."), toasts().join(" | "));
 });
+test("Rahmendaten: Hat die getroffene Stunde vor dem Speichern begonnen, bleibt sie stehen, und die Meldung sagt das", async () => {
+  const { u } = await world(GYM); at("2027-01-18", "07:59");
+  await UN.unitPage(u); await idle();
+  await addBreak("2027-01-18", "2027-01-18"); await press("Speichern und Termine berechnen", frame());
+  before = () => at("2027-01-18", "08:01");
+  choose("undated"); await press("Speichern");
+  assert.deepEqual([plan(c, u), toasts().at(-1)], [OLD, "Die Rahmendaten sind gespeichert. Die Stunden behalten ihre Termine: Sie haben inzwischen begonnen."]);
+});
 test("Das Fenster sagt an, wenn es neu gerechnet hat, in einer Zeile, die von Anfang an dasteht; wird es während des Speicherns geschlossen und das Speichern scheitert, kommt eine Meldung", async () => {
   const { u, ids } = await world(GYM); await open(ids[1]);
   const line = $('[role="status"]', dialog()), first = text(line);
