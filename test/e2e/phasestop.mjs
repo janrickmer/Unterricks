@@ -351,6 +351,13 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
       await tp.screenshot({ ...SHOT, path: join(OUT, "bis-hier-gezeigt-" + w + "-" + scheme + ".png") });
     }
     await tp.setViewportSize(full); await tp.emulateMedia({ colorScheme: null });
+    // scheitert das Speichern der Hausaufgabe, holt das Schließen es nach
+    const hwRe = new RegExp("/api/teacher/lessons/" + B.id + "$");
+    await tp.route(hwRe, (route) => (route.request().method() === "PATCH" ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"Netz weg (Test)"}' }) : route.continue()));
+    await hw.fill("Nur im Feld");
+    await md.locator(".md-hw", { hasText: "Netz weg (Test)" }).waitFor({ timeout: 10000 });
+    await tp.unroute(hwRe);
+    await hw.fill("~~Erstens~~\n- ~~Zweitens~~");
     await closeMarked(tp);   // sofort schließen: die Hausaufgabe ist trotzdem gespeichert
     const want = "~~Erstens~~\n- ~~Zweitens~~";
     let saved = "";

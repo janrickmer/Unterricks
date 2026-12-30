@@ -60,12 +60,20 @@ test("Formatieren: auch die äußere von mehreren Formatierungen lässt sich ohn
   assert.equal(toggle("~~**[ab] cd**~~", "~~"), "**[ab] ~~cd~~**");
 });
 
-test("Formatieren: auch mit Unterstrichen im Text (Lücken, „Schüler_innen“) zeigt die Vorschau das Gewollte", () => {
+test("Formatieren: mit Unterstrichen im Text (Lücken, „Schüler_innen“) bleiben keine Zeichen sichtbar und der Text derselbe", () => {
   const shown = (t, key) => S.parsePortalMarkup(t)[0].runs.filter((r) => r[key]).map((r) => r.text).join("");
   const text = (t) => S.parsePortalMarkup(t)[0].runs.map((r) => r.text).join("");
   const gap = toggle("______ [Wort]", "__").replace(/[[\]]/g, "");
   assert.equal(shown(gap, "u"), "Wort"); assert.equal(text(gap), "______ Wort");
   assert.equal(shown("Fülle ______ aus und __lies__", "u"), "lies");
+  // Unterstreichen über eine Lücke hinweg: die Lücke bleibt, wie sie ist, die Wörter daneben werden unterstrichen
+  for (const t of ["______ ist rot", "Fülle ______ aus"]) {
+    const once = toggle("[" + t + "]", "__"), raw = once.replace(/[[\]]/g, "");
+    assert.equal(text(raw), t, once); assert.ok(shown(raw, "u").length, once);
+    assert.equal(toggle(once, "__").replace(/[[\]]/g, ""), t);
+  }
+  // unmittelbar an der Lücke ginge es nur auf Kosten des Texts: dann passiert nichts
+  assert.equal(S.toggleMark("Name:___Wort", 8, 12, "__"), null);
   const gender = toggle("[Schüler_innen] lesen", "**").replace(/[[\]]/g, "");
   assert.equal(shown(gender, "b"), "Schülerinnen"); assert.ok(!text(gender).includes("*"), text(gender));
   // der zweite Klick stellt den Text wieder her

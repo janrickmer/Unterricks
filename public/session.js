@@ -457,11 +457,15 @@ export async function sessionPage(id) {
       if (!edited) return;
       edited = false;   // ab hier folgt das Feld wieder dem Server, bis neu getippt wird
       if (ta.value === hwTA.value && ta.value === (L().homework || "")) return;
-      hwTA.value = ta.value; hwFmt.paint(); if (!(await saveHw())) edited = true;   // gescheitert: beim nächsten Anlass noch einmal
+      hwTA.value = ta.value; hwFmt.paint();
+      if (!(await saveHw())) {
+        edited = true;   // gescheitert: beim nächsten Anlass (Verlassen des Felds, Kopieren, Schließen) noch einmal
+        toast("Die Hausaufgabe ist noch nicht gespeichert – bitte prüfen Sie das Feld auf der Sitzungsseite.", "err", 8000);
+      }
       state.textContent = hwState.textContent || "Gespeichert";
     };
     ta.addEventListener("input", () => { edited = true; state.textContent = "…"; clearTimeout(t); t = setTimeout(push, 900); });
-    ta.addEventListener("blur", () => { if (t) push(); });
+    ta.addEventListener("blur", () => { if (t || edited) push(); });
     const last = n >= p.pages, left = h("div", { class: "md-left" });
     let sy = null, status = "wait", why = "", asking = false, chosen = "";
     const plan = () => (portalTA ? portalTA.value : L().portal || "");

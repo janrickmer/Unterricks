@@ -1383,7 +1383,8 @@ export function parsePortalMarkup(text) {
 const MARKS = [["**", "b"], ["__", "u"], ["~~", "i"], ["--", "s"]];
 /* Fett, kursiv, unterstrichen am Hausaufgabenfeld (Umbau 4.H2): die Zeichen mark um die Auswahl setzen bzw. wegnehmen (weg nur, wenn alles Ausgewählte schon so
    formatiert ist). Je Zeile einzeln (Vorschau und Kopieren arbeiten zeilenweise), ein führendes „- “ bleibt außerhalb. Gelesen wird die Zeile mit parseRuns, also
-   wie in der Vorschau; geschrieben wird sie neu mit sauber verschachtelten Zeichen. Ohne Auswahl beide Zeichen an die Schreibmarke.
+   wie in der Vorschau; geschrieben wird sie neu mit sauber verschachtelten Zeichen. Lücken („______“) werden nie unterstrichen; ließe sich die Zeile nur so
+   schreiben, dass die Vorschau etwas anderes zeigt als gewollt (Text oder Formatierung), passiert nichts. Ohne Auswahl beide Zeichen an die Schreibmarke.
    → {from, to, insert (ersetzt value[from…to], ein einziger Schritt fürs Rückgängigmachen), start, end (Auswahl danach)} oder null (nichts zu tun) */
 export function toggleMark(value, start, end, mark) {
   if (start === end) {
@@ -1397,10 +1398,11 @@ export function toggleMark(value, start, end, mark) {
     const lead = /^\s*(?:[-*•–]\s+)?/.exec(line)[0].length, s = Math.max(start - at, lead), e = end - at;
     at += line.length + 1;
     const atoms = [];   // Zeichen für Zeichen (Adresse, `Code`, hoch/tief am Stück) samt Formatierung; sel = ausgewählt
+    const gaps = key === "u" ? [...line.matchAll(/_{3,}/g)] : [], inGap = (k) => gaps.some((g) => k >= g.index && k < g.index + g[0].length);
     for (const r of parseRuns(line.slice(lead), true)) {
       let k = lead + r.at;
       for (const t of r.href || r.code || r.sup || r.sub ? [r.src] : r.src) {
-        atoms.push({ t, st: { b: r.b, u: r.u, i: r.i, s: r.s }, sel: k < e && k + t.length > s && /\S/.test(t) });
+        atoms.push({ t, seen: r.href || r.code || r.sup || r.sub ? r.text : t, st: { b: r.b, u: r.u, i: r.i, s: r.s }, gap: inGap(k), sel: k < e && k + t.length > s && /\S/.test(t) && !inGap(k) });
         k += t.length;
       }
     }
@@ -1409,13 +1411,14 @@ export function toggleMark(value, start, end, mark) {
   const hit = rows.filter((r) => r.atoms.some((a) => a.sel));
   if (!hit.length) return null;
   const off = hit.every((r) => r.atoms.every((a) => !a.sel || a.st[key]));
-  let pos = from, first = null, last = 0;
+  const look = (text, st) => [...text].map((c) => c + MARKS.map((m) => (st[m[1]] ? m[1] : "")).join("")).join("|");   // Text samt Formatierung, Zeichen für Zeichen
+  let pos = from, first = null, last = 0, broken = false;
   const insert = rows.map((row) => {
     const { line, lead, atoms } = row, a = atoms.findIndex((x) => x.sel);
     if (a < 0) { pos += line.length + 1; return line; }
     let b = atoms.length - 1;
     while (!atoms[b].sel) b--;
-    for (let i = a; i <= b; i++) atoms[i].st[key] = !off;
+    for (let i = a; i <= b; i++) atoms[i].st[key] = !off && !atoms[i].gap;
     // Leerzeichen am Anfang bzw. Ende einer formatierten Stelle bleiben draußen
     for (let i = 0; i < atoms.length; i++) if (/^\s+$/.test(atoms[i].t) && !(i && atoms[i - 1].st[key])) atoms[i].st[key] = false;
     for (let i = atoms.length - 1; i >= 0; i--) if (/^\s+$/.test(atoms[i].t) && !(atoms[i + 1] && atoms[i + 1].st[key])) atoms[i].st[key] = false;
@@ -1433,10 +1436,11 @@ export function toggleMark(value, start, end, mark) {
       if (i === b) last = pos + out.length;
     });
     while (open.length) close();
+    if (parseRuns(out.slice(lead)).map((r) => look(r.text, r)).join("|") !== atoms.map((x) => look(x.seen, x.st)).join("|")) broken = true;
     pos += out.length + 1;
     return out;
   }).join("\n");
-  return { from, to, insert, start: first, end: last };
+  return broken ? null : { from, to, insert, start: first, end: last };
 }
 function parseRuns(s, pos) {
   const runs = [], st = { b: false, u: false, i: false, s: false };
