@@ -126,6 +126,10 @@ bestanden: Eine Probe-Einheit über den Konnektor hat in jeder Sitzung Datum, Nu
 | 4.H7 | Wunsch 9 (Datenschutz und Impressum) | sonnet |
 | 4.F | Abnahme am Testserver (`abnahme/4.md`, Teil A), danach Freigabe-Sitzung, danach Teil B auf unterricks.de | – |
 
+**Tor 4:** Die Lehrkraft hat Teil A bestanden gemeldet, der Stand läuft auf unterricks.de, und dort ist auch Teil B
+bestanden (Punkt 34 folgt in der ersten Unterrichtsstunde): Eine Probe-Sitzung ist über den Konnektor zum
+Selbstlern-Unterricht mit Folien an jeder Station geworden, und im Impressum stehen die Angaben der Lehrkraft.
+
 Die KI-Entscheidung der Lehrkraft aus 0.H4 steht schon fest (E12–E18).
 
 ## 5 KI über OVHcloud (Wunsch 13, E11–E18)
