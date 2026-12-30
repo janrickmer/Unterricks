@@ -35,12 +35,20 @@ export const OPEN_FOLDS = () => {
 };
 
 /* Nach „Bis hier gezeigt“ in der Präsentation (Nachtrag 52) öffnet sich das Fenster „Verlaufsplan und Hausaufgabe“ über der Präsentation – schließen, damit die
-   Tasten wieder an die Präsentation gehen. → Text des Fensters (oder "" ohne Fenster) */
+   Tasten wieder an die Präsentation gehen. Fehlt das Fenster, ist das ein Fehler (Umbau 4.H2). → Text des Fensters */
+const MARKED = '.modal[aria-label="Verlaufsplan und Hausaufgabe"]';
 export async function closeMarked(page, timeout = 10000) {
-  const dlg = page.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"]');
-  if (!(await dlg.waitFor({ timeout }).then(() => true, () => false))) return "";
+  const dlg = page.locator(MARKED);
+  await dlg.waitFor({ timeout });
   const text = await dlg.textContent();
   await dlg.locator("header").getByRole("button", { name: "Schließen" }).click();
-  await dlg.waitFor({ state: "detached", timeout }).catch(() => {});
+  await dlg.waitFor({ state: "detached", timeout });
   return text;
 }
+/* Liegt das Fenster wirklich oben? In der Mitte und an den Ecken muss ein Klick das Fenster selbst treffen (isVisible() erkennt Verdecktes nicht) */
+export const markedOnTop = (page) => page.evaluate((sel) => {
+  const m = document.querySelector(sel);
+  if (!m) return false;
+  const r = m.getBoundingClientRect(), x0 = r.left + 8, x1 = r.right - 8, y0 = r.top + 8, y1 = r.bottom - 8;
+  return [[(x0 + x1) / 2, (y0 + y1) / 2], [x0, y0], [x1, y0], [x0, y1], [x1, y1]].every(([x, y]) => m.contains(document.elementFromPoint(x, y)));
+}, MARKED);

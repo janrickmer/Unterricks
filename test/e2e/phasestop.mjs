@@ -5,7 +5,7 @@
 // ctx = {tp (Seite der Lehrkraft, angemeldet), BASE, T (Fetch mit Anmeldung), ok, OUT, SHOT}
 import { join } from "node:path";
 import { PDFDocument, StandardFonts, rgb, setTextRenderingMode } from "pdf-lib";
-import { closeMarked } from "./student.mjs";
+import { closeMarked, markedOnTop } from "./student.mjs";
 
 const PORTAL = "**1) Einstieg**\n- Karikatur ~~Wer hat die Macht?~~\n\n**2) Partnerarbeit**\n- Feibeitsblatt ~~Gewaltenteilung~~\n\n**3) Sicherung**\n- Tafelbild\n\n" +
   "--> Nächste Stunde\n\n**4) Diskussion**\n- Ist das BVerfG zu mächtig?";
@@ -264,6 +264,97 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
   const pC = await pres(C);
   ok(JSON.stringify(moved.inFile) === JSON.stringify([1, 1, 2, 2, 3, 3, 4, 4]) && pC && JSON.stringify(pC.phases.hand) === JSON.stringify([1, 1, 2, 2, 3, 3, 4, 4]),
     "Sitzung als Datei: die Zuordnung von Hand steht in sitzung.json (slidePhases) und gilt nach dem Laden in einer anderen Sitzung");
+
+  /* ---------- Umbau 4.H2: das Fenster nach „Bis hier gezeigt“ – sofort da, Speicherfehler, Präsentation ohne Phasen, Hausaufgabe formatieren ---------- */
+  {
+    const { portalDoneForCopy } = await import("../../public/shared.js");
+    await upload(B, await phaseDeck("none"), "Gewaltenteilung ohne Phasen.pdf", true);
+    await T("PUT", "/api/teacher/lessons/" + B.id + "/portal", { text: PORTAL, force: true });
+    await tp.reload();
+    await card().locator("#shown-sel").waitFor({ timeout: 15000 });
+    await tp.getByRole("button", { name: "Ich bin im Unterricht und starte die Präsentation für alle." }).click();
+    const pr = tp.locator(".presenter"), markB = pr.getByRole("button", { name: /als letzte im Unterricht gezeigte Folie markieren/ });
+    const counter = (t) => pr.locator(".counter", { hasText: t }).waitFor({ timeout: 10000 });
+    await pr.waitFor();
+    for (let i = 1; i <= 3; i++) { await tp.keyboard.press("ArrowRight"); await counter(i + " / 8"); }
+    await tp.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
+    const md = tp.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"]'), left = md.locator(".md-left"), hw = md.locator("#md-hw");
+    // das Speichern der gekürzten PDF hängt und scheitert dann
+    const shownRe = /\/api\/teacher\/files\/[^/]+\/shown\?/;
+    let release;
+    const hold = new Promise((r) => { release = r; });
+    await tp.route(shownRe, async (route) => { await hold; await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ ok: false, error: "Speicher voll (Test)" }) }); });
+    await markB.click();
+    await md.waitFor({ timeout: 5000 });
+    ok((await left.textContent()) === "Zwischenstopp wird eingetragen …" && await hw.isEditable() && await markedOnTop(tp),
+      "4.H2: das Fenster ist sofort da, bevor die gekürzte PDF gespeichert ist – ohne Vollbild über der Präsentation, die Hausaufgabe lässt sich schon bearbeiten");
+    release();
+    await left.getByRole("button", { name: "Noch einmal versuchen" }).waitFor({ timeout: 20000 });
+    ok((await left.locator("[role=alert]").textContent()).includes("Speicher voll (Test)"), "… scheitert das Speichern, steht der Grund im Fenster");
+    await tp.unroute(shownRe);
+    await left.getByRole("button", { name: "Noch einmal versuchen" }).click();
+    await left.locator(".md-ask").waitFor({ timeout: 30000 });
+    ok((await pr.locator(".markstate").textContent()).startsWith("Bis Folie 3 markiert") && (await left.locator("#md-ask-q").textContent()) === "Bis wohin sind Sie gekommen?"
+      && JSON.stringify(await left.locator(".md-ask button").allTextContents()) === JSON.stringify(["1) Einstieg", "2) Partnerarbeit", "3) Sicherung", "4) Diskussion", "Alles geschafft"])
+      && await md.locator("#md-copy-plan").count() === 0 && await md.locator(".md-plan .portal-preview").count() === 0,
+      "… „Noch einmal versuchen“ markiert; ohne Phasen fragt das Fenster „Bis wohin sind Sie gekommen?“ – ohne Eintrag und ohne Kopierknopf");
+    await left.getByRole("button", { name: "1) Einstieg" }).click();
+    ok(await savedStop(B, "**2) Partnerarbeit**") && (await left.locator(".portal-preview").textContent()).includes("Karikatur") && !/Partnerarbeit|Sicherung/.test(await left.locator(".portal-preview").textContent())
+      && (await left.locator(".md-until span").textContent()) === "Bisher: bis „1) Einstieg“", "… die Wahl setzt den Zwischenstopp, links steht nur noch das Geschaffte");
+    await tp.evaluate(() => navigator.clipboard.writeText(""));
+    await left.locator("#md-copy-plan").click();
+    await md.locator(".md-copy", { hasText: "kopiert" }).waitFor({ timeout: 10000 });
+    ok((await tp.evaluate(() => navigator.clipboard.readText())) === portalDoneForCopy(await portalOf(B)), "… kopiert wird genau dieser Teil");
+    await closeMarked(tp);
+    await tp.keyboard.press("ArrowRight"); await counter("4 / 8");
+    await tp.keyboard.press("ArrowLeft"); await counter("3 / 8");
+    ok(true, "nach dem Schließen blättern die Pfeiltasten wieder");
+
+    // noch einmal, aus dem Vollbild heraus: „Bisher: bis …“ und „Ändern“; das Vollbild endet, während das Fenster offen ist
+    await pr.getByRole("button", { name: "Vollbild" }).click();
+    await tp.waitForFunction(() => !!document.fullscreenElement);
+    await markB.click();
+    await left.locator(".md-until").waitFor({ timeout: 30000 });
+    await hw.fill("Lies den Testtext bis morgen.");
+    ok(await markedOnTop(tp), "im Vollbild liegt das Fenster oben");
+    await tp.evaluate(() => document.exitFullscreen());
+    ok(await markedOnTop(tp) && (await hw.inputValue()) === "Lies den Testtext bis morgen.", "… endet das Vollbild, bleibt es sichtbar und behält die Eingaben");
+    await left.getByRole("button", { name: "Ändern" }).click();
+    await left.getByRole("button", { name: "Alles geschafft" }).click();
+    ok(await savedStop(B, null) && (await left.locator(".md-until span").textContent()) === "Bisher: alles geschafft" && (await left.locator(".portal-preview").textContent()).includes("Ist das BVerfG zu mächtig?"),
+      "„Ändern“ zeigt die Frage wieder; „Alles geschafft“ entfernt den Zwischenstopp");
+
+    const pick = (word) => hw.evaluate((el, w) => { const i = el.value.indexOf(w); el.focus(); el.setSelectionRange(i, i + w.length); }, word);
+    await pick("Testtext"); await md.getByRole("button", { name: "Fett" }).click();
+    await pick("morgen"); await tp.keyboard.press("Control+u");
+    ok((await hw.inputValue()) === "Lies den **Testtext** bis __morgen__." && (await md.locator(".mkprev strong").textContent()) === "Testtext" && (await md.locator(".mkprev u").textContent()) === "morgen",
+      "Fett (Knopf) und Unterstrichen (Strg + U) setzen die Schulportal-Zeichen, „So sieht es aus“ zeigt sie");
+    await tp.keyboard.press("Control+z");
+    ok((await hw.inputValue()) === "Lies den **Testtext** bis morgen.", "Strg + Z nimmt die Formatierung zurück");
+    await hw.fill("Erstens\n- Zweitens");
+    await hw.evaluate((el) => { el.focus(); el.setSelectionRange(0, el.value.length); });
+    await tp.keyboard.press("Control+i");
+    const both = await hw.inputValue();
+    await md.getByRole("button", { name: "Kursiv" }).click();
+    ok(both === "~~Erstens~~\n- ~~Zweitens~~" && (await hw.inputValue()) === "Erstens\n- Zweitens", "mehrere Zeilen: jede für sich, „- “ bleibt außerhalb, der zweite Klick nimmt die Zeichen weg");
+    await md.getByRole("button", { name: "Kursiv" }).click();
+    // iPad quer und hoch, Dunkelmodus: oben und im Bild; schmal stehen beide Hälften untereinander
+    const full = tp.viewportSize();
+    for (const [w, hh, scheme] of [[1180, 820, "light"], [820, 1180, "dark"], [390, 844, "light"]]) {
+      await tp.setViewportSize({ width: w, height: hh }); await tp.emulateMedia({ colorScheme: scheme }); await sleep(400);
+      const [a, b] = await Promise.all([md.locator(".md-plan").boundingBox(), md.locator(".md-hw").boundingBox()]);
+      ok(await markedOnTop(tp) && (w > 760 ? b.x >= a.x + a.width : b.y >= a.y + a.height), "Fenster bei " + w + " × " + hh + " (" + scheme + "): oben, " + (w > 760 ? "nebeneinander" : "untereinander"));
+      await tp.screenshot({ ...SHOT, path: join(OUT, "bis-hier-gezeigt-" + w + "-" + scheme + ".png") });
+    }
+    await tp.setViewportSize(full); await tp.emulateMedia({ colorScheme: null });
+    await closeMarked(tp);   // sofort schließen: die Hausaufgabe ist trotzdem gespeichert
+    const want = "~~Erstens~~\n- ~~Zweitens~~";
+    let saved = "";
+    for (let i = 0; i < 40 && saved !== want; i++) { await sleep(250); saved = (await T("GET", "/api/teacher/lessons/" + B.id)).data.lesson.homework; }
+    ok(saved === want && (await tp.inputValue("#hw")) === want, "sofort geschlossen: die Hausaufgabe ist gespeichert und steht auf der Sitzungsseite");
+    await tp.getByRole("button", { name: "Präsentation für alle beenden" }).click();
+    await pr.waitFor({ state: "detached", timeout: 10000 });
+  }
 
   for (const L of [A, B, C]) await T("DELETE", "/api/teacher/lessons/" + L.id);
   await T("DELETE", "/api/teacher/units/" + u.id);

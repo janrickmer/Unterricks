@@ -49,7 +49,7 @@ import { revealE2E } from "./reveal.mjs";
 import { pollsE2E } from "./polls.mjs";
 import { termsE2E } from "./terms.mjs";
 import { escapeFixture } from "./escape-fixture.mjs";
-import { studentEnter, OPEN_FOLDS, closeMarked } from "./student.mjs";
+import { studentEnter, OPEN_FOLDS, closeMarked, markedOnTop } from "./student.mjs";
 import { sessionHeadE2E } from "./sessionhead.mjs";
 import { SCHRITTE } from "./schritte.mjs";
 import { selectSteps, parseNur, listLines } from "./filter.mjs";
@@ -1089,6 +1089,13 @@ async function main() {
     await sp.locator(".live .badge", { hasText: "Folie 2 / 3" }).waitFor({ timeout: 10000 });
     await bw.waitForFunction(() => /\/2\?/.test((document.querySelector(".beamer .bm-stage > img") || {}).src || ""), null, { timeout: 10000 });
     ok((await tp.locator(".presenter .counter").textContent()) === "2 / 3" && await bw.locator(".beamer .codeslide").count() === 0, "Taste im Beamerfenster (z. B. Presenter) blättert die Präsentation – bei allen");
+    // Umbau 4.H2: ohne Vollbild und mit offenem Beamerfenster liegt das Fenster nach „Bis hier gezeigt“ über der Präsentation; Beamer und Schüler:innen sehen nichts davon
+    await tp.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
+    await markB.click();
+    await tp.locator('.modal[aria-label="Verlaufsplan und Hausaufgabe"] .md-plan .portal-preview').waitFor({ timeout: 20000 });
+    ok(await tp.evaluate(() => !document.fullscreenElement) && await markedOnTop(tp) && await bw.locator(".modal").count() === 0 && await sp.locator(".modal").count() === 0,
+      "„Bis hier gezeigt“ ohne Vollbild und mit offenem Beamerfenster: das Fenster liegt oben, bei Beamer und Schüler:in ist nichts davon zu sehen");
+    await closeMarked(tp);
     const bwFs = bw.locator(".beamer .bm-bar button").first();
     await bwFs.focus(); await bw.keyboard.press("Enter"); await tp.waitForTimeout(500);
     ok((await tp.locator(".presenter .counter").textContent()) === "2 / 3" && /Vollbild/.test(await bwFs.textContent()) && await bw.evaluate(() => !(document.activeElement && document.activeElement.closest(".bm-bar"))),

@@ -74,12 +74,12 @@ test("portalDoneForCopy: nur der Teil vor dem Zwischenstopp, ohne Markierungen u
 test("Fenster nach „Bis hier gezeigt“: nur dieser Knopf kopiert bis zum Zwischenstopp – der Kopierknopf der Sitzungsseite bleibt; die Grundschule hat kein solches Fenster", () => {
   const s = src("public/session.js");
   const md = s.slice(s.indexOf("function markedDialog("), s.indexOf("function paintHwTexts("));
-  assert.ok(md.includes("text = part ? portalDoneForCopy(now) : portalForCopy(now)") && md.includes("untilStop ? MD_COPY_LABEL : \"Eintrag kopieren\""));
-  assert.ok(md.includes("copyState.textContent = ok ? (part ? MD_COPY_DONE : \"Eintrag kopiert – im Schulportal einfügen.\")") && md.includes("MD_COPY_NOTHING"));
+  assert.ok(md.includes("v = markedPlanView(now)") && md.includes("copyText(v.text)") && md.includes("view.stop ? MD_COPY_LABEL : \"Eintrag kopieren\""));
+  assert.ok(md.includes("copyState.textContent = ok ? (v.stop ? MD_COPY_DONE : \"Eintrag kopiert – im Schulportal einfügen.\")") && md.includes("MD_COPY_NOTHING"));
   assert.ok(md.includes("\"aria-describedby\": \"md-copy-hint\"") && md.includes("text: MD_COPY_HINT"));
   // normale Sitzungsseite: unverändert der ganze Eintrag ohne Markierungen
   assert.ok(s.includes("const ok = await copyText(portalForCopy(portalTA.value));") && s.includes("toast(ok ? \"Eintrag kopiert\" + (hasStop(portalTA.value) ? \" (ohne Zwischenstopp)\" : \"\") + \" – im Schulportal einfügen.\""));
-  assert.equal(s.split("portalDoneForCopy(").length - 1, 1, "nur im Fenster nach „Bis hier gezeigt“");
+  assert.equal(s.split("markedPlanView(").length, md.split("markedPlanView(").length, "nur im Fenster nach „Bis hier gezeigt“");
   for (const f of ["public/gssession.js", "public/grundschule.js", "public/gsplanning.js", "public/stepper.js"]) assert.ok(!/markedDialog|onMark|portalDoneForCopy/.test(src(f)), f);
 });
 

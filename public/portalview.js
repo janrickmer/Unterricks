@@ -1,6 +1,6 @@
 // portalview.js – Vorschau eines Schulportal-Eintrags (Schulportal-Zeichen) samt internem Zwischenstopp-Feld.
 import { h, icon } from "./ui.js";
-import { parsePortalMarkup, parsePlanMarkup, fmtDay, STOP_CHOICE_TEXT, stopDecidedOn, savedSinceDecision } from "./shared.js";
+import { parsePortalMarkup, parsePlanMarkup, fmtDay, STOP_CHOICE_TEXT, stopDecidedOn, savedSinceDecision, toggleMark } from "./shared.js";
 
 export function runsNodes(runs) {
   return runs.map((r) => {
@@ -42,6 +42,34 @@ export function paintPortalPreview(box, text) {
   return box;
 }
 export const portalPreview = (text) => paintPortalPreview(h("div", { class: "portal-preview", "aria-label": "Schulportal-Eintrag" }), text);
+
+/* Leiste „Fett, Kursiv, Unterstrichen“ für das Hausaufgabenfeld ta (Umbau 4.H2, auch Strg/Cmd + B, I, U) samt Vorschau „So sieht es aus“.
+   → {bar (über das Feld), preview (darunter), paint() – nach einem Setzen von ta.value per Programm} */
+export function markBar(ta) {
+  const view = h("div", { class: "hwtext" });
+  const preview = h("div", { class: "mkprev" }, h("p", { class: "small muted", text: "So sieht es aus" }), view);
+  const paint = () => { preview.hidden = !ta.value.trim(); paintPortalPreview(view, ta.value); };
+  const apply = (mark) => {
+    const r = toggleMark(ta.value, ta.selectionStart, ta.selectionEnd, mark);
+    ta.focus();
+    if (!r) return;
+    ta.setSelectionRange(r.from, r.to);
+    // execCommand: nur so lässt sich die Änderung mit Strg/Cmd + Z zurücknehmen
+    if (!document.execCommand(r.insert ? "insertText" : "delete", false, r.insert)) { ta.setRangeText(r.insert, r.from, r.to); ta.dispatchEvent(new Event("input", { bubbles: true })); }
+    ta.setSelectionRange(r.start, r.end);
+  };
+  const MARKS = [["**", "b", "strong", "F", "Fett"], ["~~", "i", "em", "K", "Kursiv"], ["__", "u", "u", "U", "Unterstrichen"]];
+  const bar = h("div", { class: "mkbar", role: "group", "aria-label": "Formatierung" }, MARKS.map(([mark, key, tag, letter, name]) =>
+    // mousedown: die Auswahl und der Fokus bleiben im Feld
+    h("button", { class: "btn small", type: "button", "aria-label": name, title: name + " (Strg/Cmd + " + key.toUpperCase() + ")", onmousedown: (e) => e.preventDefault(), onclick: () => apply(mark) }, h(tag, { text: letter }))));
+  ta.addEventListener("keydown", (e) => {
+    const m = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MARKS.find((x) => x[1] === String(e.key).toLowerCase());
+    if (m) { e.preventDefault(); apply(m[0]); }
+  });
+  ta.addEventListener("input", paint);
+  paint();
+  return { bar, preview, paint };
+}
 
 /* „wird gedruckt …“ gilt nur für von Claude gestaltetes Material, dessen PDF noch fehlt (Dateien der Sitzung tragen design, die anderer Sitzungen
    designed). Hochgeladene Dateien öffnen immer – auch Bildkarten, deren Bilder noch entstehen oder sich nicht erstellen ließen: ihre PDF liegt vor. */

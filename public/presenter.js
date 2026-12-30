@@ -355,15 +355,20 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   // „Bis hier gezeigt“: aktuelle Folie als letzte im Unterricht gezeigte Folie markieren (Schüler:innen bekommen nach der Freigabe nur bis hier)
   let marked = shownUntil, marking = false;
   const markState = h("span", { class: "small markstate", "aria-live": "polite" });
-  const markBtn = onMark ? h("button", { class: "btn small", type: "button", onclick: async () => {
+  const markBtn = onMark ? h("button", { class: "btn small", type: "button", onclick: async (e) => {
     if (marking || cur === 0 || peek) return; marking = true; markBtn.disabled = true;
     const n = cur;
-    try {
-      const sy = await onMark(n, (m) => { markState.textContent = m; });
+    // Maus bzw. Finger: das Fenster gibt den Fokus danach an die Präsentation zurück, nicht an den Knopf (die Leertaste blättert dann weiter)
+    if (e.detail > 0) root.focus({ preventScroll: true });
+    // dazu kurz, was mit dem Zwischenstopp im Schulportal-Eintrag geschah (Nachtrag 34) – die Sitzungsseite darunter ist schon aktualisiert
+    const show = (sy) => {
       marked = n >= pages ? null : n;
-      // dazu kurz, was mit dem Zwischenstopp im Schulportal-Eintrag geschah (Nachtrag 34) – die Sitzungsseite darunter ist schon aktualisiert
       markState.textContent = (marked ? "Bis Folie " + n + " markiert" : "Letzte Folie: alle Folien freigegeben") + (sy && sy.short ? " · " + sy.short : "");
-    } catch (e) { markState.textContent = "Nicht markiert: " + (e && e.message ? e.message : e); }
+      paintMark();
+    };
+    // onMark öffnet sofort das Fenster (Umbau 4.H2); show ruft es noch einmal, wenn dort „Noch einmal versuchen“ geglückt ist
+    try { show(await onMark(n, (m) => { markState.textContent = m; }, show)); }
+    catch (err) { markState.textContent = "Nicht markiert: " + (err && err.message ? err.message : err); }
     marking = false; paintMark();
   } }, "Bis hier gezeigt") : null;
   function paintMark() {

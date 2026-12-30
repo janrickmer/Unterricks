@@ -1300,6 +1300,13 @@ export const MD_COPY_LABEL = "Eintrag bis zum Zwischenstopp kopieren";
 export const MD_COPY_HINT = "Kopiert wird nur der Teil vor dem Zwischenstopp – das, was in dieser Stunde geschafft wurde (ohne „--> Nächste Stunde“).";
 export const MD_COPY_DONE = "Eintrag bis zum Zwischenstopp kopiert – im Schulportal einfügen.";
 export const MD_COPY_NOTHING = "Vor dem Zwischenstopp steht noch nichts – es wurde nichts kopiert.";
+/* Linke Seite desselben Fensters (Umbau 4.H2, Wunsch 6): nur das Geschaffte – text ist genau das, was gezeigt und kopiert wird. Liegt der Zwischenstopp vor der
+   ersten Phase, ist nichts geschafft (""). until = letzte Phase vor dem Zwischenstopp („Bisher: bis …“). */
+export function markedPlanView(portal) {
+  const heads = portalPhases(portal), at = splitLines(portal).findIndex(isStopLine);
+  const before = at < 0 ? heads : heads.filter((h) => h.line < at);
+  return { heads, stop: at >= 0, until: before.length ? before[before.length - 1].label : "", text: at >= 0 && heads.length && !before.length ? "" : portalDoneForCopy(portal) };
+}
 
 /* ---------- Zwischenstopp aus der Präsentation (Nachtrag 34) ----------
  * Phasen des Schulportal-Eintrags: nummerierte fette Überschriften „**3) Partnerarbeit**“ (auch „**3. …**“) → [{n, line (Index wie insertStop), title, label}]
@@ -1374,6 +1381,58 @@ export function parsePortalMarkup(text) {
   });
 }
 const MARKS = [["**", "b"], ["__", "u"], ["~~", "i"], ["--", "s"]];
+/* Fett, kursiv, unterstrichen am Hausaufgabenfeld (Umbau 4.H2): die Zeichen mark um die Auswahl setzen bzw. wegnehmen. Je Zeile einzeln (Vorschau und Kopieren
+   arbeiten zeilenweise), ein führendes „- “ bleibt außerhalb. Ohne Auswahl beide Zeichen an die Schreibmarke.
+   → {from, to, insert (ersetzt value[from…to], ein einziger Schritt fürs Rückgängigmachen), start, end (Auswahl danach)} oder null (nichts zu tun) */
+export function toggleMark(value, start, end, mark) {
+  if (start === end) {
+    if (value.slice(start - 2, start) === mark && value.slice(start, start + 2) === mark) return { from: start - 2, to: start + 2, insert: "", start: start - 2, end: start - 2 };
+    return { from: start, to: start, insert: mark + mark, start: start + 2, end: start + 2 };
+  }
+  const all = MARKS.map((m) => m[0]);
+  const from = value.lastIndexOf("\n", start - 1) + 1, nl = value.indexOf("\n", value[end - 1] === "\n" ? end - 1 : end), to = nl < 0 ? value.length : nl;
+  let at = from;
+  const rows = value.slice(from, to).split("\n").map((line) => {
+    let s = Math.max(start - at, /^\s*(?:[-*•–]\s+)?/.exec(line)[0].length), e = Math.min(end - at, line.length);
+    at += line.length + 1;
+    while (s < e && /\s/.test(line[s])) s++;
+    while (e > s && /\s/.test(line[e - 1])) e--;
+    if (s >= e) return { line };
+    // Zeichen direkt um die Auswahl gehören dazu – auch, wenn das Gegenstück schon in ihr liegt (mehrere Zeilen: die Auswahl beginnt erst hinter dem ersten Zeichen)
+    for (;;) {
+      const seg = line.slice(s, e);
+      const a = all.find((x) => line.slice(s - 2, s) === x && (line.slice(e, e + 2) === x || seg.endsWith(x)));
+      if (a) { s -= 2; if (!seg.endsWith(a)) e += 2; continue; }
+      if (all.some((x) => line.slice(e, e + 2) === x && seg.startsWith(x))) { e += 2; continue; }
+      break;
+    }
+    let inner = line.slice(s, e);
+    const layers = [];
+    for (let m; (m = all.find((x) => inner.length >= 4 && inner.startsWith(x) && inner.endsWith(x) && !inner.slice(2, -2).includes(x)));) { layers.push(m); inner = inner.slice(2, -2); }
+    return { line, s, e, inner, layers };
+  });
+  const sel = rows.filter((r) => r.layers);
+  if (!sel.length) return null;
+  const off = sel.every((r) => r.layers.includes(mark));
+  let pos = from, first = null, last = 0;
+  const insert = rows.map((r) => {
+    if (!r.layers) { pos += r.line.length + 1; return r.line; }
+    let { s, e, inner } = r, open = r.layers.join(""), close = [...r.layers].reverse().join("");
+    if (off) { open = open.replace(mark, ""); close = close.replace(mark, ""); }
+    else if (!r.layers.includes(mark)) {
+      inner = inner.split(mark).join("");
+      // steht das Zeichen schon direkt davor bzw. dahinter (Auswahl am Rand einer formatierten Stelle), fällt es weg, statt sich zu verdoppeln
+      if (r.line.slice(s - 2, s) === mark && r.line[s - 3] !== mark[0]) s -= 2; else open = mark + open;
+      if (r.line.slice(e, e + 2) === mark && r.line[e + 2] !== mark[0]) e += 2; else close += mark;
+    }
+    const line = r.line.slice(0, s) + open + inner + close + r.line.slice(e);
+    if (first === null) first = pos + s + open.length;
+    last = pos + s + open.length + inner.length;
+    pos += line.length + 1;
+    return line;
+  }).join("\n");
+  return { from, to, insert, start: first, end: last };
+}
 function parseRuns(s) {
   const runs = [], st = { b: false, u: false, i: false, s: false };
   let buf = "";
