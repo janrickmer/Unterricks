@@ -1381,55 +1381,60 @@ export function parsePortalMarkup(text) {
   });
 }
 const MARKS = [["**", "b"], ["__", "u"], ["~~", "i"], ["--", "s"]];
-/* Fett, kursiv, unterstrichen am Hausaufgabenfeld (Umbau 4.H2): die Zeichen mark um die Auswahl setzen bzw. wegnehmen. Je Zeile einzeln (Vorschau und Kopieren
-   arbeiten zeilenweise), ein führendes „- “ bleibt außerhalb. Ohne Auswahl beide Zeichen an die Schreibmarke.
+/* Adresse ab Stelle k (sonst ""). Ein Zeichen direkt dahinter, das eines davor in der Zeile schließt („**… https://…**.“), gehört nicht zu ihr. */
+function urlAt(s, k) {
+  const hit = /^https?:\/\/[^\s<>"]+/.exec(s.slice(k));
+  if (!hit) return "";
+  let url = hit[0];
+  for (let m; (m = /(\*\*|__|~~|--)[.,;:!?)\]“]*$/.exec(url)) && s.lastIndexOf(m[1], k - m[1].length) >= 0;) url = url.slice(0, m.index);
+  return url;
+}
+/* Fett, kursiv, unterstrichen am Hausaufgabenfeld (Umbau 4.H2): die Zeichen mark um die Auswahl setzen bzw. wegnehmen (weg nur, wenn alles Ausgewählte schon so
+   formatiert ist). Je Zeile einzeln (Vorschau und Kopieren arbeiten zeilenweise), ein führendes „- “ bleibt außerhalb. Ohne Auswahl beide Zeichen an die Schreibmarke.
    → {from, to, insert (ersetzt value[from…to], ein einziger Schritt fürs Rückgängigmachen), start, end (Auswahl danach)} oder null (nichts zu tun) */
 export function toggleMark(value, start, end, mark) {
   if (start === end) {
     if (value.slice(start - 2, start) === mark && value.slice(start, start + 2) === mark) return { from: start - 2, to: start + 2, insert: "", start: start - 2, end: start - 2 };
     return { from: start, to: start, insert: mark + mark, start: start + 2, end: start + 2 };
   }
-  const all = MARKS.map((m) => m[0]);
   const from = value.lastIndexOf("\n", start - 1) + 1, nl = value.indexOf("\n", value[end - 1] === "\n" ? end - 1 : end), to = nl < 0 ? value.length : nl;
   let at = from;
   const rows = value.slice(from, to).split("\n").map((line) => {
-    let s = Math.max(start - at, /^\s*(?:[-*•–]\s+)?/.exec(line)[0].length), e = Math.min(end - at, line.length);
+    const s = Math.max(start - at, /^\s*(?:[-*•–]\s+)?/.exec(line)[0].length), e = Math.min(end - at, line.length);
     at += line.length + 1;
-    while (s < e && /\s/.test(line[s])) s++;
-    while (e > s && /\s/.test(line[e - 1])) e--;
-    if (s >= e) return { line };
-    // Zeichen direkt um die Auswahl gehören dazu – auch, wenn das Gegenstück schon in ihr liegt (mehrere Zeilen: die Auswahl beginnt erst hinter dem ersten Zeichen)
-    for (;;) {
-      const seg = line.slice(s, e);
-      const a = all.find((x) => line.slice(s - 2, s) === x && (line.slice(e, e + 2) === x || seg.endsWith(x)));
-      if (a) { s -= 2; if (!seg.endsWith(a)) e += 2; continue; }
-      if (all.some((x) => line.slice(e, e + 2) === x && seg.startsWith(x))) { e += 2; continue; }
-      break;
+    // die Zeile Zeichen für Zeichen ohne mark; on[i] = steht zwischen zwei mark (wie parseRuns: ein Zeichen ohne Gegenstück ist Text); sel = Ausgewähltes
+    const chars = [], on = [], sel = [];
+    for (let k = 0, open = false; k < line.length;) {
+      const url = urlAt(line, k);
+      if (!url && line.startsWith(mark, k) && (open || line.indexOf(mark, k + mark.length) > k + mark.length)) { open = !open; k += mark.length; continue; }
+      for (const stop = k + (url.length || 1); k < stop; k++) {
+        if (k >= s && k < e && /\S/.test(line[k])) sel.push(chars.length);
+        chars.push(line[k]); on.push(open);
+      }
     }
-    let inner = line.slice(s, e);
-    const layers = [];
-    for (let m; (m = all.find((x) => inner.length >= 4 && inner.startsWith(x) && inner.endsWith(x) && !inner.slice(2, -2).includes(x)));) { layers.push(m); inner = inner.slice(2, -2); }
-    return { line, s, e, inner, layers };
+    return { line, chars, on, sel };
   });
-  const sel = rows.filter((r) => r.layers);
-  if (!sel.length) return null;
-  const off = sel.every((r) => r.layers.includes(mark));
+  const hit = rows.filter((r) => r.sel.length);
+  if (!hit.length) return null;
+  const off = hit.every((r) => r.sel.every((i) => r.on[i]));
   let pos = from, first = null, last = 0;
-  const insert = rows.map((r) => {
-    if (!r.layers) { pos += r.line.length + 1; return r.line; }
-    let { s, e, inner } = r, open = r.layers.join(""), close = [...r.layers].reverse().join("");
-    if (off) { open = open.replace(mark, ""); close = close.replace(mark, ""); }
-    else if (!r.layers.includes(mark)) {
-      inner = inner.split(mark).join("");
-      // steht das Zeichen schon direkt davor bzw. dahinter (Auswahl am Rand einer formatierten Stelle), fällt es weg, statt sich zu verdoppeln
-      if (r.line.slice(s - 2, s) === mark && r.line[s - 3] !== mark[0]) s -= 2; else open = mark + open;
-      if (r.line.slice(e, e + 2) === mark && r.line[e + 2] !== mark[0]) e += 2; else close += mark;
-    }
-    const line = r.line.slice(0, s) + open + inner + close + r.line.slice(e);
-    if (first === null) first = pos + s + open.length;
-    last = pos + s + open.length + inner.length;
-    pos += line.length + 1;
-    return line;
+  const insert = rows.map(({ line, chars, on, sel }) => {
+    if (!sel.length) { pos += line.length + 1; return line; }
+    const a = sel[0], b = sel[sel.length - 1];
+    for (let i = a; i <= b; i++) on[i] = !off;
+    // Leerzeichen am Anfang bzw. Ende einer formatierten Stelle bleiben draußen
+    for (let i = 0; i < chars.length; i++) if (/\s/.test(chars[i]) && !on[i - 1]) on[i] = false;
+    for (let i = chars.length - 1; i >= 0; i--) if (/\s/.test(chars[i]) && !on[i + 1]) on[i] = false;
+    let out = "", open = false;
+    chars.forEach((c, i) => {
+      if (on[i] !== open) { out += mark; open = on[i]; }
+      if (i === a && first === null) first = pos + out.length;
+      out += c;
+      if (i === b) last = pos + out.length;
+    });
+    if (open) out += mark;
+    pos += out.length + 1;
+    return out;
   }).join("\n");
   return { from, to, insert, start: first, end: last };
 }
@@ -1438,8 +1443,8 @@ function parseRuns(s) {
   let buf = "";
   const flush = (extra) => { if (buf) runs.push({ text: buf, ...st, ...(extra || {}) }); buf = ""; };
   for (let k = 0; k < s.length;) {
-    const url = /^https?:\/\/[^\s<>"]+/.exec(s.slice(k));
-    if (url) { flush(); runs.push({ text: url[0], ...st, href: url[0] }); k += url[0].length; continue; }
+    const url = urlAt(s, k);
+    if (url) { flush(); runs.push({ text: url, ...st, href: url }); k += url.length; continue; }
     if (s[k] === "`") {
       const end = s.indexOf("`", k + 1);
       if (end > k) { flush(); runs.push({ text: s.slice(k + 1, end), ...st, code: true }); k = end + 1; continue; }

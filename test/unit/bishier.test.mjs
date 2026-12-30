@@ -19,7 +19,7 @@ test("Formatieren: an, aus (zweiter Klick), andere Zeichen bleiben", () => {
   assert.equal(toggle("Lies den **[Testtext]** bis morgen.", "**"), "Lies den [Testtext] bis morgen.");
   assert.equal(toggle("Lies den [**Testtext**] bis morgen.", "**"), "Lies den [Testtext] bis morgen.");
   assert.equal(toggle("bis [morgen].", "__"), "bis __[morgen]__.");
-  assert.equal(toggle("bis **[morgen]**.", "~~"), "bis ~~**[morgen]**~~.");
+  assert.equal(toggle("bis **[morgen]**.", "~~"), "bis **~~[morgen]~~**.");
   assert.equal(toggle("bis ~~**[morgen]**~~.", "**"), "bis ~~[morgen]~~.");
   // Leerzeichen am Rand bleiben draußen
   assert.equal(toggle("a[ b ]c", "**"), "a **[b]** c");
@@ -41,11 +41,25 @@ test("Formatieren: ohne Auswahl beide Zeichen an die Schreibmarke, noch einmal n
   assert.equal(toggle("|", "__"), "__|__");
 });
 
-test("Formatieren: am Rand einer formatierten Stelle verdoppelt sich kein Zeichen; die Vorschau zeigt es", () => {
-  assert.equal(toggle("**[foo] bar**", "**"), "[foo]** bar**");
-  const bold = (t) => S.parsePortalMarkup(t)[0].runs.filter((r) => r.b).map((r) => r.text).join("");
-  assert.equal(bold("foo** bar**"), " bar");
-  assert.equal(bold("Lies den **Testtext** bis morgen."), "Testtext");
+test("Formatieren: trifft die Auswahl eine formatierte Stelle nur teilweise, bleiben keine Zeichen als Text stehen", () => {
+  assert.equal(toggle("a [**b] c** d", "**"), "a [b] **c** d");   // das Ausgewählte ist schon fett: es wird wieder normal
+  assert.equal(toggle("[a **b] c** d", "**"), "**[a b] c** d");
+  assert.equal(toggle("a **[b** c]", "**"), "a **[b c]**");
+  assert.equal(toggle("**[foo] bar**", "**"), "[foo] **bar**");
+  assert.equal(toggle("**a [b] c**", "**"), "**a** [b] **c**");
+  // Lücken zum Ausfüllen (Unterstriche ohne Gegenstück) und „-->“ bleiben Text
+  assert.equal(toggle("______ [Wort]", "__"), "______ __[Wort]__");
+});
+
+test("Links: ein schließendes Zeichen direkt dahinter gehört nicht zur Adresse – auch mit Satzzeichen", () => {
+  const link = (t) => S.parsePortalMarkup(t)[0].runs.filter((r) => r.href).map((r) => r.href);
+  assert.deepEqual(link(toggle("[Schau https://example.org/video].", "**").replace("[", "").replace("]", "")), ["https://example.org/video"]);
+  assert.deepEqual(link("**~~https://example.org/a~~**, dann"), ["https://example.org/a"]);
+  assert.deepEqual(link("__https://example.org/a__"), ["https://example.org/a"]);
+  // ohne Zeichen davor bleibt die Adresse, wie sie ist
+  assert.deepEqual(link("https://example.org/a__b--"), ["https://example.org/a__b--"]);
+  // die Adresse selbst wird beim Formatieren nicht zerlegt
+  assert.equal(toggle("[https://example.org/a__b__c]", "__"), "__[https://example.org/a__b__c]__");
 });
 
 test("Kopieren fürs Schulportal: die Zeichen gehen nicht verloren und stehen nicht doppelt", () => {
@@ -72,4 +86,15 @@ test("linke Seite ohne nummerierte Phasen: keine Auswahl, der Eintrag bis zu ein
   const v = S.markedPlanView("Einstieg\n- Bild\nSicherung");
   assert.deepEqual([v.heads.length, v.stop, v.text], [0, false, "Einstieg\n- Bild\nSicherung"]);
   assert.equal(S.markedPlanView(S.insertStop("Einstieg\n- Bild\nSicherung", 2).text).text, "Einstieg\n- Bild");
+});
+
+test("Kollegiumsansicht: die Hausaufgabe steht formatiert da, ohne sichtbare Zeichen", async () => {
+  const { installDom, stubs } = await import("./fake-dom.mjs");
+  const { register } = await import("node:module");
+  installDom({ hash: "#/kollegium/x" }); register(stubs);
+  const CV = await import("../../public/colleague.js");
+  const el = CV.lessonDom("t", { id: "l", title: "Wahlen", portal: "", homework: "**Lies** M2.\n- ~~kurz~~ __antworten__", files: [], sheets: [] }, false);
+  const text = el.textContent;
+  assert.ok(text.includes("Lies M2.") && text.includes("kurz antworten") && !/\*\*|~~|__/.test(text), text);
+  for (const [tag, want] of [["strong", "Lies"], ["em", "kurz"], ["u", "antworten"]]) assert.ok([...el.querySelectorAll(tag)].some((x) => x.textContent === want), tag);
 });

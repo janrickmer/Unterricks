@@ -284,6 +284,8 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
     let release;
     const hold = new Promise((r) => { release = r; });
     await tp.route(shownRe, async (route) => { await hold; await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ ok: false, error: "Speicher voll (Test)" }) }); });
+    // ein anderes Gerät (bzw. Claude) ändert die Hausaufgabe, während diese Seite offen ist
+    await T("PATCH", "/api/teacher/lessons/" + B.id, { homework: "Neu vom anderen Gerät" });
     await markB.click();
     await md.waitFor({ timeout: 5000 });
     ok((await left.textContent()) === "Zwischenstopp wird eingetragen …" && await hw.isEditable() && await markedOnTop(tp),
@@ -291,6 +293,7 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
     release();
     await left.getByRole("button", { name: "Noch einmal versuchen" }).waitFor({ timeout: 20000 });
     ok((await left.locator("[role=alert]").textContent()).includes("Speicher voll (Test)"), "… scheitert das Speichern, steht der Grund im Fenster");
+    ok((await hw.inputValue()) === "Neu vom anderen Gerät", "… die unberührte Hausaufgabe im Fenster folgt dem neueren Stand (nichts wird überschrieben)");
     await tp.unroute(shownRe);
     await left.getByRole("button", { name: "Noch einmal versuchen" }).click();
     await left.locator(".md-ask").waitFor({ timeout: 30000 });
@@ -306,6 +309,7 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
     await md.locator(".md-copy", { hasText: "kopiert" }).waitFor({ timeout: 10000 });
     ok((await tp.evaluate(() => navigator.clipboard.readText())) === portalDoneForCopy(await portalOf(B)), "… kopiert wird genau dieser Teil");
     await closeMarked(tp);
+    ok((await T("GET", "/api/teacher/lessons/" + B.id)).data.lesson.homework === "Neu vom anderen Gerät", "… und bleibt nach dem Schließen auf dem Server");
     await tp.keyboard.press("ArrowRight"); await counter("4 / 8");
     await tp.keyboard.press("ArrowLeft"); await counter("3 / 8");
     ok(true, "nach dem Schließen blättern die Pfeiltasten wieder");
@@ -354,6 +358,12 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
     ok(saved === want && (await tp.inputValue("#hw")) === want, "sofort geschlossen: die Hausaufgabe ist gespeichert und steht auf der Sitzungsseite");
     await tp.getByRole("button", { name: "Präsentation für alle beenden" }).click();
     await pr.waitFor({ state: "detached", timeout: 10000 });
+    // dieselbe Leiste am Hausaufgabenfeld der Sitzungsseite
+    const card = tp.locator(".card.homework");
+    await card.locator("#hw").fill("Testfrage");
+    await card.locator("#hw").evaluate((el) => { el.focus(); el.setSelectionRange(0, el.value.length); });
+    await card.getByRole("button", { name: "Fett" }).click();
+    ok((await card.locator("#hw").inputValue()) === "**Testfrage**" && (await card.locator(".mkprev strong").textContent()) === "Testfrage", "Sitzungsseite: dieselbe Leiste mit Vorschau am Feld „Hausaufgabe“");
   }
 
   for (const L of [A, B, C]) await T("DELETE", "/api/teacher/lessons/" + L.id);

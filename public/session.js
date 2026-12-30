@@ -440,6 +440,7 @@ export async function sessionPage(id) {
     if (quiet !== true) toast(msg, "ok", 6000);
     return { ok, msg };
   }
+  let hwMirror = () => {};   // das Feld im Fenster nach „Bis hier gezeigt“, solange es offen ist
   /* Nachtrag 52 und Umbau 4.H2 (Wunsch 6): Das Fenster nach „Bis hier gezeigt“ öffnet sich mit dem Klick bei der Lehrkraft, über der Präsentation – links, sobald
      markiert ist, nur das in dieser Stunde Geschaffte (markedPlanView), rechts die Hausaufgabe zur nächsten Sitzung (gespeichert wie das Feld auf der Sitzungsseite).
      Kann Unterricks keinen Zwischenstopp setzen (keine Phasen), fragt es nach. Schüler:innen und Beamer sehen es nie.
@@ -448,25 +449,29 @@ export async function sessionPage(id) {
     const ta = h("textarea", { id: "md-hw", rows: "7", value: hwTA.value, placeholder: "z. B. Lies M2 und beantworte Aufgabe 3 schriftlich." });
     const state = h("p", { class: "small md-state", role: "status" }), copyState = h("p", { class: "small md-copy", role: "status" });
     const fmt = markBar(ta);
-    let t = null;
+    let t = null, edited = false;
+    // Liefert der Server inzwischen eine neuere Hausaufgabe (Claude, anderes Gerät), zieht das unberührte Feld nach; gespeichert wird nur, was die Lehrkraft hier ändert
+    hwMirror = () => { if (!edited && ta.value !== hwTA.value) { ta.value = hwTA.value; fmt.paint(); } };
     const push = async () => {
       clearTimeout(t); t = null;
-      if (ta.value === hwTA.value && ta.value === (L().homework || "")) return;
+      if (!edited || (ta.value === hwTA.value && ta.value === (L().homework || ""))) return;
       hwTA.value = ta.value; hwFmt.paint(); await saveHw();
       state.textContent = hwState.textContent || "Gespeichert";
     };
-    ta.addEventListener("input", () => { state.textContent = "…"; clearTimeout(t); t = setTimeout(push, 900); });
+    ta.addEventListener("input", () => { edited = true; state.textContent = "…"; clearTimeout(t); t = setTimeout(push, 900); });
     ta.addEventListener("blur", () => { if (t) push(); });
     const last = n >= p.pages, left = h("div", { class: "md-left" });
     let sy = null, status = "wait", why = "", asking = false, chosen = "";
     const plan = () => (portalTA ? portalTA.value : L().portal || "");
     const focusIn = (sel) => { const el = left.querySelector(sel); if (el) el.focus(); };
     // die Wahl setzt den Zwischenstopp wie „Zwischenstopp einfügen“: vor die Phase nach der gewählten (letzte Phase bzw. „Alles geschafft“: keiner)
-    const choose = (k) => {
+    const choose = (k, offered) => {
+      if (plan() !== offered) { paint(); return; }   // der Eintrag wurde inzwischen geändert: erst die neuen Phasen zeigen
       showPortalEditor();
       const next = k < 0 ? null : portalPhases(portalTA.value)[k + 1];
       if (next) insertStopAt(next.line); else if (hasStop(portalTA.value)) dropStop();
-      flushPortal(); stopSync = null; asking = false; copyState.textContent = "";
+      stopSync = null; asking = false; copyState.textContent = "";
+      flushPortal().then((saved) => { if (!saved) { chosen = "Der Zwischenstopp ist noch nicht gespeichert – bitte prüfen Sie den Schulportal-Eintrag auf der Sitzungsseite."; paint(); } });
       chosen = next ? "Zwischenstopp im Schulportal-Eintrag vor „" + next.label + "“ eingetragen." : "Alles geschafft – im Schulportal-Eintrag steht kein Zwischenstopp.";
       paint(); focusIn("#md-copy-plan");
     };
@@ -480,7 +485,7 @@ export async function sessionPage(id) {
       const text = plan(), view = markedPlanView(text), unset = !slidePhasesOf(p) || !!(sy && sy.unset);
       if (!text.trim()) { left.append(h("p", { class: "muted", text: "Noch kein Schulportal-Eintrag." })); return; }
       if (asking || (unset && !chosen && !last && !view.stop && view.heads.length)) {
-        const opt = (label, k) => h("button", { class: "btn small", type: "button", onclick: () => choose(k) }, label);
+        const opt = (label, k) => h("button", { class: "btn small", type: "button", onclick: () => choose(k, text) }, label);
         left.append(h("div", { class: "md-ask", role: "group", "aria-labelledby": "md-ask-q" }, h("strong", { id: "md-ask-q", text: "Bis wohin sind Sie gekommen?" }),
           h("p", { class: "small muted", text: "Wählen Sie die letzte Phase, die Sie geschafft haben." }), view.heads.map((hd, k) => opt(hd.label, k)), opt("Alles geschafft", -1)));
         return;
@@ -508,7 +513,7 @@ export async function sessionPage(id) {
         (e) => { status = "err"; why = "Nicht markiert: " + (e && e.message ? e.message : e); paint(); });
     }
     follow(first);
-    modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { if (t) push(); },
+    modal({ title: "Verlaufsplan und Hausaufgabe", wide: true, onClose: () => { hwMirror = () => {}; if (t) push(); },
       body: h("div", { class: "markdlg" },
         h("p", { class: "md-head" }, h("strong", { text: last ? "Letzte Folie gezeigt – alle Folien freigegeben" : "Bis Folie " + n + " gezeigt" })),
         h("div", { class: "md-cols" },
@@ -2234,7 +2239,7 @@ export async function sessionPage(id) {
       // Hausaufgabe und Sitzungsdaten (z. B. von Claude mit update_lesson) – nie in ein Feld schreiben, das gerade bearbeitet wird
       const busyField = (el) => document.activeElement === el;
       if ((r.lesson.homework || "") !== (L().homework || "") && !busyField(hwTA) && !hwT && hwTA.value === (L().homework || "")) {
-        L().homework = r.lesson.homework || ""; L().nextDate = r.lesson.nextDate; hwTA.value = L().homework; hwFmt.paint(); paintDue(); stateLine(hwState, "Aktualisiert");
+        L().homework = r.lesson.homework || ""; L().nextDate = r.lesson.nextDate; hwTA.value = L().homework; hwFmt.paint(); hwMirror(); paintDue(); stateLine(hwState, "Aktualisiert");
       }
       const metaFields = [[fTitle, "title"], [fTopic, "topic"], [fDur, "durationMin"], [fIdeas, "ideas"]];
       if (metaState.textContent !== "…" && !metaFields.some(([el]) => busyField(el)) && !busyField(fDate)) {
