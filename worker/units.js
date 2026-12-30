@@ -7,10 +7,10 @@ import { createLessonsBulk, lessonOut } from "./lessons.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { loadCompetences } from "./competences.js";
 import { courseRef } from "./courses.js";
-import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, courseEntry, timesForUnit, spanOf, blankEntry, yearLabel, weekStmts, withWeekAnswer } from "./classes.js";
+import { getCourse, entryById, entryForNew, ensureStmts, courseIdSql, courseEntry, timesForUnit, spanOf, blankEntry, yearLabel, weekStmts, withWeekAnswer, ENTRIES, entriesOf } from "./classes.js";
 import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
-import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, addDays, groupKeyOf, courseGroupClasses, klassForNewUnit } from "../public/shared.js";
+import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, addDays, groupKeyOf, courseGroupClasses, klassForNewUnit, schoolYearOf, schoolYearInfo, courseGroupLabel } from "../public/shared.js";
 import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
   timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError, normalizeWeekdays, continueTimes, endOf, unitPeriod, besideOn, rowChanges, reviseItems, revisePending, undatedOf, usesWeeks, schoolOf, TIMES_MAX, CANCEL_HOW, keptUids, keepLeft, keepAfter } from "../public/planning.js";
 import { applicableList, cleanKompetenz, upperListApplies, NO_LIST_TEACHER } from "../public/competences.js";
@@ -421,11 +421,28 @@ export function scheduleUnit(x, gs, cfgs) {
   return { id: x.id, subject: x.subject, klass: x.klass, title: x.title, params: { start: p.start, end: p.end, exam: p.exam, weekdays: p.weekdays, ...(p.before ? { before: p.before } : {}), breaks: p.breaks, ...(p.cancelled ? { cancelled: p.cancelled } : {}) },
     ...(course ? { course: { id: course.id, short: course.short, label: course.label } } : {}) };
 }
-/* Sitzungen, die auf einem unterrichtsfreien Tag ihrer Schule liegen (z. B. nach „Nur speichern – Sitzungen bleiben“) – für den Wochenkalender;
-   über den Index lessons_day nur im Zeitraum aller Einträge */
-export const FREE_LESSONS_SQL = "SELECT l.id, l.subject, l.klass, l.title, l.lesson_date, l.start_time, l.duration_min FROM lessons l WHERE l.cancelled=0 AND l.lesson_date IS NOT NULL " +
-  "AND l.lesson_date >= (SELECT MIN(date_from) FROM free_days) AND l.lesson_date <= (SELECT MAX(date_to) FROM free_days) AND EXISTS(SELECT 1 FROM free_days f " +
-  "WHERE l.lesson_date BETWEEN f.date_from AND f.date_to AND (f.scope='both' OR (f.scope='gs') = (l.subject='" + GS_SUBJECT + "'))) ORDER BY l.lesson_date LIMIT 500";
+/* Sitzungen für Kalender und Liste der Startseite (Umbau 3.H5): nur Kopfdaten, nie Plan, Ablauf, Notizen, Codes oder Namen; ohne Ausfall-Einträge.
+   ?1 = erster Tag, ?2 = letzter Tag (NULL = offen) – über den Index lessons_day */
+const HEAD_LESSONS_SQL = "SELECT id, subject, klass, course_id, unit_id, title, lesson_date, start_time, duration_min FROM lessons WHERE cancelled=0 AND lesson_date >= ?1 " +
+  "AND (?2 IS NULL OR lesson_date <= ?2) ORDER BY lesson_date, start_time LIMIT 5000";
+/* Die Klassen (courses samt Stundenplan) und die Grundschulkurse in einer Anweisung (auch ein Kurs ohne Eintrag kommt vor, dann ist id NULL) */
+const entriesWithGsSql = () => "SELECT e.*, g.id AS g_id, g.grade, g.classes, g.religion, g.subject_name, g.description, g.school_year AS g_year FROM (" + ENTRIES + ") e LEFT JOIN gs_courses g ON g.id=e.id " +
+  "UNION ALL SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, g.id, g.grade, g.classes, g.religion, g.subject_name, g.description, g.school_year FROM gs_courses g " +
+  "WHERE NOT EXISTS(SELECT 1 FROM courses WHERE id=g.id)";
+/* Kennung der Klasse einer Sitzung bzw. Einheit: die eigene, sonst (ältere Daten) der Eintrag ihrer Lerngruppe im Schuljahr des Datums */
+function classIds(entries) {
+  const ids = new Set(entries.map((e) => e.id)), byKey = new Map(entries.map((e) => [e.subject + "|" + e.group + "|" + e.year, e.id]));
+  return (x, day) => {
+    if (x.course_id && ids.has(x.course_id)) return x.course_id;
+    const sy = day ? schoolYearOf(day) : null;
+    return (sy && byKey.get(x.subject + "|" + (groupKeyOf(x.klass) || x.klass) + "|" + sy.label)) || x.course_id || null;
+  };
+}
+const headLesson = (l, gs, idOf) => {
+  const k = l.subject === GS_SUBJECT ? gs.get(l.klass) : null;
+  return { id: l.id, subject: l.subject, klass: l.klass, courseId: idOf(l, l.lesson_date), unitId: l.unit_id || null, title: l.title || "", date: l.lesson_date,
+    time: l.start_time || null, minutes: l.duration_min ?? null, ...(k ? { course: { short: k.short } } : {}) };
+};
 /* Offener Hinweis einer Einheit für die Liste unter dem Kalender und in den Einstellungen (Umbau 3.H4) – mit allem, was seine Sätze brauchen (reviseTexts), sonst null.
    u = Zeile mit id, subject, klass, course_id, title, end, revise und rows; gs = Map Kennung → gsCourseOut */
 export function hintOf(u, gs) {
@@ -433,29 +450,43 @@ export function hintOf(u, gs) {
   return w && { unitId: u.id, title: u.title || "", school: w.school, subject: u.subject, klass: u.klass, courseId: u.course_id || null, label: w.label, fach: w.subject, end: u.end || null, items, undated: undatedOf(parseJ(u.rows, [])) };
 }
 const OPEN_ONLY = (col) => "CASE WHEN json_valid(revise) AND json_extract(revise, '$.open') THEN " + col + " END";
-/* → {units, freeDays: [{id, from, to, label, scope}], weeks: {gym: [{monday, week}], gs: […]} (A-/B-Wochen je Schule), freeLessons: [{id, subject, klass, title, date,
-   time, minutes, course?}], hints: [hintOf]} (weekSchedule rechnet unterrichtsfreie Tage und A-/B-Wochen selbst ein) */
+/* → {units, courses: [{id, school, subject, schoolYear, group, short, active, times: [{from, weekdays}]}] (ab dem vorigen Schuljahr), lessons: [{id, subject, klass, courseId,
+   unitId, title, date, time, minutes, course?}] (alle Sitzungen mit Datum ab dem 1. August des vorigen Schuljahres), from (dieser Tag), freeDays:
+   [{id, from, to, label, scope}], weeks: {gym: [{monday, week}], gs: […]} (A-/B-Wochen je Schule), hints: [hintOf]} – die Tage rechnet der Browser
+   (daysSchedule in public/planning.js). ?year=2024/25 holt ein älteres Schuljahr nach: nur {year, from, to, lessons}. */
 export async function routeSchedule(c) {
   await requireTeacher(c);
+  const year = new URL(c.request.url).searchParams.get("year"), older = year === null ? null : schoolYearInfo(year);
+  if (year !== null && !older) throw bad("Das Schuljahr ist ungültig.");
+  const today = berlinToday(c.now), current = schoolYearOf(today), previous = schoolYearOf(addDays(current.from, -1));
+  const from = older ? older.from : previous.from;
   const cfgs = await loadSubjectConfigs(c.db);
-  const [r, g, f, fl] = await c.db.batch([
+  const [r, f, ls, cs] = await c.db.batch([
     c.db.prepare("SELECT id, subject, klass, title, params, times_before, course_id, version, " + OPEN_ONLY("revise") + " AS revise, " + OPEN_ONLY("rows") + " AS rows FROM units ORDER BY created_at DESC LIMIT 2000"),   // die neuesten zuerst
-    c.db.prepare("SELECT * FROM gs_courses"),
     calendarStmt(c.db),
-    c.db.prepare(FREE_LESSONS_SQL),
+    c.db.prepare(HEAD_LESSONS_SQL).bind(from, older ? older.to : null),
+    c.db.prepare(entriesWithGsSql()),
   ]);
-  const gs = new Map((g.results || []).map((x) => [x.id, gsCourseOut(x)]));
+  const rows = cs.results || [], entries = entriesOf({ results: rows.filter((x) => x.id) });
+  const gs = new Map(rows.filter((x) => x.g_id).map((x) => [x.g_id, gsCourseOut({ id: x.g_id, grade: x.grade, classes: x.classes, religion: x.religion, subject_name: x.subject_name, description: x.description, school_year: x.g_year })]));
+  const idOf = classIds(entries);
+  const lessons = (ls.results || []).map((l) => headLesson(l, gs, idOf));
+  if (older) return json({ ok: true, year: older.label, from: older.from, to: older.to, lessons });
   const units = [], hints = [];
   for (const x of r.results || []) {
     const u = scheduleUnit(x, gs, cfgs), hint = x.revise ? hintOf({ ...x, end: endOf(parseJ(x.params, {})) }, gs) : null;
-    if (u) units.push({ ...u, courseId: x.course_id || null });
+    if (u) units.push({ ...u, courseId: idOf(x, u.params.start) });
     if (hint) hints.push(hint);
   }
   hints.sort((a, b) => a.label.localeCompare(b.label, "de", { numeric: true }) || a.title.localeCompare(b.title, "de"));
+  const courses = entries.filter((e) => e.year >= previous.label).map((e) => {
+    const k = e.subject === GS_SUBJECT ? gs.get(e.id) : null, klass = courseGroupClasses(e.group)[0];
+    if (e.subject === GS_SUBJECT && !k) return null;
+    return { id: e.id, school: k ? "gs" : "gym", subject: e.subject, schoolYear: e.year, group: e.group, short: k ? k.short : courseGroupLabel(e.group),
+      active: k ? true : isValidSubject(e.subject) && classAllowed(cfgs[e.subject], klass), times: e.times };
+  }).filter(Boolean);
   const cal = calendarOf(f);
-  const freeLessons = (fl.results || []).map((l) => { const k = l.subject === GS_SUBJECT ? gs.get(l.klass) : null;
-    return { id: l.id, subject: l.subject, klass: l.klass, title: l.title || "", date: l.lesson_date, time: l.start_time || null, minutes: l.duration_min ?? null, ...(k ? { course: { short: k.short } } : {}) }; });
-  return json({ ok: true, units, freeDays: cal.freeDays, weeks: cal.weeks, freeLessons, hints });
+  return json({ ok: true, units, courses, lessons, from, freeDays: cal.freeDays, weeks: cal.weeks, hints });
 }
 /* Neue Einheit: {courseId, klass? (Q-Phase: das Halbjahr), title, params} von der Seite einer Klasse, sonst {subject, klass, …} – dann im Eintrag von heute (DATENMODELL 3.4). Ohne eigenen
    Stundenplan übernimmt sie den der Klasse mit allen Ständen (in der Einheit änderbar) */

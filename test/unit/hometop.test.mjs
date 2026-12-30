@@ -69,7 +69,7 @@ async function page({ now, sessions = [], firstStart = null, podcasts = [], brin
   const today = sessions.map((s) => withEnd(s)).filter((s) => s.endsAt > now);
   if (bring && today[0]) today[0].bring = [{ item: "Bibel", note: "Zum Vorlesen im Einstieg." }];
   globalThis.__tapi = async (method, path) => {
-    if (path === "/api/teacher/schedule") return { ok: true, units: [], freeDays: [], freeLessons: [] };
+    if (path === "/api/teacher/schedule") return { ok: true, units: [], courses: [], lessons: [], freeDays: [], weeks: null };
     if (path === "/api/teacher/print-next") return { ok: true, today: DAY, candidate: "2026-12-01", date: "2026-12-01", sessions: [], now, refreshAt: at("2026-12-01", "00:00"), todaySessions: today, firstStart };
     if (path === "/api/teacher/podcast") return { ok: true, today: DAY, podcasts };
     throw new Error("nicht nachgebildet: " + method + " " + path);
@@ -88,7 +88,7 @@ const order = (top) => [...top.el.children].map((x) => (x === top.prints ? "prin
 
 test("Startseite: Druckaufträge zugeklappt (Aufklappen mit Zahl der Dateien), sonst Reihenfolge wie bisher", async () => {
   const top = await page({ now: at(DAY, "10:00"), sessions: [sess({ startTime: "13:00", files: [{ id: id(7), name: "AB.pdf", kind: "file", area: "print", size: 100, print: { copies: 2, duplex: false, color: false } }] })], firstStart: at(DAY, "13:00") });
-  assert.deepEqual(order(top), ["prints", "pack", "week", "podcast"], JSON.stringify(order(top)));
+  assert.deepEqual(order(top), ["week", "hinweise", "prints", "pack", "podcast"], JSON.stringify(order(top)));
   const toggle = $("#pn-toggle", top.prints);
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   assert.ok($("#pn-fold", top.prints).classList.contains("hidden"));
@@ -105,23 +105,23 @@ test("Startseite: Druckaufträge zugeklappt (Aufklappen mit Zahl der Dateien), s
 test("Startseite: 90 Minuten vor der ersten Stunde Podcast (nur abspielbar), Gegenstände, Druckliste, dann Kalender; danach wieder wie bisher", async () => {
   // mit abspielbarem Podcast und Gegenständen
   let top = await page({ now: at(DAY, "07:00"), sessions: [sess({})], firstStart: at(DAY, "08:00"), podcasts: [POD], bring: true });
-  assert.deepEqual(order(top), ["podcast", "pack", "prints", "week"]);
+  assert.deepEqual(order(top), ["week", "hinweise", "podcast", "pack", "prints"]);
   assert.ok(top.el.classList.contains("morning"));
   assert.ok(!top.pack.classList.contains("hidden"), "Gegenstände sichtbar");
   assert.equal($("#pn-toggle", top.prints).getAttribute("aria-expanded"), "false", "Druckliste zugeklappt");
   assert.ok(timers.some((ms) => ms === 60 * 60e3 + 500), "Zeitgeber bis zum Beginn der ersten Stunde");
   // ohne Podcast: der Knopf „Podcast … entwickeln“ bleibt an seinem Platz unter dem Kalender
   top = await page({ now: at(DAY, "07:00"), sessions: [sess({})], firstStart: at(DAY, "08:00"), podcasts: [] });
-  assert.deepEqual(order(top), ["pack", "prints", "week", "podcast"]);
+  assert.deepEqual(order(top), ["week", "hinweise", "pack", "prints", "podcast"]);
   // vor dem Fenster und nach Beginn der ersten Stunde: wie bisher
   top = await page({ now: at(DAY, "06:00"), sessions: [sess({})], firstStart: at(DAY, "08:00"), podcasts: [POD] });
-  assert.deepEqual(order(top), ["prints", "pack", "week", "podcast"]);
+  assert.deepEqual(order(top), ["week", "hinweise", "prints", "pack", "podcast"]);
   assert.ok(!top.el.classList.contains("morning"));
 });
 
 test("Startseite: läuft laut Termin gerade eine Sitzung, steht ganz oben „Sie sind gerade im Unterricht“ mit „Diese Sitzung öffnen“", async () => {
   const top = await page({ now: at(DAY, "08:20"), sessions: [sess({}), sess({ id: id(2), startTime: "09:50", klass: "10C", title: "Wahlen" })], firstStart: at(DAY, "08:00") });
-  assert.deepEqual(order(top), ["nowlesson", "prints", "pack", "week", "podcast"]);
+  assert.deepEqual(order(top), ["nowlesson", "week", "hinweise", "prints", "pack", "podcast"]);
   const card = $("#nowlesson", top.el);
   assert.equal($("h2", card).textContent, HT.NOW_TITLE);
   const items = [...card.querySelectorAll(".nl-item")];

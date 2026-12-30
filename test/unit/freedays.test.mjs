@@ -297,7 +297,7 @@ test("Kalender, Druckaufträge, Podcast-Tag, Connector, Prompts der Überarbeitu
   const sch = (await call(c, U.routeSchedule, "GET", "/x")).data;
   assert.ok(c.db.counter.n <= 6, "D1-Anweisungen des Kalenders: " + c.db.counter.n);
   assert.deepEqual(sch.freeDays.map((f) => f.label), ["Herbstferien", "Brückentag"]);
-  assert.deepEqual(sch.freeLessons.map((l) => [l.id, l.date]), [[gym.ids[2], "2026-11-16"]], "nur die Sitzung, die am freien Tag ihrer Schule liegt (Stunde 3 nach dem Verschieben)");
+  assert.ok(sch.lessons.some((l) => l.id === gym.ids[2] && l.date === "2026-11-16"), "die Sitzung am freien Tag ihrer Schule (Stunde 3 nach dem Verschieben) ist dabei – der Kalender kennzeichnet sie");
   // Druckaufträge/Podcast: der nächste Schultag überspringt die Herbstferien (heute Fr, 06.11.)
   c.now = at("2026-11-06T09:00:00Z");
   const pn = (await call(c, PJ.routePrintNext, "GET", "/x")).data;

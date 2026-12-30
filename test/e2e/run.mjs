@@ -42,6 +42,7 @@ import { shareE2E, shareE2Epart2 } from "./share.mjs";
 import { motionE2E } from "./motion.mjs";
 import { lessonZipE2E } from "./lessonzip.mjs";
 import { sicherungE2E } from "./sicherung.mjs";
+import { kalenderE2E } from "./kalender.mjs";
 import { inClassE2E } from "./inclass.mjs";
 import { gsStepsE2E } from "./gssteps.mjs";
 import { revealE2E } from "./reveal.mjs";
@@ -377,13 +378,13 @@ async function main() {
     await waitTeacherHome(tp, tLogin, "Einrichtung");
     ok(true, "eingerichtet und angemeldet");
     // Druckaufträge für den nächsten Arbeitstag (Anforderung 14): ganz oben über dem Wochenkalender – noch ohne Unterricht
-    // Nachtrag 53: oben der Startseiten-Kopf (hometop.js) – direkt nach der Überschrift, die Druckaufträge darin vor dem Wochenkalender
+    // Nachtrag 53: oben der Startseiten-Kopf (hometop.js) – direkt nach der Überschrift; seit Umbau 3.H5 darin zuerst der Kalender, dann die Druckaufträge
     const printTop = () => tp.evaluate(() => { const c = document.querySelector("main .printnext"), w = document.querySelector("main .weekcal"), top = document.querySelector("main .hometop");
-      return !!c && !!w && !!top && top.contains(c) && !!top.previousElementSibling && top.previousElementSibling.matches("header.pagehead") && !!(c.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING); });
+      return !!c && !!w && !!top && top.contains(c) && !!top.previousElementSibling && top.previousElementSibling.matches("header.pagehead") && !!(w.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); });
     await tp.locator(".printnext .pn-empty").waitFor({ timeout: 15000 });
     ok(await printTop() && await tp.locator(".printnext h2").textContent() === "Druckaufträge für den nächsten Arbeitstag"
       && await tp.locator(".printnext .pn-empty").textContent() === "In den nächsten Wochen ist kein Unterricht geplant." && await tp.locator(".printnext .pn-all").isHidden(),
-      "Startseite: Feld „Druckaufträge für den nächsten Arbeitstag“ ganz oben (vor dem Wochenkalender) – noch ohne Unterricht");
+      "Startseite: Feld „Druckaufträge für den nächsten Arbeitstag“ oben unter dem Wochenkalender – noch ohne Unterricht");
     const token = await tp.evaluate(() => localStorage.getItem("u.ttoken"));
     const T = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, data: await r.json().catch(() => null) }));
     const again = await fetch(BASE + "/api/teacher/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "x", salt: "a".repeat(22), iterations: 600000, authKey: "b".repeat(43), deviceId: "c".repeat(43) }) });
@@ -450,7 +451,7 @@ async function main() {
       await tp.locator(".printnext .pn-empty").waitFor({ timeout: 15000 });
       ok(await printTop() && (await tp.locator('.topbar nav a[aria-current="page"]').allTextContents()).join("|") === "Startseite" && await tp.locator(".pagehead .pagesub").textContent() === "Ihr Überblick über den Unterricht"
         && await tp.locator("main .tile").count() === 0 && await tp.locator("main").getByRole("heading", { name: "Bereiche" }).count() === 0 && await tp.getByRole("link", { name: /^(Gymnasium|Grundschule)$/ }).count() === 0,
-        "Startseite: Menüpunkt markiert, oben Druckaufträge vor dem Wochenkalender; keine Kacheln, kein Weg „Gymnasium“ oder „Grundschule“");
+        "Startseite: Menüpunkt markiert, oben Wochenkalender vor den Druckaufträgen; keine Kacheln, kein Weg „Gymnasium“ oder „Grundschule“");
       await tp.locator(".topbar nav").getByRole("link", { name: "Klassen & Unterrichtseinheiten", exact: true }).click();
       await tp.waitForURL(/#\/lk\/klassen$/);
       await tp.locator("h1", { hasText: "Klassen & Unterrichtseinheiten" }).waitFor({ timeout: 10000 });
@@ -513,7 +514,7 @@ async function main() {
     if (await gate("wochenkalender-plan", "Wochenkalender auf der Startseite: Unterricht der Woche aus den Stundenplänen, Klick öffnet die Klasse")) {
     {
       const { berlinToday, isoWeek } = await import("../../public/shared.js");
-      const { calendarWeek, weekRangeText, weekSchedule } = await import("../../public/planning.js");
+      const { calendarWeek, weekRangeText, daysSchedule } = await import("../../public/planning.js");
       const mon = calendarWeek(berlinToday());
       // zwei Einheiten mit Uhrzeit (eine überschneidet sich am Montag), ein Ausfall am Mittwoch, Donnerstag ohne Uhrzeit
       const u9b = (await T("POST", "/api/teacher/units", { subject: "evrel", klass: "9B", title: "Propheten", params: { start: mon, end: addDays(mon, 11),
@@ -525,36 +526,41 @@ async function main() {
       ok(sch.status === 200 && sch.data.units.some((x) => x.id === u9b.id) && sch.data.units.some((x) => x.id === unitId) && !keys.has("plan") && !keys.has("rows") && !pkeys.has("notes")
         && (await fetch(BASE + "/api/teacher/schedule")).status === 401, "GET /api/teacher/schedule: nur Rahmendaten (kein Plan, kein Ablauf, keine Notizen), nur angemeldet");
       await tp.goto(BASE + "/#/lk"); await tp.locator(".weekcal .wk-ev").first().waitFor({ timeout: 15000 });
-      const want = weekSchedule(sch.data.units, mon).days.reduce((n, d) => n + d.timed.length + d.untimed.length, 0);
+      // Vergangene Termine ohne Sitzung erscheinen nicht (Umbau 3.H5) – erwartet wird, was daysSchedule jetzt aus derselben Antwort macht (Mo–Fr)
+      const wantIn = (m) => daysSchedule(sch.data, m, addDays(m, 6), Date.now()).days.slice(0, 5).reduce((n, d) => n + d.timed.length + d.untimed.length, 0);
+      const want = wantIn(mon);
       ok((await tp.locator("#wk-range").textContent()) === weekRangeText(mon) + " · KW " + isoWeek(mon) && await tp.locator(".weekcal .wk-ev").count() === want
         && await printTop() && await tp.locator("main .tile").count() === 0,
-        "Startseite: Wochenkalender gleich nach den Druckaufträgen, keine Kacheln darunter, Woche " + weekRangeText(mon) + ", " + want + " Einträge");
+        "Startseite: Wochenkalender vor den Druckaufträgen, keine Kacheln darunter, Woche " + weekRangeText(mon) + ", " + want + " Einträge");
+      ok((await tp.locator(".wk-day").nth(2).locator(".wk-off").textContent()).includes("Ev. Religion 9B (Ausfall)"), "Ausfall laut Einheit als „Entfällt“");
+      // Wochen blättern: Fokus bleibt auf dem Knopf; die nächste Woche liegt sicher in der Zukunft – dort Raster, Farben und Klicks
+      await tp.getByRole("button", { name: "Nächste Woche" }).click();
+      await tp.locator("#wk-range", { hasText: weekRangeText(addDays(mon, 7)) }).waitFor({ timeout: 5000 });
+      ok(await tp.evaluate(() => document.activeElement && document.activeElement.getAttribute("aria-label")) === "Nächste Woche" && await tp.locator(".weekcal .wk-ev").count() === wantIn(addDays(mon, 7))
+        && await tp.locator(".weekcal").getByRole("button", { name: "Zur Woche von heute" }).getAttribute("aria-disabled") === "false", "„Nächste Woche“: neue Woche, Fokus bleibt auf dem Knopf");
       const monCol = tp.locator(".wk-day").nth(0);
       const ev9 = monCol.locator(".wk-ev", { hasText: "9B" }), ev10 = monCol.locator(".wk-ev", { hasText: "10C" });
       const [b9, b10, bc] = [await ev9.boundingBox(), await ev10.boundingBox(), await monCol.boundingBox()];
       ok((await ev9.textContent()).includes("08:00–09:30") && (await ev10.textContent()).includes("08:30–09:15") && b9.x + b9.width <= b10.x + 1 && b9.x >= bc.x - 1 && b10.x + b10.width <= bc.x + bc.width + 1
-        && b10.y > b9.y && b10.y < b9.y + b9.height && await ev9.getAttribute("data-fach") === "evrel" && await ev10.getAttribute("data-fach") === "ethik",
-        "Uhrzeit-Raster: Ev. Religion 9B und Ethik 10C am Montag nebeneinander (Überschneidung), Fachfarbe je Eintrag");
-      ok((await tp.locator(".wk-day").nth(2).locator(".wk-off").textContent()).includes("Ev. Religion 9B (Ausfall)") && await tp.locator(".wk-day").nth(3).locator(".wk-untimed .wk-ev", { hasText: "10C" }).count() === 1,
-        "Ausfall laut Einheit als „Entfällt“, Donnerstag ohne Uhrzeit in der eigenen Zeile");
-      // Wochen blättern: Fokus bleibt auf dem Knopf, „Heute“ führt zurück
-      await tp.getByRole("button", { name: "Nächste Woche" }).click();
-      await tp.locator("#wk-range", { hasText: weekRangeText(addDays(mon, 7)) }).waitFor({ timeout: 5000 });
-      ok(await tp.evaluate(() => document.activeElement && document.activeElement.getAttribute("aria-label")) === "Nächste Woche" && await tp.locator(".weekcal .wk-ev").count() === weekSchedule(sch.data.units, addDays(mon, 7)).days.reduce((n, d) => n + d.timed.length + d.untimed.length, 0)
-        && await tp.locator(".weekcal").getByRole("button", { name: "Zur Woche von heute" }).getAttribute("aria-disabled") === "false", "„Nächste Woche“: neue Woche, Fokus bleibt auf dem Knopf");
+        && b10.y > b9.y && b10.y < b9.y + b9.height && await ev9.getAttribute("data-schule") === "gym" && await ev10.getAttribute("data-schule") === "gym"
+        && await ev9.locator(".wk-t").textContent() === "noch nicht geplant",
+        "Uhrzeit-Raster: Ev. Religion 9B und Ethik 10C am Montag nebeneinander (Überschneidung), Gymnasium blau, „noch nicht geplant“");
+      ok(await tp.locator(".wk-day").nth(3).locator(".wk-untimed .wk-ev", { hasText: "10C" }).count() === 1, "Donnerstag ohne Uhrzeit in der eigenen Zeile");
+      // „Heute“ führt zurück
       await tp.locator(".weekcal").getByRole("button", { name: "Zur Woche von heute" }).click();
       await tp.locator("#wk-range", { hasText: weekRangeText(mon) }).waitFor({ timeout: 5000 });
       ok(await tp.locator(".weekcal").getByRole("button", { name: /^Heute –/ }).getAttribute("aria-disabled") === "true", "„Heute“ führt zur Woche von heute zurück");
       await tp.locator(".weekcal").screenshot({ path: join(OUT, "lehrkraft-woche.png") });
       await tp.emulateMedia({ colorScheme: "dark" }); await tp.waitForTimeout(200); await tp.locator(".weekcal").screenshot({ path: join(OUT, "lehrkraft-woche-dunkel.png") }); await tp.emulateMedia({ colorScheme: "light" });
-      // Klick öffnet die Klasse
+      // Klick auf einen Termin ohne Sitzung öffnet die Einheit, deren Zeitraum den Tag enthält
+      await tp.getByRole("button", { name: "Nächste Woche" }).click();
       await ev9.click();
-      await tp.waitForURL(/#\/lk\/klassen\/gy[a-f0-9]{8}$/);
-      await tp.locator("h1", { hasText: "9B" }).waitFor({ timeout: 10000 });
-      ok((await tp.locator("h1").textContent()).includes("Evangelische Religion"), "Klick auf den Eintrag öffnet die Klasse (Ev. Religion · 9B)");
-      await tp.goto(BASE + "/#/lk"); await tp.locator(".weekcal .wk-ev").first().waitFor({ timeout: 15000 });
+      await tp.waitForURL(new RegExp("#/lk/u/" + u9b.id + "$"));
+      ok(true, "Klick auf den Eintrag öffnet die Einheit (Ev. Religion · 9B)");
+      await tp.goto(BASE + "/#/lk"); await tp.locator(".weekcal .wk-body:not(.skeleton)").waitFor({ timeout: 15000 });
+      await tp.getByRole("button", { name: "Nächste Woche" }).click();
       await tp.locator(".weekcal .wk-ev", { hasText: "10C" }).first().focus(); await tp.keyboard.press("Enter");
-      await tp.waitForURL(/#\/lk\/klassen\/gy[a-f0-9]{8}$/); await tp.locator("h1", { hasText: "Ethik · 10C" }).waitFor({ timeout: 10000 });
+      await tp.waitForURL(new RegExp("#/lk/u/" + u10.id + "$"));
       ok(true, "… auch per Tastatur (Enter): Ethik · 10C");
       await tp.goto(BASE + "/#/lk/u/" + unitId); await tp.locator('input[aria-label="Beginn"]').waitFor({ timeout: 10000 });
     }
@@ -3549,15 +3555,18 @@ async function main() {
         // die danach ersetzt wird (Wettlauf, am 13.11.2026 einmal aufgetreten)
         await tp.evaluate(() => document.querySelectorAll(".weekcal").forEach((el) => el.remove()));
         await tp.goto(BASE + "/" + hash);
-        await tp.waitForFunction(() => document.querySelectorAll('.weekcal .wk-ev[data-fach="gs"]').length === 5, null, { timeout: 15000 }).catch(() => {});
-        const gev = tp.locator('.weekcal .wk-ev[data-fach="gs"]').first();
-        const wk = { gs: await tp.locator('.weekcal .wk-ev[data-fach="gs"]').count(), tag: await gev.locator(".ftag").textContent(), tagFach: await gev.locator(".ftag").getAttribute("data-fach"),
-          name: await gev.locator("strong").textContent(), title: await gev.getAttribute("title"), other: await tp.locator('.weekcal .wk-ev:not([data-fach="gs"])').count() };
+        // die nächste Woche liegt sicher in der Zukunft (vergangene Termine ohne Sitzung erscheinen nicht – Umbau 3.H5)
+        await tp.locator(".weekcal .wk-body:not(.skeleton)").waitFor({ timeout: 15000 });
+        await tp.locator(".weekcal").getByRole("button", { name: "Nächste Woche" }).click();
+        await tp.waitForFunction(() => document.querySelectorAll('.weekcal .wk-ev[data-schule="gs"]').length === 5, null, { timeout: 15000 }).catch(() => {});
+        const gev = tp.locator('.weekcal .wk-ev[data-schule="gs"]').first();
+        const wk = { gs: await tp.locator('.weekcal .wk-ev[data-schule="gs"]').count(), tag: await gev.locator(".ftag").textContent(), tagFach: await gev.locator(".ftag").getAttribute("data-schule"),
+          name: await gev.locator("strong").textContent(), title: await gev.getAttribute("title"), other: await tp.locator('.weekcal .wk-ev[data-schule="gym"]').count() };
         const wkOk = wk.gs === 5 && wk.tag === "Grundschule" && wk.tagFach === "gs" && wk.name === "Religion 2ab" && String(wk.title).startsWith("Grundschule, 08:00–08:45 Religion 2ab") && wk.other > 0;
         if (!wkOk) console.log("    Wochenkalender:", JSON.stringify(wk));
         ok(wkOk, label + ": Wochenkalender mit den Terminen beider Schulformen (Grundschule gekennzeichnet)");
       }
-      await tp.locator('.weekcal .wk-ev[data-fach="gs"]').first().click();
+      await tp.locator('.weekcal .wk-ev[data-schule="gs"]').first().click();
       await tp.waitForURL(new RegExp("#/lk/klassen/" + gsRelId + "$"));
       await tp.locator("h1", { hasText: "Religion · Jahrgang 2 (Klassen 2a, 2b)" }).waitFor({ timeout: 10000 });
       ok(true, "Klick auf den Grundschul-Eintrag öffnet den Kurs");
@@ -4455,8 +4464,8 @@ async function main() {
       await qctx.clock.install({ time: berlinTime(now0, "06:00") });
       const qp = await qctx.newPage(); watch(qp, "Podcast");
       const media = []; qp.on("response", (res) => { if (res.url().includes("/api/podcast/")) media.push({ url: res.url(), status: res.status(), range: res.headers()["content-range"] || "" }); });
-      // (dazwischen steht höchstens der Hinweis auf Einheiten, die überarbeitet werden müssen – Umbau 3.H4)
-      const underCal = () => qp.evaluate(() => { const w = document.querySelector("main .weekcal"), p = document.querySelector("main .podcast"); let n = w && w.nextElementSibling; if (n && n.matches(".planhints")) n = n.nextElementSibling; return !!p && n === p; });
+      // Reihenfolge seit Umbau 3.H5: Kalender, Kasten für Hinweise, dann Druckaufträge, einpacken, Podcast (morgens mit fertigem Podcast dieser zuerst)
+      const underCal = () => qp.evaluate(() => { const top = document.querySelector("main .hometop"), kids = top ? [...top.children] : [], at = (s) => kids.findIndex((e) => e.matches(s)), p = at(".podcast"); return at(".weekcal") >= 0 && p > at(".weekcal") && p > at(".hinweise"); });
       await qp.goto(BASE + "/#/lk"); await qp.locator(".podcast .pc-go").waitFor({ timeout: 20000 });
       const go = qp.locator(".podcast .pc-go");
       ok(await underCal() && (await go.textContent()) === "Podcast für den kommenden Unterricht entwickeln" && await go.locator("svg").count() === 1,
@@ -5203,6 +5212,13 @@ async function main() {
       const TS = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined })
         .then(async (x) => ({ status: x.status, data: await x.json().catch(() => null) }));
       await lessonZipE2E({ tp, BASE, T: TS, tool, ok, OUT, SHOT });
+    }
+    /* ---------- Kalender der Startseite (Umbau 3.H5) – eigene Klassen und Einheiten in der nächsten Woche, danach gelöscht ---------- */
+    if (await gate("kalender", "Kalender der Startseite (Umbau 3.H5): Sitzungen und „noch nicht geplant“, Farben, Zeitachse, Fenster für Druckaufträge und Gegenstände, Liste, iPad")) {
+      const tok = await tp.evaluate(() => localStorage.getItem("u.ttoken"));
+      const TK = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined })
+        .then(async (x) => ({ status: x.status, data: await x.json().catch(() => null) }));
+      await kalenderE2E({ browser, BASE, T: TK, token: tok, storage: await tp.context().storageState(), ok, OUT, shots: process.env.KALENDER_SHOTS ? join(OUT, "kalender") : null, watch, horizontalIssues });
     }
     // Paket 1.H6: Abschnitt „Sicherung“ gegen eine eigene Laufzeit (Port 8797, Test-Schalter UNTERRICKS_INSTANZ/UNTERRICKS_STATUS) – Schlüssel, Download (ganz,
     // abgebrochen, nur Neues), Wiederherstellen der Kette in ein leeres Verzeichnis und Anmeldung auf einer dritten Laufzeit (Port 8798)

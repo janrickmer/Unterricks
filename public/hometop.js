@@ -1,11 +1,10 @@
-// hometop.js – oberer Teil der Startseite der Lehrkraft (beide Schulen; Nachtrag 53, Wunsch der Lehrkraft vom 29.11.2026):
-// Druckaufträge (zugeklappt), Gegenstände zum Einpacken, Wochenkalender und Podcast – in dieser Reihenfolge wie bisher. In den 90 Minuten vor dem Beginn der
-// ersten Stunde eines Tages (in der die Lehrkraft selbst unterrichtet) ordnet die Seite um: ganz oben der Podcast (nur, wenn einer hochgeladen und abspielbar
-// ist), darunter die Gegenstände, darunter die zugeklappte Druckliste, dann Kalender und Rest. Läuft laut Termin gerade eine Sitzung (Beginn bis geplantes
-// Ende), steht ganz oben der Vorschlag, genau diese Sitzung zu öffnen. Die Daten kommen aus derselben Antwort wie die Druckaufträge (GET /api/teacher/print-next:
-// todaySessions, firstStart); die Reihenfolge wird zu jeder Grenze (Fenster beginnt/endet, Sitzung beginnt/endet), beim Zurückkehren in den Tab und nach jedem
-// Neuladen der Daten neu bestimmt. Direkt unter dem Kalender steht, welche Einheiten überarbeitet werden müssen (Umbau 3.H4, planhints.js) – aus derselben
-// Antwort wie der Kalender und nur, wenn es welche gibt. Nur DOM-APIs, kein innerHTML.
+// hometop.js – oberer Teil der Startseite der Lehrkraft (beide Schulen): Kalender bzw. Liste (Umbau 3.H5, ganz oben), darunter der Kasten für Hinweise
+// (Sicherung und Platte, „Einheit überarbeiten“), die Druckaufträge (zugeklappt), die Gegenstände zum Einpacken und der Podcast. In den 90 Minuten vor dem Beginn
+// der ersten Stunde eines Tages (in der die Lehrkraft selbst unterrichtet; Nachtrag 53) ordnet die Seite unter Kalender und Hinweisen um: Podcast (nur, wenn
+// einer hochgeladen und abspielbar ist), Gegenstände, Druckliste. Läuft laut Termin gerade eine Sitzung (Beginn bis geplantes Ende), steht ganz oben der
+// Vorschlag, genau diese Sitzung zu öffnen. Die Daten dazu kommen aus derselben Antwort wie die Druckaufträge (GET /api/teacher/print-next: todaySessions,
+// firstStart); die Reihenfolge wird zu jeder Grenze (Fenster beginnt/endet, Sitzung beginnt/endet), beim Zurückkehren in den Tab und nach jedem Neuladen der
+// Daten neu bestimmt. Nur DOM-APIs, kein innerHTML.
 import { h, icon } from "./ui.js";
 import { onLeave } from "./app.js";
 import { tapi } from "./teacher.js";
@@ -52,11 +51,15 @@ function nowCard(list) {
       h("a", { class: "btn primary nl-open", href: "#/lk/s/" + s.id, "aria-describedby": "nl-" + s.id }, icon("arrow"), "Diese Sitzung öffnen")))));
 }
 
-/* → {el}: Container mit Druckaufträgen, Gegenständen, Kalender (darunter die offenen Hinweise) und Podcast; ordnet sich selbst. Nach dem Aufbau der Seite anlegen (meldet sich mit onLeave ab). */
+/* → {el}: Container mit Kalender (bzw. Liste), Kasten für Hinweise, Druckaufträgen, Gegenständen und Podcast; ordnet sich selbst. Nach dem Aufbau der Seite anlegen
+   (meldet sich mit onLeave ab). anchor = davor gehören die Hinweise zur Sicherung (teacher.js), layout() danach aufrufen. */
 export function homeTop() {
   const el = h("div", { class: "hometop" });
   let data = null, playable = false, timer = null, stopped = false, nowEl = null, nowKey = "";
-  const hints = hintsCard(), week = weekCard(async () => { const d = await tapi("GET", "/api/teacher/schedule"); hints.show(d && d.hints); layout(); return d; });
+  // Kasten für Hinweise (Umbau 3.H5): Sicherung und Platte (teacher.js, sicherungHinweise vor dem Anker) und „Einheit überarbeiten“ (3.H4); ohne Inhalt verborgen
+  const hints = hintsCard(), anchor = h("span", { class: "hidden", "aria-hidden": "true" }), box = h("div", { class: "hinweise hidden", id: "hinweise" }, anchor);
+  const week = weekCard(async () => { const d = await tapi("GET", "/api/teacher/schedule"); hints.show(d && d.hints); layout(); return d; },
+    { loadYear: (year) => tapi("GET", "/api/teacher/schedule?year=" + encodeURIComponent(year)), counts: (from, to) => tapi("GET", "/api/teacher/print-days?from=" + from + "&to=" + to) });
   const { card: prints, pack } = printNextCards(undefined, { onData: (d) => { data = d; layout(); } });
   const podcast = podcastCard(undefined, { onMode: (m) => { playable = m === "players"; layout(); } });
   function layout() {
@@ -64,8 +67,10 @@ export function homeTop() {
     const st = homeState(data, io.now());
     const key = JSON.stringify(st.current.map((s) => [s.id, nowLine(s)]));
     if (key !== nowKey) { nowKey = key; const old = nowEl; nowEl = st.current.length ? nowCard(st.current) : null; if (old && nowEl) old.replaceWith(nowEl); else if (old) old.remove(); }
-    const due = hints.any() ? hints.el : null;
-    const order = [nowEl, ...(st.morning ? [playable ? podcast : null, pack, prints, week, due, playable ? null : podcast] : [prints, pack, week, due, podcast])].filter(Boolean);
+    if (hints.any()) { if (hints.el.parentNode !== box) box.append(hints.el); } else if (hints.el.parentNode === box) hints.el.remove();
+    box.classList.toggle("hidden", !hints.any() && !box.querySelector(".sich-hinweise"));
+    // Nachtrag 53 gilt nur noch unter Kalender und Hinweisen (Umbau 3.H5): Podcast, Gegenstände, Druckaufträge
+    const order = [nowEl, week, box, ...(st.morning ? [playable ? podcast : null, pack, prints, playable ? null : podcast] : [prints, pack, podcast])].filter(Boolean);
     el.classList.toggle("morning", st.morning);
     // nur verschieben, was nicht schon an seinem Platz steht – ein verschobenes Element verlöre sonst den Fokus (er kommt zurück, falls doch)
     const had = el.contains(document.activeElement) ? document.activeElement : null;
@@ -80,5 +85,5 @@ export function homeTop() {
   window.addEventListener("focus", onVis);
   onLeave(() => { stopped = true; if (timer !== null) io.untimer(timer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("focus", onVis); });
   layout();
-  return { el, prints, pack, week, podcast };
+  return { el, prints, pack, week, podcast, anchor, layout };
 }

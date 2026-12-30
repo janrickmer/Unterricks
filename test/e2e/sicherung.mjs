@@ -145,8 +145,8 @@ export async function sicherungE2E({ browser, ROOT, ok, watch, OUT, SHOT, T_PW }
     const erinnerung = p.locator('#sich-hinweise [data-hinweis="download"]');
     await erinnerung.waitFor({ timeout: 20000 });
     ok(/Sie haben noch keine Sicherung heruntergeladen/.test(await erinnerung.textContent()) && await erinnerung.locator("a").getAttribute("href") === "#/lk/einstellungen"
-      && await p.evaluate(() => { const b = document.getElementById("sich-hinweise"); return !!b && b.previousElementSibling.matches("header.pagehead") && b.nextElementSibling.matches(".hometop"); }),
-      "Startseite: Hinweis zur Sicherung zwischen Überschrift und Startseiten-Kopf, mit Verweis auf Einstellungen → Sicherung");
+      && await p.evaluate(() => { const b = document.getElementById("sich-hinweise"); return !!b && !!b.closest(".hometop .hinweise") && b.closest(".hinweise").previousElementSibling.matches(".weekcal"); }),
+      "Startseite: Hinweis zur Sicherung im Kasten für Hinweise unter dem Kalender, mit Verweis auf Einstellungen → Sicherung");
 
     /* ---- ein abgebrochener Download zählt nicht (Abnahme 10): Ticket über die Lehrkraft, ein Stück lesen, Verbindung abbrechen ---- */
     {
