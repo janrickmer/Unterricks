@@ -54,6 +54,14 @@ export async function kalenderE2E({ browser, BASE, T, token, storage, ok, OUT, s
   await shot(p, "woche-hell", { fullPage: true });
   await p.emulateMedia({ colorScheme: "dark" }); await p.waitForTimeout(200); await shot(p, "woche-dunkel", { fullPage: true }); await p.emulateMedia({ colorScheme: "light" });
 
+  // dasselbe mit unterrichtsfreiem Band (Mittwoch): das Band ist an allen Tagen gleich hoch, die Spuren bleiben auf der Höhe der Achse
+  const free = (await T("POST", "/api/teacher/free-days", { label: "Studientag", from: D(2), to: D(2), scope: "both", shift: false })).data;
+  await p.reload(); await cal.locator(".wk-fband").first().waitFor({ timeout: 20000 }); await printBtn.waitFor({ timeout: 15000 }); await p.waitForTimeout(500);
+  const t2 = await tops();
+  ok(t2.length === 6 && t2.every((x) => Math.abs(x - t2[0]) <= 2) && t2[0] > t1[0], "Zeitachse auch mit Band und Knöpfen: alle Spuren und die Achse gleich hoch (" + t2.join("/") + ")");
+  for (const f of free.freeDays || []) if (f.label === "Studientag") await T("DELETE", "/api/teacher/free-days/" + f.id);
+  await p.reload(); await printBtn.waitFor({ timeout: 20000 });
+
   // orangefarbenes Fenster mit Download
   await printBtn.click();
   const dlg = p.locator(".modal");
