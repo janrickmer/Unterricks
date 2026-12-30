@@ -486,7 +486,7 @@ export async function routeSchedule(c) {
   for (const x of r.results || []) {
     const u = scheduleUnit(x, gs, cfgs), hint = x.revise ? hintOf({ ...x, end: endOf(parseJ(x.params, {})) }, gs) : null;
     if (u) units.push({ ...u, courseId: idOf(x, u.params.start) });
-    else { const fr = frameUnit(x, gs, cfgs); if (fr) frames.push({ ...fr, courseId: idOf(x, fr.params.start || today) }); }
+    else { const fr = frameUnit(x, gs, cfgs); if (fr) frames.push({ ...fr, courseId: idOf(x, fr.params.start || fr.params.end || fr.params.exam || today) }); }
     if (hint) hints.push(hint);
   }
   hints.sort((a, b) => a.label.localeCompare(b.label, "de", { numeric: true }) || a.title.localeCompare(b.title, "de"));

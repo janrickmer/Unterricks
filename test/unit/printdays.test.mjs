@@ -119,6 +119,12 @@ test("schedule liefert von den Sitzungen und Klassen nur Kopfdaten; Anmeldung un
   for (const l of r.data.lessons) for (const k of ["code", "portal", "bring", "plan", "card_prints"]) assert.ok(!(k in l), k);
   for (const x of r.data.courses) assert.ok(!("members" in x) && !("class_size" in x), JSON.stringify(x));
   assert.ok(!/GEHEIM|Bibel|Kerze|Bildkarten/.test(JSON.stringify([r.data.lessons, r.data.courses])));
+  // Einheit ohne Ende: kommt als frames mit ihrem Ausfall, sonst käme der Termin als „noch nicht geplant“ zurück
+  await c.db.prepare("INSERT INTO units(id, subject, klass, title, params, created_at, updated_at) VALUES('u0000000000000f1', 'powi', '8A', 'Offen', ?1, 1, 1)")
+    .bind(JSON.stringify({ start: "2026-11-02", weekdays: [{ day: 1, minutes: 45, time: "08:00" }], cancelled: [{ date: "2026-11-23", time: "08:00" }] })).run();
+  const f = (await sched()).data;
+  assert.equal(f.units.length, 0);
+  assert.deepEqual([f.frames.length, f.frames[0].id, f.frames[0].params.cancelled.length, f.frames[0].params.end || null], [1, "u0000000000000f1", 1, null]);
   assert.equal((await sched("", false)).status, 401);
   assert.equal((await sched("?year=2025/26", false)).status, 401);
   assert.equal((await sched("?year=morgen")).status, 400);

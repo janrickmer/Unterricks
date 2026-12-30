@@ -14,10 +14,13 @@ export const hintList = (hints) => h("ul", { class: "ph-list" }, hints.map((x) =
 /* Karte unter dem Kalender: show(hints) füllt sie; ohne offene Hinweise gehört sie nicht auf die Seite (any) */
 export function hintsCard() {
   const el = h("section", { class: "card planhints", "aria-labelledby": "ph-h" });
-  let n = 0;
+  let n = 0, shown = null;
   return { el, any: () => n > 0, show: (hints) => {
     const list = Array.isArray(hints) ? hints : [];
     n = list.length;
+    const sig = JSON.stringify(list);
+    if (sig === shown) return;   // unverändert: nicht neu bauen, damit der Fokus bleibt (der Kalender holt die Daten bei jeder Rückkehr in den Tab neu)
+    shown = sig;
     clear(el);
     if (n) el.append(h("h2", { id: "ph-h" }, icon("alert"), h("span", { text: HINTS_TITLE(n) })), hintList(list));
   } };

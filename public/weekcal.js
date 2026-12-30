@@ -33,7 +33,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
   let today = fixed || berlinToday(nowMs()), home = calendarWeek(today), monday = home;
   let mode = store.get(MODE_KEY) === "liste" ? "liste" : "kalender", listFrom = today, listTo = null, data = null, stopped = false, gen = 0, timer = null, dueAt = null, countGen = 0;
   const dayCounts = new Map();
-  let lastSig = null;
+  let lastSig = null, pendingFocus = null;
   const refreshToday = () => { const t = fixed || berlinToday(nowMs()); if (t === today) return false; const wasHome = monday === home; today = t; home = calendarWeek(t); if (wasHome) monday = home; listFrom = t; listTo = null; return true; };
 
   const title = h("h2", { id: "wk-h" });
@@ -131,18 +131,27 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
   }
   // Zeit ist vergangen oder die Daten sind neu: Einträge nachziehen (nie unter einem offenen Fenster), sonst nur die Knöpfe neu laden
   function refresh() {
-    if (refreshToday()) { paint(); return; }
-    if (!data || lastSig === null || document.querySelector(".modal-back") || signature(nowMs()) === lastSig) { loadCounts(); return; }
-    const a = document.activeElement, href = a && body.contains(a) && a.getAttribute("href");
+    const newDay = refreshToday();
+    if (!newDay && (!data || lastSig === null || document.querySelector(".modal-back") || signature(nowMs()) === lastSig)) { loadCounts(); return; }
+    repaint();
+  }
+  // neu zeichnen, ohne den Fokus zu verlieren: Link, Knopf eines Tages, „Frühere/Weitere anzeigen“ oder Überschrift eines Tages
+  const focusKey = (el) => el.getAttribute("href") || el.getAttribute("data-daybtn") || el.getAttribute("id") || ["dl-more", "dl-earlier"].find((c) => el.classList.contains(c)) || null;
+  function repaint() {
+    const a = document.activeElement, key = a && body.contains(a) ? focusKey(a) : null;
     paint();
-    if (href) { const again = [...body.querySelectorAll("a")].find((x) => x.getAttribute("href") === href); if (again) again.focus(); }
+    if (!key) return;
+    const find = () => [...body.querySelectorAll("a, button, h3")].find((x) => focusKey(x) === key);
+    const again = find();
+    if (again) again.focus();
+    else if (key.includes("|")) pendingFocus = find;   // der Knopf eines Tages kommt erst mit der neuen Zählung
   }
   const dataOf = (r) => ({ units: (r && r.units) || [], frames: (r && r.frames) || [], courses: (r && r.courses) || [], lessons: (r && r.lessons) || [], freeDays: (r && r.freeDays) || [], weeks: (r && r.weeks) || null, from: (r && r.from) || null });
   // zurück im Tab: die Daten neu holen (inzwischen angelegte Sitzungen); schon nachgeladene ältere Schuljahre bleiben
   async function reload() {
     if (!data) return;
     let r;
-    try { r = await load(); } catch (e) { console.warn(e); return; }
+    try { r = await load(); } catch (e) { console.warn(e); refresh(); return; }
     if (stopped) return;
     const fresh = dataOf(r);
     if (fresh.from && data.from && data.from < fresh.from) { fresh.lessons = [...data.lessons.filter((l) => l.date < fresh.from), ...fresh.lessons]; fresh.from = data.from; }
@@ -182,6 +191,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
     for (const d of [...dayCounts.keys()]) if (d >= from && d <= to) dayCounts.delete(d);
     for (const d of found) dayCounts.set(d.date, d);
     paintCounts();
+    if (pendingFocus) { const b = pendingFocus(); pendingFocus = null; if (b && (!document.activeElement || document.activeElement === document.body)) b.focus(); }
     // zum nächsten Ende einer Sitzung von heute und um Mitternacht (refreshAt des Servers)
     if (timer !== null) io.untimer(timer);
     timer = null; dueAt = null;
@@ -197,8 +207,7 @@ export function weekCard(load, { today: fixed = null, now: fixedNow = null, load
   function onVis() {
     if (!card.isConnected) { stop(); return; }
     if (document.visibilityState !== "visible") return;
-    refresh();
-    reload();
+    reload();   // zeichnet bei Bedarf neu und lädt die Knöpfe
   }
   document.addEventListener("visibilitychange", onVis);
   onLeave(stop);

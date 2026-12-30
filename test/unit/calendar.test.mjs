@@ -193,6 +193,29 @@ test("Knöpfe: nach einem Tageswechsel keine am vergangenen Tag; in einer langen
   } finally { Object.assign(WC.io, real); localStorage.clear(); }
 });
 
+test("zurück im Tab: eine inzwischen angelegte Sitzung erscheint, das nachgeladene Schuljahr bleibt, der Fokus auch", async () => {
+  localStorage.clear();
+  let extra = [], years = 0;
+  const load = async () => ({ ...SCHOOL, lessons: [...LESSONS.filter((l) => l.date >= "2026-08-01"), ...extra], from: "2026-08-01" });
+  const loadYear = async (year) => { years++; return { year, from: "2025-08-01", lessons: LESSONS.filter((l) => l.date < "2026-08-01") }; };
+  const app = document.getElementById("app");
+  while (app.firstChild) app.firstChild.remove();
+  const card = WC.weekCard(load, { today: TODAY, now: NOW, loadYear });
+  app.append(card); await D.sleep(10);
+  $$(".wk-mode", card)[0].click();
+  for (let i = 0; i < 17; i++) { $$(".dl-earlier", card)[0].click(); await D.sleep(2); }
+  const old = rows(card).filter((h) => h.startsWith("#/lk/s/alt")).length;
+  assert.ok(old > 0);
+  $$(".dl-more", card)[0].focus();
+  extra = [lesson("neu", { date: "2027-01-12" })];
+  document.dispatchEvent(new D.Event("visibilitychange")); await D.sleep(10);
+  assert.ok(rows(card).includes("#/lk/s/neu"), "neue Sitzung");
+  assert.equal(rows(card).filter((h) => h.startsWith("#/lk/s/alt")).length, old, "Vorjahr bleibt");
+  assert.equal(years, 1);
+  assert.ok(document.activeElement && document.activeElement.classList.contains("dl-more"), "Fokus bleibt");
+  localStorage.clear();
+});
+
 test("ohne localStorage (privates Fenster) kein Fehler", async () => {
   const real = globalThis.localStorage;
   const broken = { getItem() { throw new Error("nein"); }, setItem() { throw new Error("nein"); }, removeItem() { throw new Error("nein"); } };
