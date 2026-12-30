@@ -631,7 +631,7 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
 
 | Paket | braucht |
 |---|---|
-| 4.H6 Podcast | Tage und das Ende der letzten Stunde „laut Zeitplan“: Sitzungen mit Datum, dazu Termine aus `courseSlots` |
+| 4.H6 Podcast | Tage und das Ende der letzten Stunde „laut Zeitplan“: Sitzungen mit Datum, dazu Termine ohne Sitzung aus `daysSchedule` (`courseSlots` allein kennt Ausfälle der Einheiten nicht) |
 | 5.H1 KI-Dienst | Warnzeile auf der Startseite: im selben Kasten wie die Hinweise zur Sicherung |
 | 6.H3 Schülerkonten | Klasse in den Jahrgängen 5–11, in der Q-Phase nur „Q1/Q2“ oder „Q3/Q4“ – das ergibt sich aus `group_key` (`Q12-…`, `Q34-…`). Das Konto merkt sich die Klasse mit ihrem Schuljahr |
 | 7.H* Feibeitsblatt | Kursbezeichnung und Auswahl des Kurses: `courses.id` |
