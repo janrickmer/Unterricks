@@ -329,6 +329,7 @@ export async function sessionPage(id) {
     return portal.chain;
   }
   function portalConflict(cur, mine) {
+    portal.asked = (portal.asked || 0) + 1;
     return new Promise((resolve) => {
       modal({ title: "Der Eintrag wurde inzwischen geändert", wide: true, onClose: () => resolve(),
         body: (el) => el.append(h("p", { text: "Der Schulportal-Eintrag wurde an anderer Stelle geändert (" + (cur.source === "claude" ? "von Claude über den Connector" : cur.source === "ki" ? "von der KI" : "in einem anderen Fenster") + ", Version " + cur.version + "). Welche Fassung soll gelten?" }),
@@ -336,7 +337,7 @@ export async function sessionPage(id) {
             h("div", null, h("h3", { text: "Gespeicherte Fassung" }), h("pre", { class: "portal-preview mono", style: { whiteSpace: "pre-wrap" }, text: cur.text })))),
         actions: [
           { label: "Gespeicherte Fassung übernehmen", onClick: () => { portalTA.value = cur.text; portal.version = cur.version; portal.dirty = false; L().portal = cur.text; paintPreview(); setPresBtn(); setSaved("Gespeicherte Fassung übernommen (Version " + cur.version + ")"); } },
-          { label: "Meine Fassung speichern", class: "primary", onClick: () => { portal.dirty = true; flushPortal(true); } },
+          { label: "Meine Fassung speichern", class: "primary", onClick: () => { portal.version = cur.version; portal.dirty = true; flushPortal(true); } },
         ] });
     });
   }
@@ -1910,8 +1911,9 @@ export async function sessionPage(id) {
     const { cancelLesson, NOT_SAVED } = await lazy(import("./ausfall.js"));
     // auch ein Konflikt, dessen Fenster ohne Wahl geschlossen wurde: Er fragt dann noch einmal
     const apart = () => !!portalTA && portalTA.value !== (L().portal || "").replace(/\r\n?/g, "\n");
-    if (apart()) portal.dirty = true;
-    const saved = async () => { await flushPortal(); await portal.chain; return !portal.dirty && !apart(); };   // chain: „Meine Fassung speichern“ aus dem Konfliktfenster
+    const quiet = async () => { let p; do { p = portal.chain; await p; } while (p !== portal.chain); };   // auch „Meine Fassung speichern“ aus dem Konfliktfenster
+    // erst das laufende Speichern abwarten: Fragt es schon nach dem Konflikt, kommt dieselbe Frage nicht gleich noch einmal
+    const saved = async () => { const asked = portal.asked; await quiet(); if (asked === portal.asked) { if (apart()) portal.dirty = true; await flushPortal(); await quiet(); } return !portal.dirty && !apart(); };
     const left = [(await saved()) ? "" : "Schulportal-Eintrag", (await settleMeta()) ? "" : "Sitzungsdaten", (await settleHw()) ? "" : "Hausaufgabe"].filter(Boolean);
     if (left.length) { toast(NOT_SAVED(left), "err", 9000); return; }
     cancelLesson({ id, title: "Sitzung ausfallen lassen?",

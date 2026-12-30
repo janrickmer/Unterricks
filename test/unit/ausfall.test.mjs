@@ -472,13 +472,17 @@ test("Zu den Ergebnissen der Schüler:innen zählen Umfragen, Sammlungen und das
 test("selfSaving: settle wartet auf ein laufendes Speichern, holt ein vorgemerktes oder gescheitertes nach und sagt, ob alles gespeichert ist", async () => {
   const { selfSaving } = await import("../../public/shared.js");
   let runs = 0, timer = false, free = null, next = true;
-  const s = selfSaving(() => { runs++; timer = false; const good = next; return new Promise((done) => { free = () => done(good); }); }, () => timer), go = async (p) => { await Promise.resolve(); await Promise.resolve(); free(); return p; };
+  const s = selfSaving(() => { runs++; timer = false; const good = next; return new Promise((done) => { free = () => done(good); }); }, () => timer), ticks = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); }, go = async (p) => { await ticks(); free(); return p; };
   assert.deepEqual([await s.settle(), runs], [true, 0], "nichts zu speichern");
   next = false; s.save();                                          // läuft noch und scheitert gleich
-  const a = s.settle(); free(); for (let i = 0; i < 5; i++) await Promise.resolve();
+  const a = s.settle(); free(); await ticks();
   assert.deepEqual([await go(a), runs], [false, 2], "ein zweiter Versuch, auch der scheitert");
   next = true;
   assert.deepEqual([await go(s.settle()), runs, await s.settle(), runs], [true, 3, true, 3]);
   timer = true;
   assert.deepEqual([await go(s.settle()), runs], [true, 4], "vorgemerkt");
+  s.save(); const one = free; let said = null; s.settle().then((x) => { said = x; });
+  next = false; s.save(); one(); await ticks();                    // während des Wartens beginnt ein neues: Auch das zählt
+  assert.deepEqual([said, runs], [null, 6]);
+  free(); await ticks(); assert.equal(runs, 7); free(); await ticks(); assert.equal(said, false);
 });

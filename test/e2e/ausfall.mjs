@@ -98,6 +98,15 @@ export async function cancelE2E({ browser, BASE, T, storage, ok, OUT, tool = nul
   const btn = p.getByRole("button", { name: "Diese Sitzung fällt aus …" });
   ok(await btn.isEnabled() && await p.locator(".selfside").getByRole("button", { name: /Selbstlern-Phase umbauen/ }).count() === 1, "Gymnasium: „Diese Sitzung fällt aus …“ steht in der Karte mit „Präsenz der Lehrkraft nicht möglich – …“");
   await blocked('section.card:has(h2:text-is("Sitzungsdaten")) .field:has(label:text-is("Thema")) input', "Wahlrecht heute", "#cancel-btn", "Gymnasium");
+  // Schulportal-Eintrag: Claude hat ihn inzwischen geändert, und der Klick kommt, während noch gespeichert wird – gefragt wird einmal, danach öffnet sich das Fenster
+  const L2 = "/api/teacher/lessons/" + idOf(p0, 2), portalOf = async () => must(await T("GET", L2), "Sitzung").lesson;
+  must(await T("PUT", L2 + "/portal", { text: "**1) Einstieg**", baseVersion: (await portalOf()).portalVersion }), "Eintrag");
+  await p.reload(); await p.locator("#portal").waitFor({ timeout: 20000 });
+  must(await T("PUT", L2 + "/portal", { text: "**1) Von Claude**", baseVersion: (await portalOf()).portalVersion }), "Eintrag von anderswo");
+  await p.locator("#portal").fill("**1) Meine Fassung**"); await btn.click();
+  const mineBtn = dlg.getByRole("button", { name: "Meine Fassung speichern" }); await mineBtn.waitFor({ timeout: 15000 }); await mineBtn.click(); await asked();
+  ok(await p.locator(".modal").count() === 1 && (await portalOf()).portal === "**1) Meine Fassung**", "Konflikt beim Schulportal-Eintrag: eine Frage, danach das Fenster zum Ausfall; die gewählte Fassung ist gespeichert");
+  await dlg.getByRole("button", { name: "Abbrechen" }).click(); await dlg.waitFor({ state: "detached" });
   await btn.focus(); await p.keyboard.press("Enter"); await asked();
   ok(clean(await dlg.textContent()).includes("Soll die Klasse trotzdem arbeiten? Dann bauen Sie die Sitzung in eine Selbstlern-Phase um.") && !/krank|Eltern/i.test(await dlg.textContent()), "Fenster am Gymnasium: zuerst der Hinweis auf die Selbstlern-Phase, nichts von Krankheit oder Eltern");
   if (shots) await p.waitForTimeout(400);

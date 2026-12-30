@@ -2723,5 +2723,6 @@ function fbTaskChecks(t, answer, i, opt) {
 export function selfSaving(run, waiting) {
   let last = Promise.resolve(true);
   const save = () => (last = run());
-  return { save, settle: async () => (!waiting() && (await last) && !waiting() ? true : save()) };
+  const quiet = async () => { let p, good; do { p = last; good = await p; } while (p !== last); return good; };   // bis kein Speichern mehr läuft
+  return { save, settle: async () => { if ((await quiet()) && !waiting()) return true; save(); return (await quiet()) && !waiting(); } };
 }

@@ -79,7 +79,7 @@ export function ausfallDialog({ title, lead = () => [], foot = () => [], load = 
     await busy(e.currentTarget, async () => { try { r = await save(answer, view); } catch (x) { bad = x; } }, "Speichere …");
     running = false;
     if (!bad) { done(answer, r); return true; }
-    if (closed) { toast("Der Ausfall ist nicht gespeichert: " + bad.message, "err", 9000); return true; }   // während des Speicherns geschlossen: Die Meldung im Fenster sähe niemand mehr
+    if (closed) { toast("Der Ausfall ist nicht gespeichert: " + (bad.data && bad.data.code === "unit_conflict" ? "Die Einheit wurde inzwischen geändert. Bitte wählen Sie den Ausfall noch einmal." : bad.message), "err", 9000); return true; }   // während des Speicherns geschlossen: Die Meldung im Fenster sähe niemand mehr
     for (const i of body.querySelectorAll("input")) i.disabled = i.dataset.off === "1";
     // Es hat sich etwas geändert (Version der Einheit; eine folgende Stunde hat begonnen): neu rechnen, neu fragen
     if (bad.status === 409 && ["unit_conflict", "already_held"].includes(bad.data && bad.data.code)) {

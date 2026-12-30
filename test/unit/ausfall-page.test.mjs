@@ -173,7 +173,7 @@ test("Das Fenster sagt an, wenn es neu gerechnet hat, in einer Zeile, die von An
   assert.deepEqual([$('[role="status"]', dialog()) === line, first.startsWith("Die Vorschau ist da."), text(line).startsWith("Die Vorschau ist neu berechnet.")], [true, true, true]);
   before = async () => { $(".modal .iconbtn").click(); await ok(c, "PATCH", "/units/" + u, { title: "Wahlrecht", baseVersion: stored(c, u).version }); };
   choose("undated"); button("Speichern").click(); await idle();
-  assert.deepEqual([dialog(), plan(c, u), toasts().map((t) => t.startsWith("Der Ausfall ist nicht gespeichert: "))], [null, OLD, [true]]);
+  assert.deepEqual([dialog(), plan(c, u), toasts()], [null, OLD, ["Der Ausfall ist nicht gespeichert: Die Einheit wurde inzwischen geändert. Bitte wählen Sie den Ausfall noch einmal."]]);
 });
 
 /* ---------- Klasse aus dem Stundenplan genommen, Papierkorb ---------- */
