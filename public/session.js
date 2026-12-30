@@ -102,6 +102,8 @@ export async function sessionPage(id) {
   const icOn = { plan: new Set(), files: new Set(), knowledge: new Set() };   // Nachtrag 68: „knowledge“ – das Fachwissen für die Lehrkraft hat sich geändert
   const icEmit = (k) => { for (const f of icOn[k]) { try { f(); } catch (e) { console.warn("Ansicht für den Unterricht:", e && e.message); } } };
   clear(main).append(pageHead({ fach: L().subject, title: heading, sub: subline,
+    // Umbau 4.H3 (Wunsch 7): ohne Scrollen zu sehen, auch ohne Datum und bei ausgefallenen Sitzungen
+    aside: h("a", { class: "btn small", id: "st-try", href: "#/lk/schueler/" + id, target: "_blank", rel: "noopener" }, "Schüleransicht ausprobieren", h("span", { class: "sr-only", text: " (öffnet in neuem Tab)" })),
     crumbs: [["#/lk/klassen", "Klassen & Unterrichtseinheiten"], [classPath(L()), courseGroupLabel(groupKeyOf(L().klass))],
       ...(st.unit ? [["#/lk/u/" + st.unit.id, st.unit.title || "Einheit"]] : []), L().title] }));
 

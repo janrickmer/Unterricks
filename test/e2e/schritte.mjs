@@ -42,6 +42,7 @@ export const SCHRITTE = [
   W("videoslides", "davor", KETTE),
   W("tafelbild", []),
   W("newer", "davor", KETTE),
+  W("schueleransicht", []),
   W("escape-selbstlern", "davor", KETTE),
   W("jahrgang6", "davor", KETTE),
   W("ethik-kurs", "davor", KETTE),

@@ -38,6 +38,7 @@ import { phaseStopE2E } from "./phasestop.mjs";
 import { videoSlidesE2E, PLAYER_FAKE } from "./videoslides.mjs";
 import { tafelbildE2E } from "./tafelbild.mjs";
 import { newerE2E } from "./newer.mjs";
+import { schuelerAnsichtE2E } from "./schueleransicht.mjs";
 import { shareE2E, shareE2Epart2 } from "./share.mjs";
 import { motionE2E } from "./motion.mjs";
 import { lessonZipE2E } from "./lessonzip.mjs";
@@ -3041,6 +3042,10 @@ async function main() {
     /* ---------- Nachtrag 44 (Teil 2): Hinweis „nicht die aktuellste Sitzung“ und fester Text zur Eingabe des Sitzungscodes ---------- */
     if (await gate("newer", "Nicht die aktuellste Sitzung (Nachtrag 44, Teil 2): roter Hinweis ganz oben, sobald eine spätere Sitzung des Kurses schon live gezeigt wird (ohne Neuladen der Seite – beim Aufwachen und in der halben Stunde vor dem Beginn jede Minute) bzw. laut Plan begonnen hat; „Aktuellste Sitzung laden“ führt zur Eingabe des Sitzungscodes mit festem Text; Fokus beim Verschwinden auf der Überschrift")) {
     await newerE2E({ browser, tp, BASE, T, ok, OUT, SHOT, devices, watch });
+    }
+
+    if (await gate("schueleransicht", "Schüleransicht ausprobieren (Umbau 4.H3): Knopf im Kopf der Sitzungsseite, drei Stände, nichts wird gesendet oder gespeichert")) {
+    await schuelerAnsichtE2E({ tp, BASE, T, ok, OUT, SHOT });
     }
 
     if (await gate("escape-selbstlern", "Selbstlern-Phase mit Escape-Room: streng geprüft, Vorschau, Finale anlegen, Schüler:in spielt alle 6 Stationen, Überblick-PDF, Tunnel ins Feibeitsblatt")) {

@@ -55,23 +55,23 @@ export const SLV_KEEP_DAYS = 60;   // Häkchen bleiben so lange auf dem Gerät (
 const MAX_PDF_BYTES = 40 * 1024 * 1024, SLIDE_WIDTH = 1600;
 
 /* Häkchen der Stationen: nur auf diesem Gerät, je Sitzung; die Kennungen der Stationen ändern sich mit jedem Speichern der Selbstlern-Phase */
-export function readDone(lessonId, ids) {
+export function readDone(lessonId, ids, keep = store) {
   let raw = null;
-  try { raw = JSON.parse(store.get(DONE_KEY(lessonId)) || "null"); } catch {}
+  try { raw = JSON.parse(keep.get(DONE_KEY(lessonId)) || "null"); } catch {}
   const list = raw && Array.isArray(raw.done) ? raw.done : [];
   return new Set(list.filter((x) => typeof x === "string" && ids.includes(x)));
 }
-function writeDone(lessonId, set) { store.set(DONE_KEY(lessonId), JSON.stringify({ at: Date.now(), done: [...set] })); }
+function writeDone(lessonId, set, keep = store) { keep.set(DONE_KEY(lessonId), JSON.stringify({ at: Date.now(), done: [...set] })); }
 /* Fortschritt in der Leitpräsentation (Nachtrag 75): nur auf diesem Gerät – bis zu welcher Folie geklickt (seen) und wo zuletzt (n); eine neu hochgeladene
    Leitpräsentation (andere Datei) beginnt von vorn. app.js räumt „u.sl.…“ nach SLV_KEEP_DAYS weg. */
 const GUIDE_KEY = (id) => "u.sl.g." + id;
-export function readGuide(lessonId, fileId) {
+export function readGuide(lessonId, fileId, keep = store) {
   let raw = null;
-  try { raw = JSON.parse(store.get(GUIDE_KEY(lessonId)) || "null"); } catch {}
+  try { raw = JSON.parse(keep.get(GUIDE_KEY(lessonId)) || "null"); } catch {}
   const ok = raw && raw.file === fileId, int = (v) => (Number.isInteger(v) && v >= 1 && v <= 1000 ? v : 1);
   return { seen: ok ? int(raw.seen) : 1, n: ok ? int(raw.n) : 1 };
 }
-function writeGuide(lessonId, fileId, seen, n) { store.set(GUIDE_KEY(lessonId), JSON.stringify({ at: Date.now(), file: fileId, seen, n })); }
+function writeGuide(lessonId, fileId, seen, n, keep = store) { keep.set(GUIDE_KEY(lessonId), JSON.stringify({ at: Date.now(), file: fileId, seen, n })); }
 
 /* Fokus erst nach einer Antwort setzen – aber nie, wenn die Person ihn inzwischen woandershin bewegt hat */
 const focusIfIdle = (el, ...also) => { const a = document.activeElement; if (el && el.isConnected && (!a || a === document.body || !a.isConnected || also.includes(a))) el.focus(); };
@@ -122,13 +122,13 @@ async function pdfSlides(bytes) {
 export function selbstlernView(o) {
   let d = o.d;
   const sl = d.selbstlern, stations = sl.stationen || [], ids = stations.map((s) => s.id).filter(Boolean);
-  const done = readDone(o.lessonId, ids), bots = [], cleanup = [];
+  const done = readDone(o.lessonId, ids, o.store), bots = [], cleanup = [];
   o.onLeave(() => { for (const fn of cleanup.splice(0)) { try { fn(); } catch {} } });
 
   // 0) Leitpräsentation (Nachtrag 75): Feibeitsblätter erscheinen erst ab der Folie, die erstmals ihre Bearbeitung anweist (locks: {CODE: Folie}, vom Server)
   const gFile = sl.guide && typeof sl.guide.fileId === "string" ? (d.files || []).find((x) => x.id === sl.guide.fileId && x.kind === "file") || null : null;
   const locks = gFile && sl.guide.locks && typeof sl.guide.locks === "object" ? sl.guide.locks : {};
-  const gp = gFile ? readGuide(o.lessonId, gFile.id) : { seen: 1, n: 1 };
+  const gp = gFile ? readGuide(o.lessonId, gFile.id, o.store) : { seen: 1, n: 1 };
   let seen = gp.seen, openAll = false;
   const lockAt = (code) => (!openAll && typeof code === "string" && Number.isInteger(locks[code]) && locks[code] > seen ? locks[code] : 0);
   const lockedEls = [];   // {code, at, slot, make, title, nr}
@@ -145,7 +145,7 @@ export function selbstlernView(o) {
   const guideSec = gFile ? h("section", { class: "card slv-guide", "aria-labelledby": "slv-guide-h" }, h("h2", { id: "slv-guide-h", text: SLV_TEXT.guideH }),
     h("p", { class: "hint slv-guidehint", text: SLV_TEXT.guideHint }),
     pdfBox(gFile, { title: SLV_TEXT.guideTitle, headTag: "h3", headId: "slv-guide-sv-h", downloadText: SLV_TEXT.guideDownload, start: gp.n,
-      onShow: (n) => { if (n > seen) { seen = n; unlockUpTo(); } writeGuide(o.lessonId, gFile.id, seen, n); },
+      onShow: (n) => { if (n > seen) { seen = n; unlockUpTo(); } writeGuide(o.lessonId, gFile.id, seen, n, o.store); },
       // lässt sich die Präsentation hier nicht zeigen, ist nichts mehr gesperrt (lieber zu früh als nie)
       onFail: (box) => { if (openAll) return; openAll = true; unlockUpTo(); box.append(h("p", { class: "slv-note", text: SLV_TEXT.guideFailOpen })); } }),
     unlockSay) : null;
@@ -185,7 +185,7 @@ export function selbstlernView(o) {
     box.addEventListener("change", () => {
       if (!s.id) return;
       if (box.checked) done.add(s.id); else done.delete(s.id);
-      writeDone(o.lessonId, done);
+      writeDone(o.lessonId, done, o.store);
       li.classList.toggle("done", box.checked);
       paintProgress();
     });
@@ -210,7 +210,7 @@ export function selbstlernView(o) {
       return h("div", { class: "escbox slv-el" },
         sl.escape ? h("p", { class: "slv-esc-name" }, h("strong", { text: "Escape-Room: " + sl.escape.name })) : null,
         sl.escape && sl.escape.untertitel ? h("p", { class: "small", text: sl.escape.untertitel }) : null,
-        h("a", { class: "btn primary big", href: "#/schueler/escape/" + o.lessonId }, "Escape-Room starten"),
+        h("a", { class: "btn primary big", href: o.escapeHref || "#/schueler/escape/" + o.lessonId }, "Escape-Room starten"),
         h("p", { class: "hint", text: SLV_TEXT.escHint }),
         s.pending ? h("p", { class: "slv-note", text: SLV_TEXT.escPending }) : null);
     }

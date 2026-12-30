@@ -2,24 +2,24 @@
 // Material „nur für die Lehrkraft“ wird hier nie ausgeliefert: jede Abfrage filtert ausdrücklich auf area = 'student'.
 import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, LOCKS, lockedFor, registerFail, lockedError, fmtWait, cleanLine, cleanText, hmac, hmacOk, randomId } from "./lib.js";
 import { callTask, taskProviders, TASKS } from "./ai.js";
-import { requireStudent, saveProfile } from "./auth.js";
+import { requireStudent, requireTeacher, saveProfile } from "./auth.js";
 import { getFile, downloadUrl, studentSlideUrl, studentSlideExp, studentSlideLimit, tafelPhotoUrl, cutName } from "./files.js";
 import { nextLessonDate, nextTeacherLesson, sheetsAgainStmt, nextSessionStmt, nextSessionOf } from "./lessons.js";
 import { getSubstitute, studentSubstitute } from "./substitute.js";
 import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE,
   solutionRelease, isMediaMime, MEDIA_LINK_TTL_MS } from "../public/selbstlern.js";
 import { liveTicket, liveState, stub } from "./live.js";
-import { pollResultsForStudents, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
-import { collectResultsForStudents, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
-import { unlockedForStudents, plenumErrorText, PLENUM_ERRORS, WIPPE_KEY_RE, ARG_ID_RE } from "../public/wippe.js";
+import { pollResultsForStudents, pollResultsData, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
+import { collectResultsForStudents, collectResultsData, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
+import { unlockedForStudents, unlockedData, wippeSlidesData, wippeKey, plenumErrorText, PLENUM_ERRORS, WIPPE_KEY_RE, ARG_ID_RE } from "../public/wippe.js";
 import { normalizeCode, isValidCode, subjectName, classShort, isCourseClass, groupKeyOf, cleanWebUrl, lessonTimes, fmtClockBerlin, fmtDayBerlin, studentHelpPrompt, STUDENT_HELP_LIMITS, GS_SUBJECT, STUDENT_SLIDE_BLOCK,
-  isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards, lessonStartAt, lessonStarted } from "../public/shared.js";
+  isAnalogClass, cleanCodeSlides, laterLessonState, laterLiveCounts, NEWER_POLL_MS, hasTermCards, lessonStartAt, lessonStarted, berlinToday } from "../public/shared.js";
 import { termsRead, termVisible } from "../public/terms.js";
 import { CONTENTS_SOURCE, CONTENTS_POLL_MS, contentsState } from "../public/phasetexts.js";
 import { contentsDueRow, contentsLater } from "./contents.js";
 import { lessonMembers } from "./classes.js";
 import { videoSlidesData, videoSlidesOf, videoAt, videoWatchUrl, videoClipText } from "../public/videoslides.js";
-import { materialGate, revealFilterFiles, revealFilterSheets, revealRefOf, REVEAL_ABSENT } from "../public/reveal.js";
+import { materialGate, revealFilterFiles, revealFilterSheets, revealRefOf, revealsOf, REVEAL_ABSENT } from "../public/reveal.js";
 import { tafelSlidesData, tafelPhotosData, tafelAt } from "../public/tafellib.js";
 
 /* Zeitpunkte der Sitzung (Vorgabe der Lehrkraft vom 10.11.2026): die Hausaufgabe erst ab 15 Minuten vor dem Ende, die ganze Präsentation
@@ -190,34 +190,46 @@ export function studentGate(lesson, pres, files, sheets, now) {
 }
 export async function routeStudentLesson(c, lessonId) {
   const { lesson, joinedAt } = await requireAccess(c, lessonId);
+  return json(await lessonAnswer(c, lesson, joinedAt));
+}
+/* Antwort der Sitzungsseite (Schüler-Route und Vorschau der Lehrkraft, Umbau 4.H3). c.now entscheidet, was sichtbar ist; preview (nur Vorschau) = {timed: die
+   Sitzung mit Ersatzwerten für fehlende Angaben, stand} – dann wird nichts geschrieben oder gedruckt, und was erst später live war, fehlt. */
+async function lessonAnswer(c, lesson, joinedAt, preview = null) {
+  const lessonId = lesson.id;
+  // timed: nur für alles, was mit Uhrzeiten rechnet; die Abfragen nehmen immer die echte Sitzung
+  const timed = preview ? preview.timed : lesson;
   const stmts = ([
     c.db.prepare("SELECT id, kind, name, mime, size, CASE WHEN kind IN ('text','link') THEN text END AS text, source, fb_code, area, created_at, release_after, released_at FROM files WHERE lesson_id=?1 AND area='student' AND status='ready' AND " + SELBSTLERN_FILE_OK + " ORDER BY created_at").bind(lessonId),
     sheetsAgainStmt(c.db, lesson),
-    c.db.prepare("SELECT id, name, pages, shown_until, cut_size, code_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(lessonId),
+    c.db.prepare("SELECT id, name, pages, shown_until, cut_size, code_slides, wippe_slides FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(lessonId),
     laterLessonStmt(c.db, lesson),
   ]);
   // Nachtrag 50: die schon begonnenen Sitzungen derselben Einheit in dieser Lerngruppe („Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“)
   if (lesson.unit_id) stmts.push(c.db.prepare("SELECT id, title, lesson_date, start_time, duration_min FROM lessons WHERE unit_id=?1 AND subject=?2 AND klass=?3 AND cancelled=0 " +
     "ORDER BY COALESCE(lesson_date, ''), COALESCE(start_time, ''), created_at LIMIT 200").bind(lesson.unit_id, lesson.subject, lesson.klass));
   const [files0, sheets, pres, later, unitRows] = await c.db.batch(stmts);
-  const newer = await laterLessonInfo(c, (later.results || [])[0] || null);
+  // die Vorschau zeigt nie den Hinweis auf eine neuere Sitzung
+  const newer = preview ? { newer: false, nextAt: null, soon: false } : await laterLessonInfo(c, (later.results || [])[0] || null);
   // Musterlösung einer Selbstlern-Phase (Nachtrag 63): nie in der Liste des Materials – ab dem Beginn der nächsten Sitzung (later: dieselbe Anweisung) bzw. nach
   // „Jetzt freigeben“ als eigene Karte „Musterlösung“, vorher nur der Hinweis, wann sie erscheint (ohne Titel, ohne Kennung)
-  const sol = solutionView((files0.results || []).filter((f) => f.release_after), nextSessionOf((later.results || [])[0] || null), c.now);
+  let next = nextSessionOf((later.results || [])[0] || null);
+  // Vorschau „Ab der nächsten Stunde“ ohne nächste Sitzung: es zählt der Tag nach dieser (nur hier, nirgends gespeichert)
+  if (preview && !next && preview.stand === "naechste") next = { date: new Date(Date.parse(timed.lesson_date + "T12:00:00Z") + 864e5).toISOString().slice(0, 10), startTime: null };
+  const sol = solutionView((files0.results || []).filter((f) => f.release_after), next, c.now);
   // PDF „Inhalte dieser Sitzung“ (Nachtrag 65): nie in der Liste des Materials – eigene Zeile direkt unter der Präsentation, sobald sie gedruckt ist (nicht in einer
   // Selbstlern-Phase bzw. älteren Vertretung: dort entsteht keine)
-  const inh = (files0.results || []).find((f) => f.source === CONTENTS_SOURCE && !f.release_after) || null;
+  const inh = (files0.results || []).find((f) => f.source === CONTENTS_SOURCE && !f.release_after && (!preview || f.created_at <= c.now)) || null;
   const files = { results: (files0.results || []).filter((f) => !f.release_after) };
   files.results = files.results.filter((f) => f.source !== CONTENTS_SOURCE);
   // nach dem Ende der Sitzung bzw. nach einem gescheiterten Druck: im Hintergrund abgleichen – die offene Seite fragt dann in CONTENTS_POLL_MS noch einmal nach
-  const cDue = contentsDueRow(lesson, c.now);
+  const cDue = !preview && contentsDueRow(lesson, c.now);
   if (cDue) contentsLater(c, lessonId);
   const cSt = cDue ? null : contentsState(lesson.contents), cWait = cDue || (!!cSt && !!cSt.key && !cSt.ok && !cSt.perm && c.now - (cSt.tried || 0) < 10 * 60e3);
   const sd = selbstDigital(lesson), selbst = lesson.sub_status === SELBSTLERN;
   // Selbstlern-Phase (auch Jg. 5/6): keine Präsentation der ursprünglichen Planung – sie ist mit ihr archiviert, die Stationen ersetzen den Unterricht
   // mit der Lehrkraft (Prüfbefund: in Jg. 5/6 wurde sie sonst nach der Sitzung freigegeben)
-  const p = selbst ? null : (pres.results || [])[0] || null, times = timesOf(lesson), unlockAt = times ? times.presentationAt : null;
-  const hw0 = homeworkShown(lesson, c.now) ? String(lesson.homework).trim() : "";
+  const p = selbst ? null : (pres.results || [])[0] || null, times = timesOf(timed), unlockAt = times ? times.presentationAt : null;
+  const hw0 = homeworkShown(timed, c.now) ? String(lesson.homework).trim() : "";
   // Selbstlern-Phase bzw. ältere Vertretung: die Ansicht der Stationen (Feibeitsblätter aus Entwürfen über ihren Code) – sonst keine Abfrage mehr
   const sub = lesson.sub_status === "aktiv" || selbst ? await getSubstitute(c.db, lessonId) : null;
   const drafts = selbst ? ((await c.db.prepare("SELECT id, status, sheet_code FROM fb_drafts WHERE lesson_id=?1").bind(lessonId).all()).results || []) : [];
@@ -229,18 +241,18 @@ export async function routeStudentLesson(c, lessonId) {
   const nextT = selbst ? await nextTeacherLesson(c.db, lesson) : null;
   // der Standardtext der Hausaufgabe nennt immer den aktuellen Termin der nächsten Stunde mit der Lehrkraft
   const hw = selbst && hw0 ? selbstlernHomeworkNow(hw0, nextT ? nextT.date : null) : hw0;
-  const win = sd ? selbstWindow(lesson, nextT) : null;
+  const win = sd ? selbstWindow(timed, nextT) : null;
   const hasBot = sd && !!shown.selbstlern && shown.selbstlern.stationen.some((x) => x.typ === "erklaer_chatbot");
   const aiOn = sd ? !!win && lesson.student_ai !== 0 && c.now <= win.end : !!times && lesson.student_ai !== 0 && c.now <= times.end;
   const providers = aiOn || hasBot ? await taskProviders(c.db, "erklaeren", c.env) : null;
   // Material mit eigener Materialfolie erst, wenn die Folie live gezeigt bzw. das Material freigegeben wurde (Nachtrag 44) – wartendes erscheint gar nicht
   // (kein Titel, kein Code, kein Link), sein Notfall-Feibeitsblatt auch nicht; revealAt vergleicht die Seite mit dem Stand des Durable Objects
-  const gate = studentGate(lesson, (pres.results || [])[0] || null, files.results || [], sheets.results || [], c.now);
+  const gate = studentGate({ ...timed, reveals: lesson.reveals }, (pres.results || [])[0] || null, files.results || [], sheets.results || [], c.now);
   // (immer nach dem echten Beginn – der Testschalter DEV_IGNORE_START_GATE öffnet nur den Zugang, nie die Liste: sonst nennte sie spätere Sitzungen)
   const unit = (unitRows ? unitRows.results || [] : []).filter((x) => x.id === lesson.id || lessonStarted(x.lesson_date, x.start_time, c.now))
     .map((x) => ({ id: x.id, title: x.title, date: x.lesson_date || null, durationMin: x.duration_min || null, current: x.id === lesson.id }));
   const absent = lesson.sub_status === SELBSTLERN || lesson.sub_status === "aktiv";
-  return json({ ok: true, lesson: lessonCard(lesson, joinedAt, c.now), ...(unit.length > 1 ? { unit } : {}),
+  return { ok: true, lesson: { ...lessonCard(timed, joinedAt, c.now), date: lesson.lesson_date || null }, ...(unit.length > 1 ? { unit } : {}),
     files: revealFilterFiles(files.results || [], gate).map(studentFileOut),
     // „Inhalte dieser Sitzung“ (Nachtrag 65): {id, name, size, createdAt} der gedruckten PDF – sonst fehlt das Feld (ältere Seiten zeigen nichts)
     ...(inh && !absent && hasTermCards(lesson.klass) ? { contents: { id: inh.id, name: inh.name, size: inh.size, createdAt: inh.created_at } } : {}),
@@ -271,7 +283,7 @@ export async function routeStudentLesson(c, lessonId) {
     ...(hasBot ? { explain: win ? { start: win.start, end: win.end, untilNext: win.untilNext, providers } : { start: null, end: null, untilNext: false, providers } } : {}),
     substitute: shown.substitute, ...(shown.selbstlern ? { selbstlern: shown.selbstlern } : {}),
     // Fachbegriffe dieser Sitzung als Karteikarten (Nachtrag 44, Teil 3): [{term, definition}] erst ab 2 Minuten vor dem Ende, sonst null
-    terms: termsShown(lesson, c.now),
+    terms: termsShown(timed, c.now),
     // Abstimmungsergebnis (Nachtrag 46): Ergebnisse beendeter Umfragen dieser Sitzung – nur Frage, Antworten und Zahlen je Antwort. Ob eine eben beendete
     // Umfrage schon enthalten ist, erkennt die Seite an now (Zeitpunkt dieser Antwort) gegenüber pollAt des Durable Objects
     polls: selbst ? [] : pollResultsForStudents(lesson.polls),
@@ -280,9 +292,67 @@ export async function routeStudentLesson(c, lessonId) {
     collects: selbst ? [] : collectResultsForStudents(lesson.collects),
     // Argumentationswippe (Nachtrag 70): die Wippen, deren Folie die Präsentation schon gezeigt hat – nur Folie, Beurteilungsfrage und Aufgabe (die Argumente liegen
     // nur auf dem Gerät); so bekommt auch ein Gerät, das später dazukommt, das Fenster
-    wippes: selbst ? [] : unlockedForStudents(lesson.wippes),
+    wippes: selbst ? [] : preview ? previewWippes(lesson.wippes, (pres.results || [])[0] || null, preview.stand, c.now) : unlockedForStudents(lesson.wippes),
     feibeitsblattUrl: c.env.FEIBEITSBLATT_URL || "https://feibeitsblatt.janrickmer.de/",
-    now: c.now });
+    now: c.now };
+}
+/* Vorschau: die bis dahin live gezeigten Wippen; nach der Stunde dazu alle Wippe-Folien der Präsentation (bis „Bis hier gezeigt“) */
+function previewWippes(raw, p, stand, now) {
+  const list = unlockedData(raw).filter((x) => x.at <= now);
+  if (p && stand !== "beginn") {
+    const d = wippeSlidesData(p.wippe_slides, p.pages);
+    for (const w of d.hand || d.pdf || []) if (w.kind === "wippe" && w.n <= studentSlideLimit(p)) list.push({ k: wippeKey(p.id, w.n), n: w.n, q: w.q, task: w.task, at: now });
+  }
+  return unlockedForStudents({ list });
+}
+
+/* ---------- Schüleransicht ausprobieren (Umbau 4.H3, Wunsch 7, E58): dieselbe Antwort wie für Schüler:innen, zu einer gedachten Zeit – nur lesend ---------- */
+export const PREVIEW_STANDS = ["beginn", "danach", "naechste"];
+/* gedachte Zeit je Stand. next = nächste Sitzung der Lerngruppe ({date, startTime} oder null). → {now (gedacht), from (ab wann das wirklich gilt, ms oder null),
+   timed (Sitzung mit Ersatzwerten: heute, 8:00 Uhr, 45 Minuten)} */
+export function previewTimes(l, next, stand, realNow) {
+  const timed = { ...l, lesson_date: l.lesson_date || berlinToday(realNow), start_time: l.start_time || "08:00", duration_min: l.duration_min || 45 };
+  const t = timesOf(timed), real = timesOf(l);
+  if (stand === "beginn") return { now: t.start, from: null, timed };
+  if (stand === "danach") return { now: t.end + 10 * 60e3, from: real ? real.presentationAt : null, timed };
+  const at = next ? solutionRelease(next, null, 0).at : null;
+  const dayAfter = lessonStartAt(timed.lesson_date, timed.start_time) + 864e5;
+  // eine Minute nach dem Beginn: die KI-Begriffshilfe einer Selbstlern-Phase ist dann vorbei
+  return { now: Math.max(at === null ? dayAfter : at, t.end + 10 * 60e3) + 60e3, from: at, timed };
+}
+export async function routeTeacherStudentView(c, lessonId) {
+  await requireTeacher(c);
+  const stand = new URL(c.request.url).searchParams.get("stand") || "beginn";
+  if (!PREVIEW_STANDS.includes(stand)) throw bad("Unbekannter Stand der Vorschau.");
+  const lesson = await c.db.prepare("SELECT l.collects, l.wippes, " + CONTENTS_COLS + ", " + LESSON_COLS + ", l.created_at, l.reveals, l.terms, l.polls FROM lessons l WHERE l.id=?1").bind(lessonId).first();
+  if (!lesson || lesson.subject === GS_SUBJECT) throw new HttpError(404, "not_found", "Zu dieser Sitzung gibt es keine Schüleransicht.");
+  const pt = previewTimes(lesson, nextSessionOf(await nextSessionStmt(c.db, lesson).first()), stand, c.now);
+  // Freigaben und Ergebnisse nur, soweit es sie zur gedachten Zeit schon gab
+  const before = (xs) => xs.filter((x) => x.at <= pt.now), r = revealsOf(lesson.reveals);
+  const then = { ...lesson, reveals: { v: 1, seen: before(r.seen), refs: before(r.refs) }, polls: { list: before(pollResultsData(lesson.polls)) }, collects: { list: before(collectResultsData(lesson.collects)) } };
+  const data = await lessonAnswer({ ...c, now: pt.now }, then, c.now, { timed: { ...pt.timed, reveals: then.reveals }, stand });
+  // ob gerade live gezeigt wird, entscheidet die echte Zeit – die Vorschau selbst verbindet sich nie
+  const live = await liveStateWithin(c, lessonId);
+  return json({ ...data, changesAt: [], newerSoon: false, preview: { stand, from: pt.from, live: !!(live && live.active) } });
+}
+/* Datei, Präsentation und Folien für die Vorschau: dieselbe Auslieferung wie bei den Schüler:innen, nur mit requireTeacher statt Zugang und Uhrzeit */
+export async function routeTeacherStudentFileLink(c, fileId) {
+  await requireTeacher(c);
+  const f = await getFile(c.db, fileId);
+  if (f.area !== "student" || f.kind !== "file" || f.status !== "ready") throw new HttpError(404, "not_found", "Datei nicht gefunden.");
+  return fileLinkAnswer(c, f);
+}
+async function teacherPresentation(c, lessonId, cols) {
+  await requireTeacher(c);
+  const f = await c.db.prepare("SELECT " + cols + " FROM files WHERE lesson_id=?1 AND area='presentation' AND status='ready' LIMIT 1").bind(lessonId).first();
+  if (!f) throw new HttpError(404, "not_found", "Zu dieser Sitzung gibt es noch keine Präsentation.");
+  return f;
+}
+export async function routeTeacherStudentPresentationLink(c, lessonId) {
+  return presentationLinkAnswer(c, await teacherPresentation(c, lessonId, "*"));
+}
+export async function routeTeacherStudentPresentationSlides(c, lessonId) {
+  return presentationSlidesAnswer(c, await teacherPresentation(c, lessonId, SLIDE_COLS));
 }
 
 /* Datei der Liste für die Schüler:innen (auch die freigegebene Musterlösung) */
@@ -305,6 +375,9 @@ export async function routeStudentFileLink(c, fileId) {
   if (f.release_after && !solutionRelease(nextSessionOf(await nextSessionStmt(c.db, lesson).first()), f.released_at, c.now).released) throw new HttpError(404, "not_found", "Datei nicht gefunden.");
   // wartet die Datei noch auf ihre Materialfolie (Nachtrag 44), gibt es auch über diesen Weg nichts (eine Abfrage mehr nur mit Präsentation)
   if (await fileWaits(c, lesson, f)) throw new HttpError(404, "not_found", "Datei nicht gefunden.");
+  return fileLinkAnswer(c, f);
+}
+async function fileLinkAnswer(c, f) {
   // Erklärvideo bzw. -podcast (Nachtrag 75): inline zum Abspielen und länger gültig – der Player holt die Datei in Stücken, solange er spielt
   const media = isMediaMime(f.mime);
   return json({ ok: true, url: await downloadUrl(requireSecret(c.env), f, media, media ? MEDIA_LINK_TTL_MS : 10 * 60e3, c.now) });
@@ -336,7 +409,9 @@ async function releasedPresentation(c, lessonId, cols) {
 }
 
 export async function routeStudentPresentationLink(c, lessonId) {
-  const f = await releasedPresentation(c, lessonId, "*");
+  return presentationLinkAnswer(c, await releasedPresentation(c, lessonId, "*"));
+}
+async function presentationLinkAnswer(c, f) {
   const body = await readJson(c.request, 1000);
   // letzte gezeigte Folie markiert: nur die gekürzte PDF (Folie 1 bis zur Markierung), nie die vollständige
   const cut = f.shown_until && f.shown_until < f.pages;
@@ -362,8 +437,11 @@ async function studentTafel(secret, f, from, upTo, now, exp) {
 /* Folienfenster nach der Sitzung (Nachtrag 19): signierte, kurzlebige Links auf die Folienbilder from…to – höchstens STUDENT_SLIDE_BLOCK
    auf einmal (je Folie ein HMAC) und nie jenseits der markierten letzten gezeigten Folie (wie die heruntergeladene PDF). Ohne Folienbilder
    (ältere Präsentation) ist slides leer – die Seite bietet dann nur die PDF an. */
+const SLIDE_COLS = "id, pages, shown_until, video_slides, tafel_slides, tafel_photos";
 export async function routeStudentPresentationSlides(c, lessonId) {
-  const f = await releasedPresentation(c, lessonId, "id, pages, shown_until, video_slides, tafel_slides, tafel_photos");
+  return presentationSlidesAnswer(c, await releasedPresentation(c, lessonId, SLIDE_COLS));
+}
+async function presentationSlidesAnswer(c, f) {
   const body = await readJson(c.request, 1000);
   const total = studentSlideLimit(f), from = Number(body.from), to = body.to === undefined ? from : Number(body.to);
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) throw bad("Ungültige Foliennummer.");

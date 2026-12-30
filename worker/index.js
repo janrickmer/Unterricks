@@ -160,6 +160,11 @@ const ROUTES = [
   ["GET", "/api/teacher/lessons", L.routeLessonsList],
   ["POST", "/api/teacher/lessons", L.routeLessonCreate],
   ["GET", "/api/teacher/lessons/" + ID, L.routeLessonGet],
+  // Schüleransicht ausprobieren (Umbau 4.H3): nur lesend
+  ["GET", "/api/teacher/lessons/" + ID + "/student-view", S.routeTeacherStudentView],
+  ["POST", "/api/teacher/files/" + ID + "/student-link", S.routeTeacherStudentFileLink],
+  ["POST", "/api/teacher/lessons/" + ID + "/student-presentation-link", S.routeTeacherStudentPresentationLink],
+  ["POST", "/api/teacher/lessons/" + ID + "/student-presentation-slides", S.routeTeacherStudentPresentationSlides],
   ["GET", "/api/teacher/lessons/" + ID + "/stamp", L.routeLessonStamp],   // Stand der Sitzung (Ansicht für den Unterricht, Nachtrag 35)
   ["PATCH", "/api/teacher/lessons/" + ID, L.routeLessonPatch],
   ["POST", "/api/teacher/lessons/" + ID + "/portal-copied", L.routeLessonPortalCopied],
