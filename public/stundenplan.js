@@ -123,7 +123,7 @@ export async function timetablePage(id = null) {
     closeAdd(); placeAsks(); paintOver();
   }
   function classBlock(c) {
-    const m = mark(c), name = fullName(c), gs = c.school === "gs", hid = "tp-c-" + c.id, was = termsOf(c), rows = h("div", { class: "tp-terms" }), slot = h("div", { class: "tp-slot" }), note = h("p", { class: "small", role: "status" });
+    const m = mark(c), name = fullName(c), gs = c.school === "gs", hid = "tp-c-" + c.id, was = termsOf(c), rows = h("div", { class: "tp-terms tt" }), slot = h("div", { class: "tp-slot" }), note = h("p", { class: "small", role: "status" });
     const el = h("section", { class: "tp-class", id: "tp-" + c.id, "aria-labelledby": hid }), head = h("h4", { id: hid, tabindex: "-1", text: name });
     const gone = " steht dann nicht mehr im Stundenplan. Einheiten, Sitzungen und Material bleiben; die kommenden Sitzungen verlieren nur ihren Termin.";
     m.rows = new Map();   // neuer Termin → seine Zeile (für die Prüfung)
@@ -171,7 +171,7 @@ export async function timetablePage(id = null) {
       if (m.out) { el.append(h("p", { class: "small", text: name + gone }), h("button", { class: "btn small", type: "button", onclick: () => { m.out = false; paint(); placeAsks(); touched(); head.focus(); } }, "Doch behalten")); return; }
       paintRows();
       el.append(...nn(rows, later.length ? h("p", { class: "small muted", text: "Schon geplant ist: " + later.join("; ") + ". Ändern Sie hier etwas, fällt das weg." }) : null,
-        h("div", { class: "row tp-acts2" }, more, h("label", { class: "chk" }, ab, "Es gibt A- und B-Wochen"), out), slot, note));
+        h("div", { class: "row tp-acts2 tt" }, more, h("label", { class: "chk" }, ab, "Es gibt A- und B-Wochen"), out), slot, note));
     };
     paint();
     if (!was.length && !m.added.length) { m.added.push({ day: 1, minutes: 45, time: null }); paintRows(); }

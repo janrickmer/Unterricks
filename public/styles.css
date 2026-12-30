@@ -1848,15 +1848,15 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .tt select { width: auto; }
 .tt input.cs-time { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line-ui); border-radius: var(--radius-s); padding: .45rem .55rem; min-height: 44px; max-width: 8.5rem; }
 .tt input.cs-min { max-width: 6rem; }
-#cs-size, #kn-size { max-width: 8rem; } #kn-year { max-width: 14rem; }
+#cs-size, .kn-size { max-width: 8rem; } #kn-year { max-width: 14rem; }
 .tt .cs-row .iconbtn { min-width: 44px; min-height: 44px; }
 .tt .cs-add { min-height: 44px; }
 .tt .chk { min-height: 44px; margin: 0 .5rem 0 0; cursor: pointer; }
 /* A- und B-Wochen: die Frage nach der A-Woche auf Papier, damit sie als Frage auffällt (keine Warnfarbe) */
 .tt-ask:empty { display: none; } .tt-ask p { margin: 0; }
 .tt-ask fieldset { margin: 0; padding: .7rem .85rem .8rem; border: 1px solid var(--line-ui); border-radius: var(--radius-s); background: var(--paper); }
-.tt-ask legend { float: left; width: 100%; margin: 0 0 .3rem; } .tt-ask legend + * { clear: both; }
-.tt-week { gap: .3rem .6rem; } .tt-week > label:first-child { margin: 0; font-weight: 400; } .tt-ask .hint { margin-top: .35rem; }
+.tt-ask legend { float: left; width: 100%; padding: 0; margin: 0 0 .3rem; font-weight: 700; font-size: .95rem; } .tt-ask legend + * { clear: both; }
+.tt-week { gap: .3rem .6rem; } .tt-week select { width: auto; } .tt-week > label:first-child { margin: 0; font-weight: 400; } .tt-ask .hint { margin-top: .35rem; }
 /* Auswahl mit Optionsfeldern und Kästchen: Schule, Fach, Jahrgang, Klassen (ganze Beschriftung als Fläche ≥ 44 px, iPad) */
 .gs-radios { gap: .2rem .4rem; }
 .gs-radios .chk { min-height: 44px; padding: 0 .35rem; margin-right: .2rem; cursor: pointer; }
@@ -1997,6 +1997,58 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
   .fd-table td[data-label]::before { content: attr(data-label) ": "; content: attr(data-label) ": " / ""; font-weight: 800; font-size: .8rem; color: var(--muted); }
   .fd-radio { flex: 1 1 100%; }
 }
+/* ---------- Stundenplan ab einem Datum ändern (Umbau 3.H4): offene Hinweise, Karte in den Einstellungen, Seite „Stundenplan ändern“ und Vorschau (planhints.js, stundenplan.js, planpreview.js) ---------- */
+.planhints { margin-bottom: 1.15rem; }
+.planhints h2 { display: flex; align-items: flex-start; gap: .5rem; margin-bottom: .6rem; }
+.planhints h2 .ico { width: 1.35em; height: 1.35em; flex: none; stroke: var(--rot); margin-top: .02em; }
+.ph-list, .tp-lines { margin: 0; padding: 0; list-style: none; }
+.ph-item { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .35rem 1rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.ph-item:last-child { padding-bottom: 0; }
+.ph-main { flex: 1 1 20rem; min-width: 0; } .ph-main p { margin: 0 0 .2rem; }
+.ph-item .btn, .tp-card .tp-weekline .btn { min-height: 44px; }
+.tp-status:empty, .tp-slot:empty, .tt-slot:empty, .tp-note:empty, .tp-to:empty, .tp-foot .err:empty { display: none; }
+.tp-status > .ico, .tp-step .err > .ico, .tp-foot .err > .ico { margin-right: .35rem; }
+.tp-hints { margin: 1rem 0 .4rem; } .tp-hints h3 { margin: 0 0 .5rem; }
+.tp-school { margin-top: 1.2rem; } .tp-school h3 { margin: 0 0 .4rem; } .tp-school > p:last-child { margin: .6rem 0 0; }
+.tp-weekline p { margin: 0; } .tp-weekline { margin-bottom: .6rem; }
+.tp-line { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: .1rem 1rem; padding: .55rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.tp-line .tp-later { grid-column: 2; }
+/* die drei Schritte */
+.tp-step h3 { margin: 1.2rem 0 .5rem; } .tp-step .fd-radios { margin-bottom: .2rem; }
+.tp-date { margin: .8rem 0 0; } .tp-date input { max-width: 14rem; }
+.tp-class { padding: .9rem 0 1rem; border-top: 1px solid var(--line); }
+.tp-class h4 { margin: 0 0 .35rem; font-size: 1.02rem; font-weight: 700; scroll-margin-top: 5rem; } .tp-class > p { margin: .5rem 0 0; } .tp-class > p:empty { display: none; } .tp-class > .btn { margin-top: .6rem; }
+.tp-term { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .8rem; align-items: center; padding: .2rem 0; }
+.tp-term .tp-to { grid-column: 1 / -1; padding: .1rem 0 .5rem; }
+.tp-term[data-what="drop"] .tp-old { text-decoration: line-through; color: var(--muted); }
+.tp-class .tp-acts2 { margin-top: .5rem; } .tp-class .tp-acts2 .btn, .tp-class .btn.small, .tp-fresh .class-form > .btn { min-height: 44px; }
+.tp-slot { margin-top: .6rem; }
+.tp-fresh > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; border-radius: var(--radius-s); overflow-wrap: anywhere; }
+.tp-fresh > summary::before { content: ""; flex: none; width: .5rem; height: .5rem; border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg); margin: 0 .7rem 0 .2rem; }
+.tp-fresh[open] > summary::before { transform: rotate(45deg); } .tp-fresh > summary::-webkit-details-marker { display: none; }
+.tp-fresh .class-form { padding-top: .4rem; }
+.tp-addbox { border: 0; border-top: 1px solid var(--line); padding: .9rem 0 0; margin: 0; min-width: 0; } .tp-addbox legend { float: left; width: 100%; padding: 0; margin-bottom: .5rem; font-weight: 700; } .tp-addbox legend + * { clear: both; }
+.tp-addbox select { width: auto; flex: 0 1 auto; }
+.tp-addrow { padding-top: .9rem; border-top: 1px solid var(--line); } .tp-addrow:not(:has(> .btn:not(.hidden))) { display: none; }
+.tp-over { margin: .9rem 0 0; }
+/* Vorschau: Klassen, Einheiten, Selbstlern-Phasen; Knöpfe auf der Seite unten, im Fenster in der Fußzeile */
+.tp-note { font-weight: 700; margin: 1rem 0; scroll-margin-top: 5rem; }
+.tp-preview h3 { margin: 1.3rem 0 .3rem; } .tp-preview > h3:first-child { margin-top: 0; } .tp-preview p { margin: .35rem 0; }
+.tp-unit { padding: .8rem 0; } .tp-unit + .tp-unit { border-top: 1px solid var(--line); } .tp-preview .tp-unit > :is(h3, h4) { margin: 0 0 .3rem; font-size: 1.02rem; font-weight: 700; overflow-wrap: anywhere; }
+.tp-table th[scope="row"] { font-weight: 700; width: 40%; overflow-wrap: anywhere; } .tp-table td { width: 30%; }
+.tp-extend { min-height: 44px; margin: 0; cursor: pointer; } .tp-extend input { flex: none; }
+.tp-list { margin: .3rem 0 .8rem; padding-left: 1.2rem; } .tp-list li { padding: .1rem 0; }
+.tp-step .tp-acts { margin-top: .8rem; } .tp-step .tp-only { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.modal .tp-foot > p { flex: 1 1 100%; margin: 0; } .modal .tp-foot .tp-acts { gap: .5rem; }
+@media (max-width: 560px) {
+  .tp-line { grid-template-columns: minmax(0, 1fr); } .tp-line .tp-later { grid-column: 1; }
+  .tp-table th[scope="row"], .tp-table td { display: block; width: 100%; border: 0; padding: .1rem .2rem; }
+  .tp-acts .btn { flex: 1 1 100%; white-space: normal; }
+}
+/* Rahmendaten: gelten im Zeitraum der Einheit mehrere Stundenpläne, hat jeder seine Zeilen */
+.unit-state { padding: .2rem 0 .9rem; } .unit-state > p { margin: 0 0 .4rem; }
+.cs-when p { margin: 0 0 .4rem; } .cs-when .btn { min-height: 44px; margin-bottom: .95rem; } .cs-when fieldset + .btn { margin-top: 0; }
+
 /* Rahmendaten der Einheit: die unterrichtsfreien Tage der Schule (nur Ansicht) und Zeilen auf einem solchen Tag */
 .fd-unit { margin-top: .6rem; padding: .5rem .7rem; border-left: 4px solid var(--frei-k); border-radius: 0 8px 8px 0; background: var(--frei-t); }
 .fd-unit p { margin: .2rem 0; } .fd-unit ul { margin: .2rem 0; padding-left: 1.2rem; }

@@ -240,10 +240,11 @@ export function freeDayOn(date, freeDays, school) {
   return cleanFreeDays(freeDays).find((f) => freeDayCovers(f, school) && date >= f.from && date <= f.to) || null;
 }
 /* Montage der nächsten n Wochen, in denen die Schule noch einen Schultag hat (Montag bis Freitag, nicht unterrichtsfrei; in der laufenden Woche nur ab heute) – für die Frage, welche
-   Woche eine A-Woche ist (Umbau 3.H2, docs/umbau/DATENMODELL.md 4.2). Ohne solche Woche im nächsten Jahr: die laufende */
+   Woche eine A-Woche ist (Umbau 3.H2, docs/umbau/DATENMODELL.md 4.2). Gesucht wird ein Jahr weit (bei mehr als 53
+   Wochen entsprechend weiter); ohne solche Woche: die laufende */
 export function schoolWeeks(freeDays, school, today, n = 8) {
   const free = cleanFreeDays(freeDays).filter((f) => freeDayCovers(f, school)), out = [];
-  for (let m = mondayOf(today), k = 0; k < 53 && out.length < n; m = addDays(m, 7), k++) {
+  for (let m = mondayOf(today), k = 0; k < Math.max(53, n) && out.length < n; m = addDays(m, 7), k++) {
     if (WEEKDAYS.some((w) => { const d = addDays(m, w.d - 1); return d >= today && !free.some((f) => d >= f.from && d <= f.to); })) out.push(m);
   }
   return out.length ? out : [mondayOf(today)];

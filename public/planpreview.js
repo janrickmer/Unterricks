@@ -153,7 +153,7 @@ export function shiftDialog(unit, done) {
 }
 /* „Ab einer Woche tauschen“ (Karte „Stundenplan“): die gewählte Woche bekommt den anderen Buchstaben. weeks = Zeilen aus school_weeks dieser Schule; done(Text) danach */
 export function weekDialog({ school, weeks, freeDays }, done) {
-  const today = berlinToday(), last = schoolYearOf(addDays(schoolYearOf(today).to, 1)).to, mondays = schoolWeeks(freeDays, school, today, 60).filter((m) => m <= last);
+  const today = berlinToday(), last = schoolYearOf(addDays(schoolYearOf(today).to, 1)).to, mondays = schoolWeeks(freeDays, school, today, 106).filter((m) => m <= last);
   let known = weeks, monday = mondays[0], dlg = null;
   const sel = h("select", { id: "tp-week", onchange: () => { monday = sel.value; dlg.run(); } });
   const paint = () => clear(sel).append(...mondays.map((m) => h("option", { value: m, selected: m === monday ? true : null }, fmtDate(m) + " (KW " + isoWeek(m) + ", bisher " + weekLetter(m, known) + "-Woche)")));
