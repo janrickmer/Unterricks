@@ -212,7 +212,7 @@ test("Ohne A-/B-Termine und ohne frühere Stände: computeSlots, paramsText und 
     "Ferien/Ausfälle: Praktikum Mo, 16.11.2026–Fr, 20.11.2026; Do, 10.12.2026\nHinweise der Lehrkraft: Vor Weihnachten fertig");
   assert.equal(P.paramsText(KURS, { exam: false }), "Stundenplan: Dienstag ab 08:00 Uhr (45 Minuten), Dienstag ab 10:00 Uhr (45 Minuten), Donnerstag ab 09:00 Uhr (45 Minuten)\n" +
     "Zeitraum der Einheit: Mo, 14.12.2026 bis Fr, 15.01.2027 (bis dahin soll die Einheit abgeschlossen sein)\n" +
-    "Unterrichtsfreie Tage: Weihnachtsferien Mo, 21.12.2026–Fr, 08.01.2027 (aus den Einstellungen; ohne Termine)\nAusgefallene Termine (Krankmeldung): Di, 15.12.2026 08:00; Do, 14.01.2027");
+    "Unterrichtsfreie Tage: Weihnachtsferien Mo, 21.12.2026–Fr, 08.01.2027 (aus den Einstellungen; ohne Termine)\nAusgefallene Termine: Di, 15.12.2026 08:00; Do, 14.01.2027");
   assert.equal(P.paramsText({}), "Klausurtermin: keiner angegeben");
   assert.equal(J(P.storeParams(P.normalizeParams(KURS))), '{"start":"2026-12-14","end":"2027-01-15","exam":null,"weekdays":[{"day":2,"minutes":45,"time":"08:00"},{"day":2,"minutes":45,"time":"10:00"},' +
     '{"day":4,"minutes":45,"time":"09:00"}],"breaks":[],"notes":"","cancelled":[{"date":"2026-12-15","time":"08:00"},{"date":"2027-01-14","time":null}]}');

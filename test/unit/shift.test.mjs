@@ -41,7 +41,7 @@ test("normalizeParams: ausgefallene Termine nur, wenn es welche gibt (Gymnasium 
   // paramsText: ohne Ausfälle unverändert, mit einer Zeile
   const txt = P.paramsText(base());
   assert.ok(txt.includes("Klausurtermin: keiner angegeben") && !txt.includes("Ausgefallene"));
-  assert.ok(P.paramsText(base("2026-11-19", { cancelled: [{ date: "2026-11-10", time: "08:00" }] }), { exam: false }).endsWith("Ausgefallene Termine (Krankmeldung): Di, 10.11.2026 08:00"));
+  assert.ok(P.paramsText(base("2026-11-19", { cancelled: [{ date: "2026-11-10", time: "08:00" }] }), { exam: false }).endsWith("Ausgefallene Termine: Di, 10.11.2026 08:00"));
 });
 
 test("weekSchedule: ausgefallener Termin als „Unterricht ausgefallen“ (Grundschule), sonst unverändert", () => {
@@ -201,16 +201,16 @@ test("Route Krankmeldung: Vorschau, ausführen (ein Batch), Ausfall-Eintrag mit 
   const { c, course, unitId, ids, uids } = await setup();
   const tok = (await call(c, PA.routeTeacherParentLink, "POST", "/x", {}, ids[2])).data.token;
   const sek = await L.createLesson(c.db, { subject: "powi", klass: "8B", title: "Gewaltenteilung", date: "2026-11-10" }, c.now);
-  assert.equal((await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, sek.id)).data.code, "not_gs");
+  assert.equal((await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, sek.id)).data.code, "no_unit");
   const pre = await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2]);
   assert.equal(pre.status, 200);
   assert.deepEqual(pre.data.plan.moves.map((m) => [m.n, m.lessonId, m.to && m.to.date]), [[3, ids[2], "2026-11-12"], [4, ids[3], "2026-11-17"], [5, ids[4], "2026-11-19"], [6, ids[5], null]]);
   assert.deepEqual(pre.data.plan.undatedRows.map((x) => x.title), ["Stunde 6"]);
   assert.equal((await unitGet(c, unitId)).version, pre.data.version, "die Vorschau ändert nichts");
   // veraltete Version → 409, nichts geändert
-  assert.equal((await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version - 1 }, ids[2])).data.code, "unit_conflict");
+  assert.equal((await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version - 1, how: "shift" }, ids[2])).data.code, "unit_conflict");
   c.db.counter.n = 0;
-  const r = await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version }, ids[2]);
+  const r = await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version, how: "shift" }, ids[2]);
   assert.equal(r.status, 200);
   assert.ok(c.db.counter.n <= 15, "D1-Anweisungen der Krankmeldung: " + c.db.counter.n);   // Batch mit 5 Anweisungen (der Elternlink wandert in der Datenbank, F02); unterrichtsfreie Tage (Nachtrag 24) beim Planen und in der Antwort
   const P1 = r.data.placeholderId;
@@ -272,7 +272,7 @@ test("Krankmeldung rückgängig: Termine wie vorher, Ausfall-Eintrag weg, Eltern
   const tok = (await call(c, PA.routeTeacherParentLink, "POST", "/x", {}, ids[2])).data.token;
   const before = await unitGet(c, unitId);
   const v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  const r = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2])).data;
+  const r = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2])).data;
   assert.equal((await call(c, GS.routeCancelUndo, "POST", "/x", { undoId: "ffffffff" }, unitId)).data.code, "undo_stale");
   const und = await call(c, GS.routeCancelUndo, "POST", "/x", { undoId: r.unit.revise.undoId }, unitId);
   assert.equal(und.status, 200);
@@ -283,9 +283,9 @@ test("Krankmeldung rückgängig: Termine wie vorher, Ausfall-Eintrag weg, Eltern
   assert.equal((await lessonRow(c, ids[2])).parent_hash, await PA.parentHash(tok), "der Elternlink gehört wieder zur Sitzung");
   // zweimal krank (Beispiel 2): 10.11. und – nach dem Verschieben – 17.11.
   let pre = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data;
-  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version }, ids[2]);
+  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version, how: "shift" }, ids[2]);
   pre = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[3])).data;
-  const r2 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version }, ids[3])).data;
+  const r2 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version, how: "shift" }, ids[3])).data;
   assert.deepEqual((await Promise.all(ids.map((id) => lessonRow(c, id)))).map((l) => l.lesson_date), ["2026-11-03", "2026-11-05", "2026-11-12", "2026-11-19", null, null]);
   assert.equal(r2.unit.revise.items.length, 2);
   assert.equal(r2.unit.lessons.filter((l) => l.cancelled).length, 2);
@@ -300,17 +300,17 @@ test("Krankmeldung rückgängig: Termine wie vorher, Ausfall-Eintrag weg, Eltern
 test("Connector: get_unit mit Ausfällen, freien Terminen, „Muss überarbeitet werden“; save_unit_plan mit uid; update_unit_row per uid; Prompt", async () => {
   const { c, unitId, ids, uids } = await setup();
   const v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2]);
+  await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2]);
   // Ende verlängern: ein Termin frei (24.11.)
   await call(c, U.routeUnitPatch, "PATCH", "/x", { params: base("2026-11-24") }, unitId);
   let g = await mcp(c, "get_unit", { unit_id: unitId });
-  assert.ok(g.text.includes("## Ausfälle\n- Di, 10.11.2026 08:00: Unterricht ausgefallen (Lehrkraft krank) – „Stunde 3“ und alle folgenden Stunden sind um einen Termin nach hinten gerückt."), g.text);
+  assert.ok(g.text.includes("## Ausfälle\n- Di, 10.11.2026 08:00: Unterricht ausgefallen – „Stunde 3“ und alle folgenden Stunden sind um einen Termin nach hinten gerückt."), g.text);
   assert.ok(g.text.includes("6. [uid " + uids[5] + "] [ohne Termin]") && g.text.includes("Stunden ohne Termin: Stunde 6 „Stunde 6“ [uid " + uids[5] + "]"));
   assert.ok(g.text.includes("Noch freie Termine bis zum Ende der Einheit: Di, 24.11.2026 08:00 (45 min)") && g.text.includes("Muss überarbeitet werden: ja"));
-  assert.ok(g.text.includes("(ausgefallen – Ausfall-Eintrag für die Eltern)") && g.text.includes("Ausgefallene Termine (Krankmeldung): Di, 10.11.2026 08:00"));
+  assert.ok(g.text.includes("(ausgefallen – Ausfall-Eintrag für die Eltern)") && g.text.includes("Ausgefallene Termine: Di, 10.11.2026 08:00"));
   // get_lesson einer Sitzung der Einheit nennt die Ausfälle und den roten Hinweis (Prüfung S9)
   const gl = await mcp(c, "get_lesson", { lesson_id: ids[3] });
-  assert.ok(gl.text.includes("Ausgefallen (Lehrkraft krank): Di, 10.11.2026 08:00 – die Stunden sind um je einen Termin nach hinten gerückt. Die Einheit muss deshalb überarbeitet werden"), gl.text);
+  assert.ok(gl.text.includes("Ausgefallen: Di, 10.11.2026 08:00 – die Stunden sind um je einen Termin nach hinten gerückt. Die Einheit muss deshalb überarbeitet werden"), gl.text);
   // Überarbeitung: Stunde 5 (leer) gestrichen, Stunde 4 bekommt Material → darf nicht wegfallen
   await call(c, L.routeLessonPatch, "PATCH", "/x", { parentSummary: "Wir haben gemalt." }, ids[3]);
   const unit = await unitGet(c, unitId);
@@ -341,9 +341,9 @@ test("Connector: get_unit mit Ausfällen, freien Terminen, „Muss überarbeitet
   // Prompt zum Überarbeiten (roter Kasten): uid, „ohne Termin“, freie Termine, geänderte Längen
   const { c: c2, unitId: u3, ids: i3 } = await setup();
   const v3 = (await call(c2, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, i3[2])).data.version;
-  const full = (await call(c2, GS.routeLessonCancel, "POST", "/x", { version: v3 }, i3[2])).data.unit;
+  const full = (await call(c2, GS.routeLessonCancel, "POST", "/x", { version: v3, how: "shift" }, i3[2])).data.unit;
   const prompt = claudeUnitRevisionPrompt({ unit: full, now: NOW });
-  assert.ok(prompt.includes("Wegen Ausfällen (Lehrkraft krank: Di, 10.11.2026 08:00)") && prompt.includes("[uid " + full.rows[5].uid + "] ohne Termin") && prompt.includes("Noch freie Termine bis zum Ende der Einheit: keine")
+  assert.ok(prompt.includes("Wegen Ausfällen (Di, 10.11.2026 08:00)") && prompt.includes("[uid " + full.rows[5].uid + "] ohne Termin") && prompt.includes("Noch freie Termine bis zum Ende der Einheit: keine")
     && prompt.includes("`save_unit_plan`") && prompt.includes("`uid`") && prompt.includes("Ende der Einheit am Do, 19.11.2026") && prompt.includes("Sitzung " + i3[2]), prompt);
   assert.ok(!prompt.includes("Gymnasium"));
   void u3;
@@ -353,8 +353,11 @@ test("Krankmeldung: Guard already_held mit echter Uhr; Einheit festlegen übersp
   const { c, unitId, ids } = await setup();
   c.now = at("2026-11-12T10:00:00Z");
   const r = await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[0]);
-  assert.equal(r.status, 409);
-  assert.equal(r.data.code, "already_held");
+  assert.deepEqual([r.status, r.data.plan, r.data.answers.undated.blocked], [200, null, undefined], "nur „Verschieben“ ist aus");
+  assert.equal(r.data.answers.shift.blocked, "Die Stunde „Stunde 2“ am Do, 05.11.2026 hat schon stattgefunden – verschieben lässt sich nur, solange die folgenden Stunden noch ausstehen.");
+  const s1 = await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true, how: "shift" }, ids[0]);
+  assert.equal(s1.status, 409);
+  assert.equal(s1.data.code, "already_held");
   c.now = NOW;
   // neue Stunde ohne Termin: „Einheit festlegen“ legt dafür keine Sitzung an (skipped)
   const u = await unitGet(c, unitId);
@@ -407,7 +410,7 @@ test("F02: Krankmeldung und „rückgängig“ übernehmen den Elternlink aus de
   const batch = c.db.batch;
   let t2 = null;
   c.db.batch = async (list) => { c.db.batch = batch; t2 = (await call(c, PA.routeTeacherParentLink, "POST", "/x", { renew: true }, ids[2])).data.token; return batch(list); };
-  const r = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2])).data;
+  const r = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2])).data;
   assert.ok(t2 && t2 !== t1 && r.placeholderId);
   assert.equal((await lessonRow(c, r.placeholderId)).parent_hash, await PA.parentHash(t2), "der erneuerte Link gehört zum Ausfall-Eintrag");
   assert.equal((await lessonRow(c, ids[2])).parent_hash, null);
@@ -428,7 +431,7 @@ test("F02: Krankmeldung und „rückgängig“ übernehmen den Elternlink aus de
   c.db.prepare = (sql) => { const st = prep(sql); if (forced || !sql.startsWith("INSERT INTO lessons(id, subject, klass, title, topic")) return st;
     forced = true; return { ...st, bind: (...a) => st.bind(...a.map((x, i) => (i === 6 ? taken : x))) }; };
   const v2 = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  const r2 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v2 }, ids[2])).data;
+  const r2 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v2, how: "shift" }, ids[2])).data;
   c.db.prepare = prep;
   const ph = await lessonRow(c, r2.placeholderId);
   assert.ok(forced && ph && ph.code !== taken);
@@ -441,7 +444,7 @@ test("F03: eine veraltete Tabelle speichern (Grundschule) → 409, die Termine d
   const { c, unitId, ids } = await setup();
   const stale = await unitGet(c, unitId);
   const v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2]);
+  await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2]);
   const shifted = ["2026-11-03", "2026-11-05", "2026-11-12", "2026-11-17", "2026-11-19", null];
   const r = await call(c, U.routeUnitPatch, "PATCH", "/x", { plan: stale.plan, rows: stale.rows, baseVersion: stale.version }, unitId);
   assert.deepEqual([r.status, r.data.code], [409, "unit_conflict"]);
@@ -461,7 +464,7 @@ test("F05/F06: rückgängig führt auch später angelegte Sitzungen mit und stel
   let u = await unitGet(c, unitId);
   await call(c, U.routeUnitPatch, "PATCH", "/x", { rows: [...u.rows, { stundenfrage: "Stunde 7", ablauf: [], date: "2026-11-24", time: "08:00", minutes: 45 }], baseVersion: u.version }, unitId);
   const v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  const r = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2])).data;
+  const r = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2])).data;
   assert.equal(r.unit.rows[6].date, "2026-11-26");
   const made = await call(c, U.routeUnitSessions, "POST", "/x", undefined, unitId);
   assert.equal(made.data.created, 1);
@@ -474,18 +477,18 @@ test("F05/F06: rückgängig führt auch später angelegte Sitzungen mit und stel
   assert.deepEqual((await Promise.all(ids.map((id) => lessonRow(c, id)))).map((l) => l.lesson_date), DATES);
   // F06: erste Krankmeldung erledigt, zweite rückgängig → der Kasten bleibt geschlossen
   let pre = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data;
-  const a = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version }, ids[2])).data;
+  const a = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version, how: "shift" }, ids[2])).data;
   assert.equal((await call(c, U.routeUnitPatch, "PATCH", "/x", { reviseDone: true, reviseSeen: a.unit.revise.items.map((x) => x.id) }, unitId)).data.unit.revise.open, false);
   pre = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[3])).data;
-  const b = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version }, ids[3])).data;
+  const b = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version, how: "shift" }, ids[3])).data;
   assert.equal(b.unit.revise.open, true);
   u = (await call(c, GS.routeCancelUndo, "POST", "/x", { undoId: b.unit.revise.undoId }, unitId)).data.unit;
   assert.deepEqual([u.revise.open, u.revise.items.length, u.params.cancelled.length], [false, 1, 1], "wie vor der zweiten Krankmeldung: geschlossen, der erste Ausfall bleibt");
   // offen vor der zweiten Krankmeldung → nach rückgängig weiter offen (wie bisher)
   pre = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[3])).data;
-  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version }, ids[3]);
+  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version, how: "shift" }, ids[3]);
   pre = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[4])).data;
-  const d = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version }, ids[4])).data;
+  const d = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version, how: "shift" }, ids[4])).data;
   u = (await call(c, GS.routeCancelUndo, "POST", "/x", { undoId: d.unit.revise.undoId }, unitId)).data.unit;
   assert.equal(u.revise.open, true);
 });
@@ -493,10 +496,10 @@ test("F05/F06: rückgängig führt auch später angelegte Sitzungen mit und stel
 test("F07: „Erledigt – Hinweis entfernen“ aus einem veralteten Kasten schließt keine neuere Krankmeldung", async () => {
   const { c, unitId, ids } = await setup();
   let pre = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data;
-  const a = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version }, ids[2])).data;
+  const a = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version, how: "shift" }, ids[2])).data;
   const seen = a.unit.revise.items.map((x) => x.id);
   pre = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[3])).data;
-  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version }, ids[3]);
+  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.version, how: "shift" }, ids[3]);
   const r = await call(c, U.routeUnitPatch, "PATCH", "/x", { reviseDone: true, reviseSeen: seen }, unitId);
   assert.deepEqual([r.status, r.data.code], [409, "revise_changed"]);
   let u = await unitGet(c, unitId);
@@ -560,7 +563,7 @@ test("F05 (Kontrolle): rückgängig stellt die damals verschobenen Sitzungen gen
   await c.db.prepare("UPDATE lessons SET duration_min=60, updated_at=1 WHERE id=?1").bind(ids[3]).run();
   await c.db.prepare("UPDATE lessons SET updated_at=1 WHERE id IN (?1, ?2)").bind(ids[0], ids[1]).run();
   const v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  const r = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2])).data;
+  const r = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2])).data;
   assert.equal((await lessonRow(c, ids[3])).duration_min, 45, "am neuen Termin die Länge des Termins");
   assert.equal((await call(c, GS.routeCancelUndo, "POST", "/x", { undoId: r.unit.revise.undoId }, unitId)).status, 200);
   const l4 = await lessonRow(c, ids[3]);
@@ -573,7 +576,7 @@ test("F05 (Kontrolle): rückgängig stellt die damals verschobenen Sitzungen gen
 test("F21: Prompt und get_unit nennen eine Sitzung mit Inhalten (z. B. nur Ideen) nicht „noch nicht geplant“ – genau die Stunden, die save_unit_plan nicht wegfallen ließe", async () => {
   const { c, unitId, ids, uids } = await setup();
   const v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2]);
+  await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2]);
   // Stunde 6 (ohne Termin): ihre Sitzung hat nur die Ideen der Lehrkraft
   assert.equal((await call(c, L.routeLessonPatch, "PATCH", "/x", { ideas: "Bodenbild mit Tüchern" }, ids[5])).status, 200);
   const unit = await unitGet(c, unitId);
@@ -595,7 +598,7 @@ test("F21: Prompt und get_unit nennen eine Sitzung mit Inhalten (z. B. nur Ideen
 test("F22: Ausfall-Eintrag – get_lesson ohne „noch leer – …“-Aufforderungen, save_planning_result und update_unit_row mit klarer Ablehnung, Planungsverlauf geht mit ihm", async () => {
   const { c, unitId, ids } = await setup();
   let v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  const P1 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2])).data.placeholderId;
+  const P1 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2])).data.placeholderId;
   const g = await mcp(c, "get_lesson", { lesson_id: P1 });
   assert.ok(!g.text.includes("noch leer – speichere") && !g.text.includes("noch leer – formuliere") && !g.text.includes("## PDF-Dateien des Kurses"), g.text);
   assert.ok(g.text.includes("(Ausfall-Eintrag – hier wird nichts geplant)") && g.text.includes("Eltern sehen zu diesem Termin nur, dass der Unterricht nicht stattfinden konnte."), g.text);
@@ -613,7 +616,7 @@ test("F22: Ausfall-Eintrag – get_lesson ohne „noch leer – …“-Aufforder
   assert.deepEqual([await left(P1), await left(ids[0])], [0, 1], "nur der Verlauf des Ausfall-Eintrags");
   // … und Löschen der Einheit
   v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  const P2 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2])).data.placeholderId;
+  const P2 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2])).data.placeholderId;
   await chat(P2);
   await c.db.prepare("DELETE FROM lessons WHERE unit_id=?1 AND cancelled=0").bind(unitId).run();
   assert.equal((await call(c, U.routeUnitDelete, "DELETE", "/x", undefined, unitId)).status, 200);
@@ -623,7 +626,7 @@ test("F22: Ausfall-Eintrag – get_lesson ohne „noch leer – …“-Aufforder
 test("F22 (Kontrolle): update_lesson auf einem Ausfall-Eintrag – klare Ablehnung statt „nur der Hinweis der Lehrkraft“ (den der Connector nicht setzen kann)", async () => {
   const { c, ids } = await setup();
   const v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  const P1 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2])).data.placeholderId;
+  const P1 = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2])).data.placeholderId;
   const before = await lessonRow(c, P1);
   for (const args of [{ inhalt_eltern: "Heute fiel der Unterricht aus." }, { titel: "x" }, {}]) {
     const r = await mcp(c, "update_lesson", { lesson_id: P1, ...args });

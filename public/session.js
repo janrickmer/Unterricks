@@ -1835,6 +1835,7 @@ export async function sessionPage(id) {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { date: nd } });
       // ohne Beginn (oder Dauer) kommt der des Termins mit, den der Stundenplan der Einheit an diesem Tag hat
       Object.assign(L(), { date: r.lesson.date, nextDate: r.lesson.nextDate, freeDay: null, startTime: r.lesson.startTime, durationMin: r.lesson.durationMin });
+      sub.paintSide();   // „Diese Sitzung fällt aus …“ geht erst mit einem Termin
       if (!fStart.value) fStart.value = L().startTime || "";
       if (!fDur.value) fDur.value = L().durationMin || "";
       paintSubline(); paintTimes();
@@ -1898,7 +1899,22 @@ export async function sessionPage(id) {
   // Selbstlern-Phase (Nachtrag 29; ersetzt die Krankheitsvertretung) – Feibeitsblätter ihrer Stationen legt die Lehrkraft im bekannten Editor an
   const sub = substituteCards({ id, st, L, ctx, analog, reload: () => sessionPage(id), openDraft: (dr, o) => editDraft(dr, o), flushPortal, teacherNext: () => d.teacherNextDate || null,
     previousStop: () => d.previousStop || null,   // Zwischenstopp der vorigen Sitzung: auch der Selbstlern-Prompt fragt danach
+    cancel: { why: () => (!L().unitId || !st.unit ? "Diese Sitzung gehört zu keiner Einheit – bitte das Datum von Hand ändern." : !L().date ? "Diese Sitzung hat keinen Termin." : ""), open: () => cancelStart() },
     solutionNext: () => d.solutionNext || null, onFilesChanged: () => { paintFiles(); solPainted = solSig(); } });   // Musterlösung (Nachtrag 63): nächste Sitzung, Materialliste nach „Jetzt freigeben“
+  /* „Diese Sitzung fällt aus …“ (Umbau 3.H4 Teil B): Fenster mit der Frage, was mit ihr geschehen soll (ausfall.js). Was hier noch nicht gespeichert ist, kommt vorher dran: Danach baut sich
+     die Seite neu auf, oder es gibt die Sitzung nicht mehr */
+  async function cancelStart() {
+    const open = openParts();
+    if (open.length) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + open.join(" und ") + ".", "err", 7000); return; }
+    if ((await flushPortal()) === false) return;   // die Meldung steht am Eintrag
+    if (metaState.textContent === "…") await saveMeta();
+    if (hwT) await saveHw();
+    const { cancelLesson } = await lazy(import("./ausfall.js"));
+    cancelLesson({ id, title: "Sitzung ausfallen lassen?",
+      lead: (v) => [h("p", { class: "notice", text: "Soll die Klasse trotzdem arbeiten? Dann bauen Sie die Sitzung in eine Selbstlern-Phase um." }), h("p", { text: "Ausfallen soll die Sitzung am " + fmtDay(v.lessons[0].date) + (v.lessons[0].time ? ", " + v.lessons[0].time + " Uhr" : "") + "." }),
+        v.results ? h("p", { class: "warnc", text: "Die Sitzung hat schon begonnen, und es gibt Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Argumentationswippen)." }) : null],
+      done: (how) => { if (!main.isConnected) return; go(how === "trash" ? "#/lk/u/" + L().unitId : "#/lk/s/" + id); } });
+  }
   // Stand der Musterlösung, wie Karte und Materialliste ihn gerade zeigen (Nachtrag 63; doRefresh zeichnet nur bei einer Änderung neu)
   const solSig = () => JSON.stringify([d.solutionNext || null, st.files.filter((f) => f.solution).map((f) => [f.id, f.area, f.name, f.solution.releasedAt])]);
   let solPainted = solSig();
@@ -1976,10 +1992,12 @@ export async function sessionPage(id) {
     h("p", { class: "hint", text: "Beim Laden einer Datei bleiben Datum, Beginn und Dauer dieser Sitzung; Datumsangaben in den Texten passt Unterricks an diese Sitzung an. Notfall-Feibeitsblätter entstehen neu, sobald die Feibeitsblätter angelegt sind." }));
 
   /* ======================= Alle Unterlagen dieser Sitzung (Nachtrag 41): ganz unten – ZIP-Ordner zum Lesen, Ausdrucken und Mitnehmen ======================= */
+  // was sich nicht von selbst speichert und gerade offen ist („an …“, Dativ)
+  const openParts = () => [notesDirtyNow() ? "den Notizen zu den Folien" : "", tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", know && know.dirty() ? "dem Fachwissen für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : "",
+    terms && terms.dirty() ? "den Fachbegriffen dieser Sitzung" : ""].filter(Boolean);
   // vorher Schulportal-Eintrag sichern (ein Konflikt wird erst geklärt), dann der Stand der Felder; übrige ungespeicherte Teile fragt die Karte ab
   const docsCard = lessonDocsCard({ st, box: mbox, before: async () => { await flushPortal(); return { portal: portalTA ? portalTA.value : L().portal || "", homework: hwTA.value || "" }; },
-    dirty: () => [notesDirtyNow() ? "den Notizen zu den Folien" : "", tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", know && know.dirty() ? "dem Fachwissen für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : "",
-      terms && terms.dirty() ? "den Fachbegriffen dieser Sitzung" : ""] });
+    dirty: openParts });
 
   // Gegenstände zum Mitbringen (Nachtrag 28): kompakte Karte unter den Sitzungsdaten
   const bring = bringCard({ id, L, absent: () => (st.sub && (st.sub.status === "selbstlern" || st.sub.status === "aktiv") ? st.sub.status : null) });
@@ -2175,7 +2193,7 @@ export async function sessionPage(id) {
           const cur = String(L()[k] ?? ""), nv = String(r.lesson[k] ?? "");
           if (nv !== cur && el.value === cur) { L()[k] = r.lesson[k]; el.value = nv; changed = true; }   // nur Felder ohne ungespeicherte eigene Änderung
         }
-        if ((r.lesson.date || null) !== (L().date || null)) { L().date = r.lesson.date; L().nextDate = r.lesson.nextDate; fDate.value = r.lesson.date || ""; changed = true; }
+        if ((r.lesson.date || null) !== (L().date || null)) { L().date = r.lesson.date; L().nextDate = r.lesson.nextDate; fDate.value = r.lesson.date || ""; sub.paintSide(); changed = true; }
         if (JSON.stringify(r.lesson.freeDay || null) !== JSON.stringify(L().freeDay || null)) { L().freeDay = r.lesson.freeDay || null; changed = true; }
         if ((r.lesson.startTime || null) !== (L().startTime || null) && !busyField(fStart)) { L().startTime = r.lesson.startTime; fStart.value = r.lesson.startTime || ""; changed = true; }
         if (changed) paintTimes();

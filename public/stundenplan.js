@@ -156,7 +156,7 @@ export async function timetablePage(id = null) {
     else if (!m.added.length) m.added.push(m.first = { ...FIRST });
     const rows = h("div", { class: "tp-terms tt" }), slot = h("div", { class: "tp-slot" }), note = h("p", { class: "small", role: "status" });
     const el = h("section", { class: "tp-class", id: "tp-" + c.id, "aria-labelledby": hid }), head = h("h4", { id: hid, tabindex: "-1", text: name });
-    const gone = " steht dann nicht mehr im Stundenplan. Einheiten, Sitzungen und Material bleiben; die kommenden Sitzungen verlieren nur ihren Termin.";
+    const gone = " steht dann nicht mehr im Stundenplan. Was mit den kommenden Sitzungen geschehen soll, fragt die Vorschau.";
     m.rows = new Map();   // neuer Termin → seine Zeile (für die Prüfung)
     const oldRow = (w) => {
       const p = pick(c, w), text = termText(w), to = h("div", { class: "row tp-to" }), row = h("div", { class: "tp-term" });
@@ -355,7 +355,7 @@ export async function timetablePage(id = null) {
       sent = { ...build(), ...(extend.length ? { extend } : {}) };
       return tapi("POST", "/api/teacher/timetable/preview", { body: sent });
     },
-    save: ({ check, shift, key }) => tapi("POST", "/api/teacher/timetable", { body: { ...sent, check, shift, key } }),
+    save: ({ check, shift, key, how }) => tapi("POST", "/api/teacher/timetable", { body: { ...sent, check, shift, key, ...(how ? { how } : {}) } }),
     saved: (r, shift) => {
       const text = "Gespeichert: Der neue Stundenplan gilt " + fromText(r.from) + ". " + savedText(r, shift), hidden = hiddenOf();
       if (!main.isConnected) { toast(text, "ok", 7000); return; }   // die Lehrkraft ist inzwischen woanders: dort bleibt sie

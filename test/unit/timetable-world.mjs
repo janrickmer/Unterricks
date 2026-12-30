@@ -119,10 +119,11 @@ export async function mcp(c, name, args) {
 /* ---------- Ändern ---------- */
 export const change = (from, classes, more = {}) => ({ from, classes: classes.map(([k, terms]) => ({ id: k.id, ...(terms === "out" ? { out: true } : { terms }) })), ...more });
 export const preview = (c, body) => ok(c, "POST", "/timetable/preview", body);
-/* Vorschau, dann Speichern mit ihrer Prüfsumme → {...Vorschau, saved: Antwort} */
-export async function save(c, body, shift = true) {
+/* Vorschau, dann Speichern mit ihrer Prüfsumme → {...Vorschau, saved: Antwort}. how = Antwort für jede herausgenommene Klasse, bei der die Vorschau fragt (Umbau 3.H4, B6) */
+export const answers = (p, how) => { const list = p.classes.filter((k) => k.ask); return list.length ? { how: Object.fromEntries(list.map((k) => [k.id, how])) } : {}; };
+export async function save(c, body, shift = true, how = "undated") {
   const p = await preview(c, body);
-  return { ...p.preview, saved: await ok(c, "POST", "/timetable", { ...body, check: p.check, ...(body.unitId ? {} : { shift }) }) };
+  return { ...p.preview, saved: await ok(c, "POST", "/timetable", { ...body, check: p.check, ...answers(p.preview, how), ...(body.unitId ? {} : { shift }) }) };
 }
 export async function swap(c, school, monday, week, shift = true, more = {}) {
   const body = { school, monday, week, ...more }, p = await preview(c, body);

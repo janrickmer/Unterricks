@@ -10,7 +10,7 @@ import { requireTeacher } from "./auth.js";
 import { reviseData, addRevise, paramsCal } from "./units.js";
 import { gsCourseOut } from "./gs.js";
 import { berlinToday, GS_SUBJECT, classShort, subjectShort, subjectName } from "../public/shared.js";
-import { normalizeFreeDay, cleanFreeDays, cleanWeeks, planFreeShift, schoolOf, freeDayCovers, freeDayOn, freeDateError, FREE_DAYS_MAX } from "../public/planning.js";
+import { normalizeFreeDay, cleanFreeDays, cleanWeeks, planFreeShift, schoolOf, freeDayCovers, freeDayOn, freeDateError, FREE_DAYS_MAX, keptUids, keepLeft } from "../public/planning.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
 
@@ -78,7 +78,7 @@ function analyse(c, data, entry, old, afterRaw) {
   for (const u of data.units) {
     const school = schoolOf(u.subject), rows = parseJ(u.rows, []), lessons = data.lessonsOf.get(u.id) || [];
     let plan = null, error = null;
-    try { plan = planFreeShift({ params: paramsCal(u, cal), rows, lessons, hit: (d) => hit(d, school), now: c.now }); }
+    try { plan = planFreeShift({ params: paramsCal(u, cal), rows, lessons, hit: (d) => hit(d, school), now: c.now, keep: keepLeft(keptUids(reviseData(u.revise)), rows) }); }
     catch (e) { if (e && e.code === "already_held") error = e.message; else throw e; }
     if (error) blocked.set(u.id, error);
     if (plan || error) plans.push({ u, rows, lessons, plan, error });

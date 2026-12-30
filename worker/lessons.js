@@ -3,7 +3,7 @@ import { HttpError, bad, json, readJson, randomId, generateCode, cleanText, clea
 import { cleanWebUrl, cleanCopies, cleanCodeSlides, cleanSlideNotes, NOTES_LIMITS, slidePhasesData, cardPrintsOf, CARD_REFS_MAX, CARD_PRINT } from "../public/shared.js";
 import { requireTeacher } from "./auth.js";
 import { callTask, PROVIDERS } from "./ai.js";
-import { getUnit, unitOut, unitSessions, withLater, paramsCal } from "./units.js";
+import { getUnit, unitOut, unitSessions, withLater, paramsCal, reviseRows } from "./units.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { deleteNotfallFiles } from "./files.js";
 import { forgetLessonTrash, TRASH_MS } from "./trash.js";
@@ -400,7 +400,7 @@ export async function routeLessonCreate(c) {
     if (Object.keys(next).some((k) => next[k] !== (row[k] || null))) {
       await assertNotFree(c.db, next.date, u.subject);
       Object.assign(row, next);
-      const r = await c.db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1 AND version=?4").bind(u.id, JSON.stringify(rows), c.now, u.version).run();
+      const r = await c.db.prepare("UPDATE units SET rows=?2, revise=COALESCE(?5, revise), version=version+1, updated_at=?3 WHERE id=?1 AND version=?4").bind(u.id, JSON.stringify(rows), c.now, u.version, reviseRows(u.revise, rows) ?? null).run();
       if (!r.meta.changes) continue;   // gerade hat ein anderer Weg die Einheit geändert: noch einmal, mit ihrem neuen Stand
     }
     return json({ ok: true, lesson: lessonOut(await createLesson(c.db, { ...own, subject: u.subject, klass: u.klass, unitId: u.id, unitRow: row.uid }, c.now)) });
@@ -640,13 +640,14 @@ export async function nextTeacherLesson(db, l) {
 /* Zeile der Einheit zu einer Sitzung, deren Datum, Beginn oder Dauer sich ändert (f = Felder aus lessonFields) → {id, version, rows (mit der geänderten Zeile)} oder null. Was der Zeile
    noch fehlt (Einheiten von vor 3.H2 ohne Datum, Beginn oder Dauer), bekommt sie von der Sitzung, wie sie jetzt gespeichert ist */
 async function rowFollows(db, l, f) {
-  const u = await db.prepare("SELECT u.id, u.version, u.rows, l.lesson_date, l.start_time, l.duration_min FROM units u JOIN lessons l ON l.id=?2 WHERE u.id=?1").bind(l.unit_id, l.id).first();
+  const u = await db.prepare("SELECT u.id, u.version, u.rows, u.revise, l.lesson_date, l.start_time, l.duration_min FROM units u JOIN lessons l ON l.id=?2 WHERE u.id=?1").bind(l.unit_id, l.id).first();
   let rows = [];
   try { rows = JSON.parse((u && u.rows) || "[]"); } catch {}
   if (!Array.isArray(rows) || !rows.some((r) => r && r.uid === l.unit_row)) return null;
   const row = (r) => ({ ...r, date: f.lesson_date || r.date || u.lesson_date || null, time: f.start_time !== undefined ? f.start_time : (r.date && r.time) || u.start_time || null,
     minutes: f.duration_min !== undefined ? f.duration_min : r.minutes ?? u.duration_min ?? null });
-  return { id: u.id, version: u.version, rows: rows.map((r) => (r && r.uid === l.unit_row ? row(r) : r)) };
+  const next = rows.map((r) => (r && r.uid === l.unit_row ? row(r) : r));
+  return { id: u.id, version: u.version, rows: next, revise: reviseRows(u.revise, next.filter(Boolean)) };   // mit einem Datum bleibt sie nach einem Ausfall nicht länger „ohne Termin“ (keep)
 }
 /* Beginn (und eine fehlende Dauer) für eine Sitzung, die ein neues Datum bekommt und noch keinen hat: der ihrer Zeile, sonst der des Termins, der an diesem Tag laut Stundenplan ihrer
    Einheit noch frei ist (withStarts) → Felder wie aus lessonFields, {} ohne einen solchen Termin */
@@ -789,7 +790,7 @@ export async function updateLesson(db, id, body, now) {
     const u = follows ? await rowFollows(db, old, f) : null, n = args.length;
     const r = u ? (await db.batch([
       db.prepare(sql + " AND EXISTS(SELECT 1 FROM units WHERE id=?" + (n + 1) + " AND version=?" + (n + 2) + ")").bind(...args, u.id, u.version),
-      db.prepare("UPDATE units SET rows=?2, version=version+1, updated_at=?3 WHERE id=?1 AND version=?4 AND changes()>0").bind(u.id, JSON.stringify(u.rows), now, u.version),   // changes(): nur, wenn die Sitzung geändert ist
+      db.prepare("UPDATE units SET rows=?2, revise=COALESCE(?5, revise), version=version+1, updated_at=?3 WHERE id=?1 AND version=?4 AND changes()>0").bind(u.id, JSON.stringify(u.rows), now, u.version, u.revise ?? null),   // changes(): nur, wenn die Sitzung geändert ist
     ]))[0] : await db.prepare(sql).bind(...args).run();
     saved = !!(r.meta && r.meta.changes);
     if (!saved) await conflict();

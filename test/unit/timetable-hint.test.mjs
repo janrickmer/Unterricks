@@ -198,11 +198,11 @@ test("extend_unit lässt den Hinweis stehen; eine Stunde ohne Termin bekommt nac
 test("Ausfall, unterrichtsfreie Tage und neuer Stundenplan nebeneinander: jeder mit seinem Satz; „Erledigt“ und ueberarbeitet schließen alle", async () => {
   at("2027-01-07");
   const { c, k, u } = await world(gs(MODI)), l = rows(c, "SELECT id FROM lessons WHERE unit_id=? AND lesson_date='2027-01-11'", u)[0], dry = await ok(c, "POST", "/lessons/" + l.id + "/cancel", { dryRun: true });
-  await ok(c, "POST", "/lessons/" + l.id + "/cancel", { version: dry.version });
+  await ok(c, "POST", "/lessons/" + l.id + "/cancel", { version: dry.version, how: "shift" });
   const t = await texts(c, u);
   assert.ok(t.some((x) => x.startsWith("Ausgefallen: Mo, 11.01.2027.")) && t.some((x) => x.startsWith("Neuer Stundenplan ab Mi, 13.01.2027")) && t.filter((x) => x === "Bitte überarbeiten Sie die Einheit.").length === 1, JSON.stringify(t));
   const p = claudeUnitRevisionPrompt({ unit: await full(c, u), now: Date.now() });
-  assert.ok(p.includes("Wegen Ausfällen (Lehrkraft krank: Mo, 11.01.2027") && p.includes("Neuer Stundenplan ab Mi, 13.01.2027") && p.includes("(Ausfälle, Stunden ohne Termin"), p.slice(0, 2500));
+  assert.ok(p.includes("Wegen Ausfällen (Mo, 11.01.2027") && p.includes("Neuer Stundenplan ab Mi, 13.01.2027") && p.includes("(Ausfälle, Stunden ohne Termin"), p.slice(0, 2500));
   const r = await mcp(c, "update_unit_row", { unit_id: u, base_version: stored(c, u).version, ueberarbeitet: true });
   assert.ok(!r.isError && (await texts(c, u)) === null, r.text);
   assert.equal(stored(c, u).revise.items.length, 2, "die Einträge bleiben für die Seite des Ausfalls gespeichert");

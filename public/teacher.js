@@ -226,9 +226,9 @@ export function teacherBar(active) {
    in jedem render() der Lehrkräfteansicht hinter main; nie bei Schüler:innen, Eltern oder am Beamer */
 export const teacherFoot = () => {
   const foot = storageFoot((fresh) => tapi("GET", "/api/teacher/storage" + (fresh ? "?fresh=1" : "")));
-  // Papierkorb (Nachtrag 74): was Claude gelöscht hat, belegt Speicher, bis es endgültig gelöscht ist
+  // Papierkorb (Nachtrag 74): was Claude gelöscht oder die Lehrkraft bei einem Ausfall hineingelegt hat, belegt Speicher, bis es endgültig gelöscht ist
   const more = foot.querySelector(".sf-more");
-  if (more) more.append(h("p", { class: "sf-trash small muted" }, "Was Claude gelöscht hat, zählt mit, bis es endgültig aus dem ",
+  if (more) more.append(h("p", { class: "sf-trash small muted" }, "Was Claude gelöscht hat oder nach einem Ausfall im Papierkorb liegt, zählt mit, bis es endgültig aus dem ",
     h("a", { href: "#/lk/papierkorb", text: "Papierkorb" }), " gelöscht ist."));
   return foot;
 };

@@ -81,6 +81,8 @@ const target = (root, of, { day, time, min, week } = {}) => {
   if (week) put(field(root, "Woche " + of), week);
 };
 const show = async () => { click(step(3), "Vorschau anzeigen"); await idle(); };
+/* Klasse herausgenommen: Fragen der Vorschau (Umbau 3.H4, B6) beantworten → so viele waren es */
+const KEEP = "Ohne Termin behalten (empfohlen)", TRASH = "In den Papierkorb", asks = () => $$(".tp-ask", step(3)), answer = (label = KEEP) => asks().map((x) => click(x, label)).length;
 const SHIFT = "Speichern und Sitzungen verteilen (empfohlen)", ONLY = "Nur speichern – Sitzungen bleiben";
 /* Knöpfe zum Speichern: „aus“ | „an“, oder „–“, solange sie noch nicht zu sehen sind */
 const buttons = (root = step(3)) => named(root, /^(Nur speichern|Speichern und|Sitzungen verschieben)/).map((b) => (b.closest(".hidden") ? "–" : b.disabled ? "aus" : "an"));
@@ -151,6 +153,7 @@ test("A2: Ohne Vorschau kein Speichern; jede spätere Eingabe in Schritt 1 oder 
     ["Entfernen", () => click(block(k), "Neuen Termin 1 entfernen")], ["herausnehmen", () => click(block(k), "Klasse aus dem Stundenplan nehmen")], ["behalten", () => click(block(k), "Doch behalten")]];
   for (const [name, edit] of edits) {
     await show();
+    if (name === "behalten") { assert.deepEqual([buttons(), asks().length], [["aus", "aus"], 1], "herausgenommen: erst die Antwort"); answer(); }
     assert.deepEqual([buttons(), alerts()], [["an", "an"], []], name + ": Vorschau da");
     edit();
     if (name === "+ Termin") target(block(k), "des neuen Termins 1", { time: "11:00" });
@@ -310,7 +313,7 @@ test("Abnahme 10: Eine Klasse herausnehmen – mit dem Knopf oder wenn alle Term
   await open();
   when("ab einem Datum", "2027-01-18");
   click(block(k), "Klasse aus dem Stundenplan nehmen");
-  assert.match(text(block(k)), /8A \(Politik und Wirtschaft\) steht dann nicht mehr im Stundenplan\. Einheiten, Sitzungen und Material bleiben; die kommenden Sitzungen verlieren nur ihren Termin\./);
+  assert.match(text(block(k)), /8A \(Politik und Wirtschaft\) steht dann nicht mehr im Stundenplan\. Was mit den kommenden Sitzungen geschehen soll, fragt die Vorschau\./);
   assert.equal(focused(), "Doch behalten");
   click(block(k), "Doch behalten");
   assert.equal(focused(), "8A (Politik und Wirtschaft)");
@@ -321,7 +324,12 @@ test("Abnahme 10: Eine Klasse herausnehmen – mit dem Knopf oder wenn alle Term
   assert.deepEqual([sent("POST", "/timetable/preview")[0].body.classes.map((x) => x.out || x.terms.map((t) => t.to)), table($$(".tp-table", page())[0])],
     [[[null, null], true], ["8A (Politik und Wirtschaft) | Mo 08:00–08:40, Di 08:00–08:40 | nicht mehr im Stundenplan", "9B (Politik und Wirtschaft) | Fr 08:00–08:40 | nicht mehr im Stundenplan"]]);
   assert.equal(note(), "4 Stunden verlieren ihren Termin.");
-  assert.equal(text($(".tp-only", page())), "„Nur speichern“: Der neue Stundenplan gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit. Bei einer Klasse, die nicht mehr im Stundenplan steht, verlieren sie ihren Termin in jedem Fall.");
+  assert.equal(text($(".tp-only", page())), "„Nur speichern“: Der neue Stundenplan gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit. Bei einer Klasse, die nicht mehr im Stundenplan steht, gilt in jedem Fall Ihre Antwort oben.");
+  // gefragt wird nur bei der 8A (die 9B hat keine Sitzungen), nichts ist vorausgewählt; solange die Antwort fehlt, sind beide Knöpfe aus
+  assert.deepEqual([asks().map((x) => [text($("legend", x)), $$("input", x).map((i) => [nameOf(i), i.checked])]), buttons(), text($(".tp-need", page()))],
+    [[["8A (Politik und Wirtschaft): Was soll mit den 4 kommenden Sitzungen geschehen?", [[KEEP, false], [TRASH, false]]]], ["aus", "aus"], "Speichern geht erst, wenn Sie oben gewählt haben, was mit den kommenden Sitzungen geschehen soll: 8A (Politik und Wirtschaft)."]);
+  answer();
+  assert.deepEqual([buttons(), text($(".tp-need", page()))], [["an", "an"], ""]);
   await press(ONLY);
   assert.deepEqual([times(await get(c, k.id)), plan(c, u).split(", ").slice(4)], [["2026-08-01: Mo 08:00, Di 08:00", "2027-01-18: "], ["–", "–", "–", "–"]]);
   const card = SP.timetableCard().el; await idle();
@@ -843,7 +851,7 @@ test("Kommt beim Speichern etwas dazwischen und schreibt die Lehrkraft schon wei
     const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k);
     await open(); when("ab einem Datum", "2027-01-13"); what(k, "Mo 08:00–08:40", "entfällt");
     if (first) first(k);
-    await show();
+    await show(); answer();
     await ok(c, "PATCH", "/units/" + u, { title: "Demokratie heute", baseVersion: stored(c, u).version });
     const { version } = stored(c, u), goOn = pause(/^GET .*\/courses$/), asked = sent("POST", "/timetable/preview").length;
     let jumps = 0;
@@ -858,10 +866,11 @@ test("Kommt beim Speichern etwas dazwischen und schreibt die Lehrkraft schon wei
     missing(/\/timetable\/preview$/); await show();
     assert.deepEqual([note(), warned(), alerts(), buttons()], ["Inzwischen hat sich etwas geändert. Gespeichert wurde nichts.", true, [GONE], ["aus", "aus"]], name + ": Die nächste Vorschau scheitert");
     await show();
+    answer();
     assert.deepEqual([note().startsWith(PRE), warned(), alerts(), buttons()], [true, true, [], ["an", "an"]], name + ": die nächste Vorschau");
     put(field(step(1), "Datum"), "2027-01-21");
     assert.deepEqual([note(), warned()], [STALE, false], name);
-    await show();
+    await show(); answer();
     assert.deepEqual([note().startsWith("Inzwischen"), warned(), buttons()], [false, false, ["an", "an"]], name + ": danach nicht mehr");
   }
 });
@@ -1159,7 +1168,7 @@ test("„Erledigt“, während etwas ungespeichert ist: Es bleibt stehen, und de
 });
 const sickDay = async (u, day) => {
   const id = W.rows(c, "SELECT id FROM lessons WHERE unit_id=? AND lesson_date=? AND cancelled=0", u, day)[0].id, dry = await ok(c, "POST", "/lessons/" + id + "/cancel", { dryRun: true });
-  await ok(c, "POST", "/lessons/" + id + "/cancel", { version: dry.version });
+  await ok(c, "POST", "/lessons/" + id + "/cancel", { version: dry.version, how: "shift" });
 };
 test("„Krankmeldung rückgängig machen“, während in der Einheit etwas ungespeichert ist: Es bleibt stehen. Offene Rahmendaten zeigen den neuen Stand und lassen sich speichern; ist die Tabelle offen, sagt schon die Frage, was sich danach nicht mehr speichern lässt – auch Rahmendaten, die zugleich offen sind. Ohne Eingaben lädt die Seite neu", async () => {
   const ASK = "Krankmeldung rückgängig machen? Die Termine werden wie vorher; der Ausfall-Eintrag wird gelöscht.", LOSS = (what) => (what ? " Ihre ungespeicherten Änderungen an " + what + " lassen sich danach nicht mehr speichern." : ""), UNDONE = "Krankmeldung rückgängig gemacht – die Termine sind wie vorher.";
@@ -1171,7 +1180,7 @@ test("„Krankmeldung rückgängig machen“, während in der Einheit etwas unge
     assert.notEqual(plan(c, u), before);
     await UN.unitPage(u); await idle();
     const main = page(), dates = () => named(page(), /^Datum/).map((x) => x.value).join(" "), late = dates();
-    const card = () => { const t = text($(".unit-params", page())); return [/(\d) Sitzungen verfügbar/.exec(t)[1], t.includes("Ausgefallen (Krankmeldung): Mo, 11.01.2027, 08:00 – die Stunden wurden verschoben.")]; };
+    const card = () => { const t = text($(".unit-params", page())); return [/(\d) Sitzungen verfügbar/.exec(t)[1], t.includes("Ausgefallen: Mo, 11.01.2027, 08:00") && !t.includes("verschoben")]; };
     assert.deepEqual(card(), ["5", true]);
     for (const [el, value] of typed) put(field(main, el), value);
     await press("Krankmeldung rückgängig machen", main);

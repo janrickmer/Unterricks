@@ -42,8 +42,9 @@ export const GUIDE_CARD_TEXT = "Die Schüler:innen klicken sie ganz oben in ihre
   "wenn sie die Folie erreichen, die das Wort „Feibeitsblatt“ zusammen mit seinem Titel nennt. Claude erstellt sie am Ende der Umplanung als PDF.";
 
 // solutionNext = nächste Sitzung der Lerngruppe ({date, startTime} oder null) – ab ihrem Beginn sehen die Schüler:innen die Musterlösung (Nachtrag 63);
+// cancel = „Diese Sitzung fällt aus …“ (Umbau 3.H4 Teil B): {why() → Grund, weshalb das nicht geht, oder "", open()};
 // onFilesChanged = Materialliste der Sitzung neu zeichnen (nach „Jetzt freigeben“)
-export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flushPortal, teacherNext = () => null, previousStop = () => null, solutionNext = () => null, onFilesChanged = () => {} }) {
+export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flushPortal, teacherNext = () => null, previousStop = () => null, solutionNext = () => null, onFilesChanged = () => {}, cancel = null }) {
   const mainBox = h("div");
   const side = h("section", { class: "card sick selfside", "aria-labelledby": "sl-side-h" });
   const status = () => (st.sub ? st.sub.status : null);
@@ -67,13 +68,15 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
   }
 
   function paintSide() {
-    const s = st.sub;
+    const s = st.sub, why = cancel ? cancel.why() : "";
     clear(side).append(...nn(h("h2", { id: "sl-side-h", text: "Ohne Lehrkraft" }),
       s && s.status === SELBSTLERN ? h("p", { class: "small" }, h("span", { class: "badge ink", text: "Selbstlern-Phase aktiv" }), " seit " + fmtTime(s.confirmedAt || s.updatedAt))
         : s && s.status === "aktiv" ? h("p", { class: "small" }, h("span", { class: "badge ink", text: "Ältere Vertretung aktiv" }), " seit " + fmtTime(s.confirmedAt || s.updatedAt))
           : s && s.status === "vorschlag" ? h("p", { class: "small" }, h("span", { class: "badge", text: "Älterer Vertretungsvorschlag" }), " – siehe oben.") : null,
       h("button", { class: "btn sickbtn", type: "button", onclick: start }, SELBSTLERN_BUTTON),
-      h("p", { class: "hint", text: "Claude (Ihr Pro-Abo in claude.ai, über den Connector) entwickelt mit Ihnen mindestens drei Ideen für eine Selbstlern-Phase, die ohne Lehrkraft funktioniert, und baut die Sitzung erst nach Ihrer Zustimmung um. Die ursprüngliche Planung wird archiviert und lässt sich wiederherstellen." })));
+      h("p", { class: "hint", text: "Claude (Ihr Pro-Abo in claude.ai, über den Connector) entwickelt mit Ihnen mindestens drei Ideen für eine Selbstlern-Phase, die ohne Lehrkraft funktioniert, und baut die Sitzung erst nach Ihrer Zustimmung um. Die ursprüngliche Planung wird archiviert und lässt sich wiederherstellen." }),
+      cancel ? h("button", { class: "btn sickbtn", type: "button", id: "cancel-btn", disabled: why ? true : null, "aria-describedby": why ? "cancel-why" : "cancel-hint", onclick: () => cancel.open() }, "Diese Sitzung fällt aus …") : null,
+      cancel ? h("p", { class: "hint", id: why ? "cancel-why" : "cancel-hint", text: why || "Die Klasse arbeitet auch nicht allein? Unterricks fragt Sie, ob die Stunden auf die nächsten freien Termine rücken, ob diese ohne Termin bleibt oder ob sie in den Papierkorb kommt." }) : null));
   }
 
   /* ======================= Selbstlern-Phase ======================= */
@@ -382,5 +385,5 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
     else if (s.status === "aktiv") paintOldActive();
   }
   paint();
-  return { main: mainBox, side, paint };
+  return { main: mainBox, side, paint, paintSide };
 }

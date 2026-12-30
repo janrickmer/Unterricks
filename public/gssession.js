@@ -8,7 +8,7 @@ import { h, clear, nn, toast, errToast, modal, confirmDialog, copyText, fmtTime,
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { fmtDay, classPath, insertStop, removeStops, hasStop, isStopLine, parsePlanMarkup, parentMaterial, parentOpensAt, pdfRef, lessonTimes, fmtClockBerlin, TEACHER_SUMMARY_TITLE, CARD_PRINT, printCourse, GS_SUBJECT } from "./shared.js";
-import { unitContext, rowNumber } from "./planning.js";
+import { unitContext, rowNumber, cancelHow } from "./planning.js";
 import { claudeGsLessonPrompt, gsChatName, CONC_TITLE, CONC_PRINT } from "./gsplanning.js";
 import { claudeHandoff } from "./claude.js";
 import { leupoldView } from "./units.js";
@@ -17,6 +17,7 @@ import { renderMarkdown } from "./markdown.js";
 import { materialBox } from "./materialbox.js";
 import { cardsCard } from "./cards.js";
 import { reviseBox } from "./grundschule.js";
+import { cancelLesson } from "./ausfall.js";
 import { summaryCard } from "./tsummary.js";
 import { bringCard } from "./bringcard.js";
 import { freeDateMessage } from "./freedays.js";
@@ -96,7 +97,6 @@ function parentsCardDom(id, L, { status, noteState, noteTA }) {
       h("p", { class: "small", text: "Ist der Link in falsche Hände geraten? Nach dem Erneuern funktioniert der bisherige Link nicht mehr – die Eltern brauchen dann den neuen." }), renewBtn));
 }
 const longDay = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
-const shortWhen = (x) => (x && x.date ? fmtDay(x.date).slice(0, 10) + (x.time ? " " + x.time : "") : "ohne Termin");
 
 export async function gsSessionPage(id, d) {
   const main = h("main");
@@ -443,9 +443,18 @@ export async function gsSessionPage(id, d) {
   };
   const sickWhy = !L().unitId || !st.unit ? "Diese Sitzung gehört zu keiner Einheit – bitte das Datum von Hand ändern." : !L().date ? "Diese Sitzung hat keinen Termin." : "";
   const sickBtn = h("button", { class: "btn danger sickbtn", type: "button", id: "gs-sick-btn", disabled: sickWhy ? true : null, "aria-describedby": sickWhy ? "gs-sick-why" : null,
-    onclick: () => cancelDialog(id, reload) }, icon("alert"), "Krankmeldung: Diese Stunde fällt aus");
+    onclick: () => cancelStart() }, icon("alert"), "Krankmeldung: Diese Stunde fällt aus");
+  // Fenster mit der Frage, was mit der Stunde geschehen soll (ausfall.js). Was hier noch nicht gespeichert ist, kommt vorher dran: Danach baut sich die Seite neu auf, oder es gibt die Sitzung nicht mehr
+  const cancelStart = async () => {
+    const open = unsaved();
+    if (open.length) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + open.join(" und ") + ".", "err", 7000); return; }
+    await flushAll();
+    cancelLesson({ id, title: "Stunde ausfallen lassen?", lead: (v) => [h("p", { text: "Am " + longDay(v.lessons[0].date) + ", fällt der Unterricht aus." })],
+      foot: () => [h("p", { text: "Eltern sehen für diesen Termin: „Der Unterricht konnte leider nicht stattfinden.“" })],
+      done: (how) => { if (!main.isConnected) return; if (how === "trash") go("#/lk/u/" + L().unitId); else reload(); } });
+  };
   const sickCard = h("section", { class: "card gs-sick", id: "gs-sick", "aria-labelledby": "gs-sick-h" }, h("h2", { id: "gs-sick-h", text: "Krankheit" }),
-    h("p", { class: "small", text: "In der Grundschule entsteht kein Vertretungsmaterial: Fällt diese Stunde aus, rücken sie und alle folgenden Stunden der Einheit um einen Termin nach hinten. Eltern sehen für den ausgefallenen Termin, dass der Unterricht leider nicht stattfinden konnte." }),
+    h("p", { class: "small", text: "In der Grundschule entsteht kein Vertretungsmaterial: Fällt diese Stunde aus, fragt Unterricks Sie, ob sie und alle folgenden Stunden auf die nächsten freien Termine rücken, ob sie ohne Termin in der Einheit bleibt oder ob sie in den Papierkorb kommt. Eltern sehen für den ausgefallenen Termin, dass der Unterricht leider nicht stattfinden konnte." }),
     sickBtn, sickWhy ? h("p", { class: "hint", id: "gs-sick-why", text: sickWhy }) : null);
 
   /* ======================= Sitzungsdaten (Seitenleiste) ======================= */
@@ -526,9 +535,10 @@ export async function gsSessionPage(id, d) {
   // Gegenstände zum Mitbringen (Nachtrag 28): kompakte Karte unter den Sitzungsdaten
   const bring = bringCard({ id, L, course });
   // was sich nicht von selbst speichert und gerade offen ist („an …“, Dativ)
+  const flushAll = async () => { await flushPlan(); if (metaT) await saveMeta(); await Promise.all([sumF.flush(), hwF.flush(), noteF.flush()]); };   // was sich von selbst speichert, sofort
   const unsaved = () => [tsum && tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : ""].filter(Boolean);
   /* ======================= Sitzung als Datei (Nachtrag 55): herunterladen und eine gesicherte Grundschul-Sitzung hierher laden ======================= */
-  const ioCard = gsIoCard({ id, st, L, ta, hwTA, sumTA, noteTA, flushAll: async () => { await flushPlan(); if (metaT) await saveMeta(); await Promise.all([sumF.flush(), hwF.flush(), noteF.flush()]); } });
+  const ioCard = gsIoCard({ id, st, L, ta, hwTA, sumTA, noteTA, flushAll });
   const grid = h("div", { class: "session-grid gs-session" },
     h("div", { class: "stack gs-stack" }, planCard, prevEl, draftCard, unitCard, claudeCard, cardsBox.el, trashNote(d.trash), box.filesCard, box.printCard, contentCard, parentsCard, ioCard),
     h("aside", { class: "side" }, metaCard, bring.el, sickCard));
@@ -692,51 +702,7 @@ async function gsImportSession(id, L, file, onStep, flushAll) {
   return { replaced: plan.replaced, unknown: plan.unknown, missing, notes: data.notes, cards: cards.length };
 }
 
-/* ---------- Krankmeldung: Vorschau, dann ausführen (POST /api/teacher/lessons/<id>/cancel) ---------- */
-let cancelOpen = false;   // nie zwei Dialoge übereinander (Enter auf dem Knopf, bevor der Dialog den Fokus hat): der untere bliebe mit alter Version stehen
-function cancelDialog(id, done) {
-  if (cancelOpen) return;
-  cancelOpen = true;
-  const body = h("div", { class: "stack" });
-  const err = h("p", { class: "err", role: "alert" });
-  let version = null, ready = false, running = false;
-  const paint = (plan) => {
-    const c = plan.cancelled, moves = plan.moves || [], und = plan.undatedRows || [];
-    clear(body).append(...nn(
-      h("p", { text: "Am " + longDay(c.date) + ", fällt der Unterricht aus. Diese und alle folgenden Stunden der Einheit rücken um einen Termin nach hinten:" }),
-      moves.length ? h("table", { class: "cancel-table" }, h("thead", null, h("tr", null, ["Stunde", "bisher", "neu"].map((t) => h("th", { scope: "col", text: t })))),
-        h("tbody", null, moves.map((m) => h("tr", null, h("td", { text: "Stunde " + m.n + ": „" + (m.title || "") + "“" }), h("td", { text: shortWhen(m.from) }), h("td", { class: m.to ? null : "none", text: shortWhen(m.to) }))))) : null,
-      und.length ? h("p", { text: und.map((x) => "„" + x.title + "“").join(" und ") + (und.length === 1 ? " hat danach keinen Termin – sie bleibt ohne Datum in der Einheit, bis Sie (oder Claude) die Einheit überarbeiten."
-        : " haben danach keinen Termin – sie bleiben ohne Datum in der Einheit, bis Sie (oder Claude) die Einheit überarbeiten.") }) : null,
-      ...(plan.lengthChanges || []).map((g) => h("p", { class: "warnc", text: "Achtung: Stunde " + g.n + " dauert am neuen Termin " + g.to + " statt " + g.from + " Minuten." })),
-      h("p", { text: "Eltern sehen für diesen Termin: „Der Unterricht konnte leider nicht stattfinden.“" }), err));
-  };
-  const preview = async () => {
-    ready = false;
-    try { const r = await tapi("POST", "/api/teacher/lessons/" + id + "/cancel", { body: { dryRun: true } }); version = r.version; paint(r.plan); ready = true; }
-    catch (e) { clear(body).append(err); err.textContent = e.message; }
-  };
-  modal({ title: "Stunde ausfallen lassen?", wide: true, body: (el) => el.append(body), onClose: () => { cancelOpen = false; }, actions: [
-    { label: "Abbrechen" },
-    { label: "Ausfallen lassen und verschieben", class: "danger", onClick: async () => {
-      if (!ready || running) return false;
-      running = true; err.textContent = "";
-      try {
-        await tapi("POST", "/api/teacher/lessons/" + id + "/cancel", { body: { version } });
-        toast("Die Stunden sind verschoben.", "ok");
-        done();
-        return true;
-      } catch (e) {
-        running = false;
-        if (e.status === 409 && e.data && e.data.code === "unit_conflict") { await preview(); err.textContent = "Die Einheit wurde inzwischen geändert – die Vorschau wird neu geladen."; return false; }
-        err.textContent = e.message; return false;
-      }
-    } }] });
-  body.append(h("p", { class: "muted", text: "Lade die Vorschau …" }));
-  preview();
-}
-
-/* ---------- Ausfall-Eintrag (Krankmeldung): schlanke Seite – was passiert ist, roter Kasten, Elternansicht, löschen ---------- */
+/* ---------- Ausfall-Eintrag: schlanke Seite – was passiert ist, roter Kasten, Elternansicht, löschen ---------- */
 async function gsPlaceholderPage(id, d, main, course, coursePage) {
   const L = () => d.lesson, l = d.lesson, unit = d.unit;
   forgetInClass(id);   // ausgefallen: keine Ansicht für den Unterricht (Nachtrag 35)
@@ -751,9 +717,12 @@ async function gsPlaceholderPage(id, d, main, course, coursePage) {
   if (item && item.lessonId && unit) {
     tapi("GET", "/api/teacher/units/" + unit.id).then((r) => {
       const m = (r.unit.lessons || []).find((x) => x.id === item.lessonId);
-      if (!m) return;
+      if (!m) {   // im Papierkorb (oder inzwischen ganz gelöscht)
+        if (cancelHow(item) === "trash") lead.append(" Die geplante Sitzung „" + item.title + "“ haben Sie in den ", h("a", { href: "#/lk/papierkorb" }, "Papierkorb"), " gelegt.");
+        return;
+      }
       lead.append(" Die geplante Sitzung „" + (item.title || m.title) + "“ " + (m.date ? "findet jetzt am " + fmtDay(m.date) + (m.time ? " um " + m.time + " Uhr" : "") + " statt." : "hat noch keinen neuen Termin."), " ",
-        h("a", { href: "#/lk/s/" + m.id }, "Zur verschobenen Sitzung"));
+        h("a", { href: "#/lk/s/" + m.id }, m.date && cancelHow(item) === "shift" ? "Zur verschobenen Sitzung" : "Zur Sitzung"));
     }).catch(() => {});
   }
   const opens = parentOpensAt({ date: l.date, startTime: l.startTime, durationMin: l.durationMin });

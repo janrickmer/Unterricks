@@ -7,10 +7,12 @@ import { requireTeacher } from "./auth.js";
 import { basisText, basePdfKey, rangeText } from "./bases.js";
 import { gsCoursesWith, gsSettings, entryById, blankEntry, createStmts, saveStmts, dropEntryStmts, movedTo, weekStmts, yearLabel } from "./classes.js";
 import { GS_SUBJECT, isGsCourseId, normalizeGsCourse, gsCourseShort, gsCourseLabel, gsGradeText, berlinToday, fmtDay } from "../public/shared.js";
-import { normalizeCourseSettings, planCancellation, normalizeParams, storeParams, freeDayOn, freeScopeText } from "../public/planning.js";
+import { normalizeCourseSettings, cancelBase, planCancellation, planUndated, keptUids, keepLeft, normalizeParams, storeParams, freeDayOn, freeScopeText, lessonBegun } from "../public/planning.js";
 import { loadCalendar } from "./freedays.js";
 import { getLesson } from "./lessons.js";
-import { getUnit, linkedLessons, reviseData, addRevise, unitFull, paramsCal } from "./units.js";
+import { getUnit, linkedLessons, reviseData, addRevise, setKeep, splitCompetences, unitFull, paramsOf, spreadParams, fromLessons, rowsForTrash, trashFailed } from "./units.js";
+import { howFrom, markLive, answersOf, planTrash, cancelItems, keepWith, askHow } from "./ausfall.js";
+import { liveNow, trashForCancel } from "./trash.js";
 import { wantedGsSections, missingForGs } from "../public/bases-detect.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -146,43 +148,63 @@ export async function planningBasisGs(db, course, maxChars = 180000) {
     missing: missingForGs(bases, course), truncated, text, description: course.description || "",
   };
 }
-/* ---------- Krankmeldung: die Stunde fällt aus, sie und alle folgenden Stunden der Einheit rücken um einen Termin nach hinten ----------
- * (Anforderung 9 der Lehrkraft; was hinter das Ende rutscht, bleibt ohne Datum in der Einheit). Die Sitzungen behalten Kennung, Material,
- * Verlaufsplan und Zeile – nur Datum, Beginn und Dauer wandern. Den ausgefallenen Termin hält ein Ausfall-Eintrag (cancelled=1) fest; er bekommt
- * den Elternlink der Sitzung, damit Eltern mit dem schon verteilten Link sehen, dass der Unterricht nicht stattfinden konnte. */
+/* ---------- Eine Sitzung fällt aus (Grundschule: Anforderung 9 der Lehrkraft; seit dem Umbau 3.H4 beide Schulen und immer mit Rückfrage, docs/umbau/DATENMODELL.md 7) ----------
+ * how = Antwort der Lehrkraft: „shift“ – sie und alle folgenden Stunden rücken auf die nächsten freien Termine (was hinter das Ende rutscht, bleibt ohne Datum in der Einheit); „undated“ –
+ * nur sie verliert ihren Termin; „trash“ – sie kommt mit Material und Zeile in den Papierkorb. Verschobene Sitzungen behalten Kennung, Material, Verlaufsplan und Zeile – nur Datum, Beginn
+ * und Dauer wandern. Den ausgefallenen Termin hält params.cancelled fest. Nur in der Grundschule entsteht dazu – bei jeder Antwort – ein Ausfall-Eintrag (cancelled=1); er bekommt den Elternlink
+ * der Sitzung, damit Eltern mit dem schon verteilten Link sehen, dass der Unterricht nicht stattfinden konnte. */
 async function cancelContext(c, id) {
-  const X = await getLesson(c.db, id);
-  if (X.subject !== GS_SUBJECT) throw new HttpError(400, "not_gs", "Nur bei Sitzungen der Grundschule – am Gymnasium gibt es bei Krankheit die Vertretungsstunde.");
+  const X = await getLesson(c.db, id), gs = X.subject === GS_SUBJECT;
   if (X.cancelled) throw new HttpError(400, "already_cancelled", "Diese Sitzung ist bereits ausgefallen.");
   if (!X.unit_id || !X.unit_row) throw new HttpError(400, "no_unit", "Diese Sitzung gehört zu keiner Einheit – bitte das Datum von Hand ändern.");
   if (!X.lesson_date) throw new HttpError(400, "no_date", "Diese Sitzung hat keinen Termin.");
-  const u = await getUnit(c.db, X.unit_id);
-  const [lessons, cal] = await Promise.all([linkedLessons(c.db, u.id, true), loadCalendar(c.db)]);
-  let plan;
-  // die Stunden rücken nur auf Tage, die für die Grundschule nicht unterrichtsfrei sind (Nachtrag 24); gespeichert werden die Rahmendaten ohne sie
-  try { plan = planCancellation({ params: paramsCal(u, cal), rows: parseJ(u.rows, []), lessons, lessonId: X.id, now: c.now }); }
-  catch (e) { if (e && e.code) throw new HttpError(e.status || 400, e.code, e.message); throw e; }
-  return { X, u, lessons, plan };
+  if (!gs && (await liveNow(c, X.id, berlinToday(c.now)))) throw new HttpError(409, "live", "In dieser Sitzung läuft gerade die Live-Präsentation. Bitte beenden Sie sie zuerst.");
+  const u = await getUnit(c.db, X.unit_id), stored = parseJ(u.rows, []);
+  const [lessons, cal] = await Promise.all([linkedLessons(c.db, u.id, true), loadCalendar(c.db)]), rows = gs ? stored : fromLessons(stored, stored, lessons), rev = reviseData(u.revise), keep = keepLeft(keptUids(rev), rows);
+  await markLive(c, u.subject, lessons.filter((l) => l.id !== X.id));
+  // die Stunden rücken nur auf Tage, die für die Schule nicht unterrichtsfrei sind (Nachtrag 24); fehlt der Einheit Beginn oder Ende, gilt DATENMODELL 6 Nr. 3. Gespeichert wird beides nicht
+  const args = { params: await spreadParams(c.db, u, paramsOf(u), rows, lessons, cal, c.now), rows, lessons, lessonId: X.id };
+  try {
+    const base = cancelBase(args), hits = [X.unit_row];
+    let shift = null, held = null;
+    try { shift = planCancellation({ ...args, now: c.now, keep }); } catch (e) { if (e && e.code === "already_held") held = e.message; else throw e; }
+    return { X, gs, u, rev, keep, lessons, rows, hits, base, plans: { shift, held, undated: planUndated(rows, hits, base.byRow), trash: planTrash(rows, hits, base.byRow) } };
+  } catch (e) { if (e && e.code) throw new HttpError(e.status || 400, e.code, e.message); throw e; }
 }
-// POST /api/teacher/lessons/<id>/cancel – {dryRun:true} → Vorschau; {version} → ausführen (ein Batch, jede Anweisung an die Version gebunden)
+/* Gibt es zu einer begonnenen Sitzung Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Wippen)? Beendete stehen an der Sitzung, laufende in ihrem Live-Zustand. Sagt das Fenster vor der Wahl;
+   mit „In den Papierkorb“ gehen sie mit und kommen beim Wiederherstellen zurück (trash.js) */
+const filled = (raw) => { const v = parseJ(raw, null); return Array.isArray(v) ? v.length > 0 : !!v && typeof v === "object" && Object.values(v).some((x) => (Array.isArray(x) ? x.length > 0 : !!x && typeof x === "object" && Object.keys(x).length > 0)); };
+async function hasResults(c, X) {
+  if (X.subject === GS_SUBJECT || !lessonBegun({ date: X.lesson_date, time: X.start_time || null }, c.now)) return false;
+  if ([X.polls, X.collects, X.wippes].some(filled)) return true;
+  const ask = async (path) => { try { const r = await c.env.LIVE.get(c.env.LIVE.idFromName(X.id)).fetch("https://live/" + path); return r.ok ? await r.json() : {}; } catch { return {}; } };
+  const [p, k] = await Promise.all([ask("polls"), ask("collects")]);
+  return [...(Array.isArray(p.polls) ? p.polls : []), ...(Array.isArray(k.collects) ? k.collects : [])].some((x) => Number(x && x.total) > 0);
+}
+/* POST /api/teacher/lessons/<id>/cancel – {dryRun: true} → {plan: Vorschau zum Verschieben (null, wenn das nicht geht), version, lessons, answers: {shift, undated, trash}, results} (answersOf);
+   {version, how} → ausführen (ein Batch, an die Version gebunden). Ohne how: 409 ask_how mit denselben Angaben, nichts gespeichert */
 export async function routeLessonCancel(c, id) {
   await requireTeacher(c);
-  const body = await readJson(c.request, 4000);
-  const { X, u, lessons, plan } = await cancelContext(c, id);
-  const preview = { moves: plan.moves, undated: plan.undated, undatedRows: plan.undatedRows, cancelled: plan.cancelled, lengthChanges: plan.lengthChanges };
-  if (body.dryRun) return json({ ok: true, plan: preview, version: u.version });
+  const body = await readJson(c.request, 4000), how = howFrom(body.how);
+  const x = await cancelContext(c, id), { X, gs, u, rev, keep, lessons, rows: oldRows, base, plans } = x;
+  if (how === "shift" && !plans.shift) throw new HttpError(409, "already_held", plans.held);
+  if (body.dryRun || !how) {
+    const view = { ...(await answersOf(c, u, { ...x, byRow: base.byRow, cancelled: { date: X.lesson_date, time: X.start_time || null, minutes: X.duration_min ?? null } })), results: await hasResults(c, X) };
+    if (!body.dryRun) throw askHow(view);
+    return json({ ok: true, ...view });
+  }
   if (body.version !== u.version) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen geändert – die Vorschau wird neu geladen.", { version: u.version });
-  const v = u.version, cid = randomId(4), P = randomId(8), oldRows = parseJ(u.rows, []);
-  const byRow = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
-  const moved = plan.rows.slice(plan.s).map((r) => ({ r, l: byRow.get(r.uid) })).filter((x) => x.l).map(({ r, l }) => ({ id: l.id, d: r.date || null, t: r.time || null, m: r.minutes ?? null }));
-  const rev = reviseData(u.revise);
-  const item = { id: cid, date: X.lesson_date, time: X.start_time || null, minutes: X.duration_min ?? null, lessonId: X.id, placeholderId: P,
-    title: (oldRows[plan.s] || {}).stundenfrage || X.title, at: c.now, lengths: plan.lengthChanges.map(({ uid, n, from, to }) => ({ uid, n, from, to })) };
-  // slot: der ausgefallene Termin laut Stundenplan (wie in params.cancelled); prevOpen: war der rote Kasten vorher offen? (rückgängig stellt ihn so her)
-  const undo = { id: cid, version: v + 1, rows: oldRows.slice(plan.s).map((r) => ({ uid: r.uid, date: r.date || null, time: r.time || null, minutes: r.minutes ?? null })),
-    lessons: moved.map((m) => { const l = lessons.find((x) => x.id === m.id); return { id: l.id, d: l.date || null, t: l.time || null, m: l.minutes ?? null }; }),
-    lessonId: X.id, placeholderId: P, slot: plan.slot, prevOpen: !!(rev && rev.open) };
-  const revise = addRevise(rev, item, plan.undated, undo);
+  const plan = plans[how], v = u.version, cid = randomId(4), P = gs ? randomId(8) : null, byRow = base.byRow, s = base.s;
+  // Zeilen, deren Termin sich ändern kann: beim Verschieben sie und alle folgenden, sonst nur ihre
+  const touched = how === "shift" ? plan.rows.slice(s) : how === "undated" ? [plan.rows[s]] : [];
+  const moved = touched.map((r) => ({ r, l: byRow.get(r.uid) })).filter((y) => y.l).map(({ r, l }) => ({ id: l.id, d: r.date || null, t: r.time || null, m: r.minutes ?? null }));
+  const [item] = cancelItems({ c, how, hits: x.hits, rows: oldRows, next: plan.rows, byRow, lengths: plan.lengthChanges, extra: { id: cid, date: X.lesson_date, time: X.start_time || null, minutes: X.duration_min ?? null, lessonId: X.id, placeholderId: P } });
+  // slot: der ausgefallene Termin laut Stundenplan (wie in params.cancelled); prevOpen: war der rote Kasten vorher offen? (rückgängig stellt ihn so her). Rückgängig gibt es nur in der Grundschule
+  // und nicht nach „In den Papierkorb“
+  const undo = !gs || how === "trash" ? null : { id: cid, version: v + 1, rows: touched.map(({ uid }) => { const r = oldRows.find((y) => y.uid === uid); return { uid, date: r.date || null, time: r.time || null, minutes: r.minutes ?? null }; }),
+    lessons: moved.map((m) => { const l = lessons.find((y) => y.id === m.id); return { id: l.id, d: l.date || null, t: l.time || null, m: l.minutes ?? null }; }),
+    lessonId: X.id, placeholderId: P, slot: base.slot, prevOpen: !!(rev && rev.open) };
+  const revise = setKeep(addRevise(rev, item, plan.rows.filter((r) => !r.date).map((r) => r.uid), undo), keepWith(keep, how, how === "undated" ? x.hits : [], plan.rows)), cols = how === "trash" ? splitCompetences(u, plan.rows) : { rows: plan.rows, competences: u.competences ?? null };
   /* Elternlink: Hash und versiegelter Link wandern innerhalb des Batches von der Sitzung zum Ausfall-Eintrag – gelesen in der Datenbank, nie vorab
      gebunden, damit ein gleichzeitiges „Link erneuern“ nicht verloren geht und ein widerrufener Link nicht wieder gilt (Abschlussprüfung F02).
      Der eindeutige Index auf parent_hash lässt denselben Hash nie zweimal zu: erst „~“ davor (markX), dann in den Ausfall-Eintrag kopieren,
@@ -194,22 +216,39 @@ export async function routeLessonCancel(c, id) {
     .bind(P, X.klass, X.topic || "", X.duration_min ?? null, X.lesson_date, X.start_time || null, code, u.id, guardVer, X.id, c.now);
   const settleX = () => c.db.prepare("UPDATE lessons SET parent_hash=CASE WHEN EXISTS(SELECT 1 FROM lessons p WHERE p.id=?2) THEN NULL ELSE substr(parent_hash,2) END, " +
     "parent_sealed=CASE WHEN EXISTS(SELECT 1 FROM lessons p WHERE p.id=?2) THEN NULL ELSE parent_sealed END WHERE id=?1 AND substr(parent_hash,1,1)='~'").bind(X.id, P);
-  const res = await c.db.batch([
-    markX(v),
-    insertP(generateCode(), v),
-    settleX(),
-    c.db.prepare("UPDATE lessons SET lesson_date=(SELECT json_extract(value,'$.d') FROM json_each(?1) WHERE json_extract(value,'$.id')=lessons.id), " +
-      "start_time=(SELECT json_extract(value,'$.t') FROM json_each(?1) WHERE json_extract(value,'$.id')=lessons.id), " +
-      "duration_min=COALESCE((SELECT json_extract(value,'$.m') FROM json_each(?1) WHERE json_extract(value,'$.id')=lessons.id), duration_min), updated_at=?2 " +
-      "WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?1)) AND cancelled=0 AND EXISTS(SELECT 1 FROM units WHERE id=?3 AND version=?4)").bind(JSON.stringify(moved), c.now, u.id, v),
-    c.db.prepare("UPDATE units SET params=?3, rows=?4, revise=?5, version=version+1, updated_at=?6, source='lehrkraft' WHERE id=?1 AND version=?2 RETURNING version")
-      // in den Rahmendaten ändern sich nur die Ausfälle: plan.params enthält auch den Kalender und den Stundenplan, wie er gerade zählt (paramsOf)
-      .bind(u.id, v, JSON.stringify({ ...storeParams(parseJ(u.params, {})), cancelled: plan.params.cancelled }), JSON.stringify(plan.rows), JSON.stringify(revise), c.now),
-  ]);
-  if (!(res[4].results || []).length) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen geändert – die Vorschau wird neu geladen.");
-  // Sitzungscode zufällig schon vergeben (praktisch nie): Ausfall-Eintrag mit neuem Code nachtragen – an die neue Version gebunden
-  for (let i = 0; i < 6 && !(res[1].results || []).length; i++) res[1] = (await c.db.batch([markX(v + 1), insertP(generateCode(), v + 1), settleX()]))[1];
-  return json({ ok: true, placeholderId: P, moves: plan.moves, undated: plan.undated, unit: await unitFull(c.db, await getUnit(c.db, u.id)) });
+  const place = (ver) => (gs ? [markX(ver), insertP(generateCode(), ver), settleX()] : []);
+  const store = c.db.prepare("UPDATE units SET params=?3, rows=?4, revise=?5, version=version+1, updated_at=?6, source='lehrkraft', competences=?7 WHERE id=?1 AND version=?2 RETURNING version")
+    // in den Rahmendaten ändern sich nur die Ausfälle: base.params enthält auch den Kalender und den Stundenplan, wie er gerade zählt (paramsOf)
+    .bind(u.id, v, JSON.stringify({ ...storeParams(parseJ(u.params, {})), cancelled: base.params.cancelled }), JSON.stringify(cols.rows), JSON.stringify(revise), c.now, cols.competences);
+  const conflict = () => new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen geändert – die Vorschau wird neu geladen.");
+  if (how === "trash") await intoTrash(c, { x, place: () => place(v), P, store, conflict });
+  else {
+    const res = await c.db.batch([...place(v),
+      c.db.prepare("UPDATE lessons SET lesson_date=(SELECT json_extract(value,'$.d') FROM json_each(?1) WHERE json_extract(value,'$.id')=lessons.id), " +
+        "start_time=(SELECT json_extract(value,'$.t') FROM json_each(?1) WHERE json_extract(value,'$.id')=lessons.id), " +
+        "duration_min=COALESCE((SELECT json_extract(value,'$.m') FROM json_each(?1) WHERE json_extract(value,'$.id')=lessons.id), duration_min), updated_at=?2 " +
+        "WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?1)) AND cancelled=0 AND EXISTS(SELECT 1 FROM units WHERE id=?3 AND version=?4)").bind(JSON.stringify(moved), c.now, u.id, v), store]);
+    if (!(res[res.length - 1].results || []).length) throw conflict();
+    // Sitzungscode zufällig schon vergeben (praktisch nie): Ausfall-Eintrag mit neuem Code nachtragen – an die neue Version gebunden
+    for (let i = 0; gs && i < 6 && !(res[1].results || []).length; i++) res[1] = (await c.db.batch(place(v + 1)))[1];
+  }
+  return json({ ok: true, how, lost: !!item.lost, placeholderId: P, moves: plan.moves || [], undated: revise.undated, unit: await unitFull(c.db, await getUnit(c.db, u.id), null, c.now) });
+}
+/* „In den Papierkorb“: alles in EINEM Batch, ganz oder gar nicht. Zuerst die Bedingung (Version der Einheit; an der Sitzung ist nichts anders als im Schnappschuss), dann wandert der Elternlink
+   zum Ausfall-Eintrag (Grundschule), danach geht die Sitzung in den Papierkorb. Kommt kein Ausfall-Eintrag zustande (Sitzungscode vergeben), gilt nichts davon, und es geht noch einmal los */
+async function intoTrash(c, { x: { u, gs, rows, hits, base }, place, P, store, conflict }) {
+  const trash = await trashForCancel(c, rowsForTrash(u, rows, hits, base.byRow), { noLink: gs });
+  const must = (sql, ...a) => c.db.prepare("SELECT json(CASE WHEN EXISTS(" + sql + ") THEN '1' ELSE '-' END) AS ok").bind(...a), there = async (sql, ...a) => !!(await c.db.prepare(sql).bind(...a).first());
+  const UNIT = "SELECT 1 FROM units WHERE id=?1 AND version=?2", ENTRY = "SELECT 1 FROM lessons WHERE id=?1";
+  for (let i = 0; ; i++) {
+    try { await c.db.batch([must(UNIT, u.id, u.version), trash.guard, ...place(), ...(gs ? [must(ENTRY, P)] : []), ...trash.stmts, store]); return; }
+    catch (e) {
+      const same = await there(UNIT, u.id, u.version);
+      if (gs && same && i < 6 && (await trash.holds()) && /malformed JSON/i.test(String(e && e.message))) continue;
+      const err = await trashFailed(trash, e);
+      throw same ? err : conflict();
+    }
+  }
 }
 // POST /api/teacher/units/<id>/cancel/undo – {undoId}: nur, solange die Einheit seit der Krankmeldung nicht geändert wurde
 export async function routeCancelUndo(c, id) {
@@ -229,7 +268,8 @@ export async function routeCancelUndo(c, id) {
   const rows = parseJ(u.rows, []).map((r) => (snap.has(r.uid) ? { ...r, date: snap.get(r.uid).date, time: snap.get(r.uid).time, minutes: snap.get(r.uid).minutes } : r));
   const items = rev.items.filter((x) => x.id !== undo.id);
   // der rote Kasten wie vor dieser Krankmeldung (ältere Schnappschüsse ohne prevOpen: offen)
-  const revise = items.length ? { ...rev, open: typeof undo.prevOpen === "boolean" ? undo.prevOpen : true, items, undated: rows.filter((r) => !r.date).map((r) => r.uid), undo: null } : null;
+  const keep = keepLeft(keptUids(rev), rows), undated = rows.filter((r) => !r.date).map((r) => r.uid);   // Stunden, die nach früheren Ausfällen ohne Termin bleiben sollen, bleiben es
+  const revise = items.length || keep.length ? setKeep({ ...rev, open: !!items.length && (typeof undo.prevOpen === "boolean" ? undo.prevOpen : true), items, undated, undo: null }, keep) : null;
   const G = "EXISTS(SELECT 1 FROM units WHERE id=?2 AND version=?3)";
   /* Termine der Sitzungen wie vor der Krankmeldung: die damals verschobenen genau aus ihrem Schnappschuss (wie bisher), Sitzungen, die erst danach
      für eine der verschobenen Zeilen angelegt wurden, aus ihrer Zeile (Abschlussprüfung F05); Sitzungen früherer Stunden bleiben unberührt */
