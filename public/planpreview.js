@@ -83,28 +83,33 @@ export const readAfterSave = (fn) => { reader = fn; };
    → {box: Inhalt, foot: Knöpfe, show(): anzeigen, wirft bei einem Fehler, stale(Text): ungültig – beide Knöpfe zum Speichern sind aus, ready()} */
 export function previewPane({ load, save, saved, refresh = async () => {}, blame = null, hold = () => {}, cancel, single = null }) {
   const body = h("div", { class: "tp-preview" }), note = h("p", { class: "tp-note", role: "status", tabindex: "-1" }), err = h("p", { class: "err", role: "alert" }), only = single ? null : h("p", { class: "small tp-only" }), extend = new Set();
-  let state = null, seq = 0, loading = 0, key = null, open = null;   // open: der Knopf, auf den keine Antwort kam
+  let state = null, seq = 0, loading = 0, key = null, open = null, missed = false;   // open: der Knopf, auf den keine Antwort kam; missed: Beim Speichern kam etwas dazwischen – das sagt die Statuszeile, bis eine neue Vorschau da ist
   const quitBtn = h("button", { class: "btn", type: "button", onclick: () => cancel() }, "Abbrechen"), keepBtn = single ? null : h("button", { class: "btn", type: "button", disabled: true, onclick: () => store(keepBtn, false) }, SAVE_ONLY);
   const shiftBtn = h("button", { class: "btn primary", type: "button", disabled: true, onclick: () => store(shiftBtn, true) }, single || SAVE_SHIFT + " (empfohlen)");
   const lock = () => { for (const b of [keepBtn, shiftBtn]) if (b && !b.hasAttribute("aria-busy")) b.disabled = !state || (!!open && open !== b); };
   const holdAll = (x) => { for (const i of body.querySelectorAll("input")) i.disabled = !!x; hold(x); };
   const changed = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts";
-  /* force: nach einem 409 beim Speichern zuerst neu lesen */
+  /* force: nach einem 409 beim Speichern zuerst neu lesen. → false: inzwischen überholt (eine neue Eingabe) */
   async function show(force = null) {
-    const my = ++seq;
+    const my = ++seq, past = () => my !== seq;
     state = null; lock(); clear(err);
+    if (force) missed = true;
     let r, late = !!force;
     loading++;
     try {
       if (force) await refresh(force);
+      if (past()) return false;   // die Prüfung der Eingaben (load) nähme sonst den Fokus mit
       try { r = await load([...extend]); }
       catch (e) {
-        if (late || !outdated(e)) throw e;
-        late = true; await refresh(e); r = await load([...extend]);
+        if (late || past() || !outdated(e)) throw e;
+        late = true; await refresh(e);
+        if (past()) return false;
+        r = await load([...extend]);
       }
-    } catch (e) { if (my !== seq) return false; clear(body); clear(note); throw e; } finally { loading--; }
-    if (my !== seq) return false;   // inzwischen überholt (eine neue Eingabe)
+    } catch (e) { if (past()) return false; clear(body); clear(note); throw e; } finally { loading--; }
+    if (past()) return false;
     state = r;
+    late ||= missed; missed = false;
     clear(body).append(...previewBody(r.preview, (id, on) => { if (on) extend.add(id); else extend.delete(id); again(); }));
     note.classList.toggle("warnc", late);
     note.textContent = (late ? changed + " – bitte prüfen Sie die neue Vorschau. " : "") + previewSummary(r.preview);
@@ -129,13 +134,13 @@ export function previewPane({ load, save, saved, refresh = async () => {}, blame
     if (other) other.disabled = true;
     key ||= newKey();
     holdAll("saving");
-    let done = null, bad = null, stuck = false;   // stuck: Etwas kam dazwischen, und auch eine neue Vorschau ging nicht
+    let done = null, bad = null, stuck = false, typing = false;   // Etwas kam dazwischen, und … stuck: auch eine neue Vorschau ging nicht; typing: Die Lehrkraft hat schon weitergeschrieben, bevor sie da war
     await busy(btn, async () => {
       try { done = await save({ check, shift, extend: [...extend], key }); state = null; extend.clear(); } catch (e) { bad = e; }
       open = bad && unsure(bad, again) ? btn : null;
       if (!open) key = null;
       holdAll(open ? "open" : null);
-      if (outdated(bad) && !gone()) { try { await show(bad); bad = null; } catch (x) { bad = x; stuck = true; } }
+      if (outdated(bad) && !gone()) { try { typing = !(await show(bad)); if (!typing && !gone()) bad = null; } catch (x) { bad = x; stuck = true; } }
     }, "Speichere …");
     lock();
     if (gone()) reader();
@@ -144,6 +149,7 @@ export function previewPane({ load, save, saved, refresh = async () => {}, blame
       toast("Stundenplan: " + (open ? "Ob gespeichert wurde, ist nicht sicher. " + said(bad) + " Was gilt, zeigt die Karte „Stundenplan“ in den Einstellungen." : "Gespeichert wurde nichts. " + (stuck || outdated(bad) ? "Inzwischen hat sich etwas geändert." : said(bad))), "err", 9000);
       return;
     }
+    if (typing) return;   // der Fokus bleibt in ihrem Feld, und die Statuszeile sagt, dass nichts gespeichert wurde (missed)
     const text = stuck ? changed + ". " + said(bad) : open ? said(bad) + " Ob schon gespeichert wurde, ist nicht sicher: Bitte wählen Sie denselben Knopf noch einmal – doppelt gespeichert wird dabei nichts." : bad;
     if (stuck && blame) { blame(text); return; }
     /* Meldung und Knopf ins Bild und den Fokus dorthin: Er liegt nirgends mehr (der Knopf war gesperrt) oder wieder auf dem Link, für den „Seite verlassen?“ offen stand. Bei den Knöpfen
@@ -154,7 +160,7 @@ export function previewPane({ load, save, saved, refresh = async () => {}, blame
     if (!stay) at.focus({ preventScroll: true });
   }
   return { box: h("div", null, note, body), show, ready: () => !!state,
-    stale: (text) => { if (!state && !body.firstChild && !loading) return; seq++; state = null; clear(body); clear(err); note.classList.remove("warnc"); note.textContent = text; lock(); },
+    stale: (text) => { if (!state && !body.firstChild && !loading) return; seq++; state = null; clear(body); clear(err); note.classList.toggle("warnc", missed); note.textContent = (missed ? changed + ". " : "") + text; lock(); },
     fail, foot: [err, only, h("div", { class: "row end tp-acts" }, quitBtn, keepBtn, shiftBtn)] };
 }
 /* Fenster mit Vorschau: head = Eingaben darüber; die Knöpfe bleiben unten stehen. look(): Das Fenster ist zu, und ob gespeichert wurde, ist nicht sicher – die Seite dahinter liest neu */

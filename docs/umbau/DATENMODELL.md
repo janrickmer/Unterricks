@@ -193,8 +193,10 @@ Die Einheit behält ihre eigene Kopie, denn sie darf von der Klasse abweichen (z
   es noch und sagen, dass es nicht zählt.
 - Verliert die letzte Stunde hinter dem Ende ihren Termin auf einem anderen Weg (unterrichtsfreier Tag, Krankmeldung,
   Datum der Sitzung), kann ein solcher Stand noch gespeichert sein. Er zählt trotzdem nicht mehr: `paramsOf` lässt ihn beim
-  Lesen weg, und das nächste Speichern der Rahmendaten entfernt ihn. Bekommt vorher wieder eine Stunde dahinter ein Datum,
-  gilt er bis zu diesem Tag wieder, schon für ihren Beginn. Eine Krankmeldung lässt den Stundenplan der Einheit, wie er ist.
+  Lesen weg, und das nächste Speichern der Einheit auf ihrer Seite (Rahmendaten oder Tabelle) entfernt ihn. Bekommt
+  spätestens dabei wieder eine Stunde dahinter ein Datum, gilt er bis zu diesem Tag wieder, schon für ihren Beginn. Danach
+  kennt die Einheit den Plan von dort nicht mehr, und den Beginn trägt die Lehrkraft selbst ein. Eine Krankmeldung lässt
+  den Stundenplan der Einheit, wie er ist.
 - **Rückt das Ende nach hinten oder entfällt es** (Rahmendaten, `extend_unit`, der Vorschlag „neues Ende“ in den Prompts),
   zählt für die neue Zeit der Stundenplan der Klasse: Deren Änderungen aus dieser Zeit kommen dazu, soweit sie fehlen,
   nach der Zuordnung aus Abschnitt 6 (3.H4). War bisher kein Ende eingetragen, gilt in der Q-Phase das des Halbjahres als

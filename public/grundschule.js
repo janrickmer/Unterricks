@@ -198,15 +198,19 @@ export function reviseBox(unit, opt = {}) {
   } }, "Krankmeldung rückgängig machen") : null;
   // „Nur speichern“ beim neuen Stundenplan: jetzt verteilen – mit einer neuen Vorschau nur dieser Einheit (planpreview.js)
   const shiftBtn = pending ? h("button", { class: "btn primary", type: "button", onclick: () => {
-    const left = (nu) => { const x = opt.unsaved && opt.unsaved(nu); return x ? "Ihre Änderungen an " + (typeof x === "string" ? x : "der Einheit") : ""; }, first = left();
-    if (first) { toast("Bitte speichern Sie zuerst " + first + ". Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
+    const left = (nu) => (opt.unsaved && opt.unsaved(nu)) || "", first = left();   // true: an der Einheit selbst; ein Text sagt, woran auf der Seite einer Sitzung
+    if (first) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + (first === true ? "der Einheit" : first) + ". Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
     const root = box.closest("main") || box;   // ist die Lehrkraft inzwischen auf einer anderen Seite, bleibt sie dort
     shiftDialog(unit, async () => {
       try {
         const r = root.isConnected && await tapi("GET", "/api/teacher/units/" + unit.id);
         if (!root.isConnected) return;
         const typed = left(r.unit);   // das Fenster war schon zu, während noch gespeichert wurde, und die Lehrkraft hat weitergearbeitet: Ihre Eingaben bleiben stehen
-        if (typed) { if (r.unit.version !== unit.version) toast("Hier stehen noch die Termine von vorher: " + typed + " sind noch nicht gespeichert und gingen beim Neuladen der Seite verloren.", "", 9000); return; }
+        if (typed) {
+          if (r.unit.version !== unit.version) toast("Hier stehen noch die Termine von vorher. " + (typed === true ? "Speichern lässt sich die Einheit erst nach dem Neuladen der Seite, und dabei gehen Ihre Änderungen verloren. Bitte kopieren Sie vorher, was Sie behalten möchten."
+            : "Bitte speichern Sie Ihre Änderungen an " + typed + " und laden Sie die Seite dann neu."), "", 12000);
+          return;
+        }
         if (opt.onChange) opt.onChange(r.unit); refocus();
       } catch (x) { errToast(x); }
     });

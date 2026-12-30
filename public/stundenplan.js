@@ -308,7 +308,15 @@ export async function timetablePage(id = null) {
     }
   };
   let behind = false;   // Nach dem letzten Speichern ging das Neulesen nicht: Die Seite zeigt noch die Termine von vorher
-  const learn = async () => { await read(); behind = false; prune(); for (const [k] of SCHOOLS) asks[k].learn(all.weeks[k]); }, reread = async () => { await learn(); paintClasses(true); };
+  const learn = async () => { await read(); behind = false; prune(); for (const [k] of SCHOOLS) asks[k].learn(all.weeks[k]); };
+  /* Schritt 2 mit dem neuen Stand neu zeichnen: Wer dort gerade etwas einträgt, behält den Fokus – im Feld, das wieder so heißt */
+  const reread = async () => {
+    await learn();
+    const a = document.activeElement, box = a && groups.contains(a) ? a.closest(".tp-class") : null, name = (x) => x.getAttribute("aria-label") || x.textContent || x.className;
+    paintClasses(true);
+    const el = box && blocks.has(box.id.slice(3)) && [...document.getElementById(box.id).querySelectorAll("input, select, button")].find((x) => name(x) === name(a));
+    if (el) el.focus({ preventScroll: true });
+  };
   const notYet = (hidden) => "Noch nicht gespeichert sind Ihre Eingaben zu " + hidden + ".", leave = (text) => { st.saved = true; savedNote = text; go(SETTINGS); };
   /* Gespeichert, aber zu einem anderen Tag sind noch Eingaben da (hidden): Die Seite bleibt offen, nur das Gespeicherte ist daraus verschwunden. Fielen beim Speichern auch die Termine
      weg, um die es dort ging, geht es weiter wie sonst */

@@ -119,7 +119,7 @@ export async function unitPage(id) {
   // ungespeicherte Rahmendaten bleiben stehen; ein neuer Titel (Datei, Claude) kommt ins Feld, wenn dort nichts Eigenes steht
   const keptFrame = () => { if (titleEl.value === titleEl._saved) titleEl.value = u.title || ""; titleEl._saved = u.title || ""; return frameEl; };
   const paint = () => {
-    const content = filled(), turned = first !== null && first !== content;
+    const content = filled(), turned = first !== null && first !== content, a = document.activeElement, writing = framed && frameEl && frameEl.contains(a) ? a : null, y0 = writing && writing.getBoundingClientRect().top;
     first = content; editing = false;
     clear(main);
     const badge = h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt · Sitzungen angelegt" : "Entwurf" });
@@ -129,12 +129,18 @@ export async function unitPage(id) {
       ? pageHead({ fach: "gs", crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge, sub: gsc ? gsc.label + " · " + gsc.gradeText : "Grundschule" })
       : pageHead({ fach: u.subject, crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge,
         sub: subjectName(u.subject) + " · " + classShort(u.klass) + " · " + gradeInfo(u.klass).text }),
-      // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden
-      reviseBox(u, { unsaved: (nu) => unsaved() && !sameRows(nu), onChange: (nu) => { if (sameRows(nu)) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
+      // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden – außer es sind nur Rahmendaten
+      // offen (free, unten): Sie bleiben stehen, und der neue Stand kommt dazu, wie beim Zurückkehren
+      reviseBox(u, { unsaved: (nu) => unsaved() && !(nu && (sameRows(nu) || free(nu))), onChange: (nu) => { if (sameRows(nu) || (framed && free(nu))) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
       content ? [plan1(), frame()] : [frame(), plan1()], ioCard(), share.el));
     showDirty();
     share.refresh();
     if (turned) window.scrollTo(0, 0);   // das Schema steht jetzt oben
+    else if (writing) {   // die Karte ist dieselbe geblieben: Wer dort gerade schreibt, schreibt an derselben Stelle weiter
+      writing.focus({ preventScroll: true });
+      const dy = writing.getBoundingClientRect().top - y0;
+      if (dy && typeof window.scrollBy === "function") window.scrollBy(0, dy);
+    }
   };
   /* Die Einheit hat inzwischen einen neueren Stand (z. B. von Claude): neu laden oder hier weiterarbeiten */
   const conflict = async () => {

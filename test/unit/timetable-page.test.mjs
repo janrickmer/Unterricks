@@ -803,12 +803,71 @@ test("Kommt beim Speichern etwas dazwischen und geht auch keine neue Vorschau, s
   assert.deepEqual([alerts(), note(), locks(), focused(), where().contains(showing), showing.classList.contains("primary")],
     [["Inzwischen hat sich etwas geändert. Gespeichert wurde nichts. " + GONE], "", [...FREE, "aus", "aus"], "Vorschau anzeigen", true, true]);
   await show();
-  assert.deepEqual([alerts(), buttons(), stored(c, u).version], [[], ["an", "an"], version], "gespeichert ist noch nichts");
+  assert.deepEqual([alerts(), buttons(), stored(c, u).version, note().startsWith(PRE)], [[], ["an", "an"], version, true], "gespeichert ist noch nichts, und die neue Vorschau sagt es");
   missing(/\/timetable\/preview$/);
   click(page(), nameOf(box())); await idle();
   assert.deepEqual([alerts(), focused(), where().contains(showing), buttons()], [[GONE], "Vorschau anzeigen", true, ["aus", "aus"]]);
   await show();
   assert.deepEqual([alerts(), box().checked, buttons()], [[], true, ["an", "an"]], "das Häkchen gilt weiter");
+});
+test("Kommt beim Speichern etwas dazwischen und schreibt die Lehrkraft schon weiter, während die Seite neu liest, bleibt der Fokus in ihrem Feld, und nichts springt. Dass nichts gespeichert wurde, sagt die Statuszeile trotzdem – auch noch bei der nächsten Vorschau", async () => {
+  const STALE = "Sie haben etwas geändert. Bitte wählen Sie noch einmal „Vorschau anzeigen“.", proto = document.body.constructor.prototype, was = proto.scrollIntoView, warned = () => $(".tp-note", page()).classList.contains("warnc");
+  const cases = { "das Datum": [() => put(field(step(1), "Datum"), "2027-01-20"), "Datum"], "ein Termin; Schritt 2 ist danach neu gezeichnet": [(k) => what(k, "Di 08:00–08:40", "entfällt"), "Di 08:00–08:40: Was ändert sich?"],
+    "A- und B-Wochen": [(k) => click(block(k), "Es gibt A- und B-Wochen"), "Es gibt A- und B-Wochen"],
+    "ein neuer Termin, noch ohne Beginn": [(k) => click(block(k), "+ Termin"), "Wochentag des neuen Termins 1", (k) => put(field(block(k), "Beginn des neuen Termins 1 (Uhrzeit)"), "10:00")] };
+  for (const [name, [write, where, complete]] of Object.entries(cases)) {
+    c = await ctx();
+    const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k);
+    await open(); when("ab einem Datum", "2027-01-13"); what(k, "Mo 08:00–08:40", "entfällt");
+    await show();
+    await ok(c, "POST", "/free-days", { label: "Pädagogischer Tag", from: "2027-01-19", scope: "gym" });
+    const { version } = stored(c, u), goOn = pause(/^GET .*\/courses$/), asked = sent("POST", "/timetable/preview").length;
+    let jumps = 0;
+    click(step(3), SHIFT); await D.sleep(20);
+    write(k);
+    assert.equal(focused(), where, name);
+    proto.scrollIntoView = () => { jumps++; };
+    try { await goOn(); } finally { proto.scrollIntoView = was; }
+    assert.deepEqual([focused(), jumps, note(), warned(), alerts(), locks(), sent("POST", "/timetable/preview").length - asked, stored(c, u).version],
+      [where, 0, "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts. " + STALE, true, [], [...FREE, "aus", "aus"], 0, version], name);
+    if (complete) complete(k);
+    await show();
+    assert.deepEqual([note().startsWith(PRE), warned(), alerts(), buttons()], [true, true, [], ["an", "an"]], name + ": die nächste Vorschau");
+    put(field(step(1), "Datum"), "2027-01-21");
+    assert.deepEqual([note(), warned()], [STALE, false], name);
+    await show();
+    assert.deepEqual([note().startsWith("Inzwischen"), warned(), buttons()], [false, false, ["an", "an"]], name + ": danach nicht mehr");
+  }
+});
+test("Schließt die Lehrkraft die Seite oder das Fenster, während nach „Inzwischen hat sich etwas geändert“ noch neu gerechnet wird, sagt eine Meldung, dass nichts gespeichert wurde; im Fenster gilt eine andere Woche sofort", async () => {
+  const NOTHING = "Stundenplan: Gespeichert wurde nichts. Inzwischen hat sich etwas geändert.", PREVIEW = /\/timetable\/preview$/, off = (from) => ok(c, "POST", "/free-days", { label: "Pädagogischer Tag", from, scope: "gym" });
+  const k = await make(c, gym("8A", "Mo 08:00 A, Di 08:00", { schoolWeek: { monday: "2027-01-04", week: "A" } })), u = eight(k);
+  /* Speichern (etwas kam dazwischen), dann act(), während die neue Vorschau noch rechnet → letzte Meldung; gespeichert ist nichts */
+  const meanwhile = async (root, button, act) => {
+    $("#toasts").replaceChildren();
+    const before = W.dump(c), goOn = pause(PREVIEW);
+    click(root, button); await D.sleep(20); act(); await goOn();
+    assert.ok(W.dump(c) === before, "nichts gespeichert");
+    return toastText();
+  };
+  await open(); when("ab einem Datum", "2027-01-13"); what(k, "Di 08:00–08:40", "wird zu …"); target(block(k), "statt Di 08:00–08:40", { day: "Freitag" });
+  await show(); await off("2027-01-15");
+  assert.deepEqual([await meanwhile(step(3), SHIFT, elsewhere), globalThis.__go], [NOTHING, []], "die Seite");
+  const card = SP.timetableCard().el;
+  $("#app").replaceChildren(card); await idle();
+  await press("Ab einer Woche tauschen", card); await off("2027-01-19");
+  const root = dialog().parentNode;
+  assert.equal(await meanwhile(root, SHIFT, () => put(field(root, "Tauschen ab der Woche ab Montag,"), "11.01.2027 (KW 2, bisher B-Woche)")), null, "andere Woche gewählt: Das Fenster ist noch offen");
+  assert.deepEqual([focused(), note(root).startsWith(PRE), alerts(root), buttons(root)], ["Tauschen ab der Woche ab Montag,", true, [], ["an", "an"]]);
+  await off("2027-01-25");
+  assert.deepEqual([await meanwhile(root, SHIFT, () => click(root, "Schließen")), dialog()], [NOTHING, null], "Fenster „A- und B-Wochen tauschen“");
+  await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00 A, Di 08:00>Do 08:00")]]), false);
+  const main = document.createElement("main"), seen = [], unitNow = async () => (await ok(c, "GET", "/units/" + u)).unit, box = reviseBox(await unitNow(), { onChange: (x) => { seen.push(x.version); } });
+  main.append(box); $("#app").replaceChildren(main);
+  await press("Sitzungen jetzt verschieben", box);
+  await ok(c, "PATCH", "/units/" + u, { title: "Demokratie heute", baseVersion: (await unitNow()).version });
+  const win = dialog();
+  assert.deepEqual([await meanwhile(win, "Sitzungen verschieben", () => click(win, "Schließen")), dialog(), seen], [NOTHING, null, []], "Fenster „Sitzungen jetzt verschieben“");
 });
 test("Geht die Lehrkraft während eines langsamen Speicherns in die Einstellungen, liest die Karte dort neu, sobald das Ergebnis da ist: Sonst zeigte sie den Plan von vorher", async () => {
   const k = await make(c, gym("8A", "Mo 08:00")), line = (card) => $$(".tp-line", card).map((x) => text(x).replace("8A (Politik und Wirtschaft)", ""));
@@ -968,25 +1027,48 @@ test("Fenster geschlossen und weitergegangen, während noch gespeichert wird: Ei
   click(dialog(), "Schließen"); elsewhere(); await free();
   assert.deepEqual([seen, dialog(), toastText(), stored(c, u).revise.items.some((x) => x.pending)], [[], null, "Gespeichert: 3 Stunden haben einen neuen Termin. 1 Stunde hat keinen Termin mehr.", false]);
 });
-test("Fenster geschlossen und in der Einheit weitergearbeitet, während noch verschoben wird: Die Eingaben bleiben stehen, und eine Meldung sagt, dass die Seite noch die Termine von vorher zeigt; ohne Eingaben lädt sie neu", async () => {
-  const STILL = "Hier stehen noch die Termine von vorher: Ihre Änderungen an der Einheit sind noch nicht gespeichert und gingen beim Neuladen der Seite verloren.";
-  for (const [name, act, unlucky] of [["Rahmendaten", () => put(field(page(), "Thema der Einheit"), "Demokratie heute")], ["Rahmendaten, Antwort verloren", () => put(field(page(), "Thema der Einheit"), "Demokratie heute"), true], ["nichts getippt", null], ["Antwort verloren, nichts getippt", null, true]]) {
+test("Fenster geschlossen und in der Einheit weitergearbeitet, während noch verschoben wird: Offene Rahmendaten bleiben stehen, auch der Fokus, und lassen sich danach speichern. Ginge etwas verloren, bleibt die Seite, wie sie ist, und eine Meldung sagt, was zu tun ist; ohne Eingaben lädt sie neu", async () => {
+  const STILL = "Hier stehen noch die Termine von vorher. Speichern lässt sich die Einheit erst nach dem Neuladen der Seite, und dabei gehen Ihre Änderungen verloren. Bitte kopieren Sie vorher, was Sie behalten möchten.";
+  const FRAME = ["Thema der Einheit", "Demokratie heute"], cases = { Rahmendaten: { type: FRAME, then: "übernommen" }, "Rahmendaten, Antwort verloren": { type: FRAME, unlucky: true, then: "übernommen" }, "Rahmendaten, und das Ende ändert sich mit": { type: FRAME, longer: true, then: "Meldung" },
+    Tabelle: { type: ["Stundenfrage 1", "Wer bestimmt?"], then: "Meldung" }, "nichts getippt": { then: "neu" }, "Antwort verloren, nichts getippt": { unlucky: true, then: "neu" } };
+  for (const [name, { type, unlucky, longer, then }] of Object.entries(cases)) {
     c = await ctx(); $("#toasts").replaceChildren();
-    const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k), lines = () => $$("#toasts > *").map(text);
-    await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00>Do 08:00, Di 08:00")]]), false);
+    const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k, longer ? { end: "2027-01-26" } : {}), still = () => $$("#toasts > *").map(text).includes(STILL);
+    await saveNow(c, changeOf("2027-01-13", [[k, W.P(longer ? "Mo 08:00>, Di 08:00" : "Mo 08:00>Do 08:00, Di 08:00")]]), false);
     await UN.unitPage(u); await idle();
-    const main = page(), theme = field(main, "Thema der Einheit"), loads = () => sent("GET", "/units/" + u).length;
+    const main = page(), theme = field(main, FRAME[0]), loads = () => sent("GET", "/units/" + u).length;
     await press("Sitzungen jetzt verschieben", main);
+    if (longer) { click(dialog(), /^Ende der Einheit/); await idle(); }
     const free = pause(SAVE), before = loads();
     if (unlucky) lose = SAVE;
     click(dialog(), "Sitzungen verschieben"); await D.sleep(5);
     click(dialog(), "Schließen");
-    if (act) act();
-    await free();
+    if (type) put(field(main, type[0]), type[1]);
+    // das Feld stand 300 px unter dem oberen Rand, nach dem Neuzeichnen 1 200: Die Seite rückt nach
+    const tops = [300, 1200], rolled = [];
+    theme.getBoundingClientRect = () => ({ top: tops.shift() }); window.scrollBy = (x, y) => { rolled.push([x, y]); };
+    try { await free(); } finally { delete window.scrollBy; delete theme.getBoundingClientRect; }
+    assert.deepEqual(rolled, then === "übernommen" ? [[0, 900]] : [], name + ": die Seite bleibt, wo sie war");
     assert.equal(stored(c, u).revise.items.some((x) => x.pending), false, name + ": verschoben ist es");
-    if (act) assert.deepEqual([page() === main, theme.isConnected, theme.value, lines().includes(STILL), loads() - before], [true, true, "Demokratie heute", true, 1], name);
-    else assert.deepEqual([theme.isConnected, lines().includes(STILL), loads() - before, named(page(), "Sitzungen jetzt verschieben").length], [false, false, 2, 0], name);
+    assert.deepEqual([theme.isConnected, still(), loads() - before, named(page(), "Sitzungen jetzt verschieben").length], { übernommen: [true, false, 1, 0], Meldung: [true, true, 1, 1], neu: [false, false, 2, 0] }[then], name);
+    if (type) assert.deepEqual([page() === main, field(main, type[0]).value, focused()], [true, type[1], type[0]], name + ": das Getippte steht noch da, und der Fokus ist darin");
+    if (then !== "übernommen") continue;
+    const dates = plan(c, u);
+    await press("Speichern und Termine berechnen", main);
+    assert.deepEqual([dialog(), (await ok(c, "GET", "/units/" + u)).unit.title, plan(c, u)], [null, FRAME[1], dates], name + ": gespeichert, ohne Rückfrage");
   }
+  // auf der Seite einer Sitzung lässt sich das Getippte auch danach noch speichern: Dort sagt die Meldung das
+  c = await ctx(); $("#toasts").replaceChildren();
+  const k = await make(c, gs("Mo 08:00, Di 08:00")), u = eight(k), main = document.createElement("main"), seen = [];
+  await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00>Do 08:00, Di 08:00")]]), false);
+  let typed = "";
+  const box = reviseBox((await ok(c, "GET", "/units/" + u)).unit, { unsaved: () => typed, onChange: (x) => { seen.push(x.version); } });
+  main.append(box); $("#app").replaceChildren(main);
+  await press("Sitzungen jetzt verschieben", box);
+  const free = pause(SAVE);
+  click(dialog(), "Sitzungen verschieben"); await D.sleep(5);
+  click(dialog(), "Schließen"); typed = "der Zusammenfassung für die Lehrkraft"; await free();
+  assert.deepEqual([seen, toastText()], [[], "Hier stehen noch die Termine von vorher. Bitte speichern Sie Ihre Änderungen an der Zusammenfassung für die Lehrkraft und laden Sie die Seite dann neu."]);
 });
 test("Ändert „Sitzungen jetzt verschieben“ an den Zeilen der Einheit nichts, ginge durch das Übernehmen nichts verloren: Eingaben bleiben, und der Hinweis ist weiter", async () => {
   const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k);
