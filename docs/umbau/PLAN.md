@@ -22,6 +22,11 @@ Zeitfenster (E2, E30): Abschnitt 0 ab 11.12.2026 · Hauptphase ab 18.12.2026 · 
 zum alten Feibeitsblatt nach 2.H2 ebenfalls). Der Branch des Altsystems (`ccr-a0b9567a-04ain7`) bleibt eingefroren und
 leitet nur noch um.
 
+Abschnitt 3 ist seit dem 30.12.2026 abgeschlossen. Teil A der Abnahme (`abnahme/3.md`, Punkte 1 bis 31) hat die Lehrkraft
+an diesem Tag auf test.unterricks.de bestanden. Nur Punkt 27 („Während einer Sitzung“) ist „unklar“, weil er sich in den
+Ferien nicht prüfen lässt; sie sieht ihn am 13.01.2027 im Unterricht nach. Seit demselben Tag läuft der Stand
+`5add8707a0f2` auf unterricks.de, Teil B (Punkte 32 bis 38) ist dort bestanden und Tor 3 erreicht.
+
 ## 0 Vorab und Fundament (darf vor dem 18.12. laufen)
 
 | Kennung | Inhalt | Modell |
@@ -119,7 +124,7 @@ bestanden: Eine Probe-Einheit über den Konnektor hat in jeder Sitzung Datum, Nu
 | 4.H5 | Wunsch 5 (Selbstlern-Unterricht) | opus |
 | 4.H6 | Wunsch 3 (Podcast) | sonnet |
 | 4.H7 | Wunsch 9 (Datenschutz und Impressum) | sonnet |
-| 4.F | Abnahme am Testserver, danach Freigabe-Sitzung | – |
+| 4.F | Abnahme am Testserver (`abnahme/4.md`, Teil A), danach Freigabe-Sitzung, danach Teil B auf unterricks.de | – |
 
 Die KI-Entscheidung der Lehrkraft aus 0.H4 steht schon fest (E12–E18).
 
