@@ -193,10 +193,11 @@ Die Einheit behält ihre eigene Kopie, denn sie darf von der Klasse abweichen (z
 - **Rückt das Ende nach hinten oder entfällt es** (Rahmendaten, `extend_unit`, der Vorschlag „neues Ende“ in den Prompts),
   zählt für die neue Zeit der Stundenplan der Klasse: Deren Änderungen aus dieser Zeit kommen dazu, soweit sie fehlen,
   nach der Zuordnung aus Abschnitt 6 (3.H4). War bisher kein Ende eingetragen, gilt in der Q-Phase das des Halbjahres als
-  bisheriges.
+  bisheriges, auch wenn die Einheit in das zweite Halbjahr umzieht.
 - Rahmendaten und `paramsText` nennen jeden Stand aus dem Zeitraum der Einheit („bis 12.01.: … · ab 13.01.: …“), andere
-  nicht. Fehlt der Beginn, beginnt der Zeitraum dafür heute; fehlt das Ende, ist er offen. In 3.H2 ändern die Rahmendaten
-  nur den jüngsten, ab 3.H4 jeden davon, der heute oder später gilt, für sich; sein Datum bleibt.
+  nicht. Fehlt der Beginn, beginnt der Zeitraum dafür heute; fehlt das Ende, ist er offen; liegt eine Stunde hinter dem
+  Ende, reicht er in den Rahmendaten bis zu ihr. In 3.H2 ändern die Rahmendaten nur den jüngsten, ab 3.H4 jeden davon, der
+  heute oder später gilt, für sich; sein Datum bleibt.
 
 ### 4.4 Eine Stelle rechnet
 
@@ -271,11 +272,13 @@ anderen ihre Termine zurück. Laufen die Daten danach nicht aufsteigend, steht e
 schon Sitzungen, kommen dafür nur Termine infrage, die noch nicht vorbei sind und nach der letzten begonnenen liegen: Keine
 Sitzung rückt in die Vergangenheit. Ohne Sitzungen sind es alle aus dem Zeitraum; so lässt sich eine Einheit auch
 nachträglich planen. Eine Sitzung ohne Beginn gilt ab 0 Uhr ihres Tages als begonnen. Speichert Claude den Plan am
-Gymnasium, gilt dasselbe für Zeilen ohne Termin.
+Gymnasium, gilt dasselbe für Zeilen ohne Termin. Fehlt der Einheit dabei Beginn oder Ende, zählt zum Rechnen, was in
+Abschnitt 6 unter „Verteilen“ Nr. 3 steht, in der Grundschule auch, wenn Claude den Plan speichert (3.H4); ein Entwurf
+(dort Nr. 6) bleibt ohne Termine.
 
 Beim Verteilen ist ein Termin belegt, wenn eine bleibende Stunde zu seiner Zeit beginnt, sonst der nächstgelegene ihres Tages,
 dazu jeder, in den sie hineinreicht (`takenSlots`). Ein zweiter Termin am selben Tag bleibt damit vergebbar. Krankmeldung,
-Überarbeitung durch Claude in der Grundschule, `extend_unit` und „Noch freie Termine“ zählen bis 3.H4 wie vorher (`occupy`).
+Überarbeitung durch Claude in der Grundschule, `extend_unit` und „Noch freie Termine“ zählen weiter wie vorher (`occupy`).
 
 ### 5.5 Abgeschlossen
 
@@ -294,15 +297,21 @@ Klassen. Gespeichert werden alle betroffenen Klassen in einem Batch, ganz oder g
 `course_times`, je betroffener Einheit der neue Stand (`setTimesFrom`), ihre Zeilen, ihre Sitzungen und ihr Hinweis. Die
 erste Anweisung des Batches prüft alles auf einmal und bricht ihn sonst ab: Jede betroffene Einheit hat noch die gelesene
 Version, jede betroffene Klasse noch das gelesene `courses.updated_at` und keine Einheit, die die Vorschau nicht kannte,
-eine neue Klasse gibt es noch nicht, und die A-/B-Wochen sind die gelesenen; die Einheiten kommen zuletzt. Jede Änderung
-an `course_times` setzt deshalb auch `courses.updated_at`. Passt die Bedingung nicht, wird nichts gespeichert, und die
+eine neue Klasse gibt es noch nicht (entsteht ein Grundschulkurs, der keinen eindeutigen Schlüssel hat: es gibt noch so
+viele Kurse wie gelesen), und die A-/B-Wochen sind die gelesenen; die Einheiten kommen zuletzt. Jede Änderung an
+`course_times` setzt deshalb auch `courses.updated_at`. Passt die Bedingung nicht, wird nichts gespeichert, und die
 Vorschau lädt neu. Dasselbe gilt, wenn der Server beim Speichern andere Termine ausrechnet als in der Vorschau, etwa weil
 inzwischen eine Sitzung begonnen hat oder freie Tage dazukamen: Die Vorschau trägt dafür eine Prüfsumme ihres Ergebnisses
 (für beide Knöpfe dieselbe), die das Speichern mitschickt.
 
 **Neue Klassen** entstehen erst mit dem Stundenplan (erste Zeile leer, 3.6). Einen neuen gemischten Kurs, zu dessen
-Klassen es in diesem Schuljahr schon Einheiten, Sitzungen oder im selben Zug geänderte Termine gibt, lehnt der Server hier
-ab: Er übernähme sie (3.5) und wird zuerst unter „Klassen & Unterrichtseinheiten“ angelegt.
+Klassen es in diesem Schuljahr schon Einheiten, Sitzungen oder Termine gibt (auch im selben Zug eingetragene), lehnt der
+Server hier ab: Er übernähme die Einheiten, und der Stundenplan der Klassen fiele weg (3.5). Er wird zuerst unter „Klassen
+& Unterrichtseinheiten“ angelegt.
+
+**Zweimal derselbe Beginn:** Zwei Termine einer Klasse am selben Tag zur selben Uhrzeit nimmt die Seite nicht an, außer
+einer gilt nur in A-, der andere nur in B-Wochen (wie das Formular der Klasse). Überschneiden sich Termine sonst, auch mit
+anderen Klassen, steht nur ein Hinweis da.
 
 **Zuordnung der Termine:** Eine Einheit folgt ihrer Klasse Termin für Termin. Verglichen wird auf beiden Seiten der Stand,
 der bisher am Stichtag gilt.
@@ -315,7 +324,8 @@ der bisher am Stichtag gilt.
 - Kein Termin steht doppelt da: Fällt ein neuer oder geänderter Termin der Klasse auf Tag und Uhrzeit eines Termins, den
   die Einheit sonst behielte (also keines, der durch dieselbe Änderung wandert oder entfällt), ersetzt er ihn in den
   gemeinsamen Wochen, auch bei einer Einheit, die ihn sonst nicht bekäme; für sie gilt er nur in diesen Wochen. Hat ein
-  eigener keine Uhrzeit, genügt der Tag.
+  eigener keine Uhrzeit, genügt der Tag. Ist ein Termin ohne Uhrzeit einem der Klasse zugeordnet, zählt er mit deren
+  Uhrzeit.
 - Kämen für eine Einheit mehr als zehn Termine zusammen, wird die Änderung mit ihrem Namen abgelehnt.
 - Nimmt die Lehrkraft die Klasse ganz heraus, hat die Einheit ab dem Stichtag keine Termine mehr, auch keine eigenen.
   Dasselbe gilt, wenn alle Termine der Klasse entfallen und keiner dazukommt.
@@ -344,9 +354,11 @@ eines davon nach „Nur speichern“ noch aussteht.
 der Klasse.
 
 1. **Fest** sind begonnene Sitzungen (Beginn erreicht; heute ohne Uhrzeit; Live-Präsentation läuft) und Zeilen mit einem
-   Datum vor dem Stichtag oder vor heute. Liegt der Stichtag nicht in der Zukunft und hat eine Einheit heute eine feste
-   Sitzung, beginnt das Verteilen für sie erst morgen, und alle ihre Sitzungen von heute bleiben; ihr neuer Stand gilt
-   trotzdem ab dem Stichtag.
+   Datum vor dem Stichtag oder vor heute. Als laufend gilt eine Live-Präsentation nur bei einer Sitzung von heute und nur,
+   wenn sie heute begonnen oder weitergeschaltet wurde: Sie meldet sich auch nach dem Schließen noch als aktiv, und eine
+   Probe am Vortag soll keine Sitzung festhalten. Liegt der Stichtag nicht in der Zukunft und hat eine Einheit heute eine
+   feste Sitzung, beginnt das Verteilen für sie erst morgen, und alle ihre Sitzungen von heute bleiben; ihr neuer Stand
+   gilt trotzdem ab dem Stichtag.
 2. **Beweglich** sind alle übrigen Zeilen, auch die ohne Termin, in der Reihenfolge der Einheit – außer denen, die nach
    einem Ausfall ohne Termin bleiben sollen (`keep`, Abschnitt 7).
 3. **Frei** sind die Termine nach neuem Stundenplan ab dem Stichtag, deren Beginn noch bevorsteht (ohne Uhrzeit: ab
@@ -357,7 +369,7 @@ der Klasse.
      Tag ihres Halbjahres).
    - Fehlt das Ende, zählt der frühere von zwei Tagen: das Ende des Schuljahres (Q-Phase: des Halbjahres) und der Tag vor
      der nächsten Einheit derselben Klasse. Das ist die erste, die nach dem Beginn dieser Einheit und nach ihrer letzten
-     Stunde mit Datum anfängt.
+     Stunde mit Datum anfängt. Ein Ende vor dem Beginn zählt wie ein fehlendes.
    - Liegt eine Stunde hinter dem Ende, zählt ihr Datum als Ende, außer nach dem Ende und bis zu diesem Tag beginnt eine
      andere Einheit der Klasse.
    - Fehlt einer anderen Einheit der Klasse der Beginn, zählt auch für sie ihre erste Stunde mit Datum; hat sie keine,
@@ -373,10 +385,11 @@ der Klasse.
 zum Donnerstag. Vorher liegen die Stunden 5 bis 8 am Mo 18., Di 19., Mo 25. und Di 26.01.; danach am Do 14., Di 19., Do
 21. und Di 26.01.
 
-**Was die Vorschau außerdem nennt:** einen Klausurtermin, der nicht mehr auf einem Unterrichtstag liegt (er wird nie
-verschoben und nie belegt) · Selbstlern-Phasen, deren Termin oder deren folgende Sitzung sich ändert, mit altem und neuem
-Datum (daran hängen Stationen, Musterlösung und die Zeit der KI-Hilfen) · Sitzungen ohne Einheit (sie bleiben, wo sie
-sind) · Stunden, die nach einem Ausfall ohne Termin bleiben, mit dem Weg zu einem neuen („Termine neu verteilen“ in der
+**Was die Vorschau außerdem nennt:** einen Klausurtermin, der nicht mehr auf einem Unterrichtstag liegt, auch bei einem
+Entwurf (er wird nie verschoben und nie belegt) · Selbstlern-Phasen, deren Termin oder deren folgende Sitzung sich ändert,
+mit altem und neuem Datum (daran hängen Stationen, Musterlösung und die Zeit der KI-Hilfen), auch schon vergangene; ändert
+sich nur die nächste Sitzung mit der Lehrkraft, nennt sie diese · Sitzungen ohne Einheit (sie bleiben, wo sie sind) ·
+Stunden, die nach einem Ausfall ohne Termin bleiben, mit dem Weg zu einem neuen („Termine neu verteilen“ in der
 Einheit) · Einheiten, die nur einen Teil der Termine ihrer Klasse haben, mit alten und neuen Terminen, auch wenn sich an
 ihnen nichts ändert · geänderte Längen. Reichen die Termine nicht, bietet sie an, das Ende der Einheit zu verlängern,
 höchstens bis vor den Beginn der nächsten Einheit derselben Klasse und bis zum Ende des Schuljahres (in der Q-Phase des

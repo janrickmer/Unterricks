@@ -205,7 +205,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   `courseSettingsCard`), `unitgroup.js` (`unitsByState`, `openUnitId`, `unitCard`), `grundschule.js` (`courseFields`, `gsCourseCard`, `gsBasesCard`, `reviseBox`).
 - Stundenplan ab einem Datum (3.H4): `stundenplan.js` (Karte `timetableCard` der Einstellungen, Seite `timetablePage`), `planpreview.js` (Vorschau und Knöpfe
   `previewPane`; Fenster `shiftDialog` = „Sitzungen jetzt verschieben“, `weekDialog` = A- und B-Wochen tauschen), `planhints.js` (offene Hinweise aus
-  `GET /api/teacher/schedule`, auf der Startseite und in den Einstellungen; Text überall aus `reviseTexts` in `planning.js`). Ungespeichertes beim Verlassen: `guardLeave` (`app.js`).
+  `GET /api/teacher/schedule`, auf der Startseite und in den Einstellungen; Text überall aus `reviseTexts` in `planning.js`). Ungespeichertes beim Verlassen: `guardLeave`, vor dem Abmelden `mayLeave` (`app.js`).
 - Große Module: `shared.js` (2 699 Zeilen, Logik für Browser **und** Worker), `session.js` (2 195; `markedDialog` `:441`),
   `presenter.js` (1 501), `planning.js` (1 146: Stundenplan, Termine, Nummern `rowNumber`, Schema `stepGroups`, Claude-Prompts), `selbstlern.js` (613),
   `units.js` (`leupoldView` `:27`, `unitPage`).
