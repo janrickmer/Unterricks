@@ -14,7 +14,7 @@ import { WEEKDAYS, WEEK_TEXT, CLASS_SIZE_MAX, TIMES_MAX, normalizeCourseSettings
  * o = {weekdays, school: „gym“|„gs“, weeks: Zeilen aus school_weeks dieser Schule, freeDays: unterrichtsfreie Tage, unsaved: weekdays sind noch nirgends gespeichert (Formular
  * „Neue Klasse / neuer Kurs“: jeder Termin ist neu), asks: false = nach der A-Woche fragt die Seite selbst (slot: ihr Platz dafür), onChange: läuft nach jeder Eingabe}. → {el, slot, list() →
  * Termine, wie sie gerade dastehen, ab() → gibt es A- und B-Wochen?, read() → {weekdays, schoolWeek?} zum Speichern – oder es wirft eine Meldung für die Lehrkraft, und der Fokus liegt im
- * Feld –, set(weekdays, weeks?) → neuer gespeicherter Stand} */
+ * Feld –, set(weekdays, weeks?) → neuer gespeicherter Stand, learn(weeks) → nur die A-/B-Wochen sind neu, die Eingaben bleiben} */
 export const plainTerm = (w) => ({ day: w.day, minutes: w.minutes, time: w.time || null, ...(w.week ? { week: w.week } : {}) });
 const plain = plainTerm;
 const sameRow = (a, b) => !!b && a.day === b.day && a.minutes === b.minutes && a.time === b.time && a.week === b.week;
@@ -110,7 +110,7 @@ export function timetable({ weekdays = [], school = "gym", weeks = [], freeDays 
     return { weekdays: list.map(plain), ...(answer ? { schoolWeek: answer } : {}) };
   };
   set(weekdays);
-  return { el: h("div", { class: "stack tt" }, rows, h("label", { class: "chk" }, box, "Es gibt A- und B-Wochen"), slot), slot, list: () => list.map(plain), ab: () => ab, read, set };
+  return { el: h("div", { class: "stack tt" }, rows, h("label", { class: "chk" }, box, "Es gibt A- und B-Wochen"), slot), slot, list: () => list.map(plain), ab: () => ab, read, set, learn: (w) => { if (ask) ask.learn(w); } };
 }
 
 /* Schülerzahl aus dem Feld → Text oder null (leer). Steht dort etwas, das keine Zahl ist („2e“), meldet der Browser das Feld als leer: „?“ lehnt normalizeCourseSettings mit seiner Meldung ab */

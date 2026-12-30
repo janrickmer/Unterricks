@@ -132,8 +132,8 @@ export async function unitPage(id) {
   const paint = () => {
     const content = filled(), turned = first !== null && first !== content;
     // Bleibt Ungespeichertes stehen und schreibt die Lehrkraft gerade darin oder sieht sie die offenen Rahmendaten, bleibt es beim Neuzeichnen auch auf dem Bildschirm, wo es ist. Die Rahmendaten sind
-    // danach dasselbe Element; ein Feld der Tabelle ist ein neues mit demselben Namen
-    const a = document.activeElement, kept = framed ? frameEl : null, name = dirty && main.contains(a) ? a.getAttribute("aria-label") : null, writing = name || (kept && kept.contains(a)) ? a : null;
+    // danach dasselbe Element; ein Feld der Tabelle ist ein neues mit demselben Namen (in den Rahmendaten kommen Namen mehrfach vor, etwa je Stundenplan)
+    const a = document.activeElement, kept = framed ? frameEl : null, inFrame = !!frameEl && frameEl.contains(a), name = dirty && !inFrame && main.contains(a) ? a.getAttribute("aria-label") : null, writing = name || (kept && kept.contains(a)) ? a : null;
     const caret = writing && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null, box = kept && kept.getBoundingClientRect();
     const seen = writing || (box && box.top < window.innerHeight && box.bottom > 0 ? kept : null), y0 = seen && seen.getBoundingClientRect().top;
     first = content; editing = false;
@@ -148,7 +148,7 @@ export async function unitPage(id) {
       // „Erledigt“ ändert die Zeilen nicht; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden. Ist etwas ungespeichert, bleibt es stehen (follow); nach dem Verschieben nur, wenn
       // sich der neue Stand damit verträgt (free, unten) – sonst sagt der Kasten, was zu tun ist
       reviseBox(u.server || u, { unsaved: (nu) => unsaved() && !(nu && (sameRows(nu) || free(nu))),
-        undoNote: () => (dirty ? " Ihre ungespeicherten Änderungen an Schema und Tabelle lassen sich danach nicht mehr speichern." : ""),
+        undoNote: () => (dirty ? " Ihre ungespeicherten Änderungen an " + (framed ? "Rahmendaten, " : "") + "Schema und Tabelle lassen sich danach nicht mehr speichern." : ""),
         onChange: (nu) => { if (unsaved() || sameRows(nu)) follow(nu); else { share.keep(); unitPage(id); } } }),
       content ? [plan1(), frame()] : [frame(), plan1()], ioCard(), share.el));
     showDirty();
@@ -197,11 +197,12 @@ export async function unitPage(id) {
     // Stundenplan aus den Kurseinstellungen: der am Ende der Einheit gültige (nur, wenn er dort eingetragen ist und sich von dem der Einheit unterscheidet). Übernommen gilt er ab dem Tag,
     // ab dem er in der Klasse gilt (validFrom, null = von Anfang an) – frühere Termine der Einheit bleiben
     let timesFrom;
-    const cw = u.course && Array.isArray(u.course.weekdays) ? u.course.weekdays : [];
+    const has = (k) => !!k && Array.isArray(k.weekdays) && k.weekdays.length > 0, course = has(u.course) ? u.course : null;
     const wdState = h("p", { class: "small", role: "status" });
-    const takeWd = cw.length && !sameTimes(p.weekdays, cw) ? h("button", { class: "btn small", type: "button", onclick: () => {
-      timesFrom = u.course.validFrom ?? null;
-      tt.set(cw); takeWd.remove(); touch();
+    const takeWd = course && !sameTimes(p.weekdays, course.weekdays) ? h("button", { class: "btn small", type: "button", onclick: () => {
+      const now = has(u.course) ? u.course : course;   // die Karte kann mit ungespeicherten Eingaben stehen geblieben sein, während die Seite schon einen neueren Stand hat
+      timesFrom = now.validFrom ?? null;
+      tt.set(now.weekdays); takeWd.remove(); touch();
       wdState.textContent = "Übernommen – zum Speichern „Speichern und Termine berechnen“ wählen.";
       const sel = tt.el.querySelector("select"); if (sel) sel.focus();
     } }, "Stundenplan aus den Kurseinstellungen übernehmen") : null;
@@ -223,6 +224,7 @@ export async function unitPage(id) {
     const sick = h("div"), freeDays = h("div"), slotInfo = h("div", { class: "small" });
     frameInfo = () => {
       const q = normalizeParams(u.params), slots = computeSlots(u.params), ls = lessonSlots(slots);
+      if (q.abWeeks) { if (all) all.weeks[cal.school] = q.abWeeks; for (const x of [ask, ...tables()]) if (x) x.learn(q.abWeeks); }
       clear(sick).append(...(q.cancelled || []).map((x) => h("p", { class: "small warnc", text: "Ausgefallen (Krankmeldung): " + fmtDay(x.date) + (x.time ? ", " + x.time : "") + " – die Stunden wurden verschoben." })));
       clear(freeDays).append(schoolFreeBox(q));
       clear(slotInfo).append(...nn(ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
