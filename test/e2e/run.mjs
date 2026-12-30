@@ -5037,6 +5037,9 @@ async function main() {
         for (const [label, hash] of GS_PAGES) await audit(dev, label, tStore, hash, null, true);
         for (const [label, hash] of P_PAGES) await audit(dev, label, null, hash, null, true);
       }
+      // vor den übrigen Dialogen: Danach läuft die Live-Präsentation dieser Sitzung („Präsentationsmodus“), und dann fällt sie nicht aus
+      for (const dev of ["iPhone SE", "iPhone 13"])
+        await audit(dev, "Dialog „Sitzung ausfallen lassen?“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.locator("#cancel-btn").click(); await p.locator(".modal .af-opt").first().waitFor({ timeout: 15000 }); });
       for (const dev of ["iPhone SE", "iPhone 13"]) {
         await audit(dev, "Dialog „Stunde mit Claude planen“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).first().click(); await p.locator(".modal").waitFor(); });
         await audit(dev, "Dialog „Link hinzufügen“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.getByRole("button", { name: "Link hinzufügen" }).first().click(); await p.locator(".modal").waitFor(); });
@@ -5048,7 +5051,6 @@ async function main() {
           await p.getByRole("button", { name: "KI-Begriffshilfe nutzen" }).click(); await p.locator(".modal").waitFor(); });
         await audit(dev, "Verlaufsplan bearbeiten (Grundschule)", tStore, "#/lk/s/" + parentLessonId, async (p) => { await p.locator("#gsplan").getByRole("button", { name: "Bearbeiten" }).click(); await p.locator("#gsplan-text").waitFor(); });
         await audit(dev, "Dialog „Wo haben Sie aufgehört?“", tStore, "#/lk/s/" + parentLessonId, async (p) => { await p.getByRole("button", { name: "Zwischenstopp eintragen …" }).click(); await p.locator(".modal").waitFor(); });
-        await audit(dev, "Dialog „Sitzung ausfallen lassen?“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.locator("#cancel-btn").click(); await p.locator(".modal .af-opt").first().waitFor({ timeout: 15000 }); });
         await audit(dev, "Dialog „Stunde ausfallen lassen?“", tStore, "#/lk/s/" + gsNoah.lessons[0], async (p) => { await p.locator("#gs-sick-btn").click(); await p.locator(".modal .cancel-table").waitFor({ timeout: 15000 }); });
         await audit(dev, "Präsentationsmodus", tStore, "#/lk/s/" + lessonId, async (p) => {
           await p.getByRole("button", { name: "Ich bin im Unterricht und starte die Präsentation für alle." }).click(); await p.locator(".presenter").waitFor();
