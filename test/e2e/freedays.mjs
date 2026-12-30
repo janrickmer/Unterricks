@@ -138,12 +138,13 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
       "get_lesson (Gymnasium): Sitzung am freien Tag mit Hinweis, Sitzung ohne Termin mit Grund und Verschiebung");
   }
 
+  // Grundschulkurse bleiben beim Zurücksetzen: in der Testkette gibt es einen zweiten Kurs „2ab“ – geprüft werden die Sitzungen dieses Kurses
   // Kalender: Woche 1 – Mittwoch nur fürs Gymnasium frei (die Sitzung dort markiert), Woche 2 – für beide Schulen frei
   await p.goto(BASE + "/#/lk"); await p.locator(".weekcal .wk-ev").first().waitFor({ timeout: 20000 });
   const day = (i) => p.locator(".weekcal .wk-day").nth(i);
   ok((await day(2).locator(".wk-free").textContent()) === "Pädagogischer Tag – unterrichtsfrei (Gymnasium)" && await day(2).getAttribute("class").then((c) => c.includes("free-part"))
     && await day(2).locator(".wk-ev.onfree", { hasText: "8A" }).count() === 1 && (await day(2).locator(".wk-ev.onfree .sr-only").textContent()).includes("liegt auf einem unterrichtsfreien Tag (Pädagogischer Tag)")
-    && await day(1).locator(".wk-ev", { hasText: "Religion 2ab" }).count() === 1 && await day(1).locator(".wk-free").count() === 0,
+    && await day(1).locator('.wk-ev[href="#/lk/s/' + lessonOn(gs, D(1)).id + '"]').count() === 1 && await day(1).locator(".wk-free").count() === 0,
     "Wochenkalender: Mittwoch „Pädagogischer Tag – unterrichtsfrei (Gymnasium)“ mit der markierten Sitzung (auch für Screenreader), Dienstag Grundschule wie immer");
   const shotWeek = async (name) => { if (!shots) return; await p.locator(".weekcal").screenshot({ path: join(shots, name + "-laptop-light.png") });
     await p.emulateMedia({ colorScheme: "dark" }); await p.waitForTimeout(150); await p.locator(".weekcal").screenshot({ path: join(shots, name + "-laptop-dark.png") }); await p.emulateMedia({ colorScheme: "light" }); };
@@ -160,8 +161,8 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
   await shotWeek("kalender-beide-schulen");
   // derselbe Kalender auf der Startseite der Grundschule (Woche 1): Mittwoch frei fürs Gymnasium, die Stunden der Grundschule wie immer
   await p.goto(BASE + "/#/lk/klassen"); await p.goto(BASE + "/#/lk"); await p.locator(".weekcal .wk-ev").first().waitFor({ timeout: 20000 });   // Kalender nur noch auf der Startseite
-  ok((await day(2).locator(".wk-free").textContent()) === "Pädagogischer Tag – unterrichtsfrei (Gymnasium)" && await day(1).locator(".wk-ev", { hasText: "Religion 2ab" }).count() === 1
-    && await day(3).locator(".wk-ev", { hasText: "Religion 2ab" }).count() === 1 && await day(2).locator(".wk-ev.onfree", { hasText: "8A" }).count() === 1,
+  ok((await day(2).locator(".wk-free").textContent()) === "Pädagogischer Tag – unterrichtsfrei (Gymnasium)" && await day(1).locator('.wk-ev[href="#/lk/s/' + lessonOn(gs, D(1)).id + '"]').count() === 1
+    && await day(3).locator('.wk-ev[href="#/lk/s/' + lessonOn(gs, D(3)).id + '"]').count() === 1 && await day(2).locator(".wk-ev.onfree", { hasText: "8A" }).count() === 1,
     "Startseite (beide Schulformen): Wochenkalender mit dem Band am Mittwoch, Grundschule Di/Do wie immer");
   const print = (await T("GET", "/api/teacher/print-next")).data;
   ok(print.date !== D(7) && print.date !== D(8), "Druckaufträge: der nächste Arbeitstag überspringt unterrichtsfreie Tage (" + print.date + ")");

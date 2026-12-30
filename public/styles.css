@@ -1600,6 +1600,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .wk-time { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk-who { display: flex; align-items: center; gap: .3rem; min-width: 0; flex-wrap: nowrap; }   /* Fach und Klasse immer in einer Zeile – die Klasse bleibt sichtbar */
 .wk-who strong { flex: 0 0 auto; white-space: nowrap; }
+.wk-ev.short:not(.lane) .ftag { flex: 0 0 auto; }
 .wk-ev .ftag { flex: 0 1 auto; min-width: 1.6rem; overflow: hidden; text-overflow: ellipsis; padding: .1rem .38rem; font-size: .7rem; border-radius: 6px; }
 .wk-exam { font-weight: 800; color: var(--text); }
 .wk-exam-l { display: none; }
@@ -1658,10 +1659,9 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .dl-h:focus { outline: none; } .dl-h:focus-visible { outline: 3px solid var(--fach-text); outline-offset: 3px; border-radius: 4px; }
 .dl-day .wk-knopf:not(:empty) { margin-bottom: .4rem; }
 .dl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
-.dl-ev { --ec: var(--marke); --et: var(--marke-t); display: block; min-height: 44px; padding: .65rem .75rem; border: 1px solid color-mix(in srgb, var(--ec) 30%, var(--line)); border-left: 5px solid var(--ec);
+.dl-ev { --ec: var(--marke); --et: var(--marke-t); display: block; min-height: 44px; padding: .65rem .75rem; border: 1px solid color-mix(in srgb, var(--ec) 45%, var(--line));
   border-radius: var(--radius-s); background: var(--et); color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 .dl-ev:hover { border-color: var(--ec); }
-.dl-ev.open { border-left-style: dashed; }
 .dl-ev.past, .dl-ev.past[data-schule] { --ec: var(--line-ui); --et: var(--surface-2); color: var(--muted); }
 .dl-time { font-variant-numeric: tabular-nums; font-weight: 700; }
 .dl-exam { font-weight: 800; }
@@ -1812,6 +1812,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
    Ohne eigene Farbe: Knopf bzw. Karte wie alle anderen, das Kopfhörer-Schild in Tinte. Im Player ist der gerade mögliche Knopf (Abspielen bzw. Pause)
    primär, der andere gesperrt; der Schieberegler zum Spulen ist mindestens 44px hoch, die Zeit steht in tabellarischen Ziffern. */
 .podcast { margin: 0 0 1.15rem; }
+.hometop > .podcast { margin-top: 1.15rem; }   /* unter Druckaufträgen und Gegenständen (Umbau 3.H5) – die Kästen haben unten keinen Abstand */
 .podcast.loading { min-height: 54px; }
 .pc-go { white-space: normal; text-align: left; max-width: 100%; }
 .pc-go .ico { width: 1.35em; height: 1.35em; flex: none; }

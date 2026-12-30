@@ -3558,15 +3558,17 @@ async function main() {
         // die nächste Woche liegt sicher in der Zukunft (vergangene Termine ohne Sitzung erscheinen nicht – Umbau 3.H5)
         await tp.locator(".weekcal .wk-body:not(.skeleton)").waitFor({ timeout: 15000 });
         await tp.locator(".weekcal").getByRole("button", { name: "Nächste Woche" }).click();
-        await tp.waitForFunction(() => document.querySelectorAll('.weekcal .wk-ev[data-schule="gs"]').length === 5, null, { timeout: 15000 }).catch(() => {});
-        const gev = tp.locator('.weekcal .wk-ev[data-schule="gs"]').first();
-        const wk = { gs: await tp.locator('.weekcal .wk-ev[data-schule="gs"]').count(), tag: await gev.locator(".ftag").textContent(), tagFach: await gev.locator(".ftag").getAttribute("data-schule"),
+        // auch der zweite Kurs (Sachunterricht 3c) steht mit seinem Stundenplan da (Umbau 3.H5) – gezählt wird Religion 2ab
+        const rel = tp.locator('.weekcal .wk-ev[data-schule="gs"]', { hasText: "Religion 2ab" });
+        await tp.waitForFunction(() => [...document.querySelectorAll('.weekcal .wk-ev[data-schule="gs"] strong')].filter((x) => x.textContent === "Religion 2ab").length === 5, null, { timeout: 15000 }).catch(() => {});
+        const gev = rel.first();
+        const wk = { gs: await rel.count(), tag: await gev.locator(".ftag").textContent(), tagFach: await gev.locator(".ftag").getAttribute("data-schule"),
           name: await gev.locator("strong").textContent(), title: await gev.getAttribute("title"), other: await tp.locator('.weekcal .wk-ev[data-schule="gym"]').count() };
         const wkOk = wk.gs === 5 && wk.tag === "Grundschule" && wk.tagFach === "gs" && wk.name === "Religion 2ab" && String(wk.title).startsWith("Grundschule, 08:00–08:45 Religion 2ab") && wk.other > 0;
         if (!wkOk) console.log("    Wochenkalender:", JSON.stringify(wk));
         ok(wkOk, label + ": Wochenkalender mit den Terminen beider Schulformen (Grundschule gekennzeichnet)");
       }
-      await tp.locator('.weekcal .wk-ev[data-schule="gs"]').first().click();
+      await tp.locator('.weekcal .wk-ev[data-schule="gs"]', { hasText: "Religion 2ab" }).first().click();
       await tp.waitForURL(new RegExp("#/lk/klassen/" + gsRelId + "$"));
       await tp.locator("h1", { hasText: "Religion · Jahrgang 2 (Klassen 2a, 2b)" }).waitFor({ timeout: 10000 });
       ok(true, "Klick auf den Grundschul-Eintrag öffnet den Kurs");

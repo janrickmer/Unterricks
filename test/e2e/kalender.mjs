@@ -62,7 +62,7 @@ export async function kalenderE2E({ browser, BASE, T, token, storage, ok, OUT, s
   await dlg.locator(".pn-row .pn-dl").first().click();
   const file = await down;
   ok(/AB Kalender\.pdf$/.test(file.suggestedFilename()) && (await dlg.locator("h2").first().textContent()).startsWith("Druckaufträge für"), "Fenster „Druckaufträge für …“: Datei heruntergeladen (" + file.suggestedFilename() + ")");
-  await shot(p, "fenster-druck");
+  await p.waitForTimeout(700); await shot(p, "fenster-druck");
   await p.keyboard.press("Escape"); await dlg.waitFor({ state: "detached", timeout: 5000 });
   ok(await p.evaluate(() => document.activeElement && document.activeElement.getAttribute("data-daybtn")) === "print|" + M, "Esc schließt, Fokus wieder auf dem Knopf des Tages");
 
@@ -70,7 +70,7 @@ export async function kalenderE2E({ browser, BASE, T, token, storage, ok, OUT, s
   await bringBtn.click();
   await dlg.locator(".dw-s").first().waitFor({ timeout: 15000 });
   ok((await dlg.locator(".dw-h a").first().getAttribute("href")) === "#/lk/s/" + A && JSON.stringify(await dlg.locator(".dw-items strong").allTextContents()) === JSON.stringify(["Bibel", "Kerze"]), "rotes Fenster: Sitzung mit Link und ihre Gegenstände");
-  await shot(p, "fenster-rucksack");
+  await p.waitForTimeout(700); await shot(p, "fenster-rucksack");
   await dlg.getByRole("button", { name: "Schließen" }).click(); await dlg.waitFor({ state: "detached", timeout: 5000 });
 
   // Klick öffnet die Sitzung
