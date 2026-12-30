@@ -1,6 +1,6 @@
 // ausfall.mjs – End-to-End-Prüfung „Bei jedem Ausfall nachfragen“ (Umbau 3.H4, Teil B; docs/umbau/DATENMODELL.md 7), beide Schulen, alle drei Antworten: „Diese Stunde fällt aus“ in der
 // Grundschule, „Diese Sitzung fällt aus …“ am Gymnasium (ohne Maus), „Ferien und bekannte Ausfälle“ in den Rahmendaten, Papierkorb und Wiederherstellen, „rückgängig“; dazu iPad hoch und
-// quer, hell und dunkel. Eigene Klassen (Religion 3c, PoWi 7H), am Ende wieder gelöscht. Alles liegt zwei Wochen voraus und in einem Schuljahr – unabhängig vom Tag des Testlaufs.
+// quer, hell und dunkel. Eigene Klassen (Religion 3c, PoWi 10A), am Ende wieder gelöscht. Alles liegt zwei Wochen voraus und in einem Schuljahr – unabhängig vom Tag des Testlaufs.
 // ctx = {browser, BASE, T (Fetch mit Anmeldung), storage (Anmeldung der Lehrkraft als storageState), ok, OUT, tool (Connector) | null, shots: Ordner für Bildschirmfotos | null, watch(page, label)}
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
@@ -28,9 +28,9 @@ export async function cancelE2E({ browser, BASE, T, storage, ok, OUT, tool = nul
     return getUnit(u.id);
   };
   const dates = (u) => u.rows.map((r) => r.date || "–").join(","), idOf = (u, n) => (u.lessons.find((l) => l.row === u.rows[n - 1].uid) || {}).id;
-  const rel = await make({ school: "gs", grade: 3, classes: ["c"], religion: true }), powi = await make({ school: "gym", subject: "powi", groupKey: "7H" });
+  const rel = await make({ school: "gs", grade: 3, classes: ["c"], religion: true }), powi = await make({ school: "gym", subject: "powi", groupKey: "10A" });
   const g0 = await unitFor(rel, "Noah"), p0 = await unitFor(powi, "Wahlen");
-  ok(dates(g0) === OLD && dates(p0) === OLD && g0.lessons.length === 5 && p0.lessons.length === 5, "Ausfall: Religion 3c und PoWi 7H mit je fünf Sitzungen ab " + fmtDay(M));
+  ok(dates(g0) === OLD && dates(p0) === OLD && g0.lessons.length === 5 && p0.lessons.length === 5, "Ausfall: Religion 3c und PoWi 10A mit je fünf Sitzungen ab " + fmtDay(M));
 
   const PT = { width: 834, height: 1194 }, LS = { width: 1194, height: 834 };
   const ctxFor = (vp = LS, scheme = "light") => browser.newContext({ viewport: vp, colorScheme: scheme, storageState: storage });
@@ -123,7 +123,7 @@ export async function cancelE2E({ browser, BASE, T, storage, ok, OUT, tool = nul
     "Gymnasium, „Verschieben“ ohne Maus: alle folgenden rücken nach, kein Ausfall-Eintrag, kein „rückgängig“");
   await p.goto(BASE + "/#/lk"); await p.locator(".planhints .ph-item", { hasText: "Wahlen" }).waitFor({ timeout: 15000 });
   for (let m = calendarWeek(today); m < M; m = addDays(m, 7)) await p.locator(".weekcal").getByRole("button", { name: "Nächste Woche" }).click();
-  const off = p.locator(".weekcal .wk-off", { hasText: "7H" }).first(); await off.waitFor({ timeout: 15000 });
+  const off = p.locator(".weekcal .wk-off", { hasText: "10A" }).first(); await off.waitFor({ timeout: 15000 });
   ok(clean(await off.textContent()).includes("Unterricht ausgefallen"), "Startseite: Hinweis unter dem Kalender; am ausgefallenen Termin steht „Unterricht ausgefallen“");
 
   /* ---------- Gymnasium: Rahmendaten – ein neuer Ausfall trifft zwei Sitzungen, eine Frage für beide ---------- */
