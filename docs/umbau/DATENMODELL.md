@@ -455,7 +455,9 @@ werden?“. Ohne Antwort wird nichts gespeichert.
 
 - **Papierkorb:** Einträge der Lehrkraft tragen `actor` „lehrkraft“ (heute steht dort immer „claude“). Der Schnappschuss
   enthält zusätzlich Zeile, Platz und Kompetenz. Beim Wiederherstellen kommt die Zeile ohne Termin an ihren alten Platz
-  zurück, höchstens ans Ende, und gilt dann wie „Ohne Termin behalten“. Die Sitzung folgt ihrer Zeile auch im Leeren: Hat
+  zurück, höchstens ans Ende, und gilt dann wie „Ohne Termin behalten“. Alter Platz heißt: hinter der nächsten noch
+  vorhandenen Stunde, die damals davor stand (der Schnappschuss kennt die Reihenfolge); so stimmt er auch, wenn mehrere
+  Stunden fehlen. Alles steht in einem Batch, der abbricht, wenn sich die Einheit oder etwas an der Sitzung geändert hat. Die Sitzung folgt ihrer Zeile auch im Leeren: Hat
   die Zeile kein Datum, verliert sie Datum und Beginn aus dem Schnappschuss (`fitLessonIntoUnit` übernimmt heute nur ein
   gesetztes Datum). Sonst gälte sie als gehalten und öffnete sich für Schüler:innen oder Eltern. Zeilen, zu denen es noch
   keine Sitzung gibt, wandern nie in den Papierkorb; sie bleiben ohne Termin in der Einheit.
@@ -505,9 +507,11 @@ erlaubt. Fehlt vorher bei einer Sitzung die Kompetenz, meldet es nichts. Gespeic
 ## 9 Hinweis „Einheit überarbeiten“
 
 `units.revise.items[]` kennt heute `free` (unterrichtsfreie Tage) und, ohne `kind`, die Krankmeldung. Aus ihr wird der
-Ausfall an beiden Schulen: Er bekommt `how` nach Abschnitt 7 (ältere ohne `how` gelten als „shift“); am Gymnasium hat er
+Ausfall an beiden Schulen: Er bekommt `how` nach Abschnitt 7 (ältere ohne `how` gelten als „shift“), dazu `lost`, wenn beim
+Verschieben für die ausgefallene Stunde selbst kein Termin mehr frei war (dann nennt sie kein Text „verschoben“); fallen
+über die Rahmendaten mehrere zugleich aus, entsteht je Stunde einer. Am Gymnasium hat er
 keine `placeholderId`, und kein Text nennt dort eine Krankheit. Neu ist `plan`: `{id, kind: "plan", date (gültig ab),
-moved, pending (noch nicht verschoben), at, lengths}`. `moved` zählt die Stunden mit neuem Tag oder Beginn, nicht die ohne
+moved, pending (noch nicht verschoben), at, lengths}`, dazu `trashed` (so viele Stunden einer herausgenommenen Klasse kamen in den Papierkorb). `moved` zählt die Stunden mit neuem Tag oder Beginn, nicht die ohne
 Termin und nicht die nur mit neuer Länge; welche Zeilen ohne Termin sind, steht wie heute in `undated`. Ein neuer Eintrag
 `plan` ersetzt die mit gleichem oder späterem Datum. Entsteht bei einer betroffenen Einheit keiner, entfallen von diesen
 nur die mit `pending`: Die Sitzungen liegen dann wieder auf den geltenden Terminen.
