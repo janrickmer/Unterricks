@@ -106,6 +106,15 @@ export function stored(c, id) {
   return { version: u.version, source: u.source, updated: u.updated_at, start: p.start, end: p.end, now: show(p.weekdays || []), before: JSON.parse(u.times_before || "[]").map((x) => "bis " + x.until + ": " + show(x.weekdays)).join(" | "), revise: JSON.parse(u.revise || "null"), params: p };
 }
 
+/* Werkzeug des Konnektors aufrufen → {text, data: structuredContent, isError} */
+export async function mcp(c, name, args) {
+  await c.db.prepare("INSERT OR REPLACE INTO settings(key, value) VALUES('mcp', ?1)").bind(JSON.stringify({ hash: await sha256Hex("mcp|geheim"), createdAt: 1 })).run();
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  const res = await worker.fetch(new Request("https://unterricks.test/mcp/geheim", { method: "POST", headers: { "Content-Type": "application/json" }, body }), c.env, { waitUntil: () => {} }), r = await res.json();
+  assert.ok(r.result, name + ": " + JSON.stringify(r).slice(0, 300));
+  return { text: r.result.content[0].text, data: r.result.structuredContent, isError: !!r.result.isError };
+}
+
 /* ---------- Ändern ---------- */
 export const change = (from, classes, more = {}) => ({ from, classes: classes.map(([k, terms]) => ({ id: k.id, ...(terms === "out" ? { out: true } : { terms }) })), ...more });
 export const preview = (c, body) => ok(c, "POST", "/timetable/preview", body);

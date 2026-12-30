@@ -507,6 +507,7 @@ export async function routeUnitPatch(c, id) {
       times = await continued(c.db, u, times, e, lastDay(e, u.klass, old.end || null, parseJ(u.rows, [])), params.end || lastDay(e, klass, null, []));
     }
   }
+  if (body.times !== undefined && !params) throw bad("Frühere Stundenpläne der Einheit werden nur zusammen mit ihren Rahmendaten geändert.");
   if (body.plan !== undefined) fields.plan = JSON.stringify(normalizePlan(body.plan));
   let ver = Number.isInteger(body.baseVersion) ? body.baseVersion : null;
   // Grundschule: „Erledigt – Hinweis entfernen“ (roter Kasten nach Ausfällen). reviseSeen = Kennungen der Ausfälle, die der Kasten zeigte: ist

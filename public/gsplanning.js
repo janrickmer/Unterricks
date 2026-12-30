@@ -454,7 +454,7 @@ export function claudeUnitRevisionPrompt(ctx) {
     "",
     "## Vorgehen",
     ...revisionSteps(items, [
-      "Rufe mit dem Connector „Unterricks“ `get_unit` mit der ID " + u.id + " auf (Ausfälle, Stunden ohne Termin, freie Termine und die uid jeder Stunde). Für einzelne Sitzungen liefert `get_lesson` Verlaufsplan und Material.",
+      "Rufe mit dem Connector „Unterricks“ `get_unit` mit der ID " + u.id + " auf (" + (kinds.has("plan") && !kinds.has("ausfall") ? "" : "Ausfälle, ") + "Stunden ohne Termin, freie Termine und die uid jeder Stunde). Für einzelne Sitzungen liefert `get_lesson` Verlaufsplan und Material.",
       kinds.has("plan") ? planCheckText(false) : "Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der " + (kinds.has("ausfall") || !kinds.size ? "Ausfälle" : "wegfallenden Termine") + " ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin streichen oder mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin und legt ihre Sitzungen an – sofort in der Einheit sichtbar). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
       "Warte auf meine Entscheidung.",
       "Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3; neue Stunden nur, wenn wir welche vereinbart haben). " +

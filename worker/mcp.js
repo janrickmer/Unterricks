@@ -1080,7 +1080,7 @@ function gsUnitText(u, now = Date.now()) {
     const free = freeSlots(u.params, u.rows, now);
     lines.push("", "Stunden ohne Termin: " + (undated.length ? undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“ [uid " + x.r.uid + "]").join("; ") : "keine"),
       "Noch freie Termine bis zum Ende der Einheit: " + (free.length ? free.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "") + " (" + x.minutes + " min)").join("; ") : "keine"),
-      "Muss überarbeitet werden: " + (rv && rv.open ? "ja (roter Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; save_unit_plan mit der uid jeder Stunde, die bleibt; genügen einzelne Inhalte oder ist nichts zu ändern: " + REVISED + ")" : "nein"));
+      "Muss überarbeitet werden: " + (rv && rv.open ? "ja (roter Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; save_unit_plan mit der uid jeder Stunde, die bleibt – fällt keine weg und kommt keine dazu, genügt update_unit_row; " + REVISED + ")" : "nein"));
   }
   return lines.join("\n");
 }

@@ -2,7 +2,8 @@
 // die reinen Funktionen aus public/planning.js. Routen und Hinweis: timetable-routes.test.mjs. Alle Klassen, Termine und Titel sind erfunden.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchTerms, pairTimes, pairsNew, followTimes, followClass, continueTimes, setWeekFrom, unitPeriod, planTimesChange, longerEnd, withCalendar, setTimesFrom, timesToParams, weekLetter, WEEKDAYS } from "../../public/planning.js";
+import { matchTerms, pairTimes, pairsNew, followTimes, followClass, continueTimes, setWeekFrom, unitPeriod, endLimit, besideOn, sameStates, planTimesChange, longerEnd, withCalendar, setTimesFrom, timesToParams, weekLetter, WEEKDAYS,
+  slotsAfterEnd, joinTimes, reviseTexts, reviseCause, reviseItems, revisePending, undatedOf } from "../../public/planning.js";
 
 const DAY = Object.fromEntries(WEEKDAYS.map((w) => [w.n.slice(0, 2), w.d]));
 /* „Mo 08:00“, „Mo 08:00 A“, „Mo 08:00 90“ (Minuten), „Mo“ (ohne Uhrzeit) → Termin */
@@ -256,4 +257,47 @@ test("A-/B-Woche tauschen: vor, auf und nach dem Montag der ersten Zeile; zweima
   for (const [m, w] of [["2027-01-11", "A"], ["2026-08-31", "B"], ["2026-08-17", "B"]]) { const once = setWeekFrom(rows, m, w); assert.deepEqual(setWeekFrom(once, m, w), once); }
   assert.deepEqual(setWeekFrom([...rows, { monday: "2027-02-01", week: "B" }], "2027-01-13", "A"), [rows[0], { monday: "2027-01-11", week: "A" }], "ein späterer Tausch fällt weg; der Tag zählt als seine Woche");
   assert.deepEqual(setWeekFrom([], "2027-01-11", "A"), [{ monday: "2027-01-11", week: "A" }]);
+});
+
+/* ---------- Grenzen und Nachbarn einer Einheit ---------- */
+test("endLimit: höchstens bis vor die nächste Einheit der Klasse, sonst bis zum Ende des Schuljahres bzw. Halbjahres", () => {
+  const year = { from: "2026-08-01", to: "2027-07-31" }, half = { from: "2026-08-01", to: "2027-01-31" }, u = { params: { start: "2027-01-04", end: "2027-01-15" }, rows: [] }, o = (start, end = null, rows = []) => ({ params: { start, end }, rows });
+  assert.equal(endLimit(u, [], "2027-01-13", year), "2027-07-31");
+  assert.equal(endLimit(u, [], "2027-01-13", half, true), "2027-01-31");
+  assert.equal(endLimit(u, [o("2027-03-01"), o("2027-02-08"), o("2026-11-01")], "2027-01-13", year), "2027-02-07", "die nächste nach ihrem Beginn, frühere zählen nicht");
+  assert.equal(endLimit(u, [o(null, null, [row(1, "2027-02-02")]), o(null)], "2027-01-13", year), "2027-02-01", "ohne Beginn zählt ihre erste Stunde; ohne beides gar nicht");
+  assert.equal(endLimit(u, [o("2027-02-08")], "2027-01-13", half, true), "2027-01-31", "das Halbjahr endet früher");
+});
+test("besideOn: läuft an diesem Tag eine andere Einheit der Klasse? Eine ohne Beginn und ohne Stunde mit Datum zählt nicht", () => {
+  const periodOf = () => ({ period: { from: "2026-08-01", to: "2027-07-31" }, half: false }), on = (list, day) => besideOn(list, periodOf)(day), o = (start, end = null, rows = []) => ({ params: { start, end }, rows });
+  const list = [o("2027-01-04", "2027-01-15"), o("2027-02-01")];
+  assert.deepEqual(["2027-01-03", "2027-01-04", "2027-01-15", "2027-01-16", "2027-02-01", "2027-07-31"].map((d) => on(list, d)), [false, true, true, false, true, true]);
+  assert.equal(on([o(null)], "2027-01-10"), false);
+  assert.equal(on([o(null, null, [row(1, "2027-01-08")])], "2027-01-10"), true);
+  assert.equal(on([], "2027-01-10"), false);
+});
+test("sameStates und joinTimes: dieselben Stände; Änderungen der Klasse nach dem Ende hängen sich an", () => {
+  const a = [{ from: null, weekdays: L("Mo 08:00, Di 08:00") }], b = [{ from: null, weekdays: L("Di 08:00, Mo 08:00") }];
+  assert.deepEqual([sameStates(a, b), sameStates(a, [...a, { from: "2027-01-13", weekdays: [] }]), sameStates(a, [{ from: "2027-01-13", weekdays: a[0].weekdays }]), sameStates(a, [{ from: null, weekdays: L("Mo 08:00") }])], [true, false, false, false]);
+  assert.deepEqual(joinTimes(a, null), a);
+  assert.deepEqual(joinTimes(a, [{ from: "2027-02-01", weekdays: L("Do 08:00") }]).map((x) => x.from + ": " + show(x.weekdays)), ["null: Mo 08:00, Di 08:00", "2027-02-01: Do 08:00"]);
+  const p = { ...params("2027-01-04", "2027-01-26", "Mo 08:00, Di 08:00", "2027-01-04", "Mo 08:00, Di 08:00"), before: [] };
+  assert.deepEqual([slotsAfterEnd(p, 3, at("2027-01-05")), slotsAfterEnd(p, 3, at("2027-01-05"), [{ from: "2027-02-02", weekdays: L("Do 08:00") }])].map((l) => l.map((s) => s.date.slice(5))), [["02-01", "02-02", "02-08"], ["02-01", "02-04", "02-11"]]);
+});
+
+/* ---------- Hinweis „Einheit überarbeiten“ (DATENMODELL 9): eine Funktion für alle Stellen ---------- */
+test("reviseTexts: drei Arten, jede mit ihrem Satz; für Ausfälle und unterrichtsfreie Tage genau die bisherigen", () => {
+  const sick = { id: "a", date: "2027-01-11", time: "08:00" }, free = { id: "b", kind: "free", label: "Studientag", from: "2027-01-12", to: "2027-01-13" }, plan = (o = {}) => ({ id: "c", kind: "plan", date: "2027-01-13", moved: 2, lengths: [], ...o });
+  assert.deepEqual(reviseTexts({ items: [sick], undated: [{ n: 4, title: "Vier" }], end: "2027-01-31" }), ["Ausgefallen: Mo, 11.01.2027. Unterricks hat diese und alle folgenden Stunden um je einen Termin verschoben.", "Ohne Termin: „Vier“ (Ende der Einheit: So, 31.01.2027)."]);
+  assert.deepEqual(reviseTexts({ items: [sick, { ...sick, date: "2027-01-18" }] })[0], "Ausgefallen: Mo, 11.01.2027 und Mo, 18.01.2027. Unterricks hat jeweils die ausgefallene und alle folgenden Stunden um je einen Termin verschoben.");
+  assert.deepEqual(reviseTexts({ items: [free] }), ["Unterrichtsfrei: Studientag (Di, 12.01.2027 – Mi, 13.01.2027). Unterricks hat die betroffenen und alle folgenden Stunden auf die nächsten freien Termine verschoben."]);
+  assert.deepEqual(reviseTexts({ items: [plan()] }), ["Neuer Stundenplan ab Mi, 13.01.2027: 2 Stunden haben einen neuen Termin.", "Bitte überarbeiten Sie die Einheit."]);
+  assert.deepEqual(reviseTexts({ items: [plan({ moved: 1, lengths: [{ n: 5, from: 45, to: 90 }] })], undated: [{ n: 9, title: "" }] }), ["Neuer Stundenplan ab Mi, 13.01.2027: 1 Stunde hat einen neuen Termin.", "1 Stunde ist ohne Termin: Stunde 9 „Stunde ohne Titel“.",
+    "Achtung: Stunde 5 dauert am neuen Termin 90 statt 45 Minuten.", "Bitte überarbeiten Sie die Einheit."]);
+  assert.equal(reviseTexts({ items: [plan({ moved: 0, pending: true })] })[0], "Neuer Stundenplan ab Mi, 13.01.2027: Die Sitzungen sind noch nicht auf die neuen Termine verteilt.");
+  assert.equal(reviseTexts({ items: [plan({ moved: 0 })] })[0], "Neuer Stundenplan ab Mi, 13.01.2027.");
+  assert.deepEqual([[sick], [free], [plan()], [plan(), sick, free]].map(reviseCause), ["der Ausfälle", "unterrichtsfreier Tage", "des neuen Stundenplans", "der Ausfälle, unterrichtsfreier Tage und des neuen Stundenplans"]);
+  // Erledigtes zählt nirgends mit
+  const rv = { open: true, items: [{ ...sick, done: true }, { ...plan({ pending: true }), done: true }, free] };
+  assert.deepEqual([reviseItems(rv).map((x) => x.id), reviseItems(rv, "ausfall"), revisePending(rv), revisePending({ items: [plan({ pending: true })] }), reviseItems(null), undatedOf([{ stundenfrage: "A", date: "2027-01-01" }, { stundenfrage: "B", date: null }])], [["b"], [], false, true, [], [{ n: 2, title: "B" }]]);
 });

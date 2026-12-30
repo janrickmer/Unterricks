@@ -4,7 +4,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import * as P from "../../public/planning.js";
-import { ctx, at, api, ok, rejects, breaks, between, rows, dump, T, L, P as pairs, show, make, get, gym, gs, unit, lesson, file, plan, stored, times, preview, save, change, swap, outside } from "./timetable-world.mjs";
+import { ctx, at, api, ok, rejects, breaks, between, rows, dump, T, L, P as pairs, show, make, get, gym, gs, unit, lesson, file, plan, stored, times, preview, save, change, swap, mcp, outside } from "./timetable-world.mjs";
 
 after(() => assert.equal(outside(), 0, "Kein Aufruf nach außen (keine KI) beim Ändern des Stundenplans"));
 
@@ -367,4 +367,31 @@ test("Reichen die Termine nicht, bietet die Vorschau an, das Ende zu verlängern
   await rejects(c, 409, "unit_conflict", [["POST", "/timetable", { ...body, check: p.check, shift: true }]]);   // ohne das Häkchen ist es ein anderes Ergebnis
   await ok(c, "POST", "/timetable", { ...more, check: p.check, shift: true });
   assert.deepEqual([plan(c, u), stored(c, u).end, plan(c, v), stored(c, v).end], [PRE + ", 01-19 08:00, 01-26 08:00, 02-02 08:00, –", "2027-02-02", "02-09 08:00, 02-16 08:00", "2027-02-28"]);
+});
+
+/* ---------- Rahmendaten einer Einheit (A7) und Verlängern (DM 4.3) ---------- */
+test("Rahmendaten: Ein früherer Stand der Einheit lässt sich mit seinem „bis“ ändern, nie sein Datum; Vergangenes und Unbekanntes wird abgelehnt", async () => {
+  const c = await ctx(), k = await make(c, gym("8A", MODI)), u = unit(c, k, { start: "2026-09-01", end: "2027-03-31", weekdays: "Do 08:00", before: [{ until: "2026-12-31", weekdays: L("Fr 08:00") }, { until: "2027-01-31", weekdays: L("Di 08:00") }], dates: ["2027-01-12 08:00", "2027-02-04 08:00"] });
+  const patch = (times, more = {}) => ["PATCH", "/units/" + u, { times, params: stored(c, u).params, baseVersion: stored(c, u).version, ...more }], was = "bis 2026-12-31: Fr 08:00 | bis 2027-01-31: ";
+  await rejects(c, 400, "bad_request", [patch({}), patch([null]), patch([{ until: "x", weekdays: [] }]), patch([{ until: "2027-01-31", weekdays: [{ day: 9 }] }]), patch([{ until: "2026-12-31", weekdays: L("Mo 08:00") }]), patch([{ until: "2027-01-31", weekdays: L("Mi 08:00") }], { params: undefined })]);
+  await rejects(c, 409, "unit_conflict", [patch([{ until: "2027-01-30", weekdays: L("Mi 08:00") }]), patch([{ until: "2027-01-31", weekdays: L("Mi 08:00") }], { baseVersion: 2 })]);
+  await ok(c, ...patch([{ until: "2026-12-31", weekdays: L("Fr 08:00") }, { until: "2027-01-31", weekdays: L("Mi 08:00") }]));   // der vergangene unverändert
+  assert.deepEqual([stored(c, u).before, stored(c, u).now, plan(c, u)], [was + "Mi 08:00", "Do 08:00", "01-12 08:00, 02-04 08:00"], "die Sitzungen bleiben, bis „Termine neu verteilen“ gewählt wird");
+  // zusammen mit dem jüngsten Stand; „Termine neu verteilen“ rechnet mit beiden
+  await ok(c, "PATCH", "/units/" + u, { times: [{ until: "2027-01-31", weekdays: L("Mo 08:00") }], params: { ...stored(c, u).params, weekdays: L("Fr 08:00") }, assignDates: true, baseVersion: stored(c, u).version });
+  assert.deepEqual([stored(c, u).before, stored(c, u).now], [was + "Mo 08:00", "Fr 08:00"]);
+});
+test("Verlängern nach einem Zwischenstopp: get_lesson nennt das neue Ende nach dem Stundenplan, der nach dem Ende der Einheit gilt", async () => {
+  for (const klasse of [gym("8A", MODI), gs(MODI)]) {
+    const c = await ctx(), k = await make(c, klasse), u = one(c, k, { end: "2027-01-12", dates: JAN.slice(0, 4) }), [a, b] = rows(c, "SELECT id FROM lessons WHERE unit_id=? ORDER BY lesson_date DESC LIMIT 2", u).map((l) => l.id);
+    c.db.raw.prepare("UPDATE lessons SET portal='**1) A**\n⏸ Zwischenstopp\n**2) B**' WHERE id=?").run(b);
+    const text = async () => (await mcp(c, "get_lesson", { lesson_id: a })).text;
+    assert.match(await text(), /18\.01\.2027/, "bisher: der nächste Montag");
+    await save(c, change(FROM, [[k, pairs("Mo 08:00>Do 08:00, Di 08:00")]]));
+    assert.deepEqual([stored(c, u).version, (await ok(c, "GET", "/units/" + u)).unit.later.map((x) => [x.from, show(x.weekdays)])], [3, [[FROM, "Di 08:00, Do 08:00"]]], "die beendete Einheit bleibt unverändert");
+    const t = await text();
+    assert.ok(/14\.01\.2027/.test(t) && !/18\.01\.2027/.test(t), t.slice(0, 3000));
+    const r = await mcp(c, "extend_unit", { unit_id: u, base_version: 3, termine: 1 });
+    assert.deepEqual([r.isError, stored(c, u).end], [false, "2027-01-14"], "so verlängert der Konnektor dann auch");
+  }
 });
