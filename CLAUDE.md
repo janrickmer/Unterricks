@@ -38,7 +38,9 @@ auf `umbau` und Arbeitsbranches `umbau-…`; den Stand von `umbau` holt der Serv
    Zusammenfassung. Große Dateien nur in Ausschnitten.
 6. **Staffellauf:** Nennt der Prompt eine Paketliste, starte nach erfolgreichem Abschluss mit `create_session` eine frische
    Sitzung für das nächste Paket (Modell laut Paketdatei, Restliste weitergeben). Bei Rot oder Unklarheit: nichts starten.
-7. **Freigaben:** Mergen nach `umbau` nur, wenn der Prompt es sagt. Den Zeiger `live` (Branch) bewegt nur eine Sitzung,
+7. **Freigaben:** Mergen nach `umbau` nur, wenn der Prompt es sagt. Nach dem Prüfen und Mergen darfst du Status und Ergebnis
+   deiner eigenen Paketdatei als eigenen Commit direkt auf `umbau` pushen – sonst nichts, und nur, wenn du überzeugt bist, dass
+   der Push keine Probleme erzeugt (Lehrkraft, 30.12.2026). Den Zeiger `live` (Branch) bewegt nur eine Sitzung,
    deren Prompt die ausdrückliche Freigabe der Lehrkraft enthält; wirksam wird der Stand auf dem Server erst, wenn die
    Lehrkraft ihn auf `https://system.unterricks.de/freigabe/` mit ihrem Freigabe-Passwort bestätigt (E29) – nenne ihr
    dafür die Stand-Kennung und beende deinen Zug (das ist keine Rückfrage). Änderungen am Altsystem
