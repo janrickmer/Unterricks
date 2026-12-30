@@ -10,7 +10,7 @@ import { applicableList, withoutUnlisted, droppedNote } from "./competences.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
 import { baseLink } from "./bases.js";
-import { reviseBox } from "./grundschule.js";
+import { reviseBox, OLD_STATE } from "./grundschule.js";
 import { shareCard } from "./sharecard.js";
 import { timetable, weekAsk } from "./coursecard.js";
 
@@ -115,11 +115,22 @@ export async function unitPage(id) {
   // Eine Einheit mit Schema oder Stunden beginnt mit dem Leupold-Schema; eine leere mit den Rahmendaten und der Planung (Umbau 3.H2, B5)
   const filled = () => !!(u.rows.length || (u.plan && ((u.plan.lernaufgabe || "").trim() || (u.plan.schritte || []).length)));
   let first = null, frameEl = null, titleEl = null, saveFrame = async () => {};
-  const sameRows = (nu) => !!nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows);
+  const sameRows = (nu) => !!nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows), frameOf = (r) => [r.params, r.courseId, r.klass];
   // ungespeicherte Rahmendaten bleiben stehen; ein neuer Titel (Datei, Claude) kommt ins Feld, wenn dort nichts Eigenes steht
   const keptFrame = () => { if (titleEl.value === titleEl._saved) titleEl.value = u.title || ""; titleEl._saved = u.title || ""; return frameEl; };
+  /* Neuer Stand, während hier vielleicht noch etwas ungespeichert ist: Das bleibt stehen. Hat sich inzwischen genau das geändert (Rahmendaten; Schema und Tabelle), verschwindet nur der
+     Hinweis, und der Stand bleibt der alte: Das Speichern fragt dann nach, statt die andere Änderung zu überschreiben */
+  const follow = (nu) => {
+    const under = (r) => JSON.stringify([framed && frameOf(r), dirty && [r.rows, r.plan]]), same = under(nu) === under(u);
+    if (!same) u = { ...u, revise: nu.revise }; else if (dirty) u = nu; else take(nu);
+    paint();
+    if (!same) toast(OLD_STATE, "", 12000);
+  };
   const paint = () => {
-    const content = filled(), turned = first !== null && first !== content, a = document.activeElement, writing = framed && frameEl && frameEl.contains(a) ? a : null, y0 = writing && writing.getBoundingClientRect().top;
+    const content = filled(), turned = first !== null && first !== content;
+    // Bleiben offene Rahmendaten stehen und schreibt die Lehrkraft gerade darin oder sieht sie, bleiben sie beim Neuzeichnen auch auf dem Bildschirm, wo sie sind
+    const a = document.activeElement, kept = framed ? frameEl : null, writing = kept && kept.contains(a) ? a : null, box = kept && kept.getBoundingClientRect();
+    const seen = writing || (box && box.top < window.innerHeight && box.bottom > 0 ? kept : null), y0 = seen && seen.getBoundingClientRect().top;
     first = content; editing = false;
     clear(main);
     const badge = h("span", { class: "badge " + (u.status === "geplant" ? "ok" : ""), text: u.status === "geplant" ? "festgelegt · Sitzungen angelegt" : "Entwurf" });
@@ -129,16 +140,16 @@ export async function unitPage(id) {
       ? pageHead({ fach: "gs", crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge, sub: gsc ? gsc.label + " · " + gsc.gradeText : "Grundschule" })
       : pageHead({ fach: u.subject, crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge,
         sub: subjectName(u.subject) + " · " + classShort(u.klass) + " · " + gradeInfo(u.klass).text }),
-      // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden – außer es sind nur Rahmendaten
-      // offen (free, unten): Sie bleiben stehen, und der neue Stand kommt dazu, wie beim Zurückkehren
-      reviseBox(u, { unsaved: (nu) => unsaved() && !(nu && (sameRows(nu) || free(nu))), onChange: (nu) => { if (sameRows(nu) || (framed && free(nu))) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
+      // „Erledigt“ ändert die Zeilen nicht; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden. Ist etwas ungespeichert, bleibt es stehen (follow); nach dem Verschieben nur, wenn
+      // sich der neue Stand damit verträgt (free, unten) – sonst sagt der Kasten, was zu tun ist
+      reviseBox(u, { unsaved: (nu) => unsaved() && !(nu && (sameRows(nu) || free(nu))), onChange: (nu) => { if (unsaved() || sameRows(nu)) follow(nu); else { share.keep(); unitPage(id); } } }),
       content ? [plan1(), frame()] : [frame(), plan1()], ioCard(), share.el));
     showDirty();
     share.refresh();
     if (turned) window.scrollTo(0, 0);   // das Schema steht jetzt oben
-    else if (writing) {   // die Karte ist dieselbe geblieben: Wer dort gerade schreibt, schreibt an derselben Stelle weiter
-      writing.focus({ preventScroll: true });
-      const dy = writing.getBoundingClientRect().top - y0;
+    else if (seen) {
+      if (writing) writing.focus({ preventScroll: true });
+      const dy = seen.getBoundingClientRect().top - y0;
       if (dy && typeof window.scrollBy === "function") window.scrollBy(0, dy);
     }
   };
@@ -631,7 +642,7 @@ export async function unitPage(id) {
   paint();
   // Ergebnisse von Claude (Connector) beim Zurückkehren übernehmen, wenn an Schema und Tabelle nichts ungespeichert ist. Ungespeicherte Rahmendaten bleiben dabei stehen – sind die
   // gespeicherten inzwischen andere, kommt nichts Neues (dann fragt das Speichern nach)
-  const free = (r) => !dirty && (!framed || JSON.stringify([r.params, r.courseId, r.klass]) === JSON.stringify([u.params, u.courseId, u.klass]));
+  const free = (r) => !dirty && (!framed || JSON.stringify(frameOf(r)) === JSON.stringify(frameOf(u)));
   const onVis = async () => {
     if (document.visibilityState === "visible") share.refresh();   // von Claude gespeicherte Absätze (ändern die Einheit nicht)
     if (document.visibilityState !== "visible" || dirty) return;

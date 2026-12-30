@@ -308,15 +308,15 @@ export async function timetablePage(id = null) {
     }
   };
   let behind = false;   // Nach dem letzten Speichern ging das Neulesen nicht: Die Seite zeigt noch die Termine von vorher
-  const learn = async () => { await read(); behind = false; prune(); for (const [k] of SCHOOLS) asks[k].learn(all.weeks[k]); };
-  /* Schritt 2 mit dem neuen Stand neu zeichnen: Wer dort gerade etwas einträgt, behält den Fokus – im Feld, das wieder so heißt */
-  const reread = async () => {
-    await learn();
-    const a = document.activeElement, box = a && groups.contains(a) ? a.closest(".tp-class") : null, name = (x) => x.getAttribute("aria-label") || x.textContent || x.className;
-    paintClasses(true);
-    const el = box && blocks.has(box.id.slice(3)) && [...document.getElementById(box.id).querySelectorAll("input, select, button")].find((x) => name(x) === name(a));
+  /* Neu lesen, dann neu zeichnen (draw): Trägt die Lehrkraft in Schritt 2 gerade etwas ein, behält sie den Fokus – im Feld, das wieder so heißt */
+  const learn = async (draw = () => {}) => {
+    await read(); behind = false; prune();
+    const a = document.activeElement, ask = a && a.closest(".tt-ask"), block = a && groups.contains(a) ? a.closest(".tp-class") : null, name = (x) => x.getAttribute("aria-label") || x.textContent || x.className + x.value;
+    for (const [k] of SCHOOLS) asks[k].learn(all.weeks[k]);
+    draw();
+    const root = ask || (block && document.getElementById(block.id)), el = root && [...root.querySelectorAll("h4, input, select, button")].find((x) => name(x) === name(a));
     if (el) el.focus({ preventScroll: true });
-  };
+  }, reread = () => learn(() => paintClasses(true));
   const notYet = (hidden) => "Noch nicht gespeichert sind Ihre Eingaben zu " + hidden + ".", leave = (text) => { st.saved = true; savedNote = text; go(SETTINGS); };
   /* Gespeichert, aber zu einem anderen Tag sind noch Eingaben da (hidden): Die Seite bleibt offen, nur das Gespeicherte ist daraus verschwunden. Fielen beim Speichern auch die Termine
      weg, um die es dort ging, geht es weiter wie sonst */
@@ -349,8 +349,9 @@ export async function timetablePage(id = null) {
     showBtn.disabled = !!x;
   };
   const pane = previewPane({ cancel: () => go(SETTINGS), refresh: reread, blame: (text) => { showBtn.classList.add("primary"); say(text); }, hold: (x) => { freeze(x); if (x !== "saving") settled(); },
-    load: async (extend) => {
+    load: async (extend, past) => {
       if (behind) await reread();
+      if (past()) return null;   // sie hat inzwischen weitergeschrieben: Die Prüfung (build) nähme den Fokus mit
       sent = { ...build(), ...(extend.length ? { extend } : {}) };
       return tapi("POST", "/api/teacher/timetable/preview", { body: sent });
     },

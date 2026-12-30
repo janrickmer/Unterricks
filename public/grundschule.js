@@ -140,6 +140,8 @@ export async function parentsPreviewPage(id, other = null) {
   if ((other || within) && (!document.activeElement || document.activeElement === document.body)) view.focusHeading();
 }
 
+/* In der Einheit ist noch etwas offen, das sich auf dem Server geändert hat (auch units.js) */
+export const OLD_STATE = "Diese Seite zeigt noch den alten Stand der Einheit. Speichern lässt sie sich erst nach dem Neuladen, und dabei gehen Ihre Änderungen verloren. Bitte kopieren Sie vorher, was Sie behalten möchten.";
 
 /* ---------- Roter Kasten „Einheit überarbeiten“ (Einheit und jede ihrer Sitzungen, beide Schulformen) ----------
  * Nach Ausfällen, nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24) und nach einem neuen Stundenplan (Umbau 3.H4). Die Sätze sind dieselben wie unter dem Kalender und in den
@@ -205,13 +207,13 @@ export function reviseBox(unit, opt = {}) {
       try {
         const r = root.isConnected && await tapi("GET", "/api/teacher/units/" + unit.id);
         if (!root.isConnected) return;
-        const typed = left(r.unit);   // das Fenster war schon zu, während noch gespeichert wurde, und die Lehrkraft hat weitergearbeitet: Ihre Eingaben bleiben stehen
+        const open = left(), typed = left(r.unit);   // das Fenster war schon zu, während noch gespeichert wurde, und die Lehrkraft hat weitergearbeitet: Ihre Eingaben bleiben stehen
         if (typed) {
-          if (r.unit.version !== unit.version) toast("Hier stehen noch die Termine von vorher. " + (typed === true ? "Speichern lässt sich die Einheit erst nach dem Neuladen der Seite, und dabei gehen Ihre Änderungen verloren. Bitte kopieren Sie vorher, was Sie behalten möchten."
-            : "Bitte speichern Sie Ihre Änderungen an " + typed + " und laden Sie die Seite dann neu."), "", 12000);
+          if (r.unit.version !== unit.version) toast(typed === true ? OLD_STATE : "Hier stehen noch die Termine von vorher. Bitte speichern Sie Ihre Änderungen an " + typed + " und laden Sie die Seite dann neu.", "", 12000);
           return;
         }
-        if (opt.onChange) opt.onChange(r.unit); refocus();
+        if (opt.onChange) opt.onChange(r.unit);
+        if (!open) refocus();   // sonst arbeitet sie weiter unten in den Rahmendaten: Die Seite springt nicht nach oben
       } catch (x) { errToast(x); }
     });
   } }, "Sitzungen jetzt verschieben") : null;

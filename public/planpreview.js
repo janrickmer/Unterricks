@@ -77,8 +77,8 @@ let reader = () => {};
 export const readAfterSave = (fn) => { reader = fn; };
 /* Ablauf der Vorschau, überall derselbe: anzeigen, Ende verlängern (neu rechnen), speichern. Hat sich inzwischen etwas geändert (409), wird nichts gespeichert und neu gerechnet. Bleibt die
    Antwort aus, geht nur noch derselbe Knopf: Mit derselben Kennung (key) speichert der Server höchstens einmal und sagt beim zweiten Versuch, was beim ersten herauskam.
-   load(extend) → Antwort der Vorschau {preview, check} · save({check, shift, extend, key}) → Antwort des Speicherns · saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen
-   (z. B. die Klassen neu lesen) · blame(Text): Meldung, wenn die Vorschau weg ist und keine neue geht – ohne Angabe steht sie bei den Knöpfen · hold(Zustand): Eingaben sperren – „saving“
+   load(extend, past) → Antwort der Vorschau {preview, check}; past() = inzwischen überholt, die Antwort zählt nicht mehr · save({check, shift, extend, key}) → Antwort des Speicherns ·
+   saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen (z. B. die Klassen neu lesen) · blame(Text): Meldung, wenn die Vorschau weg ist und keine neue geht – ohne Angabe steht sie bei den Knöpfen · hold(Zustand): Eingaben sperren – „saving“
    (es wird gespeichert), „open“ (die Antwort blieb aus), null = frei · cancel: „Abbrechen“ · single: Beschriftung, wenn es nur einen Knopf zum Speichern gibt.
    → {box: Inhalt, foot: Knöpfe, show(): anzeigen, wirft bei einem Fehler, stale(Text): ungültig – beide Knöpfe zum Speichern sind aus, ready()} */
 export function previewPane({ load, save, saved, refresh = async () => {}, blame = null, hold = () => {}, cancel, single = null }) {
@@ -88,7 +88,7 @@ export function previewPane({ load, save, saved, refresh = async () => {}, blame
   const shiftBtn = h("button", { class: "btn primary", type: "button", disabled: true, onclick: () => store(shiftBtn, true) }, single || SAVE_SHIFT + " (empfohlen)");
   const lock = () => { for (const b of [keepBtn, shiftBtn]) if (b && !b.hasAttribute("aria-busy")) b.disabled = !state || (!!open && open !== b); };
   const holdAll = (x) => { for (const i of body.querySelectorAll("input")) i.disabled = !!x; hold(x); };
-  const changed = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts";
+  const changed = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts", tell = (text, warn) => { note.classList.toggle("warnc", !!text && warn); note.textContent = text; };
   /* force: nach einem 409 beim Speichern zuerst neu lesen. → false: inzwischen überholt (eine neue Eingabe) */
   async function show(force = null) {
     const my = ++seq, past = () => my !== seq;
@@ -99,20 +99,19 @@ export function previewPane({ load, save, saved, refresh = async () => {}, blame
     try {
       if (force) await refresh(force);
       if (past()) return false;   // die Prüfung der Eingaben (load) nähme sonst den Fokus mit
-      try { r = await load([...extend]); }
+      try { r = await load([...extend], past); }
       catch (e) {
         if (late || past() || !outdated(e)) throw e;
         late = true; await refresh(e);
         if (past()) return false;
-        r = await load([...extend]);
+        r = await load([...extend], past);
       }
-    } catch (e) { if (past()) return false; clear(body); clear(note); throw e; } finally { loading--; }
+    } catch (e) { if (past()) return false; clear(body); tell(missed && !force ? changed + "." : "", missed); throw e; } finally { loading--; }   // force: Dann sagt es die Meldung (store)
     if (past()) return false;
     state = r;
     late ||= missed; missed = false;
     clear(body).append(...previewBody(r.preview, (id, on) => { if (on) extend.add(id); else extend.delete(id); again(); }));
-    note.classList.toggle("warnc", late);
-    note.textContent = (late ? changed + " – bitte prüfen Sie die neue Vorschau. " : "") + previewSummary(r.preview);
+    tell((late ? changed + " – bitte prüfen Sie die neue Vorschau. " : "") + previewSummary(r.preview), late);
     if (only) only.textContent = onlyText(r.preview);
     lock();
     return true;
@@ -160,7 +159,7 @@ export function previewPane({ load, save, saved, refresh = async () => {}, blame
     if (!stay) at.focus({ preventScroll: true });
   }
   return { box: h("div", null, note, body), show, ready: () => !!state,
-    stale: (text) => { if (!state && !body.firstChild && !loading) return; seq++; state = null; clear(body); clear(err); note.classList.toggle("warnc", missed); note.textContent = (missed ? changed + ". " : "") + text; lock(); },
+    stale: (text) => { if (!state && !body.firstChild && !loading) return; seq++; state = null; clear(body); clear(err); tell((missed ? changed + ". " : "") + text, missed); lock(); },
     fail, foot: [err, only, h("div", { class: "row end tp-acts" }, quitBtn, keepBtn, shiftBtn)] };
 }
 /* Fenster mit Vorschau: head = Eingaben darüber; die Knöpfe bleiben unten stehen. look(): Das Fenster ist zu, und ob gespeichert wurde, ist nicht sicher – die Seite dahinter liest neu */
@@ -169,7 +168,7 @@ function previewDialog({ title, head, look, hold = () => {}, ...pane }) {
   const p = previewPane({ ...pane, hold: (x) => { phase = x; hold(x); if (shut && x === "open") look(); }, cancel: () => dlg.close(), saved: (r, shift) => { dlg.close(); pane.saved(r, shift); } });
   dlg = modal({ title, wide: true, body: h("div", null, ...nn(head), p.box), onClose: () => { shut = true; if (phase === "open") look(); } });
   dlg.el.after(h("footer", { class: "tp-foot" }, ...nn(p.foot)));
-  const run = () => { const note = p.box.querySelector(".tp-note"); note.textContent = "Rechne die Vorschau …"; return p.show().catch((e) => { note.textContent = ""; p.fail(e); }); };
+  const run = () => { const note = p.box.querySelector(".tp-note"); note.textContent = "Rechne die Vorschau …"; return p.show().catch((e) => { p.fail(e); }); };
   run();
   return { ...p, run, close: dlg.close };
 }
