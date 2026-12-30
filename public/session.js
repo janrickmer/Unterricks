@@ -1906,14 +1906,14 @@ export async function sessionPage(id) {
   /* „Diese Sitzung fällt aus …“ (Umbau 3.H4 Teil B): Fenster mit der Frage, was mit ihr geschehen soll (ausfall.js). Was hier noch nicht gespeichert ist, kommt vorher dran: Danach baut sich
      die Seite neu auf, oder es gibt die Sitzung nicht mehr */
   async function cancelStart() {
-    const open = openParts();
+    const open = openParts(), asked = portal.asked;
     if (open.length) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + open.join(" und ") + ".", "err", 7000); return; }
     const { cancelLesson, NOT_SAVED } = await lazy(import("./ausfall.js"));
     // auch ein Konflikt, dessen Fenster ohne Wahl geschlossen wurde: Er fragt dann noch einmal
     const apart = () => !!portalTA && portalTA.value !== (L().portal || "").replace(/\r\n?/g, "\n");
     const quiet = async () => { let p; do { p = portal.chain; await p; } while (p !== portal.chain); };   // auch „Meine Fassung speichern“ aus dem Konfliktfenster
     // erst das laufende Speichern abwarten: Fragt es schon nach dem Konflikt, kommt dieselbe Frage nicht gleich noch einmal
-    const saved = async () => { const asked = portal.asked; await quiet(); if (asked === portal.asked) { if (apart()) portal.dirty = true; await flushPortal(); await quiet(); } return !portal.dirty && !apart(); };
+    const saved = async () => { await quiet(); if (asked === portal.asked) { if (apart()) portal.dirty = true; await flushPortal(); await quiet(); } return !portal.dirty && !apart(); };
     const left = [(await saved()) ? "" : "Schulportal-Eintrag", (await settleMeta()) ? "" : "Sitzungsdaten", (await settleHw()) ? "" : "Hausaufgabe"].filter(Boolean);
     if (left.length) { toast(NOT_SAVED(left), "err", 9000); return; }
     cancelLesson({ id, title: "Sitzung ausfallen lassen?",
