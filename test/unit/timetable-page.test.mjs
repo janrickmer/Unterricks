@@ -461,10 +461,10 @@ test("A1, A6: Die Karte zeigt je Schule die Termine von heute; gibt es A- und B-
   assert.deepEqual([options(week).slice(0, 2), options(week).at(-1)], [["04.01.2027 (KW 1, bisher A-Woche)", "11.01.2027 (KW 2, bisher B-Woche)"], "31.07.2028 (KW 31, bisher A-Woche)"]);
   put(week, "11.01.2027 (KW 2, bisher B-Woche)"); await idle();
   assert.match(text($(".tp-preview", root)), /^Die Woche ab Montag, 11\.01\.2027, wird eine A-Woche\. Danach wechseln sich A- und B-Wochen wieder ab, auch über Ferien hinweg\. Das gilt für alle Klassen und Kurse am Gymnasium\./);
-  assert.deepEqual([unitsOf(root).map((x) => x.rows.length), buttons(root)], [[3], ["an", "an"]]);
+  assert.deepEqual([unitsOf(root).map((x) => x.rows.length), buttons(root)], [[2], ["an", "an"]]);
   await press(SHIFT, root);
   assert.deepEqual([dialog(), sent("PUT", "/school-weeks").map((x) => [x.body.school, x.body.monday, x.body.week, x.body.shift])], [null, [["gym", "2027-01-11", "A", true]]]);
-  assert.equal(text($(".tp-status", card)), "Gespeichert: A- und B-Wochen sind ab Montag, 11.01.2027, getauscht. 3 Stunden haben in 1 Einheit einen neuen Termin.");
+  assert.equal(text($(".tp-status", card)), "Gespeichert: A- und B-Wochen sind ab Montag, 11.01.2027, getauscht. 2 Stunden haben in 1 Einheit einen neuen Termin.");
   assert.deepEqual([plan(c, u), text($(".tp-weekline p", card)), $$(".ph-item", card).length], ["01-11 08:00, 01-12 08:00, 01-19 08:00", "Diese Woche ist eine A-Woche.", 1], "die Karte hat neu geladen");
 });
 test("A1: Lässt sich der Stundenplan nicht laden, sagt es die Karte; die Seite nennt einen Fehler statt leerer Schritte", async () => {
