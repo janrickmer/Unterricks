@@ -425,10 +425,11 @@ export async function sessionPage(id) {
       : h("span", { class: "warnc", text: "Schüler:innen sehen die Hausaufgabe erst " + HOMEWORK_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung – dafür fehlt " + missingTimes() + " (bei den Sitzungsdaten)." }));
   }
   let hwT = null;
+  let hwUnsaved = false;   // letztes Speichern gescheitert: beim Verlassen der Seite noch einmal
   const { save: saveHw, settle: settleHw } = selfSaving(async () => {
     clearTimeout(hwT); hwT = null;
-    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { homework: hwTA.value } }); L().homework = r.lesson.homework; L().nextDate = r.lesson.nextDate; paintDue(); stateLine(hwState, "Gespeichert", "ok"); return true; }
-    catch (e) { stateLine(hwState, e.message, "err"); return false; }
+    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { homework: hwTA.value } }); hwUnsaved = false; L().homework = r.lesson.homework; L().nextDate = r.lesson.nextDate; paintDue(); stateLine(hwState, "Gespeichert", "ok"); return true; }
+    catch (e) { hwUnsaved = true; stateLine(hwState, e.message, "err"); return false; }
   }, () => !!hwT);
   hwTA.addEventListener("input", () => { stateLine(hwState, "…"); clearTimeout(hwT); hwT = setTimeout(saveHw, 900); });
   hwTA.addEventListener("blur", () => { if (hwTA.value !== (L().homework || "")) saveHw(); });
@@ -456,11 +457,11 @@ export async function sessionPage(id) {
       clearTimeout(t); t = null;
       if (!edited) return;
       edited = false;   // ab hier folgt das Feld wieder dem Server, bis neu getippt wird
-      if (ta.value === hwTA.value && ta.value === (L().homework || "")) return;
+      if (ta.value === hwTA.value && ta.value === (L().homework || "")) { state.textContent = ""; return; }
       hwTA.value = ta.value; hwFmt.paint();
       if (!(await saveHw())) {
         edited = true;   // gescheitert: beim nächsten Anlass (Verlassen des Felds, Kopieren, Schließen) noch einmal
-        toast("Die Hausaufgabe ist noch nicht gespeichert – bitte prüfen Sie das Feld auf der Sitzungsseite.", "err", 8000);
+        if (!ta.isConnected) toast("Die Hausaufgabe ist noch nicht gespeichert – bitte prüfen Sie das Feld auf der Sitzungsseite.", "err", 8000);
       }
       state.textContent = hwState.textContent || "Gespeichert";
     };
@@ -2278,6 +2279,6 @@ export async function sessionPage(id) {
   const beforeUnload = (e) => { if (portal.dirty) { flushPortal(); e.preventDefault(); e.returnValue = ""; } else if (notesDirtyNow()) { e.preventDefault(); e.returnValue = ""; } };
   window.addEventListener("beforeunload", beforeUnload);
   onLeave(() => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("beforeunload", beforeUnload); if (portal.dirty) flushPortal(); clearTimeout(metaT);
-    if (hwT) { clearTimeout(hwT); saveHw(); } document.querySelectorAll(".ctxmenu").forEach((m) => m.remove()); });
+    if (hwT || hwUnsaved) { clearTimeout(hwT); saveHw(); } document.querySelectorAll(".ctxmenu").forEach((m) => m.remove()); });
 }
 

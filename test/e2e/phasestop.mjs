@@ -357,12 +357,11 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
     await hw.fill("Nur im Feld");
     await md.locator(".md-hw", { hasText: "Netz weg (Test)" }).waitFor({ timeout: 10000 });
     await tp.unroute(hwRe);
-    await hw.fill("~~Erstens~~\n- ~~Zweitens~~");
-    await closeMarked(tp);   // sofort schließen: die Hausaufgabe ist trotzdem gespeichert
-    const want = "~~Erstens~~\n- ~~Zweitens~~";
+    await closeMarked(tp);   // ohne neue Eingabe sofort schließen: das Schließen holt das Speichern nach
+    const want = "Nur im Feld";
     let saved = "";
     for (let i = 0; i < 40 && saved !== want; i++) { await sleep(250); saved = (await T("GET", "/api/teacher/lessons/" + B.id)).data.lesson.homework; }
-    ok(saved === want && (await tp.inputValue("#hw")) === want, "sofort geschlossen: die Hausaufgabe ist gespeichert und steht auf der Sitzungsseite");
+    ok(saved === want && (await tp.inputValue("#hw")) === want, "nach gescheitertem Speichern sofort geschlossen: die Hausaufgabe ist gespeichert und steht auf der Sitzungsseite");
     await tp.getByRole("button", { name: "Präsentation für alle beenden" }).click();
     await pr.waitFor({ state: "detached", timeout: 10000 });
     // dieselbe Leiste am Hausaufgabenfeld der Sitzungsseite

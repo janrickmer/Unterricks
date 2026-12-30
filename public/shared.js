@@ -1383,8 +1383,8 @@ export function parsePortalMarkup(text) {
 const MARKS = [["**", "b"], ["__", "u"], ["~~", "i"], ["--", "s"]];
 /* Fett, kursiv, unterstrichen am Hausaufgabenfeld (Umbau 4.H2): die Zeichen mark um die Auswahl setzen bzw. wegnehmen (weg nur, wenn alles Ausgewählte schon so
    formatiert ist). Je Zeile einzeln (Vorschau und Kopieren arbeiten zeilenweise), ein führendes „- “ bleibt außerhalb. Gelesen wird die Zeile mit parseRuns, also
-   wie in der Vorschau; geschrieben wird sie neu mit sauber verschachtelten Zeichen. Lücken („______“) werden nie unterstrichen; ließe sich die Zeile nur so
-   schreiben, dass die Vorschau etwas anderes zeigt als gewollt (Text oder Formatierung), passiert nichts. Ohne Auswahl beide Zeichen an die Schreibmarke.
+   wie in der Vorschau; geschrieben wird sie neu mit sauber verschachtelten Zeichen. Lücken („______“) samt Satzzeichen daran werden nie unterstrichen; zeigte die
+   Vorschau danach etwas anderes als gewollt (Text oder Formatierung), bleibt die Zeile, wie sie ist. Ohne Auswahl beide Zeichen an die Schreibmarke.
    → {from, to, insert (ersetzt value[from…to], ein einziger Schritt fürs Rückgängigmachen), start, end (Auswahl danach)} oder null (nichts zu tun) */
 export function toggleMark(value, start, end, mark) {
   if (start === end) {
@@ -1398,7 +1398,7 @@ export function toggleMark(value, start, end, mark) {
     const lead = /^\s*(?:[-*•–]\s+)?/.exec(line)[0].length, s = Math.max(start - at, lead), e = end - at;
     at += line.length + 1;
     const atoms = [];   // Zeichen für Zeichen (Adresse, `Code`, hoch/tief am Stück) samt Formatierung; sel = ausgewählt
-    const gaps = key === "u" ? [...line.matchAll(/_{3,}/g)] : [], inGap = (k) => gaps.some((g) => k >= g.index && k < g.index + g[0].length);
+    const gaps = key === "u" ? [...line.matchAll(/[^\s\p{L}\p{N}]*_{3,}[^\s\p{L}\p{N}]*/gu)] : [], inGap = (k) => gaps.some((g) => k >= g.index && k < g.index + g[0].length);
     for (const r of parseRuns(line.slice(lead), true)) {
       let k = lead + r.at;
       for (const t of r.href || r.code || r.sup || r.sub ? [r.src] : r.src) {
@@ -1412,7 +1412,7 @@ export function toggleMark(value, start, end, mark) {
   if (!hit.length) return null;
   const off = hit.every((r) => r.atoms.every((a) => !a.sel || a.st[key]));
   const look = (text, st) => [...text].map((c) => c + MARKS.map((m) => (st[m[1]] ? m[1] : "")).join("")).join("|");   // Text samt Formatierung, Zeichen für Zeichen
-  let pos = from, first = null, last = 0, broken = false;
+  let pos = from, first = null, last = 0;
   const insert = rows.map((row) => {
     const { line, lead, atoms } = row, a = atoms.findIndex((x) => x.sel);
     if (a < 0) { pos += line.length + 1; return line; }
@@ -1423,7 +1423,7 @@ export function toggleMark(value, start, end, mark) {
     for (let i = 0; i < atoms.length; i++) if (/^\s+$/.test(atoms[i].t) && !(i && atoms[i - 1].st[key])) atoms[i].st[key] = false;
     for (let i = atoms.length - 1; i >= 0; i--) if (/^\s+$/.test(atoms[i].t) && !(atoms[i + 1] && atoms[i + 1].st[key])) atoms[i].st[key] = false;
     const span = (i, k) => { let n = i; while (n < atoms.length && atoms[n].st[k]) n++; return n; };
-    let out = line.slice(0, lead);
+    let out = line.slice(0, lead), f = 0, l = 0;
     const open = [], close = () => { const k = open.pop(); out += MARKS.find((m) => m[1] === k)[0]; };
     atoms.forEach((x, i) => {
       let keep = 0;
@@ -1431,16 +1431,17 @@ export function toggleMark(value, start, end, mark) {
       while (open.length > keep) close();
       // was länger gilt, liegt außen
       for (const [m, k] of MARKS.filter((m) => x.st[m[1]] && !open.includes(m[1])).sort((p, q) => span(i, q[1]) - span(i, p[1]))) { open.push(k); out += m; }
-      if (i === a && first === null) first = pos + out.length;
+      if (i === a) f = pos + out.length;
       out += x.t;
-      if (i === b) last = pos + out.length;
+      if (i === b) l = pos + out.length;
     });
     while (open.length) close();
-    if (parseRuns(out.slice(lead)).map((r) => look(r.text, r)).join("|") !== atoms.map((x) => look(x.seen, x.st)).join("|")) broken = true;
-    pos += out.length + 1;
+    if (parseRuns(out.slice(lead)).map((r) => look(r.text, r)).join("|") !== atoms.map((x) => look(x.seen, x.st)).join("|")) { pos += line.length + 1; return line; }
+    if (first === null) first = f;
+    last = l; pos += out.length + 1;
     return out;
   }).join("\n");
-  return broken ? null : { from, to, insert, start: first, end: last };
+  return first === null ? null : { from, to, insert, start: first, end: last };
 }
 function parseRuns(s, pos) {
   const runs = [], st = { b: false, u: false, i: false, s: false };
