@@ -135,6 +135,12 @@ export async function timetableE2E({ browser, BASE, T, storage, ok, OUT, tool = 
   const fault = p.locator(".tp-step .err", { hasText: "Ob schon gespeichert wurde, ist nicht sicher: Bitte wählen Sie denselben Knopf noch einmal" });
   await fault.waitFor({ timeout: 5000 });
   ok(asks.startsWith("Das Speichern läuft noch.") && p.url().endsWith("#/lk/stundenplan/" + rel.id), "Beim Verlassen, während gespeichert wird, sagt die Nachfrage es; sobald das Ergebnis da ist, schließt sie sich („" + asks + "“)");
+  // der Klick auf den Pfad hat ganz nach oben geführt: Meldung und Knopf stehen trotzdem im Bild, und der Fokus liegt auf dem Knopf
+  const there = await p.waitForFunction((label) => {
+    const bar = document.querySelector(".topbar").getBoundingClientRect().bottom, btn = [...document.querySelectorAll(".tp-acts .btn")].find((b) => b.textContent === label), err = [...document.querySelectorAll(".tp-step .err")].find((e) => e.textContent);
+    return document.activeElement === btn && [err, btn].every((x) => { const r = x.getBoundingClientRect(); return r.top >= bar && r.bottom <= innerHeight; });
+  }, ONLY, { timeout: 5000 }).then(() => true, () => false);
+  ok(there, "danach stehen die Meldung und derselbe Knopf im Bild, und der Fokus liegt auf dem Knopf");
   const still = await p.evaluate((id) => { const s = document.querySelector("#tp-" + id + " select"); s.focus(); return document.activeElement !== s && !!s.closest("[inert]"); }, rel.id);
   ok(still && await button(ONLY).isEnabled() && await button(SHIFT).isDisabled() && await button("Vorschau anzeigen").isDisabled() && await units.count() === 1, "Antwort verloren: Die Seite sagt, dass es nicht sicher ist, nimmt keine Eingaben an und bietet nur denselben Knopf noch einmal an");
   if (shots) await p.screenshot({ path: join(shots, "stundenplan-antwort-verloren.png"), fullPage: true });

@@ -115,6 +115,7 @@ export async function unitPage(id) {
   // Eine Einheit mit Schema oder Stunden beginnt mit dem Leupold-Schema; eine leere mit den Rahmendaten und der Planung (Umbau 3.H2, B5)
   const filled = () => !!(u.rows.length || (u.plan && ((u.plan.lernaufgabe || "").trim() || (u.plan.schritte || []).length)));
   let first = null, frameEl = null, titleEl = null, saveFrame = async () => {};
+  const sameRows = (nu) => !!nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows);
   // ungespeicherte Rahmendaten bleiben stehen; ein neuer Titel (Datei, Claude) kommt ins Feld, wenn dort nichts Eigenes steht
   const keptFrame = () => { if (titleEl.value === titleEl._saved) titleEl.value = u.title || ""; titleEl._saved = u.title || ""; return frameEl; };
   const paint = () => {
@@ -129,7 +130,7 @@ export async function unitPage(id) {
       : pageHead({ fach: u.subject, crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge,
         sub: subjectName(u.subject) + " · " + classShort(u.klass) + " · " + gradeInfo(u.klass).text }),
       // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden
-      reviseBox(u, { unsaved, onChange: (nu) => { if (nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows)) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
+      reviseBox(u, { unsaved: (nu) => unsaved() && !sameRows(nu), onChange: (nu) => { if (sameRows(nu)) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
       content ? [plan1(), frame()] : [frame(), plan1()], ioCard(), share.el));
     showDirty();
     share.refresh();

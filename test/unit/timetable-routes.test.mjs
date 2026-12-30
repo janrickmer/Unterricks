@@ -163,6 +163,27 @@ test("Verliert die letzte Stunde hinter dem Ende einer Einheit ihren Termin, hat
     assert.deepEqual(state(d, v).slice(1), ["", "Mo 08:00, Mi 09:00"]);
   }
 });
+test("Bekommt sie von Hand wieder ein Datum hinter dem Ende, gilt dort auch der Stand von dort: Sie hat ihren Beginn, und er bleibt gespeichert – in der Sitzung, in der Tabelle der Einheit, im Plan von Claude und nach einer Krankmeldung dazwischen", async () => {
+  const O = { start: "2026-12-01", end: "2026-12-20", dates: ["2026-12-15 08:00", "2027-01-15 08:00"] }, DAY = "2027-01-21", state = (c, u) => [plan(c, u), stored(c, u).before, stored(c, u).now], THERE = ["bis 2027-01-12: " + MODI, "Di 08:00, Do 08:00"];
+  const lessonOf = (c, u, n) => rows(c, "SELECT id FROM lessons WHERE unit_id=? AND cancelled=0 AND title=?", u, "Stunde " + n)[0].id;
+  const ways = { Sitzung: (c, u) => ok(c, "PATCH", "/lessons/" + lessonOf(c, u, 2), { date: DAY }),
+    Tabelle: async (c, u) => { const x = (await ok(c, "GET", "/units/" + u)).unit; await ok(c, "PATCH", "/units/" + u, { rows: x.rows.map((r, i) => (i === 1 ? { ...r, date: DAY } : r)), baseVersion: x.version }); },
+    // nur am Gymnasium (nach Position): Mit uid bleibt der Termin der gespeicherten Zeile
+    Plan: async (c, u) => { const r = await mcp(c, "save_unit_plan", { unit_id: u, plan: { lernaufgabe: "Ziel", schritte: [{ titel: "A", beschreibung: "B" }] }, stunden: [1, 2].map((n) => ({ stundenfrage: "Stunde " + n, ablauf: ["neu"], ...(n === 2 ? { date: DAY } : {}) })) }); assert.ok(!r.isError, r.text); } };
+  for (const klasse of [gym("8A", MODI), gs(MODI)]) for (const [way, act] of Object.entries(ways)) for (const sick of klasse.school === "gs" ? (way === "Plan" ? [] : [false, true]) : [false]) {
+    const c = await ctx(), k = await make(c, klasse), u = unit(c, k, O), what = klasse.school + ", " + way + (sick ? ", krank" : "");
+    await save(c, change(FROM, [[k, pairs(THU)]]));
+    await ok(c, "POST", "/free-days", { label: "Studientag", from: "2027-01-14", scope: klasse.school, shift: true });
+    assert.deepEqual(state(c, u), ["12-15 08:00, –", ...THERE], what);
+    if (sick) {   // die Krankmeldung ändert nur die Ausfälle in den Rahmendaten, nie den Stundenplan
+      const x = lessonOf(c, u, 1), { version } = await ok(c, "POST", "/lessons/" + x + "/cancel", { dryRun: true });
+      await ok(c, "POST", "/lessons/" + x + "/cancel", { version });
+      assert.deepEqual([...state(c, u), stored(c, u).params.cancelled], ["–, –", ...THERE, [{ date: "2026-12-15", time: "08:00" }]], what);
+    }
+    await act(c, u);
+    assert.deepEqual(state(c, u), [(sick ? "–" : "12-15 08:00") + ", 01-21 08:00", ...THERE], what);
+  }
+});
 test("Entwurf: Er bekommt nur den neuen Stand – keine Termine, keinen Hinweis; mit Beginn und Ende verteilt ihn danach die Seite wie immer", async () => {
   const c = await ctx(), k = await make(c, gym("8A", MODI)), a = unit(c, k, { dates: [null, null], lessons: false, status: "entwurf" }), b = unit(c, k, { start: "2027-02-01", dates: [null, null], lessons: false, status: "entwurf" });
   const p = await save(c, change(FROM, [[k, pairs("Mo 08:00>Do 08:00, Di 08:00")]]));

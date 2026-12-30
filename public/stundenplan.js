@@ -9,7 +9,7 @@ import { TIMES_MAX, pairsCrossed, sameStates, sameTerm, schoolOf, setTimesFrom, 
 import { plainTerm, termFields, weekAsk, askWeeksOff, timesView, termSpans, twice, twiceText } from "./coursecard.js";
 import { SCHOOLS, className, classFields, sortClasses, word } from "./classes.js";
 import { hintList, HINTS_TITLE } from "./planhints.js";
-import { previewPane, weekDialog, savedText, fromText } from "./planpreview.js";
+import { previewPane, weekDialog, savedText, fromText, readAfterSave } from "./planpreview.js";
 
 const SETTINGS = "#/lk/einstellungen", TITLE = "Stundenplan ändern";
 /* „8A (Politik und Wirtschaft)“, in der Grundschule „Religion · Jahrgang 4 (Klasse 4b)“ – so heißen sie auch in der Vorschau */
@@ -53,6 +53,7 @@ export function timetableCard() {
     clear(box).append(...nn(hints.length ? h("div", { class: "tp-hints" }, h("h3", { text: HINTS_TITLE(hints.length) }), hintList(hints)) : null,
       schools.length ? schools : h("p", { class: "small muted", text: "Noch keine Klassen – mit „" + TITLE + "“ tragen Sie die ersten ein." })));
   }
+  readAfterSave(() => { if (card.isConnected) load(); });
   const note = savedNote;
   savedNote = null;
   if (note) stateLine(status, note, "ok");
@@ -116,6 +117,8 @@ export async function timetablePage(id = null) {
   const say = (msg) => {
     const a = document.activeElement, at = a && (step1.contains(a) || step2.contains(a)) ? a.closest(".cs-rows, .tp-term, .fd-radios, .field, fieldset, .tp-class") : null;
     (at || go1).after(err); stateLine(err, msg, "err");
+    if (!a || a === document.body) showBtn.focus();
+    err.scrollIntoView({ block: "nearest" });
   };
   const asks = Object.fromEntries(SCHOOLS.map(([key]) => [key, weekAsk({ school: key, weeks: all.weeks[key], freeDays: all.freeDays })])), blocks = new Map();
   /* nach jeder Eingabe in den Schritten 1 und 2: Eine schon gezeigte Vorschau gilt nicht mehr */
@@ -291,7 +294,7 @@ export async function timetablePage(id = null) {
       used[b.school].push(b.weekdays);
       return b;
     });
-    if (!classes.length && !fresh.length) halt("Am Stundenplan ist noch nichts geändert.", list.length ? blocks.get(list[0].id).first() : addBtn);
+    if (!classes.length && !fresh.length) halt("Mit Ihren Eingaben ändert sich am Stundenplan nichts.", list.length ? blocks.get(list[0].id).first() : addBtn);
     const answers = Object.fromEntries(SCHOOLS.map(([k]) => [k, used[k].some(usesWeeks) ? asks[k].answer(true) : null]).filter(([, a]) => a));
     return { from: st.mode === "now" ? null : st.date, ...(classes.length ? { classes } : {}), ...(fresh.length ? { fresh } : {}), ...(Object.keys(answers).length ? { schoolWeek: answers } : {}) };
   };
@@ -310,6 +313,7 @@ export async function timetablePage(id = null) {
   /* Gespeichert, aber zu einem anderen Tag sind noch Eingaben da (hidden): Die Seite bleibt offen, nur das Gespeicherte ist daraus verschwunden. Fielen beim Speichern auch die Termine
      weg, um die es dort ging, geht es weiter wie sonst */
   async function stay(text, hidden) {
+    const note = pane.box.querySelector(".tp-note"), look = () => { note.scrollIntoView({ block: "center" }); note.focus({ preventScroll: true }); };
     freeze("reading");
     for (const c of shown()) {
       const m = mark(c), out = m.out;
@@ -320,15 +324,14 @@ export async function timetablePage(id = null) {
     }
     for (const f of st.fresh) f.el.remove();
     st.fresh = [];
+    foot.classList.add("hidden"); pane.stale(text + " Lade die Termine neu …"); look();
     try { await learn(); hidden = hiddenOf(); } catch { behind = true; }
     freeze(null); settled();
     if (!main.isConnected) { toast(text, "ok", 7000); return; }
     if (!hidden) { leave(text); return; }
     paintClasses(true);
-    pane.stale(text + " " + notYet(hidden) + (behind ? " Oben stehen noch die Termine von vorher, denn sie ließen sich nicht neu laden. „Vorschau anzeigen“ versucht es noch einmal." : ""));
-    foot.classList.add("hidden"); showBtn.classList.add("primary");
-    const note = pane.box.querySelector(".tp-note");
-    note.scrollIntoView({ block: "center" }); note.focus({ preventScroll: true });
+    note.textContent = text + " " + notYet(hidden) + (behind ? " Oben stehen noch die Termine von vorher, denn sie ließen sich nicht neu laden. „Vorschau anzeigen“ versucht es noch einmal." : "");
+    showBtn.classList.add("primary"); look();
   }
   let sent = null, phase = null;   // sent: genau das, was die Vorschau zeigt, wird gespeichert
   /* Zustand: „saving“ = es wird gespeichert, „open“ = die Antwort blieb aus, „reading“ = gespeichert, die Seite liest neu, null = Eingaben sind möglich */
@@ -337,7 +340,7 @@ export async function timetablePage(id = null) {
     for (const s of [step1, step2]) { s.inert = !!x; s.classList.toggle("tp-held", x === "open"); }
     showBtn.disabled = !!x;
   };
-  const pane = previewPane({ cancel: () => go(SETTINGS), refresh: reread, hold: (x) => { freeze(x); if (x !== "saving") settled(); },
+  const pane = previewPane({ cancel: () => go(SETTINGS), refresh: reread, blame: (text) => { showBtn.classList.add("primary"); say(text); }, hold: (x) => { freeze(x); if (x !== "saving") settled(); },
     load: async (extend) => {
       if (behind) await reread();
       sent = { ...build(), ...(extend.length ? { extend } : {}) };
@@ -354,7 +357,7 @@ export async function timetablePage(id = null) {
     clear(err);
     let bad = null, ok = false;
     await busy(showBtn, async () => { try { ok = await pane.show(); } catch (e) { bad = e; } }, "Rechne …");
-    if (bad) { say(bad.message); const a = document.activeElement; if (!a || a === document.body) showBtn.focus(); return; }
+    if (bad) { say(bad.message); return; }
     if (!ok) return;
     showBtn.classList.remove("primary"); foot.classList.remove("hidden");
     h3.scrollIntoView({ block: "start" }); h3.focus({ preventScroll: true });
@@ -364,11 +367,12 @@ export async function timetablePage(id = null) {
   clear(main).append(pageHead({ title: TITLE, crumbs, sub: "Für alle Klassen und Kurse zusammen, ab dem Tag, den Sie wählen." }), step1, step2, step3);
   dayChanged();
   const ASK = { saving: "Das Speichern läuft noch. Gelingt es nicht, gehen Ihre Änderungen am Stundenplan verloren.",
-    open: "Ob Ihre Änderungen am Stundenplan gespeichert sind, ist nicht sicher. Nach dem Verlassen zeigt die Karte „Stundenplan“ in den Einstellungen, was gilt." };
+    open: "Ob Ihre Änderungen am Stundenplan gespeichert sind, ist nicht sicher. Nach dem Verlassen zeigt die Karte „Stundenplan“ in den Einstellungen, was gilt.",
+    reading: "Der neue Stundenplan ist gespeichert." };
   // sobald feststeht, wie das Speichern ausging, stimmt eine offene Rückfrage nicht mehr: settled schließt sie
   const settled = guardLeave(dirty, () => {
     const hidden = ASK[phase] ? hiddenOf() : "";
-    return (ASK[phase] || "Ihre Änderungen am Stundenplan sind noch nicht gespeichert und gehen dann verloren.") + (hidden ? " Nicht dabei sind Ihre Eingaben zu " + hidden + "; sie gehen in jedem Fall verloren." : "");
+    return (ASK[phase] || "Ihre Änderungen am Stundenplan sind noch nicht gespeichert und gehen dann verloren.") + (hidden ? " Nicht dabei sind Ihre Eingaben zu " + hidden + "; sie gehen " + (phase === "reading" ? "dann" : "in jedem Fall") + " verloren." : "");
   });
   const at = target && document.getElementById("tp-" + target.id);
   if (at) { at.scrollIntoView({ block: "start" }); at.querySelector("h4").focus({ preventScroll: true }); }

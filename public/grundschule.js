@@ -145,7 +145,8 @@ export async function parentsPreviewPage(id, other = null) {
  * Nach Ausfällen, nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24) und nach einem neuen Stundenplan (Umbau 3.H4). Die Sätze sind dieselben wie unter dem Kalender und in den
  * Einstellungen (reviseTexts in planning.js). Liegen die Sitzungen nach „Nur speichern“ noch auf den alten Terminen, steht hier zuerst „Sitzungen jetzt verschieben“.
  * unit = Einheit wie vom Server (mit revise; lessons nur bei GET /api/teacher/units/<id> – sonst lädt der Kasten sie für den Prompt nach).
- * opt.unitLink: Link „Zur Einheit“ (auf Sitzungsseiten); opt.onChange(unit|null): nach „Erledigt“ bzw. „rückgängig“ (Seite neu aufbauen). */
+ * opt.unitLink: Link „Zur Einheit“ (auf Sitzungsseiten); opt.onChange(unit|null): nach „Erledigt“, „rückgängig“ und „Sitzungen jetzt verschieben“ (Seite neu aufbauen);
+ * opt.unsaved(unit): Ginge bei diesem Neuaufbau etwas Ungespeichertes verloren? ja/nein oder, woran („den Gegenständen zum Mitbringen“). */
 export function reviseBox(unit, opt = {}) {
   const rv = unit && unit.revise;
   if (!rv || !rv.open) return null;
@@ -197,11 +198,18 @@ export function reviseBox(unit, opt = {}) {
   } }, "Krankmeldung rückgängig machen") : null;
   // „Nur speichern“ beim neuen Stundenplan: jetzt verteilen – mit einer neuen Vorschau nur dieser Einheit (planpreview.js)
   const shiftBtn = pending ? h("button", { class: "btn primary", type: "button", onclick: () => {
-    // danach lädt die Seite neu – ungespeicherte Änderungen gingen dabei verloren (opt.unsaved: ja/nein oder, woran: „den Gegenständen zum Mitbringen“)
-    const left = opt.unsaved && opt.unsaved();
-    if (left) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + (typeof left === "string" ? left : "der Einheit") + ". Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
+    const left = (nu) => { const x = opt.unsaved && opt.unsaved(nu); return x ? "Ihre Änderungen an " + (typeof x === "string" ? x : "der Einheit") : ""; }, first = left();
+    if (first) { toast("Bitte speichern Sie zuerst " + first + ". Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
     const root = box.closest("main") || box;   // ist die Lehrkraft inzwischen auf einer anderen Seite, bleibt sie dort
-    shiftDialog(unit, async () => { try { const r = root.isConnected && await tapi("GET", "/api/teacher/units/" + unit.id); if (!root.isConnected) return; if (opt.onChange) opt.onChange(r.unit); refocus(); } catch (x) { errToast(x); } });
+    shiftDialog(unit, async () => {
+      try {
+        const r = root.isConnected && await tapi("GET", "/api/teacher/units/" + unit.id);
+        if (!root.isConnected) return;
+        const typed = left(r.unit);   // das Fenster war schon zu, während noch gespeichert wurde, und die Lehrkraft hat weitergearbeitet: Ihre Eingaben bleiben stehen
+        if (typed) { if (r.unit.version !== unit.version) toast("Hier stehen noch die Termine von vorher: " + typed + " sind noch nicht gespeichert und gingen beim Neuladen der Seite verloren.", "", 9000); return; }
+        if (opt.onChange) opt.onChange(r.unit); refocus();
+      } catch (x) { errToast(x); }
+    });
   } }, "Sitzungen jetzt verschieben") : null;
   // Verschwindet der Kasten (Erledigt, rückgängig), fiele der Fokus auf body: dann – und nur dann – auf die Überschrift der (neu aufgebauten) Seite
   const refocus = () => {

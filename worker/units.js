@@ -58,18 +58,19 @@ export const reviseOut = (u) => {
     ...(x.done ? { done: true } : {}) })),
     undated: r.undated, undoId: r.undo ? r.undo.id : null, canUndo: !!r.undo && r.undo.version === u.version };
 };
-/* Rahmendaten einer Zeile aus units zum Rechnen und Ausliefern: die gespeicherten (oder p: neue, noch nicht gespeicherte), dazu als before die früheren Stände
+/* Rahmendaten einer Zeile aus units zum Rechnen und Ausliefern: die gespeicherten, dazu als before die früheren Stände
    ihres Stundenplans (units.times_before, Umbau 3.H2). before steht nie in params (storeParams beim Speichern). Ein Stand, der erst nach dem Ende und nach der letzten Stunde beginnt, gehört
-   nicht dazu (DATENMODELL 4.3): Gespeichert kann er noch sein, wenn die letzte Stunde dahinter ihren Termin auf einem anderen Weg verlor (unterrichtsfrei, krank, Datum der Sitzung) */
-export function paramsOf(u, p = null) {
-  const own = storeParams(p || (typeof u.params === "string" ? parseJ(u.params, {}) : u.params || {})), before = parseJ(u.times_before, null), end = endOf(own);
+   nicht dazu (DATENMODELL 4.3): Gespeichert kann er noch sein, wenn die letzte Stunde dahinter ihren Termin auf einem anderen Weg verlor (unterrichtsfrei, krank, Datum der Sitzung).
+   days = Tage, die Stunden gerade bekommen: Bis dorthin zählen die Stände schon mit */
+export function paramsOf(u, days = []) {
+  const own = storeParams(typeof u.params === "string" ? parseJ(u.params, {}) : u.params || {}), before = parseJ(u.times_before, null), end = endOf(own);
   if (!Array.isArray(before) || !before.length) return own;
   if (!end || typeof u.rows !== "string") return { ...own, before };   // ohne Ende bleiben alle; Abfragen ohne rows rechnen nur im Zeitraum der Einheit
-  const t = timesToParams(timesUntil(timesOf({ ...own, before }), lastDay(null, u.klass, end, parseJ(u.rows, []))));
+  const t = timesToParams(timesUntil(timesOf({ ...own, before }), lastDay(null, u.klass, end, [...parseJ(u.rows, []), ...days.map((date) => ({ date }))])));
   return { ...own, weekdays: t.weekdays, ...(t.before.length ? { before: t.before } : {}) };
 }
 /* … und mit dem Kalender ihrer Schule (loadCalendar in freedays.js: unterrichtsfreie Tage, A-/B-Wochen) – zum Rechnen */
-export const paramsCal = (u, cal, p = null) => withCalendar(paramsOf(u, p), cal, u.subject);
+export const paramsCal = (u, cal, days = []) => withCalendar(paramsOf(u, days), cal, u.subject);
 /* Kompetenz je Stunde (units.competences: {uid: {bereich, text}}, Umbau 3.H2, docs/umbau/DATENMODELL.md 8.1). Nur diese beiden Funktionen kennen die Spalte: withCompetences legt sie als
    kompetenz an die Zeilen, splitCompetences trennt sie wieder ab → {rows, competences}. Nennt eine Zeile keine, bleibt die gespeicherte (ein noch offener Tab löscht nichts), null löscht
    sie; Einträge zu Zeilen, die es nicht mehr gibt, fallen weg. In der Grundschule gibt es keine */
@@ -280,7 +281,7 @@ async function applyPlanByPosition(db, u, planRaw, rowsRaw, baseVersion, source,
   rows = await planCompetences(db, u, rows, sent, (i, r) => !!(sent[i] && sent[i].uid) || !oldRows[i] || oldRows[i].stundenfrage === r.stundenfrage);
   assertRowDates(rows, oldRows, cal, u.subject);
   // Zeilen ohne Termin bekommen nie einen vor der letzten begonnenen Sitzung (Umbau 3.H2)
-  const calc = paramsCal(u, cal);
+  const calc = paramsCal(u, cal, rows.map((r) => r.date));
   const was = fromLessons(oldRows, oldRows, lessons), gs = u.subject === GS_SUBJECT, rev = reviseData(u.revise);
   rows = withStarts(fromLessons(rows, oldRows, lessons), was, calc);
   // Grundschule nach „Nur speichern“: Die Stunden liegen noch auf den Terminen des alten Stundenplans – hier (ohne Sitzungen) verteilt sie der neue Plan gleich mit
@@ -507,7 +508,9 @@ export async function routeUnitPatch(c, id) {
   const u = await getUnit(c.db, id);
   const body = await readJson(c.request, 400000);
   const fields = {}, gs = u.subject === GS_SUBJECT, before = [];
-  let params = null, times = timesOf(paramsOf(u));
+  // nur die Tabelle gesendet (die Seite schickt Rahmendaten nie zugleich): Auch bis zu ihren neuen Tagen gelten die Stände
+  const days = body.params === undefined && Array.isArray(body.rows) ? body.rows.map((r) => r && r.date).filter(isIsoDate) : [];
+  let params = null, times = timesOf(paramsOf(u, days));
   if (body.title !== undefined) fields.title = cleanLine(body.title, 200);
   if (body.params !== undefined) {
     params = gs ? { ...normalizeParams(body.params), exam: null } : normalizeParams(body.params);

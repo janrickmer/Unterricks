@@ -52,8 +52,8 @@ export function previewSummary(p) {
     sized ? count(sized, "Stunde hat", "Stunden haben") + " eine andere Länge" : null).join(", ") + (moved || lost || sized ? "." : "An den Terminen der Sitzungen ändert sich nichts.");
 }
 /* Was „Nur speichern“ heißt, über den Knöpfen; den Satz zur herausgenommenen Klasse nur, wenn die Vorschau eine nennt */
-const onlyText = (p) => "„Nur speichern“: " + (p && p.weeks ? "Der Tausch" : "Der neue Stundenplan") + " gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit." +
-  (p && p.classes.some((k) => k.out) ? " Bei einer Klasse, die nicht mehr im Stundenplan steht, verlieren sie ihren Termin in jedem Fall." : "");
+const onlyText = (p) => "„Nur speichern“: " + (p.weeks ? "Der Tausch" : "Der neue Stundenplan") + " gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit." +
+  (p.classes.some((k) => k.out) ? " Bei einer Klasse, die nicht mehr im Stundenplan steht, verlieren sie ihren Termin in jedem Fall." : "");
 /* Vorschau (preview aus der Antwort des Servers) als Inhalt; extend(unitId, an) = „Ende verlängern“ an- oder abgewählt */
 export function previewBody(p, extend) {
   const loud = p.units.filter((u) => !quiet(u)), still = p.units.filter((u) => quiet(u) && u.touched);
@@ -70,21 +70,25 @@ export function previewBody(p, extend) {
 const outdated = (e) => !!e && (e.code === "unit_conflict" || e.code === "exists");   // exists: eine neue Klasse gibt es inzwischen schon
 /* Kein klares Nein des Servers (Verbindung weg, Antwort abgerissen): Vielleicht hat er trotzdem gespeichert. again: Ein früherer Versuch ist noch offen, und über den sagt eine Abmeldung nichts */
 const unsure = (e, again) => !(e && e.status >= 400 && e.status < 500) || (again && [401, 403, 429].includes(e.status));
+const said = (e) => { const s = String((e && e.message) || e).trim(); return /[.!?]$/.test(s) ? s : s + "."; };   // „Fehler 502“ kommt ohne Punkt, dahinter geht es weiter
 const newKey = () => [...rand(8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/* Kommt das Ergebnis erst, wenn die Lehrkraft schon woanders ist, liest dort die Karte „Stundenplan“ neu (stundenplan.js): Sonst zeigte sie den Plan von vorher */
+let reader = () => {};
+export const readAfterSave = (fn) => { reader = fn; };
 /* Ablauf der Vorschau, überall derselbe: anzeigen, Ende verlängern (neu rechnen), speichern. Hat sich inzwischen etwas geändert (409), wird nichts gespeichert und neu gerechnet. Bleibt die
    Antwort aus, geht nur noch derselbe Knopf: Mit derselben Kennung (key) speichert der Server höchstens einmal und sagt beim zweiten Versuch, was beim ersten herauskam.
    load(extend) → Antwort der Vorschau {preview, check} · save({check, shift, extend, key}) → Antwort des Speicherns · saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen
-   (z. B. die Klassen neu lesen) · hold(Zustand): Eingaben sperren – „saving“ (es wird gespeichert), „open“ (die Antwort blieb aus), null = frei · cancel: „Abbrechen“ · single: Beschriftung,
-   wenn es nur einen Knopf zum Speichern gibt.
+   (z. B. die Klassen neu lesen) · blame(Text): Meldung, wenn die Vorschau weg ist und keine neue geht – ohne Angabe steht sie bei den Knöpfen · hold(Zustand): Eingaben sperren – „saving“
+   (es wird gespeichert), „open“ (die Antwort blieb aus), null = frei · cancel: „Abbrechen“ · single: Beschriftung, wenn es nur einen Knopf zum Speichern gibt.
    → {box: Inhalt, foot: Knöpfe, show(): anzeigen, wirft bei einem Fehler, stale(Text): ungültig – beide Knöpfe zum Speichern sind aus, ready()} */
-export function previewPane({ load, save, saved, refresh = async () => {}, hold = () => {}, cancel, single = null }) {
-  const body = h("div", { class: "tp-preview" }), note = h("p", { class: "tp-note", role: "status", tabindex: "-1" }), err = h("p", { class: "err", role: "alert" }), only = single ? null : h("p", { class: "small tp-only", text: onlyText(null) }), extend = new Set();
+export function previewPane({ load, save, saved, refresh = async () => {}, blame = null, hold = () => {}, cancel, single = null }) {
+  const body = h("div", { class: "tp-preview" }), note = h("p", { class: "tp-note", role: "status", tabindex: "-1" }), err = h("p", { class: "err", role: "alert" }), only = single ? null : h("p", { class: "small tp-only" }), extend = new Set();
   let state = null, seq = 0, loading = 0, key = null, open = null;   // open: der Knopf, auf den keine Antwort kam
-  const keepBtn = single ? null : h("button", { class: "btn", type: "button", disabled: true, onclick: () => store(keepBtn, false) }, SAVE_ONLY);
+  const quitBtn = h("button", { class: "btn", type: "button", onclick: () => cancel() }, "Abbrechen"), keepBtn = single ? null : h("button", { class: "btn", type: "button", disabled: true, onclick: () => store(keepBtn, false) }, SAVE_ONLY);
   const shiftBtn = h("button", { class: "btn primary", type: "button", disabled: true, onclick: () => store(shiftBtn, true) }, single || SAVE_SHIFT + " (empfohlen)");
   const lock = () => { for (const b of [keepBtn, shiftBtn]) if (b && !b.hasAttribute("aria-busy")) b.disabled = !state || (!!open && open !== b); };
   const holdAll = (x) => { for (const i of body.querySelectorAll("input")) i.disabled = !!x; hold(x); };
-  const changed = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts – bitte prüfen Sie die neue Vorschau.";
+  const changed = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts";
   /* force: nach einem 409 beim Speichern zuerst neu lesen */
   async function show(force = null) {
     const my = ++seq;
@@ -103,7 +107,7 @@ export function previewPane({ load, save, saved, refresh = async () => {}, hold 
     state = r;
     clear(body).append(...previewBody(r.preview, (id, on) => { if (on) extend.add(id); else extend.delete(id); again(); }));
     note.classList.toggle("warnc", late);
-    note.textContent = (late ? changed + " " : "") + previewSummary(r.preview);
+    note.textContent = (late ? changed + " – bitte prüfen Sie die neue Vorschau. " : "") + previewSummary(r.preview);
     if (only) only.textContent = onlyText(r.preview);
     lock();
     return true;
@@ -113,7 +117,7 @@ export function previewPane({ load, save, saved, refresh = async () => {}, hold 
   async function again() {
     const id = (document.activeElement && document.activeElement.closest(".tp-unit") || { dataset: {} }).dataset.unit;
     note.textContent = "Rechne neu …";
-    try { await show(); } catch (e) { fail(e); return; }
+    try { await show(); } catch (e) { (blame || fail)((e && e.message) || String(e)); return; }
     // das Kästchen ist neu gezeichnet: Fokus zurück, wenn er sonst auf body fiele
     const a = document.activeElement, t = id && (!a || a === document.body) ? body.querySelector('.tp-unit[data-unit="' + id + '"] input') : null;
     if (t) t.focus();
@@ -125,28 +129,33 @@ export function previewPane({ load, save, saved, refresh = async () => {}, hold 
     if (other) other.disabled = true;
     key ||= newKey();
     holdAll("saving");
-    let done = null, bad = null;
+    let done = null, bad = null, stuck = false;   // stuck: Etwas kam dazwischen, und auch eine neue Vorschau ging nicht
     await busy(btn, async () => {
       try { done = await save({ check, shift, extend: [...extend], key }); state = null; extend.clear(); } catch (e) { bad = e; }
       open = bad && unsure(bad, again) ? btn : null;
       if (!open) key = null;
       holdAll(open ? "open" : null);
-      if (outdated(bad) && !gone()) { try { await show(bad); bad = null; } catch (x) { bad = x; } }
+      if (outdated(bad) && !gone()) { try { await show(bad); bad = null; } catch (x) { bad = x; stuck = true; } }
     }, "Speichere …");
     lock();
+    if (gone()) reader();
     if (done) { saved(done, shift); return; }
     if (bad && gone()) {
-      toast("Stundenplan: " + (open ? "Ob gespeichert wurde, ist nicht sicher. " + bad.message + " Was gilt, zeigt die Karte „Stundenplan“ in den Einstellungen." : "Gespeichert wurde nichts. " + (outdated(bad) ? "Inzwischen hat sich etwas geändert." : bad.message)), "err", 9000);
+      toast("Stundenplan: " + (open ? "Ob gespeichert wurde, ist nicht sicher. " + said(bad) + " Was gilt, zeigt die Karte „Stundenplan“ in den Einstellungen." : "Gespeichert wurde nichts. " + (stuck || outdated(bad) ? "Inzwischen hat sich etwas geändert." : said(bad))), "err", 9000);
       return;
     }
-    const a = document.activeElement, lost = !a || a === document.body, at = bad ? btn : note;   // der gesperrte Knopf hat den Fokus womöglich verloren
-    if (bad) fail(open ? bad.message + " Ob schon gespeichert wurde, ist nicht sicher: Bitte wählen Sie denselben Knopf noch einmal – doppelt gespeichert wird dabei nichts." : bad);
-    if (!bad || lost || a === btn) at.scrollIntoView({ block: bad ? "nearest" : "center" });   // die Meldung schiebt den Knopf auf dem Handy aus dem Bild; liegt der Fokus in einem Feld, bleibt es dort
-    if (lost) at.focus({ preventScroll: true });
+    const text = stuck ? changed + ". " + said(bad) : open ? said(bad) + " Ob schon gespeichert wurde, ist nicht sicher: Bitte wählen Sie denselben Knopf noch einmal – doppelt gespeichert wird dabei nichts." : bad;
+    if (stuck && blame) { blame(text); return; }
+    /* Meldung und Knopf ins Bild und den Fokus dorthin: Er liegt nirgends mehr (der Knopf war gesperrt) oder wieder auf dem Link, für den „Seite verlassen?“ offen stand. Bei den Knöpfen
+       und im Fenster bleibt er, wo er ist */
+    const a = document.activeElement, stay = !!a && a !== btn && !!a.closest(".tp-acts, .modal"), at = !bad ? note : btn.disabled ? quitBtn : btn;
+    if (bad) { fail(text); err.scrollIntoView({ block: "nearest" }); }
+    at.scrollIntoView({ block: bad ? "nearest" : "center" });
+    if (!stay) at.focus({ preventScroll: true });
   }
   return { box: h("div", null, note, body), show, ready: () => !!state,
     stale: (text) => { if (!state && !body.firstChild && !loading) return; seq++; state = null; clear(body); clear(err); note.classList.remove("warnc"); note.textContent = text; lock(); },
-    fail, foot: [err, only, h("div", { class: "row end tp-acts" }, h("button", { class: "btn", type: "button", onclick: () => cancel() }, "Abbrechen"), keepBtn, shiftBtn)] };
+    fail, foot: [err, only, h("div", { class: "row end tp-acts" }, quitBtn, keepBtn, shiftBtn)] };
 }
 /* Fenster mit Vorschau: head = Eingaben darüber; die Knöpfe bleiben unten stehen. look(): Das Fenster ist zu, und ob gespeichert wurde, ist nicht sicher – die Seite dahinter liest neu */
 function previewDialog({ title, head, look, hold = () => {}, ...pane }) {

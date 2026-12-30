@@ -203,7 +203,8 @@ export async function routeLessonCancel(c, id) {
       "duration_min=COALESCE((SELECT json_extract(value,'$.m') FROM json_each(?1) WHERE json_extract(value,'$.id')=lessons.id), duration_min), updated_at=?2 " +
       "WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?1)) AND cancelled=0 AND EXISTS(SELECT 1 FROM units WHERE id=?3 AND version=?4)").bind(JSON.stringify(moved), c.now, u.id, v),
     c.db.prepare("UPDATE units SET params=?3, rows=?4, revise=?5, version=version+1, updated_at=?6, source='lehrkraft' WHERE id=?1 AND version=?2 RETURNING version")
-      .bind(u.id, v, JSON.stringify(storeParams(plan.params)), JSON.stringify(plan.rows), JSON.stringify(revise), c.now),
+      // in den Rahmendaten ändern sich nur die Ausfälle: plan.params enthält auch den Kalender und den Stundenplan, wie er gerade zählt (paramsOf)
+      .bind(u.id, v, JSON.stringify({ ...storeParams(parseJ(u.params, {})), cancelled: plan.params.cancelled }), JSON.stringify(plan.rows), JSON.stringify(revise), c.now),
   ]);
   if (!(res[4].results || []).length) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen geändert – die Vorschau wird neu geladen.");
   // Sitzungscode zufällig schon vergeben (praktisch nie): Ausfall-Eintrag mit neuem Code nachtragen – an die neue Version gebunden

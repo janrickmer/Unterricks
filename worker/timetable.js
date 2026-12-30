@@ -342,7 +342,7 @@ async function save(c, body) {
     const r = await planFor(c, body);
     if (r.weeks && !r.weeks.changed) return (await saved()) || json({ ok: true, from: r.from, units: [] });
     if (body.check !== (await checkOf(r))) throw conflict();
-    if (r.kind === "plan" && !r.classes.length && !r.fresh.length) throw bad("Am Stundenplan ist noch nichts geändert.");
+    if (r.kind === "plan" && !r.classes.length && !r.fresh.length) throw bad("Mit Ihren Eingaben ändert sich am Stundenplan nichts.");
     return json({ ok: true, ...(await store(c, r, unit || body.shift, key)) });
   } catch (e) {
     const late = await saved();

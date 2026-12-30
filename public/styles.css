@@ -2006,8 +2006,8 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .ph-item:last-child { padding-bottom: 0; }
 .ph-main { flex: 1 1 20rem; min-width: 0; } .ph-main p { margin: 0 0 .2rem; }
 .ph-item .btn, .tp-card .tp-weekline .btn { min-height: 44px; }
-.tp-status:empty, .tp-slot:empty, .tt-slot:empty, .tp-note:empty, .tp-to:empty, .tp-foot .err:empty { display: none; }
-.tp-status > .ico, .tp-step .err > .ico, .tp-foot .err > .ico { margin-right: .35rem; }
+.tp-status:empty, .tp-slot:empty, .tt-slot:empty, .tp-note:empty, .tp-only:empty, .tp-to:empty, .tp-foot .err:empty { display: none; }
+.tp-status > .ico, .tp-step .err > .ico, .tp-foot .err > .ico { margin-right: .35rem; } .tp-step .err { scroll-margin: 5rem 0 1rem; } .tp-step .err:not(:empty) { margin-top: .6rem; }
 .tp-hints { margin: 1rem 0 .4rem; } .tp-hints h3 { margin: 0 0 .5rem; }
 .tp-school { margin-top: 1.2rem; } .tp-school h3 { margin: 0 0 .4rem; } .tp-school > p:last-child { margin: .6rem 0 0; }
 .tp-weekline p { margin: 0; } .tp-weekline { margin-bottom: .6rem; }
