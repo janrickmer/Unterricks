@@ -12,7 +12,7 @@ import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, addDays, groupKeyOf, courseGroupClasses, klassForNewUnit } from "../public/shared.js";
 import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
-  timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError, normalizeWeekdays, continueTimes, besideOn, rowChanges, reviseItems, revisePending, undatedOf, TIMES_MAX } from "../public/planning.js";
+  timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError, normalizeWeekdays, continueTimes, besideOn, rowChanges, reviseItems, revisePending, undatedOf, usesWeeks, schoolOf, TIMES_MAX } from "../public/planning.js";
 import { applicableList, cleanKompetenz, upperListApplies, NO_LIST_TEACHER } from "../public/competences.js";
 import { loadCalendar, calendarStmt, calendarOf, whoOf } from "./freedays.js";
 
@@ -123,9 +123,17 @@ export async function linkedLessons(db, unitId, gs = false) {
 export async function unitFull(db, u, calendar = null, now = Date.now()) {
   const [lessons, cal] = await Promise.all([linkedLessons(db, u.id, u.subject === GS_SUBJECT), calendar || loadCalendar(db)]), params = paramsCal(u, cal);
   const { info, entry } = await courseEntry(db, u.subject, u.klass, { courseId: u.course_id, unit: { end: params.end }, now });
-  // later: Änderungen am Stundenplan der Klasse nach dem Ende, die sie beim Verlängern mitbekäme (für das „neue Ende“ in den Prompts)
-  const own = timesOf(params), last = params.end ? lastDay(entry, u.klass, params.end, parseJ(u.rows, [])) : null, later = last ? (await continued(db, u, own, entry, last)).filter((x) => x.from > last && !own.includes(x)) : [];
-  return unitOut(u, { slots: computeSlots(params), lessons, course: info && later.length ? { ...info, later } : info }, cal);
+  return withLater(db, unitOut(u, { slots: computeSlots(params), lessons, course: info }, cal), entry, cal);
+}
+/* Was sich nach dem Ende einer Einheit am Stundenplan ihrer Klasse ändert und was sie beim Verlängern mitbekäme → out.later (fürs neue Ende in den Prompts, nextEndOf); haben erst diese
+   Stände A- und B-Wochen, kommen auch die dazu. out = unitOut mit Kalender, entry = Eintrag der Klasse (fehlt er, wird er gelesen) */
+export async function withLater(db, out, entry = null, cal = null) {
+  const { params } = out, e = params.end ? entry || (await entryById(db, out.courseId)) : null, last = e ? lastDay(e, out.klass, params.end, out.rows) : null;
+  if (!last) return out;
+  const own = timesOf(params), later = (await continued(db, out, own, e, last)).filter((x) => x.from > last && !own.includes(x));
+  if (!later.length) return out;
+  const weeks = !params.abWeeks && later.some((x) => usesWeeks(x.weekdays)) ? (cal || (await loadCalendar(db))).weeks[schoolOf(out.subject)] : null;
+  return { ...out, later, ...(weeks ? { params: { ...params, abWeeks: weeks } } : {}) };
 }
 /* letzter Tag, dessen Stundenplan für eine Einheit zählt (DATENMODELL 4.3): ihr Ende, ohne Ende in der Q-Phase das ihres Halbjahres – oder ihre letzte Stunde, wenn die später liegt.
    e = Eintrag ihrer Klasse; null = ohne Ende: alle Stände bleiben */

@@ -744,7 +744,7 @@ export function slotsAfterEnd(params, n, now = Date.now(), later = null) {
   const { weekdays, before } = timesToParams(joinTimes(timesOf(p), later));
   return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, weekdays, before, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
 }
-/* Stände einer Einheit und dahinter die, die sie nach ihrem Ende bekäme (later = course.later aus GET /api/teacher/units/<id>, continueTimes) */
+/* Stände einer Einheit und dahinter die, die sie nach ihrem Ende bekäme (later aus GET /api/teacher/units/<id>, continueTimes) */
 export const joinTimes = (times, later) => (Array.isArray(later) ? later : []).reduce((list, x) => setTimesFrom(list, x.from, x.weekdays), times);
 
 /* ---------- Stundenplan ab einem Datum ändern (Umbau 3.H4, docs/umbau/DATENMODELL.md 6) ----------
@@ -1048,7 +1048,7 @@ function stopPartsOf(ps) {
   return { note: "", ...stopParts(ps.portal) };
 }
 // neues Ende bei einer Verlängerung um eine Stunde: der nächste Termin laut Stundenplan nach dem bisherigen Ende (oder null)
-const nextEndOf = (opt) => { const s = opt.unit && opt.unit.params ? slotsAfterEnd(opt.unit.params, 1, opt.now || Date.now())[0] : null; return s ? s.date : null; };
+const nextEndOf = (opt) => { const s = opt.unit && opt.unit.params ? slotsAfterEnd(opt.unit.params, 1, opt.now || Date.now(), opt.unit.later)[0] : null; return s ? s.date : null; };
 const rowWhich = (r, gs) => "Stunde " + r.n + (gs ? " [uid " + r.uid + "]" : "");
 /* Erledigt (Nachtrag 26, ps.settled vom Server): entschieden und die Planung dieser Stunde danach gespeichert – die Sitzungsseite zeigt dann keinen Hinweis
    mehr. Nur eine sachliche Zeile zum Stand; gefragt wird ohnehin nicht erneut (die Entscheidung steht schon fest). */

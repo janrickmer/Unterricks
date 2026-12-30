@@ -3,7 +3,7 @@ import { HttpError, bad, json, readJson, randomId, generateCode, cleanText, clea
 import { cleanWebUrl, cleanCopies, cleanCodeSlides, cleanSlideNotes, NOTES_LIMITS, slidePhasesData, cardPrintsOf, CARD_REFS_MAX, CARD_PRINT } from "../public/shared.js";
 import { requireTeacher } from "./auth.js";
 import { callTask, PROVIDERS } from "./ai.js";
-import { getUnit, unitOut, unitSessions } from "./units.js";
+import { getUnit, unitOut, unitSessions, withLater } from "./units.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { deleteNotfallFiles } from "./files.js";
 import { forgetLessonTrash, TRASH_MS } from "./trash.js";
@@ -587,6 +587,8 @@ export const stopSettled = (l, d) => !!d && d.at != null && savedSinceDecision(d
    die Sitzungsseite zeigt dann keine Karte mehr, Claude fragt ohnehin nicht erneut. */
 export async function prevStopInfo(db, l, prev, unit) {
   if (!prev || !hasStop(prev.portal)) return null;
+  // Die Regeln zum Zwischenstopp nennen das neue Ende beim Verlängern: Dafür zählt auch, was sich danach am Stundenplan der Klasse ändert (Umbau 3.H4)
+  if (unit) Object.assign(unit, await withLater(db, unit));
   const { done, open, note } = stopParts(prev.portal), d = stopDecision(l, prev);
   const same = !!prev.unit_id && !!unit && unit.id === prev.unit_id;
   let u = same ? unit : null, row = null;

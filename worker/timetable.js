@@ -221,9 +221,10 @@ function selbstlernOf(r, courseId) {
   }).filter((s) => JSON.stringify([s.from, s.nextFrom]) !== JSON.stringify([s.to, s.nextTo]));
 }
 /* Klausurtermin, der bisher auf einem Unterrichtstag lag und jetzt nicht mehr */
+const teachesOn = (params, day) => weekdaysOn(params, day).some((w) => addDays(mondayOf(day), w.day - 1) === day);
 function examOf(r, u) {
   const day = u.x.params.exam;
-  return day && day >= r.from && u.plan && weekdaysOn(withCalendar(paramsOf(u.x.u), r.d.cal, u.x.u.subject), day).length && !weekdaysOn(u.params, day).length ? day : null;
+  return day && day >= r.from && u.plan && teachesOn(withCalendar(paramsOf(u.x.u), r.d.cal, u.x.u.subject), day) && !teachesOn(u.params, day) ? day : null;
 }
 function view(r) {
   const loose = new Map(r.loose.map((e) => [e.id, labelOf(r.d, e)])), linked = new Set(r.d.units.flatMap((x) => x.rows.map((w) => x.u.id + w.uid)));
