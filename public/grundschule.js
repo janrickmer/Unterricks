@@ -4,12 +4,13 @@
 import { h, clear, nn, pageHead, toast, errToast, busy, confirmDialog, icon, stateLine, setFach } from "./ui.js";
 import { render, go } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
-import { fmtClockBerlin, fmtDay, normalizeGsCourse, GS_CLASS_LETTERS, GS_LIMITS } from "./shared.js";
-import { claudeGymRevisionPrompt } from "./planning.js";
+import { fmtClockBerlin, normalizeGsCourse, GS_CLASS_LETTERS, GS_LIMITS } from "./shared.js";
+import { claudeGymRevisionPrompt, reviseItems, reviseKind, revisePending, reviseCause, endOf, reviseTexts, undatedOf } from "./planning.js";
 import { baseLink, uploadBaseFile, editBase, basePdfButton } from "./bases.js";
 import { parentViewDom } from "./parents.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeUnitRevisionPrompt } from "./gsplanning.js";
+import { shiftDialog } from "./planpreview.js";
 
 /* Eingaben eines Kurses: Jahrgang, Klassen, Fach (Religion oder anderes), Beschreibung. cur = bisheriger Kurs (Bearbeiten) oder null.
    → {el, read() → Rohdaten für normalizeGsCourse, focusFor(meldung), other() (anderes Fach gewählt?), onSubject(fn)} */
@@ -139,13 +140,15 @@ export async function parentsPreviewPage(id, other = null) {
   if ((other || within) && (!document.activeElement || document.activeElement === document.body)) view.focusHeading();
 }
 
+/* In der Einheit ist noch etwas offen, das sich auf dem Server geändert hat (auch units.js) */
+export const OLD_STATE = "Diese Seite zeigt noch den alten Stand der Einheit. Speichern lässt sie sich erst nach dem Neuladen, und dabei gehen Ihre Änderungen verloren. Bitte kopieren Sie vorher, was Sie behalten möchten.";
 
-/* ---------- Roter Kasten nach einer Krankmeldung (Einheit und jede ihrer Sitzungen) ----------
- * Auch nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24, Einträge kind "free") – dann für beide Schulformen (am Gymnasium mit dessen
- * Prompt) und ohne „krank“; ohne solche Einträge bleibt der Kasten wie bisher.
+/* ---------- Roter Kasten „Einheit überarbeiten“ (Einheit und jede ihrer Sitzungen, beide Schulformen) ----------
+ * Nach Ausfällen, nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24) und nach einem neuen Stundenplan (Umbau 3.H4). Die Sätze sind dieselben wie unter dem Kalender und in den
+ * Einstellungen (reviseTexts in planning.js). Liegen die Sitzungen nach „Nur speichern“ noch auf den alten Terminen, steht hier zuerst „Sitzungen jetzt verschieben“.
  * unit = Einheit wie vom Server (mit revise; lessons nur bei GET /api/teacher/units/<id> – sonst lädt der Kasten sie für den Prompt nach).
- * opt.unitLink: Link „Zur Einheit“ (auf Sitzungsseiten); opt.onChange(unit|null): nach „Erledigt“ bzw. „rückgängig“ (Seite neu aufbauen). */
-const listAnd = (xs) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " und " + xs[xs.length - 1]);
+ * opt.unitLink: Link „Zur Einheit“ (auf Sitzungsseiten); opt.onChange(unit|null): nach „Erledigt“, „rückgängig“ und „Sitzungen jetzt verschieben“ (Seite neu aufbauen);
+ * opt.unsaved(unit): Ginge bei diesem Neuaufbau etwas Ungespeichertes verloren? ja/nein oder, woran („den Gegenständen zum Mitbringen“); opt.undoNote(): Zusatz zur Frage vor „rückgängig“. */
 export function reviseBox(unit, opt = {}) {
   const rv = unit && unit.revise;
   if (!rv || !rv.open) return null;
@@ -156,21 +159,9 @@ export function reviseBox(unit, opt = {}) {
     .then((r) => { if (!r.unit || !Array.isArray(r.unit.lessons)) throw new Error("Die Einheit ist unvollständig."); return (full = r.unit); })
     .finally(() => { fullP = null; })));
   if (!full) loadFull().catch(() => {});
-  const all = rv.items || [], rows = unit.rows || [], end = (unit.params || {}).end || null;
-  const items = all.filter((x) => x.kind !== "free"), freeItems = all.filter((x) => x.kind === "free"), gymU = unit.subject !== "gs";
-  const days = items.map((x) => fmtDay(x.date));
-  const undated = rows.filter((r) => !r.date).map((r) => "„" + (r.stundenfrage || "Stunde ohne Titel") + "“");
-  const lengths = all.flatMap((x) => x.lengths || []);
-  const hid = "rv-h-" + unit.id;
-  const freeRange = (x) => fmtDay(x.from || x.date) + ((x.to || x.date) !== (x.from || x.date) ? " – " + fmtDay(x.to || x.date) : "");
-  const text = [
-    items.length || !freeItems.length ? "Ausgefallen: " + (listAnd(days) || "–") + ". " + (items.length > 1 ? "Unterricks hat jeweils die ausgefallene und alle folgenden Stunden um je einen Termin verschoben."
-      : "Unterricks hat diese und alle folgenden Stunden um je einen Termin verschoben.") : null,
-    freeItems.length ? "Unterrichtsfrei: " + listAnd(freeItems.map((x) => x.label + " (" + freeRange(x) + ")")) + ". Unterricks hat die betroffenen und alle folgenden Stunden auf die nächsten freien Termine verschoben." : null,
-    undated.length ? "Ohne Termin: " + undated.join(", ") + (end ? " (Ende der Einheit: " + fmtDay(end) + ")" : "") + "." : null,
-    ...lengths.map((g) => "Achtung: Stunde " + g.n + " dauert am neuen Termin " + g.to + " statt " + g.from + " Minuten."),
-  ].filter(Boolean);
-  const claudeBtn = h("button", { class: "btn primary", type: "button", onclick: async (e) => {
+  const items = reviseItems(rv), kinds = new Set(items.map(reviseKind)), only = (k) => kinds.size === 1 && kinds.has(k), pending = revisePending(rv), gymU = unit.subject !== "gs", hid = "rv-h-" + unit.id;
+  const text = reviseTexts({ items, undated: undatedOf(unit.rows), end: endOf(unit.params || {}) });
+  const claudeBtn = h("button", { class: "btn" + (pending ? "" : " primary"), type: "button", onclick: async (e) => {
     const b = e.currentTarget;
     let u = full;
     if (!u) {
@@ -187,25 +178,45 @@ export function reviseBox(unit, opt = {}) {
       // der Dialog gibt den Fokus beim Schließen an das zurück, was ihn beim Öffnen hatte – also wieder an diesen Knopf (nur, wenn er auf body fiel)
       if ((!a || a === document.body) && b.isConnected) b.focus();
     }
-    const onlyFree = !items.length && freeItems.length > 0;
-    claudeHandoff({ title: onlyFree ? "Einheit nach unterrichtsfreien Tagen überarbeiten" : "Einheit nach Ausfällen überarbeiten",
-      intro: "Claude schlägt Ihnen vor, wie die Einheit trotz " + (onlyFree ? "der wegfallenden Termine" : "der Ausfälle") + " ihre Lernaufgabe erreicht, und speichert erst nach Ihrer Zustimmung.",
-      after: "Wenn Claude die Einheit gespeichert hat, kommen Sie hierher zurück: Die Seite lädt die neuen Termine beim Zurückkehren – der " + (gymU ? "" : "rote ") + "Hinweis verschwindet dann.",
+    claudeHandoff({ title: only("free") ? "Einheit nach unterrichtsfreien Tagen überarbeiten" : only("plan") ? "Einheit nach dem neuen Stundenplan überarbeiten" : kinds.has("plan") ? "Einheit überarbeiten" : "Einheit nach Ausfällen überarbeiten",
+      intro: pending ? "Bitte wählen Sie zuerst „Sitzungen jetzt verschieben“. Danach prüft Claude, ob die Inhalte an den neuen Terminen passen, und speichert erst nach Ihrer Zustimmung."
+        : only("plan") ? "Unterricks hat die Stunden schon auf die neuen Termine verteilt. Claude prüft, ob die Inhalte dort passen, und speichert erst nach Ihrer Zustimmung."
+          : "Claude schlägt Ihnen vor, wie die Einheit trotz " + (kinds.has("free") && !kinds.has("ausfall") ? "der wegfallenden Termine" : "der Ausfälle") + " ihre Lernaufgabe erreicht, und speichert erst nach Ihrer Zustimmung.",
+      after: pending ? "Der Hinweis bleibt, bis die Sitzungen verschoben sind und die Einheit überarbeitet ist." : "Wenn Claude die Einheit gespeichert hat, kommen Sie hierher zurück: Die Seite lädt " + (only("plan") ? "den neuen Stand" : "die neuen Termine") + " beim Zurückkehren – der " + (gymU ? "" : "rote ") + "Hinweis verschwindet dann.",
       prompt: () => (gymU ? claudeGymRevisionPrompt({ unit: u, now: Date.now() }) : claudeUnitRevisionPrompt({ unit: u, now: Date.now() })) });
   } }, "Einheit mit Claude überarbeiten");
   const doneBtn = h("button", { class: "btn", type: "button", onclick: (e) => busy(e.currentTarget, async () => {
     // mit den Ausfällen, die dieser Kasten zeigt: eine inzwischen dazugekommene Krankmeldung schließt er nicht mit (der Server antwortet dann 409)
-    try { const r = await tapi("PATCH", "/api/teacher/units/" + unit.id, { body: { reviseDone: true, reviseSeen: all.map((x) => x.id) } }); toast("Hinweis entfernt.", "ok"); if (opt.onChange) opt.onChange(r.unit); refocus(); }
+    try { const r = await tapi("PATCH", "/api/teacher/units/" + unit.id, { body: { reviseDone: true, reviseSeen: items.map((x) => x.id) } }); toast("Hinweis entfernt.", "ok"); if (opt.onChange) opt.onChange(r.unit); refocus(); }
     catch (x) { errToast(x); }
   }) }, icon("check"), "Erledigt – Hinweis entfernen");
   const undoBtn = rv.canUndo ? h("button", { class: "btn ghost danger", type: "button", onclick: async (e) => {
     const b = e.currentTarget;
-    if (!(await confirmDialog("Krankmeldung rückgängig machen", "Krankmeldung rückgängig machen? Die Termine werden wie vorher; der Ausfall-Eintrag wird gelöscht.", "Rückgängig machen", true))) return;
+    if (!(await confirmDialog("Krankmeldung rückgängig machen", "Krankmeldung rückgängig machen? Die Termine werden wie vorher; der Ausfall-Eintrag wird gelöscht." + (opt.undoNote ? opt.undoNote() : ""), "Rückgängig machen", true))) return;
     busy(b, async () => {
       try { const r = await tapi("POST", "/api/teacher/units/" + unit.id + "/cancel/undo", { body: { undoId: rv.undoId } }); toast("Krankmeldung rückgängig gemacht – die Termine sind wie vorher.", "ok"); if (opt.onChange) opt.onChange(r.unit); refocus(); }
       catch (x) { errToast(x); }
     });
   } }, "Krankmeldung rückgängig machen") : null;
+  // „Nur speichern“ beim neuen Stundenplan: jetzt verteilen – mit einer neuen Vorschau nur dieser Einheit (planpreview.js)
+  const shiftBtn = pending ? h("button", { class: "btn primary", type: "button", onclick: () => {
+    const left = (nu) => (opt.unsaved && opt.unsaved(nu)) || "", first = left();   // true: an der Einheit selbst; ein Text sagt, woran auf der Seite einer Sitzung
+    if (first) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + (first === true ? "der Einheit" : first) + ". Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
+    const root = box.closest("main") || box;   // ist die Lehrkraft inzwischen auf einer anderen Seite, bleibt sie dort
+    shiftDialog(unit, async () => {
+      try {
+        const r = root.isConnected && await tapi("GET", "/api/teacher/units/" + unit.id);
+        if (!root.isConnected) return;
+        const open = left(), typed = left(r.unit);   // das Fenster war schon zu, während noch gespeichert wurde, und die Lehrkraft hat weitergearbeitet: Ihre Eingaben bleiben stehen
+        if (typed) {
+          if (r.unit.version !== unit.version) toast(typed === true ? OLD_STATE : "Hier stehen noch die Termine von vorher. Bitte speichern Sie Ihre Änderungen an " + typed + " und laden Sie die Seite dann neu.", "", 12000);
+          return;
+        }
+        if (opt.onChange) opt.onChange(r.unit);
+        if (!open) refocus();   // sonst arbeitet sie weiter unten in den Rahmendaten: Die Seite springt nicht nach oben
+      } catch (x) { errToast(x); }
+    });
+  } }, "Sitzungen jetzt verschieben") : null;
   // Verschwindet der Kasten (Erledigt, rückgängig), fiele der Fokus auf body: dann – und nur dann – auf die Überschrift der (neu aufgebauten) Seite
   const refocus = () => {
     let n = 0;
@@ -219,8 +230,8 @@ export function reviseBox(unit, opt = {}) {
     setTimeout(tick, 0);
   };
   const box = h("section", { class: "card revisebox", role: "region", "aria-labelledby": hid },
-    h("h2", { id: hid }, icon("alert"), h("span", { text: "Die Einheit muss wegen " + (items.length || !freeItems.length ? "der Ausfälle" + (freeItems.length ? " und unterrichtsfreier Tage" : "") : "unterrichtsfreier Tage") + " überarbeitet werden" })),
+    h("h2", { id: hid }, icon("alert"), h("span", { text: "Die Einheit muss wegen " + reviseCause(items) + " überarbeitet werden" })),
     ...text.map((t) => h("p", { text: t })),
-    h("div", { class: "row" }, claudeBtn, doneBtn, undoBtn, opt.unitLink ? h("a", { class: "btn ghost", href: "#/lk/u/" + unit.id }, "Zur Einheit") : null));
+    h("div", { class: "row" }, shiftBtn, claudeBtn, doneBtn, undoBtn, opt.unitLink ? h("a", { class: "btn ghost", href: "#/lk/u/" + unit.id }, "Zur Einheit") : null));
   return box;
 }

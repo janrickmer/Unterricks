@@ -3,7 +3,7 @@ import { HttpError, bad, json, readJson, randomId, generateCode, cleanText, clea
 import { cleanWebUrl, cleanCopies, cleanCodeSlides, cleanSlideNotes, NOTES_LIMITS, slidePhasesData, cardPrintsOf, CARD_REFS_MAX, CARD_PRINT } from "../public/shared.js";
 import { requireTeacher } from "./auth.js";
 import { callTask, PROVIDERS } from "./ai.js";
-import { getUnit, unitOut, unitSessions } from "./units.js";
+import { getUnit, unitOut, unitSessions, withLater, paramsCal } from "./units.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { deleteNotfallFiles } from "./files.js";
 import { forgetLessonTrash, TRASH_MS } from "./trash.js";
@@ -587,6 +587,8 @@ export const stopSettled = (l, d) => !!d && d.at != null && savedSinceDecision(d
    die Sitzungsseite zeigt dann keine Karte mehr, Claude fragt ohnehin nicht erneut. */
 export async function prevStopInfo(db, l, prev, unit) {
   if (!prev || !hasStop(prev.portal)) return null;
+  // Die Regeln zum Zwischenstopp nennen das neue Ende beim Verlängern: Dafür zählt auch, was sich danach am Stundenplan der Klasse ändert (Umbau 3.H4)
+  if (unit) Object.assign(unit, await withLater(db, unit));
   const { done, open, note } = stopParts(prev.portal), d = stopDecision(l, prev);
   const same = !!prev.unit_id && !!unit && unit.id === prev.unit_id;
   let u = same ? unit : null, row = null;
@@ -649,10 +651,10 @@ async function rowFollows(db, l, f) {
 /* Beginn (und eine fehlende Dauer) für eine Sitzung, die ein neues Datum bekommt und noch keinen hat: der ihrer Zeile, sonst der des Termins, der an diesem Tag laut Stundenplan ihrer
    Einheit noch frei ist (withStarts) → Felder wie aus lessonFields, {} ohne einen solchen Termin */
 async function startOn(db, l, f) {
-  const u = await db.prepare("SELECT * FROM units WHERE id=?1").bind(l.unit_id).first(), { params, rows } = u ? unitOut(u, {}, await loadCalendar(db)) : { rows: [] }, own = rows.find((r) => r && r.uid === l.unit_row);
+  const u = await db.prepare("SELECT * FROM units WHERE id=?1").bind(l.unit_id).first(), rows = u ? unitOut(u).rows : [], own = rows.find((r) => r && r.uid === l.unit_row);
   if (!own) return {};
   const min = f.duration_min !== undefined ? f.duration_min : l.duration_min ?? own.minutes ?? null, change = (x) => rows.map((r) => (r === own ? { ...r, ...x } : r));
-  const r = withStarts(change({ date: f.lesson_date, time: (own.date && own.time) || null, minutes: min }), change({ date: null }), params)[rows.indexOf(own)];
+  const r = withStarts(change({ date: f.lesson_date, time: (own.date && own.time) || null, minutes: min }), change({ date: null }), paramsCal(u, await loadCalendar(db), [f.lesson_date]))[rows.indexOf(own)];
   return { ...(r.time ? { start_time: r.time } : {}), ...(f.duration_min === undefined && l.duration_min == null && r.minutes != null ? { duration_min: r.minutes } : {}) };
 }
 /* Ändern. Folgende Sitzungen werden nie mitverschoben (Entscheidung der Lehrkraft: bei Krankheit gibt es stattdessen die

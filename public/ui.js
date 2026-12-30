@@ -420,11 +420,13 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
   }, 30);
   return { close, el: content };
 }
-export function confirmDialog(title, text, okLabel = "OK", danger = false) {
+/* opened(schließen): schließt die Rückfrage von außen, wie „Abbrechen“ – für den Fall, dass sie sich inzwischen erledigt hat */
+export function confirmDialog(title, text, okLabel = "OK", danger = false, opened = null) {
   return new Promise((resolve) => {
     let done = false;
-    modal({ title, body: h("p", { text }), onClose: () => { if (!done) resolve(false); },
+    const dlg = modal({ title, body: h("p", { text }), onClose: () => { if (!done) resolve(false); },
       actions: [{ label: "Abbrechen", onClick: () => { done = true; resolve(false); } }, { label: okLabel, class: danger ? "danger" : "primary", onClick: () => { done = true; resolve(true); } }] });
+    if (opened) opened(dlg.close);
   });
 }
 

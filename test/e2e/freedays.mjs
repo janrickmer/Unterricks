@@ -108,6 +108,9 @@ export async function freeDaysE2E({ browser, BASE, T, storage, ok, OUT, tool = n
   await card.locator(".fd-status", { hasText: "„Herbstferien“ eingetragen. 8 Stunden in 2 Einheiten verschoben." }).waitFor({ timeout: 20000 });
   ok((await card.locator(".fd-result").textContent()).includes("Verschoben – bitte jede dieser Einheiten mit Claude überarbeiten") && await card.locator(".fd-result a", { hasText: "Wahlen in Deutschland" }).count() === 1
     && await card.locator(".fd-result a", { hasText: "Josef und seine Brüder" }).count() === 1, "Ergebnis: beide Einheiten verschoben, mit Link und Hinweis zum Überarbeiten");
+  const hint = (id) => p.locator('#stundenplan .ph-item[data-unit="' + id + '"]');   // Karte „Stundenplan“ auf derselben Seite (Umbau 3.H4)
+  await hint(gym.id).waitFor({ timeout: 15000 });
+  ok(await hint(gs.id).count() === 1 && (await hint(gs.id).textContent()).includes("Herbstferien"), "die Karte „Stundenplan“ darunter zeigt die Hinweise beider Einheiten sofort, ohne die Seite neu zu laden");
   if (shots) await card.screenshot({ path: join(shots, "einstellungen-liste-laptop-light.png") });
   g1 = (await T("GET", "/api/teacher/units/" + gym.id)).data.unit;
   const s1 = (await T("GET", "/api/teacher/units/" + gs.id)).data.unit;

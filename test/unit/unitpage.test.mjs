@@ -780,23 +780,50 @@ test("„Stundenplan aus den Kurseinstellungen übernehmen“ gibt es nur bei ei
   }
 });
 
-test("DM 4.3: Die Rahmendaten nennen jeden Stand des Stundenplans aus dem Zeitraum der Einheit mit seiner Gültigkeit, andere nicht; zu ändern ist nur der jüngste", async () => {
+test("3.H4: Bringt „Stundenplan aus den Kurseinstellungen übernehmen“ die ersten Termine in A- oder B-Wochen mit, steht auch bei mehreren Stundenplänen sofort da, was diese Woche ist – oder die Frage danach", async () => {
+  const A = [{ monday: "2026-11-16", week: "A" }], DIA = { ...DI, week: "A" }, said = () => $$(".tt-ask", frame()).map((x) => x.textContent).join("");
+  for (const weeks of [{ gym: A }, {}]) {
+    const st = await open(unitOf({ params: { before: [{ until: "2026-11-29", weekdays: [MO] }], weekdays: [MI] }, course: { weekdays: [DIA], classSize: 24, gs: null, validFrom: "2026-11-30" } }), { weeks });
+    assert.deepEqual([$$(".unit-state", frame()).length, said()], [2, ""]);
+    button(frame(), "Stundenplan aus den Kurseinstellungen übernehmen").click();
+    const radios = $$('input[type="radio"]', frame());
+    assert.deepEqual([radios.length, /^Diese Woche .* ist eine A-Woche/.test(said())], weeks.gym ? [0, true] : [2, false]);
+    if (radios.length) radios.find((x) => x.value === "B").click();
+    await saveFrame();
+    assert.deepEqual([st.patches[0].params.weekdays, st.patches[0].timesFrom, st.patches[0].schoolWeek], [[DIA], "2026-11-30", weeks.gym ? undefined : { monday: "2026-11-16", week: "B" }]);
+  }
+});
+
+/* Stände im Zeitraum der Einheit, wie sie untereinander stehen → [[Überschrift, [Beginn je Zeile zum Ändern] oder null], …] */
+const states = () => $$(".unit-state", frame()).map((x) => [$("p", x).textContent.replace(/\s+/g, " ").trim(), $$(".cs-rows", x).length ? $$("input.cs-time", x).map((i) => i.value) : null]);
+test("DM 4.3, 3.H4 A7: In den Rahmendaten hat jeder Stand des Stundenplans aus dem Zeitraum der Einheit seine eigenen Zeilen, andere nicht; was vorbei ist, bleibt", async () => {
   const alt = { until: "2026-10-31", weekdays: [DI] }, erst = { until: "2026-11-29", weekdays: [MO] };
   let st = await open(unitOf({ params: { before: [alt, erst], weekdays: [MI] } }));
   const text = () => $("fieldset", frame()).textContent;
-  assert.match(text(), /bis 29\.11\.: Montag[^·]*08:00[^·]* · ab 30\.11\.: Mittwoch[^·]*11:30/);
-  assert.doesNotMatch(text(), /31\.10\.|01\.11\.|ab 09:00/, "der Stand vor dem Zeitraum");
-  assert.deepEqual($$("input.cs-time", frame()).map((x) => x.value), ["11:30"]);
+  assert.deepEqual(states(), [["bis So, 29.11.:", ["08:00"]], ["ab Mo, 30.11.:", ["11:30"]]]);
+  assert.doesNotMatch(text(), /31\.10\.|01\.11\.|09:00/, "der Stand vor dem Zeitraum");
   await saveFrame();
-  assert.deepEqual(st.patches[0].params.weekdays, [MI]);
+  assert.deepEqual([st.patches[0].params.weekdays, st.patches[0].times], [[MI], [{ until: "2026-11-29", weekdays: [MO] }]], "der frühere geht mit seinem letzten Tag mit");
   st = await open(unitOf({ params: { before: [alt] } }));
-  assert.doesNotMatch(text(), /31\.10\.|01\.11\.|ab 09:00/, "nur ein Stand im Zeitraum: keine Aufzählung");
+  assert.deepEqual(states(), [], "nur ein Stand im Zeitraum: keine Überschriften");
+  assert.doesNotMatch(text(), /31\.10\.|01\.11\.|09:00/);
+  await saveFrame();
+  assert.ok(!("times" in st.patches[0]));
+  // drei Stände; der erste endete gestern und steht nur noch als Text da
+  st = await open(unitOf({ params: { before: [{ until: "2026-11-17", weekdays: [DI] }, erst], weekdays: [MI] } }));
+  assert.deepEqual(states(), [["bis Di, 17.11.: Di 09:00–09:45", null], ["Mi, 18.11. bis So, 29.11.:", ["08:00"]], ["ab Mo, 30.11.:", ["11:30"]]]);
+  type($$("input.cs-time", frame())[0], "10:00");
+  await saveFrame();
+  assert.deepEqual([st.patches[0].times, st.patches[0].params.weekdays], [[{ until: "2026-11-29", weekdays: [{ ...MO, time: "10:00" }] }], [MI]], "jeder Stand für sich");
   // ohne Beginn zählt der Zeitraum ab heute, ohne Ende ist er offen
   await open(unitOf({ params: { start: null, end: null, before: [{ until: "2026-11-17", weekdays: [DI] }, { until: "2027-01-12", weekdays: [MO] }], weekdays: [MI] } }));
-  assert.match(text(), /bis 12\.01\.: Montag[^·]*08:00[^·]* · ab 13\.01\.: Mittwoch[^·]*11:30/);
-  assert.doesNotMatch(text(), /17\.11\.|18\.11\.|ab 09:00/, "der Stand bis gestern");
+  assert.deepEqual(states(), [["bis Di, 12.01.:", ["08:00"]], ["ab Mi, 13.01.:", ["11:30"]]], "der Stand bis gestern fehlt");
+  // die letzte Stunde (30.11.) liegt nach dem Ende der Einheit, und der jüngste Plan beginnt erst dort: Er steht mit seinem Tag da, nicht als der, der bis zum Ende gilt. Ein Ende vor dem Beginn ist keines
+  for (const end of ["2026-11-27", "2026-10-02"]) {
+    await open(unitOf({ params: { end, before: [erst], weekdays: [MI] } }));
+    assert.deepEqual(states(), [["bis So, 29.11.:", ["08:00"]], ["ab Mo, 30.11.:", ["11:30"]]], end);
+  }
 });
-
 /* ---------- Was beim Prüfen der Tests noch unbemerkt geblieben wäre ---------- */
 test("K20, DM 5.2: Löschen lässt sich in der Tabelle nur eine Stunde ohne Sitzung", async () => {
   await open(unitOf());
@@ -853,9 +880,14 @@ test("B5, DM 3.4: Der Hinweis zum Beginn steht schon beim Öffnen da; ein Ende v
   assert.match(frame().textContent, /Beginn liegt nicht im Schuljahr 2026\/27/);
   const ende = $('[aria-label="Ende"]', frame());
   type(ende, "2026-07-01");
-  assert.match(frame().textContent, /Das Ende der Einheit liegt vor ihrem Beginn/);
+  assert.match(frame().textContent, /Das Ende der Einheit liegt vor ihrem Beginn und zählt deshalb nicht\./);
   type(ende, "2026-12-11");
   assert.doesNotMatch(frame().textContent, /vor ihrem Beginn/);
+  // was daran hängt: Fehlt das Ende, soll es eingetragen werden; steht ein falsches da, sind die Angaben zu prüfen
+  for (const [end, terms, free] of [[null, "Noch keine Termine – bitte Stundenplan, Beginn und Ende eintragen.", "Sie gelten, sobald Beginn und Ende eingetragen sind."], ["2026-07-01", "Noch keine Termine – bitte Beginn und Ende prüfen.", "Sie gelten, sobald Beginn und Ende zusammenpassen."]]) {
+    await open(unitOf({ params: { start: "2026-11-02", end } }));
+    assert.ok([terms, free].every((x) => frame().textContent.includes(x)), String(end));
+  }
 });
 test("K22: Kommt eine verschobene Stunde beim Speichern an ihren Platz zurück, sagt es eine Meldung", async () => {
   await open(unitOf());

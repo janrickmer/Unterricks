@@ -55,6 +55,7 @@ Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
 - `lessons.js`: `teacher/lessons*` (Kern, Chat, Schulportal, `fb-drafts`, `sheets`, `reveal`, Import) · `units.js`:
   `teacher/units*`, `teacher/schedule` · `gs.js`: `teacher/gs/courses*`, Ausfall (`…/cancel`) · `courses.js`:
   `teacher/course-settings` (der Eintrag von heute) · `classes.js` (3.H2): `teacher/courses*` · `competences.js` (3.H3): `teacher/competences/<fach>` ·
+  `timetable.js` (3.H4): `teacher/timetable/preview` (speichert nichts), `teacher/timetable`, `teacher/school-weeks` ·
   `freedays.js`: `teacher/free-days*` · `schoolyear.js`: `teacher/schoolyears*`
 - `files.js`: `teacher/files/*`, `…/{files,texts,links,print,designs,presentation,tafel}`, `render`, `storage`, öffentlich
   `dl`, `slide`, `tafel` · `cards.js`: `…/cards*`, `card/…` · `bases.js`: `subjects`, `teacher/subjects*`, `bases*`,
@@ -88,12 +89,16 @@ Ohne eigene Route (Hilfsmodule): `lib.js` (Antworten, Signieren, Versiegeln, COR
 - SQL, das ein Ersatz für D1 können muss: `RETURNING`, `ON CONFLICT … DO UPDATE/NOTHING`, `INSERT OR IGNORE`,
   `json_each`/`json_extract`/`json_valid`/`json_object`, ein partieller Index. Nicht benutzt: Fensterfunktionen, FTS, Trigger.
 - `settings` (`getSetting`/`setSetting`, `db.js:314–321`, Wert als JSON): `ai` (`ai.js:60`, `:297`), `subjects`
-  (`bases.js`), `mcp` (`mcp.js:1784 ff.`), `fb_link` (`auth.js:182 ff.`), `storage_used` (`files.js:63–73`).
+  (`bases.js`), `mcp` (`mcp.js:1784 ff.`), `fb_link` (`auth.js:182 ff.`), `storage_used` (`files.js:63–73`),
+  `timetable:<Kennung>` (`timetable.js`, 3.H4: Antwort eines Speicherns, einen Tag lang).
 - Für die Wünsche wichtig: `units.rows` ist JSON (je Zeile u. a. `uid`, `date`, `minutes`, `time`) und maßgeblich; Datum,
   Beginn und Dauer der Sitzungen folgen ihr an beiden Schulen im selben Batch (`mirrorStmt` in `units.js`, umgekehrt
   `updateLesson` in `lessons.js`). Wochentage stehen je Klasse in `course_times` und als Kopie der Einheit in
   `units.params.weekdays` (jüngster Stand), `units.times_before` hält frühere. Wer `params` liest und daraus Termine rechnet,
-  liest `times_before` mit (`paramsOf`, `paramsCal`). Die laufende Nummer liefert `rowNumber` (`planning.js`), gespeichert
+  liest `times_before` mit (`paramsOf`, `paramsCal`). Einen neuen Stundenplan ab einem Tag schreibt nur `worker/timetable.js` (3.H4):
+  Klasse, Einheiten, Sitzungen und Hinweis in einem Batch, ganz oder gar nicht – seine erste Anweisung prüft alle Versionen und bricht
+  sonst ab, und was gespeichert wird, muss die Prüfsumme der Vorschau haben. Gerechnet wird in `planning.js` (`planTimesChange`,
+  `followTimes`, `setTimesFrom`). Hatte eine Klasse je Termine, ändert kein anderer Weg sie mehr. Die laufende Nummer liefert `rowNumber` (`planning.js`), gespeichert
   ist sie nicht. Die Kompetenz je Stunde steht in `units.competences`, an den Zeilen als `kompetenz` nur beim Lesen.
 - Vorige und nächste Sitzung suchen alle Abfragen mit **einer** Bedingung: `neighbourSql` und `courseIdOf` (`classes.js`).
 
@@ -167,6 +172,8 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   Selbstlern: `save_selbstlern` · Papierkorb: `list_trash`, `restore_from_trash` · altes Feibeitsblatt (7):
   `propose_feibeitsblatt`, `link_feibeitsblatt`, `get_feibeitsblatt_revision`, `save_feibeitsblatt_revision`,
   `request_feibeitsblatt_edit`, `save_feibeitsblatt_edit`, `delete_feibeitsblatt`.
+- Neuer Stundenplan (3.H4): `get_unit` und `get_lesson` nennen ihn (`planLines`), `update_unit_row` schließt den Hinweis mit `ueberarbeitet: true` (nur mit
+  `base_version`, auch ohne `stunden`), nicht solange die Sitzungen noch auf den alten Terminen liegen.
 - `list_lessons` und `list_units` nennen je Eintrag das Schuljahr und nehmen `schuljahr` als freiwilliges Argument (3.H2).
 - **Antworten** (`toolText`): Schickt ein Werkzeug neben dem Text auch `structuredContent`, liest Claude nur noch diese
   Daten. Deshalb steht der volle Text dort als `antwort` noch einmal; die langen Lese-Werkzeuge (`get_lesson`,
@@ -192,11 +199,14 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   ab `:763`). Server-Adresse: `ui.js:44–49` (gleiche Herkunft; auf GitHub Pages aus `<meta name="unterricks-api">`).
 - Routen: `#/`, `#/schueler…` → `app.js` · `#/schueler/escape/<id>` → `escape.js` · `#/eltern/<32>` → `parents.js` ·
   `#/kollegium/<32>` → `colleague.js` · `#/beamer` → `beamer.js` · `#/lk`, `#/lk/einstellungen` → `teacher.js` ·
-  `#/lk/klassen`, `…/neu`, `…/<gy…|gs…>` → `classes.js` · `#/lk/s/<id>` → `session.js` · `#/lk/u/<id>` → `units.js` · `#/lk/eltern/<id>` → `grundschule.js` · `#/lk/grundlagen…` → `bases.js` · `#/lk/papierkorb`,
+  `#/lk/klassen`, `…/neu`, `…/<gy…|gs…>` → `classes.js` · `#/lk/stundenplan`, `…/<gy…|gs…>` → `stundenplan.js` · `#/lk/s/<id>` → `session.js` · `#/lk/u/<id>` → `units.js` · `#/lk/eltern/<id>` → `grundschule.js` · `#/lk/grundlagen…` → `bases.js` · `#/lk/papierkorb`,
   `#/lk/feibeitsblatt/<Code>` (`fbrevise.js`), `#/lk/tafel/…` (`tafelbild.js`). Alte Adressen (`#/lk/gymnasium`, `#/lk/grundschule…`, `#/lk/f/…`) leiten
   mit `location.replace` weiter. Links auf eine Klasse baut `classPath()` (`shared.js`).
 - Klassen (3.H2): `classes.js` (Übersicht `classesPage`, Formular `newClassPage`, Seite `classPage`), `coursecard.js` (`timetable` = Stundenplan mit A-/B-Wochen,
   `courseSettingsCard`), `unitgroup.js` (`unitsByState`, `openUnitId`, `unitCard`), `grundschule.js` (`courseFields`, `gsCourseCard`, `gsBasesCard`, `reviseBox`).
+- Stundenplan ab einem Datum (3.H4): `stundenplan.js` (Karte `timetableCard` der Einstellungen, Seite `timetablePage`), `planpreview.js` (Vorschau und Knöpfe
+  `previewPane`; Fenster `shiftDialog` = „Sitzungen jetzt verschieben“, `weekDialog` = A- und B-Wochen tauschen), `planhints.js` (offene Hinweise aus
+  `GET /api/teacher/schedule`, auf der Startseite und in den Einstellungen; Text überall aus `reviseTexts` in `planning.js`). Ungespeichertes beim Verlassen: `guardLeave`, vor dem Abmelden `mayLeave` (`app.js`).
 - Große Module: `shared.js` (2 699 Zeilen, Logik für Browser **und** Worker), `session.js` (2 195; `markedDialog` `:441`),
   `presenter.js` (1 501), `planning.js` (1 146: Stundenplan, Termine, Nummern `rowNumber`, Schema `stepGroups`, Claude-Prompts), `selbstlern.js` (613),
   `units.js` (`leupoldView` `:27`, `unitPage`).
@@ -219,6 +229,8 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   `classes-routes`, `classes-neighbours` und `classes-times`; `unitsave`, `classes` und `classes-rollback` rufen Funktionen meist direkt auf. Uhr meist fest.
   Die Seiten dazu: `planlogic` (Nummern, Tauschen, Lernschritte mitrechnen; reine Funktionen), `timetable` (Eingabe von Terminen und A-/B-Wochen),
   `classpages` (Übersicht, Formular, Klassenseite), `unitpage` (Einheit: Reihenfolge der Karten, Schema, Tabelle, was gespeichert wird), `gspages` (Grundschule).
+  Stundenplan ab einem Datum (3.H4), alle über `worker/index.js` mit der kleinen Schule aus `timetable-world.mjs`: `timetable-change` (reine Funktionen: Zuordnen, Verteilen, Texte),
+  `timetable-routes` (Vorschau und Speichern, alles oder nichts), `timetable-hint` (Hinweis, Konnektor, Rahmendaten), `timetable-page` (Seite, Karte und Fenster gegen die echten Routen).
 - **E2E:** `test/e2e/run.mjs` baut die Seite, startet Attrappen (KI 8790, altes Feibeitsblatt 8788, Drucker 8794, Pages 8792), die **Node-Laufzeit** (`server/start.mjs`, Port 8787,
   Abschnitt 16) und – als Vorgabe seit 1.H5 – den echten Drucker-Dienst (`server/druck/dienst.mjs`, Port 8796; die Attrappe auf 8794 reicht jeden Druckauftrag
   weiter und bedient selbst nur die Fehler-Modi `busy`, `rate`, `fail`, `quota`), dann Chromium. `E2E_LAUFZEIT=wrangler` startet statt der Laufzeit `wrangler dev --local` (nur für
@@ -226,7 +238,8 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   stehen in `schritte.mjs`, die Auswahl in `filter.mjs` (Unit-Test `e2efilter.test.mjs`). `-- --liste` zeigt alle Schritte; `-- --nur polls,wippes`
   führt Grundlauf (`dienste`, `zugang`, `ki-connector`), Auswahl und ihr `braucht` in der alten Reihenfolge aus (unbekannter Name → Exit 2, kein
   Server); „braucht: alles davor“ = nicht einzeln geprüft. Neuer Schritt: `gate` **und** Tabelle (gleiche Reihenfolge). Zustand für spätere Schritte
-  steht als `let` oben im `try`. Schritt `klassen` (`klassen.mjs`) fährt Klasse, Einheit, Schema, Kalender und alte Adressen einmal durch und räumt hinter sich auf (bis auf die Angabe zur A-Woche des Gymnasiums). `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
+  steht als `let` oben im `try`. Schritt `klassen` (`klassen.mjs`) fährt Klasse, Einheit, Schema, Kalender und alte Adressen einmal durch und räumt hinter sich auf (bis auf die Angabe zur A-Woche des Gymnasiums), Schritt `stundenplan` (`stundenplan.mjs`, 3.H4) ebenso
+  das Beispiel aus Wunsch 4 (`STUNDENPLAN_SHOTS=1`: Bilder aller Ansichten in `test-results/stundenplan/`). `--kurz` (oder `E2E_KURZ=1`): nur Fehlschläge, eine Zeile je Schritt, am Ende `E2E: n Prüfungen, f
   fehlgeschlagen, mm:ss`; Protokoll immer in `test-results/e2e.log`, Ausgabe des Servers in `test-results/laufzeit.log`. Gekapselt in `run.mjs`: `startServer`, `dbQuery`,
   `fileExists`; `update.mjs` Teil 6 startet seine eigene Laufzeit auf 8795 (`UPDATE_PORT`).
   `E2E_CHROMIUM` = anderer Chromium-Pfad (nur falls der vorinstallierte nicht passt).

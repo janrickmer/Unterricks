@@ -239,7 +239,7 @@ test("Prompt der Einheit: eigener Schritt zur Kompetenz zwischen Leupold-Schema 
 test("Überarbeiten einer Einheit: Kompetenz jeder Stunde und Empfehlung mit Rückfrage; sonst wie vorher", () => {
   for (const [subject, key] of [["powi", "revPowi"], ["ethik", "revEthik"]]) {
     const unit = { ...revUnit, subject }, p = P.claudeGymRevisionPrompt({ unit, now: REV_NOW });
-    let q = cut(p, "\n   " + P.kompetenzRevision(subject === "powi"));
+    let q = cut(cut(p, "\n   " + P.kompetenzRevision(subject === "powi")), " " + P.REVISED_ASK);   // dazu der Satz zu „ueberarbeitet“ (Umbau 3.H4)
     assert.equal(q.split(P.kompetenzRowNote(undefined)).length - 1, 2, "jede Stunde");
     same(q.split(P.kompetenzRowNote(undefined)).join(""), key);
     const mit = P.claudeGymRevisionPrompt({ unit: { ...unit, rows: unit.rows.map((r, i) => (i ? r : { ...r, kompetenz: { bereich: A, text: "Satz" } })) }, now: REV_NOW });

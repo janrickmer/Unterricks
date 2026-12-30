@@ -10,7 +10,7 @@ import { GS_SUBJECT, isGsCourseId, normalizeGsCourse, gsCourseShort, gsCourseLab
 import { normalizeCourseSettings, planCancellation, normalizeParams, storeParams, freeDayOn, freeScopeText } from "../public/planning.js";
 import { loadCalendar } from "./freedays.js";
 import { getLesson } from "./lessons.js";
-import { getUnit, linkedLessons, reviseData, unitFull, paramsCal } from "./units.js";
+import { getUnit, linkedLessons, reviseData, addRevise, unitFull, paramsCal } from "./units.js";
 import { wantedGsSections, missingForGs } from "../public/bases-detect.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -56,20 +56,23 @@ export async function routeGsCourses(c) {
 /* Kurs mit Eintrag, Stundenplan und Spiegel in einem Batch anlegen (auch für POST /api/teacher/courses) → {id, settings}. Ist die Kennung schon vergeben, bleibt der vorhandene Kurs
    samt Eintrag unverändert, und es gibt einen neuen Versuch */
 export async function createGsCourse(c, body) {
-  let course, s;
-  try { course = normalizeGsCourse(body); s = normalizeCourseSettings(body, { requireTime: true }); } catch (e) { throw bad(e.message); }
-  const year = course.schoolYear || yearLabel(c.now), weeks = await weekStmts(c.db, GS_SUBJECT, [s.weekdays], body.schoolWeek, c.now);
+  const s = newGsCourse(c.db, body, c.now).settings, weeks = await weekStmts(c.db, GS_SUBJECT, [s.weekdays], body.schoolWeek, c.now);
   for (let i = 0; i < 3; i++) {
-    const id = "gs" + randomId(4), entry = { ...blankEntry(GS_SUBJECT, id, year, id), size: s.classSize };
+    const { id, entry, stmt } = newGsCourse(c.db, body, c.now);
     entry.times[0].weekdays = s.weekdays;
-    const [ins] = await c.db.batch([
-      c.db.prepare("INSERT INTO gs_courses(id, grade, classes, religion, subject_name, description, school_year, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) ON CONFLICT(id) DO NOTHING RETURNING id")
-        .bind(id, course.grade, JSON.stringify(course.classes), course.religion ? 1 : 0, course.subjectName, course.description, year, c.now),
-      ...createStmts(c.db, [entry], c.now), ...weeks,
-    ]);
+    const [ins] = await c.db.batch([stmt, ...createStmts(c.db, [entry], c.now), ...weeks]);
     if ((ins.results || []).length) return { id, settings: { ...s, updatedAt: c.now } };
   }
   throw new Error("Keine freie Kurskennung gefunden");
+}
+/* Neuer Kurs mit seinem noch leeren Eintrag, geprüft, aber nicht gespeichert (auch für „Stundenplan ändern“, timetable.js) → {id, course, settings: {weekdays, classSize}, entry, stmt} */
+export function newGsCourse(db, body, now) {
+  let course, settings;
+  try { course = normalizeGsCourse(body); settings = normalizeCourseSettings(body, { requireTime: true }); } catch (e) { throw bad(e.message); }
+  const year = course.schoolYear || yearLabel(now), id = "gs" + randomId(4);
+  return { id, course, settings, entry: { ...blankEntry(GS_SUBJECT, id, year, id), size: settings.classSize },
+    stmt: db.prepare("INSERT INTO gs_courses(id, grade, classes, religion, subject_name, description, school_year, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) ON CONFLICT(id) DO NOTHING RETURNING id")
+      .bind(id, course.grade, JSON.stringify(course.classes), course.religion ? 1 : 0, course.subjectName, course.description, year, now) };
 }
 export async function routeGsCourseCreate(c) {
   await requireTeacher(c);
@@ -172,14 +175,14 @@ export async function routeLessonCancel(c, id) {
   const v = u.version, cid = randomId(4), P = randomId(8), oldRows = parseJ(u.rows, []);
   const byRow = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   const moved = plan.rows.slice(plan.s).map((r) => ({ r, l: byRow.get(r.uid) })).filter((x) => x.l).map(({ r, l }) => ({ id: l.id, d: r.date || null, t: r.time || null, m: r.minutes ?? null }));
-  const rev = reviseData(u.revise) || { v: 1, open: false, items: [], undated: [], undo: null };
+  const rev = reviseData(u.revise);
   const item = { id: cid, date: X.lesson_date, time: X.start_time || null, minutes: X.duration_min ?? null, lessonId: X.id, placeholderId: P,
     title: (oldRows[plan.s] || {}).stundenfrage || X.title, at: c.now, lengths: plan.lengthChanges.map(({ uid, n, from, to }) => ({ uid, n, from, to })) };
   // slot: der ausgefallene Termin laut Stundenplan (wie in params.cancelled); prevOpen: war der rote Kasten vorher offen? (rückgängig stellt ihn so her)
   const undo = { id: cid, version: v + 1, rows: oldRows.slice(plan.s).map((r) => ({ uid: r.uid, date: r.date || null, time: r.time || null, minutes: r.minutes ?? null })),
     lessons: moved.map((m) => { const l = lessons.find((x) => x.id === m.id); return { id: l.id, d: l.date || null, t: l.time || null, m: l.minutes ?? null }; }),
-    lessonId: X.id, placeholderId: P, slot: plan.slot, prevOpen: !!rev.open };
-  const revise = { v: 1, open: true, items: [...rev.items, item].slice(-30), undated: plan.undated, undo };
+    lessonId: X.id, placeholderId: P, slot: plan.slot, prevOpen: !!(rev && rev.open) };
+  const revise = addRevise(rev, item, plan.undated, undo);
   /* Elternlink: Hash und versiegelter Link wandern innerhalb des Batches von der Sitzung zum Ausfall-Eintrag – gelesen in der Datenbank, nie vorab
      gebunden, damit ein gleichzeitiges „Link erneuern“ nicht verloren geht und ein widerrufener Link nicht wieder gilt (Abschlussprüfung F02).
      Der eindeutige Index auf parent_hash lässt denselben Hash nie zweimal zu: erst „~“ davor (markX), dann in den Ausfall-Eintrag kopieren,
@@ -200,7 +203,8 @@ export async function routeLessonCancel(c, id) {
       "duration_min=COALESCE((SELECT json_extract(value,'$.m') FROM json_each(?1) WHERE json_extract(value,'$.id')=lessons.id), duration_min), updated_at=?2 " +
       "WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?1)) AND cancelled=0 AND EXISTS(SELECT 1 FROM units WHERE id=?3 AND version=?4)").bind(JSON.stringify(moved), c.now, u.id, v),
     c.db.prepare("UPDATE units SET params=?3, rows=?4, revise=?5, version=version+1, updated_at=?6, source='lehrkraft' WHERE id=?1 AND version=?2 RETURNING version")
-      .bind(u.id, v, JSON.stringify(storeParams(plan.params)), JSON.stringify(plan.rows), JSON.stringify(revise), c.now),
+      // in den Rahmendaten ändern sich nur die Ausfälle: plan.params enthält auch den Kalender und den Stundenplan, wie er gerade zählt (paramsOf)
+      .bind(u.id, v, JSON.stringify({ ...storeParams(parseJ(u.params, {})), cancelled: plan.params.cancelled }), JSON.stringify(plan.rows), JSON.stringify(revise), c.now),
   ]);
   if (!(res[4].results || []).length) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen geändert – die Vorschau wird neu geladen.");
   // Sitzungscode zufällig schon vergeben (praktisch nie): Ausfall-Eintrag mit neuem Code nachtragen – an die neue Version gebunden

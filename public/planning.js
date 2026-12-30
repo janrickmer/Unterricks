@@ -139,7 +139,7 @@ function statesIn(p, from, to) {
 }
 /* Hat ein Stand aus dem Zeitraum der Einheit Termine? (ein leerer neuer Stand löscht die Vergangenheit nicht) */
 export const hasTimes = (params) => hasStates(normalizeParams(params));
-const hasStates = (p) => statesIn(p, p.start, p.end).some((x) => x.weekdays.length > 0);
+const hasStates = (p) => statesIn(p, p.start, endOf(p)).some((x) => x.weekdays.length > 0);
 
 /* Alle Unterrichtstermine im Zeitraum nach Stundenplan, ohne Ferien/Ausfälle der Einheit und ohne die unterrichtsfreien Tage der Schule
    (schoolBreaks); der Klausurtag wird markiert */
@@ -240,10 +240,11 @@ export function freeDayOn(date, freeDays, school) {
   return cleanFreeDays(freeDays).find((f) => freeDayCovers(f, school) && date >= f.from && date <= f.to) || null;
 }
 /* Montage der nächsten n Wochen, in denen die Schule noch einen Schultag hat (Montag bis Freitag, nicht unterrichtsfrei; in der laufenden Woche nur ab heute) – für die Frage, welche
-   Woche eine A-Woche ist (Umbau 3.H2, docs/umbau/DATENMODELL.md 4.2). Ohne solche Woche im nächsten Jahr: die laufende */
+   Woche eine A-Woche ist (Umbau 3.H2, docs/umbau/DATENMODELL.md 4.2). Gesucht wird ein Jahr weit (bei mehr als 53
+   Wochen entsprechend weiter); ohne solche Woche: die laufende */
 export function schoolWeeks(freeDays, school, today, n = 8) {
   const free = cleanFreeDays(freeDays).filter((f) => freeDayCovers(f, school)), out = [];
-  for (let m = mondayOf(today), k = 0; k < 53 && out.length < n; m = addDays(m, 7), k++) {
+  for (let m = mondayOf(today), k = 0; k < Math.max(53, n) && out.length < n; m = addDays(m, 7), k++) {
     if (WEEKDAYS.some((w) => { const d = addDays(m, w.d - 1); return d >= today && !free.some((f) => d >= f.from && d <= f.to); })) out.push(m);
   }
   return out.length ? out : [mondayOf(today)];
@@ -441,20 +442,20 @@ export const timesShort = (weekdays, withEnd = false) => (weekdays || []).map((w
   (w.week ? " (" + WEEK_TEXT[w.week] + ")" : "")).join(", ");
 const dayMonth = (iso) => iso.slice(8, 10) + "." + iso.slice(5, 7) + ".";
 export function timesText(raw, now = Date.now()) {
-  const p = normalizeParams(raw), list = statesIn(p, p.start || berlinToday(now), p.end);
+  const p = normalizeParams(raw), list = statesIn(p, p.start || berlinToday(now), endOf(p));
   if (!list.some((x) => x.weekdays.length)) return "";
   return list.length === 1 ? timesWords(list[0].weekdays) : list.map((x, i) => (i ? "ab " + dayMonth(x.from) : "bis " + dayMonth(x.until)) + ": " + timesWords(x.weekdays)).join(" · ");
 }
 /* exam: false = ohne Zeile „Klausurtermin“ (Grundschule) */
 export function paramsText(raw, { exam = true, now = Date.now() } = {}) {
-  const p = normalizeParams(raw), times = timesText(p, now);
+  const p = normalizeParams(raw), times = timesText(p, now), end = endOf(p);   // ein Ende vor dem Beginn zählt wie ein fehlendes
   const lines = [];
   if (times) lines.push("Stundenplan: " + times);
-  if (p.start || p.end) lines.push("Zeitraum der Einheit: " + (p.start ? fmtDay(p.start) : "?") + " bis " + (p.end ? fmtDay(p.end) : "?") + " (bis dahin soll die Einheit abgeschlossen sein)");
+  if (p.start || end) lines.push("Zeitraum der Einheit: " + (p.start ? fmtDay(p.start) : "?") + " bis " + (end ? fmtDay(end) : "?") + " (bis dahin soll die Einheit abgeschlossen sein)");
   if (exam) lines.push("Klausurtermin: " + (p.exam ? fmtDay(p.exam) : "keiner angegeben"));
   if (p.breaks.length) lines.push("Ferien/Ausfälle: " + p.breaks.map((b) => (b.label ? b.label + " " : "") + fmtDay(b.from) + (b.to !== b.from ? "–" + fmtDay(b.to) : "")).join("; "));
   // unterrichtsfreie Tage der Schule (Einstellungen) im Zeitraum – ohne solche bleibt der Text wie bisher
-  const sb = p.start && p.end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= p.end) : [];
+  const sb = p.start && end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= end) : [];
   if (sb.length) lines.push("Unterrichtsfreie Tage: " + sb.map((b) => b.label + " " + fmtDay(b.from) + (b.to !== b.from ? "–" + fmtDay(b.to) : "")).join("; ") + " (aus den Einstellungen; ohne Termine)");
   if (p.cancelled) lines.push("Ausgefallene Termine (Krankmeldung): " + p.cancelled.map((c) => fmtDay(c.date) + (c.time ? " " + c.time : "")).join("; "));
   if (p.notes) lines.push("Hinweise der Lehrkraft: " + p.notes);
@@ -736,11 +737,180 @@ export function freeSlots(params, rows, now = Date.now()) {
   return upcoming(slots.filter((s, i) => !used.has(i)), now);
 }
 /* die nächsten n Termine laut Stundenplan NACH dem Ende der Einheit (Ferien, Ausfälle und der Klausurtag wie computeSlots; nur Termine, die noch
-   nicht vorbei sind) – für extend_unit und den Hinweis „neues Ende“ in den Prompts. Ohne Ende oder Stundenplan: [] */
-export function slotsAfterEnd(params, n, now = Date.now()) {
+   nicht vorbei sind) – für extend_unit und den Hinweis „neues Ende“ in den Prompts. later = Änderungen am Stundenplan der Klasse nach diesem Ende (Umbau 3.H4,
+   joinTimes). Ohne Ende oder Stundenplan: [] */
+export function slotsAfterEnd(params, n, now = Date.now(), later = null) {
   const p = normalizeParams(params);
-  if (!p.end || !(n > 0)) return [];
-  return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
+  if (!endOf(p) || !(n > 0)) return [];
+  const { weekdays, before } = timesToParams(joinTimes(timesOf(p), later));
+  return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, weekdays, before, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
+}
+/* Stände einer Einheit und dahinter die, die sie nach ihrem Ende bekäme (later aus GET /api/teacher/units/<id>, continueTimes) */
+export const joinTimes = (times, later) => (Array.isArray(later) ? later : []).reduce((list, x) => setTimesFrom(list, x.from, x.weekdays), times);
+
+/* ---------- Stundenplan ab einem Datum ändern (Umbau 3.H4, docs/umbau/DATENMODELL.md 6) ----------
+ * Eine Einheit folgt ihrer Klasse Termin für Termin. Was sich an der Klasse ändert, steht als Liste von Paaren [{from, to}] da: „bleibt“ (beide gleich), „wird zu“ (verschieden), „entfällt“
+ * (to = null) und „+ Termin“ (from = null). Alles hier ist rein; worker/timetable.js liest, rechnet damit und speichert. */
+const termKey = (w) => (w ? [w.day, w.time || "", w.week || "", w.minutes].join("|") : "");
+export const sameTerm = (a, b) => !!a && !!b && termKey(a) === termKey(b);
+const byTerm = (a, b) => a.day - b.day || ((a.time || "") < (b.time || "") ? -1 : (a.time || "") > (b.time || "") ? 1 : (a.week || "") < (b.week || "") ? -1 : (a.week || "") > (b.week || "") ? 1 : a.minutes - b.minutes);
+/* Termine zweier Listen eins zu eins zuordnen → Map Stelle in a → Stelle in b. Zuerst genaue Treffer (Tag, Uhrzeit, A-/B-Angabe; bei mehreren die gleiche Länge). Dann genügt der Tag, wenn
+   eine Uhrzeit fehlt (lieber gleiche Woche, dann gleiche Länge) oder an diesem Tag auf beiden Seiten nur noch einer übrig ist */
+export function matchTerms(a, b) {
+  const hit = new Map(), used = new Set(), week = (w) => w.week || "", time = (w) => w.time || "";
+  const pass = (ok, score = () => 0) => a.forEach((x, i) => {
+    if (hit.has(i)) return;
+    let best = -1;
+    b.forEach((y, j) => { if (!used.has(j) && x.day === y.day && ok(x, y) && (best < 0 || score(x, y) > score(x, b[best]))) best = j; });
+    if (best >= 0) { hit.set(i, best); used.add(best); }
+  });
+  const near = (x, y) => (week(x) === week(y) ? 2 : 0) + (x.minutes === y.minutes ? 1 : 0), exact = (x, y) => time(x) === time(y) && week(x) === week(y);
+  pass((x, y) => exact(x, y) && x.minutes === y.minutes);
+  pass(exact);
+  pass((x, y) => !x.time || !y.time, near);
+  const left = (list, taken, day) => list.filter((w, i) => w.day === day && !taken(i)).length;
+  pass((x) => left(a, (i) => hit.has(i), x.day) === 1 && left(b, (j) => used.has(j), x.day) === 1);
+  return hit;
+}
+/* Paare ableiten, wenn die Lehrkraft nichts angegeben hat (Einheit verlängert, Klasse kehrt zurück, Einheit beginnt erst später): Bleibt nach dem Zuordnen auf beiden Seiten genau einer
+   übrig, ist es derselbe; was sonst übrig ist, entfällt oder ist neu */
+export function pairTimes(before, after) {
+  const a = normalizeWeekdays(before), b = normalizeWeekdays(after), hit = matchTerms(a, b), used = new Set(hit.values());
+  const restA = a.map((_, i) => i).filter((i) => !hit.has(i)), restB = b.map((_, j) => j).filter((j) => !used.has(j));
+  if (restA.length === 1 && restB.length === 1) { hit.set(restA[0], restB[0]); used.add(restB[0]); }
+  return [...a.map((from, i) => ({ from, to: hit.has(i) ? b[hit.get(i)] : null })), ...b.filter((_, j) => !used.has(j)).map((to) => ({ from: null, to }))];
+}
+export const pairsNew = (pairs) => pairs.map((p) => p.to).filter(Boolean).sort(byTerm);   // … und der neue Stand der Klasse dazu
+/* Vertauschte Termine („Mo wird zu Di, Di wird zu Mo“) → diese Paare: Der alte Termin gehört danach zu einem anderen Paar, der neue gehörte bisher zu einem anderen. Am Stand der Klasse ist das
+   nicht abzulesen, eine Einheit mit nur einem der Termine wechselt aber */
+export const pairsCrossed = (pairs) => pairs.filter((p) => p.from && p.to && !sameTerm(p.from, p.to) && pairs.some((q) => sameTerm(q.to, p.from)) && pairs.some((q) => sameTerm(q.from, p.to)));
+// A- und B-Wochen als Menge: 1 = A, 2 = B, 3 = jede
+const weekBits = (w) => (w.week === "A" ? 1 : w.week === "B" ? 2 : 3);
+const withBits = ({ week, ...w }, bits) => (bits === 3 ? w : { ...w, week: bits === 1 ? "A" : "B" });
+/* Neuer Stand einer Einheit, deren bisherige Termine list sind → {weekdays, own: eigene Termine, die die Klasse nicht kennt und die bleiben, part: hat nur einen Teil der Termine der Klasse}.
+   Neue Termine bekommt nur, wer alle der Klasse hat (hat die Klasse keine: nur, wer selbst keine hat). Fällt ein neuer oder geänderter Termin auf Tag und Uhrzeit eines Termins, der sonst
+   bliebe, ersetzt er ihn in den gemeinsamen Wochen – auch bei einer Einheit, die ihn sonst nicht bekäme; für sie gilt er nur in diesen Wochen */
+export function followTimes(list, pairs) {
+  const mine = normalizeWeekdays(list), old = pairs.filter((p) => p.from), hit = matchTerms(old.map((p) => p.from), mine), known = new Set(hit.values());
+  const all = old.length ? old.every((_, i) => hit.has(i)) : !mine.length, part = old.length > 0 && !all && mine.length > 0;
+  if (!pairs.some((p) => p.to)) return { weekdays: [], own: [], part };   // die Klasse ist herausgenommen: auch keine eigenen mehr
+  const changed = (p) => !!p.to && !sameTerm(p.from, p.to), gets = (p) => (p.from ? hit.has(old.indexOf(p)) : all);
+  let kept = [...mine.map((w, j) => ({ w, own: true, j })).filter((x) => !known.has(x.j)), ...old.map((p, i) => ({ p, i })).filter(({ p, i }) => hit.has(i) && sameTerm(p.from, p.to)).map(({ p, i }) => ({ w: mine[hit.get(i)], own: false, time: p.from.time }))]
+    .map((x) => ({ ...x, bits: weekBits(x.w) }));
+  // Beginn eines bleibenden Termins ohne Uhrzeit: der seiner Klasse. Bei einem eigenen genügt der Tag
+  const meets = (k, to) => k.w.day === to.day && (k.own && !k.w.time ? true : (k.w.time || k.time || null) === (to.time || null));
+  const got = [];
+  for (const p of pairs.filter(changed)) {
+    const n = weekBits(p.to), hits = kept.filter((k) => meets(k, p.to) && k.bits & n), common = hits.reduce((s, k) => s | (k.bits & n), 0);
+    for (const k of hits) k.bits &= ~n;
+    if (gets(p)) got.push(p.to); else if (common) got.push(withBits(p.to, common));
+    kept = kept.filter((k) => k.bits);
+  }
+  return { weekdays: [...kept.map((k) => withBits(k.w, k.bits)), ...got].sort(byTerm), own: kept.filter((k) => k.own).map((k) => withBits(k.w, k.bits)).sort(byTerm), part };
+}
+/* … ab einem Tag, aus den Ständen von Einheit (times, wie timesOf) und Klasse (course = ihre Zeilen vor der Änderung [{from, weekdays}]) → {weekdays, own, part, base: womit verglichen wurde}.
+   weekdays = neuer Stand der Klasse, pairs = Angaben der Lehrkraft (sonst abgeleitet), start = Beginn der Einheit: Gilt dort bei der Klasse bisher ein späterer Stand mit Terminen, wird an
+   diesem Tag verglichen. Hat die Klasse am Stichtag keine Termine, zählt ihr letzter Stand mit Terminen und der der Einheit aus derselben Zeit. beside = eine andere Einheit der Klasse läuft
+   neben ihr: Dann bleibt eine Einheit, der beim Ableiten kein Termin bliebe, ohne; sonst bekommt sie alle */
+export function followClass({ times, course, from, weekdays, pairs = null, start = null, beside = false }) {
+  const next = normalizeWeekdays(weekdays), at = (list, day) => (timesAt(list, day) || { weekdays: [] }).weekdays, now = timesAt(course, from), late = start && start > from ? timesAt(course, start) : null;
+  let base = at(times, from), had = base, list = pairs;
+  if (!next.length) return { ...followTimes(base, []), base };
+  if (late && late.from > from && late.weekdays.length) { base = had = at(times, start); list = pairTimes(late.weekdays, next); }
+  else if (now && now.weekdays.length) { if (pairs) return { ...followTimes(base, pairs), base }; list = pairTimes(now.weekdays, next); }
+  else {
+    const i = course.findLastIndex((x, k) => k < course.indexOf(now) && x.weekdays.length);
+    if (i < 0) return { ...followTimes(base, next.map((to) => ({ from: null, to }))), base };
+    had = at(times, addDays(course[i + 1].from, -1));
+    if (!base.length) base = had;
+    list = pairTimes(course[i].weekdays, next);
+  }
+  const r = followTimes(base, list);
+  return had.length && !r.weekdays.length && !beside ? { weekdays: next, own: [], part: false, base } : { ...r, base };
+}
+/* Stände einer Einheit für die Zeit nach ihrem bisherigen letzten Tag (day) weiterführen (DATENMODELL 4.3): Änderungen der Klasse aus dieser Zeit kommen dazu, bis until (null: alle) */
+export function continueTimes(times, course, day, until = null, beside = false) {
+  if (!day) return times;
+  return (Array.isArray(course) ? course : []).filter((x) => x.from > day && (!until || x.from <= until))
+    .reduce((list, x) => setTimesFrom(list, x.from, followClass({ times: list, course: course.filter((y) => y.from < x.from), from: x.from, weekdays: x.weekdays, beside: typeof beside === "function" ? beside(x.from) : beside }).weekdays), times);
+}
+/* A-/B-Wochen ab einem Montag tauschen (DATENMODELL 4.2): Zeilen ab diesem Montag fallen weg, dort steht der neue Buchstabe. Bliebe davor keine Zeile, kommt eine für den Montag davor dazu, mit
+   dem Buchstaben, der dort bisher galt – so bleibt die Vergangenheit richtig. Zweimal dasselbe ändert nichts mehr */
+export function setWeekFrom(weeks, monday, week) {
+  const list = cleanWeeks(weeks), m = mondayOf(monday), kept = list.filter((x) => x.monday < m), before = addDays(m, -7);
+  return [...kept, ...(kept.length || !list.length ? [] : [{ monday: before, week: letterOn(before, list) }]), { monday: m, week }];
+}
+/* Beginn und Ende einer Einheit nur zum Verteilen (DATENMODELL 6 Nr. 3; gespeichert wird davon nichts) → {start, end}. unit und others (die anderen Einheiten der Klasse) = {params, rows},
+   period = {from, to} ihres Schuljahres bzw. in der Q-Phase (half) ihres Halbjahres. Wer verteilt, setzt beides ein, bevor er withCalendar aufruft: Ohne Beginn fehlten dort die
+   unterrichtsfreien Tage vor dem Ende. Ein Ende vor dem Beginn ist keines */
+const datesOf = (u) => (Array.isArray(u && u.rows) ? u.rows : []).map((r) => r && r.date).filter(isIsoDate).sort();
+export const endOf = (p) => (isIsoDate(p.end) && !(isIsoDate(p.start) && p.end < p.start) ? p.end : null);
+const startOf = (u) => (isIsoDate((u.params || {}).start) ? u.params.start : datesOf(u)[0] || null);
+export function unitPeriod(unit, others, from, period, half = false) {
+  const p = unit.params || {}, dates = datesOf(unit), last = dates[dates.length - 1] || null, starts = others.map(startOf).filter(Boolean).sort();
+  const start = startOf(unit) || (half && period.from > from ? period.from : from);
+  let end = endOf(p);
+  if (!end) { const next = starts.find((d) => d > start && (!last || d > last)), before = next ? addDays(next, -1) : null; end = before && before < period.to ? before : period.to; }
+  if (last && last > end && !starts.some((d) => d > end && d <= last)) end = last;
+  return { start, end };
+}
+/* bis wohin sich eine Einheit verlängern lässt: vor den Beginn der nächsten Einheit der Klasse, höchstens bis zum Ende von period */
+export function endLimit(unit, others, from, period, half = false) {
+  const { start } = unitPeriod(unit, others, from, period, half), next = others.map(startOf).filter((d) => d && d > start).sort()[0], before = next ? addDays(next, -1) : null;
+  return before && before < period.to ? before : period.to;
+}
+/* läuft an diesem Tag neben unit eine der anderen Einheiten der Klasse? Eine ohne Beginn und ohne Stunde mit Datum zählt nicht mit; eine Vorgängerin ohne Ende endet, bevor unit beginnt.
+   periodOf(Einheit) → {period, half} */
+export const besideOn = (unit, others, periodOf) => (day) => others.some((o) => {
+  if (!startOf(o)) return false;
+  const { period, half } = periodOf(o), p = unitPeriod(o, [unit, ...others.filter((x) => x !== o)], day, period, half);
+  return p.start <= day && day <= p.end;
+});
+/* dieselben Stände (Tag und Termine)? */
+export const sameStates = (a, b) => a.length === b.length && a.every((x, i) => (x.from || null) === (b[i].from || null) && sameTimes(x.weekdays, b[i].weekdays));
+/* Stunden einer Einheit nach ihrer Nummer auf die Termine des neuen Stundenplans verteilen (DATENMODELL 6). params = Rahmendaten mit dem neuen Stand, Beginn und Ende (unitPeriod) und Kalender;
+   lessons = ihre Sitzungen [{id, title, date, time, row, minutes, cancelled, live: ihre Live-Präsentation läuft}]; from = Stichtag; keep = Kennungen der Zeilen, die nach einem Ausfall ohne
+   Termin bleiben sollen. Fest sind begonnene Sitzungen und Zeilen vor dem Stichtag und vor heute; hat die Einheit heute eine feste Sitzung, geht es erst morgen los. Alle anderen
+   bekommen der Reihe nach die freien Termine, deren Beginn noch bevorsteht – auch frühere als bisher; reichen sie nicht, bleiben die letzten ohne Termin.
+   → {rows, start: ab wann verteilt wurde, moves: [{uid, n, title, lessonId|null, from: {date, time, minutes}, to|null}], moved: wie viele einen anderen Tag oder Beginn haben,
+      undated: [uid], undatedRows: [{uid, n, title}], lengthChanges: [{uid, n, title, from, to}]} */
+export function planTimesChange({ params, rows, lessons, from, now = Date.now(), keep = [] }) {
+  const p = normalizeParams(params), today = berlinToday(now), byRow = new Map((Array.isArray(lessons) ? lessons : []).filter((l) => l && l.row && !l.cancelled).map((l) => [l.row, l])), skip = new Set(keep);
+  if (!p.end) throw new Error("planTimesChange braucht ein Ende (unitPeriod).");   // sonst verlören alle Stunden still ihren Termin
+  const timeOf = (r) => r.time || (byRow.get(r.uid) || {}).time || null, begun = (r) => { const l = byRow.get(r.uid); return !!l && (l.live === true || lessonBegun({ date: r.date, time: timeOf(r) }, now)); };
+  const held = new Set(rows.filter(begun).map((r) => r.uid)), day = from > today ? from : today, start = from <= today && rows.some((r) => held.has(r.uid) && r.date === today) ? addDays(today, 1) : day;
+  const fest = (r) => held.has(r.uid) || (!!r.date && r.date < start), stays = (r) => fest(r) || skip.has(r.uid);
+  const slots = sortSlots(lessonSlots(computeSlots({ ...p, start: p.start && p.start > start ? p.start : start }))), used = takenSlots(slots, rows.filter((r) => stays(r) && r.date && r.date >= start));
+  const free = slots.filter((s, i) => !used.has(i) && (s.time ? !lessonStarted(s.date, s.time, now) : s.date > today));
+  let k = 0;
+  const packed = rows.map((r) => {
+    if (stays(r)) return r;
+    const s = free[k++];
+    return s ? { ...r, date: s.date, time: s.time || null, minutes: s.minutes } : { ...r, date: null, time: null, minutes: r.minutes ?? null };
+  });
+  const next = keepStarts(packed, rows.map((r) => ({ uid: r.uid, date: r.date || null, time: r.date ? timeOf(r) : null })), new Set(rows.filter(stays).map((r) => r.uid)));
+  return { rows: next, start, ...rowChanges(rows, next, byRow) };
+}
+/* Was sich zwischen zwei Fassungen derselben Zeilen an den Terminen geändert hat (byRow = Map Zeile → Sitzung) */
+export function rowChanges(rows, next, byRow = new Map()) {
+  const title = (r) => r.stundenfrage || (byRow.get(r.uid) || {}).title || "", place = (r) => ({ date: r.date, time: r.time || null, minutes: r.minutes ?? null }), moves = [], lengthChanges = [], old = new Map(rows.map((r) => [r.uid, r]));
+  next.forEach((r, i) => {
+    const o = old.get(r.uid);
+    if (!o || ((o.date || null) === (r.date || null) && (o.time || null) === (r.time || null) && (o.minutes ?? null) === (r.minutes ?? null))) return;
+    const l = byRow.get(r.uid);
+    moves.push({ uid: r.uid, n: i + 1, title: title(r), lessonId: l ? l.id : null, from: { ...place(o), date: o.date || null }, to: r.date ? place(r) : null });
+    if (r.date && o.minutes && r.minutes && o.minutes !== r.minutes) lengthChanges.push({ uid: r.uid, n: i + 1, title: title(r), from: o.minutes, to: r.minutes });
+  });
+  const undatedRows = next.map((r, i) => ({ uid: r.uid, n: i + 1, title: title(r), date: r.date })).filter((r) => !r.date).map(({ uid, n, title: t }) => ({ uid, n, title: t }));
+  return { moves, moved: moves.filter((m) => m.to && (m.to.date !== m.from.date || m.to.time !== m.from.time)).length, undated: undatedRows.map((r) => r.uid), undatedRows, lengthChanges };
+}
+/* Das früheste Ende, bei dem alle Stunden ohne Termin einen bekämen, höchstens limit (Tag vor der nächsten Einheit der Klasse bzw. letzter Tag des Schuljahres): params wie in planTimesChange, n =
+   so viele Termine fehlen. Reichen auch dann nicht alle, der letzte mögliche Termin. → Tag oder null (es gibt keinen weiteren) */
+export function longerEnd(params, n, limit, { from, now = Date.now() }) {
+  const p = normalizeParams(params), today = berlinToday(now), first = [addDays(p.end, 1), from, today].sort().pop();
+  if (!(n > 0) || !limit || first > limit) return null;
+  const slots = sortSlots(lessonSlots(computeSlots({ ...p, start: first, end: limit }))).filter((s) => (s.time ? !lessonStarted(s.date, s.time, now) : s.date > today));
+  return slots.length ? slots[Math.min(n, slots.length) - 1].date : null;
 }
 
 /* ---------- Nummer und Stand (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.2 und 5.5) ---------- */
@@ -886,7 +1056,7 @@ function stopPartsOf(ps) {
   return { note: "", ...stopParts(ps.portal) };
 }
 // neues Ende bei einer Verlängerung um eine Stunde: der nächste Termin laut Stundenplan nach dem bisherigen Ende (oder null)
-const nextEndOf = (opt) => { const s = opt.unit && opt.unit.params ? slotsAfterEnd(opt.unit.params, 1, opt.now || Date.now())[0] : null; return s ? s.date : null; };
+const nextEndOf = (opt) => { const s = opt.unit && opt.unit.params ? slotsAfterEnd(opt.unit.params, 1, opt.now || Date.now(), opt.unit.later)[0] : null; return s ? s.date : null; };
 const rowWhich = (r, gs) => "Stunde " + r.n + (gs ? " [uid " + r.uid + "]" : "");
 /* Erledigt (Nachtrag 26, ps.settled vom Server): entschieden und die Planung dieser Stunde danach gespeichert – die Sitzungsseite zeigt dann keinen Hinweis
    mehr. Nur eine sachliche Zeile zum Stand; gefragt wird ohnehin nicht erneut (die Entscheidung steht schon fest). */
@@ -1150,6 +1320,35 @@ export function claudeLessonPrompt(ctx) {
   ].filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
+/* ---------- Hinweis „Einheit überarbeiten“ (Umbau 3.H4, docs/umbau/DATENMODELL.md 9) ----------
+ * Eine Stelle sagt, was mit einer Einheit geschehen ist: für den Kasten in der Einheit, die Liste unter dem Kalender und in den Einstellungen, die Prompts und get_unit. Einträge aus
+ * units.revise: kind "plan" = neuer Stundenplan, "free" = unterrichtsfreie Tage, sonst ein Ausfall. Erledigte (done) zählen nirgends mehr mit; gelesen werden sie nur noch vom Ausfall-Eintrag */
+export const reviseKind = (x) => (x && (x.kind === "plan" || x.kind === "free") ? x.kind : "ausfall");
+export const reviseItems = (rv, kind = null) => (rv && Array.isArray(rv.items) ? rv.items : []).filter((x) => x && !x.done && (!kind || reviseKind(x) === kind));
+/* „Nur speichern“: Der neue Stundenplan gilt, die Sitzungen liegen aber noch auf den alten Terminen */
+export const revisePending = (rv) => reviseItems(rv, "plan").some((x) => x.pending);
+export const listAnd = (xs) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " und " + xs[xs.length - 1]);
+export const planItemText = (x) => "Neuer Stundenplan ab " + fmtDay(x.date) + (x.pending ? ": Die Sitzungen sind noch nicht auf die neuen Termine verteilt." :
+  x.moved > 0 ? ": " + (x.moved === 1 ? "1 Stunde hat" : x.moved + " Stunden haben") + " einen neuen Termin." : ".");
+export const undatedText = (list) => (list.length === 1 ? "1 Stunde ist" : list.length + " Stunden sind") + " ohne Termin: " + list.map((r) => "Stunde " + r.n + " „" + (r.title || "Stunde ohne Titel") + "“").join(", ") + ".";
+export const undatedOf = (rows) => (rows || []).map((r, i) => ({ n: i + 1, title: r.stundenfrage || "", date: r.date })).filter((r) => !r.date).map(({ n, title }) => ({ n, title }));
+/* Weshalb überarbeitet werden muss: „der Ausfälle“, „unterrichtsfreier Tage“, „des neuen Stundenplans“ */
+export const reviseCause = (items) => listAnd([["ausfall", "der Ausfälle"], ["free", "unterrichtsfreier Tage"], ["plan", "des neuen Stundenplans"]].filter(([k]) => items.some((x) => reviseKind(x) === k)).map(([, t]) => t)) || "der Ausfälle";
+/* Die Sätze des Hinweises, überall dieselben: items = offene Einträge (reviseItems), undated = [{n, title}] (undatedOf), end = Ende der Einheit → [Satz] */
+export function reviseTexts({ items, undated = [], end = null }) {
+  const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), day = (x) => fmtDay(x.date);
+  const range = (x) => fmtDay(x.from || x.date) + ((x.to || x.date) !== (x.from || x.date) ? " – " + fmtDay(x.to || x.date) : "");
+  return [
+    sick.length || !items.length ? "Ausgefallen: " + (listAnd(sick.map(day)) || "–") + ". " + (sick.length > 1 ? "Unterricks hat jeweils die ausgefallene und alle folgenden Stunden um je einen Termin verschoben."
+      : "Unterricks hat diese und alle folgenden Stunden um je einen Termin verschoben.") : null,
+    free.length ? "Unterrichtsfrei: " + listAnd(free.map((x) => x.label + " (" + range(x) + ")")) + ". Unterricks hat die betroffenen und alle folgenden Stunden auf die nächsten freien Termine verschoben." : null,
+    ...plan.map(planItemText),
+    !undated.length ? null : plan.length ? undatedText(undated) : "Ohne Termin: " + undated.map((r) => "„" + (r.title || "Stunde ohne Titel") + "“").join(", ") + (end ? " (Ende der Einheit: " + fmtDay(end) + ")" : "") + ".",
+    ...items.flatMap((x) => x.lengths || []).map((g) => "Achtung: Stunde " + g.n + " dauert am neuen Termin " + g.to + " statt " + g.from + " Minuten."),
+    plan.length ? "Bitte überarbeiten Sie die Einheit." : null,
+  ].filter(Boolean);
+}
+
 /* ---------- Nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24): Texte und Prompt fürs Gymnasium ----------
  * Einträge aus unit.revise.items mit kind "free" ({label, from, to, …}). Die Grundschule nutzt den roten Kasten und ihren Prompt (gsplanning.js). */
 const freeItemText = (x) => x.label + ": " + fmtDay(x.from || x.date) + ((x.to || x.date) !== (x.from || x.date) ? "–" + fmtDay(x.to || x.date) : "");
@@ -1157,18 +1356,38 @@ export function freeShiftText(items, unitId, title) {
   return "Wegen unterrichtsfreier Tage (" + items.map(freeItemText).join("; ") + ") hat Unterricks die betroffenen und alle folgenden Stunden" +
     (unitId ? " der Einheit " + unitId + " („" + title + "“)" : "") + " auf die nächsten freien Termine laut Stundenplan verschoben";
 }
+/* Neuer Stundenplan (Umbau 3.H4, DATENMODELL 9): Unterricks hat die Stunden schon nach ihrer Nummer verteilt – oder noch nicht („Nur speichern“). Claude ändert in keinem Fall Termine */
+export const planShiftText = (items, unitId, title) => items.map(planItemText).join(" ") + (items.some((x) => x.pending) ? " Die Stunden" : " Unterricks hat die Stunden") +
+  (unitId ? " der Einheit " + unitId + " („" + title + "“)" : "") + (items.some((x) => x.pending) ? " liegen noch auf den alten Terminen" : " schon nach ihrer Nummer auf die neuen Termine verteilt");
+export const planDueText = (lk) => "Die Sitzungen liegen noch auf den alten Terminen: Bitte " + (lk ? "die Lehrkraft" : "mich") + ", zuerst in der Einheit „Sitzungen jetzt verschieben“ zu wählen, und speichere vorher nichts.";
+export const planCheckText = (lk, gs = false) => "Die Termine stehen fest: Ändere keine und plane die Einheit nicht neu. Prüfe nur, ob die Inhalte an den neuen Terminen passen (Länge der Stunde, Abstand zur vorigen und zur nächsten" + (gs ? "" : ", Klausur") + ") " +
+  "und was mit Stunden ohne Termin geschehen soll (mit einer anderen zusammenlegen, kürzen oder die Einheit verlängern). " + (lk ? "Schlage der Lehrkraft nur dort etwas vor, wo etwas nicht passt." : "Sage mir kurz, was passt, und schlage nur dort etwas vor, wo etwas nicht passt.");
+/* Abschnitt „Was passiert ist“ der Prompts zum Überarbeiten: Ausfälle, unterrichtsfreie Tage, neuer Stundenplan (items = reviseItems); die Einheit nennt der erste Satz */
+export function revisionFacts(unit, items, gs) {
+  const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), end = endOf(normalizeParams(unit.params)), undated = undatedOf(unit.rows), lengths = items.flatMap((x) => x.lengths || []);
+  const title = unit.title || (unit.plan || {}).titel || "ohne Titel", parts = [], name = () => (parts.length ? [null, null] : [unit.id, title]);
+  if (sick.length || (gs && !items.length)) parts.push("Wegen Ausfällen (Lehrkraft krank: " + (sick.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "")).join("; ") || "–") + ") hat Unterricks die ausgefallene und alle folgenden Stunden der Einheit " +
+    unit.id + " („" + title + "“) um je einen Termin verschoben");
+  if (free.length || (!gs && !items.length)) parts.push(freeShiftText(free, ...name()));
+  if (plan.length) parts.push(planShiftText(plan, ...name()));
+  return parts.join(". ") + (undated.length ? "; ohne Termin: " + undated.map((x) => "Stunde " + x.n + " „" + x.title + "“").join(", ") + (end ? " (Ende der Einheit am " + fmtDay(end) + ")" : "") : "") + "." +
+    (lengths.length ? " Geänderte Längen: " + lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : "");
+}
+/* Der Hinweis verschwindet erst mit dieser Angabe (oder mit save_unit_plan) */
+export const REVISED_ASK = "Habe ich der Überarbeitung zugestimmt, setze dabei `ueberarbeitet: true` – ist keine Stunde zu ändern, ohne `stunden`, nur mit `unit_id` und `base_version`: Dann verschwindet der Hinweis in der Einheit.";
+/* „Vorgehen“ der Prompts: nummeriert; steht das Verschieben noch aus, kommt es zuerst */
+export const revisionSteps = (items, steps) => [...(items.some((x) => x.pending) ? [planDueText(false) + " Erst wenn ich dir sage, dass das erledigt ist, geht es weiter."] : []), ...steps].map((x, i) => (i + 1) + ". " + x);
 /* unterrichtsfreie Tage der Schule im Zeitraum der Einheit (params.schoolBreaks vom Server) */
 export function freeDaysInRange(params) {
-  const p = normalizeParams(params);
-  return p.start && p.end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= p.end) : [];
+  const p = normalizeParams(params), end = endOf(p);
+  return p.start && end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= end) : [];
 }
-/* Prompt für Claude: Einheit des Gymnasiums nach unterrichtsfreien Tagen überarbeiten (Hinweis in der Einheit). ctx = {unit (wie GET
+/* Prompt für Claude: Einheit des Gymnasiums nach unterrichtsfreien Tagen oder einem neuen Stundenplan überarbeiten (Hinweis in der Einheit). ctx = {unit (wie GET
    /api/teacher/units/<id>: rows, plan, params, revise, lessons, course), now} */
 export function claudeGymRevisionPrompt(ctx) {
   const u = ctx.unit || {}, rows = u.rows || [], plan = u.plan || {}, rv = u.revise || { items: [] }, now = ctx.now || Date.now();
   const n = u.course && Number.isInteger(u.course.classSize) ? u.course.classSize : null, p = normalizeParams(u.params);
-  const items = (rv.items || []).filter((x) => x.kind === "free"), undated = rows.map((r, i) => ({ r, i })).filter((x) => !x.r.date);
-  const lengths = items.flatMap((x) => x.lengths || []), free = freeSlots(u.params, rows, now), sb = freeDaysInRange(u.params);
+  const items = reviseItems(rv), planNew = items.some((x) => x.kind === "plan"), free = freeSlots(u.params, rows, now), sb = freeDaysInRange(u.params);
   const byRow = new Map((u.lessons || []).filter((l) => l.row).map((l) => [l.row, l]));
   const steps = (plan.schritte || []).map((x, i) => (i + 1) + ". " + x.titel + (x.beschreibung ? " – " + x.beschreibung : ""));
   const onFree = freeBreakOf(u.params), today = berlinToday(now);   // Stunden, die trotzdem an einem unterrichtsfreien Tag liegen („Nur speichern“)
@@ -1178,8 +1397,7 @@ export function claudeGymRevisionPrompt(ctx) {
     "Du bist eine erfahrene Fachdidaktikerin bzw. ein erfahrener Fachdidaktiker für " + subjectName(u.subject) + " an einem Gymnasium in Hessen und überarbeitest mit mir eine Unterrichtseinheit meiner Unterrichtsplattform „Unterricks“. Arbeite gründlich, fachlich korrekt und dialogisch: Warte an den markierten Stellen auf meine Entscheidung.",
     "",
     "## Was passiert ist",
-    freeShiftText(items, u.id, u.title || plan.titel || "ohne Titel") + (undated.length ? "; ohne Termin: " + undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“").join(", ") +
-      " (Ende der Einheit am " + (p.end ? fmtDay(p.end) : "?") + ")" : "") + "." + (lengths.length ? " Geänderte Längen: " + lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : ""),
+    revisionFacts(u, items, false),
     "",
     "## Die Einheit jetzt",
     "- Klasse/Kurs: " + classShort(u.klass) + " – " + gradeInfo(u.klass).text + (n ? ", " + n + " Schüler:innen (laut Kurseinstellungen)" : ""),
@@ -1192,12 +1410,14 @@ export function claudeGymRevisionPrompt(ctx) {
     p.exam ? "- Klausurtermin: " + fmtDay(p.exam) : null,
     "",
     "## Vorgehen",
-    "1. Rufe mit dem Connector „Unterricks“ `get_unit` mit der ID " + u.id + " auf (Stunden ohne Termin, freie Termine, unterrichtsfreie Tage). Für einzelne Sitzungen liefert `get_lesson` Schulportal-Eintrag und Material.",
-    "2. Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der wegfallenden Termine ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin – auch ihren Sitzungen – und legt fehlende Sitzungen an). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
-    "3. Warte auf meine Entscheidung.",
-    "4. Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3). Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der Nummer `nr` jeder geänderten Stunde aus `get_unit`) – in einer Speicherung. " +
-      "Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine.",
-    "5. Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
+    ...revisionSteps(items, [
+      "Rufe mit dem Connector „Unterricks“ `get_unit` mit der ID " + u.id + " auf (Stunden ohne Termin, freie Termine, unterrichtsfreie Tage). Für einzelne Sitzungen liefert `get_lesson` Schulportal-Eintrag und Material.",
+      planNew ? planCheckText(false) : "Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der wegfallenden Termine ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin – auch ihren Sitzungen – und legt fehlende Sitzungen an). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
+      "Warte auf meine Entscheidung.",
+      "Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3). Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der Nummer `nr` jeder geänderten Stunde aus `get_unit`) – in einer Speicherung. " +
+        REVISED_ASK + " Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine.",
+      "Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
+    ]),
     // Nachtrag 63: auch eine dabei neu geplante Stunde bekommt nach jeder Arbeitsphase die Besprechung im Plenum
     "   Planst du dabei eine Stunde neu, gilt: " + plenumRule(isAnalogClass(u.klass)),
     "   " + kompetenzRevision(u.subject === "powi"),   // Umbau 3.H3 F

@@ -436,7 +436,7 @@ export async function gsSessionPage(id, d) {
   // roter Kasten direkt vor dem Verlaufsplan – nur, wenn es ihn gibt (sonst bleibt der Verlaufsplan die erste Karte)
   let reviseEl = null;
   const paintRevise = () => {
-    const next = st.unit ? reviseBox(st.unit, { unitLink: true, onChange: reload }) : null;
+    const next = st.unit ? reviseBox(st.unit, { unitLink: true, unsaved: () => unsaved().join(" und "), onChange: reload }) : null;
     if (reviseEl) reviseEl.remove();
     reviseEl = next;
     if (next && planCard.parentNode) planCard.before(next);
@@ -525,6 +525,8 @@ export async function gsSessionPage(id, d) {
   tsum = summaryCard({ id, L, course, planText: () => ta.value });
   // Gegenstände zum Mitbringen (Nachtrag 28): kompakte Karte unter den Sitzungsdaten
   const bring = bringCard({ id, L, course });
+  // was sich nicht von selbst speichert und gerade offen ist („an …“, Dativ)
+  const unsaved = () => [tsum && tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : ""].filter(Boolean);
   /* ======================= Sitzung als Datei (Nachtrag 55): herunterladen und eine gesicherte Grundschul-Sitzung hierher laden ======================= */
   const ioCard = gsIoCard({ id, st, L, ta, hwTA, sumTA, noteTA, flushAll: async () => { await flushPlan(); if (metaT) await saveMeta(); await Promise.all([sumF.flush(), hwF.flush(), noteF.flush()]); } });
   const grid = h("div", { class: "session-grid gs-session" },
@@ -541,7 +543,7 @@ export async function gsSessionPage(id, d) {
     stopMenu, stopDialog, dropStop, stopNext: () => stopNext, openActs: box.openActs, refCards: () => box.refEntries(), packs: () => box.packs(), packActs: box.packActs, badge: fileBadge, homework: hwField, homeworkWrap: true };
   /* ======================= Alle Unterlagen dieser Sitzung (Nachtrag 41): ganz unten – ZIP-Ordner zum Lesen, Ausdrucken und Mitnehmen ======================= */
   const docsCard = lessonDocsCard({ gs: true, st, box, course, before: async () => { await flushPlan(); hwF.flush(); return { portal: ta.value, homework: hwTA.value || "" }; },
-    dirty: () => [tsum && tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : ""] });
+    dirty: unsaved });
   const inClass = inClassToggle({ id, gs: true, full: () => [tsum.el, grid, docsCard], mount: async () => (await lazy(import("./inclass.js"))).inClassView(icApi) });
   main.append(...inClass.els, tsum.el, grid, docsCard);
   setEditing(false);

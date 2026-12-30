@@ -19,7 +19,7 @@ import { getUnit } from "./units.js";
 import { gsCourseMap } from "./gs.js";
 import { assignCourses } from "./classes.js";
 import { fileKey, slideKey, deleteNotfallFiles } from "./files.js";
-import { GS_SUBJECT, normalizeCode, isValidCode, formatCode, berlinToday, isCourseClass } from "../public/shared.js";
+import { GS_SUBJECT, normalizeCode, isValidCode, formatCode, berlinToday, isCourseClass, laterLiveCounts } from "../public/shared.js";
 import { CONTENTS_SOURCE } from "../public/phasetexts.js";
 import { TRASH_DAYS } from "../public/trashlib.js";
 
@@ -130,9 +130,10 @@ export async function trashSheetLink(c, lessonId, codeRaw) {
   return r;
 }
 
-/* Läuft in der Sitzung gerade die Live-Präsentation? (Durable Object; ein Fehler gilt als „nein“) */
-async function liveNow(c, lessonId) {
-  try { const r = await c.env.LIVE.get(c.env.LIVE.idFromName(lessonId)).fetch("https://live/state?role=teacher"); return !!(r.ok && (await r.json()).active); }
+/* Läuft in der Sitzung gerade die Live-Präsentation? (Durable Object; ein Fehler gilt als „nein“) day = nur, wenn sie an diesem Tag gestartet oder weitergeschaltet wurde (laterLiveCounts):
+   „Schließen“ beendet sie nicht, eine Probe an einem früheren Tag liefe sonst bis heute */
+export async function liveNow(c, lessonId, day = null) {
+  try { const r = await c.env.LIVE.get(c.env.LIVE.idFromName(lessonId)).fetch("https://live/state?role=teacher"), s = r.ok ? await r.json() : null; return day ? laterLiveCounts(s, day) : !!(s && s.active); }
   catch { return false; }
 }
 
