@@ -66,7 +66,7 @@ const free = (c, day, scope) => run(c, "INSERT INTO free_days(id, date_from, dat
 const term = (x) => [x.date.slice(5), x.time, x.minutes].join(" ");
 const MONDAYS = ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25", "2027-02-01", "2027-02-08", "2027-02-15"];
 /* Wochenkalender wie auf der Startseite (public/weekcal.js) → Termine einer Klasse in diesen Wochen („off“: unter „Entfällt“) */
-const calendar = (d, label, key = "timed") => MONDAYS.flatMap((m) => P.weekSchedule(d.units, m, { freeDays: d.freeDays, weeks: d.weeks, lessons: d.freeLessons }).days)
+const calendar = (d, label, key = "timed") => MONDAYS.flatMap((m) => P.weekSchedule(d.units, m, { freeDays: d.freeDays, weeks: d.weeks, lessons: d.lessons }).days)
   .flatMap((x) => x[key].filter((e) => e.label === label).map((e) => x.date.slice(5) + (e.time ? " " + e.time : "")));
 
 /* ---------- Abnahme 9: Kalender, Druckaufträge, „Unterrichtsfreie Tage“ ---------- */
@@ -90,7 +90,7 @@ test("Kalender: GET /api/teacher/schedule liefert je Einheit frühere Stände un
 test("Kalender und Druckaufträge: Ein leerer neuer Stand löscht die Vergangenheit nicht; ohne Termine im Zeitraum der Einheit steht sie nicht im Kalender", async () => {
   const c = await base({ day: "2027-01-11", weeks: false }), next = async () => (await call(c, "GET", "print-next")).data.date;
   const none = (await call(c, "GET", "schedule")).data;
-  assert.deepEqual([none.units, none.freeDays, none.freeLessons, none.weeks, await next()], [[], [], [], { gym: [], gs: [] }, null], "noch nichts eingetragen");
+  assert.deepEqual([none.units, none.freeDays, none.lessons, none.weeks, await next()], [[], [], [], { gym: [], gs: [] }, null], "noch nichts eingetragen");
   await unit(c, "a1", "powi", "8A", K8A, { ...TIME, weekdays: [] }, { before: [{ until: "2027-01-12", weekdays: OLD }] });   // der letzte Tag zählt noch dazu
   await unit(c, "a2", "powi", "9B", K9B, { ...TIME, start: "2027-01-18", weekdays: [] }, { before });   // der frühere Stand endet vor ihrem Beginn
   const { data } = await call(c, "GET", "schedule");

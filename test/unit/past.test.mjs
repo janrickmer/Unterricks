@@ -37,10 +37,13 @@ const UNITS = [
   unit("a", "powi", "Q2-GK", { start: "2026-11-23", end: "2026-11-27", weekdays: [{ day: 2, minutes: 90, time: "07:45" }, { day: 4, minutes: 45 }] }),
   unit("b", "evrel", "8A", { start: "2026-11-23", end: "2026-11-27", weekdays: [{ day: 3, minutes: 45, time: "10:00" }] }),
 ];
+// Umbau 3.H5: Vergangenes im Kalender sind Sitzungen (Termine ohne Sitzung erscheinen dann nicht mehr)
+const lesson = (id, subject, klass, date, time, minutes) => ({ id, subject, klass, courseId: null, unitId: null, title: "Stunde", date, time, minutes });
+const LESSONS = [lesson("1".repeat(16), "powi", "Q2-GK", "2026-11-24", "07:45", 90), lesson("2".repeat(16), "evrel", "8A", "2026-11-25", "10:00", 45), lesson("3".repeat(16), "powi", "Q2-GK", "2026-11-26", null, 45)];
 async function mount(now) {
   const app = document.getElementById("app");
   while (app.firstChild) app.firstChild.remove();
-  const card = WC.weekCard(async () => ({ units: UNITS, freeDays: [], freeLessons: [] }), { today: S.berlinToday(now), now });
+  const card = WC.weekCard(async () => ({ units: UNITS, courses: [], lessons: LESSONS, freeDays: [], weeks: null, from: "2025-08-01" }), { today: S.berlinToday(now), now });
   app.append(card);
   await D.sleep(10);
   return card;
@@ -50,7 +53,7 @@ const state = (card) => $$("a.wk-ev", card).map((a) => a.getAttribute("href") + 
 test("Wochenkalender: vergangene Termine grau (Klasse past), kommende farbig, alle anklickbar – auch ohne Uhrzeit erst nach Tagesende", async () => {
   // Mittwoch 25.11.2026, 10:30 Uhr: Dienstag vorbei, Mittwoch 10:00–10:45 läuft noch, Donnerstag kommt
   let card = await mount(at("2026-11-25", "10:30"));
-  assert.deepEqual(state(card).sort(), ["#/lk/f/evrel/8A|false", "#/lk/f/powi/Q2-GK|false", "#/lk/f/powi/Q2-GK|true"], "Dienstag grau, Mittwoch (läuft) und Donnerstag nicht");
+  assert.deepEqual(state(card).sort(), ["#/lk/s/1111111111111111|true", "#/lk/s/2222222222222222|false", "#/lk/s/3333333333333333|false"], "Dienstag grau, Mittwoch (läuft) und Donnerstag nicht");
   // 11:00 Uhr: Mittwoch ist vorbei
   card = await mount(at("2026-11-25", "11:00"));
   assert.equal(state(card).filter((x) => x.endsWith("|true")).length, 2, "Dienstag und Mittwoch grau");
@@ -64,7 +67,7 @@ test("Wochenkalender: vergangene Termine grau (Klasse past), kommende farbig, al
   // Screenreader erfahren es, der Eintrag bleibt ein Link
   card = await mount(at("2026-11-27", "09:00"));
   const a = $$("a.wk-ev", card)[0];
-  assert.ok(a.getAttribute("href").startsWith("#/lk/f/") && /vergangen/.test(a.textContent), a.textContent);
+  assert.ok(a.getAttribute("href").startsWith("#/lk/s/") && /vergangen/.test(a.textContent), a.textContent);
 });
 
 test("Sitzungen einer Klasse bzw. eines Kurses: vergangene Sitzungen grau, kommende nicht, alle Links (Gymnasium und Grundschule)", async () => {

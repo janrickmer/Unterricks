@@ -59,7 +59,7 @@ Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
   `freedays.js`: `teacher/free-days*` · `schoolyear.js`: `teacher/schoolyears*`
 - `files.js`: `teacher/files/*`, `…/{files,texts,links,print,designs,presentation,tafel}`, `render`, `storage`, öffentlich
   `dl`, `slide`, `tafel` · `cards.js`: `…/cards*`, `card/…` · `bases.js`: `subjects`, `teacher/subjects*`, `bases*`,
-  `base/<id>` · `printjobs.js`: `teacher/print-next` · `podcast.js`: `teacher/podcast*`, `podcast/<id>`
+  `base/<id>` · `printjobs.js`: `teacher/print-next`, `teacher/print-days`, `teacher/print-day` · `podcast.js`: `teacher/podcast*`, `podcast/<id>`
 - `live.js`: `…/{live-ticket,live,polls*,collects*}`, `live/<id>` · `beamer.js`: `…/beamer*`, `beamer/*` ·
   `substitute.js`: `…/substitute/*`, `…/selbstlern/*`, `…/escape`
 - `parents.js`: `…/parent-link`, `…/parents*`, `eltern/*` · `colleagues.js`: `teacher/colleague-links*`, `kollegium/*`
@@ -163,6 +163,8 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   (`contents.js:80`) und dem Konnektor (`mcp.js`, `add_material_pdf`). Selbsttest: `GET /api/health/pdf`.
 - `GET /api/teacher/print-next` (`printjobs.js:113`): `{today, candidate, date, sessions, todaySessions, now, refreshAt}`,
   je Sitzung Druckliste (`files`) und Mitbringliste (`bring`). Browser: `public/printnext.js`.
+- `GET /api/teacher/print-days?from&to` (höchstens 62 Tage, nur Zahlen je Tag) und `print-day?date` (wie print-next für einen Tag): Knöpfe
+  je Tag im Kalender (3.H5, `public/daywindow.js`). Eine Funktion `sessionBuilder` für alle drei.
 
 ## 10 Konnektor (`worker/mcp.js`)
 
@@ -217,8 +219,9 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   `units.js` (`leupoldView` `:27`, `unitPage`).
 - Kompetenz je Stunde (3.H3, nur Jahrgänge 5–13): `competences.js` (Listen, `cleanKompetenz`, Stand je Stufe); in `planning.js` die Reihenfolge `kompetenzFolge` und alle
   Sätze für Claude (`kompetenz…`, `KOMPETENZ_…`), im Chat der Plattform `UNIT_KOMPETENZ_RULE`/`chatKompetenzRule` (`shared.js`), für die Weitergabe `SHARE_KOMPETENZ…` (`sharelib.js`).
-- Startseite: `hometop.js` bindet den Wochenkalender `weekcal.js` (`weekCard`, Daten aus `GET /api/teacher/schedule`)
-  ein. Podcast: `podcast.js`, `podcastlib.js` (Löschfrist `podcastDeleteAfter`, `:33`: 0 Uhr am übernächsten Tag) und
+- Startseite: `hometop.js` ordnet Kalender, Kasten für Hinweise, Druckaufträge, Einpacken, Podcast. Kalender (3.H5): `weekcal.js` (`weekCard`,
+  Raster und Umschalten), `daylist.js` (Liste), `daywindow.js` (Knöpfe und Fenster je Tag); Einträge aus `daysSchedule` (`planning.js`) über
+  `GET /api/teacher/schedule` (`?year=JJJJ/JJ` holt ältere Schuljahre nach). Farbe nach Schule. Podcast: `podcast.js`, `podcastlib.js` (Löschfrist `podcastDeleteAfter`, `:33`: 0 Uhr am übernächsten Tag) und
   `worker/podcast.js` (`cleanupPodcasts`, `:60`). Kerncurriculum erkennen: `bases-detect.js`.
 - Build (`scripts/build.mjs`): Stand = 12 Hex-Zeichen (SHA-256 über `public/` und Bibliotheken); Module unter
   `/v/<Stand>/`, in der Wurzel `boot.js`, `app.js`, Platzhalter, `version.json`. `dist/` (Worker); mit `PAGES_API` `dist-pages/`.

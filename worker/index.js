@@ -103,6 +103,8 @@ const ROUTES = [
   ["GET", "/api/teacher/units", U.routeUnitsList],
   ["GET", "/api/teacher/schedule", U.routeSchedule],
   ["GET", "/api/teacher/print-next", PJ.routePrintNext],   // Druckaufträge: nächster Arbeitstag und heute bis zum Ende der jeweiligen Sitzung (Startseite)
+  ["GET", "/api/teacher/print-days", PJ.routePrintDays],
+  ["GET", "/api/teacher/print-day", PJ.routePrintDay],
   // Podcast für den kommenden Unterricht (Nachtrag 22, Startseite): Grundlage, Ablage der Audiodatei, Link zum Abspielen, Löschen
   ["GET", "/api/teacher/podcast", PC.routePodcastList],
   ["POST", "/api/teacher/podcast", PC.routePodcastUpload],

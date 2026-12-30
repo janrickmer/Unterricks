@@ -3,16 +3,16 @@
 // Termin –, der nächste Tag mit Unterricht) und – seit Nachtrag 33 – daneben die Sitzungen von heute, deren geplantes Ende (Beginn + Dauer)
 // noch nicht erreicht ist; je Sitzung die Dateien ihrer Druckliste „Von der Lehrkraft auszudrucken“ – beide Schulformen, dieselbe Auswahl wie
 // printFiles() in public/materialbox.js (Grundschule samt Bildkarten, Nachtrag 31).
-import { json } from "./lib.js";
+import { json, bad } from "./lib.js";
 import { requireTeacher } from "./auth.js";
 import { fileOut, PRINT_COURSE_COL } from "./lessons.js";
 import { loadSubjectConfigs } from "./bases.js";
 import { scheduleUnit } from "./units.js";
 import { gsCourseOut } from "./gs.js";
-import { berlinToday, berlinTime, addDays, lessonTimes, subjectName, subjectShort, classShort, printCourse, printFileName, cardPrintsOf, refCardsOf, printPacks, GS_SUBJECT } from "../public/shared.js";
+import { berlinToday, berlinTime, addDays, daysBetween, isIsoDate, lessonTimes, subjectName, subjectShort, classShort, printCourse, printFileName, cardPrintsOf, refCardsOf, printPacks, GS_SUBJECT } from "../public/shared.js";
 import { nextWorkday, printTargetDay, PRINT_AHEAD_DAYS, withCalendar } from "../public/planning.js";
 import { calendarStmt, calendarOf } from "./freedays.js";
-import { bringRead } from "../public/bring.js";
+import { bringRead, packList } from "../public/bring.js";
 
 /* Spalten wie FILE_COLS (lessons.js) für fileOut – ohne den Text von Textmaterial (holt der Browser bei Bedarf über die Sitzung) und ohne
    Claudes Gestaltung (nur das Kennzeichen „gestaltet“); mit dem Kurs der Sitzung für den Druck-Namen (Nachtrag 32, Spalte in derselben Anweisung) */
@@ -30,6 +30,8 @@ export const PRINT_FILES_SQL = "SELECT " + PRINT_COLS + ", 0 AS ref_card, NULL A
   "UNION ALL SELECT " + PRINT_COLS + ", 1 AS ref_card, (SELECT klass FROM lessons WHERE id=files.lesson_id) AS owner_klass FROM files WHERE cards IS NOT NULL AND area='teacher' " +
   "AND lesson_id IN (SELECT id FROM lessons WHERE subject='" + GS_SUBJECT + "' AND klass IN (SELECT klass FROM lessons WHERE lesson_date IN (?1, ?2) AND cancelled=0 AND subject='" + GS_SUBJECT + "')) " +
   "ORDER BY created_at";
+/* Umbau 3.H5: dieselben Anweisungen für einen Zeitraum (?1 bis ?2) statt zweier Tage */
+const inRange = (sql) => sql.replaceAll("lesson_date IN (?1, ?2)", "lesson_date BETWEEN ?1 AND ?2");
 
 // erster Tag mit einer (nicht ausgefallenen) Sitzung im Suchfenster und die Sitzungen des Zieltags – beide über den Index lessons_day
 export const FIRST_DAY_SQL = "SELECT MIN(lesson_date) AS d FROM lessons WHERE lesson_date >= ?1 AND lesson_date <= ?2 AND cancelled=0";
@@ -110,18 +112,11 @@ export function firstStartOf(rows, today) {
   }
   return first;
 }
-export async function routePrintNext(c) {
-  await requireTeacher(c);
-  const today = berlinToday(c.now);
-  const { candidate, date, gs, freeDays } = await nextTeachingDay(c, today);
-  const skipped = date ? skippedFreeDays(freeDays, candidate, date) : [];
-  // ein Batch für beide Tage (Nachtrag 33: heute dazu – dieselben zwei Anweisungen, nur ein zweites Datum)
-  const [ls, fs] = await c.db.batch([
-    c.db.prepare(DAY_SESSIONS_SQL).bind(date || today, today),
-    c.db.prepare(PRINT_FILES_SQL).bind(date || today, today),
-  ]);
+/* Sitzungen (Zeilen aus sessionsSql) so, wie das Feld, das Fenster je Tag und die Zählung der Knöpfe sie zeigen (Umbau 3.H5: eine Funktion für alle, damit sie
+   nie Verschiedenes sagen): fileRows = Ergebnis von filesSql, gs = Grundschulkurse (Map id → gsCourseOut) → Funktion Zeile → Sitzung */
+export function sessionBuilder(fileRows, gs) {
   const byLesson = new Map(), courseCards = [];
-  for (const f of fs.results || []) {
+  for (const f of fileRows || []) {
     if (f.ref_card) { courseCards.push(f); continue; }
     if (!byLesson.has(f.lesson_id)) byLesson.set(f.lesson_id, []); byLesson.get(f.lesson_id).push(fileOut(f, false));
   }
@@ -147,6 +142,19 @@ export async function routePrintNext(c) {
       ...(course ? { course: { id: course.id, short: course.short, label: course.label } } : {}), files, ...(packs.length ? { packs } : {}), ...(bring.length ? { bring } : {}),
       ...(l.sub === "selbstlern" ? { selbstlern: true } : {}), ...(l.sub === "aktiv" ? { substitute: true } : {}) };
   };
+  return out;
+}
+export async function routePrintNext(c) {
+  await requireTeacher(c);
+  const today = berlinToday(c.now);
+  const { candidate, date, gs, freeDays } = await nextTeachingDay(c, today);
+  const skipped = date ? skippedFreeDays(freeDays, candidate, date) : [];
+  // ein Batch für beide Tage (Nachtrag 33: heute dazu – dieselben zwei Anweisungen, nur ein zweites Datum)
+  const [ls, fs] = await c.db.batch([
+    c.db.prepare(DAY_SESSIONS_SQL).bind(date || today, today),
+    c.db.prepare(PRINT_FILES_SQL).bind(date || today, today),
+  ]);
+  const out = sessionBuilder(fs.results, gs);
   const rows = ls.results || [];
   const sessions = date ? rows.filter((l) => l.lesson_date === date).map(out).sort(sessionOrder) : [];
   const { keep, refreshAt } = todayOpen(rows, today, c.now);
@@ -156,3 +164,45 @@ export async function routePrintNext(c) {
   const firstStart = firstStartOf(rows, today);
   return json({ ok: true, today, candidate, date: date || null, sessions, ...(skipped.length ? { freeDays: skipped } : {}), now: c.now, refreshAt, todaySessions, firstStart });
 }
+
+/* ---------- Knöpfe je Tag (Umbau 3.H5): Zahlen und Inhalt ---------- */
+export const PRINT_DAYS_MAX = 62;
+const gsMap = async (c) => new Map(((await c.db.prepare("SELECT * FROM gs_courses").all()).results || []).map((x) => [x.id, gsCourseOut(x)]));
+const readDay = (c, name) => {
+  const d = new URL(c.request.url).searchParams.get(name);
+  if (!isIsoDate(d)) throw bad("Das Datum ist ungültig.");
+  return d;
+};
+/* Sitzungen eines Zeitraums, fertig gebaut, ab heute; von heute nur, was noch nicht beendet ist (todayOpen) → {rows: [Sitzung, heute mit endsAt], refreshAt} */
+async function sessionsBetween(c, from, to) {
+  const today = berlinToday(c.now), a = from > today ? from : today;
+  if (to < a) return { today, sessions: [], refreshAt: todayOpen([], today, c.now).refreshAt };
+  const [ls, fs] = await c.db.batch([c.db.prepare(inRange(DAY_SESSIONS_SQL)).bind(a, to), c.db.prepare(inRange(PRINT_FILES_SQL)).bind(a, to)]);
+  const out = sessionBuilder(fs.results, await gsMap(c)), rows = ls.results || [];
+  const { keep, refreshAt } = todayOpen(rows, today, c.now);
+  const sessions = [...keep.map(({ l, end }) => ({ ...out(l), endsAt: end })), ...rows.filter((l) => l.lesson_date !== today).map(out)].sort(sessionOrder);
+  return { today, sessions, refreshAt };
+}
+/* GET /api/teacher/print-days?from=…&to=… → {today, days: [{date, files, items}] (nur Tage, an denen das Fenster etwas zeigt; höchstens 62 Tage je Anfrage),
+   now, refreshAt}. items zählt wie packList (derselbe Gegenstand in mehreren Sitzungen eines Tages einmal). */
+export async function routePrintDays(c) {
+  await requireTeacher(c);
+  const from = readDay(c, "from"), to = readDay(c, "to");
+  if (to < from || daysBetween(from, to) >= PRINT_DAYS_MAX) throw bad("Der Zeitraum ist ungültig (höchstens " + PRINT_DAYS_MAX + " Tage).");
+  const { today, sessions, refreshAt } = await sessionsBetween(c, from, to);
+  const byDay = new Map();
+  for (const s of sessions) { if (!byDay.has(s.date)) byDay.set(s.date, []); byDay.get(s.date).push(s); }
+  const days = [...byDay].map(([date, ss]) => ({ date, files: ss.reduce((n, s) => n + s.files.length, 0), items: packList(ss).length }))
+    .filter((x) => x.files || x.items).sort((a, b) => (a.date < b.date ? -1 : 1));
+  return json({ ok: true, today, days, now: c.now, refreshAt });
+}
+/* GET /api/teacher/print-day?date=… → wie print-next für genau diesen Tag: {today, candidate (= date), date, sessions, todaySessions: [], now, refreshAt} */
+export async function routePrintDay(c) {
+  await requireTeacher(c);
+  const date = readDay(c, "date");
+  const { today, sessions, refreshAt } = await sessionsBetween(c, date, date);
+  return json({ ok: true, today, candidate: date, date, sessions: sessions.map((s) => ({ ...s, files: s.files.map(slim) })), todaySessions: [], now: c.now, refreshAt });
+}
+/* Datensparsamkeit im Fenster je Tag (Umbau 3.H5): ohne Feibeitsblatt-Code und -Signatur und ohne die Texte der Bildkarten – das Fenster braucht nur zu wissen,
+   dass eine Datei Bildkarten sind */
+const slim = ({ fbCode, fbSig, cards, ...f }) => ({ ...f, ...(cards ? { cards: true } : {}) });

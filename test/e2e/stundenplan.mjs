@@ -168,7 +168,7 @@ export async function timetableE2E({ browser, BASE, T, storage, ok, OUT, tool = 
     await p.goto(BASE + "/#/lk"); await (await loaded).finished(); await p.waitForTimeout(300);   // Kalender und Hinweise kommen aus derselben Antwort
     const home = p.locator(".planhints");
     out.push(await home.count() ? [await home.locator("h2").textContent(), ...(await lines(item(home).locator("p"))).slice(1)] : null);
-    if (out[1]) ok(await home.evaluate((el) => el.previousElementSibling.matches(".weekcal")) && await item(home).getByRole("link", { name: "Zur Einheit" }).getAttribute("href") === "#/lk/u/" + u0.id, "Startseite: Der Hinweis steht direkt unter dem Kalender und führt zur Einheit");
+    if (out[1]) ok(await home.evaluate((el) => el.closest(".hinweise").previousElementSibling.matches(".weekcal")) && await item(home).getByRole("link", { name: "Zur Einheit" }).getAttribute("href") === "#/lk/u/" + u0.id, "Startseite: Der Hinweis steht direkt unter dem Kalender und führt zur Einheit");
     await p.goto(BASE + "/#/lk/u/" + u0.id); await p.locator("section.unit-schema").waitFor({ timeout: 15000 });
     out.push(await p.locator(".revisebox").count() ? [await p.locator(".revisebox h2").textContent(), ...await lines(p.locator(".revisebox p"))] : null);
     return out;

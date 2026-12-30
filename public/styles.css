@@ -1571,9 +1571,9 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .wk-nav .iconbtn { min-width: 44px; min-height: 44px; }
 .wk-range { margin: 0 .2rem; font-weight: 700; min-width: 0; font-variant-numeric: tabular-nums; }
 .wk-body.skeleton { padding: 1.5rem; }
-.wk-grid { --ppm: 1.35px; --dh: 2.6rem; --urow: 3.25rem; display: grid; grid-template-columns: 2.9rem minmax(0, 1fr); gap: 0 .45rem; }
+.wk-grid { --ppm: 1.35px; --dh: 2.6rem; --kn: calc(var(--krows, 0) * 48px); --urow: 3.25rem; display: grid; grid-template-columns: 2.9rem minmax(0, 1fr); gap: 0 .45rem; }
 .wk-grid.no-time { grid-template-columns: minmax(0, 1fr); }
-.wk-axis { position: relative; font-size: .74rem; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: var(--dh); }
+.wk-axis { position: relative; font-size: .74rem; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: calc(var(--dh) + var(--kn)); }
 .wk-ax-u { display: block; height: calc(var(--urows) * var(--urow) - .3rem); margin-bottom: var(--ugap); padding-top: .2rem; line-height: 1.15; }   /* so hoch wie .wk-untimed */
 .wk-ax-m { position: relative; height: calc(var(--span) * var(--ppm)); }
 .wk-ax-m > span { position: absolute; top: calc(var(--m) * var(--ppm)); right: 0; transform: translateY(-50%); }
@@ -1593,17 +1593,22 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
   border-radius: var(--radius-s); background: var(--et); border: 1px solid color-mix(in srgb, var(--ec) 30%, var(--line)); color: var(--text); text-decoration: none; font-size: .8rem; line-height: 1.25;
   transition: border-color .2s var(--ease), box-shadow .2s var(--ease); }
 .wk-ev > * { flex-shrink: 0; min-width: 0; }   /* nichts stauchen – was nicht passt, schneidet der Eintrag unten ab */
-.wk-ev[data-fach="powi"] { --ec: var(--blau); --et: var(--blau-t); } .wk-ev[data-fach="evrel"] { --ec: var(--violett); --et: var(--violett-t); } .wk-ev[data-fach="ethik"] { --ec: var(--kupfer); --et: var(--kupfer-t); }
-.wk-ev[data-fach="gs"] { --ec: var(--gruen); --et: var(--gruen-t); }
+/* Umbau 3.H5: Grün Grundschule, Blau Gymnasium (ab Jahrgang 5); Fach und Klasse stehen immer als Text dabei */
+.wk-ev[data-schule="gs"], .dl-ev[data-schule="gs"] { --ec: var(--gruen); --et: var(--gruen-t); } .wk-ev[data-schule="gym"], .dl-ev[data-schule="gym"] { --ec: var(--blau); --et: var(--blau-t); }
+.ftag[data-schule="gs"] { background: var(--gruen); } .ftag[data-schule="gym"] { background: var(--blau); }
 .wk-ev:hover { border-color: color-mix(in srgb, var(--ec) 65%, var(--line)); box-shadow: var(--shadow); }
 .wk-time { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk-who { display: flex; align-items: center; gap: .3rem; min-width: 0; flex-wrap: nowrap; }   /* Fach und Klasse immer in einer Zeile – die Klasse bleibt sichtbar */
 .wk-who strong { flex: 0 0 auto; white-space: nowrap; }
+.wk-status { margin: .35rem 0 0; font-size: .9rem; } .wk-status:empty { margin: 0; }
+.wk-ev.short:not(.lane) .ftag { flex: 0 0 auto; }
 .wk-ev .ftag { flex: 0 1 auto; min-width: 1.6rem; overflow: hidden; text-overflow: ellipsis; padding: .1rem .38rem; font-size: .7rem; border-radius: 6px; }
 .wk-exam { font-weight: 800; color: var(--text); }
 .wk-exam-l { display: none; }
 @media (min-width: 1001px) {
-  .wk-ev.short .wk-t { display: none; }
+  .wk-ev.short { flex-direction: row; flex-wrap: wrap; align-content: flex-start; column-gap: .3rem; row-gap: .08rem; }   /* Uhrzeit (Beginn) und Klasse in einer Zeile */
+  .wk-ev.short > .wk-time { flex: 0 0 auto; } .wk-ev.short > .wk-who { flex: 1 1 0; } .wk-ev.short > .wk-t { flex: 0 0 100%; }
+  .wk-ev.short .wk-t2 { display: none; }
   .wk-ev.lane { font-size: .74rem; padding: .22rem .3rem; }
   .wk-ev.lane .wk-time { display: none; }   /* geteilte Spur: die Lage am Raster zeigt die Zeit */
   .wk-ev.lane .wk-who { flex-wrap: wrap; row-gap: .12rem; }
@@ -1616,7 +1621,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
    --fb; die Zeitachse rückt um dieselbe Höhe), ist der Tag für beide Schulen frei, ist auch die Spur schraffiert. Text immer sichtbar (nie nur Farbe). */
 .wk-fband:not(.empty), .wk-day.free-all .wk-track { background: repeating-linear-gradient(135deg, var(--frei-t) 0 7px, var(--frei-s) 7px 14px); }
 .wk-grid.has-free { --fb: 3.2rem; }
-.wk-grid.has-free .wk-axis { padding-top: calc(var(--dh) + var(--fb)); }
+.wk-grid.has-free .wk-axis { padding-top: calc(var(--dh) + var(--kn) + var(--fb)); }
 .wk-fband { height: var(--fb); overflow: hidden; border-radius: 8px 8px 0 0; }
 .wk-fband:not(.empty) { border: 1px solid var(--frei-k); border-bottom-width: 3px; padding: .25rem .4rem; }
 .wk-free { margin: 0; font-size: .76rem; font-weight: 800; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
@@ -1624,15 +1629,60 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .wk-day.free-all .wk-track { border-color: var(--frei-k); }
 .wk-ev.onfree { border-style: dashed; }
 /* vergangene Termine (Nachtrag 49): graue statt farbiger Blöcke – Text bleibt gut lesbar (--muted auf --surface-2), der Block bleibt anklickbar */
-.wk-ev.past, .wk-ev.past[data-fach] { --ec: var(--line-ui); --et: var(--surface-2); color: var(--muted); border-color: var(--line); }
+.wk-ev.past, .wk-ev.past[data-schule] { --ec: var(--line-ui); --et: var(--surface-2); color: var(--muted); border-color: var(--line); }
 .wk-ev.past .wk-exam, .wk-ev.past .wk-who strong { color: var(--muted); }
-.wk-ev.past .ftag, .wk-ev.past .ftag[data-fach] { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-ui); }
+.wk-ev.past .ftag, .wk-ev.past .ftag[data-schule] { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-ui); }
 .wk-onfree { display: inline-block; align-self: flex-start; font-size: .7rem; font-weight: 800; padding: .05rem .4rem; border-radius: 6px; border: 1px solid var(--frei-k); background: var(--frei-t); color: var(--text); }
 .wk-empty { margin: .2rem 0 0; }
+/* ---------- Umbau 3.H5: Termine ohne Sitzung, Knöpfe je Tag, Liste, Wochenende ---------- */
+/* „noch nicht geplant“: blass, aber lesbar (--muted auf --surface), gestrichelte Kante */
+.wk-ev.open, .dl-ev.open { background: var(--surface); border-style: dashed; border-color: color-mix(in srgb, var(--ec) 45%, var(--line-ui)); color: var(--muted); }
+.wk-ev.open .wk-who strong, .dl-ev.open strong { color: var(--muted); }
+.wk-ev.open .ftag { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-ui); }
+.wk-tools { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; min-width: 0; }
+.wk-mode { min-width: 44px; min-height: 44px; }
+/* Zeile mit den Knöpfen: an allen fünf Tagen und in der Zeitachse gleich hoch (--kn) */
+.wk-knopf { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.wk-day > .wk-knopf { height: var(--kn); }
+.daybtn { display: inline-flex; align-items: center; gap: .4rem; min-width: 44px; min-height: 44px; padding: 0; background: none; border: 0; color: var(--text); font: inherit; font-weight: 800; cursor: pointer; border-radius: 12px; }
+.daybtn:focus-visible { outline: 3px solid var(--fach-text); outline-offset: 2px; }
+.dk-ico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; }
+.dk-ico .ico { width: 24px; height: 24px; }
+.dk-print .dk-ico { background: var(--orange); color: var(--orange-ink); }
+.dk-bring .dk-ico { background: var(--err); color: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dk-bring .dk-ico { color: #13213b; } }
+.wk-weekend { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .3rem .8rem; margin-top: .6rem; }
+.wk-wkline { margin: 0; font-size: .88rem; }
+.wk-wkline a { display: inline-block; padding: .65rem 0; }
+.wk-weekend .wk-knopf { flex-direction: row; }
+.dl { display: grid; gap: .9rem; margin: .7rem 0; }
+.dl-h { margin: 0 0 .35rem; font-size: .98rem; }
+.dl-h:focus { outline: none; } .dl-h:focus-visible { outline: 3px solid var(--fach-text); outline-offset: 3px; border-radius: 4px; }
+.dl-day .wk-knopf:not(:empty) { margin-bottom: .4rem; }
+.dl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.dl-ev { --ec: var(--marke); --et: var(--marke-t); display: block; min-height: 44px; padding: .65rem .75rem; border: 1px solid color-mix(in srgb, var(--ec) 45%, var(--line));
+  border-radius: var(--radius-s); background: var(--et); color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.dl-ev:hover { border-color: var(--ec); }
+.dl-ev.past, .dl-ev.past[data-schule] { --ec: var(--line-ui); --et: var(--surface-2); color: var(--muted); }
+.dl-time { font-variant-numeric: tabular-nums; font-weight: 700; }
+.dl-exam { font-weight: 800; }
+.dl-ev .wk-onfree { margin-left: .4rem; }
+.dl-free { margin: 0; padding: .5rem .75rem; border: 1px solid var(--frei-k); border-left-width: 4px; border-radius: 8px; font-weight: 800; font-size: .9rem;
+  background: repeating-linear-gradient(135deg, var(--frei-t) 0 7px, var(--frei-s) 7px 14px); }
+.hinweise { display: grid; gap: .6rem; margin-bottom: 1.15rem; }
+.hinweise > .planhints, .hinweise > .sich-hinweise { margin: 0; }
+/* Fenster je Tag */
+.card.printnext.pn-win { margin: 0; }
+.dw-s + .dw-s { margin-top: 1rem; }
+.dw-h { margin: 0 0 .35rem; font-size: 1rem; }
+.dw-h a { display: inline-block; padding: .3rem 0; }
+.dw-items { margin: 0; padding-left: 1.2rem; display: grid; gap: .3rem; }
 .wk-hint { margin-top: .6rem; }
 @media (max-width: 1000px) {   /* Handy und Tablet hochkant: Liste je Tag statt Raster */
   .wk-grid, .wk-grid.no-time { display: block; }
   .wk-axis, .wk-hl { display: none; }
+  .wk-day > .wk-knopf { height: auto; }
+  .wk-day > .wk-knopf:not(:empty) { margin-bottom: .4rem; }
   .wk-days { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
   .wk-day { padding: 0; }
   .wk-dh { height: auto; margin-bottom: .35rem; }
@@ -1646,10 +1696,13 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
   .wk-time { grid-row: 1 / span 2; min-width: 5.6rem; max-width: 6.4rem; white-space: normal; }
   .wk-t { white-space: normal; overflow-wrap: break-word; hyphens: auto; }
   /* Grundschule: Schild „Grundschule“ und Kursname sind zusammen zu breit fürs Handy – umbrechen statt „Grunds…“ abzuschneiden */
-  .wk-ev[data-fach="gs"] .wk-who { flex-wrap: wrap; row-gap: .15rem; }
-  .wk-ev[data-fach="gs"] .ftag { flex: 0 0 auto; }
-  .wk-ev[data-fach="gs"] .wk-who strong { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .wk-ev[data-schule="gs"] .wk-who { flex-wrap: wrap; row-gap: .15rem; }
+  .wk-ev[data-schule="gs"] .ftag { flex: 0 0 auto; }
+  .wk-ev[data-schule="gs"] .wk-who strong { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .weekcal .section-title { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+  .wk-tools { justify-content: space-between; align-items: flex-end; flex-wrap: nowrap; }
+  .wk-tools .wk-nav { flex: 1 1 auto; }
+  .wk-mode { margin-left: auto; flex: none; }
   .wk-nav { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: .25rem; justify-items: start; }
   .wk-range { grid-column: 1 / -1; order: -1; margin: 0; }   /* Zeitraum oben, darunter ‹ › Heute (Tab-Reihenfolge bleibt) */
   .wk-fband { height: auto; border-radius: 8px; margin-bottom: .35rem; }
@@ -1760,6 +1813,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
    Ohne eigene Farbe: Knopf bzw. Karte wie alle anderen, das Kopfhörer-Schild in Tinte. Im Player ist der gerade mögliche Knopf (Abspielen bzw. Pause)
    primär, der andere gesperrt; der Schieberegler zum Spulen ist mindestens 44px hoch, die Zeit steht in tabellarischen Ziffern. */
 .podcast { margin: 0 0 1.15rem; }
+.hometop > .podcast { margin-top: 1.15rem; }   /* unter Druckaufträgen und Gegenständen (Umbau 3.H5) – die Kästen haben unten keinen Abstand */
 .podcast.loading { min-height: 54px; }
 .pc-go { white-space: normal; text-align: left; max-width: 100%; }
 .pc-go .ico { width: 1.35em; height: 1.35em; flex: none; }

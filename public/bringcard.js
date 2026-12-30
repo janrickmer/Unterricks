@@ -11,7 +11,7 @@ import { BRING_LIMITS, BRING_CARD_TITLE, BRING_BOX_TITLE, validateBring, bringKe
 import { isCourseClass } from "./shared.js";
 
 export const BRING_INTRO = "Gegenstände, die Sie für diese Stunde von zu Hause oder aus dem Lehrerzimmer mitbringen (z. B. eine Bibel oder einen Beutel). " +
-  "Am Tag davor stehen sie auf der Startseite im roten Kasten „" + BRING_BOX_TITLE + "“.";
+  "Am Tag davor stehen sie auf der Startseite im roten Kasten „" + BRING_BOX_TITLE + "“; im Kalender dort hat jeder Tag mit Gegenständen dazu einen roten Rucksack-Knopf.";
 export const BRING_EMPTY = "Nichts mitzubringen. Claude trägt Gegenstände beim Planen ein – oder Sie fügen sie selbst hinzu.";
 export const BRING_FULL = "Höchstens " + BRING_LIMITS.items + " Gegenstände je Sitzung.";
 // Selbstlern-Phase bzw. ältere, aktive Vertretung: die Lehrkraft kommt nicht – die Startseite zeigt die Gegenstände dann nicht (printjobs.js); hier steht es

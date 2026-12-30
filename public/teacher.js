@@ -311,9 +311,9 @@ async function loginPage() {
 }
 
 /* ---------- Startseite #/lk (Wunsch der Lehrkraft vom 29.11.2026: Menüpunkt „Startseite“) ----------
- * hometop.js (Nachtrag 53): Druckaufträge (zugeklappt; nächster Arbeitstag und – Nachtrag 33 – heute bis zum Ende der jeweiligen Sitzung, beide
- * Schulformen), darunter der rote Kasten „… einpacken“ (Nachtrag 28), der Wochenkalender und „Podcast für den kommenden Unterricht“ (Nachtrag 22); in den 90
- * Minuten vor der ersten Stunde des Tages Podcast und Gegenstände zuerst; läuft gerade eine Sitzung, ganz oben der Vorschlag, sie zu öffnen. Alles lädt
+ * hometop.js (Nachtrag 53, Umbau 3.H5): ganz oben der Kalender mit den Sitzungen selbst, darunter Hinweise, Druckaufträge (zugeklappt; nächster Arbeitstag und –
+ * Nachtrag 33 – heute bis zum Ende der jeweiligen Sitzung), der rote Kasten „… einpacken“ (Nachtrag 28) und der Podcast (Nachtrag 22); in den 90 Minuten vor der
+ * ersten Stunde des Tages Podcast und Gegenstände vor den Druckaufträgen; läuft gerade eine Sitzung, ganz oben der Vorschlag, sie zu öffnen. Alles lädt
  * eigenständig. Zu den Klassen geht es über das Menü und den Kalender. Nach der Anmeldung landet die Lehrkraft hier. */
 async function startPage() {
   const main = h("main", { "data-settle": "" });
@@ -323,7 +323,7 @@ async function startPage() {
   printPending();
   cardsPendingRun();
   main.append(pageHead({ title: "Startseite", sub: "Ihr Überblick über den Unterricht" }), top.el);
-  sicherungHinweise(top.el);   // Paket 1.H6: gescheiterte Sicherung, Download älter als sieben Tage, Platte, zurückgerollt – nur mit Laufzeit des Servers
+  sicherungHinweise(top.anchor).then((box) => { if (box) top.layout(); });   // Paket 1.H6: gescheiterte Sicherung, Download älter als sieben Tage, Platte, zurückgerollt – nur mit Laufzeit des Servers
 }
 
 export async function subjectConfigs() { return (await tapi("GET", "/api/teacher/subjects")).subjects; }

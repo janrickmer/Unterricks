@@ -2,7 +2,7 @@
 // Gemeinsam für Browser und Worker (keine DOM-Zugriffe).
 import { subjectName, gradeInfo, classShort, classPath, isAnalogClass, ANALOG_RULE, fmtDay, addDays, isIsoDate, isClockTime, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_PLAN, FB_BOX_PLAN, fbCheckPlan, materialDesignText,
   SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, STOP_LINE, lessonContext, teacherWishes, groupShort, subjectShort, isValidSubject, isValidClass, clockMinutes, minutesClock, mondayOf, isWeekend,
-  GS_SUBJECT, isGsCourseId, parentOpensAt, berlinToday, rowNumber, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
+  GS_SUBJECT, isGsCourseId, klassForNewUnit, parentOpensAt, berlinToday, rowNumber, lessonPast, lessonStarted, schoolYearInfo, stopParts, stopNoteOf, stopNoteText, cleanStopNote, STOP_CHOICE_TEXT, STOP_CHOICES, stopDecidedOn, summarySaveStep, SUMMARY_FALLBACK, daysBetween, hasTermCards, plenumRule } from "./shared.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep } from "./teacherplan.js";
@@ -313,57 +313,8 @@ export function planFreeShift({ params, rows, lessons, hit, now = Date.now(), be
  * an einem unterrichtsfreien Tag ihrer Schule liegen ([{id, subject, klass, title, date, time, minutes, course?}], GET /api/teacher/schedule) –
  * sie erscheinen an ihrem Tag mit onFree (Bezeichnung) und führen zur Sitzung. */
 export function weekSchedule(units, monday, opt = {}) {
-  const friday = addDays(monday, 4), fd = cleanFreeDays(opt && opt.freeDays), weeks = (opt && opt.weeks) || null;
-  const days = WEEKDAYS.map((w, i) => {
-    const date = addDays(monday, i), free = fd.filter((f) => date >= f.from && date <= f.to).map((f) => ({ label: f.label, scope: f.scope }));
-    const on = (school) => { const f = free.find((x) => x.scope === "both" || x.scope === school); return f ? f.label : null; };
-    return { date, day: w.d, name: w.n, timed: [], untimed: [], off: [], free, freeFor: { gs: on("gs"), gym: on("gym") } };
-  });
-  const byKey = new Map();
-  for (const u of Array.isArray(units) ? units : []) {
-    // Grundschule: Kurs „gs…“ mit Namen aus der Übersicht (u.course.short); beschriftet mit „Grundschule“, Klick öffnet den Kurs
-    const gs = !!u && u.subject === GS_SUBJECT && isGsCourseId(u.klass) && !!u.course && typeof u.course.short === "string";
-    if (!u || (!gs && (!isValidSubject(u.subject) || !isValidClass(u.klass)))) continue;
-    const who = gs ? { subjectShort: "Grundschule", label: str(u.course.short, 60), gs: true } : { subjectShort: subjectShort(u.subject), label: classShort(u.klass) };
-    const p = normalizeParams(fd.length || weeks ? withCalendar(u.params, { freeDays: fd, weeks }, u.subject) : u.params), school = schoolOf(u.subject);
-    if (!p.start || !p.end || p.end < p.start || !hasStates(p) || p.end < monday || p.start > friday) continue;
-    const from = p.start > monday ? p.start : monday, to = p.end < friday ? p.end : friday;
-    const nth = new Map();   // zwei Stunden derselben Einheit am selben Tag (auch ohne Uhrzeit) bleiben zwei Einträge
-    for (const s of computeSlots({ ...p, start: from, end: to })) {
-      const day = days.find((d) => d.date === s.date);
-      if (!day) continue;
-      const base = u.subject + "|" + u.klass + "|" + s.date + "|" + (s.time || ""), k = (nth.get(base) || 0) + 1;
-      nth.set(base, k);
-      const key = base + "#" + k;   // die k-te Stunde dieser Klasse zu dieser Zeit – gleich in überlappenden Einheiten
-      const old = byKey.get(key);
-      if (old) {   // dieselbe Klasse zur selben Zeit aus einer zweiten Einheit
-        if (!old.unitIds.includes(u.id)) old.unitIds.push(u.id);
-        if (s.kind === "klausur") old.kind = "klausur";
-        if (s.minutes > old.minutes) { old.minutes = s.minutes; if (old.start != null) { old.end = Math.min(24 * 60, old.start + s.minutes); old.endTime = minutesClock(old.end); } }
-        continue;
-      }
-      const start = clockMinutes(s.time), end = start == null ? null : Math.min(24 * 60, start + s.minutes);
-      const e = { key, date: s.date, day: day.day, time: s.time || null, endTime: end == null ? null : minutesClock(end), start, end, minutes: s.minutes, kind: s.kind,
-        subject: u.subject, ...who, klass: u.klass, title: str(u.title, 200), unitIds: [u.id],
-        href: classPath(u) };
-      byKey.set(key, e);
-      (e.time ? day.timed : day.untimed).push(e);
-    }
-    // Ausfall laut Einheit (Ferien, Exkursion …): an Tagen im Zeitraum mit Unterricht nach Stundenplan, die in einen Ausfall fallen
-    const on = timesOn(p);
-    for (const day of days) {
-      // unterrichtsfrei für die ganze Schule: steht einmal am Tag (free), nicht je Klasse unter „Entfällt“
-      if (day.date < from || day.date > to || day.freeFor[school]) continue;
-      const hits = on(day.date).filter((w) => w.day === day.day);
-      if (!hits.length) continue;
-      const b = p.breaks.find((x) => day.date >= x.from && day.date <= x.to);
-      if (b && !day.off.some((o) => o.subject === u.subject && o.klass === u.klass))
-        day.off.push({ subject: u.subject, subjectShort: who.subjectShort, klass: u.klass, label: who.label, reason: b.label || "" });
-      // Krankmeldung (Grundschule): der ausgefallene Termin – nur, wenn er sonst nach Stundenplan stattgefunden hätte
-      else if (!b && hits.some((w) => isCancelled(p, day.date, w.time, hits.length === 1)) && !day.off.some((o) => o.subject === u.subject && o.klass === u.klass))
-        day.off.push({ subject: u.subject, subjectShort: who.subjectShort, klass: u.klass, label: who.label, reason: "Unterricht ausgefallen", cancelled: true });
-    }
-  }
+  const fd = cleanFreeDays(opt && opt.freeDays), days = WEEKDAYS.map((w, i) => dayShell(addDays(monday, i), fd));
+  addUnitDays(days, units, opt);
   // Sitzungen auf einem unterrichtsfreien Tag ihrer Schule (z. B. nach „Nur speichern – Sitzungen bleiben“): mit Markierung, Klick öffnet die Sitzung
   for (const l of Array.isArray(opt && opt.lessons) ? opt.lessons : []) {
     const day = l && days.find((d) => d.date === l.date);
@@ -378,14 +329,197 @@ export function weekSchedule(units, monday, opt = {}) {
       subject: l.subject, ...who, klass: l.klass, title: str(l.title, 200), unitIds: [], href: "#/lk/s/" + l.id, onFree };
     (e.time ? day.timed : day.untimed).push(e);
   }
-  const order = (a, b) => (a.subjectShort < b.subjectShort ? -1 : a.subjectShort > b.subjectShort ? 1 : a.label.localeCompare(b.label, "de", { numeric: true }));
   for (const d of days) {
-    d.timed.sort((a, b) => a.start - b.start || order(a, b)); d.untimed.sort(order);
+    d.timed.sort((a, b) => a.start - b.start || entryOrder(a, b)); d.untimed.sort(entryOrder);
     // findet die Klasse an dem Tag doch statt (eine zweite Einheit ohne diesen Ausfall), ist sie nicht „entfallen“
     // (ein ausgefallener Termin bleibt sichtbar, auch wenn am selben Tag eine zweite Stunde stattfindet)
-    d.off = d.off.filter((o) => o.cancelled || ![...d.timed, ...d.untimed].some((e) => e.subject === o.subject && e.klass === o.klass)).sort(order);
+    d.off = d.off.filter((o) => o.cancelled || ![...d.timed, ...d.untimed].some((e) => classKey(e) === classKey(o))).sort(entryOrder);
   }
-  return { monday, friday, days };
+  return { monday, friday: addDays(monday, 4), days };
+}
+/* Schlüssel einer Klasse: ihre Kennung (courses.id), ohne sie Fach und Klasse (Umbau 3.H5: zwei Klassen gleichen Namens aus zwei Schuljahren bleiben getrennt) */
+export const classKey = (x) => x.courseId || x.subject + "|" + x.klass;
+const entryOrder = (a, b) => (a.subjectShort < b.subjectShort ? -1 : a.subjectShort > b.subjectShort ? 1 : a.label.localeCompare(b.label, "de", { numeric: true }));
+const DAY_NAMES = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+/* ein leerer Tag (day = 0 So … 6 Sa) mit seinen unterrichtsfreien Einträgen */
+function dayShell(date, fd) {
+  const day = new Date(date + "T12:00:00Z").getUTCDay(), free = fd.filter((f) => date >= f.from && date <= f.to).map((f) => ({ label: f.label, scope: f.scope }));
+  const on = (school) => { const f = free.find((x) => x.scope === "both" || x.scope === school); return f ? f.label : null; };
+  return { date, day, name: DAY_NAMES[day], timed: [], untimed: [], off: [], free, freeFor: { gs: on("gs"), gym: on("gym") } };
+}
+/* Die Termine laut Stundenplan der Einheiten in die Tage (zusammenhängend, aufsteigend) eintragen, samt „Entfällt“ – gemeinsam für weekSchedule und daysSchedule */
+function addUnitDays(days, units, opt, keyOf = (u) => u.subject + "|" + u.klass) {
+  const fd = cleanFreeDays(opt && opt.freeDays), weeks = (opt && opt.weeks) || null, byKey = new Map();
+  if (!days.length) return;
+  const first = days[0].date, last = days[days.length - 1].date;
+  for (const u of Array.isArray(units) ? units : []) {
+    // Grundschule: Kurs „gs…“ mit Namen aus der Übersicht (u.course.short); beschriftet mit „Grundschule“, Klick öffnet den Kurs
+    const gs = !!u && u.subject === GS_SUBJECT && isGsCourseId(u.klass) && !!u.course && typeof u.course.short === "string";
+    if (!u || (!gs && (!isValidSubject(u.subject) || !isValidClass(u.klass)))) continue;
+    const who = gs ? { subjectShort: "Grundschule", label: str(u.course.short, 60), gs: true } : { subjectShort: subjectShort(u.subject), label: classShort(u.klass) };
+    const p = normalizeParams(fd.length || weeks ? withCalendar(u.params, { freeDays: fd, weeks }, u.subject) : u.params), school = schoolOf(u.subject);
+    if (!p.start || !p.end || p.end < p.start || !hasStates(p) || p.end < first || p.start > last) continue;
+    const from = p.start > first ? p.start : first, to = p.end < last ? p.end : last;
+    const nth = new Map();   // zwei Stunden derselben Einheit am selben Tag (auch ohne Uhrzeit) bleiben zwei Einträge
+    for (const s of computeSlots({ ...p, start: from, end: to })) {
+      const day = days.find((d) => d.date === s.date);
+      if (!day) continue;
+      const base = keyOf(u) + "|" + s.date + "|" + (s.time || ""), k = (nth.get(base) || 0) + 1;
+      nth.set(base, k);
+      const key = base + "#" + k;   // die k-te Stunde dieser Klasse zu dieser Zeit – gleich in überlappenden Einheiten
+      const old = byKey.get(key);
+      if (old) {   // dieselbe Klasse zur selben Zeit aus einer zweiten Einheit
+        if (!old.unitIds.includes(u.id)) old.unitIds.push(u.id);
+        // der Klausurtag führt zu der Einheit, die die Klausur schreibt
+        if (s.kind === "klausur" && old.kind !== "klausur") { old.kind = "klausur"; old.title = str(u.title, 200); old.unitIds = [u.id, ...old.unitIds.filter((x) => x !== u.id)]; old.href = classPath(u); }
+        if (s.minutes > old.minutes) { old.minutes = s.minutes; if (old.start != null) { old.end = Math.min(24 * 60, old.start + s.minutes); old.endTime = minutesClock(old.end); } }
+        continue;
+      }
+      const start = clockMinutes(s.time), end = start == null ? null : Math.min(24 * 60, start + s.minutes);
+      const e = { key, date: s.date, day: day.day, time: s.time || null, endTime: end == null ? null : minutesClock(end), start, end, minutes: s.minutes, kind: s.kind,
+        subject: u.subject, ...who, klass: u.klass, ...(u.courseId ? { courseId: u.courseId } : {}), title: str(u.title, 200), unitIds: [u.id],
+        href: classPath(u) };
+      byKey.set(key, e);
+      (e.time ? day.timed : day.untimed).push(e);
+    }
+    // Ausfall laut Einheit (Ferien, Exkursion …): an Tagen im Zeitraum mit Unterricht nach Stundenplan, die in einen Ausfall fallen
+    const on = timesOn(p);
+    for (const day of days) {
+      // unterrichtsfrei für die ganze Schule: steht einmal am Tag (free), nicht je Klasse unter „Entfällt“
+      if (day.date < from || day.date > to || day.freeFor[school]) continue;
+      const hits = on(day.date).filter((w) => w.day === day.day);
+      if (!hits.length) continue;
+      const b = p.breaks.find((x) => day.date >= x.from && day.date <= x.to);
+      if (b && !day.off.some((o) => classKey(o) === classKey(u)))
+        day.off.push({ subject: u.subject, subjectShort: who.subjectShort, klass: u.klass, ...(u.courseId ? { courseId: u.courseId } : {}), label: who.label, reason: b.label || "" });
+      // Krankmeldung (Grundschule): der ausgefallene Termin – nur, wenn er sonst nach Stundenplan stattgefunden hätte
+      else if (!b && hits.some((w) => isCancelled(p, day.date, w.time, hits.length === 1)) && !day.off.some((o) => classKey(o) === classKey(u)))
+        day.off.push({ subject: u.subject, subjectShort: who.subjectShort, klass: u.klass, ...(u.courseId ? { courseId: u.courseId } : {}), label: who.label, reason: "Unterricht ausgefallen", cancelled: true });
+    }
+  }
+}
+
+/* ---------- Beliebiger Zeitraum für Kalender und Liste der Startseite (Umbau 3.H5) ----------
+ * data = Antwort von GET /api/teacher/schedule: {units, courses: [{id, subject, schoolYear, group, short, active, times}], lessons: [{id, subject, klass, courseId,
+ * unitId, title, date, time, minutes, course?}], freeDays, weeks}; from/to einschließlich (höchstens 400 Tage), now in ms. Je Tag wie weekSchedule
+ * (timed, untimed, off, free, freeFor), aber die Einträge sind zuerst die Sitzungen selbst (planned: true, href zur Sitzung); was an Terminen übrig
+ * bleibt, ist planned: false („noch nicht geplant“, nur solange der Beginn bevorsteht), der Klausurtag kind "klausur". Eine Sitzung verbraucht höchstens
+ * einen Termin ihrer Klasse an ihrem Tag, jeder Termin wird höchstens einmal verbraucht. */
+export function daysSchedule(data, from, to, now = Date.now()) {
+  const d = data || {}, fd = cleanFreeDays(d.freeDays), weeks = d.weeks || null, today = berlinToday(now);
+  const days = [];
+  if (!isIsoDate(from) || !isIsoDate(to) || to < from) return { from, to, days };
+  for (let x = from, i = 0; x <= to && i < 400; x = addDays(x, 1), i++) days.push(dayShell(x, fd));
+  const last = days[days.length - 1].date;
+  const units = (Array.isArray(d.units) ? d.units : []).filter(Boolean);
+  addUnitDays(days, units, { freeDays: fd, weeks }, classKey);
+  const courses = new Map((Array.isArray(d.courses) ? d.courses : []).filter((c) => c && c.id).map((c) => [c.id, c]));
+  // Termine der Klassen (einmal über den ganzen Zeitraum), je Klasse und Tag
+  const slots = new Map();
+  for (const c of courses.values()) {
+    if (c.active === false) continue;
+    let list = [];
+    try { list = courseSlots(c, from, last, { freeDays: fd, weeks }); } catch (e) { console.warn(e); }   // A-/B-Termine ohne Angabe der Schule
+    for (const s of list) {
+      const k = c.id + "|" + s.date;
+      if (!slots.has(k)) slots.set(k, []);
+      slots.get(k).push(s);
+    }
+  }
+  const unitsByClass = new Map();
+  const frames = (Array.isArray(d.frames) ? d.frames : []).filter(Boolean);   // Einheiten ohne Zeitraum oder Stundenplan: nur Ausfälle, Ferien, Klausurtag
+  for (const u of [...units, ...frames]) { const k = classKey(u); if (!unitsByClass.has(k)) unitsByClass.set(k, []); unitsByClass.get(k).push({ u, p: normalizeParams(fd.length || weeks ? withCalendar(u.params, { freeDays: fd, weeks }, u.subject) : u.params) }); }
+  const lessonsByDay = new Map();
+  for (const l of Array.isArray(d.lessons) ? d.lessons : []) {
+    if (!l || typeof l.id !== "string" || !isIsoDate(l.date) || l.date < from || l.date > last) continue;
+    if (!lessonsByDay.has(l.date)) lessonsByDay.set(l.date, []);
+    lessonsByDay.get(l.date).push(l);
+  }
+  const whoOfClass = (subject, klass, c, date) => (subject === GS_SUBJECT
+    ? { subjectShort: "Grundschule", label: str((c && c.short) || "", 60) || "Kurs", gs: true }
+    : { subjectShort: subjectShort(subject), label: classShort(klass || (c && klassForNewUnit(c.group, c.schoolYear, date))) });
+  const active = (c) => !c || c.active !== false;
+  const inYear = (c, date) => { const sy = c && schoolYearInfo(c.schoolYear); return !sy || (date >= sy.from && date <= sy.to); };
+  const unstarted = (date, time) => (time ? date > today || (date === today && !lessonStarted(date, time, now)) : date >= today);
+  const entry = (day, o) => {
+    const start = clockMinutes(o.time), end = start == null ? null : Math.min(24 * 60, start + o.minutes);
+    return { date: day.date, day: day.day, time: o.time || null, start, end, endTime: end == null ? null : minutesClock(end), ...o };
+  };
+  for (const day of days) {
+    const date = day.date, wd = day.day, planned = [...day.timed, ...day.untimed], lessons = lessonsByDay.get(date) || [];
+    day.timed = []; day.untimed = [];
+    const keys = new Set([...planned.map(classKey), ...lessons.map(classKey)]);
+    for (const k of slots.keys()) if (k.endsWith("|" + date)) keys.add(k.slice(0, -date.length - 1));
+    for (const [k, list] of unitsByClass) if (list.some((x) => x.p.exam === date)) keys.add(k);
+    const out = [];
+    for (const key of keys) {
+      const c = courses.get(key) || null, mine = unitsByClass.get(key) || [];
+      // Termine der Einheiten (nur im Schuljahr ihrer Klasse), dann die der Klasse, die keine Einheit kennt
+      let cand = planned.filter((e) => classKey(e) === key && (inYear(c, date) || e.kind === "klausur")).map((e) => ({ ...e, planned: false }));
+      const cs = slots.get(key + "|" + date) || [];
+      if (cs.length) {
+        const known = matchTerms(cs.map((s) => ({ day: wd, time: s.time, minutes: s.minutes })), cand.map((e) => ({ day: wd, time: e.time, minutes: e.minutes })));
+        cs.forEach((s, i) => {
+          if (known.has(i)) return;
+          // ausgefallen oder in den Ferien einer Einheit dieser Klasse: kein Eintrag (die Zeile „Entfällt“ steht schon am Tag)
+          // Ein Ausfall gilt für seinen Tag auch ohne Beginn und Ende der Einheit, Ferien nur innerhalb des Zeitraums, soweit er bekannt ist
+          let out1 = null;
+          for (const { p } of mine) {
+            const b = (!p.start || date >= p.start) && (!p.end || date <= p.end) ? p.breaks.find((x) => date >= x.from && date <= x.to) : null;
+            if (b) out1 = { reason: b.label || "" };
+            else if (isCancelled(p, date, s.time, cs.length === 1)) out1 = { reason: "Unterricht ausgefallen", cancelled: true };
+            if (out1) break;
+          }
+          if (out1) {
+            if (!day.freeFor[schoolOf(c.subject)] && !day.off.some((o) => classKey(o) === key))
+              day.off.push({ subject: c.subject, ...whoOfClass(c.subject, c.subject === GS_SUBJECT ? c.id : null, c, date), klass: c.subject === GS_SUBJECT ? c.id : klassForNewUnit(c.group, c.schoolYear, date), courseId: c.id, ...out1 });
+            return;
+          }
+          const cover = mine.find(({ p }) => p.start && p.end && date >= p.start && date <= p.end);
+          const who = whoOfClass(c.subject, c.subject === GS_SUBJECT ? c.id : null, c, date), klass = c.subject === GS_SUBJECT ? c.id : klassForNewUnit(c.group, c.schoolYear, date);
+          cand.push(entry(day, { key: "slot|" + key + "|" + date + "|" + (s.time || "") + "|" + i, time: s.time, minutes: s.minutes, kind: "stunde", subject: c.subject, ...who, klass, courseId: c.id, title: "",
+            unitIds: cover ? [cover.u.id] : [], href: cover ? "#/lk/u/" + cover.u.id : classPath({ subject: c.subject, klass, courseId: c.id }), planned: false }));
+        });
+      }
+      // Klausurtag ohne Termin der Einheit an diesem Wochentag
+      for (const { u, p } of mine) {
+        if (p.exam !== date || cand.some((e) => e.kind === "klausur") || day.freeFor[schoolOf(u.subject)]) continue;
+        const gs = u.subject === GS_SUBJECT;
+        if (cand.length) { const e = cand[0]; e.kind = "klausur"; e.title = str(u.title, 200); e.unitIds = [u.id]; e.href = "#/lk/u/" + u.id; }
+        else cand.push(entry(day, { key: "exam|" + u.id + "|" + date, time: null, minutes: 45, kind: "klausur", subject: u.subject, ...(gs ? whoOfClass(u.subject, u.klass, c || (u.course && { short: u.course.short }), date) : whoOfClass(u.subject, u.klass, c, date)),
+          klass: u.klass, ...(u.courseId ? { courseId: u.courseId } : {}), title: str(u.title, 200), unitIds: [u.id], href: "#/lk/u/" + u.id, planned: false }));
+      }
+      // Die Sitzungen verbrauchen die Termine (gleicher Beginn zuerst, dann der einzige bzw. nächstgelegene, wie beim Ausfall – slotOfLesson)
+      const ls = lessons.filter((l) => classKey(l) === key).sort((a, b) => String(a.time || "99").localeCompare(String(b.time || "99")));
+      const takeOut = (hit) => { cand = cand.filter((e) => e !== hit); };
+      const rest = [];
+      for (const l of ls) {
+        const hit = cand.find((e) => (e.time || null) === (l.time || null));
+        if (hit) takeOut(hit); else rest.push(l);
+      }
+      for (const l of rest) {
+        const hit = slotOfLesson(cand, [], 0, { date, time: l.time });
+        if (hit) takeOut(hit);
+      }
+      for (const l of ls) {
+        const gs = l.subject === GS_SUBJECT, minutes = Number.isInteger(l.minutes) && l.minutes > 0 ? l.minutes : 45;
+        out.push(entry(day, { key: "lesson|" + l.id, lessonId: l.id, time: isClockTime(l.time) ? l.time : null, minutes, kind: "stunde", subject: l.subject,
+          ...whoOfClass(l.subject, l.klass, c || (gs && l.course ? { short: l.course.short } : null), date), klass: l.klass, courseId: l.courseId || null,
+          title: str(l.title, 200), unitIds: l.unitId ? [l.unitId] : [], href: "#/lk/s/" + l.id, planned: true,
+          ...(day.freeFor[schoolOf(l.subject)] ? { onFree: day.freeFor[schoolOf(l.subject)] } : {}) }));
+      }
+      // Übrige Termine: die Klausur immer, sonst nur bevorstehende Termine einer noch unterrichteten Klasse
+      for (const e of cand) if (e.kind === "klausur" || (active(c) && unstarted(date, e.time))) {
+        const own = e.kind === "klausur" && mine.find((x) => x.u.id === e.unitIds[0]);
+        out.push({ ...e, href: e.unitIds[0] ? "#/lk/u/" + e.unitIds[0] : classPath({ subject: e.subject, klass: e.klass, courseId: e.courseId }),
+          title: e.kind === "klausur" ? str((own && own.u.title) || e.title, 200) : "" });
+      }
+    }
+    for (const e of out) (e.time ? day.timed : day.untimed).push(e);
+    day.timed.sort((a, b) => a.start - b.start || entryOrder(a, b)); day.untimed.sort(entryOrder);
+    day.off = day.off.filter((o) => o.cancelled || !out.some((e) => classKey(e) === classKey(o))).sort(entryOrder);
+  }
+  return { from, to: last, days };
 }
 /* Welche Woche zeigt der Kalender zuerst? Die laufende – am Wochenende die kommende (Montag bis Freitag). */
 export const calendarWeek = (today) => { const m = mondayOf(today); return isWeekend(today) ? addDays(m, 7) : m; };

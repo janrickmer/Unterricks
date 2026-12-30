@@ -174,23 +174,26 @@ export const printNextCard = (load) => printNextCards(load).card;
 export const PN_OPEN = "Aufklappen", PN_CLOSE = "Zuklappen";
 export const pnToggleText = (open, n) => (open ? PN_CLOSE : PN_OPEN + (n > 0 ? " (" + n + (n === 1 ? " Datei)" : " Dateien)") : ""));
 export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next"), opts = {}) {
+  // Umbau 3.H5: opts.window = {title} – dasselbe Feld im Fenster eines Tages (daywindow.js): aufgeklappt, mit eigenem Titel, ohne „Aufklappen“; opts.prefix = Vorsatz
+  // der festen Kennungen (das große Feld steht auf derselben Seite); → zusätzlich destroy() (Zeitgeber und Zuhörer weg) und packing() (ZIP-Datei wird gerade gepackt)
+  const win = opts.window || null, P = opts.prefix || "", headingOf = (two) => (win ? win.title : two ? PN_TITLE_TODAY : PN_TITLE);
   let data = null, run = 0, stopped = false, today = berlinToday(io.now()), busy = 0, due = false, timer = null, dueAt = null;
   const rq = printQueue(), rNotes = new Map(), rowEls = new Map(), groupEls = new Map(), dayEls = new Map();
-  const heading = h("h2", { id: "pn-h", tabindex: "-1", text: PN_TITLE });
-  const day = h("p", { class: "pn-day", id: "pn-day" });
-  const status = h("p", { class: "pn-status", id: "pn-status", role: "status" });
+  const heading = h("h2", { id: P + "pn-h", class: win ? "sr-only" : null, tabindex: "-1", text: headingOf(false) });
+  const day = h("p", { class: "pn-day", id: P + "pn-day" });
+  const status = h("p", { class: "pn-status", id: P + "pn-status", role: "status" });
   const body = h("div", { class: "pn-body skeleton", text: "Lade die Druckaufträge …" });
-  const allBtn = h("button", { class: "btn primary pn-all hidden", type: "button", "aria-describedby": "pn-all-h", dataset: { fk: "all:next" }, onclick: () => downloadAll("next") }, icon("download"), "Alle Dateien herunterladen");
+  const allBtn = h("button", { class: "btn primary pn-all hidden", type: "button", "aria-describedby": P + "pn-all-h", dataset: { fk: "all:next" }, onclick: () => downloadAll("next") }, icon("download"), "Alle Dateien herunterladen");
   const HINT_ONE = "„Alle Dateien herunterladen“ lädt alle Dateien als eine ZIP-Datei herunter. Am iPad öffnen Sie sie in der App „Dateien“: Antippen entpackt sie in einen Ordner.";
   const HINT_TWO = "„Alle Dateien herunterladen“ lädt alle Dateien des jeweiligen Tages als eine ZIP-Datei herunter. Am iPad öffnen Sie sie in der App „Dateien“: Antippen entpackt sie in einen Ordner.";
-  const allHint = h("p", { class: "hint pn-hint hidden", id: "pn-all-h", text: HINT_ONE });
-  let open = opts.open === true;
+  const allHint = h("p", { class: "hint pn-hint hidden", id: P + "pn-all-h", text: HINT_ONE });
+  let open = !!win || opts.open === true;
   const toggleLabel = h("span", { class: "pn-tl", text: PN_OPEN });
-  const toggle = h("button", { class: "btn ghost pn-toggle", type: "button", id: "pn-toggle", "aria-expanded": String(open), "aria-controls": "pn-fold", "aria-describedby": "pn-h",
+  const toggle = h("button", { class: "btn ghost pn-toggle" + (win ? " hidden" : ""), type: "button", id: P + "pn-toggle", "aria-expanded": String(open), "aria-controls": P + "pn-fold", "aria-describedby": P + "pn-h",
     onclick: () => setOpen(!open) }, icon("chev"), toggleLabel);
-  const fold = h("div", { class: "pn-fold" + (open ? "" : " hidden"), id: "pn-fold" }, body, allHint);
-  const card = h("section", { class: "card printnext" + (open ? " pn-open" : ""), "aria-labelledby": "pn-h", "aria-describedby": "pn-day" },
-    h("div", { class: "pn-head" }, h("div", { class: "pn-title" }, h("span", { class: "pn-ico", "aria-hidden": "true" }, icon("printer")), h("div", { class: "pn-tt" }, heading, day)),
+  const fold = h("div", { class: "pn-fold" + (open ? "" : " hidden"), id: P + "pn-fold" }, body, allHint);
+  const card = h("section", { class: "card printnext" + (open ? " pn-open" : "") + (win ? " pn-win" : ""), "aria-labelledby": P + "pn-h", "aria-describedby": P + "pn-day" },
+    h("div", { class: "pn-head" }, h("div", { class: "pn-title" }, win ? null : h("span", { class: "pn-ico", "aria-hidden": "true" }, icon("printer")), h("div", { class: "pn-tt" }, heading, day)),
       h("div", { class: "pn-btns" }, allBtn, toggle)),
     status, fold);
   function setOpen(v) {
@@ -295,7 +298,7 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
   const sessionHead = (s, level) => {
     const gs = s.school === "gs", tt = timeText(s);
     return h("div", { class: "pn-gh" },
-      h(level, { id: "pn-g-" + s.id }, h("a", { href: "#/lk/s/" + s.id, dataset: { fk: "s:" + s.id } },
+      h(level, { id: P + "pn-g-" + s.id }, h("a", { href: "#/lk/s/" + s.id, dataset: { fk: "s:" + s.id } },
         tt ? h("span", { class: "pn-time", text: tt }) : null, tt ? " " : null,
         h("span", { class: "ftag", dataset: { fach: s.subject }, text: gs ? "Grundschule" : subjectShort(s.subject) }), " ",
         h("strong", { text: gs ? (s.course ? s.course.short : "") : classShort(s.klass) }), s.title ? h("span", { class: "pn-t", text: " – " + s.title }) : null),
@@ -310,7 +313,7 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
     let g = groupEls.get(s.id);
     if (!g) {
       const list = h("div", { class: "list" });
-      g = { list, head: null, sig: null, sec: h("section", { class: "pn-group", "aria-labelledby": "pn-g-" + s.id }, list) };
+      g = { list, head: null, sig: null, sec: h("section", { class: "pn-group", "aria-labelledby": P + "pn-g-" + s.id }, list) };
       groupEls.set(s.id, g);
     }
     if (g.sig !== sig) { const head = sessionHead(s, level); if (g.head) g.head.replaceWith(head); else g.sec.prepend(head); g.head = head; g.sig = sig; }
@@ -384,12 +387,12 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
     const label = dd.date ? dayHead(dd.date, data.today) : "Nächster Arbeitstag", k = dd.key + "|" + (dd.date || "") + "|" + label;
     let x = dayEls.get(k);
     if (!x) {
-      const hid = "pn-d-" + dd.key, day = dd.date ? { day: dd.date } : {};
-      const btn = h("button", { class: "btn primary pn-all", type: "button", "aria-describedby": "pn-all-h", "aria-label": "Alle Dateien herunterladen – " + label,
+      const hid = P + "pn-d-" + dd.key, day = dd.date ? { day: dd.date } : {};
+      const btn = h("button", { class: "btn primary pn-all", type: "button", "aria-describedby": P + "pn-all-h", "aria-label": "Alle Dateien herunterladen – " + label,
         dataset: { ...day, fk: "all:" + dd.key }, onclick: () => downloadAll(dd.key) }, icon("download"), "Alle Dateien herunterladen");
       const st = h("p", { class: "pn-status", role: "status", dataset: day });
       const head = h("div", { class: "pn-dhead" }, h("h3", { class: "pn-dh", id: hid, text: label }), btn);
-      x = { sec: h("section", { class: "pn-dayg", id: "pn-dg-" + dd.key, "aria-labelledby": hid, dataset: day }, head, st), head, btn, st };
+      x = { sec: h("section", { class: "pn-dayg", id: P + "pn-dg-" + dd.key, "aria-labelledby": hid, dataset: day }, head, st), head, btn, st };
       for (const kk of Array.from(dayEls.keys())) if (kk.startsWith(dd.key + "|")) dayEls.delete(kk);
       dayEls.set(k, x);
     }
@@ -478,9 +481,9 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
     const { two, days } = printDays(data);
     const next = days.find((x) => x.key === "next");
     const empty = !next.sessions.some((s) => s.files.length);
-    if (heading.textContent !== (two ? PN_TITLE_TODAY : PN_TITLE)) heading.textContent = two ? PN_TITLE_TODAY : PN_TITLE;
+    if (heading.textContent !== headingOf(two)) heading.textContent = headingOf(two);
     // ein Tag: kein Unterricht gefunden bzw. keine Druckaufträge – der Satz steht im Inhalt; die Zeile zum Tag nur, wenn sie mehr sagt
-    day.textContent = two ? dayTextToday(data) : !data.date ? "" : empty && data.date <= data.candidate ? "" : dayText(data);
+    day.textContent = win ? "" : two ? dayTextToday(data) : !data.date ? "" : empty && data.date <= data.candidate ? "" : dayText(data);
     day.classList.toggle("hidden", !day.textContent);
     body.classList.remove("skeleton");
     const kids = two ? days.map(daySection) : dayContent(next, "h3");
@@ -497,7 +500,7 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
     paintPack();
   }
   function showError(e) {
-    data = null; rowEls.clear(); groupEls.clear(); dayEls.clear(); day.textContent = ""; day.classList.add("hidden"); heading.textContent = PN_TITLE; paintAll(); paintPack();
+    data = null; rowEls.clear(); groupEls.clear(); dayEls.clear(); day.textContent = ""; day.classList.add("hidden"); heading.textContent = headingOf(false); paintAll(); paintPack();
     clear(body); body.classList.remove("skeleton");
     body.append(h("p", { class: "pn-err", role: "alert", text: "Die Druckaufträge ließen sich nicht laden: " + ((e && e.message) || e) }),
       h("button", { class: "btn", type: "button", onclick: (ev) => working(ev.currentTarget, reload, "Lade …") }, "Erneut versuchen"));
@@ -664,16 +667,17 @@ export function printNextCards(load = () => tapi("GET", "/api/teacher/print-next
     if (!card.isConnected || document.visibilityState !== "visible") return;
     if ((dueAt !== null && io.now() >= dueAt) || berlinToday(io.now()) !== today) refresh();
   };
-  const win = typeof window !== "undefined" && window && typeof window.addEventListener === "function" ? window : null;
+  const wnd = typeof window !== "undefined" && window && typeof window.addEventListener === "function" ? window : null;
   const unlisten = () => {
     document.removeEventListener("visibilitychange", check);
-    if (win) { win.removeEventListener("focus", check); win.removeEventListener("pageshow", check); win.removeEventListener("online", check); }
+    if (wnd) { wnd.removeEventListener("focus", check); wnd.removeEventListener("pageshow", check); wnd.removeEventListener("online", check); }
     if (timer !== null) { io.untimer(timer); timer = null; }
   };
   document.addEventListener("visibilitychange", check);
   // „online“: das Netz ist wieder da (z. B. nach dem Aufwachen) – ein fälliges Neuladen bzw. ein gescheitertes versucht es dann sofort
-  if (win) { win.addEventListener("focus", check); win.addEventListener("pageshow", check); win.addEventListener("online", check); }
-  onLeave(() => { stopped = true; run++; off(); unlisten(); });
+  if (wnd) { wnd.addEventListener("focus", check); wnd.addEventListener("pageshow", check); wnd.addEventListener("online", check); }
+  const destroy = () => { if (stopped) return; stopped = true; run++; off(); unlisten(); };
+  onLeave(destroy);
   reload();
-  return { card, pack, setOpen };
+  return { card, pack, setOpen, destroy, packing: () => running };
 }

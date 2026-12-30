@@ -382,7 +382,7 @@ export function openLayer(el, { onEscape = null, opener, beforeTab = null } = {}
 /* Dialoge im Vollbild (z. B. im Präsentationsmodus) gehören in das Element im Vollbild – sonst wären sie dort nicht zu sehen */
 function dialogHost() { const f = fsNow(); return f && f.nodeType === 1 && !/^(img|video|iframe|canvas|svg)$/i.test(f.tagName) ? f : document.body; }
 
-export function modal({ title, body, actions = [], wide = false, onClose }) {
+export function modal({ title, body, actions = [], wide = false, onClose, beforeClose }) {
   const prev = document.activeElement;
   const back = h("div", { class: "modal-back", role: "presentation" });
   const box = h("div", { class: "modal" + (wide ? " wide" : ""), role: "dialog", "aria-modal": "true", "aria-label": title });
@@ -393,15 +393,20 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
     back.remove(); if (layer) layer.release(false);
     try { if (onClose) onClose(); } finally { if (layer) layer.restore(); }
   };
+  // beforeClose (Umbau 3.H5): „Schließen“, Esc und Klick daneben fragen erst (Wahrheitswert bzw. Promise); close() selbst schließt immer
+  const ask = () => {
+    const r = beforeClose ? beforeClose() : true;
+    if (r && typeof r.then === "function") r.then((ok) => { if (ok) close(); }); else if (r !== false) close();
+  };
   const content = h("div", { class: "body" });
   if (typeof body === "function") body(content, close); else if (body) content.append(body);
   const foot = h("footer", null, actions.map((a) => h("button", { class: "btn " + (a.class || ""), type: "button", onclick: async (e) => {
     if (a.onClick) { const r = await a.onClick(e, close); if (r === false) return; } close();
   } }, a.label)));
-  box.append(h("header", null, h("h2", { text: title }), h("button", { class: "btn ghost small iconbtn", type: "button", "aria-label": "Schließen", onclick: close }, icon("x"))), content);
+  box.append(h("header", null, h("h2", { text: title }), h("button", { class: "btn ghost small iconbtn", type: "button", "aria-label": "Schließen", onclick: ask }, icon("x"))), content);
   if (actions.length) box.append(foot);
   back.append(box);
-  back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
+  back.addEventListener("mousedown", (e) => { if (e.target === back) ask(); });
   if (closed) return { close, el: content };
   dialogHost().append(back);
   // langer Text ohne Knöpfe darin: der Inhalt wird selbst ein Halt, damit er sich per Tastatur rollen lässt (auch in Safari)
@@ -410,7 +415,7 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
     if (can && !content.hasAttribute("tabindex")) content.setAttribute("tabindex", "0");
     else if (!can && content.getAttribute("tabindex") === "0") content.removeAttribute("tabindex");
   };
-  layer = openLayer(back, { onEscape: close, opener: prev, beforeTab: scrollStop });
+  layer = openLayer(back, { onEscape: ask, opener: prev, beforeTab: scrollStop });
   // erster Halt: Eingabefeld bzw. Hauptknopf, sonst der erste Knopf unten („Abbrechen“ – z. B. bei Rückfragen mit einem roten Knopf), sonst „Schließen“;
   // nur, wenn dieser Dialog noch oben liegt und in ihm noch nichts fokussiert ist (schnelles Tippen wird nie umgelenkt)
   setTimeout(() => {
@@ -497,6 +502,10 @@ const ICONS = {
   upload: "M12 15V4M7 9l5-5 5 5M5 20h14",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   // Tasche (Nachtrag 28: „Für den nächsten Arbeitstag einpacken“) und Pfeil zum Aufklappen
+  // Umbau 3.H5: Liste, Kalender und Rucksack (Startseite)
+  list: "M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01",
+  calendar: "M4 6h16v14H4zM4 10.5h16M8 3v5M16 3v5",
+  rucksack: "M6 21V11a6 6 0 0 1 12 0v10zM9 5.6V4.5a3 3 0 0 1 6 0v1.1M9 21v-5h6v5M9 11h6",
   bag: "M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 8zM9 8V6.5a3 3 0 0 1 6 0V8",
   chev: "M6 9l6 6 6-6",
   // Balken (Nachtrag 46: Umfrage in der Präsentation)
