@@ -117,6 +117,8 @@ export function timesView(times, today = berlinToday()) {
   const now = times.some((t) => t.from <= today) ? timesAt(times, today).weekdays : [], later = times.filter((t) => t.from > today), had = times.some((t) => t.from <= today && t.weekdays.length);
   return { now: timesShort(now, true) || (had ? "zurzeit nicht im Stundenplan" : "noch keine Termine"), later: later.map((t) => "ab " + fmtDay(t.from) + ": " + (timesShort(t.weekdays, true) || "nicht mehr im Stundenplan")) };
 }
+/* Text mit Terminen („ab Mo, 01.02.2027: Do 08:00–08:40, …“), jeder Termin unteilbar */
+export const termSpans = (text) => text.split(/(\S+ \d\d:\d\d–\d\d:\d\d)/).filter(Boolean).map((t) => (/^\S+ \d\d:\d\d–/.test(t) ? h("span", { class: "nowrap", text: t }) : t));
 /* Hatte die Klasse je Termine? Dann ändert sie nur noch die Seite „Stundenplan ändern“ – ab einem Datum, mit Vorschau für ihre Einheiten (DATENMODELL 4.1) */
 export const hadTimes = (course) => (course.times || []).some((t) => t.weekdays.length > 0);
 /* Karte „Kurseinstellungen“ der Klassenseite: course = Eintrag aus GET /api/teacher/courses/<id>, weeks = {gym, gs}, freeDays ebenso von dort; onSaved(Antwort) */
@@ -127,7 +129,7 @@ export function courseSettingsCard({ course, weeks, freeDays, onSaved, onChange 
     if (!hadTimes(c)) { tt = timetable({ weekdays: c.weekdays, school: course.school, weeks: weeks[course.school], freeDays, onChange }); clear(when).append(h("fieldset", null, h("legend", { text: "Wann findet der Kurs statt?" }), tt.el)); return; }
     tt = null;
     const v = timesView(c.times);
-    clear(when).append(h("p", null, h("strong", { text: "Termine: " }), v.now), ...v.later.map((text) => h("p", { class: "small", text })), h("a", { class: "btn small", href: "#/lk/stundenplan/" + course.id }, "Stundenplan ändern"));
+    clear(when).append(h("p", null, h("strong", { text: "Termine: " }), termSpans(v.now)), ...v.later.map((text) => h("p", { class: "small" }, termSpans(text))), h("a", { class: "btn small", href: "#/lk/stundenplan/" + course.id }, "Stundenplan ändern"));
   };
   paint(course);
   const size = h("input", { id: "cs-size", type: "number", min: "1", max: String(CLASS_SIZE_MAX), step: "1", inputmode: "numeric", value: Number.isInteger(course.classSize) ? String(course.classSize) : "", oninput: onChange });

@@ -59,7 +59,7 @@ test("Wunsch 4: Do statt Mo ab Mi, 13.01.2027 – die Stunden behalten Nummer, I
     assert.deepEqual([p.units.length, p.units[0].id, p.units[0].touched, moves(p.units[0])], [1, u, true, ["5: 01-18 08:00 → 01-14 08:00", "7: 01-25 08:00 → 01-21 08:00"]]);
     assert.deepEqual([p.units[0].undated, p.units[0].lengths, p.units[0].offer, p.units[0].exam, p.selbstlern, p.loose], [[], [], null, null, [], []]);
     const r = await save(c, body);
-    assert.deepEqual(r.saved.units, [{ id: u, title: "Einheit", moved: 2, pending: false }]);
+    assert.deepEqual(r.saved.units, [{ id: u, title: "Einheit", moved: 2, lost: 0, sized: 0, pending: false }]);
     assert.equal(plan(c, u), AFTER);
     assert.equal(JSON.stringify(parts()), was, "Inhalte, Material, Codes und Kompetenz bleiben");
     assert.equal(JSON.stringify(contents()), text, "Nummer, Kennung, Stundenfrage und Ablauf bleiben");
@@ -213,7 +213,7 @@ const catchUp = (c, id) => save(c, { unitId: id, baseVersion: stored(c, id).vers
 test("„Nur speichern“ bewegt keine Sitzung; „Sitzungen jetzt verschieben“ holt es nach – ab dem Tag des ältesten Eintrags, und nur der bleibt, jetzt mit dem Ergebnis", async () => {
   const c = await ctx(), k = await make(c, gym("8A", MODI)), u = one(c, k), sessions = () => JSON.stringify(rows(c, "SELECT * FROM lessons ORDER BY id")), was = sessions();
   const r = await save(c, change(FROM, [[k, pairs(THU)]]), false);
-  assert.deepEqual([r.saved.units, sessions(), plan(c, u)], [[{ id: u, title: "Einheit", moved: 0, pending: true }], was, BEFORE]);
+  assert.deepEqual([r.saved.units, sessions(), plan(c, u)], [[{ id: u, title: "Einheit", moved: 0, lost: 0, sized: 0, pending: true }], was, BEFORE]);
   assert.deepEqual([times(await get(c, k.id)), stored(c, u).now, stored(c, u).before, hints(c, u)], [["2026-08-01: " + MODI, FROM + ": Di 08:00, Do 08:00"], "Di 08:00, Do 08:00", "bis 2027-01-12: " + MODI, ["01-13 0 steht aus"]]);
   await save(c, change("2027-01-25", [[k, pairs("Do 08:00>Fr 08:00 90, Di 08:00")]]), false);
   assert.deepEqual([hints(c, u), plan(c, u)], [["01-13 0 steht aus", "01-25 0 steht aus"], BEFORE]);
@@ -221,7 +221,7 @@ test("„Nur speichern“ bewegt keine Sitzung; „Sitzungen jetzt verschieben�
   const before = dump(c), p = await preview(c, { unitId: u, baseVersion: 5 });
   assert.deepEqual([dump(c), p.preview.kind, p.preview.from, moves(p.preview.units[0]), p.preview.units[0].lengths.map((x) => [x.n, x.to])], [before, "unit", FROM, ["5: 01-18 08:00 → 01-14 08:00", "7: 01-25 08:00 → 01-21 08:00"], []]);
   const done = await catchUp(c, u);
-  assert.deepEqual([done.saved.units, plan(c, u), hints(c, u), stored(c, u).version], [[{ id: u, title: "Einheit", moved: 2, pending: false }], AFTER, ["01-13 2"], 6]);
+  assert.deepEqual([done.saved.units, plan(c, u), hints(c, u), stored(c, u).version], [[{ id: u, title: "Einheit", moved: 2, lost: 0, sized: 0, pending: false }], AFTER, ["01-13 2"], 6]);
   await rejects(c, 400, "bad_request", [["POST", "/timetable/preview", { unitId: u, baseVersion: 6 }]]);
   // eine Änderung, durch die alles wieder richtig liegt: Der ausstehende Eintrag fällt weg, und der Hinweis schließt sich
   const v = one(c, await make(c, gym("9B", MODI))), m = (await ok(c, "GET", "/courses")).courses.find((x) => x.groupKey === "9B");

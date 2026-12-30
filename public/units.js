@@ -129,7 +129,7 @@ export async function unitPage(id) {
       : pageHead({ fach: u.subject, crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge,
         sub: subjectName(u.subject) + " · " + classShort(u.klass) + " · " + gradeInfo(u.klass).text }),
       // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden
-      reviseBox(u, { onChange: (nu) => { if (nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows)) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
+      reviseBox(u, { unsaved, onChange: (nu) => { if (nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows)) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
       content ? [plan1(), frame()] : [frame(), plan1()], ioCard(), share.el));
     showDirty();
     share.refresh();

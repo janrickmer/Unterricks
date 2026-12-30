@@ -196,9 +196,11 @@ export function reviseBox(unit, opt = {}) {
     });
   } }, "Krankmeldung rückgängig machen") : null;
   // „Nur speichern“ beim neuen Stundenplan: jetzt verteilen – mit einer neuen Vorschau nur dieser Einheit (planpreview.js)
-  const shiftBtn = pending ? h("button", { class: "btn primary", type: "button", onclick: () => shiftDialog(unit, async () => {
-    try { const r = await tapi("GET", "/api/teacher/units/" + unit.id); if (opt.onChange) opt.onChange(r.unit); refocus(); } catch (x) { errToast(x); }
-  }) }, "Sitzungen jetzt verschieben") : null;
+  const shiftBtn = pending ? h("button", { class: "btn primary", type: "button", onclick: () => {
+    // danach lädt die Seite neu – ungespeicherte Änderungen (opt.unsaved) gingen dabei verloren
+    if (opt.unsaved && opt.unsaved()) { toast("Bitte speichern Sie zuerst Ihre Änderungen an der Einheit. Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
+    shiftDialog(unit, async () => { try { const r = await tapi("GET", "/api/teacher/units/" + unit.id); if (opt.onChange) opt.onChange(r.unit); refocus(); } catch (x) { errToast(x); } });
+  } }, "Sitzungen jetzt verschieben") : null;
   // Verschwindet der Kasten (Erledigt, rückgängig), fiele der Fokus auf body: dann – und nur dann – auf die Überschrift der (neu aufgebauten) Seite
   const refocus = () => {
     let n = 0;

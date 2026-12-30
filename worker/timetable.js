@@ -292,7 +292,8 @@ async function store(c, r, shift) {
     if (!(now && now.ok)) throw conflict();
     throw e;
   }
-  return list.map(({ u, f }) => ({ id: f.id, title: u.x.u.title || "", moved: f.moved ? u.plan.moved : 0, pending: !!(f.item && f.item.pending) }));
+  // je Einheit: Stunden mit neuem Tag oder Beginn (moved), ohne Termin (lost) und mit anderer Länge (sized); nichts davon, wenn die Sitzungen liegen geblieben sind
+  return list.map(({ u: { x, plan }, f }) => ({ id: f.id, title: x.u.title || "", ...(f.moved ? { moved: plan.moved, lost: plan.moves.filter((m) => !m.to).length, sized: plan.lengthChanges.length } : { moved: 0, lost: 0, sized: 0 }), pending: !!(f.item && f.item.pending) }));
 }
 
 /* ---------- Routen ---------- */
@@ -303,7 +304,7 @@ export async function routeTimetablePreview(c) {
   const r = await planFor(c, bodyOf(await readJson(c.request, BODY_MAX)));
   return json({ ok: true, preview: view(r), check: await checkOf(r) });
 }
-/* POST /api/teacher/timetable – dieselben Angaben, dazu check aus der Vorschau und shift (true: Sitzungen verteilen, false: nur speichern) → {from, units: [{id, title, moved, pending}]} */
+/* POST /api/teacher/timetable – dieselben Angaben, dazu check aus der Vorschau und shift (true: Sitzungen verteilen, false: nur speichern) → {from, units: [{id, title, moved, lost, sized, pending}]} */
 export async function routeTimetableSave(c) {
   await requireTeacher(c);
   const body = bodyOf(await readJson(c.request, BODY_MAX));

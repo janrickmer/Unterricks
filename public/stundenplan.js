@@ -6,7 +6,7 @@ import { render, go, guardLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot, subjectConfigs } from "./teacher.js";
 import { addDays, berlinToday, clockMinutes, fmtDay, isIsoDate, mondayOf, schoolYearInfo, schoolYearOf, subjectName } from "./shared.js";
 import { TIMES_MAX, schoolOf, timesAt, timesShort, usesWeeks, weekLetter } from "./planning.js";
-import { plainTerm, termFields, weekAsk, askWeeksOff, timesView } from "./coursecard.js";
+import { plainTerm, termFields, weekAsk, askWeeksOff, timesView, termSpans } from "./coursecard.js";
 import { SCHOOLS, className, classFields, sortClasses, word } from "./classes.js";
 import { hintList, HINTS_TITLE } from "./planhints.js";
 import { previewPane, weekDialog, savedText, fromText } from "./planpreview.js";
@@ -24,7 +24,7 @@ export function timetableCard() {
     h("p", { class: "small", text: "Wann Ihre Klassen und Kurse stattfinden. Ändert sich der Stundenplan, wählen Sie das Datum; Unterricks verteilt die geplanten Stunden auf die neuen Termine." }), status, box);
   const line = (c, year) => {
     const v = timesView(c.times, today);
-    return h("li", { class: "tp-line", dataset: { course: c.id } }, h("strong", { text: fullName(c) }), c.schoolYear > year ? h("span", { class: "small", text: "Schuljahr " + c.schoolYear }) : h("span", { text: v.now }), v.later.map((text) => h("span", { class: "small tp-later", text })));
+    return h("li", { class: "tp-line", dataset: { course: c.id } }, h("strong", { text: fullName(c) }), c.schoolYear > year ? h("span", { class: "small", text: "Schuljahr " + c.schoolYear }) : h("span", null, termSpans(v.now)), v.later.map((text) => h("span", { class: "small tp-later" }, termSpans(text))));
   };
   const school = (all, units, [key, label]) => {
     const mine = sortClasses(all.courses.filter((c) => c.school === key && c.schoolYear >= all.schoolYear)), plan = mine.filter((c) => !empty(c.times)), none = mine.filter((c) => empty(c.times) && c.schoolYear === all.schoolYear);

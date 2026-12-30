@@ -2100,7 +2100,7 @@ export async function sessionPage(id) {
   const paintRevise = async () => {
     const u = st.unit, run = ++reviseRun;
     const next = u && u.revise && u.revise.open ? (await lazy(import("./grundschule.js"))).reviseBox(u, { unitLink: true,
-      onChange: (nu) => { if (nu) { st.unit = nu; paintUnit(); paintSubline(); } paintRevise(); } }) : null;
+      onChange: (nu) => { if (nu) { st.unit = nu; paintUnit(); paintSubline(); } paintRevise(); refreshLesson(); } }) : null;   // „Sitzungen jetzt verschieben“ ändert auch Datum und Beginn dieser Sitzung
     if (run !== reviseRun || !main.isConnected) return;   // inzwischen neu gezeichnet bzw. Seite verlassen
     if (reviseEl) reviseEl.remove();
     reviseEl = next;

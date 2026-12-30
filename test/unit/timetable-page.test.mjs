@@ -309,6 +309,7 @@ test("Abnahme 10: Eine Klasse herausnehmen – mit dem Knopf oder wenn alle Term
   assert.deepEqual([times(await get(c, k.id)), plan(c, u).split(", ").slice(4)], [["2026-08-01: Mo 08:00, Di 08:00", "2027-01-18: "], ["–", "–", "–", "–"]]);
   const card = SP.timetableCard(); await idle();
   assert.deepEqual($$(".tp-line", card).map(text), ["8A (Politik und Wirtschaft)Mo 08:00–08:40, Di 08:00–08:40ab Mo, 18.01.2027: nicht mehr im Stundenplan", "9B (Politik und Wirtschaft)Fr 08:00–08:40ab Mo, 18.01.2027: nicht mehr im Stundenplan"]);
+  assert.equal(text($(".tp-status", card)), "Gespeichert: Der neue Stundenplan gilt ab Mo, 18.01.2027. 4 Stunden haben keinen Termin mehr.");
 });
 
 test("„+ Klasse oder Kurs“: eine vorhandene Klasse ohne Termine aufnehmen, eine neue mit den Feldern des Formulars anlegen – gespeichert wird beides erst mit dem Stundenplan", async () => {
@@ -442,6 +443,14 @@ test("A4: Reichen die Termine nicht, steht in der Vorschau „Ende verlängern�
   assert.deepEqual(unitsOf()[0].rows.at(-1), "Stunde 8 „Stunde 8“ | Di, 26.01.2027, 08:00 Uhr | Di, 09.02.2027, 08:00 Uhr");
   await press(SHIFT);
   assert.deepEqual([sent("POST", "/timetable")[0].body.extend, stored(c, u).end, plan(c, u).split(", ").slice(4)], [[u], "2027-02-09", ["01-19 08:00", "01-26 08:00", "02-02 08:00", "02-09 08:00"]]);
+});
+
+test("Nach dem Speichern sagt ein Satz, was sich getan hat: neue und verlorene Termine, andere Längen, noch nicht Verteiltes", () => {
+  const u = (x) => ({ moved: 0, lost: 0, sized: 0, pending: false, ...x }), say = (shift, ...units) => PP.savedText({ units: units.map(u) }, shift);
+  assert.equal(say(true), "An den Terminen der Sitzungen hat sich nichts geändert.");
+  assert.equal(say(true, {}, { moved: 1 }), "1 Stunde hat in 1 Einheit einen neuen Termin.");
+  assert.equal(say(true, { moved: 2, lost: 1 }, { moved: 1, sized: 3 }), "3 Stunden haben in 2 Einheiten einen neuen Termin. 1 Stunde hat keinen Termin mehr. 3 Stunden haben eine andere Länge.");
+  assert.equal(say(false, { pending: true }, { pending: true }, { lost: 2 }), "Die Sitzungen von 2 Einheiten sind noch nicht auf die neuen Termine verteilt. 2 Stunden haben keinen Termin mehr.");
 });
 
 /* ---------- Karte „Stundenplan“ in den Einstellungen ---------- */

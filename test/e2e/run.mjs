@@ -15,6 +15,7 @@ import { startMockAI, startMockFeibeitsblatt, startMockPrinter } from "./mocks.m
 import { readZip, uniqueNames } from "../../public/zip.js";
 import { horizontalIssues, strayTexts } from "./mobile-audit.mjs";
 import { freeDaysE2E } from "./freedays.mjs";
+import { timetableE2E } from "./stundenplan.mjs";
 import { classesE2E } from "./klassen.mjs";
 import { dialogsE2E } from "./dialogs.mjs";
 import { updateE2E } from "./update.mjs";
@@ -3235,23 +3236,35 @@ async function main() {
       await csCard.getByRole("button", { name: "+ Termin pro Woche" }).click();
       await csCard.getByLabel("Wochentag des Termins 2").selectOption("3");
       await csCard.getByLabel("Beginn des Termins 2 (Uhrzeit)").fill("09:50");
-      await csCard.getByLabel("Dauer des Termins 2 in Minuten").fill("90");
       await csCard.getByLabel("Schülerzahl", { exact: true }).fill("24");
-      await csCard.getByRole("button", { name: "Kurseinstellungen speichern" }).click();
-      await tp.locator(".toast", { hasText: "Kurseinstellungen gespeichert." }).waitFor({ timeout: 10000 });
-      const cs7 = (await T("GET", "/api/teacher/course-settings?subject=ethik&klass=7-K")).data.settings;
-      const WD7 = [{ day: 1, minutes: 45, time: "08:00" }, { day: 3, minutes: 90, time: "09:50" }];
-      ok(JSON.stringify(cs7.weekdays) === JSON.stringify(WD7) && cs7.classSize === 24, "gespeichert: Mo 08:00 (45 Min.), Mi 09:50 (90 Min.), 24 Schüler:innen");
-      ok((await T("PUT", "/api/teacher/course-settings", { subject: "ethik", klass: "7-K", weekdays: WD7, classSize: 61 })).data.error === "Die Schülerzahl muss zwischen 1 und 60 liegen.", "Schülerzahl über 60 abgelehnt");
-      await tp.reload();
-      await csCard.getByLabel("Beginn des Termins 2 (Uhrzeit)").waitFor({ timeout: 15000 });
-      ok(await csCard.getByLabel("Schülerzahl", { exact: true }).inputValue() === "24" && await csCard.getByLabel("Beginn des Termins 2 (Uhrzeit)").inputValue() === "09:50", "nach dem Neuladen wieder da");
       // ungültige Dauer: Hinweis statt still weggelassenem Termin, nichts gespeichert
+      const set7 = async () => (await T("GET", "/api/teacher/course-settings?subject=ethik&klass=7-K")).data.settings, before7 = JSON.stringify(await set7());
       await csCard.getByLabel("Dauer des Termins 2 in Minuten").fill("10");
       await csCard.getByRole("button", { name: "Kurseinstellungen speichern" }).click();
       await csCard.getByText("Termin 2: Bitte eine Dauer zwischen 20 und 240 Minuten eintragen.").waitFor({ timeout: 10000 });
-      ok(await tp.evaluate(() => document.activeElement && document.activeElement.getAttribute("aria-label")) === "Dauer des Termins 2 in Minuten"
-        && JSON.stringify((await T("GET", "/api/teacher/course-settings?subject=ethik&klass=7-K")).data.settings.weekdays) === JSON.stringify(WD7), "Dauer 10 Minuten: Hinweis beim Termin, Fokus im Feld, nichts gespeichert");
+      ok(await tp.evaluate(() => document.activeElement && document.activeElement.getAttribute("aria-label")) === "Dauer des Termins 2 in Minuten" && JSON.stringify(await set7()) === before7,
+        "Dauer 10 Minuten: Hinweis beim Termin, Fokus im Feld, nichts gespeichert");
+      await csCard.getByLabel("Dauer des Termins 2 in Minuten").fill("90");
+      await csCard.getByRole("button", { name: "Kurseinstellungen speichern" }).click();
+      await tp.locator(".toast", { hasText: "Kurseinstellungen gespeichert." }).waitFor({ timeout: 10000 });
+      const cs7 = await set7();
+      const WD7 = [{ day: 1, minutes: 45, time: "08:00" }, { day: 3, minutes: 90, time: "09:50" }];
+      ok(JSON.stringify(cs7.weekdays) === JSON.stringify(WD7) && cs7.classSize === 24, "gespeichert: Mo 08:00 (45 Min.), Mi 09:50 (90 Min.), 24 Schüler:innen");
+      ok((await T("PUT", "/api/teacher/course-settings", { subject: "ethik", klass: "7-K", weekdays: WD7, classSize: 61 })).data.error === "Die Schülerzahl muss zwischen 1 und 60 liegen.", "Schülerzahl über 60 abgelehnt");
+      // Umbau 3.H4 (A7): Mit Stundenplan zeigt die Karte die Termine nur noch an; geändert werden sie ab einem Datum in den Einstellungen – der Server lehnt sie hier ab, die Schülerzahl nicht
+      await tp.reload();
+      await csCard.getByText("Mo 08:00–08:45, Mi 09:50–11:20").first().waitFor({ timeout: 15000 });
+      ok(await csCard.getByLabel("Schülerzahl", { exact: true }).inputValue() === "24" && await csCard.locator(".cs-row").count() === 0
+        && await csCard.getByRole("link", { name: "Stundenplan ändern" }).getAttribute("href") === "#/lk/stundenplan/" + kursEthik, "nach dem Neuladen wieder da: Schülerzahl im Feld, Termine zur Ansicht mit „Stundenplan ändern“");
+      const locked = await T("PUT", "/api/teacher/course-settings", { subject: "ethik", klass: "7-K", weekdays: [WD7[0]], classSize: 24 });
+      ok(locked.status === 409 && locked.data.code === "timetable" && JSON.stringify((await set7()).weekdays) === JSON.stringify(WD7), "Server: geänderte Termine lehnt die Klassenseite ab (" + locked.data.error + ")");
+      await csCard.getByLabel("Schülerzahl", { exact: true }).fill("23");
+      await csCard.getByRole("button", { name: "Kurseinstellungen speichern" }).click();
+      await tp.locator(".toast", { hasText: "Kurseinstellungen gespeichert." }).last().waitFor({ timeout: 10000 });
+      for (let i = 0; i < 40 && (await set7()).classSize !== 23; i++) await sleep(100);
+      const size7 = (await set7()).classSize;
+      await T("PUT", "/api/teacher/course-settings", { subject: "ethik", klass: "7-K", weekdays: WD7, classSize: 24 });
+      ok(size7 === 23 && JSON.stringify(await set7()) === JSON.stringify(cs7), "die Schülerzahl lässt sich dort weiter ändern");
       // neue Einheit: übernimmt den Stundenplan (der Knopf zum Übernehmen fehlt, weil beide gleich sind)
       await tp.fill("#ut", "Verantwortung");
       await tp.getByRole("button", { name: "Einheit anlegen" }).click();
@@ -4965,7 +4978,7 @@ async function main() {
       const q12 = (await TT("GET", "/api/teacher/units/" + unitId)).unit.courseId;
       const T_PAGES = [["Startseite der Lehrkraft", "#/lk"], ["Klassen & Unterrichtseinheiten", "#/lk/klassen"], ["Neue Klasse, neuer Kurs", "#/lk/klassen/neu"], ["Kurs Q1-Q2 GK", "#/lk/klassen/" + q12], ["Kurs Ethik Jg. 7", "#/lk/klassen/" + kursEthik], ["Unterrichtseinheit", "#/lk/u/" + unitId],
         ["Sitzung", "#/lk/s/" + lessonId], ["Sitzung nach der Selbstlern-Phase", "#/lk/s/" + l2.id], ["Sitzung mit Selbstlern-Phase (Escape-Room)", "#/lk/s/" + l3.id], ["Selbstlern-Phase Jg. 6", "#/lk/s/" + l6.id], ["Planungsgrundlagen", "#/lk/grundlagen"],
-        ["Planungsgrundlagen PoWi", "#/lk/grundlagen/powi"], ["Einstellungen", "#/lk/einstellungen"], ["Escape-Room-Vorschau", "#/lk/escape/" + l3.id],
+        ["Planungsgrundlagen PoWi", "#/lk/grundlagen/powi"], ["Einstellungen", "#/lk/einstellungen"], ["Stundenplan ändern", "#/lk/stundenplan"], ["Escape-Room-Vorschau", "#/lk/escape/" + l3.id],
         ["Planungsgrundlagen Ev. Religion", "#/lk/grundlagen/evrel"], ["Planungsgrundlage (Text)", "#/lk/grundlage/" + txtBaseId], ["Elternansicht (Vorschau)", "#/lk/eltern/" + parentLessonId]];
       // Grundschule: Kurs, Einheit, Sitzung (Verlaufsplan, Bildkarten, Material, Elternkarte) und nach einer Krankmeldung roter Kasten und
       // Ausfall-Eintrag – dafür fällt die 3. Stunde der Einheit „Noah“ (Wochen voraus) noch einmal aus
@@ -5144,6 +5157,14 @@ async function main() {
       const tok = await tp.evaluate(() => localStorage.getItem("u.ttoken"));
       const TF = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, data: await r.json().catch(() => null) }));
       await freeDaysE2E({ browser, BASE, T: TF, storage: await tp.context().storageState(), ok, OUT, tool, shots: process.env.FREEDAYS_SHOTS ? join(OUT, "unterrichtsfrei") : null, watch });
+    }
+
+    /* ---------- Stundenplan ab einem Datum ändern (Umbau 3.H4, Teil A) – eigene Klassen und Einheiten beider Schulen, danach gelöscht ---------- */
+    if (await gate("stundenplan", "Stundenplan ab einem Datum ändern (Umbau 3.H4): Beispiel aus Wunsch 4 – Karte, Seite in drei Schritten ohne Maus, Nachfrage beim Verlassen, „Nur speichern“, Hinweis an drei Stellen, „Sitzungen jetzt verschieben“, Kalender, A- und B-Wochen tauschen, Klasse herausnehmen und neu anlegen")) {
+      const tok = await tp.evaluate(() => localStorage.getItem("u.ttoken"));
+      const TS = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined })
+        .then(async (x) => ({ status: x.status, data: await x.json().catch(() => null) }));
+      await timetableE2E({ browser, BASE, T: TS, storage: await tp.context().storageState(), ok, OUT, tool, shots: process.env.STUNDENPLAN_SHOTS ? join(OUT, "stundenplan") : null, watch });
     }
 
     /* ---------- Nachtrag 39: Unterrichtseinheit mit KollegInnen teilen (ZIP-Ordner) – eigene Einheiten beider Schulformen, danach gelöscht ---------- */

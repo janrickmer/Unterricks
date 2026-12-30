@@ -168,7 +168,8 @@ export function weekDialog({ school, weeks, freeDays }, done) {
 }
 /* Ergebnis nach dem Speichern in einem Satz (units aus der Antwort) */
 export function savedText({ units }, shift) {
-  const moved = units.reduce((n, u) => n + u.moved, 0), hit = units.filter((u) => u.moved).length, open = units.filter((u) => u.pending).length;
-  if (!shift && open) return "Die Sitzungen " + (open === 1 ? "einer Einheit" : "von " + open + " Einheiten") + " sind noch nicht auf die neuen Termine verteilt.";
-  return moved ? count(moved, "Stunde hat", "Stunden haben") + " in " + count(hit, "Einheit", "Einheiten") + " einen neuen Termin." : "An den Terminen der Sitzungen hat sich nichts geändert.";
+  const sum = (k) => units.reduce((n, u) => n + u[k], 0), moved = sum("moved"), lost = sum("lost"), sized = sum("sized"), hit = units.filter((u) => u.moved).length, open = units.filter((u) => u.pending).length;
+  return nn(!shift && open ? "Die Sitzungen " + (open === 1 ? "einer Einheit" : "von " + open + " Einheiten") + " sind noch nicht auf die neuen Termine verteilt." : null,
+    moved ? count(moved, "Stunde hat", "Stunden haben") + " in " + count(hit, "Einheit", "Einheiten") + " einen neuen Termin." : null, lost ? count(lost, "Stunde hat", "Stunden haben") + " keinen Termin mehr." : null,
+    sized ? count(sized, "Stunde hat", "Stunden haben") + " eine andere Länge." : null).join(" ") || "An den Terminen der Sitzungen hat sich nichts geändert.";
 }
