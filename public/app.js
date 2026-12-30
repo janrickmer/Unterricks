@@ -847,7 +847,7 @@ const ROUTES = [
 // neuen Adresse neu, statt Programmteile des alten Stands nachzuladen – sonst geht es wie bisher weiter.
 let routeSeq = 0, routed = false;
 /* Seite mit ungespeicherten Eingaben (Umbau 3.H4, „Stundenplan ändern“): Will die Lehrkraft weg, fragt sie nach – beim Wechsel in Unterricks mit einem Fenster (die Adresse bleibt so lange
-   die der Seite), beim Neuladen und Schließen der Browser. dirty() → true, solange etwas ungespeichert ist; text = die Rückfrage. Gilt, bis eine andere Seite erscheint */
+   die der Seite), beim Neuladen und Schließen der Browser. dirty() → true, solange etwas ungespeichert ist; text = die Rückfrage (auch als Funktion). Gilt, bis eine andere Seite erscheint */
 let guard = null;
 export function guardLeave(dirty, text) {
   const g = { dirty, text, at: location.hash, asking: false }, unload = (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } };
@@ -861,7 +861,7 @@ export async function mayLeave() {
   if (!g || !g.dirty()) return true;
   if (g.asking) return false;
   g.asking = true;
-  const leave = await confirmDialog("Seite verlassen?", g.text, "Verlassen", true);
+  const leave = await confirmDialog("Seite verlassen?", typeof g.text === "function" ? g.text() : g.text, "Verlassen", true);
   g.asking = false;
   if (leave && guard === g) guard = null;
   return leave;

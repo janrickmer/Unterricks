@@ -866,7 +866,7 @@ test("B5, DM 3.4: Der Hinweis zum Beginn steht schon beim Öffnen da; ein Ende v
   assert.match(frame().textContent, /Beginn liegt nicht im Schuljahr 2026\/27/);
   const ende = $('[aria-label="Ende"]', frame());
   type(ende, "2026-07-01");
-  assert.match(frame().textContent, /Das Ende der Einheit liegt vor ihrem Beginn/);
+  assert.match(frame().textContent, /Das Ende der Einheit liegt vor ihrem Beginn und zählt deshalb nicht\./);
   type(ende, "2026-12-11");
   assert.doesNotMatch(frame().textContent, /vor ihrem Beginn/);
 });

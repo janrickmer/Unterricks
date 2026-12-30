@@ -2,7 +2,7 @@
 // die reinen Funktionen aus public/planning.js. Routen und Hinweis: timetable-routes.test.mjs. Alle Klassen, Termine und Titel sind erfunden.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchTerms, pairTimes, pairsNew, followTimes, followClass, continueTimes, setWeekFrom, unitPeriod, endLimit, besideOn, sameStates, planTimesChange, longerEnd, withCalendar, setTimesFrom, timesToParams, weekLetter, WEEKDAYS,
+import { matchTerms, pairTimes, pairsNew, pairsCrossed, followTimes, followClass, continueTimes, setWeekFrom, unitPeriod, endLimit, besideOn, sameStates, planTimesChange, longerEnd, withCalendar, setTimesFrom, timesToParams, weekLetter, WEEKDAYS,
   slotsAfterEnd, joinTimes, reviseTexts, reviseCause, reviseItems, revisePending, undatedOf } from "../../public/planning.js";
 
 const DAY = Object.fromEntries(WEEKDAYS.map((w) => [w.n.slice(0, 2), w.d]));
@@ -87,6 +87,14 @@ test("Zuordnung: Ein Termin der Einheit ohne Uhrzeit, den die Klasse behält, wi
 test("Zuordnung: Die Klasse tauscht zwei Termine, die Einheit hat nur einen davon", () => {
   assert.equal(follow("Di 10:00 90", "Mo 08:00 45>Di 10:00 90, Di 10:00 90>Mo 08:00 45"), "Mo 08:00 45", "ihr Termin wandert; der andere kommt nicht dazu, obwohl er auf dieselbe Zeit fällt");
   assert.equal(follow("Mo 08:00 45, Di 10:00 90", "Mo 08:00 45>Di 10:00 90, Di 10:00 90>Mo 08:00 45"), "Mo 08:00 45, Di 10:00 90");
+});
+test("Vertauschte Termine: nur Paare, die sich über Kreuz ersetzen", () => {
+  const x = (s) => pairsCrossed(P(s)).map((p) => show([p.from]) + ">" + show([p.to])).join(", ");
+  assert.equal(x("Mo 08:00>Di 10:00, Di 10:00>Mo 08:00"), "Mo 08:00>Di 10:00, Di 10:00>Mo 08:00");
+  assert.equal(x("Mo 08:00>Di 10:00, Di 10:00>Mi 09:00, Mi 09:00>Mo 08:00, Fr 08:00"), "Mo 08:00>Di 10:00, Di 10:00>Mi 09:00, Mi 09:00>Mo 08:00", "auch reihum");
+  assert.equal(x("Mo 08:00>Di 10:00, Di 10:00>Mo 08:00, >Mi 09:00"), "Mo 08:00>Di 10:00, Di 10:00>Mo 08:00", "auch neben anderem");
+  for (const s of ["Mo 08:00>Di 10:00, Di 10:00>Mi 09:00", "Mo 08:00>Di 10:00, Di 10:00>", "Mo 08:00, Di 10:00", "Mo 08:00>, Di 10:00, >Mo 08:00", "Mo 08:00, Mo 08:00>Di 10:00", "Mo 08:00 A>Mo 08:00 B, Mo 08:00 45>Mo 08:00 50"]) assert.equal(x(s), "", s);
+  assert.equal(x("Mo 08:00 A>Mo 08:00 B, Mo 08:00 B>Mo 08:00 A"), "Mo 08:00 A>Mo 08:00 B, Mo 08:00 B>Mo 08:00 A", "A- und B-Woche sind verschiedene Termine");
 });
 test("Zuordnung: Ist die Klasse herausgenommen, hat die Einheit keine Termine mehr, auch keine eigenen", () => {
   assert.equal(follow("Mo 08:00, Fr 12:00", "Mo 08:00>"), "");

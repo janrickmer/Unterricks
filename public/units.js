@@ -186,7 +186,7 @@ export async function unitPage(id) {
     const half = halves.length > 1 ? h("select", { id: "up-half", onchange: () => check() }, halves.map((k, i) => h("option", { value: k, selected: k === u.klass ? true : null }, k.slice(0, 2) + (i ? " (ab 1. Februar)" : " (bis 31. Januar)")))) : null;
     const check = () => {
       const c = year ? years.find((x) => x.id === year.value) : mine, klass = half ? half.value : u.klass, span = c && klassPeriod(gs ? c.groupKey : klass, c.schoolYear), d = start.value;
-      note.textContent = (d && end.value && end.value < d ? "Das Ende der Einheit liegt vor ihrem Beginn – so gibt es keine Termine. " : "") + (!span || !d || (d >= span.from && d <= span.to) ? "" : "Der Beginn liegt nicht im " + (half ? "Halbjahr " + klass.slice(0, 2) + " des Schuljahres " : "Schuljahr ") + c.schoolYear +
+      note.textContent = (d && end.value && end.value < d ? "Das Ende der Einheit liegt vor ihrem Beginn und zählt deshalb nicht. " : "") + (!span || !d || (d >= span.from && d <= span.to) ? "" : "Der Beginn liegt nicht im " + (half ? "Halbjahr " + klass.slice(0, 2) + " des Schuljahres " : "Schuljahr ") + c.schoolYear +
         " (" + fmtDay(span.from).slice(4) + " bis " + fmtDay(span.to).slice(4) + "). Bitte prüfen Sie die Angaben; speichern lässt sich die Einheit trotzdem.");
     };
     start.addEventListener("input", check); end.addEventListener("input", check);
@@ -232,12 +232,12 @@ export async function unitPage(id) {
 
   // Unterrichtsfreie Tage der Schule (Einstellungen, Nachtrag 24) im Zeitraum – nur zur Ansicht; „Ferien und bekannte Ausfälle“ bleibt für Ausfälle nur dieser Klasse
   function schoolFreeBox(p) {
-    const list = p.start && p.end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= p.end) : [];
+    const end = endOf(p), list = p.start && end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= end) : [];
     const who = gs ? "der Grundschule" : "des Gymnasiums";
     return h("div", { class: "fd-unit", role: "group", "aria-labelledby": "fd-unit-h" },
       h("p", { class: "small fd-unit-h", id: "fd-unit-h" }, h("strong", { text: "Unterrichtsfreie Tage " + who }), " (aus den Einstellungen, gelten für alle Einheiten " + who + "):"),
       list.length ? h("ul", { class: "small fd-unit-list" }, list.map((b) => h("li", { text: b.label + ": " + freeRangeText(b) })))
-        : h("p", { class: "small muted", text: p.start && p.end ? "Keine im Zeitraum der Einheit." : "Sie gelten, sobald Beginn und Ende eingetragen sind." }),
+        : h("p", { class: "small muted", text: p.start && end ? "Keine im Zeitraum der Einheit." : "Sie gelten, sobald Beginn und Ende eingetragen sind." }),
       h("p", { class: "small", text: "An diesen Tagen gibt es keine Termine; „Sitzungen verfügbar“ zählt sie schon nicht mit." }),
       h("p", { class: "small" }, h("a", { href: "#/lk/einstellungen", text: "In den Einstellungen bearbeiten" })));
   }

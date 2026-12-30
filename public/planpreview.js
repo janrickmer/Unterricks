@@ -19,7 +19,8 @@ function classPart(p) {
   const from = fromText(p.from, p.today);
   return [table(["Klasse oder Kurs", "bisher", from], p.classes.map((k) => h("tr", null, h("th", { scope: "row", text: k.label }),
     cell("bisher", k.fresh ? "neu angelegt" : terms(k.old)), cell(from, k.out ? h("strong", { text: "nicht mehr im Stundenplan" }) : terms(k.next))))),
-    p.classes.flatMap((k) => k.replaced.map((s) => h("p", { class: "small", text: k.label + ": Die bisher geplante Änderung ab " + fmtDay(s.from) + " (" + (timesShort(s.weekdays, true) || "nicht mehr im Stundenplan") + ") fällt damit weg." })))];
+    p.classes.flatMap((k) => [...(k.crossed && k.crossed.length ? [h("p", { class: "small", text: k.label + ": " + k.crossed.map((x) => timesShort([x.from], true) + " wird zu " + timesShort([x.to], true)).join(", ") + ". Das ändert nur etwas für Einheiten, die nicht alle Termine der Klasse haben." })] : []),
+      ...k.replaced.map((s) => h("p", { class: "small", text: k.label + ": Die bisher geplante Änderung ab " + fmtDay(s.from) + " (" + (timesShort(s.weekdays, true) || "nicht mehr im Stundenplan") + ") fällt damit weg." }))])];
 }
 function weekPart({ school, monday, week, changed, replaced }) {
   const who = school === "gs" ? "alle Kurse der Grundschule" : "alle Klassen und Kurse am Gymnasium";
@@ -64,8 +65,9 @@ export function previewBody(p, extend) {
 }
 
 const outdated = (e) => !!e && (e.code === "unit_conflict" || e.code === "exists");   // exists: eine neue Klasse gibt es inzwischen schon
+export const unsure = (e) => !(e && e.status >= 400 && e.status < 500);   // kein klares Nein des Servers (Verbindung weg, Antwort abgerissen): Vielleicht hat er trotzdem gespeichert
 /* Ablauf der Vorschau, überall derselbe: anzeigen, Ende verlängern (neu rechnen), speichern. Hat sich inzwischen etwas geändert (409), wird nichts gespeichert und neu gerechnet.
-   load(extend) → Antwort der Vorschau {preview, check} · save({check, shift, extend}) → Antwort des Speicherns · saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen
+   load(extend) → Antwort der Vorschau {preview, check}, dazu auf Wunsch said: ein Satz davor · save({check, shift, extend}) → Antwort des Speicherns · saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen
    (z. B. die Klassen neu lesen) · cancel: „Abbrechen“ · single: Beschriftung, wenn es nur einen Knopf zum Speichern gibt.
    → {box: Inhalt, foot: Knöpfe, show(): anzeigen, wirft bei einem Fehler, stale(Text): ungültig – beide Knöpfe zum Speichern sind aus, ready()} */
 export function previewPane({ load, save, saved, refresh = async () => {}, cancel, single = null }) {
@@ -93,11 +95,12 @@ export function previewPane({ load, save, saved, refresh = async () => {}, cance
     state = r;
     clear(body).append(...previewBody(r.preview, (id, on) => { if (on) extend.add(id); else extend.delete(id); again(); }));
     note.classList.toggle("warnc", late);
-    note.textContent = (late ? changed + " " : "") + previewSummary(r.preview);
+    note.textContent = nn(late ? changed : null, r.said || null, previewSummary(r.preview)).join(" ");
     lock();
     return true;
   }
   const fail = (e) => { stateLine(err, (e && e.message) || String(e), "err"); lock(); };
+  const gone = () => !note.isConnected;   // während noch gespeichert wurde, hat die Lehrkraft das Fenster geschlossen oder die Seite verlassen
   async function again() {
     const id = (document.activeElement && document.activeElement.closest(".tp-unit") || { dataset: {} }).dataset.unit;
     note.textContent = "Rechne neu …";
@@ -117,11 +120,12 @@ export function previewPane({ load, save, saved, refresh = async () => {}, cance
       try { done = await save({ check, shift, extend: [...extend] }); }
       catch (e) {
         bad = e;
-        if (outdated(e)) { try { await show(e); bad = null; } catch (x) { bad = x; } }
+        if (outdated(e) && !gone()) { try { await show(e); bad = null; } catch (x) { bad = x; } }
       }
     }, "Speichere …");
     lock();
     if (done) { state = null; lock(); saved(done, shift); return; }
+    if (bad && gone()) { toast("Stundenplan: " + (unsure(bad) ? "Ob gespeichert wurde, ist nicht sicher. " + bad.message : "Gespeichert wurde nichts. " + (outdated(bad) ? "Inzwischen hat sich etwas geändert." : bad.message)), "err", 9000); return; }
     const a = document.activeElement, at = bad ? btn : note;   // der gesperrte Knopf hat den Fokus womöglich verloren
     if (bad) fail(bad); else note.scrollIntoView({ block: "center" });
     if (!a || a === document.body) at.focus({ preventScroll: true });

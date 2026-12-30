@@ -139,7 +139,7 @@ function statesIn(p, from, to) {
 }
 /* Hat ein Stand aus dem Zeitraum der Einheit Termine? (ein leerer neuer Stand löscht die Vergangenheit nicht) */
 export const hasTimes = (params) => hasStates(normalizeParams(params));
-const hasStates = (p) => statesIn(p, p.start, p.end).some((x) => x.weekdays.length > 0);
+const hasStates = (p) => statesIn(p, p.start, endOf(p)).some((x) => x.weekdays.length > 0);
 
 /* Alle Unterrichtstermine im Zeitraum nach Stundenplan, ohne Ferien/Ausfälle der Einheit und ohne die unterrichtsfreien Tage der Schule
    (schoolBreaks); der Klausurtag wird markiert */
@@ -442,7 +442,7 @@ export const timesShort = (weekdays, withEnd = false) => (weekdays || []).map((w
   (w.week ? " (" + WEEK_TEXT[w.week] + ")" : "")).join(", ");
 const dayMonth = (iso) => iso.slice(8, 10) + "." + iso.slice(5, 7) + ".";
 export function timesText(raw, now = Date.now()) {
-  const p = normalizeParams(raw), list = statesIn(p, p.start || berlinToday(now), p.end);
+  const p = normalizeParams(raw), list = statesIn(p, p.start || berlinToday(now), endOf(p));
   if (!list.some((x) => x.weekdays.length)) return "";
   return list.length === 1 ? timesWords(list[0].weekdays) : list.map((x, i) => (i ? "ab " + dayMonth(x.from) : "bis " + dayMonth(x.until)) + ": " + timesWords(x.weekdays)).join(" · ");
 }
@@ -741,7 +741,7 @@ export function freeSlots(params, rows, now = Date.now()) {
    joinTimes). Ohne Ende oder Stundenplan: [] */
 export function slotsAfterEnd(params, n, now = Date.now(), later = null) {
   const p = normalizeParams(params);
-  if (!p.end || !(n > 0)) return [];
+  if (!endOf(p) || !(n > 0)) return [];
   const { weekdays, before } = timesToParams(joinTimes(timesOf(p), later));
   return upcoming(sortSlots(lessonSlots(computeSlots({ ...p, weekdays, before, start: addDays(p.end, 1), end: addDays(p.end, 380) }))), now).slice(0, n);
 }
@@ -781,6 +781,9 @@ export function pairTimes(before, after) {
   return [...a.map((from, i) => ({ from, to: hit.has(i) ? b[hit.get(i)] : null })), ...b.filter((_, j) => !used.has(j)).map((to) => ({ from: null, to }))];
 }
 export const pairsNew = (pairs) => pairs.map((p) => p.to).filter(Boolean).sort(byTerm);   // … und der neue Stand der Klasse dazu
+/* Vertauschte Termine („Mo wird zu Di, Di wird zu Mo“) → diese Paare: Der alte Termin gehört danach zu einem anderen Paar, der neue gehörte bisher zu einem anderen. Am Stand der Klasse ist das
+   nicht abzulesen, eine Einheit mit nur einem der Termine wechselt aber */
+export const pairsCrossed = (pairs) => pairs.filter((p) => p.from && p.to && !sameTerm(p.from, p.to) && pairs.some((q) => sameTerm(q.to, p.from)) && pairs.some((q) => sameTerm(q.from, p.to)));
 // A- und B-Wochen als Menge: 1 = A, 2 = B, 3 = jede
 const weekBits = (w) => (w.week === "A" ? 1 : w.week === "B" ? 2 : 3);
 const withBits = ({ week, ...w }, bits) => (bits === 3 ? w : { ...w, week: bits === 1 ? "A" : "B" });
@@ -1361,7 +1364,7 @@ export const planCheckText = (lk, gs = false) => "Die Termine stehen fest: Ände
   "und was mit Stunden ohne Termin geschehen soll (mit einer anderen zusammenlegen, kürzen oder die Einheit verlängern). " + (lk ? "Schlage der Lehrkraft nur dort etwas vor, wo etwas nicht passt." : "Sage mir kurz, was passt, und schlage nur dort etwas vor, wo etwas nicht passt.");
 /* Abschnitt „Was passiert ist“ der Prompts zum Überarbeiten: Ausfälle, unterrichtsfreie Tage, neuer Stundenplan (items = reviseItems); die Einheit nennt der erste Satz */
 export function revisionFacts(unit, items, gs) {
-  const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), end = normalizeParams(unit.params).end, undated = undatedOf(unit.rows), lengths = items.flatMap((x) => x.lengths || []);
+  const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), end = endOf(normalizeParams(unit.params)), undated = undatedOf(unit.rows), lengths = items.flatMap((x) => x.lengths || []);
   const title = unit.title || (unit.plan || {}).titel || "ohne Titel", parts = [], name = () => (parts.length ? [null, null] : [unit.id, title]);
   if (sick.length || (gs && !items.length)) parts.push("Wegen Ausfällen (Lehrkraft krank: " + (sick.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "")).join("; ") || "–") + ") hat Unterricks die ausgefallene und alle folgenden Stunden der Einheit " +
     unit.id + " („" + title + "“) um je einen Termin verschoben");

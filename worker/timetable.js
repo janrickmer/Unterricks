@@ -9,10 +9,10 @@ import { requireTeacher } from "./auth.js";
 import { ENTRIES, KEY, COURSE_GONE, entriesOf, isCourseId, blankEntry, checkTimes, newGymEntry, memberStmts, saveStmts, createStmts, weekStmts, withWeekAnswer, spanOf, yearLabel } from "./classes.js";
 import { newGsCourse, gsCourseOut } from "./gs.js";
 import { calendarStmt, calendarOf, whoOf } from "./freedays.js";
-import { paramsOf, reviseData, planRevise, settleRevise, pendingPlan, isDraft, fromLessons, mirrorStmt } from "./units.js";
+import { paramsOf, reviseData, planRevise, settleRevise, pendingPlan, isDraft, lastDay, fromLessons, mirrorStmt } from "./units.js";
 import { liveNow } from "./trash.js";
 import { GS_SUBJECT, berlinToday, addDays, mondayOf, isIsoDate, fmtDay, schoolYearOf, schoolYearInfo, groupKeyOf, courseGroupLabel, subjectName } from "../public/shared.js";
-import { normalizeParams, normalizeWeekdays, storeParams, withCalendar, timesOf, timesToParams, timesAt, timesUntil, setTimesFrom, sameTimes, sameStates, sameTerm, usesWeeks, weekdaysOn, schoolOf, lessonBegun, pairsNew, followClass, continueTimes,
+import { normalizeParams, normalizeWeekdays, storeParams, withCalendar, timesOf, timesToParams, timesAt, timesUntil, setTimesFrom, sameTimes, sameStates, sameTerm, usesWeeks, weekdaysOn, schoolOf, lessonBegun, pairsNew, pairsCrossed, followClass, continueTimes,
   setWeekFrom, endOf, unitPeriod, endLimit, besideOn, planTimesChange, longerEnd, TIMES_MAX } from "../public/planning.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -141,7 +141,7 @@ async function planChange(c, body) {
     const label = labelOf(d, e), now = timesAt(e.times, from), old = now ? now.weekdays : [];
     if (e.year !== year) throw bad(label + " gehört nicht zum Schuljahr " + year + ", in dem der Stundenplan gelten soll.");
     const pairs = k.out === true ? old.map((w) => ({ from: w, to: null })) : pairsFrom(k.terms, old, label), next = pairsNew(pairs), set = setTimesFrom(e.times, from, next), times = set[0].from > first ? [{ from: first, weekdays: [] }, ...set] : set;
-    if (sameStates(times, e.times)) continue;   // nichts geändert
+    if (sameStates(times, e.times) && !pairsCrossed(pairs).length) continue;   // nichts geändert
     classes.push({ e, label, old, next, times, pairs, now, replaced: e.times.filter((t) => t.from > from || (t.from === from && from > first && !sameTimes(t.weekdays, next))) });
   }
   // A-/B-Wochen: erste Antwort je Schule, wie beim Anlegen einer Klasse
@@ -224,18 +224,18 @@ function selbstlernOf(r, courseId) {
     return { lessonId: l.id, unitId: l.unitId, title: l.title, from: place(l), to: place(after), nextFrom: a ? place(a) : null, nextTo: b ? place(b) : null, own };
   }).filter((s) => JSON.stringify([s.from, s.nextFrom]) !== JSON.stringify([s.to, s.nextTo])).slice(0, 1));
 }
-/* Klausurtermin, der bisher auf einem Unterrichtstag lag und jetzt nicht mehr – auch bei einem Entwurf */
+/* Klausurtermin ab heute, der bisher auf einem Unterrichtstag lag und jetzt nicht mehr – auch bei einem Entwurf (ein Tausch der laufenden Woche gilt schon ab Montag) */
 const teachesOn = (params, day) => weekdaysOn(params, day).some((w) => addDays(mondayOf(day), w.day - 1) === day);
 function examOf(r, u) {
   const day = u.x.params.exam;
-  return day && day >= r.from && u.params && teachesOn(withCalendar(paramsOf(u.x.u), r.d.cal, u.x.u.subject), day) && !teachesOn(u.params, day) ? day : null;
+  return day && day >= r.from && day >= r.d.today && u.params && teachesOn(withCalendar(paramsOf(u.x.u), r.d.cal, u.x.u.subject), day) && !teachesOn(u.params, day) ? day : null;
 }
 function view(r) {
   const loose = new Map(r.loose.map((e) => [e.id, labelOf(r.d, e)])), linked = new Set(r.d.units.flatMap((x) => x.rows.map((w) => x.u.id + w.uid)));
   return {
     kind: r.kind, from: r.from, today: r.d.today, weeks: r.weeks && { school: r.weeks.school, monday: r.weeks.monday, week: r.weeks.week, changed: r.weeks.changed, replaced: r.weeks.replaced },
-    classes: [...r.classes.map((k) => ({ id: k.e.id, label: k.label, old: k.old, next: k.next, out: !k.next.length, fresh: false, replaced: k.replaced })),
-      ...r.fresh.map((k) => ({ id: null, label: k.label, old: [], next: k.weekdays, out: false, fresh: true, replaced: [] }))],
+    classes: [...r.classes.map((k) => ({ id: k.e.id, label: k.label, old: k.old, next: k.next, out: !k.next.length, fresh: false, crossed: pairsCrossed(k.pairs), replaced: k.replaced })),
+      ...r.fresh.map((k) => ({ id: null, label: k.label, old: [], next: k.weekdays, out: false, fresh: true, crossed: [], replaced: [] }))],
     units: r.units.map((u) => {
       const w = whoOf(u.x.u.subject, u.x.klass, r.d.gs), p = u.plan;
       return { id: u.x.u.id, courseId: u.x.courseId || null, title: u.x.u.title || "", school: w.school, label: w.label, fach: w.subject, version: u.x.u.version, old: u.old, next: u.next, own: u.own, part: u.part, touched: u.touched, draft: u.draft,
@@ -263,12 +263,14 @@ const holdArgs = (r) => [JSON.stringify(r.units.map((u) => ({ id: u.x.u.id, v: u
 const guardStmt = (db, args) => db.prepare("SELECT json(CASE WHEN " + HOLDS + " THEN '1' ELSE '-' END) AS ok").bind(...args);
 /* Was an einer Einheit gespeichert wird → Felder oder null (nichts). shift = verteilen; sonst bleiben ihre Stunden stehen, und der Eintrag sagt, dass das noch aussteht */
 function unitFields(c, r, u, shift) {
-  const { x, plan } = u, t = timesToParams(u.times), old = parseJ(x.u.params, {}), moves = !!plan && (shift || u.always), rows = moves ? plan.rows : null, undated = (rows || x.rows).filter((w) => !w.date).map((w) => w.uid);
+  const { x, plan } = u, old = parseJ(x.u.params, {}), moves = !!plan && (shift || u.always), rows = moves ? plan.rows : null, undated = (rows || x.rows).filter((w) => !w.date).map((w) => w.uid);
+  // liegt danach keine Stunde mehr hinter dem Ende der Einheit, hat sie auch keinen Stand von dort (DATENMODELL 4.3)
+  const times = timesUntil(u.times, lastDay(u.e, x.klass, u.end || endOf(x.params), rows || x.rows)), t = timesToParams(times);
   const item = plan && plan.moves.length ? { id: randomId(4), kind: "plan", date: r.from, moved: moves ? plan.moved : 0, ...(moves ? {} : { pending: true }), at: c.now, lengths: moves ? plan.lengthChanges.map(({ uid, n, from, to }) => ({ uid, n, from, to })) : [] } : null;
   const rev = r.kind === "unit" ? settleRevise(x.rev, plan, undated) : x.rev || item ? planRevise(x.rev, r.from, item, undated) : null;
   const next = { params: JSON.stringify({ ...storeParams(old), weekdays: t.weekdays, ...(u.end ? { end: u.end } : {}) }), before: t.before.length ? JSON.stringify(t.before) : null, rows: rows ? JSON.stringify(rows) : x.u.rows, revise: rev ? JSON.stringify(rev) : null };
   // nichts zu speichern: Stand, Stunden, Ende und Hinweis bleiben (Tausch der A-/B-Woche, der an den Terminen dieser Einheit nichts ändert)
-  const same = r.kind !== "unit" && sameStates(u.times, x.times) && !u.end && !item && (!rev || (rev.open === x.rev.open && rev.items.length === x.rev.items.length));
+  const same = r.kind !== "unit" && sameStates(times, x.times) && !u.end && !item && (!rev || (rev.open === x.rev.open && rev.items.length === x.rev.items.length));
   return same ? null : { id: x.u.id, v: x.u.version, ...next, moved: rows, item };
 }
 async function store(c, r, shift) {

@@ -189,7 +189,7 @@ Die Einheit behält ihre eigene Kopie, denn sie darf von der Klasse abweichen (z
   nicht, die schon vorher gilt, und ein vorgezogener Beginn rechnete mit dem falschen Plan. Nur Stände, die nach ihrem
   Ende und nach ihrer letzten Stunde beginnen, hat sie nie, auch nicht, wenn das Ende später nach vorn rückt. Steht das
   Ende noch nicht fest, zählt in der Q-Phase das Ende des Halbjahres; sonst bleiben alle späteren Stände, bis es
-  eingetragen ist.
+  eingetragen ist. Ein Ende vor dem Beginn (vertippt) zählt überall wie ein fehlendes (`endOf`).
 - **Rückt das Ende nach hinten oder entfällt es** (Rahmendaten, `extend_unit`, der Vorschlag „neues Ende“ in den Prompts),
   zählt für die neue Zeit der Stundenplan der Klasse: Deren Änderungen aus dieser Zeit kommen dazu, soweit sie fehlen,
   nach der Zuordnung aus Abschnitt 6 (3.H4). War bisher kein Ende eingetragen, gilt in der Q-Phase das des Halbjahres als
@@ -326,6 +326,9 @@ der bisher am Stichtag gilt.
   gemeinsamen Wochen, auch bei einer Einheit, die ihn sonst nicht bekäme; für sie gilt er nur in diesen Wochen. Hat ein
   eigener keine Uhrzeit, genügt der Tag. Ist ein Termin ohne Uhrzeit einem der Klasse zugeordnet, zählt er mit deren
   Uhrzeit.
+- Tauscht die Lehrkraft Termine einer Klasse gegeneinander („Mo wird zu Di“, „Di wird zu Mo“), bleiben deren Stand und
+  `course_times` gleich. Eine Einheit, die nur einen davon hat, wechselt trotzdem; die Vorschau nennt den Tausch in einem
+  Satz (`pairsCrossed`).
 - Kämen für eine Einheit mehr als zehn Termine zusammen, wird die Änderung mit ihrem Namen abgelehnt.
 - Nimmt die Lehrkraft die Klasse ganz heraus, hat die Einheit ab dem Stichtag keine Termine mehr, auch keine eigenen.
   Dasselbe gilt, wenn alle Termine der Klasse entfallen und keiner dazukommt.

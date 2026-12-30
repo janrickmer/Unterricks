@@ -5,7 +5,7 @@ import { h, clear, nn, pageHead, toast, errToast, busy, confirmDialog, icon, sta
 import { render, go } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { fmtClockBerlin, normalizeGsCourse, GS_CLASS_LETTERS, GS_LIMITS } from "./shared.js";
-import { claudeGymRevisionPrompt, reviseItems, reviseKind, revisePending, reviseCause, reviseTexts, undatedOf } from "./planning.js";
+import { claudeGymRevisionPrompt, reviseItems, reviseKind, revisePending, reviseCause, endOf, reviseTexts, undatedOf } from "./planning.js";
 import { baseLink, uploadBaseFile, editBase, basePdfButton } from "./bases.js";
 import { parentViewDom } from "./parents.js";
 import { claudeHandoff } from "./claude.js";
@@ -157,7 +157,7 @@ export function reviseBox(unit, opt = {}) {
     .finally(() => { fullP = null; })));
   if (!full) loadFull().catch(() => {});
   const items = reviseItems(rv), kinds = new Set(items.map(reviseKind)), only = (k) => kinds.size === 1 && kinds.has(k), pending = revisePending(rv), gymU = unit.subject !== "gs", hid = "rv-h-" + unit.id;
-  const text = reviseTexts({ items, undated: undatedOf(unit.rows), end: (unit.params || {}).end || null });
+  const text = reviseTexts({ items, undated: undatedOf(unit.rows), end: endOf(unit.params || {}) });
   const claudeBtn = h("button", { class: "btn" + (pending ? "" : " primary"), type: "button", onclick: async (e) => {
     const b = e.currentTarget;
     let u = full;
@@ -200,7 +200,8 @@ export function reviseBox(unit, opt = {}) {
     // danach lädt die Seite neu – ungespeicherte Änderungen gingen dabei verloren (opt.unsaved: ja/nein oder, woran: „den Gegenständen zum Mitbringen“)
     const left = opt.unsaved && opt.unsaved();
     if (left) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + (typeof left === "string" ? left : "der Einheit") + ". Danach lassen sich die Sitzungen verschieben.", "err", 7000); return; }
-    shiftDialog(unit, async () => { try { const r = await tapi("GET", "/api/teacher/units/" + unit.id); if (opt.onChange) opt.onChange(r.unit); refocus(); } catch (x) { errToast(x); } });
+    const root = box.closest("main") || box;   // ist die Lehrkraft inzwischen auf einer anderen Seite, bleibt sie dort
+    shiftDialog(unit, async () => { try { const r = root.isConnected && await tapi("GET", "/api/teacher/units/" + unit.id); if (!root.isConnected) return; if (opt.onChange) opt.onChange(r.unit); refocus(); } catch (x) { errToast(x); } });
   } }, "Sitzungen jetzt verschieben") : null;
   // Verschwindet der Kasten (Erledigt, rückgängig), fiele der Fokus auf body: dann – und nur dann – auf die Überschrift der (neu aufgebauten) Seite
   const refocus = () => {

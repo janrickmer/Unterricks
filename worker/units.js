@@ -12,7 +12,7 @@ import { gsCourseOut } from "./gs.js";
 import { isPlannedText, shareTextOf } from "../public/sharelib.js";
 import { isValidSubject, isValidClass, classAllowed, subjectName, classShort, GS_SUBJECT, greetingText, fmtDay, isIsoDate, berlinToday, addDays, groupKeyOf, courseGroupClasses, klassForNewUnit } from "../public/shared.js";
 import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeCompetence, assignDates, keepStarts, slotLeft, redistribute, withStarts, lessonSlots, repackFuture, slotsAfterEnd, occupy, storeParams, withCalendar, hasTimes,
-  timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError, normalizeWeekdays, continueTimes, unitPeriod, besideOn, rowChanges, reviseItems, revisePending, undatedOf, usesWeeks, schoolOf, TIMES_MAX } from "../public/planning.js";
+  timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError, normalizeWeekdays, continueTimes, endOf, unitPeriod, besideOn, rowChanges, reviseItems, revisePending, undatedOf, usesWeeks, schoolOf, TIMES_MAX } from "../public/planning.js";
 import { applicableList, cleanKompetenz, upperListApplies, NO_LIST_TEACHER } from "../public/competences.js";
 import { loadCalendar, calendarStmt, calendarOf, whoOf } from "./freedays.js";
 
@@ -122,13 +122,13 @@ export async function linkedLessons(db, unitId, gs = false) {
 }
 export async function unitFull(db, u, calendar = null, now = Date.now()) {
   const [lessons, cal] = await Promise.all([linkedLessons(db, u.id, u.subject === GS_SUBJECT), calendar || loadCalendar(db)]), params = paramsCal(u, cal);
-  const { info, entry } = await courseEntry(db, u.subject, u.klass, { courseId: u.course_id, unit: { end: params.end }, now });
+  const { info, entry } = await courseEntry(db, u.subject, u.klass, { courseId: u.course_id, unit: { end: endOf(params) }, now });
   return withLater(db, unitOut(u, { slots: computeSlots(params), lessons, course: info }, cal), entry, cal);
 }
 /* Was sich nach dem Ende einer Einheit am Stundenplan ihrer Klasse ändert und was sie beim Verlängern mitbekäme → out.later (fürs neue Ende in den Prompts, nextEndOf); haben erst diese
    Stände A- und B-Wochen, kommen auch die dazu. out = unitOut mit Kalender, entry = Eintrag der Klasse (fehlt er, wird er gelesen) */
 export async function withLater(db, out, entry = null, cal = null) {
-  const { params } = out, e = params.end ? entry || (await entryById(db, out.courseId)) : null, last = e ? lastDay(e, out.klass, params.end, out.rows) : null;
+  const { params } = out, end = endOf(params), e = end ? entry || (await entryById(db, out.courseId)) : null, last = e ? lastDay(e, out.klass, end, out.rows) : null;
   if (!last) return out;
   const own = timesOf(params), later = (await continued(db, out, own, e, last)).filter((x) => x.from > last && !own.includes(x));
   if (!later.length) return out;
@@ -137,7 +137,7 @@ export async function withLater(db, out, entry = null, cal = null) {
 }
 /* letzter Tag, dessen Stundenplan für eine Einheit zählt (DATENMODELL 4.3): ihr Ende, ohne Ende in der Q-Phase das ihres Halbjahres – oder ihre letzte Stunde, wenn die später liegt.
    e = Eintrag ihrer Klasse; null = ohne Ende: alle Stände bleiben */
-function lastDay(e, klass, end, rows) {
+export function lastDay(e, klass, end, rows) {
   const day = end || (e && groupKeyOf(klass) !== klass ? spanOf(e, klass).period.to : null);
   return day && rows.reduce((a, r) => (r && r.date && r.date > a ? r.date : a), day);
 }
@@ -153,13 +153,13 @@ async function siblings(db, u, courseId) {
   const r = await db.prepare("SELECT klass, params, times_before, rows FROM units WHERE course_id=?1 AND id<>?2").bind(courseId, u.id).all();
   return (r.results || []).map((o) => ({ klass: o.klass, params: parseJ(o.params, {}), rows: parseJ(o.rows, []) }));
 }
-/* Entwurf (DATENMODELL 6 Nr. 6): Beginn oder Ende fehlt, und noch keine Stunde hatte je einen Termin. rev = reviseData */
-export const isDraft = ({ params, rows, lessons, rev }) => (!params.start || !params.end) && !rows.some((r) => r.date) && !lessons.some((l) => !l.cancelled) && !(rev && rev.items.some((i) => i.kind === "plan"));
+/* Entwurf (DATENMODELL 6 Nr. 6): Beginn oder Ende fehlt (ein Ende vor dem Beginn ist keines: endOf), und noch keine Stunde hatte je einen Termin. rev = reviseData */
+export const isDraft = ({ params, rows, lessons, rev }) => (!params.start || !endOf(params)) && !rows.some((r) => r.date) && !lessons.some((l) => !l.cancelled) && !(rev && rev.items.some((i) => i.kind === "plan"));
 /* Rahmendaten zum Neuverteilen, mit Kalender: Fehlt der Einheit Beginn oder Ende, gilt dafür DATENMODELL 6 Nr. 3 (unitPeriod; gespeichert wird davon nichts) – ohne diese Tage gäbe es keine
    Termine, und ihre Stunden verlören still die, die sie haben. Ein Entwurf bekommt so keine. params = mit Stundenplan und früheren Ständen, rows und lessons = bisherige Stunden und Sitzungen */
 async function spreadParams(db, u, params, rows, lessons, cal, now) {
   const p = normalizeParams(params);
-  if ((p.start && p.end) || isDraft({ params: p, rows, lessons, rev: reviseData(u.revise) })) return withCalendar(params, cal, u.subject);
+  if ((p.start && endOf(p)) || isDraft({ params: p, rows, lessons, rev: reviseData(u.revise) })) return withCalendar(params, cal, u.subject);
   const today = berlinToday(now), e = (await entryById(db, u.course_id)) || blankEntry(u.subject, groupKeyOf(u.klass), yearLabel(now)), { period, half } = spanOf(e, u.klass);
   return withCalendar({ ...params, ...unitPeriod({ params: p, rows }, await siblings(db, u, e.id), today, period, half) }, cal, u.subject);
 }
@@ -415,7 +415,7 @@ export async function routeSchedule(c) {
   const gs = new Map((g.results || []).map((x) => [x.id, gsCourseOut(x)]));
   const units = [], hints = [];
   for (const x of r.results || []) {
-    const u = scheduleUnit(x, gs, cfgs), hint = x.revise ? hintOf({ ...x, end: parseJ(x.params, {}).end }, gs) : null;
+    const u = scheduleUnit(x, gs, cfgs), hint = x.revise ? hintOf({ ...x, end: endOf(parseJ(x.params, {})) }, gs) : null;
     if (u) units.push({ ...u, courseId: x.course_id || null });
     if (hint) hints.push(hint);
   }
@@ -442,7 +442,7 @@ export async function routeUnitCreate(c) {
   const id = randomId(8), params = storeParams(normalizeParams(body.params)), to = home ? { entry: home, key: [home.group, home.year], stmts: ensureStmts(c.db, [home], c.now) } : await entryForNew(c.db, { subject, klass, year: course && course.schoolYear }, c.now);
   if (gs) params.exam = null;   // in der Grundschule gibt es keine Klausuren
   let earlier = [];
-  if (!params.weekdays.length) { const t = timesForUnit(to.entry, klass, params.end); params.weekdays = t.weekdays; earlier = t.before; }
+  if (!params.weekdays.length) { const t = timesForUnit(to.entry, klass, endOf(params)); params.weekdays = t.weekdays; earlier = t.before; }
   await c.db.batch([...to.stmts, ...(await weekStmts(c.db, subject, [params.weekdays], body.schoolWeek, c.now)),
     c.db.prepare("INSERT INTO units(id, subject, klass, course_id, title, params, times_before, created_at, updated_at) VALUES(?1, ?2, ?3, " + (gs ? "?3" : courseIdSql("?2", "?8", "?9")) + ", ?4, ?5, ?7, ?6, ?6)")
       .bind(id, subject, klass, cleanLine(body.title, 200), JSON.stringify(params), c.now, earlier.length ? JSON.stringify(earlier) : null, ...(gs ? [] : to.key))]);
@@ -518,7 +518,7 @@ export async function routeUnitPatch(c, id) {
   }
   // Das Ende rückt nach hinten oder fällt weg; ohne Ende gilt in der Q-Phase das des Halbjahres – auch, wenn die Einheit in das zweite umzieht
   if ((params || body.klass !== undefined) && (body.courseId === undefined || body.courseId === u.course_id)) {
-    const was = normalizeParams(parseJ(u.params, {})).end || null, end = params ? params.end || null : was, klass = typeof body.klass === "string" ? body.klass : u.klass;
+    const was = endOf(normalizeParams(parseJ(u.params, {}))), end = params ? endOf(params) : was, klass = typeof body.klass === "string" ? body.klass : u.klass;
     if (was ? !end || end > was : groupKeyOf(u.klass) !== u.klass && (!!end || klass !== u.klass)) {
       const e = await entryById(c.db, u.course_id);
       times = await continued(c.db, params ? { ...u, params } : u, times, e, lastDay(e, u.klass, was, parseJ(u.rows, [])), end || lastDay(e, klass, null, []));
@@ -582,8 +582,8 @@ export async function routeUnitPatch(c, id) {
   }
   // Stundenplan mit seinen Ständen; einen, der erst nach dem Ende und nach der letzten Stunde beginnt, hat die Einheit nie (auch nicht, wenn das Ende nach vorn rückt)
   if (params || rows || home) {
-    const own = params || storeParams(parseJ(u.params, {}));
-    if (times.length > 1) times = timesUntil(times, lastDay(own.end || groupKeyOf(klass) === klass ? null : await entryById(c.db, courseId), klass, own.end || null, rows || parseJ(u.rows, [])));
+    const own = params || storeParams(parseJ(u.params, {})), end = endOf(own);
+    if (times.length > 1) times = timesUntil(times, lastDay(end || groupKeyOf(klass) === klass ? null : await entryById(c.db, courseId), klass, end, rows || parseJ(u.rows, [])));
     const t = timesToParams(times), earlier = t.before.length ? JSON.stringify(t.before) : null;
     if (params || !sameTimes(t.weekdays, normalizeParams(own).weekdays)) fields.params = JSON.stringify({ ...own, weekdays: t.weekdays });
     if (earlier !== (u.times_before ?? null)) fields.times_before = earlier;
@@ -697,10 +697,11 @@ export async function extendUnit(db, u, opts, source, now) {
   if (!Number.isInteger(ver)) throw bad("Bitte base_version aus get_unit angeben.");
   if (ver !== u.version) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte neu laden.", { version: u.version });
   if (!Number.isInteger(n) || n < 1 || n > EXTEND_MAX) throw bad("termine muss 1, 2 oder 3 sein (so viele Termine laut Stundenplan kommen nach dem bisherigen Ende dazu).");
-  const own = normalizeParams(paramsOf(u)), cal = await loadCalendar(db), entry = own.end ? await entryById(db, u.course_id) : null;
+  const own = normalizeParams(paramsOf(u)), cal = await loadCalendar(db), oldEnd = endOf(own), entry = oldEnd ? await entryById(db, u.course_id) : null;
   // Änderungen am Stundenplan der Klasse nach dem bisherigen Ende kommen dazu (DATENMODELL 4.3)
-  const times = await continued(db, u, timesOf(own), entry, own.end ? lastDay(entry, u.klass, own.end, parseJ(u.rows, [])) : null), params = { ...own, ...timesToParams(times) };
-  if (!params.end || !(hasTimes(own) || times.some((x) => x.weekdays.length))) throw bad("Die Einheit hat in den Rahmendaten noch kein Ende oder keinen Stundenplan – das trägt die Lehrkraft in der Plattform ein.");
+  const times = await continued(db, u, timesOf(own), entry, oldEnd ? lastDay(entry, u.klass, oldEnd, parseJ(u.rows, [])) : null), params = { ...own, ...timesToParams(times) };
+  if (own.end && !oldEnd) throw bad("Das Ende der Einheit liegt in den Rahmendaten vor ihrem Beginn – das berichtigt die Lehrkraft in der Plattform.");
+  if (!oldEnd || !(hasTimes(own) || times.some((x) => x.weekdays.length))) throw bad("Die Einheit hat in den Rahmendaten noch kein Ende oder keinen Stundenplan – das trägt die Lehrkraft in der Plattform ein.");
   const raw = Array.isArray(opts.stunden) ? opts.stunden : [];
   if (raw.length > n) throw bad("Mehr neue Stunden (" + raw.length + ") als Termine (" + n + "): Jede neue Stunde braucht einen Termin – erhöhe termine (höchstens " + EXTEND_MAX + ") oder schicke weniger Stunden.");
   const names = !gs && raw.some((r) => r && r.kompetenz !== undefined) ? await unitCompetences(db, u) : [];
@@ -765,7 +766,7 @@ export async function extendUnit(db, u, opts, source, now) {
   const made = new Set(newLessons.filter((x) => lessonOf.get(x.row) === x.id).map((x) => x.row));
   const out = changed.map((c) => { const r = rows[c.i]; return { n: c.i + 1, uid: r.uid, stundenfrage: r.stundenfrage, date: r.date, time: r.time || null, minutes: r.minutes ?? null,
     lessonId: lessonOf.get(r.uid) || null, created: made.has(r.uid), fresh: c.fresh }; });
-  return { version: last.version, oldEnd: params.end, end, rows: out, free, pending: planned ? out.filter((r) => !r.lessonId).length : 0 };
+  return { version: last.version, oldEnd, end, rows: out, free, pending: planned ? out.filter((r) => !r.lessonId).length : 0 };
 }
 export async function routeUnitRowPut(c, id, uid) {
   await requireTeacher(c);

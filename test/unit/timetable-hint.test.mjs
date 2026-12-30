@@ -18,7 +18,7 @@ async function world(klasse, { terms = "Mo 08:00>Do 08:00, Di 08:00", shift = tr
   return { c, k, u };
 }
 const full = async (c, u) => (await ok(c, "GET", "/units/" + u)).unit;
-const inUnit = (x) => (x.revise && x.revise.open ? P.reviseTexts({ items: P.reviseItems(x.revise), undated: P.undatedOf(x.rows), end: x.params.end }) : null);
+const inUnit = (x) => (x.revise && x.revise.open ? P.reviseTexts({ items: P.reviseItems(x.revise), undated: P.undatedOf(x.rows), end: P.endOf(x.params) }) : null);
 const inList = async (c, u) => { const h = (await ok(c, "GET", "/schedule")).hints.find((x) => x.unitId === u); return h ? P.reviseTexts(h) : null; };
 /* der Hinweis steht in der Einheit und in der Liste (Startseite, Einstellungen) mit denselben Sätzen – oder an keiner Stelle */
 async function texts(c, u) { const a = inUnit(await full(c, u)), b = await inList(c, u); assert.deepEqual(a, b, "überall derselbe Hinweis"); return a; }
@@ -165,9 +165,9 @@ test("save_unit_plan schließt den Hinweis; in der Grundschule verteilt es ausst
     assert.deepEqual([await texts(b.c, b.u), plan(b.c, b.u)], [null, NEW], JSON.stringify([shift, lessons, uid]) + ": " + text);
   }
 });
-test("Fehlt der Einheit Beginn oder Ende, verlieren ihre Stunden beim Neuverteilen keinen Termin: save_unit_plan in der Grundschule, „Termine neu verteilen“ in beiden Schulen", async () => {
-  const again = async (c, u) => { const x = await full(c, u); await ok(c, "PATCH", "/units/" + u, { rows: x.rows, assignDates: true, baseVersion: x.version }); }, NONE = { start: null, end: null };
-  for (const gap of [{ end: null }, { start: null }, NONE]) {
+test("Fehlt der Einheit Beginn oder Ende oder liegt das Ende vor dem Beginn, verlieren ihre Stunden beim Neuverteilen keinen Termin: save_unit_plan in der Grundschule, „Termine neu verteilen“ in beiden Schulen", async () => {
+  const again = async (c, u) => { const x = await full(c, u); await ok(c, "PATCH", "/units/" + u, { rows: x.rows, assignDates: true, baseVersion: x.version }); }, NONE = { start: null, end: null }, WRONG = "2026-01-31";
+  for (const gap of [{ end: null }, { start: null }, NONE, { end: WRONG }]) {
     for (const [shift, lessons, uid] of [[true, true, true], [false, true, true], [false, false, true], [false, false, false]]) {
       const { c, u } = await world(gs(MODI), { shift, lessons, ...gap }), was = stored(c, u), text = await resend(c, u, uid), now = stored(c, u);
       assert.deepEqual([await texts(c, u), plan(c, u), now.start, now.end], [null, NEW, was.start, was.end], JSON.stringify([gap, shift, lessons, uid]) + ": " + text);
@@ -179,11 +179,11 @@ test("Fehlt der Einheit Beginn oder Ende, verlieren ihre Stunden beim Neuverteil
     }
   }
   // bis vor die nächste Einheit der Klasse; ein Entwurf bekommt auch so keine Termine
-  for (const way of [again, (c, u) => resend(c, u, true)]) {
-    const { c, k, u } = await world(gs(MODI), { shift: false, end: null, dates: [...JAN, null] }), draft = unit(c, k, { ...NONE, dates: [null, null], lessons: false, status: "entwurf" });
+  for (const [way, end] of [again, (c, u) => resend(c, u, true)].flatMap((w) => [[w, null], [w, WRONG]])) {
+    const { c, k, u } = await world(gs(MODI), { shift: false, end, dates: [...JAN, null] }), draft = unit(c, k, { ...(end ? { start: "2027-01-04", end } : NONE), dates: [null, null], lessons: false, status: "entwurf" });
     unit(c, k, { start: "2027-01-27", end: "2027-02-28", title: "Danach" });
     await way(c, u); await way(c, draft);
-    assert.deepEqual([plan(c, u), plan(c, draft)], [NEW + ", –", "–, –"]);
+    assert.deepEqual([plan(c, u), plan(c, draft)], [NEW + ", –", "–, –"], String(end));
   }
 });
 test("extend_unit lässt den Hinweis stehen; eine Stunde ohne Termin bekommt nach dem neuen Stundenplan ihren", async () => {

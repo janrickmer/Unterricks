@@ -72,6 +72,32 @@ test("Wunsch 4: Do statt Mo ab Mi, 13.01.2027 – die Stunden behalten Nummer, I
     assert.deepEqual(stored(c, u).revise.items.map(({ id, at: t, ...x }) => x), [{ kind: "plan", date: FROM, moved: 2, lengths: [] }]);
   }
 });
+test("Zwei Termine einer Klasse tauschen: Ihr Stundenplan bleibt gleich, aber eine Einheit mit nur einem davon wechselt – allein und neben einer anderen Änderung, sofort oder später", async () => {
+  const SWAP = pairs("Mo 08:00>Di 10:00, Di 10:00>Mo 08:00"), MO = ["2027-01-11 08:00", "2027-01-18 08:00", "2027-01-25 08:00"], DI = ["2027-01-12 10:00", "2027-01-19 10:00", "2027-01-26 10:00"], span = { start: "2027-01-11", end: "2027-01-31" };
+  const world = async () => {
+    const c = await ctx(), k = await make(c, gym("8A", "Mo 08:00, Di 10:00")), m = await make(c, gym("9B", MODI));
+    return { c, k, m, a: unit(c, k, { ...span, weekdays: "Mo 08:00", dates: MO }), b: unit(c, k, { ...span, weekdays: "Di 10:00", dates: DI, title: "Dienstags" }), both: unit(c, k, { ...span, dates: [MO[0], DI[0], MO[1], DI[1]], title: "Beide" }), v: one(c, m) };
+  };
+  const swapped = ["01-11 08:00, 01-19 10:00, 01-26 10:00", "01-12 10:00, 01-18 08:00, 01-25 08:00", "01-11 08:00, 01-12 10:00, 01-18 08:00, 01-19 10:00"], show2 = (x) => show([x.from]) + " > " + show([x.to]);
+  for (const other of [false, true]) {
+    const { c, k, m, a, b, both, v } = await world(), body = change(FROM, [[k, SWAP], ...(other ? [[m, pairs(THU)]] : [])]), since = (await get(c, k.id)).updatedAt;
+    at("2027-01-07", "10:01");
+    const p = await save(c, body), x = p.classes.find((y) => y.id === k.id);
+    assert.deepEqual([p.classes.length, show(x.old), show(x.next), x.crossed.map(show2), x.replaced], [other ? 2 : 1, "Mo 08:00, Di 10:00", "Mo 08:00, Di 10:00", ["Mo 08:00 > Di 10:00", "Di 10:00 > Mo 08:00"], []]);
+    assert.deepEqual([plan(c, a), plan(c, b), plan(c, both)], swapped);
+    assert.deepEqual([a, b, both].map((id) => [stored(c, id).now, stored(c, id).before]), [["Di 10:00", "bis 2027-01-12: Mo 08:00"], ["Mo 08:00", "bis 2027-01-12: Di 10:00"], ["Mo 08:00, Di 10:00", ""]]);
+    assert.deepEqual([times(await get(c, k.id)), (await get(c, k.id)).updatedAt > since, plan(c, v)], [["2026-08-01: Mo 08:00, Di 10:00"], true, other ? AFTER : BEFORE], "die Klasse gilt als gespeichert (daran erkennt es die Seite), ihre Termine sind dieselben");
+    assert.deepEqual(p.classes.filter((y) => y.id !== k.id).map((y) => y.crossed), other ? [[]] : []);
+  }
+  // „Nur speichern“, danach „Sitzungen jetzt verschieben“
+  const { c, k, a } = await world();
+  await save(c, change(FROM, [[k, SWAP]]), false);
+  assert.deepEqual([plan(c, a), stored(c, a).now], [MO.map((d) => d.slice(5)).join(", "), "Di 10:00"]);
+  await catchUp(c, a);
+  assert.equal(plan(c, a), swapped[0]);
+  // derselbe Termin entfällt und kommt neu dazu: An der Klasse ändert sich nichts
+  await rejects(c, 400, "bad_request", [["POST", "/timetable", { ...change(FROM, [[k, pairs("Mo 08:00>, Di 10:00, >Mo 08:00")]]), check: (await preview(c, change(FROM, [[k, pairs("Mo 08:00>, Di 10:00, >Mo 08:00")]]))).check, shift: true }]]);
+});
 test("Entwürfe, Klausurtag, unterrichtsfreie Tage, A-/B-Termine und Längen: gespeichert ist genau, was die Vorschau zeigt", async () => {
   const c = await ctx(), k = await make(c, gym("8A", MODI)), u = one(c, k, { end: "2027-02-14", exam: "2027-01-19" });
   await ok(c, "POST", "/free-days", { label: "Studientag", from: "2027-01-21", scope: "gym", shift: true });
@@ -116,6 +142,19 @@ test("Läuft in einer Sitzung von heute schon die Live-Präsentation, bleibt sie
   c.live.delete(ids[3]);
   await save(c, body);
   assert.equal(plan(c, u), "01-04 08:00, 01-05 08:00, 01-11 08:00, 01-14 08:00, 01-18 08:00, 01-21 08:00, 01-25 08:00, 01-28 08:00", "läuft sie nicht, ist sie noch beweglich");
+});
+test("Verliert die letzte Stunde hinter dem Ende einer Einheit ihren Termin, hat die Einheit auch keinen Stand von dort: Die Rahmendaten zeigen weiter ihren Stundenplan", async () => {
+  const O = { start: "2026-12-01", end: "2026-12-20", dates: ["2026-12-15 08:00", "2027-01-15 08:00"] }, state = (c, u) => [plan(c, u), stored(c, u).before, stored(c, u).now];
+  for (const klasse of [gym("8A", MODI), gs(MODI)]) {
+    const c = await ctx(), k = await make(c, klasse), u = unit(c, k, O);
+    await save(c, change(FROM, [[k, "out"]]), false);
+    assert.deepEqual(state(c, u), ["12-15 08:00, –", "", MODI], "herausgenommen");
+    const d = await ctx(), m = await make(d, klasse), v = unit(d, m, O), change2 = change(FROM, [[m, pairs(THU)]]);
+    await save(d, change2, false);
+    assert.deepEqual(state(d, v), ["12-15 08:00, 01-15 08:00", "bis 2027-01-12: " + MODI, "Di 08:00, Do 08:00"], "nur gespeichert: Die Stunde liegt noch dort");
+    await catchUp(d, v);
+    assert.deepEqual(state(d, v), ["12-15 08:00, 01-14 08:00", "bis 2027-01-12: " + MODI, "Di 08:00, Do 08:00"]);
+  }
 });
 test("Entwurf: Er bekommt nur den neuen Stand – keine Termine, keinen Hinweis; mit Beginn und Ende verteilt ihn danach die Seite wie immer", async () => {
   const c = await ctx(), k = await make(c, gym("8A", MODI)), a = unit(c, k, { dates: [null, null], lessons: false, status: "entwurf" }), b = unit(c, k, { start: "2027-02-01", dates: [null, null], lessons: false, status: "entwurf" });
@@ -289,6 +328,12 @@ test("A-/B-Woche tauschen auf und vor dem Montag der ersten Zeile: Die Wochen da
   const p = await swap(c, "gym", "2027-01-11", "B");
   assert.deepEqual([p.weeks.replaced, letters(c), plan(c, u), plan(c, v)], [[{ monday: "2027-01-18", week: "A" }], "01-04 B, 01-11 B", ...swapped]);
 });
+test("A-/B-Woche der laufenden Woche tauschen: Einen Klausurtermin, der schon vorbei ist, nennt die Vorschau nicht mehr", async () => {
+  const { c, k } = await weeksWorld(), of = (exam) => unit(c, k, { start: "2027-01-11", end: "2027-02-14", exam, title: exam, dates: ["2027-01-19 08:00"] }), past = of("2027-01-11"), due = of("2027-01-25");
+  at("2027-01-13");   // Mittwoch: Der Tausch gilt ab Montag, 11.01.
+  const p = (await preview(c, { school: "gym", monday: "2027-01-11", week: "B" })).preview;
+  assert.deepEqual([p.from, ...[past, due].map((id) => p.units.find((x) => x.id === id).exam)], ["2027-01-11", null, "2027-01-25"]);
+});
 test("A-/B-Woche tauschen mit „Nur speichern“: Die Wochen gelten, die Sitzungen bleiben, und der Hinweis bietet das Verschieben an; ein zweiter Tausch zurück räumt ihn wieder ab", async () => {
   const { c, u, v } = await weeksWorld(), before = [plan(c, u), plan(c, v)];
   const p = await swap(c, "gym", "2027-01-18", "A", false);
@@ -424,10 +469,24 @@ test("Auch bei einem Entwurf nennt die Vorschau einen Klausurtermin, der nicht m
   const p = (await preview(c, change(FROM, [[k, pairs(THU)]]))).preview, x = (id) => { const u = p.units.find((y) => y.id === id); return [u.draft, u.exam]; };
   assert.deepEqual([x(a), x(b), x(d)], [[true, "2027-01-25"], [true, null], [true, null]], "Montag fällt weg, Dienstag bleibt, der 11.01. liegt vor dem Stichtag");
 });
-test("Ein Ende vor dem Beginn ist keines: Die Einheit bekommt den neuen Stundenplan und ihre Stunden Termine wie ohne Ende", async () => {
-  const c = await ctx(), k = await make(c, gym("8A", MODI)), u = unit(c, k, { start: "2027-01-11", end: "2026-01-31", dates: [null, null, null] });
-  const p = await save(c, change(FROM, [[k, pairs(THU)]]));
-  assert.deepEqual([p.units.map((x) => [x.id, x.end, x.offer]), plan(c, u), stored(c, u).now, stored(c, u).end], [[[u, null, null]], "01-14 08:00, 01-19 08:00, 01-21 08:00", "Di 08:00, Do 08:00", "2026-01-31"]);
+test("Ein Ende vor dem Beginn ist keines: Die Einheit bekommt den neuen Stundenplan und ihre Stunden Termine wie ohne Ende; „Termine neu verteilen“ und die Rahmendaten lassen beides stehen", async () => {
+  const c = await ctx(), k = await make(c, gym("8A", MODI)), WRONG = "2026-01-31", u = unit(c, k, { start: "2027-01-11", end: WRONG, dates: [null, null, null] }), draft = unit(c, k, { start: "2027-01-11", end: WRONG, dates: [null], lessons: false, status: "entwurf" });
+  const p = await save(c, change(FROM, [[k, pairs(THU)]])), state = (id) => { const x = stored(c, id); return [x.before, x.now, x.end]; }, BOTH = ["bis 2027-01-12: Mo 08:00, Di 08:00", "Di 08:00, Do 08:00", WRONG];
+  const patch = async (more) => { const x = (await ok(c, "GET", "/units/" + u)).unit; await ok(c, "PATCH", "/units/" + u, { baseVersion: x.version, ...more(x) }); };
+  assert.deepEqual([p.units.map((x) => [x.id, x.draft, x.end, x.offer]), plan(c, u), state(u)], [[[u, false, null, null], [draft, true, null, null]], "01-14 08:00, 01-19 08:00, 01-21 08:00", BOTH]);
+  assert.deepEqual([plan(c, draft), state(draft)], ["–", BOTH], "der Entwurf bekommt nur den neuen Stand");
+  await patch((x) => ({ rows: x.rows, assignDates: true }));
+  assert.deepEqual([plan(c, u), state(u)], ["01-11 08:00, 01-12 08:00, 01-14 08:00", BOTH]);
+  // beide Stände stehen auch in den Angaben für Claude; Speichern der Rahmendaten kappt keinen, auch ohne eine Stunde mit Datum
+  assert.match((await mcp(c, "get_unit", { unit_id: u })).text, /Stundenplan: bis 12\.01\.: .*ab 13\.01\.: /);
+  await patch((x) => ({ rows: x.rows.map((r) => ({ ...r, date: null, time: null })), params: { ...stored(c, u).params, notes: "Notiz" } }));
+  assert.deepEqual([plan(c, u), state(u)], ["–, –, –", BOTH]);
+  // verlängern lässt sich nur ein richtiges Ende
+  const r = await mcp(c, "extend_unit", { unit_id: u, base_version: stored(c, u).version, termine: 1 });
+  assert.ok(r.isError && r.text.includes("Das Ende der Einheit liegt in den Rahmendaten vor ihrem Beginn"), r.text);
+  // eine neue Einheit übernimmt auch so alle Stände ihrer Klasse
+  const n = (await ok(c, "POST", "/units", { subject: "powi", klass: "8A", courseId: k.id, title: "Neu", params: { start: "2027-01-11", end: WRONG } })).unit;
+  assert.deepEqual(state(n.id), BOTH);
 });
 
 /* ---------- Rahmendaten einer Einheit (A7) und Verlängern (DM 4.3) ---------- */

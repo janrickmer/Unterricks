@@ -61,7 +61,7 @@ export function weekAsk({ school, weeks = [], freeDays = [], onChange = () => {}
     if (!letter && need) halt("Bitte angeben, ob die Woche ab Montag, " + fmtDate(monday) + ", eine A-Woche oder eine B-Woche ist.", el.querySelector('input[type="radio"]'));
     return letter ? { monday, week: letter } : null;
   };
-  return { el, show, answer, learn: (w) => { known = w; } };
+  return { el, show, answer, learn: (w) => { known = w; if (el.firstChild) show(true); } };   // steht die Frage gerade da, weicht sie der Antwort
 }
 /* „A- und B-Wochen ausschalten?“ – solange Termine nur in A- oder B-Wochen stattfinden, fragt das Kästchen nach */
 export const askWeeksOff = () => confirmDialog("A- und B-Wochen ausschalten?", "Alle Termine finden dann jede Woche statt.", "Ausschalten");
