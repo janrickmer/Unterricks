@@ -288,15 +288,21 @@ dazu jeder, in den sie hineinreicht (`takenSlots`). Ein zweiter Termin am selben
 
 ## 6 Stundenplan ab einem Datum ändern (E38)
 
-**Was die Lehrkraft eingibt:** ein gemeinsames Datum (auch „ab sofort“) und für jede Klasse je alten Termin „bleibt“,
-„wird zu …“ oder „entfällt“, dazu neue Termine und neue Klassen. Gespeichert werden alle betroffenen Klassen in einem
-Batch, ganz oder gar nicht: je Klasse eine Zeile in `course_times`, je betroffener Einheit der neue Stand
-(`setTimesFrom`), ihre Zeilen, ihre Sitzungen und ihr Hinweis. Alle Anweisungen tragen dieselbe Bedingung (jede betroffene
-Einheit hat noch die gelesene Version, jede betroffene Klasse noch das gelesene `courses.updated_at`); die Einheiten
-kommen zuletzt. Jede Änderung an `course_times` setzt deshalb auch `courses.updated_at`. Passt sie nicht, wird nichts
-gespeichert, und die Vorschau lädt neu. Dasselbe gilt, wenn der Server beim Speichern andere Termine ausrechnet als in der
-Vorschau, etwa weil inzwischen eine Sitzung begonnen hat oder freie Tage dazukamen: Die Vorschau trägt dafür eine
-Prüfsumme ihres Ergebnisses, die das Speichern mitschickt.
+**Was die Lehrkraft eingibt:** ein gemeinsames Datum (auch „ab sofort“; frühestens heute, spätestens das Ende des nächsten
+Schuljahres) und für jede Klasse je alten Termin „bleibt“, „wird zu …“ oder „entfällt“, dazu neue Termine und neue
+Klassen. Gespeichert werden alle betroffenen Klassen in einem Batch, ganz oder gar nicht: je Klasse eine Zeile in
+`course_times`, je betroffener Einheit der neue Stand (`setTimesFrom`), ihre Zeilen, ihre Sitzungen und ihr Hinweis. Die
+erste Anweisung des Batches prüft alles auf einmal und bricht ihn sonst ab: Jede betroffene Einheit hat noch die gelesene
+Version, jede betroffene Klasse noch das gelesene `courses.updated_at` und keine Einheit, die die Vorschau nicht kannte,
+eine neue Klasse gibt es noch nicht, und die A-/B-Wochen sind die gelesenen; die Einheiten kommen zuletzt. Jede Änderung
+an `course_times` setzt deshalb auch `courses.updated_at`. Passt die Bedingung nicht, wird nichts gespeichert, und die
+Vorschau lädt neu. Dasselbe gilt, wenn der Server beim Speichern andere Termine ausrechnet als in der Vorschau, etwa weil
+inzwischen eine Sitzung begonnen hat oder freie Tage dazukamen: Die Vorschau trägt dafür eine Prüfsumme ihres Ergebnisses
+(für beide Knöpfe dieselbe), die das Speichern mitschickt.
+
+**Neue Klassen** entstehen erst mit dem Stundenplan (erste Zeile leer, 3.6). Einen neuen gemischten Kurs, zu dessen
+Klassen es in diesem Schuljahr schon Einheiten, Sitzungen oder im selben Zug geänderte Termine gibt, lehnt der Server hier
+ab: Er übernähme sie (3.5) und wird zuerst unter „Klassen & Unterrichtseinheiten“ angelegt.
 
 **Zuordnung der Termine:** Eine Einheit folgt ihrer Klasse Termin für Termin. Verglichen wird auf beiden Seiten der Stand,
 der bisher am Stichtag gilt.
@@ -310,6 +316,7 @@ der bisher am Stichtag gilt.
   die Einheit sonst behielte (also keines, der durch dieselbe Änderung wandert oder entfällt), ersetzt er ihn in den
   gemeinsamen Wochen, auch bei einer Einheit, die ihn sonst nicht bekäme; für sie gilt er nur in diesen Wochen. Hat ein
   eigener keine Uhrzeit, genügt der Tag.
+- Kämen für eine Einheit mehr als zehn Termine zusammen, wird die Änderung mit ihrem Namen abgelehnt.
 - Nimmt die Lehrkraft die Klasse ganz heraus, hat die Einheit ab dem Stichtag keine Termine mehr, auch keine eigenen.
   Dasselbe gilt, wenn alle Termine der Klasse entfallen und keiner dazukommt.
 - **Ohne Angabe der Lehrkraft:** Wird eine Einheit verlängert (4.3) oder kehrt eine herausgenommene Klasse zurück, hat
@@ -372,7 +379,8 @@ Datum (daran hängen Stationen, Musterlösung und die Zeit der KI-Hilfen) · Sit
 sind) · Stunden, die nach einem Ausfall ohne Termin bleiben, mit dem Weg zu einem neuen („Termine neu verteilen“ in der
 Einheit) · Einheiten, die nur einen Teil der Termine ihrer Klasse haben, mit alten und neuen Terminen, auch wenn sich an
 ihnen nichts ändert · geänderte Längen. Reichen die Termine nicht, bietet sie an, das Ende der Einheit zu verlängern,
-höchstens bis vor den Beginn der nächsten Einheit derselben Klasse.
+höchstens bis vor den Beginn der nächsten Einheit derselben Klasse und bis zum Ende des Schuljahres (in der Q-Phase des
+Halbjahres).
 
 **„Nur speichern“** ändert Stundenplan und Stand der Einheit, aber keine Sitzung. Einzige Ausnahme sind die kommenden
 Sitzungen einer herausgenommenen Klasse: Für sie gilt die Antwort aus Abschnitt 7 bei beiden Knöpfen. Der Hinweis entsteht
@@ -560,6 +568,9 @@ hielten „Schuljahr löschen“ und „Zurücksetzen“ die Inhalte für geänd
 - **Routen der Klassen:** `GET` und `POST /api/teacher/courses`, `GET`, `PATCH` und `DELETE
   /api/teacher/courses/<Kennung>`; die Listen der Einheiten und Sitzungen nehmen zusätzlich `?course=<Kennung>`.
   Unbekannte Kennung: 404 `not_found`.
+- **Routen des Stundenplans (3.H4):** `POST /api/teacher/timetable/preview` (speichert nichts), `POST
+  /api/teacher/timetable` und `PUT /api/teacher/school-weeks`; die Vorschau dient allen drei Wegen (Änderung ab einem Datum,
+  eine Einheit nachträglich verschieben, A-/B-Wochen tauschen). Die offenen Hinweise liefert `GET /api/teacher/schedule`.
 - **Konnektor:** Die Listen nennen zusätzlich das Schuljahr und nehmen es als freiwilliges Argument. `klasse` bleibt in
   der bisherigen Schreibweise („Q1-GK“).
 - **Nachbarsitzungen** (vorige, nächste, Fälligkeit der Hausaufgabe, Zwischenstopp) suchen alle mit derselben Bedingung:

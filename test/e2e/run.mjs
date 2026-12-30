@@ -3264,7 +3264,8 @@ async function main() {
       for (let i = 0; i < 40 && (await set7()).classSize !== 23; i++) await sleep(100);
       const size7 = (await set7()).classSize;
       await T("PUT", "/api/teacher/course-settings", { subject: "ethik", klass: "7-K", weekdays: WD7, classSize: 24 });
-      ok(size7 === 23 && JSON.stringify(await set7()) === JSON.stringify(cs7), "die Schülerzahl lässt sich dort weiter ändern");
+      const back7 = await set7();
+      ok(size7 === 23 && back7.classSize === 24 && JSON.stringify(back7.weekdays) === JSON.stringify(cs7.weekdays), "die Schülerzahl lässt sich dort weiter ändern, die Termine bleiben dabei");
       // neue Einheit: übernimmt den Stundenplan (der Knopf zum Übernehmen fehlt, weil beide gleich sind)
       await tp.fill("#ut", "Verantwortung");
       await tp.getByRole("button", { name: "Einheit anlegen" }).click();
@@ -4452,7 +4453,8 @@ async function main() {
       await qctx.clock.install({ time: berlinTime(now0, "06:00") });
       const qp = await qctx.newPage(); watch(qp, "Podcast");
       const media = []; qp.on("response", (res) => { if (res.url().includes("/api/podcast/")) media.push({ url: res.url(), status: res.status(), range: res.headers()["content-range"] || "" }); });
-      const underCal = () => qp.evaluate(() => { const w = document.querySelector("main .weekcal"), p = document.querySelector("main .podcast"); return !!w && !!p && w.nextElementSibling === p; });
+      // (dazwischen steht höchstens der Hinweis auf Einheiten, die überarbeitet werden müssen – Umbau 3.H4)
+      const underCal = () => qp.evaluate(() => { const w = document.querySelector("main .weekcal"), p = document.querySelector("main .podcast"); let n = w && w.nextElementSibling; if (n && n.matches(".planhints")) n = n.nextElementSibling; return !!p && n === p; });
       await qp.goto(BASE + "/#/lk"); await qp.locator(".podcast .pc-go").waitFor({ timeout: 20000 });
       const go = qp.locator(".podcast .pc-go");
       ok(await underCal() && (await go.textContent()) === "Podcast für den kommenden Unterricht entwickeln" && await go.locator("svg").count() === 1,
