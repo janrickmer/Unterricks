@@ -128,7 +128,7 @@ test("Rahmendaten: Trifft ein neuer Ausfall kommende Sitzungen, fragt das Fenste
     await press("Speichern und Termine berechnen", frame());
     choose(how); await press("Speichern");
     assert.equal(plan(c, u), { shift: "01-11 08:00, 01-12 08:00, 01-25 08:00, –", undated: "01-11 08:00, 01-12 08:00, –, –", trash: "01-11 08:00, 01-12 08:00" }[how]);
-    assert.ok(toasts().includes({ shift: "Die Stunden sind verschoben.", undated: "Die Stunden bleiben ohne Termin in der Einheit.", trash: "Die Stunden liegen mit ihrem Material im Papierkorb." }[how]), toasts().join(" | "));
+    assert.ok(toasts().includes({ shift: "Die Stunden sind verschoben. Kein Termin war mehr frei: Die Stunde bleibt ohne Termin in der Einheit.", undated: "Die Stunden bleiben ohne Termin in der Einheit.", trash: "Die Stunden liegen mit ihrem Material im Papierkorb." }[how]), toasts().join(" | "));
     // die Seite zeigt den neuen Stand; beim Verschieben blieb eine der beiden ohne Termin, und genau das steht da
     assert.ok(text($(".revisebox")).includes(how === "shift" ? "Ausgefallen: Mo, 18.01.2027. Unterricks hat diese und alle folgenden Stunden um je einen Termin verschoben.Ausgefallen: Di, 19.01.2027. Für diese Stunde war kein Termin mehr frei;" : "Ausgefallen: Mo, 18.01.2027 und Di, 19.01.2027."), text($(".revisebox")));
   }
@@ -143,6 +143,29 @@ test("Rahmendaten: Ist auch die Tabelle ungespeichert, sagt eine Meldung, was zu
   before = () => ok(c, "PATCH", "/units/" + u, { title: "Demokratie", baseVersion: stored(c, u).version });
   choose("trash"); await press("Speichern");
   assert.deepEqual([plan(c, u), /Einheit wurde geändert/.test(text(dialog()))], [OLD, true]);
+});
+
+test("Rahmendaten: Beginnt währenddessen eine folgende Stunde, sagt das Fenster diesen Grund und sperrt nur „Verschieben“; die Meldung nach dem Papierkorb nennt auch Stunden ohne Sitzung", async () => {
+  const { u, ids } = await world(GYM, { dates: ["2027-01-11 08:00", "2027-01-18 08:00", "2027-01-12 08:00", "2027-01-19 08:00"] });
+  c.db.raw.prepare("DELETE FROM lessons WHERE id=?").run(ids[3]);
+  await UN.unitPage(u); await idle();
+  await addBreak("2027-01-18", "2027-01-19"); await press("Speichern und Termine berechnen", frame());
+  before = () => at("2027-01-12", "08:20");
+  choose("shift"); await press("Speichern");
+  const WHY = "Die Stunde „Stunde 3“ am Di, 12.01.2027 hat schon begonnen – verschieben lässt sich nur, solange die folgenden Stunden noch ausstehen.";
+  assert.deepEqual([text($('[role="alert"]', dialog())), options().map((o) => o[1]), options()[0][2].at(-1), button("Speichern").disabled, text($("h2", dialog()))], [WHY, [true, false, false], WHY, true, "2 Sitzungen fallen aus"]);
+  choose("trash"); await press("Speichern");
+  assert.ok(toasts().includes("Die Stunde bleibt ohne Termin in der Einheit. Die Stunde liegt mit ihrem Material im Papierkorb."), toasts().join(" | "));
+});
+test("Das Fenster sagt an, wenn es neu gerechnet hat, in einer Zeile, die von Anfang an dasteht; wird es während des Speicherns geschlossen und das Speichern scheitert, kommt eine Meldung", async () => {
+  const { u, ids } = await world(GYM); await open(ids[1]);
+  const line = $('[role="status"]', dialog()), first = text(line);
+  before = () => ok(c, "PATCH", "/units/" + u, { title: "Demokratie", baseVersion: stored(c, u).version });
+  choose("undated"); button("Speichern").click(); await idle();
+  assert.deepEqual([$('[role="status"]', dialog()) === line, first.startsWith("Die Vorschau ist da."), text(line).startsWith("Die Vorschau ist neu berechnet.")], [true, true, true]);
+  before = async () => { $(".modal .iconbtn").click(); await ok(c, "PATCH", "/units/" + u, { title: "Wahlrecht", baseVersion: stored(c, u).version }); };
+  choose("undated"); button("Speichern").click(); await idle();
+  assert.deepEqual([dialog(), plan(c, u), toasts().map((t) => t.startsWith("Der Ausfall ist nicht gespeichert: "))], [null, OLD, [true]]);
 });
 
 /* ---------- Klasse aus dem Stundenplan genommen, Papierkorb ---------- */

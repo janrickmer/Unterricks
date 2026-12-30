@@ -1,7 +1,7 @@
 // gsplanning.js – Prompts für Claude in der Grundschule (Wunsch der Lehrkraft vom 12.11.2026): Einheit planen. Gemeinsam für Browser und
 // Worker (keine DOM-Zugriffe). Die Kinder arbeiten nicht digital: nur analoges, ausdruckbares Material.
 import { fmtDay, SYSTEM_PROMPT_ROLE, UNIT_RULE_BASE, materialDesignText, summarySaveStep, SUMMARY_FALLBACK, berlinToday, CARD_PRINT, printFileName } from "./shared.js";
-import { lessonSlots, paramsText, rowNumber, freeSlots, normalizeParams, stopCarrySection, stopCarryStep, stopFallbackText, freeDaysInRange, freeBreakOf, freeRowNote, reviseItems, reviseKind, revisionFacts, revisionSteps, planCheckText, REVISED_ASK } from "./planning.js";
+import { lessonSlots, paramsText, rowNumber, freeSlots, normalizeParams, stopCarrySection, stopCarryStep, stopFallbackText, freeDaysInRange, freeBreakOf, freeRowNote, reviseItems, reviseKind, keptOf, revisionFacts, revisionSteps, planCheckText, REVISED_ASK } from "./planning.js";
 import { bringSaveStep } from "./bring.js";
 import { shareSaveStep } from "./sharelib.js";
 import { teacherPlanSaveStep, TEACHER_PLAN_TITLE } from "./teacherplan.js";
@@ -427,7 +427,7 @@ export function claudeUnitRevisionPrompt(ctx) {
   const byRow = new Map((u.lessons || []).filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   // offene Einträge: Ausfälle, unterrichtsfreie Tage (Nachtrag 24), neuer Stundenplan (Umbau 3.H4)
   const items = reviseItems(rv), kinds = new Set(items.map(reviseKind)), sb = freeDaysInRange(u.params);
-  const free = freeSlots(u.params, rows, now);
+  const free = freeSlots(u.params, rows, now), keptNote = keptOf(rows, rv).length ? " Stunden, die nach einem Ausfall bewusst ohne Termin bleiben (siehe oben), lässt sie ohne." : "";
   // hasContent (Server: nicht leer wie beim Speichern geprüft – auch Ideen, Hinweis oder Inhalt für die Eltern, Elternlink, anderes Material, Planungsverlauf):
   // so nennt der Prompt nur Stunden „noch nicht geplant“, die die Plattform beim Speichern auch weglassen ließe (Abschlussprüfung F21)
   const state = (l) => { if (!l) return "noch keine Sitzung"; const has = [l.hasPlan ? "Verlaufsplan" : null, l.pdfs ? l.pdfs + (l.pdfs === 1 ? " PDF" : " PDFs") : null, l.cards ? "Bildkarten" : null].filter(Boolean);
@@ -460,7 +460,7 @@ export function claudeUnitRevisionPrompt(ctx) {
       "Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3; neue Stunden nur, wenn wir welche vereinbart haben). " +
         (kinds.has("plan") ? "Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der `uid` jeder geänderten Stunde) – in einer Speicherung. " + REVISED_ASK + " Nur wenn Stunden wegfallen oder dazukommen, speicherst du die ganze Einheit" : "Speichere dann die überarbeitete Einheit") +
         " mit `save_unit_plan` (mit `base_version` aus `get_unit` bzw. aus der Antwort von `extend_unit`) und " + (kinds.has("plan") ? "gibst" : "gib") + " bei jeder Stunde, die bleibt, ihre `uid` an. Stunden, deren Sitzung schon geplant ist oder schon Inhalte hat, lässt du nicht weg (Inhalt und Stundenfrage darfst du ändern); nur Stunden ohne Sitzung oder mit „noch nicht geplant“ dürfen wegfallen. " +
-        (kinds.has("plan") ? "Dabei bekommt eine Stunde ohne Termin den nächsten freien, wenn es einen gibt, und die folgenden rücken nach." : "Die Termine verteilt die Plattform neu. Ist an den Stunden nichts zu ändern, genügt statt `save_unit_plan` ein Aufruf von `update_unit_row` mit `unit_id`, `base_version` und `ueberarbeitet: true` – dann verschwindet der rote Kasten."),
+        (kinds.has("plan") ? "Dabei bekommt eine Stunde ohne Termin den nächsten freien, wenn es einen gibt, und die folgenden rücken nach." + keptNote : "Die Termine verteilt die Plattform neu." + keptNote + " Ist an den Stunden nichts zu ändern, genügt statt `save_unit_plan` ein Aufruf von `update_unit_row` mit `unit_id`, `base_version` und `ueberarbeitet: true` – dann verschwindet der rote Kasten."),
       "Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_verlaufsplan`, `update_lesson` mit `inhalt_eltern` und – für mich – `zusammenfassung_lehrkraft`, die „Zusammenfassung der Sitzung für die Lehrkraft“, sowie `weitergabe`, den „Absatz für die Weitergabe“)." + CONC_REVISION + CARDS_REVISION,
     ]),
     // Nachtrag 42: eigene Zeile direkt nach Schritt 5 (Schritt 5 selbst bleibt wörtlich, wie er war)

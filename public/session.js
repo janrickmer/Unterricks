@@ -8,7 +8,7 @@ import { subjectName, gradeInfo, GS_SUBJECT, classPath, courseGroupLabel, groupK
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
   withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
   fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove, FB_CHECK, fbCheckPoints, fbCheckIssues, fbCheckOpen, fbHasChecklist, fbHasSolution,
-  fbChecklistTasks, fbSolutionBody, FB_WIPPE, fbWippeQ, fbWippePair } from "./shared.js";
+  fbChecklistTasks, fbSolutionBody, FB_WIPPE, fbWippeQ, fbWippePair, selfSaving } from "./shared.js";
 import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbEditHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO, FB_CK_WIPPE } from "./fbcheck.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName, rowNumber } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
@@ -424,11 +424,11 @@ export async function sessionPage(id) {
       : h("span", { class: "warnc", text: "Schüler:innen sehen die Hausaufgabe erst " + HOMEWORK_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung – dafür fehlt " + missingTimes() + " (bei den Sitzungsdaten)." }));
   }
   let hwT = null;
-  const saveHw = async () => {
+  const { save: saveHw, settle: settleHw } = selfSaving(async () => {
     clearTimeout(hwT); hwT = null;
-    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { homework: hwTA.value } }); L().homework = r.lesson.homework; L().nextDate = r.lesson.nextDate; paintDue(); stateLine(hwState, "Gespeichert", "ok"); }
-    catch (e) { stateLine(hwState, e.message, "err"); }
-  };
+    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { homework: hwTA.value } }); L().homework = r.lesson.homework; L().nextDate = r.lesson.nextDate; paintDue(); stateLine(hwState, "Gespeichert", "ok"); return true; }
+    catch (e) { stateLine(hwState, e.message, "err"); return false; }
+  }, () => !!hwT);
   hwTA.addEventListener("input", () => { stateLine(hwState, "…"); clearTimeout(hwT); hwT = setTimeout(saveHw, 900); });
   hwTA.addEventListener("blur", () => { if (hwTA.value !== (L().homework || "")) saveHw(); });
   paintDue(); onTimes.push(paintDue);
@@ -1813,15 +1813,16 @@ export async function sessionPage(id) {
   // Datum, Beginn und Dauer stehen auch in der Zeile der Einheit – das Schema auf dieser Seite folgt
   const syncRow = (patch) => { if (row()) { Object.assign(row(), patch); paintUnit(); } };
   let metaT = null;
-  const saveMeta = async () => {
-    clearTimeout(metaT);
+  const { save: saveMeta, settle: settleMeta } = selfSaving(async () => {
+    clearTimeout(metaT); metaT = null;
     try {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { title: fTitle.value, topic: fTopic.value, durationMin: fDur.value ? Number(fDur.value) : null, ideas: fIdeas.value } });
       Object.assign(st.lesson, { title: r.lesson.title, topic: r.lesson.topic, durationMin: r.lesson.durationMin, ideas: r.lesson.ideas });
       heading.textContent = r.lesson.title; paintSubline(); paintTimes(); stateLine(metaState, "Gespeichert", "ok");
       if (row() && (row().minutes ?? null) !== (L().durationMin ?? null)) syncRow({ minutes: L().durationMin });
-    } catch (e) { stateLine(metaState, e.message, "err"); }
-  };
+      return true;
+    } catch (e) { stateLine(metaState, e.message, "err"); return false; }
+  }, () => !!metaT);
   for (const el of [fTitle, fTopic, fDur, fIdeas]) { el.addEventListener("input", () => { stateLine(metaState, "…"); clearTimeout(metaT); metaT = setTimeout(saveMeta, 900); }); el.addEventListener("change", saveMeta); }
   // Datum ändern: nur diese Sitzung (keine Verschiebung folgender Sitzungen); das neue Datum steht auch in der Zeile der Einheit
   fDate.addEventListener("change", async () => {
@@ -1906,13 +1907,15 @@ export async function sessionPage(id) {
   async function cancelStart() {
     const open = openParts();
     if (open.length) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + open.join(" und ") + ".", "err", 7000); return; }
-    if ((await flushPortal()) === false) return;   // die Meldung steht am Eintrag
-    if (metaState.textContent === "…") await saveMeta();
-    if (hwT) await saveHw();
-    const { cancelLesson } = await lazy(import("./ausfall.js"));
+    const { cancelLesson, NOT_SAVED } = await lazy(import("./ausfall.js"));
+    // auch ein Konflikt, dessen Fenster ohne Wahl geschlossen wurde: Er fragt dann noch einmal
+    const apart = () => !!portalTA && portalTA.value !== (L().portal || "").replace(/\r\n?/g, "\n");
+    if (apart()) portal.dirty = true;
+    const left = [(await flushPortal()) === false || apart() ? "Schulportal-Eintrag" : "", (await settleMeta()) ? "" : "Sitzungsdaten", (await settleHw()) ? "" : "Hausaufgabe"].filter(Boolean);
+    if (left.length) { toast(NOT_SAVED(left), "err", 9000); return; }
     cancelLesson({ id, title: "Sitzung ausfallen lassen?",
       lead: (v) => [h("p", { class: "notice", text: "Soll die Klasse trotzdem arbeiten? Dann bauen Sie die Sitzung in eine Selbstlern-Phase um." }), h("p", { text: "Ausfallen soll die Sitzung am " + fmtDay(v.lessons[0].date) + (v.lessons[0].time ? ", " + v.lessons[0].time + " Uhr" : "") + "." }),
-        v.results ? h("p", { class: "warnc", text: "Die Sitzung hat schon begonnen, und es gibt Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Argumentationswippen)." }) : null],
+        v.results ? h("p", { class: "warnc", text: "Die Sitzung hat schon begonnen, und es gibt Ergebnisse der Schüler:innen (Umfragen, Sammlungen)." }) : null],
       done: (how) => { if (!main.isConnected) return; go(how === "trash" ? "#/lk/u/" + L().unitId : "#/lk/s/" + id); } });
   }
   // Stand der Musterlösung, wie Karte und Materialliste ihn gerade zeigen (Nachtrag 63; doRefresh zeichnet nur bei einer Änderung neu)

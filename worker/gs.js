@@ -171,12 +171,12 @@ async function cancelContext(c, id) {
     return { X, gs, u, rev, keep, lessons, rows, hits, base, plans: { shift, held, undated: planUndated(rows, hits, base.byRow), trash: planTrash(rows, hits, base.byRow) } };
   } catch (e) { if (e && e.code) throw new HttpError(e.status || 400, e.code, e.message); throw e; }
 }
-/* Gibt es zu einer begonnenen Sitzung Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Wippen)? Beendete stehen an der Sitzung, laufende in ihrem Live-Zustand. Sagt das Fenster vor der Wahl;
+/* Gibt es zu einer begonnenen Sitzung Ergebnisse der Schüler:innen (Umfragen, Sammlungen)? Argumente aus Wippen bleiben auf den Geräten. Beendete stehen an der Sitzung, laufende in ihrem Live-Zustand. Sagt das Fenster vor der Wahl;
    mit „In den Papierkorb“ gehen sie mit und kommen beim Wiederherstellen zurück (trash.js) */
 const filled = (raw) => { const v = parseJ(raw, null); return Array.isArray(v) ? v.length > 0 : !!v && typeof v === "object" && Object.values(v).some((x) => (Array.isArray(x) ? x.length > 0 : !!x && typeof x === "object" && Object.keys(x).length > 0)); };
 async function hasResults(c, X) {
   if (X.subject === GS_SUBJECT || !lessonBegun({ date: X.lesson_date, time: X.start_time || null }, c.now)) return false;
-  if ([X.polls, X.collects, X.wippes].some(filled)) return true;
+  if ([X.polls, X.collects].some(filled)) return true;
   const ask = async (path) => { try { const r = await c.env.LIVE.get(c.env.LIVE.idFromName(X.id)).fetch("https://live/" + path); return r.ok ? await r.json() : {}; } catch { return {}; } };
   const [p, k] = await Promise.all([ask("polls"), ask("collects")]);
   return [...(Array.isArray(p.polls) ? p.polls : []), ...(Array.isArray(k.collects) ? k.collects : [])].some((x) => Number(x && x.total) > 0);

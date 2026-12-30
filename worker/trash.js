@@ -165,21 +165,27 @@ export async function trashLesson(c, lessonId) {
  * trägt dazu ihre Stunde (row) samt Platz und Kompetenz. noLink: Der Elternlink wandert im selben Batch zum Ausfall-Eintrag (gs.js) – im Schnappschuss steht er deshalb nicht, sonst scheiterte
  * das Wiederherstellen am eindeutigen Index oder belebte einen widerrufenen Link. Die Anweisungen gehören in EINEN Batch mit dem Speichern der Einheit: zuerst unitGuard und guard (bricht ihn ab, wenn an den
  * Sitzungen inzwischen etwas anders ist als im Schnappschuss), stmts vor der Einheit. Kommt der Batch nicht zustande, räumt drop die Schnappschüsse weg; holds sagt danach, ob es an ihnen lag */
-const PRINT = "l.id||'|'||l.updated_at||'|'||(SELECT COUNT(*)||'|'||COALESCE(MAX(f.updated_at),0) FROM files f WHERE f.lesson_id=l.id)||'|'||(SELECT COUNT(*)||'|'||COALESCE(MAX(m.id),0) FROM chat m WHERE m.lesson_id=l.id)";
-const PRINTS = "(SELECT json_group_array(p) FROM (SELECT " + PRINT + " AS p FROM lessons l WHERE l.id IN " + IN_IDS + " AND l.cancelled=0 ORDER BY l.id))";
+// Umfragen, Sammlungen, freigeschaltete Wippen, „Inhalte dieser Sitzung“, Entwürfe, Feibeitsblätter, Selbstlern-Phase, Freischaltungen und Elternlink ändern l.updated_at nicht
+const PRINT = "l.id||'|'||l.updated_at||'|'||COALESCE(l.polls,'')||'|'||COALESCE(l.collects,'')||'|'||COALESCE(l.wippes,'')||'|'||COALESCE(l.contents,'')||'|'||" +
+  "(SELECT COUNT(*)||'|'||COALESCE(MAX(d.updated_at),0) FROM fb_drafts d WHERE d.lesson_id=l.id)||'|'||(SELECT COUNT(*)||'|'||COALESCE(MAX(s.created_at),0) FROM fb_sheets s WHERE s.lesson_id=l.id)||'|'||" +
+  "(SELECT COUNT(*) FROM student_access a WHERE a.lesson_id=l.id)||'|'||COALESCE((SELECT b.status||'|'||b.updated_at FROM substitutes b WHERE b.lesson_id=l.id),'')||'|'||(SELECT COUNT(*)||'|'||COALESCE(MAX(f.updated_at),0) FROM files f WHERE f.lesson_id=l.id)||'|'||(SELECT COUNT(*)||'|'||COALESCE(MAX(m.id),0) FROM chat m WHERE m.lesson_id=l.id)";
+const printsSql = (link) => "(SELECT json_group_array(p) FROM (SELECT " + PRINT + (link ? "||'|'||COALESCE(l.parent_hash,'')" : "") + " AS p FROM lessons l WHERE l.id IN " + IN_IDS + " AND l.cancelled=0 ORDER BY l.id))";
 /* Bricht den Batch ab, wenn die Einheit nicht mehr die gelesene Version hat: Das Löschen hängt damit an ihr, nicht nur das Speichern der Einheit */
 export const unitGuard = (db, id, version) => db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM units WHERE id=?1 AND version=?2) THEN '1' ELSE '-' END) AS ok").bind(id, version);
 export async function trashForCancel(c, list, { noLink = false } = {}) {
-  const ids = list.map((x) => x.lessonId), prints = ((await c.db.prepare("SELECT " + PRINTS + " AS p").bind(idsJson(ids)).first()) || {}).p, all = await lessonsSnapshot(c, ids), entries = [];
+  const PRINTS = printsSql(!noLink), ids = list.map((x) => x.lessonId), prints = ((await c.db.prepare("SELECT " + PRINTS + " AS p").bind(idsJson(ids)).first()) || {}).p, all = await lessonsSnapshot(c, ids), entries = [];
   const drop = () => Promise.all(entries.map((e) => e.drop())), guard = (alias) => c.db.prepare("SELECT " + (alias ? PRINTS + " IS ?2 AS ok" : "json(CASE WHEN " + PRINTS + " IS ?2 THEN '1' ELSE '-' END) AS ok")).bind(idsJson(ids), prints);
   if (all.lessons.length !== ids.length) throw new HttpError(409, "unit_conflict", "Eine dieser Sitzungen gibt es nicht mehr – bitte neu laden.");
+  // am Gymnasium nicht, während eine Präsentation läuft – auch nicht die einer späteren Sitzung, die heute geöffnet wurde
+  const today = berlinToday(c.now), live = await Promise.all(all.lessons.map((l) => (l.subject === GS_SUBJECT ? false : liveNow(c, l.id, today)))), on = all.lessons.find((l, i) => live[i]);
+  if (on) throw new HttpError(409, "live", "In der Sitzung „" + (on.title || "ohne Titel") + "“ läuft gerade die Live-Präsentation. Bitte beenden Sie sie zuerst.");
   try {
     for (const x of list) {
       const l = all.lessons.find((y) => y.id === x.lessonId), files = all.files.filter((f) => f.lesson_id === l.id), fids = new Set(files.map((f) => f.id));
       const rows = { lessons: [noLink ? { ...l, parent_hash: null, parent_sealed: null } : l], files, slides: all.slides.filter((s) => fids.has(s.file_id)) };
       for (const t of LESSON_CHILDREN) if (!rows[t]) rows[t] = all[t].filter((y) => y.lesson_id === l.id);
       entries.push(await trashEntry(c, { kind: "lesson", title: l.title || "Sitzung", lessonId: l.id, unitId: x.unitId, lessonIds: [l.id], bytes: sumBytes(files, rows.slides), place: lessonPlace(l), info: { ...lessonInfo(rows), ausfall: true },
-        rows, actor: "lehrkraft", extra: { stunde: { unitId: x.unitId, index: x.index, order: x.order, row: x.row, kompetenz: x.kompetenz || null } } }));
+        rows, actor: "lehrkraft", extra: { stunde: { unitId: x.unitId, index: x.index, order: x.order, row: x.row, kompetenz: x.kompetenz || null, ...(x.item ? { item: x.item } : {}) } } }));
     }
   } catch (e) { await drop(); throw e; }
   return { guard: guard(false), stmts: [...entries.map((e) => e.stmt), ...lessonDeletes(c.db, ids)], drop, holds: async () => !!((await guard(true).first()) || {}).ok, entries: entries.map(({ id, until }, i) => ({ id, until, lessonId: ids[i] })) };
@@ -242,7 +248,7 @@ async function needLesson(c, lessonId) {
    die Einheit ganz, kommt eine Sitzung des Gymnasiums ohne Einheit zurück (wie ältere Sitzungen einer Klasse); in der Grundschule gehört jede Sitzung zu einer Einheit.
    stunde = ihre Stunde aus dem Schnappschuss (Ausfall, trashForCancel): Sie kommt ohne Termin an ihren alten Platz zurück und bleibt ohne, bis die Lehrkraft etwas anderes will (keep,
    DATENMODELL 7) → Anweisungen dafür, die erste bricht den Batch ab, wenn die Einheit inzwischen geändert ist */
-async function fitLessonIntoUnit(c, les, notes, stunde = null) {
+async function fitLessonIntoUnit(c, les, notes, stunde = null, source = "lehrkraft") {
   if (les.subject === GS_SUBJECT && !(await c.db.prepare("SELECT 1 AS x FROM gs_courses WHERE id=?1").bind(les.klass).first()))
     throw new HttpError(410, "gone", "Den Grundschulkurs dieser Sitzung gibt es nicht mehr – sie lässt sich nicht wiederherstellen.");
   if (!les.unit_id) return [];
@@ -259,7 +265,7 @@ async function fitLessonIntoUnit(c, les, notes, stunde = null) {
   les.klass = u.klass;
   les.course_id = les.subject === GS_SUBJECT ? u.klass : u.course_id ?? null;
   if (!les.unit_row) return [];
-  const rows = parse(u.rows, []), back = stunde && stunde.row && stunde.row.uid === les.unit_row && !rows.some((r) => r && r.uid === les.unit_row) ? rowBack(u, rows, stunde) : null, i = rows.findIndex((r) => r && r.uid === les.unit_row);
+  const rows = parse(u.rows, []), back = stunde && stunde.row && stunde.row.uid === les.unit_row && !rows.some((r) => r && r.uid === les.unit_row) ? rowBack(u, rows, stunde, les.id) : null, i = rows.findIndex((r) => r && r.uid === les.unit_row);
   if (i < 0) throw new HttpError(409, "row_gone", "Die Stunde dieser Sitzung steht nicht mehr in der Einheit „" + u.title + "“ – die Sitzung lässt sich nicht wiederherstellen.");
   const other = await c.db.prepare("SELECT title FROM lessons WHERE unit_id=?1 AND unit_row=?2").bind(u.id, les.unit_row).first();
   if (other) throw new HttpError(409, "row_taken", "Zur Stunde " + (i + 1) + " der Einheit „" + u.title + "“ gibt es inzwischen die Sitzung „" + other.title + "“. Soll die alte zurück, löschen Sie zuerst die neue.");
@@ -273,19 +279,23 @@ async function fitLessonIntoUnit(c, les, notes, stunde = null) {
   else if (r.time) les.start_time = r.time;
   if (r.minutes) les.duration_min = r.minutes;
   return !back ? [] : [unitGuard(c.db, u.id, u.version),
-    c.db.prepare("UPDATE units SET rows=?3, competences=?4, revise=?5, version=version+1, updated_at=?6, source='lehrkraft' WHERE id=?1 AND version=?2").bind(u.id, u.version, JSON.stringify(rows), back.competences, back.revise, c.now)];
+    c.db.prepare("UPDATE units SET rows=?3, competences=?4, revise=?5, version=version+1, updated_at=?6, source=?7 WHERE id=?1 AND version=?2").bind(u.id, u.version, JSON.stringify(rows), back.competences, back.revise, c.now, source)];
 }
 /* Die Stunde wieder in rows einsetzen (ohne Termin): hinter die nächste noch vorhandene Stunde, die damals davor stand, höchstens ans Ende → {competences, revise} (Spalten der Einheit) */
-function rowBack(u, rows, { row, index, order, kompetenz }) {
+function rowBack(u, rows, { row, index, order, kompetenz, item }, lessonId) {
   const at = new Map(rows.map((r, i) => [r && r.uid, i])), list = Array.isArray(order) ? order : [], k = list.indexOf(row.uid);
   const before = k > 0 ? list.slice(0, k).reverse().find((uid) => at.has(uid)) : null, after = k >= 0 && !before ? list.slice(k + 1).find((uid) => at.has(uid)) : null;
   const steps = (parse(u.plan, {}).schritte || []).length;   // den Lernschritt von damals kann es inzwischen nicht mehr geben
   rows.splice(before ? at.get(before) + 1 : after ? at.get(after) : Math.min(Math.max(0, Number(index) || 0), rows.length), 0, { ...row, date: null, time: null, schritt: Number.isInteger(row.schritt) && row.schritt < steps ? row.schritt : null });
-  const { competences } = splitCompetences(u, rows.map((r) => (r.uid === row.uid && kompetenz ? { ...r, kompetenz } : r))), rev = reviseData(u.revise);
+  const { competences } = splitCompetences(u, rows.map((r) => (r.uid === row.uid && kompetenz ? { ...r, kompetenz } : r))), was = reviseData(u.revise);
+  // Hinweis und Prompt sollen nicht weiter „im Papierkorb“ sagen: Ihr Ausfall zählt jetzt als „ohne Termin behalten“; ein neuer Stundenplan nennt eine Stunde weniger
+  const rev = was && { ...was, items: was.items.map((x) => { if (x.how === "trash" && x.lessonId === lessonId) return { ...x, how: "undated" };
+    if (!item || x.id !== item || !x.trashed) return x; const { trashed, ...y } = x; return trashed > 1 ? { ...y, trashed: trashed - 1 } : y; }) };
   return { competences, revise: JSON.stringify({ ...setKeep(rev, [...keptUids(rev), row.uid]), undo: null, undated: rows.filter((r) => !r.date).map((r) => r.uid) }) };
 }
 
-export async function restoreTrash(c, id) {
+/* source = wer wiederherstellt: „lehrkraft“ (Papierkorb-Seite) oder „claude“ (restore_from_trash) */
+export async function restoreTrash(c, id, source = "lehrkraft") {
   const t = isId(id) ? await c.db.prepare("SELECT * FROM trash WHERE id=?1").bind(id).first() : null;
   if (!t) throw new HttpError(404, "not_found", "Dieser Eintrag ist nicht (mehr) im Papierkorb.");
   const obj = await c.env.FILES.get(trashSnapKey(t.id));
@@ -306,7 +316,7 @@ export async function restoreTrash(c, id) {
     else stmts.push(...insertStmts(c.db, "fb_drafts", rows.fb_drafts));
   } else if (t.kind === "lesson") {
     const les = { ...rows.lessons[0] };
-    const back = await fitLessonIntoUnit(c, les, notes, snap.stunde || null);
+    const back = await fitLessonIntoUnit(c, les, notes, snap.stunde || null, source);
     target = { lessonId: les.id };
     // Klasse und Eintrag noch einmal in derselben Transaktion: Die Einheit kann inzwischen in das andere Halbjahr gewechselt sein
     stmts.push(...back, ...insertStmts(c.db, "lessons", [les]), c.db.prepare("UPDATE lessons SET klass=u.klass, course_id=u.course_id FROM units u WHERE lessons.id=?1 AND u.id=lessons.unit_id").bind(les.id), ...restoreChildren(c.db, rows));

@@ -35,7 +35,7 @@ function details(how, view) {
   if (how === "trash") {
     const open = view.lessons.filter((l) => !l.lessonId);
     if (open.length) out.push(h("p", { text: names(open) + (open.length === 1 ? " hat noch keine Sitzung und bleibt" : " haben noch keine Sitzung und bleiben") + " ohne Termin in der Einheit." }));
-    if (view.results) out.push(h("p", { class: "warnc", text: "Auch die Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Argumentationswippen) kommen in den Papierkorb. Stellen Sie die Sitzung wieder her, sind sie wieder da." }));
+    if (view.results) out.push(h("p", { class: "warnc", text: "Auch die Ergebnisse der Schüler:innen (Umfragen, Sammlungen) kommen in den Papierkorb. Stellen Sie die Sitzung wieder her, sind sie wieder da." }));
     out.push(h("p", { class: "small", text: "Wiederherstellen können Sie " + (many ? "sie" : "die Sitzung") + " in den Einstellungen unter „Papierkorb“; sie " + (many ? "kommen" : "kommt") + " dann ohne Termin an " + (many ? "ihre alten Plätze" : "ihren alten Platz") + " zurück." }));
   }
   const self = a.selbstlern || [];
@@ -51,7 +51,7 @@ export function ausfallDialog({ title, lead = () => [], foot = () => [], load = 
   if (shown) return;
   shown = true;
   const body = h("div", { class: "stack af" }), err = h("p", { class: "err", role: "alert" }), status = h("p", { class: "sr-only", role: "status" });
-  let view = null, how = null, running = false, saveBtn = null;
+  let view = null, how = null, running = false, saveBtn = null, closed = false, runs = 0;
   const lock = () => { if (saveBtn && !saveBtn.hasAttribute("aria-busy")) saveBtn.disabled = !how || !view; };
   const option = (key) => {
     const many = view.lessons.length > 1, a = view.answers[key], off = key === "shift" && !!a.blocked, best = key === "shift" && !off && !(a.undatedRows || []).length;
@@ -60,13 +60,14 @@ export function ausfallDialog({ title, lead = () => [], foot = () => [], load = 
   };
   const paint = () => {
     how = null;
-    clear(body).append(...nn(lead(view), h("fieldset", { class: "af-ask" }, h("legend", { text: "Wie soll der Ausfall gespeichert werden?" }), Object.keys(HOW).map(option)), foot(view)), err, status);
-    status.textContent = "Bitte wählen Sie eine der drei Antworten. Gespeichert wird erst danach.";
+    clear(body).append(...nn(lead(view), h("fieldset", { class: "af-ask" }, h("legend", { text: "Wie soll der Ausfall gespeichert werden?" }), Object.keys(HOW).map(option)), foot(view)), err);
+    // die Zeile steht von Anfang an im Fenster, damit ein Vorlesegerät die Änderung ansagt; beim zweiten Mal mit anderem Text
+    status.textContent = (runs++ ? "Die Vorschau ist neu berechnet. " : "Die Vorschau ist da. ") + "Bitte wählen Sie eine der drei Antworten. Gespeichert wird erst danach.";
     lock();
   };
   const fetchView = async () => {
     view = null; how = null; lock();
-    try { view = await load(); paint(); } catch (e) { clear(body).append(err, status); err.textContent = e.message; }
+    try { view = await load(); paint(); } catch (e) { clear(body).append(err); status.textContent = ""; err.textContent = e.message; }
   };
   const store = async (e) => {
     if (!how || !view || running) return false;
@@ -78,9 +79,11 @@ export function ausfallDialog({ title, lead = () => [], foot = () => [], load = 
     await busy(e.currentTarget, async () => { try { r = await save(answer, view); } catch (x) { bad = x; } }, "Speichere …");
     running = false;
     if (!bad) { done(answer, r); return true; }
+    if (closed) { toast("Der Ausfall ist nicht gespeichert: " + bad.message, "err", 9000); return true; }   // während des Speicherns geschlossen: Die Meldung im Fenster sähe niemand mehr
     for (const i of body.querySelectorAll("input")) i.disabled = i.dataset.off === "1";
     // Es hat sich etwas geändert (Version der Einheit; eine folgende Stunde hat begonnen): neu rechnen, neu fragen
     if (bad.status === 409 && ["unit_conflict", "already_held"].includes(bad.data && bad.data.code)) {
+      if (!load && bad.data.code === "already_held") { view.answers.shift = { ...view.answers.shift, blocked: bad.message, moves: [], undatedRows: [], lengthChanges: [], selbstlern: [] }; paint(); err.textContent = bad.message; return false; }
       if (!load) { stale(bad); return true; }
       await fetchView();
       if (view) err.textContent = bad.message;
@@ -88,12 +91,14 @@ export function ausfallDialog({ title, lead = () => [], foot = () => [], load = 
     lock();
     return false;
   };
-  const dlg = modal({ title, wide: true, body: (el) => el.append(body), onClose: () => { shown = false; }, actions: [{ label: "Abbrechen" }, { label: "Speichern", class: "primary", onClick: store }] });
+  const dlg = modal({ title, wide: true, body: (el) => el.append(body, status), onClose: () => { shown = false; closed = true; }, actions: [{ label: "Abbrechen" }, { label: "Speichern", class: "primary", onClick: store }] });
   saveBtn = dlg.el.parentNode.querySelector("footer .btn.primary");
   lock();
   if (first) { view = first; paint(); } else { body.append(h("p", { class: "muted", text: "Lade die Vorschau …" })); fetchView(); }
 }
 
+/* Vor dem Fenster ließ sich etwas auf der Seite nicht speichern: Danach baute sie sich neu auf, und es wäre weg */
+export const NOT_SAVED = (list) => "Noch nicht gespeichert: " + list.join(", ") + ". Bitte sehen Sie dort nach der Meldung und wählen Sie den Ausfall danach noch einmal.";
 /* Eine Sitzung fällt aus (beide Schulen): Vorschau und Speichern über dieselbe Route. unitId = ihre Einheit; done(how, Antwort) danach */
 export function cancelLesson({ id, title, lead, foot, done }) {
   const url = "/api/teacher/lessons/" + id + "/cancel";

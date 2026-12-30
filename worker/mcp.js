@@ -1727,7 +1727,7 @@ async function callTool(c, name, a) {
         { eintraege: rows });
     }
     case "restore_from_trash": {
-      const r = await restoreTrash(c, String(a.eintrag_id || ""));
+      const r = await restoreTrash(c, String(a.eintrag_id || ""), "claude");
       const gs = r.entry.place && r.entry.place.subject === GS_SUBJECT ? await gsCourseMap(c.db) : null;
       return toolText(trashLine(r.entry, (k) => (gs && gs.get(k) ? gs.get(k).short : "")) + " ist wiederhergestellt." + (r.notes.length ? " " + r.notes.join(" ") : "") +
         (r.target.lessonId ? " Sitzung: " + r.target.lessonId + " (get_lesson)." : r.target.unitId ? " Einheit: " + r.target.unitId + " (get_unit)." : ""),

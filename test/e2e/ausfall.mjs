@@ -43,6 +43,19 @@ export async function cancelE2E({ browser, BASE, T, storage, ok, OUT, tool = nul
   /* ---------- Grundschule: Karte, Fenster, „Abbrechen“; dann „Ohne Termin behalten“ und „rückgängig“ ---------- */
   await p.goto(BASE + "/#/lk/s/" + idOf(g0, 2)); await p.locator("#gs-sick-btn").waitFor({ timeout: 20000 });
   ok(clean(await p.locator("#gs-sick").textContent()).includes("fragt Unterricks Sie"), "Grundschule: Die Karte „Krankheit“ sagt, dass gefragt wird");
+  // Lässt sich etwas auf der Seite nicht speichern, geht das Fenster nicht auf: Danach wäre die Eingabe weg
+  const blocked = async (field, value, button, what) => {
+    const url = "**/api/teacher/lessons/*", stop = (r) => (r.request().method() === "GET" ? r.continue() : r.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ ok: false, code: "bad", error: "Probe: nicht gespeichert." }) }));
+    const was = await p.locator(field).inputValue();
+    await p.route(url, stop); await p.locator(field).fill(value); await p.locator(button).click(); await toast("Noch nicht gespeichert: Sitzungsdaten");
+    const none = await dlg.count() === 0 && await p.locator(field).inputValue() === value;
+    await p.locator(button).click(); await p.waitForTimeout(600); const again = await dlg.count() === 0;   // auch beim zweiten Mal nicht
+    await p.unroute(url, stop); await p.locator(button).click(); await asked(); await dlg.getByRole("button", { name: "Abbrechen" }).click(); await dlg.waitFor({ state: "detached" });
+    const kept = await T("GET", "/api/teacher/lessons/" + p.url().split("/").pop());
+    ok(none && again && kept.data.lesson.topic === value, what + ": Scheitert das Speichern der Seite, öffnet sich kein Fenster; danach ist die Eingabe gespeichert");
+    await p.locator(field).fill(was); await p.waitForResponse((r) => r.request().method() === "PATCH" && r.ok());
+  };
+  await blocked("#gs-m-topic", "Noah und die Taube", "#gs-sick-btn", "Grundschule");
   await p.locator("#gs-sick-btn").click();
   ok(await asked() && clean(await dlg.locator("legend").textContent()) === "Wie soll der Ausfall gespeichert werden?" && await dlg.locator(".cancel-table tbody tr").count() === 4 && await radio("Verschieben (empfohlen)").count() === 1,
     "Fenster „Stunde ausfallen lassen?“: drei Antworten, keine vorausgewählt, „Speichern“ aus, Tabelle zum Verschieben");
@@ -84,6 +97,7 @@ export async function cancelE2E({ browser, BASE, T, storage, ok, OUT, tool = nul
   await p.goto(BASE + "/#/lk/s/" + idOf(p0, 2)); await p.locator("#cancel-btn").waitFor({ timeout: 20000 });
   const btn = p.getByRole("button", { name: "Diese Sitzung fällt aus …" });
   ok(await btn.isEnabled() && await p.locator(".selfside").getByRole("button", { name: /Selbstlern-Phase umbauen/ }).count() === 1, "Gymnasium: „Diese Sitzung fällt aus …“ steht in der Karte mit „Präsenz der Lehrkraft nicht möglich – …“");
+  await blocked('section.card:has(h2:text-is("Sitzungsdaten")) .field:has(label:text-is("Thema")) input', "Wahlrecht heute", "#cancel-btn", "Gymnasium");
   await btn.focus(); await p.keyboard.press("Enter"); await asked();
   ok(clean(await dlg.textContent()).includes("Soll die Klasse trotzdem arbeiten? Dann bauen Sie die Sitzung in eine Selbstlern-Phase um.") && !/krank|Eltern/i.test(await dlg.textContent()), "Fenster am Gymnasium: zuerst der Hinweis auf die Selbstlern-Phase, nichts von Krankheit oder Eltern");
   if (shots) await p.waitForTimeout(400);

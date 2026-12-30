@@ -79,12 +79,16 @@ export const keepWith = (keep, how, uids, next) => keepLeft([...new Set([...keep
 /* ---------- „Ferien und bekannte Ausfälle“ in den Rahmendaten einer Einheit (B5) ----------
  * was/now = Einträge vorher und nachher, params = neue Rahmendaten zum Rechnen (spreadParams), rows und lessons = Stunden und Sitzungen der Einheit, keep wie oben. Betroffen sind kommende Stunden, deren Tag
  * durch einen neuen oder geänderten Eintrag neu ausfällt. Was heute schon begonnen hat, bleibt stehen. Gefragt wird, sobald eine davon eine Sitzung hat → null (nichts zu fragen) oder {hits, plans, byRow} */
+/* Stunden dafür: Weicht das Datum einer Sitzung von dem ihrer Zeile ab (Bestand von vor 3.H2), zählt das der Sitzung – wie beim Verschieben (planFreeShift). Die Zeile übernimmt es, damit das Spiegeln
+   die Sitzung nicht auf den alten Tag zurücklegt */
+export const datesOfLessons = (rows, lessons) => { const by = new Map(lessons.filter((l) => l.row && !l.cancelled && l.date).map((l) => [l.row, l])); return rows.map((r) => { const l = by.get(r.uid); return l && l.date !== r.date ? { ...r, date: l.date, time: l.time || null } : r; }); };
 const covers = (list, d) => list.some((b) => d >= b.from && d <= b.to);
 export async function breakHits(c, u, { was, now, rows, lessons }) {
   const today = berlinToday(c.now), hit = (d) => d >= today && covers(now, d) && !covers(was, d), byRow = new Map(lessons.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
-  if (!rows.some((r) => r.date && hit(r.date) && byRow.has(r.uid))) return null;
+  const of = (r) => (byRow.has(r.uid) ? byRow.get(r.uid).date : r.date) || null, isHit = (r) => !!of(r) && hit(of(r));
+  if (!rows.some((r) => isHit(r) && byRow.has(r.uid))) return null;
   await markLive(c, u.subject, lessons);
-  const hits = rows.filter((r) => r.date && hit(r.date) && !rowBegun(r, byRow, c.now)).map((r) => r.uid);
+  const hits = rows.filter((r) => isHit(r) && !rowBegun(r, byRow, c.now)).map((r) => r.uid);
   return hits.some((uid) => byRow.has(uid)) ? { hit, hits, byRow } : null;
 }
 export function breakPlans(c, { hit, hits, byRow }, { params, rows, lessons, keep }) {

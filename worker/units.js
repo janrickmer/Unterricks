@@ -15,7 +15,7 @@ import { normalizeParams, computeSlots, normalizePlan, normalizeRows, normalizeC
   timesOf, timesUntil, timesToParams, setTimesFrom, sameTimes, freeDateError, normalizeWeekdays, continueTimes, endOf, unitPeriod, besideOn, rowChanges, reviseItems, revisePending, undatedOf, usesWeeks, schoolOf, TIMES_MAX, CANCEL_HOW, keptUids, keepLeft, keepAfter } from "../public/planning.js";
 import { applicableList, cleanKompetenz, upperListApplies, NO_LIST_TEACHER } from "../public/competences.js";
 import { loadCalendar, calendarStmt, calendarOf, whoOf } from "./freedays.js";
-import { howFrom, breakHits, breakPlans, answersOf, askHow, cancelItems, keepWith } from "./ausfall.js";
+import { howFrom, breakHits, datesOfLessons, breakPlans, answersOf, askHow, cancelItems, keepWith } from "./ausfall.js";
 import { trashForCancel, unitGuard } from "./trash.js";
 
 const newUid = () => randomId(4);
@@ -67,9 +67,12 @@ const undatedUids = (rows) => rows.filter((r) => !r.date).map((r) => r.uid);
 export const reviseOut = (u) => {
   const r = reviseData(u.revise);
   if (!r) return null;
+  // Nummern der Stunden mit anderer Länge, wie sie jetzt heißen: Nach „In den Papierkorb“ rücken die folgenden auf; eine, die es nicht mehr gibt, fällt weg
+  const nr = typeof u.rows === "string" ? new Map(parseJ(u.rows, []).map((x, i) => [x && x.uid, i + 1])) : null;
+  const sized = (list) => (!Array.isArray(list) ? [] : nr ? list.filter((g) => !g.uid || nr.has(g.uid)).map((g) => (g.uid ? { ...g, n: nr.get(g.uid) } : g)) : list);
   // kind "free": verschoben wegen unterrichtsfreier Tage (Nachtrag 24) – mit Bezeichnung, Zeitraum und Schule; "plan": neuer Stundenplan; sonst ein Ausfall mit der Antwort der Lehrkraft (how)
   return { open: r.open, items: r.items.map((x) => ({ id: x.id, date: x.date || null, time: x.time || null, minutes: x.minutes ?? null, lessonId: x.lessonId || null, placeholderId: x.placeholderId || null,
-    title: x.title || "", at: x.at ?? null, lengths: Array.isArray(x.lengths) ? x.lengths : [],
+    title: x.title || "", at: x.at ?? null, lengths: sized(x.lengths),
     ...(x.kind === "free" ? { kind: "free", label: String(x.label || ""), from: x.from || null, to: x.to || null, scope: x.scope || null } : x.kind === "plan" ? { kind: "plan", moved: Number(x.moved) || 0, pending: !!x.pending, ...(x.trashed ? { trashed: Number(x.trashed) || 0 } : {}) }
       : { ...(CANCEL_HOW.includes(x.how) ? { how: x.how } : {}), ...(x.lost ? { lost: true } : {}) }),
     ...(x.done ? { done: true } : {}) })),
@@ -572,13 +575,13 @@ export async function routeUnitPatch(c, id) {
     }
     if (r) fields.revise = JSON.stringify(closeRevise(r));
   }
-  let cal = null, rows = null, trash = null;   // Kalender der Schulen – einmal gelesen, auch für die Antwort
+  let cal = null, rows = null, gone = null, trash = null;   // Kalender der Schulen – einmal gelesen, auch für die Antwort
   const how = howFrom(body.how);
   if (how && body.baseVersion !== u.version) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte neu laden.", { version: u.version });
   /* „Ferien und bekannte Ausfälle“: Fällt dadurch der Tag einer kommenden Sitzung neu aus, fragt der Server, was mit ihr geschehen soll (docs/umbau/DATENMODELL.md 7) */
   const wasFree = params ? normalizeParams(parseJ(u.params, {})).breaks : [];
   if (params && JSON.stringify(params.breaks) !== JSON.stringify(wasFree)) {
-    const stored = parseJ(u.rows, []), lessons = await linkedLessons(c.db, id, gs), old = fromLessons(stored, stored, lessons), hit = await breakHits(c, u, { was: wasFree, now: params.breaks, rows: old, lessons });
+    const stored = parseJ(u.rows, []), lessons = await linkedLessons(c.db, id, gs), old = datesOfLessons(fromLessons(stored, stored, lessons), lessons), hit = await breakHits(c, u, { was: wasFree, now: params.breaks, rows: old, lessons });
     if (hit) {
       if (body.baseVersion !== undefined && body.baseVersion !== u.version) throw new HttpError(409, "unit_conflict", "Die Einheit wurde inzwischen an anderer Stelle geändert. Bitte neu laden.", { version: u.version });
       if (body.rows !== undefined) throw bad("Durch die neuen Ferien oder Ausfälle fallen Sitzungen aus. Bitte Rahmendaten und Tabelle nacheinander speichern.");
@@ -588,11 +591,10 @@ export async function routeUnitPatch(c, id) {
       if (!how) throw askHow(await answersOf(c, u, { rows: old, byRow: hit.byRow, hits: hit.hits, plans, keep }));
       if (how === "shift" && !plans.shift) throw new HttpError(409, "already_held", plans.held);
       const p = plans[how], items = cancelItems({ c, how, hits: hit.hits, rows: old, next: p.rows, byRow: hit.byRow, lengths: p.lengthChanges || [] });
-      if (how === "trash") trash = await trashForCancel(c, rowsForTrash(u, old, p.gone, hit.byRow));
+      if (how === "trash") gone = rowsForTrash(u, old, p.gone, hit.byRow);
       rows = p.rows;
       Object.assign(fields, rowFields(u, rows), { revise: JSON.stringify(setKeep(addRevise(fields.revise ? reviseData(fields.revise) : rev, items, undatedUids(rows)), keepWith(keep, how, how === "trash" ? p.undated : hit.hits, rows))) });
       ver = u.version;
-      if (trash) { before.unshift(unitGuard(c.db, id, ver), trash.guard); before.push(...trash.stmts); }
       before.push(mirrorStmt(c.db, rows, lessons, c.now, id, ver));
     }
   }
@@ -644,14 +646,17 @@ export async function routeUnitPatch(c, id) {
     if (earlier !== (u.times_before ?? null)) fields.times_before = earlier;
   }
   if (!Object.keys(fields).length) return json({ ok: true, unit: await unitFull(c.db, u, cal, c.now) });
+  // erst jetzt, wenn alles geprüft ist: Bis zum Batch kommt nichts mehr dazwischen, das die Schnappschüsse liegen ließe
+  if (gone) { trash = await trashForCancel(c, gone); before.unshift(unitGuard(c.db, id, ver), trash.guard, ...trash.stmts); }
   try { await saveUnit(c.db, id, fields, ver, "lehrkraft", c.now, before); }
   catch (e) { throw trash ? await trashFailed(trash, e) : e; }
   return json({ ok: true, unit: await unitFull(c.db, await getUnit(c.db, id), cal, c.now) });
 }
-/* Stunden mit Sitzung für den Papierkorb (trashForCancel): Platz, Reihenfolge und Kompetenz, wie sie jetzt gespeichert sind */
-export function rowsForTrash(u, rows, uids, byRow) {
+/* Stunden mit Sitzung für den Papierkorb (trashForCancel): Platz, Reihenfolge und Kompetenz, wie sie jetzt gespeichert sind; item = Kennung des Eintrags im Hinweis, der
+   sie nur zählt (neuer Stundenplan) */
+export function rowsForTrash(u, rows, uids, byRow, item = null) {
   const all = storedCompetences(u), order = rows.map((r) => r.uid);
-  return uids.map((uid) => { const index = order.indexOf(uid); return { lessonId: byRow.get(uid).id, unitId: u.id, uid, index, order, row: rows[index], kompetenz: all[uid] || null }; });
+  return uids.map((uid) => { const index = order.indexOf(uid); return { lessonId: byRow.get(uid).id, unitId: u.id, uid, index, order, row: rows[index], kompetenz: all[uid] || null, item }; });
 }
 /* Der Batch mit trashForCancel kam nicht zustande: Schnappschüsse weg; lag es an einer Sitzung, die sich inzwischen geändert hat, sagt es die Meldung → Fehler */
 export async function trashFailed(trash, e) {

@@ -283,7 +283,7 @@ function unitFields(c, r, u, shift, how) {
   const cols = out ? splitCompetences(x.u, rows) : null, next = { params: JSON.stringify({ ...storeParams(old), weekdays: t.weekdays, ...(u.end ? { end: u.end } : {}) }), before: t.before.length ? JSON.stringify(t.before) : null, rows: rows ? JSON.stringify(cols ? cols.rows : rows) : x.u.rows, competences: cols ? cols.competences : x.u.competences ?? null, revise: rev ? JSON.stringify(rev) : null };
   // nichts zu speichern: Stand, Stunden, Ende und Hinweis bleiben (Tausch der A-/B-Woche, der an den Terminen dieser Einheit nichts ändert)
   const same = r.kind !== "unit" && sameStates(times, x.times) && !u.end && !item && (!rev || (rev.open === x.rev.open && rev.items.length === x.rev.items.length));
-  return same ? null : { id: x.u.id, v: x.u.version, ...next, moved: rows, item, gone: out ? rowsForTrash(x.u, x.rows, out.gone, byRow) : [] };
+  return same ? null : { id: x.u.id, v: x.u.version, ...next, moved: rows, item, gone: out ? rowsForTrash(x.u, x.rows, out.gone, byRow, item && item.id) : [] };
 }
 /* key = Kennung dieses Speicherns (oder null) → Antwort {from, units}. Derselbe Batch hebt sie einen Tag lang in settings auf (saved); was älter ist, räumt er weg */
 const SAVED = "timetable:", KEEP_MS = 24 * 3600e3;

@@ -19,7 +19,7 @@ const table = (heads, rows) => h("div", { class: "table-wrap" }, h("table", { cl
 /* Klasse aus dem Stundenplan genommen (DATENMODELL 7): Was soll mit ihren kommenden Sitzungen geschehen? Zwei Antworten, nichts ist vorausgewählt; answers = Map Kennung → Antwort, pick() nach jeder Wahl */
 function askPart(k, answers, pick) {
   const id = "tp-how-" + k.id, one = k.ask === 1, OPTS = [["undated", "Ohne Termin behalten (empfohlen)", (one ? "Sie bleibt" : "Sie bleiben") + " mit Inhalt und Material in der Einheit. Kommt die Klasse zurück in den Stundenplan, verteilt Unterricks " + (one ? "sie" : "die Stunden") + " wieder."],
-    ["trash", "In den Papierkorb", (one ? "Sie kommt" : "Sie kommen") + " mit dem Material für 30 Tage in den Papierkorb; die Stunden verschwinden aus der Einheit."]];
+    ["trash", "In den Papierkorb", (one ? "Sie kommt" : "Sie kommen") + " mit dem Material für 30 Tage in den Papierkorb; die Stunden verschwinden aus der Einheit. Unten stehen sie bis dahin als „ohne Termin“."]];
   return h("fieldset", { class: "af-ask tp-ask", dataset: { course: k.id } }, h("legend", { text: k.label + ": Was soll mit " + (one ? "der kommenden Sitzung" : "den " + k.ask + " kommenden Sitzungen") + " geschehen?" }),
     OPTS.map(([value, label, text]) => h("div", { class: "af-opt" }, h("label", { class: "checkrow fd-radio" }, h("input", { type: "radio", name: id, value, checked: answers.get(k.id) === value ? true : null, "aria-describedby": id + "-" + value,
       onchange: () => { answers.set(k.id, value); pick(); } }), h("span", { text: label })), h("p", { id: id + "-" + value, text }))),

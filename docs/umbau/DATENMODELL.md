@@ -457,7 +457,7 @@ werden?“. Ohne Antwort wird nichts gespeichert.
   enthält zusätzlich Zeile, Platz und Kompetenz. Beim Wiederherstellen kommt die Zeile ohne Termin an ihren alten Platz
   zurück, höchstens ans Ende, und gilt dann wie „Ohne Termin behalten“. Alter Platz heißt: hinter der nächsten noch
   vorhandenen Stunde, die damals davor stand (der Schnappschuss kennt die Reihenfolge); so stimmt er auch, wenn mehrere
-  Stunden fehlen. Alles steht in einem Batch, der abbricht, wenn sich die Einheit oder etwas an der Sitzung geändert hat. Die Sitzung folgt ihrer Zeile auch im Leeren: Hat
+  Stunden fehlen. Ihr Ausfall steht im Hinweis danach als „ohne Termin behalten“. Alles steht in einem Batch, der abbricht, wenn sich die Einheit oder etwas an der Sitzung geändert hat. Die Sitzung folgt ihrer Zeile auch im Leeren: Hat
   die Zeile kein Datum, verliert sie Datum und Beginn aus dem Schnappschuss (`fitLessonIntoUnit` übernimmt heute nur ein
   gesetztes Datum). Sonst gälte sie als gehalten und öffnete sich für Schüler:innen oder Eltern. Zeilen, zu denen es noch
   keine Sitzung gibt, wandern nie in den Papierkorb; sie bleiben ohne Termin in der Einheit.

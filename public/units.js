@@ -5,7 +5,7 @@ import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, page
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast, berlinToday } from "./shared.js";
-import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, endOf, timesIn, timesShort, usesWeeks, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS, cancelDone } from "./planning.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, endOf, timesIn, timesShort, usesWeeks, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS, cancelDoneAll } from "./planning.js";
 import { ausfallDialog } from "./ausfall.js";
 import { applicableList, withoutUnlisted, droppedNote } from "./competences.js";
 import { claudeHandoff } from "./claude.js";
@@ -281,7 +281,9 @@ export async function unitPage(id) {
     ausfallDialog({ title: n === 1 ? "Eine Sitzung fällt aus" : n + " Sitzungen fallen aus", first: view, stale: () => conflict(),
       lead: () => [h("p", { text: "Durch Ihren Eintrag unter „Ferien und bekannte Ausfälle“ fällt " + (n === 1 ? "diese Stunde" : "der Unterricht in diesen Stunden") + " aus:" }),
         h("ul", { class: "tp-list" }, view.lessons.map((l) => h("li", { text: "Stunde " + l.n + " „" + (l.title || "Stunde ohne Titel") + "“, " + fmtDay(l.date) + (l.time ? ", " + l.time + " Uhr" : "") })))],
-      save: (how, v) => send({ how, baseVersion: v.version }), done: (how, nu) => { if (main.isConnected) saved(nu); toast(cancelDone({ how }, n), "ok"); } });
+      save: (how, v) => send({ how, baseVersion: v.version }),
+      // die Meldung sagt, was wirklich geschah: Beim Verschieben kann ein Termin fehlen, und Stunden ohne Sitzung kommen nicht in den Papierkorb
+      done: (how, nu) => { const old = new Set(((u.revise || {}).items || []).map((x) => x.id)); if (main.isConnected) saved(nu); toast(cancelDoneAll(((nu.revise || {}).items || []).filter((x) => !old.has(x.id))), "ok", 7000); } });
   }
 
   // Unterrichtsfreie Tage der Schule (Einstellungen, Nachtrag 24) im Zeitraum – nur zur Ansicht; „Ferien und bekannte Ausfälle“ bleibt für Ausfälle nur dieser Klasse

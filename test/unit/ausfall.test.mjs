@@ -394,3 +394,89 @@ test("Klasse herausgenommen: Kommt beim Speichern etwas dazwischen, ist weder et
   }
   assert.equal((await send()).status, 200);
 });
+
+/* ---------- Befunde aus dem Gegenlesen ---------- */
+test("In den Papierkorb: Ändert sich nach dem Schnappschuss etwas, das die Sitzung nicht als geändert zeigt (Entwurf, Feibeitsblatt, Selbstlern-Phase, Umfrage, Sammlung, Inhalte, Freischaltung, Elternlink), geht nichts verloren", async () => {
+  const later = { fb_drafts: (d, l) => d.prepare("INSERT INTO fb_drafts(id, lesson_id, data, source, created_at, updated_at) VALUES('d1', ?, '{}', 'claude', 5, 5)").run(l),
+    fb_sheets: (d, l) => d.prepare("INSERT INTO fb_sheets(lesson_id, code, title, created_at) VALUES(?, 'AEH4VY', 'Blatt', 5)").run(l),
+    substitutes: (d, l) => d.prepare("INSERT INTO substitutes(lesson_id, status, proposal, created_at, updated_at) VALUES(?, 'vorschlag', '{}', 5, 5)").run(l),
+    polls: (d, l) => d.prepare("UPDATE lessons SET polls='[1]' WHERE id=?").run(l), collects: (d, l) => d.prepare("UPDATE lessons SET collects='[1]' WHERE id=?").run(l),
+    contents: (d, l) => d.prepare("UPDATE lessons SET contents='[1]' WHERE id=?").run(l), parent_hash: (d, l) => d.prepare("UPDATE lessons SET parent_hash='neu' WHERE id=?").run(l) };
+  for (const [what, act] of Object.entries(later)) {
+    const { c, u, ids } = await world(SCHOOLS[what === "parent_hash" ? 1 : 0][1]), x = await full(c, u), put = c.env.FILES.put; let state = null;
+    c.env.FILES.put = async (...a) => { const r = await put.apply(c.env.FILES, a); if (!state) { act(c.db.raw, ids[2]); state = dump(c); } return r; };
+    const r = await api(c, "PATCH", "/units/" + u, breaks(x, [["2027-01-18"]], { how: "trash" })); c.env.FILES.put = put;
+    assert.deepEqual([r.status, r.code, dump(c) === state, snaps(c)], [409, "unit_conflict", true, []], what);
+    await ok(c, "PATCH", "/units/" + u, breaks(x, [["2027-01-18"]], { how: "trash" }));
+    assert.equal(trash(c).length, 1, what + ": danach geht es");
+  }
+});
+test("Rahmendaten, Papierkorb: Scheitert die Anfrage an einer anderen Angabe (Klasse gibt es nicht mehr), bleibt kein Schnappschuss liegen", async () => {
+  const { c, u } = await world(SCHOOLS[0][1]), x = await full(c, u), state = dump(c), r = await api(c, "PATCH", "/units/" + u, breaks(x, [["2027-01-18"]], { how: "trash", courseId: "k0000000000000000" }));
+  assert.ok(r.status >= 400 && r.status < 500, r.error);
+  assert.deepEqual([dump(c) === state, snaps(c)], [true, []]);
+});
+test("Nach dem Wiederherstellen sagt der Hinweis nicht mehr „im Papierkorb“, auch nicht nach einem neuen Stundenplan; stellt Claude sie wieder her, steht das an der Einheit", async () => {
+  const { c, u, ids } = await world(SCHOOLS[0][1]);
+  await cancel(c, ids[1], "trash");
+  assert.match(hint(await full(c, u))[0], /in den Papierkorb/);
+  await mcp(c, "restore_from_trash", { eintrag_id: trash(c)[0].id });
+  const x = await full(c, u);
+  assert.deepEqual([hint(x), rows(c, "SELECT source FROM units WHERE id=?", u)[0].source], [["Ausgefallen: Di, 12.01.2027. Unterricks hat diese Stunde ohne Termin in der Einheit behalten.", "Ohne Termin: „Stunde 2“."], "claude"]);
+  assert.ok(!P.revisionFacts(x, P.reviseItems(x.revise), false).includes("Papierkorb"));
+  const b = await world(SCHOOLS[0][1]), said = async () => hint(await full(b.c, b.u))[0];
+  await save(b.c, change("2027-01-18", [[b.k, "out"]]), true, "trash");
+  const list = trash(b.c), seen = [];
+  for (const t of list) { await restore(b.c, t.id); seen.push(await said()); }
+  assert.deepEqual(seen, ["Neuer Stundenplan ab Mo, 18.01.2027. 2 Stunden kamen in den Papierkorb.", "Neuer Stundenplan ab Mo, 18.01.2027. 1 Stunde kam in den Papierkorb.", "Neuer Stundenplan ab Mo, 18.01.2027."]);
+});
+test("„Achtung: Stunde n dauert …“ nennt die Nummer von heute: Nach dem Papierkorb rücken die folgenden auf", async () => {
+  const { c, u, ids, uids } = await world(SCHOOLS[0][1]), rev = { open: true, items: [{ id: "a1", how: "shift", date: "2027-01-05", lessonId: "x", title: "", at: 1, lengths: [uids[2], uids[4]].map((uid, i) => ({ uid, n: i ? 5 : 3, from: 45, to: 90 })) }], undated: [], undo: null };
+  c.db.raw.prepare("UPDATE units SET revise=? WHERE id=?").run(JSON.stringify(rev), u);
+  await cancel(c, ids[2], "trash");
+  const said = hint(await full(c, u)).filter((t) => t.startsWith("Achtung"));
+  assert.deepEqual(said, ["Achtung: Stunde 4 dauert am neuen Termin 90 statt 45 Minuten."]);
+});
+test("Rahmendaten: Weicht das Datum einer Sitzung von ihrer Zeile ab (alter Bestand), zählt in Frage, Verschieben und Speichern das der Sitzung", async () => {
+  const start = async () => { const w = await world(SCHOOLS[0][1]); w.c.db.raw.prepare("UPDATE lessons SET lesson_date='2027-01-20', start_time='10:00' WHERE id=?").run(w.ids[2]); return { ...w, x: await full(w.c, w.u) }; };   // Zeile 3: Mo, 18.01.
+  const a = await start();
+  await ok(a.c, "PATCH", "/units/" + a.u, breaks(a.x, [["2027-01-18"]]));   // an diesem Tag liegt keine Sitzung
+  const b = await start(), r = await api(b.c, "PATCH", "/units/" + b.u, breaks(b.x, [["2027-01-20"]]));
+  assert.deepEqual([r.status, r.code, r.lessons.map((l) => [l.n, l.date, l.time]), r.answers.shift.blocked], [409, "ask_how", [[3, "2027-01-20", "10:00"]], null]);
+  await ok(b.c, "PATCH", "/units/" + b.u, breaks(b.x, [["2027-01-20"]], { how: "undated" }));
+  assert.deepEqual(rows(b.c, "SELECT lesson_date FROM lessons WHERE id=?", b.ids[2]), [{ lesson_date: null }]);
+  assert.equal(plan(b.c, b.u), "01-11 08:00, 01-12 08:00, –, 01-19 08:00, 01-25 08:00");
+});
+test("Papierkorb über Rahmendaten und Stundenplan: nicht, während in einer dieser Sitzungen die Live-Präsentation läuft – auch als Probe für einen späteren Tag", async () => {
+  const { c, k, u, ids } = await world(SCHOOLS[0][1]), x = await full(c, u), state = dump(c);
+  c.live.set(ids[2], Date.now());
+  await rejects(c, 409, "live", [["PATCH", "/units/" + u, breaks(x, [["2027-01-18"]], { how: "trash" })]]);
+  const body = change("2027-01-18", [[k, "out"]]), { check } = await preview(c, body), r = await api(c, "POST", "/timetable", { ...body, check, shift: true, how: { [k.id]: "trash" } });
+  assert.deepEqual([r.status, r.code, dump(c) === state, snaps(c)], [409, "live", true, []]);
+  c.live.clear();
+  await ok(c, "PATCH", "/units/" + u, breaks(x, [["2027-01-18"]], { how: "trash" }));
+});
+test("Unterrichtsfreie Tage: „ohne Termin“ meldet nur Stunden, die das Verschieben verdrängt hat, nicht die, die ohnehin ohne bleiben sollen", async () => {
+  const { c, ids } = await world(SCHOOLS[0][1]);
+  await cancel(c, ids[1], "undated");
+  const r = await ok(c, "POST", "/free-days", { label: "Studientag", from: "2027-01-18", to: "2027-01-19", scope: "gym", shift: true });
+  assert.deepEqual(r.shifted.map((y) => y.undated.map((z) => z.n)), [[5]]);
+});
+test("Zu den Ergebnissen der Schüler:innen zählen Umfragen und Sammlungen, keine bloß freigeschaltete Argumentationswippe", async () => {
+  const { c, ids } = await world(SCHOOLS[0][1]);
+  c.db.raw.prepare("UPDATE lessons SET wippes='[{\"f\":1}]' WHERE id=?").run(ids[0]); at("2027-01-11", "12:00");
+  assert.equal((await dry(c, ids[0])).results, false);
+});
+test("selfSaving: settle wartet auf ein laufendes Speichern, holt ein vorgemerktes oder gescheitertes nach und sagt, ob alles gespeichert ist", async () => {
+  const { selfSaving } = await import("../../public/shared.js");
+  let runs = 0, timer = false, free = null, next = true;
+  const s = selfSaving(() => { runs++; timer = false; const good = next; return new Promise((done) => { free = () => done(good); }); }, () => timer), go = async (p) => { await Promise.resolve(); await Promise.resolve(); free(); return p; };
+  assert.deepEqual([await s.settle(), runs], [true, 0], "nichts zu speichern");
+  next = false; s.save();                                          // läuft noch und scheitert gleich
+  const a = s.settle(); free(); for (let i = 0; i < 5; i++) await Promise.resolve();
+  assert.deepEqual([await go(a), runs], [false, 2], "ein zweiter Versuch, auch der scheitert");
+  next = true;
+  assert.deepEqual([await go(s.settle()), runs, await s.settle(), runs], [true, 3, true, 3]);
+  timer = true;
+  assert.deepEqual([await go(s.settle()), runs], [true, 4], "vorgemerkt");
+});

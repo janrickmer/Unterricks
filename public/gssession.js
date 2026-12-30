@@ -7,7 +7,7 @@
 import { h, clear, nn, toast, errToast, modal, confirmDialog, copyText, fmtTime, icon, pageHead, stateLine, busy, downloadBlob } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
-import { fmtDay, classPath, insertStop, removeStops, hasStop, isStopLine, parsePlanMarkup, parentMaterial, parentOpensAt, pdfRef, lessonTimes, fmtClockBerlin, TEACHER_SUMMARY_TITLE, CARD_PRINT, printCourse, GS_SUBJECT } from "./shared.js";
+import { fmtDay, classPath, insertStop, removeStops, hasStop, isStopLine, parsePlanMarkup, parentMaterial, parentOpensAt, pdfRef, lessonTimes, fmtClockBerlin, TEACHER_SUMMARY_TITLE, CARD_PRINT, printCourse, GS_SUBJECT, selfSaving } from "./shared.js";
 import { unitContext, rowNumber, cancelHow } from "./planning.js";
 import { claudeGsLessonPrompt, gsChatName, CONC_TITLE, CONC_PRINT } from "./gsplanning.js";
 import { claudeHandoff } from "./claude.js";
@@ -17,7 +17,7 @@ import { renderMarkdown } from "./markdown.js";
 import { materialBox } from "./materialbox.js";
 import { cardsCard } from "./cards.js";
 import { reviseBox } from "./grundschule.js";
-import { cancelLesson } from "./ausfall.js";
+import { cancelLesson, NOT_SAVED } from "./ausfall.js";
 import { summaryCard } from "./tsummary.js";
 import { bringCard } from "./bringcard.js";
 import { freeDateMessage } from "./freedays.js";
@@ -35,15 +35,15 @@ const SOURCE = { claude: "von Claude", lehrkraft: "von Ihnen", ki: "von der KI" 
 /* Textfeld mit automatischem Speichern (PATCH key) – nie überschreiben, solange es bearbeitet wird */
 function autoSave(id, L, el, key, lessonKey, stateEl, onSaved) {
   let t = null;
-  const save = async () => {
+  const { save, settle } = selfSaving(async () => {
     clearTimeout(t); t = null;
-    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { [key]: el.value } }); L()[lessonKey] = r.lesson[lessonKey]; if (lessonKey === "homework") L().nextDate = r.lesson.nextDate; stateLine(stateEl, "Gespeichert", "ok"); if (onSaved) onSaved(); }
-    catch (e) { stateLine(stateEl, e.message, "err"); }
-  };
+    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { [key]: el.value } }); L()[lessonKey] = r.lesson[lessonKey]; if (lessonKey === "homework") L().nextDate = r.lesson.nextDate; stateLine(stateEl, "Gespeichert", "ok"); if (onSaved) onSaved(); return true; }
+    catch (e) { stateLine(stateEl, e.message, "err"); return false; }
+  }, () => !!t);
   el.addEventListener("input", () => { stateLine(stateEl, "…"); clearTimeout(t); t = setTimeout(save, 900); });
   el.addEventListener("blur", () => { if (el.value !== (L()[lessonKey] || "")) save(); });
   // flush: ein wartendes Speichern sofort – abwartbar (Sitzung aus Datei laden: sonst überschriebe es danach die geladenen Texte)
-  return { dirty: () => !!t || el.value !== (L()[lessonKey] || ""), flush: () => (t ? save() : Promise.resolve()) };
+  return { dirty: () => !!t || el.value !== (L()[lessonKey] || ""), flush: () => (t ? save() : Promise.resolve()), settle };
 }
 /* Karte „Elternansicht“ (Sitzung und Ausfall-Eintrag): Sitzungslink kopieren, Elternansicht ausprobieren, Hinweis der Lehrkraft, Link erneuern.
    Der Link wird beim Aufbau schon geholt, damit das Kopieren im Klick selbst geschieht (Safari erlaubt die Zwischenablage nur dort) – und beim
@@ -448,7 +448,9 @@ export async function gsSessionPage(id, d) {
   const cancelStart = async () => {
     const open = unsaved();
     if (open.length) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + open.join(" und ") + ".", "err", 7000); return; }
-    await flushAll();
+    const left = [(await flushPlan()) === false || plan.dirty ? "Verlaufsplan" : "", (await settleMeta()) ? "" : "Sitzungsdaten", (await sumF.settle()) ? "" : "Inhalt der Unterrichtsstunde", (await hwF.settle()) ? "" : "Hausaufgabe",
+      (await noteF.settle()) ? "" : "Hinweis für die Eltern"].filter(Boolean);
+    if (left.length) { toast(NOT_SAVED(left), "err", 9000); return; }
     cancelLesson({ id, title: "Stunde ausfallen lassen?", lead: (v) => [h("p", { text: "Am " + longDay(v.lessons[0].date) + ", fällt der Unterricht aus." })],
       foot: () => [h("p", { text: "Eltern sehen für diesen Termin: „Der Unterricht konnte leider nicht stattfinden.“" })],
       done: (how) => { if (!main.isConnected) return; if (how === "trash") go("#/lk/u/" + L().unitId); else reload(); } });
@@ -465,15 +467,16 @@ export async function gsSessionPage(id, d) {
   const metaState = h("span", { class: "save-state" });
   const syncRow = (patch) => { if (row()) { Object.assign(row(), patch); paintUnit(); } };
   let metaT = null;
-  const saveMeta = async () => {
+  const { save: saveMeta, settle: settleMeta } = selfSaving(async () => {
     clearTimeout(metaT); metaT = null;
     try {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { title: fTitle.value, topic: fTopic.value, durationMin: fDur.value ? Number(fDur.value) : null, ideas: fIdeas.value } });
       Object.assign(st.lesson, { title: r.lesson.title, topic: r.lesson.topic, durationMin: r.lesson.durationMin, ideas: r.lesson.ideas });
       syncRow({ minutes: r.lesson.durationMin || undefined });
       heading.textContent = r.lesson.title; paintSubline(); paintParents(); stateLine(metaState, "Gespeichert", "ok");
-    } catch (e) { stateLine(metaState, e.message, "err"); }
-  };
+      return true;
+    } catch (e) { stateLine(metaState, e.message, "err"); return false; }
+  }, () => !!metaT);
   for (const el of [fTitle, fTopic, fDur, fIdeas]) { el.addEventListener("input", () => { stateLine(metaState, "…"); clearTimeout(metaT); metaT = setTimeout(saveMeta, 900); }); el.addEventListener("change", saveMeta); }
   fStart.addEventListener("change", async () => {
     const nv = fStart.value || null, ov = L().startTime || null;

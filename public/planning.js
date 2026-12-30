@@ -1385,6 +1385,8 @@ const CANCEL_SAID = {
 };
 const cancelSaid = (how, key, n = 1) => CANCEL_SAID[how][key][n === 1 ? 0 : 1];
 export const cancelDone = (x, n = 1) => cancelSaid(cancelHow(x), "done", n);
+/* … nach einem Ausfall, der mehrere Stunden traf (Rahmendaten): was mit ihnen wirklich geschah, je Antwort ein Satz. items = die neuen Einträge des Hinweises */
+export const cancelDoneAll = (items) => cancelGroups(items).map((g) => cancelSaid(g.how, "done", g.items.length)).join(" ");
 /* Ausfälle nach dem, was mit ihnen geschah → [{how, items}] in der Reihenfolge von CANCEL_SAID */
 const cancelGroups = (items) => Object.keys(CANCEL_SAID).map((how) => ({ how, items: items.filter((x) => cancelHow(x) === how) })).filter((g) => g.items.length);
 /* get_unit: eine Zeile je Ausfall; get_lesson: ein Satz je Antwort (ohne Punkt) */
@@ -1486,7 +1488,7 @@ export function claudeGymRevisionPrompt(ctx) {
       planNew ? planCheckText(false) : "Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der wegfallenden Termine ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin – auch ihren Sitzungen – und legt fehlende Sitzungen an). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
       "Warte auf meine Entscheidung.",
       "Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3). Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der Nummer `nr` jeder geänderten Stunde aus `get_unit`) – in einer Speicherung. " +
-        REVISED_ASK + " Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine.",
+        REVISED_ASK + " Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine" + (keptOf(rows, rv).length ? " – außer denen, die nach einem Ausfall bewusst ohne bleiben (siehe oben)" : "") + ".",
       "Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
     ]),
     // Nachtrag 63: auch eine dabei neu geplante Stunde bekommt nach jeder Arbeitsphase die Besprechung im Plenum
