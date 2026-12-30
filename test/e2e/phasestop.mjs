@@ -362,6 +362,12 @@ export async function phaseStopE2E({ tp, BASE, T, ok, OUT, SHOT }) {
     let saved = "";
     for (let i = 0; i < 40 && saved !== want; i++) { await sleep(250); saved = (await T("GET", "/api/teacher/lessons/" + B.id)).data.lesson.homework; }
     ok(saved === want && (await tp.inputValue("#hw")) === want, "nach gescheitertem Speichern sofort geschlossen: die Hausaufgabe ist gespeichert und steht auf der Sitzungsseite");
+    // tippen und sofort schließen (ohne die 0,9 s bis zum Selbstspeichern abzuwarten)
+    await markB.click(); await md.waitFor({ timeout: 10000 });
+    await hw.fill("Sofort geschlossen");
+    await closeMarked(tp);
+    for (let i = 0; i < 40 && saved !== "Sofort geschlossen"; i++) { await sleep(250); saved = (await T("GET", "/api/teacher/lessons/" + B.id)).data.lesson.homework; }
+    ok(saved === "Sofort geschlossen", "sofort nach dem Tippen geschlossen: die Hausaufgabe ist gespeichert");
     await tp.getByRole("button", { name: "Präsentation für alle beenden" }).click();
     await pr.waitFor({ state: "detached", timeout: 10000 });
     // dieselbe Leiste am Hausaufgabenfeld der Sitzungsseite

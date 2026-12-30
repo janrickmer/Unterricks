@@ -1412,36 +1412,41 @@ export function toggleMark(value, start, end, mark) {
   if (!hit.length) return null;
   const off = hit.every((r) => r.atoms.every((a) => !a.sel || a.st[key]));
   const look = (text, st) => [...text].map((c) => c + MARKS.map((m) => (st[m[1]] ? m[1] : "")).join("")).join("|");   // Text samt Formatierung, Zeichen für Zeichen
-  let pos = from, first = null, last = 0;
-  const insert = rows.map((row) => {
-    const { line, lead, atoms } = row, a = atoms.findIndex((x) => x.sel);
-    if (a < 0) { pos += line.length + 1; return line; }
-    let b = atoms.length - 1;
-    while (!atoms[b].sel) b--;
-    for (let i = a; i <= b; i++) atoms[i].st[key] = !off && !atoms[i].gap;
-    // Leerzeichen am Anfang bzw. Ende einer formatierten Stelle bleiben draußen
-    for (let i = 0; i < atoms.length; i++) if (/^\s+$/.test(atoms[i].t) && !(i && atoms[i - 1].st[key])) atoms[i].st[key] = false;
-    for (let i = atoms.length - 1; i >= 0; i--) if (/^\s+$/.test(atoms[i].t) && !(atoms[i + 1] && atoms[i + 1].st[key])) atoms[i].st[key] = false;
-    const span = (i, k) => { let n = i; while (n < atoms.length && atoms[n].st[k]) n++; return n; };
-    let out = line.slice(0, lead), f = 0, l = 0;
-    const open = [], close = () => { const k = open.pop(); out += MARKS.find((m) => m[1] === k)[0]; };
-    atoms.forEach((x, i) => {
-      let keep = 0;
-      while (keep < open.length && x.st[open[keep]]) keep++;
-      while (open.length > keep) close();
-      // was länger gilt, liegt außen
-      for (const [m, k] of MARKS.filter((m) => x.st[m[1]] && !open.includes(m[1])).sort((p, q) => span(i, q[1]) - span(i, p[1]))) { open.push(k); out += m; }
-      if (i === a) f = pos + out.length;
-      out += x.t;
-      if (i === b) l = pos + out.length;
-    });
-    while (open.length) close();
-    if (parseRuns(out.slice(lead)).map((r) => look(r.text, r)).join("|") !== atoms.map((x) => look(x.seen, x.st)).join("|")) { pos += line.length + 1; return line; }
-    if (first === null) first = f;
-    last = l; pos += out.length + 1;
-    return out;
-  }).join("\n");
-  return first === null ? null : { from, to, insert, start: first, end: last };
+  const write = (off) => {
+    let pos = from, first = null, last = 0;
+    const insert = rows.map((row) => {
+      const { line, lead, atoms } = row, a = atoms.findIndex((x) => x.sel);
+      if (a < 0) { pos += line.length + 1; return line; }
+      let b = atoms.length - 1;
+      while (!atoms[b].sel) b--;
+      for (let i = a; i <= b; i++) atoms[i].st[key] = !off && !atoms[i].gap;
+      // Leerzeichen am Anfang bzw. Ende einer formatierten Stelle bleiben draußen
+      for (let i = 0; i < atoms.length; i++) if (/^\s+$/.test(atoms[i].t) && !(i && atoms[i - 1].st[key])) atoms[i].st[key] = false;
+      for (let i = atoms.length - 1; i >= 0; i--) if (/^\s+$/.test(atoms[i].t) && !(atoms[i + 1] && atoms[i + 1].st[key])) atoms[i].st[key] = false;
+      const span = (i, k) => { let n = i; while (n < atoms.length && atoms[n].st[k]) n++; return n; };
+      let out = line.slice(0, lead), f = 0, l = 0;
+      const open = [], close = () => { const k = open.pop(); out += MARKS.find((m) => m[1] === k)[0]; };
+      atoms.forEach((x, i) => {
+        let keep = 0;
+        while (keep < open.length && x.st[open[keep]]) keep++;
+        while (open.length > keep) close();
+        // was länger gilt, liegt außen
+        for (const [m, k] of MARKS.filter((m) => x.st[m[1]] && !open.includes(m[1])).sort((p, q) => span(i, q[1]) - span(i, p[1]))) { open.push(k); out += m; }
+        if (i === a) f = pos + out.length;
+        out += x.t;
+        if (i === b) l = pos + out.length;
+      });
+      while (open.length) close();
+      if (parseRuns(out.slice(lead)).map((r) => look(r.text, r)).join("|") !== atoms.map((x) => look(x.seen, x.st)).join("|")) { pos += line.length + 1; return line; }
+      if (first === null) first = f;
+      last = l; pos += out.length + 1;
+      return out;
+    }).join("\n");
+    return first === null ? null : { from, to, insert, start: first, end: last };
+  };
+  // änderte das Setzen nichts (alles Schreibbare ist schon so, nur eine Zeile lässt sich nicht), nimmt der Klick die Formatierung weg
+  const done = write(off);
+  return !off && done && done.insert === value.slice(from, to) ? write(true) : done;
 }
 function parseRuns(s, pos) {
   const runs = [], st = { b: false, u: false, i: false, s: false };

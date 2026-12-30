@@ -77,6 +77,10 @@ test("Formatieren: mit Unterstrichen im Text (Lücken, „Schüler_innen“) ble
   assert.equal(text(dot), "Die Hauptstadt ist ______."); assert.equal(shown(dot, "u"), "Die Hauptstadt ist");
   // eine Zeile, die sich nicht ohne Schaden schreiben lässt, bleibt stehen – die anderen werden formatiert
   assert.equal(toggle("[eins\nName:___Wort]", "__").replace(/[[\]]/g, ""), "__eins__\nName:___Wort");
+  // auch mit so einer Zeile in der Mitte nimmt der zweite Klick die Unterstreichung wieder weg
+  const three = "[eins\nDie Haupt___stadt\nzwei]", set = toggle(three, "__");
+  assert.equal(set.replace(/[[\]]/g, ""), "__eins__\nDie Haupt___stadt\n__zwei__");
+  assert.equal(toggle(set, "__"), three);
   // unmittelbar an der Lücke ginge es nur auf Kosten des Texts: dann passiert nichts
   assert.equal(S.toggleMark("Name:___Wort", 8, 12, "__"), null);
   const gender = toggle("[Schüler_innen] lesen", "**").replace(/[[\]]/g, "");
