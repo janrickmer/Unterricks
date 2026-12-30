@@ -1103,37 +1103,50 @@ test("Fenster geschlossen und in der Einheit weitergearbeitet, während noch ver
   click(dialog(), "Schließen"); typed = "der Zusammenfassung für die Lehrkraft"; await free();
   assert.deepEqual([seen, toastText()], [[], "Hier stehen noch die Termine von vorher. Bitte speichern Sie Ihre Änderungen an der Zusammenfassung für die Lehrkraft und laden Sie die Seite dann neu."]);
 });
-test("Ändert „Sitzungen jetzt verschieben“ an den Zeilen der Einheit nichts, ginge durch das Übernehmen nichts verloren: Eingaben bleiben, und der Hinweis ist weiter", async () => {
-  const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k);
-  await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00>Do 08:00, Di 08:00")]]), false);
-  // die Lehrkraft hat beide Stunden schon von Hand auf den Donnerstag gelegt
-  const x = (await ok(c, "GET", "/units/" + u)).unit, days = { "2027-01-18": "2027-01-14", "2027-01-25": "2027-01-21" };
-  await ok(c, "PATCH", "/units/" + u, { rows: x.rows.map((r) => ({ ...r, date: days[r.date] || r.date })).sort((a, b) => a.date.localeCompare(b.date)), baseVersion: x.version });
-  await UN.unitPage(u); await idle();
-  const main = page(), theme = field(main, "Thema der Einheit");
-  await press("Sitzungen jetzt verschieben", main);
-  const free = pause(SAVE);
-  click(dialog(), "Sitzungen verschieben"); await D.sleep(5);
-  click(dialog(), "Schließen"); put(theme, "Demokratie heute"); await free();
-  assert.deepEqual([page() === main, theme.isConnected, theme.value, named(main, "Sitzungen jetzt verschieben").length, $$("#toasts > *").map(text).filter((t) => t === OLD)], [true, true, "Demokratie heute", 0, []]);
+test("Ändert „Sitzungen jetzt verschieben“ an den Zeilen der Einheit nichts, ginge durch das Übernehmen nichts verloren: Eingaben bleiben samt Fokus und Schreibmarke, und der Hinweis ist weiter", async () => {
+  for (const [name, value] of [["Thema der Einheit", "Demokratie heute"], ["Stundenfrage 1", "Wer bestimmt?"]]) {
+    c = await ctx(); $("#toasts").replaceChildren();
+    const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k), frame = name === "Thema der Einheit", rolled = [], carets = [];
+    await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00>Do 08:00, Di 08:00")]]), false);
+    // die Lehrkraft hat beide Stunden schon von Hand auf den Donnerstag gelegt
+    const x = (await ok(c, "GET", "/units/" + u)).unit, days = { "2027-01-18": "2027-01-14", "2027-01-25": "2027-01-21" };
+    await ok(c, "PATCH", "/units/" + u, { rows: x.rows.map((r) => ({ ...r, date: days[r.date] || r.date })).sort((a, b) => a.date.localeCompare(b.date)), baseVersion: x.version });
+    await UN.unitPage(u); await idle();
+    const main = page(), el = field(main, name), type = Object.getPrototypeOf(el);
+    await press("Sitzungen jetzt verschieben", main);
+    const free = pause(SAVE);
+    click(dialog(), "Sitzungen verschieben"); await D.sleep(5);
+    click(dialog(), "Schließen"); put(el, value);
+    // die Rahmendaten bleiben dasselbe Element, die Tabelle ist neu gezeichnet (ihr neues Feld steht hier am oberen Rand)
+    el.getBoundingClientRect = () => ({ top: 300, bottom: 400 }); Object.assign(el, { selectionStart: 4, selectionEnd: 6 });
+    window.scrollBy = (...x) => { rolled.push(x); }; type.setSelectionRange = function (...x) { carets.push([nameOf(this), ...x]); };
+    try { await free(); } finally { delete window.scrollBy; delete type.setSelectionRange; }
+    assert.deepEqual([page() === main, el.isConnected, field(main, name).value, focused(), named(main, "Sitzungen jetzt verschieben").length, $$("#toasts > *").map(text).filter((t) => t === OLD)], [true, frame, value, name, 0, []], name);
+    assert.deepEqual([rolled, carets], frame ? [[], []] : [[[0, -300]], [[name, 4, 6]]], name);
+  }
 });
 test("„Erledigt“, während etwas ungespeichert ist: Es bleibt stehen, und der Hinweis ist weg. Hat ein anderes Gerät inzwischen genau das geändert, sagt es eine Meldung, und das Speichern fragt nach, statt es zu überschreiben", async () => {
   const FRAME = { type: ["Thema der Einheit", "Demokratie heute"], save: "Speichern und Termine berechnen", mine: (u) => u.title }, TABLE = { type: ["Stundenfrage 1", "Wer bestimmt?"], save: "Änderungen speichern", mine: (u) => u.rows[0].stundenfrage };
-  const notes = (x) => ({ params: { ...x.params, notes: "iPads reservieren" } }), goal = (x) => ({ plan: { ...x.plan, lernaufgabe: "Eine Rede halten" } }), theirs = (u) => [u.params.notes || "", (u.plan || {}).lernaufgabe || ""];
+  const notes = (x) => ({ params: { ...x.params, notes: "iPads reservieren" } }), goal = (x) => ({ plan: { ...x.plan, lernaufgabe: "Eine Rede halten" } }), off = async () => { await ok(c, "POST", "/free-days", { label: "Pädagogischer Tag", from: "2027-01-20", scope: "gym" }); }, weeks = async () => { await W.swap(c, "gym", "2027-02-01", "B"); }, theirs = (u) => [u.params.notes || "", (u.plan || {}).lernaufgabe || ""];
   const cases = { "Rahmendaten offen, sonst nichts": [FRAME], "Tabelle offen, sonst nichts": [TABLE], "Rahmendaten offen, das Schema ist neu": [FRAME, goal], "Tabelle offen, die Rahmendaten sind neu": [TABLE, notes],
+    // niemand hat die Rahmendaten geändert: Der freie Tag steht dort nur zur Ansicht und trifft keine Stunde, der Tausch der A- und B-Wochen gilt erst nach der Einheit; ein hier getippter Titel gilt (wie seit 3.H2)
+    "Rahmendaten offen, nebenbei ein unterrichtsfreier Tag": [FRAME, off], "Tabelle offen, nebenbei ein unterrichtsfreier Tag": [TABLE, off], "Rahmendaten offen, nebenbei A- und B-Wochen getauscht": [FRAME, weeks],
+    "Rahmendaten offen mit eigenem Titel, woanders ein anderer": [FRAME, () => ({ title: "Wählen gehen" })],
     "Rahmendaten offen und woanders geändert": [FRAME, notes, true], "Tabelle offen und das Schema woanders geändert": [TABLE, goal, true],
     "Tabelle offen und woanders geändert": [TABLE, (x) => ({ rows: x.rows.map((r, i) => ({ ...r, stundenfrage: i ? r.stundenfrage : "Wer wählt?" })) }), true] };
   for (const [name, [{ type, save, mine }, other, asks]] of Object.entries(cases)) {
     c = await ctx(); $("#toasts").replaceChildren();
-    const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = eight(k), now = async () => (await ok(c, "GET", "/units/" + u)).unit;
-    await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00>Do 08:00, Di 08:00")]]));
+    const w = other === weeks ? " A" : "", k = await make(c, gym("8A", "Mo 08:00" + w + ", Di 08:00", w ? { schoolWeek: { monday: "2027-01-04", week: "A" } } : {})), u = eight(k), now = async () => (await ok(c, "GET", "/units/" + u)).unit;
+    await saveNow(c, changeOf("2027-01-13", [[k, W.P("Mo 08:00" + w + ">Do 08:00" + w + ", Di 08:00")]]));
     await UN.unitPage(u); await idle();
-    const main = page();
+    const main = page(), was = JSON.stringify((await now()).params.abWeeks);
     put(field(main, type[0]), type[1]);
-    if (other) { const x = await now(); await ok(c, "PATCH", "/units/" + u, { ...other(x), baseVersion: x.version }); }
+    if (other) { const x = await now(), body = await other(x); if (body) await ok(c, "PATCH", "/units/" + u, { ...body, baseVersion: x.version }); }
     const set = theirs(await now()), before = mine(await now());
+    assert.equal(JSON.stringify((await now()).params.abWeeks) !== was, other === weeks, name + ": A- und B-Wochen");
     await press("Erledigt – Hinweis entfernen", main);
     assert.deepEqual([page() === main, field(main, type[0]).value, $$(".revisebox", main).length, (await now()).revise.open, $$("#toasts > *").map(text)], [true, type[1], 0, false, ["Hinweis entfernt.", ...(asks ? [OLD] : [])]], name);
+    assert.equal(text($(".fd-unit", main)).includes("Pädagogischer Tag: Mi, 20.01.2027"), other === off, name + ": steht in den Rahmendaten");
     // zurück auf der Seite (z. B. aus der Claude-App): Auch das nimmt die Eingaben nicht mit und den fremden Stand nicht still an
     D.fire(document, "visibilitychange"); await idle();
     await press(save, main);
@@ -1142,22 +1155,67 @@ test("„Erledigt“, während etwas ungespeichert ist: Es bleibt stehen, und de
     if (dialog()) click(dialog(), "Abbrechen");
   }
 });
-test("„Krankmeldung rückgängig machen“, während in der Einheit etwas ungespeichert ist: Es bleibt stehen, und eine Meldung sagt, was zu tun ist – der Ausfall stand in den Stunden und in den Rahmendaten. Ohne Eingaben lädt die Seite neu", async () => {
+const sickDay = async (u, day) => {
+  const id = W.rows(c, "SELECT id FROM lessons WHERE unit_id=? AND lesson_date=? AND cancelled=0", u, day)[0].id, dry = await ok(c, "POST", "/lessons/" + id + "/cancel", { dryRun: true });
+  await ok(c, "POST", "/lessons/" + id + "/cancel", { version: dry.version });
+};
+test("„Krankmeldung rückgängig machen“, während in der Einheit etwas ungespeichert ist: Es bleibt stehen. Offene Rahmendaten zeigen den neuen Stand und lassen sich speichern; ist die Tabelle offen, sagt schon die Frage, dass das danach nicht mehr geht. Ohne Eingaben lädt die Seite neu", async () => {
+  const ASK = "Krankmeldung rückgängig machen? Die Termine werden wie vorher; der Ausfall-Eintrag wird gelöscht.", LOSS = " Ihre ungespeicherten Änderungen an Schema und Tabelle lassen sich danach nicht mehr speichern.", UNDONE = "Krankmeldung rückgängig gemacht – die Termine sind wie vorher.";
   for (const [name, type] of [["Rahmendaten", ["Thema der Einheit", "Wasser ist Leben"]], ["Tabelle", ["Stundenfrage 1", "Woher kommt das Wasser?"]], ["nichts getippt", null]]) {
     c = await ctx(); $("#toasts").replaceChildren();
-    const k = await make(c, gs("Mo 08:00, Di 08:00")), u = eight(k), before = plan(c, u), sick = W.rows(c, "SELECT id FROM lessons WHERE unit_id=? AND lesson_date='2027-01-11'", u)[0].id, dry = await ok(c, "POST", "/lessons/" + sick + "/cancel", { dryRun: true });
-    await ok(c, "POST", "/lessons/" + sick + "/cancel", { version: dry.version });
+    const k = await make(c, gs("Mo 08:00, Di 08:00")), u = eight(k), before = plan(c, u), table = name === "Tabelle";
+    await sickDay(u, "2027-01-11");
     assert.notEqual(plan(c, u), before);
     await UN.unitPage(u); await idle();
-    const main = page(), dates = () => named(page(), /^Datum/).map((x) => x.value).join(" "), late = dates(), UNDONE = "Krankmeldung rückgängig gemacht – die Termine sind wie vorher.";
+    const main = page(), dates = () => named(page(), /^Datum/).map((x) => x.value).join(" "), late = dates();
+    const card = () => { const t = text($(".unit-params", page())); return [/(\d) Sitzungen verfügbar/.exec(t)[1], t.includes("Ausgefallen (Krankmeldung): Mo, 11.01.2027, 08:00 – die Stunden wurden verschoben.")]; };
+    assert.deepEqual(card(), ["5", true]);
     if (type) put(field(main, type[0]), type[1]);
-    await press("Krankmeldung rückgängig machen", main); await press("Rückgängig machen", dialog());
-    assert.deepEqual([page() === main, dates() === late, $$(".revisebox", page()).length, $$("#toasts > *").map(text), plan(c, u)], [!!type, !!type, 0, type ? [UNDONE, OLD] : [UNDONE], before], name);
+    await press("Krankmeldung rückgängig machen", main);
+    assert.equal(text($("p", dialog())), ASK + (table ? LOSS : ""), name);
+    await press("Rückgängig machen", dialog());
+    assert.deepEqual([page() === main, dates() === late, $$(".revisebox", page()).length, $$("#toasts > *").map(text), plan(c, u), card()], [!!type, table, 0, table ? [UNDONE, OLD] : [UNDONE], before, table ? ["5", true] : ["6", false]], name);
     if (!type) continue;
     assert.equal(field(main, type[0]).value, type[1], name);
-    await press(name === "Tabelle" ? "Änderungen speichern" : "Speichern und Termine berechnen", main);
-    assert.deepEqual([text(dialog()).includes("Einheit wurde geändert"), plan(c, u)], [true, before], name + ": Das Speichern fragt nach");
-    click(dialog(), "Abbrechen");
+    await press(table ? "Änderungen speichern" : "Speichern und Termine berechnen", main);
+    const x = (await ok(c, "GET", "/units/" + u)).unit;
+    assert.deepEqual([!!dialog() && text(dialog()).includes("Einheit wurde geändert"), x.title, x.rows[0].stundenfrage, plan(c, u)], table ? [true, "Demokratie", "Stunde 1", before] : [false, type[1], "Stunde 1", before], name);
+    if (dialog()) click(dialog(), "Abbrechen");
+  }
+});
+test("Zwei Krankmeldungen, die zweite wird bei offener Tabelle zurückgenommen: Der Kasten bleibt wegen der ersten und nennt den Stand auf dem Server, nicht den alten der Seite", async () => {
+  const k = await make(c, gs("Mo 08:00, Di 08:00")), u = eight(k), SHIFTED = " alle folgenden Stunden um je einen Termin verschoben.", END = " (Ende der Einheit: Fr, 29.01.2027).";
+  await sickDay(u, "2027-01-11"); await sickDay(u, "2027-01-12");
+  await UN.unitPage(u); await idle();
+  const main = page(), box = () => $$("p", $(".revisebox", main)).map(text), typed = "Woher kommt das Wasser?";
+  assert.deepEqual(box(), ["Ausgefallen: Mo, 11.01.2027 und Di, 12.01.2027. Unterricks hat jeweils die ausgefallene und" + SHIFTED, "Ohne Termin: „Stunde 7“, „Stunde 8“" + END]);
+  put(field(main, "Stundenfrage 1"), typed);
+  await press("Krankmeldung rückgängig machen", main); await press("Rückgängig machen", dialog());
+  assert.deepEqual([page() === main, field(main, "Stundenfrage 1").value, box()], [true, typed, ["Ausgefallen: Mo, 11.01.2027. Unterricks hat diese und" + SHIFTED, "Ohne Termin: „Stunde 8“" + END]]);
+});
+/* Zwischenspeicher dieses Geräts (IndexedDB), so weit „Einheit aus Datei laden“ ihn braucht: data = Kennung der Einheit → {unitId, rows} */
+const deviceStore = (data) => {
+  const db = { close() {}, transaction: () => { let q = null; const t = { objectStore: () => ({ get: (k) => (q = { result: data.get(k) }), put: (x) => { data.set(x.unitId, x); }, delete: (k) => { data.delete(k); } }) }; setTimeout(() => { if (q) q.onsuccess(); t.oncomplete(); }, 0); return t; } };
+  return { open: () => { const r = { result: db }; setTimeout(() => r.onsuccess(), 0); return r; } };
+};
+test("Sitzungen anlegen und gesicherte Inhalte übernehmen, während die Rahmendaten offen sind: Sie bleiben stehen. Hat ein anderes Gerät sie inzwischen geändert, sagt es eine Meldung, und das Speichern fragt nach, statt die andere Änderung zu überschreiben", async (t) => {
+  const device = new Map(); globalThis.indexedDB = deviceStore(device); t.after(() => { globalThis.indexedDB = undefined; });
+  for (const [fill, other] of [[false, false], [false, true], [true, false], [true, true]]) {
+    c = await ctx(); $("#toasts").replaceChildren();
+    const k = await make(c, gym("8A", "Mo 08:00, Di 08:00")), u = unit(c, k, { title: "Demokratie", ...CAL, dates: ["2027-01-11 08:00", "2027-01-12 08:00"], lessons: fill, status: fill ? "geplant" : "entwurf" }), now = async () => (await ok(c, "GET", "/units/" + u)).unit;
+    if (fill) device.set(u, { unitId: u, rows: { [(await now()).rows[0].uid]: { arrayBuffer: async () => { throw new Error("Die Datei ist beschädigt."); } } } });
+    await UN.unitPage(u); await idle(); await D.sleep(20);
+    const main = page(), theme = field(main, "Thema der Einheit");
+    put(theme, "Demokratie heute");
+    if (other) { const x = await now(); await ok(c, "PATCH", "/units/" + u, { params: { ...x.params, notes: "iPads reservieren" }, baseVersion: x.version }); }
+    await press(fill ? "Gesicherte Inhalte in 1 Sitzung übernehmen" : "Einheit festlegen und Sitzungen anlegen", main);
+    if (fill) { await D.sleep(20); assert.ok(text(dialog()).includes("Die Datei ist beschädigt."), "der Bericht nennt, was nicht ging"); click(dialog(), "Fertig"); }
+    assert.deepEqual([page() === main, theme.isConnected, theme.value, named(main, "Sitzung öffnen").length, text($(".badge", main)), $$("#toasts > *").map(text)],
+      [true, true, "Demokratie heute", 2, "festgelegt · Sitzungen angelegt", [...(fill ? [] : ["2 Sitzung(en) angelegt."]), ...(other ? [OLD] : [])]], fill + " " + other);
+    await press("Speichern und Termine berechnen", main);
+    const x = await now();
+    assert.deepEqual([!!dialog() && text(dialog()).includes("Einheit wurde geändert"), x.title, x.params.notes || ""], other ? [true, "Demokratie", "iPads reservieren"] : [false, "Demokratie heute", ""]);
+    if (dialog()) click(dialog(), "Abbrechen");
   }
 });
 test("Geht im Fenster die Antwort verloren, geht dort nur noch derselbe Knopf, und er meldet das Ergebnis des ersten Versuchs. Schließt die Lehrkraft das Fenster vorher, liest die Seite dahinter, was gilt", async () => {

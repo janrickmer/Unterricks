@@ -148,7 +148,7 @@ export const OLD_STATE = "Diese Seite zeigt noch den alten Stand der Einheit. Sp
  * Einstellungen (reviseTexts in planning.js). Liegen die Sitzungen nach „Nur speichern“ noch auf den alten Terminen, steht hier zuerst „Sitzungen jetzt verschieben“.
  * unit = Einheit wie vom Server (mit revise; lessons nur bei GET /api/teacher/units/<id> – sonst lädt der Kasten sie für den Prompt nach).
  * opt.unitLink: Link „Zur Einheit“ (auf Sitzungsseiten); opt.onChange(unit|null): nach „Erledigt“, „rückgängig“ und „Sitzungen jetzt verschieben“ (Seite neu aufbauen);
- * opt.unsaved(unit): Ginge bei diesem Neuaufbau etwas Ungespeichertes verloren? ja/nein oder, woran („den Gegenständen zum Mitbringen“). */
+ * opt.unsaved(unit): Ginge bei diesem Neuaufbau etwas Ungespeichertes verloren? ja/nein oder, woran („den Gegenständen zum Mitbringen“); opt.undoNote(): Zusatz zur Frage vor „rückgängig“. */
 export function reviseBox(unit, opt = {}) {
   const rv = unit && unit.revise;
   if (!rv || !rv.open) return null;
@@ -192,7 +192,7 @@ export function reviseBox(unit, opt = {}) {
   }) }, icon("check"), "Erledigt – Hinweis entfernen");
   const undoBtn = rv.canUndo ? h("button", { class: "btn ghost danger", type: "button", onclick: async (e) => {
     const b = e.currentTarget;
-    if (!(await confirmDialog("Krankmeldung rückgängig machen", "Krankmeldung rückgängig machen? Die Termine werden wie vorher; der Ausfall-Eintrag wird gelöscht.", "Rückgängig machen", true))) return;
+    if (!(await confirmDialog("Krankmeldung rückgängig machen", "Krankmeldung rückgängig machen? Die Termine werden wie vorher; der Ausfall-Eintrag wird gelöscht." + (opt.undoNote ? opt.undoNote() : ""), "Rückgängig machen", true))) return;
     busy(b, async () => {
       try { const r = await tapi("POST", "/api/teacher/units/" + unit.id + "/cancel/undo", { body: { undoId: rv.undoId } }); toast("Krankmeldung rückgängig gemacht – die Termine sind wie vorher.", "ok"); if (opt.onChange) opt.onChange(r.unit); refocus(); }
       catch (x) { errToast(x); }

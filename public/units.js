@@ -114,22 +114,27 @@ export async function unitPage(id) {
 
   // Eine Einheit mit Schema oder Stunden beginnt mit dem Leupold-Schema; eine leere mit den Rahmendaten und der Planung (Umbau 3.H2, B5)
   const filled = () => !!(u.rows.length || (u.plan && ((u.plan.lernaufgabe || "").trim() || (u.plan.schritte || []).length)));
-  let first = null, frameEl = null, titleEl = null, saveFrame = async () => {};
-  const sameRows = (nu) => !!nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows), frameOf = (r) => [r.params, r.courseId, r.klass];
-  // ungespeicherte Rahmendaten bleiben stehen; ein neuer Titel (Datei, Claude) kommt ins Feld, wenn dort nichts Eigenes steht
-  const keptFrame = () => { if (titleEl.value === titleEl._saved) titleEl.value = u.title || ""; titleEl._saved = u.title || ""; return frameEl; };
-  /* Neuer Stand, während hier vielleicht noch etwas ungespeichert ist: Das bleibt stehen. Hat sich inzwischen genau das geändert (Rahmendaten; Schema und Tabelle), verschwindet nur der
-     Hinweis, und der Stand bleibt der alte: Das Speichern fragt dann nach, statt die andere Änderung zu überschreiben */
+  let first = null, frameEl = null, titleEl = null, saveFrame = async () => {}, frameInfo = () => {};
+  const sameRows = (nu) => !!nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows), sheetOf = (r) => JSON.stringify([r.rows, r.plan]);
+  // Was die Karte „Rahmendaten“ speichert – ohne das, was dort nur zur Ansicht steht (Krankmeldungen, unterrichtsfreie Tage, A-/B-Wochen), und ohne den Titel: Ein hier getippter gilt (keptFrame)
+  const VIEW_ONLY = new Set(["cancelled", "schoolBreaks", "abWeeks"]);
+  const frameOf = (r) => JSON.stringify([normalizeParams(r.params), r.courseId, r.klass], (k, v) => (VIEW_ONLY.has(k) ? undefined : v));
+  // ungespeicherte Rahmendaten bleiben stehen; ein neuer Titel (Datei, Claude) kommt ins Feld, wenn dort nichts Eigenes steht, und was nur zur Ansicht dasteht, ist neu
+  const keptFrame = () => { if (titleEl.value === titleEl._saved) titleEl.value = u.title || ""; titleEl._saved = u.title || ""; frameInfo(); return frameEl; };
+  /* Neuer Stand vom Server, während hier vielleicht noch etwas ungespeichert ist: Das bleibt stehen. Hat sich dort genau das geändert (Rahmendaten; Schema und Tabelle), bleibt der Stand samt Version
+     der alte, und das Speichern fragt nach, statt die andere Änderung zu überschreiben. Neu sind dann nur die Sitzungen und der Hinweis; server = der neue Stand, von dem der Hinweiskasten spricht */
   const follow = (nu) => {
-    const under = (r) => JSON.stringify([framed && frameOf(r), dirty && [r.rows, r.plan]]), same = under(nu) === under(u);
-    if (!same) u = { ...u, revise: nu.revise }; else if (dirty) u = nu; else take(nu);
+    const same = (!framed || frameOf(nu) === frameOf(u)) && (!dirty || sheetOf(nu) === sheetOf(u));
+    if (!same) u = { ...u, revise: nu.revise, lessons: nu.lessons, status: nu.status, server: nu }; else if (dirty) u = nu; else take(nu);
     paint();
     if (!same) toast(OLD_STATE, "", 12000);
   };
   const paint = () => {
     const content = filled(), turned = first !== null && first !== content;
-    // Bleiben offene Rahmendaten stehen und schreibt die Lehrkraft gerade darin oder sieht sie, bleiben sie beim Neuzeichnen auch auf dem Bildschirm, wo sie sind
-    const a = document.activeElement, kept = framed ? frameEl : null, writing = kept && kept.contains(a) ? a : null, box = kept && kept.getBoundingClientRect();
+    // Bleibt Ungespeichertes stehen und schreibt die Lehrkraft gerade darin oder sieht sie die offenen Rahmendaten, bleibt es beim Neuzeichnen auch auf dem Bildschirm, wo es ist. Die Rahmendaten sind
+    // danach dasselbe Element; ein Feld der Tabelle ist ein neues mit demselben Namen
+    const a = document.activeElement, kept = framed ? frameEl : null, name = dirty && main.contains(a) ? a.getAttribute("aria-label") : null, writing = name || (kept && kept.contains(a)) ? a : null;
+    const caret = writing && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null, box = kept && kept.getBoundingClientRect();
     const seen = writing || (box && box.top < window.innerHeight && box.bottom > 0 ? kept : null), y0 = seen && seen.getBoundingClientRect().top;
     first = content; editing = false;
     clear(main);
@@ -142,14 +147,19 @@ export async function unitPage(id) {
         sub: subjectName(u.subject) + " · " + classShort(u.klass) + " · " + gradeInfo(u.klass).text }),
       // „Erledigt“ ändert die Zeilen nicht; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden. Ist etwas ungespeichert, bleibt es stehen (follow); nach dem Verschieben nur, wenn
       // sich der neue Stand damit verträgt (free, unten) – sonst sagt der Kasten, was zu tun ist
-      reviseBox(u, { unsaved: (nu) => unsaved() && !(nu && (sameRows(nu) || free(nu))), onChange: (nu) => { if (unsaved() || sameRows(nu)) follow(nu); else { share.keep(); unitPage(id); } } }),
+      reviseBox(u.server || u, { unsaved: (nu) => unsaved() && !(nu && (sameRows(nu) || free(nu))),
+        undoNote: () => (dirty ? " Ihre ungespeicherten Änderungen an Schema und Tabelle lassen sich danach nicht mehr speichern." : ""),
+        onChange: (nu) => { if (unsaved() || sameRows(nu)) follow(nu); else { share.keep(); unitPage(id); } } }),
       content ? [plan1(), frame()] : [frame(), plan1()], ioCard(), share.el));
     showDirty();
     share.refresh();
     if (turned) window.scrollTo(0, 0);   // das Schema steht jetzt oben
     else if (seen) {
-      if (writing) writing.focus({ preventScroll: true });
-      const dy = seen.getBoundingClientRect().top - y0;
+      const el = seen.isConnected ? seen : [...main.querySelectorAll("[aria-label]")].find((x) => x.getAttribute("aria-label") === name);
+      if (!el) return;
+      if (writing) el.focus({ preventScroll: true });
+      if (el !== seen && caret && el.setSelectionRange) el.setSelectionRange(...caret);
+      const dy = el.getBoundingClientRect().top - y0;
       if (dy && typeof window.scrollBy === "function") window.scrollBy(0, dy);
     }
   };
@@ -209,9 +219,16 @@ export async function unitPage(id) {
     };
     start.addEventListener("input", check); end.addEventListener("input", check);
     check();
-    const slots = computeSlots(u.params), ls = lessonSlots(slots);
-    const slotInfo = h("div", { class: "small" }, ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
-      slots.some((s) => s.kind === "klausur") ? h("div", { class: "warnc", text: "Klausur: " + slots.filter((s) => s.kind === "klausur").map((s) => fmtDay(s.date)).join(", ") }) : null] : h("span", { class: "muted", text: "Noch keine Termine – bitte " + (p.start && p.end && !endOf(p) ? "Beginn und Ende prüfen." : "Stundenplan, Beginn und Ende eintragen.") }));
+    // nur zur Ansicht und immer laut gespeichertem Stand – auch, wenn die Karte mit ungespeicherten Eingaben stehen bleibt (keptFrame)
+    const sick = h("div"), freeDays = h("div"), slotInfo = h("div", { class: "small" });
+    frameInfo = () => {
+      const q = normalizeParams(u.params), slots = computeSlots(u.params), ls = lessonSlots(slots);
+      clear(sick).append(...(q.cancelled || []).map((x) => h("p", { class: "small warnc", text: "Ausgefallen (Krankmeldung): " + fmtDay(x.date) + (x.time ? ", " + x.time : "") + " – die Stunden wurden verschoben." })));
+      clear(freeDays).append(schoolFreeBox(q));
+      clear(slotInfo).append(...nn(ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
+        slots.some((s) => s.kind === "klausur") ? h("div", { class: "warnc", text: "Klausur: " + slots.filter((s) => s.kind === "klausur").map((s) => fmtDay(s.date)).join(", ") }) : null] : h("span", { class: "muted", text: "Noch keine Termine – bitte " + (q.start && q.end && !endOf(q) ? "Beginn und Ende prüfen." : "Stundenplan, Beginn und Ende eintragen.") })));
+    };
+    frameInfo();
     saveFrame = async () => {
       let weekdays, before, answer;
       try {   // der Fokus liegt sonst schon im Feld
@@ -237,9 +254,7 @@ export async function unitPage(id) {
         h("p", { class: "hint", text: "Ein Wechsel verschiebt die Einheit mit ihren Sitzungen; Termine und Inhalte bleiben." })) : null,
       h("div", { class: "meta-grid" },
         h("fieldset", { class: "field unit-when" }, h("legend", { text: "Sitzungen pro Woche (Wochentag, Beginn und Länge)" }), many ? [...older.map((x, i) => stateBox(x, i, x.tt)), stateBox(period[period.length - 1], older.length, tt)] : tt.el, takeWd, wdState),
-        h("div", { class: "field", role: "group", "aria-labelledby": "up-breaks" }, h("label", { id: "up-breaks" }, "Ferien und bekannte Ausfälle im Zeitraum"), brBox,
-          ...(p.cancelled || []).map((x) => h("p", { class: "small warnc", text: "Ausgefallen (Krankmeldung): " + fmtDay(x.date) + (x.time ? ", " + x.time : "") + " – die Stunden wurden verschoben." })),
-          schoolFreeBox(p)),
+        h("div", { class: "field", role: "group", "aria-labelledby": "up-breaks" }, h("label", { id: "up-breaks" }, "Ferien und bekannte Ausfälle im Zeitraum"), brBox, sick, freeDays),
         labelled("Beginn der Einheit", start, note),
         labelled("Abgeschlossen sein bis", end),
         gs ? null : labelled("Klausurtermin (falls vorhanden)", exam),
@@ -504,9 +519,9 @@ export async function unitPage(id) {
           if (dirty) { await save(false); if (dirty) return; }   // nicht gespeichert (Meldung steht da): erst das klären
           let r;
           try {
-            r = await tapi("POST", "/api/teacher/units/" + id + "/sessions"); take(r.unit); toast(r.created + " Sitzung(en) angelegt.", "ok");
+            r = await tapi("POST", "/api/teacher/units/" + id + "/sessions"); toast(r.created + " Sitzung(en) angelegt.", "ok");
             if (r.skipped) toast(r.skipped + " Stunde(n) ohne Termin – dafür entsteht noch keine Sitzung.", "", 8000);
-            paint();
+            follow(r.unit);
           }
           catch (err) { errToast(err); return; }
           if (pendOpen().length) await fillSessions();
@@ -625,8 +640,8 @@ export async function unitPage(id) {
       pend = await B.loadPending(id);
     } catch (e) { errToast(e); }
     finally { window.removeEventListener("beforeunload", guard); filling = false; dlg.close(); }
-    try { const nu = (await tapi("GET", "/api/teacher/units/" + id)).unit; if (dirty) u = nu; else take(nu); } catch {}
-    paint();
+    const nu = await tapi("GET", "/api/teacher/units/" + id).then((r) => r.unit, () => null);
+    if (nu) follow(nu); else paint();
     if (!report) return;
     const list = (title, xs) => (xs.length ? [h("h3", { text: title }), h("ul", { class: "small" }, xs.slice(0, 30).map((x) => h("li", { text: x })))] : []);
     modal({ title: "Sitzungen gefüllt", wide: true, body: (el) => el.append(
@@ -642,7 +657,7 @@ export async function unitPage(id) {
   paint();
   // Ergebnisse von Claude (Connector) beim Zurückkehren übernehmen, wenn an Schema und Tabelle nichts ungespeichert ist. Ungespeicherte Rahmendaten bleiben dabei stehen – sind die
   // gespeicherten inzwischen andere, kommt nichts Neues (dann fragt das Speichern nach)
-  const free = (r) => !dirty && (!framed || JSON.stringify(frameOf(r)) === JSON.stringify(frameOf(u)));
+  const free = (r) => !dirty && (!framed || frameOf(r) === frameOf(u));
   const onVis = async () => {
     if (document.visibilityState === "visible") share.refresh();   // von Claude gespeicherte Absätze (ändern die Einheit nicht)
     if (document.visibilityState !== "visible" || dirty) return;
