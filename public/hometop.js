@@ -4,7 +4,8 @@
 // ist), darunter die Gegenstände, darunter die zugeklappte Druckliste, dann Kalender und Rest. Läuft laut Termin gerade eine Sitzung (Beginn bis geplantes
 // Ende), steht ganz oben der Vorschlag, genau diese Sitzung zu öffnen. Die Daten kommen aus derselben Antwort wie die Druckaufträge (GET /api/teacher/print-next:
 // todaySessions, firstStart); die Reihenfolge wird zu jeder Grenze (Fenster beginnt/endet, Sitzung beginnt/endet), beim Zurückkehren in den Tab und nach jedem
-// Neuladen der Daten neu bestimmt. Nur DOM-APIs, kein innerHTML.
+// Neuladen der Daten neu bestimmt. Direkt unter dem Kalender steht, welche Einheiten überarbeitet werden müssen (Umbau 3.H4, planhints.js) – aus derselben
+// Antwort wie der Kalender und nur, wenn es welche gibt. Nur DOM-APIs, kein innerHTML.
 import { h, icon } from "./ui.js";
 import { onLeave } from "./app.js";
 import { tapi } from "./teacher.js";
@@ -12,6 +13,7 @@ import { berlinTime, fmtClockBerlin, subjectShort, classShort } from "./shared.j
 import { weekCard } from "./weekcal.js";
 import { printNextCards } from "./printnext.js";
 import { podcastCard } from "./podcast.js";
+import { hintsCard } from "./planhints.js";
 
 export const MORNING_MIN = 90;
 export const NOW_TITLE = "Sie sind gerade im Unterricht";
@@ -50,11 +52,11 @@ function nowCard(list) {
       h("a", { class: "btn primary nl-open", href: "#/lk/s/" + s.id, "aria-describedby": "nl-" + s.id }, icon("arrow"), "Diese Sitzung öffnen")))));
 }
 
-/* → {el}: Container mit Druckaufträgen, Gegenständen, Kalender und Podcast; ordnet sich selbst. Nach dem Aufbau der Seite anlegen (meldet sich mit onLeave ab). */
+/* → {el}: Container mit Druckaufträgen, Gegenständen, Kalender (darunter die offenen Hinweise) und Podcast; ordnet sich selbst. Nach dem Aufbau der Seite anlegen (meldet sich mit onLeave ab). */
 export function homeTop() {
   const el = h("div", { class: "hometop" });
   let data = null, playable = false, timer = null, stopped = false, nowEl = null, nowKey = "";
-  const week = weekCard(() => tapi("GET", "/api/teacher/schedule"));
+  const hints = hintsCard(), week = weekCard(async () => { const d = await tapi("GET", "/api/teacher/schedule"); hints.show(d && d.hints); layout(); return d; });
   const { card: prints, pack } = printNextCards(undefined, { onData: (d) => { data = d; layout(); } });
   const podcast = podcastCard(undefined, { onMode: (m) => { playable = m === "players"; layout(); } });
   function layout() {
@@ -62,7 +64,8 @@ export function homeTop() {
     const st = homeState(data, io.now());
     const key = JSON.stringify(st.current.map((s) => [s.id, nowLine(s)]));
     if (key !== nowKey) { nowKey = key; const old = nowEl; nowEl = st.current.length ? nowCard(st.current) : null; if (old && nowEl) old.replaceWith(nowEl); else if (old) old.remove(); }
-    const order = [nowEl, ...(st.morning ? [playable ? podcast : null, pack, prints, week, playable ? null : podcast] : [prints, pack, week, podcast])].filter(Boolean);
+    const due = hints.any() ? hints.el : null;
+    const order = [nowEl, ...(st.morning ? [playable ? podcast : null, pack, prints, week, due, playable ? null : podcast] : [prints, pack, week, due, podcast])].filter(Boolean);
     el.classList.toggle("morning", st.morning);
     // nur verschieben, was nicht schon an seinem Platz steht – ein verschobenes Element verlöre sonst den Fokus (er kommt zurück, falls doch)
     const had = el.contains(document.activeElement) ? document.activeElement : null;

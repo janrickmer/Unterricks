@@ -1,5 +1,5 @@
 // app.js – Einstieg: Router und Schüleransicht. Die Lehrkräfteansicht wird erst bei Bedarf geladen (teacher.js).
-import { h, $, clear, store, deviceId, api, apiUrl, wsUrl, ApiError, toast, errToast, busy, copyText, fmtBytes, fmtDate, fmtClock, fileIcon, downloadUrl, downloadBlob, topbar, icon, setFach, pageHead, modal, openLayer, settleIn, bandShown, logoMark, loginFoils, firstLay } from "./ui.js";
+import { h, $, clear, store, deviceId, api, apiUrl, wsUrl, ApiError, toast, errToast, busy, confirmDialog, copyText, fmtBytes, fmtDate, fmtClock, fileIcon, downloadUrl, downloadBlob, topbar, icon, setFach, pageHead, modal, openLayer, settleIn, bandShown, logoMark, loginFoils, firstLay } from "./ui.js";
 import { SUBJECTS, CLASS_GROUPS, subjectName, formatCode, normalizeCode, fmtDay, classShort, isAnalogClass, webUrlLabel, fmtClockBerlin, fmtDayBerlin } from "./shared.js";
 import { paintPortalPreview } from "./portalview.js";
 import { codeSlideDom } from "./codeslide.js";
@@ -846,6 +846,26 @@ const ROUTES = [
 // Seite die bisherige sofort (sie speichert dabei wie bei jedem Seitenwechsel); gibt es einen neuen Stand und ist der Moment sicher, lädt sie an der
 // neuen Adresse neu, statt Programmteile des alten Stands nachzuladen – sonst geht es wie bisher weiter.
 let routeSeq = 0, routed = false;
+/* Seite mit ungespeicherten Eingaben (Umbau 3.H4, „Stundenplan ändern“): Will die Lehrkraft weg, fragt sie nach – beim Wechsel in Unterricks mit einem Fenster (die Adresse bleibt so lange
+   die der Seite), beim Neuladen und Schließen der Browser. dirty() → true, solange etwas ungespeichert ist; text = die Rückfrage. Gilt, bis eine andere Seite erscheint */
+let guard = null;
+export function guardLeave(dirty, text) {
+  const g = { dirty, text, at: location.hash, asking: false }, unload = (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } };
+  guard = g;
+  window.addEventListener("beforeunload", unload);
+  onLeave(() => { if (guard === g) guard = null; window.removeEventListener("beforeunload", unload); });
+}
+export async function hashChanged() {
+  const g = guard, want = location.hash;
+  if (!g || !g.dirty()) return route();
+  if (want === g.at) return;
+  history.replaceState(history.state, "", g.at);
+  if (g.asking) return;
+  g.asking = true;
+  const leave = await confirmDialog("Seite verlassen?", g.text, "Verlassen", true);
+  g.asking = false;
+  if (leave && guard === g) { guard = null; location.hash = want; }
+}
 export function route() {
   const seq = ++routeSeq;
   if (routed && navCheckDue()) {
@@ -862,7 +882,7 @@ function dispatch() {
   for (const [re, fn] of ROUTES) { const m = re.exec(hash); if (m) return fn(m); }
   go("#/");
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", hashChanged);
 installUpdateChecks();
 try { store.del("u.sauth"); store.del("u.sback"); } catch {}   // Reste der früheren Abmeldung nach 90 Minuten (Nachtrag 50)
 // beim Abmelden gesicherte Escape-Room-Stände (mit Namen) nicht länger als einen Tag auf dem Gerät lassen

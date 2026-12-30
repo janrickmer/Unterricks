@@ -141,20 +141,25 @@ function mount(course, weeks, freeDays, calls) {
   $("#app").append(st.el);
   return st;
 }
-/* … mit einem Server, der speichert, was er bekommt; st.fail = Fehler, den er stattdessen meldet */
+/* … mit einem Server, der speichert, was er bekommt; st.fail = Fehler, den er stattdessen meldet. Zum Ändern stehen Termine in der Karte nur, solange die Klasse noch nie welche hatte (times leer);
+   danach zeigt sie sie an (Umbau 3.H4). weekdays füllt den Baustein so, wie ihn die Rahmendaten einer Einheit zeigen */
 function card({ school = "gym", weekdays = [], weeks = {}, freeDays = [], classSize = null } = {}) {
   let course = entry(school, { weekdays, classSize }), st = null;
   const all = { gym: [], gs: [], ...wire(weeks) };
   const calls = server([[new RegExp("^PATCH /api/teacher/courses/" + course.id + "$"), (b) => {
     if (st.fail) throw st.fail;
     keepWeek(all, school, b.weekdays, b.schoolWeek);
-    course = { ...course, weekdays: b.weekdays, classSize: b.classSize === null ? null : Number(b.classSize), updatedAt: clock };
+    course = { ...course, ...(b.weekdays ? { weekdays: b.weekdays, times: b.weekdays.length ? [{ from: "2026-08-01", weekdays: b.weekdays }] : [] } : {}), classSize: b.classSize === null ? null : Number(b.classSize), updatedAt: clock };
     return { ok: true, course, weeks: all, freeDays };
   }]]);
   st = mount(course, all, freeDays, calls);
   return st;
 }
 const status = (st) => $('[role="status"]', st.el);
+/* der Baustein mit dem, was zuletzt gespeichert wurde (in der Karte selbst stehen gespeicherte Termine nur noch als Text) */
+const again = (st) => { const { course, weeks } = st.saved.at(-1); return card({ school: st.school, weekdays: course.weekdays, weeks, classSize: course.classSize }); };
+/* Termine als Text mit dem Weg zur Seite „Stundenplan ändern“ → [Text, Adresse], oder null, wenn sie sich hier ändern lassen */
+const fixed = (st) => { const a = $$("a", st.el).find((x) => text(x) === "Stundenplan ändern"); return a ? [text($("p", a.parentNode)), a.getAttribute("href")] : null; };
 /* „Kurseinstellungen speichern“ wählen → die Anfragen, die dabei hinausgingen */
 async function save(st) {
   const n = st.calls.length, btn = field(st.el, "Kurseinstellungen speichern");
@@ -177,6 +182,41 @@ async function refused(st, what, isField, message) {
   assert.deepEqual(look(st), before, what + ": die Eingaben bleiben stehen");
   assert.equal(st.saved.length, 0, what + ": nicht als gespeichert gemeldet");
 }
+
+/* ---------- Umbau 3.H4, A7: Hatte die Klasse je Termine, zeigt die Karte sie nur noch an ---------- */
+test("3.H4 A7: Steht die Klasse im Stundenplan, zeigt die Karte ihre Termine und geplante Änderungen mit dem Weg zu „Stundenplan ändern“; gespeichert wird hier nur noch die Zahl", async () => {
+  for (const [school, id, times, now, later] of [
+    ["gym", GYM, [{ from: "2026-08-01", weekdays: [MO, DI] }], "Mo 08:00–08:45, Di 09:50–11:20", []],
+    ["gs", GS, [{ from: "2026-08-01", weekdays: [MO] }, { from: "2027-01-13", weekdays: [{ ...DO, week: "B" }] }], "Do 11:40–12:25 (nur B-Woche)", []],
+    ["gym", GYM, [{ from: "2026-08-01", weekdays: [MO] }, { from: "2027-01-14", weekdays: [DI] }, { from: "2027-02-01", weekdays: [] }], "Mo 08:00–08:45", ["ab Do, 14.01.2027: Di 09:50–11:20", "ab Mo, 01.02.2027: nicht mehr im Stundenplan"]],
+    ["gym", GYM, [{ from: "2026-08-01", weekdays: [] }, { from: "2027-02-01", weekdays: [MO] }], "noch keine Termine", ["ab Mo, 01.02.2027: Mo 08:00–08:45"]],
+    ["gs", GS, [{ from: "2026-08-01", weekdays: [MO] }, { from: "2026-12-01", weekdays: [] }], "zurzeit nicht im Stundenplan", []],
+  ]) {
+    fresh();
+    const calls = server([[/^PATCH /, (b) => ({ ok: true, course: { ...entry(school, { times }), classSize: Number(b.classSize), updatedAt: clock }, weeks: { gym: [], gs: [] }, freeDays: [] })]]);
+    const st = mount(entry(school, { times, weekdays: times[0].weekdays, classSize: 20 }), { gym: [], gs: [] }, [], calls);
+    const see = () => [fixed(st), $$(".cs-when p.small", st.el).map(text), named(st.el, /Termin|A- und B-Wochen/).length];
+    assert.deepEqual(see(), [["Termine: " + now, "#/lk/stundenplan/" + id], later, 0], now);
+    put(field(st.el, SIZE[school]), "21");
+    assert.deepEqual(await saved(st), { classSize: "21" }, now + ": die Termine gehen nicht mit");
+    assert.deepEqual(see(), [["Termine: " + now, "#/lk/stundenplan/" + id], later, 0], now + ": auch nach dem Speichern");
+  }
+});
+test("3.H4 A7: Hatte die Klasse noch nie Termine, trägt die Karte sie ein – mit dem ersten Speichern stehen sie fest", async () => {
+  for (const times of [[], [{ from: "2026-08-01", weekdays: [] }]]) {
+    fresh();
+    const st = card({ classSize: 20 });
+    st.el.remove();
+    const nu = mount(entry("gym", { times, classSize: 20 }), { gym: [], gs: [] }, [], st.calls);
+    assert.equal(fixed(nu), null, "zum Ändern");
+    put(field(nu.el, SIZE.gym), "22");
+    assert.deepEqual(await saved(nu), { weekdays: [], classSize: "22" }, "ohne Termine gespeichert");
+    assert.equal(fixed(nu), null, "immer noch zum Ändern");
+    add(nu.el, { day: "Montag", time: "08:00", min: "45" });
+    assert.deepEqual(await saved(nu), { weekdays: [MO], classSize: "22" });
+    assert.deepEqual([fixed(nu), named(nu.el, /Termin/).length], [["Termine: Mo 08:00–08:45", "#/lk/stundenplan/" + GYM], 0]);
+  }
+});
 
 /* ---------- A- und B-Wochen je Termin (B8, DM 4.2) ---------- */
 test("B8: Unter den Terminen steht das Kästchen „Es gibt A- und B-Wochen“; ohne Häkchen gibt es weder eine Auswahl je Termin noch die Frage nach der A-Woche", async () => {
@@ -212,8 +252,9 @@ test("DM 4.2: Gespeichert wird nur die Woche am Termin – „jede Woche“ ohne
   const body = await saved(st);
   assert.deepEqual(body.weekdays, [MO, { ...DI, week: "A" }, { ...DO, week: "B" }]);
   assert.deepEqual(Object.keys(body).sort(), ["classSize", "weekdays"]);
-  change(st.el, 2, { week: "jede Woche" });
-  assert.deepEqual((await saved(st)).weekdays, [MO, DI, { ...DO, week: "B" }], "zurück auf „jede Woche“: die Angabe entfällt");
+  const nu = again(st);
+  change(nu.el, 2, { week: "jede Woche" });
+  assert.deepEqual((await saved(nu)).weekdays, [MO, DI, { ...DO, week: "B" }], "zurück auf „jede Woche“: die Angabe entfällt");
 });
 
 test("B8: Gibt es schon Termine nur für A- oder B-Wochen, ist das Kästchen angehakt und jeder Termin zeigt seine Woche – auch nach dem Speichern", async () => {
@@ -221,7 +262,9 @@ test("B8: Gibt es schon Termine nur für A- oder B-Wochen, ist das Kästchen ang
   const rows = ["Montag | 08:00 | 45 | nur B-Woche", "Dienstag | 09:50 | 90 | jede Woche", "Donnerstag | 11:40 | 45 | nur A-Woche"];
   assert.deepEqual([box(st.el).checked, shown(st.el)], [true, rows]);
   assert.deepEqual((await saved(st)).weekdays, [{ ...MO, week: "B" }, DI, { ...DO, week: "A" }], "unverändert gespeichert");
-  assert.deepEqual([box(st.el).checked, shown(st.el)], [true, rows]);
+  assert.deepEqual(fixed(st), ["Termine: Mo 08:00–08:45 (nur B-Woche), Di 09:50–11:20, Do 11:40–12:25 (nur A-Woche)", "#/lk/stundenplan/" + GYM]);
+  const nu = again(st);
+  assert.deepEqual([box(nu.el).checked, shown(nu.el)], [true, rows]);
 });
 
 test("B8: Ausschalten fragt nicht nach, wenn alle Termine jede Woche stattfinden", async () => {
@@ -317,9 +360,11 @@ test("B8/DM 4.2: Die Antwort geht mit dem Stundenplan in derselben Anfrage mit; 
   assert.deepEqual([sent[0].body.weekdays, sent[0].body.schoolWeek], [plan, week]);
   assert.deepEqual(st.saved.map((r) => [r.course.weekdays, r.weeks.gym]), [[plan, [week]]], "die Seite erfährt den neuen Stand");
   // 11.01. B-Woche, 04.01. A-Woche, also ist die laufende Woche ab dem 28.12. eine B-Woche
-  assert.ok(!asks(st.el), "keine Frage mehr"); assert.match(prose(st.el), /Diese Woche.*ist eine B-Woche/);
-  change(st.el, 1, { min: "90" });
-  assert.ok(!("schoolWeek" in (await saved(st))), "die nächste Anfrage enthält keine Antwort mehr");
+  assert.ok(!asks(st.el), "keine Frage mehr");
+  const nu = again(st);
+  assert.ok(!asks(nu.el), "auch beim nächsten Mal nicht"); assert.match(prose(nu.el), /Diese Woche.*ist eine B-Woche/);
+  change(nu.el, 1, { min: "90" });
+  assert.ok(!("schoolWeek" in (await saved(nu))), "die nächste Anfrage enthält keine Antwort mehr");
 });
 
 test("B8/DM 4.2: Nach dem Speichern gilt in der Karte die Antwort für die eigene Schule, nicht die der anderen", async () => {
@@ -327,7 +372,9 @@ test("B8/DM 4.2: Nach dem Speichern gilt in der Karte die Antwort für die eigen
     fresh();
     const st = card({ school, weekdays: [{ ...MO, week: "A" }], weeks: { [other]: KNOWN } });   // an der anderen Schule ist diese Woche eine A-Woche
     answer(st.el, "B"); await saved(st, school);
-    assert.ok(!asks(st.el), school + ": keine Frage mehr"); assert.match(prose(st.el), /Diese Woche.*ist eine B-Woche/, school);
+    assert.ok(!asks(st.el), school + ": keine Frage mehr");
+    const nu = again(st);
+    assert.ok(!asks(nu.el), school + ": auch beim nächsten Mal nicht"); assert.match(prose(nu.el), /Diese Woche.*ist eine B-Woche/, school);
   }
 });
 test("B8/DM 4.2: Ist das Kästchen beim Speichern wieder aus, geht keine Antwort mit – sie gälte sonst für die ganze Schule", async () => {
@@ -411,13 +458,16 @@ test("DM 4.1: Ein neuer Termin braucht an beiden Schulen einen Beginn – auch, 
 
 test("DM 4.1 (Gymnasium): Ältere Termine ohne Beginn lassen sich unverändert weiter speichern – auch, wenn daneben etwas dazukommt oder wegfällt", async () => {
   const friday = { day: 5, minutes: 90, time: null, week: "B" };
-  const st = card({ weekdays: [MO, OLD, friday], weeks: { gym: KNOWN }, classSize: 24 });
+  let st = card({ weekdays: [MO, OLD, friday], weeks: { gym: KNOWN }, classSize: 24 });
   assert.deepEqual((await saved(st)).weekdays, [MO, OLD, friday], "nichts geändert");
+  st = again(st);
   put(field(st.el, "Schülerzahl"), "25");
   assert.deepEqual((await saved(st)).weekdays, [MO, OLD, friday], "nur die Schülerzahl geändert");
+  st = again(st);
   field(st.el, "Termin 1 entfernen").click();
   add(st.el, { day: "Dienstag", time: "09:50", min: "90" });
   assert.deepEqual((await saved(st)).weekdays, [OLD, friday, DI], "ein Termin weg, ein anderer mit Beginn dazu");
+  st = again(st);
   change(st.el, 1, { day: "Donnerstag", min: "90", week: "nur A-Woche" }); change(st.el, 1, { day: "Mittwoch", min: "45", week: "jede Woche" });
   change(st.el, 1, { time: "10:00" }); change(st.el, 1, { time: "" });
   assert.deepEqual((await saved(st)).weekdays, [OLD, friday, DI], "umgestellt und wieder zurück");
@@ -454,10 +504,10 @@ test("B8: Zwei Termine am selben Tag zur selben Zeit gehen nur, wenn einer in de
     if (ok) assert.deepEqual((await saved(st, what)).weekdays.map((w) => w.week || null), [null, letter[first], letter[second]], what);
     else await refused(st, what, inRow(st, 2, 3), /gibt es schon einen Termin/);
   }
-  const st = card({ weekdays: [{ ...DI, week: "A" }, { ...DI, week: "B" }], weeks: { gym: KNOWN } });
+  let st = card({ weekdays: [{ ...DI, week: "A" }, { ...DI, week: "B" }], weeks: { gym: KNOWN } });
   add(st.el, { day: "Dienstag", time: "11:40" }); add(st.el, { day: "Mittwoch", time: "09:50" });
   assert.equal((await saved(st)).weekdays.length, 4, "andere Zeit oder anderer Tag: erlaubt");
-  st.saved.length = 0;
+  st = again(st);
   change(st.el, 3, { time: "09:50", week: "nur A-Woche" });
   await refused(st, "ein dritter zur selben Zeit fällt immer mit einem der beiden zusammen", inRow(st, 1, 2, 3), /gibt es schon einen Termin/);
   fresh();
@@ -495,9 +545,10 @@ test("DM 4.1: Höchstens zehn Termine – beim zehnten ist „+ Termin pro Woche
   adder(st.el).click();
   assert.equal(count(st.el), 10);
   assert.equal((await saved(st)).weekdays.length, 10, "alle zehn werden gespeichert");
-  assert.equal(adder(st.el).disabled, true, "auch nach dem Speichern");
-  field(st.el, "Termin 4 entfernen").click();
-  assert.deepEqual([adder(st.el).disabled, add(st.el)], [false, 10]);
+  const nu = again(st);
+  assert.equal(adder(nu.el).disabled, true, "auch nach dem Speichern");
+  field(nu.el, "Termin 4 entfernen").click();
+  assert.deepEqual([adder(nu.el).disabled, add(nu.el)], [false, 10]);
 });
 
 /* ---------- Fokus, Fehler des Servers, Schülerzahl, Namen ---------- */
@@ -731,8 +782,9 @@ async function realServer() {
 
 test("Abnahme 24 an den echten Routen: Die Frage nach der A-Woche kommt je Schule einmal, ob im Formular, in den Kurseinstellungen oder in den Rahmendaten", async () => {
   const { api, calls, no } = await realServer(), list = () => api("GET", "/api/teacher/courses");
-  // 8A über die bisherige Route: ein Termin noch ohne Beginn
-  await api("PUT", "/api/teacher/course-settings", { body: { subject: "powi", klass: "8A", weekdays: [OLD, DO], classSize: 24 } });
+  // die 8A über die bisherige Route und ein zweiter Kurs der Grundschule, beide noch ohne Termine: Nur dann trägt die Karte „Kurseinstellungen“ welche ein (Umbau 3.H4)
+  await api("PUT", "/api/teacher/course-settings", { body: { subject: "powi", klass: "8A", weekdays: [], classSize: 24 } });
+  const { course: bare } = await api("POST", "/api/teacher/courses", { body: { school: "gs", grade: 3, classes: ["b"], religion: true, schoolYear: "2026/27", weekdays: [], classSize: 20 } });
   // Formular: Die 8B ist die erste Klasse des Gymnasiums mit A- und B-Wochen; der Kurs der Grundschule kommt ohne dazu
   let f = await openForm(calls);
   pick(f.el, "Gymnasium", "Politik und Wirtschaft", "Jahrgang 8", "8B");
@@ -743,15 +795,16 @@ test("Abnahme 24 an den echten Routen: Die Frage nach der A-Woche kommt je Schul
   pick(f.el, ...KURS_2A); add(f.el, { day: "Montag", time: "08:00", min: "45" });
   assert.equal((await f.submit()).length, 1);
   assert.deepEqual([no, globalThis.__go.length], [[], 2], "beide angelegt");
-  // Kurseinstellungen der 8A: keine Frage mehr; der Termin ohne Beginn bleibt, wie er ist
+  // Kurseinstellungen der 8A: keine Frage mehr
   let all = await list();
-  const gym8A = all.courses.find((c) => c.groupKey === "8A"), gs = all.courses.find((c) => c.school === "gs");
+  const gym8A = all.courses.find((c) => c.groupKey === "8A"), gs = all.courses.find((c) => c.school === "gs" && c.id !== bare.id);
   let st = mount(gym8A, all.weeks, all.freeDays, calls);
   box(st.el).click();
   assert.ok(!asks(st.el), "Kurseinstellungen der 8A: beantwortet"); assert.match(prose(st.el), /Diese Woche.*ist eine B-Woche/);
-  change(st.el, 2, { week: "nur B-Woche" }); put(field(st.el, SIZE.gym), "");
+  add(st.el, { day: "Donnerstag", time: "11:40", min: "45", week: "nur B-Woche" }); put(field(st.el, SIZE.gym), "");
   await saved(st);
-  assert.deepEqual([no, st.saved.map((r) => [r.course.weekdays, r.course.classSize])], [[], [[[OLD, { ...DO, week: "B" }], null]]], "gespeichert");
+  assert.deepEqual([no, st.saved.map((r) => [r.course.weekdays, r.course.classSize])], [[], [[[{ ...DO, week: "B" }], null]]], "gespeichert");
+  assert.deepEqual(fixed(st), ["Termine: Do 11:40–12:25 (nur B-Woche)", "#/lk/stundenplan/" + gym8A.id], "danach ändert sie nur noch „Stundenplan ändern“");
   // Rahmendaten: Die Einheit der Grundschule fragt für ihre Schule
   const { unit } = await api("POST", "/api/teacher/units", { body: { subject: "gs", klass: gs.id, title: "Wasser" } }), u = await openUnit(unit.id, calls);
   box(u.frame()).click(); change(u.frame(), 1, { week: "nur B-Woche" });
@@ -760,7 +813,8 @@ test("Abnahme 24 an den echten Routen: Die Frage nach der A-Woche kommt je Schul
   assert.deepEqual([no, shown(u.frame()), asks(u.frame())], [[], ["Montag | 08:00 | 45 | nur B-Woche"], false], "gespeichert");
   all = await list();
   assert.deepEqual(all.weeks, { gym: [{ monday: "2027-01-18", week: "A" }], gs: [{ monday: "2027-01-18", week: "B" }] }, "eine Antwort je Schule");
-  st = mount(gs, all.weeks, all.freeDays, calls);
+  assert.deepEqual(fixed(mount(gs, all.weeks, all.freeDays, calls)), ["Termine: Mo 08:00–08:45", "#/lk/stundenplan/" + gs.id], "der Kurs mit Terminen");
+  st = mount(all.courses.find((c) => c.id === bare.id), all.weeks, all.freeDays, calls);
   box(st.el).click();
   assert.ok(!asks(st.el), "Kurseinstellungen der Grundschule: beantwortet"); assert.match(prose(st.el), /Diese Woche.*ist eine A-Woche/);
 });

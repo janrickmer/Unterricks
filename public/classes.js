@@ -6,7 +6,7 @@ import { h, clear, nn, pageHead, toast, errToast, busy, modal, confirmDialog, ic
 import { render, go } from "./app.js";
 import { tapi, teacherBar, teacherFoot, printPending, cardsPendingRun, subjectConfigs } from "./teacher.js";
 import { SUBJECTS, CLASS_GROUPS, COURSE_GRADES, GS_SUBJECT, ANALOG_RULE, subjectName, classShort, gradeInfo, gradeKey, courseKey, classAllowed, isAnalogClass, isCourseClass, formatCode, fmtDay, addDays, berlinToday, lessonPast,
-  schoolYearOf, schoolYearInfo, klassForNewUnit, courseForKlass, normalizeGsCourse } from "./shared.js";
+  schoolYearOf, schoolYearInfo, klassForNewUnit, courseForKlass, courseGroupLabel, gsCourseLabel, normalizeGsCourse } from "./shared.js";
 import { CLASS_SIZE_MAX, normalizeCourseSettings, timesShort } from "./planning.js";
 import { missingFor } from "./bases-detect.js";
 import { uploadBaseFile } from "./bases.js";
@@ -18,7 +18,7 @@ import * as UG from "./unitgroup.js";
 export const CLASSES_HOME = "#/lk/klassen", CLASSES_TITLE = "Klassen & Unterrichtseinheiten";
 const CLASS_NEW = CLASSES_HOME + "/neu", NEW_LABEL = "Neue Klasse / neuer Kurs";
 export const classHref = (id) => CLASSES_HOME + "/" + id;
-const SCHOOLS = [["gym", "Gymnasium"], ["gs", "Grundschule"]];
+export const SCHOOLS = [["gym", "Gymnasium"], ["gs", "Grundschule"]];
 const count = (n, one, many) => n + " " + (n === 1 ? one : many);
 const dots = (xs) => nn(xs).join("\u00a0· ");   // der Punkt bleibt beim Umbruch am Ende der Zeile
 const pupils = (c) => (Number.isInteger(c.classSize) ? count(c.classSize, c.school === "gs" ? "Kind" : "Schüler:in", c.school === "gs" ? "Kinder" : "Schüler:innen") : null);
@@ -27,7 +27,7 @@ export const className = (c) => (c.gs ? c.gs.short : c.label);
 const classesOf = (c) => (c.gs ? c.gs.classes.map((x) => c.gs.grade + x) : (c.members || []).map(classShort));
 const withClasses = (c) => { const xs = classesOf(c); return xs.length ? (xs.length > 1 ? "Klassen " : "Klasse ") + xs.join(", ") : null; };
 // Klasse (5A–EH) oder Kurs (gemischt, Q-Phase, Grundschule)
-const word = (c) => (c.school === "gs" || isCourseClass(c.groupKey) || c.groupKey[0] === "Q" ? "Kurs" : "Klasse");
+export const word = (c) => (c.school === "gs" || isCourseClass(c.groupKey) || c.groupKey[0] === "Q" ? "Kurs" : "Klasse");
 const thisYear = () => schoolYearOf(berlinToday()).label;
 const failed = (main, e, crumbs) => clear(main).append(pageHead({ title: CLASSES_TITLE, crumbs }), h("div", { class: "card" }, h("p", { class: e.status === 404 ? "muted" : "err", role: e.status === 404 ? null : "alert", text: e.message }),
   crumbs ? h("a", { class: "btn", href: CLASSES_HOME }, "Zur Übersicht") : null));
@@ -85,7 +85,7 @@ export async function classesPage() {
 const gradeOf = (c) => (c.gs ? String(c.gs.grade) : gradeKey(c.groupKey));
 const gradeRank = (c) => (c.school === "gs" ? 100 + Number(gradeOf(c) || 0) : CLASS_GROUPS.findIndex((g) => g.key === gradeOf(c)));
 /* je Schule nach Jahrgang (die Namen nennen ihn); darin nach Namen, Fach und Schuljahr */
-const sortClasses = (list) => list.slice().sort((a, b) => gradeRank(a) - gradeRank(b) || className(a).localeCompare(className(b), "de", { numeric: true }) || subjectName(a.subject).localeCompare(subjectName(b.subject), "de") || (a.schoolYear < b.schoolYear ? -1 : 1));
+export const sortClasses = (list) => list.slice().sort((a, b) => gradeRank(a) - gradeRank(b) || className(a).localeCompare(className(b), "de", { numeric: true }) || subjectName(a.subject).localeCompare(subjectName(b.subject), "de") || (a.schoolYear < b.schoolYear ? -1 : 1));
 function schoolGroup(key, label, list, year) {
   return list.length ? h("section", { class: "class-school", dataset: { school: key }, "aria-labelledby": "class-" + key }, h("h2", { id: "class-" + key, text: label }),
     h("div", { class: "tiles" }, sortClasses(list).map((c) => classTile(c, year)))) : null;
@@ -102,10 +102,39 @@ function classTile(c, year = null) {
 
 /* ---------- Formular #/lk/klassen/neu ----------
  * Zuerst die Schule, dann der passende Zweig (gymBranch, gsBranch: je {el, body() → Felder der Anfrage – oder es wirft eine Meldung, der Fokus liegt dann im Feld –, year(label) → neues
- * Schuljahr, focusFor(Meldung)}); für beide Schuljahr, Stundenplan und Schülerzahl. */
+ * Schuljahr, focusFor(Meldung)}); für beide Schuljahr, Stundenplan und Schülerzahl. Die Felder (classFields) nutzt auch „+ Klasse oder Kurs“ auf der Seite „Stundenplan ändern“
+ * (stundenplan.js, Umbau 3.H4): Dort stehen mehrere neue Klassen untereinander, jede mit eigenem Anfang der Feldnamen (pre). */
 const choice = (name, options, value, pick) => h("div", { class: "row gs-radios" }, options.map(([v, text]) => h("label", { class: "chk" }, h("input", { type: "radio", name, value: v, checked: v === value ? true : null, onchange: () => pick(v) }), text)));
 const group = (legend, ...kids) => h("fieldset", null, h("legend", { text: legend }), kids);
 const stop = (msg, field) => { if (field) field.focus(); throw new Error(msg); };
+/* o = {all: Antwort von GET /api/teacher/courses, cfg: Fach-Einstellungen, year: Schuljahr, pre, extra: Feld(er) vor dem Stundenplan, status: Zeile für den Fortschritt der Planungsgrundlage (ohne:
+   keine Datei), asks: siehe timetable, onSchool, onChange: nach jeder Eingabe, die kein Feld selbst meldet} → {el, times, body(), year(label), school(), name(): „8A (Politik und
+   Wirtschaft)“ oder null, solange noch etwas fehlt, tt(), branch()} */
+export function classFields({ all, cfg, year, pre = "kn", extra = null, status = null, asks = true, onSchool = () => {}, onChange = () => {} }) {
+  let school = null, branch = null, tt = null;
+  const size = h("input", { id: pre + "-size", class: "kn-size", type: "number", min: "1", max: String(CLASS_SIZE_MAX), step: "1", inputmode: "numeric" }), sizeLabel = h("label", { for: pre + "-size" });
+  const fields = h("div", { class: "stack" }), times = h("div");
+  const rest = h("div", { class: "stack hidden" }, fields, extra, group("Wann findet der Unterricht statt?", times), h("div", { class: "field" }, sizeLabel, size));
+  const pickSchool = (key) => {
+    school = key;
+    branch = key === "gs" ? gsBranch(status, pre) : gymBranch(all.courses, cfg, pre);
+    branch.year(year);
+    // schon eingetragene Termine bleiben beim Wechsel stehen
+    tt = timetable({ weekdays: tt ? tt.list() : [], unsaved: true, school: key, weeks: all.weeks[key], freeDays: all.freeDays, asks, onChange });
+    clear(fields).append(branch.el); clear(times).append(tt.el);
+    sizeLabel.textContent = key === "gs" ? "Zahl der Kinder im Kurs" : "Schülerzahl";
+    rest.classList.remove("hidden");
+    onSchool(); onChange();
+  };
+  const schools = choice(pre + "-school", SCHOOLS, null, pickSchool);
+  return { el: [group("Schule", schools), rest], times, school: () => school, name: () => (branch ? branch.name() : null), tt: () => tt, branch: () => branch, year: (y) => { year = y; if (branch) branch.year(y); },
+    body: () => {
+      if (!school) stop("Bitte zuerst die Schule wählen.", schools.querySelector("input"));
+      const body = { school, ...branch.body(), schoolYear: year, ...tt.read(), classSize: sizeText(size) };
+      try { normalizeCourseSettings(body); } catch (x) { stop(x.message, size); }
+      return body;
+    } };
+}
 export async function newClassPage() {
   const main = h("main", { class: "narrow", "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
   render(teacherBar("classes"), main, teacherFoot());
@@ -113,65 +142,47 @@ export async function newClassPage() {
   let all, cfg;
   try { [all, cfg] = await Promise.all([tapi("GET", "/api/teacher/courses"), subjectConfigs()]); }
   catch (e) { failed(main, e, crumbs); return; }
-  let school = null, branch = null, tt = null;
   const next = schoolYearOf(addDays(schoolYearInfo(all.schoolYear).to, 1)).label;
-  const year = h("select", { id: "kn-year", onchange: () => branch.year(year.value) }, [all.schoolYear, next].map((y, i) => h("option", { value: y, selected: i === 0 ? true : null }, y)));
-  const size = h("input", { id: "kn-size", type: "number", min: "1", max: String(CLASS_SIZE_MAX), step: "1", inputmode: "numeric" }), sizeLabel = h("label", { for: "kn-size" });
-  const fields = h("div", { class: "stack" }), times = h("div"), err = h("p", { class: "err", role: "alert" }), status = h("p", { class: "small", role: "status" });
+  const year = h("select", { id: "kn-year", onchange: () => f.year(year.value) }, [all.schoolYear, next].map((y, i) => h("option", { value: y, selected: i === 0 ? true : null }, y)));
+  const err = h("p", { class: "err", role: "alert" }), status = h("p", { class: "small", role: "status" });
+  const f = classFields({ all, cfg, year: year.value, extra: h("div", { class: "field" }, h("label", { for: "kn-year" }, "Schuljahr"), year), status, onSchool: () => clear(err) });
   // eine Meldung steht direkt unter dem Feld, um das es geht (dort liegt auch der Fokus) – am Ende des Formulars wäre sie auf dem iPad nicht zu sehen
-  const say = (msg) => { const a = document.activeElement, at = times.contains(a) ? times : a && form.contains(a) ? a.closest(".field, fieldset") : null; (at || rest).after(err); stateLine(err, msg, "err"); };
+  const say = (msg) => { const a = document.activeElement, at = f.times.contains(a) ? f.times : a && form.contains(a) ? a.closest(".field, fieldset") : null; (at || f.el[1]).after(err); stateLine(err, msg, "err"); };
   const btn = h("button", { class: "btn primary", type: "submit" }, "Anlegen");
-  const rest = h("div", { class: "stack hidden" }, fields,
-    h("div", { class: "field" }, h("label", { for: "kn-year" }, "Schuljahr"), year), group("Wann findet der Unterricht statt?", times), h("div", { class: "field" }, sizeLabel, size));
-  const pickSchool = (key) => {
-    school = key; clear(err);
-    branch = key === "gs" ? gsBranch(status) : gymBranch(all.courses, cfg);
-    branch.year(year.value);
-    // schon eingetragene Termine bleiben beim Wechsel stehen
-    tt = timetable({ weekdays: tt ? tt.list() : [], unsaved: true, school: key, weeks: all.weeks[key], freeDays: all.freeDays });
-    clear(fields).append(branch.el); clear(times).append(tt.el);
-    sizeLabel.textContent = key === "gs" ? "Zahl der Kinder im Kurs" : "Schülerzahl";
-    rest.classList.remove("hidden");
-  };
-  const schools = choice("kn-school", SCHOOLS, null, pickSchool);
   const form = h("form", { class: "card class-form", novalidate: true, onsubmit: (e) => {
     e.preventDefault();
     busy(btn, async () => {
       clear(err);
       let body;
-      try {
-        if (!school) stop("Bitte zuerst die Schule wählen.", schools.querySelector("input"));
-        body = { school, ...branch.body(), schoolYear: year.value, ...tt.read(), classSize: sizeText(size) };
-        try { normalizeCourseSettings(body); } catch (x) { stop(x.message, size); }
-      } catch (x) { say(x.message); return; }
+      try { body = f.body(); } catch (x) { say(x.message); return; }
       let r;
       try { r = await tapi("POST", "/api/teacher/courses", { body }); }
       catch (x) {
         const there = x.code === "exists" && x.data && x.data.courseId;
-        if (!there) branch.focusFor(x.message);
+        if (!there) f.branch().focusFor(x.message);
         say(x.message);
         if (there) err.append(" ", h("a", { href: classHref(there), text: "Zur Klasse" }));
         return;
       }
-      if (branch.after) await branch.after(r.course);
+      if (f.branch().after) await f.branch().after(r.course);
       const made = "„" + className(r.course) + "“ angelegt" + movedText(r.moved) + ".";
       // inzwischen woanders hin gewechselt (das Lesen und Hochladen einer großen PDF dauert): dort bleiben, nur melden (Abschlussprüfung F40)
       if (!form.isConnected) { toast(made + " Sie finden " + (word(r.course) === "Kurs" ? "den Kurs" : "die Klasse") + " unter „" + CLASSES_TITLE + "“.", "ok", 7000); return; }
       toast(made, "ok");
       go(classHref(r.course.id));
     }, "Lege an …");
-  } }, group("Schule", schools), rest, err, status, h("div", { class: "row end" }, btn));
+  } }, f.el, err, status, h("div", { class: "row end" }, btn));
   clear(main).append(pageHead({ title: NEW_LABEL.replace(" /", "\u00a0/"), crumbs, sub: "Danach planen Sie auf der Seite der Klasse die erste Unterrichtseinheit." }), form);
 }
 const movedText = (m) => { const xs = m ? nn(m.lessons ? count(m.lessons, "Sitzung", "Sitzungen") : null, m.units ? count(m.units, "Einheit", "Einheiten") : null) : []; return xs.length ? "; " + xs.join(" und ") + " in den Kurs übernommen" : ""; };
 
 /* Gymnasium: Fach, Jahrgang (laut Fach-Einstellungen), dann die Klasse, die Klassen des gemischten Kurses bzw. Halbjahre und Kursart der Q-Phase */
-function gymBranch(courses, cfg) {
+function gymBranch(courses, cfg, pre) {
   let subject = null, grade = null, klass = null, half = null, level = null, year = null, own = false;
   const members = new Set(), grades = h("div"), classes = h("div");
   const known = () => CLASS_GROUPS.filter((g) => cfg[subject].grades.includes(g.key)), mixed = () => cfg[subject].courseMode && COURSE_GRADES.includes(grade);
-  const subjects = choice("kn-subject", SUBJECTS.map((s) => [s.id, s.name]), null, (v) => { subject = v; own = false; if (!known().some((g) => g.key === grade)) grade = null; paintGrades(); paintClasses(); });
-  const paintGrades = () => clear(grades).append(group("Jahrgang", choice("kn-grade", known().map((g) => [g.key, g.key === "E" ? "E-Phase" : g.key === "Q" ? "Q-Phase" : "Jahrgang " + g.key]), grade, (v) => { grade = v; klass = null; own = false; paintClasses(); }),
+  const subjects = choice(pre + "-subject", SUBJECTS.map((s) => [s.id, s.name]), null, (v) => { subject = v; own = false; if (!known().some((g) => g.key === grade)) grade = null; paintGrades(); paintClasses(); });
+  const paintGrades = () => clear(grades).append(group("Jahrgang", choice(pre + "-grade", known().map((g) => [g.key, g.key === "E" ? "E-Phase" : g.key === "Q" ? "Q-Phase" : "Jahrgang " + g.key]), grade, (v) => { grade = v; klass = null; own = false; paintClasses(); }),
     h("p", { class: "small" }, h("a", { href: "#/lk/grundlagen/" + subject, text: "Jahrgang fehlt? In den Fach-Einstellungen ergänzen" }))));
   // gemischter Kurs: vorausgewählt sind die Klassen des Vorjahres, bis die Lehrkraft selbst wählt
   const preset = () => {
@@ -184,34 +195,41 @@ function gymBranch(courses, cfg) {
     if (!grade) return;
     preset();
     if (grade === "Q") {
-      classes.append(group("Kurs", choice("kn-half", [["Q12", "Q1/Q2"], ["Q34", "Q3/Q4"]], half, (v) => { half = v; })), group("Kursart", choice("kn-level", [["GK", "Grundkurs"], ["LK", "Leistungskurs"]], level, (v) => { level = v; })));
+      classes.append(group("Kurs", choice(pre + "-half", [["Q12", "Q1/Q2"], ["Q34", "Q3/Q4"]], half, (v) => { half = v; })), group("Kursart", choice(pre + "-level", [["GK", "Grundkurs"], ["LK", "Leistungskurs"]], level, (v) => { level = v; })));
       return;
     }
     const list = CLASS_GROUPS.find((g) => g.key === grade).classes;
-    if (!mixed()) { classes.append(group("Klasse", choice("kn-class", list.map((k) => [k, classShort(k)]), klass, (v) => { klass = v; }))); return; }
-    classes.append(h("fieldset", { "aria-describedby": "kn-mixed-h" }, h("legend", { text: "Klassen im Kurs" }), h("div", { class: "row gs-radios" }, list.map((k) => h("label", { class: "chk" },
+    if (!mixed()) { classes.append(group("Klasse", choice(pre + "-class", list.map((k) => [k, classShort(k)]), klass, (v) => { klass = v; }))); return; }
+    classes.append(h("fieldset", { "aria-describedby": pre + "-mixed-h" }, h("legend", { text: "Klassen im Kurs" }), h("div", { class: "row gs-radios" }, list.map((k) => h("label", { class: "chk" },
       h("input", { type: "checkbox", value: k, checked: members.has(k) ? true : null, onchange: (e) => { own = true; if (e.target.checked) members.add(k); else members.delete(k); } }), classShort(k)))),
-      h("p", { class: "hint", id: "kn-mixed-h", text: "In " + subjectName(subject) + " gibt es je Jahrgang einen Kurs mit Schüler:innen aus mehreren Klassen; sie wählen weiter ihre eigene Klasse. Einheiten und Sitzungen des gewählten Schuljahres, die bisher in einer dieser Klassen liegen, ziehen in den Kurs um." })));
+      h("p", { class: "hint", id: pre + "-mixed-h", text: "In " + subjectName(subject) + " gibt es je Jahrgang einen Kurs mit Schüler:innen aus mehreren Klassen; sie wählen weiter ihre eigene Klasse. Einheiten und Sitzungen des gewählten Schuljahres, die bisher in einer dieser Klassen liegen, ziehen in den Kurs um." })));
   };
   const first = (el) => el.querySelector("input:checked") || el.querySelector("input");
   return { el: h("div", { class: "stack" }, group("Fach", subjects), grades, classes),
     year: (y) => { year = y; if (grade && mixed() && !own) paintClasses(); },
+    name: () => {
+      const key = !subject || !grade ? null : grade === "Q" ? (half && level ? half + "-" + level : null) : mixed() ? (members.size ? courseKey(grade) : null) : klass;
+      return key ? courseGroupLabel(key) + " (" + subjectName(subject) + ")" : null;
+    },
     focusFor: (msg) => { const t = /Fach-Einstellungen/.test(msg) ? grades : /Klasse/.test(msg) ? classes : null; if (t && first(t)) first(t).focus(); },
     body: () => {
       if (!subject) stop("Bitte ein Fach wählen.", first(subjects));
       if (!grade) stop("Bitte einen Jahrgang wählen.", first(grades));
       if (grade === "Q") {
         if (!half) stop("Bitte „Q1/Q2“ oder „Q3/Q4“ wählen.", first(classes));
-        if (!level) stop("Bitte „Grundkurs“ oder „Leistungskurs“ wählen.", classes.querySelector('input[name="kn-level"]'));
+        if (!level) stop("Bitte „Grundkurs“ oder „Leistungskurs“ wählen.", classes.querySelector('input[name="' + pre + '-level"]'));
         return { subject, groupKey: half + "-" + level };
       }
       if (!mixed()) return klass ? { subject, groupKey: klass } : stop("Bitte eine Klasse wählen.", first(classes));
       return members.size ? { subject, groupKey: courseKey(grade), members: [...members] } : stop("Bitte mindestens eine Klasse wählen.", first(classes));
     } };
 }
-/* Grundschule: Jahrgang, Klassen, Fach und Beschreibung (courseFields); bei einem anderen Fach als Religion auf Wunsch gleich eine Planungsgrundlage. status = Zeile für den Fortschritt */
-function gsBranch(status) {
-  const f = courseFields(null, "gsn");
+/* Grundschule: Jahrgang, Klassen, Fach und Beschreibung (courseFields); bei einem anderen Fach als Religion auf Wunsch gleich eine Planungsgrundlage. status = Zeile für den Fortschritt (ohne:
+   die Planungsgrundlage kommt später auf der Seite des Kurses dazu) */
+function gsBranch(status, pre) {
+  const f = courseFields(null, pre === "kn" ? "gsn" : pre + "-gs"), name = () => { try { return gsCourseLabel(normalizeGsCourse(f.read())); } catch { return null; } };
+  const read = () => { const raw = f.read(); try { normalizeGsCourse(raw); } catch (x) { f.focusFor(x.message); throw x; } return raw; };
+  if (!status) return { el: f.el, year: () => {}, name, focusFor: f.focusFor, body: read };
   const kind = h("select", { id: "gsn-kind" }, h("option", { value: "gs-curriculum" }, "Curriculum (Jahrgänge 1–4)"), h("option", { value: "sonstiges" }, "Andere Planungsgrundlage"));
   const file = h("input", { id: "gsn-file", type: "file", accept: "application/pdf,.pdf" });
   const basis = h("div", { class: "stack hidden gsn-basis" },
@@ -220,10 +238,9 @@ function gsBranch(status) {
       h("p", { class: "hint", text: "Ihr Browser liest den Text Seite für Seite aus; die KI arbeitet nur mit diesem Text. Die Original-PDF speichert Unterricks dazu (nur für Sie sichtbar)." })));
   f.onSubject((other) => basis.classList.toggle("hidden", !other));
   const pdf = () => (f.other() ? file.files[0] || null : null);
-  return { el: h("div", { class: "stack" }, f.el, basis), year: () => {}, focusFor: f.focusFor,
+  return { el: h("div", { class: "stack" }, f.el, basis), year: () => {}, name, focusFor: f.focusFor,
     body: () => {
-      const raw = f.read();
-      try { normalizeGsCourse(raw); } catch (x) { f.focusFor(x.message); throw x; }
+      const raw = read();
       if (pdf() && !/\.pdf$/i.test(pdf().name) && pdf().type !== "application/pdf") stop("Bitte eine PDF-Datei wählen.", file);
       return raw;
     },

@@ -780,23 +780,31 @@ test("„Stundenplan aus den Kurseinstellungen übernehmen“ gibt es nur bei ei
   }
 });
 
-test("DM 4.3: Die Rahmendaten nennen jeden Stand des Stundenplans aus dem Zeitraum der Einheit mit seiner Gültigkeit, andere nicht; zu ändern ist nur der jüngste", async () => {
+/* Stände im Zeitraum der Einheit, wie sie untereinander stehen → [[Überschrift, [Beginn je Zeile zum Ändern] oder null], …] */
+const states = () => $$(".unit-state", frame()).map((x) => [$("p", x).textContent.replace(/\s+/g, " ").trim(), $$(".cs-rows", x).length ? $$("input.cs-time", x).map((i) => i.value) : null]);
+test("DM 4.3, 3.H4 A7: In den Rahmendaten hat jeder Stand des Stundenplans aus dem Zeitraum der Einheit seine eigenen Zeilen, andere nicht; was vorbei ist, bleibt", async () => {
   const alt = { until: "2026-10-31", weekdays: [DI] }, erst = { until: "2026-11-29", weekdays: [MO] };
   let st = await open(unitOf({ params: { before: [alt, erst], weekdays: [MI] } }));
   const text = () => $("fieldset", frame()).textContent;
-  assert.match(text(), /bis 29\.11\.: Montag[^·]*08:00[^·]* · ab 30\.11\.: Mittwoch[^·]*11:30/);
-  assert.doesNotMatch(text(), /31\.10\.|01\.11\.|ab 09:00/, "der Stand vor dem Zeitraum");
-  assert.deepEqual($$("input.cs-time", frame()).map((x) => x.value), ["11:30"]);
+  assert.deepEqual(states(), [["bis So, 29.11.:", ["08:00"]], ["ab Mo, 30.11.:", ["11:30"]]]);
+  assert.doesNotMatch(text(), /31\.10\.|01\.11\.|09:00/, "der Stand vor dem Zeitraum");
   await saveFrame();
-  assert.deepEqual(st.patches[0].params.weekdays, [MI]);
+  assert.deepEqual([st.patches[0].params.weekdays, st.patches[0].times], [[MI], [{ until: "2026-11-29", weekdays: [MO] }]], "der frühere geht mit seinem letzten Tag mit");
   st = await open(unitOf({ params: { before: [alt] } }));
-  assert.doesNotMatch(text(), /31\.10\.|01\.11\.|ab 09:00/, "nur ein Stand im Zeitraum: keine Aufzählung");
+  assert.deepEqual(states(), [], "nur ein Stand im Zeitraum: keine Überschriften");
+  assert.doesNotMatch(text(), /31\.10\.|01\.11\.|09:00/);
+  await saveFrame();
+  assert.ok(!("times" in st.patches[0]));
+  // drei Stände; der erste endete gestern und steht nur noch als Text da
+  st = await open(unitOf({ params: { before: [{ until: "2026-11-17", weekdays: [DI] }, erst], weekdays: [MI] } }));
+  assert.deepEqual(states(), [["bis Di, 17.11.: Di 09:00–09:45", null], ["Mi, 18.11. bis So, 29.11.:", ["08:00"]], ["ab Mo, 30.11.:", ["11:30"]]]);
+  type($$("input.cs-time", frame())[0], "10:00");
+  await saveFrame();
+  assert.deepEqual([st.patches[0].times, st.patches[0].params.weekdays], [[{ until: "2026-11-29", weekdays: [{ ...MO, time: "10:00" }] }], [MI]], "jeder Stand für sich");
   // ohne Beginn zählt der Zeitraum ab heute, ohne Ende ist er offen
   await open(unitOf({ params: { start: null, end: null, before: [{ until: "2026-11-17", weekdays: [DI] }, { until: "2027-01-12", weekdays: [MO] }], weekdays: [MI] } }));
-  assert.match(text(), /bis 12\.01\.: Montag[^·]*08:00[^·]* · ab 13\.01\.: Mittwoch[^·]*11:30/);
-  assert.doesNotMatch(text(), /17\.11\.|18\.11\.|ab 09:00/, "der Stand bis gestern");
+  assert.deepEqual(states(), [["bis Di, 12.01.:", ["08:00"]], ["ab Mi, 13.01.:", ["11:30"]]], "der Stand bis gestern fehlt");
 });
-
 /* ---------- Was beim Prüfen der Tests noch unbemerkt geblieben wäre ---------- */
 test("K20, DM 5.2: Löschen lässt sich in der Tabelle nur eine Stunde ohne Sitzung", async () => {
   await open(unitOf());

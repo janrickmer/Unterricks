@@ -4,15 +4,15 @@ import { lazy } from "./update.js";
 import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, pageHead, modal, stateLine, downloadBlob, fmtBytes } from "./ui.js";
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
-import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast } from "./shared.js";
-import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesText, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS } from "./planning.js";
+import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast, berlinToday } from "./shared.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, timesIn, timesShort, usesWeeks, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS } from "./planning.js";
 import { applicableList, withoutUnlisted, droppedNote } from "./competences.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
 import { baseLink } from "./bases.js";
 import { reviseBox } from "./grundschule.js";
 import { shareCard } from "./sharecard.js";
-import { timetable } from "./coursecard.js";
+import { timetable, weekAsk } from "./coursecard.js";
 
 // was eine gesicherte Sitzung der Grundschule mitbringt (Nachtrag 55; Texte im Dialog „Einheit aus Datei laden?“ und in „Einheit festlegen und Sitzungen anlegen“)
 const GS_CONTENT = "Verlaufsplan, Inhalt und Hinweis für die Eltern, Hausaufgabe, Zusammenfassung, PDFs, Bildkarten samt Erzähltexten, Druckliste";
@@ -128,8 +128,7 @@ export async function unitPage(id) {
       ? pageHead({ fach: "gs", crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge, sub: gsc ? gsc.label + " · " + gsc.gradeText : "Grundschule" })
       : pageHead({ fach: u.subject, crumbs, title: u.title || "Neue Unterrichtseinheit", aside: badge,
         sub: subjectName(u.subject) + " · " + classShort(u.klass) + " · " + gradeInfo(u.klass).text }),
-      // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ neu laden. Am Gymnasium gibt es den
-      // Hinweis nur nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24)
+      // „Erledigt“ ändert die Zeilen nicht: ungespeicherte Änderungen der Tabelle bleiben; nach „rückgängig“ und „Sitzungen jetzt verschieben“ neu laden
       reviseBox(u, { onChange: (nu) => { if (nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows)) { if (dirty) u = nu; else take(nu); paint(); } else { share.keep(); unitPage(id); } } }),
       content ? [plan1(), frame()] : [frame(), plan1()], ioCard(), share.el));
     showDirty();
@@ -148,7 +147,18 @@ export async function unitPage(id) {
     title._saved = u.title || "";
     const touch = () => { framed = true; };   // Eingaben melden sich über das Ereignis an der Karte, Knöpfe selbst
     const brBox = h("div", { class: "stack" }), brs = p.breaks.map((b) => ({ ...b }));
-    const tt = timetable({ weekdays: p.weekdays, school: gs ? "gs" : "gym", weeks: all ? all.weeks[gs ? "gs" : "gym"] : p.abWeeks || [], freeDays: all ? all.freeDays : [], onChange: touch });
+    // gelten im Zeitraum der Einheit mehrere Stundenpläne, hat jeder seine eigenen Zeilen; vergangene bleiben, wie sie waren (docs/umbau/DATENMODELL.md 4.3). Die Frage nach der A-Woche steht
+    // dann einmal: beim ersten, in dem es A- und B-Wochen gibt
+    const today = berlinToday(), period = timesIn(p, p.start || today, p.end || null), many = period.length > 1, cal = { school: gs ? "gs" : "gym", weeks: all ? all.weeks[gs ? "gs" : "gym"] : p.abWeeks || [], freeDays: all ? all.freeDays : [] };
+    const ask = many ? weekAsk({ ...cal, onChange: touch }) : null, edit = (weekdays) => timetable({ weekdays, ...cal, asks: !many, onChange: () => { touch(); placeAsk(); } });
+    const tt = edit(p.weekdays), older = many ? period.slice(0, -1).map((x) => ({ ...x, tt: x.until >= today ? edit(x.weekdays) : null })) : [], tables = () => [...older.map((x) => x.tt).filter(Boolean), tt];
+    function placeAsk() {
+      const at = ask && tables().find((x) => x.ab());
+      if (!ask || (at && ask.el.parentNode === at.slot)) return;
+      ask.show(!!at); if (at) at.slot.append(ask.el); else ask.el.remove();
+    }
+    placeAsk();
+    const short = (day) => fmtDay(day).slice(0, 10), stateBox = (x, i, table) => { const sid = "up-times-" + i; return h("div", { class: "unit-state", role: "group", "aria-labelledby": sid }, h("p", { class: "small", id: sid }, h("strong", { text: (x.until ? (i ? short(x.from) + " " : "") + "bis " + short(x.until) : "ab " + short(x.from)) + ":" }), table ? null : " " + (timesShort(x.weekdays, true) || "keine Termine")), table ? table.el : null); };
     const paintBr = () => clear(brBox).append(...brs.map((b, i) => h("div", { class: "row" },
       h("input", { type: "date", value: b.from || "", style: { maxWidth: "11rem" }, "aria-label": "von", oninput: (e) => { b.from = e.target.value; } }), "–",
       h("input", { type: "date", value: b.to || "", style: { maxWidth: "11rem" }, "aria-label": "bis", oninput: (e) => { b.to = e.target.value; } }),
@@ -167,9 +177,6 @@ export async function unitPage(id) {
       wdState.textContent = "Übernommen – zum Speichern „Speichern und Termine berechnen“ wählen.";
       const sel = tt.el.querySelector("select"); if (sel) sel.focus();
     } }, "Stundenplan aus den Kurseinstellungen übernehmen") : null;
-    // mehrere Stundenpläne im Zeitraum der Einheit (z. B. nach einer Änderung mitten im Schuljahr): hier steht nur der jüngste zum Ändern
-    const states = (p.before || []).length ? timesText(p) : "";
-    const statesLine = / · ab /.test(states) ? h("p", { class: "small", text: "Im Zeitraum der Einheit: " + states + ". Oben ändern Sie den letzten; die früheren Termine bleiben." }) : null;
     const start = h("input", { type: "date", value: p.start || "", "aria-label": "Beginn" }), end = h("input", { type: "date", value: p.end || "", "aria-label": "Ende" });
     const exam = h("input", { type: "date", value: p.exam || "", "aria-label": "Klausurtermin" }), notes = h("textarea", { rows: "2", value: p.notes || "", placeholder: "Weitere Hinweise (optional)" });
     // Schuljahr und Halbjahr: nur zur Wahl, wenn es mehr als eine Möglichkeit gibt; ein Wechsel nimmt die Sitzungen mit (docs/umbau/DATENMODELL.md 3.4)
@@ -188,12 +195,17 @@ export async function unitPage(id) {
     const slotInfo = h("div", { class: "small" }, ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
       slots.some((s) => s.kind === "klausur") ? h("div", { class: "warnc", text: "Klausur: " + slots.filter((s) => s.kind === "klausur").map((s) => fmtDay(s.date)).join(", ") }) : null] : h("span", { class: "muted", text: "Noch keine Termine – bitte Stundenplan, Beginn und Ende eintragen." }));
     saveFrame = async () => {
-      let times;
-      try { times = tt.read(); } catch (err) { errToast(err); return; }   // der Fokus liegt schon im Feld
-      const { weekdays, ...answer } = times, params = { weekdays, breaks: brs.filter((b) => b.from), start: start.value || null, end: end.value || null, exam: gs ? null : exam.value || null, notes: notes.value };
+      let weekdays, before, answer;
+      try {   // der Fokus liegt sonst schon im Feld
+        before = older.filter((x) => x.tt).map((x) => ({ until: x.until, weekdays: x.tt.read().weekdays }));
+        ({ weekdays, ...answer } = tt.read());
+        const week = ask && tables().some((x) => x.ab()) ? ask.answer([weekdays, ...before.map((x) => x.weekdays)].some(usesWeeks)) : null;
+        if (week) answer = { schoolWeek: week };
+      } catch (err) { errToast(err); return; }
+      const params = { weekdays, breaks: brs.filter((b) => b.from), start: start.value || null, end: end.value || null, exam: gs ? null : exam.value || null, notes: notes.value };
       const home = { ...(year && year.value !== u.courseId ? { courseId: year.value } : {}), ...(half && half.value !== u.klass ? { klass: half.value } : {}) };
       try {
-        const nu = (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(timesFrom !== undefined ? { timesFrom } : {}), ...answer, ...home, baseVersion: u.version } })).unit;
+        const nu = (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(before.length ? { times: before } : {}), ...(timesFrom !== undefined ? { timesFrom } : {}), ...answer, ...home, baseVersion: u.version } })).unit;
         // es gilt, was der Server behalten hat: Ein anderes Gerät kann die Frage nach der A-Woche inzwischen beantwortet haben
         if (answer.schoolWeek && all) all.weeks[gs ? "gs" : "gym"] = nu.params.abWeeks || [answer.schoolWeek];
         framed = false;
@@ -206,7 +218,7 @@ export async function unitPage(id) {
       year || half ? h("div", { class: "meta-grid unit-home" }, year ? h("div", { class: "field" }, h("label", { for: "up-year" }, "Schuljahr"), year) : null, half ? h("div", { class: "field" }, h("label", { for: "up-half" }, "Halbjahr"), half) : null,
         h("p", { class: "hint", text: "Ein Wechsel verschiebt die Einheit mit ihren Sitzungen; Termine und Inhalte bleiben." })) : null,
       h("div", { class: "meta-grid" },
-        h("fieldset", { class: "field unit-when" }, h("legend", { text: "Sitzungen pro Woche (Wochentag, Beginn und Länge)" }), tt.el, statesLine, takeWd, wdState),
+        h("fieldset", { class: "field unit-when" }, h("legend", { text: "Sitzungen pro Woche (Wochentag, Beginn und Länge)" }), many ? [...older.map((x, i) => stateBox(x, i, x.tt)), stateBox(period[period.length - 1], older.length, tt)] : tt.el, takeWd, wdState),
         h("div", { class: "field", role: "group", "aria-labelledby": "up-breaks" }, h("label", { id: "up-breaks" }, "Ferien und bekannte Ausfälle im Zeitraum"), brBox,
           ...(p.cancelled || []).map((x) => h("p", { class: "small warnc", text: "Ausgefallen (Krankmeldung): " + fmtDay(x.date) + (x.time ? ", " + x.time : "") + " – die Stunden wurden verschoben." })),
           schoolFreeBox(p)),

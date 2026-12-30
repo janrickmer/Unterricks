@@ -1,0 +1,174 @@
+// planpreview.js – Vorschau eines neuen Stundenplans und ihre Knöpfe (Umbau 3.H4, docs/umbau/DATENMODELL.md 6): je Klasse die alten und neuen Termine, je Einheit die Tabelle „Stunde · bisher ·
+// neu“, darunter alles, was dabei noch wichtig ist. Gerechnet hat der Server (worker/timetable.js); gespeichert wird nur, was die Vorschau zeigt (check). Drei Stellen nutzen denselben Ablauf
+// (previewPane): die Seite „Stundenplan ändern“ (stundenplan.js) und die Fenster „Sitzungen jetzt verschieben“ (Hinweis in der Einheit) und „Ab einer Woche tauschen“ (Einstellungen).
+import { h, clear, nn, modal, busy, toast, stateLine, fmtDate } from "./ui.js";
+import { tapi } from "./teacher.js";
+import { addDays, berlinToday, fmtDay, isoWeek, schoolYearOf } from "./shared.js";
+import { timesShort, undatedText, weekLetter, schoolWeeks } from "./planning.js";
+
+export const SAVE_SHIFT = "Speichern und Sitzungen verteilen", SAVE_ONLY = "Nur speichern – Sitzungen bleiben";
+const count = (n, one, many) => n + " " + (n === 1 ? one : many);
+const whenText = (p) => (p && p.date ? fmtDay(p.date) + (p.time ? ", " + p.time + " Uhr" : "") : "ohne Termin");
+export const fromText = (from, today = berlinToday()) => (from === today ? "ab heute, " : "ab ") + fmtDay(from);
+/* Termine einer Woche, jeder unteilbar */
+const terms = (weekdays) => (weekdays.length ? weekdays.flatMap((w, i) => [h("span", { class: "nowrap", text: timesShort([w], true) + (i < weekdays.length - 1 ? "," : "") }), " "]) : "keine Termine");
+const cell = (label, ...kids) => h("td", { "data-label": label }, kids);
+const table = (heads, rows) => h("div", { class: "table-wrap" }, h("table", { class: "fd-table tp-table" }, h("thead", null, h("tr", null, heads.map((t) => h("th", { scope: "col", text: t })))), h("tbody", null, rows)));
+
+function classPart(p) {
+  const from = fromText(p.from, p.today);
+  return [table(["Klasse oder Kurs", "bisher", from], p.classes.map((k) => h("tr", null, h("th", { scope: "row", text: k.label }),
+    cell("bisher", k.fresh ? "neu angelegt" : terms(k.old)), cell(from, k.out ? h("strong", { text: "nicht mehr im Stundenplan" }) : terms(k.next))))),
+    p.classes.flatMap((k) => k.replaced.map((s) => h("p", { class: "small", text: k.label + ": Die bisher geplante Änderung ab " + fmtDay(s.from) + " (" + (timesShort(s.weekdays, true) || "nicht mehr im Stundenplan") + ") fällt damit weg." })))];
+}
+function weekPart({ school, monday, week, changed, replaced }) {
+  const who = school === "gs" ? "alle Kurse der Grundschule" : "alle Klassen und Kurse am Gymnasium";
+  return [h("p", { text: changed ? "Die Woche ab Montag, " + fmtDate(monday) + ", wird eine " + week + "-Woche. Danach wechseln sich A- und B-Wochen wieder ab, auch über Ferien hinweg. Das gilt für " + who + "." : "Die Woche ab Montag, " + fmtDate(monday) + ", ist schon eine " + week + "-Woche." }),
+    replaced.map((x) => h("p", { class: "small", text: "Der bisher eingetragene Wechsel ab Montag, " + fmtDate(x.monday) + " (" + x.week + "-Woche), fällt damit weg." }))];
+}
+const unitName = (u) => u.label + " · " + u.fach + ": „" + (u.title || "Einheit ohne Titel") + "“";
+const quiet = (u) => !u.moves.length && !u.undated.length && !u.lengths.length && !u.own.length && !u.exam && !u.offer && !u.part && !u.draft;
+const timed = (m) => !!m.to && (m.to.date !== m.from.date || m.to.time !== m.from.time);   // Tag oder Beginn neu (nicht nur die Länge)
+function unitPart(u, extend, level) {
+  const id = "tp-u-" + u.id, sized = (m, p) => whenText(p) + (m.to && m.from.minutes && m.to.minutes && m.from.minutes !== m.to.minutes ? " (" + p.minutes + " Minuten)" : ""), own = timesShort(u.own, true), now = timesShort(u.old, true) || "keine Termine", next = timesShort(u.next, true) || "keine Termine";
+  return h("section", { class: "tp-unit", "aria-labelledby": id, dataset: { unit: u.id } }, h(level, { id, text: unitName(u) }), ...nn(
+    u.part ? h("p", { class: "small", text: "Diese Einheit hat nur einen Teil der Termine ihrer Klasse: bisher " + now + (now === next ? ". Daran ändert sich nichts." : ", neu " + next + ".") }) : null,
+    own ? h("p", { class: "small", text: "Eigene Termine der Einheit, die es in der Klasse nicht gibt, bleiben: " + own + "." }) : null,
+    u.draft ? h("p", { class: "small", text: "Die Einheit hat noch keine Termine; sie bekommt nur den neuen Stundenplan." }) : null,
+    u.moves.length ? table(["Stunde", "bisher", "neu"], u.moves.map((m) => h("tr", null, h("th", { scope: "row", text: "Stunde " + m.n + (m.title ? " „" + m.title + "“" : "") }),
+      cell("bisher", sized(m, m.from)), cell("neu", m.to ? sized(m, m.to) : h("strong", { text: "ohne Termin" })))))
+      : u.touched && !u.draft ? h("p", { class: "small", text: "An den Terminen der Stunden ändert sich nichts." }) : null,
+    u.undated.length ? h("p", { class: "warnc", text: undatedText(u.undated) }) : null,
+    u.lengths.map((g) => h("p", { class: "warnc", text: "Achtung: Stunde " + g.n + " dauert am neuen Termin " + g.to + " statt " + g.from + " Minuten." })),
+    u.exam ? h("p", { class: "warnc", text: "Der Klausurtermin am " + fmtDay(u.exam) + " liegt dann nicht mehr auf einem Unterrichtstag. Unterricks ändert ihn nicht – bitte prüfen Sie ihn in den Rahmendaten der Einheit." }) : null,
+    u.offer ? h("label", { class: "chk tp-extend" }, h("input", { type: "checkbox", checked: u.extended ? true : null, onchange: (e) => extend(u.id, e.target.checked) }),
+      "Ende der Einheit" + (u.end ? " (" + fmtDay(u.end) + ")" : "") + " auf " + fmtDay(u.offer.end) + " verlängern – " + (u.offer.rest ? "dann " + (u.offer.rest === 1 ? "bleibt noch 1 Stunde" : "bleiben noch " + u.offer.rest + " Stunden") + " ohne Termin" : "dann hat jede Stunde einen Termin")) : null));
+}
+/* Überblick über alles in einem Satz, auch für die Statuszeile */
+export function previewSummary(p) {
+  const sum = (of) => p.units.filter((u) => u.touched).reduce((n, u) => n + of(u).length, 0), moved = sum((u) => u.moves.filter(timed)), lost = sum((u) => u.moves.filter((m) => !m.to)), sized = sum((u) => u.lengths);
+  return nn(moved ? count(moved, "Stunde bekommt", "Stunden bekommen") + " einen neuen Termin" : null, lost ? count(lost, "Stunde verliert", "Stunden verlieren") + " ihren Termin" : null,
+    sized ? count(sized, "Stunde hat", "Stunden haben") + " eine andere Länge" : null).join(", ") + (moved || lost || sized ? "." : "An den Terminen der Sitzungen ändert sich nichts.");
+}
+/* Vorschau (preview aus der Antwort des Servers) als Inhalt; extend(unitId, an) = „Ende verlängern“ an- oder abgewählt */
+export function previewBody(p, extend) {
+  const loud = p.units.filter((u) => !quiet(u)), still = p.units.filter((u) => quiet(u) && u.touched);
+  return nn(p.weeks ? weekPart(p.weeks) : null, p.classes.length ? classPart(p) : null,
+    loud.length ? [p.kind === "unit" ? null : h("h3", { text: "Einheiten" }), loud.map((u) => unitPart(u, extend, p.kind === "unit" ? "h3" : "h4"))] : null,
+    still.length ? h("p", { class: "small", text: "An den Stunden dieser " + (still.length === 1 ? "Einheit" : "Einheiten") + " ändert sich nichts: " + still.map(unitName).join("; ") + "." }) : null,
+    p.selbstlern.length ? [h("h3", { text: "Selbstlern-Phasen" }), h("p", { class: "small", text: "Bitte prüfen: An diesen Terminen und an der jeweils folgenden Sitzung hängen Stationen, Musterlösung und die Zeit der KI-Hilfen." }),
+      h("ul", { class: "tp-list" }, p.selbstlern.map((s) => h("li", { text: "„" + (s.title || "Selbstlern-Phase") + "“: " + (whenText(s.from) === whenText(s.to) ? "bleibt am " + whenText(s.to) : "bisher " + whenText(s.from) + ", neu " + whenText(s.to)) +
+        (JSON.stringify(s.nextFrom) === JSON.stringify(s.nextTo) ? "" : "; folgende Sitzung bisher " + (s.nextFrom ? whenText(s.nextFrom) : "keine") + ", neu " + (s.nextTo ? whenText(s.nextTo) : "keine")) + "." })))] : null,
+    p.loose.length ? [h("h3", { text: "Sitzungen ohne Einheit" }), h("p", { class: "small", text: "Sie bleiben, wo sie sind. Bitte verschieben Sie sie bei Bedarf selbst." }),
+      h("ul", { class: "tp-list" }, p.loose.map((l) => h("li", { text: l.label + ": „" + (l.title || "Sitzung ohne Titel") + "“, " + whenText(l) })))] : null);
+}
+
+/* Ablauf der Vorschau, überall derselbe: anzeigen, Ende verlängern (neu rechnen), speichern. Hat sich inzwischen etwas geändert (409), wird nichts gespeichert und neu gerechnet.
+   load(extend) → Antwort der Vorschau {preview, check} · save({check, shift, extend}) → Antwort des Speicherns · saved(Antwort, shift): danach · refresh(Fehler): vor dem neuen Rechnen
+   (z. B. die Klassen neu lesen) · cancel: „Abbrechen“ · single: Beschriftung, wenn es nur einen Knopf zum Speichern gibt.
+   → {box: Inhalt, foot: Knöpfe, show(): anzeigen, wirft bei einem Fehler, stale(Text): ungültig – beide Knöpfe zum Speichern sind aus, ready()} */
+export function previewPane({ load, save, saved, refresh = async () => {}, cancel, single = null }) {
+  const body = h("div", { class: "tp-preview" }), note = h("p", { class: "tp-note", role: "status", tabindex: "-1" }), err = h("p", { class: "err", role: "alert" }), extend = new Set();
+  let state = null, seq = 0, loading = 0;
+  const keepBtn = single ? null : h("button", { class: "btn", type: "button", disabled: true, onclick: () => store(keepBtn, false) }, SAVE_ONLY);
+  const shiftBtn = h("button", { class: "btn primary", type: "button", disabled: true, onclick: () => store(shiftBtn, true) }, single || SAVE_SHIFT + " (empfohlen)");
+  const lock = () => { for (const b of [keepBtn, shiftBtn]) if (b && !b.hasAttribute("aria-busy")) b.disabled = !state; };
+  const changed = "Inzwischen hat sich etwas geändert. Gespeichert wurde nichts – bitte prüfen Sie die neue Vorschau.";
+  /* force: nach einem 409 beim Speichern zuerst neu lesen */
+  async function show(force = null) {
+    const my = ++seq;
+    state = null; lock(); clear(err);
+    let r, late = !!force;
+    loading++;
+    try {
+      if (force) await refresh(force);
+      try { r = await load([...extend]); }
+      catch (e) {
+        if (late || !(e && e.code === "unit_conflict")) throw e;
+        late = true; await refresh(e); r = await load([...extend]);
+      }
+    } catch (e) { if (my !== seq) return false; clear(body); clear(note); throw e; } finally { loading--; }
+    if (my !== seq) return false;   // inzwischen überholt (eine neue Eingabe)
+    state = r;
+    clear(body).append(...previewBody(r.preview, (id, on) => { if (on) extend.add(id); else extend.delete(id); again(); }));
+    note.classList.toggle("warnc", late);
+    note.textContent = (late ? changed + " " : "") + previewSummary(r.preview);
+    lock();
+    return true;
+  }
+  const fail = (e) => { stateLine(err, (e && e.message) || String(e), "err"); lock(); };
+  async function again() {
+    const id = (document.activeElement && document.activeElement.closest(".tp-unit") || { dataset: {} }).dataset.unit;
+    note.textContent = "Rechne neu …";
+    try { await show(); } catch (e) { fail(e); return; }
+    // das Kästchen ist neu gezeichnet: Fokus zurück, wenn er sonst auf body fiele
+    const a = document.activeElement, t = id && (!a || a === document.body) ? body.querySelector('.tp-unit[data-unit="' + id + '"] input') : null;
+    if (t) t.focus();
+  }
+  async function store(btn, shift) {
+    if (!state) return;
+    clear(err);
+    const { check } = state;
+    const other = btn === keepBtn ? shiftBtn : keepBtn;
+    if (other) other.disabled = true;
+    let done = null, bad = null;
+    await busy(btn, async () => {
+      try { done = await save({ check, shift, extend: [...extend] }); }
+      catch (e) {
+        bad = e;
+        if (e && e.code === "unit_conflict") { try { await show(e); bad = null; } catch (x) { bad = x; } }
+      }
+    }, "Speichere …");
+    lock();
+    if (done) { state = null; lock(); saved(done, shift); return; }
+    const a = document.activeElement, at = bad ? btn : note;   // der gesperrte Knopf hat den Fokus womöglich verloren
+    if (bad) fail(bad); else note.scrollIntoView({ block: "center" });
+    if (!a || a === document.body) at.focus({ preventScroll: true });
+  }
+  return { box: h("div", null, note, body), show, ready: () => !!state,
+    stale: (text) => { if (!state && !body.firstChild && !loading) return; seq++; state = null; clear(body); clear(err); note.classList.remove("warnc"); note.textContent = text; lock(); },
+    fail, foot: [err, single ? null : h("p", { class: "small tp-only", text: "„Nur speichern“: Der neue Stundenplan gilt, die Sitzungen bleiben auf ihren alten Terminen. Verteilen können Sie sie später in der Einheit. Bei einer Klasse, die nicht mehr im Stundenplan steht, verlieren sie ihren Termin in jedem Fall." }),
+    h("div", { class: "row end tp-acts" }, h("button", { class: "btn", type: "button", onclick: () => cancel() }, "Abbrechen"), keepBtn, shiftBtn)] };
+}
+/* Fenster mit Vorschau: head = Eingaben darüber; die Knöpfe bleiben unten stehen */
+function previewDialog({ title, head, ...pane }) {
+  let dlg = null;
+  const p = previewPane({ ...pane, cancel: () => dlg.close(), saved: (r, shift) => { dlg.close(); pane.saved(r, shift); } });
+  dlg = modal({ title, wide: true, body: h("div", null, ...nn(head), p.box) });
+  dlg.el.after(h("footer", { class: "tp-foot" }, ...nn(p.foot)));
+  const run = () => { const note = p.box.querySelector(".tp-note"); note.textContent = "Rechne die Vorschau …"; return p.show().catch((e) => { note.textContent = ""; p.fail(e); }); };
+  run();
+  return { ...p, run, close: dlg.close };
+}
+
+/* „Sitzungen jetzt verschieben“ (Hinweis nach „Nur speichern“): nur diese Einheit nach ihrem gespeicherten Stundenplan. unit = {id, version}; done() danach */
+export function shiftDialog(unit, done) {
+  let version = unit.version;
+  const ask = (extend) => ({ unitId: unit.id, baseVersion: version, ...(extend.length ? { extend } : {}) });
+  return previewDialog({ title: "Sitzungen jetzt verschieben", single: "Sitzungen verschieben",
+    head: h("p", { class: "small", text: "Unterricks verteilt die noch nicht gehaltenen Stunden der Reihe nach auf die Termine des neuen Stundenplans. Gespeichert wird erst mit „Sitzungen verschieben“." }),
+    load: (extend) => tapi("POST", "/api/teacher/timetable/preview", { body: ask(extend) }), save: ({ check, extend }) => tapi("POST", "/api/teacher/timetable", { body: { ...ask(extend), check } }),
+    refresh: async (e) => { version = e.data && e.data.version ? e.data.version : (await tapi("GET", "/api/teacher/units/" + unit.id)).unit.version; },
+    saved: () => { toast("Die Sitzungen liegen jetzt auf den neuen Terminen.", "ok"); done(); } });
+}
+/* „Ab einer Woche tauschen“ (Karte „Stundenplan“): die gewählte Woche bekommt den anderen Buchstaben. weeks = Zeilen aus school_weeks dieser Schule; done(Text) danach */
+export function weekDialog({ school, weeks, freeDays }, done) {
+  const today = berlinToday(), last = schoolYearOf(addDays(schoolYearOf(today).to, 1)).to, mondays = schoolWeeks(freeDays, school, today, 60).filter((m) => m <= last);
+  let known = weeks, monday = mondays[0], dlg = null;
+  const sel = h("select", { id: "tp-week", onchange: () => { monday = sel.value; dlg.run(); } });
+  const paint = () => clear(sel).append(...mondays.map((m) => h("option", { value: m, selected: m === monday ? true : null }, fmtDate(m) + " (KW " + isoWeek(m) + ", bisher " + weekLetter(m, known) + "-Woche)")));
+  paint();
+  const ask = (extend) => ({ school, monday, week: weekLetter(monday, known) === "A" ? "B" : "A", ...(extend.length ? { extend } : {}) });
+  dlg = previewDialog({ title: "A- und B-Wochen tauschen",
+    head: h("div", { class: "field" }, h("label", { for: "tp-week" }, "Tauschen ab der Woche ab Montag,"), sel),
+    load: (extend) => tapi("POST", "/api/teacher/timetable/preview", { body: ask(extend) }), save: ({ check, shift, extend }) => tapi("PUT", "/api/teacher/school-weeks", { body: { ...ask(extend), check, shift } }),
+    refresh: async () => { known = (await tapi("GET", "/api/teacher/courses")).weeks[school]; paint(); },
+    saved: (r, shift) => done("Gespeichert: A- und B-Wochen sind ab Montag, " + fmtDate(monday) + ", getauscht. " + savedText(r, shift)) });
+  return dlg;
+}
+/* Ergebnis nach dem Speichern in einem Satz (units aus der Antwort) */
+export function savedText({ units }, shift) {
+  const moved = units.reduce((n, u) => n + u.moved, 0), hit = units.filter((u) => u.moved).length, open = units.filter((u) => u.pending).length;
+  if (!shift && open) return "Die Sitzungen " + (open === 1 ? "einer Einheit" : "von " + open + " Einheiten") + " sind noch nicht auf die neuen Termine verteilt.";
+  return moved ? count(moved, "Stunde hat", "Stunden haben") + " in " + count(hit, "Einheit", "Einheiten") + " einen neuen Termin." : "An den Terminen der Sitzungen hat sich nichts geändert.";
+}

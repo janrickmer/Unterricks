@@ -331,14 +331,15 @@ export async function subjectConfigs() { return (await tapi("GET", "/api/teacher
 async function settingsPage() {
   const main = h("main", { class: "narrow", "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
   render(teacherBar("settings"), main, teacherFoot());
-  let ai, mcp, me, Y;
+  let ai, mcp, me, Y, P;
   // „Bisheriges Schuljahr sichern und löschen“ (Nachtrag 55, public/yearbackup.js): Karte und Ablauf; lässt sich das Modul nicht laden (neuer Stand),
   // zeigt lazy() den Hinweis zum Neuladen – die übrigen Einstellungen bleiben bedienbar
-  try { [ai, mcp, me, , Y] = await Promise.all([tapi("GET", "/api/teacher/ai"), tapi("GET", "/api/teacher/mcp"), tapi("GET", "/api/teacher/me"), config(),
-    lazy(import("./yearbackup.js")).catch(() => null)]); }
+  // (ebenso die Karte „Stundenplan“, public/stundenplan.js)
+  try { [ai, mcp, me, , Y, P] = await Promise.all([tapi("GET", "/api/teacher/ai"), tapi("GET", "/api/teacher/mcp"), tapi("GET", "/api/teacher/me"), config(),
+    lazy(import("./yearbackup.js")).catch(() => null), lazy(import("./stundenplan.js")).catch(() => null)]); }
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Einstellungen" }));
-  main.append(...nn(freeDaysCard(), aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), sicherungSection(), fbSection(), Y ? Y.yearCard() : null, resetSection()));
+  main.append(...nn(freeDaysCard(), P ? P.timetableCard() : null, aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), sicherungSection(), fbSection(), Y ? Y.yearCard() : null, resetSection()));
 }
 
 /* ---------- Papierkorb (Nachtrag 74): was Claude über den Konnektor gelöscht hat – Zahl der Einträge im Hintergrund ---------- */
@@ -777,6 +778,7 @@ export async function route(hash) {
   if ((m = /^#\/lk\/grundschule\/k\/(gs[a-f0-9]{8})$/.exec(hash))) return location.replace("#/lk/klassen/" + m[1]);
   if (/^#\/lk\/(?:klassen\/|gymnasium\/?|grundschule\/?|f\/[a-z]+\/?)$/.test(hash)) return location.replace("#/lk/klassen");
   if (hash === "#/lk/einstellungen") return settingsPage();
+  if ((m = /^#\/lk\/stundenplan(?:\/(g[sy][a-f0-9]{8}))?$/.exec(hash))) return (await lazy(import("./stundenplan.js"))).timetablePage(m[1] || null);   // Umbau 3.H4
   if (hash === "#/lk/papierkorb") return (await lazy(import("./papierkorb.js"))).trashPage();   // Nachtrag 74: was Claude gelöscht hat
   // „/druckliste“ (aus dem Feld „Druckaufträge“ der Startseiten): die Sitzung mit ihrer Druckliste „Von der Lehrkraft auszudrucken“ im Blick
   if ((m = /^#\/lk\/s\/([a-f0-9]{16})(\/druckliste)?$/.exec(hash))) { await (await lazy(import("./session.js"))).sessionPage(m[1]); if (m[2]) showPrintCard(hash); return; }
