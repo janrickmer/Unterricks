@@ -5,7 +5,8 @@ import { h, clear, toast, errToast, busy, confirmDialog, fmtTime, nn, icon, page
 import { render, go, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
 import { subjectName, gradeInfo, classShort, classPath, fmtDay, isAnalogClass, GS_SUBJECT, courseGroupLabel, courseGroupClasses, groupKeyOf, klassPeriod, lessonPast, berlinToday } from "./shared.js";
-import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, endOf, timesIn, timesShort, usesWeeks, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS } from "./planning.js";
+import { computeSlots, lessonSlots, claudeUnitPrompt, normalizeParams, freeRangeText, endOf, timesIn, timesShort, usesWeeks, sameTimes, rowNumber, swapRows, dropRow, canSwap, keepBegun, lessonBegun, outOfOrder, freeDateError, remapSteps, dropEmptySteps, stepGroups, STEPS_MAX, kompetenzFolge, COMPETENCE_LIMITS, cancelDoneAll } from "./planning.js";
+import { ausfallDialog } from "./ausfall.js";
 import { applicableList, withoutUnlisted, droppedNote } from "./competences.js";
 import { claudeHandoff } from "./claude.js";
 import { claudeGsUnitPrompt } from "./gsplanning.js";
@@ -116,7 +117,7 @@ export async function unitPage(id) {
   const filled = () => !!(u.rows.length || (u.plan && ((u.plan.lernaufgabe || "").trim() || (u.plan.schritte || []).length)));
   let first = null, frameEl = null, titleEl = null, saveFrame = async () => {}, frameInfo = () => {};
   const sameRows = (nu) => !!nu && JSON.stringify(nu.rows) === JSON.stringify(u.rows), sheetOf = (r) => JSON.stringify([r.rows, r.plan]);
-  // Was die Karte „Rahmendaten“ speichert – ohne das, was dort nur zur Ansicht steht (Krankmeldungen, unterrichtsfreie Tage, A-/B-Wochen), und ohne den Titel: Ein hier getippter gilt (keptFrame)
+  // Was die Karte „Rahmendaten“ speichert – ohne das, was dort nur zur Ansicht steht (Ausfälle, unterrichtsfreie Tage, A-/B-Wochen), und ohne den Titel: Ein hier getippter gilt (keptFrame)
   const VIEW_ONLY = new Set(["cancelled", "schoolBreaks", "abWeeks"]);
   const frameOf = (r) => JSON.stringify([normalizeParams(r.params), r.courseId, r.klass], (k, v) => (VIEW_ONLY.has(k) ? undefined : v));
   // ungespeicherte Rahmendaten bleiben stehen; ein neuer Titel (Datei, Claude) kommt ins Feld, wenn dort nichts Eigenes steht, und was nur zur Ansicht dasteht, ist neu
@@ -225,7 +226,7 @@ export async function unitPage(id) {
     frameInfo = () => {
       const q = normalizeParams(u.params), slots = computeSlots(u.params), ls = lessonSlots(slots);
       if (q.abWeeks) { if (all) all.weeks[cal.school] = q.abWeeks; for (const x of [ask, ...tables()]) if (x) x.learn(q.abWeeks); }
-      clear(sick).append(...(q.cancelled || []).map((x) => h("p", { class: "small warnc", text: "Ausgefallen (Krankmeldung): " + fmtDay(x.date) + (x.time ? ", " + x.time : "") + " – die Stunden wurden verschoben." })));
+      clear(sick).append(...(q.cancelled || []).map((x) => h("p", { class: "small warnc", text: "Ausgefallen: " + fmtDay(x.date) + (x.time ? ", " + x.time : "") })));
       clear(freeDays).append(schoolFreeBox(q));
       clear(slotInfo).append(...nn(ls.length ? [h("strong", { text: ls.length + " Sitzungen verfügbar" }), " · " + ls.map((s) => fmtDay(s.date).slice(0, 9) + " (" + s.minutes + ")").join(", "),
         slots.some((s) => s.kind === "klausur") ? h("div", { class: "warnc", text: "Klausur: " + slots.filter((s) => s.kind === "klausur").map((s) => fmtDay(s.date)).join(", ") }) : null] : h("span", { class: "muted", text: "Noch keine Termine – bitte " + (q.start && q.end && !endOf(q) ? "Beginn und Ende prüfen." : "Stundenplan, Beginn und Ende eintragen.") })));
@@ -241,14 +242,23 @@ export async function unitPage(id) {
       } catch (err) { errToast(err); return; }
       const params = { weekdays, breaks: brs.filter((b) => b.from), start: start.value || null, end: end.value || null, exam: gs ? null : exam.value || null, notes: notes.value };
       const home = { ...(year && year.value !== u.courseId ? { courseId: year.value } : {}), ...(half && half.value !== u.klass ? { klass: half.value } : {}) };
-      try {
-        const nu = (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(before.length ? { times: before } : {}), ...(timesFrom !== undefined ? { timesFrom } : {}), ...answer, ...home, baseVersion: u.version } })).unit;
+      const send = async (more = {}) => (await tapi("PATCH", "/api/teacher/units/" + id, { body: { title: title.value, params, ...(before.length ? { times: before } : {}), ...(timesFrom !== undefined ? { timesFrom } : {}), ...answer, ...home, baseVersion: u.version, ...more } })).unit;
+      const saved = (nu) => {
         // es gilt, was der Server behalten hat: Ein anderes Gerät kann die Frage nach der A-Woche inzwischen beantwortet haben
         if (answer.schoolWeek && all) all.weeks[gs ? "gs" : "gym"] = nu.params.abWeeks || [answer.schoolWeek];
         framed = false;
         if (dirty) u = nu; else take(nu);   // ungespeicherte Änderungen an Schema und Tabelle bleiben stehen
         toast(lessonSlots(computeSlots(u.params)).length + " Sitzungen verfügbar.", "ok"); paint();
-      } catch (err) { if (err.status === 409) await conflict(); else errToast(err); }
+      };
+      try { saved(await send()); }
+      catch (err) {
+        if (err.data && err.data.code === "ask_how") {
+          // Ein neuer oder geänderter Ausfall trifft kommende Sitzungen: fragen, was mit ihnen geschehen soll (Umbau 3.H4 Teil B, B5). Bis dahin ist nichts gespeichert. Die Antwort ändert auch die
+          // Tabelle – was dort noch ungespeichert ist, ließe sich danach nicht mehr speichern
+          if (dirty) { toast("Durch diesen Ausfall ändern sich auch Stunden in der Tabelle. Bitte speichern Sie dort zuerst Ihre Änderungen („Änderungen speichern“), dann die Rahmendaten.", "err", 9000); return; }
+          askBreak(err.data, send, saved);
+        } else if (err.status === 409) await conflict(); else errToast(err);
+      }
     };
     return h("section", { class: "card unit-params", oninput: touch, onchange: touch }, h("h2", { text: "Rahmendaten der Einheit" }),
       labelled("Thema / Arbeitstitel", title),
@@ -263,6 +273,18 @@ export async function unitPage(id) {
         labelled("Hinweise", notes)),
       h("div", { class: "row between" }, slotInfo,
         h("button", { class: "btn primary", type: "button", onclick: (e) => busy(e.currentTarget, () => saveFrame()) }, "Speichern und Termine berechnen")));
+  }
+
+  /* „Ferien und bekannte Ausfälle“: das Fenster einmal für alle getroffenen Sitzungen zusammen. send(mehr) speichert die Rahmendaten, saved(Einheit) danach */
+  function askBreak(view, send, saved) {
+    const n = view.lessons.length;
+    ausfallDialog({ title: n === 1 ? "Eine Sitzung fällt aus" : n + " Sitzungen fallen aus", first: view, stale: () => conflict(),
+      lead: () => [h("p", { text: "Durch Ihren Eintrag unter „Ferien und bekannte Ausfälle“ fällt " + (n === 1 ? "diese Stunde" : "der Unterricht in diesen Stunden") + " aus:" }),
+        h("ul", { class: "tp-list" }, view.lessons.map((l) => h("li", { text: "Stunde " + l.n + " „" + (l.title || "Stunde ohne Titel") + "“, " + fmtDay(l.date) + (l.time ? ", " + l.time + " Uhr" : "") })))],
+      save: (how, v) => send({ how, baseVersion: v.version }),
+      // die Meldung sagt, was wirklich geschah: Beim Verschieben kann ein Termin fehlen, und Stunden ohne Sitzung kommen nicht in den Papierkorb
+      done: (how, nu) => { const old = new Set(((u.revise || {}).items || []).map((x) => x.id)); if (main.isConnected) saved(nu); const said = cancelDoneAll(((nu.revise || {}).items || []).filter((x) => !old.has(x.id)));
+        toast(said || "Die Rahmendaten sind gespeichert. Die Stunden behalten ihre Termine: Sie haben inzwischen begonnen.", "ok", 7000); } });
   }
 
   // Unterrichtsfreie Tage der Schule (Einstellungen, Nachtrag 24) im Zeitraum – nur zur Ansicht; „Ferien und bekannte Ausfälle“ bleibt für Ausfälle nur dieser Klasse
@@ -477,12 +499,12 @@ export async function unitPage(id) {
       gs ? cancelledList() : null,
       h("p", { class: "hint", text: "Spalte 1: Stundenfrage, Spalte 2: grober Ablauf in Stichpunkten (eine Zeile = ein Stichpunkt). Mit den Pfeilen tauschen zwei Stunden ihren Platz; die Termine bleiben dabei stehen. Was schon begonnen hat, lässt sich nicht verschieben. Die Einheit bleibt das ganze Schuljahr über änderbar; Abweichungen aus der Stundenplanung landen hier." }));
   }
-  // Grundschule: ausgefallene Termine (Ausfall-Einträge der Krankmeldung) unter der Tabelle
+  // Grundschule: ausgefallene Termine (Ausfall-Einträge) unter der Tabelle
   function cancelledList() {
     const ph = u.lessons.filter((l) => l.cancelled).sort((a, b) => ((a.date || "") < (b.date || "") ? -1 : 1));
     if (!ph.length) return null;
     return h("ul", { class: "small unit-cancelled", "aria-label": "Ausgefallene Termine" }, ph.map((l) => h("li", null,
-      h("a", { href: "#/lk/s/" + l.id, onclick: openSession, text: "Ausgefallen: " + (l.date ? fmtDay(l.date) : "ohne Termin") }), " – Inhalt verschoben auf die nächste Stunde")));
+      h("a", { href: "#/lk/s/" + l.id, onclick: openSession, text: "Ausgefallen: " + (l.date ? fmtDay(l.date) : "ohne Termin") }))));
   }
   async function save(redistribute) {
     /* Eine leere Stunde speichert der Server nicht. Ohne Termin und ohne Sitzung darf sie wegfallen; sonst nähme sie einen Termin mit, der zu einer anderen Stunde gehören kann, oder ihre

@@ -179,7 +179,7 @@ test("… ebenso beim Verschieben wegen unterrichtsfreier Tage und bei einer Kra
   // die ausgefallene Stunde nimmt ihren Beginn nicht mit: Er bleibt beim Ausfall-Eintrag
   await vonHand(async (c, u, wie) => {
     const { version } = done(await send(c, G.routeLessonCancel, { dryRun: true }, lid(u, 1)));
-    done(await send(c, G.routeLessonCancel, { version }, lid(u, 1)));
+    done(await send(c, G.routeLessonCancel, { version, how: "shift" }, lid(u, 1)));
     // die Zeile vor dem Ausfall fasst die Krankmeldung nicht an: Steht ihr Beginn nur in der Sitzung, übernimmt sie ihn beim nächsten Speichern der Einheit
     const want = ["11-02 08:00 45", "11-16 – 45", "11-23 10:00 45", "11-30 – 45"];
     assert.deepEqual([inLessons(c, u), inRows(c, u).slice(1)], [want, want.slice(1)], wie);
@@ -189,7 +189,7 @@ test("… ebenso beim Verschieben wegen unterrichtsfreier Tage und bei einer Kra
 });
 test("… und „rückgängig“ stellt nach der Krankmeldung Zeilen und Sitzungen samt den Beginnen genau so wieder her", () => vonHand(async (c, u, wie) => {
   const before = [inRows(c, u), inLessons(c, u)], { version } = done(await send(c, G.routeLessonCancel, { dryRun: true }, lid(u, 1)));
-  done(await send(c, G.routeLessonCancel, { version }, lid(u, 1)));
+  done(await send(c, G.routeLessonCancel, { version, how: "shift" }, lid(u, 1)));
   assert.notDeepEqual([inRows(c, u), inLessons(c, u)], before);
   done(await send(c, G.routeCancelUndo, { undoId: JSON.parse(unit(c, u).revise).undo.id }, u.id));
   assert.deepEqual([inRows(c, u), inLessons(c, u)], before, wie);

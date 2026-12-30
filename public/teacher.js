@@ -226,9 +226,9 @@ export function teacherBar(active) {
    in jedem render() der Lehrkräfteansicht hinter main; nie bei Schüler:innen, Eltern oder am Beamer */
 export const teacherFoot = () => {
   const foot = storageFoot((fresh) => tapi("GET", "/api/teacher/storage" + (fresh ? "?fresh=1" : "")));
-  // Papierkorb (Nachtrag 74): was Claude gelöscht hat, belegt Speicher, bis es endgültig gelöscht ist
+  // Papierkorb (Nachtrag 74): was Claude gelöscht oder die Lehrkraft bei einem Ausfall hineingelegt hat, belegt Speicher, bis es endgültig gelöscht ist
   const more = foot.querySelector(".sf-more");
-  if (more) more.append(h("p", { class: "sf-trash small muted" }, "Was Claude gelöscht hat, zählt mit, bis es endgültig aus dem ",
+  if (more) more.append(h("p", { class: "sf-trash small muted" }, "Was Claude gelöscht hat oder nach einem Ausfall im Papierkorb liegt, zählt mit, bis es endgültig aus dem ",
     h("a", { href: "#/lk/papierkorb", text: "Papierkorb" }), " gelöscht ist."));
   return foot;
 };
@@ -353,7 +353,7 @@ function trashSection() {
   }).catch(() => {});
   return h("section", { class: "card", id: "trashcard" }, h("h2", null, icon("trash"), h("span", { text: "Papierkorb" })),
     h("p", { class: "small", text: "Claude darf über den Konnektor Material, Feibeitsblatt-Entwürfe und -Verknüpfungen, Sitzungen und Unterrichtseinheiten löschen – " +
-      "nur, wenn Sie es im Chat ausdrücklich möchten. Gelöschtes liegt " + TRASH_DAYS + " Tage im Papierkorb und lässt sich dort mit einem Klick wiederherstellen." }),
+      "nur, wenn Sie es im Chat ausdrücklich möchten. Auch eine ausgefallene Sitzung können Sie hierher legen. Gelöschtes liegt " + TRASH_DAYS + " Tage im Papierkorb und lässt sich dort mit einem Klick wiederherstellen." }),
     count, h("div", { class: "row" }, h("a", { class: "btn", href: "#/lk/papierkorb", id: "trash-open" }, "Papierkorb öffnen")));
 }
 

@@ -249,7 +249,7 @@ export async function timetableE2E({ browser, BASE, T, storage, ok, OUT, tool = 
   await p.goto(BASE + "/#/lk/stundenplan"); await block(powi.id).waitFor({ timeout: 15000 });
   await p.getByLabel("ab einem Datum", { exact: true }).check(); await p.locator("#tp-from").fill(D(14));
   await block(powi.id).getByRole("button", { name: "Klasse aus dem Stundenplan nehmen" }).click();
-  await block(powi.id).getByText("Einheiten, Sitzungen und Material bleiben; die kommenden Sitzungen verlieren nur ihren Termin.").waitFor({ timeout: 5000 });
+  await block(powi.id).getByText("Was mit den kommenden Sitzungen geschehen soll, fragt die Vorschau.").waitFor({ timeout: 5000 });
   await button("+ Klasse oder Kurs").click();
   if (await p.locator("#tp-pick").count()) await button("Neue Klasse oder neuen Kurs anlegen").click();   // sind keine Klassen ohne Termine da, kommt gleich das Formular
   const fresh = p.locator(".tp-fresh");
@@ -262,6 +262,10 @@ export async function timetableE2E({ browser, BASE, T, storage, ok, OUT, tool = 
     && (await table(p.locator(".tp-unit").first())).every((x) => x[2] === "ohne Termin") && !(await hintsNow()).length,
     "Vorschau: 8G nicht mehr im Stundenplan (kommende Stunden ohne Termin), 10B neu mit Do 11:40; gespeichert ist noch nichts");
   if (shots) await p.screenshot({ path: join(shots, "klasse-herausnehmen-ipad-quer-light.png"), fullPage: true });
+  // ohne Antwort zu den kommenden Sitzungen der 8G (Umbau 3.H4 Teil B, B6) sind beide Knöpfe aus; nichts ist vorausgewählt
+  const ask = p.locator(".tp-ask");
+  ok(await ask.count() === 1 && await ask.locator("input:checked").count() === 0 && await button(SHIFT).isDisabled() && await button(ONLY).isDisabled(), "Klasse herausgenommen: Die Vorschau fragt, was mit den kommenden Sitzungen geschehen soll; vorher lässt sich nichts speichern");
+  await ask.getByRole("radio", { name: "Ohne Termin behalten (empfohlen)" }).check();
   await button(SHIFT).click();
   await card.locator(".tp-status", { hasText: "Gespeichert: Der neue Stundenplan gilt ab " + fmtDay(D(14)) + ". 2 Stunden haben keinen Termin mehr." }).waitFor({ timeout: 15000 });
   const p2 = await getUnit(p0.id), list = must(await T("GET", "/api/teacher/courses"), "Klassen").courses, ten = list.find((c) => c.groupKey === "10B" && c.schoolYear === year), out = list.find((c) => c.id === powi.id);

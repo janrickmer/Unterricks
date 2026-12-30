@@ -177,7 +177,7 @@ test("Bekommt sie von Hand wieder ein Datum hinter dem Ende, gilt dort auch der 
     assert.deepEqual(state(c, u), ["12-15 08:00, –", ...THERE], what);
     if (sick) {   // die Krankmeldung ändert nur die Ausfälle in den Rahmendaten, nie den Stundenplan
       const x = lessonOf(c, u, 1), { version } = await ok(c, "POST", "/lessons/" + x + "/cancel", { dryRun: true });
-      await ok(c, "POST", "/lessons/" + x + "/cancel", { version });
+      await ok(c, "POST", "/lessons/" + x + "/cancel", { version, how: "shift" });
       assert.deepEqual([...state(c, u), stored(c, u).params.cancelled], ["–, –", ...THERE, [{ date: "2026-12-15", time: "08:00" }]], what);
     }
     await act(c, u);

@@ -359,7 +359,7 @@ test("Grundschule: Einheit, Sitzungen, Ausfall-Eintrag der Krankmeldung und Papi
   await bulk(c, u);
   const near = async (id) => { const d = await ok(c, "GET", "/api/teacher/lessons/" + id), t = (await tool(c, "get_lesson", { lesson_id: id })); return [d.lesson.nextDate, d.nextLesson && d.nextLesson.date, t.isError]; };
   assert.deepEqual([/^gs[0-9a-f]{8}$/.test(gs), home(c, "units", v.id), await near(one)], [true, [gs, gs, Y27], [dates[1], dates[1], false]]);
-  const P = (await ok(c, "POST", X + "/cancel", { version: (await ok(c, "POST", X + "/cancel", { dryRun: true })).version })).placeholderId;
+  const P = (await ok(c, "POST", X + "/cancel", { version: (await ok(c, "POST", X + "/cancel", { dryRun: true })).version, how: "shift" })).placeholderId;
   assert.deepEqual(all(c, "SELECT klass, course_id, cancelled, unit_id FROM lessons WHERE id=?", P), [{ klass: gs, course_id: gs, cancelled: 1, unit_id: u.id }]);
   const same = () => assert.deepEqual([all(c, "SELECT klass, course_id FROM lessons UNION SELECT klass, course_id FROM units"), wrong(c)], [[{ klass: gs, course_id: gs }], []]);
   for (const [id, unit] of [[one, false], [P, false], [u.id, true]]) { same(); await restore(c, await bin(c, id, unit)); same(); }

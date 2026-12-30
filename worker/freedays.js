@@ -10,7 +10,7 @@ import { requireTeacher } from "./auth.js";
 import { reviseData, addRevise, paramsCal } from "./units.js";
 import { gsCourseOut } from "./gs.js";
 import { berlinToday, GS_SUBJECT, classShort, subjectShort, subjectName } from "../public/shared.js";
-import { normalizeFreeDay, cleanFreeDays, cleanWeeks, planFreeShift, schoolOf, freeDayCovers, freeDayOn, freeDateError, FREE_DAYS_MAX } from "../public/planning.js";
+import { normalizeFreeDay, cleanFreeDays, cleanWeeks, planFreeShift, schoolOf, freeDayCovers, freeDayOn, freeDateError, FREE_DAYS_MAX, keptUids, keepLeft } from "../public/planning.js";
 
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
 
@@ -78,10 +78,11 @@ function analyse(c, data, entry, old, afterRaw) {
   for (const u of data.units) {
     const school = schoolOf(u.subject), rows = parseJ(u.rows, []), lessons = data.lessonsOf.get(u.id) || [];
     let plan = null, error = null;
-    try { plan = planFreeShift({ params: paramsCal(u, cal), rows, lessons, hit: (d) => hit(d, school), now: c.now }); }
+    const keep = keepLeft(keptUids(reviseData(u.revise)), rows);
+    try { plan = planFreeShift({ params: paramsCal(u, cal), rows, lessons, hit: (d) => hit(d, school), now: c.now, keep }); }
     catch (e) { if (e && e.code === "already_held") error = e.message; else throw e; }
     if (error) blocked.set(u.id, error);
-    if (plan || error) plans.push({ u, rows, lessons, plan, error });
+    if (plan || error) plans.push({ u, rows, lessons, plan, error, keep });
   }
   const items = [];
   // Sitzungen: ohne Einheit bzw. ohne Zeile in ihr lassen sie sich nicht nachrücken (die Lehrkraft verschiebt sie selbst)
@@ -191,11 +192,11 @@ async function saveEntry(c, id) {
   }
   const done = new Set(unitsJ.length ? (res[res.length - 1].results || []).map((x) => x.id) : []);
   const shifted = [], failed = [];
-  for (const { u, plan, error } of shift ? plans : []) {
+  for (const { u, plan, error, keep } of shift ? plans : []) {
     const w = whoOf(u.subject, u.klass, data.gs), base = { unitId: u.id, title: u.title || "", school: w.school, subject: w.subject, label: w.label };
     if (error) failed.push({ ...base, reason: error });
     else if (!done.has(u.id)) failed.push({ ...base, reason: "Die Einheit wurde inzwischen an anderer Stelle geändert – sie wurde nicht verschoben." });
-    else shifted.push({ ...base, moved: plan.moves.length, undated: plan.undatedRows.map(({ n, title }) => ({ n, title })) });
+    else shifted.push({ ...base, moved: plan.moves.length, undated: plan.undatedRows.filter((r) => !keep.includes(r.uid)).map(({ n, title }) => ({ n, title })) });   // was ohnehin ohne Termin bleiben soll, hat das Verschieben nicht verdrängt
   }
   const noUnit = items.filter((x) => x.kind === "lesson" && x.noUnit);
   const kept = shift ? items.filter((x) => !x.noUnit && !done.has(x.unitId)).length : items.length;

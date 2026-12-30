@@ -217,13 +217,19 @@ test("F28: „Sitzungslink für Eltern kopieren“ holt den Link beim Zurückkeh
 
 test("F26: „Stunde ausfallen lassen?“ nimmt den Fokus (Abbrechen) und öffnet sich nie doppelt; gefährliche Rückfragen ebenso", async () => {
   await page({ lesson: lessonOf({ unitId: UNIT, unitRow: "r1" }), unit: unitOf() }, [
-    [/^POST \/api\/teacher\/lessons\/\w+\/cancel$/, () => ({ version: 3, plan: { cancelled: { date: "2026-11-10", time: "08:00" }, moves: [{ n: 1, title: "Wer war Josef?", from: { date: "2026-11-10", time: "08:00" }, to: null }], undatedRows: [] } })]]);
+    [/^POST \/api\/teacher\/lessons\/\w+\/cancel$/, () => ({ version: 3, lessons: [{ lessonId: LID, n: 1, title: "Wer war Josef?", date: "2026-11-10", time: "08:00" }], answers: {
+      shift: { moves: [{ n: 1, title: "Wer war Josef?", from: { date: "2026-11-10", time: "08:00" }, to: null }], undatedRows: [{ n: 1, title: "Wer war Josef?" }], lengthChanges: [], blocked: null, selbstlern: [] },
+      undated: { selbstlern: [] }, trash: { gone: [], selbstlern: [] } } })]]);
   const sick = $("#gs-sick-btn");
   D.userClick(sick);
   sick.click();   // Enter auf dem Knopf, bevor der Dialog den Fokus hat
   await D.sleep(60);
   assert.equal(document.querySelectorAll(".modal").length, 1, "nur ein Dialog");
-  assert.ok($(".modal").contains(document.activeElement) && document.activeElement.textContent === "Abbrechen", "Fokus im Dialog – ist " + desc(document.activeElement));
+  assert.ok($(".modal").contains(document.activeElement) && (document.activeElement.textContent === "Abbrechen" || document.activeElement.type === "radio"), "Fokus im Dialog – ist " + desc(document.activeElement));
+  // gefragt wird immer: drei Antworten, keine vorausgewählt, „Speichern“ noch aus; die Karte sagt es vorher
+  assert.deepEqual([[...document.querySelectorAll('.modal input')].map((x) => [x.value, x.checked]), [...document.querySelectorAll(".modal footer button")].map((x) => [x.textContent, x.disabled])],
+    [[["shift", false], ["undated", false], ["trash", false]], [["Abbrechen", false], ["Speichern", true]]]);
+  assert.ok($(".modal").textContent.includes("Am Dienstag, 10.11.2026, fällt der Unterricht aus.") && $(".modal").textContent.includes("Eltern sehen für diesen Termin: „Der Unterricht konnte leider nicht stattfinden.“") && $("#gs-sick").textContent.includes("fragt Unterricks Sie"));
   D.press("Escape");
   same(document.activeElement, sick, "zurück zum Auslöser");
   D.userClick(sick);

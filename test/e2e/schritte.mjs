@@ -80,6 +80,7 @@ export const SCHRITTE = [
   W("druckauftraege-heute", "davor", KETTE),
   W("freedays", []),
   W("stundenplan", []),
+  W("ausfall", []),
   W("share", []),
   W("motion", "davor", KETTE),
   W("lessonzip", "davor", KETTE),

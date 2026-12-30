@@ -316,6 +316,8 @@ test("Durable Object: bewerten nur während der Live-Präsentation (Lehrkraft ve
   await send(room, t2, { t: "plenum", op: "add", side: "contra", text: "Andere Präsentation" });
   const K3b = W.wippeKey(FILE2, 3);
   assert.deepEqual(Object.keys(room.ctx.data.get("plenums")).sort(), [K3, K3b].sort());
+  // Umbau 3.H4: „Gibt es Ergebnisse?“ vor einem Ausfall – nur Zahlen, keine Argumente
+  assert.deepEqual((await (await room.fetch(new Request("https://live/plenums"))).json()).plenums.sort((a, b) => b.voters - a.voters), [{ k: K3, args: 1, voters: 2 }, { k: K3b, args: 1, voters: 0 }]);
   await room.fetch(new Request("https://live/reset?pollsFile=" + FILE, { method: "POST" }));
   assert.deepEqual(Object.keys(room.ctx.data.get("plenums")), [K3b]);
   assert.equal(room.ctx.data.get("pr:" + K3), undefined);

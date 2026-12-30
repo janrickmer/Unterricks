@@ -16,6 +16,7 @@ import { readZip, uniqueNames } from "../../public/zip.js";
 import { horizontalIssues, strayTexts } from "./mobile-audit.mjs";
 import { freeDaysE2E } from "./freedays.mjs";
 import { timetableE2E } from "./stundenplan.mjs";
+import { cancelE2E } from "./ausfall.mjs";
 import { classesE2E } from "./klassen.mjs";
 import { dialogsE2E } from "./dialogs.mjs";
 import { updateE2E } from "./update.mjs";
@@ -4003,11 +4004,12 @@ async function main() {
       const cm = tp.locator(".modal", { hasText: "Stunde ausfallen lassen?" });
       await cm.locator(".cancel-table tbody tr").nth(2).waitFor({ timeout: 15000 });
       const ctext = await cm.textContent(), trs = await cm.locator(".cancel-table tbody tr").allTextContents();
-      ok(ctext.includes("Am " + longDay(old[1]) + ", fällt der Unterricht aus. Diese und alle folgenden Stunden der Einheit rücken um einen Termin nach hinten:")
+      ok(ctext.includes("Am " + longDay(old[1]) + ", fällt der Unterricht aus.") && ctext.includes("Diese und alle folgenden Stunden rücken auf die nächsten freien Termine.")
         && trs.length === 3 && trs[0].includes("„Warum baut Noah eine Arche?“") && trs[0].includes(fmtDay(old[2]).slice(0, 10) + " 08:00") && trs[2].endsWith("ohne Termin")
         && ctext.includes("„Der Regenbogen“ hat danach keinen Termin – sie bleibt ohne Datum in der Einheit, bis Sie (oder Claude) die Einheit überarbeiten.")
         && ctext.includes("Eltern sehen für diesen Termin: „Der Unterricht konnte leider nicht stattfinden.“"), "Dialog „Stunde ausfallen lassen?“: Tabelle bisher/neu, letzte Stunde ohne Termin, was Eltern sehen");
-      await cm.getByRole("button", { name: "Ausfallen lassen und verschieben" }).click();
+      await cm.getByRole("radio", { name: "Verschieben" }).check();   // nichts ist vorausgewählt (Umbau 3.H4 Teil B)
+      await cm.getByRole("button", { name: "Speichern", exact: true }).click();
       await tp.locator(".toast", { hasText: "Die Stunden sind verschoben." }).waitFor({ timeout: 15000 });
       await tp.locator(".revisebox").waitFor({ timeout: 15000 });
       const after = (await T("GET", "/api/teacher/units/" + nu.id)).data.unit;
@@ -4025,8 +4027,8 @@ async function main() {
       await tp.locator(".revisebox").waitFor({ timeout: 15000 });
       // erst prüfen, wenn die Einheit aufgebaut ist – der rote Kasten der Sitzung davor erfüllt das Warten sonst schon (selten: Zählung zu früh)
       await tp.locator(".unit-table .badge", { hasText: "ohne Termin" }).first().waitFor({ timeout: 15000 }).catch(() => {});
-      ok(await tp.locator("main > .revisebox, main .revisebox").count() === 1 && (await tp.locator(".unit-cancelled").textContent()).includes("Ausgefallen: " + fmtDay(old[1]) + " – Inhalt verschoben auf die nächste Stunde")
-        && await tp.locator(".unit-table .badge", { hasText: "ohne Termin" }).count() === 1 && (await tp.locator("section.unit-params").textContent()).includes("Ausgefallen (Krankmeldung): " + fmtDay(old[1]) + ", 08:00 – die Stunden wurden verschoben."),
+      ok(await tp.locator("main > .revisebox, main .revisebox").count() === 1 && (await tp.locator(".unit-cancelled").textContent()).trim() === "Ausgefallen: " + fmtDay(old[1])
+        && await tp.locator(".unit-table .badge", { hasText: "ohne Termin" }).count() === 1 && (await tp.locator("section.unit-params").textContent()).includes("Ausgefallen: " + fmtDay(old[1]) + ", 08:00"),
         "Einheit: roter Kasten, Ausfall unter der Tabelle, „ohne Termin“, Ausfall in den Rahmendaten");
       await tp.goto(BASE + "/#/lk/s/" + nl[3].id);
       await tp.locator(".revisebox").waitFor({ timeout: 15000 });
@@ -4059,7 +4061,7 @@ async function main() {
       await rm.getByRole("button", { name: "Prompt kopieren" }).click();
       const rp = await tp.evaluate(() => navigator.clipboard.readText());
       ok(rp.includes("an einer Grundschule in Hessen") && after.rows.every((r) => rp.includes("[uid " + r.uid + "]")) && rp.includes("[uid " + after.rows[3].uid + "] ohne Termin") && rp.includes("save_unit_plan")
-        && rp.includes("Noch freie Termine bis zum Ende der Einheit: keine") && rp.includes("Wegen Ausfällen (Lehrkraft krank: " + fmtDay(old[1])), "Prompt „Einheit nach Ausfällen überarbeiten“: uid jeder Stunde, ohne Termin, freie Termine");
+        && rp.includes("Noch freie Termine bis zum Ende der Einheit: keine") && rp.includes("Wegen Ausfällen (" + fmtDay(old[1])), "Prompt „Einheit nach Ausfällen überarbeiten“: uid jeder Stunde, ohne Termin, freie Termine");
       await rm.getByRole("button", { name: "Schließen", exact: true }).getByText("Schließen").click();
       // f) „Krankmeldung rückgängig machen“: Termine wie vorher, Ausfall-Eintrag weg, Elternlink zurück
       await tp.locator(".revisebox").getByRole("button", { name: "Krankmeldung rückgängig machen" }).click();
@@ -4071,12 +4073,12 @@ async function main() {
         && (await P("/api/eltern/sitzung", { token: tok2 })).data.lesson.id === nl[1].id, "rückgängig: Termine wie vorher, Ausfall-Eintrag gelöscht, Elternlink wieder bei der Sitzung, kein roter Kasten");
       // g) noch einmal krank (über die API wie der Dialog), dann überarbeitet Claude: Ende um einen Tag verlängert, save_unit_plan mit uid
       const pv = (await T("POST", "/api/teacher/lessons/" + nl[1].id + "/cancel", { dryRun: true })).data;
-      ok((await T("POST", "/api/teacher/lessons/" + nl[1].id + "/cancel", { version: pv.version })).status === 200, "erneut ausfallen lassen");
+      ok((await T("POST", "/api/teacher/lessons/" + nl[1].id + "/cancel", { version: pv.version, how: "shift" })).status === 200, "erneut ausfallen lassen");
       await T("PATCH", "/api/teacher/units/" + nu.id, { params: { weekdays: wd, start: mon2, end: addDays(end4, 1) } });
       g = await tool("get_unit", { unit_id: nu.id });
       const gt = g.content[0].text;
-      ok(gt.includes("## Ausfälle\n- " + fmtDay(old[1]) + " 08:00: Unterricht ausgefallen (Lehrkraft krank)") && gt.includes("Noch freie Termine bis zum Ende der Einheit: " + fmtDay(addDays(end4, 1)) + " 08:00 (45 min)")
-        && gt.includes("Muss überarbeitet werden: ja") && gt.includes("[ohne Termin]") && gt.includes("Ausgefallene Termine (Krankmeldung): " + fmtDay(old[1]) + " 08:00"),
+      ok(gt.includes("## Ausfälle\n- " + fmtDay(old[1]) + " 08:00: Unterricht ausgefallen – ") && gt.includes("Noch freie Termine bis zum Ende der Einheit: " + fmtDay(addDays(end4, 1)) + " 08:00 (45 min)")
+        && gt.includes("Muss überarbeitet werden: ja") && gt.includes("[ohne Termin]") && gt.includes("Ausgefallene Termine: " + fmtDay(old[1]) + " 08:00"),
         "get_unit: Ausfälle, freier Termin nach dem Verlängern (der Ausfall bleibt in den Rahmendaten), „Muss überarbeitet werden: ja“");
       const cu = (await T("GET", "/api/teacher/units/" + nu.id)).data.unit;
       g = await tool("save_unit_plan", { unit_id: nu.id, base_version: cu.version, plan: cu.plan, stunden: cu.rows.map((r) => ({ uid: r.uid, stundenfrage: r.stundenfrage, ablauf: r.ablauf, schritt: r.schritt })) });
@@ -4985,7 +4987,7 @@ async function main() {
       // Grundschule: Kurs, Einheit, Sitzung (Verlaufsplan, Bildkarten, Material, Elternkarte) und nach einer Krankmeldung roter Kasten und
       // Ausfall-Eintrag – dafür fällt die 3. Stunde der Einheit „Noah“ (Wochen voraus) noch einmal aus
       const npv = await TT("POST", "/api/teacher/lessons/" + gsNoah.lessons[2] + "/cancel", { dryRun: true });
-      await TT("POST", "/api/teacher/lessons/" + gsNoah.lessons[2] + "/cancel", { version: npv.version });
+      await TT("POST", "/api/teacher/lessons/" + gsNoah.lessons[2] + "/cancel", { version: npv.version, how: "shift" });
       const noahU = (await TT("GET", "/api/teacher/units/" + gsNoah.unitId)).unit, noahPh = noahU.lessons.filter((l) => l.cancelled).pop();
       ok(noahU.revise && noahU.revise.open && !!noahPh, "Mobil-Prüfung: Einheit „Noah“ mit rotem Kasten und Ausfall-Eintrag");
       const GS_PAGES = [["Grundschulkurs", "#/lk/klassen/" + gsRelId], ["Grundschul-Einheit", "#/lk/u/" + gsUnitId],
@@ -5035,6 +5037,9 @@ async function main() {
         for (const [label, hash] of GS_PAGES) await audit(dev, label, tStore, hash, null, true);
         for (const [label, hash] of P_PAGES) await audit(dev, label, null, hash, null, true);
       }
+      // vor den übrigen Dialogen: Danach läuft die Live-Präsentation dieser Sitzung („Präsentationsmodus“), und dann fällt sie nicht aus
+      for (const dev of ["iPhone SE", "iPhone 13"])
+        await audit(dev, "Dialog „Sitzung ausfallen lassen?“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.locator("#cancel-btn").click(); await p.locator(".modal .af-opt").first().waitFor({ timeout: 15000 }); });
       for (const dev of ["iPhone SE", "iPhone 13"]) {
         await audit(dev, "Dialog „Stunde mit Claude planen“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.getByRole("button", { name: /^Stunde mit Claude (planen|ändern)$/ }).first().click(); await p.locator(".modal").waitFor(); });
         await audit(dev, "Dialog „Link hinzufügen“", tStore, "#/lk/s/" + lessonId, async (p) => { await p.getByRole("button", { name: "Link hinzufügen" }).first().click(); await p.locator(".modal").waitFor(); });
@@ -5167,6 +5172,14 @@ async function main() {
       const TS = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined })
         .then(async (x) => ({ status: x.status, data: await x.json().catch(() => null) }));
       await timetableE2E({ browser, BASE, T: TS, storage: await tp.context().storageState(), ok, OUT, tool, shots: process.env.STUNDENPLAN_SHOTS ? join(OUT, "stundenplan") : null, watch });
+    }
+
+    /* ---------- Bei jedem Ausfall nachfragen (Umbau 3.H4, Teil B) – eigene Klassen und Einheiten beider Schulen, danach gelöscht ---------- */
+    if (await gate("ausfall", "Bei jedem Ausfall nachfragen (Umbau 3.H4): beide Schulen, alle drei Antworten – „Diese Stunde fällt aus“, „Diese Sitzung fällt aus …“ ohne Maus, Rahmendaten, Papierkorb und Wiederherstellen, „rückgängig“, iPad hoch und quer, hell und dunkel")) {
+      const tok = await tp.evaluate(() => localStorage.getItem("u.ttoken"));
+      const TC = (method, path, body) => fetch(BASE + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined })
+        .then(async (x) => ({ status: x.status, data: await x.json().catch(() => null) }));
+      await cancelE2E({ browser, BASE, T: TC, storage: await tp.context().storageState(), ok, OUT, tool, shots: process.env.AUSFALL_SHOTS ? join(OUT, "ausfall") : null, watch });
     }
 
     /* ---------- Nachtrag 39: Unterrichtseinheit mit KollegInnen teilen (ZIP-Ordner) – eigene Einheiten beider Schulformen, danach gelöscht ---------- */

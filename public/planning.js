@@ -24,7 +24,7 @@ const clip = (s, n) => { s = str(s); return s.length > n ? s.slice(0, n) + " [�
 // Nur zum Rechnen und Ausliefern kommen dazu (nie gespeichert: storeParams; nie aus einer Anfrage übernommen):
 //            before?: [{until, weekdays}] – frühere Stände des Stundenplans (units.times_before), schoolBreaks?: [{from, to, label}] – unterrichtsfreie Tage der
 //            Schule aus den Einstellungen, abWeeks?: [{monday, week}] – welche Woche dieser Schule eine A-Woche ist (nur, wenn ein Termin „week“ hat)
-export const CANCEL_MAX = 60;   // höchstens so viele Ausfälle (Krankmeldungen) je Einheit
+export const CANCEL_MAX = 60;   // höchstens so viele Ausfälle je Einheit
 const breakList = (raw, max) => (Array.isArray(raw) ? raw : []).slice(0, max)
   .map((b) => ({ from: isIsoDate(b && b.from) ? b.from : null, to: isIsoDate(b && (b.to || b.from)) ? b.to || b.from : null, label: str(b && b.label, 80) }))
   .filter((b) => b.from && b.to && b.to >= b.from);
@@ -44,7 +44,7 @@ export function normalizeParams(raw) {
   const date = (v) => (isIsoDate(v) ? v : null);
   const weekdays = normalizeWeekdays(p.weekdays);
   const breaks = breakList(p.breaks, 30);
-  // Grundschule: ausgefallene Termine (Krankmeldung, nur von der Plattform gesetzt) – der Schlüssel nur, wenn es welche gibt (Gymnasium unverändert)
+  // ausgefallene Termine (nur von der Plattform gesetzt; seit dem Umbau 3.H4 beide Schulen) – der Schlüssel nur, wenn es welche gibt
   const cancelled = (Array.isArray(p.cancelled) ? p.cancelled : []).slice(0, CANCEL_MAX)
     .map((x) => ({ date: date(x && x.date), time: isClockTime(x && x.time) ? x.time : null })).filter((x) => x.date);
   // unterrichtsfreie Tage der Schule (Nachtrag 24) – der Schlüssel nur, wenn es welche gibt; gespeichert wird er nie (storeParams)
@@ -264,24 +264,30 @@ export function freeDateError(date, freeDays, subject) {
   const f = freeDayOn(date, freeDays, schoolOf(subject));
   return f ? "Am " + fmtDay(date) + " ist unterrichtsfrei (" + f.label + ", " + freeScopeText(f.scope) + "). Bitte einen anderen Tag wählen." : null;
 }
+/* Hat diese Stunde schon begonnen? Es zählt ihre Sitzung (auch: ihre Live-Präsentation läuft); eine Stunde ohne Sitzung nach ihrem eigenen Termin */
+export const rowBegun = (r, byRow, now = Date.now()) => { const l = byRow.get(r.uid); return !!l && l.live === true ? true : lessonBegun(l || { date: r.date, time: r.time }, now); };
 /* Verschieben nach einem neuen unterrichtsfreien Zeitraum (Entscheidung der Lehrkraft vom 13.11.2026: „nachfragen und verschieben“) – dieselbe
    Packlogik wie die Krankmeldung, aber ohne Ausfall-Eintrag: Die erste betroffene Stunde (hit(date) – Datum ihrer Sitzung bzw. der Zeile, heute
    oder später) und alle folgenden Stunden der Einheit bekommen der Reihe nach die freien Termine nach ihrem bisherigen Tag; was hinter das Ende
    rutscht, bleibt ohne Termin. params mit den neuen schoolBreaks; lessons wie bei planCancellation. → null (nichts betroffen) bzw. {rows, s, moves,
-   undated, undatedRows, lengthChanges, first: {date, title}}. Wirft already_held wie planCancellation. */
-export function planFreeShift({ params, rows, lessons, hit, now = Date.now() }) {
+   undated, undatedRows, lengthChanges, first: {date, title}}. Wirft already_held wie planCancellation.
+   begin (Ausfall in den Rahmendaten einer Einheit, Umbau 3.H4 B5): Der Beginn zählt statt des Endes – was schon begonnen hat, ist nicht betroffen, und kein Termin, der schon begonnen
+   hat, wird vergeben. „Unterrichtsfreie Tage“ gibt es nicht mit. keep wie in packFrom */
+export function planFreeShift({ params, rows, lessons, hit, now = Date.now(), begin = false, keep = [] }) {
   const p = normalizeParams(params), list = Array.isArray(lessons) ? lessons : [], today = berlinToday(now);
   const byRow = new Map(list.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   const dateOf = (r) => { const l = byRow.get(r.uid); return l ? l.date || null : r.date || null; };
-  const s = rows.findIndex((r) => { const d = dateOf(r); return !!d && d >= today && hit(d); });
+  const s = rows.findIndex((r) => { const d = dateOf(r); return !!d && d >= today && hit(d) && !(begin && rowBegun(r, byRow, now)); });
   if (s < 0) return null;
-  for (const r of rows.slice(s + 1)) {
+  const held = begin ? heldReason(rows.slice(s + 1), byRow, now) : null;
+  if (held) throw cancelErr(409, "already_held", held);
+  if (!begin) for (const r of rows.slice(s + 1)) {
     const l = byRow.get(r.uid), open = l ? parentOpensAt({ date: l.date, startTime: l.time, durationMin: l.minutes }) : null;
     if (open != null && open <= now) throw cancelErr(409, "already_held", "Die Stunde „" + (l.title || r.stundenfrage || "") + "“ am " + fmtDay(l.date) + " hat schon stattgefunden – verschieben lässt sich nur, solange die folgenden Stunden noch ausstehen.");
   }
   // Datum und Beginn, wie sie bisher galten – auch, wenn sie nur in der Sitzung stehen (ältere Zeilen)
   const had = rows.map((r) => ({ uid: r.uid, date: dateOf(r), time: (byRow.get(r.uid) || {}).time || r.time || null }));
-  const next = keepStarts(packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(p))), now), s, { date: dateOf(rows[s]), time: null }), had, new Set(rows.slice(0, s).map((r) => r.uid)));
+  const next = keepStarts(packFrom(rows, (begin ? ahead : upcoming)(sortSlots(lessonSlots(computeSlots(p))), now), s, { date: dateOf(rows[s]), time: null }, keep), had, new Set(rows.slice(0, s).map((r) => r.uid)));
   const title = (r) => r.stundenfrage || (byRow.get(r.uid) || {}).title || "";
   const moves = [], lengthChanges = [];
   next.forEach((r, i) => {
@@ -457,7 +463,7 @@ export function paramsText(raw, { exam = true, now = Date.now() } = {}) {
   // unterrichtsfreie Tage der Schule (Einstellungen) im Zeitraum – ohne solche bleibt der Text wie bisher
   const sb = p.start && end ? (p.schoolBreaks || []).filter((b) => b.to >= p.start && b.from <= end) : [];
   if (sb.length) lines.push("Unterrichtsfreie Tage: " + sb.map((b) => b.label + " " + fmtDay(b.from) + (b.to !== b.from ? "–" + fmtDay(b.to) : "")).join("; ") + " (aus den Einstellungen; ohne Termine)");
-  if (p.cancelled) lines.push("Ausgefallene Termine (Krankmeldung): " + p.cancelled.map((c) => fmtDay(c.date) + (c.time ? " " + c.time : "")).join("; "));
+  if (p.cancelled) lines.push("Ausgefallene Termine: " + p.cancelled.map((c) => fmtDay(c.date) + (c.time ? " " + c.time : "")).join("; "));
   if (p.notes) lines.push("Hinweise der Lehrkraft: " + p.notes);
   return lines.join("\n");
 }
@@ -563,11 +569,11 @@ export const stopKompetenz = (lk, save) => {
 };
 export const STOP_KOMPETENZ_SPALTE = ", Kompetenz";
 /* Termine der Reihe nach auf Zeilen ohne Datum verteilen, samt Beginn und Dauer (bereits gesetzte Daten bleiben; reichen die Termine nicht, bleibt die Zeile ohne Termin). ok = darf
-   eine Stunde diesen Termin noch bekommen (slotLeft)? */
-export function assignDates(rows, slots, ok = null) {
-  const all = sortSlots(lessonSlots(slots)), used = takenSlots(all, rows), free = all.filter((s, i) => !used.has(i) && (!ok || ok(s)));
+   eine Stunde diesen Termin noch bekommen (slotLeft)? keep = Kennungen der Stunden, die nach einem Ausfall ohne Termin bleiben sollen (units.revise.keep, DATENMODELL 7) */
+export function assignDates(rows, slots, ok = null, keep = []) {
+  const all = sortSlots(lessonSlots(slots)), used = takenSlots(all, rows), free = all.filter((s, i) => !used.has(i) && (!ok || ok(s))), skip = new Set(keep);
   let k = 0;
-  return rows.map((r) => { if (r.date) return r; const s = free[k++]; return s ? { ...r, date: s.date, minutes: s.minutes ?? r.minutes ?? null, time: s.time || null } : r; });
+  return rows.map((r) => { if (r.date || skip.has(r.uid)) return r; const s = free[k++]; return s ? { ...r, date: s.date, minutes: s.minutes ?? r.minutes ?? null, time: s.time || null } : r; });
 }
 
 /* ---------- Krankmeldung in der Grundschule: Stunden rücken um einen Termin nach hinten (Wunsch der Lehrkraft vom 12.11.2026) ----------
@@ -602,13 +608,15 @@ export function takenSlots(slots, rows) {
   return used;
 }
 /* rows[0..start-1] bleiben; die Zeilen ab start bekommen der Reihe nach die freien Termine nach pivot ({date, time}; null = alle) – samt deren
-   Länge; fehlt ein Termin, bleibt die Zeile ohne Datum (ihre Länge bleibt). slots: sortSlots(lessonSlots(computeSlots(params))) */
-export function packFrom(rows, slots, start, pivot) {
+   Länge; fehlt ein Termin, bleibt die Zeile ohne Datum (ihre Länge bleibt). slots: sortSlots(lessonSlots(computeSlots(params))). keep = Kennungen der Stunden, die nach einem Ausfall
+   ohne Termin bleiben sollen (DATENMODELL 7): Sie werden übersprungen, als gäbe es sie nicht */
+export function packFrom(rows, slots, start, pivot, keep = []) {
   const used = occupy(slots, rows.slice(0, start));
-  const free = slots.filter((s, i) => !used.has(i) && (!pivot || slotAfter(s, pivot)));
+  const free = slots.filter((s, i) => !used.has(i) && (!pivot || slotAfter(s, pivot))), skip = new Set(keep);
+  let k = 0;
   return rows.map((r, i) => {
-    if (i < start) return r;
-    const s = free[i - start];
+    if (i < start || (skip.has(r.uid) && !r.date)) return r;
+    const s = free[k++];
     return s ? { ...r, date: s.date, time: s.time || null, minutes: s.minutes } : { ...r, date: null, time: null, minutes: r.minutes ?? null };
   });
 }
@@ -616,6 +624,18 @@ const cancelErr = (status, code, message) => Object.assign(new Error(message), {
 // Termine, die noch nicht vorbei sind (Ende nach now; ohne Uhrzeit: heute oder später) – eine verschobene Stunde landet nie in der Vergangenheit
 const isUpcoming = (s, now) => parentOpensAt({ date: s.date, startTime: s.time, durationMin: s.minutes }) > now;
 const upcoming = (slots, now) => slots.filter((s) => isUpcoming(s, now));
+// … strenger (Ausfall, neuer Stundenplan): Ihr Beginn steht noch bevor; ohne Uhrzeit ab morgen
+const ahead = (slots, now) => slots.filter((s) => (s.time ? !lessonStarted(s.date, s.time, now) : s.date > berlinToday(now)));
+/* Hat eine dieser Stunden schon begonnen (auch: läuft gerade ihre Live-Präsentation), lassen sich die folgenden nicht mehr verschieben → Meldung oder null. byRow = Map Zeile → Sitzung */
+export function heldReason(rows, byRow, now = Date.now()) {
+  for (const r of rows) {
+    const l = byRow.get(r.uid);
+    if (!l || !(l.live === true || lessonBegun(l, now))) continue;
+    const over = lessonPast(l.date, l.time, l.minutes, now);
+    return "Die Stunde „" + (l.title || r.stundenfrage || "") + "“ am " + fmtDay(l.date) + (over ? " hat schon stattgefunden" : " hat schon begonnen") + " – verschieben lässt sich nur, solange die folgenden Stunden noch ausstehen.";
+  }
+  return null;
+}
 /* Der Termin laut Stundenplan, den die Sitzung X (Zeile s) belegt – daySlots: die Termine ihres Tages (sortiert). Derselbe Beginn; sonst der
    einzige Termin des Tages; sonst der nächstgelegene, den keine andere Zeile belegt. So trifft die Krankmeldung auch dann den Termin, wenn der
    Beginn der Sitzung von Hand geändert wurde (z. B. 07:50 statt 08:00; Abschlussprüfung F04). null = an diesem Tag kein Termin. */
@@ -630,12 +650,10 @@ function slotOfLesson(daySlots, rows, s, X) {
   const dist = (d) => { const t = clockMinutes(d.time); return t == null ? Infinity : Math.abs(t - m); };
   return cand.reduce((a, b) => (dist(b) < dist(a) ? b : a));
 }
-/* Krankmeldung für die Sitzung lessonId. lessons = Sitzungen der Einheit [{id, title, date, time, row, minutes, cancelled}], now = ms.
-   → {params (mit dem neuen Ausfall), rows, s (Index der Zeile), moves: [{uid, n, title, lessonId|null, from:{date,time,minutes}, to|null}],
-      undated: [uid], undatedRows: [{uid, n, title}], lengthChanges: [{uid, n, title, from, to}], cancelled: {date, time, minutes} (die Sitzung),
-      slot: {date, time} (der ausgefallene Termin laut Stundenplan – so steht er in params.cancelled)}
-   Wirft Fehler mit status/code: no_row, too_many, already_held (eine der folgenden Stunden hat schon stattgefunden). */
-export function planCancellation({ params, rows, lessons, lessonId, now = Date.now() }) {
+/* Ausfall der Sitzung lessonId (docs/umbau/DATENMODELL.md 7). lessons = Sitzungen der Einheit [{id, title, date, time, row, minutes, cancelled, live?}], now = ms. Prüft, ob sie ausfallen kann →
+   {p (Rahmendaten), X (die Sitzung), s (Index ihrer Zeile), slot: {date, time} (der ausgefallene Termin laut Stundenplan – so steht er in params.cancelled), params (mit ihm), byRow}.
+   Wirft Fehler mit status/code: no_unit, no_date, already_cancelled, no_row, too_many */
+export function cancelBase({ params, rows, lessons, lessonId }) {
   const p = normalizeParams(params), list = Array.isArray(lessons) ? lessons : [];
   const X = list.find((l) => l.id === lessonId);
   if (!X || !X.row) throw cancelErr(400, "no_unit", "Diese Sitzung gehört zu keiner Einheit – bitte das Datum von Hand ändern.");
@@ -646,29 +664,45 @@ export function planCancellation({ params, rows, lessons, lessonId, now = Date.n
   if ((p.cancelled || []).length >= CANCEL_MAX) throw cancelErr(400, "too_many", "Zu viele Ausfälle in dieser Einheit (höchstens 60).");
   const sl = slotOfLesson(sortSlots(lessonSlots(computeSlots({ ...p, start: X.date, end: X.date }))), rows, s, X);
   const slot = { date: X.date, time: sl ? sl.time || null : X.time || null };
-  const p2 = { ...p, cancelled: [...(p.cancelled || []), slot] };
-  const byRow = new Map(list.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
+  return { p, X, s, slot, params: { ...p, cancelled: [...(p.cancelled || []), slot] }, byRow: new Map(list.filter((l) => l.row && !l.cancelled).map((l) => [l.row, l])) };
+}
+/* Antwort „Verschieben“: Die ausgefallene und alle folgenden Stunden bekommen der Reihe nach die nächsten freien Termine, deren Beginn noch bevorsteht. Fehlt der Einheit Beginn oder Ende, setzt
+   der Aufrufer sie ein (DATENMODELL 6 Nr. 3); in params kommen sie mit zurück, gespeichert werden sie nicht. keep wie in packFrom.
+   → {params (mit dem neuen Ausfall), rows, s (Index der Zeile), moves: [{uid, n, title, lessonId|null, from:{date,time,minutes}, to|null}],
+      undated: [uid], undatedRows: [{uid, n, title}], lengthChanges: [{uid, n, title, from, to}], cancelled: {date, time, minutes} (die Sitzung), slot}
+   Wirft wie cancelBase und already_held (eine der folgenden Stunden hat schon begonnen). */
+export function planCancellation({ params, rows, lessons, lessonId, now = Date.now(), keep = [] }) {
+  const { params: p2, X, s, slot, byRow } = cancelBase({ params, rows, lessons, lessonId });
   // Die ausgefallene Stunde selbst darf schon vorbei sein (Krankmeldung im Nachhinein), die folgenden nicht
-  for (const r of rows.slice(s + 1)) {
-    const l = byRow.get(r.uid), open = l ? parentOpensAt({ date: l.date, startTime: l.time, durationMin: l.minutes }) : null;
-    if (open != null && open <= now) throw cancelErr(409, "already_held", "Die Stunde „" + (l.title || r.stundenfrage || "") + "“ am " + fmtDay(l.date) + " hat schon stattgefunden – verschieben lässt sich nur, solange die folgenden Stunden noch ausstehen.");
-  }
+  const held = heldReason(rows.slice(s + 1), byRow, now);
+  if (held) throw cancelErr(409, "already_held", held);
   // Beginne, die für den Tag von Hand eingetragen sind, bleiben an ihrem Tag; der der ausgefallenen Stunde gehört zum Ausfall-Eintrag
   const had = rows.filter((r, i) => i !== s).map((r) => { const l = byRow.get(r.uid); return { uid: r.uid, date: (l ? l.date : r.date) || null, time: (l && l.time) || r.time || null }; });
-  const next = keepStarts(packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(p2))), now), s, slot), had, new Set(rows.slice(0, s).map((r) => r.uid)));
-  const title = (r) => r.stundenfrage || (byRow.get(r.uid) || {}).title || "";
-  const moves = [], lengthChanges = [];
-  next.forEach((r, i) => {
-    const o = rows[i];
-    if (i < s || (o.date === r.date && (o.time || null) === (r.time || null) && (o.minutes ?? null) === (r.minutes ?? null))) return;
-    const l = byRow.get(r.uid);
-    moves.push({ uid: r.uid, n: i + 1, title: title(r), lessonId: l ? l.id : null, from: { date: o.date || null, time: o.time || null, minutes: o.minutes ?? null },
-      to: r.date ? { date: r.date, time: r.time || null, minutes: r.minutes ?? null } : null });
-    if (r.date && o.minutes && r.minutes && o.minutes !== r.minutes) lengthChanges.push({ uid: r.uid, n: i + 1, title: title(r), from: o.minutes, to: r.minutes });
-  });
-  const undatedRows = next.map((r, i) => ({ uid: r.uid, n: i + 1, title: title(r), date: r.date })).filter((r) => !r.date).map(({ uid, n, title }) => ({ uid, n, title }));
-  return { params: p2, rows: next, s, moves, undated: undatedRows.map((r) => r.uid), undatedRows, lengthChanges,
-    cancelled: { date: X.date, time: X.time || null, minutes: X.minutes ?? null }, slot };
+  const next = keepStarts(packFrom(rows, ahead(sortSlots(lessonSlots(computeSlots(p2))), now), s, slot, keep), had, new Set(rows.slice(0, s).map((r) => r.uid)));
+  const { moved, ...changes } = rowChanges(rows, next, byRow);
+  return { params: p2, rows: next, s, ...changes, cancelled: { date: X.date, time: X.time || null, minutes: X.minutes ?? null }, slot };
+}
+/* Antwort „Ohne Termin behalten“: Nur diese Stunden (uids) verlieren Tag und Beginn, alle anderen bleiben → {rows, moves, undated, undatedRows, lengthChanges} */
+export function planUndated(rows, uids, byRow = new Map()) {
+  const hit = new Set(uids), next = rows.map((r) => (hit.has(r.uid) ? { ...r, date: null, time: null } : r)), { moved, ...changes } = rowChanges(rows, next, byRow);
+  return { rows: next, ...changes };
+}
+/* ---------- Stunden, die nach einem Ausfall ohne Termin bleiben sollen (units.revise.keep, DATENMODELL 7) ----------
+ * Hat eine dieser Stunden wieder ein Datum oder gibt es sie nicht mehr, fällt sie heraus */
+export const keptUids = (rv) => (rv && Array.isArray(rv.keep) ? rv.keep : []);
+export const keepLeft = (keep, rows) => { const open = new Set(rows.filter((r) => !r.date).map((r) => r.uid)); return keep.filter((uid) => open.has(uid)); };
+/* … nach einer Änderung in der Tabelle (before = Zeilen davor): Hat eine nur den Platz mit einer anderen getauscht (die Daten der Einheit sind danach dieselben, 5.4), kommt die dazu, die jetzt
+   ohne Termin ist – zuerst die an ihrem alten Platz */
+export function keepAfter(keep, before, rows) {
+  const out = keepLeft(keep, rows), count = (list, d) => list.filter((r) => r.date === d).length, now = new Map(rows.map((r) => [r.uid, r])), old = new Map(before.map((r) => [r.uid, r]));
+  const lost = rows.filter((r) => !r.date && old.has(r.uid) && old.get(r.uid).date).map((r) => r.uid);
+  for (const uid of keep) {
+    const r = now.get(uid);
+    if (!r || !r.date || !lost.length || count(rows, r.date) > count(before, r.date)) continue;
+    const there = rows[before.findIndex((x) => x.uid === uid)], k = there ? lost.indexOf(there.uid) : -1;
+    out.push(...lost.splice(k < 0 ? 0 : k, 1));
+  }
+  return out;
 }
 /* Termine ohne Uhrzeit (docs/umbau/DATENMODELL.md 4.1, 5.1): Den Beginn hat die Lehrkraft dann für den Tag von Hand eingetragen. Bekommen Stunden neue Termine (→ next), gilt an ihrem Tag
    weiter, was dort stand: zuerst für die Stunde, die ihn schon hatte, sonst für die nächste. Stehen dort mehrere Stunden, folgen die Beginne der Reihenfolge der Einheit. had = die Zeilen davor samt den
@@ -687,8 +721,8 @@ export function keepStarts(next, had, fest = new Set()) {
   return out;
 }
 /* Nach einer Überarbeitung (save_unit_plan mit uid, Grundschule): alle Stunden nach der letzten, die schon stattgefunden hat (bzw. ohne
-   Sitzung: deren Datum vor heute liegt), bekommen der Reihe nach die freien Termine, die noch nicht vorbei sind. lessons wie bei planCancellation; before wie bei keepStarts. → rows */
-export function repackFuture({ params, rows, lessons, before = rows, now = Date.now() }) {
+   Sitzung: deren Datum vor heute liegt), bekommen der Reihe nach die freien Termine, die noch nicht vorbei sind. lessons wie bei planCancellation; before wie bei keepStarts, keep wie in packFrom. → rows */
+export function repackFuture({ params, rows, lessons, before = rows, now = Date.now(), keep = [] }) {
   const byRow = new Map((Array.isArray(lessons) ? lessons : []).filter((l) => l.row && !l.cancelled).map((l) => [l.row, l]));
   const today = berlinToday(now);
   let h = -1;
@@ -697,7 +731,7 @@ export function repackFuture({ params, rows, lessons, before = rows, now = Date.
     const open = l ? parentOpensAt({ date: l.date, startTime: l.time, durationMin: l.minutes }) : null;
     if (l ? open != null && open <= now : !!r.date && r.date < today) h = i;
   });
-  return keepStarts(packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(params))), now), h + 1, h >= 0 && rows[h].date ? { date: rows[h].date, time: rows[h].time || null } : null), before, new Set(rows.slice(0, h + 1).map((r) => r.uid)));
+  return keepStarts(packFrom(rows, upcoming(sortSlots(lessonSlots(computeSlots(params))), now), h + 1, h >= 0 && rows[h].date ? { date: rows[h].date, time: rows[h].time || null } : null, keep), before, new Set(rows.slice(0, h + 1).map((r) => r.uid)));
 }
 /* ---------- Begonnene Sitzungen bleiben stehen (Umbau 3.H2, docs/umbau/DATENMODELL.md 5.4) ----------
  * Begonnen hat eine Sitzung ab ihrem Beginn, ohne Beginn ab 0:00 Uhr ihres Tages. l = {date, time, cancelled?} (linkedLessons in worker/units.js) */
@@ -881,7 +915,7 @@ export function planTimesChange({ params, rows, lessons, from, now = Date.now(),
   const held = new Set(rows.filter(begun).map((r) => r.uid)), day = from > today ? from : today, start = from <= today && rows.some((r) => held.has(r.uid) && r.date === today) ? addDays(today, 1) : day;
   const fest = (r) => held.has(r.uid) || (!!r.date && r.date < start), stays = (r) => fest(r) || skip.has(r.uid);
   const slots = sortSlots(lessonSlots(computeSlots({ ...p, start: p.start && p.start > start ? p.start : start }))), used = takenSlots(slots, rows.filter((r) => stays(r) && r.date && r.date >= start));
-  const free = slots.filter((s, i) => !used.has(i) && (s.time ? !lessonStarted(s.date, s.time, now) : s.date > today));
+  const free = ahead(slots.filter((s, i) => !used.has(i)), now);
   let k = 0;
   const packed = rows.map((r) => {
     if (stays(r)) return r;
@@ -909,7 +943,7 @@ export function rowChanges(rows, next, byRow = new Map()) {
 export function longerEnd(params, n, limit, { from, now = Date.now() }) {
   const p = normalizeParams(params), today = berlinToday(now), first = [addDays(p.end, 1), from, today].sort().pop();
   if (!(n > 0) || !limit || first > limit) return null;
-  const slots = sortSlots(lessonSlots(computeSlots({ ...p, start: first, end: limit }))).filter((s) => (s.time ? !lessonStarted(s.date, s.time, now) : s.date > today));
+  const slots = ahead(sortSlots(lessonSlots(computeSlots({ ...p, start: first, end: limit }))), now);
   return slots.length ? slots[Math.min(n, slots.length) - 1].date : null;
 }
 
@@ -917,11 +951,13 @@ export function longerEnd(params, n, limit, { from, now = Date.now() }) {
 export { rowNumber };   // steht in shared.js, damit die Schülerseiten dafür nicht die ganze Planung laden
 /* Stand einer Einheit → „abgeschlossen“ | „aktuell“ | „geplant“. unit = {params, rows, schoolYear (aus dem Eintrag ihrer Klasse)}, lessons = ihre Sitzungen
    [{row bzw. unitRow, date, time bzw. startTime, minutes bzw. durationMin, cancelled}]. Abgeschlossen: Das Schuljahr ihrer Klasse ist vorbei, oder es gibt ein
-   Datum, jede nicht ausgefallene Sitzung ist vorbei und keine Zeile ist ohne Datum oder ohne Sitzung. Aktuell: Beginn oder erste Stunde erreicht. */
+   Datum, jede nicht ausgefallene Sitzung ist vorbei und keine Zeile ist ohne Datum oder ohne Sitzung. Stunden, die nach einem Ausfall ohne Termin bleiben sollen (unit.revise.keep),
+   zählen dabei samt ihrer Sitzung nicht mit. Aktuell: Beginn oder erste Stunde erreicht. */
 export function unitState(unit, lessons, now = Date.now()) {
   const u = unit || {}, today = berlinToday(now), sy = schoolYearInfo(u.schoolYear);
   if (sy && today > sy.to) return "abgeschlossen";
-  const rows = (Array.isArray(u.rows) ? u.rows : []).filter(Boolean), list = (Array.isArray(lessons) ? lessons : []).filter((l) => l && !l.cancelled);
+  const all = (Array.isArray(u.rows) ? u.rows : []).filter(Boolean), kept = new Set(all.filter((r) => !r.date && keptUids(u.revise).includes(r.uid)).map((r) => r.uid));
+  const rows = all.filter((r) => !kept.has(r.uid)), list = (Array.isArray(lessons) ? lessons : []).filter((l) => l && !l.cancelled && !kept.has(l.row || l.unitRow));
   const have = new Set(list.map((l) => l.row || l.unitRow));
   if (list.length && list.every((l) => lessonPast(l.date, l.time ?? l.startTime, l.minutes ?? l.durationMin, now)) && rows.every((r) => r.date && have.has(r.uid))) return "abgeschlossen";
   const first = [(u.params || {}).start, ...list.map((l) => l.date), ...rows.map((r) => r.date)].filter(isIsoDate).sort()[0];
@@ -1325,11 +1361,47 @@ export function claudeLessonPrompt(ctx) {
  * units.revise: kind "plan" = neuer Stundenplan, "free" = unterrichtsfreie Tage, sonst ein Ausfall. Erledigte (done) zählen nirgends mehr mit; gelesen werden sie nur noch vom Ausfall-Eintrag */
 export const reviseKind = (x) => (x && (x.kind === "plan" || x.kind === "free") ? x.kind : "ausfall");
 export const reviseItems = (rv, kind = null) => (rv && Array.isArray(rv.items) ? rv.items : []).filter((x) => x && !x.done && (!kind || reviseKind(x) === kind));
+/* ---------- Ausfall (DATENMODELL 7): Was mit der Stunde geschehen ist, sagt überall diese Stelle ----------
+ * how = Antwort der Lehrkraft; ältere Einträge ohne how gelten als „verschoben“. „lost“: verschieben gewählt, aber für die ausgefallene Stunde war kein Termin mehr frei – dann behauptet kein
+ * Text, sie sei verschoben. hint = Kasten der Einheit und Listen, unit = get_unit, lesson = get_lesson, done = Meldung nach dem Speichern, ask = Prompts (n Stunden, of = „der Einheit …“) */
+export const CANCEL_HOW = ["shift", "undated", "trash"];
+export const cancelHow = (x) => { const how = x && CANCEL_HOW.includes(x.how) ? x.how : "shift"; return how === "shift" && x && x.lost ? "lost" : how; };
+const CANCEL_SAID = {
+  shift: { hint: ["Unterricks hat diese und alle folgenden Stunden um je einen Termin verschoben.", "Unterricks hat jeweils die ausgefallene und alle folgenden Stunden um je einen Termin verschoben."],
+    unit: (t) => t + " und alle folgenden Stunden sind um einen Termin nach hinten gerückt", lesson: ["die Stunden sind um je einen Termin nach hinten gerückt", "die Stunden sind um je einen Termin nach hinten gerückt"],
+    done: ["Die Stunden sind verschoben.", "Die Stunden sind verschoben."], ask: (n, of) => "hat Unterricks die ausgefallene und alle folgenden Stunden" + of + " um je einen Termin verschoben" },
+  lost: { hint: ["Für diese Stunde war kein Termin mehr frei; sie ist ohne Termin in der Einheit geblieben.", "Für diese Stunden war kein Termin mehr frei; sie sind ohne Termin in der Einheit geblieben."],
+    unit: (t) => "für " + t + " war bis zum Ende der Einheit kein Termin mehr frei; die Stunde blieb ohne Termin in der Einheit", lesson: ["für diese Stunde war kein Termin mehr frei", "für diese Stunden war kein Termin mehr frei"],
+    done: ["Kein Termin war mehr frei: Die Stunde bleibt ohne Termin in der Einheit.", "Kein Termin war mehr frei: Die Stunden bleiben ohne Termin in der Einheit."],
+    ask: (n, of) => "ist die ausgefallene Stunde" + of + " ohne Termin geblieben, weil bis zum Ende der Einheit keiner mehr frei war" },
+  undated: { hint: ["Unterricks hat diese Stunde ohne Termin in der Einheit behalten.", "Unterricks hat diese Stunden ohne Termin in der Einheit behalten."],
+    unit: (t) => t + " blieb ohne Termin in der Einheit (so hat es die Lehrkraft gewählt); alle anderen Stunden behielten ihre Termine", lesson: ["diese Stunde blieb ohne Termin in der Einheit", "diese Stunden blieben ohne Termin in der Einheit"],
+    done: ["Die Stunde bleibt ohne Termin in der Einheit.", "Die Stunden bleiben ohne Termin in der Einheit."],
+    ask: (n, of) => (n === 1 ? "bleibt die ausgefallene Stunde" : "bleiben die ausgefallenen Stunden") + of + " ohne Termin; die anderen haben ihre Termine behalten" },
+  trash: { hint: ["Diese Stunde kam mit ihrem Material in den Papierkorb; die folgenden haben ihre Termine behalten.", "Diese Stunden kamen mit ihrem Material in den Papierkorb; die folgenden haben ihre Termine behalten."],
+    unit: (t) => t + " kam mit dem Material in den Papierkorb (so hat es die Lehrkraft gewählt); die folgenden Stunden rückten eine Nummer auf und behielten ihre Termine", lesson: ["diese Stunde kam in den Papierkorb", "diese Stunden kamen in den Papierkorb"],
+    done: ["Die Stunde liegt mit ihrem Material im Papierkorb.", "Die Stunden liegen mit ihrem Material im Papierkorb."],
+    ask: (n, of) => (n === 1 ? "liegt die ausgefallene Stunde" : "liegen die ausgefallenen Stunden") + of + " mit dem Material im Papierkorb; die folgenden Stunden sind eine Nummer aufgerückt und haben ihre Termine behalten" },
+};
+const cancelSaid = (how, key, n = 1) => CANCEL_SAID[how][key][n === 1 ? 0 : 1];
+export const cancelDone = (x, n = 1) => cancelSaid(cancelHow(x), "done", n);
+/* … nach einem Ausfall, der mehrere Stunden traf (Rahmendaten): was mit ihnen wirklich geschah, je Antwort ein Satz. items = die neuen Einträge des Hinweises */
+export const cancelDoneAll = (items) => cancelGroups(items).map((g) => cancelSaid(g.how, "done", g.items.length)).join(" ");
+/* Ausfälle nach dem, was mit ihnen geschah → [{how, items}] in der Reihenfolge von CANCEL_SAID */
+const cancelGroups = (items) => Object.keys(CANCEL_SAID).map((how) => ({ how, items: items.filter((x) => cancelHow(x) === how) })).filter((g) => g.items.length);
+/* get_unit: eine Zeile je Ausfall; get_lesson: ein Satz je Antwort (ohne Punkt) */
+export const cancelUnitText = (x) => "Unterricht ausgefallen – " + CANCEL_SAID[cancelHow(x)].unit("„" + (x.title || "Stunde ohne Titel") + "“");
+export const cancelLessonTexts = (items) => cancelGroups(items).map((g) => "Ausgefallen: " + g.items.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "")).join("; ") + " – " + cancelSaid(g.how, "lesson", g.items.length));
+/* Stunden, die nach einem Ausfall ohne Termin bleiben sollen (keep) → [{n, title}] und der Satz dazu für Prompts (lk false) und get_unit (lk true) */
+export const keptOf = (rows, rv) => { const keep = new Set(keptUids(rv)); return (rows || []).map((r, i) => ({ uid: r.uid, n: i + 1, title: r.stundenfrage || "", date: r.date })).filter((r) => !r.date && keep.has(r.uid)).map(({ n, title }) => ({ n, title })); };
+export const keptAsk = (list, lk) => "Nach einem Ausfall bewusst ohne Termin: " + list.map((r) => "Stunde " + r.n + " „" + r.title + "“").join(", ") + ". Das " + (lk ? "hat die Lehrkraft" : "habe ich") + " so gewählt. " +
+  "`save_unit_plan` lässt " + (list.length === 1 ? "sie" : "diese Stunden") + " ohne Termin; einen bekommt " + (list.length === 1 ? "sie" : "eine davon") + " nur mit `extend_unit` oder von " + (lk ? "der Lehrkraft" : "mir") + " in Unterricks.";
 /* „Nur speichern“: Der neue Stundenplan gilt, die Sitzungen liegen aber noch auf den alten Terminen */
 export const revisePending = (rv) => reviseItems(rv, "plan").some((x) => x.pending);
 export const listAnd = (xs) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " und " + xs[xs.length - 1]);
 export const planItemText = (x) => "Neuer Stundenplan ab " + fmtDay(x.date) + (x.pending ? ": Die Sitzungen sind noch nicht auf die neuen Termine verteilt." :
-  x.moved > 0 ? ": " + (x.moved === 1 ? "1 Stunde hat" : x.moved + " Stunden haben") + " einen neuen Termin." : ".");
+  x.moved > 0 ? ": " + (x.moved === 1 ? "1 Stunde hat" : x.moved + " Stunden haben") + " einen neuen Termin." : ".") +
+  (x.trashed > 0 ? " " + (x.trashed === 1 ? "1 Stunde kam" : x.trashed + " Stunden kamen") + " in den Papierkorb." : "");   // Klasse herausgenommen, Antwort „In den Papierkorb“
 export const undatedText = (list) => (list.length === 1 ? "1 Stunde ist" : list.length + " Stunden sind") + " ohne Termin: " + list.map((r) => "Stunde " + r.n + " „" + (r.title || "Stunde ohne Titel") + "“").join(", ") + ".";
 export const undatedOf = (rows) => (rows || []).map((r, i) => ({ n: i + 1, title: r.stundenfrage || "", date: r.date })).filter((r) => !r.date).map(({ n, title }) => ({ n, title }));
 /* Weshalb überarbeitet werden muss: „der Ausfälle“, „unterrichtsfreier Tage“, „des neuen Stundenplans“ */
@@ -1339,11 +1411,11 @@ export function reviseTexts({ items, undated = [], end = null }) {
   const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), day = (x) => fmtDay(x.date);
   const range = (x) => fmtDay(x.from || x.date) + ((x.to || x.date) !== (x.from || x.date) ? " – " + fmtDay(x.to || x.date) : "");
   return [
-    sick.length || !items.length ? "Ausgefallen: " + (listAnd(sick.map(day)) || "–") + ". " + (sick.length > 1 ? "Unterricks hat jeweils die ausgefallene und alle folgenden Stunden um je einen Termin verschoben."
-      : "Unterricks hat diese und alle folgenden Stunden um je einen Termin verschoben.") : null,
+    ...cancelGroups(sick).map((g) => "Ausgefallen: " + listAnd(g.items.map(day)) + ". " + cancelSaid(g.how, "hint", g.items.length)),
+    items.length ? null : "Ausgefallen: –.",
     free.length ? "Unterrichtsfrei: " + listAnd(free.map((x) => x.label + " (" + range(x) + ")")) + ". Unterricks hat die betroffenen und alle folgenden Stunden auf die nächsten freien Termine verschoben." : null,
     ...plan.map(planItemText),
-    !undated.length ? null : plan.length ? undatedText(undated) : "Ohne Termin: " + undated.map((r) => "„" + (r.title || "Stunde ohne Titel") + "“").join(", ") + (end ? " (Ende der Einheit: " + fmtDay(end) + ")" : "") + ".",
+    !undated.length ? null : plan.length ? undatedText(undated) : "Ohne Termin: " + undated.map((r) => "„" + (r.title || "Stunde ohne Titel") + "“").join(", ") + (end && (!sick.length || free.length || sick.some((x) => ["shift", "lost"].includes(cancelHow(x)))) ? " (Ende der Einheit: " + fmtDay(end) + ")" : "") + ".",
     ...items.flatMap((x) => x.lengths || []).map((g) => "Achtung: Stunde " + g.n + " dauert am neuen Termin " + g.to + " statt " + g.from + " Minuten."),
     plan.length ? "Bitte überarbeiten Sie die Einheit." : null,
   ].filter(Boolean);
@@ -1364,14 +1436,15 @@ export const planCheckText = (lk, gs = false) => "Die Termine stehen fest: Ände
   "und was mit Stunden ohne Termin geschehen soll (mit einer anderen zusammenlegen, kürzen oder die Einheit verlängern). " + (lk ? "Schlage der Lehrkraft nur dort etwas vor, wo etwas nicht passt." : "Sage mir kurz, was passt, und schlage nur dort etwas vor, wo etwas nicht passt.");
 /* Abschnitt „Was passiert ist“ der Prompts zum Überarbeiten: Ausfälle, unterrichtsfreie Tage, neuer Stundenplan (items = reviseItems); die Einheit nennt der erste Satz */
 export function revisionFacts(unit, items, gs) {
-  const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), end = endOf(normalizeParams(unit.params)), undated = undatedOf(unit.rows), lengths = items.flatMap((x) => x.lengths || []);
+  const of = (k) => items.filter((x) => reviseKind(x) === k), sick = of("ausfall"), free = of("free"), plan = of("plan"), end = endOf(normalizeParams(unit.params)), undated = undatedOf(unit.rows), kept = keptOf(unit.rows, unit.revise), lengths = items.flatMap((x) => x.lengths || []);
   const title = unit.title || (unit.plan || {}).titel || "ohne Titel", parts = [], name = () => (parts.length ? [null, null] : [unit.id, title]);
-  if (sick.length || (gs && !items.length)) parts.push("Wegen Ausfällen (Lehrkraft krank: " + (sick.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "")).join("; ") || "–") + ") hat Unterricks die ausgefallene und alle folgenden Stunden der Einheit " +
-    unit.id + " („" + title + "“) um je einen Termin verschoben");
+  const which = () => { const [id, t] = name(); return id ? " der Einheit " + id + " („" + t + "“)" : ""; };
+  for (const g of cancelGroups(sick)) parts.push("Wegen Ausfällen (" + g.items.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "")).join("; ") + ") " + CANCEL_SAID[g.how].ask(g.items.length, which()));
+  if (gs && !items.length) parts.push("Es gab Ausfälle in der Einheit " + unit.id + " („" + title + "“)");
   if (free.length || (!gs && !items.length)) parts.push(freeShiftText(free, ...name()));
   if (plan.length) parts.push(planShiftText(plan, ...name()));
   return parts.join(". ") + (undated.length ? "; ohne Termin: " + undated.map((x) => "Stunde " + x.n + " „" + x.title + "“").join(", ") + (end ? " (Ende der Einheit am " + fmtDay(end) + ")" : "") : "") + "." +
-    (lengths.length ? " Geänderte Längen: " + lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : "");
+    (lengths.length ? " Geänderte Längen: " + lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : "") + (kept.length ? " " + keptAsk(kept, false) : "");
 }
 /* Der Hinweis verschwindet erst mit dieser Angabe (oder mit save_unit_plan) */
 export const REVISED_ASK = "Habe ich der Überarbeitung zugestimmt, setze dabei `ueberarbeitet: true` – ist keine Stunde zu ändern, ohne `stunden`, nur mit `unit_id` und `base_version`: Dann verschwindet der Hinweis in der Einheit.";
@@ -1415,7 +1488,7 @@ export function claudeGymRevisionPrompt(ctx) {
       planNew ? planCheckText(false) : "Schlage mir zwei oder drei Möglichkeiten vor, wie die Einheit trotz der wegfallenden Termine ihre zentrale Lernaufgabe erreicht – z. B. Stunden zusammenlegen oder kürzen, eine Stunde ohne Termin mit einer anderen zusammenführen, oder die Einheit verlängern (stimme ich zu, trägst du das mit `extend_unit` ein: Die Plattform setzt das Ende auf den nächsten Termin laut Stundenplan, gibt zuerst den Stunden ohne Termin einen Termin – auch ihren Sitzungen – und legt fehlende Sitzungen an). Nenne zu jeder Möglichkeit kurz Vor- und Nachteile.",
       "Warte auf meine Entscheidung.",
       "Soll verlängert werden, rufe zuerst `extend_unit` auf (mit `base_version` aus `get_unit` und `termine` – so viele Termine, wie gebraucht werden, höchstens 3). Inhalte und Stundenfragen änderst du mit `update_unit_row` (`unit_id`, `base_version` und `stunden` mit der Nummer `nr` jeder geänderten Stunde aus `get_unit`) – in einer Speicherung. " +
-        REVISED_ASK + " Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine.",
+        REVISED_ASK + " Willst du den ganzen Plan neu speichern (`save_unit_plan`): Am Gymnasium ordnet die Plattform die Stunden nach ihrer Position den bestehenden Sitzungen zu – behalte deshalb Anzahl und Reihenfolge der Stunden mit Sitzung bei (Inhalt und Stundenfrage darfst du ändern) und streiche höchstens Stunden ohne Sitzung am Ende. Stunden ohne Termin bekommen die freien Termine" + (keptOf(rows, rv).length ? " – außer denen, die nach einem Ausfall bewusst ohne bleiben (siehe oben)" : "") + ".",
       "Passe betroffene Sitzungen nur nach meiner Zustimmung an (`save_schulportal_entry`, danach mit `update_lesson` auch die „Zusammenfassung der Sitzung für die Lehrkraft“, den „Absatz für die Weitergabe“ (`weitergabe`) und den „Kurzplan für die Lehrkraft“ (`kurzplan_lehrkraft`, je Phase 1–3 kurze Anweisungen, was ich tue)).",
     ]),
     // Nachtrag 63: auch eine dabei neu geplante Stunde bekommt nach jeder Arbeitsphase die Besprechung im Plenum

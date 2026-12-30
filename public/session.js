@@ -8,7 +8,7 @@ import { subjectName, gradeInfo, GS_SUBJECT, classPath, courseGroupLabel, groupK
   lessonTimes, fmtClockBerlin, fmtDayBerlin, HOMEWORK_BEFORE_END_MIN, PRESENTATION_AFTER_END_MIN, slidesUpTo, subjectShort, hasTermCards,
   withoutAgeExpectation, looksLikeSolution, isGsLesson, TEACHER_SUMMARY_TITLE, stopForShown, slidePhasesOf, portalPhases, FB_PREFILL, FB_GAP, fbGapParse, FB_BOX, FB_BOX_COLORS, fbBoxCount,
   fbBoxWhere, fbBoxFirst, fbBoxLast, fbBoxStep, fbBoxPlace, fbTaskMove, fbTaskRemove, FB_CHECK, fbCheckPoints, fbCheckIssues, fbCheckOpen, fbHasChecklist, fbHasSolution,
-  fbChecklistTasks, fbSolutionBody, FB_WIPPE, fbWippeQ, fbWippePair } from "./shared.js";
+  fbChecklistTasks, fbSolutionBody, FB_WIPPE, fbWippeQ, fbWippePair, selfSaving } from "./shared.js";
 import { fbTransferChecks, fbDraftAi, fbDraftBy, fbReviseHref, fbEditHref, fbCheckSteps, fbPartFields, fbSheetState, fbSheetStateLines, fbTaskList, FB_CK_PHOTO, FB_CK_WIPPE } from "./fbcheck.js";
 import { extractUnitChange, stripUnitBlock, unitContext, claudeLessonPrompt, lessonChatName, rowNumber } from "./planning.js";
 import { claudeHandoff } from "./claude.js";
@@ -329,6 +329,7 @@ export async function sessionPage(id) {
     return portal.chain;
   }
   function portalConflict(cur, mine) {
+    portal.asked = (portal.asked || 0) + 1;
     return new Promise((resolve) => {
       modal({ title: "Der Eintrag wurde inzwischen geändert", wide: true, onClose: () => resolve(),
         body: (el) => el.append(h("p", { text: "Der Schulportal-Eintrag wurde an anderer Stelle geändert (" + (cur.source === "claude" ? "von Claude über den Connector" : cur.source === "ki" ? "von der KI" : "in einem anderen Fenster") + ", Version " + cur.version + "). Welche Fassung soll gelten?" }),
@@ -336,7 +337,7 @@ export async function sessionPage(id) {
             h("div", null, h("h3", { text: "Gespeicherte Fassung" }), h("pre", { class: "portal-preview mono", style: { whiteSpace: "pre-wrap" }, text: cur.text })))),
         actions: [
           { label: "Gespeicherte Fassung übernehmen", onClick: () => { portalTA.value = cur.text; portal.version = cur.version; portal.dirty = false; L().portal = cur.text; paintPreview(); setPresBtn(); setSaved("Gespeicherte Fassung übernommen (Version " + cur.version + ")"); } },
-          { label: "Meine Fassung speichern", class: "primary", onClick: () => { portal.dirty = true; flushPortal(true); } },
+          { label: "Meine Fassung speichern", class: "primary", onClick: () => { portal.version = cur.version; portal.dirty = true; flushPortal(true); } },
         ] });
     });
   }
@@ -424,11 +425,11 @@ export async function sessionPage(id) {
       : h("span", { class: "warnc", text: "Schüler:innen sehen die Hausaufgabe erst " + HOMEWORK_BEFORE_END_MIN + " Minuten vor dem Ende der Sitzung – dafür fehlt " + missingTimes() + " (bei den Sitzungsdaten)." }));
   }
   let hwT = null;
-  const saveHw = async () => {
+  const { save: saveHw, settle: settleHw } = selfSaving(async () => {
     clearTimeout(hwT); hwT = null;
-    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { homework: hwTA.value } }); L().homework = r.lesson.homework; L().nextDate = r.lesson.nextDate; paintDue(); stateLine(hwState, "Gespeichert", "ok"); }
-    catch (e) { stateLine(hwState, e.message, "err"); }
-  };
+    try { const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { homework: hwTA.value } }); L().homework = r.lesson.homework; L().nextDate = r.lesson.nextDate; paintDue(); stateLine(hwState, "Gespeichert", "ok"); return true; }
+    catch (e) { stateLine(hwState, e.message, "err"); return false; }
+  }, () => !!hwT);
   hwTA.addEventListener("input", () => { stateLine(hwState, "…"); clearTimeout(hwT); hwT = setTimeout(saveHw, 900); });
   hwTA.addEventListener("blur", () => { if (hwTA.value !== (L().homework || "")) saveHw(); });
   paintDue(); onTimes.push(paintDue);
@@ -1813,15 +1814,16 @@ export async function sessionPage(id) {
   // Datum, Beginn und Dauer stehen auch in der Zeile der Einheit – das Schema auf dieser Seite folgt
   const syncRow = (patch) => { if (row()) { Object.assign(row(), patch); paintUnit(); } };
   let metaT = null;
-  const saveMeta = async () => {
-    clearTimeout(metaT);
+  const { save: saveMeta, settle: settleMeta } = selfSaving(async () => {
+    clearTimeout(metaT); metaT = null;
     try {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { title: fTitle.value, topic: fTopic.value, durationMin: fDur.value ? Number(fDur.value) : null, ideas: fIdeas.value } });
       Object.assign(st.lesson, { title: r.lesson.title, topic: r.lesson.topic, durationMin: r.lesson.durationMin, ideas: r.lesson.ideas });
       heading.textContent = r.lesson.title; paintSubline(); paintTimes(); stateLine(metaState, "Gespeichert", "ok");
       if (row() && (row().minutes ?? null) !== (L().durationMin ?? null)) syncRow({ minutes: L().durationMin });
-    } catch (e) { stateLine(metaState, e.message, "err"); }
-  };
+      return true;
+    } catch (e) { stateLine(metaState, e.message, "err"); return false; }
+  }, () => !!metaT);
   for (const el of [fTitle, fTopic, fDur, fIdeas]) { el.addEventListener("input", () => { stateLine(metaState, "…"); clearTimeout(metaT); metaT = setTimeout(saveMeta, 900); }); el.addEventListener("change", saveMeta); }
   // Datum ändern: nur diese Sitzung (keine Verschiebung folgender Sitzungen); das neue Datum steht auch in der Zeile der Einheit
   fDate.addEventListener("change", async () => {
@@ -1835,6 +1837,7 @@ export async function sessionPage(id) {
       const r = await tapi("PATCH", "/api/teacher/lessons/" + id, { body: { date: nd } });
       // ohne Beginn (oder Dauer) kommt der des Termins mit, den der Stundenplan der Einheit an diesem Tag hat
       Object.assign(L(), { date: r.lesson.date, nextDate: r.lesson.nextDate, freeDay: null, startTime: r.lesson.startTime, durationMin: r.lesson.durationMin });
+      sub.paintSide();   // „Diese Sitzung fällt aus …“ geht erst mit einem Termin
       if (!fStart.value) fStart.value = L().startTime || "";
       if (!fDur.value) fDur.value = L().durationMin || "";
       paintSubline(); paintTimes();
@@ -1898,7 +1901,26 @@ export async function sessionPage(id) {
   // Selbstlern-Phase (Nachtrag 29; ersetzt die Krankheitsvertretung) – Feibeitsblätter ihrer Stationen legt die Lehrkraft im bekannten Editor an
   const sub = substituteCards({ id, st, L, ctx, analog, reload: () => sessionPage(id), openDraft: (dr, o) => editDraft(dr, o), flushPortal, teacherNext: () => d.teacherNextDate || null,
     previousStop: () => d.previousStop || null,   // Zwischenstopp der vorigen Sitzung: auch der Selbstlern-Prompt fragt danach
+    cancel: { why: () => (!L().unitId || !st.unit ? "Diese Sitzung gehört zu keiner Einheit – bitte das Datum von Hand ändern." : !L().date ? "Diese Sitzung hat keinen Termin." : ""), open: () => cancelStart() },
     solutionNext: () => d.solutionNext || null, onFilesChanged: () => { paintFiles(); solPainted = solSig(); } });   // Musterlösung (Nachtrag 63): nächste Sitzung, Materialliste nach „Jetzt freigeben“
+  /* „Diese Sitzung fällt aus …“ (Umbau 3.H4 Teil B): Fenster mit der Frage, was mit ihr geschehen soll (ausfall.js). Was hier noch nicht gespeichert ist, kommt vorher dran: Danach baut sich
+     die Seite neu auf, oder es gibt die Sitzung nicht mehr */
+  async function cancelStart() {
+    const open = openParts(), asked = portal.asked;
+    if (open.length) { toast("Bitte speichern Sie zuerst Ihre Änderungen an " + open.join(" und ") + ".", "err", 7000); return; }
+    const { cancelLesson, NOT_SAVED } = await lazy(import("./ausfall.js"));
+    // auch ein Konflikt, dessen Fenster ohne Wahl geschlossen wurde: Er fragt dann noch einmal
+    const apart = () => !!portalTA && portalTA.value !== (L().portal || "").replace(/\r\n?/g, "\n");
+    const quiet = async () => { let p; do { p = portal.chain; await p; } while (p !== portal.chain); };   // auch „Meine Fassung speichern“ aus dem Konfliktfenster
+    // erst das laufende Speichern abwarten: Fragt es schon nach dem Konflikt, kommt dieselbe Frage nicht gleich noch einmal
+    const saved = async () => { await quiet(); if (asked === portal.asked) { if (apart()) portal.dirty = true; await flushPortal(); await quiet(); } return !portal.dirty && !apart(); };
+    const left = [(await saved()) ? "" : "Schulportal-Eintrag", (await settleMeta()) ? "" : "Sitzungsdaten", (await settleHw()) ? "" : "Hausaufgabe"].filter(Boolean);
+    if (left.length) { toast(NOT_SAVED(left), "err", 9000); return; }
+    cancelLesson({ id, title: "Sitzung ausfallen lassen?",
+      lead: (v) => [h("p", { class: "notice", text: "Soll die Klasse trotzdem arbeiten? Dann bauen Sie die Sitzung in eine Selbstlern-Phase um." }), h("p", { text: "Ausfallen soll die Sitzung am " + fmtDay(v.lessons[0].date) + (v.lessons[0].time ? ", " + v.lessons[0].time + " Uhr" : "") + "." }),
+        v.results ? h("p", { class: "warnc", text: "Die Sitzung hat schon begonnen, und es gibt Ergebnisse der Schüler:innen (Umfragen, Sammlungen, Argumentationswippen)." }) : null],
+      done: (how) => { if (!main.isConnected) return; go(how === "trash" ? "#/lk/u/" + L().unitId : "#/lk/s/" + id); } });
+  }
   // Stand der Musterlösung, wie Karte und Materialliste ihn gerade zeigen (Nachtrag 63; doRefresh zeichnet nur bei einer Änderung neu)
   const solSig = () => JSON.stringify([d.solutionNext || null, st.files.filter((f) => f.solution).map((f) => [f.id, f.area, f.name, f.solution.releasedAt])]);
   let solPainted = solSig();
@@ -1976,10 +1998,12 @@ export async function sessionPage(id) {
     h("p", { class: "hint", text: "Beim Laden einer Datei bleiben Datum, Beginn und Dauer dieser Sitzung; Datumsangaben in den Texten passt Unterricks an diese Sitzung an. Notfall-Feibeitsblätter entstehen neu, sobald die Feibeitsblätter angelegt sind." }));
 
   /* ======================= Alle Unterlagen dieser Sitzung (Nachtrag 41): ganz unten – ZIP-Ordner zum Lesen, Ausdrucken und Mitnehmen ======================= */
+  // was sich nicht von selbst speichert und gerade offen ist („an …“, Dativ)
+  const openParts = () => [notesDirtyNow() ? "den Notizen zu den Folien" : "", tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", know && know.dirty() ? "dem Fachwissen für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : "",
+    terms && terms.dirty() ? "den Fachbegriffen dieser Sitzung" : ""].filter(Boolean);
   // vorher Schulportal-Eintrag sichern (ein Konflikt wird erst geklärt), dann der Stand der Felder; übrige ungespeicherte Teile fragt die Karte ab
   const docsCard = lessonDocsCard({ st, box: mbox, before: async () => { await flushPortal(); return { portal: portalTA ? portalTA.value : L().portal || "", homework: hwTA.value || "" }; },
-    dirty: () => [notesDirtyNow() ? "den Notizen zu den Folien" : "", tsum.dirty() ? "der Zusammenfassung für die Lehrkraft" : "", know && know.dirty() ? "dem Fachwissen für die Lehrkraft" : "", bring.dirty() ? "den Gegenständen zum Mitbringen" : "",
-      terms && terms.dirty() ? "den Fachbegriffen dieser Sitzung" : ""] });
+    dirty: openParts });
 
   // Gegenstände zum Mitbringen (Nachtrag 28): kompakte Karte unter den Sitzungsdaten
   const bring = bringCard({ id, L, absent: () => (st.sub && (st.sub.status === "selbstlern" || st.sub.status === "aktiv") ? st.sub.status : null) });
@@ -2175,7 +2199,7 @@ export async function sessionPage(id) {
           const cur = String(L()[k] ?? ""), nv = String(r.lesson[k] ?? "");
           if (nv !== cur && el.value === cur) { L()[k] = r.lesson[k]; el.value = nv; changed = true; }   // nur Felder ohne ungespeicherte eigene Änderung
         }
-        if ((r.lesson.date || null) !== (L().date || null)) { L().date = r.lesson.date; L().nextDate = r.lesson.nextDate; fDate.value = r.lesson.date || ""; changed = true; }
+        if ((r.lesson.date || null) !== (L().date || null)) { L().date = r.lesson.date; L().nextDate = r.lesson.nextDate; fDate.value = r.lesson.date || ""; sub.paintSide(); changed = true; }
         if (JSON.stringify(r.lesson.freeDay || null) !== JSON.stringify(L().freeDay || null)) { L().freeDay = r.lesson.freeDay || null; changed = true; }
         if ((r.lesson.startTime || null) !== (L().startTime || null) && !busyField(fStart)) { L().startTime = r.lesson.startTime; fStart.value = r.lesson.startTime || ""; changed = true; }
         if (changed) paintTimes();

@@ -500,7 +500,7 @@ test("Grundschule: extend_unit nach einer Krankmeldung – erst die Stunde ohne 
   const course = (await call(c, GS.routeGsCourseCreate, "POST", "/api/teacher/gs/courses", { grade: 2, classes: ["a"], religion: true, weekdays: TT, classSize: 20 })).data.course;
   const { u, ids, uids } = await unitWith(c, { subject: "gs", klass: course.id, end: "2026-11-19", n: 6 });
   const v = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  assert.equal((await call(c, GS.routeLessonCancel, "POST", "/x", { version: v }, ids[2])).status, 200);
+  assert.equal((await call(c, GS.routeLessonCancel, "POST", "/x", { version: v, how: "shift" }, ids[2])).status, 200);
   let cur = await unitGet(c, u.id);
   assert.deepEqual(cur.revise.undated, [uids[5]]);
   assert.equal((await L.getLesson(c.db, ids[5])).lesson_date, null);
@@ -546,7 +546,7 @@ test("Grundschule: get_lesson mit Material nach dem Zwischenstopp, update_unit_r
   assert.ok((await mcp(c, "update_unit_row", { unit_id: u.id, stunden: [{ uid: "0badc0de", ablauf: ["x"] }] })).text.includes("uid 0badc0de"));
   // Krankmeldung: der Ausfall-Eintrag nimmt keine Entscheidung an
   const cv = (await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, ids[2])).data.version;
-  const ph = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: cv }, ids[2])).data.placeholderId;
+  const ph = (await call(c, GS.routeLessonCancel, "POST", "/x", { version: cv, how: "shift" }, ids[2])).data.placeholderId;
   assert.ok((await mcp(c, "update_lesson", { lesson_id: ph, zwischenstopp: "verzichten" })).isError);
 });
 

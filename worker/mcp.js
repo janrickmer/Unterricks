@@ -19,7 +19,7 @@ import { getSubstitute, saveSelbstlern, selbstlernReply, selbstlernLines, selbst
 import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, selbstlernHomeworkNow, parseYouTube, SOLUTION_RELEASE, solutionClaudeText } from "../public/selbstlern.js";
 import { nextTeacherLessonDate, nextSession } from "./lessons.js";
 import { paramsText, lessonSlots, rowNumber, kompetenzFolge, kompetenzFehltAsk, kompetenzZitat, COMPETENCE_LIMITS, WEEKDAYS, WEEK_TEXT, freeSlots, stopLessonLines, STOP_CHOICES, STOP_CHOICE_TEXT, normalizeParams, schoolOf, FREE_DAY_SCOPES, freeRangeText, schoolBreaks, freeBreakOf,
-  reviseItems, planItemText, planDueText, planCheckText, endOf } from "../public/planning.js";
+  reviseItems, planItemText, planDueText, planCheckText, endOf, cancelUnitText, cancelLessonTexts, keptOf, keptAsk } from "../public/planning.js";
 import { insertTextMaterial, insertPrintText, saveDesign, renderDesign, getFile } from "./files.js";
 import { shortImages } from "./render.js";
 import { ESCAPE_FORMAT_HINT, PART_TYPES } from "../public/escape-data.js";
@@ -782,11 +782,12 @@ async function lessonDump(db, l, now = Date.now()) {
   const unitRow = ctx.unit && ctx.unit.rows.find((r) => r.uid === l.unit_row);
   if (unitRow) parts.push((unitRow.kompetenz ? "" : "Kompetenz dieser Stunde: noch keine. ") + (await areasText(db, ctx.unit)));
   // unterrichtsfreie Tage (Nachtrag 24): verschoben, ohne Termin bzw. trotzdem an einem solchen Tag – ohne all das bleibt get_lesson wie bisher
-  const rv = ctx.unit && ctx.unit.revise, moved = reviseItems(rv, "free"), plans = reviseItems(rv, "plan");
+  const rv = ctx.unit && ctx.unit.revise, out = reviseItems(rv, "ausfall"), moved = reviseItems(rv, "free"), plans = reviseItems(rv, "plan"), kept = ctx.unit ? keptOf(ctx.unit.rows.filter((r) => r.uid === l.unit_row), rv).length > 0 : false;
+  parts.push(...cancelLessonLines(out, rv, moved.length || plans.length ? null : false));
   if (moved.length) parts.push("Wegen unterrichtsfreier Tage verschoben (" + moved.map((x) => x.label).join("; ") + "): die Stunden sind auf die nächsten freien Termine gerückt." +
     (rv.open && !plans.length ? " Die Einheit muss deshalb überarbeitet werden (Hinweis in der Einheit; nur nach Rücksprache mit der Lehrkraft, siehe get_unit)." : ""));
   parts.push(...planLessonLine(plans, rv));
-  if (ctx.unit && !l.lesson_date) parts.push("Diese Sitzung hat noch keinen Termin" + (moved.length ? " – sie ist beim Verschieben hinter das Ende der Einheit gerutscht; einen Termin bekommt sie mit extend_unit (nur nach Zustimmung der Lehrkraft)" :
+  if (ctx.unit && !l.lesson_date) parts.push("Diese Sitzung hat noch keinen Termin" + (kept ? " – die Lehrkraft hat sie nach einem Ausfall bewusst ohne Termin behalten; einen bekommt sie nur, wenn sie es möchte (mit extend_unit oder von ihr in Unterricks)" : moved.length ? " – sie ist beim Verschieben hinter das Ende der Einheit gerutscht; einen Termin bekommt sie mit extend_unit (nur nach Zustimmung der Lehrkraft)" :
     plans.length ? " – nach dem neuen Stundenplan ist für sie bis zum Ende der Einheit keiner frei (siehe get_unit)" : "") + ".");
   parts.push(...freeLessonLine(l, ctx.unit, now));
   parts.push("", "## Rolle des Planungsassistenten der Plattform (zur Orientierung)", SYSTEM_PROMPT_ROLE);
@@ -916,7 +917,7 @@ async function gsLessonDump(c, l) {
   const parentsLine = l.cancelled ? "Eltern sehen zu diesem Termin nur, dass der Unterricht nicht stattfinden konnte" + (String(l.parent_note || "").trim() ? ", und den Hinweis der Lehrkraft." : ".")
     : "Eltern sehen nach der Stunde: " + ([...pf.cards, ...pf.files].map((f) => "„" + f.name + "“").join(", ") || "noch kein Material");
   const parts = [
-    "# Sitzung " + l.id + " (Grundschule)", ...(l.cancelled ? ["Ausfall-Eintrag: An diesem Termin ist der Unterricht ausgefallen (Lehrkraft krank). Die geplante Stunde ist verschoben (siehe get_unit); hier gibt es weder Verlaufsplan noch Material."] : []),
+    "# Sitzung " + l.id + " (Grundschule)", ...(l.cancelled ? ["Ausfall-Eintrag: An diesem Termin ist der Unterricht ausgefallen. Was mit der geplanten Stunde geschehen ist, steht in get_unit; hier gibt es weder Verlaufsplan noch Material."] : []),
     gsLessonContext(ctx, { materialText: true, materialMax: 20000 }),
     "", "## Verlaufsplan (Version " + l.portal_version + (l.portal_source ? ", zuletzt von " + l.portal_source : "") + ")",
     l.portal || (l.cancelled ? "(Ausfall-Eintrag – hier wird nichts geplant)" : "(noch leer – speichere ihn mit save_verlaufsplan)"),
@@ -956,15 +957,20 @@ async function gsLessonDump(c, l) {
   parts.push(...(await designedSection(db, l.id, (a) => (a === "student" ? "für die Kinder" : a === "teacher" ? "nur Lehrkraft" : "zum Ausdrucken"))));
   if (results.length) parts.push("", "## Gespeicherter Stundenentwurf (save_planning_result)", results[results.length - 1].content.slice(0, 20000));
   if (l.unit_id) parts.push("", "Unterrichtseinheit: " + l.unit_id + " (Details mit get_unit; Planungsgrundlagen mit get_planning_basis)");
-  // Krankmeldungen in der Einheit: ausgefallene Termine und ob sie überarbeitet werden muss (Einzelheiten und uid jeder Stunde in get_unit)
+  // Ausfälle in der Einheit: ausgefallene Termine und ob sie überarbeitet werden muss (Einzelheiten und uid jeder Stunde in get_unit)
   const rv = ctx.unit && ctx.unit.revise, sick = reviseItems(rv, "ausfall"), free = reviseItems(rv, "free"), plans = reviseItems(rv, "plan");
-  if (sick.length) parts.push("Ausgefallen (Lehrkraft krank): " + sick.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "")).join("; ") +
-    " – die Stunden sind um je einen Termin nach hinten gerückt." + (rv.open && !plans.length ? " Die Einheit muss deshalb überarbeitet werden (roter Hinweis; nur nach Rücksprache mit der Lehrkraft, siehe get_unit)." : ""));
+  parts.push(...cancelLessonLines(sick, rv, plans.length ? null : true));
   if (free.length) parts.push("Wegen unterrichtsfreier Tage verschoben (" + free.map((x) => x.label).join("; ") + "): die Stunden sind auf die nächsten freien Termine gerückt." +
     (rv.open && !sick.length && !plans.length ? " Die Einheit muss deshalb überarbeitet werden (roter Hinweis; nur nach Rücksprache mit der Lehrkraft, siehe get_unit)." : ""));
   parts.push(...planLessonLine(plans, rv));
   if (!l.cancelled) parts.push(...freeLessonLine(l, ctx.unit, c.now));
   return parts.join("\n");
+}
+/* get_lesson: Ausfälle in der Einheit – je Antwort der Lehrkraft ein Satz; red = roter Hinweis (Grundschule), null = zum Überarbeiten steht etwas an anderer Stelle */
+function cancelLessonLines(items, rv, red) {
+  const list = cancelLessonTexts(items).map((t) => t + ".");
+  if (list.length && rv.open && red !== null) list[list.length - 1] += " Die Einheit muss deshalb überarbeitet werden (" + (red ? "roter Hinweis" : "Hinweis in der Einheit") + "; nur nach Rücksprache mit der Lehrkraft, siehe get_unit).";
+  return list;
 }
 /* get_lesson: neuer Stundenplan (Umbau 3.H4) – was mit den Stunden der Einheit geschehen ist; sonst nichts */
 const planLessonLine = (plans, rv) => (!plans.length ? [] : [plans.map(planItemText).join(" ") + (!rv.open ? "" : plans.some((x) => x.pending) ? " " + planDueText(true) : " Die Einheit muss deshalb überarbeitet werden (Hinweis in der Einheit; nur nach Rücksprache mit der Lehrkraft, siehe get_unit).")]);
@@ -1047,6 +1053,11 @@ export function freeDaysLines(u, now = Date.now()) {
 /* Verschiebungen wegen unterrichtsfreier Tage (units.revise, Einträge kind "free") – beide Schulformen */
 const freeShiftLines = (items) => items.map((x) => "- " + x.label + " (" + freeRangeText({ from: x.from || x.date, to: x.to || x.date }) + "): „" + x.title + "“ und alle folgenden Stunden sind auf die nächsten freien Termine gerückt" +
   (x.lengths && x.lengths.length ? "; geänderte Länge: " + x.lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") : "") + ".");
+/* Ausfälle (Einträge ohne kind) – beide Schulformen: je ausgefallener Stunde, was mit ihr geschehen ist (cancelUnitText) */
+const cancelLines = (items) => (!items.length ? [] : ["", "## Ausfälle", ...items.map((x) => "- " + fmtDay(x.date) + (x.time ? " " + x.time : "") + ": " + cancelUnitText(x) +
+  (x.lengths && x.lengths.length ? "; geänderte Länge: " + x.lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") : "") + ".")]);
+/* … und die Stunden, die danach ohne Termin bleiben sollen */
+const keptLines = (u) => { const list = keptOf(u.rows, u.revise); return list.length ? [keptAsk(list, true)] : []; };
 /* Neuer Stundenplan (Einträge kind "plan", Umbau 3.H4) – beide Schulformen: was geschehen ist und was Claude tun soll, solange der Hinweis offen ist */
 const planLines = (items, open, gs = false) => (!items.length ? [] : ["", "## Neuer Stundenplan", ...items.map((x) => "- " + planItemText(x) + (x.lengths && x.lengths.length ? " Geänderte Länge: " + x.lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") + "." : "")),
   ...(!open ? [] : items.some((x) => x.pending) ? [planDueText(true)] : ["Unterricks hat die Stunden schon nach ihrer Nummer auf die neuen Termine verteilt. " + planCheckText(true, gs)])]);
@@ -1068,29 +1079,25 @@ function gsUnitText(u, now = Date.now()) {
         (r.schritt != null ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + (l ? " (Sitzung " + l.id + gsLessonState(l) + ")" : "") + (r.ablauf.length ? "\n   - " + r.ablauf.join("\n   - ") : ""); }),
     "", "## Sitzungen", ...(u.lessons.length ? u.lessons.map((l) => "- " + l.id + " " + (l.date ? fmtDay(l.date) : "[ohne Termin]") + ": " + l.title + (l.cancelled ? " (ausgefallen – Ausfall-Eintrag für die Eltern)" : "")) : ["(noch keine)"])];
   lines.push(...freeDaysLines(u, now));
-  // Krankmeldungen: ausgefallene Termine, Stunden ohne Termin, freie Termine bis zum Ende, ob die Einheit überarbeitet werden muss
+  // Ausfälle: ausgefallene Termine, Stunden ohne Termin, freie Termine bis zum Ende, ob die Einheit überarbeitet werden muss
   const rv = u.revise || null, items = reviseItems(rv), sick = reviseItems(rv, "ausfall"), free = reviseItems(rv, "free"), plans = reviseItems(rv, "plan");
-  if (sick.length) {
-    const at = (x) => fmtDay(x.date) + (x.time ? " " + x.time : "");
-    lines.push("", "## Ausfälle", ...sick.map((x) => "- " + at(x) + ": Unterricht ausgefallen (Lehrkraft krank) – „" + x.title + "“ und alle folgenden Stunden sind um einen Termin nach hinten gerückt" +
-      (x.lengths && x.lengths.length ? "; geänderte Länge: " + x.lengths.map((g) => "Stunde " + g.n + " (" + g.from + " → " + g.to + " Min.)").join(", ") : "") + "."));
-  }
+  lines.push(...cancelLines(sick));
   if (free.length) lines.push("", "## Verschoben wegen unterrichtsfreier Tage", ...freeShiftLines(free));
   lines.push(...planLines(plans, rv && rv.open, true));
   const undated = u.rows.map((r, i) => ({ r, i })).filter((x) => !x.r.date);
   if (items.length || undated.length) {
     const free = freeSlots(u.params, u.rows, now);
-    lines.push("", "Stunden ohne Termin: " + (undated.length ? undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“ [uid " + x.r.uid + "]").join("; ") : "keine"),
+    lines.push("", "Stunden ohne Termin: " + (undated.length ? undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“ [uid " + x.r.uid + "]").join("; ") : "keine"), ...keptLines(u),
       "Noch freie Termine bis zum Ende der Einheit: " + (free.length ? free.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "") + " (" + x.minutes + " min)").join("; ") : "keine"),
       "Muss überarbeitet werden: " + (rv && rv.open && plans.some((x) => x.pending) ? "ja (roter Hinweis in der Einheit) – " + MOVE_FIRST + "." : rv && rv.open ? "ja (roter Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; save_unit_plan mit der uid jeder Stunde, die bleibt – fällt keine weg und kommt keine dazu, genügt update_unit_row; " + REVISED + ")" : "nein"));
   }
   return lines.join("\n");
 }
 
-const NO_MATERIAL = "Diese Sitzung ist ein Ausfall-Eintrag (Unterricht ausgefallen) – dafür gibt es kein Material. Die verschobene Stunde hat eine eigene Sitzung (siehe get_unit).";
-const NO_PLANNING = "Diese Sitzung ist ein Ausfall-Eintrag (Unterricht ausgefallen) – hier wird nichts geplant. Die verschobene Stunde hat eine eigene Sitzung (siehe get_unit).";
+const NO_MATERIAL = "Diese Sitzung ist ein Ausfall-Eintrag (Unterricht ausgefallen) – dafür gibt es kein Material. Gibt es die geplante Stunde noch, hat sie eine eigene Sitzung (siehe get_unit).";
+const NO_PLANNING = "Diese Sitzung ist ein Ausfall-Eintrag (Unterricht ausgefallen) – hier wird nichts geplant. Gibt es die geplante Stunde noch, hat sie eine eigene Sitzung (siehe get_unit).";
 const NO_UPDATE = "Diese Sitzung ist ein Ausfall-Eintrag (Unterricht ausgefallen) – daran ändert nur die Lehrkraft ihren Hinweis für die Eltern, hier wird nichts geplant. " +
-  "Die verschobene Stunde hat eine eigene Sitzung (siehe get_unit); dort trägst du z. B. den Inhalt für die Eltern ein.";
+  "Gibt es die geplante Stunde noch, hat sie eine eigene Sitzung (siehe get_unit); dort trägst du z. B. den Inhalt für die Eltern ein.";
 // Grundschule: Textmaterial sehen weder Kinder noch Eltern, und der Verlaufsplan kann nicht darauf verweisen (Abschlussprüfung F24)
 const NO_GS_TEXT = "In der Grundschule gibt es kein Textmaterial: Es erschiene weder bei den Kindern noch bei den Eltern und ließe sich im Verlaufsplan nicht verweisen. " +
   "Gestalte das Material als HTML-Seite und lege es mit add_material_pdf ab – Unterricks speichert es auch, wenn der Drucker gerade ausgelastet ist, und druckt es dann automatisch nach. " +
@@ -1187,15 +1194,15 @@ async function callTool(c, name, a) {
         ...(isSek1Class(u.klass) ? ["Planungsgrundlagen (Schulcurriculum und Kerncurriculum Sekundarstufe I) liefert get_planning_basis mit der unit_id."] : []),
         await areasText(c.db, u),
         "", "## Plan", JSON.stringify(u.plan, null, 1), "", "## Ablauf (Zeilen)", ...u.rows.map((r) => rowNumber(u.rows, r) + ". " + (r.date ? fmtDay(r.date) : "[ohne Termin]") + ": " + r.stundenfrage + (r.schritt != null ? " [Lernschritt " + (r.schritt + 1) + "]" : "") + "\n   " + rowCompetence(r.kompetenz) + "\n   - " + r.ablauf.join("\n   - ")),
-        // ohne Termin nur nach dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24) – sonst hat am Gymnasium jede Sitzung ein Datum
+        // ohne Termin z. B. nach einem Ausfall oder dem Verschieben wegen unterrichtsfreier Tage (Nachtrag 24)
         "", "## Sitzungen", ...(u.lessons.length ? u.lessons.map((l) => "- " + l.id + " " + (l.date ? fmtDay(l.date) : "[ohne Termin]") + ": " + l.title) : ["(noch keine)"]),
         ...freeDaysLines(u, c.now)];
-      // nach unterrichtsfreien Tagen oder einem neuen Stundenplan (units.revise): was passiert ist, Stunden ohne Termin, freie Termine
-      const rv = u.revise || null, moved = reviseItems(rv, "free"), plans = reviseItems(rv, "plan");
-      if (moved.length || plans.length) {
+      // nach Ausfällen, unterrichtsfreien Tagen oder einem neuen Stundenplan (units.revise): was passiert ist, Stunden ohne Termin, freie Termine
+      const rv = u.revise || null, out = reviseItems(rv, "ausfall"), moved = reviseItems(rv, "free"), plans = reviseItems(rv, "plan");
+      if (out.length || moved.length || plans.length || keptOf(u.rows, rv).length) {
         const undated = u.rows.map((r, i) => ({ r, i })).filter((x) => !x.r.date), free = freeSlots(u.params, u.rows, c.now);
-        lines.push(...(moved.length ? ["", "## Verschoben wegen unterrichtsfreier Tage", ...freeShiftLines(moved)] : []), ...planLines(plans, rv.open),
-          "Stunden ohne Termin: " + (undated.length ? undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“").join("; ") : "keine"),
+        lines.push(...cancelLines(out), ...(moved.length ? ["", "## Verschoben wegen unterrichtsfreier Tage", ...freeShiftLines(moved)] : []), ...planLines(plans, rv.open),
+          "Stunden ohne Termin: " + (undated.length ? undated.map((x) => "Stunde " + (x.i + 1) + " „" + x.r.stundenfrage + "“").join("; ") : "keine"), ...keptLines(u),
           "Noch freie Termine bis zum Ende der Einheit: " + (free.length ? free.map((x) => fmtDay(x.date) + (x.time ? " " + x.time : "") + " (" + x.minutes + " min)").join("; ") : "keine"),
           // Gymnasium: save_unit_plan ordnet nach Position den Sitzungen zu – Inhalte deshalb mit update_unit_row (wie im Prompt „Einheit mit Claude überarbeiten“)
           "Muss überarbeitet werden: " + (rv.open && plans.some((x) => x.pending) ? "ja (Hinweis in der Einheit) – " + MOVE_FIRST + "." : rv.open ? "ja (Hinweis in der Einheit – überarbeite sie nur nach Rücksprache mit der Lehrkraft; Inhalte und Stundenfragen mit update_unit_row und der Nummer nr jeder Stunde, " +
@@ -1287,7 +1294,7 @@ async function callTool(c, name, a) {
       let unitId, uid;
       if (a.lesson_id) {
         const l = await getLesson(c.db, a.lesson_id);
-        if (l.cancelled) return toolError("Diese Sitzung ist ein Ausfall-Eintrag (Unterricht ausgefallen) – sie hat keine eigene Stunde in der Einheit. Die verschobene Stunde hat eine eigene Sitzung; " +
+        if (l.cancelled) return toolError("Diese Sitzung ist ein Ausfall-Eintrag (Unterricht ausgefallen) – sie hat keine eigene Stunde in der Einheit. Gibt es die geplante Stunde noch, steht sie in get_unit; " +
           "mit unit_id und der uid der Stunde aus get_unit passt du sie an.");
         if (!l.unit_id || !l.unit_row) return toolError("Diese Sitzung gehört zu keiner Unterrichtseinheit.");
         unitId = l.unit_id; uid = l.unit_row;
@@ -1716,11 +1723,11 @@ async function callTool(c, name, a) {
       const rows = live.map((t) => ({ eintrag_id: t.id, art: t.kind, titel: t.title, ort: trashLine(t, label), gelöscht: new Date(t.deletedAt).toISOString(),
         wiederherstellbar_bis: new Date(t.until).toISOString(), sitzung: t.lessonId, einheit: t.unitId }));
       return toolText("Im Papierkorb von Unterricks (Gelöschtes der letzten " + TRASH_DAYS + " Tage, neueste zuerst):\n" +
-        live.map((t, i) => "- eintrag_id " + t.id + ": " + rows[i].ort + " – gelöscht am " + trashDay(t.deletedAt) + ", wiederherstellbar bis " + trashDay(t.until)).join("\n"),
+        live.map((t, i) => "- eintrag_id " + t.id + ": " + rows[i].ort + " – gelöscht am " + trashDay(t.deletedAt) + (t.by === "lehrkraft" ? " von der Lehrkraft (Ausfall)" : "") + ", wiederherstellbar bis " + trashDay(t.until)).join("\n"),
         { eintraege: rows });
     }
     case "restore_from_trash": {
-      const r = await restoreTrash(c, String(a.eintrag_id || ""));
+      const r = await restoreTrash(c, String(a.eintrag_id || ""), "claude");
       const gs = r.entry.place && r.entry.place.subject === GS_SUBJECT ? await gsCourseMap(c.db) : null;
       return toolText(trashLine(r.entry, (k) => (gs && gs.get(k) ? gs.get(k).short : "")) + " ist wiederhergestellt." + (r.notes.length ? " " + r.notes.join(" ") : "") +
         (r.target.lessonId ? " Sitzung: " + r.target.lessonId + " (get_lesson)." : r.target.unitId ? " Einheit: " + r.target.unitId + " (get_unit)." : ""),

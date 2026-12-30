@@ -1,6 +1,6 @@
 // papierkorb.js – Seite „Papierkorb“ (#/lk/papierkorb, Nachtrag 74): Was Claude über den Konnektor gelöscht hat (Material, Feibeitsblatt-Entwürfe und
 // -Verknüpfungen, Sitzungen, Unterrichtseinheiten), liegt hier TRASH_DAYS Tage. Wiederherstellen mit einem Klick, endgültig löschen einzeln oder alles.
-// Titel und Orte nur per textContent.
+// Dazu Sitzungen, die die Lehrkraft bei einem Ausfall in den Papierkorb gelegt hat (Umbau 3.H4 Teil B). Titel und Orte nur per textContent.
 import { h, clear, busy, confirmDialog, pageHead, icon } from "./ui.js";
 import { render, onLeave } from "./app.js";
 import { tapi, teacherBar, teacherFoot } from "./teacher.js";
@@ -8,8 +8,8 @@ import { TRASH_DAYS, TRASH_KIND_LABEL, trashWhere, trashDetails, trashDay } from
 
 export const TRASH_TITLE = "Papierkorb";
 export const TRASH_INTRO = "Hier liegt, was Claude über den Konnektor gelöscht hat – Material, Feibeitsblatt-Entwürfe und -Verknüpfungen, Sitzungen und " +
-  "Unterrichtseinheiten. Sie können es " + TRASH_DAYS + " Tage lang mit einem Klick wiederherstellen; danach löscht Unterricks es endgültig. " +
-  "Was Sie selbst in Unterricks löschen, landet nicht hier – dort fragt vorher ein Dialog nach.";
+  "Unterrichtseinheiten – und Sitzungen, die Sie bei einem Ausfall in den Papierkorb gelegt haben. Sie können es " + TRASH_DAYS + " Tage lang mit einem Klick wiederherstellen; danach löscht Unterricks es endgültig. " +
+  "Was Sie sonst selbst in Unterricks löschen, landet nicht hier – dort fragt vorher ein Dialog nach.";
 const SOON_MS = 3 * 86400e3;   // „nur noch … Tage“ hervorheben
 
 /* wohin nach dem Wiederherstellen: Sitzung oder Einheit */
@@ -57,7 +57,7 @@ export async function trashPage() {
       h("div", { class: "trashitem-head" }, h("span", { class: "trashkind", text: TRASH_KIND_LABEL[t.kind] || "Eintrag" }), h("h2", { id: hid, class: "trashitem-title", text: t.title })),
       where ? h("p", { class: "small trashitem-where", text: where }) : null,
       det ? h("p", { class: "small muted", text: det.charAt(0).toUpperCase() + det.slice(1) + "." }) : null,
-      h("p", { class: "small" + (soon ? " warnc" : " muted") }, "Gelöscht am " + trashDay(t.deletedAt) + " von Claude · wiederherstellbar bis " + trashDay(t.until)),
+      h("p", { class: "small" + (soon ? " warnc" : " muted") }, "Gelöscht am " + trashDay(t.deletedAt) + (t.by === "lehrkraft" ? " von Ihnen (Ausfall) · wieder" : " von Claude · wieder") + "herstellbar bis " + trashDay(t.until)),
       h("div", { class: "row" }, restore, drop));
     restore.setAttribute("aria-describedby", hid); drop.setAttribute("aria-describedby", hid);
     restore.addEventListener("click", () => busy(restore, async () => {

@@ -2717,3 +2717,12 @@ function fbTaskChecks(t, answer, i, opt) {
   if (opt.fromAi && ck.errors.concat(ms.errors).length) throw new Error(ck.errors.concat(ms.errors)[0]);
   return { ...(ck.points.length ? { checklist: ck.points } : {}), ...(ms.text ? { modelSolution: ms.text } : {}) };
 }
+
+/* Felder, die von selbst speichern (Sitzungsseiten): run() speichert und gibt true oder bei einem Fehler false zurück (die Meldung steht am Feld), waiting() = es ist noch etwas vorgemerkt.
+   settle() vor einem Schritt, nach dem die Eingabe weg wäre: wartet auf ein laufendes Speichern, holt ein vorgemerktes oder gescheitertes nach → ist alles gespeichert? */
+export function selfSaving(run, waiting) {
+  let last = Promise.resolve(true);
+  const save = () => (last = run());
+  const quiet = async () => { let p, good; do { p = last; good = await p; } while (p !== last); return good; };   // bis kein Speichern mehr läuft
+  return { save, settle: async () => { if ((await quiet()) && !waiting()) return true; save(); return (await quiet()) && !waiting(); } };
+}

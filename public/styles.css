@@ -1959,6 +1959,13 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .cancel-table { width: 100%; border-collapse: collapse; margin: .6rem 0; font-size: .95rem; }
 .cancel-table th, .cancel-table td { text-align: left; padding: .35rem .45rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .cancel-table td.none { font-weight: 700; }
+/* Ausfall (Umbau 3.H4 Teil B, public/ausfall.js): drei Antworten untereinander, jede mit ihrer Folge; auch in der Vorschau eines neuen Stundenplans (zwei Antworten je herausgenommener Klasse) */
+.af-ask { border: 0; padding: 0; margin: .4rem 0; min-width: 0; } .af-ask > legend { padding: 0; margin-bottom: .5rem; font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
+.af-opt { padding: .1rem 0 .9rem; } .af-opt + .af-opt { border-top: 1px solid var(--line); padding-top: .9rem; }
+.af-opt .fd-radio { display: flex; width: fit-content; max-width: 100%; cursor: pointer; } .af-opt .fd-radio:has(input:disabled) { cursor: default; color: var(--muted); background: transparent; }
+.af-opt > p { margin: .45rem 0 0; } .af-opt .table-wrap { margin-top: .3rem; } .af-opt .tp-list { margin-bottom: 0; }
+.tp-ask { margin: 1rem 0; padding: .9rem 1rem .6rem; border: 1px solid var(--line-ui); border-radius: var(--radius-s); } .tp-ask > legend { float: left; width: 100%; } .tp-ask > legend + * { clear: both; }
+.tp-need:empty { display: none; } .tp-need { font-weight: 700; } .af .notice { margin: 0; }
 .gs-placeholder .lead { font-size: 1.05rem; }
 .unit-cancelled { margin: .6rem 0 0; padding-left: 1.2rem; }
 

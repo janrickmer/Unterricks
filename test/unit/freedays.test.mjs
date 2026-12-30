@@ -250,7 +250,7 @@ test("Speichern und verschieben: beide Schulformen in einem Batch, Sitzungen mit
   // Krankmeldung (Grundschule) danach: rückt nur auf Tage, die für die Grundschule nicht frei sind; der rote Kasten zählt beides
   const pre = await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, gs.ids[1]);
   assert.deepEqual(pre.data.plan.moves.map((m) => m.to && m.to.date), ["2026-11-17", "2026-11-19", null], "über die Herbstferien hinweg");
-  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version }, gs.ids[1]);
+  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version, how: "shift" }, gs.ids[1]);
   const s2 = await unitGet(c, gs.id);
   assert.deepEqual(s2.revise.items.map((x) => x.kind || "krank"), ["free", "krank"]);
   assert.equal(JSON.parse((await c.db.prepare("SELECT params FROM units WHERE id=?1").bind(gs.id).first()).params).schoolBreaks, undefined, "auch nach der Krankmeldung nicht gespeichert");
@@ -356,10 +356,10 @@ test("Druckaufträge und Podcast: frei nur für die eine Schule – der Tag der 
 test("Krankmeldung ohne unterrichtsfreie Tage: Prompt und Kasten-Text wie bisher (Grundschule)", async () => {
   const { c, gs } = await setup();
   const pre = await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, gs.ids[2]);
-  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version }, gs.ids[2]);
+  await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version, how: "shift" }, gs.ids[2]);
   const u = await unitGet(c, gs.id);
   const t = claudeUnitRevisionPrompt({ unit: u, now: NOW });
-  assert.ok(t.includes("Wegen Ausfällen (Lehrkraft krank: Di, 10.11.2026 08:00) hat Unterricks die ausgefallene und alle folgenden Stunden der Einheit") && t.includes("trotz der Ausfälle ihre zentrale Lernaufgabe"));
+  assert.ok(t.includes("Wegen Ausfällen (Di, 10.11.2026 08:00) hat Unterricks die ausgefallene und alle folgenden Stunden der Einheit") && t.includes("trotz der Ausfälle ihre zentrale Lernaufgabe"));
   assert.ok(!t.includes("unterrichtsfrei") && !t.includes("Unterrichtsfreie"));
 });
 
@@ -436,7 +436,7 @@ test("Speichern und verschieben: Eintrag inzwischen gelöscht bzw. nicht angeleg
 test("Krankmeldung rückgängig: nie zurück auf einen Tag, der inzwischen für die Grundschule unterrichtsfrei ist", async () => {
   const { c, gs } = await setup();
   const pre = await call(c, GS.routeLessonCancel, "POST", "/x", { dryRun: true }, gs.ids[1]);
-  const done = await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version }, gs.ids[1]);
+  const done = await call(c, GS.routeLessonCancel, "POST", "/x", { version: pre.data.version, how: "shift" }, gs.ids[1]);
   assert.equal(done.status, 200);
   const after = await unitGet(c, gs.id);
   assert.deepEqual(after.rows.map((r) => r.date), ["2026-11-03", "2026-11-10", "2026-11-12", "2026-11-17", "2026-11-19", null]);
