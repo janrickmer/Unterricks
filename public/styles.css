@@ -2900,3 +2900,11 @@ textarea.sich-key:focus-visible { outline: 3px solid var(--ring, var(--fach-text
 :root:has(meta[name="unterricks-instanz"][content="test" i]):has(main.beamer) body::before { display: none; }
 @media print { :root:has(meta[name="unterricks-instanz"]) body::before { display: none; } }
 @media (forced-colors: active) { :root:has(meta[name="unterricks-instanz"][content="test" i]) body::before { border-bottom: 2px solid CanvasText; } }
+
+/* Vorschau „Schüleransicht ausprobieren“ (Umbau 4.H3) */
+.previewbar { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 3px solid var(--blau); }
+.previewbar .inner { max-width: 1280px; margin: 0 auto; padding: .5rem 1rem; display: flex; align-items: center; gap: .6rem 1rem; flex-wrap: wrap; }
+.preview-stands { display: flex; gap: .3rem; flex-wrap: wrap; margin-right: auto; }
+.preview-stands .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .preview-stands .btn[aria-pressed="true"] { background: #e8edf6; border-color: #e8edf6; color: #13213b; } }
+.preview-since { max-width: 1280px; margin: 0 auto; padding: 0 1rem .5rem; font-size: .9rem; }

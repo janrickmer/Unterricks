@@ -11,7 +11,7 @@ export const unitSessionMeta = (x) => [x.date ? fmtDay(x.date) : "ohne Termin", 
 
 /* → {el, update(list)}; list = [{id, title, date, durationMin, current}] aus der Antwort des Servers (unit); weniger als zwei → kein Bereich. Auf- bzw. zugeklappt
    bleibt, wie es war, wenn sich die Liste beim Neuladen der Daten ändert (z. B. eine weitere Sitzung beginnt). */
-export function unitSessionsBox() {
+export function unitSessionsBox(href = (id) => "#/schueler/s/" + id) {
   const el = h("div", { class: "unitsess-holder" });
   let key = "", open = false;
   function update(list) {
@@ -27,7 +27,7 @@ export function unitSessionsBox() {
       const inner = [h("span", { class: "us-q", text: x.title || "Sitzung" }), h("span", { class: "us-meta", text: unitSessionMeta(x) })];
       return h("li", { class: "us-item" + (x.current ? " current" : "") },
         x.current ? h("div", { class: "us-link", "aria-current": "page" }, ...inner, h("span", { class: "us-here", text: "Diese Sitzung" }))
-          : h("a", { class: "us-link", href: "#/schueler/s/" + x.id }, ...inner));
+          : h("a", { class: "us-link", href: href(x.id) }, ...inner));
     });
     const d = h("details", { class: "card unitsess" }, h("summary", null, h("h2", { text: UNIT_SESSIONS_TITLE }), h("span", { class: "us-count muted small", text: xs.length + " Sitzungen" })),
       h("ol", { class: "us-list" }, items));

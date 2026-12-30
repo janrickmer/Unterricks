@@ -246,20 +246,29 @@ async function studentHome() {
   show(me.profile || {});
 }
 
-/* ---------- Sitzungsraum der Schüler:innen ---------- */
+/* ---------- Sitzungsraum der Schüler:innen ----------
+ * io: womit die Seite arbeitet – Server, Speicher und Links. Die Vorschau der Lehrkraft (studentpreview.js, Umbau 4.H3) gibt ihr eigene mit. */
+const liveIo = (lessonId) => ({ preview: null, store, sapi, authFailed: studentAuthFailed, lessonHref: (id) => "#/schueler/s/" + id,
+  escapeHref: "#/schueler/escape/" + lessonId, back: ["#/schueler", "Zur Übersicht"] });
 async function studentRoom(lessonId) {
   dropCodeFocus();   // zurück in eine Sitzung, bevor das Formular für den Code gezeichnet war: der Wunsch „Fokus dorthin“ gilt nicht mehr (Nachtrag 44)
+  return sessionRoom(lessonId, liveIo(lessonId));
+}
+async function sessionRoom(lessonId, io, bar = null) {
+  const { preview, store, sapi } = io;
   const main = h("main", { class: "narrow" }, h("div", { class: "skeleton", text: "Lade die Sitzung …" }));
-  render(studentBar(), main, footer());
+  render(...(preview ? [bar.el, main] : [studentBar(), main, footer()]));
+  const backLink = () => h("a", { class: "btn", href: io.back[0] }, io.back[1]);
   let d;
   try { d = await sapi("GET", "/api/student/lessons/" + lessonId); }
   catch (e) {
-    if (studentAuthFailed(e)) return;
+    if (io.authFailed(e)) return;
     // Nachtrag 50: noch nicht begonnen (laut Kalender) – Kasten mit dem Beginn, die Seite öffnet sich dann von selbst
     if (e.code === "not_started") { clear(main).append(pageHead({ crumbs: [["#/schueler", "Meine Sitzungen"], "Unterrichtssitzung"], title: "Unterrichtssitzung" }), pendingBox({ message: e.message, startsAt: e.data.startsAt }, () => route())); return; }
-    clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), h("a", { class: "btn", href: "#/schueler" }, "Zur Übersicht")));
+    clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: e.message }), backLink()));
     return;
   }
+  if (preview) bar.set(d.preview.from);
   // Selbstlern-Phase mit iPads (Nachtrag 29 Teil B): eigene Ansicht (selbstlernview.js) – Erklärung, Ablaufplan mit den Stationen, Hausaufgabe,
   // weiteres Material und ganz unten die KI-Begriffshilfe; ohne Live-Fenster und ohne die Präsentation der ursprünglichen Planung.
   // Jahrgang 5/6 (analog, auf Papier) behält die bisherige Ansicht.
@@ -269,21 +278,21 @@ async function studentRoom(lessonId) {
     try { SV = await lazy(import("./selbstlernview.js")); }
     catch (e) {
       if (isModuleError(e)) { pageFailed(e, render); return; }
-      clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: "Die Selbstlern-Phase konnte nicht geladen werden: " + e.message }), h("a", { class: "btn", href: "#/schueler" }, "Zur Übersicht")));
+      clear(main).append(h("div", { class: "card" }, h("p", { class: "err", text: "Die Selbstlern-Phase konnte nicht geladen werden: " + e.message }), backLink()));
       return;
     }
   }
   const offset = (d.now || Date.now()) - Date.now();
   clear(main);
-  main.append(pageHead({ fach: d.lesson.subject, crumbs: [["#/schueler", "Meine Sitzungen"], d.lesson.title], title: d.lesson.title,
+  main.append(pageHead({ fach: d.lesson.subject, crumbs: preview ? [] : [["#/schueler", "Meine Sitzungen"], d.lesson.title], title: d.lesson.title,
     chips: [{ text: d.lesson.subjectName, strong: true }, classShort(d.lesson.klass), d.lesson.date ? fmtDay(d.lesson.date) : null] }));
   // 0) Nachtrag 44 (Teil 2): ist eine spätere Sitzung des Kurses schon dran (laut Plan oder schon live), ganz oben – vor allem anderen, auch in einer
   // Selbstlern-Phase oder Vertretung – der rote Hinweis mit „Aktuellste Sitzung laden“ (zur Eingabe des Sitzungscodes; die Sitzung wird dabei wie bei
   // jedem Seitenwechsel verlassen: Live-Verbindung und Zeitgeber enden). Ohne spätere Sitzung bleibt der Platz leer.
   const newerBox = newerNote({ onGo: () => wantCodeFocus() });
   newerBox.set(d.newer);
-  main.append(newerBox.el);
-  const fileRow = (f) => materialRow(f, d);
+  if (!preview) main.append(newerBox.el);   // Vorschau: sein Knopf führte in die echte Schüleransicht
+  const fileRow = (f) => materialRow(f, d, sapi);
   const sheetRow = (s) => sheetItem(s, d.feibeitsblattUrl);
 
   // 0) Vertretung: Hinweis auf die Abwesenheit der Lehrkraft und chronologische Anleitung ganz oben
@@ -297,7 +306,7 @@ async function studentRoom(lessonId) {
         renderMarkdown(x.anleitung || "")))),
       sub.abgabe ? h("p", null, h("strong", { text: "Was du abgibst: " }), sub.abgabe) : null,
       sub.escape ? h("div", { class: "escbox" }, h("h3", { text: "Escape-Room: " + sub.escape.name }), sub.escape.untertitel ? h("p", { class: "small", text: sub.escape.untertitel }) : null,
-        h("a", { class: "btn primary big", href: "#/schueler/escape/" + lessonId }, "Escape-Room starten"),
+        h("a", { class: "btn primary big", href: io.escapeHref }, "Escape-Room starten"),
         h("p", { class: "hint", text: "Sechs Stationen: erst die Bibliothek lesen (Notizen machen!), dann das Rätsel lösen. Am Ende führt dich ein Tunnel ins Feibeitsblatt, wo du abgibst. Neu laden kostet deinen Fortschritt – speichere zwischendurch deinen Zwischenstand." })) : null,
       h("p", { class: "hint", text: d.selbstlern && d.selbstlern.analog ? "Den Laufzettel und die Arbeitsblätter der Stationen bekommst du ausgedruckt."
         : "Das Material zu den Schritten findest du unten unter „Material“." + (d.sheets.length ? " Die Abgabe machst du im Feibeitsblatt (Knopf „Code kopieren und Feibeitsblatt öffnen“)." : "") })));
@@ -355,11 +364,11 @@ async function studentRoom(lessonId) {
   // Argumentationswippe und Plenums-Argumente (Nachtrag 70): je freigeschalteter Wippe ein aufklappbares Fenster unter der Live-Präsentation (die Argumente nur auf
   // diesem Gerät); die Plenums-Argumente der Lehrkraft nur, solange ihre Folie gezeigt wird – mitlesen, bewerten, Gruppenergebnis (nichts davon bleibt in der Sitzung)
   let wippeBadgeSync = () => {};   // Hinweis im Live-Fenster (startLive)
-  const wippes = studentWippes({ lessonId, onChange: () => wippeBadgeSync() });
+  const wippes = studentWippes({ lessonId, store, onChange: () => wippeBadgeSync() });
   const plenumIn = studentPlenum({ rate: (k, arg, w) => sapi("POST", "/api/student/lessons/" + lessonId + "/plenum", { body: { k, arg, w } }), onChange: () => wippeBadgeSync() });
   wippes.sync(d.wippes);
   // Nachtrag 50: „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ – ganz unten, aufklappbar
-  const unitBox = unitSessionsBox();
+  const unitBox = unitSessionsBox(io.lessonHref);
   unitBox.update(d.unit);
   pollRes.update(d.polls);
   collectRes.update(d.collects);
@@ -460,10 +469,14 @@ async function studentRoom(lessonId) {
   if (selbst) {
     // Ablaufplan der Selbstlern-Phase; die Hausaufgabe gleich darunter (von Anfang an sichtbar)
     main.classList.add("slv-room");
-    slv = SV.selbstlernView({ lessonId, d, sapi, now: () => Date.now() + offset, onLeave, consent: kiConsent, fileRow, sheetRow, onUnlock: () => paintMats(matsData) });
+    slv = SV.selbstlernView({ lessonId, d, sapi, store, escapeHref: io.escapeHref, now: () => Date.now() + offset, onLeave, consent: kiConsent, fileRow, sheetRow, onUnlock: () => paintMats(matsData) });
     main.append(...slv.sections, hwBox);
   } else if (d.selbstlern) main.append(presRow, kiBox, hwBox);   // Selbstlern-Phase in Jg. 5/6 (auf Papier): kein Live-Fenster – die Lehrkraft ist nicht da
-  else startLive();
+  else if (preview) {
+    // Vorschau: kein Live-Fenster und keine Verbindung (sie zählte sonst als Schüler:in) – die Wippen an ihrer Stelle
+    if (d.preview.live) main.append(h("p", { class: "notice preview-live", text: io.liveText }));
+    main.append(wippes.el, presRow, kiBox, hwBox);
+  } else startLive();
   if (presRow.parentNode) presRow.after(contentsRow);   // Nachtrag 65: „Inhalte dieser Sitzung“ direkt unter der Präsentation
 
   // 1) Live-Fenster ganz oben (nicht in einer Selbstlern-Phase: die Lehrkraft ist nicht da)
@@ -610,7 +623,8 @@ async function studentRoom(lessonId) {
     dropViewer(); clear(presRow);
     if (!pres) return;
     if (unlocked) {
-      viewer = slideViewer({ total: pres.upTo || pres.pages, cut: !!pres.upTo, now: () => Date.now() + offset, onStale: () => refresh(),
+      // die Folien-Links laufen nach echter Zeit ab, auch wenn die Vorschau eine gedachte zeigt
+      viewer = slideViewer({ total: pres.upTo || pres.pages, cut: !!pres.upTo, now: () => Date.now() + (preview ? 0 : offset), onStale: () => refresh(),
         fetchSlides: async (from, to) => {
           const r = await sapi("POST", "/api/student/lessons/" + lessonId + "/presentation-slides", { body: { from, to } });
           return { ...r, slides: (r.slides || []).map((x) => ({ ...x, url: apiUrl(x.url) })) };
@@ -682,7 +696,7 @@ async function studentRoom(lessonId) {
     if (document.visibilityState !== "visible") return;
     if (rw.visible() || pw.visible() || pending.some((t) => Date.now() + offset >= t) || Date.now() - loadedAt >= NEWER_RECHECK_MS) refresh(); else if (soon) plan();
   };
-  document.addEventListener("visibilitychange", onVisCh);
+  if (!preview) document.addEventListener("visibilitychange", onVisCh);
   onLeave(() => { gone = true; clearTimeout(chT); document.removeEventListener("visibilitychange", onVisCh); });
   renderPres();
 
@@ -782,7 +796,7 @@ async function studentRoom(lessonId) {
   main.append(unitBox.el);
 }
 /* Zeile einer Datei im Material (auch für die Stationen der Selbstlern-Phase): Link öffnen, Text lesen bzw. als PDF, Datei herunterladen */
-function materialRow(f, d) {
+function materialRow(f, d, sapi) {
   const acts = h("div", { class: "acts" });
   const meta = f.kind === "link" ? "Link · " + webUrlLabel(f.url) : f.kind === "text" ? "Text · als PDF herunterladen" : fmtBytes(f.size);
   const row = h("div", { class: "item" }, fileIcon(f.name, f.mime, f.kind), h("div", { class: "main" }, h("div", { class: "name", text: f.name }), h("div", { class: "meta", text: meta })), acts);
@@ -840,6 +854,12 @@ const ROUTES = [
   [/^#\/eltern\/([A-Za-z0-9_-]{32})(?:\/(s|pdf)\/([a-f0-9]{16})(?:\/([a-f0-9]{16}))?)?$/, (m) => lazy(import("./parents.js")).then((p) => p.parentsPage(m[1], m[2] || null, m[3] || null, m[4] || null)).catch(failed("Die Elternansicht"))],
   [/^#\/eltern(?:\/.*)?$/, () => lazy(import("./parents.js")).then((p) => p.parentsPage("", null, null, null)).catch((e) => (isModuleError(e) ? pageFailed(e, render) : go("#/")))],   // beschädigter Link: Meldung des Servers
   [/^#\/beamer$/, () => lazy(import("./beamer.js")).then((b) => b.beamerPage()).catch(failed("Das Beamerfenster"))],
+  // „Schüleransicht ausprobieren“ (Umbau 4.H3) – vor der übrigen Lehrkräfteansicht
+  [/^#\/lk\/schueler\/([a-f0-9]{16})(?:\/(danach|naechste))?$/, (m) => lazy(import("./studentpreview.js")).then((p) => {
+    if (!store.get("u.ttoken")) return go("#/lehrkraft");
+    const stand = m[2] || "beginn";
+    return sessionRoom(m[1], p.previewIo(m[1], stand), p.previewBar(m[1], stand));
+  }).catch(failed("Die Vorschau"))],
   [/^#\/(lehrkraft|lk)(\/.*)?$/, () => lazy(import("./teacher.js")).then((t) => t.route(location.hash)).catch(failed("Die Lehrkräfteansicht"))],
 ];
 // Nach einem Update von Unterricks (S24): Beim Seitenwechsel fragt update.js höchstens alle 15 Sekunden nach dem aktuellen Stand. Dafür verlässt die

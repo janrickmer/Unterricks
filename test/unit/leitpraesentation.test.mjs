@@ -275,7 +275,7 @@ test("Jg. 5/6: keine Leitpräsentation und kein Erklärvideo (keine iPads)", asy
 /* ---------- Oberfläche (Quelltext) ---------- */
 test("Schüleransicht und Karte: Leitpräsentation oben, Fortschritt je Gerät, Feibeitsblätter bis zur Folie gesperrt, Player mit KI-Kennzeichnung; Routen eingetragen", () => {
   const v = readFileSync(new URL("../../public/selbstlernview.js", import.meta.url), "utf8");
-  for (const s of ["sections: [...(guideSec ? [guideSec] : []), intro, plan]", "SLV_TEXT.locked(at)", "writeGuide(o.lessonId, gFile.id, seen, n)", "onFail: (box) =>",
+  for (const s of ["sections: [...(guideSec ? [guideSec] : []), intro, plan]", "SLV_TEXT.locked(at)", "writeGuide(o.lessonId, gFile.id, seen, n, o.store)", "onFail: (box) =>",
     "\"data-ai-generated\": \"true\"", "MEDIA_AI_NOTE(video)", "playsinline: true", "hidden() {"]) assert.ok(v.includes(s), s);
   assert.equal(SUB.GS_NO_SELBSTLERN.length > 0, true);
   const a = readFileSync(new URL("../../public/app.js", import.meta.url), "utf8");

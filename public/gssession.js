@@ -45,7 +45,9 @@ function autoSave(id, L, el, key, lessonKey, stateEl, onSaved) {
   // flush: ein wartendes Speichern sofort – abwartbar (Sitzung aus Datei laden: sonst überschriebe es danach die geladenen Texte)
   return { dirty: () => !!t || el.value !== (L()[lessonKey] || ""), flush: () => (t ? save() : Promise.resolve()), settle };
 }
-/* Karte „Elternansicht“ (Sitzung und Ausfall-Eintrag): Sitzungslink kopieren, Elternansicht ausprobieren, Hinweis der Lehrkraft, Link erneuern.
+/* im Kopf der Sitzungsseite, ohne Scrollen zu sehen (Umbau 4.H3, E60 (4)) */
+const parentsTry = (id) => h("a", { class: "btn small", id: "gs-try", href: "#/lk/eltern/" + id, target: "_blank", rel: "noopener" }, "Elternansicht ausprobieren", h("span", { class: "sr-only", text: " (öffnet in neuem Tab)" }));
+/* Karte „Elternansicht“ (Sitzung und Ausfall-Eintrag): Sitzungslink kopieren, Hinweis der Lehrkraft, Link erneuern.
    Der Link wird beim Aufbau schon geholt, damit das Kopieren im Klick selbst geschieht (Safari erlaubt die Zwischenablage nur dort) – und beim
    Zurückkehren in den Tab neu: In einem anderen Fenster kann er inzwischen erneuert oder (Krankmeldung) dem Ausfall-Eintrag übergeben worden sein. */
 function parentsCardDom(id, L, { status, noteState, noteTA }) {
@@ -88,8 +90,7 @@ function parentsCardDom(id, L, { status, noteState, noteTA }) {
   } }, "Neuen Link erzeugen");
   return h("section", { class: "card gs-parents", id: "gs-parents", "aria-labelledby": "gs-parents-h" }, h("h2", { id: "gs-parents-h", text: "Elternansicht" }),
     ...status,
-    h("div", { class: "row" }, copyBtn,
-      h("a", { class: "btn", id: "gs-try", href: "#/lk/eltern/" + id, target: "_blank", rel: "noopener" }, "Elternansicht ausprobieren", h("span", { class: "sr-only", text: " (öffnet in neuem Tab)" }))),
+    h("div", { class: "row" }, copyBtn),
     h("p", { class: "hint", text: "Wer den Link hat, sieht diese Sitzung und alle vorherigen Sitzungen dieses Kurses im Schuljahr." }),
     h("div", { class: "field" }, h("div", { class: "row between" }, h("label", { for: "gs-note" }, "Hinweis der Lehrkraft (optional)"), noteState), noteTA,
       h("p", { class: "hint", id: "gs-note-h", text: "Erscheint für die Eltern ganz oben in einem roten Feld. Bitte keine Namen von Kindern." })),
@@ -136,7 +137,7 @@ export async function gsSessionPage(id, d) {
       L().freeDay ? h("span", { class: "chip freechip", text: "Liegt auf einem unterrichtsfreien Tag (" + L().freeDay.label + ")" }) : null));
   };
   paintSubline();
-  main.append(pageHead({ fach: "gs", title: heading, sub: subline,
+  main.append(pageHead({ fach: "gs", title: heading, sub: subline, aside: parentsTry(id),
     crumbs: [["#/lk/klassen", "Klassen & Unterrichtseinheiten"], [coursePage, course ? course.short : "Kurs"], ...(st.unit ? [["#/lk/u/" + st.unit.id, st.unit.title || "Einheit"]] : []), L().title] }));
 
   /* ======================= Verlaufsplan (ganz oben) ======================= */
@@ -713,7 +714,7 @@ async function gsPlaceholderPage(id, d, main, course, coursePage) {
   const item = unit && unit.revise ? unit.revise.items.find((x) => x.placeholderId === id) : null;
   main.classList.add("gs-placeholder");
   const heading = h("h1", { text: "Ausgefallen: " + (l.date ? longDay(l.date) : "ohne Termin") });
-  main.append(pageHead({ fach: "gs", title: heading, sub: h("div", { class: "chips" }, ...nn(course ? h("span", { class: "chip", text: course.short }) : null, l.startTime ? h("span", { class: "chip", text: l.startTime + " Uhr" }) : null,
+  main.append(pageHead({ fach: "gs", title: heading, aside: parentsTry(id), sub: h("div", { class: "chips" }, ...nn(course ? h("span", { class: "chip", text: course.short }) : null, l.startTime ? h("span", { class: "chip", text: l.startTime + " Uhr" }) : null,
       l.durationMin ? h("span", { class: "chip", text: l.durationMin + " Minuten" }) : null)),
     crumbs: [["#/lk/klassen", "Klassen & Unterrichtseinheiten"], [coursePage, course ? course.short : "Kurs"], ...(unit ? [["#/lk/u/" + unit.id, unit.title || "Einheit"]] : []), "Ausgefallen"] }));
   const lead = h("p", { class: "lead", text: "An diesem Termin konnte der Unterricht nicht stattfinden." });

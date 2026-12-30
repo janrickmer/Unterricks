@@ -136,10 +136,10 @@ function wrapBy(text, fs, width, measure) {
 /* ---------- Schüler:innen: die eigenen Wippen ----------
    lessonId → {el, sync(list) (freigeschaltete Wippen aus den Daten der Sitzung [{n, q, task, at}]), live(w) (Wippe der gerade gezeigten Folie {k, n, q, task} bzw. null),
    showing (zeigt die Präsentation gerade eine Wippe?)}. Neu freigeschaltete Fenster erscheinen oben, aufgeklappt; die Seite sagt sie einmal an (ohne Fokuswechsel). */
-export function studentWippes({ lessonId, onChange = null }) {
+export function studentWippes({ lessonId, store: keep = store, onChange = null }) {
   const KEY = WIPPE_STORE_KEY(lessonId);
-  const read = () => { let o = null; try { o = JSON.parse(store.get(KEY) || "null"); } catch {} return cleanLocalWippes(o); };
-  const write = (d) => store.set(KEY, JSON.stringify(d));
+  const read = () => { let o = null; try { o = JSON.parse(keep.get(KEY) || "null"); } catch {} return cleanLocalWippes(o); };
+  const write = (d) => keep.set(KEY, JSON.stringify(d));
   const box = h("div", { class: "wippes-holder" }), say = h("p", { class: "sr-only", role: "status", "aria-live": "polite" });
   const wrap = h("div", { class: "wippes-wrap" }, say, box);
   const cards = new Map();   // id der Wippe → {el, …}
