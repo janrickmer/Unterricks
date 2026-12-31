@@ -332,25 +332,26 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
   nur dieser Klasse (z. B. eine Exkursion). Claude sieht die Tage in `get_unit` (Abschnitt „Unterrichtsfreie Tage (…)“, im Zeitraum und bis acht
   Wochen danach) und in den Prompts („Unterrichtsfreie Tage: …“); Stunden, die nach „Nur speichern“ an einem solchen Tag liegen, nennen
   `get_unit`, `get_lesson` und der Prompt „Einheit mit Claude überarbeiten“ ausdrücklich – Claude fragt dann, ob sie verschoben werden sollen.
-* **Podcast für den kommenden Unterricht:** Direkt unter dem Wochenkalender auf der Startseite steht der Knopf mit Kopfhörer-Symbol **„Podcast für den kommenden Unterricht entwickeln“**. Ein Podcast erklärt den
+* **Podcast entwickeln:** Auf der Startseite steht unter Kalender und Liste der Knopf mit Kopfhörer-Symbol **„Podcast entwickeln“**. Ein Podcast erklärt den
   Ablauf **aller Stunden eines Tages** beider Schulformen in der Reihenfolge, in der Sie unterrichten. Ablauf:
-  1. Klick auf den Knopf: Steht heute noch Unterricht bevor (eine Sitzung, deren Beginn später ist als jetzt; eine Sitzung ohne
-     eingetragenen Beginn zählt bis 18 Uhr), fragt Unterricks „Für welchen Unterricht ist der Podcast gedacht?“ – „Heute, …“ oder
-     „Nächster Schultag, …“. Sonst gilt gleich der nächste Schultag (wie bei den Druckaufträgen: Freitag bis Sonntag der Montag, Ferien und
-     Ausfälle laut Stundenplan übersprungen). Selbstlern-Phasen (und ältere, bestätigte Vertretungen) gehören nicht dazu – die Karte nennt sie
-     mit „Selbstlern-Phase – nicht im Podcast“.
+  1. Klick auf den Knopf: Unterricks zeigt die Unterrichtstage der nächsten vier Wochen (heute, solange die letzte Stunde nicht vorbei ist) –
+     zuerst **„Vollständig geplant“** (jede Stunde hat einen Schulportal-Eintrag bzw. Verlaufsplan; der nächste ist vorgewählt), dann
+     **„Noch nicht vollständig“** mit den fehlenden Stunden und „Trotzdem entwickeln“. Ausgefallene Sitzungen, unterrichtsfreie Tage und Tage
+     nur mit Selbstlern-Phasen bzw. Vertretungen fehlen. Bei jedem Tag steht, ob es schon einen Podcast gibt und wo ab Jahrgang 5 das
+     Fachwissen fehlt. Der Quelltext hat zwei Teile: den Tag im Überblick und das Fachwissen (ungekürzt); fehlt es, ergänzen Sie es über
+     „Fachwissen mit Claude ergänzen“.
   2. Die Karte nennt die Sitzungen des Tages mit ihrer Kopfzeile (Fach, Jahrgang, Wochentag, Datum, Beginn). Grundlage ist die
      **„Zusammenfassung der Sitzung für die Lehrkraft“**; fehlt sie, nimmt Unterricks **Thema und Schulportal-Eintrag** (Grundschule:
      **Verlaufsplan**) – ohne Schulportal-Zeichen und ohne die Zeile „⏸ Zwischenstopp“ – und sagt vorher, für welche Sitzungen das gilt.
      Endete die vorige Stunde eines Kurses mit einem **Zwischenstopp** und steht der offene Teil noch nicht in der Planung dieser Stunde
      (noch nicht entschieden bzw. „übernehmen“ entschieden, aber noch nicht neu geplant), nennt der Podcast ihn dazu („Achtung: In der
      vorigen Stunde dieses Kurses … wurde nicht alles geschafft …“), und die Karte sagt es bei der Sitzung – am besten planen Sie die
-     Stunde vorher mit Claude. Der Quelltext ist auf etwa 20 000 Zeichen begrenzt (je Sitzung höchstens 4 000 samt offenem Teil, bei vielen
+     Stunde vorher mit Claude. Teil 1 des Quelltexts ist auf etwa 20 000 Zeichen begrenzt (je Sitzung höchstens 4 000 samt offenem Teil, bei vielen
      Stunden etwas weniger – dann steht „Für den Podcast gekürzt.“ dabei).
   3. **„Auftrag für Claude in Chrome kopieren“**, dann in **Claude in Chrome** (Seitenleiste mit Strg+E bzw. Cmd+E) einfügen und Enter.
      Claude öffnet Gemini Notebook (notebook.google.com) in einem neuen Tab, legt das Notizbuch „Unterricks-Podcast TT.MM.JJJJ“ mit dem
      Quelltext als „Kopierter Text“ an, erzeugt im Bereich „Studio“ die „Audio-Zusammenfassung“ (Format „Detaillierte Analyse“, Deutsch;
-     die Steueranweisung bittet um höchstens 12 bis 15 Minuten), wartet und lädt die Folge herunter. Fragt Google nach Anmeldung oder
+     die Steueranweisung bittet um 5 bis 15 Minuten, in der Regel kurz), wartet und lädt die Folge herunter. Fragt Google nach Anmeldung oder
      Bestätigung, hält Claude an – das erledigen Sie selbst.
   4. **Ziehen Sie die heruntergeladene Datei** aus den Downloads von Chrome (Download-Symbol oben rechts) auf das Feld **„Podcast-Datei
      hier ablegen oder auswählen“** (auch daneben auf die Seite; oder Feld anklicken bzw. antippen und die Datei auswählen). Erlaubt:
@@ -360,14 +361,14 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
 
   Danach steht an der Stelle des Knopfes der **Player** „Podcast zum Unterricht am Montag, 16. November 2026“ mit „Abspielen“, „Pause“,
   Schieberegler zum Spulen (Pfeiltasten ±5 s, Bild auf/ab ±30 s) und Zeitangabe, darunter „KI-erzeugt mit Gemini Notebook“, „Podcast
-  löschen“ (mit Rückfrage) und „Podcast für einen anderen Tag entwickeln“. **Ohne Claude (z. B. am iPad):** aufklappbar in der Karte stehen
+  löschen“ (mit Rückfrage) und „Podcast entwickeln“. **Ohne Claude (z. B. am iPad):** aufklappbar in der Karte stehen
   Quelltext und Steueranweisung zum einzelnen Kopieren und die Schritte in Gemini Notebook von Hand.
   * **Voraussetzungen:** Claude in Chrome ist eine Browser-Erweiterung – nur in Chrome am Computer und mit einem bezahlten Claude-Tarif;
     Browser-Aufträge verbrauchen deutlich mehr Claude-Kontingent als ein Chat. Gemini Notebook nutzen Sie mit **Ihrem** Google-Konto (mit
     einem Schulkonto sind womöglich nur wenige Audio-Zusammenfassungen am Tag möglich, z. B. drei). Unterricks steuert Gemini Notebook nicht
     selbst (es gibt keine offizielle Schnittstelle dafür) und gibt Claude nie selbst einen Auftrag – er steht nur in Ihrer Zwischenablage.
   * **Länge:** In Gemini Notebook lässt sich die Länge auf Deutsch nicht fest vorgeben (laut Google-Hilfe gibt es die Längenauswahl nur auf
-    Englisch); die Steueranweisung bittet um höchstens 12 bis 15 Minuten, garantiert ist das nicht.
+    Englisch); die Steueranweisung bittet um 5 bis 15 Minuten, garantiert ist das nicht.
   * **Datenfluss:** An Google gehen über Ihr Konto nur die Zusammenfassungen bzw. die Planung der Stunden und – seit Nachtrag 68 – das „Fachwissen
     für die Lehrkraft“ (Quelltext unter „Ohne Claude“ zum Nachlesen). Unterricks speichert keine Namen von Schüler:innen, Claude schreibt die Zusammenfassungen ohne Namen, und die Steueranweisung
     verbietet Namen ausdrücklich; stehen trotzdem Namen in einer Zusammenfassung oder Planung (z. B. von Hand ergänzt), gehen sie mit – prüfen
@@ -376,10 +377,9 @@ gleich in `public/_headers`, im Worker und – für GitHub Pages – in `scripts
     abspielbar (über einen signierten Link, 12 Stunden gültig) – nie für Schüler:innen, Eltern, am Beamer oder in der Präsentation. Die
     heruntergeladene Datei bleibt außerdem in Ihrem Download-Ordner, bis Sie sie löschen (die Karte erinnert daran), und in Gemini Notebook,
     bis Claude bzw. Sie das Notizbuch gelöscht haben.
-  * **Löschen:** Ein Podcast je Tag (eine neue Datei ersetzt die alte). Ist der Unterrichtstag vorbei, erscheint wieder der Knopf; die Datei
-    wird **zwei Tage nach dem Unterrichtstag** automatisch gelöscht (Podcast für Montag → ab Mittwoch 0:00 Uhr) – beim nächsten Öffnen einer
-    Startseite bzw. im gelegentlichen Aufräumen; die Lebenszyklus-Regel für R2 (siehe Einrichtung, Schritt 4) ist das Sicherheitsnetz. Podcasts sind nicht
-    in der Sicherung und nicht in Sitzungsdateien; „Unterricks zurücksetzen“ löscht sie mit.
+  * **Löschen:** Ein Podcast je Tag (eine neue Datei ersetzt die alte). Er wird **mit dem Ende der letzten Stunde** dieses Tages gelöscht
+    (ohne Beginn: um 24 Uhr); der Player nennt den Zeitpunkt, eine Änderung am Plan gilt sofort. Podcasts sind nicht in der Sicherung und nicht
+    in Sitzungsdateien; „Unterricks zurücksetzen“ löscht sie mit.
 * **Aufforderungen an die Lehrkraft unterstrichen:** Muss die Lehrkraft an einer Stelle auf Material zurückgreifen, das nur sie hat
   (z. B. einen Vorlesetext oder eine Lösung), schreiben Claude und die kostenlose KI das als eigenen, unterstrichenen Stichpunkt in die
   Phase, z. B. `- __Lehrkraft liest den Vorlesetext ~~Die Arche Noah~~ vor.__` im Schulportal-Eintrag (bzw. im Verlaufsplan der
@@ -1193,7 +1193,7 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
     „mit Fachwissen“. Eine Sitzung mit Fachwissen bekommt im Quelltext mehr Platz; bei sehr vielen Stunden wird gekürzt („Für den Podcast gekürzt.“). **Ohne Fachwissen** bleiben
     Quelltext und Steueranweisung genau wie bisher.
   * **Prompts:** „Stunde mit Claude planen“ bzw. „… ändern“ hat einen Speicherschritt direkt nach den Phasentexten („sachlich und fachlich korrekt, für mich – nicht für die
-    Schüler:innen …, etwa 150 bis 300 Wörter … Überarbeiten wir die Planung später (z. B. nach einem Zwischenstopp), aktualisiere auch das Fachwissen.“); ohne Connector bittet
+    Schüler:innen …, etwa 400 bis 600 Wörter … Überarbeiten wir die Planung später (z. B. nach einem Zwischenstopp), aktualisiere auch das Fachwissen.“); ohne Connector bittet
     Claude Sie, es selbst einzutragen. „Einheit mit Claude überarbeiten“ (nach unterrichtsfreien Tagen) erinnert daran, das Fachwissen anzupassen, wenn sich die Inhalte einer
     Sitzung ändern. `get_lesson` zeigt es (bzw. „noch leer“), `save_schulportal_entry` erinnert, wenn es fehlt oder der Eintrag danach geändert wurde.
   * **Wo es noch steht:** „Sitzung als Datei“ und die Sicherung (beim Laden in eine Sitzung am Gymnasium übernommen, Datumsangaben angepasst), **„Alle Unterlagen dieser

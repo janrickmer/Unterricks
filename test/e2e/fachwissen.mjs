@@ -86,11 +86,11 @@ export async function fachwissenE2E({ browser, tp: tp0, BASE, T, tool, ok, OUT, 
     await tp.locator("#knowfold").waitFor({ state: "visible", timeout: 10000 });
 
     /* ---------- Podcast: Grundlage, Quelltext, Steueranweisung ---------- */
-    const plan = (await T("GET", "/api/teacher/podcast/plan")).data.plans.find((p) => p.date === day);
-    const s = plan && plan.sessions.find((x) => x.id === S.id);
+    const plan = { date: day, sessions: (await T("GET", "/api/teacher/podcast/plan?day=" + day)).data.sessions };
+    const s = plan.sessions.find((x) => x.id === S.id);
     ok(!!s && s.knowledge === more, "GET /api/teacher/podcast/plan: die Sitzung trägt das Fachwissen");
     const src = PL.podcastSource(plan);
-    ok(src.text.includes(PL.PODCAST_KNOWLEDGE_HEAD + "\n" + more) && PL.podcastSteer(src) === PL.PODCAST_STEER_KNOWLEDGE && PL.PODCAST_STEER_KNOWLEDGE.length <= 500,
+    ok(src.text.includes(PL.PODCAST_PART2) && src.text.includes(more) && PL.podcastSteer(src) === PL.PODCAST_STEER_KNOWLEDGE && PL.PODCAST_STEER_KNOWLEDGE.length <= 500,
       "Podcast-Quelltext enthält das Fachwissen der Stunde; die Steueranweisung (" + PL.PODCAST_STEER_KNOWLEDGE.length + " Zeichen) bittet darum, es in Grundzügen zu erklären");
     const task = PL.podcastTask(day, src.text, PL.podcastSteer(src));
     ok(task.includes("„" + PL.PODCAST_STEER_KNOWLEDGE + "“") && task.includes("Fachlich umstritten ist vor allem das Wahlalter"), "Auftrag für Claude in Chrome: Steueranweisung und Quelltext mit dem Fachwissen");
@@ -100,15 +100,16 @@ export async function fachwissenE2E({ browser, tp: tp0, BASE, T, tool, ok, OUT, 
       await tp.goto(BASE + "/#/lk");
       await tp.locator(".podcast .pc-go").waitFor({ timeout: 20000 });
       await tp.locator(".podcast .pc-go").click();
-      const head = tp.locator("#pc-h"), choice = tp.locator(".modal .pc-choice", { hasText: "Heute" });
-      await Promise.race([head.waitFor({ timeout: 20000 }), choice.waitFor({ timeout: 20000 })]);
-      if (await choice.count()) await choice.click();
-      await head.waitFor({ timeout: 20000 });
+      const radio = tp.locator('input[name=pc-day][value="' + day + '"]');
+      await tp.locator(".pc-pick").waitFor({ timeout: 20000 });
+      if (await radio.count()) { await radio.check(); await tp.getByRole("button", { name: "Für diesen Tag entwickeln" }).click(); }
+      else await tp.getByRole("button", { name: "Trotzdem entwickeln: " + PL.podcastDayShort(day) }).click();
+      await tp.locator(".pc-prep #pc-h").waitFor({ timeout: 20000 });
       const li = tp.locator(".pc-sessions li", { hasText: "Wer darf wählen?" });
       ok(await li.locator(".pc-know").count() === 1 && (await tp.locator(".pc-know-note").textContent()).includes("„Fachwissen für die Lehrkraft“ im Quelltext"),
         "Podcast-Karte: „mit Fachwissen“ bei der Sitzung und der Hinweis zur Steueranweisung");
       await tp.locator(".pc-manual > summary").click();
-      ok((await tp.inputValue("#pc-steer")) === PL.PODCAST_STEER_KNOWLEDGE && (await tp.inputValue("#pc-src")).includes(PL.PODCAST_KNOWLEDGE_HEAD + "\n" + more), "„Ohne Claude“: Steueranweisung mit dem Satz zum Fachwissen, Quelltext mit dem Fachwissen");
+      ok((await tp.inputValue("#pc-steer")) === PL.PODCAST_STEER_KNOWLEDGE && (await tp.inputValue("#pc-src")).includes(more), "„Ohne Claude“: Steueranweisung mit dem Satz zum Fachwissen, Quelltext mit dem Fachwissen");
       await tp.locator(".podcast").screenshot({ ...SHOT, style: SHOT.style + " .topbar{position:static!important}", path: join(OUT, "fachwissen-podcast-karte.png") });
       await tp.locator(".podcast").getByRole("button", { name: "Abbrechen" }).click();
     }

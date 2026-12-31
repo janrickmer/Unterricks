@@ -306,8 +306,7 @@ test("Kalender, Druckaufträge, Podcast-Tag, Connector, Prompts der Überarbeitu
   assert.deepEqual(pn.freeDays, [{ from: "2026-11-09", to: "2026-11-13", label: "Herbstferien", scope: "both" }]);
   // Podcast: derselbe „nächste Schultag“ – die Herbstferien zählen für beide Schulen nicht
   const pc = (await call(c, PC.routePodcastPlan, "GET", "/x")).data;
-  assert.deepEqual([pc.candidate, pc.next, pc.plans.map((x) => [x.date, x.sessions.map((s) => s.id)])], ["2026-11-09", "2026-11-16", [["2026-11-16", [gym.ids[2]]]]],
-    "Podcast für den nächsten Schultag nach den Herbstferien (die Sitzung am Brückentag blieb dort)");
+  assert.deepEqual(pc.days.filter((x) => x.date > "2026-11-06" && x.date <= "2026-11-16"), [], "Herbstferien und die Sitzung am freien Tag zählen nicht");
   c.now = NOW;
   // Connector: Abschnitt in get_unit, Satz in get_planning_basis nur mit Einträgen der Schule, update_lesson lehnt ab
   const gu = await mcp(c, "get_unit", { unit_id: gym.id });
@@ -343,13 +342,13 @@ test("Druckaufträge und Podcast: frei nur für die eine Schule – der Tag der 
   await call(c, FD.routeFreeDayCreate, "POST", "/x", body({ ...GSTAG, from: "2026-11-03", to: "2026-11-03" }, { shift: true }));
   pn = (await call(c, PJ.routePrintNext, "GET", "/x")).data;
   let pc = (await call(c, PC.routePodcastPlan, "GET", "/x")).data;
-  assert.deepEqual([pn.date, pc.next, pn.sessions.map((s) => s.id)], ["2026-11-04", "2026-11-04", [gym.ids[1]]], "Mittwoch (Gymnasium) statt Dienstag");
+  assert.deepEqual([pn.date, pc.days.find((x) => x.date >= "2026-11-03").date, pn.sessions.map((s) => s.id)], ["2026-11-04", "2026-11-04", [gym.ids[1]]], "Mittwoch (Gymnasium) statt Dienstag");
   assert.deepEqual(pn.freeDays, [{ from: "2026-11-03", to: "2026-11-03", label: "Schulfest", scope: "gs" }], "der übersprungene Dienstag (den Text prüft printnext.test.mjs)");
   // dazu Mittwoch nur fürs Gymnasium frei (verschoben): Donnerstag hat die Grundschule Unterricht (ihre verschobene Stunde 1)
   await call(c, FD.routeFreeDayCreate, "POST", "/x", body(PTAG, { shift: true }));
   pn = (await call(c, PJ.routePrintNext, "GET", "/x")).data;
   pc = (await call(c, PC.routePodcastPlan, "GET", "/x")).data;
-  assert.deepEqual([pn.date, pc.next, pn.sessions.map((s) => s.id)], ["2026-11-05", "2026-11-05", [gs.ids[0]]], "Donnerstag (Grundschule)");
+  assert.deepEqual([pn.date, pc.days.find((x) => x.date >= "2026-11-03").date, pn.sessions.map((s) => s.id)], ["2026-11-05", "2026-11-05", [gs.ids[0]]], "Donnerstag (Grundschule)");
   assert.deepEqual(pn.freeDays.map((f) => f.label), ["Schulfest", "Pädagogischer Tag"]);
 });
 

@@ -365,6 +365,7 @@ test("Laufzeit neu gestartet: der Stand der Präsentation ist da; die nächtlich
     assert.equal(st.active, true); assert.equal(st.slide, 3); assert.equal(st.fileId, FILE);
     assert.deepEqual(await lauf.auftraege.pruefe(), { art: "aufraeumen", ergebnis: "fertig" }, "scheduled lief mit der echten Datenbank");
     assert.deepEqual(await lauf.auftraege.pruefe(), { art: "nachdrucken", ergebnis: "fertig" });
+    assert.deepEqual(await lauf.auftraege.pruefe(), { art: "podcasts", ergebnis: "fertig" });
     assert.equal(await lauf.auftraege.pruefe(), null);
   } finally { await lauf.beenden(3000); }
 });

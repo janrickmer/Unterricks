@@ -1,5 +1,4 @@
-// Feld „Podcast für den kommenden Unterricht“ (public/podcast.js, Nachtrag 22) im Browser-Ersatz (fake-dom.mjs): Knopf, Dialog „heute oder nächster
-// Schultag?“, Karte mit Sitzungen, Auftrag in der Zwischenablage, Ablagefeld (Prüfung vor dem Hochladen, Fortschritt), Player (Abspielen/Pause,
+// Feld „Podcast entwickeln“ (public/podcast.js, Nachtrag 22, Umbau 4.H6) im Browser-Ersatz (fake-dom.mjs): Knopf, Wahl des Tages, Karte mit Sitzungen, Auftrag in der Zwischenablage, Ablagefeld (Prüfung vor dem Hochladen, Fortschritt), Player (Abspielen/Pause,
 // Spulen per Tastatur, Zeitangabe), Löschen mit Rückfrage, Fokus. Der Server über globalThis.__tapi, Audio und Hochladen über PC.io.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -26,7 +25,18 @@ const PLAN = () => ({ ok: true, today: "2026-11-17", candidate: "2026-11-18", ne
     sess({ n: 3, subject: "gs", school: "gs", label: "Religion 2ab", startTime: "09:40", head: "Religion · Jahrgang 2 (Klassen 2a, 2b) · Mittwoch, 18.11.2026, 9:40 Uhr", title: "Josef", fallback: "Einstieg\nErzählung" }),
     sess({ n: 4, startTime: "11:30", label: "Ethik 10C", subject: "ethik", head: "Ethik · Jahrgang 10 (Klasse 10c) · Mittwoch, 18.11.2026, 11:30 Uhr", substitute: true }),
   ] }] });
-const POD = (o = {}) => ({ id: "c".repeat(16), day: "2026-11-18", mime: "audio/wav", size: 8044, createdAt: NOW, deleteAfter: Date.UTC(2026, 10, 19, 23), url: "/api/podcast/" + "c".repeat(16) + "?e=1&s=x", urlExpires: NOW + 12 * 3600e3, ...o });
+const PLAN_ROUTES = (plans = () => PLAN().plans, more = {}) => [
+  [/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ok: true, today: "2026-11-17", days: plans().map((p) => ({ date: p.date, full: true, hours: p.sessions.length, missing: [], knowledgeMissing: [], klausur: [], podcast: false, ...more[p.date] })) })],
+  [/^GET \/api\/teacher\/podcast\/plan\?day=(.+)$/, (m) => ({ ok: true, day: m[1], sessions: plans().find((p) => p.date === m[1]).sessions })]];
+/* Knopf → Wahl des Tages → Karte für den vorgewählten (ersten vollständigen) Tag */
+async function openPrep(card) {
+  D.userClick(button(card, PC.GO_LABEL));
+  await until(() => button(card, PC.PICK_LABEL), "Wahl des Tages");
+  D.userClick(button(card, PC.PICK_LABEL));
+  await until(() => $(".pc-sessions, .pc-empty", card), "Karte");
+}
+const morgen = () => PLAN().plans.slice(1);
+const POD = (o = {}) => ({ id: "c".repeat(16), day: "2026-11-18", mime: "audio/wav", size: 8044, createdAt: NOW, deleteAfter: Date.UTC(2026, 10, 18, 11), url: "/api/podcast/" + "c".repeat(16) + "?e=1&s=x", urlExpires: NOW + 12 * 3600e3, ...o });
 
 /* Audio-Ersatz: Ereignisse wie im Browser (play → playing, pause; Metadaten nach dem Setzen der Quelle) */
 function fakeAudio(rec) {
@@ -59,20 +69,19 @@ async function mount(routes, list = { ok: true, today: "2026-11-17", podcasts: [
   return card;
 }
 
-test("Knopf → Dialog „heute oder nächster Schultag?“ → Karte: Sitzungen, Ersatz und Vertretung genannt, Auftrag in der Zwischenablage", async () => {
-  const card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => PLAN()]]);
+test("Knopf → Wahl des Tages (vollständige zuerst, der nächste vorgewählt) → Karte: Sitzungen, Ersatz und Vertretung genannt, Auftrag in der Zwischenablage", async () => {
+  const card = await mount(PLAN_ROUTES(undefined, { "2026-11-17": { full: false, missing: [{ label: "13:00 PoWi 9B", href: "#/lk/s/x" }] } }));
   const go = button(card, PC.GO_LABEL);
   assert.ok(go && $("svg", go), "Knopf mit Kopfhörer-Symbol");
-  assert.equal(PC.GO_LABEL, "Podcast für den kommenden Unterricht entwickeln");
+  assert.equal(PC.GO_LABEL, "Podcast entwickeln");
   D.userClick(go);
-  await until(() => $(".modal"), "Dialog");
-  const dlg = $(".modal");
-  assert.equal(dlg.getAttribute("aria-label"), "Für welchen Unterricht ist der Podcast gedacht?");
-  const choices = $$(".pc-choice", dlg).map((b) => $(".pc-cl", b).textContent + " | " + $(".pc-cs", b).textContent);
-  assert.deepEqual(choices, ["Heute, Dienstag, 17.11. | noch 1 Stunde", "Nächster Schultag, Mittwoch, 18.11. | 2 Stunden"]);
-  await until(() => document.activeElement === $$(".pc-choice", dlg)[0], "Fokus auf „Heute“");
-  D.userClick($$(".pc-choice", dlg)[1]);
-  await until(() => $("#pc-h", card), "Karte");
+  await until(() => $(".pc-days", card), "Wahl");
+  assert.deepEqual($$(".pc-sub", card).map((h) => h.textContent), ["Vollständig geplant", "Noch nicht vollständig"]);
+  assert.equal($("input", card).value, "2026-11-18");
+  assert.equal($(".pc-days a", card).getAttribute("href"), "#/lk/s/x");
+  assert.ok(button(card, PC.ANYWAY_LABEL));
+  D.userClick(button(card, PC.PICK_LABEL));
+  await until(() => $(".pc-sessions", card), "Karte");
   assert.equal($("#pc-h", card).textContent, "Podcast für den Unterricht am Mittwoch, 18. November 2026");
   assert.equal(document.activeElement, $("#pc-h", card), "Fokus auf der Überschrift der Karte – " + desc(document.activeElement));
   assert.equal(card.getAttribute("aria-labelledby"), "pc-h");
@@ -104,18 +113,18 @@ test("Knopf → Dialog „heute oder nächster Schultag?“ → Karte: Sitzungen
 });
 
 // Nachtrag 68, Änderung 3: „Fachwissen für die Lehrkraft“ (Gymnasium) – Abzeichen je Sitzung, Hinweis, Auftrag und Steueranweisung mit dem zusätzlichen Satz
-test("Fachwissen für die Lehrkraft: Abzeichen „mit Fachwissen“, Hinweis, Quelltext und Steueranweisung (Auftrag und „Ohne Claude“) mit dem Satz zum Fachwissen", async () => {
+test("Fachwissen: Abzeichen je Sitzung ab Jahrgang 5, fehlendes genannt mit Knopf, Quelltext mit Teil 2 und die Steueranweisung dazu", async () => {
   const KNOW = "Wahlen sind allgemein, unmittelbar, frei, gleich und geheim (Artikel 38 Grundgesetz).";
-  const plan = () => { const p = PLAN(); p.plans[1].sessions[0].knowledge = KNOW; return { ...p, plans: p.plans.slice(1) }; };
-  const card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => plan()]]);
-  D.userClick(button(card, PC.GO_LABEL));
-  await until(() => $("#pc-h", card), "Karte");
+  const plan = () => { const p = morgen(); Object.assign(p[0].sessions[0], { senior: true, knowledge: KNOW }); p[0].sessions[2] = { ...p[0].sessions[2], substitute: false, senior: true }; return p; };
+  const card = await mount(PLAN_ROUTES(plan));
+  await openPrep(card);
   const li = $$(".pc-sessions li", card);
-  assert.ok($(".pc-know", li[0]) && $(".pc-know", li[0]).textContent === "mit Fachwissen" && !$(".pc-know", li[1]), "nur bei der Sitzung mit Fachwissen");
+  assert.equal($(".pc-know", li[0]).textContent, "mit Fachwissen"); assert.ok(!$(".pc-know", li[1]) && !$(".pc-noknow", li[1]), "Grundschule ohne");
+  assert.equal($(".pc-noknow", li[2]).textContent, "Fachwissen fehlt");
   assert.equal($(".pc-know-note", card).textContent, PC.PODCAST_KNOW_NOTE(1));
-  assert.equal(PC.PODCAST_KNOW_NOTE(1), "Für 1 Sitzung steht auch das „Fachwissen für die Lehrkraft“ im Quelltext – die Steueranweisung bittet Gemini Notebook, es neben dem Ablauf in Grundzügen zu erklären.");
-  const src = P.podcastSource(plan().plans[0]);
-  assert.ok(src.text.includes(P.PODCAST_KNOWLEDGE_HEAD + "\n" + KNOW));
+  assert.ok($(".pc-noknow-note", card).textContent.includes("11:30 Ethik 10C") && button(card, "Fachwissen mit Claude ergänzen"));
+  const src = P.podcastSource({ date: "2026-11-18", sessions: plan()[0].sessions });
+  assert.ok(src.text.includes(P.PODCAST_PART2) && src.text.includes(KNOW) && src.text.includes(P.PODCAST_NO_KNOWLEDGE));
   D.userClick(button(card, PC.COPY_LABEL));
   await until(() => rec.copies.length === 1, "kopiert");
   assert.equal(rec.copies[0], P.podcastTask("2026-11-18", src.text, P.PODCAST_STEER_KNOWLEDGE));
@@ -124,18 +133,13 @@ test("Fachwissen für die Lehrkraft: Abzeichen „mit Fachwissen“, Hinweis, Qu
   assert.equal(globalThis.__domErrors.length, 0, globalThis.__domErrors.join("\n"));
 });
 
-test("ohne Unterricht heute direkt der nächste Schultag; nichts in Sicht → Meldung; Tag nur laut Stundenplan → Hinweis ohne Ablagefeld", async () => {
-  let card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ...PLAN(), plans: PLAN().plans.slice(1) })]]);
-  D.userClick(button(card, PC.GO_LABEL));
-  await until(() => $("#pc-h", card), "Karte ohne Dialog");
-  assert.equal($(".modal"), null);
-  card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ok: true, today: "2026-11-17", next: null, plans: [] })]]);
+test("nichts in Sicht → Meldung; Tag nur laut Stundenplan → Hinweis ohne Ablagefeld", async () => {
+  let card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ok: true, today: "2026-11-17", days: [] })]]);
   D.userClick(button(card, PC.GO_LABEL));
   await until(() => $(".pc-status", card).textContent, "Meldung");
-  assert.equal($(".pc-status", card).textContent, "In den nächsten Wochen ist kein Unterricht geplant – für einen Podcast braucht Unterricks einen Tag mit Unterricht.");
-  card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ok: true, today: "2026-11-20", next: "2026-11-23", plans: [{ date: "2026-11-23", sessions: [] }] })]]);
-  D.userClick(button(card, PC.GO_LABEL));
-  await until(() => $(".pc-empty", card), "Hinweis");
+  assert.equal($(".pc-status", card).textContent, "In den nächsten vier Wochen ist kein Unterricht geplant – für einen Podcast braucht Unterricks einen Tag mit Unterricht.");
+  card = await mount(PLAN_ROUTES(() => [{ date: "2026-11-23", sessions: [] }]));
+  await openPrep(card);
   assert.match($(".pc-empty", card).textContent, /^Am Montag, 23\.11\.2026, ist laut Stundenplan Unterricht, aber noch keine Sitzung angelegt\./);
   assert.equal($("#pc-drop", card), null); assert.equal(button(card, PC.COPY_LABEL), undefined);
 });
@@ -144,9 +148,8 @@ test("Zwischenstopp der vorigen Stunde: die Karte nennt den offenen Teil je Sitz
   const plan = PLAN().plans[1];
   plan.sessions[0].carry = { state: "open", date: "2026-11-17", text: "Plakat fertigstellen" };
   plan.sessions[1].carry = { state: "take", date: "2026-11-16", text: "Lied singen" };
-  const card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ...PLAN(), plans: [plan] })]]);
-  D.userClick(button(card, PC.GO_LABEL));
-  await until(() => $("#pc-h", card), "Karte");
+  const card = await mount(PLAN_ROUTES(() => [plan]));
+  await openPrep(card);
   const items = $$(".pc-sessions li", card).map((li) => li.textContent);
   assert.ok(items[0].endsWith(PC.CARRY_NOTE.open) && items[0].includes("bei Bedarf in der Sitzung anpassen."), items[0]);
   assert.ok(items[1].endsWith(PC.CARRY_NOTE.take), items[1]);
@@ -160,9 +163,8 @@ test("Zwischenstopp der vorigen Stunde: die Karte nennt den offenen Teil je Sitz
 });
 
 test("Ablagefeld: keine Audiodatei bzw. zu groß → Meldung ohne Hochladen; Audiodatei → Fortschritt, danach der Player (Fokus auf „Abspielen“)", async () => {
-  const card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ...PLAN(), plans: PLAN().plans.slice(1) })]]);
-  D.userClick(button(card, PC.GO_LABEL));
-  await until(() => $("#pc-drop", card), "Ablagefeld");
+  const card = await mount(PLAN_ROUTES(morgen));
+  await openPrep(card);
   const zone = $("#pc-drop", card), inp = $("#pc-file", card);
   assert.equal(zone.getAttribute("aria-label"), "Podcast-Datei hier ablegen oder auswählen"); assert.equal(zone.getAttribute("role"), "button");
   const pick = (f) => { Object.defineProperty(inp, "files", { value: [f], configurable: true }); D.fire(inp, "change"); };
@@ -194,10 +196,10 @@ test("Player: Abspielen/Pause, Zeitangabe, Spulen mit Pfeilen (±5 s) und Bild a
   let pods = [POD()];
   const card = await mount([[/^DELETE \/api\/teacher\/podcast\/(\w+)$/, (m) => { pods = pods.filter((p) => p.id !== m[1]); return { ok: true }; }]], () => ({ ok: true, today: "2026-11-17", podcasts: pods }));
   await until(() => $(".pc-item", card), "Player");
-  assert.equal(button(card, PC.GO_LABEL), undefined, "der Player ersetzt den Knopf");
+  assert.equal($(".pc-go", card), null, "der Player ersetzt den großen Knopf");
   assert.equal($(".pc-ai", card).textContent, "KI-erzeugt mit Gemini Notebook");
-  assert.equal($(".pc-meta", card).textContent, "8 KB · wird am Freitag, 20.11.2026 automatisch gelöscht");
-  assert.ok(button(card, "Podcast für einen anderen Tag entwickeln") && button(card, "Podcast löschen"));
+  assert.equal($(".pc-meta", card).textContent, "8 KB · wird gelöscht am Mittwoch, 18.11., um 12:00 Uhr (Ende der letzten Stunde)");
+  assert.ok(button(card, PC.GO_LABEL) && button(card, "Podcast löschen"));
   const a = rec.audios[0], play = button(card, "Abspielen"), pause = button(card, "Pause"), range = $(".pc-range", card);
   assert.equal(a._src, "/api/podcast/" + "c".repeat(16) + "?e=1&s=x");
   await until(() => !range.disabled, "Metadaten");
@@ -225,9 +227,9 @@ test("Player: Abspielen/Pause, Zeitangabe, Spulen mit Pfeilen (±5 s) und Bild a
   D.userClick(button(card, "Podcast löschen"));
   await until(() => $(".modal"), "Rückfrage 2");
   D.userClick(button($(".modal"), "Löschen"));
-  await until(() => button(card, PC.GO_LABEL), "Knopf");
+  await until(() => $(".pc-go", card), "Knopf");
   assert.ok(rec.calls.includes("DELETE /api/teacher/podcast/" + "c".repeat(16)));
-  assert.equal(document.activeElement, button(card, PC.GO_LABEL), "Fokus auf dem Knopf – " + desc(document.activeElement));
+  assert.equal(document.activeElement, $(".pc-go", card), "Fokus auf dem Knopf – " + desc(document.activeElement));
   await until(() => $(".pc-status", card).textContent, "Ansage");
   assert.equal($(".pc-status", card).textContent, "Der Podcast ist gelöscht.");
   assert.equal(a._src, "", "Wiedergabe beendet, Quelle entfernt");
@@ -274,7 +276,7 @@ test("Tastatur: Enter auf „Abspielen“ → Fokus auf „Pause“ (der gesperr
 
 test("Tag vorbei, Fenster blieb offen: beim Zurückkehren ins Fenster (focus) bzw. in den Tab neu geladen – wieder der Knopf; nie mitten in die Karte", async () => {
   let lists = 0;
-  const card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ...PLAN(), plans: PLAN().plans.slice(1) })]],
+  const card = await mount(PLAN_ROUTES(morgen),
     () => (++lists === 1 ? { ok: true, today: "2026-11-17", podcasts: [POD({ day: "2026-11-17" })] } : { ok: true, today: "2026-11-18", podcasts: [] }));
   await until(() => $(".pc-item", card), "Player für den 17.");
   D.fire(globalThis.window, "focus"); document.dispatchEvent(new D.Event("visibilitychange"));
@@ -282,14 +284,13 @@ test("Tag vorbei, Fenster blieb offen: beim Zurückkehren ins Fenster (focus) bz
   assert.equal(lists, 1, "am selben Tag: kein Neuladen");
   PC.io.now = () => NOW + 22 * 3600e3;   // Mittwoch, 18.11., 8:00 Uhr
   D.fire(globalThis.window, "focus");
-  await until(() => button(card, PC.GO_LABEL), "Knopf nach dem Tageswechsel");
+  await until(() => $(".pc-go", card), "Knopf nach dem Tageswechsel");
   assert.equal(lists, 2); assert.equal($(".pc-item", card), null);
   D.fire(globalThis.window, "focus"); await D.sleep(10);
   assert.equal(lists, 2, "nur einmal je Tag");
   PC.io.now = () => NOW + 46 * 3600e3;   // Donnerstag
   // in der Karte (Claude arbeitet gerade in Gemini Notebook): kein Neuladen beim Hin- und Herwechseln
-  D.userClick(button(card, PC.GO_LABEL));
-  await until(() => $("#pc-drop", card), "Karte");
+  await openPrep(card);
   D.fire(globalThis.window, "focus"); document.dispatchEvent(new D.Event("visibilitychange"));
   await D.sleep(10);
   assert.ok($("#pc-drop", card), "die Karte bleibt"); assert.equal(lists, 2);
@@ -297,10 +298,9 @@ test("Tag vorbei, Fenster blieb offen: beim Zurückkehren ins Fenster (focus) bz
 
 test("nach dem Hochladen: Fokus auf „Abspielen“ genau des neuen Podcasts (auch wenn ein früherer Tag darüber steht); Karte nennt Download-Symbol und Auswahl", async () => {
   const todays = POD({ id: "d".repeat(16), day: "2026-11-17" });
-  const card = await mount([[/^GET \/api\/teacher\/podcast\/plan$/, () => ({ ...PLAN(), plans: PLAN().plans.slice(1) })]], { ok: true, today: "2026-11-17", podcasts: [todays] });
+  const card = await mount(PLAN_ROUTES(morgen), { ok: true, today: "2026-11-17", podcasts: [todays] });
   await until(() => $(".pc-item", card), "Player für heute");
-  D.userClick(button(card, "Podcast für einen anderen Tag entwickeln"));
-  await until(() => $("#pc-drop", card), "Karte für morgen");
+  await openPrep(card);
   assert.equal($$(".pc-steps li", card)[2].textContent, "Ziehen Sie die heruntergeladene Datei aus den Downloads von Chrome (Download-Symbol oben rechts) auf das Feld „Podcast-Datei hier ablegen“ – oder klicken Sie auf das Feld und wählen Sie sie aus. Danach löscht Claude das Notizbuch in Gemini Notebook wieder – vorher fragt Claude Sie. Die Datei in Ihrem Download-Ordner können Sie dann selbst löschen.");
   assert.match($("#pc-drop-h", card).textContent, /Klicken, antippen oder Enter: Datei auswählen\.$/);
   let done;

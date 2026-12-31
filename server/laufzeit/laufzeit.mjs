@@ -41,6 +41,7 @@ export async function ladeWorker(publicUrl = "") {
    schon gibt). Eine Datei eines nicht mehr laufenden Prozesses (harter Abbruch) wird übernommen – gelöscht nur, wenn sie beim Löschen noch
    genau so aussieht wie beim Prüfen. → Funktion zum Freigeben */
 export const SPERRDATEI = "laeuft.pid";
+export const PODCASTS_ALLE_MS = 5 * 60e3;   // Podcasts nach dem Ende der letzten Stunde löschen (spätestens zehn Minuten danach)
 export const NACHDRUCKEN_ALLE_MS = 3 * 60e3;   // ausstehende PDFs werden höchstens alle drei Minuten nachgedruckt
 export function prozessStart(pid) {
   try {
@@ -204,6 +205,7 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
   const auftraege = erzeugeAuftraege({ db: raeume.db, log, jetzt, starten: mitZeitgeber, arten: {
     aufraeumen: { wann: "nachts", taeglich: true, lauf: () => worker.scheduled({ scheduledTime: jetzt(), cron: "nachts", noRetry() {} }, env, ctx) },
     nachdrucken: { wann: "sofort", alleMs: NACHDRUCKEN_ALLE_MS, lauf: () => worker.nachdrucken(env) },
+    podcasts: { wann: "sofort", alleMs: PODCASTS_ALLE_MS, lauf: () => worker.podcasts(env, jetzt()) },
   } });
 
   let beendet = null;

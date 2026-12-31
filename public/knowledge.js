@@ -11,9 +11,9 @@ import { hasTermCards, summaryOutdated, fmtStampBerlin } from "./shared.js";
 
 export const KNOWLEDGE_TITLE = "Fachwissen für die Lehrkraft";
 export const KNOWLEDGE_ARG = "fachwissen_lehrkraft";            // Feld von update_lesson (Connector)
-export const KNOWLEDGE_MAX = 3000;                               // Zeichen – 300 Wörter sind gut 2000 Zeichen; Luft für lange Fachwörter
-export const KNOWLEDGE_WORDS = { min: 150, max: 300 };           // vorgesehen (Rückfrage der Lehrkraft: kurz)
-export const KNOWLEDGE_WARN = { min: 100, max: 360 };            // außerhalb davon sagt die Antwort von update_lesson es Claude (gespeichert wird trotzdem)
+export const KNOWLEDGE_MAX = 6000;                               // Zeichen – 600 Wörter sind gut 4000 Zeichen; Luft für lange Fachwörter
+export const KNOWLEDGE_WORDS = { min: 400, max: 600 };           // vorgesehen (E59: auch eine fachfremde Vertretung erfährt genug)
+export const KNOWLEDGE_WARN = { min: 300, max: 700 };            // außerhalb davon sagt die Antwort von update_lesson es Claude (gespeichert wird trotzdem)
 export const KNOWLEDGE_ONLY_GYM = "Das „" + KNOWLEDGE_TITLE + "“ gibt es nur in Sitzungen am Gymnasium (Jahrgang 5 bis Q4), nicht in der Grundschule.";
 /* Gymnasium, Jahrgang 5 bis Q4 (5–10, E, Q) – Grundschulkurse (gs…) nie */
 export const hasKnowledge = (klass) => hasTermCards(klass);
@@ -27,8 +27,9 @@ export const knowledgeOutdated = (text, plan, planText) => summaryOutdated(text,
 /* ---------- Was Claude schreibt ----------
    ich = true: im Prompt „Stunde mit Claude planen“ (die Lehrkraft spricht), sonst in der Werkzeugbeschreibung (über die Lehrkraft) */
 export function knowledgeRules(ich) {
-  return "sachlich und fachlich korrekt, für " + (ich ? "mich" : "die Lehrkraft") + " – nicht für die Schüler:innen: die Grundzüge des Fachwissens, das " + (ich ? "ich brauche" : "sie braucht") +
-    ", um die Inhalte dieser Stunde den Schüler:innen zu erklären (zentrale Begriffe, Zusammenhänge und Hintergründe; den Ablauf der Stunde nicht wiederholen – er steht in der Zusammenfassung). " +
+  return "sachlich und fachlich korrekt, für " + (ich ? "mich" : "die Lehrkraft") + " – nicht für die Schüler:innen – und so, als hätte " + (ich ? "ich" : "sie") + " in diesem Fach keine Vorkenntnisse: " +
+    "das Fachwissen, das " + (ich ? "ich brauche" : "sie braucht") + ", um die Inhalte dieser Stunde den Schüler:innen zu erklären. Zuerst, worum es geht und was die Schüler:innen am Ende wissen sollen, " +
+    "dann die Begriffe, die Zusammenhänge und ein Beispiel, zuletzt typische Fragen oder Irrtümer (den Ablauf der Stunde nicht wiederholen – er steht in der Zusammenfassung). " +
     "Etwa " + KNOWLEDGE_WORDS.min + " bis " + KNOWLEDGE_WORDS.max + " Wörter in schlichten, gut vorlesbaren Absätzen – kein Markdown, keine Schulportal-Zeichen, keine Aufzählungszeichen, keine Tabellen, " +
     "Abkürzungen ausgeschrieben. Erfinde nichts und kennzeichne, was fachlich umstritten ist. Nenne nie Namen von Schüler:innen.";
 }
@@ -45,6 +46,19 @@ export const KNOWLEDGE_REVISION = "   Ändern sich dabei die Inhalte einer Sitzu
 /* Beschreibung des Felds fachwissen_lehrkraft in update_lesson */
 export const knowledgeArgText = () => "Nur Gymnasium (Jahrgang 5 bis Q4, nicht Grundschule): „" + KNOWLEDGE_TITLE + "“ (nie für Schüler:innen sichtbar) – " + knowledgeRules(false) +
   " Unterricks zeigt es der Lehrkraft in der Sitzung (auch in „Ich bin jetzt im Unterricht“) und nimmt es in den Podcast zu ihrem Unterrichtstag auf. Leer = löschen.";
+
+/* Prompt zum Knopf „Fachwissen mit Claude ergänzen“ (Umbau 4.H6): sessions = [{id, head}] */
+export const KNOWLEDGE_ADD_LABEL = "Fachwissen mit Claude ergänzen";
+export function knowledgePrompt(sessions) {
+  return ["Bitte ergänze in Unterricks das „" + KNOWLEDGE_TITLE + "“ für " + (sessions.length === 1 ? "diese Sitzung" : "diese " + sessions.length + " Sitzungen") + " (Connector „Unterricks“):",
+    ...sessions.map((s) => "- " + s.head + " (lesson_id " + s.id + ")"), "",
+    "Gehe je Sitzung so vor:",
+    "1. Lies die Sitzung mit `get_lesson`.",
+    "2. Schreibe das Fachwissen: " + knowledgeRules(true),
+    "3. Zeige mir den Text und speichere ihn erst nach meiner Zustimmung mit `update_lesson` (Feld `" + KNOWLEDGE_ARG + "`)."].join("\n");
+}
+export const knowledgeHandoff = (sessions) => ({ title: KNOWLEDGE_ADD_LABEL, intro: "Claude liest über den Connector " + (sessions.length === 1 ? "die Sitzung" : "die Sitzungen") + ", schreibt das Fachwissen und speichert es erst nach Ihrer Zustimmung.",
+  prompt: () => knowledgePrompt(sessions) });
 
 /* ---------- Connector ---------- */
 const STALE_CLAUDE = "Achtung: Der Schulportal-Eintrag wurde danach geändert – passe das Fachwissen mit update_lesson (" + KNOWLEDGE_ARG + ") an, wenn sich die Inhalte der Stunde geändert haben.";

@@ -221,8 +221,9 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   Sätze für Claude (`kompetenz…`, `KOMPETENZ_…`), im Chat der Plattform `UNIT_KOMPETENZ_RULE`/`chatKompetenzRule` (`shared.js`), für die Weitergabe `SHARE_KOMPETENZ…` (`sharelib.js`).
 - Startseite: `hometop.js` ordnet Kalender, Kasten für Hinweise, Druckaufträge, Einpacken, Podcast. Kalender (3.H5): `weekcal.js` (`weekCard`,
   Raster und Umschalten), `daylist.js` (Liste), `daywindow.js` (Knöpfe und Fenster je Tag); Einträge aus `daysSchedule` (`planning.js`) über
-  `GET /api/teacher/schedule` (`?year=JJJJ/JJ` holt ältere Schuljahre nach). Farbe nach Schule. Podcast: `podcast.js`, `podcastlib.js` (Löschfrist `podcastDeleteAfter`, `:33`: 0 Uhr am übernächsten Tag) und
-  `worker/podcast.js` (`cleanupPodcasts`, `:60`). Kerncurriculum erkennen: `bases-detect.js`.
+  `GET /api/teacher/schedule` (`?year=JJJJ/JJ` holt ältere Schuljahre nach). Farbe nach Schule. Podcast: `podcast.js`, `podcastlib.js` (Ende `podcastEnd`: mit
+  der letzten Stunde des Tages, beim Lesen aus dem Zeitplan gerechnet; `podcastDeleteAfter` nur noch als Netz) und
+  `worker/podcast.js` (`cleanupPodcasts`; in der Laufzeit der Auftrag `podcasts`, alle fünf Minuten). Kerncurriculum erkennen: `bases-detect.js`.
 - Build (`scripts/build.mjs`): Stand = 12 Hex-Zeichen (SHA-256 über `public/` und Bibliotheken); Module unter
   `/v/<Stand>/`, in der Wurzel `boot.js`, `app.js`, Platzhalter, `version.json`. `dist/` (Worker); mit `PAGES_API` `dist-pages/`.
 

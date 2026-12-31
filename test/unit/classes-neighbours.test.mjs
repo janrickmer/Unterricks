@@ -113,7 +113,7 @@ test("Konnektor: get_lesson, update_lesson (zwischenstopp), link_feibeitsblatt, 
 });
 
 test("Podcast: der offene Teil der letzten Q1-Stunde steht in der ersten Q2-Stunde, die neue 8A bekommt nichts aus dem Vorjahr", async () => {
-  const { c, id } = await world(), carry = async (k) => (await ok(c, "GET", "/api/teacher/podcast/plan")).plans.flatMap((p) => p.sessions).find((s) => s.id === id[k]).carry, x = await carry("q2a");
+  const { c, id } = await world(), carry = async (k) => (await ok(c, "GET", "/api/teacher/podcast/plan?day=" + DAYS[k][2])).sessions.find((s) => s.id === id[k]).carry, x = await carry("q2a");
   assert.deepEqual([x.state, x.date, x.text.includes("Offen bei q1b"), await at("2026-08-13T05:00:00Z", () => carry("neu1"))], ["open", "2027-01-28", true, undefined]);
   for (const [k, [, , date]] of Object.entries(DAYS)) {
     const r = (await c.db.prepare(PC.PODCAST_SESSIONS_SQL).bind(date, date).all()).results.find((x) => x.id === id[k]);
