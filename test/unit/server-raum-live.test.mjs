@@ -236,7 +236,8 @@ test("Neustart mitten in einer offenen Umfrage: Stand ist da, und sie endet zur 
   assert.equal(res.list[0].counts.reduce((a, b) => a + b, 0), 3);
   const q = (await (await raum().fetch("https://live/polls")).json()).polls[0];
   assert.equal(q.open, false);
-  assert.equal(ns.db.prepare("SELECT COUNT(*) AS n FROM wecker").get().n, 0);
+  // es bleibt nur der Wecker, der die Prüfwerte 6 Stunden nach der letzten Stimme löscht (Paket 4.H7)
+  assert.equal(Number(ns.db.prepare("SELECT zeit FROM wecker").get().zeit), T + 6 * 3600e3);
   ns.beenden();
 });
 
@@ -363,6 +364,7 @@ test("Laufzeit neu gestartet: der Stand der Präsentation ist da; die nächtlich
   try {
     const st = await (await lauf.env.LIVE.get(lauf.env.LIVE.idFromName(LESSON)).fetch("https://live/state?role=teacher")).json();
     assert.equal(st.active, true); assert.equal(st.slide, 3); assert.equal(st.fileId, FILE);
+    assert.deepEqual(await lauf.auftraege.pruefe(), { art: "pruefwerte", ergebnis: "fertig" }, "kurz nach dem Start (Paket 4.H7)");
     assert.deepEqual(await lauf.auftraege.pruefe(), { art: "aufraeumen", ergebnis: "fertig" }, "scheduled lief mit der echten Datenbank");
     assert.deepEqual(await lauf.auftraege.pruefe(), { art: "nachdrucken", ergebnis: "fertig" });
     assert.deepEqual(await lauf.auftraege.pruefe(), { art: "podcasts", ergebnis: "fertig" });

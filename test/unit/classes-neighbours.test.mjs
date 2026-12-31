@@ -471,6 +471,7 @@ test("course_id steht in keiner Antwort an Schüler:innen, Eltern oder Kolleg:in
   // auch Absagen nennen keinen Eintrag
   const no = await device(c, "8A");
   for (const r of [await pub("POST", "/api/student/join", { code: codeFor(c, done) }, no), await pub("GET", L1 + done, undefined, no), await pub("GET", L1 + later, undefined, s)]) assert.equal(r.status, 403);
+  await yes("GET", "/api/student/me/data", undefined, s); await yes("DELETE", "/api/student/me", undefined, s);   // „Meine Daten“ (4.H7)
   // jede öffentliche Route war dabei (Liste aus der Routentabelle), und keine Antwort und keine Nachricht nennt einen Eintrag
   const routes = [...SRC["index.js"].matchAll(/\["([A-Z]+)", "(\/api\/(?:student|eltern|kollegium|beamer|live|subjects)\b.*?)"?, [A-Z]+\.route/g)].map((m) => m[1] + " " + m[2].replace(/" \+ ID( \+ ")?/g, "<id>"));
   assert.deepEqual([...hit].sort(), routes.sort());

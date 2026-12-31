@@ -46,6 +46,7 @@ export function erzeugeAuftraege({ db, arten, log = console.error, jetzt = () =>
     if (w !== "sofort" && w !== "nachts") throw new Error("Unbekannter Zeitpunkt: " + w);
     return Number(q.neu.run(art, w, jetzt(), nichtVor).lastInsertRowid);
   }
+  const einmal = (art) => { if (!q.aktiv.get(art).n) einreihen(art); };   // nur, wenn keiner offen ist
   /* Arten, die sich selbst einreihen: alleMs (nur wenn keiner offen ist) oder taeglich (einer je Ortstag) */
   function wiederkehrende(nun) {
     for (const [art, a] of Object.entries(arten)) {
@@ -93,7 +94,7 @@ export function erzeugeAuftraege({ db, arten, log = console.error, jetzt = () =>
   const t = starten ? setInterval(() => { pruefe().catch((e) => log("Auftragsliste:", klasse(e))); }, taktMs) : null;
   if (t) t.unref();
   return {
-    einreihen, pruefe,
+    einreihen, einmal, pruefe,
     liste: () => q.alle.all(),
     get laeuft() { return !!lauf; },
     async beenden(ms = 5e3) {

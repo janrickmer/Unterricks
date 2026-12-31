@@ -17,8 +17,19 @@ import { freeDaysStmt, freeDaysOf } from "./freedays.js";
 
 const ROUND_CALLS = 30;   // R2-/Durable-Object-Aufrufe je Anfrage (Free-Plan: höchstens 50 Unteranfragen, dazu die Datenbank-Aufrufe)
 
-export async function pendingCount(db) {
-  const r = await db.prepare("SELECT COUNT(*) AS n FROM reset_queue").first();
+// wartende Sitzungen – ein gescheitertes Leeren des Live-Raums ist auf später verschoben (queued_at in der Zukunft) und zählt bis dahin nicht: sonst
+// riefe der Browser /reset/cleanup endlos auf
+export const RESET_RETRY_MS = 3600e3;
+/* Live-Zustand einer gelöschten Sitzung leeren (Texte, Bewertungen, Beamer). Erledigt erst bei r.ok – sonst kommt die Sitzung in die Warteschlange und
+   wird später (auch nachts) noch einmal versucht (Paket 4.H7). → true = geleert */
+export async function raumLeeren(c, id) {
+  if (!c.env.LIVE) return true;
+  try { if ((await c.env.LIVE.get(c.env.LIVE.idFromName(id)).fetch("https://live/reset?beamers=1", { method: "POST" })).ok) return true; } catch {}
+  await c.db.prepare("INSERT INTO reset_queue(lesson_id, queued_at) VALUES(?1, ?2) ON CONFLICT(lesson_id) DO UPDATE SET queued_at=excluded.queued_at").bind(id, c.now + RESET_RETRY_MS).run();
+  return false;
+}
+export async function pendingCount(db, now) {
+  const r = await db.prepare("SELECT COUNT(*) AS n FROM reset_queue WHERE queued_at <= ?1").bind(now).first();
   return (r && r.n) || 0;
 }
 /* Stand der Unterrichtsinhalte (Sicherung ↔ Zurücksetzen): ändert sich, sobald etwas dazukommt oder geändert wird – außer den
@@ -40,7 +51,7 @@ export async function cleanupRound(c, budget = ROUND_CALLS) {
     c.db.prepare("DELETE FROM slides WHERE file_id IN (SELECT id FROM files WHERE lesson_id NOT IN (SELECT id FROM lessons))"),
     c.db.prepare("DELETE FROM files WHERE lesson_id NOT IN (SELECT id FROM lessons)"),
   ]);
-  const q = await c.db.prepare("SELECT lesson_id FROM reset_queue ORDER BY queued_at, lesson_id LIMIT 12").all();
+  const q = await c.db.prepare("SELECT lesson_id FROM reset_queue WHERE queued_at <= ?1 ORDER BY queued_at, lesson_id LIMIT 12").bind(c.now).all();
   const done = [];
   let calls = 0;
   // Schnappschüsse im Papierkorb ohne Eintrag (Nachtrag 74: nach dem Zurücksetzen, oder ein Löschen scheiterte nach dem Ablegen) – nur, solange die
@@ -66,15 +77,14 @@ export async function cleanupRound(c, budget = ROUND_CALLS) {
       complete = true; break;
     }
     if (!complete) break;   // Rest dieser Sitzung in der nächsten Runde (erneutes Auflisten ist unschädlich)
-    try { await c.env.LIVE.get(c.env.LIVE.idFromName(id)).fetch("https://live/reset?beamers=1", { method: "POST" }); } catch {}   // auch verbundene Beamer trennen
+    if (await raumLeeren(c, id)) done.push(id);   // auch verbundene Beamer trennen; sonst bleibt die Sitzung für später in der Warteschlange
     calls++;
-    done.push(id);
     if (calls + 3 > budget) break;
   }
   // Planungsverlauf und Freischaltungen (die vielen kleinen Zeilen) je Sitzung erst hier – hält den großen Batch klein
   if (done.length) await c.db.batch(done.flatMap((id) => [c.db.prepare("DELETE FROM chat WHERE lesson_id=?1").bind(id),
     c.db.prepare("DELETE FROM student_access WHERE lesson_id=?1").bind(id), c.db.prepare("DELETE FROM reset_queue WHERE lesson_id=?1").bind(id)]));
-  return pendingCount(c.db);
+  return pendingCount(c.db, c.now);
 }
 
 /* GET /api/teacher/reset – was gelöscht würde und ob vom letzten Zurücksetzen noch Dateien zu löschen sind */
@@ -84,7 +94,7 @@ export async function routeResetStatus(c) {
     c.db.prepare("SELECT COUNT(*) AS n FROM units"),
     c.db.prepare("SELECT COUNT(*) AS n FROM lessons"),
     c.db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(size),0) + COALESCE(SUM(cut_size),0) + COALESCE(SUM(clean_size),0) AS bytes FROM files"),
-    c.db.prepare("SELECT COUNT(*) AS n FROM reset_queue"),
+    c.db.prepare("SELECT COUNT(*) AS n FROM reset_queue WHERE queued_at <= ?1").bind(c.now),
   ]);
   const first = (r) => (r.results && r.results[0]) || {};
   return json({ ok: true, units: first(u).n || 0, lessons: first(l).n || 0, files: first(f).n || 0, bytes: first(f).bytes || 0, pending: first(p).n || 0 });
@@ -132,7 +142,7 @@ export async function routeReset(c) {
 export async function afterDelete(c, podKeys, budget) {
   if (podKeys.length) { try { await c.env.FILES.delete(podKeys); } catch {} }
   let pending = null;
-  try { pending = await cleanupRound(c, budget); } catch { try { pending = await pendingCount(c.db); } catch {} }
+  try { pending = await cleanupRound(c, budget); } catch { try { pending = await pendingCount(c.db, c.now); } catch {} }
   return pending ?? 1;
 }
 

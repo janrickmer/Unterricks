@@ -126,7 +126,7 @@ export function cleanPollEntry(p) {
   if (!spec) return null;
   const counts = spec.options.map((_, i) => (Array.isArray(p.counts) && Number.isInteger(p.counts[i]) && p.counts[i] > 0 ? p.counts[i] : 0));
   return { k: p.k, n: Number.isInteger(p.n) ? p.n : Number(p.k.split(":")[1]) || 0, ...spec, counts, total: counts.reduce((a, b) => a + b, 0),
-    firstAt: Number.isFinite(p.firstAt) && p.firstAt > 0 ? p.firstAt : 0, saved: p.saved === true, lid: typeof p.lid === "string" ? p.lid : null };
+    firstAt: Number.isFinite(p.firstAt) && p.firstAt > 0 ? p.firstAt : 0, saved: p.saved === true, lid: typeof p.lid === "string" ? p.lid : null, ...(p.lastAt > 0 ? { lastAt: p.lastAt } : null) };
 }
 /* Eine Stimme prüfen und zählen (verändert p und voters). → {ok:true} | {error: "choice" | "closed" | "voted" | "full"} */
 export function pollVote(p, voters, voter, choice, now) {

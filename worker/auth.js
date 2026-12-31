@@ -2,10 +2,7 @@
 // legt sich selbst an; zugreifen kann es nur auf Sitzungen, deren Code oder Link es kennt).
 // Sperren laut Vorgabe: Lehrkraft 2 Fehlversuche → 30 min je Gerät (eigene, bekannte Geräte bleiben nutzbar; unbekannte Geräte
 // zusammen höchstens 20 Fehlversuche/Stunde); falsche Sitzungscodes der Schüler:innen siehe student.js (LOCKS.joinDevice/joinIp).
-import {
-  HttpError, bad, json, readJson, sha256Hex, timingSafeEqual, hmac, randomToken, randomId, unb64u, isDeviceId,
-  cleanLine, clientIp, LOCKS, lockedFor, registerFail, clearFails, lockedError, fmtWait, requireSecret, hitLimit,
-} from "./lib.js";
+import { HttpError, bad, json, readJson, sha256Hex, timingSafeEqual, hmac, randomToken, randomId, unb64u, isDeviceId, cleanLine, clientIp, LOCKS, lockedFor, registerFail, clearFails, lockedError, fmtWait, requireSecret, hitLimit } from "./lib.js";
 import { getSetting, setSetting, setSettingStmt } from "./db.js";
 import { isValidClass, isValidSubject, classAllowed, subjectName, classShort } from "../public/shared.js";
 import { loadSubjectConfigs } from "./bases.js";
@@ -46,7 +43,7 @@ export async function routeTeacherSetup(c) {
   const body = await readJson(c.request);
   if (await teacherRow(c.db)) throw new HttpError(409, "already_setup", "Der Lehrkraft-Zugang ist bereits eingerichtet.");
   if (c.env.SETUP_CODE) {
-    const key = "setup:" + (await sha256Hex(c.ip));
+    const key = "setup:" + (await hmac(requireSecret(c.env), "setup|" + c.ip));
     const ms = await lockedFor(c.db, key, c.now);
     if (ms) throw lockedError(ms);
     if (!timingSafeEqual(String(body.setupCode || ""), String(c.env.SETUP_CODE))) {
@@ -212,7 +209,7 @@ export async function routeStudentLogin(c) {
     await c.db.prepare("UPDATE student_devices SET last_seen=?2 WHERE id=?1").bind(old.id, c.now).run();
     return json({ ok: true, token: body.token, profile: { klass: old.klass, subject: old.subject } });
   }
-  await hitLimit(c.db, "s:new:" + (await sha256Hex("snew|" + c.ip)), NEW_DEVICE_RULE, c.now, (ms) => "Gerade haben sich sehr viele Geräte angemeldet. Bitte versuche es in " + fmtWait(ms) + " noch einmal.");
+  await hitLimit(c.db, "s:new:" + (await hmac(requireSecret(c.env), "snew|" + c.ip)), NEW_DEVICE_RULE, c.now, (ms) => "Gerade haben sich sehr viele Geräte angemeldet. Bitte versuche es in " + fmtWait(ms) + " noch einmal.");
   const token = randomToken(32), id = randomId(8);
   await c.db.prepare("INSERT INTO student_devices(id, token_hash, created_at, last_seen, auth_until) VALUES(?1, ?2, ?3, ?3, NULL)").bind(id, await sha256Hex(token), c.now).run();
   return json({ ok: true, token, profile: { klass: null, subject: null } });

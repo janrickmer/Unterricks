@@ -278,6 +278,8 @@ const ROUTES = [
   // Schüler:innen
   ["POST", "/api/student/login", A.routeStudentLogin],
   ["GET", "/api/student/me", S.routeStudentMe],
+  ["GET", "/api/student/me/data", WS.routeStudentData],
+  ["DELETE", "/api/student/me", WS.routeStudentForget],
   ["PUT", "/api/student/profile", A.routeStudentProfile],
   ["POST", "/api/student/join", S.routeStudentJoin],
   ["POST", "/api/student/open", S.routeStudentOpen],
@@ -371,6 +373,18 @@ export default {
   async nachdrucken(env, opts) { return F.printPendingDesigns(env, opts); },
   /* Auftrag „podcasts“ der Laufzeit: löscht Podcasts, deren letzte Stunde vorbei ist (Umbau 4.H6) */
   async podcasts(env, now = Date.now()) { if (eingefroren(env)) return 0; await ensureSchema(env.DB); return PC.cleanupPodcasts({ db: env.DB, env, now }); },
+  /* Auftrag „pruefwerte“ der Laufzeit (Paket 4.H7): Netz unter den Weckern der Live-Räume – jeder Raum entscheidet selbst, was fällig ist. Ein Raum,
+     der scheitert, hält die übrigen nicht auf */
+  async pruefwerte(env) {
+    if (eingefroren(env) || !env.LIVE || !env.LIVE.mitVorsatz) return 0;
+    const ids = env.LIVE.mitVorsatz(["pv:", "cv:", "pr:"]);
+    let fehler = 0;
+    for (const id of ids) {
+      try { if (!(await env.LIVE.get(env.LIVE.idFromString(id)).fetch("https://live/pruefwerte", { method: "POST" })).ok) fehler++; } catch { fehler++; }
+    }
+    if (fehler) throw new Error("Prüfwerte: " + fehler + " Räume gescheitert");
+    return ids.length;
+  },
   async scheduled(controller, env) {
     if (eingefroren(env)) return;   // 2.H1: nach dem Einfrieren räumt nichts mehr auf
     await ensureSchema(env.DB);

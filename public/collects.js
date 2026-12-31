@@ -210,7 +210,9 @@ export function cleanCollectEntry(e) {
   }
   const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
   return { k: e.k, n: Number.isInteger(e.n) ? e.n : Number(e.k.split(":")[1]) || 0, ...spec, lid: typeof e.lid === "string" ? e.lid : null, openedAt: num(e.openedAt), endedAt: num(e.endedAt),
-    locked: e.locked === true, saved: e.saved === true, total: Number.isInteger(e.total) && e.total >= 0 ? e.total : items.length, items, seq: Number.isInteger(e.seq) && e.seq >= 0 ? e.seq : 0 };
+    locked: e.locked === true, saved: e.saved === true, total: Number.isInteger(e.total) && e.total >= 0 ? e.total : items.length, items, seq: Number.isInteger(e.seq) && e.seq >= 0 ? e.seq : 0,
+    // Paket 4.H7: letzte Eingabe und Zahl der Geräte, deren Prüfwerte schon gelöscht sind
+    ...(e.lastAt > 0 ? { lastAt: e.lastAt } : null), ...(Number.isInteger(e.devices) && e.devices > 0 ? { devices: e.devices } : null) };
 }
 /* Einen Eintrag eines Geräts prüfen und aufnehmen (verändert e und devices = {Prüfwert: Zahl}). id = neue Kennung eines Kurztexts (8 Hex).
    → {ok: true, used, item: {t} (wie aufgenommen)} | {error: "closed" | "locked" | "full" | "many" | "empty" | "too_long"} */
@@ -341,8 +343,10 @@ export function cloudOrder(items) {
 
 /* ---------- Ergebnis (D1, lessons.collects = {v:1, list}) ---------- */
 /* ein beendetes Ergebnis, wie es in D1 steht: {k, n, kind, q, max, total, at, items} – mit ausgeblendeten Einträgen (die Lehrkraft kann sie wieder einblenden) */
+// Texte nach ihrer Zufallskennung geordnet (Paket 4.H7): die Reihenfolge des Eingangs verriete, wer zuerst geschrieben hat
+export const sortTexts = (e) => (e.kind === "cloud" ? e.items : [...e.items].sort((a, b) => (a.id < b.id ? -1 : 1)));
 export const collectResultOf = (e, now) => ({ k: e.k, n: e.n, kind: e.kind, q: e.q, max: e.max, total: e.total, at: e.endedAt || now,
-  items: e.items.map((x) => (e.kind === "cloud" ? { key: x.key, t: x.t, c: x.c, ...(x.hidden ? { hidden: true } : {}) } : { id: x.id, t: x.t, ...(x.hidden ? { hidden: true } : {}) })) });
+  items: sortTexts(e).map((x) => (e.kind === "cloud" ? { key: x.key, t: x.t, c: x.c, ...(x.hidden ? { hidden: true } : {}) } : { id: x.id, t: x.t, ...(x.hidden ? { hidden: true } : {}) })) });
 export function collectResultsData(raw) {
   let o = null;
   try { o = typeof raw === "string" ? JSON.parse(raw) : raw; } catch {}

@@ -739,10 +739,14 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (p.phase === "collect" && !p.args.length) { plmNote = PLT.needArg; pmPaint(); return; }
     const phase = p.phase === "collect" ? "rate" : "collect";
     plmNote = "";
-    pmSend(p, { op: "phase", phase }); pmPaint(); sendPlenumWin();
+    // abgeschlossenes Bewerten (Paket 4.H7): ein erneutes Bewerten löscht die alten Summen – erst nach der Rückfrage
+    const fresh = phase === "rate" && !!p.done;
+    if (fresh && plmSure !== "fresh:" + p.k) { plmSure = "fresh:" + p.k; clearTimeout(plmSureT); plmSureT = setTimeout(() => { plmSure = ""; pmPaint(); }, 10000); pmPaint(); return; }
+    plmSure = ""; clearTimeout(plmSureT);
+    pmSend(p, { op: "phase", phase, ...(fresh ? { fresh } : null) }); pmPaint(); sendPlenumWin();
   } });
   const pmShow = h("button", { class: "btn small pm-show", type: "button", onclick: () => {
-    const p = plenumNow(); if (!p || p.phase !== "rate") return;
+    const p = plenumNow(); if (!p || (p.phase !== "rate" && !p.done)) return;
     const on = !p.shown;
     if (on) unpeek();
     pmSend(p, { op: "show", on }); pmPaint(); sendPlenumWin();
@@ -923,9 +927,9 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     pmState.textContent = p.shown ? PLT.phaseShown : p.phase === "rate" ? PLT.phaseRate : PLT.phaseCollect;
     pmState.className = "cp-state " + (p.shown ? "shown" : p.phase === "rate" ? "locked" : "open");
     pmVoters.textContent = p.phase === "rate" || p.shown ? PLT.voters(p.voters || 0) : p.args.length === 1 ? "1 Argument" : p.args.length + " Argumente";
-    pmRate.textContent = p.phase === "rate" ? PLT.rateBack : PLT.rateGo;
+    pmRate.textContent = p.phase === "rate" ? PLT.rateBack : plmSure === "fresh:" + p.k ? PLT.freshSure : PLT.rateGo;
     pmRate.setAttribute("aria-disabled", String(p.phase === "collect" && !p.args.length));
-    pmShow.hidden = p.phase !== "rate";
+    pmShow.hidden = p.phase !== "rate" && !p.done;
     pmShow.textContent = p.shown ? PLT.showOff : PLT.showOn;
     pmShow.classList.toggle("on", !!p.shown);
     pmClear.hidden = !p.args.length;
@@ -950,7 +954,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
       plmRows = next;
       if (keep && keep.isConnected && document.activeElement !== keep) { try { keep.focus({ preventScroll: true }); } catch {} }
     }
-    const msg = plmNote ? plmNote : plmSure === "clear" ? PLT.clearText : p.shown ? PLT.shownText(sep) : p.phase === "rate" ? PLT.rateText(sep) : PLT.collectText(sep);
+    const msg = plmNote ? plmNote : plmSure === "clear" ? PLT.clearText : plmSure === "fresh:" + p.k ? PLT.freshText : p.shown && p.done ? PLT.doneText : p.shown ? PLT.shownText(sep) : p.phase === "rate" && p.done ? PLT.doneText : p.phase === "rate" ? PLT.rateText(sep) : PLT.collectText(sep);
     const msgP = peek && !plmNote && !plmSure ? peekText(p.phase === "rate" ? "bewerten auf ihren Geräten weiter" : "lesen auf ihren Geräten weiter mit") + msg : msg;
     if (pmMsg.textContent !== msgP) pmMsg.textContent = msgP;
     if (had && (!a.isConnected || !a.getClientRects().length)) { const f = [pmRate, pmIn.pro].find((b) => b && !b.hidden); if (f) { try { f.focus({ preventScroll: true }); } catch {} } }

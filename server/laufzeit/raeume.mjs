@@ -311,6 +311,11 @@ export function erzeugeRaeume({ Klasse, env, speicher = ":memory:", log = consol
         },
       };
     },
+    /* Räume mit gespeicherten Schlüsseln eines dieser Vorsätze (Paket 4.H7: Prüfwerte) → Kennungen */
+    mitVorsatz(vorsaetze) {
+      const q = db.prepare("SELECT DISTINCT raum FROM werte WHERE substr(schluessel, 1, ?) = ?");
+      return [...new Set(vorsaetze.flatMap((v) => q.all(v.length, v).map((z) => z.raum)))];
+    },
     /* beim Start: gespeicherte Wecker neu stellen (überfällige feuern sofort) */
     starte() { for (const z of w.alle.all()) weckerPlanen(raumFuer(z.raum)); },
     /* alle Instanzen ohne laufende Arbeit sofort entlassen (Tests; sonst nach schlafNachMs) → Zahl der entlassenen */

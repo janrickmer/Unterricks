@@ -44,7 +44,7 @@ function schema(db) {
 async function ctx(extraEnv = {}) {
   const db = fakeD1();
   schema(db);
-  return { db, now: Date.now(), env: { DB: db, FILES: fakeR2(), ASSETS, RENDER_MOCK_URL: "http://127.0.0.1:9/pdf", RENDER_GAP_MS: "0", ...extraEnv } };
+  return { db, now: Date.now(), env: { DB: db, FILES: fakeR2(), SETTINGS_SECRET: "nur-test-geheimnis-druck", ASSETS, RENDER_MOCK_URL: "http://127.0.0.1:9/pdf", RENDER_GAP_MS: "0", ...extraEnv } };
 }
 async function lesson(c) {
   const id = "a1b2c3d4e5f60718";

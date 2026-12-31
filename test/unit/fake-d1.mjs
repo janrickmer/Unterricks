@@ -60,5 +60,5 @@ export function schema(db) {
 export function fakeCtx(extraEnv = {}) {
   const db = fakeD1();
   schema(db);
-  return { db, now: Date.now(), env: { DB: db, FILES: fakeR2(), SETTINGS_SECRET: "nur-test", ...extraEnv } };
+  return { db, now: Date.now(), env: { DB: db, FILES: fakeR2(), SETTINGS_SECRET: "nur-test-geheimnis-fake", ...extraEnv } };
 }

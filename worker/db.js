@@ -331,10 +331,15 @@ export const setSetting = (db, key, value) => setSettingStmt(db, key, value).run
 
 /* Beamer-Codes gelten 10 Minuten; eine Kopplung kurz vor dem Ablauf kann das Gerät noch bis 12 Minuten nach dem Erzeugen abholen */
 export const BEAMER_PAIR_TTL_MS = 10 * 60e3, BEAMER_PAIR_KEEP_MS = 12 * 60e3;
+/* Geräte der Schüler:innen: 12 Monate nach der letzten Nutzung gelöscht (Paket 4.H7, E54), samt ihren Zugängen */
+export const DEVICE_KEEP_MS = 365 * 86400e3;
+export const ORPHAN_ACCESS_SQL = "DELETE FROM student_access WHERE device_id NOT IN (SELECT id FROM student_devices)";
 /* Aufräumen: abgelaufene Anmeldungen, alte Sperr-Zähler und Beamer-Codes */
 export function cleanupStatements(db, now) {
   return [
     db.prepare("DELETE FROM teacher_tokens WHERE expires_at < ?1").bind(now),
+    db.prepare("DELETE FROM student_devices WHERE last_seen < ?1").bind(now - DEVICE_KEEP_MS),
+    db.prepare(ORPHAN_ACCESS_SQL),
     db.prepare("DELETE FROM locks WHERE locked_until < ?1 AND window_start < ?2").bind(now, now - 2 * 86400e3),
     db.prepare("DELETE FROM render_usage WHERE day < ?1").bind(new Date(now - 30 * 86400e3).toISOString().slice(0, 10)),
     db.prepare("DELETE FROM beamer_pairs WHERE created_at < ?1").bind(now - BEAMER_PAIR_KEEP_MS),   // abgelaufene Beamer-Codes

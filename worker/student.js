@@ -103,7 +103,7 @@ const pendingOut = (l) => ({ ok: true, state: "pending", startsAt: lessonStartAt
 const unknownCode = () => new HttpError(404, "unknown_code", "Diesen Sitzungscode gibt es nicht. Bitte prüfe die Eingabe.");
 // Code → Sitzung am Gymnasium (Sitzungen der Grundschule haben keinen Schülerzugang: ihr Code gilt wie ein unbekannter, ohne Hinweis); falsche Codes zählen
 async function lessonByCode(c, s, rawCode) {
-  const devKey = "j:dev:" + s.id, ipKey = "j:ip:" + (await sha256Hex("jip|" + c.ip));
+  const devKey = "j:dev:" + s.id, ipKey = "j:ip:" + (await hmac(requireSecret(c.env), "jip|" + c.ip));
   let ms = await lockedFor(c.db, devKey, c.now);
   if (ms) throw lockedError(ms, "Zu viele falsche Codes. Bitte warte " + fmtWait(ms) + ".");
   ms = await lockedFor(c.db, ipKey, c.now);
