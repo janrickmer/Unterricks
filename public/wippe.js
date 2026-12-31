@@ -399,6 +399,16 @@ export function wippeFileName(q, code = "") {
    Eintrag: {k, n, q, lid, phase ("collect" = die Lehrkraft trägt ein | "rate" = die Schüler:innen bewerten), args: [{id, side, t}], seq, at}. Die Bewertungen stehen
    getrennt daneben (Speicher „pr:<Kennung>“ = {Prüfwert: {Argument: Gewicht}}) – nie bei den Argumenten. */
 export const newPlenum = (k, spec, lid, now) => ({ k, n: spec.n, q: spec.q, lid: lid || null, phase: "collect", args: [], seq: 0, at: now });
+// Summen, deren Prüfwerte gelöscht sind (Paket 4.H7): {sums: {Argument: {s, c}}, voters} – mit ihnen ist das Bewerten abgeschlossen
+function cleanKept(k, args) {
+  if (!k || typeof k !== "object") return null;
+  const sums = {};
+  for (const a of args) {
+    const x = k.sums && k.sums[a.id];
+    if (x && Number.isInteger(x.s) && Number.isInteger(x.c) && x.c >= 0) sums[a.id] = { s: x.s, c: x.c };
+  }
+  return { kept: { sums, voters: Number.isInteger(k.voters) && k.voters >= 0 ? k.voters : 0 } };
+}
 export function cleanPlenumEntry(e) {
   if (!e || typeof e !== "object" || !WIPPE_KEY_RE.test(str(e.k))) return null;
   const q = cleanSlideLine(str(e.q), WIPPE_LIMITS.question);
@@ -410,10 +420,16 @@ export function cleanPlenumEntry(e) {
     seen.add(x.id); args.push({ id: x.id, side: x.side, t: t.t });
   }
   return { k: e.k, n: Number.isInteger(e.n) ? e.n : Number(e.k.split(":")[1]) || 0, q, lid: typeof e.lid === "string" ? e.lid : null, phase: e.phase === "rate" ? "rate" : "collect",
-    args, seq: Number.isInteger(e.seq) && e.seq >= 0 ? e.seq : 0, at: Number.isFinite(e.at) && e.at > 0 ? e.at : 0 };
+    args, seq: Number.isInteger(e.seq) && e.seq >= 0 ? e.seq : 0, at: Number.isFinite(e.at) && e.at > 0 ? e.at : 0,
+    ...(e.lastAt > 0 ? { lastAt: e.lastAt } : null), ...cleanKept(e.kept, args) };
 }
-// die Bewertungen eines Arguments entfernen – ein Gerät ohne Bewertung fällt ganz weg (verändert votes)
-function dropVotes(votes, id) {
+// die Bewertungen eines Arguments entfernen – ein Gerät ohne Bewertung fällt ganz weg (verändert votes); seine gemerkte Summe geht mit
+function dropVotes(votes, id, e) {
+  if (e.kept) {
+    delete e.kept.sums[id];
+    // wer wie bewertet hat, ist gelöscht: mehr Bewertende als Bewertungen können es aber nicht sein
+    e.kept.voters = Math.min(e.kept.voters, Object.values(e.kept.sums).reduce((n, x) => n + x.c, 0));
+  }
   for (const [k, v] of Object.entries(votes || {})) {
     if (!v || typeof v !== "object") { delete votes[k]; continue; }
     delete v[id];
@@ -441,19 +457,22 @@ export function plenumCommand(e, votes, m) {
     const side = m.side === undefined ? a.side : m.side;
     if (!SIDES.includes(side)) return { error: "bad" };
     if (a.t === t.t && a.side === side) return { changed: false };
-    if (side !== a.side) dropVotes(votes, a.id);   // Bewertungen der anderen Seite gelten nicht mehr
+    if (side !== a.side) dropVotes(votes, a.id, e);   // Bewertungen der anderen Seite gelten nicht mehr
     a.t = t.t; a.side = side;
   } else if (m.op === "del") {
     if (!e.args.some((x) => x.id === m.id)) return { error: "gone" };
     e.args = e.args.filter((x) => x.id !== m.id);
-    dropVotes(votes, m.id);
+    dropVotes(votes, m.id, e);
   } else if (m.op === "phase") {
     if (m.phase !== "rate" && m.phase !== "collect") return { error: "bad" };
-    if (e.phase === m.phase) return { changed: false };
+    // abgeschlossenes Bewerten (Paket 4.H7): neu bewerten nur nach dem Ja der Lehrkraft (fresh) – dann gehen die alten Summen weg
+    const closed = m.phase === "rate" && !!(e.kept || e.done);
+    if (closed ? m.fresh !== true : e.phase === m.phase) return { changed: false };
+    if (closed) { delete e.kept; delete e.done; for (const k of Object.keys(votes || {})) delete votes[k]; }
     e.phase = m.phase;
   } else if (m.op === "clear") {
     if (!e.args.length && e.phase === "collect") return { changed: false };
-    e.args = []; e.phase = "collect";
+    e.args = []; e.phase = "collect"; delete e.kept; delete e.done;
     for (const k of Object.keys(votes || {})) delete votes[k];
   } else return { error: "bad" };
   e.seq += 1;
@@ -466,9 +485,9 @@ export function applyPlenum(state, ops) {
   const e = { ...state, args: state.args.map((a) => ({ ...a })), seq: 0 };
   let res = state.res || [], voters = state.voters || 0;
   for (const m of ops) {
-    if (m.op === "show") e.shown = m.on === true && e.phase === "rate";
+    if (m.op === "show") e.shown = m.on === true && (e.phase === "rate" || !!e.done);
     else plenumCommand(e, {}, m);
-    if (e.phase !== "rate") e.shown = false;
+    if (e.phase !== "rate" && !e.done) e.shown = false;
     if (m.op === "clear") { res = []; voters = 0; }
   }
   const by = new Map(res.map((r) => [r.id, r]));
@@ -479,6 +498,7 @@ export function applyPlenum(state, ops) {
    w = 0 nimmt die Bewertung zurück. → {ok: true, changed} | {error: "closed" | "gone" | "weight" | "many"} */
 export function plenumRate(e, votes, voter, arg, w) {
   if (!e || e.phase !== "rate") return { error: "closed" };
+  if (e.kept) return { error: "done" };
   const a = e.args.find((x) => x.id === arg);
   if (!a) return { error: "gone" };
   if (w !== 0 && !weightFits(a.side, w)) return { error: "weight" };
@@ -494,8 +514,9 @@ export function plenumRate(e, votes, voter, arg, w) {
 /* Summen je Argument aus den Bewertungen (nur passende Gewichte bekannter Argumente) → {sums: {id: {s, c}}, voters (Geräte mit mindestens einer Bewertung)} */
 export function plenumSums(e, votes) {
   const sums = {}, args = new Map((e ? e.args : []).map((a) => [a.id, a]));
-  for (const a of args.values()) sums[a.id] = { s: 0, c: 0 };
-  let voters = 0;
+  const kept = (e && e.kept) || { sums: {}, voters: 0 };
+  for (const a of args.values()) sums[a.id] = { s: 0, c: 0, ...kept.sums[a.id] };
+  let voters = kept.voters;
   for (const v of Object.values(votes || {})) {
     if (!v || typeof v !== "object") continue;
     let any = false;
@@ -511,7 +532,7 @@ export function plenumSums(e, votes) {
 /* Was eine Rolle über das Plenum der aktuellen Folie bekommt (spec = {k, n, q}, e = Eintrag oder null, shown = „Gruppenergebnis sichtbar“): alle die Argumente
    (zum Mitlesen) und die Phase; Ergebnis (Summen) die Lehrkraft immer, Beamer und Schüler:innen nur, solange es sichtbar ist – nie, wer wie bewertet hat. */
 export function plenumMessage(role, spec, e, sums, shown) {
-  const out = { k: spec.k, n: spec.n, q: e ? e.q : spec.q, phase: e ? e.phase : "collect", args: e ? e.args.map((a) => ({ id: a.id, side: a.side, t: a.t })) : [], shown: !!shown };
+  const out = { k: spec.k, n: spec.n, q: e ? e.q : spec.q, phase: e ? e.phase : "collect", args: e ? e.args.map((a) => ({ id: a.id, side: a.side, t: a.t })) : [], shown: !!shown, ...(e && e.kept ? { done: true } : null) };
   if (role === "teacher" || shown) {
     const r = sums || { sums: {}, voters: 0 };
     out.res = out.args.map((a) => ({ id: a.id, s: r.sums[a.id] ? r.sums[a.id].s : 0, c: r.sums[a.id] ? r.sums[a.id].c : 0 }));
@@ -530,7 +551,7 @@ export function cleanPlenumState(m) {
     if (!t.t || !SIDES.includes(x.side) || !ARG_ID_RE.test(str(x.id)) || ids.has(x.id)) continue;
     ids.add(x.id); args.push({ id: x.id, side: x.side, t: t.t });
   }
-  const out = { k: m.k, n: Number.isInteger(m.n) ? m.n : 0, q, phase: m.phase === "rate" ? "rate" : "collect", args, shown: m.shown === true };
+  const out = { k: m.k, n: Number.isInteger(m.n) ? m.n : 0, q, phase: m.phase === "rate" ? "rate" : "collect", args, shown: m.shown === true, ...(m.done === true ? { done: true } : null) };
   if (Array.isArray(m.res)) {
     out.res = m.res.filter((r) => r && ids.has(r.id) && Number.isInteger(r.s) && Number.isInteger(r.c) && r.c >= 0 && Math.abs(r.s) <= 3 * r.c)
       .map((r) => ({ id: r.id, s: r.s, c: r.c }));
@@ -602,6 +623,7 @@ export const PLENUM_TEXT = {
   rateLabel: (a) => "Bewertung für " + (a.side === "pro" ? "Pro" : "Contra") + "-Argument: " + a.t,
   rateNone: "– nicht bewertet –",
   rated: "Gespeichert.",
+  done: "Das Bewerten ist abgeschlossen.",
   result: "Gruppenergebnis",
   resultNote: "So gewichtet der Kurs die Argumente – je größer, desto mehr Gewichtungspunkte. Das Ergebnis steht nur in der Präsentation.",
   rateMore: "Du kannst weiter bewerten – das Ergebnis ändert sich dann sofort.",
@@ -611,6 +633,7 @@ export const PLENUM_TEXT = {
 export const PLENUM_ERRORS = {
   not_open: "Bewerten kannst du nur, solange deine Lehrkraft die Folie mit den Plenums-Argumenten zeigt.",
   closed: "Deine Lehrkraft hat das Bewerten noch nicht freigegeben.",
+  done: "Das Bewerten ist abgeschlossen.",
   gone: "Dieses Argument gibt es nicht mehr.",
   weight: "Diese Bewertung passt nicht zu diesem Argument.",
   many: "Es haben schon sehr viele Geräte bewertet – mehr nimmt Unterricks nicht an.",
@@ -623,6 +646,9 @@ export const PLENUM_TEACHER = {
   showOn: "Gruppenergebnis sichtbar machen",
   showOff: "Gruppenergebnis ausblenden",
   clear: "Tabelle leeren",
+  doneText: "Das Bewerten ist abgeschlossen – das Gruppenergebnis lässt sich weiter zeigen.",
+  freshText: "Die Bewertungen vom letzten Mal werden gelöscht. Neu bewerten lassen?",
+  freshSure: "Ja, neu bewerten lassen",
   shownText: (sep) => "Das Gruppenergebnis ist sichtbar – " + (sep ? "am Beamer" : "auf diesem Bildschirm") + " und auf den Geräten der Schüler:innen; neue Bewertungen ändern es sofort.",
   title: "Plenums-Argumente",
   wippeTitle: "Argumentationswippe",

@@ -412,7 +412,7 @@ export function studentPlenum({ rate, onChange = null }) {
   function paint() {
     const p = cur;
     if (!p) { clear(box); card = null; listKey = ""; resKey = ""; return; }
-    const rating = p.phase === "rate";
+    const rating = p.phase === "rate" && !p.done;
     if (!card) {
       hint = h("p", { class: "hint plenum-hint" }); resBox = h("div", { class: "plenum-resbox" }); listBox = h("div", { class: "plenum-listbox" });
       card = h("section", { class: "card plenumbox", "aria-labelledby": "plenum-h" }, h("p", { class: "wippe-kick", text: PT.title }), h("h2", { id: "plenum-h" }), hint, resBox, listBox);
@@ -420,11 +420,11 @@ export function studentPlenum({ rate, onChange = null }) {
     }
     const hd = card.querySelector("#plenum-h");
     if (hd.textContent !== p.q) hd.textContent = p.q;
-    const ht = p.shown ? PT.resultNote + (rating ? " " + PT.rateMore : "") : rating ? PT.rate : PT.collect;
+    const ht = p.shown ? PT.resultNote + (rating ? " " + PT.rateMore : "") : rating ? PT.rate : p.done ? PT.done : PT.collect;
     if (hint.textContent !== ht) hint.textContent = ht;
     const rk = p.shown ? JSON.stringify([p.k, p.args, p.res, p.voters]) : "";
     if (rk !== resKey) { resKey = rk; resBox.replaceChildren(...(p.shown ? [plenumBoard(p, { result: true })] : [])); }
-    const lk = JSON.stringify([p.k, p.phase, p.args]);
+    const lk = JSON.stringify([p.k, p.phase, !!p.done, p.args]);
     if (lk !== listKey) {
       listKey = lk;
       const hadFocus = listBox.contains(document.activeElement) ? document.activeElement.id : "";
@@ -436,11 +436,11 @@ export function studentPlenum({ rate, onChange = null }) {
     el: wrap,
     set(raw) {
       const p = raw ? cleanPlenumState(raw) : null;
-      const k = p ? JSON.stringify([p.k, p.q, p.phase, p.shown, p.args, p.shown ? [p.res, p.voters] : null]) : "";
+      const k = p ? JSON.stringify([p.k, p.q, p.phase, !!p.done, p.shown, p.args, p.shown ? [p.res, p.voters] : null]) : "";
       if (k === key) return;
       key = k;
-      const id = p ? p.k + "|" + p.phase + "|" + p.shown : "";
-      const sayNow = p && id !== ident ? (p.shown ? PT.result + ": " + p.q : p.phase === "rate" ? PT.title + ": " + PT.rate : PT.title + ": " + p.q) : "";
+      const id = p ? p.k + "|" + p.phase + "|" + !!p.done + "|" + p.shown : "";
+      const sayNow = p && id !== ident ? (p.shown ? PT.result + ": " + p.q : p.done ? PT.done : p.phase === "rate" ? PT.title + ": " + PT.rate : PT.title + ": " + p.q) : "";
       ident = id;
       if (cur && p && cur.k !== p.k) { clear(box); card = null; listKey = ""; resKey = ""; }
       cur = p;
@@ -449,7 +449,7 @@ export function studentPlenum({ rate, onChange = null }) {
       changed();
     },
     get open() { return !!cur; },
-    get phase() { return cur ? cur.phase : null; },
+    get phase() { return cur ? (cur.done ? "collect" : cur.phase) : null; },
   };
 }
 

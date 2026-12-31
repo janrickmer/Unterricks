@@ -241,7 +241,8 @@ async function studentHome() {
     main.append(
       pageHead({ fach: has ? profile.subject : null, title: "Hallo!", chips: has ? [{ text: subjectName(profile.subject), strong: true }, classShort(profile.klass)] : [],
         aside: h("button", { class: "btn small", type: "button", onclick: () => show(profile, true) }, has ? "Klasse/Fach ändern" : "Klasse/Fach wählen") }),
-      codeEntry({ focus: !lessons.length || focusCode }), h("div", { class: "card" }, h("h2", { text: "Deine Sitzungen" }), list));
+      codeEntry({ focus: !lessons.length || focusCode }), h("div", { class: "card" }, h("h2", { text: "Deine Sitzungen" }), list),
+      h("p", { class: "small" }, h("a", { href: "#/schueler/daten" }, "Meine Daten auf diesem Gerät")));
   };
   show(me.profile || {});
 }
@@ -856,6 +857,7 @@ const failed = (what) => (e) => (isModuleError(e) ? pageFailed(e, render) : rend
 const ROUTES = [
   [/^#?\/?$/, () => studentStart()],
   [/^#\/schueler$/, () => studentHome()],
+  [/^#\/schueler\/daten$/, () => lazy(import("./meinedaten.js")).then((p) => p.myDataPage({ render, studentBar, footer })).catch(failed("Die Seite „Meine Daten“"))],
   [/^#\/schueler\/s\/([a-f0-9]{16})$/, (m) => studentRoom(m[1])],
   // Schüler-Link (Nachtrag 50): Sitzungscode im Hash – Groß-/Kleinschreibung und Bindestrich egal
   [/^#\/schueler\/code\/([A-Za-z0-9-]{6,9})$/, (m) => studentLink(m[1])],

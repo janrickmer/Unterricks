@@ -40,7 +40,7 @@ import { cleanPlenumEntry, newPlenum, plenumCommand, plenumRate, plenumSums, ple
 import { shareSince, SHARE_VALID } from "./db.js";
 import { cleanPollEntry, newPoll, pollVote, pollMessage, pollClosed, pollClosesAt, pollResultOf, pollResultsPut, pollResultsDrop, pollFileOf, POLL_KEY_RE, POLL_LIMITS } from "../public/polls.js";
 import { cleanCollectEntry, newCollect, collectAdd, collectEnd, collectReopen, collectLock, collectHide, collectMessage, collectOpen, collectEnded, collectResultOf, collectResultsPut,
-  collectResultsDrop, collectResultsData, collectFileOf, COLLECT_KEY_RE, COLLECT_LIMITS, COLLECT_IDLE_MS } from "../public/collects.js";
+  collectResultsDrop, collectResultsData, collectFileOf, sortTexts, COLLECT_KEY_RE, COLLECT_LIMITS, COLLECT_IDLE_MS } from "../public/collects.js";
 import { cleanVideoReport } from "../public/videoslides.js";
 import { REVEAL_SEEN_SQL, REVEAL_LIMITS, revealKeyOf } from "../public/reveal.js";
 import { requireTeacher } from "./auth.js";
@@ -51,6 +51,12 @@ import { raumSeite } from "./umzug.js";
 import { eingefroren, umgezogenApi, WECKER_SPAETER_MS } from "./umgezogen.js";
 
 const SLIDE_TTL = 3 * 3600e3;
+/* Paket 4.H7 C: Die Prüfwerte je Gerät („pv:“ abgestimmt, „cv:“ Zahl der Einträge, „pr:“ Punkte) werden so lange nach der letzten Eingabe gelöscht –
+   6 Stunden, damit die Nachtsicherung um 1:30 Uhr nichts mehr enthält, was bis 19:30 Uhr eingegeben wurde. [Vorsatz, Speicher der Einträge] */
+export const PRUEFWERT_MS = 6 * 3600e3;
+export const PRUEFWERT_ARTEN = [["pv:", "polls"], ["cv:", "collects"], ["pr:", "plenums"]];
+// letzte Eingabe; fehlt sie (Räume von vor 4.H7), zählt der späteste vorhandene Zeitpunkt – fehlt auch der, ist der Eintrag fällig
+const lastInput = (e) => (e ? e.lastAt || Math.max(e.firstAt || 0, e.openedAt || 0, e.endedAt || 0, e.at || 0) : 0);
 
 export class LiveRoom extends DurableObject {
   constructor(ctx, env) {
@@ -92,8 +98,8 @@ export class LiveRoom extends DurableObject {
     // zuletzt eine Sammlung beendet, ihr Ergebnis geändert oder gelöscht wurde (die Schüler:innen-Seiten laden dann ihre Daten neu)
     const cs = over ? liveCollect(st) : null;
     if (cs) {
-      const r = ((await this.ctx.storage.get("collectr")) || {})[cs.k] || 0, devices = role === "teacher" ? Object.keys((await this.ctx.storage.get("cv:" + cs.k)) || {}).length : 0;
-      out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);   // (Nachtrag 68: collectForAll)
+      const r = ((await this.ctx.storage.get("collectr")) || {})[cs.k] || 0, e = (await this.collects())[cs.k] || null, devices = role === "teacher" ? await this.deviceCount(cs.k, e) : 0;
+      out.collect = collectMessage(role, cs, e, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);   // (Nachtrag 68: collectForAll)
     }
     if (st.collectAt > 0) out.collectAt = st.collectAt;
     // Argumentationswippe (Nachtrag 70): die Wippe der aktuellen Folie schaltet bei allen das Fenster frei (nur Folie, Frage, Aufgabe – die Argumente bleiben auf den Geräten)
@@ -145,6 +151,8 @@ export class LiveRoom extends DurableObject {
     const msg = JSON.stringify({ t: "count", students: n("student"), beamers: n("beamer") });
     for (const ws of this.ctx.getWebSockets("teacher")) { try { ws.send(msg); } catch {} }
   }
+  // Geräte einer Sammlung: die schon gelöschten Prüfwerte (e.devices) und die vorhandenen
+  async deviceCount(k, e) { return ((e && e.devices) || 0) + Object.keys((await this.ctx.storage.get("cv:" + k)) || {}).length; }
   /* ---------- Anonyme Umfrage (Nachtrag 46) ---------- */
   async polls() {
     const raw = (await this.ctx.storage.get("polls")) || {}, out = {};
@@ -166,6 +174,7 @@ export class LiveRoom extends DurableObject {
     }
     const cand = await this.collectAlarmAt(now, gone);
     if (cand !== null && (at === null || cand < at)) at = cand;
+    for (const p of await this.proofs()) if (at === null || p.at < at) at = p.at;
     if (at === null) return;
     try { await this.ctx.storage.setAlarm(Math.max(at, now + 50)); } catch {}
   }
@@ -201,7 +210,48 @@ export class LiveRoom extends DurableObject {
     // Eingefroren (2.H1): nichts abschließen und nichts speichern. Nur den Wecker weiterstellen – er ist mit dem Klingeln verbraucht, und ohne ihn schlösse
     // weder der neue Server (er übernimmt den Zeitpunkt) noch dieses System nach einem Rückweg eine offene Umfrage je ab.
     if (eingefroren(this.env)) { await this.ctx.storage.setAlarm(Date.now() + WECKER_SPAETER_MS); return; }
-    await this.settlePolls(); await this.settleCollects();
+    await this.expire(Date.now()); await this.settlePolls(); await this.settleCollects();
+  }
+  async rearm() { const now = Date.now(); await this.armAlarm(await this.polls(), now, this.pollRetry(now)); }
+  // alle Prüfwerte im Raum: [{pre, k, at = wann sie gelöscht werden}]
+  async proofs() {
+    const out = [], s = this.ctx.storage;
+    for (const [pre, name] of PRUEFWERT_ARTEN) {
+      const raw = (await s.get(name)) || {};
+      const keys = typeof s.list === "function" ? [...(await s.list({ prefix: pre })).keys()].map((x) => x.slice(pre.length)) : Object.keys(raw);
+      for (const k of keys) if ((await s.get(pre + k)) !== undefined) out.push({ pre, k, at: lastInput(raw[k]) + PRUEFWERT_MS });
+    }
+    return out;
+  }
+  /* Fällige Prüfwerte löschen. Übrig bleiben die Zahlen im Eintrag: Geräte je Sammlung (devices), Summen und Bewertende je Plenum (kept – damit ist das Bewerten
+     abgeschlossen). Eine noch offene Sammlung endet vorher; ihr Ergebnis geht wie sonst nach D1. */
+  async expire(now) {
+    const due = (await this.proofs()).filter((p) => p.at <= now);
+    if (!due.length) return;
+    const of = (pre) => due.filter((p) => p.pre === pre).map((p) => p.k);
+    let ended = false;
+    if (of("cv:").length) {
+      const all = await this.collects();
+      for (const k of of("cv:")) {
+        const e = all[k];
+        if (!e) continue;
+        if (collectEnd(e, now)) ended = true;
+        e.devices = (e.devices || 0) + Object.keys((await this.ctx.storage.get("cv:" + k)) || {}).length;
+        e.items = sortTexts(e);
+      }
+      await this.ctx.storage.put("collects", all);
+    }
+    if (of("pr:").length) {
+      const all = await this.plenums();
+      for (const k of of("pr:")) {
+        const votes = (await this.ctx.storage.get("pr:" + k)) || {};   // ohne eine Bewertung (nur Argumente eingetragen) wird nichts abgeschlossen
+        if (all[k] && Object.keys(votes).length) all[k].kept = plenumSums(all[k], votes);
+      }
+      await this.ctx.storage.put("plenums", all);
+    }
+    await this.ctx.storage.delete(due.map((p) => p.pre + p.k));
+    if (this.ctx.getWebSockets().length) await this.broadcast(await this.state());
+    if (ended) await this.settleCollects();
   }
   // Einträge entfernen: eine Umfrage (k), alle einer Präsentation (fileId) bzw. alle (all) – samt den Prüfwerten der Geräte
   async dropPolls({ k = null, fileId = null, all = false }) {
@@ -363,6 +413,7 @@ export class LiveRoom extends DurableObject {
     if (!spec) return { ok: false, changed: false };
     const all = await this.collects(), e = all[spec.k] || newCollect(spec.k, spec, lid, now);
     if (!(m.op === "lock" ? collectLock(e, m.on) : collectReopen(e))) return { ok: true, changed: false };
+    if (m.op === "reopen") e.lastAt = now;   // sonst beendete der Wecker die gerade wieder geöffnete Sammlung (Paket 4.H7)
     if (isId(lid) && !e.lid) e.lid = lid;
     all[spec.k] = e;
     await this.putCollects(all, this.trimCollects(all, spec.k));
@@ -399,7 +450,7 @@ export class LiveRoom extends DurableObject {
     if (!spec || (m.k !== undefined && m.k !== spec.k)) return done();
     if (m.op === "show") {   // „Gruppenergebnis sichtbar machen“: nur für die laufende Folie und erst, wenn bewertet wird
       const cur = livePlenum(st), e = cur && cur.k === spec.k && m.on === true ? (await this.plenums())[spec.k] : null;
-      if (!cur || cur.k !== spec.k || (m.on === true && (!e || e.phase !== "rate")) || !liveReduce(st, m, now)) return done();
+      if (!cur || cur.k !== spec.k || (m.on === true && (!e || (e.phase !== "rate" && !e.kept))) || !liveReduce(st, m, now)) return done();
       await this.ctx.storage.put({ state: st, ...ack });
       return this.broadcast(st);
     }
@@ -415,7 +466,7 @@ export class LiveRoom extends DurableObject {
     const drop = this.trimPlenums(all, spec.k);
     await this.ctx.storage.put({ plenums: all, ["pr:" + spec.k]: byVoter(votes), ...ack });
     if (drop.length) await this.ctx.storage.delete(drop.map((x) => "pr:" + x));
-    if (e.phase !== "rate" && st.plenumShown === spec.n) { st.plenumShown = null; st.v = (st.v || 0) + 1; st.updatedAt = now; await this.ctx.storage.put("state", st); }
+    if (e.phase !== "rate" && !e.kept && st.plenumShown === spec.n) { st.plenumShown = null; st.v = (st.v || 0) + 1; st.updatedAt = now; await this.ctx.storage.put("state", st); }
     await this.broadcast(st);
   }
   // die gewählte freigegebene Wippe {id, num, items} – nur, solange es sie gibt und sie zur Frage passt (sonst leer)
@@ -488,6 +539,8 @@ export class LiveRoom extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/state") return Response.json(await this.message(role));
+    // der stündliche Auftrag der Laufzeit (Paket 4.H7): Netz unter dem Wecker
+    if (url.pathname === "/pruefwerte" && request.method === "POST") { await this.expire(Date.now()); await this.rearm(); return Response.json({ ok: true }); }
     if (url.pathname === "/beamer-gen") return Response.json({ gen: await this.beamerGen() });
     if (url.pathname === "/beamer-reset" && request.method === "POST") { await this.resetBeamers(); return Response.json({ ok: true }); }
     // Freigabe von Hand (Nachtrag 44, worker/lessons.js routeLessonReveal): revealAt vorrücken und allen den Stand schicken – die Schüler:innen-Seiten laden ihr Material neu
@@ -513,6 +566,8 @@ export class LiveRoom extends DurableObject {
       const r = pollVote(p, voters, voter, b.choice, now);
       if (r.error) return Response.json({ ok: false, code: r.error });
       if (isId(lid)) p.lid = lid;
+      p.lastAt = now;
+      voters.sort();   // nie in der Reihenfolge der Stimmen (Paket 4.H7)
       polls[k] = p;
       // sehr viele Einträge (alte Präsentationen): die ältesten gespeicherten fallen weg
       const old = Object.values(polls).filter((x) => x.saved && x.k !== k).sort((a, b2) => a.firstAt - b2.firstAt);
@@ -567,10 +622,12 @@ export class LiveRoom extends DurableObject {
       const r = collectAdd(e, devices, voter, b.text, b.id);
       if (r.error) return Response.json({ ok: false, code: r.error, kind: e.kind });
       if (isId(lid)) e.lid = lid;
+      e.lastAt = now;
       all[k] = e;
       const drop = this.trimCollects(all, k);
       await this.ctx.storage.put({ collects: all, ["cv:" + k]: byVoter(devices) });   // nach Prüfwert geordnet – nie in der Reihenfolge des Eingangs (byVoter)
       if (drop.length) await this.ctx.storage.delete(drop.map((x) => "cv:" + x));
+      await this.rearm();
       await this.broadcast(st, { students: st.collectForAll === spec.n });
       return Response.json({ ok: true, used: r.used, max: e.max, kind: e.kind });
     }
@@ -579,7 +636,7 @@ export class LiveRoom extends DurableObject {
       await this.settleCollects();
       const st = await this.state(), cur = liveCollect(st), list = [];
       for (const e of Object.values(await this.collects()).sort((a, b) => a.n - b.n || a.openedAt - b.openedAt)) {
-        const devices = Object.keys((await this.ctx.storage.get("cv:" + e.k)) || {}).length, m = collectMessage("teacher", e, e, false, 0, devices);
+        const devices = await this.deviceCount(e.k, e), m = collectMessage("teacher", e, e, false, 0, devices);
         list.push({ k: e.k, n: e.n, kind: e.kind, q: e.q, max: e.max, total: e.total, visible: m.total, devices, open: collectOpen(e), locked: m.locked, ended: collectEnded(e),
           openedAt: e.openedAt || null, endedAt: e.endedAt || null, items: m.items });
       }
@@ -588,7 +645,7 @@ export class LiveRoom extends DurableObject {
     // Plenen der Argumentationswippen dieser Sitzung: je Plenum nur die Zahl der Argumente und der Geräte, die bewertet haben (Umbau 3.H4: Gibt es Ergebnisse?)
     if (url.pathname === "/plenums") {
       const list = [];
-      for (const e of Object.values(await this.plenums())) list.push({ k: e.k, args: e.args.length, voters: Object.keys((await this.ctx.storage.get("pr:" + e.k)) || {}).length });
+      for (const e of Object.values(await this.plenums())) list.push({ k: e.k, args: e.args.length, voters: plenumSums(e, (await this.ctx.storage.get("pr:" + e.k)) || {}).voters });
       return Response.json({ plenums: list });
     }
     // einen Eintrag aus- bzw. einblenden (Sitzungsseite der Lehrkraft) – wie {t:"collect", op:"hide"} aus der Präsentationsansicht
@@ -636,7 +693,10 @@ export class LiveRoom extends DurableObject {
       const r = plenumRate(e || null, votes, voter, b.arg, b.w);
       if (r.error) return Response.json({ ok: false, code: r.error });
       if (r.changed) {
-        await this.ctx.storage.put("pr:" + k, byVoter(votes));   // nach Prüfwert geordnet – nie in der Reihenfolge des Eingangs
+        const all = await this.plenums();
+        all[k].lastAt = now;
+        await this.ctx.storage.put({ plenums: all, ["pr:" + k]: byVoter(votes) });   // nach Prüfwert geordnet – nie in der Reihenfolge des Eingangs
+        await this.rearm();
         const shown = st.plenumShown === spec.n;
         await this.broadcast(st, { students: shown, beamers: shown });
       }

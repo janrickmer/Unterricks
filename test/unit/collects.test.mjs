@@ -611,6 +611,7 @@ test("Durable Object: 15 Minuten nach dem Ende der letzten Verbindung der Lehrkr
   const t2 = await join(room2, "teacher", "&lid=" + LESSON);
   await send(room2, t2, start({ slide: 2 }));
   await addAt(room2, K2, "Demokratie", V1);
+  const added2 = CLOCK;
   room2.ctx.socks.find((x) => x.ws === t2).gone = true;
   await room2.webSocketClose(t2, 1001, "");
   CLOCK += 5 * 60e3;
@@ -619,7 +620,7 @@ test("Durable Object: 15 Minuten nach dem Ende der letzten Verbindung der Lehrkr
   const na2 = room2.ctx.alarms.length;
   await room2.alarm();
   assert.equal(room2.ctx.data.get("collects")[K2].endedAt, 0);
-  assert.equal(room2.ctx.alarms.length, na2, "kein neuer Wecker, solange die Lehrkraft verbunden ist");
+  assert.deepEqual(room2.ctx.alarms.slice(na2).filter((x) => x !== added2 + 6 * 3600e3), [], "kein Wecker für das Ende der Sammlung, solange die Lehrkraft verbunden ist – nur der für die Prüfwerte (4.H7)");
   // nie eine Lehrkraft (z. B. nach einem Neustart des Objekts): der Abruf der Sitzungsseite schließt ab
   const room3 = new LiveRoom(roomCtx(), c2.env);
   await room3.ctx.storage.put("state", await room2.state());
@@ -1013,10 +1014,10 @@ test("get_lesson: Abschnitt „Wortwolken- und Textbündelfolien der Präsentati
 
 test("Quelltext: Einträge und Ergebnisse nur über die vorgesehenen Wege – Schüler:innen bekommen live nie Einträge, Eltern- und Sitzungslisten kennen die Sammlungen nicht", () => {
   const live = src("worker/live.js");
-  assert.ok(live.includes("out.collect = collectMessage(role, cs, (await this.collects())[cs.k] || null, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);"));
+  assert.ok(live.includes("out.collect = collectMessage(role, cs, e, st.collectShown === cs.n, r, devices, st.collectForAll === cs.n);"));
   assert.ok(live.includes('students: (m.t !== "video" && m.t !== "poll" && m.t !== "collect" && m.t !== "code") || forAllKey(st) !== forAll0'), "„Am Beamer zeigen“ nur an Lehrkraft und Beamer – „für alle sichtbar“ (Nachtrag 68) auch an die Schüler:innen");
   assert.ok(live.includes("await this.broadcast(st, { students: st.collectForAll === spec.n });"), "ein Eintrag geht an die Schüler:innen nur bei „für alle sichtbar“ (Nachtrag 68)");
-  assert.ok(/async alarm\(\) \{[^}]*(?:\{[^}]*\}[^}]*)?await this\.settlePolls\(\); await this\.settleCollects\(\);\s*\}/.test(live), "ein Wecker für Umfragen und Sammlungen");
+  assert.ok(/async alarm\(\) \{[^}]*(?:\{[^}]*\}[^}]*)?await this\.expire\(Date\.now\(\)\); await this\.settlePolls\(\); await this\.settleCollects\(\);\s*\}/.test(live), "ein Wecker für Umfragen und Sammlungen");
   const st = src("worker/student.js");
   assert.ok(st.includes('const voter = await hmac(requireSecret(c.env), "collect|" + lessonId + "|" + body.k + "|" + student.id);'));
   assert.ok(st.includes("collects: selbst ? [] : collectResultsForStudents(lesson.collects),"));

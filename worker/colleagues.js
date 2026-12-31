@@ -6,7 +6,7 @@
 // Wie der Elternlink (parents.js): gespeichert wird der SHA-256-Wert des Tokens (zum Nachschlagen) und eine mit SETTINGS_SECRET verschlüsselte Kopie
 // (damit die Lehrkraft denselben Link noch einmal kopieren kann); das Token steht nur im Hash der Adresse und in POST-Rümpfen, nie in einem Pfad.
 // Ungültige Links zählen je IP (Sperre wie bei den Eltern).
-import { HttpError, bad, json, readJson, randomToken, randomId, sha256Hex, sealSecret, openSecret, requireSecret, isId, cleanLine, LOCKS, lockedFor, registerFail } from "./lib.js";
+import { HttpError, bad, json, readJson, randomToken, randomId, sha256Hex, sealSecret, openSecret, requireSecret, isId, cleanLine, LOCKS, lockedFor, registerFail, hmac } from "./lib.js";
 import { requireTeacher } from "./auth.js";
 import { getLesson } from "./lessons.js";
 import { getUnit } from "./units.js";
@@ -73,7 +73,7 @@ export async function routeColleagueLinkDelete(c, lid) {
 
 /* ---------- Öffentlich: Link prüfen (Sperre je IP vor dem Nachschlagen, nur Fehlversuche zählen) ---------- */
 async function resolve(c, body) {
-  const key = "kl:ip:" + (await sha256Hex("klip|" + c.ip));
+  const key = "kl:ip:" + (await hmac(requireSecret(c.env), "klip|" + c.ip));
   const ms = await lockedFor(c.db, key, c.now);
   if (ms) throw new HttpError(429, "locked", LOCKED, { retryAfter: Math.ceil(ms / 1000) });
   const token = typeof body.token === "string" ? body.token : "";

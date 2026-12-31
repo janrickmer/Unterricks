@@ -322,7 +322,7 @@ test("Beamer-Codes je IP begrenzt (Schulnetz: großzügig), andere IPs unberühr
   // die Route zählt je IP (gehasht, keine Klartext-IP)
   await pair(c);
   const rows = (await c.db.prepare("SELECT k FROM locks WHERE k LIKE 'bp:ip:%'").all()).results.map((x) => x.k);
-  assert.ok(rows.some((k) => /^bp:ip:[a-f0-9]{64}$/.test(k)) && rows.every((k) => !k.includes("203.0.113.7")));
+  assert.ok(rows.some((k) => /^bp:ip:[A-Za-z0-9_-]{43}$/.test(k)) && rows.every((k) => !k.includes("203.0.113.7")));
 });
 
 /* ---------- Befunde der Sicherheitsprüfung (13.11.2026) ---------- */

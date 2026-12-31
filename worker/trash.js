@@ -14,6 +14,8 @@
 // Papierkorbs und wenn Claude etwas löscht – in Runden mit wenigen R2-/Durable-Object-Aufrufen (Free-Plan). Einträge zu einer Sitzung, die es weder gibt
 // noch im Papierkorb liegt (die Lehrkraft hat sie gelöscht), sind nicht mehr wiederherstellbar und gehen sofort.
 import { HttpError, bad, json, randomId, isId } from "./lib.js";
+import { ORPHAN_ACCESS_SQL } from "./db.js";
+import { raumLeeren } from "./reset.js";
 import { requireTeacher } from "./auth.js";
 import { getLesson } from "./lessons.js";
 import { getUnit, reviseData, setKeep, splitCompetences } from "./units.js";
@@ -347,7 +349,8 @@ export async function restoreTrash(c, id, source = "lehrkraft") {
 }
 const restoreChildren = (db, rows) => [...insertStmts(db, "files", rows.files), ...insertStmts(db, "slides", rows.slides, true), ...insertStmts(db, "chat", rows.chat, true),
   ...insertStmts(db, "student_access", rows.student_access, true), ...insertStmts(db, "fb_sheets", rows.fb_sheets, true), ...insertStmts(db, "fb_drafts", rows.fb_drafts),
-  ...insertStmts(db, "substitutes", rows.substitutes)];
+  ...insertStmts(db, "substitutes", rows.substitutes),
+  db.prepare(ORPHAN_ACCESS_SQL)];   // Zugänge inzwischen gelöschter Geräte kommen nicht zurück (Paket 4.H7)
 
 /* ---------- Endgültig löschen ---------- */
 
@@ -367,7 +370,7 @@ async function dropObjects(c, t, budget) {
         if (list.truncated) { cursor = list.cursor; continue; }
         break;
       }
-      try { await c.env.LIVE.get(c.env.LIVE.idFromName(lid)).fetch("https://live/reset?beamers=1", { method: "POST" }); } catch {}
+      await raumLeeren(c, lid);
       calls++;
     }
   } else if (t.kind === "material") {

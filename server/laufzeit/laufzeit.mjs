@@ -42,6 +42,7 @@ export async function ladeWorker(publicUrl = "") {
    genau so aussieht wie beim Prüfen. → Funktion zum Freigeben */
 export const SPERRDATEI = "laeuft.pid";
 export const PODCASTS_ALLE_MS = 5 * 60e3;   // Podcasts nach dem Ende der letzten Stunde löschen (spätestens zehn Minuten danach)
+const PRUEFWERTE_ALLE_MS = 3600e3;
 export const NACHDRUCKEN_ALLE_MS = 3 * 60e3;   // ausstehende PDFs werden höchstens alle drei Minuten nachgedruckt
 export function prozessStart(pid) {
   try {
@@ -206,7 +207,9 @@ export async function starteLaufzeit(e, { log = console.error, schlafNachMs = 10
     aufraeumen: { wann: "nachts", taeglich: true, lauf: () => worker.scheduled({ scheduledTime: jetzt(), cron: "nachts", noRetry() {} }, env, ctx) },
     nachdrucken: { wann: "sofort", alleMs: NACHDRUCKEN_ALLE_MS, lauf: () => worker.nachdrucken(env) },
     podcasts: { wann: "sofort", alleMs: PODCASTS_ALLE_MS, lauf: () => worker.podcasts(env, jetzt()) },
+    pruefwerte: { wann: "sofort", alleMs: PRUEFWERTE_ALLE_MS, lauf: () => worker.pruefwerte(env) },
   } });
+  auftraege.einmal("pruefwerte");   // auch kurz nach jedem Start (Paket 4.H7): die stündliche Taktung allein wartete bis zu einer Stunde
 
   let beendet = null;
   const beenden = (ms = 10e3) => beendet || (beendet = (async () => {

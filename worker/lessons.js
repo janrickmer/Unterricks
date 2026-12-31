@@ -2,6 +2,7 @@
 import { HttpError, bad, json, readJson, randomId, generateCode, cleanText, cleanLine, isId, isDate, isObj } from "./lib.js";
 import { cleanWebUrl, cleanCopies, cleanCodeSlides, cleanSlideNotes, NOTES_LIMITS, slidePhasesData, cardPrintsOf, CARD_REFS_MAX, CARD_PRINT } from "../public/shared.js";
 import { requireTeacher } from "./auth.js";
+import { raumLeeren } from "./reset.js";
 import { callTask, PROVIDERS } from "./ai.js";
 import { getUnit, unitOut, unitSessions, withLater, paramsCal, reviseRows } from "./units.js";
 import { loadSubjectConfigs } from "./bases.js";
@@ -838,7 +839,7 @@ export async function routeLessonDelete(c, id) {
     c.db.prepare("DELETE FROM substitutes WHERE lesson_id=?1").bind(id),
     c.db.prepare("DELETE FROM lessons WHERE id=?1").bind(id),
   ]);
-  try { await c.env.LIVE.get(c.env.LIVE.idFromName(id)).fetch("https://live/reset?beamers=1", { method: "POST" }); } catch {}   // auch verbundene Beamer trennen
+  await raumLeeren(c, id);   // auch verbundene Beamer trennen
   // Papierkorb (Nachtrag 74): Material, Entwürfe und Verknüpfungen dieser Sitzung, die Claude gelöscht hatte, sind ohne sie nicht mehr wiederherstellbar
   try { await forgetLessonTrash(c, id); } catch {}
   return json({ ok: true });

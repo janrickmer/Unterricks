@@ -5,6 +5,7 @@ import { HttpError, json, readJson, isId, requireSecret, hmac, randomId, hitLimi
 import { requireTeacher } from "./auth.js";
 import { getLesson } from "./lessons.js";
 import { requireAccess } from "./student.js";
+import { requireStudent } from "./auth.js";
 import { stub } from "./live.js";
 import { shareSince, SHARE_VALID } from "./db.js";
 import { unlockedData, questionKey, cleanShareCode, cleanShareItems, wippeKey, SHARE_MAX } from "../public/wippe.js";
@@ -58,6 +59,27 @@ export async function routeStudentUnshare(c, lessonId) {
   await hitLimit(c.db, "wz:" + voter, RATE, c.now, (ms) => "Bitte warte " + fmtWait(ms) + ".");
   // nur melden, wenn wirklich etwas gelöscht wurde
   if (await c.db.prepare("DELETE FROM wippe_shares WHERE lesson_id=?1 AND qk=?2 AND voter=?3 RETURNING id").bind(lessonId, key, voter).first()) await changed(c, lessonId);
+  return json({ ok: true });
+}
+
+/* „Meine Daten auf diesem Gerät“ (Paket 4.H7, E54): nur das eigene Gerät. Ein unbekanntes Gerät bekommt 401 – die Seite legt dafür keins an */
+const ownLessons = async (c, s) => (await c.db.prepare("SELECT l.id, l.title, l.lesson_date FROM student_access a JOIN lessons l ON l.id = a.lesson_id WHERE a.device_id=?1 " +
+  "ORDER BY COALESCE(l.lesson_date, '') DESC, a.joined_at DESC").bind(s.id).all()).results || [];
+export async function routeStudentData(c) {
+  const s = await requireStudent(c);
+  const lessons = await ownLessons(c, s), shares = [];
+  for (const l of lessons) for (const x of await ownShares(c, l.id, s.id)) shares.push({ title: l.title, q: x.q, code: x.code });
+  return json({ ok: true, profile: { klass: s.klass, subject: s.subject }, lastSeen: s.last_seen, lessons: lessons.map((l) => ({ title: l.title, date: l.lesson_date || "" })), shares });
+}
+// Reihenfolge: erst die Freigaben (ihren Prüfwert findet nur, wer die Zugänge noch hat), dann die Zugänge, dann das Gerät
+export async function routeStudentForget(c) {
+  const s = await requireStudent(c);
+  const access = (await c.db.prepare("SELECT lesson_id FROM student_access WHERE device_id=?1").bind(s.id).all()).results || [];
+  for (const { lesson_id: id } of access) {
+    const gone = await c.db.prepare("DELETE FROM wippe_shares WHERE lesson_id=?1 AND voter=?2 RETURNING id").bind(id, await voterOf(c, id, s.id)).first();
+    if (gone) await changed(c, id, true);   // eine gerade gezeigte verschwindet vom Beamer
+  }
+  await c.db.batch([c.db.prepare("DELETE FROM student_access WHERE device_id=?1").bind(s.id), c.db.prepare("DELETE FROM student_devices WHERE id=?1").bind(s.id)]);
   return json({ ok: true });
 }
 

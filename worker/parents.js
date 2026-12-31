@@ -3,7 +3,7 @@
 // stattgefunden“ vorher). Gespeichert wird nur der SHA-256-Wert des Tokens (zum Nachschlagen) und eine mit SETTINGS_SECRET verschlüsselte
 // Kopie (damit die Lehrkraft denselben Link noch einmal kopieren kann). Das Token steht nur im Hash der Adresse und in POST-Rümpfen, nie in
 // einem Pfad. Eltern sehen nie Ideen, Verlaufsplan, Chat, Code, Beschreibung des Kurses, Material der Lehrkraft oder Druckvorlagen.
-import { HttpError, bad, json, readJson, randomToken, sha256Hex, sealSecret, openSecret, requireSecret, isId, LOCKS, lockedFor, registerFail } from "./lib.js";
+import { HttpError, bad, json, readJson, randomToken, sha256Hex, sealSecret, openSecret, requireSecret, isId, LOCKS, lockedFor, registerFail, hmac } from "./lib.js";
 import { requireTeacher } from "./auth.js";
 import { getLesson } from "./lessons.js";
 import { getGsCourse, gsCourseOut } from "./gs.js";
@@ -121,7 +121,7 @@ async function previousList(c, anchor, course, { preview = false } = {}) {
 const ANCHOR_SQL = "SELECT l.*, g.grade AS c_grade, g.classes AS c_classes, g.religion AS c_religion, g.subject_name AS c_subject_name FROM lessons l " +
   "JOIN gs_courses g ON g.id = l.klass WHERE l.parent_hash=?1 AND l.subject='gs'";
 async function resolveLink(c, body, lessonId = null) {
-  const key = "el:ip:" + (await sha256Hex("elip|" + c.ip));
+  const key = "el:ip:" + (await hmac(requireSecret(c.env), "elip|" + c.ip));
   const ms = await lockedFor(c.db, key, c.now);
   if (ms) throw new HttpError(429, "locked", LOCKED, { retryAfter: Math.ceil(ms / 1000) });
   const token = typeof body.token === "string" ? body.token : "";

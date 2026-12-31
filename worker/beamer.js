@@ -9,7 +9,7 @@
 //      einmal ab (die Zeile wird gelöscht) – mit einem signierten Beamer-Schlüssel (6 h) aus Sitzung und Generation
 //   4. mit dem Schlüssel: Live-Ticket (WebSocket, Rolle „beamer“) bzw. Stand alle 2 s (Rückfall)
 // „Beamer trennen“ erhöht die Generation im Durable Object: alle Schlüssel dieser Sitzung gelten nicht mehr, offene Verbindungen schließen.
-import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, timingSafeEqual, randomBytes, hex, signLink, checkLink, hitLimit, fmtWait } from "./lib.js";
+import { HttpError, bad, json, readJson, isId, requireSecret, sha256Hex, timingSafeEqual, randomBytes, hex, signLink, checkLink, hitLimit, fmtWait, hmac } from "./lib.js";
 import { BEAMER_PAIR_TTL_MS as PAIR_TTL, BEAMER_PAIR_KEEP_MS as PAIR_KEEP } from "./db.js";
 import { requireTeacher } from "./auth.js";
 import { liveTicket, stub } from "./live.js";
@@ -52,7 +52,7 @@ const gone403 = () => new HttpError(403, "beamer_gone", DISCONNECTED);
 
 /* POST /api/beamer/pair (öffentlich): neuer Beamer-Code – 3 Anweisungen (Zähler je IP, abgelaufene Codes löschen, neuer Code) */
 export async function routeBeamerPair(c) {
-  await hitLimit(c.db, "bp:ip:" + (await sha256Hex("bpip|" + c.ip)), PAIR_LIMIT, c.now,
+  await hitLimit(c.db, "bp:ip:" + (await hmac(requireSecret(c.env), "bpip|" + c.ip)), PAIR_LIMIT, c.now,
     (ms) => "Gerade wurden hier sehr viele Beamer-Codes abgerufen. Bitte warten Sie " + fmtWait(ms) + ".");
   const pairKey = hex(randomBytes(16)), kh = await pairHash(pairKey);
   for (let i = 0; i < 4; i++) {
