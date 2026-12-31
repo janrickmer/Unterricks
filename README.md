@@ -1193,7 +1193,7 @@ Notlösung, Ihre Punkte konkretisieren und ergänzen, auch in Unterricks, die Ch
     „mit Fachwissen“. Eine Sitzung mit Fachwissen bekommt im Quelltext mehr Platz; bei sehr vielen Stunden wird gekürzt („Für den Podcast gekürzt.“). **Ohne Fachwissen** bleiben
     Quelltext und Steueranweisung genau wie bisher.
   * **Prompts:** „Stunde mit Claude planen“ bzw. „… ändern“ hat einen Speicherschritt direkt nach den Phasentexten („sachlich und fachlich korrekt, für mich – nicht für die
-    Schüler:innen …, etwa 150 bis 300 Wörter … Überarbeiten wir die Planung später (z. B. nach einem Zwischenstopp), aktualisiere auch das Fachwissen.“); ohne Connector bittet
+    Schüler:innen …, etwa 400 bis 600 Wörter … Überarbeiten wir die Planung später (z. B. nach einem Zwischenstopp), aktualisiere auch das Fachwissen.“); ohne Connector bittet
     Claude Sie, es selbst einzutragen. „Einheit mit Claude überarbeiten“ (nach unterrichtsfreien Tagen) erinnert daran, das Fachwissen anzupassen, wenn sich die Inhalte einer
     Sitzung ändern. `get_lesson` zeigt es (bzw. „noch leer“), `save_schulportal_entry` erinnert, wenn es fehlt oder der Eintrag danach geändert wurde.
   * **Wo es noch steht:** „Sitzung als Datei“ und die Sicherung (beim Laden in eine Sitzung am Gymnasium übernommen, Datumsangaben angepasst), **„Alle Unterlagen dieser

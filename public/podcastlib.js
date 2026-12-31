@@ -162,10 +162,10 @@ export function podcastTask(day, source, steer = PODCAST_STEER) {
       "diese Einstellungen) und wähle: Format „Detaillierte Analyse“, Sprache Deutsch, Länge „Kürzer“ – nur falls Gemini Notebook diese Länge für Deutsch anbietet, sonst lässt du die Länge, wie sie ist. " +
       "Trage in das Textfeld für die Steueranweisung (worauf sich die Folge konzentrieren soll) genau diesen Text ein: „" + steer + "“",
     "4. Starte die Erstellung. Das dauert meist einige Minuten: Sieh etwa jede Minute nach, ob die Audio-Zusammenfassung fertig ist, und schließe den Tab nicht.",
-    "5. Lade die fertige Audio-Zusammenfassung herunter (z. B. über das Menü ⋮ an der Audio-Zusammenfassung). Sage der Lehrkraft dann: „Ziehen Sie die Datei aus den Downloads von Chrome " +
+    "5. Lade die fertige Audio-Zusammenfassung herunter (z. B. über das Menü ⋮ an der Audio-Zusammenfassung). Ist die fertige Folge länger als 15 Minuten, sage es der Lehrkraft und frage, ob du eine kürzere erstellen sollst. Sage der Lehrkraft dann: „Ziehen Sie die Datei aus den Downloads von Chrome " +
       "(Download-Symbol oben rechts) auf das Feld ‚Podcast-Datei hier ablegen‘ in Unterricks – oder klicken Sie auf das Feld und wählen Sie die Datei in Ihrem Download-Ordner aus. " +
       "Sagen Sie mir Bescheid, wenn der Podcast in Unterricks zu sehen ist.“ Warte, bis die Lehrkraft bestätigt, dass der Podcast in Unterricks zu sehen ist (oder bis im Unterricks-Tab „" +
-      podcastTitle(day) + "“ steht). Ist die fertige Folge länger als 15 Minuten, sage es der Lehrkraft und frage, ob du eine kürzere erstellen sollst.",
+      podcastTitle(day) + "“ steht).",
     "6. Frage die Lehrkraft erst dann, ob du das Notizbuch „" + name + "“ in Gemini Notebook löschen sollst, und lösche es nach ihrer Bestätigung – nur dieses Notizbuch, keine anderen. " +
       "Melde danach kurz, was erledigt ist. Scheitert ein Schritt, sage der Lehrkraft, woran es lag, und lass das Notizbuch nicht stehen, ohne es ihr zu sagen.",
     "",

@@ -134,8 +134,8 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
       root.append(head, h("h3", { class: "pc-sub", text: "Vollständig geplant" }));
       if (full.length) {
         const go = h("button", { class: "btn primary pc-pickgo", type: "button", onclick: () => choose(root.querySelector("input[name=pc-day]:checked").value, go, status) }, PICK_LABEL);
-        root.append(h("ul", { class: "pc-days", role: "radiogroup", "aria-label": "Vollständig geplante Tage" }, full.map((d, i) => h("li", null, h("label", { class: "pc-dayl" },
-          h("input", { type: "radio", name: "pc-day", value: d.date, checked: i === 0 ? true : null }), h("span", null, h("strong", { text: P.podcastDayShort(d.date) }), info(d)))))),
+        root.append(h("div", { role: "radiogroup", "aria-label": "Vollständig geplante Tage" }, h("ul", { class: "pc-days" }, full.map((d, i) => h("li", null, h("label", { class: "pc-dayl" },
+          h("input", { type: "radio", name: "pc-day", value: d.date, checked: i === 0 ? true : null }), h("span", null, h("strong", { text: P.podcastDayShort(d.date) }), info(d))))))),
           h("div", { class: "row" }, go));
       } else root.append(h("p", { class: "pc-note", text: "In den nächsten vier Wochen ist noch kein Tag vollständig geplant." }));
       if (rest.length) root.append(h("h3", { class: "pc-sub", text: "Noch nicht vollständig" }), h("ul", { class: "pc-days" }, rest.map((d) => {

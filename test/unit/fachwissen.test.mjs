@@ -402,6 +402,8 @@ test("Karte: aufklappbar (zugeklappt), Kopf mit Wortzahl, Absätze nur als Text,
   assert.ok(e.visible(e.card.el.querySelector(".know-empty")) && !e.visible($("#know-text")));
   assert.equal(e.card.el.querySelector(".know-empty").textContent, "Noch kein Fachwissen. Claude schreibt es, wenn Sie die Planung im Chat ablegen lassen – oder Sie tragen es selbst ein.");
   assert.equal($("#know-badge").textContent, "noch leer");
+  assert.ok(e.btn(KN.KNOWLEDGE_ADD_LABEL), "leer: Knopf zum Ergänzen mit Claude");
+  assert.ok(!mount({ lesson: { teacherKnowledge: "Da." } }).btn(KN.KNOWLEDGE_ADD_LABEL), "mit Text kein Knopf");
 });
 
 test("Karte: Bearbeiten → Textfeld mit Fokus, Speichern mit Stand, Fokus zurück; 409 → Rückfrage, „Meine Fassung speichern“ ohne Stand; von außen nie in die Bearbeitung", async () => {

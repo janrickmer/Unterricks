@@ -82,7 +82,10 @@ async function podcastOut(c, r, end) {
    Zeitplan-Handler und beim Zurücksetzen. → Zahl der gelöschten Podcasts */
 export async function cleanupPodcasts(c, { sweep = false } = {}) {
   let before = berlinToday(c.now);   // Tage davor sind vorbei
-  if (await c.db.prepare("SELECT 1 FROM podcasts WHERE day=?1 LIMIT 1").bind(before).first() && (await endOfPodcast(c, before)) <= c.now) before = addDays(before, 1);
+  // scheitert die Rechnung für heute, wird trotzdem alles Ältere gelöscht (das Netz darunter)
+  try {
+    if (await c.db.prepare("SELECT 1 FROM podcasts WHERE day=?1 LIMIT 1").bind(before).first() && (await endOfPodcast(c, before)) <= c.now) before = addDays(before, 1);
+  } catch (e) { console.warn("Ende des heutigen Podcasts:", e && e.name); }
   const r = await c.db.prepare("SELECT id, r2_key FROM podcasts WHERE delete_after <= ?1 OR day < ?2 ORDER BY delete_after LIMIT 50").bind(c.now, before).all();
   const rows = r.results || [];
   if (rows.length) {
@@ -152,7 +155,9 @@ export async function routePodcastPlan(c) {
   const gs = new Map((gr.results || []).map((x) => [x.id, gsCourseOut(x)]));
   if (day) {
     const names = Object.fromEntries((fs.results || []).map((f) => [f.id, f.name]));
-    return json({ ok: true, today, day, sessions: (ls.results || []).map((l) => sessionOut(l, gs, names)).sort(sessionOrder) });
+    // wie in der Übersicht: an einem unterrichtsfreien Tag ihrer Schule zählt eine Sitzung nicht
+    const free = new Set((await scheduleDays(c, day, day)).flatMap((d) => [...d.timed, ...d.untimed]).filter((e) => e.onFree).map((e) => e.lessonId));
+    return json({ ok: true, today, day, sessions: (ls.results || []).filter((l) => !free.has(l.id)).map((l) => sessionOut(l, gs, names)).sort(sessionOrder) });
   }
   const byId = new Map((ls.results || []).map((l) => [l.id, l])), has = new Set((ps.results || []).map((x) => x.day)), days = [];
   for (const d of await scheduleDays(c, from, to)) {
@@ -241,7 +246,7 @@ export async function routePodcastStream(c, id) {
   const r = await c.db.prepare("SELECT " + COLS + " FROM podcasts WHERE id=?1 AND delete_after > ?2").bind(id, c.now).first();
   if (!r || (r.day <= berlinToday(c.now) && (await endOfPodcast(c, r.day)) <= c.now)) throw new HttpError(404, "not_found", GONE);   // ein künftiger Tag ist nie vorbei
   const size = Number(r.size), rg = parseRange(c.request.headers.get("range"), size);
-  const base = { "Content-Type": r.mime || "application/octet-stream", "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600",
+  const base = { "Content-Type": r.mime || "application/octet-stream", "Accept-Ranges": "bytes", "Cache-Control": r.day === berlinToday(c.now) ? "private, no-store" : "private, max-age=3600",   // heute endet er bald: nichts zwischenspeichern
     "Content-Disposition": contentDisposition("Unterricks-Podcast " + r.day + "." + (EXT[r.mime] || "audio"), false),
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "sandbox; default-src 'none'" };
   if (rg === "bad") return new Response(null, { status: 416, headers: { ...base, "Content-Range": "bytes */" + size } });

@@ -471,7 +471,7 @@ export async function routeSchedule(c) {
   return json({ ok: true, ...(await scheduleData(c, older)) });
 }
 /* Die Daten, aus denen daysSchedule die Tage rechnet (Route oben und der Podcast, worker/podcast.js). older = ein älteres Schuljahr (nur seine Sitzungen);
-   from = sonst Sitzungen erst ab diesem Tag */
+   since = sonst Sitzungen erst ab diesem Tag */
 export async function scheduleData(c, older = null, since = null) {
   const today = berlinToday(c.now), current = schoolYearOf(today), previous = schoolYearOf(addDays(current.from, -1));
   const from = older ? older.from : since || previous.from;
