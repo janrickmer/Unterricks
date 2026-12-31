@@ -3,7 +3,7 @@
 // (Grundschule: Verlaufsplan), Zusammenfassung für die Lehrkraft, Kurzplan, Hausaufgabe, Feibeitsblättern (nur Titel) und den Dateien für die Lehrkraft zum
 // Herunterladen – immer im aktuellen Stand (bei einer Einheit auch später geplante Sitzungen). Nie: Ideen, Planungsverlauf, Codes, Abgaben. Die Seite
 // speichert nichts auf dem Gerät und importiert keine Module der Lehrkraft. Nur textContent/DOM-APIs.
-import { h, clear, api, icon, downloadUrl, downloadBlob, fileIcon, fmtBytes, toast } from "./ui.js";
+import { h, clear, api, icon, downloadUrl, downloadBlob, fileIcon, fmtBytes, toast, privacyLink } from "./ui.js";
 import { render, onLeave } from "./app.js";
 import { fmtDay, GS_SUBJECT } from "./shared.js";
 import { lazy } from "./update.js";
@@ -81,7 +81,7 @@ export async function colleaguePage(token) {
   const bar = h("header", { class: "topbar parents-bar" }, h("div", { class: "inner" },
     h("span", { class: "brand" }, h("img", { src: "/icon.svg", alt: "" }), "Unterricks"), h("span", { class: "pv-badge", text: "Für Kolleg:innen" })));
   const main = h("main", { class: "colleague", "data-settle": "" }, h("div", { class: "skeleton", text: "Lade …" }));
-  render(bar, main, h("footer", { class: "parents-foot" }, h("p", { class: "small muted", text: COLLEAGUE_FOOTER })));
+  render(bar, main, h("footer", { class: "parents-foot" }, h("p", { class: "small muted", text: COLLEAGUE_FOOTER }), h("p", { class: "small" }, privacyLink(true))));
   let stopped = false;
   onLeave(() => { stopped = true; });
   let d;

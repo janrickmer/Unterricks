@@ -319,7 +319,8 @@ Was die Klärungsrunde am Code geprüft hat; Zielbild: `ZIELBILD.md`. Zeilennumm
   nennt das „kostenlose Angebot von Cloudflare“.
 - **Nur im Browser** (gehen beim Wechsel der Adresse verloren): `localStorage`-Schlüssel `u.*`, IndexedDB `unterricks`
   (Schlüssel der Feibeitsblatt-Verbindung) und `unterricks-einheiten` (Wartendes).
-- **Unterricks hat heute keinen Datenschutzhinweis** (nur KI-Hinweise in `public/app.js`); er entsteht mit 4.H7.
+- **Datenschutz und Impressum** (4.H7): Seite `#/datenschutz` mit dem Wortlaut in `public/datenschutz.js`; Angaben zum Betreiber in den
+  Einstellungen (`worker/impressum.js`); „Meine Daten auf diesem Gerät“ in `public/meinedaten.js`.
 - **Altes Feibeitsblatt:** `index.html:6279` (`UNTERRICKS_ORIGINS`), `:14406` (`claudeUrlOf` nimmt den ersten Eintrag),
   Test `test/unit/unterricks.test.mjs:13`.
 

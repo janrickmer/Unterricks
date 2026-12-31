@@ -68,7 +68,7 @@ export function homeTop() {
     const key = JSON.stringify(st.current.map((s) => [s.id, nowLine(s)]));
     if (key !== nowKey) { nowKey = key; const old = nowEl; nowEl = st.current.length ? nowCard(st.current) : null; if (old && nowEl) old.replaceWith(nowEl); else if (old) old.remove(); }
     if (hints.any()) { if (hints.el.parentNode !== box) box.append(hints.el); } else if (hints.el.parentNode === box) hints.el.remove();
-    box.classList.toggle("hidden", !hints.any() && !box.querySelector(".sich-hinweise"));
+    box.classList.toggle("hidden", !hints.any() && !box.querySelector(".sich-hinweise, .impr-hinweis"));
     // Nachtrag 53 gilt nur noch unter Kalender und Hinweisen (Umbau 3.H5): Podcast, Gegenstände, Druckaufträge
     const order = [nowEl, week, box, ...(st.morning ? [playable ? podcast : null, pack, prints, playable ? null : podcast] : [prints, pack, podcast])].filter(Boolean);
     el.classList.toggle("morning", st.morning);

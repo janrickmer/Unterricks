@@ -114,7 +114,7 @@ export function systemDateien({ P, node }) {
     "d " + join(P.sockets, "oeffner") + " 2750 " + BENUTZER.oeffner + " " + BENUTZER.system + " -",
   ].join("\n") + "\n";
   // Protokolle: 14 Tage
-  f["systemd/journald.conf.d/unterricks.conf"] = HINWEIS + "[Journal]\nMaxRetentionSec=14day\nSystemMaxUse=500M\nForwardToConsole=no\nForwardToWall=no\n";
+  f["systemd/journald.conf.d/unterricks.conf"] = HINWEIS + "[Journal]\nMaxRetentionSec=14day\nSystemMaxUse=500M\nForwardToConsole=no\nForwardToWall=no\nForwardToSyslog=no\n";
   // Sicherheits-Updates mit Neustart im Nachtfenster (02:00 UTC = 03:00/04:00 Uhr in Berlin)
   f["apt/apt.conf.d/52unterricks-updates"] = HINWEIS.replace("# ", "// ") + "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n" +
     "Unattended-Upgrade::Automatic-Reboot \"true\";\nUnattended-Upgrade::Automatic-Reboot-WithUsers \"true\";\nUnattended-Upgrade::Automatic-Reboot-Time \"02:00\";\n" +

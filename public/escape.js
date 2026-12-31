@@ -3,7 +3,7 @@
 // Stufen, Fehler im ersten Versuch, Zwischenstand-Datei ab Station 2, Überblick-PDF mit eingebettetem Datensatz.
 // Fortschritt liegt nur im Browser (wie in den bekannten Räumen): Neuladen kostet ihn – vorher wird gefragt.
 import { lazy } from "./update.js";
-import { h, clear, toast, errToast, busy, modal, confirmDialog, api, store, nn, openLayer } from "./ui.js";
+import { h, clear, toast, errToast, busy, modal, confirmDialog, api, store, nn, openLayer, privacyLink } from "./ui.js";
 import { render, go, onLeave, onStudentExpire, studentAuthFailed, studentAuthLeft } from "./app.js";
 import { gradePart, missingOf, HELP_HEADS, PART_LETTERS, escapeRecord, tunnelUrl, saveEncode, saveDecode, SAVE_BEGIN, SAVE_END, confirmCode, normKlasse } from "./escape-data.js";
 import { classShort, subjectName } from "./shared.js";
@@ -48,7 +48,7 @@ export async function escapePage(lessonId, opt = {}) {
     h("header", { class: "er-top" }, h("div", { class: "er-brand" }, h("span", { class: "er-brand-name", text: room.name }), preview ? h("span", { class: "er-badge", text: "Vorschau (Lehrkraft)" }) : null), seals),
     main, saveBar,
     h("footer", { class: "er-foot" }, h("span", { text: "Escape-Room · " + [subjectName(d.subject) || room.fach, classShort(d.klass || "")].filter(Boolean).join(" · ") }),
-      h("button", { class: "er-link", type: "button", onclick: leaveRoom }, opt.teacher ? "Vorschau schließen" : "Escape-Room verlassen")));
+      h("button", { class: "er-link", type: "button", onclick: leaveRoom }, opt.teacher ? "Vorschau schließen" : "Escape-Room verlassen"), privacyLink(true)));
   async function leaveRoom() {
     const started = S.screen !== "start" && S.screen !== "resume" && !!S.firstName;
     if (started && !preview && !(await confirmDialog("Escape-Room verlassen", "Dein Fortschritt geht verloren, wenn du ihn nicht als Zwischenstand-Datei gespeichert hast. Trotzdem verlassen?", "Verlassen", true))) return;

@@ -618,6 +618,9 @@ export function pageHead({ crumbs, title, sub, chips, aside, fach } = {}) {
 }
 
 /* Seitenrahmen */
+// „Datenschutz und Impressum“ (Paket 4.H7), das Letzte in jeder Fußzeile; newTab von Seiten, deren Link bzw. Stand sonst verloren ginge
+export const PRIVACY_LABEL = "Datenschutz und Impressum";
+export const privacyLink = (newTab = false) => h("a", { href: "#/datenschutz", class: "footprivacy", ...(newTab ? { target: "_blank", rel: "noopener" } : null) }, PRIVACY_LABEL);
 export function topbar(links, right) {
   return h("header", { class: "topbar" }, h("div", { class: "inner" },
     h("a", { class: "brand", href: links && links.home ? links.home : "#/" }, h("img", { src: "/icon.svg", alt: "" }), "Unterricks"),

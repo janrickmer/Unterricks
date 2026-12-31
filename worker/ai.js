@@ -43,9 +43,15 @@ export const TASKS = {
 /* Wer die Fragen der Schüler:innen bekommt (Einwilligungstext der KI-Begriffshilfe) */
 export const PROVIDER_WHO = { gemini: "Google (USA)", groq: "Groq (USA)", cerebras: "Cerebras (USA)", openrouter: "OpenRouter (USA) und der jeweilige Modellanbieter",
   cloudflare: "Cloudflare (USA)", custom: "ein weiterer KI-Dienst, den deine Lehrkraft eingerichtet hat" };
+// der eigene Dienst mit Namen (Paket 4.H7 E, E60): OVHcloud an seiner Adresse, sonst mit dem Namen des Servers
+export function customWho(base) {
+  let host = "";
+  try { host = new URL(base).hostname; } catch {}
+  return /(^|\.)ovh\.net$/.test(host) ? "OVHcloud (Frankreich, EU)" : PROVIDER_WHO.custom + (host ? " (" + host + ")" : "");
+}
 export async function taskProviders(db, task, env) {
-  const route = routeFor(await loadAiConfig(db, env), task);
-  return [...new Set(route.map((x) => PROVIDER_WHO[x.provider] || x.provider))];
+  const cfg = await loadAiConfig(db, env), route = routeFor(cfg, task);
+  return [...new Set(route.map((x) => (x.provider === "custom" ? customWho(cfg.custom.base) : PROVIDER_WHO[x.provider] || x.provider)))];
 }
 const TASK_IDS = Object.keys(TASKS);
 
