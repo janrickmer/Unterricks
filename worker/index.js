@@ -153,6 +153,7 @@ const ROUTES = [
   ["POST", "/api/teacher/lessons/" + ID + "/selbstlern/guide", SUB.routeGuideUpload],
   ["PUT", "/api/teacher/lessons/" + ID + "/selbstlern/guide", SUB.routeGuidePut],
   ["DELETE", "/api/teacher/lessons/" + ID + "/selbstlern/guide", SUB.routeGuideDelete],
+  ["PUT", "/api/teacher/lessons/" + ID + "/selbstlern/folien", SUB.routeFolienPut],   // Umbau 4.H5: Folien der Stationen von Hand
   ["POST", "/api/teacher/lessons/" + ID + "/selbstlern/media", SUB.routeMediaUpload],
   ["DELETE", "/api/teacher/lessons/" + ID + "/selbstlern/media", SUB.routeMediaDelete],
   ["GET", "/api/teacher/lessons/" + ID + "/escape", SUB.routeTeacherEscape],

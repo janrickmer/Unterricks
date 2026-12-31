@@ -7,39 +7,44 @@ import { h, clear, toast, errToast, busy, modal, confirmDialog, fmtTime, nn, upl
 import { T, tapi } from "./teacher.js";
 import { lazy, lazyWorker } from "./update.js";
 import { go } from "./app.js";
-import { formatCode, fmtDay } from "./shared.js";
+import { formatCode, fmtDay, slideTextLines, stationMarkOf } from "./shared.js";
 import { claudeHandoff } from "./claude.js";
 import { renderMarkdown } from "./markdown.js";
 import { portalPreview, paintPortalPreview } from "./portalview.js";
-import { SELBSTLERN, SELBSTLERN_BUTTON, SELBSTLERN_INTRO, SELBSTLERN_INTRO_ANALOG, readSelbstlern, stationLabel, claudeSelbstlernPrompt, selbstlernChatName,
+import { SELBSTLERN, SELBSTLERN_BUTTON, selbstlernIntro, readSelbstlern, stationLabel, claudeSelbstlernPrompt, selbstlernChatName,
   youtubeUrl, fmtVideoStart, solutionRelease, solutionStateText, SOLUTION_ANALOG_HINT, claudeGuidePrompt, GUIDE_LIMITS, guideLocks, sheetTitles, MEDIA_MAX_BYTES, MEDIA_KINDS_TEXT,
-  isMediaMime } from "./selbstlern.js";
+  isMediaMime, checkFolien, folienText, minutesText } from "./selbstlern.js";
 const SL_at = (next) => solutionRelease(next, null, 0).at;   // Beginn der nächsten Sitzung (ms) oder null
 
-/* ---------- Leitpräsentation (Nachtrag 75): Folientexte im Browser der Lehrkraft lesen (PDF.js) – nur Folien, die ein Feibeitsblatt nennen ---------- */
+/* ---------- Leitpräsentation (Nachtrag 75): Folientexte im Browser der Lehrkraft lesen (PDF.js) – refs: nur Folien, die ein Feibeitsblatt nennen;
+   marks (Umbau 4.H5): die unsichtbare Zeile „Unterricks-Station: n“ je Folie → [{n: Folie, station}] ---------- */
 let pdfjsP = null;
 function pdfjs() {
   if (!pdfjsP) pdfjsP = lazy(import("/vendor/pdf.min.mjs")).then((m) => { m.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", import.meta.url).href; return m; });
   return pdfjsP;
 }
 export async function guideTexts(bytes) {
-  const lib = await pdfjs();
+  const lib = await pdfjs(), { textItems } = await lazy(import("./sharepres.js"));
   const doc = await lazyWorker(lib.getDocument({ data: bytes, isEvalSupported: false }).promise);
   try {
-    const refs = [];
+    const refs = [], marks = [];
     for (let n = 1; n <= Math.min(doc.numPages, GUIDE_LIMITS.pages); n++) {
       const page = await doc.getPage(n), tc = await page.getTextContent();
       const parts = (tc.items || []).map((it) => (typeof it.str === "string" ? it.str : "")).filter(Boolean);
+      const items = await textItems(lib, page, page.getViewport({ scale: 1 })), station = stationMarkOf(slideTextLines(items), items);
+      if (station !== null) marks.push({ n, station });
       page.cleanup();
       // Wörter stehen in PDFs mal in einem Stück, mal getrennt: beide Lesarten (mit und ohne Leerzeichen zwischen den Stücken)
       const text = parts.join(" ") + " | " + parts.join("");
       if (/feibeitsbl/i.test(text)) refs.push({ n, text: text.slice(0, GUIDE_LIMITS.text) });
     }
-    return { pages: doc.numPages, refs };
+    return { pages: doc.numPages, refs, marks };
   } finally { try { doc.destroy(); } catch {} }
 }
-export const GUIDE_CARD_TEXT = "Die Schüler:innen klicken sie ganz oben in ihrer Ansicht selbst durch – dort, wo sonst Ihre Präsentation steht. Ein Feibeitsblatt erscheint bei ihnen erst, " +
-  "wenn sie die Folie erreichen, die das Wort „Feibeitsblatt“ zusammen mit seinem Titel nennt. Claude erstellt sie am Ende der Umplanung als PDF.";
+export const GUIDE_CARD_TEXT = "Die Schüler:innen sehen jede Folie direkt über dem Auftrag der Station, zu der sie gehört. Claude schreibt die Station unsichtbar auf jede Folie, und Unterricks liest sie beim Hochladen. " +
+  "Claude erstellt die Präsentation am Ende der Umplanung als PDF.";
+export const GUIDE_LOOSE_TEXT = "Die Folien sind keiner Station zugeordnet: Die Schüler:innen klicken die ganze Präsentation über dem Ablaufplan selbst durch. Ein Feibeitsblatt erscheint bei ihnen erst, wenn sie die Folie erreichen, " +
+  "die das Wort „Feibeitsblatt“ zusammen mit seinem Titel nennt. Unter „Folien der Stationen“ ordnen Sie die Folien zu.";
 
 // solutionNext = nächste Sitzung der Lerngruppe ({date, startTime} oder null) – ab ihrem Beginn sehen die Schüler:innen die Musterlösung (Nachtrag 63);
 // cancel = „Diese Sitzung fällt aus …“ (Umbau 3.H4 Teil B): {why() → Grund, weshalb das nicht geht, oder "", open()};
@@ -168,18 +173,49 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
       after: "Laden Sie die PDF von Claude hier in der Karte „Selbstlern-Phase“ unter „Leitpräsentation hochladen“ hoch.",
       chatName: () => selbstlernChatName(ctx()) + " - Leitpräsentation", prompt: () => claudeGuidePrompt(ctx()) }) }, "Leitpräsentation mit Claude erstellen");
     // Feibeitsblätter der Stationen: ab welcher Folie sie erscheinen (wie bei den Schüler:innen: Titel des Blattes und der Station)
-    const locks = g ? guideLocks(g, sheetTitles(d, st.sheets.concat(st.drafts.filter((x) => x.status === "created" && x.sheetCode).map((x) => ({ code: x.sheetCode, title: (x.data && x.data.title) || "" }))), codeOfDraft)) : {};
+    const locks = g && !g.folien ? guideLocks(g, sheetTitles(d, st.sheets.concat(st.drafts.filter((x) => x.status === "created" && x.sheetCode).map((x) => ({ code: x.sheetCode, title: (x.data && x.data.title) || "" }))), codeOfDraft)) : {};
     const fbs = d.stationen.filter((x) => x.typ === "feibeitsblatt");
-    const lockList = g && fbs.length ? h("ul", { class: "small sl-locks" }, fbs.map((x) => {
+    const lockList = g && !g.folien && fbs.length ? h("ul", { class: "small sl-locks" }, fbs.map((x) => {
       const code = x.code || codeOfDraft(x.draftId);
       return h("li", null, h("strong", { text: "Station " + x.nr + " („" + x.titel + "“): " }), !code ? "Feibeitsblatt noch nicht angelegt – die Zuordnung zeigt sich danach."
         : locks[code] ? "erscheint ab Folie " + locks[code] : h("span", { class: "warnc", text: "keine Folie nennt dieses Feibeitsblatt mit seinem Titel – es ist von Beginn an sichtbar." }));
     })) : null;
-    return h("div", { class: "sl-guide", role: "group", "aria-labelledby": "sl-guide-h" }, h("h3", { id: "sl-guide-h", tabindex: "-1", text: "Leitpräsentation (ganz oben bei den Schüler:innen)" }),
+    return h("div", { class: "sl-guide", role: "group", "aria-labelledby": "sl-guide-h" }, h("h3", { id: "sl-guide-h", tabindex: "-1", text: "Leitpräsentation (Folien an den Stationen)" }),
       h("p", { class: "small", text: GUIDE_CARD_TEXT }),
       g ? h("p", { class: "small" }, h("strong", { text: "Hochgeladen: " }), "„" + gf.name + "“" + (g.pages ? " – " + g.pages + " Folien" : ""))
         : h("p", { class: "small warnc", text: "Noch keine Leitpräsentation – bis dahin sehen die Schüler:innen nur den Ablaufplan und alle Feibeitsblätter von Beginn an." }),
-      lockList, h("div", { class: "row" }, up, del, ask), input, stat);
+      g && !g.folien ? h("p", { class: "small", text: GUIDE_LOOSE_TEXT }) : null,
+      g && g.pruefen ? h("p", { class: "small warnc", text: "Bitte die Folien der Stationen prüfen." }) : null,
+      lockList, g && g.pages ? folienPanel(d, g) : null, h("div", { class: "row" }, up, del, ask), input, stat);
+  }
+  /* „Folien der Stationen“ (Umbau 4.H5) – wie „Phasen der Folien“ (session.js): je Station die Folie, mit der sie beginnt, zuletzt der Schluss */
+  function folienPanel(d, g) {
+    const row = (elId, name, n) => {
+      const sel = h("select", { id: elId }, h("option", { value: "" }, "keine Folie"), Array.from({ length: g.pages }, (_, i) => h("option", { value: String(i + 1), selected: n === i + 1 ? true : null }, "Folie " + (i + 1))));
+      return { sel, el: h("div", { class: "phaserow" }, h("label", { for: elId }, name, h("span", { class: "muted", text: " beginnt bei" })), sel) };
+    };
+    const rows = d.stationen.filter((x) => x.id).map((x) => ({ id: x.id, ...row("sl-fol-" + x.nr, "Station " + x.nr + " „" + x.titel + "“" + (x.fallbeispiel ? " (" + x.fallbeispiel + ")" : ""), g.folien ? g.folien.ab[x.id] : 0) }));
+    const end = row("sl-fol-end", "Schluss", g.folien ? g.folien.schluss : 0), num = (x) => Number(x.sel.value) || null;
+    const read = () => ({ ab: Object.fromEntries(rows.map((x) => [x.id, num(x)])), schluss: num(end) });
+    const overview = h("p", { class: "small muted", text: folienText(g.folien, d.stationen, g.pages) }), err = h("p", { class: "small err", role: "alert" });
+    const save = (btn, body, done) => busy(btn, async () => {
+      try {
+        await tapi("PUT", "/api/teacher/lessons/" + id + "/selbstlern/folien", { body: { fileId: g.fileId, ...body } });
+        toast(done, "ok");
+        await reload();
+        const box = document.getElementById("sl-folien"); if (box) { box.open = true; box.querySelector("summary").focus(); }
+      } catch (e) { err.textContent = "Nicht gespeichert: " + e.message; }
+    }, "Speichert …");
+    const saveBtn = h("button", { class: "btn primary", type: "button", onclick: () => {
+      const v = read(), r = checkFolien(v, d.stationen, g.pages);
+      err.textContent = r.error || "";
+      if (!r.error) save(saveBtn, v, r.folien ? "Zuordnung gespeichert – die Folien stehen an ihren Stationen." : "Zuordnung entfernt – die Präsentation steht über dem Ablaufplan.");
+    } }, "Zuordnung speichern");
+    const del = g.folien ? h("button", { class: "btn", type: "button", onclick: () => save(del, { ab: {}, schluss: null }, "Zuordnung entfernt – die Präsentation steht über dem Ablaufplan.") }, "Zuordnung entfernen") : null;
+    for (const x of [...rows, end]) x.sel.addEventListener("change", () => { const r = checkFolien(read(), d.stationen, g.pages); err.textContent = ""; if (!r.error) overview.textContent = folienText(r.folien, d.stationen, g.pages) + " (noch nicht gespeichert)"; });
+    return h("details", { class: "box phasebox", id: "sl-folien" }, h("summary", null, "Folien der Stationen", h("span", { class: "muted small", text: g.folien ? " – zugeordnet" : " – keine Zuordnung" })),
+      h("div", { class: "stack phasebody" }, h("p", { class: "hint", text: "Eine Station reicht bis zur Folie vor dem nächsten Anfang. Folien vor dem ersten Anfang und die Schlussfolien sehen alle – vor der ersten und nach der letzten Station." }),
+        h("div", { class: "phaserows" }, rows.map((x) => x.el), end.el), overview, err, h("div", { class: "row" }, saveBtn, del)));
   }
   async function uploadGuide(file, btn, stat) {
     if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { stat.textContent = "Bitte die Leitpräsentation als PDF-Datei wählen."; return; }
@@ -193,8 +229,8 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
         stat.textContent = "Wird hochgeladen …";
         const r = await upload("/api/teacher/lessons/" + id + "/selbstlern/guide?name=" + encodeURIComponent(file.name), file, T.token,
           (x) => { stat.textContent = "Wird hochgeladen … " + Math.round(x * 100) + " %"; }, "application/pdf");
-        await tapi("PUT", "/api/teacher/lessons/" + id + "/selbstlern/guide", { body: { fileId: r.file.id, pages: info.pages, refs: info.refs } });
-        toast("Leitpräsentation hochgeladen – die Schüler:innen sehen sie ganz oben.", "ok");
+        const saved = await tapi("PUT", "/api/teacher/lessons/" + id + "/selbstlern/guide", { body: { fileId: r.file.id, pages: info.pages, refs: info.refs, marks: info.marks } });
+        toast(saved.guide && saved.guide.folien ? "Leitpräsentation hochgeladen – die Folien stehen an ihren Stationen." : "Leitpräsentation hochgeladen – Unterricks konnte die Folien keiner Station zuordnen. Das geht unter „Folien der Stationen“.", "ok", 7000);
         await reload(); refocus("sl-guide-h");
       } catch (e) { stat.textContent = ""; errToast(e); }
     }, "Lädt …");
@@ -243,7 +279,7 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
     const ar = s.archive || {}, archived = st.files.filter((f) => f.area === "archive");
     // ursprüngliche Feibeitsblätter, auf die eine Station verweist, sind nicht archiviert (die Schüler:innen sehen sie an der Station)
     const arSheets = (ar.sheets || []).filter((x) => x && !d.stationen.some((y) => y.code === x.code));
-    const total = d.stationen.reduce((n, x) => n + (x.minuten || 0), 0), due = teacherNext();
+    const total = minutesText(d.stationen), due = teacherNext();
     const own = st.files.filter((f) => f.source === SELBSTLERN && f.area !== "archive");
     // die Musterlösung (Nachtrag 63) gehört in keine Station – sie steht im eigenen Abschnitt
     const loose = own.filter((f) => !f.solution && f.status !== "processing" && !(d.guide && d.guide.fileId === f.id) && !d.stationen.some((x) => x.fileId === f.id) && !d.material.includes(f.id));
@@ -251,11 +287,11 @@ export function substituteCards({ id, st, L, ctx, analog, reload, openDraft, flu
       h("div", { class: "section-title" }, h("h2", { id: "sl-h", text: "Selbstlern-Phase" }), h("span", { class: "badge ink", text: "seit " + fmtTime(s.confirmedAt || s.updatedAt) })),
       h("p", { class: "small", text: "Sie sind zu dieser Sitzung nicht da: Die Schüler:innen arbeiten die Stationen selbstständig ab. Die ursprüngliche Planung ist archiviert – mit „Wiederherstellen“ wird die Sitzung wieder eine normale Sitzung." }),
       h("h3", { text: "Das sehen die Schüler:innen ganz oben" }),
-      h("div", { class: "notice sl-intro" }, h("p", { text: d.analog ? SELBSTLERN_INTRO_ANALOG : SELBSTLERN_INTRO }), d.einleitung ? h("p", { text: d.einleitung }) : null),
+      h("div", { class: "notice sl-intro" }, h("p", { text: selbstlernIntro(L().date, d.analog) }), d.einleitung ? h("p", { text: d.einleitung }) : null),
       guideNode(d),   // Nachtrag 75: Leitpräsentation
-      h("h3", { text: "Ablaufplan: " + d.stationen.length + (d.stationen.length === 1 ? " Station" : " Stationen") + (total ? " (ca. " + total + " Minuten)" : "") }),
+      h("h3", { text: "Ablaufplan: " + d.stationen.length + (d.stationen.length === 1 ? " Station" : " Stationen") + (total ? " (" + total + ")" : "") }),
       h("ol", { class: "sub-steps sl-stations" }, d.stationen.map((x) => h("li", null,
-        h("div", { class: "row between sl-head" }, h("strong", { text: x.titel }), h("span", { class: "row" }, h("span", { class: "badge sl-typ", text: stationLabel(x.typ) }), x.minuten ? h("span", { class: "badge", text: "ca. " + x.minuten + " min" }) : null)),
+        h("div", { class: "row between sl-head" }, h("strong", { text: x.titel }), h("span", { class: "row" }, x.fallbeispiel ? h("span", { class: "badge", text: "Fallbeispiel: " + x.fallbeispiel }) : null, h("span", { class: "badge sl-typ", text: stationLabel(x.typ) }), x.minuten ? h("span", { class: "badge", text: "ca. " + x.minuten + " min" }) : null)),
         renderMarkdown(x.anleitung || ""), stationRef(x, p)))),
       d.material.length ? h("p", { class: "small" }, h("strong", { text: "Weiteres Material: " }), d.material.map((fid) => { const f = fileOf(fid); return f ? "„" + f.name + "“" : "(fehlt)"; }).join(", ")) : null,
       // KI-Chatbots der Schüleransicht (Teil B): wann es sie gibt – damit die Lehrkraft es weiß

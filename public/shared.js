@@ -685,32 +685,41 @@ export const PHASE_MAX = 99;
 // Wort (auch gesperrt gesetzt), Bindestrich und Doppelpunkt (beide auch fehlend bzw. als Gedankenstrich und in voller Breite), dann die Zahl – gesperrt
 // gesetzt auch „1 2“ (nur, wenn das Wort selbst gesperrt ist: sonst wäre „…: 1 2“ eher die Zeile und eine Seitenzahl daneben)
 const PHASE_DIG = "[0-9\\uFF10-\\uFF19]";
-const PHASE_RE = new RegExp("(u\\s*n\\s*t\\s*e\\s*r\\s*r\\s*i\\s*c\\s*k\\s*s)\\s*([-\\u2010\\u2011\\u2013\\u2014])?\\s*(p\\s*h\\s*a\\s*s\\s*e)\\s*([:\\uFF1A])?\\s*(" +
-  PHASE_DIG + "(?:\\s?" + PHASE_DIG + ")?)(?!" + PHASE_DIG + ")", "gi");
+const loose = (word) => [...word].join("\\s*");
+const markRe = (word, other = "") => new RegExp("(" + loose("unterricks") + ")\\s*([-\\u2010\\u2011\\u2013\\u2014])?\\s*(" + loose(word) + ")\\s*([:\\uFF1A])?\\s*(" +
+  PHASE_DIG + "(?:\\s?" + PHASE_DIG + ")?(?!" + PHASE_DIG + ")" + (other ? "|" + loose(other) : "") + ")", "gi");
+const PHASE_RE = markRe("phase");
+/* Leitpräsentation der Selbstlern-Phase (Umbau 4.H5): dieselbe unsichtbare Zeile mit der Station, „Unterricks-Station: n“ bzw. „Unterricks-Station: Schluss“ (→ STATION_END) */
+export const STATION_MARK = "Unterricks-Station";
+export const STATION_END = 0;
+const STATION_RE = markRe("station", "schluss");
 const lineText = (l) => (typeof l === "string" ? l : l && typeof l.text === "string" ? l.text : l && typeof l.str === "string" ? l.str : "");
 /* Fundstellen der Zeile in einem Text → [{index, end, n, score}] (score = Bindestrich + Doppelpunkt: so schreibt Claude sie laut Prompt; sichtbarer Text wie
    „… in Unterricks“ + „Phase 2: …“ hat keins von beiden) */
-function phaseMatches(s) {
+function phaseMatches(s, re = PHASE_RE) {
   const out = [];
-  for (const m of String(s).matchAll(PHASE_RE)) {
+  for (const m of String(s).matchAll(re)) {
     let d = m[5], end = m.index + m[0].length;
+    const score = (m[2] ? 1 : 0) + (m[4] ? 1 : 0);
+    if (/^s/i.test(d)) { out.push({ index: m.index, end, n: STATION_END, score }); continue; }
     const spaced = /\p{L}\s+\p{L}/u.test(m[1]) || /\p{L}\s+\p{L}/u.test(m[3]);
     if (/\s/.test(d) && !spaced) { end -= d.length - 1; d = d[0]; }
     const n = Number(d.replace(/\s/g, "").replace(/[\uFF10-\uFF19]/g, (c) => String(c.charCodeAt(0) - 0xFF10)));
-    if (n >= 1 && n <= PHASE_MAX) out.push({ index: m.index, end, n, score: (m[2] ? 1 : 0) + (m[4] ? 1 : 0) });
+    if (n >= 1 && n <= PHASE_MAX) out.push({ index: m.index, end, n, score });
   }
   return out;
 }
 /* Phase einer Folie aus ihren Zeilen (Strings oder {text}, Reihenfolge des PDF) → 1–99 | null. items = die einzelnen Textstücke (PDF.js, {str} oder Strings):
    zuerst gelten Textstücke und Zeilen für sich (dort steht die Zeile meist ganz – auch, wenn direkt dahinter Text mit einer Zahl beginnt), dann alle Zeilen
    verbunden (über Zeilen umbrochen). Die Fundstelle mit Bindestrich und Doppelpunkt gewinnt; sonst die erste. */
-export function phaseMarkOf(lines, items = null) {
+export function phaseMarkOf(lines, items = null, re = PHASE_RE) {
   const texts = (Array.isArray(lines) ? lines : []).map(lineText);
   let best = null;
   for (const list of [(Array.isArray(items) ? items : []).map(lineText), texts, [texts.join(" ")]])
-    for (const s of list) for (const m of phaseMatches(s)) if (!best || m.score > best.score) best = m;
+    for (const s of list) for (const m of phaseMatches(s, re)) if (!best || m.score > best.score) best = m;
   return best ? best.n : null;
 }
+export const stationMarkOf = (lines, items = null) => phaseMarkOf(lines, items, STATION_RE);
 export const stripPhaseMarks = (t) => { let s = String(t == null ? "" : t); for (const m of phaseMatches(s).reverse()) s = s.slice(0, m.index) + " " + s.slice(m.end); return s; };
 /* Zeilen ohne die Zeile „Unterricks-Phase: n“ (für die Überschrift einer Codefolie): steht sie in einer Zeile, fällt nur sie weg; nur wenn sie über mehrere
    Zeilen umbrochen ist, die Stücke genau dieser Fundstelle – nie eine sichtbare Zeile wie „Phase 2“ der Überschrift */
@@ -1740,11 +1749,12 @@ export function summaryGroup(klass, course) {
   if (m) return "Q" + m[1] + " " + KURSARTEN[m[2]];
   return k;
 }
+// „Dienstag, 17.11.2026“ (ohne Datum: "")
+export const fmtDayLong = (date) => (isIsoDate(date) ? WD_LONG[new Date(utcNoon(date)).getUTCDay()] + ", " + date.slice(8, 10) + "." + date.slice(5, 7) + "." + date.slice(0, 4) : "");
 /* Wochentag, Datum und Beginn: „Dienstag, 17.11.2026, 8:00 Uhr“ – ohne Uhrzeit „…, Beginn noch nicht eingetragen“, ohne Datum „Termin noch nicht eingetragen“ */
 export function summaryWhen(date, startTime) {
   if (!isIsoDate(date)) return "Termin noch nicht eingetragen";
-  const day = WD_LONG[new Date(utcNoon(date)).getUTCDay()] + ", " + date.slice(8, 10) + "." + date.slice(5, 7) + "." + date.slice(0, 4);
-  return day + ", " + (isClockTime(startTime) ? Number(startTime.slice(0, 2)) + ":" + startTime.slice(3) + " Uhr" : "Beginn noch nicht eingetragen");
+  return fmtDayLong(date) + ", " + (isClockTime(startTime) ? Number(startTime.slice(0, 2)) + ":" + startTime.slice(3) + " Uhr" : "Beginn noch nicht eingetragen");
 }
 /* Kopfzeile der Zusammenfassung aus den aktuellen Daten: l = {subject, klass, date, startTime}, course = Grundschulkurs (gsCourseOut) oder null
    „Politik und Wirtschaft · Jahrgang 8 (Klasse 8b) · Dienstag, 17.11.2026, 8:00 Uhr“ */

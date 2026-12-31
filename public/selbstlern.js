@@ -4,7 +4,7 @@
 // YouTube-Links (parseYouTube – dieselben Regeln wie im Feibeitsblatt, test/unit/selbstlern.test.mjs vergleicht mit dessen Block VIDEO), Text der
 // Hausaufgabe, Prompt für Claude (Gymnasium ab Jg. 7 und Jg. 5/6 analog) und der System-Prompt des Erklär-Chatbots (explainBotPrompt – gebaut auf dem
 // Worker aus gespeicherten Daten, nie aus dem Browser).
-import { subjectName, gradeInfo, classShort, isAnalogClass, fmtDay, formatCode, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_HINT, FB_BOX_PLAN, FB_CHECK_PLAN, materialDesignText, isValidCode, normalizeCode,
+import { subjectName, gradeInfo, classShort, isAnalogClass, fmtDay, fmtDayLong, formatCode, STATION_MARK, STATION_END, PORTAL_RULES, PORTAL_EXAMPLE, PORTAL_TEACHER_RULE, FEIBEITSBLATT_INFO, FB_IMAGE_HINT, FB_BOX_PLAN, FB_CHECK_PLAN, materialDesignText, isValidCode, normalizeCode,
   groupShort, subjectShort, TEACHER_SUMMARY_TITLE, lessonTimes, berlinTime, isClockTime, rowNumber } from "./shared.js";
 import { ESCAPE_FORMAT_HINT } from "./escape-data.js";
 import { isSek1Class } from "./bases-detect.js";
@@ -12,12 +12,11 @@ import { isSek1Class } from "./bases-detect.js";
 export const SELBSTLERN = "selbstlern";   // Stand der Sitzung in substitutes.status (neben den älteren Vertretungen „vorschlag“ und „aktiv“)
 // Knopf in der Sitzung (Wortlaut der Lehrkraft; sie tippte einen Bindestrich – Unterricks setzt wie überall den Gedankenstrich)
 export const SELBSTLERN_BUTTON = "Präsenz der Lehrkraft nicht möglich – Unterricht in Selbstlern-Phase umbauen";
-// Erklärung ganz oben in der Schüleransicht (setzt Unterricks selbst; Claude kann mit „einleitung“ einen Satz ergänzen)
-export const SELBSTLERN_INTRO = "Deine Lehrkraft kann zu dieser Sitzung nicht da sein. Deshalb gibt es heute einen Selbstlern-Unterricht: " +
-  "Du arbeitest die Stationen unten der Reihe nach selbstständig durch.";
-export const SELBSTLERN_INTRO_ANALOG = "Deine Lehrkraft kann zu dieser Sitzung nicht da sein. Deshalb gibt es heute einen Selbstlern-Unterricht: " +
-  "Du bekommst einen Laufzettel und arbeitest die Stationen darauf der Reihe nach selbstständig durch.";
-export const SELBSTLERN_LIMITS = { stations: 10, title: 120, instruction: 3000, minutes: 180, intro: 600, homework: 10000, note: 2000, material: 20,
+// Kasten ganz oben in der Schüleransicht (setzt Unterricks selbst; Claude kann mit „einleitung“ einen Satz ergänzen) – mit dem Datum statt „heute“ (Umbau 4.H5)
+export const selbstlernTitle = (date) => "Selbstlern-Unterricht" + (fmtDayLong(date) ? " am " + fmtDayLong(date) : "");
+export const selbstlernIntro = (date, analog = false) => "Deine Lehrkraft kann zu dieser Sitzung nicht da sein. Deshalb gibt es " + (fmtDayLong(date) ? "am " + fmtDayLong(date) + ", " : "") + "einen Selbstlern-Unterricht: " +
+  (analog ? "Du bekommst einen Laufzettel und arbeitest die Stationen darauf der Reihe nach selbstständig durch." : "Du arbeitest die Stationen unten der Reihe nach selbstständig durch.");
+export const SELBSTLERN_LIMITS = { stations: 10, stationsAll: 40, cases: 8, caseName: 60, caseQuestion: 200, title: 120, instruction: 3000, minutes: 180, intro: 600, homework: 10000, note: 2000, material: 20,
   explain: 600, points: 8, point: 300, misconceptions: 6, portal: 30000 };
 /* Methoden der Stationen: typ → Bezeichnung (Lehrkraft und Schüler:innen), ob es sie nur digital gibt (nicht in Jg. 5/6) */
 export const STATION_TYPES = {
@@ -31,6 +30,20 @@ export const STATION_TYPES = {
   aufgabe: { label: "Arbeitsauftrag", digital: false },
 };
 export const stationLabel = (typ) => (STATION_TYPES[typ] || { label: "Station" }).label;
+
+/* ---------- Fallbeispiele (Umbau 4.H5, E56) ----------
+ * Eine Station mit fallbeispiel gilt nur für die, die damit gearbeitet haben; ohne für alle. Weg = die gemeinsamen Stationen und die des gewählten Fallbeispiels. */
+export const CASE_QUESTION = "Mit welchem Fallbeispiel hast du gearbeitet?";
+export const casesOf = (stationen) => [...new Set((Array.isArray(stationen) ? stationen : []).map((s) => s.fallbeispiel).filter(Boolean))];
+export const stationsFor = (stationen, fall) => stationen.filter((s) => !s.fallbeispiel || s.fallbeispiel === fall);
+// die Wege aller Fallbeispiele (ohne Fallbeispiele einer)
+const waysOf = (stationen) => { const c = casesOf(stationen); return c.length ? c.map((f) => stationsFor(stationen, f)) : [stationen]; };
+/* „ca. 43 Minuten“ – mit Fallbeispielen „je Fallbeispiel ca. 40–45 Minuten“; ohne Angaben "" */
+export function minutesText(stationen) {
+  const sums = waysOf(stationen).map((w) => w.reduce((n, s) => n + (s.minuten || 0), 0)), lo = Math.min(...sums), hi = Math.max(...sums);
+  return hi ? (casesOf(stationen).length ? "je Fallbeispiel " : "") + "ca. " + (lo === hi ? hi : lo + "–" + hi) + " Minuten" : "";
+}
+export const caseTag = (s) => (s.fallbeispiel ? ", nur Fallbeispiel „" + s.fallbeispiel + "“" : "");
 
 const str = (v, max) => { const s = typeof v === "string" ? v : v == null ? "" : String(v); return max && s.length > max ? s.slice(0, max) : s; };
 // einzeilig (Titel) bzw. mehrzeilig (Arbeitsaufträge): ohne Steuer- und Formatzeichen (Bidi-Steuerung, Nullbreite), Zeilenenden vereinheitlicht
@@ -167,18 +180,23 @@ export function solutionClaudeText(next, releasedAt, now) {
 /* ---------- Stationen von Claude prüfen (save_selbstlern) ----------
  * raw = Argumente des Werkzeugs; opt.analog = Jahrgang 5/6 (nur analoge Stationen). → {data, errors}: data ohne Prüfung gegen die Datenbank (ob file_id,
  * entwurf_id und Code zur Sitzung gehören, prüft der Worker) und ohne den Escape-Room selbst (normalizeEscapeRoom im Worker, er braucht die Kennung).
- * Station: {nr, titel, typ, anleitung, minuten|null, fileId?, code?, draftId?, video?: {id, start?}, bot?: {erklaeren, kernpunkte, fehlvorstellungen}, escape?: true} */
+ * Station: {nr, titel, typ, anleitung, minuten|null, fallbeispiel?, fileId?, code?, draftId?, video?: {id, start?}, bot?: {erklaeren, kernpunkte, fehlvorstellungen}, escape?: true} */
 export function normalizeSelbstlern(raw, opt = {}) {
   const a = raw && typeof raw === "object" ? raw : {}, L = SELBSTLERN_LIMITS, errors = [], analog = !!opt.analog;
   const list = Array.isArray(a.stationen) ? a.stationen : [];
   if (!list.length) errors.push("stationen: Die Selbstlern-Phase braucht mindestens eine Station (in der Reihenfolge, in der die Schüler:innen sie bearbeiten).");
-  if (list.length > L.stations) errors.push("stationen: höchstens " + L.stations + " Stationen (erhalten: " + list.length + ").");
+  const withCases = list.some((s) => s && typeof s === "object" && line(s.fallbeispiel, 1));
+  if (list.length > (withCases ? L.stationsAll : L.stations)) errors.push("stationen: höchstens " + (withCases ? L.stationsAll + " Stationen für alle Fallbeispiele zusammen" : L.stations + " Stationen") + " (erhalten: " + list.length + ").");
   let escapes = 0;
-  const stationen = list.slice(0, L.stations).map((s0, i) => {
+  const names = new Map();   // Fallbeispiele ohne Unterschied der Groß- und Kleinschreibung: es gilt die erste Schreibweise
+  const stationen = list.slice(0, L.stationsAll).map((s0, i) => {
     const s = s0 && typeof s0 === "object" ? s0 : {}, nr = i + 1, titel = line(s.titel, L.title);
     const where = "Station " + nr + (titel ? " („" + titel + "“)" : "");
     const typ = typeof s.typ === "string" ? s.typ.trim().toLowerCase() : "";
     const st = { nr, titel: titel || "Station " + nr, typ, anleitung: text(s.anleitung, L.instruction), minuten: null };
+    const fall = line(s.fallbeispiel, L.caseName + 1);
+    if (fall.length > L.caseName) errors.push(where + ": fallbeispiel ist zu lang (höchstens " + L.caseName + " Zeichen).");
+    else if (fall) { const k = fall.toLowerCase(); if (!names.has(k)) names.set(k, fall); st.fallbeispiel = names.get(k); }
     if (!titel) errors.push(where + ": titel fehlt.");
     if (!STATION_TYPES[typ]) { errors.push(where + ": typ ist einer dieser Werte: " + Object.keys(STATION_TYPES).join(", ") + "."); return st; }
     if (analog && STATION_TYPES[typ].digital) errors.push(where + ": In den Jahrgängen 5 und 6 gibt es keine iPads – nur analoge Stationen (typ \"material\" mit einem Arbeitsblatt auf der Druckliste oder \"aufgabe\"); " +
@@ -229,13 +247,21 @@ export function normalizeSelbstlern(raw, opt = {}) {
     return st;
   });
   if (escapes > 1) errors.push("stationen: höchstens ein Escape-Room je Selbstlern-Phase.");
+  if (names.size === 1) errors.push("fallbeispiel: Es gibt nur ein Fallbeispiel („" + [...names.values()][0] + "“) – nenne mindestens zwei verschiedene oder lass das Feld bei allen Stationen weg.");
+  if (names.size > L.cases) errors.push("fallbeispiel: höchstens " + L.cases + " verschiedene Fallbeispiele (erhalten: " + names.size + ").");
+  if (names.size > 1) for (const f of names.values()) {
+    const n = stationsFor(stationen, f).length;
+    if (n > L.stations) errors.push("stationen: höchstens " + L.stations + " Stationen je Weg – mit dem Fallbeispiel „" + f + "“ sind es " + n + " (gemeinsame Stationen zählen mit).");
+  }
+  const frage = line(a.fallbeispiel_frage, L.caseQuestion);
+  if (frage && !names.size) errors.push("fallbeispiel_frage: Die Frage gibt es nur, wenn Stationen ein fallbeispiel haben.");
   const material = [...new Set((Array.isArray(a.material) ? a.material : []).map((x) => String(x == null ? "" : x).trim()))];
   if (material.length > L.material) errors.push("material: höchstens " + L.material + " Dateien.");
   if (material.some((x) => !FILE_ID_RE.test(x))) errors.push("material: Jeder Eintrag ist eine file_id aus get_lesson bzw. aus der Antwort von add_material_pdf.");
   const hausaufgabe = text(a.hausaufgabe, L.homework);
   return {
     errors,
-    data: { kind: SELBSTLERN, v: 1, analog, einleitung: text(a.einleitung, L.intro), stationen, material: material.filter((x) => FILE_ID_RE.test(x)).slice(0, L.material),
+    data: { kind: SELBSTLERN, v: 1, analog, einleitung: text(a.einleitung, L.intro), stationen, ...(frage ? { fallbeispielFrage: frage } : {}), material: material.filter((x) => FILE_ID_RE.test(x)).slice(0, L.material),
       hausaufgabe, hinweisAufsicht: text(a.hinweis_aufsicht, L.note), schulportal: text(a.schulportal, L.portal) },
   };
 }
@@ -246,10 +272,11 @@ export function readSelbstlern(raw) {
   if (typeof raw === "string") { try { p = JSON.parse(raw); } catch { p = null; } }
   if (!p || typeof p !== "object" || p.kind !== SELBSTLERN) return null;
   const L = SELBSTLERN_LIMITS;
-  const stationen = (Array.isArray(p.stationen) ? p.stationen : []).slice(0, L.stations).map((s, i) => {
+  const stationen = (Array.isArray(p.stationen) ? p.stationen : []).slice(0, L.stationsAll).map((s, i) => {
     const o = s && typeof s === "object" ? s : {}, typ = STATION_TYPES[o.typ] ? o.typ : "aufgabe";
     const st = { nr: i + 1, id: typeof o.id === "string" && /^[a-f0-9]{8}$/.test(o.id) ? o.id : "", titel: line(o.titel, L.title) || "Station " + (i + 1), typ, anleitung: text(o.anleitung, L.instruction),
       minuten: Number.isInteger(o.minuten) && o.minuten >= 1 && o.minuten <= L.minutes ? o.minuten : null };
+    const fall = line(o.fallbeispiel, L.caseName); if (fall) st.fallbeispiel = fall;
     if (typeof o.fileId === "string" && FILE_ID_RE.test(o.fileId)) st.fileId = o.fileId;
     if (typeof o.code === "string" && isValidCode(o.code)) st.code = o.code;
     if (typeof o.draftId === "string" && FILE_ID_RE.test(o.draftId)) st.draftId = o.draftId;
@@ -259,20 +286,21 @@ export function readSelbstlern(raw) {
     if (o.escape === true) st.escape = true;
     return st;
   });
-  return { kind: SELBSTLERN, v: 1, analog: p.analog === true, einleitung: text(p.einleitung, L.intro), stationen,
+  return { kind: SELBSTLERN, v: 1, analog: p.analog === true, einleitung: text(p.einleitung, L.intro), stationen, fallbeispielFrage: line(p.fallbeispielFrage, L.caseQuestion) || CASE_QUESTION,
     material: (Array.isArray(p.material) ? p.material : []).filter((x) => typeof x === "string" && FILE_ID_RE.test(x)).slice(0, L.material),
     hausaufgabe: text(p.hausaufgabe, L.homework), hinweisAufsicht: text(p.hinweisAufsicht, L.note),
     escapeName: p.escape_room && typeof p.escape_room === "object" ? line(p.escape_room.name, 80) : "", escapeDraftId: typeof p.escapeDraftId === "string" && FILE_ID_RE.test(p.escapeDraftId) ? p.escapeDraftId : "",
-    savedAt: Number.isFinite(p.savedAt) ? p.savedAt : null, guide: readGuide(p.guide) };
+    savedAt: Number.isFinite(p.savedAt) ? p.savedAt : null, guide: readGuide(p.guide, stationen) };
 }
 
 /* ---------- Leitpräsentation und Erklärmedien (Nachtrag 75, Wunsch der Lehrkraft vom 10.12.2026) ----------
- * Leitpräsentation: eine PDF (16:9), die Claude nach der Zustimmung der Lehrkraft erstellt und die Lehrkraft in der Karte „Selbstlern-Phase“ hochlädt. Die
- * Schüler:innen klicken sie oben in ihrer Ansicht selbst durch; ein Feibeitsblatt erscheint erst ab der ersten Folie, die das Wort „Feibeitsblatt“ zusammen
- * mit seinem Titel nennt. Die Texte dieser Folien liest der Browser der Lehrkraft beim Hochladen aus (PDF.js) – gespeichert in proposal.guide als
- * {fileId, pages, refs: [{n, text}], at}; zugeordnet wird beim Lesen (guideLocks), damit ein später angelegtes oder umbenanntes Blatt trotzdem passt. */
+ * Leitpräsentation: eine PDF (16:9), die Claude nach der Zustimmung der Lehrkraft erstellt und die Lehrkraft in der Karte „Selbstlern-Phase“ hochlädt. Seit
+ * Umbau 4.H5 stehen ihre Folien an ihren Stationen (Zuordnung folien, siehe unten). Ohne Zuordnung klicken die Schüler:innen sie über dem Ablaufplan selbst durch;
+ * dort erscheint ein Feibeitsblatt erst ab der ersten Folie, die das Wort „Feibeitsblatt“ zusammen mit seinem Titel nennt. Die Texte dieser Folien liest der
+ * Browser der Lehrkraft beim Hochladen aus (PDF.js) – gespeichert in proposal.guide als {fileId, pages, refs: [{n, text}], folien, pruefen, at}; die
+ * Feibeitsblätter ordnet erst guideLocks beim Lesen zu, damit ein später angelegtes oder umbenanntes Blatt trotzdem passt. */
 export const GUIDE_LIMITS = { bytes: 40 * 1024 * 1024, pages: 120, refs: 80, text: 1000 };
-export const GUIDE_RETURN = "Danach: Komm zurück zu dieser Präsentation und klicke weiter.";   // rot und fett auf jeder Folie, die zur Arbeit außerhalb schickt
+export const GUIDE_RETURN = "Weiter geht es unter diesen Folien.";   // rot und fett auf jeder Folie, die zur Arbeit an der Station schickt
 // Wörter einer Zeile in einer festen Form: klein, NFC, nur Buchstaben und Ziffern, eingerahmt von Leerzeichen (wie normWords in sharelib.js)
 const guideWords = (t) => " " + String(t == null ? "" : t).toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
 const isGuideRef = (text) => guideWords(text).includes("feibeitsbl");   // „Feibeitsblatt“, „Feibeitsblatts“, „Feibeitsblätter“ …
@@ -286,10 +314,68 @@ export function cleanGuideRefs(raw, pages) {
   }
   return out.sort((a, b) => a.n - b.n).slice(0, L.refs);
 }
-function readGuide(g) {
+function readGuide(g, stationen) {
   if (!g || typeof g !== "object" || typeof g.fileId !== "string" || !FILE_ID_RE.test(g.fileId)) return null;
   const pages = Number.isInteger(g.pages) && g.pages >= 1 && g.pages <= GUIDE_LIMITS.pages ? g.pages : null;
-  return { fileId: g.fileId, pages, refs: cleanGuideRefs(g.refs, pages || GUIDE_LIMITS.pages), at: Number.isFinite(g.at) ? g.at : null };
+  return { fileId: g.fileId, pages, refs: cleanGuideRefs(g.refs, pages || GUIDE_LIMITS.pages), folien: checkFolien(g.folien, stationen, pages).folien || null, pruefen: g.pruefen === true, at: Number.isFinite(g.at) ? g.at : null };
+}
+/* ---------- Folien der Stationen (Umbau 4.H5, E55) ----------
+ * folien = {ab: {Kennung der Station: erste Folie}, schluss: erste Schlussfolie | null}. Eine Station reicht bis zur Folie vor dem nächsten Anfang.
+ * raw prüfen → {folien} (null = keine Zuordnung) oder {error} (Text für die Lehrkraft) */
+export function checkFolien(raw, stationen, pages) {
+  const ab = raw && typeof raw === "object" && raw.ab && typeof raw.ab === "object" ? Object.entries(raw.ab).filter(([, n]) => n !== null) : [];
+  const schluss = raw && typeof raw === "object" && raw.schluss != null ? raw.schluss : null;
+  if (!ab.length) return schluss === null ? { folien: null } : { error: "Bitte wählen Sie für mindestens eine Station die erste Folie." };
+  if (ab.some(([id]) => !stationen.some((s) => s.id && s.id === id))) return { error: "Eine dieser Stationen gibt es nicht (mehr) – bitte die Seite neu laden." };
+  const all = [...ab.map(([, n]) => n), ...(schluss === null ? [] : [schluss])];
+  if (all.some((n) => !Number.isInteger(n) || n < 1 || n > pages)) return { error: "Diese Folie gibt es in der Leitpräsentation nicht." };
+  if (new Set(all).size < all.length) return { error: "Zwei Anfänge liegen auf derselben Folie – jede Station beginnt mit einer eigenen Folie." };
+  return { folien: { ab: Object.fromEntries(ab), schluss } };
+}
+/* Stationszeilen der PDF (marks = [{n: Folie, station: Nummer | STATION_END}]) → {folien, pruefen}: Es zählt die erste Folie je Nummer. Nennt eine Folie eine Station,
+   die es nicht gibt, gilt keine Zuordnung (nie falsche Folien) */
+export function folienFromMarks(marks, stationen, pages) {
+  const ab = {}; let schluss = null, unknown = false;
+  const list = (Array.isArray(marks) ? marks : []).filter((m) => m && Number.isInteger(m.n) && Number.isInteger(m.station)).sort((a, b) => a.n - b.n);
+  for (const { n, station } of list) {
+    if (station === STATION_END) { if (schluss === null) schluss = n; continue; }
+    const s = stationen[station - 1];
+    if (!s) unknown = true; else if (!(s.id in ab)) ab[s.id] = n;
+  }
+  const r = unknown ? {} : checkFolien({ ab, schluss }, stationen, pages);
+  return { folien: r.folien || null, pruefen: unknown || !!r.error };
+}
+/* Claude hat die Phase neu gespeichert: die Zuordnung wandert mit. Wiedererkannt wird eine Station an Titel und Fallbeispiel zusammen; fehlt eine mit Folien oder
+   passt sie mehrfach, entfällt die ganze Zuordnung. pruefen = die Lehrkraft soll nachsehen (auch bei neuen Stationen) */
+export const stationKey = (s) => [s.titel, s.fallbeispiel].map((t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim()).join("\n");
+export function moveFolien(folien, olds, news) {
+  const count = (list, k) => list.filter((s) => stationKey(s) === k), ab = {};
+  for (const [id, n] of Object.entries(folien.ab)) {
+    const o = olds.find((s) => s.id === id), k = o ? stationKey(o) : null, hit = o ? count(news, k) : [];
+    if (hit.length !== 1 || count(olds, k).length !== 1) return { folien: null, pruefen: true };
+    ab[hit[0].id] = n;
+  }
+  return { folien: { ab, schluss: folien.schluss }, pruefen: news.some((s) => !count(olds, stationKey(s)).length) };
+}
+/* Folien je Station auf einem Weg → Map Kennung → [Folie …]. Folien vor dem ersten Anfang stehen vor denen der ersten Station des Wegs, Schlussfolien hinter
+   denen der letzten (open = der Weg endet noch an der Frage nach dem Fallbeispiel: die letzte Station steht noch nicht fest) */
+export function slidesByStation(folien, pages, weg, open = false) {
+  const starts = [...Object.values(folien.ab), ...(folien.schluss ? [folien.schluss] : [])].sort((a, b) => a - b);
+  const range = (from) => { const to = (starts.find((x) => x > from) || pages + 1) - 1; return Array.from({ length: to - from + 1 }, (_, i) => from + i); };
+  const out = new Map(weg.map((s) => [s.id, folien.ab[s.id] ? range(folien.ab[s.id]) : []]));
+  if (weg.length) {
+    const first = weg[0].id, last = weg[weg.length - 1].id;
+    if (starts[0] > 1) out.set(first, [...Array.from({ length: starts[0] - 1 }, (_, i) => i + 1), ...out.get(first)]);
+    if (folien.schluss && !open) out.set(last, [...out.get(last), ...range(folien.schluss)]);
+  }
+  return out;
+}
+/* „Folie 1: vorweg · Folie 2–4: Station 1 · Folie 5: Schluss“ */
+export function folienText(folien, stationen, pages) {
+  if (!folien) return "Noch keine Folie ist einer Station zugeordnet.";
+  const at = [...stationen.filter((s) => folien.ab[s.id]).map((s) => [folien.ab[s.id], "Station " + s.nr]), ...(folien.schluss ? [[folien.schluss, "Schluss (für alle)"]] : [])].sort((a, b) => a[0] - b[0]);
+  if (at[0][0] > 1) at.unshift([1, "Anfang (für alle)"]);
+  return at.map(([from, name], i) => { const to = (at[i + 1] ? at[i + 1][0] : pages + 1) - 1; return (from === to ? "Folie " + from : "Folien " + from + "–" + to) + ": " + name; }).join(" · ");
 }
 /* Nennt die Folie dieses Feibeitsblatt? Der Titel steht dort wörtlich (mindestens 4 Zeichen) oder alle seine Wörter mit mindestens 3 Buchstaben (mindestens 2) */
 export function guideNames(text, title) {
@@ -378,14 +464,18 @@ export const selbstlernWorkMinutes = (minutes) => Math.max(5, Math.round((Number
 export const GUIDE_RULES = [
   "- Format: direkt eine **PDF-Datei** im Querformat 16:9 (z. B. 33,867 × 19,05 cm), eine Seite je Folie, Text als echter Text (nicht als Bild) – eine PowerPoint-Datei brauche ich nicht. " +
     "Ich lade die PDF in Unterricks in der Karte „Selbstlern-Phase“ unter „Leitpräsentation hochladen“ hoch.",
-  "- Die Schüler:innen klicken sie ganz oben in ihrer Ansicht selbst durch – dort, wo sonst meine Präsentation steht. Sie führt sie Schritt für Schritt durch die ganze Stunde, in der Reihenfolge der Stationen, ohne Lehrkraft verständlich.",
-  "- Aufbau: eine Startfolie (Thema, Ziel der Stunde, wie die Schüler:innen heute arbeiten), je Station kurze Erklärungen, Beispiele und Schaubilder (als Grafik gezeichnet, gut lesbar), dann die Arbeitsfolie mit Auftrag und Zeit; " +
+  "- Die Schüler:innen sehen die Folien nicht am Stück: In Unterricks steht an jeder Station, direkt über ihrem Auftrag, ein Fenster nur mit den Folien dieser Station, das sie selbst durchklicken. Zusammen führen die Folien Schritt für Schritt durch die ganze Stunde, " +
+    "in der Reihenfolge der Stationen, ohne Lehrkraft verständlich.",
+  "- Aufbau: eine Startfolie (Thema, Ziel der Stunde, wie die Schüler:innen arbeiten), je Station kurze Erklärungen, Beispiele und Schaubilder (als Grafik gezeichnet, gut lesbar), dann die Arbeitsfolie mit Auftrag und Zeit; " +
     "zum Schluss eine Folie mit dem, was bis wann erledigt sein muss (Hausaufgabe).",
+  "- Jede Station beginnt mit einer neuen Folie, und ihre Folien liegen direkt hintereinander. Eine Station, die keine Folien braucht, bekommt keine.",
+  "- Auf jeder Folie – außer den gemeinsamen am Anfang – steht genau eine unsichtbare Zeile „" + STATION_MARK + ": 3“ als echter Text in einer Zeile. Die Zahl ist die laufende Nummer der Station in der Liste `stationen` von `save_selbstlern` (`get_lesson` nennt sie); Stationen für verschiedene Fallbeispiele haben verschiedene Nummern. " +
+    "Folien am Ende, die für alle gelten (z. B. die Hausaufgabe), tragen „" + STATION_MARK + ": Schluss“. Folien ganz am Anfang, die für alle gelten (z. B. die Startfolie), tragen keine solche Zeile – Unterricks zeigt sie vor den Folien der ersten Station. " +
+    "Unsichtbar heißt: am besten als unsichtbarer Text (Textdarstellungsmodus 3, z. B. mit reportlab `setTextRenderMode(3)`), sonst höchstens 2 pt am unteren Rand in genau der Farbe des Hintergrunds – nie über anderem Inhalt.",
+  "- Sichtbar nennen die Folien nur den Titel einer Station, nie ihre Nummer: Mit Fallbeispielen sehen die Schüler:innen andere Nummern.",
   "- Wenig Text je Folie, große Schrift, kurze Sätze in der Du-Form, passend zur Altersgruppe.",
-  "- Arbeitsfolie: Muss außerhalb der Präsentation gearbeitet werden (Feibeitsblatt, Erklärvideo oder -podcast, Erklär-Chatbot, Material …), sagt die Folie genau, was zu tun ist – z. B. „Bearbeite jetzt Aufgabe 1 bis 3 im Feibeitsblatt „Titel“ (unten auf dieser Seite).“ –, " +
+  "- Arbeitsfolie: Muss an der Station gearbeitet werden (Feibeitsblatt, Erklärvideo oder -podcast, Erklär-Chatbot, Material …), sagt die Folie genau, was zu tun ist – z. B. „Bearbeite jetzt Aufgabe 1 bis 3 im Feibeitsblatt „Titel“.“ –, " +
     "und als letzte Zeile steht in roter, fetter Schrift: „" + GUIDE_RETURN + "“",
-  "- Ein Feibeitsblatt erscheint für die Schüler:innen erst, wenn sie die erste Folie erreichen, die das Wort „Feibeitsblatt“ zusammen mit seinem Titel nennt (genau so, wie es in Unterricks heißt). " +
-    "Nenne den Titel deshalb erst auf der Folie, die seine Bearbeitung anweist – nicht schon in einer Übersicht davor (dort z. B. nur „Station 3: Feibeitsblatt“).",
   "- Nicht in die Leitpräsentation: die Lösungen der Feibeitsblätter (die bekommen die Schüler:innen nach der Abgabe), die Musterlösung, Namen von Schüler:innen, erfundene Codes, Links oder Videos.",
 ];
 export function claudeSelbstlernPrompt(ctx) {
@@ -438,11 +528,12 @@ export function claudeSelbstlernPrompt(ctx) {
     "",
     "## So sieht eine Selbstlern-Phase in Unterricks aus",
     analog ? "- Die Schüler:innen bekommen alles auf Papier: den Laufzettel, die Arbeitsblätter der Stationen und am Ende die Lösungskontrolle. Unterricks legt alle Ausdrucke auf meine Druckliste; die Aufsicht teilt sie nur aus."
-      : "- Ganz oben erklärt Unterricks den Schüler:innen, dass ich zu dieser Sitzung nicht da sein kann und deshalb ein Selbstlern-Unterricht bereitsteht (diesen Text setzt Unterricks; mit `einleitung` kannst du einen eigenen Satz ergänzen, z. B. zum Ziel der Stunde).",
-    analog ? "- In der Sitzung in Unterricks stehen dieselben Stationen als Ablaufplan (für Schüler:innen, die zu Hause nachsehen); mit `einleitung` kannst du einen eigenen Satz zur Erklärung ergänzen."
+      : "- Ganz oben erklärt Unterricks den Schüler:innen, dass ich zu dieser Sitzung nicht da sein kann und deshalb ein Selbstlern-Unterricht bereitsteht (diesen Text setzt Unterricks; mit `einleitung` kannst du einen eigenen Satz ergänzen, z. B. zum Ziel der Stunde – ohne „heute“, denn die Schüler:innen lesen ihn auch später).",
+    analog ? "- In der Sitzung in Unterricks stehen dieselben Stationen als Ablaufplan (für Schüler:innen, die zu Hause nachsehen); mit `einleitung` kannst du einen eigenen Satz zur Erklärung ergänzen – ohne „heute“, denn sie lesen ihn auch später."
       : "- Darunter steht der Ablaufplan: die Stationen in der richtigen Reihenfolge, je mit Titel, Methode, Arbeitsauftrag (`anleitung`, Du-Form) und ungefähren Minuten.",
-    analog ? null : "- Ganz oben, wo sonst meine Präsentation steht, klicken sich die Schüler:innen selbst durch die Leitpräsentation (Schritt 9): Sie führt sie Schritt für Schritt durch die Stunde. " +
-      "Ein Feibeitsblatt erscheint erst, wenn sie die Folie erreichen, die erstmals seine Bearbeitung anweist.",
+    analog ? null : "- Die Folien der Leitpräsentation (Schritt 9) stehen an ihren Stationen: Über dem Auftrag jeder Station klicken sich die Schüler:innen durch die Folien, die zu ihr gehören. Sie führen sie Schritt für Schritt durch die Stunde.",
+    "- Fallbeispiele: Haben die Schüler:innen vorher mit verschiedenen Fallbeispielen gearbeitet, kannst du Stationen als Varianten anlegen (`fallbeispiel`: der Name, je Station einer). Vor der ersten solchen Station fragt Unterricks einmal „" + CASE_QUESTION + "“ (eine eigene Frage: `fallbeispiel_frage`); " +
+      "danach sieht jede Schülerin und jeder Schüler nur die gemeinsamen Stationen (ohne `fallbeispiel`) und die eigenen. Mindestens zwei, höchstens " + SELBSTLERN_LIMITS.cases + " Fallbeispiele; je Weg höchstens " + SELBSTLERN_LIMITS.stations + " Stationen, alle zusammen höchstens " + SELBSTLERN_LIMITS.stationsAll + ".",
     "- Im Hausaufgabenfeld steht von Anfang an, dass alle Stationen bis zum Beginn der nächsten Sitzung mit mir erledigt sein müssen.",
     // Nachtrag 63: Musterlösung – für die Schüler:innen erst ab dem Beginn der folgenden Sitzung
     "- Die Musterlösung (Schritt 6) sehen die Schüler:innen erst ab dem Beginn der nächsten Sitzung dieser Lerngruppe: Dann gibt Unterricks sie von selbst frei und zeigt sie in dieser Sitzung als „Musterlösung“" +
@@ -455,7 +546,7 @@ export function claudeSelbstlernPrompt(ctx) {
     "## Feste Vorgaben",
     "- Alles muss ohne Lehrkraft funktionieren: Die Aufträge sind eindeutig, sagen, wo das Material liegt, und enthalten Hilfen sowie Möglichkeiten zur Selbstkontrolle" + (analog ? " (Lösungskontrolle)." : " (z. B. Lösungen auf einer späteren Folie, die Rückmeldung im Feibeitsblatt)."),
     "- Die Schüler:innen arbeiten allein und meist langsamer als geplant: Plane die Arbeitsaufträge nur für zwei Drittel der Sitzung – die Minuten aller Stationen ergeben zusammen ungefähr " + work +
-      " Minuten (zwei Drittel von " + minutes + " Minuten). Der Rest der Zeit ist Puffer, kein zusätzliches Material.",
+      " Minuten (zwei Drittel von " + minutes + " Minuten). Gibt es Varianten für Fallbeispiele, gilt diese Summe je Weg (gemeinsame Stationen und die eines Fallbeispiels), nicht für alle Varianten zusammen. Der Rest der Zeit ist Puffer, kein zusätzliches Material.",
     "- Einzelarbeit: Jede Schülerin und jeder Schüler erschließt die Inhalte allein – keine Partner- oder Gruppenarbeit, es ist niemand da, der sie organisiert.",
     analog ? null : "- Sicherung: Eine Sicherung im Plenum ist nicht möglich – diese Rolle übernimmt das Feibeitsblatt: Die Schüler:innen holen sich die KI-Rückmeldung (sie gleicht ihre Antworten mit der Checkliste ab), überarbeiten, " +
       "geben ab und bekommen danach die Lösungs-PDF mit Checkliste und Musterlösungen. Plane deshalb mindestens ein Feibeitsblatt mit den zentralen Aufgaben der Stunde und schreibe Checkliste, Musterlösungen, Sachlage und Fachbegriffe " +
@@ -463,6 +554,7 @@ export function claudeSelbstlernPrompt(ctx) {
     analog ? "- Methodenwechsel: Lange Einzelarbeit ist anstrengend – wechsle die Arbeitsformen (lesen, markieren, zeichnen, zuordnen, schreiben)."
       : "- Methodenwechsel: Lange Einzelarbeit ist anstrengend – wechsle Methoden und Antwortformen, nicht überall nur Text schreiben: z. B. ein Schaubild im Feibeitsblatt zeichnen (Antwortart „foto“: die Schüler:innen zeichnen direkt auf einer weißen Fläche), " +
         "eine Tabelle, ein Lückentext oder eine Argumentationswippe, ein Erklärvideo oder Erklär-Podcast (`erklaermedium`), der Erklär-Chatbot.",
+    "- Schreib nie Hinweise wie „nur, wenn du in Gruppe X warst“ in einen Auftrag, ein Material oder eine Folie: Was nur für einen Teil gilt, ist eine eigene Station mit `fallbeispiel`.",
     "- Operatoren und Anforderungen passen zu Fach und Jahrgangsstufe; die Schüler:innen werden geduzt.",
     "- Erfinde keine Quellen, Links oder Videos; kennzeichne Vorschläge, die ich prüfen sollte.",
     "",
@@ -475,7 +567,9 @@ export function claudeSelbstlernPrompt(ctx) {
     "0. Dieser Chat soll „" + chatName + "“ heißen. Beginne deine erste Antwort mit der Zeile „Chat-Name: " + chatName + "“ (umbenennen kann ich den Chat in claude.ai nur selbst).",
     "1. Rufe zuerst mit dem Connector „Unterricks“ `get_lesson` mit der Sitzungs-ID " + id + " auf: Dort stehen Thema, Stundenfrage bzw. Stundenziel, der geplante Inhalt (Schulportal-Eintrag, Planungsverlauf, Zusammenfassung), alle vorhandenen Materialien und die Zeile der Unterrichtseinheit." +
       (ctx.unit && ctx.unit.id ? " Die ganze Einheit liefert `get_unit` mit der ID " + ctx.unit.id + "." : "") + " Vorgaben im Wortlaut (" + selbstlernBasisText(ctx.klass) + ") liefert `get_planning_basis`.",
-    "2. Nenne mir kurz die Lerninhalte und das Stundenziel der geplanten Sitzung (Stundenfrage, Kompetenz). Sie bleiben in der Selbstlern-Phase erhalten." + stopLine,
+    "2. Nenne mir kurz die Lerninhalte und das Stundenziel der geplanten Sitzung (Stundenfrage, Kompetenz). Sie bleiben in der Selbstlern-Phase erhalten." + stopLine +
+      " Sieh außerdem in den Sitzungen davor nach (`get_unit` nennt sie, `get_lesson` liefert ihren Inhalt), ob die Schüler:innen dort verschiedene Fallbeispiele bearbeitet haben. Wenn ja, frag mich: Welche gab es, und sollen die Aufgaben danach getrennt werden? " +
+      "Warte auf meine Antwort; erst dann legst du Varianten an (`fallbeispiel`).",
     "3. Entwickle mindestens drei verschiedene Ideen für eine Selbstlern-Sitzung, die vollständig ohne Lehrkraft funktioniert. Jede Idee " + (analog ? "besteht aus analogen Stationen" : "kombiniert die Methoden oben zu Stationen") +
       " in sinnvoller Reihenfolge – mit Minuten je Station (zusammen ca. " + work + " Minuten), wie die Schüler:innen das Stundenziel erreichen und woran sie merken, dass sie es erreicht haben. Stelle mir die Ideen mit Vor- und Nachteilen vor und nenne deine Empfehlung. Warte auf meine Wahl.",
     "4. Passe die gewählte Idee nach meinen Wünschen an, bis ich ihr ausdrücklich zustimme. Vorher speicherst du nichts in Unterricks.",
@@ -493,9 +587,9 @@ export function claudeSelbstlernPrompt(ctx) {
     "7. Schreibe den Schulportal-Eintrag für die Selbstlern-Phase neu: Er sagt, dass ich nicht da bin, " + (analog ? "dass die Schüler:innen die Stationen auf dem Laufzettel der Reihe nach bearbeiten," : "dass die Schüler:innen die Sitzung in Unterricks mit dem Code " + (code ? "~~" + code + "~~" : "der Sitzung") + " öffnen und dort die Stationen der Reihe nach bearbeiten,") +
       " und nennt die Stationen. Schulportal-Zeichen: " + PORTAL_RULES.join("; ") + ". Aufbau wie in diesem Beispiel:\n" + PORTAL_EXAMPLE + "\n" + PORTAL_TEACHER_RULE,
     "8. Stelle die Sitzung mit `save_selbstlern` um (Sitzungs-ID " + id + "): `stationen` in der richtigen Reihenfolge, `schulportal`, `hausaufgabe` (Vorschlag: „" + hw + "“), optional `einleitung`, " +
-      "`material` (weitere Dateien ohne eigene Station, z. B. " + (analog ? "Laufzettel und Lösungskontrolle" : "einen Laufzettel") + " – nicht die Musterlösung) und `hinweis_aufsicht` (kurz, was die Aufsicht tun soll). Die Antwort nennt, was archiviert ist, ob Material ohne Station übrig ist und ab wann die Schüler:innen die Musterlösung sehen.",
+      "bei Varianten `fallbeispiel` je Station, `material` (weitere Dateien ohne eigene Station, z. B. " + (analog ? "Laufzettel und Lösungskontrolle" : "einen Laufzettel") + " – nicht die Musterlösung) und `hinweis_aufsicht` (kurz, was die Aufsicht tun soll). Die Antwort nennt, was archiviert ist, ob Material ohne Station übrig ist und ab wann die Schüler:innen die Musterlösung sehen.",
     analog ? null : "9. Erst wenn die Sitzung umgestellt ist: Erstelle die Leitpräsentation nach dem Abschnitt „Leitpräsentation“ – direkt als PDF-Datei zum Herunterladen. Ich lade sie in Unterricks hoch; " +
-      "die Karte zeigt mir dann, ab welcher Folie welches Feibeitsblatt erscheint.",
+      "Unterricks ordnet die Folien an der Zeile „" + STATION_MARK + ": …“ ihren Stationen zu, und die Karte zeigt mir die Zuordnung.",
     (analog ? "9" : "10") + ". Sage mir zum Schluss kurz, was du gespeichert hast und was ich noch tun muss" + (analog ? " (z. B. die Ausdrucke der Druckliste)."
       : " (z. B. Feibeitsblätter bzw. das Finale des Escape-Rooms in Unterricks anlegen, die Leitpräsentation und ein Erklärvideo bzw. einen Erklär-Podcast in der Karte „Selbstlern-Phase“ hochladen).") +
       " Die „" + TEACHER_SUMMARY_TITLE + "“ änderst du dabei nicht – sie beschreibt die ursprüngliche Planung.",
@@ -520,8 +614,8 @@ export function claudeGuidePrompt(ctx) {
     ...GUIDE_RULES,
     "",
     "## Vorgehen",
-    "1. Rufe mit dem Connector „Unterricks“ `get_lesson` mit der Sitzungs-ID " + id + " auf: Dort stehen die Stationen der Selbstlern-Phase (Reihenfolge, Arbeitsaufträge, Minuten), die Titel der Feibeitsblätter und das Material.",
-    "2. Zeige mir den Aufbau Folie für Folie (Überschrift und Inhalt in Stichworten) und warte auf meine Zustimmung. Ändere nichts in Unterricks.",
+    "1. Rufe mit dem Connector „Unterricks“ `get_lesson` mit der Sitzungs-ID " + id + " auf: Dort stehen die Stationen der Selbstlern-Phase (Nummer, Fallbeispiel, Arbeitsaufträge, Minuten), die Titel der Feibeitsblätter und das Material.",
+    "2. Zeige mir den Aufbau Folie für Folie (Station, Überschrift und Inhalt in Stichworten) und warte auf meine Zustimmung. Ändere nichts in Unterricks.",
     "3. Erstelle dann die PDF-Datei zum Herunterladen.",
     "",
     "Falls der Connector „Unterricks“ in diesem Chat nicht verfügbar ist, sage es mir sofort.",
@@ -592,7 +686,7 @@ export function selbstlernAiWindow(l, next) {
  * kurz, in der Sprache der Altersgruppe; erledigt keine Stationen und keine Hausaufgabe. stationen = gespeicherte Stationen (nur Titel und Methode). */
 export function selbstlernHelpPrompt(l, stationen = []) {
   const age = ageText(l.klass);
-  const st = (Array.isArray(stationen) ? stationen : []).slice(0, SELBSTLERN_LIMITS.stations).map((s, i) => "- Station " + (i + 1) + ": " + line(s && s.titel, SELBSTLERN_LIMITS.title) + " (" + stationLabel(s && s.typ) + ")");
+  const st = (Array.isArray(stationen) ? stationen : []).filter(Boolean).slice(0, SELBSTLERN_LIMITS.stationsAll).map((s, i) => "- Station " + (i + 1) + ": " + line(s.titel, SELBSTLERN_LIMITS.title) + " (" + stationLabel(s.typ) + caseTag(s) + ")");
   return [
     "Du bist die KI-Begriffshilfe der Unterrichtsplattform Unterricks. Du beantwortest Fragen von Schüler:innen in einer Selbstlern-Phase: Die Lehrkraft ist nicht da, die Schüler:innen bearbeiten Stationen selbstständig – " +
       "in der Stunde und als Hausaufgabe bis zur nächsten Stunde mit der Lehrkraft.",

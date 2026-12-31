@@ -16,7 +16,7 @@ import { planningBasis, rangeText } from "./bases.js";
 import { isSek1Class } from "../public/bases-detect.js";
 import { gsCourseMap, gsCourseOut, getGsCourse, planningBasisGs } from "./gs.js";
 import { getSubstitute, saveSelbstlern, selbstlernReply, selbstlernLines, selbstlernBeforeLines, OLD_TOOL_TEXT, isAbsent, GS_NO_SELBSTLERN } from "./substitute.js";
-import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, selbstlernHomeworkNow, parseYouTube, SOLUTION_RELEASE, solutionClaudeText } from "../public/selbstlern.js";
+import { SELBSTLERN, STATION_TYPES, SELBSTLERN_LIMITS, CASE_QUESTION, selbstlernHomeworkNow, parseYouTube, SOLUTION_RELEASE, solutionClaudeText } from "../public/selbstlern.js";
 import { nextTeacherLessonDate, nextSession } from "./lessons.js";
 import { paramsText, lessonSlots, rowNumber, kompetenzFolge, kompetenzFehltAsk, kompetenzZitat, COMPETENCE_LIMITS, WEEKDAYS, WEEK_TEXT, freeSlots, stopLessonLines, STOP_CHOICES, STOP_CHOICE_TEXT, normalizeParams, schoolOf, FREE_DAY_SCOPES, freeRangeText, schoolBreaks, freeBreakOf,
   reviseItems, planItemText, planDueText, planCheckText, endOf, cancelUnitText, cancelLessonTexts, keptOf, keptAsk } from "../public/planning.js";
@@ -519,18 +519,19 @@ const TOOLS = [
       "nennst du der Lehrkraft vorher genau die Dateien (Titel und Bereich) und löschst sie erst nach ihrer ausdrücklichen Zustimmung (delete_material). " +
       "Die Schüler:innen sehen oben eine Erklärung (einleitung ergänzt sie), darunter die stationen in dieser Reihenfolge und von Anfang an die hausaufgabe: alle Stationen bis zum Beginn der nächsten Sitzung mit der Lehrkraft (get_lesson nennt den Termin; ohne hausaufgabe setzt Unterricks diesen Satz selbst). " +
       "Lege Material vorher mit add_material_pdf und selbstlern: true an (die Schüler:innen sehen es erst nach dem Umstellen), Feibeitsblatt-Entwürfe mit propose_feibeitsblatt. Den Erklär-Chatbot baut Unterricks aus erklaeren, kernpunkte und fehlvorstellungen – schreib keinen Prompt für ihn. " +
-      "Jahrgang 5/6: nur analoge Stationen (material auf der Druckliste, aufgabe), Laufzettel und Lösungskontrolle in material. Erneut aufgerufen ersetzt es die Selbstlern-Phase (das Archiv bleibt). " +
+      "Jahrgang 5/6: nur analoge Stationen (material auf der Druckliste, aufgabe), Laufzettel und Lösungskontrolle in material. Erneut aufgerufen ersetzt es die Selbstlern-Phase (das Archiv bleibt, die Folien der Leitpräsentation wandern an Titel und Fallbeispiel mit ihrer Station mit – ändere beides nur, wenn es sein muss). " +
       "Die Musterlösung (add_material_pdf mit selbstlern: true und musterloesung: true) gehört in keine Station und nicht in material: Unterricks zeigt sie den Schüler:innen von selbst ab dem Beginn der nächsten Sitzung. " +
       "Die „" + TEACHER_SUMMARY_TITLE + "“ (zusammenfassung_lehrkraft) und den „" + TEACHER_PLAN_TITLE + "“ (kurzplan_lehrkraft) änderst du dabei nicht – sie beschreiben die ursprüngliche Planung.",
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG,
-      einleitung: { type: "string", maxLength: SELBSTLERN_LIMITS.intro, description: "optional: ein eigener Satz unter der Erklärung von Unterricks (z. B. zum Ziel der Stunde)" },
-      stationen: { type: "array", minItems: 1, maxItems: SELBSTLERN_LIMITS.stations, description: "die Stationen in der Reihenfolge der Bearbeitung", items: { type: "object", properties: {
+      einleitung: { type: "string", maxLength: SELBSTLERN_LIMITS.intro, description: "optional: ein eigener Satz unter der Erklärung von Unterricks (z. B. zum Ziel der Stunde), ohne „heute“" },
+      stationen: { type: "array", minItems: 1, maxItems: SELBSTLERN_LIMITS.stationsAll, description: "die Stationen in der Reihenfolge der Bearbeitung – höchstens " + SELBSTLERN_LIMITS.stations + " je Weg (gemeinsame und die eines Fallbeispiels), mit Varianten zusammen höchstens " + SELBSTLERN_LIMITS.stationsAll, items: { type: "object", properties: {
         titel: { type: "string", maxLength: SELBSTLERN_LIMITS.title },
         typ: { type: "string", enum: Object.keys(STATION_TYPES), description: "praesentation (selbst durchklickbare, erklärende Präsentation als PDF: file_id), feibeitsblatt (entwurf_id oder feibeitsblatt_code), " +
           "erklaer_chatbot (die Schüler:innen erklären dem Chatbot, was sie erarbeitet haben; er fragt kritisch nach: erklaeren, kernpunkte, fehlvorstellungen), video (video_url), erklaermedium (Erklärvideo oder -podcast aus Gemini Notebook – die Datei lädt die Lehrkraft in der Karte hoch), escape_room (escape_room, höchstens einer), " +
           "material (Arbeitsblatt, Text: file_id), aufgabe (Arbeitsauftrag ohne Material). Jg. 5/6 nur material und aufgabe." },
         anleitung: { type: "string", maxLength: SELBSTLERN_LIMITS.instruction, description: "Arbeitsauftrag für die Schüler:innen in der Du-Form: was genau zu tun ist, wo das Material liegt, woran sie merken, dass sie fertig sind" },
         minuten: { type: "integer", minimum: 1, maximum: SELBSTLERN_LIMITS.minutes, description: "ungefähre Bearbeitungszeit" },
+        fallbeispiel: { type: "string", maxLength: SELBSTLERN_LIMITS.caseName, description: "optional: Name des Fallbeispiels, für das diese Station gilt (genau gleich geschrieben bei allen Stationen dieses Fallbeispiels; mindestens 2, höchstens " + SELBSTLERN_LIMITS.cases + " verschiedene) – ohne gilt sie für alle. Nur nach Rückfrage bei der Lehrkraft" },
         file_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "praesentation, material: Datei dieser Sitzung (add_material_pdf mit selbstlern: true oder vorhandenes Material aus get_lesson); erklaermedium: nur eine schon hochgeladene Datei aus get_lesson, sonst weglassen" },
         entwurf_id: { type: "string", pattern: "^[a-f0-9]{16}$", description: "feibeitsblatt: Entwurf aus propose_feibeitsblatt (die Lehrkraft legt das Blatt in Unterricks an)" },
         feibeitsblatt_code: { type: "string", maxLength: 9, description: "feibeitsblatt: Code eines schon angelegten Blattes, z. B. AEH-4VY – nie erfinden" },
@@ -539,6 +540,7 @@ const TOOLS = [
         kernpunkte: { type: "array", maxItems: SELBSTLERN_LIMITS.points, items: { type: "string", maxLength: SELBSTLERN_LIMITS.point }, description: "erklaer_chatbot: Kernpunkte einer guten Erklärung (nur für den Chatbot, er verrät sie nicht)" },
         fehlvorstellungen: { type: "array", maxItems: SELBSTLERN_LIMITS.misconceptions, items: { type: "string", maxLength: SELBSTLERN_LIMITS.point }, description: "erklaer_chatbot: typische Fehlvorstellungen, nach denen er fragt (nur für den Chatbot)" },
         escape_room: ESCAPE_ROOM }, required: ["titel", "typ", "anleitung"], additionalProperties: false } },
+      fallbeispiel_frage: { type: "string", maxLength: SELBSTLERN_LIMITS.caseQuestion, description: "optional, nur mit fallbeispiel: eigene Frage an die Schüler:innen vor der ersten Station mit Fallbeispiel (sonst „" + CASE_QUESTION + "“)" },
       schulportal: { type: "string", maxLength: SELBSTLERN_LIMITS.portal, description: "neuer Schulportal-Eintrag der Selbstlern-Phase (Schulportal-Zeichen; die Schüler:innen öffnen die Sitzung mit ihrem Code) – Pflicht beim ersten Umstellen, danach nur, wenn er sich ändert" },
       hausaufgabe: { type: "string", maxLength: SELBSTLERN_LIMITS.homework, description: "Hausaufgabe: alle Stationen bis zum Beginn der nächsten Sitzung mit der Lehrkraft (Schulportal-Zeichen erlaubt); leer = der Satz von Unterricks mit diesem Termin" },
       material: { type: "array", maxItems: SELBSTLERN_LIMITS.material, items: { type: "string", pattern: "^[a-f0-9]{16}$" }, description: "file_id weiterer Dateien der Selbstlern-Phase ohne eigene Station (z. B. Laufzettel, Lösungskontrolle) – sie bleiben sichtbar; nicht die Musterlösung" },
@@ -775,7 +777,7 @@ async function lessonDump(db, l, now = Date.now()) {
       : [{ results: [] }, { results: [] }, { results: [] }];
     // Musterlösung (Nachtrag 63): ab dem Beginn der nächsten Sitzung für die Schüler:innen – nur mit Musterlösung eine Abfrage mehr
     const solNext = (fr.results || []).some((f) => f.release_after) ? await nextSession(db, l) : null;
-    parts.push(...selbstlernLines(sub, fr.results || [], dr.results || [], shr.results || [], slNext, solNext, now));
+    parts.push(...selbstlernLines(sub, fr.results || [], dr.results || [], shr.results || [], slNext, solNext, now, l.lesson_date));
   }
   // Jahrgänge 5–10 (Nachtrag 56): die Planungsgrundlagen dort sind Schulcurriculum und Kerncurriculum Sekundarstufe I – sonst bleibt die Zeile wie bisher
   if (l.unit_id) parts.push("", "Unterrichtseinheit: " + l.unit_id + " (Details mit get_unit; Planungsgrundlagen" + (isSek1Class(l.klass) ? " – Schulcurriculum und Kerncurriculum Sekundarstufe I –" : "") + " mit get_planning_basis)");

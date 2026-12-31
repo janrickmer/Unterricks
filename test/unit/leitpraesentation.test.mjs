@@ -38,11 +38,12 @@ test("Prompt: zwei Drittel der Zeit, Einzelarbeit, Sicherung über das Feibeitsb
     "- Erklärvideo oder Erklär-Podcast aus Gemini Notebook (`erklaermedium`): Gemini Notebook (früher NotebookLM) von Google", "du in diesem Chat Claude in Chrome nutzen kannst",
     "keine Angaben über Schüler:innen", "In der Station gibst du keine file_id an.", "(MP4, M4A, MP3, AAC oder WAV, höchstens 95 MB)", "sag es mir und wähle eine andere Methode",
     "## Leitpräsentation (erst nach meiner Zustimmung, Schritt 9)", "direkt eine **PDF-Datei** im Querformat 16:9", "Text als echter Text (nicht als Bild)",
-    "und als letzte Zeile steht in roter, fetter Schrift: „Danach: Komm zurück zu dieser Präsentation und klicke weiter.“",
-    "Ein Feibeitsblatt erscheint für die Schüler:innen erst, wenn sie die erste Folie erreichen, die das Wort „Feibeitsblatt“ zusammen mit seinem Titel nennt",
-    "Nenne den Titel deshalb erst auf der Folie, die seine Bearbeitung anweist", "(zusammen ca. 60 Minuten)",
+    "und als letzte Zeile steht in roter, fetter Schrift: „Weiter geht es unter diesen Folien.“",
+    "Auf jeder Folie – außer den gemeinsamen am Anfang – steht genau eine unsichtbare Zeile „Unterricks-Station: 3“", "tragen „Unterricks-Station: Schluss“", "Sichtbar nennen die Folien nur den Titel einer Station, nie ihre Nummer",
+    "ob die Schüler:innen dort verschiedene Fallbeispiele bearbeitet haben", "sollen die Aufgaben danach getrennt werden?", "gilt diese Summe je Weg", "Schreib nie Hinweise wie „nur, wenn du in Gruppe X warst“", "(zusammen ca. 60 Minuten)",
     "9. Erst wenn die Sitzung umgestellt ist: Erstelle die Leitpräsentation", "10. Sage mir zum Schluss kurz",
     "dann löschst du sie mit `delete_material` (Papierkorb, 30 Tage wiederherstellbar)"]) assert.ok(p.includes(s), s);
+  assert.ok(!/Komm zurück zu dieser Präsentation|wo sonst meine Präsentation steht|Nenne den Titel deshalb erst/.test(p), "Umbau 4.H5: die Folien stehen an ihren Stationen");
   assert.ok(!p.includes("Der Connector kann nichts löschen"), "Nachtrag 74: der Connector kann löschen");
   assert.ok(!/Partner\b|Sitznachbar/.test(p.replace("keine Partner- oder Gruppenarbeit", "")), "keine Partnerarbeit mehr als Beispiel");
   assert.ok(p.indexOf("8. Stelle die Sitzung mit `save_selbstlern` um") < p.indexOf("9. Erst wenn die Sitzung umgestellt ist") && p.indexOf("9. Erst wenn") < p.indexOf("10. Sage mir"), "Reihenfolge der Schritte");
@@ -82,6 +83,55 @@ test("Zuordnung: ein Feibeitsblatt erscheint ab der ersten Folie, die „Feibeit
   assert.deepEqual(SL.guideLocks(null, [{ code: "AEH4VY", titles: ["x"] }]), {});
   assert.equal(SL.cleanGuideRefs(Array.from({ length: 200 }, (_, i) => ({ n: i + 1, text: "Feibeitsblatt " + "x".repeat(2000) })), 150).length, SL.GUIDE_LIMITS.refs);
   assert.ok(SL.cleanGuideRefs([{ n: 1, text: "Feibeitsblatt " + "y".repeat(5000) }], 1)[0].text.length <= SL.GUIDE_LIMITS.text);
+});
+
+/* ---------- Umbau 4.H5: Folien an ihren Stationen ---------- */
+const STS = [{ id: "aaaaaaaa", nr: 1, titel: "Lesen" }, { id: "bbbbbbbb", nr: 2, titel: "Blatt", fallbeispiel: "Mali" }, { id: "cccccccc", nr: 3, titel: "Blatt", fallbeispiel: "Kosovo" }, { id: "dddddddd", nr: 4, titel: "Fazit" }];
+test("Stationszeile: wie „Unterricks-Phase“ auch gesperrt oder umbrochen; „Schluss“; andere Zeilen nicht", () => {
+  for (const [lines, want] of [[["Titel", "Unterricks-Station: 3"], 3], [["U n t e r r i c k s - S t a t i o n : 1 2"], 12], [["Unterricks-", "Station: 4"], 4], [["unterricks – station 7"], 7], [["Unterricks-Station: Schluss"], S.STATION_END],
+    [["Unterricks-Station:", "S c h l u s s"], S.STATION_END], [["Unterricks-Phase: 3"], null], [["Station 2"], null], [["Unterricks-Station: 0"], null]]) assert.equal(S.stationMarkOf(lines), want, JSON.stringify(lines));
+  assert.equal(S.phaseMarkOf(["Unterricks-Station: 3"]), null);
+});
+test("Zuordnung: erste Folie je Station; ohne Zeile zur Station davor; Anfang und Schluss für jeden Weg; unbekannte Station → keine Zuordnung", () => {
+  const m = (...xs) => xs.map(([n, station]) => ({ n, station })), r = SL.folienFromMarks(m([2, 1], [3, 1], [4, 2], [6, 3], [7, 1], [8, 0], [9, 0]), STS, 9);
+  assert.deepEqual(r, { folien: { ab: { aaaaaaaa: 2, bbbbbbbb: 4, cccccccc: 6 }, schluss: 8 }, pruefen: false });
+  const of = (fall, open) => Object.fromEntries(SL.slidesByStation(r.folien, 9, SL.stationsFor(STS, fall), open));
+  assert.deepEqual(of("Mali"), { aaaaaaaa: [1, 2, 3], bbbbbbbb: [4, 5], dddddddd: [8, 9] }, "Schluss an der letzten Station, auch ohne eigene Folien");
+  assert.deepEqual(of("Kosovo"), { aaaaaaaa: [1, 2, 3], cccccccc: [6, 7], dddddddd: [8, 9] });
+  assert.deepEqual(Object.fromEntries(SL.slidesByStation(r.folien, 9, [STS[0]], true)), { aaaaaaaa: [1, 2, 3] }, "vor der Wahl steht die letzte Station noch nicht fest");
+  assert.equal(SL.folienText(r.folien, STS, 9), "Folie 1: Anfang (für alle) · Folien 2–3: Station 1 · Folien 4–5: Station 2 · Folien 6–7: Station 3 · Folien 8–9: Schluss (für alle)");
+  assert.deepEqual(SL.folienFromMarks(m([1, 1], [2, 9]), STS, 3), { folien: null, pruefen: true });
+  assert.deepEqual(SL.folienFromMarks([], STS, 3), { folien: null, pruefen: false });
+  assert.ok(SL.checkFolien({ ab: { aaaaaaaa: 2, bbbbbbbb: 2 } }, STS, 9).error && SL.checkFolien({ ab: { aaaaaaaa: 10 } }, STS, 9).error && SL.checkFolien({ ab: { eeeeeeee: 1 } }, STS, 9).error && SL.checkFolien({ ab: {}, schluss: 3 }, STS, 9).error);
+  assert.deepEqual(SL.checkFolien({ ab: { aaaaaaaa: null }, schluss: null }, STS, 9), { folien: null });
+});
+test("Phase neu gespeichert: Zuordnung wandert an Titel und Fallbeispiel mit; fehlt eine Station mit Folien oder passt sie mehrfach, entfällt sie ganz", () => {
+  const f = { ab: { aaaaaaaa: 1, bbbbbbbb: 3, cccccccc: 5 }, schluss: 7 }, neu = (...list) => list.map((s, i) => ({ ...s, id: String(i + 1).repeat(8), nr: i + 1 }));
+  assert.deepEqual(SL.moveFolien(f, STS, neu(STS[2], STS[0], STS[3], STS[1])), { folien: { ab: { 22222222: 1, 44444444: 3, 11111111: 5 }, schluss: 7 }, pruefen: false });
+  assert.deepEqual(SL.moveFolien(f, STS, neu(STS[0], STS[1], STS[2])).folien.ab, { 11111111: 1, 22222222: 3, 33333333: 5 }, "eine Station ohne Folien darf fehlen");
+  assert.equal(SL.moveFolien(f, STS, neu(...STS, { titel: "Neu" })).pruefen, true);
+  for (const news of [neu(STS[0], STS[1]), neu(STS[0], STS[0], STS[1], STS[2]), neu(STS[0], { titel: "Blatt" }, STS[2])]) assert.deepEqual(SL.moveFolien(f, STS, news), { folien: null, pruefen: true });
+});
+test("Fallbeispiele prüfen: mindestens zwei, höchstens acht, je Weg zehn Stationen, zusammen 40; ohne das Feld wie bisher", () => {
+  const st = (fallbeispiel) => ({ titel: "T", typ: "aufgabe", anleitung: "x", ...(fallbeispiel ? { fallbeispiel } : {}) }), n = (k, f) => Array.from({ length: k }, () => st(f)), err = (stationen, o = {}) => SL.normalizeSelbstlern({ stationen, ...o }).errors.join("\n");
+  assert.equal(err([st(), st("Mali"), st("Kosovo")]), "");
+  assert.match(err([st(), st("Mali")]), /nur ein Fallbeispiel \(„Mali“\)/);
+  assert.match(err(Array.from({ length: 9 }, (_, i) => st("F" + i))), /höchstens 8 verschiedene Fallbeispiele \(erhalten: 9\)/);
+  assert.match(err([...n(6), ...n(5, "Mali"), ...n(4, "Kosovo")]), /höchstens 10 Stationen je Weg – mit dem Fallbeispiel „Mali“ sind es 11/);
+  assert.equal(err([...n(6), ...n(4, "Mali"), ...n(4, "Kosovo")]), "");
+  assert.match(err(Array.from({ length: 41 }, (_, i) => st("F" + (i % 5)))), /höchstens 40 Stationen für alle Fallbeispiele zusammen/);
+  assert.match(err(n(11)), /höchstens 10 Stationen \(erhalten: 11\)/);
+  assert.match(err([st("x".repeat(61)), st("Mali"), st("Kosovo")]), /höchstens 60 Zeichen/);
+  assert.match(err([st()], { fallbeispiel_frage: "Welches?" }), /fallbeispiel_frage/);
+  assert.deepEqual(SL.casesOf(SL.normalizeSelbstlern({ stationen: [st("Mali"), st("mali"), st("Kosovo")] }).data.stationen), ["Mali", "Kosovo"], "eine Schreibweise");
+  const r = SL.readSelbstlern({ kind: "selbstlern", stationen: [...n(5), ...n(5, "Mali"), ...n(5, "Kosovo")].map((x) => ({ ...x, minuten: 4 })) });
+  assert.equal(r.stationen.length, 15); assert.equal(r.fallbeispielFrage, SL.CASE_QUESTION); assert.equal(SL.minutesText(r.stationen), "je Fallbeispiel ca. 40 Minuten");
+});
+test("Download einer Station: nur ihre Folien, in ihrer Reihenfolge", async () => {
+  const lib = await import("pdf-lib"), { pickPdfBytes } = await import("../../public/pdfcut.js"), doc = await lib.PDFDocument.create();
+  for (let i = 1; i <= 5; i++) doc.addPage([100 * i, 100]);
+  const bytes = await doc.save(), out = await lib.PDFDocument.load(await pickPdfBytes(bytes, [1, 4, 5], lib));
+  assert.deepEqual(out.getPages().map((p) => p.getWidth()), [100, 400, 500]);
 });
 
 test("Erklärvideo bzw. -podcast: Art aus den ersten Bytes – nur, was ein iPad abspielt", () => {
@@ -179,7 +229,7 @@ test("Leitpräsentation: hochladen (erst unsichtbar) → Folientexte → Feibeit
   assert.equal(put.status, 200, JSON.stringify(put.data));
   assert.deepEqual(put.data.guide.refs.map((r) => r.n), [1, 4]);
   sv = (await scall(c, ST.routeStudentLesson, "GET", "/x", undefined, l.id)).data;
-  assert.deepEqual(sv.selbstlern.guide, { fileId: fid, pages: 8, locks: { AEH4VY: 4 } });
+  assert.deepEqual(sv.selbstlern.guide, { fileId: fid, pages: 8, folien: null, locks: { AEH4VY: 4 } });
   assert.ok(sv.files.some((f) => f.id === fid && f.mime === "application/pdf"), "die PDF selbst ist abrufbar (Folienfenster)");
   assert.deepEqual(sv.files.find((f) => f.notfall).fbCode, "AEH4VY", "Notfall-Feibeitsblatt trägt seinen Code (wird bis zur Folie ausgeblendet)");
   // get_lesson nennt Leitpräsentation und Folie
@@ -204,6 +254,42 @@ test("Leitpräsentation: hochladen (erst unsichtbar) → Folientexte → Feibeit
   assert.equal((await call(c, SUB.routeGuideDelete, "DELETE", "/x", undefined, l.id)).data.deleted, 1);
   assert.equal(proposal(c, l).guide, null);
   assert.ok(!c.env.FILES.m.has("l/" + l.id + "/f/" + fid2));
+});
+
+test("Folien der Stationen: aus der PDF, von Hand, nach erneutem save_selbstlern; ohne Station mit Folien wieder die ganze Präsentation (Umbau 4.H5)", async () => {
+  const { c, l } = await setup();
+  assert.ok(!(await tool(c, "save_selbstlern", ARGS(l))).isError);
+  const fid = (await call(c, SUB.routeGuideUpload, "POST", "/x?name=L.pdf", PDF(1), l.id)).data.file.id, view = async () => (await scall(c, ST.routeStudentLesson, "GET", "/x", undefined, l.id)).data.selbstlern;
+  const put = await call(c, SUB.routeGuidePut, "PUT", "/x", { fileId: fid, pages: 6, refs: [{ n: 4, text: "Feibeitsblatt „Inflation verstehen“" }], marks: [{ n: 2, station: 1 }, { n: 4, station: 2 }, { n: 6, station: 0 }] }, l.id);
+  assert.equal(put.status, 200, JSON.stringify(put.data));
+  let v = await view(); const id = (i) => v.stationen[i].id;
+  assert.deepEqual(v.guide.folien, { ab: { [id(0)]: 2, [id(1)]: 4 }, schluss: 6 }); assert.deepEqual(v.guide.locks, {}, "nichts mehr gesperrt");
+  assert.ok(v.intro.includes("am Montag, 14.12.2026, einen Selbstlern-Unterricht") && !/heute/i.test(v.intro));
+  const gl = (await tool(c, "get_lesson", { lesson_id: l.id })).text;
+  assert.ok(gl.includes("Folien der Leitpräsentation: 2–3") && gl.includes("Folien der Leitpräsentation: keine") && gl.includes("Folie 6: Schluss (für alle)"), gl.slice(gl.indexOf("## Selbstlern"), gl.indexOf("## Selbstlern") + 1500));
+  const hand = (body) => call(c, SUB.routeFolienPut, "PUT", "/x", { fileId: fid, ...body }, l.id);
+  assert.equal((await hand({ ab: { [id(0)]: 9 } })).status, 400); assert.equal((await hand({ ab: { ffffffff: 1 } })).status, 400); assert.equal((await hand({ ab: { [id(0)]: 1 }, fileId: "f".repeat(16) })).status, 409);
+  assert.equal((await hand({ ab: { [id(0)]: 1, [id(1)]: null, [id(2)]: 5 }, schluss: null })).status, 200);
+  // Claude sortiert um: die Zuordnung wandert mit
+  const A = ARGS(l).stationen, again = (stationen) => tool(c, "save_selbstlern", ARGS(l, { schulportal: undefined, stationen }));
+  assert.ok((await again([A[2], A[0], A[1]])).text.includes("die Folien stehen weiter an ihren Stationen."));
+  v = await view(); assert.deepEqual(v.guide.folien, { ab: { [id(1)]: 1, [id(0)]: 5 }, schluss: null }); assert.equal(proposal(c, l).guide.pruefen, false);
+  // eine Station mit Folien fehlt: die ganze Präsentation, mit den Sperren; die Karte soll es sagen
+  assert.ok((await again([A[0], A[1]])).text.includes("nicht mehr zuordnen"));
+  v = await view(); assert.equal(v.guide.folien, null); assert.deepEqual(v.guide.locks, { AEH4VY: 4 }); assert.equal(proposal(c, l).guide.pruefen, true);
+  assert.equal((await hand({ ab: { [id(0)]: 1 }, schluss: null })).status, 200); assert.equal(proposal(c, l).guide.pruefen, false);
+  assert.equal((await hand({ ab: {}, schluss: null })).status, 200); assert.equal((await view()).guide.folien, null, "von Hand entfernt");
+});
+
+test("Fallbeispiele über den Connector: Schülerdaten, Antwort, get_lesson; Jahrgang 6 je Schritt (Umbau 4.H5)", async () => {
+  const { c, l } = await setup("6B"), T = (titel, fallbeispiel) => ({ titel, typ: "aufgabe", anleitung: "Schreib.", minuten: 5, ...(fallbeispiel ? { fallbeispiel } : {}) });
+  assert.ok((await tool(c, "save_selbstlern", { lesson_id: l.id, schulportal: "x", stationen: [T("Start"), T("A", "Mali")] })).text.includes("nur ein Fallbeispiel"));
+  const r = await tool(c, "save_selbstlern", { lesson_id: l.id, schulportal: "x", stationen: [T("Start"), T("A", "Mali"), T("B", "Kosovo")], fallbeispiel_frage: "Welches Land?" });
+  assert.ok(!r.isError && r.text.includes("Fallbeispiele: „Mali“, „Kosovo“") && r.text.includes("je Fallbeispiel ca. 10 Minuten"), r.text);
+  const d = (await scall(c, ST.routeStudentLesson, "GET", "/x", undefined, l.id)).data;
+  assert.deepEqual(d.substitute.schritte.map((x) => x.fallbeispiel), [undefined, "Mali", "Kosovo"]); assert.equal(d.selbstlern.fallbeispielFrage, "Welches Land?");
+  assert.ok(!/heute/i.test(d.substitute.hinweis));
+  assert.ok((await tool(c, "get_lesson", { lesson_id: l.id })).text.includes("fallbeispiel „Mali“"));
 });
 
 test("Erklärvideo: Hochladen je Station (Bytes geprüft), Abspielen über einen langen, inline signierten Link mit Range-Anfragen; Ersetzen, erneutes save_selbstlern, Wiederherstellen", async () => {
@@ -275,7 +361,7 @@ test("Jg. 5/6: keine Leitpräsentation und kein Erklärvideo (keine iPads)", asy
 /* ---------- Oberfläche (Quelltext) ---------- */
 test("Schüleransicht und Karte: Leitpräsentation oben, Fortschritt je Gerät, Feibeitsblätter bis zur Folie gesperrt, Player mit KI-Kennzeichnung; Routen eingetragen", () => {
   const v = readFileSync(new URL("../../public/selbstlernview.js", import.meta.url), "utf8");
-  for (const s of ["sections: [...(guideSec ? [guideSec] : []), intro, plan]", "SLV_TEXT.locked(at)", "writeGuide(o.lessonId, gFile.id, seen, n, o.store)", "onFail: (box) =>",
+  for (const s of ["sections: [intro, ...(guideSec ? [guideSec] : []), plan]", "SLV_TEXT.locked(at)", "writeGuide(o.lessonId, gFile.id, seen, n, o.store)", "onFail: (box) =>",
     "\"data-ai-generated\": \"true\"", "MEDIA_AI_NOTE(video)", "playsinline: true", "hidden() {"]) assert.ok(v.includes(s), s);
   assert.equal(SUB.GS_NO_SELBSTLERN.length > 0, true);
   const a = readFileSync(new URL("../../public/app.js", import.meta.url), "utf8");

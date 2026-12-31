@@ -400,7 +400,7 @@ async function main() {
     r = await T("POST", "/api/teacher/ai/models", { provider: "custom" });
     ok(r.data && r.data.models.includes("mock-2"), "verfügbare Modelle abrufbar");
 
-    const { addDays, fmtDay, lessonTimes, fmtClockBerlin, summaryHead } = await import("../../public/shared.js");
+    const { addDays, fmtDay, fmtDayLong, lessonTimes, fmtClockBerlin, summaryHead } = await import("../../public/shared.js");
     const today = new Date().toLocaleDateString("sv-SE");
     // Connector früh einrichten: Claude (simuliert über MCP) plant Einheit und Vertretung
     const mc = (await T("POST", "/api/teacher/mcp")).data;
@@ -2903,7 +2903,7 @@ async function main() {
     // dazwischen dürfen „Weiteres Material“ und die Notfall-Feibeitsblätter stehen (das Notfall-Feibeitsblatt des Stationsblatts entsteht im Browser der Lehrkraft)
     ok(JSON.stringify(slOrder.filter((x) => !/^karte:(Weiteres Material|Notfall-Feibeitsblätter)/.test(x))) === JSON.stringify(["kopf", "erklaerung", "ablauf", "hausaufgabe", "begriffshilfe", "bisherige"]),
       "Schüleransicht: oben die Erklärung, dann der Ablaufplan, die Hausaufgabe, die KI-Begriffshilfe, ganz unten die bisherigen Sitzungen der Einheit (Nachtrag 50) (" + slOrder.join(", ") + ")");
-    ok(sTxt.includes("Heute: Selbstlern-Unterricht") && sTxt.includes("Deine Lehrkraft kann zu dieser Sitzung nicht da sein. Deshalb gibt es heute einen Selbstlern-Unterricht") && sTxt.includes("Am Ende kannst du erklären"),
+    ok(sTxt.includes("Selbstlern-Unterricht am " + fmtDayLong(slNow.date)) && sTxt.includes("Deine Lehrkraft kann zu dieser Sitzung nicht da sein. Deshalb gibt es am " + fmtDayLong(slNow.date) + ", einen Selbstlern-Unterricht") && sTxt.includes("Am Ende kannst du erklären"),
       "Erklärung ganz oben (du-Form) samt Satz von Claude");
     ok(JSON.stringify(await sp.locator("ol.slv-stations > li h3").allTextContents()) === JSON.stringify(["Station 1: Präsentation durchklicken", "Station 2: Erklärvideo", "Station 3: Feibeitsblatt", "Station 4: Dem Chatbot erklären"]),
       "Ablaufplan: die Stationen als nummerierte Liste in der richtigen Reihenfolge");
@@ -3189,6 +3189,15 @@ async function main() {
       ok(await s6.locator(".live").count() === 0 && t6.includes("Den Laufzettel und die Arbeitsblätter der Stationen bekommst du ausgedruckt.") && !t6.includes("unten unter „Material“") &&
         !t6.includes("noch kein Material freigegeben") && t6.includes("Bis zur nächsten Stunde mit deiner Lehrkraft"), "Jg. 6 (Schüler:in): kein Live-Fenster, Ausdrucke statt „Material unten“, Hausaufgabe bis zur Stunde mit der Lehrkraft");
       await s6.screenshot({ ...SHOT, path: join(OUT, "schueler-selbstlern-jg6.png"), fullPage: true });
+      // Umbau 4.H5: Fallbeispiele auch hier – die Frage vor dem ersten betroffenen Schritt, danach nur der eigene Weg
+      const f6 = (titel, fallbeispiel) => ({ titel, typ: "aufgabe", anleitung: "Schreibe in dein Heft.", ...(fallbeispiel ? { fallbeispiel } : {}) });
+      const r6 = await tool("save_selbstlern", { lesson_id: l6.id, material: [lauf], stationen: [f6("Heft"), f6("Kinder in Mali", "Mali"), f6("Kinder in Peru", "Peru"), f6("Vergleich")] });
+      await s6.reload(); await s6.locator(".slv-ask").waitFor({ timeout: 15000 });
+      const s6steps = () => s6.locator(".sub-steps > li strong").allTextContents(), before6 = await s6steps(), h6 = await s6.locator(".substitute.student h2").first().textContent();
+      await s6.getByRole("button", { name: "Peru", exact: true }).click();
+      ok(!r6.isError && before6.length === 1 && JSON.stringify(await s6steps()) === JSON.stringify(["Heft (Arbeitsauftrag)", "Kinder in Peru (Arbeitsauftrag)", "Vergleich (Arbeitsauftrag)"]) && /^(Am .+, ohne|Ohne) deine Lehrkraft$/.test(h6) && !/heute/i.test(await s6.locator(".substitute.student").textContent()),
+        "Jg. 6 mit Fallbeispielen: Frage, danach nur die eigenen und gemeinsamen Schritte; der Kasten nennt das Datum statt „heute“ (" + h6 + ")");
+      await s6.screenshot({ ...SHOT, path: join(OUT, "schueler-selbstlern-jg6-fallbeispiel.png"), fullPage: true });
       await x6.close();
     }
     const l6sys = ai.calls.length;
