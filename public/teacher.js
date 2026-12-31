@@ -258,8 +258,8 @@ async function loginPage() {
   const wrap = h("div", { class: "login-wrap" + (firstLay() ? " play" : "") }, ...loginFoils("a", "c"), pile);
   loginShown = wrap;
   render(wrap, h("footer", { class: "footer" }, h("a", { href: "#/" }, "Zur Schüleransicht"), h("span", { class: "footsep", "aria-hidden": "true", text: "·" }),
-    h("a", { href: "#/beamer", class: "footbeamer" }, "Dieses Gerät als Beamer verwenden"),
-    h("span", { class: "footsep", "aria-hidden": "true", text: "·" }), privacyLink()));   // Gerät am Beamer (Nachtrag 15)
+    h("a", { href: "#/beamer", class: "footbeamer" }, "Dieses Gerät als Beamer verwenden"),   // Gerät am Beamer (Nachtrag 15)
+    h("span", { class: "footsep", "aria-hidden": "true", text: "·" }), privacyLink()));
   let st;
   try { st = await api("POST", "/api/teacher/status"); } catch (e) { loginShown = null; pile.replaceWith(h("p", { class: "err", text: e.message })); return; }   // ohne Formular: ein neuer Aufruf darf es erneut versuchen; die Meldung statt des Stapels (sonst läge sie auf der violetten Folie)
   const user = h("input", { id: "tu", autocomplete: "username", autocapitalize: "off", spellcheck: "false", required: true });
@@ -362,7 +362,7 @@ function impressumSection() {
   const fields = [["name", "Name", "name"], ["street", "Straße und Hausnummer", "street-address"], ["city", "PLZ und Ort", "address-level2"], ["email", "E-Mail", "email"]];
   const inputs = Object.fromEntries(fields.map(([k, , ac]) => [k, h("input", { id: "imp-" + k, type: k === "email" ? "email" : "text", required: true, maxlength: "200", autocomplete: ac })]));
   const msg = h("p", { class: "small", role: "status" });
-  api("GET", "/api/impressum").then((r) => { for (const [k] of fields) if (r.impressum && !inputs[k].value) inputs[k].value = r.impressum[k]; }).catch(() => {});
+  api("GET", "/api/impressum").then((r) => { for (const [k] of fields) if (r.impressum && !inputs[k].value) inputs[k].value = r.impressum[k]; }).catch((e) => stateLine(msg, "Die gespeicherten Angaben ließen sich nicht laden (" + e.message + ").", "err"));
   return h("section", { class: "card", id: "impressumcard" }, h("h2", { text: "Impressum" }),
     h("form", { class: "stack", onsubmit: async (e) => {
       e.preventDefault();

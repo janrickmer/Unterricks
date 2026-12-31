@@ -6,9 +6,10 @@ import { getSetting, setSetting } from "./db.js";
 
 export const IMPRESSUM_FIELDS = { name: "Name", street: "Straße und Hausnummer", city: "PLZ und Ort", email: "E-Mail" };
 
+// die Seite ist nicht für Suchmaschinen (noindex) – die Antwort mit der Anschrift auch nicht
 export async function routeImpressum(c) {
   const s = await getSetting(c.db, "impressum");
-  return json({ ok: true, impressum: s ? Object.fromEntries(Object.keys(IMPRESSUM_FIELDS).map((k) => [k, s[k]])) : null });
+  return json({ ok: true, impressum: s ? Object.fromEntries(Object.keys(IMPRESSUM_FIELDS).map((k) => [k, s[k]])) : null }, 200, { "X-Robots-Tag": "noindex, nofollow" });
 }
 export async function routeImpressumPut(c) {
   await requireTeacher(c);

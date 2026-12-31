@@ -22,7 +22,8 @@ export async function datenschutzE2E({ browser, tp, BASE, T, ok, watch, horizont
   const text = await p.locator("main.dspage").textContent();
   ok(text.includes("Erika <b>Beispiel</b>") && await p.locator("main.dspage b").count() === 0 && !text.includes("fehlen noch"), "Angaben erscheinen sofort, HTML darin nur als Text");
   await p.locator("main.dspage summary").click();
-  ok((await horizontalIssues(p)).length === 0, "390 px: aufgeklappt ohne seitliches Schieben");
+  const hi = (await horizontalIssues(p)).issues;
+  ok(hi.length === 0, "390 px: aufgeklappt ohne seitliches Schieben" + (hi.length ? ": " + JSON.stringify(hi) : ""));
 
   await p.getByRole("link", { name: "„Meine Daten auf diesem Gerät“" }).click();
   await p.getByRole("heading", { name: "Meine Daten auf diesem Gerät" }).waitFor({ timeout: 15000 });

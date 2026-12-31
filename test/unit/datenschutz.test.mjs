@@ -9,7 +9,8 @@ const { fakeCtx } = await import("./fake-d1.mjs");
 const worker = (await import("../../worker/index.js")).default;
 const { datenschutzText, MISSING } = await import("../../public/datenschutz.js");
 const { DEVICE_KEEP_MS, shareSince } = await import("../../worker/db.js"), { PRUEFWERT_MS } = await import("../../worker/live.js");
-const { TRASH_DAYS } = await import("../../public/trashlib.js"), { VERFALL_MS } = await import("../../server/umzug/arten.mjs");
+const { TRASH_DAYS } = await import("../../public/trashlib.js"), { VERFALL_MS, SPIEGEL_NACH_MS } = await import("../../server/umzug/arten.mjs");
+const { VERWAIST_MS } = await import("../../server/laufzeit/dateien.mjs");
 const { customWho } = await import("../../worker/ai.js"), { sha256Hex } = await import("../../worker/lib.js");
 const { ENTSCHAERFEN } = await import("../../server/umzug/aufbau.mjs");
 
@@ -24,8 +25,15 @@ test("Jede Frist im Text steht so im Code", () => {
   assert.ok(t.includes("sonst " + tage + " Tage nach der Sitzung"));
   assert.ok(t.includes('"' + TRASH_DAYS + " Tage, danach"));
   assert.ok(t.includes("Sie wird " + VERFALL_MS / DAY + " Tage nach dem letzten Auffrischen gelöscht"));
-  const nacht = readFileSync(new URL("../../server/sicherung/nacht.mjs", import.meta.url), "utf8");
-  assert.ok(t.includes("14 tägliche und 8 wöchentliche") && nacht.includes("wochen.size < 8") && /die 14 jüngsten/.test(nacht));
+  const src = (p) => readFileSync(new URL("../../" + p, import.meta.url), "utf8");
+  const nacht = src("server/sicherung/nacht.mjs");
+  assert.ok(t.includes("14 tägliche und 8 wöchentliche") && nacht.includes("tage.size < 14") && nacht.includes("wochen.size < 8"));
+  assert.ok(t.includes("sie bleibt höchstens 14 Tage") && nacht.includes("jetzt - s.zeit <= 14 * 864e5"));
+  assert.ok(t.includes("bis zu " + VERWAIST_MS / DAY + " Tage länger"));
+  assert.ok(t.includes('"Technische Fehlerprotokolle des Servers","14 Tage"') && src("server/system/einheiten.mjs").includes("MaxRetentionSec=14day\\nSystemMaxUse=500M\\nForwardToConsole=no\\nForwardToWall=no\\nForwardToSyslog=no"));
+  assert.ok(t.includes("zwei bis drei Tage") && src("worker/db.js").includes("now - 2 * 86400e3"));
+  // Umzug am 28.12.2026, Spiegel 28 Tage (E34)
+  assert.ok(t.includes("bis zum " + new Date(Date.UTC(2026, 11, 28) + SPIEGEL_NACH_MS).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" })));
 });
 
 test("Ohne Angaben kein leerer Platzhalter; mit Angaben stehen sie im Impressum, in „Kurz gesagt“ und bei „Wer ist verantwortlich?“", () => {
@@ -57,4 +65,12 @@ test("Der eigene KI-Dienst beim Namen: OVHcloud an seiner Adresse, sonst mit Ser
   assert.match(customWho("https://ki.example.org/v1"), /^ein weiterer KI-Dienst, .* \(ki\.example\.org\)$/);
   assert.doesNotMatch(customWho("https://ovh.net.example.org/v1"), /OVHcloud/);
   assert.doesNotMatch(readFileSync(new URL("../../public/app.js", import.meta.url), "utf8"), /kostenlosen KI-Dienst/);
+});
+
+test("Der Link steht in jeder Fußzeile aus A – auch ohne Speicherstand – und nicht bei Präsentation und Beamer", () => {
+  const src = (p) => readFileSync(new URL("../../public/" + p, import.meta.url), "utf8");
+  assert.ok(src("storagefoot.js").includes('h("footer", { class: "footer tfoot" }, box, privacyLink())'));
+  for (const f of ["parents.js", "colleague.js", "escape.js"]) assert.ok(src(f).includes("privacyLink(true)"), f);
+  assert.ok(src("app.js").includes("privacyLink());") && src("teacher.js").includes("privacyLink()));"));
+  for (const f of ["presenter.js", "beamer.js"]) assert.ok(!src(f).includes("privacyLink"), f);
 });

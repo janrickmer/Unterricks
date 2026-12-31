@@ -3,25 +3,26 @@
 import { h, clear, api, pageHead } from "./ui.js";
 
 export const MISSING = "Die Angaben zum Betreiber fehlen noch.";
+export const UNLOADED = "Die Angaben zum Betreiber lassen sich gerade nicht laden.";
 export const STAND = "Dezember 2026";
 
 /* impr = {name, street, city, email} oder null. Blöcke: ["h2"|"h3"|"p"|"small", Text], ["lines", [..]], ["ul", [..]], ["hr"], ["table", [[..]]], ["more", [Blöcke]].
    **fett** im Text; {meine} wird zum Link auf „Meine Daten auf diesem Gerät“. */
-export function datenschutzText(impr) {
+export function datenschutzText(impr, missing = MISSING) {
   const address = impr ? [impr.name, impr.street, impr.city, "Deutschland"] : null;
   return [
     ["h2", "Impressum"],
-    ...(impr ? [["p", "Angaben gemäß § 18 Abs. 1 Medienstaatsvertrag (MStV)"], ["lines", address], ["p", "E-Mail: " + impr.email]] : [["p", MISSING]]),
+    ...(impr ? [["p", "Angaben gemäß § 18 Abs. 1 Medienstaatsvertrag (MStV)"], ["lines", address], ["p", "E-Mail: " + impr.email]] : [["p", missing]]),
     ["p", "Unterricks ist ein nicht kommerzielles Angebot und wird unentgeltlich bereitgestellt."],
     ["hr"],
     ["h2", "Datenschutzhinweis"],
     ["h3", "Kurz gesagt"],
-    ["p", (impr ? "Verantwortlich ist " + impr.name + "." : MISSING) + " Unterricks ist ein privates, kostenloses Angebot und kein Angebot einer Schule. Du brauchst kein Konto und " +
+    ["p", (impr ? "Verantwortlich ist " + impr.name.replace(/[*{}]/g, "") + "." : missing) + " Unterricks ist ein privates, kostenloses Angebot und kein Angebot einer Schule. Du brauchst kein Konto und " +
       "musst deinen Namen nicht angeben, außer im Escape-Room. Unterricks erkennt dein Gerät an einer zufälligen Kennung wieder. Was du bei Umfragen, Wortwolken und Textbündeln " +
       "einträgst, wird ohne Namen gesammelt. Die Daten liegen auf einem Server in Deutschland. Ausnahmen, zum Beispiel KI-Hilfen und Videos, stehen unten bei „Wer bekommt Daten?“."],
     ["more", [
       ["h3", "Wer ist verantwortlich?"],
-      ...(impr ? [["lines", [...address, "E-Mail: " + impr.email]]] : [["p", MISSING]]),
+      ...(impr ? [["lines", [...address, "E-Mail: " + impr.email]]] : [["p", missing]]),
       ["p", "Bei Fragen kannst du dich dorthin oder direkt an deine Lehrkraft wenden."],
       ["h3", "Welche Daten verarbeitet Unterricks?"],
       ["h4", "Wenn du eine Unterrichtssitzung öffnest"],
@@ -104,8 +105,8 @@ export async function privacyPage(app) {
   const open = () => main.querySelectorAll("details").forEach((d) => { d.open = true; });
   addEventListener("beforeprint", open);
   app.onLeave(() => removeEventListener("beforeprint", open));
-  let impr = null;
-  try { impr = (await api("GET", "/api/impressum")).impressum; }
-  catch (e) { clear(main).append(h("p", { class: "err", role: "alert", text: e.message })); return; }
-  clear(main).append(pageHead({ title: "Datenschutz und Impressum" }), h("div", { class: "card" }, datenschutzText(impr).map(block)));
+  // der Hinweis steht im Modul und bleibt auch lesbar, wenn die Angaben gerade nicht zu laden sind (dann nie „fehlen noch“)
+  let impr = null, failed = false;
+  try { impr = (await api("GET", "/api/impressum")).impressum; } catch { failed = true; }
+  clear(main).append(pageHead({ title: "Datenschutz und Impressum" }), h("div", { class: "card" }, datenschutzText(impr, failed ? UNLOADED : MISSING).map(block)));
 }
