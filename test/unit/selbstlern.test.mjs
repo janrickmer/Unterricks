@@ -381,7 +381,7 @@ test("Podcast, Druckaufträge, Gegenstände: eine Selbstlern-Phase wie eine best
   const sessions = await c.db.prepare(PC.PODCAST_SESSIONS_SQL).bind("2026-11-17", "2026-11-19").all();
   assert.equal(sessions.results.find((x) => x.id === l.id).sub, "selbstlern");
   const src = readFileSync(new URL("../../worker/podcast.js", import.meta.url), "utf8"), pj = readFileSync(new URL("../../worker/printjobs.js", import.meta.url), "utf8");
-  assert.ok(src.includes('sub = l.sub === "aktiv" || l.sub === "selbstlern"') && src.includes('l.sub === "selbstlern" ? { selbstlern: true }'));
+  assert.ok(src.includes('isAbsent = (l) => l.sub === "aktiv" || l.sub === "selbstlern"') && src.includes('l.sub === "selbstlern" ? { selbstlern: true }'));
   assert.ok(pj.includes('bring = l.sub === "aktiv" || l.sub === "selbstlern" ? []') && pj.includes('l.sub === "selbstlern" ? { selbstlern: true }'));
 });
 

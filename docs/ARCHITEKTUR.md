@@ -1069,6 +1069,9 @@ Elternansicht samt `POST /api/eltern/sitzung` und `…/verlauf`).
 
 ## 4q. Podcast für den kommenden Unterricht (Nachtrag der Lehrkraft vom 13.11.2026, Anforderung 22)
 
+> **Umbau 4.H6:** Tageswahl, Quelltext (zwei Teile), Steueranweisung und Löschfrist sind neu – maßgeblich sind
+> `docs/umbau/pakete/4-H6.md` und die Kommentare in `public/podcastlib.js` und `worker/podcast.js`.
+
 Grundsatz (Entscheidung der Lehrkraft vom 13.11.2026 „Claude in Chrome + Datei hineinziehen“): Unterricks spricht **nie** mit Google. Es gibt keine
 offizielle Schnittstelle, über die Claude Gemini Notebook (früher NotebookLM, notebook.google.com) steuern könnte. Unterricks kopiert deshalb einen
 fertigen **Auftrag für Claude in Chrome** in die Zwischenablage (eine Webseite gibt Claude nie selbst einen Auftrag – der Auftrag steht vollständig in

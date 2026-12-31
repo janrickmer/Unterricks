@@ -1,20 +1,23 @@
-// podcast.js – „Podcast für den kommenden Unterricht“ (Nachtrag 22) auf der Startseite der Lehrkraft (beide Schulen),
-// direkt unter dem Wochenkalender. Ein Podcast deckt alle Sitzungen eines Tages beider Schulformen ab.
-//   Knopf „Podcast für den kommenden Unterricht entwickeln“ → Prüfung (GET /api/teacher/podcast/plan): steht heute noch Unterricht bevor, fragt ein
-//   Dialog „heute oder nächster Schultag?“, sonst gilt der nächste Schultag → Karte mit den Sitzungen, „Auftrag für Claude in Chrome kopieren“ (der Auftrag
-//   steht nur in der Zwischenablage – eine Webseite gibt Claude nie selbst einen Auftrag), drei Schritten und dem Ablagefeld für die Datei aus Gemini
-//   Notebook; „Ohne Claude (z. B. am iPad)“ mit Quelltext und Steueranweisung zum einzelnen Kopieren.
-//   Liegt ein Podcast für heute oder später, steht dort der Player („Abspielen“, „Pause“, Spulen, Zeitangabe) statt des Knopfes.
-import { h, clear, icon, apiUrl, copyText, confirmDialog, modal, ApiError, fmtBytes, trackWork } from "./ui.js";
+// podcast.js – „Podcast entwickeln“ (Nachtrag 22, Umbau 4.H6) auf der Startseite der Lehrkraft (beide Schulen), unter Kalender und Liste.
+//   Ein Podcast deckt alle Sitzungen eines Tages beider Schulformen ab.
+//   Knopf „Podcast entwickeln“ → Unterrichtstage der nächsten vier Wochen (GET /api/teacher/podcast/plan), vollständig geplante zuerst, der nächste davon
+//   vorgewählt → Karte mit den Sitzungen des Tages, „Auftrag für Claude in Chrome kopieren“ (der Auftrag steht nur in der Zwischenablage – eine Webseite
+//   gibt Claude nie selbst einen Auftrag), drei Schritten und dem Ablagefeld für die Datei aus Gemini Notebook; „Ohne Claude (z. B. am iPad)“.
+//   Liegt ein Podcast vor, dessen letzte Stunde noch nicht vorbei ist, steht dort der Player statt des Knopfes.
+import { h, clear, icon, apiUrl, copyText, confirmDialog, ApiError, fmtBytes, trackWork } from "./ui.js";
 import { onLeave } from "./app.js";
 import { tapi, T } from "./teacher.js";
 import { berlinToday, addDays } from "./shared.js";
 import * as P from "./podcastlib.js";
+import { claudeHandoff } from "./claude.js";
+import { KNOWLEDGE_ADD_LABEL, knowledgeHandoff } from "./knowledge.js";
 // Nachtrag 68, Änderung 3: Hinweis in der Karte, wenn Stunden ein „Fachwissen für die Lehrkraft“ haben
 export const PODCAST_KNOW_NOTE = (n) => (n === 1 ? "Für 1 Sitzung steht" : "Für " + n + " Sitzungen steht") + " auch das „Fachwissen für die Lehrkraft“ im Quelltext – " +
-  "die Steueranweisung bittet Gemini Notebook, es neben dem Ablauf in Grundzügen zu erklären.";
+  "die Steueranweisung bittet Gemini Notebook, es nach dem Ablauf so zu erklären, dass auch eine fachfremde Vertretung die Stunde unterrichten kann.";
 
-export const GO_LABEL = "Podcast für den kommenden Unterricht entwickeln";
+export const GO_LABEL = "Podcast entwickeln";
+export const PICK_LABEL = "Für diesen Tag entwickeln";
+export const ANYWAY_LABEL = "Trotzdem entwickeln";
 export const COPY_LABEL = "Auftrag für Claude in Chrome kopieren";
 export const DROP_LABEL = "Podcast-Datei hier ablegen oder auswählen";
 const ACCEPT = "audio/*,.m4a,.mp4,.wav,.mp3,.aac,.ogg,.oga,.opus,.webm";
@@ -64,32 +67,14 @@ async function working(btn, fn, label) {
   finally { btn.removeAttribute("aria-disabled"); btn.removeAttribute("aria-busy"); clear(btn).append(...old); }
 }
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
-const liveSessions = (plan) => (plan && Array.isArray(plan.sessions) ? plan.sessions.filter((s) => !s.substitute) : []);
 const when = (s) => (s.startTime ? Number(s.startTime.slice(0, 2)) + ":" + s.startTime.slice(3) + " " : "") + (s.school === "gs" ? "Grundschule " : "") + s.label;
-
-/* Dialog „Für welchen Unterricht ist der Podcast gedacht?“ → der gewählte Plan oder null */
-export function askDay(todayPlan, nextPlan, now = io.now()) {
-  return new Promise((resolve) => {
-    let done = false;
-    const coming = liveSessions(todayPlan).filter((s) => P.upcomingToday([s], todayPlan.date, now)).length, nextN = liveSessions(nextPlan).length;
-    const choice = (cls, label, sub, plan, close) => h("button", { class: "btn big pc-choice" + cls, type: "button", onclick: () => { done = true; resolve(plan); close(); } },
-      h("span", { class: "pc-cl", text: label }), h("span", { class: "pc-cs", text: sub }));
-    modal({ title: "Für welchen Unterricht ist der Podcast gedacht?", onClose: () => { if (!done) resolve(null); },
-      body: (el, close) => el.append(
-        h("p", { class: "small", text: "Heute steht noch Unterricht bevor. Wählen Sie den Tag, dessen Ablauf der Podcast erklären soll." }),
-        h("div", { class: "pc-choices" },
-          choice(" primary", "Heute, " + P.podcastDayShort(todayPlan.date), "noch " + plural(coming, "Stunde", "Stunden"), todayPlan, close),
-          choice("", "Nächster Schultag, " + P.podcastDayShort(nextPlan.date), nextN ? plural(nextN, "Stunde", "Stunden") : "noch keine Sitzung angelegt", nextPlan, close))),
-      actions: [{ label: "Abbrechen" }] });
-  });
-}
 
 /* Das Feld unter dem Wochenkalender. load() → Promise mit der Antwort von GET /api/teacher/podcast. Nach dem Aufbau der Seite anlegen (meldet sich
    mit onLeave ab). */
 /* opts.onMode(mode) (Nachtrag 53, hometop.js): nach jedem Zustandswechsel – "players" = mindestens ein hochgeladener Podcast für heute oder später ist
-   abspielbar; "button", "prep" sonst */
+   abspielbar; "button", "pick", "prep" sonst */
 export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), opts = {}) {
-  const root = h("section", { class: "podcast loading", "aria-label": "Podcast für den kommenden Unterricht", "aria-busy": "true" });
+  const root = h("section", { class: "podcast loading", "aria-label": "Podcast", "aria-busy": "true" });
   let run = 0, stopped = false, today = berlinToday(io.now()), podcasts = [], mode = "loading", cleanups = [], listErr = "";
   // Zustandswechsel: was in dieser Form lief (Audio, Hochladen, Zuhörer an der Seite), endet; war der Fokus im Feld, geht er an focusEl des neuen Zustands
   function swap(cls, build) {
@@ -115,18 +100,52 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
       return btn;
     });
   }
-  /* Klick: Grundlage holen, Tag wählen (Dialog nur, wenn heute noch Unterricht bevorsteht), Karte zeigen */
+  /* Klick: Unterrichtstage holen und zur Wahl stellen */
   async function start(btn, status) {
     status.textContent = "";
     let r;
     try { r = await working(btn, () => tapi("GET", "/api/teacher/podcast/plan"), "Prüfe den Unterricht …"); }
     catch (e) { if (btn.isConnected) status.textContent = "Der Unterricht ließ sich nicht prüfen: " + ((e && e.message) || e); return; }
     if (!r || stopped || !btn.isConnected) return;
-    const ch = P.podcastChoice(r, io.now());
-    let plan = ch.plan;
-    if (ch.ask) { plan = await askDay(ch.today, ch.next); if (!plan || stopped || !btn.isConnected) return; }
-    if (!plan) { status.textContent = "In den nächsten Wochen ist kein Unterricht geplant – für einen Podcast braucht Unterricks einen Tag mit Unterricht."; return; }
-    showPrep(plan);
+    today = r.today || today;
+    if (!r.days.length) { status.textContent = "In den nächsten vier Wochen ist kein Unterricht geplant – für einen Podcast braucht Unterricks einen Tag mit Unterricht."; return; }
+    showPick(r.days);
+  }
+  /* Texte des gewählten Tages holen und die Karte zeigen */
+  async function choose(date, btn, status) {
+    status.textContent = "";
+    try {
+      const r = await working(btn, () => tapi("GET", "/api/teacher/podcast/plan?day=" + date), "Lade …");
+      if (r && !stopped && btn.isConnected) showPrep({ date, sessions: r.sessions });
+    } catch (e) { if (btn.isConnected) status.textContent = "Der Tag ließ sich nicht laden: " + ((e && e.message) || e); }
+  }
+
+  /* ---------- Karte: Tag wählen ---------- */
+  function showPick(days) {
+    mode = "pick";
+    swap("card podcast pc-pick", () => {
+      const head = h("h2", { id: "pc-h", tabindex: "-1", text: GO_LABEL });
+      const status = h("p", { class: "pc-status", role: "status" });
+      const full = days.filter((d) => d.full), rest = days.filter((d) => !d.full);
+      const info = (d) => [h("span", { class: "pc-st", text: " · " + plural(d.hours, "Stunde", "Stunden") + (d.date === today ? " · heute" : "") }),
+        d.podcast ? [" ", h("span", { class: "badge ok", text: "Podcast vorhanden" })] : null,
+        d.klausur.length ? h("span", { class: "pc-sn", text: "Klausur (nicht im Podcast): " + d.klausur.join(", ") }) : null,
+        d.knowledgeMissing.length ? h("span", { class: "pc-sn", text: "Fachwissen fehlt: " + d.knowledgeMissing.join(", ") }) : null];
+      root.append(head, h("h3", { class: "pc-sub", text: "Vollständig geplant" }));
+      if (full.length) {
+        const go = h("button", { class: "btn primary pc-pickgo", type: "button", onclick: () => choose(root.querySelector("input[name=pc-day]:checked").value, go, status) }, PICK_LABEL);
+        root.append(h("ul", { class: "pc-days", role: "radiogroup", "aria-label": "Vollständig geplante Tage" }, full.map((d, i) => h("li", null, h("label", { class: "pc-dayl" },
+          h("input", { type: "radio", name: "pc-day", value: d.date, checked: i === 0 ? true : null }), h("span", null, h("strong", { text: P.podcastDayShort(d.date) }), info(d)))))),
+          h("div", { class: "row" }, go));
+      } else root.append(h("p", { class: "pc-note", text: "In den nächsten vier Wochen ist noch kein Tag vollständig geplant." }));
+      if (rest.length) root.append(h("h3", { class: "pc-sub", text: "Noch nicht vollständig" }), h("ul", { class: "pc-days" }, rest.map((d) => {
+        const btn = h("button", { class: "btn pc-anyway", type: "button", "aria-label": ANYWAY_LABEL + ": " + P.podcastDayShort(d.date), onclick: () => choose(d.date, btn, status) }, ANYWAY_LABEL);
+        return h("li", null, h("strong", { text: P.podcastDayShort(d.date) }), info(d),
+          h("span", { class: "pc-sn" }, "Es fehlt: ", d.missing.map((m, i) => [i ? ", " : null, h("a", { href: m.href, text: m.label })])), h("div", null, btn));
+      })));
+      root.append(status, h("div", { class: "row pc-foot" }, h("button", { class: "btn ghost pc-cancel", type: "button", onclick: () => paintIdle() }, "Abbrechen")));
+      return head;
+    });
   }
 
   /* ---------- Karte: Grundlage, Auftrag, Ablagefeld ---------- */
@@ -141,7 +160,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
         h("div", { class: "pc-tt" }, head, h("p", { class: "pc-day", text: (isToday ? "Für heute: alle" : isNext ? "Für morgen: alle" : "Alle") +
           " Stunden des Tages beider Schulformen, in der Reihenfolge, in der Sie unterrichten." })));
       root.setAttribute("aria-labelledby", "pc-h"); root.removeAttribute("aria-label");
-      cleanups.push(() => { root.removeAttribute("aria-labelledby"); root.setAttribute("aria-label", "Podcast für den kommenden Unterricht"); });
+      cleanups.push(() => { root.removeAttribute("aria-labelledby"); root.setAttribute("aria-label", "Podcast"); });
       const cancel = h("button", { class: "btn ghost pc-cancel", type: "button", onclick: () => paintIdle() }, "Abbrechen");
       root.append(top);
       const used = src.used, all = Array.isArray(plan.sessions) ? plan.sessions : [];
@@ -160,6 +179,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
           u && u.carry ? CARRY_NOTE[u.carry] : null, u && u.cut ? "Für den Podcast gekürzt." : null].filter(Boolean);
         return h("li", null, h("a", { href: "#/lk/s/" + s.id, class: "pc-sl" }, s.head, s.title ? h("span", { class: "pc-st", text: " – " + s.title }) : null), " ", badge,
           u && u.knowledge ? [" ", h("span", { class: "badge ok pc-know", text: "mit Fachwissen" })] : null,
+          u && s.senior && !u.knowledge ? [" ", h("span", { class: "badge pc-noknow", text: "Fachwissen fehlt" })] : null,
           notes.length ? h("span", { class: "pc-sn", text: notes.join(" ") }) : null);
       })));
       const fb = used.filter((u) => u.kind === "fallback"), empty = used.filter((u) => u.kind === "empty");
@@ -172,6 +192,9 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
       // Nachtrag 68, Änderung 3: woher das Fachwissen kommt und was die Steueranweisung daraus macht
       const kn = used.filter((u) => u.knowledge);
       if (kn.length) root.append(h("p", { class: "pc-note pc-know-note", text: PODCAST_KNOW_NOTE(kn.length) }));
+      const noKn = used.filter((u) => u.s.senior && !u.knowledge);
+      if (noKn.length) root.append(h("p", { class: "pc-note pc-noknow-note" }, "Ohne Fachwissen: " + noKn.map((u) => when(u.s)).join(", ") + ". Nach dem Speichern wählen Sie den Tag neu. ",
+        h("button", { class: "btn pc-knadd", type: "button", onclick: () => claudeHandoff(knowledgeHandoff(noKn.map((u) => ({ id: u.s.id, head: u.s.head })))) }, KNOWLEDGE_ADD_LABEL)));
       if (!used.length || used.every((u) => u.kind === "empty")) {
         root.append(h("p", { class: "pc-empty", text: used.length ? "Für diesen Tag ist noch nichts geplant. Der Podcast entsteht aus den Zusammenfassungen der Sitzungen – planen Sie die Stunden zuerst." : (all.every((x) => x.selbstlern) ? "An diesem Tag sind alle Sitzungen Selbstlern-Phasen ohne Sie – es gibt nichts für einen Podcast." : "An diesem Tag gilt für alle Sitzungen eine bestätigte Vertretung – es gibt nichts für einen Podcast.") }),
           h("div", { class: "row pc-foot" }, cancel));
@@ -279,7 +302,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
     mode = "players";
     swap("card podcast pc-player", () => {
       const status = h("p", { class: "pc-status", role: "status" });
-      const other = h("button", { class: "btn ghost pc-aux pc-other", type: "button", onclick: () => start(other, status) }, icon("headphones"), "Podcast für einen anderen Tag entwickeln");
+      const other = h("button", { class: "btn ghost pc-aux pc-other", type: "button", onclick: () => start(other, status) }, icon("headphones"), GO_LABEL);
       const items = podcasts.map((p) => ({ id: p.id, ...playerBlock(p, status) }));
       root.append(...items.map((x) => x.el), h("div", { class: "row pc-foot" }, other), status);
       announce(status, note);
@@ -378,7 +401,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
         h("div", { class: "pc-tt" }, h("h2", { id: hid, text: title }), h("p", { class: "pc-ai", text: "KI-erzeugt mit Gemini Notebook" }))),
       h("div", { class: "pc-ctrl" }, play, pause, h("div", { class: "pc-track" }, range, time)),
       msg,
-      h("div", { class: "pc-metarow" }, h("p", { class: "small muted pc-meta", text: fmtBytes(p.size) + " · wird am " + P.podcastDayNum(addDays(p.day, 2)) + " automatisch gelöscht" }), del));
+      h("div", { class: "pc-metarow" }, h("p", { class: "small muted pc-meta", text: fmtBytes(p.size) + " · " + P.podcastDeleteText(p.day, p.deleteAfter) }), del));
     return { el, play };
   }
 
@@ -393,7 +416,7 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
       if (mine !== run || stopped) return;
       podcasts = []; listErr = "Gespeicherte Podcasts ließen sich nicht laden: " + ((e && e.message) || e);
     }
-    if (mode !== "prep") paintIdle();
+    if (mode !== "prep" && mode !== "pick") paintIdle();
   }
   // zurück im Tab bzw. Fenster an einem anderen Tag (z. B. am nächsten Morgen): neu laden – ein vergangener Tag wird nicht mehr angeboten, dann steht
   // wieder der Knopf da; nie mitten in die Karte oder ein laufendes Abspielen. Auch beim Zurückkehren ins Fenster (focus): ein Fenster, das die
@@ -405,7 +428,8 @@ export function podcastCard(load = () => tapi("GET", "/api/teacher/podcast"), op
   const onVis = () => {
     if (!root.isConnected) { off(); return; }
     const d = berlinToday(io.now());
-    if (document.visibilityState !== "visible" || d === seen || mode === "prep") return;
+    if (document.visibilityState !== "visible" || mode === "prep" || mode === "pick") return;
+    if (d === seen && !podcasts.some((p) => p.deleteAfter <= io.now())) return;
     if (root.querySelector(".pc-pause[aria-disabled='false']")) return;
     seen = d; today = d; reload();
   };

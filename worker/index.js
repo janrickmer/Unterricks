@@ -369,12 +369,14 @@ function securityHeaders(res, request, env) {
 export default {
   /* Auftrag „nachdrucken“ der Laufzeit des eigenen Servers (Paket 1.H4 C); bei Cloudflare nie aufgerufen */
   async nachdrucken(env, opts) { return F.printPendingDesigns(env, opts); },
+  /* Auftrag „podcasts“ der Laufzeit: löscht Podcasts, deren letzte Stunde vorbei ist (Umbau 4.H6) */
+  async podcasts(env, now = Date.now()) { if (eingefroren(env)) return 0; await ensureSchema(env.DB); return PC.cleanupPodcasts({ db: env.DB, env, now }); },
   async scheduled(controller, env) {
     if (eingefroren(env)) return;   // 2.H1: nach dem Einfrieren räumt nichts mehr auf
     await ensureSchema(env.DB);
     await env.DB.batch(cleanupStatements(env.DB, Date.now()));
     try { await R.cleanupRound({ db: env.DB, env, now: Date.now() }); } catch {}   // Dateien nach einem unterbrochenen Zurücksetzen
-    try { await PC.cleanupPodcasts({ db: env.DB, env, now: Date.now() }, { sweep: true }); } catch {}   // Podcasts zwei Tage nach dem Unterricht
+    try { await PC.cleanupPodcasts({ db: env.DB, env, now: Date.now() }, { sweep: true }); } catch {}   // Podcasts, deren letzte Stunde vorbei ist
     try { await TR.purgeTrash({ db: env.DB, env, now: Date.now() }); } catch {}   // Papierkorb (Nachtrag 74)
     try { await KS.assignCourses(env.DB); } catch {}   // Klassen: was noch keinen Eintrag hat, und der Spiegel für den vorigen Stand (Umbau 3.H2)
     try { await U.fillRows(env.DB); } catch {}   // Termine, die nur in der Sitzung stehen

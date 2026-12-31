@@ -1,22 +1,20 @@
-// podcastlib.js – „Podcast für den kommenden Unterricht“ (Nachtrag 22): reine Funktionen für Browser und Worker (ohne DOM).
-// Tageswahl (heute noch Unterricht? sonst der nächste Schultag), Quelltext aus den Zusammenfassungen der Sitzungen (Nachtrag 21) bzw. dem Ersatz aus
+// podcastlib.js – „Podcast entwickeln“ (Nachtrag 22, Umbau 4.H6): reine Funktionen für Browser und Worker (ohne DOM).
+// Ende eines Unterrichtstags (damit endet sein Podcast), Quelltext aus den Zusammenfassungen der Sitzungen (Nachtrag 21) bzw. dem Ersatz aus
 // der Planung, Steueranweisung und Auftrag für Claude in Chrome (die Lehrkraft fügt ihn dort ein – eine Webseite gibt Claude nie selbst einen Auftrag),
-// Prüfung der Audiodatei über ihre ersten Bytes, Löschfrist (zwei Tage nach dem Unterrichtstag) und Zeitangaben des Players.
-import { isIsoDate, addDays, berlinTime, isClockTime, fmtLongDay, parsePortalMarkup, parsePlanMarkup } from "./shared.js";
-import { KNOWLEDGE_TITLE, KNOWLEDGE_MAX } from "./knowledge.js";
+// Prüfung der Audiodatei über ihre ersten Bytes, Löschen (Ende der letzten Stunde) und Zeitangaben des Players.
+import { isIsoDate, addDays, berlinTime, lessonTimes, fmtLongDay, parsePortalMarkup, parsePlanMarkup } from "./shared.js";
+import { KNOWLEDGE_TITLE } from "./knowledge.js";
 
 /* ---------- Grenzen ---------- */
 export const PODCAST_MAX_BYTES = 95_000_000;        // Cloudflare Free: höchstens 100 MB je Anfrage – etwas Luft für Kopfzeilen
 export const PODCAST_AHEAD_DAYS = 80;               // so weit voraus nimmt der Server eine Folge an (nächster Schultag nach den Sommerferien)
 export const PODCAST_LINK_TTL_MS = 12 * 3600e3;     // signierter Link zum Abspielen (der Player erneuert ihn vorher)
-export const PODCAST_DAY_END = "18:00";             // Sitzung heute ohne Beginn: zählt bis hier als bevorstehend
-export const PODCAST_SOURCE_MAX = 20000;            // Quelltext höchstens so lang (Zeichen) – der ganze Auftrag bleibt so unter etwa 23 000 Zeichen
+export const PODCAST_WEEKS_AHEAD = 4;               // so weit voraus werden Unterrichtstage zur Wahl angeboten
+export const PODCAST_SOURCE_MAX = 20000;            // Teil 1 des Quelltexts höchstens so lang (Zeichen); Teil 2 (Fachwissen) wird nie gekürzt
 export const PODCAST_SESSION_MAX = 4000, PODCAST_SESSION_MIN = 1200;   // je Sitzung höchstens (ab 6 Stunden am Tag weniger, aber nie unter 1200)
 export const PODCAST_STEER_MAX = 500;               // Steueranweisung in Gemini Notebook
-// Fachwissen für die Lehrkraft (Nachtrag 68, Änderung 3): je Sitzung höchstens so viel (ganz, KNOWLEDGE_MAX) – aber nie mehr als die Hälfte dessen, was der Sitzung
-// zusteht; mit Fachwissen bekommt eine Sitzung bis zu PODCAST_SESSION_MAX + PODCAST_KNOWLEDGE_MAX (nie mehr als ihren Anteil an PODCAST_SOURCE_MAX)
-export const PODCAST_KNOWLEDGE_MAX = KNOWLEDGE_MAX;
-export const PODCAST_KNOWLEDGE_HEAD = KNOWLEDGE_TITLE + " zu dieser Stunde (Grundzüge des Fachwissens, das sie braucht, um die Inhalte zu erklären):";
+export const PODCAST_PART1 = "Teil 1: Der Tag im Überblick", PODCAST_PART2 = "Teil 2: Fachwissen";
+export const PODCAST_NO_KNOWLEDGE = "Zu dieser Stunde liegt kein Fachwissen vor.";
 export const NOTEBOOK_URL = "https://notebook.google.com";
 export const SOURCE_BEGIN = "=== QUELLTEXT ANFANG ===", SOURCE_END = "=== QUELLTEXT ENDE ===";
 
@@ -29,30 +27,25 @@ export const podcastDayShort = (iso) => (isIsoDate(iso) ? dayName(iso) + ", " + 
 export const podcastDayNum = (iso) => (isIsoDate(iso) ? dayName(iso) + ", " + ddmm(iso) + iso.slice(0, 4) : "");   // „Montag, 16.11.2026“
 export const podcastTitle = (day) => "Podcast zum Unterricht am " + podcastDayLong(day);
 export const notebookName = (day) => "Unterricks-Podcast " + (isIsoDate(day) ? ddmm(day) + day.slice(0, 4) : "");
-/* gelöscht ab dem Beginn des zweiten Tages nach dem Unterrichtstag (Berliner Zeit): Podcast für Montag → ab Mittwoch 0:00 Uhr */
+/* Netz unter dem Ende der letzten Stunde (nächtliches Aufräumen): spätestens ab dem zweiten Tag nach dem Unterrichtstag, 0:00 Uhr */
 export const podcastDeleteAfter = (day) => (isIsoDate(day) ? berlinTime(addDays(day, 2), "00:00") : null);
-
-/* Steht heute noch Unterricht bevor? sessions = Sitzungen von heute ({startTime, substitute}); eine Sitzung zählt, solange ihr Beginn später als
-   jetzt ist – ohne eingetragenen Beginn bis PODCAST_DAY_END (18 Uhr; Unterricks weiß nicht, ob sie schon war – eine Rückfrage zu viel kostet
-   nur einen Klick, ab dem Abend spricht die Uhrzeit dagegen). Sitzungen mit bestätigter Vertretung unterrichtet die Lehrkraft nicht. */
-export function upcomingToday(sessions, today, now) {
-  if (!isIsoDate(today)) return false;
-  return (Array.isArray(sessions) ? sessions : []).some((s) => {
-    if (!s || s.substitute) return false;
-    const at = berlinTime(today, isClockTime(s.startTime) ? s.startTime : PODCAST_DAY_END);
-    return at !== null && at > now;
-  });
+/* Ende des Podcasts eines Tages (Umbau 4.H6): mit dem Ende der letzten Stunde. entries = alle Stunden des Tages laut Zeitplan ({time, minutes}: Sitzungen,
+   Termine ohne Sitzung, Klausuren – daysSchedule); ohne Dauer 45 Minuten. Ohne Stunde oder fehlt einer der Beginn: 24 Uhr dieses Tages. */
+export function podcastEnd(day, entries) {
+  const midnight = berlinTime(addDays(day, 1), "00:00");
+  let end = 0;
+  for (const e of entries || []) {
+    const t = lessonTimes({ date: day, startTime: e.time, durationMin: e.minutes || 45 });
+    if (!t) return midnight;
+    end = Math.max(end, t.end);
+  }
+  return end ? Math.min(end, midnight) : midnight;
 }
-/* Antwort von GET /api/teacher/podcast/plan → {ask: true, today, next} (Rückfrage: heute oder nächster Schultag) bzw. {ask: false, plan}
-   (plan = null: kein Unterricht in Sicht) */
-export function podcastChoice(r, now) {
-  const plans = Array.isArray(r && r.plans) ? r.plans : [];
-  const find = (d) => plans.find((p) => p && p.date === d) || null;
-  const todayPlan = r && isIsoDate(r.today) ? find(r.today) : null;
-  const next = r && isIsoDate(r.next) ? find(r.next) || { date: r.next, sessions: [] } : null;
-  const today = todayPlan && upcomingToday(todayPlan.sessions, r.today, now) ? todayPlan : null;
-  if (today && next) return { ask: true, today, next };
-  return { ask: false, plan: today || next };
+/* „wird gelöscht am Dienstag, 12.01., um 13:05 Uhr (Ende der letzten Stunde)“ */
+export function podcastDeleteText(day, end) {
+  const midnight = end === berlinTime(addDays(day, 1), "00:00");
+  const clock = midnight ? "24:00" : new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(end);
+  return "wird gelöscht am " + podcastDayShort(day) + ", um " + clock + " Uhr (" + (midnight ? "Ende des Tages" : "Ende der letzten Stunde") + ")";
 }
 
 /* ---------- Quelltext ---------- */
@@ -104,50 +97,50 @@ export function carryText(s, max = PODCAST_SESSION_MAX) {
   return cut(intro + "\n" + body, max);
 }
 const safe = (t) => String(t).replace(/={3,}/g, "==");   // die Markierungen des Auftrags kommen im Text nie vor
-/* Quelltext des Tages: Kopf, Zahl der Stunden, je Sitzung in Unterrichtsreihenfolge die Kopfzeile (wie in der Sitzung, s.head) und ihr Text, dazu
-   gegebenenfalls der offene Teil der vorigen Stunde (carryText – er zählt zur Grenze der Sitzung: höchstens ein Drittel davon, ihr Text bekommt den Rest).
-   Nachtrag 68, Änderung 3: hat die Sitzung ein „Fachwissen für die Lehrkraft“ (s.knowledge, Gymnasium), steht es danach unter PODCAST_KNOWLEDGE_HEAD; die Sitzung
-   bekommt dafür mehr Platz (siehe PODCAST_KNOWLEDGE_MAX), ihr übriger Text nie mehr als ohne. Ohne Fachwissen bleibt der Quelltext byte-gleich.
-   plan = {date, sessions: [{id, head, summary, fallback, title, topic, school, substitute, carry?, knowledge?, …}]} (Reihenfolge wie vom Server) →
+/* Quelltext des Tages in zwei Teilen (Umbau 4.H6). Kopf und Zahl der Stunden, dann Teil 1: je Sitzung in Unterrichtsreihenfolge die Kopfzeile (s.head) und ihr
+   Text, dazu gegebenenfalls der offene Teil der vorigen Stunde (carryText – er zählt zur Grenze der Sitzung: höchstens ein Drittel davon); die Grenzen
+   PODCAST_SOURCE_MAX bzw. je Sitzung gelten nur für Teil 1. Teil 2: nur Stunden ab Jahrgang 5 (s.senior) mit Thema, Stundenfrage und ungekürztem Fachwissen;
+   hat keine davon eines, entfällt er.
+   plan = {date, sessions: [{id, head, summary, fallback, title, topic, school, substitute, carry?, senior?, question?, knowledge?, …}]} (Reihenfolge wie vom Server) →
    {text, used: [{s, kind, cut, carry, knowledge?}], skipped: [Sitzungen mit bestätigter Vertretung]} */
 export function podcastSource(plan) {
   const all = Array.isArray(plan && plan.sessions) ? plan.sessions : [];
   const used = all.filter((s) => s && !s.substitute), skipped = all.filter((s) => s && s.substitute);
   const n = used.length, share = Math.floor(PODCAST_SOURCE_MAX / Math.max(1, n)) - 200, cap = Math.max(PODCAST_SESSION_MIN, Math.min(PODCAST_SESSION_MAX, share));
   const lines = ["Unterricht am " + podcastDayLong(plan && plan.date) + " – Ablauf für die Lehrkraft",
-    n === 1 ? "An diesem Tag gibt es 1 Unterrichtsstunde." : "An diesem Tag gibt es " + n + " Unterrichtsstunden – hier in der Reihenfolge, in der sie unterrichtet werden."];
-  const out = [];
+    n === 1 ? "An diesem Tag gibt es 1 Unterrichtsstunde." : "An diesem Tag gibt es " + n + " Unterrichtsstunden – hier in der Reihenfolge, in der sie unterrichtet werden.",
+    "", PODCAST_PART1];
+  const out = [], know = [];
   used.forEach((s, i) => {
-    const kn = String((s && s.knowledge) || "").replace(/\r\n?/g, "\n").trim();
-    const room = kn ? Math.max(PODCAST_SESSION_MIN, Math.min(PODCAST_SESSION_MAX + PODCAST_KNOWLEDGE_MAX + PODCAST_KNOWLEDGE_HEAD.length + 2, share)) : cap;
-    const k = kn ? cut(kn, Math.min(PODCAST_KNOWLEDGE_MAX, Math.floor(room / 2))) : null;
-    const rest = k ? Math.max(PODCAST_SESSION_MIN / 2, Math.min(cap, room - k.text.length - PODCAST_KNOWLEDGE_HEAD.length - 2)) : cap;
-    const c = carryText(s, Math.min(1200, Math.floor(rest / 3)));
-    const t = sessionText(s, c ? rest - c.text.length - 1 : rest);
-    out.push({ s, kind: t.kind, cut: t.cut || !!(c && c.cut) || !!(k && k.cut), carry: c ? s.carry.state : null, ...(k ? { knowledge: true } : {}) });
-    lines.push("", "Stunde " + (i + 1) + " von " + n + ": " + oneLine(s.head));
+    const c = carryText(s, Math.min(1200, Math.floor(cap / 3)));
+    const t = sessionText(s, c ? cap - c.text.length - 1 : cap);
+    const kn = s.senior ? String(s.knowledge || "").replace(/\r\n?/g, "\n").trim() : "";
+    out.push({ s, kind: t.kind, cut: t.cut || !!(c && c.cut), carry: c ? s.carry.state : null, ...(kn ? { knowledge: true } : {}) });
+    const no = "Stunde " + (i + 1) + " von " + n + ": " + oneLine(s.head);
+    lines.push("", no);
     if (t.kind === "fallback") lines.push("(Für diese Stunde gibt es noch keine Zusammenfassung – hier steht die Planung in Stichpunkten.)");
     lines.push(t.text);
     if (c) lines.push(c.text);
-    if (k) lines.push(PODCAST_KNOWLEDGE_HEAD, k.text);
+    if (s.senior) {
+      const theme = [...new Set([oneLine(s.title), oneLine(s.topic)].filter(Boolean))].join(" – "), q = oneLine(s.question);
+      know.push("", no, ...(theme ? ["Thema: " + theme] : []), ...(q ? ["Stundenfrage: " + q] : []), kn || PODCAST_NO_KNOWLEDGE);
+    }
   });
+  if (out.some((u) => u.knowledge)) lines.push("", PODCAST_PART2, ...know);
   return { text: safe(lines.join("\n")), used: out, skipped };
 }
 
 /* ---------- Steueranweisung und Auftrag ---------- */
-/* Steueranweisung für die Audio-Zusammenfassung (höchstens 500 Zeichen): Kürze nur über diesen Text – die Längenauswahl gibt es laut Google-Hilfe
-   für Deutsch nicht (sie ist „nur auf Englisch verfügbar“) */
-export const PODCAST_STEER = "Erkläre der Lehrkraft den Ablauf aller Unterrichtsstunden dieses Tages der Reihe nach: was sie jeweils tut und sagt, " +
-  "was sie dafür braucht und vorbereiten muss und worauf sie achten sollte. Halte die Folge kurz: höchstens 12 bis 15 Minuten, lieber kürzer. " +
-  "Nenne keine Namen von Schüler:innen oder Kindern und erfinde nichts, was nicht in der Quelle steht.";
-/* Nachtrag 68, Änderung 3: steht im Quelltext zu mindestens einer Stunde ein „Fachwissen für die Lehrkraft“, bittet die Steueranweisung zusätzlich darum, es neben dem
-   Tagesüberblick in Grundzügen zu erklären (ein Satz mehr, sonst gleich; höchstens 500 Zeichen) – ohne Fachwissen bleibt es bei PODCAST_STEER */
-export const PODCAST_STEER_KNOWLEDGE = PODCAST_STEER.replace("Halte die Folge kurz", "Erkläre außerdem zu jeder Stunde mit „" + KNOWLEDGE_TITLE +
-  "“ in Grundzügen das Fachwissen, das sie zum Erklären braucht. Halte die Folge kurz");
+/* Steueranweisung für die Audio-Zusammenfassung (höchstens 500 Zeichen): Länge vor allem über diesen Text – die Längenauswahl gibt es laut Google-Hilfe
+   „Generate Audio Overview in Gemini Notebook“ (support.google.com/notebooklm/answer/16212820) nur für Englisch (nachgelesen über die Websuche am 31.12.2026) */
+const STEER_START = "Erkläre zuerst kurz den Ablauf aller Stunden dieses Tages der Reihe nach: was die Lehrkraft tut, vorbereitet und beachten sollte. ";
+const STEER_KNOW = "Erkläre danach zu jeder Stunde mit Fachwissen in Teil 2 dieses Fachwissen und den Lerngegenstand so, dass eine fachfremde Vertretung sie unterrichten kann. ";
+const STEER_END = "Länge: 5 bis 15 Minuten, in der Regel kurz. Nenne keine Namen von Schüler:innen oder Kindern und erfinde nichts, was nicht in der Quelle steht.";
+export const PODCAST_STEER = STEER_START + STEER_END;
+export const PODCAST_STEER_KNOWLEDGE = STEER_START + STEER_KNOW + STEER_END;   // nur, wenn es Teil 2 gibt
 export const podcastSteer = (src) => (src && Array.isArray(src.used) && src.used.some((u) => u && u.knowledge) ? PODCAST_STEER_KNOWLEDGE : PODCAST_STEER);
 /* Auftrag für Claude in Chrome (die Lehrkraft kopiert ihn in Unterricks und fügt ihn in der Seitenleiste von Claude in Chrome ein): alle Schritte
    in Gemini Notebook, die Steueranweisung und der Quelltext zwischen den Markierungen. source = podcastSource(plan).text, steer = podcastSteer(podcastSource(plan))
-   (Nachtrag 68: mit Fachwissen für die Lehrkraft PODCAST_STEER_KNOWLEDGE)
    Geprüft beim Lesen „wie Claude in Chrome“ (14.11.2026): der Tab mit Unterricks bleibt offen (dort liegt das Ablagefeld); den Namen des Notizbuchs
    erst nach dem Einfügen prüfen (Gemini Notebook vergibt beim ersten Einfügen womöglich selbst einen Titel – gelöscht wird später genau dieses
    Notizbuch); die Anpassung öffnen statt die Kachel anzuklicken (die startet womöglich sofort ohne Steueranweisung); Downloads stehen in Chrome
@@ -172,7 +165,7 @@ export function podcastTask(day, source, steer = PODCAST_STEER) {
     "5. Lade die fertige Audio-Zusammenfassung herunter (z. B. über das Menü ⋮ an der Audio-Zusammenfassung). Sage der Lehrkraft dann: „Ziehen Sie die Datei aus den Downloads von Chrome " +
       "(Download-Symbol oben rechts) auf das Feld ‚Podcast-Datei hier ablegen‘ in Unterricks – oder klicken Sie auf das Feld und wählen Sie die Datei in Ihrem Download-Ordner aus. " +
       "Sagen Sie mir Bescheid, wenn der Podcast in Unterricks zu sehen ist.“ Warte, bis die Lehrkraft bestätigt, dass der Podcast in Unterricks zu sehen ist (oder bis im Unterricks-Tab „" +
-      podcastTitle(day) + "“ steht).",
+      podcastTitle(day) + "“ steht). Ist die fertige Folge länger als 15 Minuten, sage es der Lehrkraft und frage, ob du eine kürzere erstellen sollst.",
     "6. Frage die Lehrkraft erst dann, ob du das Notizbuch „" + name + "“ in Gemini Notebook löschen sollst, und lösche es nach ihrer Bestätigung – nur dieses Notizbuch, keine anderen. " +
       "Melde danach kurz, was erledigt ist. Scheitert ein Schritt, sage der Lehrkraft, woran es lag, und lass das Notizbuch nicht stehen, ohne es ihr zu sagen.",
     "",

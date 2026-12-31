@@ -84,16 +84,16 @@ test("Fenster nach „Bis hier gezeigt“: nur dieser Knopf kopiert bis zum Zwis
 });
 
 /* ======================= Änderung 3: Fachwissen für die Lehrkraft ======================= */
-test("Texte: Regeln, Speicherschritt (sachlich, für die Lehrkraft, Grundzüge, 150–300 Wörter, bei Überarbeitung aktualisieren), Rückfall, Überarbeitung", () => {
+test("Texte: Regeln, Speicherschritt (sachlich, für die Lehrkraft, Grundzüge, 400–600 Wörter, bei Überarbeitung aktualisieren), Rückfall, Überarbeitung", () => {
   assert.equal(KN.KNOWLEDGE_TITLE, "Fachwissen für die Lehrkraft");
   assert.equal(KN.KNOWLEDGE_ARG, "fachwissen_lehrkraft");
   const step = KN.knowledgeSaveStep();
   for (const x of ["„Fachwissen für die Lehrkraft“ → `update_lesson` mit `fachwissen_lehrkraft`", "sachlich und fachlich korrekt, für mich – nicht für die Schüler:innen",
-    "die Grundzüge des Fachwissens, das ich brauche, um die Inhalte dieser Stunde den Schüler:innen zu erklären", "Etwa 150 bis 300 Wörter", "ohne eigene Rückfrage",
+    "als hätte ich in diesem Fach keine Vorkenntnisse", "das Fachwissen, das ich brauche, um die Inhalte dieser Stunde den Schüler:innen zu erklären", "typische Fragen oder Irrtümer", "Etwa 400 bis 600 Wörter", "ohne eigene Rückfrage",
     "Unterricks zeigt es mir in der Sitzung und nimmt es in den Podcast zu meinem Unterrichtstag auf.", "Überarbeiten wir die Planung später (z. B. nach einem Zwischenstopp), aktualisiere auch das Fachwissen.",
     "kein Markdown, keine Schulportal-Zeichen", "Nenne nie Namen von Schüler:innen."]) assert.ok(step.includes(x), x);
   assert.ok(KN.knowledgeRules(false).includes("für die Lehrkraft – nicht für die Schüler:innen") && KN.knowledgeRules(false).includes("das sie braucht"));
-  assert.equal(KN.KNOWLEDGE_FALLBACK, " Gib mir außerdem das „Fachwissen für die Lehrkraft“ (sachlich, etwa 150 bis 300 Wörter) zum Kopieren aus – ich trage es in Unterricks selbst ein.");
+  assert.equal(KN.KNOWLEDGE_FALLBACK, " Gib mir außerdem das „Fachwissen für die Lehrkraft“ (sachlich, etwa 400 bis 600 Wörter) zum Kopieren aus – ich trage es in Unterricks selbst ein.");
   assert.equal(KN.KNOWLEDGE_REVISION, "   Ändern sich dabei die Inhalte einer Sitzung, passe auch ihr „Fachwissen für die Lehrkraft“ an (`update_lesson` mit `fachwissen_lehrkraft`).");
   for (const k of ["5A", "6B", "8-K", "10H", "EA", "E-K", "Q1-GK", "Q4-LK"]) assert.equal(KN.hasKnowledge(k), true, k);
   for (const k of ["gs12345678", "", null]) assert.equal(KN.hasKnowledge(k), false, String(k));
@@ -145,7 +145,7 @@ test("Spalten additiv; Connector: Schema und Beschreibung, speichern (Zeitpunkt,
   const tools = (await mcp(c, "tools/list", {})).tools, ul = tools.find((t) => t.name === "update_lesson");
   const p = ul.inputSchema.properties.fachwissen_lehrkraft;
   assert.deepEqual([p.type, p.maxLength], ["string", KN.KNOWLEDGE_MAX]);
-  for (const x of ["Nur Gymnasium (Jahrgang 5 bis Q4, nicht Grundschule)", "nie für Schüler:innen sichtbar", "Etwa 150 bis 300 Wörter", "Podcast", "Leer = löschen."]) assert.ok(p.description.includes(x), x);
+  for (const x of ["Nur Gymnasium (Jahrgang 5 bis Q4, nicht Grundschule)", "nie für Schüler:innen sichtbar", "Etwa 400 bis 600 Wörter", "Podcast", "Leer = löschen."]) assert.ok(p.description.includes(x), x);
   assert.ok(ul.description.includes("Mit fachwissen_lehrkraft speicherst du – nur in Sitzungen am Gymnasium (Jahrgang 5 bis Q4) – das „Fachwissen für die Lehrkraft“"));
   const init = await mcp(c, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
   assert.ok(!init.instructions.includes("Fachwissen") && init.instructions.length === 5638, "Server-Anweisungen byte-gleich");
@@ -155,16 +155,18 @@ test("Spalten additiv; Connector: Schema und Beschreibung, speichern (Zeitpunkt,
   assert.ok(!r.isError, r.text);
   assert.ok(r.text.includes(" Fachwissen für die Lehrkraft gespeichert (" + KN.knowledgeWords(KNOW) + " Wörter, beginnt mit „" + KNOW.slice(0, 77).trimEnd() + " …“). " +
     "Unterricks zeigt es der Lehrkraft in der Sitzung und nimmt es in den Podcast zu ihrem Unterrichtstag auf."), r.text);
-  assert.ok(r.text.includes("Es ist kürzer als vorgesehen"), "unter 100 Wörtern: Hinweis");
+  assert.ok(r.text.includes("Es ist kürzer als vorgesehen"), "unter 300 Wörtern: Hinweis");
   assert.deepEqual(row(c, l.id), { t: KNOW, at: NOW, fp: S.planFingerprint(PORTAL) });
   assert.equal(r.data.lesson.teacherKnowledge, KNOW);
   // Form und Länge
   r = await tool(c, "update_lesson", { lesson_id: l.id, fachwissen_lehrkraft: "**Gewaltenteilung**\n- Legislative\n- Exekutive" });
   assert.ok(r.text.includes("Achtung: Das Fachwissen erscheint als schlichter Text – schreibe es ohne Markdown, Schulportal-Zeichen, Verweise [[pdf:…]], Aufzählungszeichen und Tabellen."));
-  r = await tool(c, "update_lesson", { lesson_id: l.id, fachwissen_lehrkraft: "Wort ".repeat(400) });
-  assert.ok(r.text.includes("Es ist länger als vorgesehen (etwa 150 bis 300 Wörter) – kürze es, wenn möglich."));
+  r = await tool(c, "update_lesson", { lesson_id: l.id, fachwissen_lehrkraft: "Wort ".repeat(600) });
+  assert.ok(!r.isError && !r.text.includes("als vorgesehen"), r.text);
+  r = await tool(c, "update_lesson", { lesson_id: l.id, fachwissen_lehrkraft: "Wort ".repeat(800) });
+  assert.ok(r.text.includes("Es ist länger als vorgesehen (etwa 400 bis 600 Wörter) – kürze es, wenn möglich."));
   r = await tool(c, "update_lesson", { lesson_id: l.id, fachwissen_lehrkraft: "x".repeat(KN.KNOWLEDGE_MAX + 1) });
-  assert.deepEqual([r.isError, r.text], [true, "Das „Fachwissen für die Lehrkraft“ ist zu lang (3001 Zeichen, höchstens 3000) – bitte kürzen."]);
+  assert.deepEqual([r.isError, r.text], [true, "Das „Fachwissen für die Lehrkraft“ ist zu lang (6001 Zeichen, höchstens 6000) – bitte kürzen."]);
   r = await tool(c, "update_lesson", { lesson_id: l.id, fachwissen_lehrkraft: "   " });
   assert.deepEqual([r.isError, r.text], [false, "Gespeichert. Fachwissen für die Lehrkraft gelöscht."]);
   assert.deepEqual(row(c, l.id), { t: "", at: null, fp: null });
@@ -187,7 +189,7 @@ test("get_lesson: Abschnitt direkt nach der Zusammenfassung (leer mit Aufforderu
   const c = await base();
   const l = await L.createLesson(c.db, { subject: "ethik", klass: "Q2-GK", title: "Glück", date: "2026-12-08", startTime: "08:00" }, c.now);
   let g = await tool(c, "get_lesson", { lesson_id: l.id });
-  assert.ok(g.text.includes("\n## Fachwissen für die Lehrkraft\n(noch leer – schreibe es mit update_lesson und fachwissen_lehrkraft, etwa 150 bis 300 Wörter, sobald du Unterrichtsinhalte dieser Sitzung ablegst)\n"));
+  assert.ok(g.text.includes("\n## Fachwissen für die Lehrkraft\n(noch leer – schreibe es mit update_lesson und fachwissen_lehrkraft, etwa 400 bis 600 Wörter, sobald du Unterrichtsinhalte dieser Sitzung ablegst)\n"));
   assert.ok(g.text.indexOf("## " + S.TEACHER_SUMMARY_TITLE) < g.text.indexOf("## Fachwissen für die Lehrkraft") && g.text.indexOf("## Fachwissen für die Lehrkraft") < g.text.indexOf("## Kurzplan für die Lehrkraft"));
   await L.savePortal(c.db, l.id, PORTAL, null, "claude", c.now);
   await tool(c, "update_lesson", { lesson_id: l.id, fachwissen_lehrkraft: KNOW });
@@ -287,7 +289,7 @@ test("Sitzungsdatei: Fachwissen reist mit (veraltet bleibt veraltet), ohne in de
   assert.ok(!("teacherKnowledge" in data.lesson), "ohne Fachwissen: die Datei bleibt, wie sie war");
   data = await read({ teacherKnowledge: "Altes Wissen am 08.12.2026.", teacherKnowledgePlan: S.planFingerprint("**1) Früher**") });
   assert.equal(data.lesson.teacherKnowledgeOutdated, true);
-  assert.equal(SF.cleanSessionFile({ kind: SF.SESSION_FILE.kind, v: SF.SESSION_FILE.v, source: {}, lesson: { teacherKnowledge: "z".repeat(5000) } }).lesson.teacherKnowledge.length, KN.KNOWLEDGE_MAX);
+  assert.equal(SF.cleanSessionFile({ kind: SF.SESSION_FILE.kind, v: SF.SESSION_FILE.v, source: {}, lesson: { teacherKnowledge: "z".repeat(7000) } }).lesson.teacherKnowledge.length, KN.KNOWLEDGE_MAX);
   const c = await base();
   const l = await L.createLesson(c.db, { subject: "powi", klass: "9C", title: "Wahlen", date: "2026-12-15" }, c.now);
   const cur = (await call(c, L.routeLessonGet, "GET", "/x", undefined, l.id)).data.lesson;
@@ -324,48 +326,42 @@ test("„Alle Unterlagen“ und Teilen-Ordner (planBlocks): Fachwissen direkt na
   assert.equal([...el.querySelectorAll(".kl-sec")][1].querySelector("p").textContent, KNOW);
 });
 
-test("Podcast: Grundlage mit Fachwissen (nur Gymnasium, nicht bei Vertretung), Quelltext mit Abschnitt je Sitzung, Steueranweisung ≤ 500 Zeichen; ohne Fachwissen byte-gleich", async () => {
+test("Podcast: Grundlage mit Fachwissen (nur ab Jahrgang 5, nicht bei Vertretung), Teil 2 ungekürzt, Teil 1 so lang wie ohne; Steueranweisung höchstens 500 Zeichen", async () => {
   const c = await base();
   c.now = Date.UTC(2026, 11, 7, 6, 0);   // Montag, 07.12.2026, 7:00 Uhr
-  const mk = async (o) => { const l = await L.createLesson(c.db, { subject: "powi", klass: "8A", title: "Stunde", date: "2026-12-07", durationMin: 45, ...o }, c.now); return l; };
+  const mk = async (o) => L.createLesson(c.db, { subject: "powi", klass: "8A", title: "Stunde", date: "2026-12-07", durationMin: 45, ...o }, c.now);
   const a = await mk({ startTime: "08:00" }), b = await mk({ klass: "9B", startTime: "09:40" }), s = await mk({ klass: "10C", startTime: "11:30" });
   await call(c, L.routeLessonPatch, "PATCH", "/x", { teacherSummary: "Blitzlicht zur Wahl.", teacherKnowledge: KNOW }, a.id);
   await call(c, L.routeLessonPatch, "PATCH", "/x", { teacherSummary: "Ohne Fachwissen." }, b.id);
   await call(c, L.routeLessonPatch, "PATCH", "/x", { teacherSummary: "Vertretung.", teacherKnowledge: "NICHT IM PODCAST" }, s.id);
   c.db.raw.prepare("INSERT INTO substitutes(lesson_id, status, proposal, created_at, updated_at) VALUES(?, 'aktiv', '{}', 1, 1)").run(s.id);
-  const reqP = new Request("https://unterricks.test/api/teacher/podcast/plan", { headers: { Authorization: "Bearer " + TOKEN } });
-  const r = await (await W.routePodcastPlan({ ...c, request: reqP, waitUntil: () => {} })).json();
-  const plan = r.plans.find((x) => x.date === "2026-12-07");
-  assert.deepEqual(plan.sessions.map((x) => [x.klass, x.knowledge || null]), [["8A", KNOW], ["9B", null], ["10C", null]]);
+  const plan = async () => (await W.routePodcastPlan({ ...c, request: new Request("https://unterricks.test/api/teacher/podcast/plan?day=2026-12-07", { headers: { Authorization: "Bearer " + TOKEN } }), waitUntil: () => {} })).json();
+  const r = await plan();
+  assert.deepEqual(r.sessions.map((x) => [x.klass, x.knowledge || null]), [["8A", KNOW], ["9B", null], ["10C", null]]);
   assert.ok(!JSON.stringify(r).includes("NICHT IM PODCAST"));
-  const source = PL.podcastSource(plan);
-  assert.ok(source.text.includes("Blitzlicht zur Wahl.\n" + PL.PODCAST_KNOWLEDGE_HEAD + "\n" + KNOW + "\n\nStunde 2 von 2: "), source.text);
-  assert.equal(PL.PODCAST_KNOWLEDGE_HEAD, "Fachwissen für die Lehrkraft zu dieser Stunde (Grundzüge des Fachwissens, das sie braucht, um die Inhalte zu erklären):");
-  assert.deepEqual(source.used.map((u) => !!u.knowledge), [true, false]);
-  // ohne Fachwissen: Quelltext byte-gleich (wie ohne das Feld)
-  const noK = { ...plan, sessions: plan.sessions.map(({ knowledge, ...x }) => x) };
-  assert.equal(PL.podcastSource(noK).text, source.text.replace("\n" + PL.PODCAST_KNOWLEDGE_HEAD + "\n" + KNOW, ""));
-  // Steueranweisung
+  const source = PL.podcastSource({ date: r.day, sessions: r.sessions });
+  const [one, two] = source.text.split("\n\n" + PL.PODCAST_PART2 + "\n");
+  assert.ok(one.includes("\n\n" + PL.PODCAST_PART1 + "\n\nStunde 1 von 2: "));
+  assert.ok(two.includes("Thema: Stunde\n" + KNOW) && two.includes("Thema: Stunde\n" + PL.PODCAST_NO_KNOWLEDGE), two);
   assert.equal(PL.podcastSteer(source), PL.PODCAST_STEER_KNOWLEDGE);
-  assert.equal(PL.podcastSteer(PL.podcastSource(noK)), PL.PODCAST_STEER);
-  assert.ok(PL.PODCAST_STEER_KNOWLEDGE.length <= PL.PODCAST_STEER_MAX, PL.PODCAST_STEER_KNOWLEDGE.length + " Zeichen");
-  assert.equal(PL.PODCAST_STEER_KNOWLEDGE, PL.PODCAST_STEER.replace("Halte die Folge kurz", "Erkläre außerdem zu jeder Stunde mit „Fachwissen für die Lehrkraft“ in Grundzügen das Fachwissen, das sie zum Erklären braucht. Halte die Folge kurz"));
-  assert.ok(PL.PODCAST_STEER_KNOWLEDGE.includes("höchstens 12 bis 15 Minuten") && PL.PODCAST_STEER_KNOWLEDGE.includes("Namen"));
-  const task = PL.podcastTask("2026-12-07", source.text, PL.podcastSteer(source));
-  assert.ok(task.includes("genau diesen Text ein: „" + PL.PODCAST_STEER_KNOWLEDGE + "“") && task.includes(KNOW.split("\n\n")[0]));
-  assert.equal(PL.podcastTask("2026-12-07", source.text), PL.podcastTask("2026-12-07", source.text, PL.PODCAST_STEER), "ohne Angabe wie bisher");
-  // Grenzen: 8 Sitzungen mit langer Zusammenfassung und langem Fachwissen → höchstens 20 000 Zeichen; eine Sitzung: beides ganz
+  for (const t of [PL.PODCAST_STEER, PL.PODCAST_STEER_KNOWLEDGE]) assert.ok(t.length <= PL.PODCAST_STEER_MAX && t.includes("5 bis 15 Minuten") && t.includes("Namen"), t.length + " Zeichen");
+  assert.ok(PL.PODCAST_STEER_KNOWLEDGE.includes("fachfremde Vertretung") && !PL.PODCAST_STEER.includes("Teil 2"));
+  const without = PL.podcastSource({ date: r.day, sessions: r.sessions.map(({ knowledge, ...x }) => x) });
+  assert.equal(without.text, one, "ohne Fachwissen: kein Teil 2, Teil 1 gleich");
+  assert.equal(PL.podcastSteer(without), PL.PODCAST_STEER);
+  // acht Stunden mit je 6 000 Zeichen: Fachwissen ungekürzt, Teil 1 so lang wie ohne
   const long = "Wort ".repeat(S.TEACHER_SUMMARY_MAX / 5).trim(), longK = "Fach ".repeat(KN.KNOWLEDGE_MAX / 5).trim();
-  const sess = (o) => ({ id: "x", head: "Kopf", summary: long, knowledge: longK, ...o });
+  const sess = (o) => ({ id: "x", head: "Kopf", summary: long, senior: true, knowledge: longK, ...o });
   const big = PL.podcastSource({ date: "2026-12-07", sessions: Array.from({ length: 8 }, () => sess()) });
-  assert.ok(big.text.length <= PL.PODCAST_SOURCE_MAX, big.text.length + " Zeichen");
-  assert.ok(big.used.every((u) => u.cut && u.knowledge));
-  const one = PL.podcastSource({ date: "2026-12-07", sessions: [sess({ summary: "Kurz." })] });
-  assert.ok(!one.used[0].cut && one.text.includes(longK), "eine Sitzung: ganzes Fachwissen (3000 Zeichen)");
-  const two = PL.podcastSource({ date: "2026-12-07", sessions: [sess(), sess()] });
-  assert.ok(!two.used.some((u) => u.cut), "zwei Sitzungen: beides ganz");
-  const five = PL.podcastSource({ date: "2026-12-07", sessions: Array.from({ length: 5 }, () => sess({ summary: "Satz. ".repeat(250).trim(), knowledge: "Fach ".repeat(300).trim() })) });
-  assert.ok(!five.used.some((u) => u.cut) && five.text.length <= PL.PODCAST_SOURCE_MAX, "fünf Stunden mit üblichen Längen: nichts gekürzt (" + five.text.length + ")");
+  const bigOne = PL.podcastSource({ date: "2026-12-07", sessions: Array.from({ length: 8 }, () => sess({ senior: false })) });
+  assert.equal(big.text.split("\n\n" + PL.PODCAST_PART2)[0], bigOne.text);
+  assert.ok(bigOne.text.length <= PL.PODCAST_SOURCE_MAX);
+  assert.equal(big.text.split(longK).length - 1, 8);
+  // reiner Grundschultag: kein Teil 2
+  assert.ok(!PL.podcastSource({ date: "2026-12-07", sessions: [{ id: "g", head: "Kopf", summary: "x", school: "gs" }] }).text.includes(PL.PODCAST_PART2));
+  // Prompt zum Ergänzen: Kennungen und die neuen Regeln
+  const prompt = KN.knowledgePrompt([{ id: a.id, head: "Kopf A" }, { id: b.id, head: "Kopf B" }]);
+  for (const x of [a.id, b.id, "get_lesson", "update_lesson", KN.knowledgeRules(true), "erst nach meiner Zustimmung"]) assert.ok(prompt.includes(x), x);
 });
 
 /* ---------- Oberfläche (public/knowledgecard.js, public/inclass.js) im Browser-Ersatz ---------- */
@@ -418,7 +414,7 @@ test("Karte: Bearbeiten → Textfeld mit Fokus, Speichern mit Stand, Fokus zurü
   const edit = $("#know-edit-btn");
   D.userClick(edit);
   assert.ok(m.visible($("#know-edit")) && document.activeElement === $("#know-ta") && $("#know-ta").value === "Alt.");
-  assert.equal($("#know-count").textContent, "4 von 3.000 Zeichen · 1 Wörter");
+  assert.equal($("#know-count").textContent, "4 von 6.000 Zeichen · 1 Wörter");
   $("#know-ta").value = "Neu von mir."; D.fire($("#know-ta"), "input");
   D.userClick(m.btn("Speichern"));
   await D.sleep(10);

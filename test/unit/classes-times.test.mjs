@@ -116,7 +116,7 @@ test("Druckaufträge: GET /api/teacher/print-next nimmt den nächsten Tag mit Un
     for (const d of ["2027-01-04", "2027-01-12", "2027-01-19", "2027-01-26"]) {
       c.now = at(d);
       const r = await call(c, "GET", "print-next"), p = await call(c, "GET", "podcast/plan");
-      assert.deepEqual([r.status, p.data.next], [200, r.data.date], d);
+      assert.deepEqual([r.status, p.data.days.find((x) => x.date > d).date], [200, r.data.date], d);
       out.push(r.data.date);
     }
     return { c, out };
@@ -260,7 +260,7 @@ test("Zahl der Datenbank-Anweisungen: courseInfo 1 (Grundschule 2), courseClassS
   assert.deepEqual([await count(() => CS.courseClassSize(c.db, hex("a300"))), await count(() => FD.loadCalendar(c.db))], [1, 1]);
   const max = [["Kalender", 6, U.routeSchedule], ["Einheit 8A", 5, U.routeUnitGet, "a1"], ["Einheit Grundschule", 6, U.routeUnitGet, "a3"], ["Einheit 8-K", 5, U.routeUnitGet, "a4"], ["Einheit Q2", 5, U.routeUnitGet, "a5"],
     ["Sitzung 8A", 16, L.routeLessonGet, "a101"], ["Sitzung Grundschule", 17, L.routeLessonGet, "a301"], ["Sitzung Q2", 16, L.routeLessonGet, "a501"], ["Sitzung ohne Einheit", 15, L.routeLessonGet, "b2"],
-    ["Druckliste", 8, PJ.routePrintNext], ["Podcastliste", 3, PC.routePodcastList], ["Podcast-Plan", 8, PC.routePodcastPlan]];
+    ["Druckliste", 8, PJ.routePrintNext], ["Podcastliste", 9, PC.routePodcastList], ["Podcast-Plan", 10, PC.routePodcastPlan]];
   for (const [name, limit, fn, id] of max) { const n = await route(fn, ...(id ? [hex(id)] : [])); assert.ok(n <= limit, name + ": " + n + " statt höchstens " + limit); }
   for (const [name, limit] of [["list_units", 4], ["list_lessons", 4], ["list_gs_courses", 3]]) { const n = await count(() => tool(c, name, {})); assert.ok(n <= limit, name + ": " + n + " statt höchstens " + limit); }
 });

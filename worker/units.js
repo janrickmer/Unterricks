@@ -468,8 +468,13 @@ export async function routeSchedule(c) {
   await requireTeacher(c);
   const year = new URL(c.request.url).searchParams.get("year"), older = year === null ? null : schoolYearInfo(year);
   if (year !== null && !older) throw bad("Das Schuljahr ist ungültig.");
+  return json({ ok: true, ...(await scheduleData(c, older)) });
+}
+/* Die Daten, aus denen daysSchedule die Tage rechnet (Route oben und der Podcast, worker/podcast.js). older = ein älteres Schuljahr (nur seine Sitzungen);
+   from = sonst Sitzungen erst ab diesem Tag */
+export async function scheduleData(c, older = null, since = null) {
   const today = berlinToday(c.now), current = schoolYearOf(today), previous = schoolYearOf(addDays(current.from, -1));
-  const from = older ? older.from : previous.from;
+  const from = older ? older.from : since || previous.from;
   const cfgs = await loadSubjectConfigs(c.db);
   const [r, f, ls, cs] = await c.db.batch([
     c.db.prepare("SELECT id, subject, klass, title, params, times_before, course_id, version, " + OPEN_ONLY("revise") + " AS revise, " + OPEN_ONLY("rows") + " AS rows FROM units ORDER BY created_at DESC LIMIT 2000"),   // die neuesten zuerst
@@ -481,7 +486,7 @@ export async function routeSchedule(c) {
   const gs = new Map(rows.filter((x) => x.g_id).map((x) => [x.g_id, gsCourseOut({ id: x.g_id, grade: x.grade, classes: x.classes, religion: x.religion, subject_name: x.subject_name, description: x.description, school_year: x.g_year })]));
   const idOf = classIds(entries);
   const lessons = (ls.results || []).map((l) => headLesson(l, gs, idOf));
-  if (older) return json({ ok: true, year: older.label, from: older.from, to: older.to, lessons });
+  if (older) return { year: older.label, from: older.from, to: older.to, lessons };
   const units = [], frames = [], hints = [];
   for (const x of r.results || []) {
     const u = scheduleUnit(x, gs, cfgs), hint = x.revise ? hintOf({ ...x, end: endOf(parseJ(x.params, {})) }, gs) : null;
@@ -497,7 +502,7 @@ export async function routeSchedule(c) {
       active: k ? true : isValidSubject(e.subject) && classAllowed(cfgs[e.subject], klass), times: e.times };
   }).filter(Boolean);
   const cal = calendarOf(f);
-  return json({ ok: true, units, frames, courses, lessons, from, freeDays: cal.freeDays, weeks: cal.weeks, hints });
+  return { units, frames, courses, lessons, from, freeDays: cal.freeDays, weeks: cal.weeks, hints };
 }
 /* Neue Einheit: {courseId, klass? (Q-Phase: das Halbjahr), title, params} von der Seite einer Klasse, sonst {subject, klass, …} – dann im Eintrag von heute (DATENMODELL 3.4). Ohne eigenen
    Stundenplan übernimmt sie den der Klasse mit allen Ständen (in der Einheit änderbar) */

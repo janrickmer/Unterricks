@@ -7,7 +7,9 @@ import { h, clear, modal, confirmDialog, stateLine, icon } from "./ui.js";
 import { onLeave } from "./app.js";
 import { tapi } from "./teacher.js";
 import { fmtStampBerlin } from "./shared.js";
-import { KNOWLEDGE_TITLE, KNOWLEDGE_MAX, KNOWLEDGE_WORDS, KNOWLEDGE_EMPTY, KNOWLEDGE_STALE, KNOWLEDGE_INTRO, knowledgeParagraphs, knowledgeOutdated, knowledgeBadge, knowledgeWords } from "./knowledge.js";
+import { KNOWLEDGE_TITLE, KNOWLEDGE_MAX, KNOWLEDGE_WORDS, KNOWLEDGE_EMPTY, KNOWLEDGE_STALE, KNOWLEDGE_INTRO, knowledgeParagraphs, knowledgeOutdated, knowledgeBadge, knowledgeWords, KNOWLEDGE_ADD_LABEL, knowledgeHandoff } from "./knowledge.js";
+import { claudeHandoff } from "./claude.js";
+import { summaryHead } from "./shared.js";
 
 /* id = Sitzung, L() = Sitzungsdaten (wird bei Änderungen mitgeführt), planText() = aktueller Schulportal-Eintrag (auch ungespeichert im Editor), onChange() = nach jeder
    Änderung des Textes (z. B. „Ich bin jetzt im Unterricht“ zeichnet neu) */
@@ -19,6 +21,7 @@ export function knowledgeCard({ id, L, planText = () => L().portal || "", onChan
   const body = h("div", { class: "know-text", id: "know-text" });
   const empty = h("p", { class: "know-empty muted", text: KNOWLEDGE_EMPTY });
   const meta = h("p", { class: "know-meta" });
+  const addBtn = h("button", { class: "btn primary know-add", type: "button", onclick: () => claudeHandoff(knowledgeHandoff([{ id, head: summaryHead(L()) }])) }, KNOWLEDGE_ADD_LABEL);
   const note = h("p", { class: "notice warn know-note hidden" });
   const ta = h("textarea", { id: "know-ta", rows: "10", maxlength: String(KNOWLEDGE_MAX), spellcheck: "true", "aria-describedby": "know-ta-h know-count" });
   const count = h("span", { class: "know-count", id: "know-count" });
@@ -32,7 +35,7 @@ export function knowledgeCard({ id, L, planText = () => L().portal || "", onChan
     h("div", { class: "row" }, saveBtn, cancelBtn));
   const inner = h("div", { class: "fold-body know-body" },
     h("p", { class: "small muted know-intro", text: KNOWLEDGE_INTRO }), body, empty, meta, note,
-    h("div", { class: "row know-acts" }, editBtn, state), edit);
+    h("div", { class: "row know-acts" }, addBtn, editBtn, state), edit);
   const el = h("details", { class: "card fold know", id: "knowfold" },
     h("summary", { class: "fold-sum" }, h("h2", { id: "know-h", text: KNOWLEDGE_TITLE }), badge), inner);
 
@@ -50,6 +53,7 @@ export function knowledgeCard({ id, L, planText = () => L().portal || "", onChan
     clear(body).append(...ps.map((p) => h("p", { text: p })));
     body.classList.toggle("hidden", editing || !ps.length);
     empty.classList.toggle("hidden", editing || !!ps.length);
+    addBtn.classList.toggle("hidden", editing || !!ps.length);
     meta.textContent = ps.length && L().teacherKnowledgeAt ? "Stand: " + fmtStampBerlin(L().teacherKnowledgeAt) + " · " + knowledgeWords(text()) + " Wörter" : "";
     meta.classList.toggle("hidden", editing || !meta.textContent);
   }
