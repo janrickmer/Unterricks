@@ -167,6 +167,38 @@ export const ARG_ID_RE = /^[a-f0-9]{8}$/;
    Präsentation (neue Kennung) */
 export const questionKey = (q) => cleanSlideLine(q, WIPPE_LIMITS.question).toLocaleLowerCase("de-DE");
 
+/* ---------- freigegebene Wippen (Paket 4.H4) ---------- */
+export const SHARE_MAX = 100;   // je Sitzung und Frage
+// Kürzel: ein bis sechs Buchstaben, Ziffern oder Punkte → gekürzt und NFC, sonst null
+export function cleanShareCode(raw) {
+  const t = str(raw).normalize("NFC").trim();
+  return /^[\p{L}\p{N}.]{1,6}$/u.test(t) ? t : null;
+}
+// Argumente einer Freigabe → [{t, w}] bzw. null (leer, zu viele, ein ungültiges)
+export function cleanShareItems(raw) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > WIPPE_LIMITS.args) return null;
+  const out = [];
+  for (const x of raw) {
+    const t = x && typeof x === "object" ? cleanArgText(x.t) : {};
+    if (!t.t || !isWeight(x.w)) return null;
+    out.push({ t: t.t, w: x.w });
+  }
+  return out;
+}
+/* Folie zum Zeigen: je Beurteilungsfrage direkt vor ihrer Plenums-Folie, ohne eine solche direkt nach der Wippe-Folie → Map(Folie davor → Frage) */
+export function showSpots(slides) {
+  const xs = Array.isArray(slides) ? slides : [], out = new Map(), done = new Set();
+  for (const w of xs) {
+    if (w.kind !== "wippe" || done.has(questionKey(w.q))) continue;
+    const key = questionKey(w.q);
+    done.add(key);
+    const p = xs.find((x) => x.kind === "plenum" && x.n > 1 && questionKey(x.q) === key);
+    const after = p ? p.n - 1 : w.n;
+    if (!out.has(after)) out.set(after, w.q);
+  }
+  return out;
+}
+
 /* ---------- freigeschaltete Wippen einer Sitzung (D1, lessons.wippes = {v:1, list:[{k, n, q, task, at}]}) ----------
    Das Durable Object trägt eine Wippe ein, sobald ihre Folie live gezeigt wird – so bekommen auch später dazukommende Geräte das Fenster (ohne Inhalte: die Argumente
    liegen nur auf dem jeweiligen Gerät). */
@@ -544,7 +576,17 @@ export const WIPPE_TEXT = {
   remove: "Argument entfernen",
   removed: "Das Argument wurde von der Wippe entfernt.",
   saved: "Das Argument wurde geändert.",
-  stored: "Deine Wippe ist nur auf diesem Gerät gespeichert (im Browser) – nicht bei deiner Lehrkraft. Sie bleibt hier, bis die Browser-Daten gelöscht werden; sichere sie bei Bedarf als Bild.",
+  stored: "Deine Wippe ist auf diesem Gerät gespeichert (im Browser). Bei deiner Lehrkraft liegt sie nur, wenn du sie freigibst. Sie bleibt hier, bis die Browser-Daten gelöscht werden; sichere sie bei Bedarf als Bild.",
+  shareGo: "Meine Argumentationswippe würde ich im Plenum kurz zeigen",
+  shareUpdate: "Änderungen freigeben",
+  shareTitle: "Wippe freigeben",
+  codeLabel: "Dein Kürzel",
+  shareOk: "Freigeben",
+  unshare: "Freigabe zurücknehmen",
+  unshared: "Die Freigabe ist zurückgenommen.",
+  shared: (code, num) => "Freigegeben mit dem Kürzel " + code + " (Wippe " + num + ")",
+  badCode: "Dein Kürzel: ein bis sechs Buchstaben, Ziffern oder Punkte.",
+  shareInfo: "Deine Lehrkraft sieht deine Wippe mit diesem Kürzel. Sie kann sie der Klasse zeigen, dann ohne das Kürzel, und als Bild mit Kürzel speichern. Schreib nicht deinen vollen Namen hinein. Du kannst die Freigabe jederzeit zurücknehmen; 14 Tage nach der Stunde löscht Unterricks sie von selbst.",
   blockLabel: (a) => (a.w > 0 ? "Pro-Argument " : "Contra-Argument ") + weightText(a.w) + ": " + a.t + " – zum Ändern antippen",
   imgDone: "Das Bild deiner Argumentationswippe wird heruntergeladen.",
   imgFail: "Das Bild ließ sich gerade nicht erstellen. Bitte versuche es noch einmal.",

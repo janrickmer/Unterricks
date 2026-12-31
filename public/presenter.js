@@ -11,8 +11,8 @@ import { collectMarkOf, cleanCollectSlides, collectSlidesOf, collectSlideAt, wit
   COLLECT_NAME, COLLECT_LIMITS, CLOUD_TITLE, TEXTS_TITLE, COLLECT_ALL_ON, COLLECT_ALL_OFF, collectAllText } from "./collects.js";
 import { beamerCollect } from "./collectview.js";
 import { wippeMarkOf, cleanWippeSlides, wippeSlidesOf, withoutOtherSlides, wippeSlideAt, wippeKey, cleanPlenumState, applyPlenum, cleanArgText, plenumResult, pointsText, PLENUM_TEACHER as PLT,
-  WIPPE_LIMITS, SIDES } from "./wippe.js";
-import { beamerPlenum } from "./wippeview.js";
+  WIPPE_LIMITS, SIDES, showSpots, questionKey, wippeTilt } from "./wippe.js";
+import { beamerPlenum, beamerShare, wippeGraphic, SHARE_ASK } from "./wippeview.js";
 import { timerBand } from "./timerband.js";
 import { videoMarkOf, cleanVideoSlides, videoSlidesOf, videoAt, videoName, videoClipText, videoWatchUrl, videoPosNow, clampPos, cleanVideoReport, ytErrorText, fmtClock, YT_STATE, slideTitleOf } from "./videoslides.js";
 import { ytPlayer } from "./ytplayer.js";
@@ -290,7 +290,7 @@ export class TeacherLive {
       return;
     }
     if (m.t === "start") this.want = { ...m, resume: false };   // nach einer Wiederverbindung gilt der Stand dieser Seite
-    else if (m.t === "goto" && this.want) { this.want.slide = m.slide; this.want.codeShown = false; }
+    else if (m.t === "goto" && this.want) { this.want.slide = m.slide; this.want.codeShown = false; this.want.wz = m.wz === true; }
     else if (m.t === "code" && this.want) this.want.codeShown = !!m.on;   // nach einer Wiederverbindung bleibt die eingeblendete Codefolie
     else if (m.t === "stop") this.want = null;
     const s = JSON.stringify(m);
@@ -772,6 +772,54 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   curCol.insertBefore(plenumPane, notesBox);
   const pStage = beamerPlenum();
   stage.append(pStage.el);
+  /* ---------- Freigegebene Wippen zeigen (Paket 4.H4 D): ein Zustand über der Folie davor – Foliennummern, Notizen und Downloads bleiben ---------- */
+  const spots = showSpots(wippeSlides);
+  let wz = false, wzId = null, wzShares = null, wzView = null, wzOpen = false, wzAt = 0, wzKey = "";
+  const wzQ = () => (wz ? spots.get(cur) || null : null);
+  const wzStage = beamerShare();
+  stage.append(wzStage.el);
+  const wzList = h("ul", {}), wzPrev = h("div", {}), wzNote = h("p", { class: "pv-msg", role: "status" }), wzQP = h("p", { class: "cp-q" });
+  const wzToggle = h("button", { class: "btn small wz-toggle", type: "button", "aria-expanded": "false", onclick: () => { wzOpen = !wzOpen; wzPaint(); } });
+  const wzPane = h("section", { class: "wzpane", hidden: true, "aria-label": "Argumentationswippe zeigen" },
+    h("div", { class: "pv-head" }, icon("scale"), h("p", { class: "pv-title", text: "Argumentationswippe zeigen" })), wzQP, wzNote, wzToggle, wzList, wzPrev);
+  curCol.insertBefore(wzPane, notesBox);
+  const wzMine = () => (wzShares || []).filter((x) => questionKey(x.q) === questionKey(wzQ() || ""));
+  const wzWire = () => {
+    const q = wzQ(); if (!q) return null;
+    const x = wzMine().find((y) => y.id === wzId);
+    return { q, ...(x ? { items: x.items } : {}) };
+  };
+  function sendWzWin() { if (bc && beamers.size) try { bc.postMessage({ t: "wz", id: pid, at: claimAt, wz: peek ? null : wzWire() }); } catch {} }
+  async function wzLoad() {
+    try { wzShares = (await api("GET", "/api/teacher/lessons/" + lessonId + "/wippe-shares", { token })).shares; }
+    catch { wzNote.textContent = "Die freigegebenen Wippen konnten nicht geladen werden."; return; }
+    wzPaint(); sendWzWin();
+  }
+  const wzPick = (id) => { wzId = id; live.send({ t: "wippeshow", id }); wzPaint(); sendWzWin(); };
+  const wzLine = (x, code) => ["Wippe " + x.num, ...(code ? [x.code] : []), x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente", { pro: "neigt zu Pro", contra: "neigt zu Contra", even: "ausgeglichen" }[wippeTilt(x.items)]].join(" · ");
+  const wzGraphic = (x) => { const g = wippeGraphic({ label: x.q }); g.set(x.items.map((y, i) => ({ id: i.toString(16).padStart(8, "0"), t: y.t, w: y.w }))); return g.el; };
+  function wzPaint() {
+    const q = wzQ(), sep = separate(), a = document.activeElement, had = !!a && wzPane.contains(a) ? a.getAttribute("data-wz") : null;
+    wzPane.hidden = !q;
+    wzStage.set(q && !sep && !peek ? wzWire() : null);
+    if (!q) { wzView = null; wzOpen = false; wzKey = ""; return; }
+    wzQP.textContent = q;
+    const list = wzMine();
+    wzNote.textContent = wzShares === null ? "Freigaben werden geladen …" : !list.length ? "Noch keine Wippe freigegeben – mit „Weiter“ geht es direkt weiter."
+      : sep ? "Ein Klick öffnet die Wippe nur hier; „Am Beamer zeigen“ bringt sie nach vorn." : "Dieser Bildschirm ist für die Klasse mit zu sehen: Ein Klick zeigt die Wippe groß, ein zweiter nimmt sie weg.";
+    wzToggle.hidden = sep || !list.length;
+    wzToggle.textContent = wzOpen ? "Liste zuklappen" : "Freigegebene Wippen anzeigen (" + list.length + ")";
+    wzToggle.setAttribute("aria-expanded", String(wzOpen));
+    wzList.hidden = !sep && !wzOpen;
+    const key = JSON.stringify([sep, wzId, wzView, list]);
+    if (key === wzKey) return;
+    wzKey = key;
+    wzList.replaceChildren(...list.map((x) => h("li", {}, h("button", { class: "btn small" + (x.id === (sep ? wzView : wzId) ? " on" : ""), type: "button", "data-wz": x.id, "aria-pressed": String(x.id === (sep ? wzView : wzId)),
+      onclick: () => { if (sep) { wzView = wzView === x.id ? null : x.id; wzPaint(); } else wzPick(wzId === x.id ? null : x.id); } }, wzLine(x, sep)))));
+    const v = sep ? list.find((x) => x.id === wzView) : null;
+    wzPrev.replaceChildren(...(v ? [wzGraphic(v), h("button", { class: "btn small primary", type: "button", "data-wz": "beam", onclick: () => wzPick(wzId === v.id ? null : v.id) }, wzId === v.id ? "Vom Beamer nehmen" : "Am Beamer zeigen")] : []));
+    if (had) { const b = wzPane.querySelector('[data-wz="' + had + '"]'); if (b) try { b.focus({ preventScroll: true }); } catch {} }
+  }
   const hex8 = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const plenumNow = () => {
     const sp = wippeOf(cur);
@@ -999,12 +1047,22 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   // „Weiter“: auf einer Videofolie zuerst das Video starten
   function forward() {
     if (!peek && !vs && vStarted !== cur && videoOf(cur)) { vSet(true); return; }
-    goto(cur + 1);
+    step(1);
+  }
+  // „Weiter“ und „Zurück“ führen durch die Folie zum Zeigen einer Wippe hindurch (Paket 4.H4 D)
+  function step(d) {
+    if (peek) { setPeek(false); return; }
+    if (d > 0) {
+      if (!wz && spots.has(cur)) go(cur, true);
+      else if (cur < n) go(cur + 1, false);
+    } else if (wz) go(cur, false);
+    else if (cur > first) go(cur - 1, spots.has(cur - 1));
   }
   function vPaint() {
     pPaint();   // die Umfrage dieser Folie (Nachtrag 46) folgt denselben Anlässen: Folie, Beamer verbunden bzw. getrennt
     cPaint();   // ebenso Wortwolke und Textbündel (Nachtrag 54)
     wPaint();   // ebenso Argumentationswippe und Plenums-Argumente (Nachtrag 70)
+    wzPaint();
     const v = !peek ? videoOf(cur) : null;
     root.classList.toggle("with-video", !!v);
     if (!v) { clearInterval(vTick); vTick = null; return; }
@@ -1138,9 +1196,9 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const root = h("div", { class: "presenter" + (showNext ? " with-next" : ""), role: "dialog", "aria-modal": "true", "aria-label": "Präsentation läuft" },
     h("div", { class: "pview" }, curCol, nextPane),
     h("div", { class: "bar" },
-      h("button", { class: "btn small", type: "button", onclick: () => goto(cur - 1), "aria-label": "Vorherige Folie" }, icon("left")),
+      h("button", { class: "btn small", type: "button", onclick: () => step(-1), "aria-label": "Vorherige Folie" }, icon("left")),
       counter,
-      h("button", { class: "btn small", type: "button", onclick: () => goto(cur + 1), "aria-label": "Nächste Folie" }, icon("right")),
+      h("button", { class: "btn small", type: "button", onclick: () => step(1), "aria-label": "Nächste Folie" }, icon("right")),
       h("span", { class: "badge onair" }, h("span", { class: "dot" }), "LIVE für alle"), info,
       h("span", { class: "grow" }), notesHint, nextBtn, beamBtn, beamState, devBtn, devState, tmBtn, codeBtn, markBtn, markState,
       fsBtn,
@@ -1178,11 +1236,16 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
       if (adopted || moved || !m.active) setCollect(m.active && m.fileId === file.id && m.slide === cur ? m.collect : null);
       // ebenso die Plenums-Argumente der aktuellen Folie (Nachtrag 70)
       if (!m.active) plmSrv.clear();
+      // Folie zum Zeigen: die gewählte Wippe vom Server; neue bzw. gelöschte Freigaben ohne Neuladen (Paket 4.H4)
+      if (m.active && m.fileId === file.id && m.slide === cur && wz && m.wz) wzId = m.wz.id || null;
+      if (m.sharesAt && m.sharesAt !== wzAt) { wzAt = m.sharesAt; if (wz) wzLoad(); }
+      if (wz) wzPaint();
       if (adopted || moved || !m.active) setPlenum(m.active && m.fileId === file.id ? m.plenum : null);
       if (!adopted && !moved && m.active && m.fileId === file.id && Number.isInteger(m.slide)) {
         adopted = true;
         const k = Math.min(Math.max(first, m.slide), n), pk = withCode && k >= 1 && m.codeShown === true;
-        if (k !== cur || pk !== peek) { cur = k; peek = pk; paint(); }
+        const ask = !!m.wz && !pk && spots.has(k);
+        if (k !== cur || pk !== peek || ask !== wz) { cur = k; peek = pk; wz = ask; wzId = (ask && m.wz.id) || null; paint(); if (wz) wzLoad(); }
         setPoll(m.slide === cur ? m.poll : null);
         setCollect(m.slide === cur ? m.collect : null);
         setPlenum(m.plenum);
@@ -1326,7 +1389,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const viewOf = (k, asCode) => (withCode && (asCode || k === 0 || holders.has(k))
     ? { kind: "code", code, title, lines: asCode || k === 0 ? [] : holders.get(k) || [] } : { kind: "img", src: urls[k - 1] });
   function put(box, v, im) {
-    const keep = box === stage ? [tov.el, tb.el, cStage.el, pStage.el] : [];   // das Band des Timers bleibt über der aktuellen Folie (ebenso die Fläche für Wortwolke und Textbündel und das Foto vom Tafelbild)
+    const keep = box === stage ? [tov.el, tb.el, cStage.el, pStage.el, wzStage.el] : [];   // das Band des Timers bleibt über der aktuellen Folie (ebenso die Fläche für Wortwolke und Textbündel und das Foto vom Tafelbild)
     if (v.kind === "code") { box.replaceChildren(codeSlideDom(v), ...keep); return; }
     if (im.getAttribute("src") !== v.src) im.src = v.src;
     if (box.firstChild !== im || box.childNodes.length !== 1 + keep.length) box.replaceChildren(im, ...keep);
@@ -1334,28 +1397,37 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   function paint() {
     const cv = viewOf(cur, peek), nx = nextSlideOf({ cur, n, peek, holders, withCode }), nv = nx.end ? null : viewOf(nx.k, false);
     // Video hier in der Präsentation (Nachtrag 38): der Player bleibt eingehängt (ein umgehängtes iframe lädt neu)
-    if (vLocal && vs && vs.n === cur && !peek) { if (stage.firstChild !== vLocal.el) stage.replaceChildren(vLocal.el, tb.el, cStage.el, pStage.el); }
+    if (vLocal && vs && vs.n === cur && !peek) { if (stage.firstChild !== vLocal.el) stage.replaceChildren(vLocal.el, tb.el, cStage.el, pStage.el, wzStage.el); }
     else put(stage, cv, img);
     counter.textContent = cur === 0 || peek ? "Sitzungscode" : cur + " / " + n;
     if (showNext) {
-      npHead.replaceChildren(h("span", { class: "np-k", text: "Als Nächstes" }), " ", h("span", { class: "np-l", text: nextSlideLabel(nx, n) + (!nx.end && !nx.code && !nx.back && videoOf(nx.k) ? " · Video" : "") }));
-      if (nv) put(npFrame, nv, npImg);
+      const ask = !wz && !peek && spots.has(cur);
+      npHead.replaceChildren(h("span", { class: "np-k", text: "Als Nächstes" }), " ", h("span", { class: "np-l", text: ask ? "Argumentationswippe zeigen" : nextSlideLabel(nx, n) + (!nx.end && !nx.code && !nx.back && videoOf(nx.k) ? " · Video" : "") }));
+      if (ask) npFrame.replaceChildren(h("div", { class: "np-end", text: SHARE_ASK }));
+      else if (nv) put(npFrame, nv, npImg);
       else npFrame.replaceChildren(h("div", { class: "np-end", text: "Keine weitere Folie" }));
-      npFrame.classList.toggle("end", !nv);
+      npFrame.classList.toggle("end", ask || !nv);
     }
     preload(cur + 1); preload(cur + 2); preload(cur - 1); paintMark(); paintCodeBtn(); paintNotes(); vPaint(); tPaint();
     sendShow(cv, nv);
   }
   function goto(k) {
     if (peek) { setPeek(false); return; }   // erst zurück von der eingeblendeten Codefolie
-    k = Math.min(Math.max(first, k), n); if (k === cur) return; moved = true; vEnd({ paintNow: false }); vStarted = null; vNote = ""; pl = null; cl = null; cur = k; paint(); live.send({ t: "goto", slide: cur });
+    go(Math.min(Math.max(first, k), n), false);
+  }
+  function go(k, ask) {
+    if (k === cur && ask === wz) return;
+    moved = true; vEnd({ paintNow: false }); vStarted = null; vNote = ""; pl = null; cl = null; cur = k; wz = ask; wzId = null; wzView = null; wzOpen = false;
+    paint(); live.send({ t: "goto", slide: cur, ...(wz ? { wz: true } : {}) });
+    if (wz) wzLoad();
+    sendWzWin();
   }
   /* ---------- Beamerfenster (beamer.js): bekommt nur die aktuelle Folie, schickt Tasten zurück ---------- */
   function sendShow(cv = viewOf(cur, peek), nv) {
     if (!bc || !beamers.size) return;
     if (nv === undefined) { const nx = nextSlideOf({ cur, n, peek, holders, withCode }); nv = nx.end ? null : viewOf(nx.k, false); }
     const view = cv.kind === "img" ? { kind: "img", src: cv.src, next: nv && nv.kind === "img" ? nv.src : null } : { kind: "code", code: cv.code, title: cv.title, lines: cv.lines };
-    try { bc.postMessage({ t: "show", id: pid, at: claimAt, fach: document.documentElement.dataset.fach || null, view, timer: tb.snapshot(), slide: peek ? null : cur, lead: vLead(), video: vs && vs.target === "window" ? vWire() : null, poll: peek ? null : pollWire(), collect: peek ? null : collectWire(), plenum: peek ? null : plenumWire(), tafel: tafelWire() }); } catch {}
+    try { bc.postMessage({ t: "show", id: pid, at: claimAt, fach: document.documentElement.dataset.fach || null, view, timer: tb.snapshot(), slide: peek ? null : cur, lead: vLead(), video: vs && vs.target === "window" ? vWire() : null, poll: peek ? null : pollWire(), collect: peek ? null : collectWire(), plenum: peek ? null : plenumWire(), wz: peek ? null : wzWire(), tafel: tafelWire() }); } catch {}
   }
   const claim = () => { try { bc.postMessage({ t: "claim", id: pid, at: claimAt }); } catch {} };
   function paintBeam() {
@@ -1414,7 +1486,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     else { const f = root.requestFullscreen || root.webkitRequestFullscreen; if (f) Promise.resolve(f.call(root)).catch(() => {}); }
   }
   function run(a) {
-    if (a === "next") forward(); else if (a === "prev") goto(cur - 1);
+    if (a === "next") forward(); else if (a === "prev") step(-1);
     else if (a === "first") goto(first); else if (a === "last") goto(n);
     else if (a === "code") { if (codeBtn) setPeek(!peek); }
     else if (a === "fs") toggleFs(); else if (a === "preview") setNext(!showNext);
@@ -1451,10 +1523,10 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   let idleT = null;
   const wake = () => { root.classList.remove("idle"); clearTimeout(idleT); idleT = setTimeout(() => root.classList.add("idle"), 2500); };
   let tx = null;
-  stageCell.addEventListener("click", (e) => { const r = stageCell.getBoundingClientRect(); if (e.clientX - r.left > r.width / 3) forward(); else goto(cur - 1); });
-  nextPane.addEventListener("click", () => goto(cur + 1));
+  stageCell.addEventListener("click", (e) => { const r = stageCell.getBoundingClientRect(); if (e.clientX - r.left > r.width / 3) forward(); else step(-1); });
+  nextPane.addEventListener("click", () => step(1));
   root.addEventListener("touchstart", (e) => { tx = dlgOpen() || e.target.closest(".modal-back") ? null : e.touches[0].clientX; }, { passive: true });   // Wischen in einem Fenster (z. B. Text markieren) blättert nicht
-  root.addEventListener("touchend", (e) => { if (tx == null || dlgOpen()) { tx = null; return; } const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 50) { if (dx < 0) forward(); else goto(cur - 1); } tx = null; });
+  root.addEventListener("touchend", (e) => { if (tx == null || dlgOpen()) { tx = null; return; } const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 50) { if (dx < 0) forward(); else step(-1); } tx = null; });
   root.addEventListener("mousemove", wake);
   root.addEventListener("focusin", wake);
   root.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("button"); if (b && e.detail > 0) b.blur(); });

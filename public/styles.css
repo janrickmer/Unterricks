@@ -2908,3 +2908,18 @@ textarea.sich-key:focus-visible { outline: 3px solid var(--ring, var(--fach-text
 .preview-stands .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .preview-stands .btn[aria-pressed="true"] { background: #e8edf6; border-color: #e8edf6; color: #13213b; } }
 .preview-since { max-width: 1280px; margin: 0 auto; padding: 0 1rem .5rem; font-size: .9rem; }
+
+/* Freigeben einer Wippe (Paket 4.H4 B) */
+.wippe-sharebox { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.wippe-sharebox[hidden] { display: none; }
+.wippe-shared { margin: 0; flex-basis: 100%; }
+.wippe-shared:empty { display: none; }
+.wippe-share { white-space: normal; text-align: left; }
+.wippe-code { max-width: 12ch; }
+.bm-share .bpl-card { justify-items: center; }
+.bm-share .wippe-svg { width: 100%; max-height: 70cqh; min-height: 0; }
+.wzpane ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.wzpane li .btn { width: 100%; white-space: normal; text-align: left; }
+.wzpane .wippe-svg { max-width: 100%; }
+.presenter .wzpane { display: grid; gap: .5rem; }
+.presenter .wzpane[hidden] { display: none; }

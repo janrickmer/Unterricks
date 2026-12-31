@@ -9,7 +9,7 @@ import { isValidCode, cleanCodeSlides, nextSlideOf, TIMER_MAX_MIN, TIMER_TOTAL_M
 import { cleanVideoSpec, clampPos } from "../public/videoslides.js";
 import { cleanPollSlides, pollKey } from "../public/polls.js";
 import { cleanCollectSlides, collectKey } from "../public/collects.js";
-import { cleanWippeSlides, wippeKey } from "../public/wippe.js";
+import { cleanWippeSlides, wippeKey, showSpots } from "../public/wippe.js";
 
 // revealAt (Nachtrag 44) = zuletzt Material freigegeben (Materialfolie live gezeigt bzw. von Hand, ms) – bleibt wie v über „stop“ und „Präsentation für alle beenden“
 // pollSlides (Nachtrag 46) = Umfragefolien der laufenden Präsentation [{n, q, options}] (schickt die Lehrkraft beim Start, wie codeSlides), pollShown = Folie,
@@ -26,7 +26,7 @@ import { cleanWippeSlides, wippeKey } from "../public/wippe.js";
 // die Schüler:innen sehen weiter die Folie, Umfrage, Wortwolke, Textbündel, Wippe und Plenum bleiben offen, gezeigte Ergebnisse bleiben stehen (am Beamer wieder
 // nach „Zurück zu Folie n“, auf den Geräten der Schüler:innen die ganze Zeit). Nur das Video endet (es läuft am Beamer, dort steht jetzt der Code).
 export const LIVE_IDLE = { active: false, fileId: null, pages: 0, slide: 1, startedAt: null, updatedAt: null, v: 0, code: null, title: "", codeSlides: [], codeShown: false, timer: null, video: null, vrev: 0, revealAt: 0,
-  pollSlides: [], pollShown: null, pollAt: 0, collectSlides: [], collectShown: null, collectAt: 0, pollForAll: null, collectForAll: null, wippeSlides: [], plenumShown: null };
+  pollSlides: [], pollShown: null, pollAt: 0, collectSlides: [], collectShown: null, collectAt: 0, pollForAll: null, collectForAll: null, wippeSlides: [], plenumShown: null, wzOn: false, wippeShare: null };
 
 /* Nachricht der Lehrkraft auf den Zustand anwenden (verändert st). true = geändert (v zählt hoch, alle bekommen den neuen Stand). */
 export function liveReduce(st, m, now) {
@@ -54,8 +54,14 @@ export function liveReduce(st, m, now) {
       // Wippe- und Plenums-Folien (Nachtrag 70): ebenso – das sichtbare Gruppenergebnis bleibt nur bei derselben Präsentation auf derselben Folie
       wippeSlides: m.wippeSlides === undefined && samePres ? st.wippeSlides || [] : cleanWippeSlides(m.wippeSlides, m.pages),
       plenumShown: samePres && st.plenumShown === slide ? st.plenumShown : null });
+    // Folie zum Zeigen einer Wippe (Paket 4.H4 D): ein Zustand über der Folie – nach einer Wiederverbindung gilt der der Seite der Lehrkraft
+    st.wzOn = (same ? !!st.wzOn : m.wz === true) && showSpots(st.wippeSlides).has(slide);
+    if (!st.wzOn || !samePres) st.wippeShare = null;
   } else if (m.t === "goto" && st.active && Number.isInteger(m.slide)) {
+    const before = st.slide + "|" + !!st.wzOn;
     st.slide = Math.min(Math.max(st.code ? 0 : 1, m.slide), st.pages);
+    st.wzOn = m.wz === true && showSpots(st.wippeSlides).has(st.slide);
+    if (before !== st.slide + "|" + st.wzOn) st.wippeShare = null;   // eine andere Folie nimmt die gezeigte Wippe vom Beamer
     st.codeShown = false; st.video = null;   // eine andere Folie: das Video endet
     if (st.pollShown !== st.slide) st.pollShown = null;   // … und das Ergebnis einer Umfrage steht nicht mehr am Beamer
     if (st.collectShown !== st.slide) st.collectShown = null;   // … ebenso die Einträge einer Wortwolke bzw. eines Textbündels (Nachtrag 54)
@@ -68,7 +74,7 @@ export function liveReduce(st, m, now) {
     st.codeShown = on;
     if (on) st.video = null;   // das Video endet (am Beamer steht jetzt der Code) – Umfrage, Sammlung, Wippe, Plenum und gezeigte Ergebnisse bleiben (Nachtrag 73)
   } else if (m.t === "stop") {
-    Object.assign(st, { ...LIVE_IDLE, v: st.v, vrev: st.vrev || 0, revealAt: st.revealAt || 0, pollAt: st.pollAt || 0, collectAt: st.collectAt || 0 });   // v, vrev und revealAt bleiben monoton (die Schüler:innen-Seite überspringt bekannte Stände); der Timer endet mit
+    Object.assign(st, { ...LIVE_IDLE, v: st.v, vrev: st.vrev || 0, revealAt: st.revealAt || 0, pollAt: st.pollAt || 0, collectAt: st.collectAt || 0, sharesAt: st.sharesAt || 0, sharesGone: st.sharesGone || 0 });   // v, vrev und revealAt bleiben monoton (die Schüler:innen-Seite überspringt bekannte Stände); der Timer endet mit
   } else if (m.t === "timer") {
     // v und updatedAt bleiben: v ist der Stand der Folie – die Seiten gleichen den Timer vor der Prüfung von v ab, das Folienbild lädt nicht neu
     return st.active ? timerReduce(st, m, now) : false;
