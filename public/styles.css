@@ -2921,6 +2921,7 @@ textarea.sich-key:focus-visible { outline: 3px solid var(--ring, var(--fach-text
 .bm-share .wippe-svg { width: 100%; max-height: 70cqh; min-height: 0; }
 /* `display` der Regeln oben bzw. von .btn höbe das hidden-Attribut auf */
 .wippe-sharebox .btn[hidden], .presenter .wzpane[hidden], .presenter .wzpane [hidden] { display: none; }
+.presenter.with-wz .wippepane, .presenter.with-wz .plenumpane, .presenter.with-wz .videopane, .presenter.with-wz .pollpane, .presenter.with-wz .collectpane { display: none; }
 .presenter.with-wz .curcol { grid-template-rows: minmax(0, 1fr) auto; gap: clamp(.4rem, 1vw, .8rem); }
 .presenter.with-wz.with-notes .curcol { grid-template-rows: minmax(0, 1fr) auto minmax(0, 22%); }
 .presenter .wzpane { display: grid; align-content: start; gap: .5rem; justify-self: center; width: min(100%, 66rem); max-height: 52vh; overflow: auto; overscroll-behavior: contain;

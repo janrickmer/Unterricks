@@ -55,7 +55,7 @@ export async function routeStudentUnshare(c, lessonId) {
   const body = await readJson(c.request, 2000);
   const key = typeof body.q === "string" ? questionKey(body.q) : "";
   const voter = await voterOf(c, lessonId, student.id);
-  await hitLimit(c.db, "wf:" + voter, RATE, c.now, (ms) => "Bitte warte " + fmtWait(ms) + ".");
+  await hitLimit(c.db, "wz:" + voter, RATE, c.now, (ms) => "Bitte warte " + fmtWait(ms) + ".");
   // nur melden, wenn wirklich etwas gelöscht wurde
   if (await c.db.prepare("DELETE FROM wippe_shares WHERE lesson_id=?1 AND qk=?2 AND voter=?3 RETURNING id").bind(lessonId, key, voter).first()) await changed(c, lessonId);
   return json({ ok: true });
