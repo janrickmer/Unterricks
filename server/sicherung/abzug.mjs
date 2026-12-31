@@ -28,7 +28,7 @@ export function objektPfad(daten, datei) {
 export const leseStromSicher = (p) => createReadStream(p, { flags: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK });
 
 export const DATENBANKEN = [
-  { name: "db.sqlite", ohne: ["locks"] },
+  { name: "db.sqlite", ohne: ["locks", "wippe_shares"] },   // freigegebene Wippen: höchstens 14 Tage (E57), also nie in einer Sicherung
   { name: "raeume.sqlite", ohne: [], fluechtig: ["auftraege"] },          // Auftragsliste der Laufzeit ändert sich laufend (Zeitpunkte, Versuche)
   { name: "dateien/verzeichnis.sqlite", ohne: ["entsorgen"] },
 ];

@@ -6,7 +6,7 @@
 // Baut sich nur beim Aufklappen neu (nie unter dem Fokus). Nur textContent – nie innerHTML.
 import { h, busy, stateLine, nn, confirmDialog, downloadBlob } from "./ui.js";
 import { wippeGraphic, wippePng } from "./wippeview.js";
-import { wippeSlidesOf, strictWippeSpec, isWippeKind, wippesWithoutPlenum, wippeFileName, withoutOtherSlides, WIPPE_KINDS, WIPPE_NAME, WIPPE_LIMITS, WIPPE_TASK_DEFAULT } from "./wippe.js";
+import { wippeSlidesOf, strictWippeSpec, isWippeKind, wippesWithoutPlenum, wippeFileName, wippeTilt, TILT_WORD, withoutOtherSlides, WIPPE_KINDS, WIPPE_NAME, WIPPE_LIMITS, WIPPE_TASK_DEFAULT } from "./wippe.js";
 import { cleanSlideLine } from "./shared.js";
 
 const LIM = WIPPE_LIMITS;
@@ -90,11 +90,11 @@ export function wippesPanel({ p, lessonId = null, request, onSaved, others = () 
     shared.hidden = !shares.length;
     paintSum();
     shared.replaceChildren(h("h4", { text: "Freigegebene Wippen" }), h("ul", { class: "wippesharelist" }, shares.map((x) => {
-      const view = h("div", {}), name = "Wippe " + x.num + " · " + x.code + " · " + (x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente");
+      const view = h("div", {}), name = "Wippe " + x.num + " · " + x.code + " · " + (x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente") + " · " + TILT_WORD[wippeTilt(x.items)];
       const items = x.items.map((y, i) => ({ id: i.toString(16).padStart(8, "0"), t: y.t, w: y.w }));
       const btn = (text, fn) => h("button", { class: "btn small", type: "button", "aria-label": text + ": " + name, onclick: (e) => fn(e.currentTarget) }, text);
       return h("li", {}, h("p", { text: name + " – " + x.q }), h("div", { class: "row" },
-        btn("Ansehen", () => { if (view.firstChild) view.replaceChildren(); else { const g = wippeGraphic({ label: x.q }); g.set(items); view.replaceChildren(g.el); } }),
+        btn("Ansehen", (b) => { if (view.firstChild) view.replaceChildren(); else { const g = wippeGraphic({ label: x.q }); g.set(items); view.replaceChildren(g.el); } b.setAttribute("aria-expanded", String(!!view.firstChild)); }),
         btn("Als Bild herunterladen", (b) => busy(b, async () => downloadBlob(await wippePng({ q: x.q, n: x.n, code: x.code, items }), wippeFileName(x.q, x.code)), "Bild wird erstellt …")),
         btn("Löschen", async () => {
           if (!(await confirmDialog("Wippe löschen", name + " wird gelöscht – auch am Gerät steht sie dann nicht mehr als freigegeben.", "Löschen", true))) return;
@@ -103,7 +103,8 @@ export function wippesPanel({ p, lessonId = null, request, onSaved, others = () 
         })), view);
     })));
   }
-  if (lessonId) Promise.resolve(request("GET", "/api/teacher/lessons/" + lessonId + "/wippe-shares")).then((r) => { shares = (r && r.shares) || []; paintShares(); }).catch(() => {});
+  if (lessonId) Promise.resolve(request("GET", "/api/teacher/lessons/" + lessonId + "/wippe-shares")).then((r) => { shares = (r && r.shares) || []; paintShares(); })
+    .catch(() => { shared.hidden = false; shared.replaceChildren(h("p", { class: "small err", role: "alert", text: "Die freigegebenen Wippen konnten nicht geladen werden. Bitte laden Sie die Seite neu." })); });
   let seq = 0, rowsNow = null, paintMiss = () => {};
   function paint() {
     const list = wippeSlidesOf(p), rows = h("div", { class: "collectrows" });

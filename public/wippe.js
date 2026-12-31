@@ -192,7 +192,7 @@ export function showSpots(slides) {
     if (w.kind !== "wippe" || done.has(questionKey(w.q))) continue;
     const key = questionKey(w.q);
     done.add(key);
-    const p = xs.find((x) => x.kind === "plenum" && x.n > 1 && questionKey(x.q) === key);
+    const p = xs.find((x) => x.kind === "plenum" && x.n > w.n && questionKey(x.q) === key);
     const after = p ? p.n - 1 : w.n;
     if (!out.has(after)) out.set(after, w.q);
   }
@@ -386,6 +386,7 @@ export function wippeLayout(items, measure = approxMeasure) {
 }
 export const WIPPE_COLORS = { bg: "#ffffff", pro: "#2e7d32", proBg: "#e8f5e9", proText: "#1b4d1f", contra: "#c62828", contraBg: "#ffebee", contraText: "#7f1d1d",
   pivot: "#546271", ground: "#9aa5b1", label: "#37474f", beamText: "#ffffff", title: "#1f2933" };
+export const TILT_WORD = { pro: "neigt zu Pro", contra: "neigt zu Contra", even: "ausgeglichen" };
 export const tiltText = (tilt, sum) => (tilt === "pro" ? "Die Wippe neigt sich zur Pro-Seite (Überhang " + weightText(sum) + ")."
   : tilt === "contra" ? "Die Wippe neigt sich zur Contra-Seite (Überhang " + weightText(sum) + ")." : "Die Wippe ist ausgeglichen.");
 /* Dateiname des Bildes: „Argumentationswippe-<Frage, ASCII, gekürzt>.png“ */
@@ -658,7 +659,7 @@ export function wippePromptSection({ analog = false } = {}) {
     "## Argumentationswippe und Plenums-Argumente",
     "Sollen die Schüler:innen in der Stunde Argumente zu einer Beurteilungsfrage abwägen, startet die Präsentation an dieser Stelle eine Argumentationswippe: Auf jedem Schüler-iPad erscheint unter der Präsentation ein Fenster " +
       "mit der Beurteilungsfrage, der Aufgabe und einer Wippe (links grün Pro, rechts rot Contra). Die Schüler:innen tragen beliebig viele Argumente ein, gewichten jedes mit −3 bis +3 und sehen, wohin sich die Wippe neigt; " +
-      "das Fenster bleibt auf den folgenden Folien und liegt nur auf ihrem Gerät.",
+      "das Fenster bleibt auf den folgenden Folien und liegt auf ihrem Gerät (bei mir nur, wenn jemand seine Wippe freigibt).",
     "Direkt auf die Wippe-Folie folgt immer eine Folie „Plenums-Argumente“: Dort trage ich im Gespräch Pro- und Contra-Argumente live in eine zweispaltige Tabelle ein, die Schüler:innen lesen auf ihren Geräten mit und " +
       "bewerten danach jedes Argument einzeln; mit „Gruppenergebnis sichtbar machen“ zeigt Unterricks, wie der Kurs die Argumente gewichtet.",
     "Lege beide Folien an, wo der Stundenverlauf unten das Abwägen von Argumenten zu einer Beurteilungsfrage vorsieht (z. B. „… auf der Argumentationswippe in der Live-Präsentation festhalten“) – sonst nicht. " +

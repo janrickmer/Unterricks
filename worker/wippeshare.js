@@ -36,6 +36,7 @@ export async function routeStudentShare(c, lessonId) {
   if (!w) throw new HttpError(409, "share_closed", "Diese Wippe ist in dieser Stunde nicht freigeschaltet.");
   const since = shareSince(c.now);
   if (lesson.lesson_date && lesson.lesson_date < since) throw new HttpError(409, "share_old", "Die Stunde ist länger als 14 Tage her.");
+  if (await c.db.prepare("SELECT 1 AS x FROM lessons WHERE id=?1 AND cancelled=1").bind(lessonId).first()) throw new HttpError(409, "share_closed", "Diese Stunde fällt aus.");
   const voter = await voterOf(c, lessonId, student.id);
   await hitLimit(c.db, "wf:" + voter, RATE, c.now, (ms) => "Zu viele Freigaben. Bitte warte " + fmtWait(ms) + ".");
   // Nummer in derselben Anweisung: höchste vorhandene plus eins; eine geänderte Fassung behält sie, bekommt aber eine neue Kennung (am Beamer neu zu wählen)
@@ -53,8 +54,10 @@ export async function routeStudentUnshare(c, lessonId) {
   const { student } = await requireAccess(c, lessonId);
   const body = await readJson(c.request, 2000);
   const key = typeof body.q === "string" ? questionKey(body.q) : "";
-  await c.db.prepare("DELETE FROM wippe_shares WHERE lesson_id=?1 AND qk=?2 AND voter=?3").bind(lessonId, key, await voterOf(c, lessonId, student.id)).run();
-  await changed(c, lessonId);
+  const voter = await voterOf(c, lessonId, student.id);
+  await hitLimit(c.db, "wf:" + voter, RATE, c.now, (ms) => "Bitte warte " + fmtWait(ms) + ".");
+  // nur melden, wenn wirklich etwas gelöscht wurde
+  if (await c.db.prepare("DELETE FROM wippe_shares WHERE lesson_id=?1 AND qk=?2 AND voter=?3 RETURNING id").bind(lessonId, key, voter).first()) await changed(c, lessonId);
   return json({ ok: true });
 }
 

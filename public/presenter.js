@@ -11,7 +11,7 @@ import { collectMarkOf, cleanCollectSlides, collectSlidesOf, collectSlideAt, wit
   COLLECT_NAME, COLLECT_LIMITS, CLOUD_TITLE, TEXTS_TITLE, COLLECT_ALL_ON, COLLECT_ALL_OFF, collectAllText } from "./collects.js";
 import { beamerCollect } from "./collectview.js";
 import { wippeMarkOf, cleanWippeSlides, wippeSlidesOf, withoutOtherSlides, wippeSlideAt, wippeKey, cleanPlenumState, applyPlenum, cleanArgText, plenumResult, pointsText, PLENUM_TEACHER as PLT,
-  WIPPE_LIMITS, SIDES, showSpots, questionKey, wippeTilt } from "./wippe.js";
+  WIPPE_LIMITS, SIDES, showSpots, questionKey, wippeTilt, TILT_WORD } from "./wippe.js";
 import { beamerPlenum, beamerShare, wippeGraphic, SHARE_ASK } from "./wippeview.js";
 import { timerBand } from "./timerband.js";
 import { videoMarkOf, cleanVideoSlides, videoSlidesOf, videoAt, videoName, videoClipText, videoWatchUrl, videoPosNow, clampPos, cleanVideoReport, ytErrorText, fmtClock, YT_STATE, slideTitleOf } from "./videoslides.js";
@@ -774,14 +774,15 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   stage.append(pStage.el);
   /* ---------- Freigegebene Wippen zeigen (Paket 4.H4 D): ein Zustand über der Folie davor – Foliennummern, Notizen und Downloads bleiben ---------- */
   const spots = showSpots(wippeSlides);
-  let wz = false, wzId = null, wzShares = null, wzView = null, wzOpen = false, wzAt = 0, wzKey = "";
+  let wz = false, wzId = null, wzShares = null, wzFail = false, wzView = null, wzOpen = false, wzAt = 0, wzKey = "";
   const wzQ = () => (wz ? spots.get(cur) || null : null);
   const wzStage = beamerShare();
   stage.append(wzStage.el);
   const wzList = h("ul", {}), wzPrev = h("div", {}), wzNote = h("p", { class: "pv-msg", role: "status" }), wzQP = h("p", { class: "cp-q" });
   const wzToggle = h("button", { class: "btn small wz-toggle", type: "button", "aria-expanded": "false", onclick: () => { wzOpen = !wzOpen; wzPaint(); } });
+  const wzRetry = h("button", { class: "btn small wz-retry", type: "button", hidden: true, onclick: () => wzLoad() }, "Erneut laden");
   const wzPane = h("section", { class: "wzpane", hidden: true, "aria-label": "Argumentationswippe zeigen" },
-    h("div", { class: "pv-head" }, icon("scale"), h("p", { class: "pv-title", text: "Argumentationswippe zeigen" })), wzQP, wzNote, wzToggle, wzList, wzPrev);
+    h("div", { class: "pv-head" }, icon("scale"), h("p", { class: "pv-title", text: "Argumentationswippe zeigen" })), wzQP, wzNote, wzRetry, wzToggle, wzList, wzPrev);
   curCol.insertBefore(wzPane, notesBox);
   const wzMine = () => (wzShares || []).filter((x) => questionKey(x.q) === questionKey(wzQ() || ""));
   const wzWire = () => {
@@ -791,21 +792,23 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   };
   function sendWzWin() { if (bc && beamers.size) try { bc.postMessage({ t: "wz", id: pid, at: claimAt, wz: peek ? null : wzWire() }); } catch {} }
   async function wzLoad() {
-    try { wzShares = (await api("GET", "/api/teacher/lessons/" + lessonId + "/wippe-shares", { token })).shares; }
-    catch { wzNote.textContent = "Die freigegebenen Wippen konnten nicht geladen werden."; return; }
+    try { wzShares = (await api("GET", "/api/teacher/lessons/" + lessonId + "/wippe-shares", { token })).shares; wzFail = false; }
+    catch { wzFail = true; wzPaint(); return; }
     wzPaint(); sendWzWin();
   }
   const wzPick = (id) => { wzId = id; live.send({ t: "wippeshow", id }); wzPaint(); sendWzWin(); };
-  const wzLine = (x, code) => ["Wippe " + x.num, ...(code ? [x.code] : []), x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente", { pro: "neigt zu Pro", contra: "neigt zu Contra", even: "ausgeglichen" }[wippeTilt(x.items)]].join(" · ");
+  const wzLine = (x, code) => ["Wippe " + x.num, ...(code ? [x.code] : []), x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente", TILT_WORD[wippeTilt(x.items)]].join(" · ");
   const wzGraphic = (x) => { const g = wippeGraphic({ label: x.q }); g.set(x.items.map((y, i) => ({ id: i.toString(16).padStart(8, "0"), t: y.t, w: y.w }))); return g.el; };
   function wzPaint() {
     const q = wzQ(), sep = separate(), a = document.activeElement, had = !!a && wzPane.contains(a) ? a.getAttribute("data-wz") : null;
     wzPane.hidden = !q;
+    wzRetry.hidden = !wzFail;
+    root.classList.toggle("with-wz", !!q);
     wzStage.set(q && !sep && !peek ? wzWire() : null);
     if (!q) { wzView = null; wzOpen = false; wzKey = ""; return; }
     wzQP.textContent = q;
     const list = wzMine();
-    wzNote.textContent = wzShares === null ? "Freigaben werden geladen …" : !list.length ? "Noch keine Wippe freigegeben – mit „Weiter“ geht es direkt weiter."
+    wzNote.textContent = wzFail ? "Die freigegebenen Wippen konnten nicht geladen werden." : wzShares === null ? "Freigaben werden geladen …" : !list.length ? "Noch keine Wippe freigegeben – mit „Weiter“ geht es direkt weiter."
       : sep ? "Ein Klick öffnet die Wippe nur hier; „Am Beamer zeigen“ bringt sie nach vorn." : "Dieser Bildschirm ist für die Klasse mit zu sehen: Ein Klick zeigt die Wippe groß, ein zweiter nimmt sie weg.";
     wzToggle.hidden = sep || !list.length;
     wzToggle.textContent = wzOpen ? "Liste zuklappen" : "Freigegebene Wippen anzeigen (" + list.length + ")";
@@ -1008,7 +1011,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (!vLocal) {
       const n0 = vs.n, id0 = vs.id;
       vLocal = ytPlayer(vs, { label: videoName(vs), autoplay: vs.playing, onChange: (x) => { if (!vs || vs.n !== n0 || vs.id !== id0) return; vRep = { ...x, n: n0, id: id0, rev: vs.rev, at: performance.now() }; vAnchor(); vPaint(); } });
-      stage.replaceChildren(vLocal.el, tb.el, cStage.el, pStage.el);
+      stage.replaceChildren(vLocal.el, tb.el, cStage.el, pStage.el, wzStage.el);
     }
     vLocal.set({ playing: vs.playing, pos: videoPosNow(vs, Date.now()), at: performance.now(), rev: vs.rev });
   }
@@ -1046,7 +1049,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   }
   // „Weiter“: auf einer Videofolie zuerst das Video starten
   function forward() {
-    if (!peek && !vs && vStarted !== cur && videoOf(cur)) { vSet(true); return; }
+    if (!peek && !wz && !vs && vStarted !== cur && videoOf(cur)) { vSet(true); return; }
     step(1);
   }
   // „Weiter“ und „Zurück“ führen durch die Folie zum Zeigen einer Wippe hindurch (Paket 4.H4 D)
@@ -1063,7 +1066,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     cPaint();   // ebenso Wortwolke und Textbündel (Nachtrag 54)
     wPaint();   // ebenso Argumentationswippe und Plenums-Argumente (Nachtrag 70)
     wzPaint();
-    const v = !peek ? videoOf(cur) : null;
+    const v = !peek && !wz ? videoOf(cur) : null;
     root.classList.toggle("with-video", !!v);
     if (!v) { clearInterval(vTick); vTick = null; return; }
     const open = !!vs && vs.n === cur, ph = open ? vPhase() : "idle", r = open ? vReport() : null;
@@ -1237,14 +1240,15 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
       // ebenso die Plenums-Argumente der aktuellen Folie (Nachtrag 70)
       if (!m.active) plmSrv.clear();
       // Folie zum Zeigen: die gewählte Wippe vom Server; neue bzw. gelöschte Freigaben ohne Neuladen (Paket 4.H4)
-      if (m.active && m.fileId === file.id && m.slide === cur && wz && m.wz) wzId = m.wz.id || null;
+      // sofort ans Beamerfenster: eine zurückgenommene Wippe darf nicht vom Nachladen der Liste abhängen
+      if (m.active && m.fileId === file.id && m.slide === cur && wz && m.wz && wzId !== (m.wz.id || null)) { wzId = m.wz.id || null; sendWzWin(); }
       if (m.sharesAt && m.sharesAt !== wzAt) { wzAt = m.sharesAt; if (wz) wzLoad(); }
       if (wz) wzPaint();
       if (adopted || moved || !m.active) setPlenum(m.active && m.fileId === file.id ? m.plenum : null);
       if (!adopted && !moved && m.active && m.fileId === file.id && Number.isInteger(m.slide)) {
         adopted = true;
         const k = Math.min(Math.max(first, m.slide), n), pk = withCode && k >= 1 && m.codeShown === true;
-        const ask = !!m.wz && !pk && spots.has(k);
+        const ask = !!m.wz && spots.has(k);
         if (k !== cur || pk !== peek || ask !== wz) { cur = k; peek = pk; wz = ask; wzId = (ask && m.wz.id) || null; paint(); if (wz) wzLoad(); }
         setPoll(m.slide === cur ? m.poll : null);
         setCollect(m.slide === cur ? m.collect : null);
@@ -1266,7 +1270,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     paintInfo();
   });
   // nach einer Wiederverbindung: das Video am Beamergerät erneut setzen (der Server hat beim erneuten Start der Präsentation keins mehr)
-  live.onOpen = () => { if (vs && vs.target === "device") vDispatch(); };
+  live.onOpen = () => { if (vs && vs.target === "device") vDispatch(); if (wz) wzLoad(); };
   function paintInfo() { clear(info).append(...(connOk ? [] : [icon("alert"), "Verbindung wird wiederhergestellt … · "]), students + " Schüler:in" + (students === 1 ? "" : "nen") + " verbunden"); }
   /* ---------- Beamer über ein zweites Gerät (Nachtrag 15) ---------- */
   // verbunden: der Knopf selbst zeigt den Stand („Beamer verbunden“, öffnet „Beamer trennen“) – die Leiste bleibt so schmal wie bisher;

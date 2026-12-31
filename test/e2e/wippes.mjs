@@ -205,7 +205,7 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     const badCode = await sdlg.locator(".err").textContent();
     await sdlg.locator("input").fill("AB.1"); await sdlg.getByRole("button", { name: WT.shareOk }).click();
     await wb.locator(".wippe-shared", { hasText: WT.shared("AB.1", 1) }).waitFor({ timeout: 10000 });
-    ok(badCode === WT.badCode && await wb.getByRole("button", { name: WT.unshare }).isVisible(), "freigegeben mit Kürzel (ein ungültiges wird abgelehnt): „" + WT.shared("AB.1", 1) + "“");
+    ok(badCode === WT.badCode && await wb.getByRole("button", { name: WT.unshare }).isVisible() && await wb.getByRole("button", { name: WT.shareUpdate }).isHidden(), "freigegeben mit Kürzel (ein ungültiges wird abgelehnt): „" + WT.shared("AB.1", 1) + "“");
     await p2.keyboard.press("ArrowRight");
     const wz = pr.locator(".wzpane");
     await wz.getByRole("button", { name: /Wippe 1 · AB\.1 · 3 Argumente/ }).click();
@@ -349,7 +349,7 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     // nur das ausdrückliche Freigeben (Paket 4.H4) schickt Argumente; die eigene Freigabe steht dann auch in den Daten
     const sent = bodies1.filter((x) => !x.includes("/wippe-share ")).join("\n");
     const own = sd.wippeShares || []; delete sd.wippeShares;
-    if (own.length !== 1 || own[0].code !== "AB.1") sd.wippes = null;
+    ok(own.length === 1 && own[0].code === "AB.1", "die eigene Freigabe steht in den Daten der Sitzung");
     ok(JSON.stringify((sd.wippes || []).map((x) => [x.n, x.q])) === JSON.stringify([[2, Q], [4, Q2]]) && !JSON.stringify(sd).includes(A3) && !JSON.stringify(sd).includes("Mehrheiten")
       && !sent.includes(A1) && !sent.includes("Verfahren dauern") && !sent.includes("langen Arguments"),
       "Server: in den Daten der Sitzung nur die freigeschalteten Wippen (Folie und Frage) – weder die eigenen Argumente noch die Plenums-Argumente; das iPad hat seine Argumente nie gesendet");

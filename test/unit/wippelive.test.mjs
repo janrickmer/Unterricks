@@ -599,3 +599,12 @@ test("Freigaben: prüfen, Nummer, nur eigene zurücknehmen, am Beamer ohne Kürz
   await c.db.batch(cleanupStatements(c.db, CLOCK));
   assert.equal(count(), 0, "und nachts gelöscht");
 });
+
+test("Freigaben gehen mit der gelöschten Sitzung (Paket 4.H4)", async () => {
+  CLOCK = Date.parse("2026-12-07T08:10:00+01:00");
+  const c = await setup(), room = c.room(), t = await join(room, "teacher", "&lid=" + LESSON);
+  await send(room, t, start({ slide: 2 }));
+  await sharePost(c, WS.routeStudentShare, { q: Q, code: "AB", items });
+  c.db.raw.prepare("DELETE FROM lessons WHERE id=?").run(LESSON);
+  assert.equal(c.db.raw.prepare("SELECT COUNT(*) n FROM wippe_shares").get().n, 0);
+});

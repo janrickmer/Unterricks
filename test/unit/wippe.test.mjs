@@ -240,3 +240,10 @@ test("applyPlenum: Stand des Servers plus unquittierte Befehle – schon Angewen
   const leer = W.applyPlenum(out, [{ op: "clear" }, { op: "del", id: "11111111" }]);
   assert.deepEqual([leer.args, leer.res, leer.voters, leer.phase, leer.shown], [[], [], 0, "collect", false]);
 });
+
+test("showSpots: direkt vor der Plenums-Folie derselben Frage, sonst nach der Wippe; ein Plenum davor zählt nicht (Paket 4.H4 D)", () => {
+  const s = (xs) => [...W.showSpots(xs)];
+  assert.deepEqual(s([{ n: 2, kind: "wippe", q: "A?" }, { n: 5, kind: "plenum", q: "a?" }]), [[4, "A?"]]);
+  assert.deepEqual(s([{ n: 2, kind: "wippe", q: "A?" }, { n: 6, kind: "wippe", q: "B?" }]), [[2, "A?"], [6, "B?"]]);
+  assert.deepEqual(s([{ n: 2, kind: "plenum", q: "A?" }, { n: 4, kind: "wippe", q: "A?" }]), [[4, "A?"]]);
+});

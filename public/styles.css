@@ -2919,11 +2919,19 @@ textarea.sich-key:focus-visible { outline: 3px solid var(--ring, var(--fach-text
 .wippe-code { max-width: 12ch; }
 .bm-share .bpl-card { justify-items: center; }
 .bm-share .wippe-svg { width: 100%; max-height: 70cqh; min-height: 0; }
-.wzpane ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
-.wzpane li .btn { width: 100%; white-space: normal; text-align: left; }
-.wzpane .wippe-svg { max-width: 100%; }
-.presenter .wzpane { display: grid; gap: .5rem; }
-.presenter .wzpane[hidden] { display: none; }
+/* `display` der Regeln oben bzw. von .btn höbe das hidden-Attribut auf */
+.wippe-sharebox .btn[hidden], .presenter .wzpane[hidden], .presenter .wzpane [hidden] { display: none; }
+.presenter.with-wz .curcol { grid-template-rows: minmax(0, 1fr) auto; gap: clamp(.4rem, 1vw, .8rem); }
+.presenter.with-wz.with-notes .curcol { grid-template-rows: minmax(0, 1fr) auto minmax(0, 22%); }
+.presenter .wzpane { display: grid; align-content: start; gap: .5rem; justify-self: center; width: min(100%, 66rem); max-height: 52vh; overflow: auto; overscroll-behavior: contain;
+  padding: .8rem 1rem; border-radius: 14px; background: #141c2e; color: #f1f4fa; }
+.presenter .wzpane p { margin: 0; }
+.presenter .wzpane ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.presenter .wzpane .btn { --ring: #fff; background: #1d2840; color: #fff; border-color: #6b7a96; min-height: 44px; white-space: normal; text-align: left; }
+.presenter .wzpane li .btn { width: 100%; }
+.presenter .wzpane .btn:hover { background: #26324d; }
+.presenter .wzpane .btn.on { background: #2b4a8f; border-color: #8fb0f0; }
+.presenter .wzpane .wippe-svg { width: 100%; max-width: 34rem; justify-self: center; }
 .wippesharelist { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
 .wippesharelist p { margin: 0 0 .3rem; }
 .wippeshares[hidden] { display: none; }
