@@ -46,7 +46,7 @@ export const SLV_TEXT = {
   locked: (n) => "Dieses Feibeitsblatt erscheint, sobald dich die Präsentation oben dorthin schickt (Folie " + n + ").",
   unlocked: (title, nr) => "Neu freigeschaltet: Feibeitsblatt „" + title + "“" + (nr ? " bei Station " + nr : "") + ".",
   // Folien an ihrer Station und Fallbeispiele (Umbau 4.H5)
-  stationSlides: "Folien dieser Station",
+  stationSlides: "Folien der Station",
   stationLoading: "Die Folien werden geladen …",
   stationDownload: "Folien dieser Station herunterladen",
   stationDownloadFail: "Die Folien dieser Station ließen sich nicht einzeln herunterladen. Du kannst stattdessen die ganze Präsentation herunterladen.",
@@ -172,9 +172,9 @@ async function pdfSlides(bytes) {
 export function selbstlernView(o) {
   let d = o.d;
   const sl = d.selbstlern, stations = sl.stationen || [], ids = stations.map((s) => s.id).filter(Boolean);
-  const done = readDone(o.lessonId, ids, o.store), cleanup = [];
-  let bots = [];
-  o.onLeave(() => { for (const fn of cleanup.splice(0)) { try { fn(); } catch {} } });
+  const done = readDone(o.lessonId, ids, o.store);
+  let bots = [], cleanup = [];   // cleanup: [{el, fn}] – was in el läuft, endet mit der Seite bzw. wenn die Station verschwindet
+  o.onLeave(() => { for (const x of cleanup.splice(0)) { try { x.fn(); } catch {} } });
 
   // 0) Leitpräsentation (Nachtrag 75): Feibeitsblätter erscheinen erst ab der Folie, die erstmals ihre Bearbeitung anweist (locks: {CODE: Folie}, vom Server)
   const gFile = sl.guide && typeof sl.guide.fileId === "string" ? (d.files || []).find((x) => x.id === sl.guide.fileId && x.kind === "file") || null : null;
@@ -223,17 +223,18 @@ export function selbstlernView(o) {
   const near = folien && new IntersectionObserver((seenNow) => { for (const e of seenNow) if (e.isIntersecting) { near.unobserve(e.target); const go = waiting.get(e.target); waiting.delete(e.target); if (go) go(); } }, { rootMargin: "500px 0px" });
   const waiting = new Map();   // Platzhalter → Fenster anlegen
   let guideP = null;   // die Leitpräsentation einmal für alle Fenster
-  cleanup.push(() => { if (near) near.disconnect(); if (guideP) guideP.then((x) => x.slides.destroy(), () => {}); });
+  cleanup.push({ el: null, fn: () => { if (near) near.disconnect(); if (guideP) guideP.then((x) => x.slides.destroy(), () => {}); } });
   const openGuide = () => (guideP ||= openPdf(gFile, true).catch((e) => { guideP = null; throw e; }));
-  const head = h("ol", { class: "slv-stations" }, items(0, picker.head.length)), tail = h("ol", { class: "slv-stations" }), fixed = cleanup.length;
+  const head = h("ol", { class: "slv-stations" }, items(0, picker.head.length)), tail = h("ol", { class: "slv-stations" });
   const plan = h("section", { class: "card slv-plan", "aria-labelledby": "slv-plan-h" },
     h("div", { class: "slv-planhead" }, h("h2", { id: "slv-plan-h", text: SLV_TEXT.planH }), sum),
     h("p", { class: "hint slv-planhint", text: SLV_TEXT.planHint }), progress, picker.head.length ? head : null, picker.el, picker.el ? tail : null);
   paintTail();
   // Stationen hinter der Frage neu zeichnen (Fallbeispiel gewählt bzw. geändert); was in ihnen lief, endet
   function paintTail() {
-    for (const fn of cleanup.splice(fixed)) { try { fn(); } catch {} }
     const inTail = (el) => tail.contains(el);
+    for (const x of cleanup) if (inTail(x.el)) { try { x.fn(); } catch {} }
+    cleanup = cleanup.filter((x) => !inTail(x.el));
     bots = bots.filter((b) => !inTail(b.box)); lockedEls = lockedEls.filter((x) => !inTail(x.slot));
     for (const el of [...waiting.keys()]) if (inTail(el)) { near.unobserve(el); waiting.delete(el); }
     clear(tail).append(...items(picker.head.length));
@@ -313,7 +314,7 @@ export function selbstlernView(o) {
   /* ---------- Folien einer Station (Umbau 4.H5): das Fenster entsteht erst, wenn die Station in die Nähe des Sichtbereichs kommt ---------- */
   function stationSlides(s, pages) {
     const box = h("div", { class: "slv-stslides wait" });
-    waiting.set(box, () => box.append(pdfBox(gFile, { title: SLV_TEXT.stationSlides, headTag: "h4", headId: "slv-gv-h-" + s.nr, downloadText: SLV_TEXT.stationDownload, fileName: s.titel, pages, onReady: () => box.classList.remove("wait"), onFail: () => box.classList.remove("wait") })));
+    waiting.set(box, () => box.append(pdfBox(gFile, { title: SLV_TEXT.stationSlides + " „" + s.titel + "“", headTag: "h4", headId: "slv-gv-h-" + s.nr, downloadText: SLV_TEXT.stationDownload, fileName: s.titel, pages, onReady: () => box.classList.remove("wait"), onFail: () => box.classList.remove("wait") })));
     near.observe(box);
     return box;
   }
@@ -339,7 +340,7 @@ export function selbstlernView(o) {
       }
     };
     let viewer = null, slides = null, alive = true;
-    cleanup.push(() => { alive = false; if (viewer) viewer.destroy(); if (slides) slides.destroy(); });
+    cleanup.push({ el: wrap, fn: () => { alive = false; if (viewer) viewer.destroy(); if (slides) slides.destroy(); } });
     const load = async (focus) => {
       clear(wrap).append(h("p", { class: "slv-loading", role: "status" }, h("span", { class: "spin", "aria-hidden": "true" }), pages ? SLV_TEXT.stationLoading : SLV_TEXT.presLoading(name)));
       try {
@@ -353,6 +354,7 @@ export function selbstlernView(o) {
           download: pages ? downloadPages : downloadAll });
         clear(wrap).append(viewer.el);
         if (o2.onReady) o2.onReady();
+        if (pages) viewer.el.querySelector(".sv-dl").setAttribute("aria-label", o2.downloadText + " – " + o2.fileName);   // mehrere Fenster: in der Liste der Knöpfe zu unterscheiden (WCAG 2.4.4)
         if (o2.start > 1 && o2.start <= sd.total) viewer.go(o2.start);   // Leitpräsentation: dort weiter, wo dieses Gerät zuletzt war
         if (focus) focusIfIdle(viewer.el.querySelector(".sv-frame"), focus);
       } catch (e) {
@@ -392,7 +394,7 @@ export function selbstlernView(o) {
       fig.classList.add("loaded");
       try { frame.focus(); } catch { open.focus(); }   // der Knopf ist weg – sonst landete der Fokus am Seitenanfang
     });
-    cleanup.push(() => { if (shown) { shown.box.remove(); shown = null; } });   // Seite verlassen: Wiedergabe beenden
+    cleanup.push({ el: fig, fn: () => { if (shown) { shown.box.remove(); shown = null; } } });   // Seite verlassen: Wiedergabe beenden
     return fig;
   }
 
@@ -481,7 +483,7 @@ export function selbstlernView(o) {
     load(0).catch(() => { msg.textContent = SLV_TEXT.mediaFail; });
     // abgelaufener Link (Seite stundenlang offen): einmal neu holen und an derselben Stelle weiter
     player.addEventListener("error", () => { if (Date.now() > until - 60e3) load(player.currentTime || 0).catch(() => { msg.textContent = SLV_TEXT.mediaFail; }); else msg.textContent = SLV_TEXT.mediaFail; });
-    cleanup.push(() => { alive = false; try { player.pause(); player.removeAttribute("src"); player.load(); } catch {} });
+    cleanup.push({ el: player, fn: () => { alive = false; try { player.pause(); player.removeAttribute("src"); player.load(); } catch {} } });
     return h("div", { class: "slv-el slv-media", "data-ai-generated": "true", "data-digital-source-type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia" },
       h("p", { class: "slv-ainote small", text: MEDIA_AI_NOTE(video) }), player, msg);
   }

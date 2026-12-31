@@ -127,7 +127,12 @@ export async function leitpraesentationE2E({ browser, tp, BASE, T, tool, ok, OUT
     ok(!rf.isError && rf.content[0].text.includes("die Folien stehen weiter an ihren Stationen"), "save_selbstlern mit zwei Fallbeispielen: die Folien wandern mit ihren Stationen");
     await sp.reload(); await sp.locator(".slv-ask").waitFor({ timeout: 20000 });
     ok(await sp.locator("ol.slv-stations > li").count() === 1 && !(await sp.locator("main").textContent()).includes("Notfall-Feibeitsblatt") && (await sp.locator(".slv-ask").textContent()).includes("Wähle zuerst aus, dann geht es weiter."), "vor der Wahl endet der Ablaufplan an der Frage");
+    await shown(1);
     await sp.getByRole("button", { name: "Kosovo", exact: true }).click();
+    // das schon geladene Fenster vor der Frage läuft weiter: das Bild wechselt mit
+    const pic = () => win(1).locator(".sv-frame > img").getAttribute("src"), pic1 = await pic();
+    await win(1).locator(".sv-next").click();
+    ok(await sp.waitForFunction((x) => document.querySelector("#slv-st-1 .sv-frame > img").getAttribute("src") !== x, pic1, { timeout: 5000 }).then(() => true, () => false), "nach der Wahl blättert das Folienfenster vor der Frage weiter");
     const heads = () => sp.locator("ol.slv-stations > li h3").allTextContents();
     ok(JSON.stringify(await heads()) === JSON.stringify(["Station 1: Erklärvideo: Was ist Inflation?", "Station 2: Preise im Kosovo", "Station 3: " + FB, "Station 4: Schaubild"]) && !(await sp.locator("main").textContent()).includes("Preise in Mali") &&
       (await sp.locator(".slv-planhead .badge").textContent()) === "4 Stationen · ca. 65 Minuten", "nach der Wahl nur der eigene Weg, Nummern und Minuten stimmen");
