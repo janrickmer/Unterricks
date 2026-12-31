@@ -523,7 +523,7 @@ const TOOLS = [
       "Die Musterlösung (add_material_pdf mit selbstlern: true und musterloesung: true) gehört in keine Station und nicht in material: Unterricks zeigt sie den Schüler:innen von selbst ab dem Beginn der nächsten Sitzung. " +
       "Die „" + TEACHER_SUMMARY_TITLE + "“ (zusammenfassung_lehrkraft) und den „" + TEACHER_PLAN_TITLE + "“ (kurzplan_lehrkraft) änderst du dabei nicht – sie beschreiben die ursprüngliche Planung.",
     inputSchema: { type: "object", properties: { lesson_id: ID_ARG,
-      einleitung: { type: "string", maxLength: SELBSTLERN_LIMITS.intro, description: "optional: ein eigener Satz unter der Erklärung von Unterricks (z. B. zum Ziel der Stunde)" },
+      einleitung: { type: "string", maxLength: SELBSTLERN_LIMITS.intro, description: "optional: ein eigener Satz unter der Erklärung von Unterricks (z. B. zum Ziel der Stunde), ohne „heute“" },
       stationen: { type: "array", minItems: 1, maxItems: SELBSTLERN_LIMITS.stationsAll, description: "die Stationen in der Reihenfolge der Bearbeitung – höchstens " + SELBSTLERN_LIMITS.stations + " je Weg (gemeinsame und die eines Fallbeispiels), mit Varianten zusammen höchstens " + SELBSTLERN_LIMITS.stationsAll, items: { type: "object", properties: {
         titel: { type: "string", maxLength: SELBSTLERN_LIMITS.title },
         typ: { type: "string", enum: Object.keys(STATION_TYPES), description: "praesentation (selbst durchklickbare, erklärende Präsentation als PDF: file_id), feibeitsblatt (entwurf_id oder feibeitsblatt_code), " +

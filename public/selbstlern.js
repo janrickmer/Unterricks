@@ -469,8 +469,8 @@ export const GUIDE_RULES = [
   "- Aufbau: eine Startfolie (Thema, Ziel der Stunde, wie die Schüler:innen arbeiten), je Station kurze Erklärungen, Beispiele und Schaubilder (als Grafik gezeichnet, gut lesbar), dann die Arbeitsfolie mit Auftrag und Zeit; " +
     "zum Schluss eine Folie mit dem, was bis wann erledigt sein muss (Hausaufgabe).",
   "- Jede Station beginnt mit einer neuen Folie, und ihre Folien liegen direkt hintereinander. Eine Station, die keine Folien braucht, bekommt keine.",
-  "- Auf jeder Folie steht genau eine unsichtbare Zeile „" + STATION_MARK + ": 3“ als echter Text in einer Zeile. Die Zahl ist die laufende Nummer der Station in der Liste `stationen` von `save_selbstlern` (`get_lesson` nennt sie); Stationen für verschiedene Fallbeispiele haben verschiedene Nummern. " +
-    "Folien am Ende, die für alle gelten (z. B. die Hausaufgabe), tragen „" + STATION_MARK + ": Schluss“. Nur Folien ganz am Anfang, die für alle gelten (z. B. die Startfolie), tragen keine solche Zeile – Unterricks zeigt sie vor den Folien der ersten Station. " +
+  "- Auf jeder Folie – außer den gemeinsamen am Anfang – steht genau eine unsichtbare Zeile „" + STATION_MARK + ": 3“ als echter Text in einer Zeile. Die Zahl ist die laufende Nummer der Station in der Liste `stationen` von `save_selbstlern` (`get_lesson` nennt sie); Stationen für verschiedene Fallbeispiele haben verschiedene Nummern. " +
+    "Folien am Ende, die für alle gelten (z. B. die Hausaufgabe), tragen „" + STATION_MARK + ": Schluss“. Folien ganz am Anfang, die für alle gelten (z. B. die Startfolie), tragen keine solche Zeile – Unterricks zeigt sie vor den Folien der ersten Station. " +
     "Unsichtbar heißt: am besten als unsichtbarer Text (Textdarstellungsmodus 3, z. B. mit reportlab `setTextRenderMode(3)`), sonst höchstens 2 pt am unteren Rand in genau der Farbe des Hintergrunds – nie über anderem Inhalt.",
   "- Sichtbar nennen die Folien nur den Titel einer Station, nie ihre Nummer: Mit Fallbeispielen sehen die Schüler:innen andere Nummern.",
   "- Wenig Text je Folie, große Schrift, kurze Sätze in der Du-Form, passend zur Altersgruppe.",

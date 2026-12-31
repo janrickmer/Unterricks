@@ -39,7 +39,7 @@ test("Prompt: zwei Drittel der Zeit, Einzelarbeit, Sicherung über das Feibeitsb
     "keine Angaben über Schüler:innen", "In der Station gibst du keine file_id an.", "(MP4, M4A, MP3, AAC oder WAV, höchstens 95 MB)", "sag es mir und wähle eine andere Methode",
     "## Leitpräsentation (erst nach meiner Zustimmung, Schritt 9)", "direkt eine **PDF-Datei** im Querformat 16:9", "Text als echter Text (nicht als Bild)",
     "und als letzte Zeile steht in roter, fetter Schrift: „Weiter geht es unter diesen Folien.“",
-    "Auf jeder Folie steht genau eine unsichtbare Zeile „Unterricks-Station: 3“", "tragen „Unterricks-Station: Schluss“", "Sichtbar nennen die Folien nur den Titel einer Station, nie ihre Nummer",
+    "Auf jeder Folie – außer den gemeinsamen am Anfang – steht genau eine unsichtbare Zeile „Unterricks-Station: 3“", "tragen „Unterricks-Station: Schluss“", "Sichtbar nennen die Folien nur den Titel einer Station, nie ihre Nummer",
     "ob die Schüler:innen dort verschiedene Fallbeispiele bearbeitet haben", "sollen die Aufgaben danach getrennt werden?", "gilt diese Summe je Weg", "Schreib nie Hinweise wie „nur, wenn du in Gruppe X warst“", "(zusammen ca. 60 Minuten)",
     "9. Erst wenn die Sitzung umgestellt ist: Erstelle die Leitpräsentation", "10. Sage mir zum Schluss kurz",
     "dann löschst du sie mit `delete_material` (Papierkorb, 30 Tage wiederherstellbar)"]) assert.ok(p.includes(s), s);
