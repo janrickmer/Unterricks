@@ -271,7 +271,7 @@ async function openPresenter() {
   const root = document.querySelector(".presenter"), wpane = root.querySelector(".wippepane"), pane = root.querySelector(".plenumpane");
   // ohne die Felder der Quittung (Folie, Seite, Nummer)
   const sent = () => raw().map((m) => { if (m.t !== "plenum") return m; const { k, page, no, ...rest } = m; return rest; });
-  return { raw, pres, ws, posts, bc: chans[0], pid: (posts.find((m) => m.t === "claim") || {}).id, state, root, wpane, pane, sent, btn: (c) => pane.querySelector("." + c) };
+  return { socks, raw, pres, ws, posts, bc: chans[0], pid: (posts.find((m) => m.t === "claim") || {}).id, state, root, wpane, pane, sent, btn: (c) => pane.querySelector("." + c) };
 }
 
 test("Präsentationsansicht: Start-Nachricht mit den geltenden Wippe-/Plenums-Folien; Wippe-Folie mit kurzem Hinweis; Plenum: eintragen, Tasten im Feld blättern nicht", async () => {
@@ -365,6 +365,18 @@ test("Präsentationsansicht, ein Bildschirm: Bewerten freigeben, Punkte erst mit
     assert.equal(P.pane.querySelector(".cp-state").textContent, PLT.phaseShown);
     assert.deepEqual($$(".pm-pts", P.pane).map((x) => x.textContent), [W.pointsText(5, 2), W.pointsText(-1, 1)]);
     assert.deepEqual($$(".plenum-res-t", overlay).map((x) => x.textContent), ["Schützt die Grundrechte", "Nicht gewählt"], "das Gruppenergebnis groß über der Folie");
+    // hin und her geblättert: der letzte Stand bleibt stehen, auch wenn inzwischen ein Stand zu einer anderen Folie kommt (Paket 4.H4 A)
+    document._setFocus(null);
+    D.press("ArrowRight"); P.state({ slide: 4 }); D.press("ArrowLeft");
+    assert.equal($$(".pm-item", P.pane).length, 2);
+    // ein Befehl in einer schon toten Verbindung: die neue Verbindung bekommt ihn noch einmal
+    const spaet = P.pane.querySelector("#pm-in-contra");
+    spaet.value = "Spät"; D.fire(spaet.closest("form"), "submit");
+    P.ws.onclose();
+    for (let i = 0; i < 300 && P.socks.length < 2; i++) await D.sleep(10);
+    const ws2 = P.socks.at(-1); ws2.readyState = 1; ws2.onopen();
+    assert.deepEqual(ws2.sent.map((m) => JSON.parse(m)).filter((m) => m.t === "plenum").map((m) => m.op), ["add"], "nur das noch nicht Quittierte");
+    P.ws.send = (m) => ws2.send(m); P.ws.sent = ws2.sent;
     // ein bewertetes Argument: erst „Wirklich entfernen?“
     const del = P.pane.querySelector(".pm-col.pro .pm-del"), n0 = P.sent().length;
     del.click();

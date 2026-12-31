@@ -236,6 +236,16 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     await inCon.fill("Gleich wieder weg"); await inCon.press("Enter");
     await rowOf("Gleich wieder weg").getByRole("button", { name: PLT.remove }).click();
     for (const t of [L1, L2]) await rowOf(t).getByRole("button", { name: PLT.remove }).click();
+    // sofort ändern, und ein offenes Feld bleibt samt Eingabe offen, während die Quittung eintrifft
+    await inPro.fill("Sofort zu ändern"); await inPro.press("Enter");
+    await rowOf("Sofort zu ändern").locator(".pm-edit").click();
+    const feld = pane.locator(".pm-editform:not([hidden]) input");
+    await feld.fill("Sofort geändert");
+    await sleep(2000);
+    ok(await feld.inputValue() === "Sofort geändert", "das offene Feld zum Ändern bleibt samt Eingabe offen");
+    await feld.press("Enter");
+    await s1.locator(".plenumbox .plenum-arg-t", { hasText: "Sofort geändert" }).waitFor({ timeout: 10000 });
+    await rowOf("Sofort geändert").getByRole("button", { name: PLT.remove }).click();
     await sleep(2000);
     lag = 0;
     ok(await pane.locator(".pm-item").count() === 3 && await bpl.locator(".plenum-arg").count() === 3 && await pane.getByText(PLT.errors.gone).count() === 0,

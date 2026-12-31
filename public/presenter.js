@@ -727,7 +727,8 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
      Wortwolke nur mit iPads (collects = false: nichts) und nie auf einer Umfrage- oder Sammelfolie. */
   const wippeSlides = collects === false ? [] : withoutOtherSlides(wippeSlidesOf(s && s.wippes ? s : file), pollSlides, collectSlides).filter((x) => !(withCode && holders.has(x.n)));
   const wippeOf = (k) => (k >= 1 && !(withCode && holders.has(k)) ? wippeSlideAt(wippeSlides, k) : null);
-  let plmSrv = null, plmNote = "", plmSure = "", plmSureT = null, plmEdit = null, plmRows = new Map(), plmListKey = "";
+  const plmSrv = new Map();   // letzter Stand des Servers je Plenums-Folie – bleibt beim Hin- und Herblättern (Paket 4.H4 A)
+  let plmNote = "", plmSure = "", plmSureT = null, plmEdit = null, plmRows = new Map(), plmListKey = "";
   const wpQ = h("p", { class: "cp-q" }), wpMsg = h("p", { class: "pv-msg", text: PLT.wippeText });
   const wippePane = h("section", { class: "wippepane", "aria-label": PLT.wippeTitle + " dieser Folie" },
     h("div", { class: "pv-head" }, icon("scale"), h("p", { class: "pv-title", text: PLT.wippeTitle })), wpQ, wpMsg);
@@ -775,7 +776,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   const plenumNow = () => {
     const sp = wippeOf(cur);
     if (!sp || sp.kind !== "plenum") return null;
-    const base = plmSrv && plmSrv.n === cur ? plmSrv : { k: wippeKey(file.id, cur), n: cur, q: sp.q, phase: "collect", args: [], shown: false, res: [], voters: 0 };
+    const base = plmSrv.get(wippeKey(file.id, cur)) || { k: wippeKey(file.id, cur), n: cur, q: sp.q, phase: "collect", args: [], shown: false, res: [], voters: 0 };
     return applyPlenum(base, live.pend.filter((m) => m.k === base.k));
   };
   const pmSend = (p, m) => live.send({ t: "plenum", k: p.k, ...m });
@@ -787,7 +788,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   function sendPlenumWin() { if (bc && beamers.size) try { bc.postMessage({ t: "plenum", id: pid, at: claimAt, slide: peek ? null : cur, plenum: peek ? null : plenumWire() }); } catch {} }
   function setPlenum(raw) {
     const p = raw ? cleanPlenumState(raw) : null;
-    plmSrv = p && p.n === cur && plenumOf(cur) ? { res: [], voters: 0, ...p } : null;
+    if (p && plenumOf(p.n)) plmSrv.set(p.k, { res: [], voters: 0, ...p });
     const now = plenumNow();
     if (plmEdit && !(now && now.args.some((a) => a.id === plmEdit))) plmEdit = null;
     wPaint(); sendPlenumWin();
@@ -1176,14 +1177,15 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
       // ebenso Wortwolke bzw. Textbündel der aktuellen Folie (Nachtrag 54)
       if (adopted || moved || !m.active) setCollect(m.active && m.fileId === file.id && m.slide === cur ? m.collect : null);
       // ebenso die Plenums-Argumente der aktuellen Folie (Nachtrag 70)
-      if (adopted || moved || !m.active) setPlenum(m.active && m.fileId === file.id && m.slide === cur ? m.plenum : null);
+      if (!m.active) plmSrv.clear();
+      if (adopted || moved || !m.active) setPlenum(m.active && m.fileId === file.id ? m.plenum : null);
       if (!adopted && !moved && m.active && m.fileId === file.id && Number.isInteger(m.slide)) {
         adopted = true;
         const k = Math.min(Math.max(first, m.slide), n), pk = withCode && k >= 1 && m.codeShown === true;
         if (k !== cur || pk !== peek) { cur = k; peek = pk; paint(); }
         setPoll(m.slide === cur ? m.poll : null);
         setCollect(m.slide === cur ? m.collect : null);
-        setPlenum(m.slide === cur ? m.plenum : null);
+        setPlenum(m.plenum);
         // läuft am Beamergerät gerade das Video dieser Folie (Präsentation wieder geöffnet): weiter steuern
         const mv = m.video && !pk && m.video.n === cur && videoOf(cur) ? m.video : null;
         if (mv && !vs && Number.isInteger(mv.rev)) { vs = { n: mv.n, ...vSpec(mv), target: "device", playing: mv.playing === true, pos: Number(mv.pos) || 0, at: Date.now(), rev: mv.rev, anchored: mv.rev }; vRev = Math.max(vRev, mv.rev); vStarted = cur; vSentAt = performance.now(); vPaint(); }
@@ -1346,7 +1348,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
   }
   function goto(k) {
     if (peek) { setPeek(false); return; }   // erst zurück von der eingeblendeten Codefolie
-    k = Math.min(Math.max(first, k), n); if (k === cur) return; moved = true; vEnd({ paintNow: false }); vStarted = null; vNote = ""; pl = null; cl = null; plmSrv = null; cur = k; paint(); live.send({ t: "goto", slide: cur });
+    k = Math.min(Math.max(first, k), n); if (k === cur) return; moved = true; vEnd({ paintNow: false }); vStarted = null; vNote = ""; pl = null; cl = null; cur = k; paint(); live.send({ t: "goto", slide: cur });
   }
   /* ---------- Beamerfenster (beamer.js): bekommt nur die aktuelle Folie, schickt Tasten zurück ---------- */
   function sendShow(cv = viewOf(cur, peek), nv) {
