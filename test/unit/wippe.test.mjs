@@ -228,3 +228,15 @@ test("Prompt und Planung: nur mit iPads, Marken wie erkannt, keine externe Seite
   assert.doesNotMatch(p + W.wippePlanningRule(), /argumentationswippe\.de/);
   assert.match(W.wippePlanningRule(), /auf der Argumentationswippe in der Live-Präsentation festhalten/);
 });
+
+test("applyPlenum: Stand des Servers plus unquittierte Befehle – schon Angewendetes ändert nichts, der Stand bleibt unverändert (Paket 4.H4 A)", () => {
+  const st = { k: "0123456789abcdef:3", n: 3, q: "Frage?", phase: "rate", shown: false, args: [{ id: "11111111", side: "pro", t: "Alt" }], res: [{ id: "11111111", s: 4, c: 2 }], voters: 2 };
+  const add = { op: "add", side: "contra", text: "Neu", id: "22222222" };
+  const out = W.applyPlenum(st, [add, add, { op: "edit", id: "11111111", text: "Geändert" }, { op: "show", on: true }]);
+  assert.deepEqual(out.args.map((a) => a.t), ["Geändert", "Neu"]);
+  assert.deepEqual(out.res, [{ id: "11111111", s: 4, c: 2 }, { id: "22222222", s: 0, c: 0 }]);
+  assert.equal(out.shown, true);
+  assert.equal(st.args[0].t, "Alt");
+  const leer = W.applyPlenum(out, [{ op: "clear" }, { op: "del", id: "11111111" }]);
+  assert.deepEqual([leer.args, leer.res, leer.voters, leer.phase, leer.shown], [[], [], 0, "collect", false]);
+});

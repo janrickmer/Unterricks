@@ -115,6 +115,13 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     pc = await browser.newContext({ viewport: { width: 1366, height: 820 } });
     await pc.addInitScript((s) => { try { if (!sessionStorage.getItem("x")) { for (const [k, v] of Object.entries(JSON.parse(s))) localStorage.setItem(k, v); sessionStorage.setItem("x", "1"); } } catch {} }, tStore);
     await pc.addInitScript(() => { try { Object.defineProperty(Screen.prototype, "isExtended", { configurable: true, get() { return true; } }); } catch {} });
+    // Verbindung der Lehrkraft unter Kontrolle (Paket 4.H4 A): Antworten des Servers verzögern bzw. die Verbindung trennen
+    let lag = 0, offline = false, line = null;
+    await pc.routeWebSocket(/\/api\/live\//, (ws) => {
+      if (offline) { ws.close({ code: 1011, reason: "Test: keine Verbindung" }); return; }
+      const server = ws.connectToServer(); line = ws;
+      server.onMessage((m) => { if (lag) setTimeout(() => { try { ws.send(m); } catch {} }, lag); else ws.send(m); });
+    });
     const p2 = await pc.newPage(); watch(p2, "Lehrkraft (Präsentation, Nachtrag 70)");
     await p2.goto(BASE + "/#/lk/s/" + A.id);
     await p2.getByRole("button", { name: "Ich bin im Unterricht und starte die Präsentation für alle." }).click();
@@ -208,16 +215,54 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     await inCon.fill(A2); await inCon.press("Enter");
     await inCon.fill(A3); await inCon.press("Enter");
     await pb.locator(".plenum-col.contra .plenum-arg-t", { hasText: A3 }).waitFor({ timeout: 10000 });
-    // der Beamer zeigt den Stand der Seite der Lehrkraft: erst warten, bis dort A3 mit der Kennung des Servers steht (wie bei den Schüler:innen) – vorher kann ein
-    // verspätetes Echo eines älteren Stands das eben eingetragene Argument dort kurz wieder herausnehmen (sonst Wettlauf)
-    const idA3 = await pb.locator(".plenum-col.contra .plenum-arg", { hasText: A3 }).getAttribute("data-id");
-    await bpl.locator('.plenum-col.contra .plenum-arg[data-id="' + idA3 + '"]', { hasText: A3 }).waitFor({ timeout: 10000 });
     await s2.locator(".plenumbox .plenum-arg-t", { hasText: A3 }).waitFor({ timeout: 10000 });   // auch das zweite Gerät abwarten (sonst Wettlauf)
     ok(JSON.stringify(await pb.locator(".plenum-col.pro .plenum-arg-t").allTextContents()) === JSON.stringify(["Schützt die Grundrechte – gerade gegen Mehrheiten"])
       && JSON.stringify(await pb.locator(".plenum-col.contra .plenum-arg-t").allTextContents()) === JSON.stringify([A2, A3]) && await pb.locator("select, input, textarea").count() === 0
       && await s2.locator(".plenumbox .plenum-arg").count() === 3 && await bpl.locator(".plenum-arg").count() === 3 && await s1.evaluate(() => window.__same === 1),
       "die Geräte lesen live mit (nur lesen, Pro | Contra), ebenso der Beamer – ohne Neuladen");
     await s1.locator(".plenumbox-wrap").screenshot({ ...SHOT, path: join(OUT, "wippe-plenum-mitlesen.png") });
+
+    /* ---- Paket 4.H4 A: verzögerte Antworten und eine Unterbrechung ---- */
+    await bw.evaluate(() => { const count = () => document.querySelectorAll(".bm-plenum .plenum-arg").length; window.__ns = [count()]; new MutationObserver(() => window.__ns.push(count())).observe(document.body, { childList: true, subtree: true }); });
+    lag = 700;
+    const L1 = "Erstes spätes Argument", L2 = "Zweites spätes Argument";
+    await inPro.fill(L1); await inPro.press("Enter");
+    await inPro.fill(L2); await inPro.press("Enter");
+    await sleep(2000);
+    const ns = await bw.evaluate(() => window.__ns);
+    ok(ns.every((x, i) => !i || x >= ns[i - 1]) && ns.at(-1) === 5, "700 ms Verzögerung: die Zahl der Argumente im Beamerfenster sinkt nie (" + ns.join(", ") + ")");
+    // sofort ändern und entfernen, noch bevor der Server das Eintragen bestätigt hat
+    const rowOf = (t) => pane.locator(".pm-item", { hasText: t });
+    await inCon.fill("Gleich wieder weg"); await inCon.press("Enter");
+    await rowOf("Gleich wieder weg").getByRole("button", { name: PLT.remove }).click();
+    for (const t of [L1, L2]) await rowOf(t).getByRole("button", { name: PLT.remove }).click();
+    // sofort ändern, und ein offenes Feld bleibt samt Eingabe offen, während die Quittung eintrifft
+    await inPro.fill("Sofort zu ändern"); await inPro.press("Enter");
+    await rowOf("Sofort zu ändern").locator(".pm-edit").click();
+    const feld = pane.locator(".pm-editform:not([hidden]) input");
+    await feld.fill("Sofort geändert");
+    await sleep(2000);
+    ok(await feld.inputValue() === "Sofort geändert", "das offene Feld zum Ändern bleibt samt Eingabe offen");
+    await feld.press("Enter");
+    await s1.locator(".plenumbox .plenum-arg-t", { hasText: "Sofort geändert" }).waitFor({ timeout: 10000 });
+    await rowOf("Sofort geändert").getByRole("button", { name: PLT.remove }).click();
+    await sleep(2000);
+    lag = 0;
+    ok(await pane.locator(".pm-item").count() === 3 && await bpl.locator(".plenum-arg").count() === 3 && await pane.getByText(PLT.errors.gone).count() === 0,
+      "sofort entfernte Argumente bleiben entfernt, ohne Fehlermeldung");
+    // ohne Verbindung eingetragen, dann weitergeblättert: nach dem Wiederverbinden auf Folie 3, genau einmal
+    const OFF = "Ohne Verbindung eingetragen";
+    offline = true; await line.close({ code: 1011, reason: "Test: Verbindung weg" });
+    await inPro.fill(OFF); await inPro.press("Enter");
+    await p2.evaluate(() => document.activeElement.blur());   // im Eingabefeld blättern die Pfeiltasten nicht
+    await next(4);
+    offline = false;
+    await s1.locator(".plenumbox").waitFor({ state: "detached", timeout: 20000 });
+    await go("ArrowLeft", 3);
+    await s1.locator(".plenumbox .plenum-arg-t", { hasText: OFF }).waitFor({ timeout: 10000 });
+    ok(await s1.locator(".plenumbox .plenum-arg").count() === 4 && await pane.locator(".pm-item").count() === 4, "ohne Verbindung eingetragen und weitergeblättert: steht danach auf Folie 3, genau einmal");
+    await rowOf(OFF).getByRole("button", { name: PLT.remove }).click();
+    await s1.locator(".plenumbox .plenum-arg-t", { hasText: OFF }).waitFor({ state: "detached", timeout: 10000 });
 
     /* ---- bewerten ---- */
     await pane.getByRole("button", { name: PLT.rateGo }).click();

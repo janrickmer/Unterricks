@@ -426,6 +426,22 @@ export function plenumCommand(e, votes, m) {
   e.seq += 1;
   return { changed: true };
 }
+/* Stand der Seite der Lehrkraft (Paket 4.H4 A): der letzte Stand des Servers plus ihre noch nicht quittierten Befehle – mit denselben Regeln wie beim Server.
+   state bleibt unverändert; ein Befehl, den der Server schon angewendet hat, ändert dabei nichts. */
+export function applyPlenum(state, ops) {
+  if (!ops.length) return state;
+  const e = { ...state, args: state.args.map((a) => ({ ...a })), seq: 0 };
+  let res = state.res || [], voters = state.voters || 0;
+  for (const m of ops) {
+    if (m.op === "show") e.shown = m.on === true && e.phase === "rate";
+    else plenumCommand(e, {}, m);
+    if (e.phase !== "rate") e.shown = false;
+    if (m.op === "clear") { res = []; voters = 0; }
+  }
+  const by = new Map(res.map((r) => [r.id, r]));
+  const { seq, ...out } = e;
+  return { ...out, res: e.args.map((a) => by.get(a.id) || { id: a.id, s: 0, c: 0 }), voters };
+}
 /* eine Bewertung eines Geräts (verändert votes): nur in der Phase „rate“, nur ein bekanntes Argument, nur ein Gewicht seiner Seite (Pro 1…3, Contra −1…−3);
    w = 0 nimmt die Bewertung zurück. → {ok: true, changed} | {error: "closed" | "gone" | "weight" | "many"} */
 export function plenumRate(e, votes, voter, arg, w) {
