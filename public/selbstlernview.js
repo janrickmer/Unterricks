@@ -47,6 +47,7 @@ export const SLV_TEXT = {
   unlocked: (title, nr) => "Neu freigeschaltet: Feibeitsblatt „" + title + "“" + (nr ? " bei Station " + nr : "") + ".",
   // Folien an ihrer Station und Fallbeispiele (Umbau 4.H5)
   stationSlides: "Folien dieser Station",
+  stationLoading: "Die Folien werden geladen …",
   stationDownload: "Folien dieser Station herunterladen",
   stationDownloadFail: "Die Folien dieser Station ließen sich nicht einzeln herunterladen. Du kannst stattdessen die ganze Präsentation herunterladen.",
   wholeDownload: "Ganze Präsentation herunterladen",
@@ -331,7 +332,7 @@ export function selbstlernView(o) {
     const downloadPages = async () => {
       try {
         const { pickPdfBytes, pdfLib } = await lazy(import("./pdfcut.js")), { bytes } = await openGuide();
-        downloadBlob(new Blob([await pickPdfBytes(bytes, pages, await pdfLib())], { type: "application/pdf" }), "Folien – " + o2.fileName + ".pdf");
+        downloadBlob(new Blob([await pickPdfBytes(bytes, pages, await pdfLib())], { type: "application/pdf" }), "Folien – " + o2.fileName.replace(/[\\/:*?"<>|]+/g, "") + ".pdf");
       } catch {
         if (!whole) { whole = allButton(SLV_TEXT.wholeDownload); wrap.append(...whole); }
         throw new Error(SLV_TEXT.stationDownloadFail);
@@ -340,7 +341,7 @@ export function selbstlernView(o) {
     let viewer = null, slides = null, alive = true;
     cleanup.push(() => { alive = false; if (viewer) viewer.destroy(); if (slides) slides.destroy(); });
     const load = async (focus) => {
-      clear(wrap).append(h("p", { class: "slv-loading", role: "status" }, h("span", { class: "spin", "aria-hidden": "true" }), SLV_TEXT.presLoading(name)));
+      clear(wrap).append(h("p", { class: "slv-loading", role: "status" }, h("span", { class: "spin", "aria-hidden": "true" }), pages ? SLV_TEXT.stationLoading : SLV_TEXT.presLoading(name)));
       try {
         const sd = (await (pages ? openGuide() : openPdf(f, false))).slides;
         if (!alive) { if (!pages) sd.destroy(); return; }

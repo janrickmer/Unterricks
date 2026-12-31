@@ -1411,7 +1411,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .slv-lockslot.slv-new { border-radius: var(--radius-s); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fach) 45%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .slv-lockslot.slv-new { animation: aufdecken .45s var(--ease) both; } }
 /* Folien an ihrer Station: bis das Fenster entsteht, hält der Platzhalter seine Höhe (Folie 16:9 und die Zeilen darum) – sonst spränge die Seite beim Scrollen */
-.slv-stslides.wait { position: relative; padding-bottom: calc(56.25% + 11.5rem); }
+.slv-stslides.wait { position: relative; padding-bottom: calc(56.25% + 9.2rem); }
 .slv-stslides.wait > .slv-el { position: absolute; inset: 0; }
 /* Frage nach dem Fallbeispiel */
 .slv-ask { margin: .85rem 0; padding: .9rem 1rem; border: 2px solid var(--fach); border-radius: var(--radius-s); }

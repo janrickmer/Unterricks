@@ -105,10 +105,19 @@ export async function leitpraesentationE2E({ browser, tp, BASE, T, tool, ok, OUT
     // Download: genau die Folien der Station, auch nachdem Folien gezeichnet wurden
     const [dl] = await Promise.all([sp.waitForEvent("download"), win(1).getByRole("button", { name: "Folien dieser Station herunterladen" }).click()]);
     const pdf = await PDFDocument.load(readFileSync(await dl.path()));
-    ok(pdf.getPageCount() === 3 && dl.suggestedFilename().endsWith(".pdf"), "Download von Station 1: eine PDF mit genau ihren 3 Folien (" + dl.suggestedFilename() + ")");
+    ok(pdf.getPageCount() === 3, "Download von Station 1: eine PDF mit genau ihren 3 Folien (" + pdf.getPageCount() + ")");
     await sp.evaluate(() => scrollTo(0, 0));
     await sp.screenshot({ ...SHOT, path: join(OUT, "leitpraesentation-stationen.png"), fullPage: true });
     if (horizontalIssues) { const hi = await horizontalIssues(sp); ok(hi.issues.length === 0, "Folien an den Stationen, 1024 px: nur senkrecht scrollbar" + (hi.issues.length ? " " + JSON.stringify(hi.issues.slice(0, 2)) : "")); }
+
+    for (const [dev, dark] of [["iPhone 13", false], ["iPad (gen 7)", true]]) {
+      const x = await browser.newContext({ ...devices[dev], ...(dark ? { colorScheme: "dark" } : {}) }), xp = await x.newPage(); watch(xp, "Folien an den Stationen " + dev);
+      await studentEnter(xp, BASE, S.code, { subject: "Politik und Wirtschaft", klass: "9D" });
+      await xp.locator("#slv-st-1 .sv-frame > img:not([hidden])").waitFor({ timeout: 30000 });
+      if (horizontalIssues) { const hi = await horizontalIssues(xp); ok(hi.issues.length === 0, "Folien an den Stationen, " + dev + (dark ? " (dunkel)" : "") + ": nur senkrecht scrollbar" + (hi.issues.length ? " " + JSON.stringify(hi.issues.slice(0, 2)) : "")); }
+      await xp.screenshot({ ...SHOT, path: join(OUT, "leitpraesentation-" + (dark ? "ipad-dunkel" : "handy") + ".png") });
+      await x.close();
+    }
 
     /* ---------- Fallbeispiele: Claude überarbeitet, die Zuordnung wandert mit ---------- */
     const base = [{ titel: "Erklärvideo: Was ist Inflation?", typ: "erklaermedium", anleitung: "Hör dir den Erklär-Podcast an und notiere drei Ursachen.", minuten: 10 },

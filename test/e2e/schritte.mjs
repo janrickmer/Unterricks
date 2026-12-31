@@ -34,7 +34,7 @@ export const SCHRITTE = [
   W("fachbegriffe", "davor", KETTE),
   W("selbstlern-phase", "davor", KETTE),
   W("musterloesung", "davor", KETTE),
-  W("leitpraesentation", "davor", KETTE),
+  W("leitpraesentation", []),
   W("inhalte", "davor", KETTE),
   W("fachwissen", "davor", KETTE),
   W("selbstlernstop", []),
