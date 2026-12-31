@@ -72,3 +72,9 @@ test("Plenum ohne Bewertung wird nie abgeschlossen; der stündliche Auftrag find
   assert.equal(lies("pr:" + K), undefined);
   assert.equal(deserialize(lies("plenums").wert)[K].kept, undefined);
 });
+
+test("Nach dem Abschluss: Ergebnis auch in „collect“ zeigbar; „neu bewerten“ blendet es aus", () => {
+  const state = { k: K, n: 2, q: "F", phase: "collect", done: true, args: [{ id: "0000000a", side: "pro", t: "A" }], shown: false, res: [], voters: 1 };
+  assert.equal(PL.applyPlenum(state, [{ op: "show", on: true }]).shown, true);
+  assert.equal(PL.applyPlenum({ ...state, shown: true }, [{ op: "phase", phase: "rate", fresh: true }]).shown, false);
+});
