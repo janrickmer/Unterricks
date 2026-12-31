@@ -1,5 +1,5 @@
 // app.js – Einstieg: Router und Schüleransicht. Die Lehrkräfteansicht wird erst bei Bedarf geladen (teacher.js).
-import { h, $, clear, store, deviceId, api, apiUrl, wsUrl, ApiError, toast, errToast, busy, confirmDialog, copyText, fmtBytes, fmtDate, fmtClock, fileIcon, downloadUrl, downloadBlob, topbar, icon, setFach, pageHead, modal, openLayer, settleIn, bandShown, logoMark, loginFoils, firstLay } from "./ui.js";
+import { h, $, clear, store, deviceId, api, apiUrl, wsUrl, ApiError, toast, errToast, busy, confirmDialog, copyText, fmtBytes, fmtDate, fmtClock, fileIcon, downloadUrl, downloadBlob, topbar, icon, setFach, pageHead, modal, openLayer, settleIn, bandShown, logoMark, loginFoils, firstLay, privacyLink } from "./ui.js";
 import { SUBJECTS, CLASS_GROUPS, subjectName, formatCode, normalizeCode, fmtDay, fmtDayLong, classShort, isAnalogClass, webUrlLabel, fmtClockBerlin, fmtDayBerlin } from "./shared.js";
 import { paintPortalPreview } from "./portalview.js";
 import { codeSlideDom } from "./codeslide.js";
@@ -72,7 +72,8 @@ const sapi = async (method, path, o = {}) => {
 };
 const footer = (beamer = false) => h("footer", { class: "footer" }, h("a", { href: "#/lehrkraft" }, "Lehrkräfte"),
   // nur auf der Startseite: ein Gerät am Beamer (z. B. Schul-iPad an Apple TV) für die Präsentation (Nachtrag 15)
-  beamer ? [h("span", { class: "footsep", "aria-hidden": "true", text: "·" }), h("a", { href: "#/beamer", class: "footbeamer" }, "Dieses Gerät als Beamer verwenden")] : null);
+  beamer ? [h("span", { class: "footsep", "aria-hidden": "true", text: "·" }), h("a", { href: "#/beamer", class: "footbeamer" }, "Dieses Gerät als Beamer verwenden")] : null,
+  h("span", { class: "footsep", "aria-hidden": "true", text: "·" }), privacyLink());
 
 /* ---------- Noch nicht gestartet (Nachtrag 50) ----------
  * Kasten mit dem Text des Servers und – wenn eingetragen – dem Beginn laut Kalender. Zum Beginn fragt die Seite selbst noch einmal (retry), ebenso nach
@@ -432,7 +433,8 @@ async function sessionRoom(lessonId, io, bar = null) {
   // opener: Knopf, der den Dialog geöffnet hat; after() → Feld, das danach den Fokus bekommt (Erklär-Chatbot) – sonst das Feld der Begriffshilfe
   function askKiConsent(opener, after) {
     const box = h("input", { type: "checkbox", id: "ki-ok" });
-    const providers = (aiHelp && aiHelp.providers && aiHelp.providers.length ? aiHelp.providers : d.explain && d.explain.providers && d.explain.providers.length ? d.explain.providers : ["einen kostenlosen KI-Dienst"]).join(", ");
+    const providers = (aiHelp && aiHelp.providers && aiHelp.providers.length ? aiHelp.providers : d.explain && d.explain.providers && d.explain.providers.length ? d.explain.providers : null);
+    const who = providers ? "einen KI-Dienst: " + providers.join(", ") : "einen KI-Dienst";
     // Selbstlern-Phase: eine Einwilligung für beide Chatbots – der Text nennt nur, was es in dieser Sitzung gibt (Begriffshilfe abgeschaltet: nur der Erklär-Chatbot)
     const bot = selbst && !!d.explain, help = !bot || !!aiHelp, both = bot && help;
     const them = both ? "die KI-Chatbots" : bot ? "den Erklär-Chatbot" : "die KI-Begriffshilfe";
@@ -443,15 +445,16 @@ async function sessionRoom(lessonId, io, bar = null) {
           : "Die KI-Begriffshilfe beantwortet dir in dieser Selbstlern-Phase kurz und einfach Fragen zu Fachbegriffen und zum Thema der Sitzung." })
         : h("p", { text: "Die KI-Begriffshilfe beantwortet dir während der Stunde kurz und einfach Fragen zu Fachbegriffen und zum Unterrichtsthema." }),
       h("ul", { class: "kiconsent" },
-        selbst ? h("li", { text: "Was du eintippst, geht an einen kostenlosen KI-Dienst: " + providers + ". Dazu bekommt er nur das Thema der Sitzung" + (bot ? " und beim Erklär-Chatbot den Auftrag der Station" : "") +
+        selbst ? h("li", { text: "Was du eintippst, geht an " + who + ". Dazu bekommt er nur das Thema der Sitzung" + (bot ? " und beim Erklär-Chatbot den Auftrag der Station" : "") +
             ". Dein Name wird nicht übertragen – aber alles, was du eintippst. Gib deshalb keine persönlichen Daten ein (z. B. Namen, Adresse, Gesundheit)." })
-          : h("li", { text: "Deine Fragen gehen an einen kostenlosen KI-Dienst: " + providers + ". Dein Name wird nicht übertragen – aber alles, was du eintippst. Gib deshalb keine persönlichen Daten ein (z. B. Namen, Adresse, Gesundheit)." }),
+          : h("li", { text: "Deine Fragen gehen an " + who + ". Dein Name wird nicht übertragen – aber alles, was du eintippst. Gib deshalb keine persönlichen Daten ein (z. B. Namen, Adresse, Gesundheit)." }),
         h("li", { text: selbst ? "Unterricks speichert deine Nachrichten und die Antworten nicht; sie verschwinden, wenn du die Seite neu lädst oder verlässt. Was der KI-Dienst damit macht, regeln seine eigenen Bedingungen."
           : "Unterricks speichert deine Fragen und die Antworten nicht; sie verschwinden, wenn du die Seite neu lädst oder verlässt. Was der KI-Dienst damit macht, regeln seine eigenen Bedingungen." }),
         h("li", { text: selbst ? (both ? "Diese KI-Chatbots sind" : bot ? "Dieser KI-Chatbot ist" : "Diese KI-Begriffshilfe ist") + " datenschutzrechtlich nicht für die Schule vorgesehen. Du nutzt " + (both ? "sie" : bot ? "ihn" : "sie") + " freiwillig und nur, wenn du das ausdrücklich möchtest – ohne " + (bot && !both ? "ihn" : "sie") + " entsteht dir kein Nachteil" +
             (bot ? ": Die Station mit dem Erklär-Chatbot schaffst du auch, indem du deine Erklärung in dein Heft schreibst." : ".")
           : "Diese KI-Begriffshilfe ist datenschutzrechtlich nicht für die Schule vorgesehen. Du nutzt sie freiwillig und nur, wenn du das ausdrücklich möchtest – ohne sie entsteht dir kein Nachteil." }),
         h("li", { text: "KI-Antworten können falsch sein. Sie ersetzen nicht deine Lehrkraft." })),
+      h("p", { class: "small" }, h("a", { href: "#/datenschutz", target: "_blank", rel: "noopener", text: "Datenschutzhinweis" })),
       h("label", { class: "checkrow" }, box, h("span", { text: selbst ? "Ich habe das gelesen und möchte " + them + " freiwillig nutzen." : "Ich habe das gelesen und möchte die KI-Begriffshilfe freiwillig nutzen." }))),
       actions: [{ label: "Abbrechen" }, { label: "Einwilligen und starten", class: "primary", onClick: () => {
         if (!box.checked) { toast("Bitte setze zuerst den Haken, wenn du " + (selbst ? them : "die KI-Begriffshilfe") + " nutzen möchtest.", "err"); return false; }
@@ -857,6 +860,7 @@ const failed = (what) => (e) => (isModuleError(e) ? pageFailed(e, render) : rend
 const ROUTES = [
   [/^#?\/?$/, () => studentStart()],
   [/^#\/schueler$/, () => studentHome()],
+  [/^#\/datenschutz$/, () => lazy(import("./datenschutz.js")).then((p) => p.privacyPage({ render, footer, onLeave })).catch(failed("Die Seite „Datenschutz und Impressum“"))],
   [/^#\/schueler\/daten$/, () => lazy(import("./meinedaten.js")).then((p) => p.myDataPage({ render, studentBar, footer })).catch(failed("Die Seite „Meine Daten“"))],
   [/^#\/schueler\/s\/([a-f0-9]{16})$/, (m) => studentRoom(m[1])],
   // Schüler-Link (Nachtrag 50): Sitzungscode im Hash – Groß-/Kleinschreibung und Bindestrich egal

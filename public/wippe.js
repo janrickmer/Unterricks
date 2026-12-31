@@ -487,7 +487,7 @@ export function applyPlenum(state, ops) {
   for (const m of ops) {
     if (m.op === "show") e.shown = m.on === true && (e.phase === "rate" || !!e.done);
     else plenumCommand(e, {}, m);
-    if (e.phase !== "rate" && !e.done) e.shown = false;
+    if (m.fresh === true || (e.phase !== "rate" && !e.done)) e.shown = false;
     if (m.op === "clear") { res = []; voters = 0; }
   }
   const by = new Map(res.map((r) => [r.id, r]));

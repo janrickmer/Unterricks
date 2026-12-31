@@ -524,10 +524,8 @@ wird auf `umbau` aber nicht mehr geprüft.
 - **F5 – Termin des Umschaltens:** von der Lehrkraft vertagt. Das Fenster aus E2 in der Fassung von E30 gilt (nach
   Unterrichtsschluss am 18.12.2026 bis spätestens 06.01.2027); den Termin nennt sie im Prompt
   von 2.H1. Kein Paket von Abschnitt 1 wartet darauf.
-- **Datenschutzhinweis:** Unterricks hat heute keinen eigenen Datenschutzhinweis; er entsteht mit Wunsch 9 (Paket
-  4.H7) und muss dann IONOS, OVHcloud, die Sicherungen, die Testkopie und – bis 9.H3 – den Altbestand bei Cloudflare
-  nennen. Wer datenschutzrechtlich verantwortlich ist, gehört zur Klärung mit der Schule (E6, E18). Bis dahin ändert
-  der Umzug an dieser Lage nichts; die Lehrkraft entscheidet, ob ihr das für das Umschalten genügt (Frage im Drehbuch).
+- **Datenschutzhinweis:** steht seit 4.H7 in `public/datenschutz.js` (`#/datenschutz`). Wer datenschutzrechtlich
+  verantwortlich ist, gehört zur Klärung mit der Schule (E6, E18).
 - **Zugriff der Sitzungen auf die Statusseite:** Sitzungen, die den Server in Betrieb nehmen (1.H6 Teil B, 1.H8,
   2.H1), müssen `test.unterricks.de` und `unterricks.de` abrufen dürfen; die Sitzung schlägt die Freigabe der beiden
   Namen in ihrer Umgebung vor.

@@ -3,7 +3,7 @@
 // stattgefunden.“). Ganz oben der Hinweis der Lehrkraft (rot), dann die Bildkarten zum Nacherzählen, „Inhalt der Unterrichtsstunde“,
 // „Hausaufgabe“ (nur, wenn eine eingetragen ist), das Material der Kinder (PDF) und ganz unten die vorherigen Sitzungen dieses Schuljahres.
 // Die Seite speichert nichts auf dem Gerät (kein localStorage), lädt nichts von fremden Servern und importiert keine Module der Lehrkraft.
-import { h, clear, api, apiUrl, icon, setFach } from "./ui.js";
+import { h, clear, api, apiUrl, icon, setFach, privacyLink } from "./ui.js";
 import { render, onLeave } from "./app.js";
 import { fmtDay, fmtClockBerlin, isIsoDate, berlinToday } from "./shared.js";
 import { cardViewer } from "./cardview.js";
@@ -99,7 +99,7 @@ export async function parentsPage(token, kind, lessonId, fileId) {
   const bar = h("header", { class: "topbar parents-bar" }, h("div", { class: "inner" },
     h("span", { class: "brand" }, h("img", { src: "/icon.svg", alt: "" }), "Unterricks"), h("span", { class: "pv-badge", text: "Elternansicht" })));
   const main = h("main", { class: "narrow parents" });
-  const foot = h("footer", { class: "parents-foot" }, h("p", { class: "small muted", text: FOOTER }));
+  const foot = h("footer", { class: "parents-foot" }, h("p", { class: "small muted", text: FOOTER }), h("p", { class: "small" }, privacyLink(true)));
   render(bar, main, foot);
   setFach("gs");
   const oldTitle = document.title;

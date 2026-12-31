@@ -58,6 +58,7 @@ export const SCHRITTE = [
   W("cardsprint", "davor", KETTE),
   W("printnames", "davor", KETTE),
   W("storage", "davor", KETTE),
+  W("datenschutz", "davor", KETTE),
   W("inclass", "davor", KETTE),
   W("gssteps", "davor", KETTE),
   W("reveal", "davor", KETTE),

@@ -7,6 +7,7 @@ import * as F from "./files.js";
 import * as S from "./student.js";
 import * as LV from "./live.js";
 import * as WS from "./wippeshare.js";
+import * as IM from "./impressum.js";
 import * as AI from "./ai.js";
 import * as M from "./mcp.js";
 import * as B from "./bases.js";
@@ -86,6 +87,8 @@ const ROUTES = [
   ["DELETE", "/api/teacher/mcp", M.routeMcpDelete],
   // Fach-Einstellungen und Planungsgrundlagen
   ["GET", "/api/subjects", B.routeSubjectsPublic],
+  ["GET", "/api/impressum", IM.routeImpressum],   // Impressum und Datenschutzhinweis (Paket 4.H7)
+  ["PUT", "/api/teacher/impressum", IM.routeImpressumPut],
   ["GET", "/api/teacher/subjects", B.routeSubjectsGet],
   ["PUT", "/api/teacher/subjects/(powi|evrel|ethik)", B.routeSubjectPut],
   ["GET", "/api/teacher/competences/(powi|evrel|ethik)", KO.routeCompetencesGet],

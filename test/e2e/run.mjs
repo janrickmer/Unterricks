@@ -26,6 +26,7 @@ import { cardsPrintE2E } from "./cardsprint.mjs";
 import { printNamesE2E } from "./printnames.mjs";
 import { printTodayE2E } from "./printtoday.mjs";
 import { storageE2E } from "./storage.mjs";
+import { datenschutzE2E } from "./datenschutz.mjs";
 import { selbstlernStopE2E } from "./selbstlernstop.mjs";
 import { musterloesungE2E } from "./musterloesung.mjs";
 import { leitpraesentationE2E } from "./leitpraesentation.mjs";
@@ -4385,6 +4386,11 @@ async function main() {
       /* ---------- Nachtrag 30: belegter Speicher in der Fußzeile der Lehrkraft ---------- */
       if (await gate("storage", "Speicher in der Fußzeile der Lehrkraft: „Speicher: n % belegt“ auf jeder Seite der Lehrkraft (knapperer Wert von Dateien und Datenbank), aufklappbar, Hinweis ab 80 %, rot ab 95 %, nie bei Schüler:innen, Eltern und am Beamer")) {
       await storageE2E({ browser, tp, sp, BASE, T, ok, OUT, SHOT, gymL, gsL, horizontalIssues, watch });
+      }
+
+      /* ---------- Paket 4.H7: Datenschutz und Impressum ---------- */
+      if (await gate("datenschutz", "Datenschutz und Impressum (Paket 4.H7): Link in den Fußzeilen (nicht am Beamer), Seite ohne Anmeldung, Angaben aus den Einstellungen als Text, „Meine Daten auf diesem Gerät“ löscht")) {
+      await datenschutzE2E({ browser, tp, BASE, T, ok, watch, horizontalIssues });
       }
 
       /* ---------- Nachtrag 35: „Ich bin jetzt im Unterricht“ – die Sitzung kompakt (Gymnasium und Grundschule) ---------- */

@@ -1,6 +1,6 @@
 // teacher.js – Lehrkräfteansicht: Anmeldung/Einrichtung, Menü, Startseite, Einstellungen und Router. Klassen und ihre Einheiten: classes.js.
 import { lazy, lazyWhile } from "./update.js";
-import { h, clear, store, deviceId, api, apiUrl, toast, errToast, busy, modal, confirmDialog, copyText, fmtTime, topbar, nn, pageHead, icon, downloadBlob, fmtBytes, stateLine, logoMark, loginFoils, firstLay } from "./ui.js";
+import { h, clear, store, deviceId, api, apiUrl, toast, errToast, busy, modal, confirmDialog, copyText, fmtTime, topbar, nn, pageHead, icon, downloadBlob, fmtBytes, stateLine, logoMark, loginFoils, firstLay, privacyLink } from "./ui.js";
 import { render, go, onLeave, mayLeave } from "./app.js";
 import { formatCode, fmtDay, classShort } from "./shared.js";
 import { homeTop } from "./hometop.js";
@@ -258,7 +258,8 @@ async function loginPage() {
   const wrap = h("div", { class: "login-wrap" + (firstLay() ? " play" : "") }, ...loginFoils("a", "c"), pile);
   loginShown = wrap;
   render(wrap, h("footer", { class: "footer" }, h("a", { href: "#/" }, "Zur Schüleransicht"), h("span", { class: "footsep", "aria-hidden": "true", text: "·" }),
-    h("a", { href: "#/beamer", class: "footbeamer" }, "Dieses Gerät als Beamer verwenden")));   // Gerät am Beamer (Nachtrag 15)
+    h("a", { href: "#/beamer", class: "footbeamer" }, "Dieses Gerät als Beamer verwenden"),   // Gerät am Beamer (Nachtrag 15)
+    h("span", { class: "footsep", "aria-hidden": "true", text: "·" }), privacyLink()));
   let st;
   try { st = await api("POST", "/api/teacher/status"); } catch (e) { loginShown = null; pile.replaceWith(h("p", { class: "err", text: e.message })); return; }   // ohne Formular: ein neuer Aufruf darf es erneut versuchen; die Meldung statt des Stapels (sonst läge sie auf der violetten Folie)
   const user = h("input", { id: "tu", autocomplete: "username", autocapitalize: "off", spellcheck: "false", required: true });
@@ -323,7 +324,18 @@ async function startPage() {
   printPending();
   cardsPendingRun();
   main.append(pageHead({ title: "Startseite", sub: "Ihr Überblick über den Unterricht" }), top.el);
+  impressumHinweis(top.anchor).then((box) => { if (box) top.layout(); });
   sicherungHinweise(top.anchor).then((box) => { if (box) top.layout(); });   // Paket 1.H6: gescheiterte Sicherung, Download älter als sieben Tage, Platte, zurückgerollt – nur mit Laufzeit des Servers
+}
+
+// solange die Angaben fürs Impressum fehlen (Paket 4.H7 B): im Kasten der Hinweise auf der Startseite
+export const IMPRESSUM_MISSING = "Bitte tragen Sie die Angaben fürs Impressum ein.";
+async function impressumHinweis(vor) {
+  try { if ((await api("GET", "/api/impressum")).impressum) return null; } catch { return null; }
+  if (!vor || !vor.isConnected) return null;
+  const el = h("div", { class: "impr-hinweis" }, h("div", { class: "notice", role: "note" }, h("span", { text: IMPRESSUM_MISSING + " " }), h("a", { href: "#/lk/einstellungen" }, "Zu den Einstellungen")));
+  vor.before(el);
+  return el;
 }
 
 export async function subjectConfigs() { return (await tapi("GET", "/api/teacher/subjects")).subjects; }
@@ -341,7 +353,23 @@ async function settingsPage() {
   catch (e) { clear(main).append(h("p", { class: "err", text: e.message })); return; }
   clear(main).append(pageHead({ title: "Einstellungen" }));
   const plan = P ? P.timetableCard() : null;   // zeigt auch die Hinweise der Einheiten, die ein unterrichtsfreier Tag gerade verschoben hat
-  main.append(...nn(freeDaysCard(() => { if (plan) plan.load(); }), plan && plan.el, aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), sicherungSection(), fbSection(), Y ? Y.yearCard() : null, resetSection()));
+  main.append(...nn(freeDaysCard(() => { if (plan) plan.load(); }), plan && plan.el, impressumSection(), aiSection(ai), connectorSection(mcp), trashSection(), accountSection(me), sicherungSection(), fbSection(), Y ? Y.yearCard() : null, resetSection()));
+}
+
+/* ---------- Impressum (Paket 4.H7 B, E48) ---------- */
+export const IMPRESSUM_PUBLIC = "Diese Angaben sind für alle sichtbar, die Unterricks öffnen.";
+function impressumSection() {
+  const fields = [["name", "Name", "name"], ["street", "Straße und Hausnummer", "street-address"], ["city", "PLZ und Ort", "address-level2"], ["email", "E-Mail", "email"]];
+  const inputs = Object.fromEntries(fields.map(([k, , ac]) => [k, h("input", { id: "imp-" + k, type: k === "email" ? "email" : "text", required: true, maxlength: "200", autocomplete: ac })]));
+  const msg = h("p", { class: "small", role: "status" });
+  api("GET", "/api/impressum").then((r) => { for (const [k] of fields) if (r.impressum && !inputs[k].value) inputs[k].value = r.impressum[k]; }).catch((e) => stateLine(msg, "Die gespeicherten Angaben ließen sich nicht laden (" + e.message + ").", "err"));
+  return h("section", { class: "card", id: "impressumcard" }, h("h2", { text: "Impressum" }),
+    h("form", { class: "stack", onsubmit: async (e) => {
+      e.preventDefault();
+      try { await tapi("PUT", "/api/teacher/impressum", { body: Object.fromEntries(fields.map(([k]) => [k, inputs[k].value])) }); stateLine(msg, "Gespeichert.", "ok"); }
+      catch (err) { stateLine(msg, err.message, "err"); }
+    } }, fields.map(([k, label]) => h("div", { class: "field" }, h("label", { for: "imp-" + k }, label), inputs[k])),
+    h("p", { class: "small muted", text: IMPRESSUM_PUBLIC }), h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit" }, "Impressum speichern")), msg));
 }
 
 /* ---------- Papierkorb (Nachtrag 74): was Claude über den Konnektor gelöscht hat – Zahl der Einträge im Hintergrund ---------- */

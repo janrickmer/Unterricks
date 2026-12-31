@@ -2,7 +2,7 @@
 // der beiden Werte – Dateien (R2, Grenze 9 GB) und Datenbank (D1, 500 MB im kostenlosen Plan) –, ein Klick auf „Speicher: n % belegt“ klappt beide
 // Werte auf (Antwort der Lehrkraft: „knapperer Wert + Details“). Nur auf den Seiten der Lehrkraft – nie bei Schüler:innen, Eltern oder am Beamer.
 // Die Zahlen kommen von GET /api/teacher/storage (worker/files.js); dieser Tab merkt sie sich STORAGE_MEMO_MS lang, damit nicht jede Seite fragt.
-import { h, clear, icon, fmtClock } from "./ui.js";
+import { h, clear, icon, fmtClock, privacyLink } from "./ui.js";
 
 export const STORAGE_WARN = 0.8, STORAGE_DANGER = 0.95;   // ab 80 % Hinweis (Tinte mit Warnsymbol), ab 95 % rot – „fast voll“
 export const STORAGE_MEMO_MS = 60e3;    // so lange zeigt jede Seite dieses Tabs den gemerkten Stand (der Server merkt ihn sich bis zu 5 Minuten)
@@ -78,7 +78,8 @@ export function storageFoot(load) {
   const vals = h("p", { class: "sf-vals" }), note = h("p", { class: "sf-note hidden" }), expl = h("p", { class: "sf-expl small muted" });
   const more = h("div", { class: "sf-more", id: "storage-more", hidden: true }, vals, note, expl);
   const box = h("div", { class: "sf", dataset: { level: "ok" } }, btn, more);
-  const foot = h("footer", { class: "footer tfoot" }, box);
+  // der Link steht sofort da, auch solange der Speicherstand lädt oder ausbleibt (Paket 4.H7)
+  const foot = h("footer", { class: "footer tfoot" }, box, privacyLink());
   let shown = null;
   function paint(d) {
     const v = storageView(d);

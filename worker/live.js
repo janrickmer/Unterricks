@@ -466,7 +466,7 @@ export class LiveRoom extends DurableObject {
     const drop = this.trimPlenums(all, spec.k);
     await this.ctx.storage.put({ plenums: all, ["pr:" + spec.k]: byVoter(votes), ...ack });
     if (drop.length) await this.ctx.storage.delete(drop.map((x) => "pr:" + x));
-    if (e.phase !== "rate" && !e.kept && st.plenumShown === spec.n) { st.plenumShown = null; st.v = (st.v || 0) + 1; st.updatedAt = now; await this.ctx.storage.put("state", st); }
+    if ((m.fresh === true || (e.phase !== "rate" && !e.kept)) && st.plenumShown === spec.n) { st.plenumShown = null; st.v = (st.v || 0) + 1; st.updatedAt = now; await this.ctx.storage.put("state", st); }
     await this.broadcast(st);
   }
   // die gewählte freigegebene Wippe {id, num, items} – nur, solange es sie gibt und sie zur Frage passt (sonst leer)

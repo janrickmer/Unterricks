@@ -232,7 +232,7 @@ export async function dialogsE2E({ browser, devices, BASE, tStore, sStore, lesso
   await s.keyboard.press("Shift+Tab");
   const sb = await where(s, ".modal-back");
   c = await cycle(s, ".modal-back", 9); cb = await cycle(s, ".modal-back", 9, true);
-  ok(w.label === "ki-ok" && st.app && !st.toasts && sw.label === "Schließen" && sb.label === "Einwilligen und starten" && c.inside && cb.inside && c.kinds === 4,
+  ok(w.label === "ki-ok" && st.app && !st.toasts && sw.label === "Schließen" && sb.label === "Einwilligen und starten" && c.inside && cb.inside && c.kinds === 5,   // mit dem Link „Datenschutzhinweis“ (Paket 4.H7 E)
     "Schüler:in (iPad mit Tastatur): Einwilligung – Fokus auf dem Kästchen, Tab vom letzten Knopf zu „Schließen“, Umschalt+Tab zurück, nie auf die Seite dahinter");
   if (shots) { await km.locator("#ki-ok").focus(); await s.keyboard.press("Tab"); await s.keyboard.press("Shift+Tab"); await s.screenshot({ path: join(shots, "einwilligung-ipad-hochkant-hell.png") }); }
   await s.keyboard.press("Escape");

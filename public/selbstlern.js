@@ -439,7 +439,7 @@ export const MEDIA_AI_NOTE = (video) => (video ? "Dieses Erklärvideo" : "Diesen
  * mit der Lehrkraft oder null), active (die Sitzung ist schon eine Selbstlern-Phase) }. Jahrgang 5/6: analoge Stationen auf Papier. */
 const BOT_TEXT = "Die Schüler:innen erklären einem KI-Chatbot, was sie vorher erarbeitet haben; er erklärt nicht selbst, sondern stellt kritische Rückfragen, die zu einem tieferen Verständnis führen. " +
   "Du legst fest: was erklärt werden soll (`erklaeren`, Du-Form – das sehen die Schüler:innen), die Kernpunkte einer guten Erklärung (`kernpunkte`) und typische Fehlvorstellungen, nach denen er fragen soll (`fehlvorstellungen`) – " +
-  "beides sehen die Schüler:innen nicht. Den Chatbot baut Unterricks daraus; schreib keinen Prompt für ihn. Er nutzt dieselben kostenlosen KI-Dienste wie die KI-Begriffshilfe – nur nach Einwilligung der Schüler:innen und ohne Namen. " +
+  "beides sehen die Schüler:innen nicht. Den Chatbot baut Unterricks daraus; schreib keinen Prompt für ihn. Er nutzt dieselben KI-Dienste wie die KI-Begriffshilfe – nur nach Einwilligung der Schüler:innen und ohne Namen. " +
   "Setze ihn hinter die Station, in der die Inhalte erarbeitet werden.";
 const VIDEO_TEXT = "wird erst nach einem Klick der Schüler:innen eingebettet (youtube-nocookie.com, dazu „Video in neuem Tab öffnen“). Nur Videos, die ich kenne und freigebe: " +
   "Erfinde nie eine Video-Adresse oder -Kennung – schlage höchstens vor, wonach ich suchen kann, und lass dir den Link von mir geben (`video_url`; eine Startzeit wie &t=90 bleibt erhalten).";
