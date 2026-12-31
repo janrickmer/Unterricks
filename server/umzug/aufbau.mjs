@@ -39,7 +39,7 @@ export const NIE_SETTINGS = ["mcp", "storage_used"];
  * Schlüssel aus settingsErlaubt hinüber (heute mcp, ai, fb_link, storage_used weg; ein später dazukommender Schlüssel auch).
  */
 export const ENTSCHAERFEN = {
-  leeren: ["teacher", "teacher_tokens", "trusted_devices", "beamer_pairs", "student_devices", "student_access", "colleague_links", "trash", "podcasts", "locks"],
+  leeren: ["teacher", "teacher_tokens", "trusted_devices", "beamer_pairs", "student_devices", "student_access", "colleague_links", "trash", "podcasts", "locks", "wippe_shares"],
   spalten: [["lessons", "parent_hash"], ["lessons", "parent_sealed"], ["units", "revise"]],
   settingsErlaubt: ["subjects"],
   dateiPraefixe: ["trash/", "podcast/"],

@@ -1,5 +1,11 @@
 // db.js – D1-Schema (beim ersten Request je Isolate per CREATE TABLE IF NOT EXISTS; Änderungen nur additiv).
+// freigegebene Wippen (Paket 4.H4, E57): gültig, solange die Sitzung (ohne Datum: die Freigabe) höchstens 14 Tage her ist; ?1 = shareSince(now)
+export const shareSince = (now) => new Date(now - 14 * 86400e3).toISOString().slice(0, 10);
+export const SHARE_VALID = "COALESCE((SELECT NULLIF(l.lesson_date,'') FROM lessons l WHERE l.id = wippe_shares.lesson_id), date(wippe_shares.at/1000,'unixepoch')) >= ?";
 export const SCHEMA = [
+  // qk = Schlüssel der Beurteilungsfrage, k = Folie (Präsentation:Seite), voter = Prüfwert aus Sitzung und Gerät – nie die Kennung des Geräts
+  "CREATE TABLE IF NOT EXISTS wippe_shares (id TEXT PRIMARY KEY, lesson_id TEXT NOT NULL, qk TEXT NOT NULL, q TEXT NOT NULL, k TEXT NOT NULL, num INTEGER NOT NULL, " +
+    "code TEXT NOT NULL, items TEXT NOT NULL, at INTEGER NOT NULL, voter TEXT NOT NULL, UNIQUE(lesson_id, qk, voter), UNIQUE(lesson_id, qk, num))",
   "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
   // genau eine Lehrkraft (id = 1); auth_hash = SHA-256 des im Browser per PBKDF2 abgeleiteten Schlüssels
   "CREATE TABLE IF NOT EXISTS teacher (id INTEGER PRIMARY KEY CHECK (id = 1), username TEXT NOT NULL, salt TEXT NOT NULL, iterations INTEGER NOT NULL, auth_hash TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
@@ -269,6 +275,9 @@ export const INDEXES = [
   // Sitzungen und Einheiten einer Klasse bzw. eines Kurses (Umbau 3.H2)
   "CREATE INDEX IF NOT EXISTS lessons_course ON lessons(course_id, lesson_date)",
   "CREATE INDEX IF NOT EXISTS units_course ON units(course_id)",
+  // freigegebene Wippen (Paket 4.H4) gehen mit ihrer Sitzung und sobald sie ausfällt – an jeder Stelle, die das tut (nach den Spalten: cancelled)
+  "CREATE TRIGGER IF NOT EXISTS wippe_shares_gone AFTER DELETE ON lessons BEGIN DELETE FROM wippe_shares WHERE lesson_id = OLD.id; END",
+  "CREATE TRIGGER IF NOT EXISTS wippe_shares_cancelled AFTER UPDATE OF cancelled ON lessons WHEN NEW.cancelled = 1 BEGIN DELETE FROM wippe_shares WHERE lesson_id = NEW.id; END",
 ];
 const UNIQUE_INDEX = /^CREATE UNIQUE /;
 
@@ -330,5 +339,6 @@ export function cleanupStatements(db, now) {
     db.prepare("DELETE FROM render_usage WHERE day < ?1").bind(new Date(now - 30 * 86400e3).toISOString().slice(0, 10)),
     db.prepare("DELETE FROM beamer_pairs WHERE created_at < ?1").bind(now - BEAMER_PAIR_KEEP_MS),   // abgelaufene Beamer-Codes
     db.prepare("DELETE FROM fb_revisions WHERE updated_at < ?1").bind(now - 30 * 86400e3),   // Überarbeitungen mit Claude (Nachtrag 67): nach 30 Tagen
+    db.prepare("DELETE FROM wippe_shares WHERE NOT (" + SHARE_VALID + "1)").bind(shareSince(now)),   // freigegebene Wippen: 14 Tage nach der Sitzung (E57)
   ];
 }

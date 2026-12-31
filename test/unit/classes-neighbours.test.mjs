@@ -450,6 +450,10 @@ test("course_id steht in keiner Antwort an Schüler:innen, Eltern oder Kolleg:in
     collectSlides: [{ n: 3, kind: "cloud", q: "Was ist Macht?", max: 2 }], wippeSlides: [{ n: 5, kind: "plenum", q: "Zu mächtig?" }] }, { t: "goto", slide: 2 });
   await post(L1 + live + "/poll", { k: k(2), choice: 0 }, s); await say({ t: "goto", slide: 3 }); await post(L1 + live + "/collect", { k: k(3), text: "Kontrolle" }, s);
   await say({ t: "goto", slide: 5 }, { t: "plenum", op: "add", side: "pro", text: "Es entscheidet am Ende." }, { t: "plenum", op: "phase", phase: "rate" });
+  c.db.raw.prepare("UPDATE lessons SET wippes=? WHERE id=?").run(JSON.stringify({ v: 1, list: [{ k: k(1), n: 1, q: "Zu mächtig?", at: 1 }] }), live);
+  await post(L1 + live + "/wippe-share", { q: "Zu mächtig?", code: "AB", items: [{ t: "Ja.", w: 2 }] }, s);
+  assert.equal((await yes("GET", L1 + live, undefined, s)).wippeShares.length, 1);
+  await post(L1 + live + "/wippe-unshare", { q: "Zu mächtig?" }, s);
   await post(L1 + live + "/plenum", { k: k(5), arg: teacher.sent.map((m) => JSON.parse(m).plenum).filter((p) => p && p.args && p.args.length).pop().args[0].id, w: 2 }, s);
   assert.deepEqual([(await yes("GET", L1 + live + "/live", undefined, s)).live.slide, (await post("/api/beamer/live", { lessonId, key })).live.slide], [5, 5]);
   await ok(c, "POST", T + "/live/stop", {}); await at("2027-02-04T09:03:00Z", () => room().alarm());   // die Umfrage endet zwei Minuten nach der ersten Antwort

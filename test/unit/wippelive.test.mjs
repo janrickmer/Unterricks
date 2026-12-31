@@ -481,8 +481,8 @@ test("Quelltext und Schema: Routen registriert, Spalten angelegt; die Argumente 
   assert.ok(COLUMNS.some((x) => x[0] === "files" && x[1] === "wippe_slides") && COLUMNS.some((x) => x[0] === "lessons" && x[1] === "wippes"));
   const idx = src("worker/index.js");
   assert.ok(idx.includes('["PUT", "/api/teacher/files/" + ID + "/wippes", F.routeWippesPut]') && idx.includes('["POST", "/api/student/lessons/" + ID + "/plenum", S.routeStudentPlenum]'));
-  // der Server kennt keine Route für die Argumente einer Wippe (sie bleiben auf dem Gerät) und schreibt das Plenum nie nach D1
-  assert.ok(!/wippe-arg|\/wippe\b/.test(idx));
+  // Argumente einer Wippe bleiben auf dem Gerät – außer beim ausdrücklichen Freigeben (Paket 4.H4); das Plenum wird nie nach D1 geschrieben
+  assert.ok(!/wippe-arg|\/wippe\b(?!-(share|unshare))/.test(idx));
   const live = src("worker/live.js");
   assert.ok(!/UPDATE lessons SET[^"]*plenum/i.test(live) && !/plenums=/.test(src("worker/lessons.js")));
 });
@@ -549,4 +549,62 @@ test("Durable Object: Befehle mit Folie, Kennung und Nummer – gelten für ihre
   assert.ok(![s, b].some((ws) => ws.msgs().some((m) => "plmAck" in m)), "Beamer und Schüler:innen ohne Quittung");
   for (let i = 0; i < 10; i++) await send(room, t, { t: "plenum", op: "clear", k: K3, page: "bbbbbbb" + i, no: 1 });
   assert.equal(room.ctx.data.get("plmacks").length, 8, "nur die letzten Seiten");
+});
+
+/* ---------- Freigegebene Wippen (Paket 4.H4 B–D) ---------- */
+const WS = await import("../../worker/wippeshare.js");
+const { cleanupStatements } = await import("../../worker/db.js");
+const sharePost = (c, fn, body, token = TOKEN) => tryRoute(() => fn(sreq(c, "/api/student/lessons/" + LESSON + "/x", body, token), LESSON));
+const items = [{ t: "Spricht dafür", w: 3 }, { t: "Spricht dagegen", w: -1 }];
+
+test("Freigaben: prüfen, Nummer, nur eigene zurücknehmen, am Beamer ohne Kürzel, weg nach 14 Tagen und mit der Sitzung (Paket 4.H4)", async () => {
+  CLOCK = Date.parse("2026-12-07T08:10:00+01:00");
+  const c = await setup(), room = c.room();
+  const count = () => c.db.raw.prepare("SELECT COUNT(*) n FROM wippe_shares").get().n;
+  assert.equal((await sharePost(c, WS.routeStudentShare, { q: Q, code: "AB", items })).code, "share_closed", "noch nicht freigeschaltet");
+  const t = await join(room, "teacher", "&lid=" + LESSON), s = await join(room, "student"), b = await join(room, "beamer", BEAMER);
+  await send(room, t, start({ slide: 2 }));
+  for (const bad of [{ code: "zu lang!" }, { code: "" }, { items: [] }, { items: [{ t: "x", w: 9 }] }, { items: Array(121).fill(items[0]) }])
+    assert.equal((await sharePost(c, WS.routeStudentShare, { q: Q, code: "AB", items, ...bad })).status, 400);
+  const a = (await sharePost(c, WS.routeStudentShare, { q: Q, code: "AB", items })).data.share;
+  const d = (await sharePost(c, WS.routeStudentShare, { q: Q, code: "c.d", items }, TOKEN + "-2")).data.share;
+  assert.deepEqual([a.num, d.num], [1, 2]);
+  assert.ok(!JSON.stringify(c.db.raw.prepare("SELECT * FROM wippe_shares").all()).includes(DEV), "nie die Kennung des Geräts");
+  const list = async (now = c.now) => (await (await WS.routeTeacherShares({ ...treq(c, "/x", "GET"), now }, LESSON)).json()).shares;
+  const [first] = await list();
+  // Zeigen: ein Zustand über der Folie davor – Schüler:innen sehen davon nichts, Beamer nie das Kürzel
+  await send(room, t, { t: "goto", slide: 2, wz: true });
+  assert.deepEqual(b.last().wz, { q: Q });
+  await send(room, t, { t: "wippeshow", id: first.id });
+  assert.deepEqual(b.last().wz, { q: Q, id: first.id, num: 1, items });
+  assert.ok(!JSON.stringify(b.msgs()).includes("\"AB\""), "kein Kürzel am Beamer");
+  assert.ok(!s.msgs().some((m) => m.wz || JSON.stringify(m).includes("Spricht")), "Schüler:innen ohne Folie und Wippe");
+  // geändert: gleiche Nummer, aber neu zu wählen
+  const again = (await sharePost(c, WS.routeStudentShare, { q: Q, code: "AB", items: [items[0]] })).data.share;
+  assert.equal(again.num, 1);
+  assert.deepEqual(b.last().wz, { q: Q });
+  // nur die eigene zurücknehmen
+  await sharePost(c, WS.routeStudentUnshare, { q: Q });
+  assert.deepEqual((await list()).map((x) => x.num), [2]);
+  await send(room, t, { t: "goto", slide: 3 });
+  assert.equal(b.last().wz, undefined);
+  // die Präsentation wird ersetzt bzw. die Sitzung fällt aus oder wird gelöscht
+  c.db.raw.prepare("UPDATE lessons SET cancelled=1 WHERE id=?").run(LESSON);
+  assert.equal(count(), 0);
+  c.db.raw.prepare("UPDATE lessons SET cancelled=0 WHERE id=?").run(LESSON);
+  await sharePost(c, WS.routeStudentShare, { q: Q, code: "AB", items });
+  CLOCK = Date.parse("2026-12-22T08:00:00+01:00");
+  c.db.raw.prepare("UPDATE teacher_tokens SET expires_at=?, last_used=?").run(CLOCK + 3600e3, CLOCK);
+  assert.deepEqual(await list(CLOCK), [], "15 Tage danach nicht mehr lesbar");
+  await c.db.batch(cleanupStatements(c.db, CLOCK));
+  assert.equal(count(), 0, "und nachts gelöscht");
+});
+
+test("Freigaben gehen mit der gelöschten Sitzung (Paket 4.H4)", async () => {
+  CLOCK = Date.parse("2026-12-07T08:10:00+01:00");
+  const c = await setup(), room = c.room(), t = await join(room, "teacher", "&lid=" + LESSON);
+  await send(room, t, start({ slide: 2 }));
+  await sharePost(c, WS.routeStudentShare, { q: Q, code: "AB", items });
+  c.db.raw.prepare("DELETE FROM lessons WHERE id=?").run(LESSON);
+  assert.equal(c.db.raw.prepare("SELECT COUNT(*) n FROM wippe_shares").get().n, 0);
 });

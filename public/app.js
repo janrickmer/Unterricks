@@ -364,9 +364,11 @@ async function sessionRoom(lessonId, io, bar = null) {
   // Argumentationswippe und Plenums-Argumente (Nachtrag 70): je freigeschalteter Wippe ein aufklappbares Fenster unter der Live-Präsentation (die Argumente nur auf
   // diesem Gerät); die Plenums-Argumente der Lehrkraft nur, solange ihre Folie gezeigt wird – mitlesen, bewerten, Gruppenergebnis (nichts davon bleibt in der Sitzung)
   let wippeBadgeSync = () => {};   // Hinweis im Live-Fenster (startLive)
-  const wippes = studentWippes({ lessonId, store, onChange: () => wippeBadgeSync() });
+  const wippes = studentWippes({ lessonId, store, onChange: () => wippeBadgeSync(),
+    share: (body) => sapi("POST", "/api/student/lessons/" + lessonId + "/wippe-share", { body }),
+    unshare: (body) => sapi("POST", "/api/student/lessons/" + lessonId + "/wippe-unshare", { body }) });
   const plenumIn = studentPlenum({ rate: (k, arg, w) => sapi("POST", "/api/student/lessons/" + lessonId + "/plenum", { body: { k, arg, w } }), onChange: () => wippeBadgeSync() });
-  wippes.sync(d.wippes);
+  wippes.sync(d.wippes); wippes.shares(d.wippeShares);
   // Nachtrag 50: „Bisherige Unterrichtssitzungen zu diesem Thema auf Unterricks“ – ganz unten, aufklappbar
   const unitBox = unitSessionsBox(io.lessonHref);
   unitBox.update(d.unit);
@@ -535,7 +537,7 @@ async function sessionRoom(lessonId, io, bar = null) {
       collectIn.set(st.active ? st.collect : null); pw.want(st.collectAt);
       collectBadgeSync();
       // Argumentationswippe und Plenums-Argumente (Nachtrag 70): ändern v ebenfalls nicht; eine neue Wippe erscheint als Fenster (es bleibt, auch auf den folgenden Folien)
-      wippes.live(st.active ? st.wippe : null);
+      wippes.live(st.active ? st.wippe : null); pw.want(st.sharesAt);
       plenumIn.set(st.active ? st.plenum : null);
       wippeBadgeSync();
       // Foto vom Tafelbild (Nachtrag 64): ändert v ebenfalls nicht (hochgeladen bzw. entfernt, während die Folie zu sehen ist)
@@ -671,7 +673,7 @@ async function sessionRoom(lessonId, io, bar = null) {
       unitBox.update(r.unit);   // Nachtrag 50: eine weitere Sitzung der Einheit hat begonnen
       pollRes.update(r.polls); pw.seen(Math.max(pollWant, (r.now || 0) - POLL_SKEW_MS));   // Abstimmungsergebnis (Nachtrag 46): der beim Absenden gewünschte Stand ist jetzt da
       collectRes.update(r.collects);   // Wortwolke und Textbündel (Nachtrag 54): derselbe Stand (collectAt rückt wie pollAt vor)
-      wippes.sync(r.wippes);   // Argumentationswippen (Nachtrag 70), die inzwischen freigeschaltet wurden (z. B. während die Seite im Hintergrund lag)
+      wippes.shares(r.wippeShares); wippes.sync(r.wippes);   // Argumentationswippen (Nachtrag 70), die inzwischen freigeschaltet wurden (z. B. während die Seite im Hintergrund lag)
       pres = r.presentation; renderPres(); paintContents(r.contents); paintHomework(r.homework); aiHelp = r.aiHelp; paintKi(); if (slv) slv.update(r); pending.splice(0, pending.length, ...(r.changesAt || [])); plan();
       // Material (Nachtrag 44): neu Freigegebenes erscheint ohne Neuladen der Seite (unveränderte Zeilen bleiben stehen – samt Fokus und aufgeklapptem Text)
       rw.seen(r.revealAt);

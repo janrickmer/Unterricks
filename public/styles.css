@@ -2832,15 +2832,16 @@ main.colleague { max-width: 60rem; margin-inline: auto; }
 
 /* Beamer (Beamerfenster, Beamergerät) und Präsentationsansicht bei nur einem Bildschirm: die Tabelle bzw. das Gruppenergebnis groß über der Folie (Container-Einheiten wie
    bei Wortwolke und Textbündel; --many verkleinert bei vielen Argumenten) */
-.bm-plenum { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; background: rgba(8, 12, 22, .86); overflow: hidden;
+:is(.bm-plenum, .bm-share) { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; background: rgba(8, 12, 22, .86); overflow: hidden;
   padding: clamp(.5rem, 3cqh, 2.6rem) clamp(.5rem, 3.5cqw, 3.4rem); }
 .bm-plenum[hidden] { display: none; }
-.beamer.has-timer > .bm-plenum { grid-area: 2 / 1; }
-.bm-plenum .bpl-card { --many: 1; width: min(100%, 110rem); max-height: 100%; overflow: hidden; display: grid; align-content: start; gap: clamp(.3rem, 1.6cqh, 1.3rem); min-width: 0;
+.beamer.has-timer > :is(.bm-plenum, .bm-share) { grid-area: 2 / 1; }
+:is(.bm-plenum, .bm-share) .bpl-card { --many: 1; width: min(100%, 110rem); max-height: 100%; overflow: hidden; display: grid; align-content: start; gap: clamp(.3rem, 1.6cqh, 1.3rem); min-width: 0;
   padding: clamp(.6rem, 2.2cqmin, 2.2rem); border-radius: clamp(12px, 2cqmin, 22px); background: #13213b; color: #fff; border: 2px solid #46557a; box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
   font-size: calc(clamp(.65rem, 2.1cqmin, 2.2rem) * var(--many)); animation: bcl-in .3s var(--ease); }
-.bm-plenum .bpl-kick { margin: 0; font-size: .78em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #6fdca6; }
-.bm-plenum .bpl-q { margin: 0; font-size: 1.4em; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+:is(.bm-plenum, .bm-share) .bpl-kick { margin: 0; font-size: .78em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #6fdca6; }
+:is(.bm-plenum, .bm-share) .bpl-q { margin: 0; font-size: 1.4em; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.bm-share[hidden] { display: none; }
 .bm-plenum .plenum-cols { gap: .8em; }
 .bm-plenum .plenum-col { background: #1d2a48; border-color: #46557a; padding: .6em .8em; }
 .bm-plenum .plenum-col.pro { border-top-color: #5fd39a; } .bm-plenum .plenum-col.contra { border-top-color: #ff8a80; }
@@ -2908,3 +2909,31 @@ textarea.sich-key:focus-visible { outline: 3px solid var(--ring, var(--fach-text
 .preview-stands .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .preview-stands .btn[aria-pressed="true"] { background: #e8edf6; border-color: #e8edf6; color: #13213b; } }
 .preview-since { max-width: 1280px; margin: 0 auto; padding: 0 1rem .5rem; font-size: .9rem; }
+
+/* Freigeben einer Wippe (Paket 4.H4 B) */
+.wippe-sharebox { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.wippe-sharebox[hidden] { display: none; }
+.wippe-shared { margin: 0; flex-basis: 100%; }
+.wippe-shared:empty { display: none; }
+.wippe-share { white-space: normal; text-align: left; }
+.wippe-code { max-width: 12ch; }
+.bm-share .bpl-card { justify-items: center; }
+.bm-share .wippe-svg { width: 100%; max-height: 70cqh; min-height: 0; }
+/* `display` der Regeln oben bzw. von .btn höbe das hidden-Attribut auf */
+.wippe-sharebox .btn[hidden], .presenter .wzpane[hidden], .presenter .wzpane [hidden] { display: none; }
+.presenter.with-wz .wippepane, .presenter.with-wz .plenumpane, .presenter.with-wz .videopane, .presenter.with-wz .pollpane, .presenter.with-wz .collectpane { display: none; }
+.presenter.with-wz .curcol { grid-template-rows: minmax(0, 1fr) auto; gap: clamp(.4rem, 1vw, .8rem); }
+.presenter.with-wz.with-notes .curcol { grid-template-rows: minmax(0, 1fr) auto minmax(0, 22%); }
+.presenter .wzpane { display: grid; align-content: start; gap: .5rem; justify-self: center; width: min(100%, 66rem); max-height: 52vh; overflow: auto; overscroll-behavior: contain;
+  padding: .8rem 1rem; border-radius: 14px; background: #141c2e; color: #f1f4fa; }
+.presenter .wzpane p { margin: 0; }
+.presenter .wzpane ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.presenter .wzpane .btn { --ring: #fff; background: #1d2840; color: #fff; border-color: #6b7a96; min-height: 44px; white-space: normal; text-align: left; }
+.presenter .wzpane li .btn { width: 100%; }
+.presenter .wzpane .btn:hover { background: #26324d; }
+.presenter .wzpane .btn.on { background: #2b4a8f; border-color: #8fb0f0; }
+.presenter .wzpane .wippe-svg { width: 100%; max-width: 34rem; justify-self: center; }
+.wippesharelist { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.wippesharelist p { margin: 0 0 .3rem; }
+.wippeshares[hidden] { display: none; }
+.wippesharelist .wippe-svg { max-width: 34rem; width: 100%; }

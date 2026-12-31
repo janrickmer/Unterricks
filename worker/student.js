@@ -9,6 +9,7 @@ import { getSubstitute, studentSubstitute } from "./substitute.js";
 import { SELBSTLERN, readSelbstlern, selbstlernAiWindow, selbstlernHelpPrompt, explainBotPrompt, explainSigText, helpSigText, selbstlernHomeworkNow, EXPLAIN_BOT_LIMITS, EXPLAIN_FINISH_MESSAGE,
   solutionRelease, isMediaMime, MEDIA_LINK_TTL_MS } from "../public/selbstlern.js";
 import { liveTicket, liveState, stub } from "./live.js";
+import { ownShares } from "./wippeshare.js";
 import { pollResultsForStudents, pollResultsData, pollSlidesData, pollSlidesOf, POLL_KEY_RE, POLL_ERRORS } from "../public/polls.js";
 import { collectResultsForStudents, collectResultsData, collectSlidesData, collectSlidesOf, withoutPollSlides, collectErrorText, COLLECT_KEY_RE, COLLECT_ERRORS } from "../public/collects.js";
 import { unlockedForStudents, unlockedData, wippeSlidesData, withoutOtherSlides, wippeKey, plenumErrorText, PLENUM_ERRORS, WIPPE_KEY_RE, ARG_ID_RE } from "../public/wippe.js";
@@ -189,8 +190,11 @@ export function studentGate(lesson, pres, files, sheets, now) {
     reveals: lesson.reveals, now });
 }
 export async function routeStudentLesson(c, lessonId) {
-  const { lesson, joinedAt } = await requireAccess(c, lessonId);
-  return json(await lessonAnswer(c, lesson, joinedAt));
+  const { student, lesson, joinedAt } = await requireAccess(c, lessonId);
+  const answer = await lessonAnswer(c, lesson, joinedAt);
+  // die eigenen freigegebenen Wippen (Paket 4.H4) – nur, wenn hier überhaupt Wippen freigeschaltet sind
+  if (answer.wippes && answer.wippes.length) answer.wippeShares = await ownShares(c, lessonId, student.id);
+  return json(answer);
 }
 /* Antwort der Sitzungsseite (Schüler-Route und Vorschau der Lehrkraft, Umbau 4.H3). c.now entscheidet, was sichtbar ist; preview (nur Vorschau) = {timed: die
    Sitzung mit Ersatzwerten für fehlende Angaben, stand} – dann wird nichts geschrieben oder gedruckt, und was erst später live war, fehlt. */

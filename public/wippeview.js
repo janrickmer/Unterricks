@@ -3,14 +3,14 @@
 //    wie ein Baustein auf ±1), der ganze Text im Baustein (bei mehr Text kleiner), Neigung in drei Zuständen. Bausteine sind Knöpfe (antippen = ändern).
 //  • wippePng – dieselbe Wippe als Bilddatei (Canvas → PNG) mit Beurteilungsfrage
 //  • studentWippes – die Fenster der Schüler:innen unter der Live-Präsentation: je freigeschalteter Wippe ein aufklappbares Fenster (aufgeklappt, zuklappbar),
-//    das bleibt, auch wenn die Präsentation weiterblättert. Die Argumente liegen nur auf diesem Gerät (localStorage u.wippe.<Sitzung>) – nie beim Server.
+//    das bleibt, auch wenn die Präsentation weiterblättert. Die Argumente liegen auf diesem Gerät (localStorage u.wippe.<Sitzung>) – beim Server nur, wenn die Wippe ausdrücklich freigegeben wird (4.H4).
 //  • studentPlenum – Plenums-Argumente auf den Geräten: die Tabelle der Lehrkraft mitlesen, in der Phase „bewerten“ je Argument ein Gewicht der passenden Seite,
 //    nach „Gruppenergebnis sichtbar machen“ das Gruppenergebnis (live). Nur solange die Folie gezeigt wird – nichts davon bleibt in der Sitzung.
 //  • plenumBoard / beamerPlenum – Tabelle bzw. Gruppenergebnis groß (Beamer, Präsentationsansicht der Lehrkraft)
 // Nur textContent – nie innerHTML. Die Farben der Wippe sind fest (sie ist ein Bild, auch im dunklen Modus auf Weiß – Kontrast AA).
 import { h, clear, store, modal, downloadBlob, busy, rand } from "./ui.js";
 import { WIPPE_GEO as G, WIPPE_COLORS as C, WIPPE_TEXT as T, PLENUM_TEXT as PT, WIPPE_LIMITS, WEIGHTS, WIPPE_STORE_KEY, weightText, approxMeasure, wippeLayout,
-  tiltText, wippeFileName, cleanLocalWippes, localUnlock, localArg, cleanArgText, cleanPlenumState, plenumResult, pointsText, plenumErrorText, PLENUM_ERRORS, questionKey, wippeTaskOf, isWeight } from "./wippe.js";
+  tiltText, wippeFileName, cleanLocalWippes, localUnlock, localArg, cleanArgText, cleanPlenumState, plenumResult, pointsText, plenumErrorText, PLENUM_ERRORS, questionKey, wippeTaskOf, isWeight, cleanShareCode, cleanShareItems } from "./wippe.js";
 
 const SVGNS = "http://www.w3.org/2000/svg";
 function s(tag, attrs, ...kids) {
@@ -26,6 +26,28 @@ export function canvasMeasure() {
   if (mctx === undefined) { try { mctx = document.createElement("canvas").getContext("2d"); } catch { mctx = null; } }
   if (!mctx) return approxMeasure;
   return (text, fs) => { mctx.font = "600 " + fs + "px " + WIPPE_FONT; return mctx.measureText(text).width; };
+}
+/* ---------- Beamer: eine freigegebene Wippe groß (Paket 4.H4 D) – nie mit Kürzel ----------
+   set({q, items?} | null): ohne items die Frage „Wer zeigt seine Argumentationswippe?“ → {el, set} */
+export const SHARE_ASK = "Wer zeigt seine Argumentationswippe?";
+export function beamerShare() {
+  const el = h("div", { class: "bm-share", hidden: true, "aria-live": "off" });
+  let key = "";
+  return {
+    el,
+    set(raw) {
+      const p = raw && typeof raw.q === "string" ? { q: raw.q, items: cleanShareItems(raw.items) } : null;
+      const k = p ? JSON.stringify(p) : "";
+      if (k === key) return;
+      key = k;
+      el.hidden = !p;
+      clear(el);
+      if (!p) return;
+      const g = p.items ? wippeGraphic({ label: p.q }) : null;
+      if (g) g.set(p.items.map((x, i) => ({ id: i.toString(16).padStart(8, "0"), t: x.t, w: x.w })));
+      el.append(h("div", { class: "bpl-card" }, h("p", { class: "bpl-kick", text: p.items ? T.title : SHARE_ASK }), h("p", { class: "bpl-q", text: p.q }), g ? g.el : null));
+    },
+  };
 }
 const hex8 = () => [...rand(4)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -96,7 +118,7 @@ export async function wippePng(w, { scale = 2 } = {}) {
   x.fillStyle = C.bg; x.fillRect(0, 0, L.width, H);
   x.textBaseline = "alphabetic"; x.textAlign = "left";
   x.fillStyle = C.label; x.font = "700 22px " + WIPPE_FONT;
-  x.fillText(T.title + (w.n > 0 ? " · " + T.slide(w.n) : ""), pad, pad + 22);
+  x.fillText(T.title + (w.n > 0 ? " · " + T.slide(w.n) : "") + (w.code ? " · " + w.code : ""), pad, pad + 22);
   x.fillStyle = C.title; x.font = "700 34px " + WIPPE_FONT;
   qLines.forEach((line, i) => x.fillText(line, pad, pad + 26 + 14 + 34 + i * 34 * 1.2));
   x.save(); x.translate(0, head);
@@ -136,7 +158,7 @@ function wrapBy(text, fs, width, measure) {
 /* ---------- Schüler:innen: die eigenen Wippen ----------
    lessonId → {el, sync(list) (freigeschaltete Wippen aus den Daten der Sitzung [{n, q, task, at}]), live(w) (Wippe der gerade gezeigten Folie {k, n, q, task} bzw. null),
    showing (zeigt die Präsentation gerade eine Wippe?)}. Neu freigeschaltete Fenster erscheinen oben, aufgeklappt; die Seite sagt sie einmal an (ohne Fokuswechsel). */
-export function studentWippes({ lessonId, store: keep = store, onChange = null }) {
+export function studentWippes({ lessonId, store: keep = store, onChange = null, share = null, unshare = null }) {
   const KEY = WIPPE_STORE_KEY(lessonId);
   const read = () => { let o = null; try { o = JSON.parse(keep.get(KEY) || "null"); } catch {} return cleanLocalWippes(o); };
   const write = (d) => keep.set(KEY, JSON.stringify(d));
@@ -144,6 +166,7 @@ export function studentWippes({ lessonId, store: keep = store, onChange = null }
   const wrap = h("div", { class: "wippes-wrap" }, say, box);
   const cards = new Map();   // id der Wippe → {el, …}
   let liveId = null, started = false;
+  let mine = new Map();   // Schlüssel der Frage → eigene Freigabe {num, code, items} (Paket 4.H4 B)
   const changed = () => { if (onChange) { try { onChange(); } catch {} } };
 
   function unlock(w, announce) {
@@ -187,8 +210,43 @@ export function studentWippes({ lessonId, store: keep = store, onChange = null }
       h("p", { class: "hint", id: pre + "-hint", text: T.argHint }), err);
     const st = h("p", { class: "wippe-st", role: "status" });
     const dl = h("button", { class: "btn wippe-dl", type: "button" }, T.download);
+    // Freigeben für das Plenum (Paket 4.H4 B): Knopf bzw. Stand der Freigabe
+    const shText = h("p", { class: "wippe-shared", role: "status" });
+    const shGo = h("button", { class: "btn wippe-share", type: "button" }), shOff = h("button", { class: "btn small ghost wippe-unshare", type: "button" }, T.unshare);
+    const shBox = h("div", { class: "wippe-sharebox" }, shText, shGo, shOff);
+    const same = (a, b) => JSON.stringify(a.map((x) => [x.t, x.w])) === JSON.stringify(b.map((x) => [x.t, x.w]));
+    function paintShare() {
+      const w = cur(), own = mine.get(id), has = !!(share && w && w.items.length);
+      shBox.hidden = !own && !has;
+      const t = own ? T.shared(own.code, own.num) : "";
+      if (shText.textContent !== t) shText.textContent = t;
+      shGo.hidden = !has || (!!own && same(own.items, w.items));
+      shGo.textContent = own ? T.shareUpdate : T.shareGo;
+      shOff.hidden = !own;
+    }
+    shGo.addEventListener("click", () => {
+      const w = cur(); if (!w) return;
+      const inp = h("input", { type: "text", id: pre + "-code", class: "wippe-code", maxlength: "12", autocomplete: "off", "aria-describedby": pre + "-code-info " + pre + "-code-err" });
+      const eErr = h("p", { class: "err small hidden", role: "alert", id: pre + "-code-err" });
+      const bad = (msg) => { eErr.textContent = msg; eErr.classList.remove("hidden"); inp.setAttribute("aria-invalid", "true"); inp.focus(); return false; };
+      modal({ title: T.shareTitle, onClose: () => setTimeout(() => { try { (shGo.hidden ? shOff : shGo).focus(); } catch {} }, 0),
+        body: h("div", { class: "wippe-edit" }, h("label", { for: pre + "-code", text: T.codeLabel }), inp, h("p", { class: "hint", id: pre + "-code-info", text: T.shareInfo }), eErr),
+        actions: [{ label: "Abbrechen" }, { label: T.shareOk, class: "primary", onClick: async () => {
+          const code = cleanShareCode(inp.value);
+          if (!code) return bad(T.badCode);
+          try {
+            const r = await share({ q: w.q, code, items: w.items.map((x) => ({ t: x.t, w: x.w })) });
+            mine.set(id, r.share); paintShare();
+          } catch (e) { return bad(e.message); }
+        } }] });
+    });
+    shOff.addEventListener("click", () => busy(shOff, async () => {
+      const w = cur(); if (!w) return;
+      try { await unshare({ q: w.q }); mine.delete(id); paintShare(); st.textContent = T.unshared; (shGo.hidden ? ta : shGo).focus(); }
+      catch (e) { st.textContent = e.message; }
+    }));
     const body = h("div", { class: "wippe-body" }, slideP, task, h("figure", { class: "wippe-fig" }, g.el, h("figcaption", null, tiltP)), form, st,
-      h("div", { class: "wippe-foot" }, dl, h("p", { class: "hint wippe-stored", text: T.stored })));
+      shBox, h("div", { class: "wippe-foot" }, dl, h("p", { class: "hint wippe-stored", text: T.stored })));
     const el = h("details", { class: "card wippebox", id: pre, open: true }, summary, body);
     el.addEventListener("toggle", () => { const r = localArg(read(), id, "fold", { closed: !el.open }); if (r.data) write(r.data); changed(); });
     const showErr = (t, field) => { err.textContent = t; err.classList.remove("hidden"); field.setAttribute("aria-invalid", "true"); };
@@ -218,6 +276,7 @@ export function studentWippes({ lessonId, store: keep = store, onChange = null }
     function paint() {
       const w = cur(), L = g.set(w ? w.items : []);
       tiltP.textContent = w && w.items.length ? tiltText(L.tilt, L.sum) : T.empty;
+      paintShare();
       return L;
     }
     function edit(item, opener) {
@@ -275,6 +334,7 @@ export function studentWippes({ lessonId, store: keep = store, onChange = null }
       if (id) unlock(w, !read().list.some((x) => x.id === id));   // neu: ansagen; schon da: Folie und Aufgabe angleichen
       else if (moved) render();
     },
+    shares(list) { mine = new Map((Array.isArray(list) ? list : []).map((x) => [questionKey(x.q), x])); render(); },
     get showing() { return !!liveId; },
   };
 }

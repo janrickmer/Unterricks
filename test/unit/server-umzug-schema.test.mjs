@@ -15,7 +15,7 @@ const inhalt = (liste, sonst = {}) => ({ ...Object.fromEntries(liste.split(",").
 const EINORDNUNG = {
   // ganze Tabellen, die beim Entschärfen geleert werden (Zugänge, Papierkorb samt Dateien, Podcasts, Sperren)
   teacher: ZUGANG, teacher_tokens: ZUGANG, trusted_devices: ZUGANG, beamer_pairs: ZUGANG, student_devices: ZUGANG, student_access: ZUGANG,
-  colleague_links: ZUGANG, trash: ZUGANG, podcasts: ZUGANG, locks: ZUGANG,
+  colleague_links: ZUGANG, trash: ZUGANG, podcasts: ZUGANG, locks: ZUGANG, wippe_shares: ZUGANG,
   // settings: nur die Schlüssel aus ENTSCHAERFEN.settingsErlaubt
   settings: "erlaubt-liste",
   // Tabellen mit Inhalt, Spalte für Spalte

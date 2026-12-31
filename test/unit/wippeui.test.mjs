@@ -285,7 +285,17 @@ test("Präsentationsansicht: Start-Nachricht mit den geltenden Wippe-/Plenums-Fo
     assert.equal(P.wpane.querySelector(".cp-q").textContent, Q);
     assert.equal(P.wpane.querySelector(".pv-msg").textContent, PLT.wippeText);
     document._setFocus(null);
+    // dazwischen die Folie zum Zeigen (Paket 4.H4 D): derselbe Foliezähler, über der Folie die Frage an die Klasse
     D.press("ArrowRight");
+    assert.equal(P.root.querySelector(".wzpane").hidden, false);
+    assert.equal(P.root.querySelector(".stage .bm-share").hidden, false);
+    assert.deepEqual(P.raw().at(-1), { t: "goto", slide: 2, wz: true });
+    // ein Bildschirm: die Liste ist zugeklappt, Einträge ohne Kürzel (Paket 4.H4 D); das Stylesheet hebt „hidden“ nicht auf
+    await D.sleep(20);
+    assert.equal(P.root.querySelector(".wzpane ul").hidden, true);
+    assert.match(src("public/styles.css"), /\.presenter \.wzpane \[hidden\] \{ display: none; \}/);
+    D.press("ArrowRight");
+    assert.equal(P.root.querySelector(".wzpane").hidden, true);
     assert.ok(!P.root.classList.contains("with-wippe")); assert.ok(P.root.classList.contains("with-plenum"));
     assert.equal(P.pane.querySelector(".cp-q").textContent, Q);
     assert.equal(P.pane.querySelector(".cp-state").textContent, PLT.phaseCollect);

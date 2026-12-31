@@ -28,7 +28,7 @@ import { codeSlideDom } from "./codeslide.js";
 import { timerBand } from "./timerband.js";
 import { beamerPoll } from "./pollview.js";
 import { beamerCollect } from "./collectview.js";
-import { beamerPlenum } from "./wippeview.js";
+import { beamerPlenum, beamerShare } from "./wippeview.js";
 import { holdReload } from "./update.js";
 import { slideOverlay } from "./tafelview.js";
 import { tafelUrl } from "./tafellib.js";
@@ -89,8 +89,12 @@ export function beamerPage() {
   const syncCollect = () => { bcollect.set(!alive || !showingSlide() ? null : localOn() ? localCollect : dev && srvLive && srvLive.active ? srvCollect : null); syncPlenum(); };
   // Plenums-Argumente (Nachtrag 70): die Tabelle bzw. das Gruppenergebnis groß über der Folie – ebenso aus dem Präsentationsfenster bzw. vom Server
   const bplenum = beamerPlenum();
+  // freigegebene Wippe zum Zeigen (Paket 4.H4 D)
+  const bshare = beamerShare();
+  let localWz = null, srvWz = null;
+  const syncShare = () => bshare.set(!alive || !showingSlide() ? null : localOn() ? localWz : dev && srvLive && srvLive.active ? srvWz : null);
   let localPlenum = null, srvPlenum = null;
-  const syncPlenum = () => bplenum.set(!alive || !showingSlide() ? null : localOn() ? localPlenum : dev && srvLive && srvLive.active ? srvPlenum : null);
+  const syncPlenum = () => (syncShare(), bplenum.set(!alive || !showingSlide() ? null : localOn() ? localPlenum : dev && srvLive && srvLive.active ? srvPlenum : null));
   // Foto vom Tafelbild bzw. QR-Code zur Upload-Seite (Nachtrag 64): je Quelle {src (Folienbild, zu dem es gehört), n, photo, qr}
   const tov = slideOverlay({ cls: "bm-tafel" });
   img.addEventListener("load", () => { tov.aspect(img.naturalWidth, img.naturalHeight); syncTafel(); });
@@ -102,7 +106,7 @@ export function beamerPage() {
     // am Beamer verschwindet der QR-Code, sobald ein Foto da ist (die Klasse sieht das Foto ungestört; neu fotografieren geht über die Upload-Seite bzw. die Präsentation)
     tov.set(on ? { n: t.n, photo: t.photo || null, qr: t.photo ? null : t.qr || null } : {});
   }
-  const root = h("main", { class: "beamer", tabindex: "-1", "aria-label": "Beamerfenster von Unterricks" }, tband.el, stage, tov.el, bpoll.el, bcollect.el, bplenum.el, h("div", { class: "bm-bar" }, hint, note, fsBtn, closeBtn), tband.say);
+  const root = h("main", { class: "beamer", tabindex: "-1", "aria-label": "Beamerfenster von Unterricks" }, tband.el, stage, tov.el, bpoll.el, bcollect.el, bplenum.el, bshare.el, h("div", { class: "bm-bar" }, hint, note, fsBtn, closeBtn), tband.say);
   // Timer: je Quelle der zuletzt empfangene Stand mit seinem Empfangszeitpunkt; angezeigt nur über einer Folie
   let localTimer = null, srvTimer = null, tbSrc = null;
   const showingSlide = () => stage.firstChild === img || !!(stage.firstChild && stage.firstChild.classList && (stage.firstChild.classList.contains("codeslide") || stage.firstChild.classList.contains("bm-video")));
@@ -156,6 +160,10 @@ export function beamerPage() {
       if (st && !st.ended && st.id === m.id) { localPlenum = m.plenum || null; syncPlenum(); }
       return;
     }
+    if (m.t === "wz") {   // nur die Folie zum Zeigen einer Wippe hat sich geändert (Paket 4.H4 D)
+      if (st && !st.ended && st.id === m.id) { localWz = m.wz || null; syncShare(); }
+      return;
+    }
     if (m.t === "tafel") {   // nur das Foto vom Tafelbild der aktuellen Folie hat sich geändert (Nachtrag 64)
       if (st && !st.ended && st.id === m.id) { localTafel = tafelLocal(m.tafel); syncTafel(); }
       return;
@@ -170,7 +178,7 @@ export function beamerPage() {
     if (!st || st.id !== m.id) return;   // gehört zu einem anderen Präsentationsfenster
     if (m.t === "end") {
       if (before && !before.ended) {
-        localTimer = null; localPoll = null; localCollect = null; localPlenum = null; localTafel = null; localVideo = null; localSlide = null; dropVideo();
+        localTimer = null; localPoll = null; localCollect = null; localPlenum = null; localWz = null; localTafel = null; localVideo = null; localSlide = null; dropVideo();
         if (dev) { localNote = m.why === "stop" ? BEAMER_STOPPED : BEAMER_CLOSED; setFach(srvFach); paint(); }   // Beamergerät: wieder Server bzw. Code
         else { setFach(null); wait(m.why === "stop" ? BEAMER_STOPPED : BEAMER_CLOSED); }
         tell(); syncHold();
@@ -183,7 +191,7 @@ export function beamerPage() {
     if (m.t === "claim" || st !== before) tell();   // übernommen bzw. neu beansprucht: das Präsentationsfenster schickt dann die Folie
     if (m.t === "show") {
       const v = cleanBeamerView(m.view, slideBase);
-      if (v) { localFach = typeof m.fach === "string" ? m.fach : null; localNote = ""; localTimer = { raw: m.timer || null, at: performance.now() }; localPoll = m.poll || null; localCollect = m.collect || null; localPlenum = m.plenum || null; localTafel = tafelLocal(m.tafel); setLocalVideo(m); setFach(localFach); show(v); codeSince = null; stopPairing(); syncHold(); }
+      if (v) { localFach = typeof m.fach === "string" ? m.fach : null; localNote = ""; localTimer = { raw: m.timer || null, at: performance.now() }; localPoll = m.poll || null; localCollect = m.collect || null; localPlenum = m.plenum || null; localWz = m.wz || null; localTafel = tafelLocal(m.tafel); setLocalVideo(m); setFach(localFach); show(v); codeSince = null; stopPairing(); syncHold(); }
     }
   };
 
@@ -400,6 +408,7 @@ export function beamerPage() {
     srvPoll = m.active ? m.poll || null : null;   // Umfrage (Nachtrag 46) – ändert v ebenfalls nicht
     srvCollect = m.active ? m.collect || null : null;   // Wortwolke bzw. Textbündel (Nachtrag 54) – ebenso
     srvPlenum = m.active ? m.plenum || null : null;   // Plenums-Argumente (Nachtrag 70) – ebenso
+    srvWz = m.active ? m.wz || null : null;   // gezeigte Wippe (Paket 4.H4)
     // Foto vom Tafelbild (Nachtrag 64) – ändert v ebenfalls nicht; gilt nur über dem Folienbild dieser Nachricht (src)
     const tk = m.active && m.view !== "code" && typeof m.url === "string" ? (m.tafel || m.photo) : null;
     srvTafel = tk && Number.isInteger(tk.n) ? { n: tk.n, src: srvLive && m.v === srvLive.v ? srvSrc : apiUrl(m.url), photo: m.photo || null, qr: m.tafel && link ? tafelUrl(link.lessonId, m.tafel.n) : null } : null;

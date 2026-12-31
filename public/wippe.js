@@ -4,7 +4,7 @@
 // gewichten jedes Pflicht-mäßig mit −3, −2, −1, +1, +2 oder +3; jedes Argument wird ein Baustein auf der Wippe – links (grün) die Pro-, rechts (rot) die
 // Contra-Argumente, ±1 innen am Drehpunkt, ±3 außen, ein Baustein auf ±3 dreimal so groß wie einer auf ±1. Die Gewichte zusammen neigen die Wippe (drei Zustände:
 // Überhang Pro, ausgeglichen, Überhang Contra). Die Wippe bleibt auf den folgenden Folien sichtbar und lässt sich als Bild herunterladen; sie liegt nur im Speicher
-// des Browsers auf dem Gerät (nie auf dem Server, nie bei der Lehrkraft) und verschwindet erst, wenn die Browser-Daten gelöscht werden.
+// des Browsers auf dem Gerät (beim Server und bei der Lehrkraft nur, wenn sie ausdrücklich freigegeben wird, Paket 4.H4) und verschwindet erst, wenn die Browser-Daten gelöscht werden.
 // Auf die Wippe folgt eine Plenums-Folie: Die Lehrkraft trägt im Gespräch Pro- und Contra-Argumente live in eine zweispaltige Tabelle ein (die Schüler:innen lesen
 // mit), schließt das Eintragen ab, und jede:r bewertet einzeln jedes Argument (Antwort auf die Rückfrage: nur auf seiner Seite – Pro +1/+2/+3, Contra −1/−2/−3).
 // „Gruppenergebnis sichtbar machen“ zeigt am Beamer und – live, nicht gespeichert – auf den Geräten der Schüler:innen die Argumente nach ihren Gewichtungspunkten:
@@ -166,6 +166,38 @@ export const ARG_ID_RE = /^[a-f0-9]{8}$/;
 /* Schlüssel einer Beurteilungsfrage auf dem Gerät: dieselbe Frage (ohne Groß-/Kleinschreibung und Leerraum) = dieselbe Wippe – auch nach einer neu hochgeladenen
    Präsentation (neue Kennung) */
 export const questionKey = (q) => cleanSlideLine(q, WIPPE_LIMITS.question).toLocaleLowerCase("de-DE");
+
+/* ---------- freigegebene Wippen (Paket 4.H4) ---------- */
+export const SHARE_MAX = 100;   // je Sitzung und Frage
+// Kürzel: ein bis sechs Buchstaben, Ziffern oder Punkte → gekürzt und NFC, sonst null
+export function cleanShareCode(raw) {
+  const t = str(raw).normalize("NFC").trim();
+  return /^[\p{L}\p{N}.]{1,6}$/u.test(t) ? t : null;
+}
+// Argumente einer Freigabe → [{t, w}] bzw. null (leer, zu viele, ein ungültiges)
+export function cleanShareItems(raw) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > WIPPE_LIMITS.args) return null;
+  const out = [];
+  for (const x of raw) {
+    const t = x && typeof x === "object" ? cleanArgText(x.t) : {};
+    if (!t.t || !isWeight(x.w)) return null;
+    out.push({ t: t.t, w: x.w });
+  }
+  return out;
+}
+/* Folie zum Zeigen: je Beurteilungsfrage direkt vor ihrer Plenums-Folie, ohne eine solche direkt nach der Wippe-Folie → Map(Folie davor → Frage) */
+export function showSpots(slides) {
+  const xs = Array.isArray(slides) ? slides : [], out = new Map(), done = new Set();
+  for (const w of xs) {
+    if (w.kind !== "wippe" || done.has(questionKey(w.q))) continue;
+    const key = questionKey(w.q);
+    done.add(key);
+    const p = xs.find((x) => x.kind === "plenum" && x.n > w.n && questionKey(x.q) === key);
+    const after = p ? p.n - 1 : w.n;
+    if (!out.has(after)) out.set(after, w.q);
+  }
+  return out;
+}
 
 /* ---------- freigeschaltete Wippen einer Sitzung (D1, lessons.wippes = {v:1, list:[{k, n, q, task, at}]}) ----------
    Das Durable Object trägt eine Wippe ein, sobald ihre Folie live gezeigt wird – so bekommen auch später dazukommende Geräte das Fenster (ohne Inhalte: die Argumente
@@ -354,12 +386,13 @@ export function wippeLayout(items, measure = approxMeasure) {
 }
 export const WIPPE_COLORS = { bg: "#ffffff", pro: "#2e7d32", proBg: "#e8f5e9", proText: "#1b4d1f", contra: "#c62828", contraBg: "#ffebee", contraText: "#7f1d1d",
   pivot: "#546271", ground: "#9aa5b1", label: "#37474f", beamText: "#ffffff", title: "#1f2933" };
+export const TILT_WORD = { pro: "neigt zu Pro", contra: "neigt zu Contra", even: "ausgeglichen" };
 export const tiltText = (tilt, sum) => (tilt === "pro" ? "Die Wippe neigt sich zur Pro-Seite (Überhang " + weightText(sum) + ")."
   : tilt === "contra" ? "Die Wippe neigt sich zur Contra-Seite (Überhang " + weightText(sum) + ")." : "Die Wippe ist ausgeglichen.");
 /* Dateiname des Bildes: „Argumentationswippe-<Frage, ASCII, gekürzt>.png“ */
-export function wippeFileName(q) {
+export function wippeFileName(q, code = "") {
   const base = str(q).normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
-  return "Argumentationswippe" + (base ? "-" + base : "") + ".png";
+  return "Argumentationswippe" + (base ? "-" + base : "") + (cleanShareCode(code) ? "-" + cleanShareCode(code) : "") + ".png";
 }
 
 /* ---------- Plenums-Argumente im Durable Object (worker/live.js) ----------
@@ -544,7 +577,17 @@ export const WIPPE_TEXT = {
   remove: "Argument entfernen",
   removed: "Das Argument wurde von der Wippe entfernt.",
   saved: "Das Argument wurde geändert.",
-  stored: "Deine Wippe ist nur auf diesem Gerät gespeichert (im Browser) – nicht bei deiner Lehrkraft. Sie bleibt hier, bis die Browser-Daten gelöscht werden; sichere sie bei Bedarf als Bild.",
+  stored: "Deine Wippe ist auf diesem Gerät gespeichert (im Browser). Bei deiner Lehrkraft liegt sie nur, wenn du sie freigibst. Sie bleibt hier, bis die Browser-Daten gelöscht werden; sichere sie bei Bedarf als Bild.",
+  shareGo: "Meine Argumentationswippe würde ich im Plenum kurz zeigen",
+  shareUpdate: "Änderungen freigeben",
+  shareTitle: "Wippe freigeben",
+  codeLabel: "Dein Kürzel",
+  shareOk: "Freigeben",
+  unshare: "Freigabe zurücknehmen",
+  unshared: "Die Freigabe ist zurückgenommen.",
+  shared: (code, num) => "Freigegeben mit dem Kürzel " + code + " (Wippe " + num + ")",
+  badCode: "Dein Kürzel: ein bis sechs Buchstaben, Ziffern oder Punkte.",
+  shareInfo: "Deine Lehrkraft sieht deine Wippe mit diesem Kürzel. Sie kann sie der Klasse zeigen, dann ohne das Kürzel, und als Bild mit Kürzel speichern. Schreib nicht deinen vollen Namen hinein. Du kannst die Freigabe jederzeit zurücknehmen; 14 Tage nach der Stunde löscht Unterricks sie von selbst.",
   blockLabel: (a) => (a.w > 0 ? "Pro-Argument " : "Contra-Argument ") + weightText(a.w) + ": " + a.t + " – zum Ändern antippen",
   imgDone: "Das Bild deiner Argumentationswippe wird heruntergeladen.",
   imgFail: "Das Bild ließ sich gerade nicht erstellen. Bitte versuche es noch einmal.",
@@ -584,7 +627,7 @@ export const PLENUM_TEACHER = {
   title: "Plenums-Argumente",
   wippeTitle: "Argumentationswippe",
   wippeText: "Auf den Geräten der Schüler:innen steht jetzt das Fenster „Argumentationswippe“ mit dieser Beurteilungsfrage – sie tragen ihre Argumente dort ein und gewichten sie. " +
-    "Das Fenster bleibt auf den folgenden Folien; die Wippen liegen nur auf den Geräten der Schüler:innen.",
+    "Das Fenster bleibt auf den folgenden Folien; die Wippen liegen auf ihren Geräten – bei Ihnen nur, wenn jemand seine freigibt.",
   inputLabel: { pro: "Neues Pro-Argument", contra: "Neues Contra-Argument" },
   editLabel: (a) => "Argument ändern: " + a.t,
   edit: "Ändern", save: "Speichern", cancel: "Abbrechen", remove: "Entfernen", removeSure: "Wirklich entfernen? Noch einmal drücken",
@@ -616,7 +659,7 @@ export function wippePromptSection({ analog = false } = {}) {
     "## Argumentationswippe und Plenums-Argumente",
     "Sollen die Schüler:innen in der Stunde Argumente zu einer Beurteilungsfrage abwägen, startet die Präsentation an dieser Stelle eine Argumentationswippe: Auf jedem Schüler-iPad erscheint unter der Präsentation ein Fenster " +
       "mit der Beurteilungsfrage, der Aufgabe und einer Wippe (links grün Pro, rechts rot Contra). Die Schüler:innen tragen beliebig viele Argumente ein, gewichten jedes mit −3 bis +3 und sehen, wohin sich die Wippe neigt; " +
-      "das Fenster bleibt auf den folgenden Folien und liegt nur auf ihrem Gerät.",
+      "das Fenster bleibt auf den folgenden Folien und liegt auf ihrem Gerät (bei mir nur, wenn jemand seine Wippe freigibt).",
     "Direkt auf die Wippe-Folie folgt immer eine Folie „Plenums-Argumente“: Dort trage ich im Gespräch Pro- und Contra-Argumente live in eine zweispaltige Tabelle ein, die Schüler:innen lesen auf ihren Geräten mit und " +
       "bewerten danach jedes Argument einzeln; mit „Gruppenergebnis sichtbar machen“ zeigt Unterricks, wie der Kurs die Argumente gewichtet.",
     "Lege beide Folien an, wo der Stundenverlauf unten das Abwägen von Argumenten zu einer Beurteilungsfrage vorsieht (z. B. „… auf der Argumentationswippe in der Live-Präsentation festhalten“) – sonst nicht. " +

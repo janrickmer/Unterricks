@@ -505,6 +505,7 @@ async function stopLive(c, lessonId, fileId = null) {
     try { await dropFilePollResults(c.db, lessonId, fileId); } catch {}
     try { await dropFileCollectResults(c.db, lessonId, fileId); } catch {}
     try { await updateWippeUnlocks(c.db, lessonId, (raw) => unlockedDrop(raw, fileId)); } catch {}
+    try { await c.db.prepare("DELETE FROM wippe_shares WHERE lesson_id=?1 AND k LIKE ?2").bind(lessonId, fileId + ":%").run(); } catch {}
   }
   try { await c.env.LIVE.get(c.env.LIVE.idFromName(lessonId)).fetch("https://live/reset" + (fileId ? "?pollsFile=" + fileId : ""), { method: "POST" }); } catch {}
 }

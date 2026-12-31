@@ -36,7 +36,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { HttpError, json, requireSecret, signLink, checkLink, isId, readJson, bad } from "./lib.js";
 import { LIVE_IDLE as IDLE, liveReduce, liveView, liveNext, liveTimer, liveVideo, livePoll, liveCollect, collectSlideOf, liveWippe, livePlenum } from "./livestate.js";
-import { cleanPlenumEntry, newPlenum, plenumCommand, plenumRate, plenumSums, plenumMessage, unlockedPut, wippeFileOf, ARG_ID_RE } from "../public/wippe.js";
+import { cleanPlenumEntry, newPlenum, plenumCommand, plenumRate, plenumSums, plenumMessage, unlockedPut, wippeFileOf, ARG_ID_RE, showSpots, questionKey } from "../public/wippe.js";
+import { shareSince, SHARE_VALID } from "./db.js";
 import { cleanPollEntry, newPoll, pollVote, pollMessage, pollClosed, pollClosesAt, pollResultOf, pollResultsPut, pollResultsDrop, pollFileOf, POLL_KEY_RE, POLL_LIMITS } from "../public/polls.js";
 import { cleanCollectEntry, newCollect, collectAdd, collectEnd, collectReopen, collectLock, collectHide, collectMessage, collectOpen, collectEnded, collectResultOf, collectResultsPut,
   collectResultsDrop, collectResultsData, collectFileOf, COLLECT_KEY_RE, COLLECT_LIMITS, COLLECT_IDLE_MS } from "../public/collects.js";
@@ -104,6 +105,13 @@ export class LiveRoom extends DurableObject {
       const e = (await this.plenums())[pl.k] || null, shown = st.plenumShown === pl.n;
       out.plenum = plenumMessage(role, pl, e, role === "teacher" || shown ? plenumSums(e, (await this.ctx.storage.get("pr:" + pl.k)) || {}) : null, shown);
     }
+    // Folie zum Zeigen (Paket 4.H4 D): Frage; die gewählte Wippe wird hier aus der Datenbank gelesen (der Raum behält keine Kopie), nie mit Kürzel und nie an Schüler:innen
+    if (role !== "student" && st.active && st.wzOn && over) {
+      const q = showSpots(st.wippeSlides).get(st.slide);
+      if (q) out.wz = { q, ...(st.wippeShare ? await this.sharedWippe(st.wippeShare, q) : null) };
+    }
+    if (role === "teacher" && st.sharesAt) out.sharesAt = st.sharesAt;
+    if (role === "student" && st.sharesGone) out.sharesAt = st.sharesGone;
     if (role === "teacher") { out.fileId = st.fileId; out.students = this.ctx.getWebSockets("student").length; out.beamers = this.ctx.getWebSockets("beamer").filter((ws) => !gone.includes(ws)).length; }
     if (role === "beamer") { const k = liveNext(st); if (k) out.next = await slideUrl(requireSecret(this.env), st.fileId, k, SLIDE_TTL); }   // vorladen
     return out;
@@ -410,6 +418,15 @@ export class LiveRoom extends DurableObject {
     if (e.phase !== "rate" && st.plenumShown === spec.n) { st.plenumShown = null; st.v = (st.v || 0) + 1; st.updatedAt = now; await this.ctx.storage.put("state", st); }
     await this.broadcast(st);
   }
+  // die gewählte freigegebene Wippe {id, num, items} – nur, solange es sie gibt und sie zur Frage passt (sonst leer)
+  async sharedWippe(pick, q) {
+    if (!this.env || !this.env.DB) return null;
+    try {
+      const r = await this.env.DB.prepare("SELECT id, num, items FROM wippe_shares WHERE id=?1 AND lesson_id=?2 AND qk=?3 AND " + SHARE_VALID + "4")
+        .bind(pick.id, pick.lid, questionKey(q), shareSince(Date.now())).first();
+      return r ? { id: r.id, num: r.num, items: JSON.parse(r.items) } : null;
+    } catch { return null; }
+  }
   // Stand an eine Seite der Lehrkraft, mit ihrer Quittung (plmAck)
   async answer(ws, st) {
     try { ws.send(JSON.stringify({ ...(await this.message("teacher", st)), ...ackFor((await this.ctx.storage.get("plmacks")) || [], ws) })); } catch {}
@@ -664,6 +681,17 @@ export class LiveRoom extends DurableObject {
       if (url.searchParams.get("beamers") === "1") await this.resetBeamers();   // Sitzung gelöscht: auch die Beamer trennen
       return Response.json({ ok: true });
     }
+    // Freigaben von Wippen haben sich geändert (Paket 4.H4): die Lehrkraft lädt ihre Liste neu, am Beamer verschwindet eine zurückgenommene bzw. geänderte
+    if (url.pathname === "/shares" && request.method === "POST") {
+      const st = await this.state();
+      st.sharesAt = Date.now();
+      const removed = url.searchParams.get("removed") === "1";
+      if (removed) st.sharesGone = st.sharesAt;
+      if (st.wzOn) st.v = (st.v || 0) + 1;
+      await this.ctx.storage.put("state", st);
+      await this.broadcast(st, { students: removed });
+      return Response.json({ ok: true });
+    }
     // Umzug (Paket 1.H7): den ganzen Speicher seitenweise lesen – nur lesend; aufgerufen nur von worker/umzug.js nach geprüfter Signatur
     if (url.pathname === "/umzug-speicher" && request.method === "GET") return Response.json(await raumSeite(this.ctx.storage, url.searchParams.get("nach")));
     return new Response("nicht gefunden", { status: 404 });
@@ -692,6 +720,16 @@ export class LiveRoom extends DurableObject {
     // Wortwolke bzw. Textbündel (Nachtrag 54): sperren, wieder öffnen und ausblenden ändern den Eintrag im Objekt, nicht den Zustand (nur „Am Beamer zeigen“ und – Nachtrag 68 –
     // „für alle sichtbar“ gehen über liveReduce)
     if (m.t === "collect" && m.op !== "show" && m.op !== "all") { await this.collectCommand(m, teacherLid(ws), now); return; }
+    // „Am Beamer zeigen“ bzw. „Vom Beamer nehmen“ (Paket 4.H4 D): nur auf der Folie zum Zeigen, nur eine Freigabe zu ihrer Frage
+    if (m.t === "wippeshow") {
+      const q = st.active && st.wzOn ? showSpots(st.wippeSlides).get(st.slide) : null, lid = teacherLid(ws);
+      if (!q || !lid) return;
+      st.wippeShare = typeof m.id === "string" && (await this.sharedWippe({ id: m.id, lid }, q)) ? { id: m.id, lid } : null;
+      st.v = (st.v || 0) + 1; st.updatedAt = now;
+      await this.ctx.storage.put("state", st);
+      await this.broadcast(st, { students: false });
+      return;
+    }
     // Plenums-Argumente (Nachtrag 70): alle Befehle, auch „Gruppenergebnis sichtbar machen“, mit Quittung (Paket 4.H4 A)
     if (m.t === "plenum") { await this.plenumCommand(ws, m, teacherLid(ws), now); return; }
     const before = m.t === "start" || m.t === "goto" ? collectSlideOf(st) : null;   // vor liveReduce (verändert st)

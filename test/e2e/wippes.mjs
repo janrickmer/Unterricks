@@ -197,7 +197,27 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     watch(bw, "Beamerfenster (Nachtrag 70)");
     await bw.locator(".beamer").waitFor({ timeout: 15000 });
     await p2.bringToFront();
+
+    /* ---- Paket 4.H4 B–D: freigeben, zwischen Folie 2 und 3 zeigen (Beamerfenster getrennt) ---- */
+    await wb.getByRole("button", { name: WT.shareGo }).click();
+    const sdlg = s1.locator('.modal[aria-label="' + WT.shareTitle + '"]');
+    await sdlg.locator("input").fill("zu lang!"); await sdlg.getByRole("button", { name: WT.shareOk }).click();
+    const badCode = await sdlg.locator(".err").textContent();
+    await sdlg.locator("input").fill("AB.1"); await sdlg.getByRole("button", { name: WT.shareOk }).click();
+    await wb.locator(".wippe-shared", { hasText: WT.shared("AB.1", 1) }).waitFor({ timeout: 10000 });
+    ok(badCode === WT.badCode && await wb.getByRole("button", { name: WT.unshare }).isVisible() && await wb.getByRole("button", { name: WT.shareUpdate }).isHidden(), "freigegeben mit Kürzel (ein ungültiges wird abgelehnt): „" + WT.shared("AB.1", 1) + "“");
+    await p2.keyboard.press("ArrowRight");
+    const wz = pr.locator(".wzpane");
+    await wz.getByRole("button", { name: /Wippe 1 · AB\.1 · 3 Argumente/ }).click();
+    await bw.locator(".bm-share .bpl-kick").waitFor({ timeout: 10000 });
+    ok(await bw.locator(".bm-share .wippe-svg").count() === 0 && (await pr.locator(".counter").textContent()).includes("2 / 5") && await s1.locator(".bm-share").count() === 0,
+      "Folie zum Zeigen: Foliennummer bleibt 2 / 5; am Beamer die Frage, die Wippe erst mit „Am Beamer zeigen“");
+    await wz.getByRole("button", { name: "Am Beamer zeigen" }).click();
+    await bw.locator(".bm-share .wippe-block").nth(2).waitFor({ timeout: 10000 });
+    ok(!(await bw.locator("body").textContent()).includes("AB.1") && (await s1.locator(".live img").count()) === 1, "am Beamer die Wippe ohne Kürzel; bei den Schüler:innen bleibt die Folie davor");
+    await bw.screenshot({ ...SHOT, path: join(OUT, "wippe-beamer-gezeigt.png") });
     await next(3);
+    ok(await bw.locator(".bm-share").isHidden(), "„Weiter“ nimmt die Wippe vom Beamer");
     const pb = s1.locator(".plenumbox"), bpl = bw.locator(".bm-plenum");
     await pb.waitFor({ timeout: 10000 }); await s2.locator(".plenumbox").waitFor({ timeout: 10000 });
     await bpl.locator(".bpl-q", { hasText: Q }).waitFor({ timeout: 10000 });
@@ -326,11 +346,23 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     ok(rl.n === 2 && !rl.open && rl.blocks === 3 && rl.plenum === 0,
       "neu geladen: beide Wippen wieder da (die erste zugeklappt, wie verlassen, mit ihren drei Bausteinen) – das Plenum nicht" + (rl.n === 2 && !rl.open && rl.blocks === 3 && rl.plenum === 0 ? "" : " " + JSON.stringify(rl)));
     const sd = await fetch(BASE + "/api/student/lessons/" + A.id, { headers: { Authorization: "Bearer " + tok1 } }).then((x) => x.json());
-    const sent = bodies1.join("\n");
+    // nur das ausdrückliche Freigeben (Paket 4.H4) schickt Argumente; die eigene Freigabe steht dann auch in den Daten
+    const sent = bodies1.filter((x) => !x.includes("/wippe-share ")).join("\n");
+    const own = sd.wippeShares || []; delete sd.wippeShares;
+    ok(own.length === 1 && own[0].code === "AB.1", "die eigene Freigabe steht in den Daten der Sitzung");
     ok(JSON.stringify((sd.wippes || []).map((x) => [x.n, x.q])) === JSON.stringify([[2, Q], [4, Q2]]) && !JSON.stringify(sd).includes(A3) && !JSON.stringify(sd).includes("Mehrheiten")
       && !sent.includes(A1) && !sent.includes("Verfahren dauern") && !sent.includes("langen Arguments"),
       "Server: in den Daten der Sitzung nur die freigeschalteten Wippen (Folie und Frage) – weder die eigenen Argumente noch die Plenums-Argumente; das iPad hat seine Argumente nie gesendet");
     await pr.getByRole("button", { name: "Präsentation für alle beenden" }).click();
+    await tp.goto(BASE + "/#/lk/s/" + A.id); await tp.reload();
+    const panel = tp.locator("details#wippes");
+    await panel.locator("summary", { hasText: "1 freigegebene Wippe" }).click();
+    const [bild] = await Promise.all([tp.waitForEvent("download", { timeout: 15000 }), panel.getByRole("button", { name: /Als Bild herunterladen/ }).click()]);
+    ok(bild.suggestedFilename() === W.wippeFileName(Q, "AB.1"), "Sitzungsseite: Liste mit Kürzel; das Bild trägt das Kürzel im Namen (" + bild.suggestedFilename() + ")");
+    await panel.getByRole("button", { name: /^Löschen/ }).click();
+    await tp.locator(".modal").getByRole("button", { name: "Löschen" }).click();
+    await panel.locator(".wippeshares").waitFor({ state: "hidden", timeout: 10000 });
+    ok(true, "Sitzungsseite: freigegebene Wippe gelöscht");
     await s2.locator(".live .status .wippebadge").waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
     await s2.locator("details.wippebox").nth(1).waitFor({ timeout: 10000 }).catch(() => {});
     ok(await s2.locator(".live .status .wippebadge").count() === 0 && await s2.locator("details.wippebox").count() === 2 && await s2.locator(".plenumbox").count() === 0

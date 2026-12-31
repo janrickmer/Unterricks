@@ -967,7 +967,7 @@ export async function sessionPage(id) {
       if (wippesBox && wippesBox._sync) wippesBox._sync();
     } });
     // „Argumentationswippe und Plenums-Argumente“ (Nachtrag 70): wie das Feld der Sammelfolien – nicht in Jg. 5/6 (dort gibt es im Unterricht keine iPads)
-    const wippesBox = analog ? null : wippesPanel({ p, ui: wippeUi, request: (m, path, o) => tapi(m, path, o),
+    const wippesBox = analog ? null : wippesPanel({ p, lessonId: id, ui: wippeUi, request: (m, path, o) => tapi(m, path, o),
       others: () => [pollSlidesOf(p), withoutPollSlides(collectSlidesOf(p), pollSlidesOf(p))], onSaved: (file) => {
         if (st.slides) st.slides.wippes = file.wippes;
         presPainted = presSig(st.files);

@@ -6,6 +6,7 @@ import * as L from "./lessons.js";
 import * as F from "./files.js";
 import * as S from "./student.js";
 import * as LV from "./live.js";
+import * as WS from "./wippeshare.js";
 import * as AI from "./ai.js";
 import * as M from "./mcp.js";
 import * as B from "./bases.js";
@@ -260,6 +261,8 @@ const ROUTES = [
   ["POST", "/api/teacher/lessons/" + ID + "/live/stop", LV.routeTeacherLiveStop],
   ["GET", "/api/teacher/lessons/" + ID + "/polls", LV.routeTeacherPolls],
   ["POST", "/api/teacher/lessons/" + ID + "/polls/reset", LV.routeTeacherPollReset],
+  ["GET", "/api/teacher/lessons/" + ID + "/wippe-shares", WS.routeTeacherShares],   // freigegebene Wippen (Paket 4.H4)
+  ["POST", "/api/teacher/lessons/" + ID + "/wippe-shares/delete", WS.routeTeacherShareDelete],
   // Wortwolke und Textbündel (Nachtrag 54): Stand aller Sammlungen, einen Eintrag aus- bzw. einblenden, Ergebnis löschen
   ["GET", "/api/teacher/lessons/" + ID + "/collects", LV.routeTeacherCollects],
   ["POST", "/api/teacher/lessons/" + ID + "/collects/hide", LV.routeTeacherCollectHide],
@@ -288,6 +291,8 @@ const ROUTES = [
   ["POST", "/api/student/lessons/" + ID + "/poll", S.routeStudentPollVote],
   ["POST", "/api/student/lessons/" + ID + "/collect", S.routeStudentCollect],   // Wortwolke bzw. Textbündel (Nachtrag 54)
   ["POST", "/api/student/lessons/" + ID + "/plenum", S.routeStudentPlenum],   // Plenums-Argumente bewerten (Nachtrag 70)
+  ["POST", "/api/student/lessons/" + ID + "/wippe-share", WS.routeStudentShare],
+  ["POST", "/api/student/lessons/" + ID + "/wippe-unshare", WS.routeStudentUnshare],
   // Ausliefern über signierte Links und Live-Verbindung
   ["GET", "/api/dl/" + ID, F.routeDownload],
   ["GET", "/api/base/" + ID, B.routeBaseFile],
