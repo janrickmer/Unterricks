@@ -31,7 +31,7 @@ const SWIPE_PX = 40, LOADING_DELAY_MS = 250, EXP_MARGIN_MS = 60e3;
 /* o: { total, cut, fetchSlides(from, to) → { total, slides: [{ n, url, w, h }], exp }, download() → Promise, now() (Uhr des Servers),
         image() → neues Bild (Tests), onStale() (Freigabe, Markierung oder Präsentation hat sich geändert: Seite neu laden),
         – für die Präsentation einer Station der Selbstlern-Phase (Nachtrag 29 Teil B, Folien aus der PDF im Browser): title, headTag, headId,
-        cls (Klassen des Fensters), downloadText, block (Folien je Abruf) – ohne diese Angaben wie bisher;
+        cls (Klassen des Fensters), downloadText, downloadClass, block (Folien je Abruf) – ohne diese Angaben wie bisher;
         onShow(n) (Nachtrag 75: jede gezeigte Folie – die Leitpräsentation merkt sich den Fortschritt und schaltet Feibeitsblätter frei) }
    Rückgabe: { el, n, total, go(k), update({ total, cut }) (Markierung geändert – Fenster, Fokus und Vollbild bleiben), focus(), destroy() } */
 export function slideViewer(o) {
@@ -71,7 +71,7 @@ export function slideViewer(o) {
   const live = h("span", { class: "sr-only", role: "status" });
   // aria-live="off": die Seite (#app) ist eine Live-Region – Zähler und Bild sollen nicht doppelt angesagt werden (das macht live)
   const stage = h("div", { class: "sv-stage", "aria-live": "off" }, frame, bar, vBox, h("span", { class: "sr-only", id: keysId, text: SV_TEXT.keys }));
-  const dl = h("button", { class: "btn primary sv-dl", type: "button" }, icon("download"), o.downloadText || SV_TEXT.download);
+  const dl = h("button", { class: o.downloadClass || "btn primary sv-dl", type: "button" }, icon("download"), o.downloadText || SV_TEXT.download);
   const dlMsg = h("p", { class: "sv-dlmsg small", role: "status" });
   const headId = o.headId || "sv-h";
   const head = h(o.headTag || "h2", { id: headId, text: o.title || SV_TEXT.title });

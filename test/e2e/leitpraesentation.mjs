@@ -1,12 +1,12 @@
 // leitpraesentation.mjs – End-to-End-Prüfung von Nachtrag 75 (Wunsch der Lehrkraft vom 10.12.2026): Selbstlern-Phase mit Leitpräsentation und Erklärmedium.
 // Eigener Kurs PoWi 9D mit zwei Sitzungen – S (heute, läuft seit 15 Minuten, wird Selbstlern-Phase) und N (morgen) –, danach gelöscht.
 // Geprüft: Claude stellt über den Connector um (Station erklaermedium ohne Datei, Feibeitsblatt, Arbeitsauftrag) – die Antwort nennt, was noch hochzuladen ist;
-// die Lehrkraft lädt in der Karte die Leitpräsentation hoch (PDF mit echtem Text, im Browser gelesen) – die Karte zeigt, ab welcher Folie das Feibeitsblatt
-// erscheint – und je Station ein Erklärmedium (WAV, Bytes geprüft). Die Schülerin sieht die Leitpräsentation ganz oben, das Feibeitsblatt gesperrt (auch nicht
-// unter „Weiteres Material“, samt Notfall-PDF), den Player mit KI-Kennzeichnung (Range-Anfrage 206); mit „Nächste Folie“ bis zur Arbeitsfolie wird das Blatt
-// freigeschaltet (Ansage), nach dem Neuladen bleibt der Fortschritt; ohne Leitpräsentation ist es sofort da. Bildschirmfotos 1024 px. Frei erfundene Inhalte.
+// die Lehrkraft lädt in der Karte die Leitpräsentation hoch (60 Folien, PDF mit unsichtbaren Zeilen „Unterricks-Station: n“, im Browser gelesen) und je Station ein
+// Erklärmedium (WAV, Bytes geprüft). Umbau 4.H5: Die Schülerin sieht ganz oben den orangen Kasten mit Datum, jede Station zeigt nur ihre Folien (gezeichnet wird
+// nur in der Nähe), der Download enthält genau sie; Fallbeispiele teilen den Weg. Ohne Zuordnung (von Hand entfernt) wie vorher: Präsentation unter dem Kasten,
+// Feibeitsblatt bis zu seiner Folie gesperrt (auch nicht unter „Weiteres Material“), Fortschritt bleibt nach dem Neuladen. Frei erfundene Inhalte.
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
 import { studentEnter } from "./student.mjs";
 
 export async function leitpraesentationE2E({ browser, tp, BASE, T, tool, ok, OUT, SHOT, devices, watch = () => {}, horizontalIssues = null }) {
@@ -39,14 +39,18 @@ export async function leitpraesentationE2E({ browser, tp, BASE, T, tool, ok, OUT
       "save_selbstlern: Station erklaermedium ohne Datei – die Antwort nennt, was die Lehrkraft hochladen muss, und die fehlende Leitpräsentation");
 
     /* ---------- Lehrkraft: Leitpräsentation und Erklärmedium hochladen ---------- */
+    const mark = (n, word = "Unterricks-Station: ") => "<p class=m>" + word + n + "</p>";
     const slide = (body) => "<section>" + body + "</section>";
     const gp = await browser.newPage();
     await gp.setContent("<!doctype html><html lang=de><meta charset=utf-8><style>@page{size:1280px 720px;margin:0}body{margin:0;font:40px/1.3 sans-serif}section{height:720px;padding:60px;box-sizing:border-box;page-break-after:always}" +
-      ".back{color:#c00000;font-weight:700}</style>" +
-      slide("<h1>Warum steigen die Preise?</h1><p>Heute: Station 1 Erklär-Podcast · Station 2 Feibeitsblatt · Station 3 Schaubild</p>") +
-      slide("<h1>Station 1: Erklär-Podcast</h1><p>Hör dir unten den Erklär-Podcast an.</p><p class=back>Danach: Komm zurück zu dieser Präsentation und klicke weiter.</p>") +
-      slide("<h1>Station 2</h1><p>Bearbeite jetzt Aufgabe 1 bis 3 im Feibeitsblatt „" + FB + "“ (unten auf dieser Seite).</p><p class=back>Danach: Komm zurück zu dieser Präsentation und klicke weiter.</p>") +
-      slide("<h1>Station 3: Schaubild</h1><p>Zeichne den Kreislauf in dein Heft.</p>") + slide("<h1>Geschafft!</h1><p>Erledige alles bis zur nächsten Stunde.</p>") + "</html>");
+      ".back{color:#c00000;font-weight:700}.m{font-size:2px;color:#fff;margin:0}</style>" +
+      slide("<h1>Warum steigen die Preise?</h1><p>Erklär-Podcast · Feibeitsblatt · Schaubild</p>") +
+      slide("<h1>Erklär-Podcast</h1><p>Darum geht es.</p>" + mark(1)) +
+      slide("<h1>Erklär-Podcast</h1><p>Hör dir den Erklär-Podcast an.</p><p class=back>Weiter geht es unter diesen Folien.</p>") +
+      slide("<h1>" + FB + "</h1><p>Bearbeite jetzt Aufgabe 1 bis 3 im Feibeitsblatt „" + FB + "“.</p>" + mark("2", "U n t e r r i c k s - S t a t i o n : ")) +
+      Array.from({ length: 26 }, (_, i) => slide("<h1>Beispiel " + (i + 1) + "</h1>" + mark(2))).join("") +
+      Array.from({ length: 29 }, (_, i) => slide("<h1>Schaubild, Schritt " + (i + 1) + "</h1>" + mark(3))).join("") +
+      slide("<h1>Geschafft!</h1><p>Erledige alles bis zur nächsten Stunde.</p>" + mark("Schluss")) + "</html>");
     const pdfPath = join(OUT, "leitpraesentation.pdf");
     writeFileSync(pdfPath, await gp.pdf({ width: "1280px", height: "720px", printBackground: true }));
     await gp.close();
@@ -56,10 +60,10 @@ export async function leitpraesentationE2E({ browser, tp, BASE, T, tool, ok, OUT
     ok((await g.textContent()).includes("Noch keine Leitpräsentation") && await g.getByRole("button", { name: "Leitpräsentation mit Claude erstellen" }).count() === 1,
       "Karte: Abschnitt „Leitpräsentation“ – noch keine, Knopf „Leitpräsentation mit Claude erstellen“");
     await g.locator("input[type=file]").setInputFiles(pdfPath);
-    await tp.locator(".sl-locks").waitFor({ timeout: 30000 });
-    const lockText = await tp.locator(".sl-locks").textContent();
-    ok(lockText.includes("Station 2 („" + FB + "“): erscheint ab Folie 3") && (await tp.locator(".sl-guide").textContent()).includes("„leitpraesentation.pdf“ – 5 Folien"),
-      "Lehrkraft lädt die Leitpräsentation hoch: 5 Folien, das Feibeitsblatt erscheint ab Folie 3 (die Übersicht auf Folie 1 nennt nur „Feibeitsblatt“) – " + lockText);
+    await tp.locator("#sl-folien").waitFor({ timeout: 60000 });
+    const fol = await tp.locator(".sl-guide").textContent();
+    ok(fol.includes("Folie 1: Anfang (für alle) · Folien 2–3: Station 1 · Folien 4–30: Station 2 · Folien 31–59: Station 3 · Folie 60: Schluss (für alle)") && fol.includes("„leitpraesentation.pdf“ – 60 Folien"),
+      "Lehrkraft lädt die Leitpräsentation hoch: die unsichtbaren Zeilen ordnen die Folien den Stationen zu (auch gesperrt gesetzt) – " + fol.slice(fol.indexOf("Folie 1:"), fol.indexOf("Folie 1:") + 150));
     ok(await tp.evaluate(() => document.activeElement && document.activeElement.id === "sl-guide-h"), "Fokus danach auf der Überschrift des Abschnitts");
     // ein WAV (1 s Stille) als Erklär-Podcast
     const wav = Buffer.alloc(44 + 8000); wav.write("RIFF", 0); wav.writeUInt32LE(36 + 8000, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
@@ -69,17 +73,72 @@ export async function leitpraesentationE2E({ browser, tp, BASE, T, tool, ok, OUT
     ok(true, "Lehrkraft lädt den Erklär-Podcast an Station 1 hoch (WAV)");
     await tp.locator(".substitute.selbstlern").screenshot({ ...SHOT, path: join(OUT, "leitpraesentation-karte.png") });
     let gl = (await tool("get_lesson", { lesson_id: S.id })).content[0].text;
-    ok(gl.includes("Leitpräsentation: „leitpraesentation.pdf“") && gl.includes("K7Q-M4X ab Folie 3"), "get_lesson: Leitpräsentation und Folie des Feibeitsblatts");
+    ok(gl.includes("Leitpräsentation: „leitpraesentation.pdf“") && gl.includes("Folien der Leitpräsentation: 4–30"), "get_lesson: Leitpräsentation und Folien je Station");
 
-    /* ---------- Schülerin: Leitpräsentation oben, Feibeitsblatt erst ab Folie 3 ---------- */
-    const sctx = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+    /* ---------- Schülerin: Kasten mit Datum, Folien an ihrer Station ---------- */
+    const { fmtDayLong } = await import("../../public/shared.js"), { PDFDocument } = await import("pdf-lib");
+    const sctx = await browser.newContext({ viewport: { width: 1024, height: 900 }, acceptDownloads: true });
+    // gezeichnete Folien zählen (jede wird einmal zu einem JPEG)
+    await sctx.addInitScript(() => { window.__folien = 0; const f = URL.createObjectURL; URL.createObjectURL = (b) => { if (b && b.type === "image/jpeg") window.__folien++; return f.call(URL, b); }; });
     const sp = await sctx.newPage(); watch(sp, "Schüler:in (Leitpräsentation)");
     ok(await studentEnter(sp, BASE, S.code, { subject: "Politik und Wirtschaft", klass: "9D" }) === "open", "Schülerin öffnet die Selbstlern-Sitzung (1024 px)");
+    const win = (n) => sp.locator("#slv-st-" + n + " .slv-stslides"), shown = (n) => win(n).locator(".sv-frame > img:not([hidden])").waitFor({ timeout: 30000 });
+    await sp.locator(".slv-plan").waitFor({ timeout: 30000 });
+    const box = sp.locator("main section.card").first(), boxText = await box.textContent();
+    ok(await box.evaluate((x) => x.classList.contains("slv-intro") && getComputedStyle(x).borderTopColor === "rgb(224, 93, 0)") && (await box.locator("h2").textContent()) === "Selbstlern-Unterricht am " + fmtDayLong(sAt.date) && !/heute/i.test(boxText),
+      "ganz oben der orange Kasten mit Datum, ohne „heute“ (" + boxText.slice(0, 60) + " …)");
+    ok(await sp.locator("section.slv-guide").count() === 0, "mit Zuordnung steht oben keine Präsentation");
+    await shown(1);
+    await sp.waitForTimeout(800);
+    const first = await sp.evaluate(() => window.__folien);
+    const st2 = sp.locator("#slv-st-2");
+    ok(first <= 4 && await sp.locator("#slv-st-3 .slv-stslides.wait").count() === 1 && (await win(1).locator(".sv-count").textContent()) === "Folie 1 von 3", "60 Folien: gezeichnet nur Fenster in der Nähe und ihre Nachbarfolien (" + first + "), Station 1 zählt „Folie 1 von 3“ (Anfang und eigene)");
+    const h0 = await win(3).evaluate((x) => x.offsetHeight);
+    ok((await st2.textContent()).includes("K7Q-M4X") && await sp.locator(".slv-locked").count() === 0, "das Feibeitsblatt ist nicht gesperrt – seine Folien stehen direkt darüber");
+    await win(2).scrollIntoViewIfNeeded(); await shown(2);
+    await win(2).locator(".sv-next").click();
+    ok((await win(2).locator(".sv-count").textContent()) === "Folie 2 von 27" && await win(2).getByRole("button", { name: "Vollbild", exact: true }).count() === 1, "Station 2: Vor, Zurück, Vollbild, „Folie 2 von 27“");
+    await win(3).scrollIntoViewIfNeeded(); await shown(3); await sp.waitForTimeout(500);
+    const h1 = await win(3).evaluate((x) => x.offsetHeight), all = await sp.evaluate(() => window.__folien);
+    ok((await win(3).locator(".sv-count").textContent()) === "Folie 1 von 30" && all <= 8, "Station 3: eigene Folien und der Schluss; insgesamt " + all + " von 60 Folien gezeichnet");
+    ok(Math.abs(h0 - h1) <= 24, "der Platzhalter hält die Höhe des Fensters (" + h0 + " → " + h1 + " px)");
+    // Download: genau die Folien der Station, auch nachdem Folien gezeichnet wurden
+    const [dl] = await Promise.all([sp.waitForEvent("download"), win(1).getByRole("button", { name: "Folien dieser Station herunterladen" }).click()]);
+    const pdf = await PDFDocument.load(readFileSync(await dl.path()));
+    ok(pdf.getPageCount() === 3 && dl.suggestedFilename().endsWith(".pdf"), "Download von Station 1: eine PDF mit genau ihren 3 Folien (" + dl.suggestedFilename() + ")");
+    await sp.evaluate(() => scrollTo(0, 0));
+    await sp.screenshot({ ...SHOT, path: join(OUT, "leitpraesentation-stationen.png"), fullPage: true });
+    if (horizontalIssues) { const hi = await horizontalIssues(sp); ok(hi.issues.length === 0, "Folien an den Stationen, 1024 px: nur senkrecht scrollbar" + (hi.issues.length ? " " + JSON.stringify(hi.issues.slice(0, 2)) : "")); }
+
+    /* ---------- Fallbeispiele: Claude überarbeitet, die Zuordnung wandert mit ---------- */
+    const base = [{ titel: "Erklärvideo: Was ist Inflation?", typ: "erklaermedium", anleitung: "Hör dir den Erklär-Podcast an und notiere drei Ursachen.", minuten: 10 },
+      { titel: FB, typ: "feibeitsblatt", anleitung: "Bearbeite das Feibeitsblatt.", minuten: 40, feibeitsblatt_code: "K7Q-M4X" }, { titel: "Schaubild", typ: "aufgabe", anleitung: "Zeichne ein Schaubild in dein Heft.", minuten: 10 }];
+    const fall = (titel, fallbeispiel) => ({ titel, typ: "aufgabe", anleitung: "Schreibe drei Sätze zu deinem Land.", minuten: 5, fallbeispiel });
+    const rf = await tool("save_selbstlern", { lesson_id: S.id, stationen: [base[0], fall("Preise in Mali", "Mali"), fall("Preise im Kosovo", "Kosovo"), base[1], base[2]] });
+    ok(!rf.isError && rf.content[0].text.includes("die Folien stehen weiter an ihren Stationen"), "save_selbstlern mit zwei Fallbeispielen: die Folien wandern mit ihren Stationen");
+    await sp.reload(); await sp.locator(".slv-ask").waitFor({ timeout: 20000 });
+    ok(await sp.locator("ol.slv-stations > li").count() === 1 && !(await sp.locator("main").textContent()).includes("Notfall-Feibeitsblatt") && (await sp.locator(".slv-ask").textContent()).includes("Wähle zuerst aus, dann geht es weiter."), "vor der Wahl endet der Ablaufplan an der Frage");
+    await sp.getByRole("button", { name: "Kosovo", exact: true }).click();
+    const heads = () => sp.locator("ol.slv-stations > li h3").allTextContents();
+    ok(JSON.stringify(await heads()) === JSON.stringify(["Station 1: Erklärvideo: Was ist Inflation?", "Station 2: Preise im Kosovo", "Station 3: " + FB, "Station 4: Schaubild"]) && !(await sp.locator("main").textContent()).includes("Preise in Mali") &&
+      (await sp.locator(".slv-planhead .badge").textContent()) === "4 Stationen · ca. 65 Minuten", "nach der Wahl nur der eigene Weg, Nummern und Minuten stimmen");
+    await sp.screenshot({ ...SHOT, path: join(OUT, "leitpraesentation-fallbeispiel.png"), fullPage: true });
+    await sp.reload(); await sp.locator("#slv-st-4").waitFor({ timeout: 20000 });
+    await sp.getByRole("button", { name: "Fallbeispiel ändern" }).click(); await sp.getByRole("button", { name: "Mali", exact: true }).click();
+    ok((await heads())[1] === "Station 2: Preise in Mali" && (await win(4).count()) === 1, "die Wahl bleibt nach dem Neuladen und lässt sich ändern");
+    await tool("save_selbstlern", { lesson_id: S.id, stationen: base });
+
+    /* ---------- ohne Zuordnung (ältere Phasen): wie vorher, nur unter dem Kasten ---------- */
+    await tp.reload(); await tp.locator("#sl-folien summary").click();
+    await tp.locator(".sl-guide").screenshot({ ...SHOT, path: join(OUT, "leitpraesentation-zuordnung.png") });
+    await tp.getByRole("button", { name: "Zuordnung entfernen" }).click();
+    await tp.locator(".sl-locks").waitFor({ timeout: 20000 });
+    ok((await tp.locator(".sl-locks").textContent()).includes("Station 2 („" + FB + "“): erscheint ab Folie 4"), "Zuordnung von Hand entfernt: die Karte nennt wieder, ab welcher Folie das Feibeitsblatt erscheint");
+    await sp.reload();
     await sp.locator("section.slv-guide .sv-frame").waitFor({ timeout: 30000 });
     const order = await sp.evaluate(() => [...document.querySelectorAll("main section.card")].map((x) => x.className).slice(0, 3).join(" | "));
-    ok(/slv-guide/.test(order.split(" | ")[0]), "die Leitpräsentation steht ganz oben (" + order + ")");
-    const st2 = sp.locator("#slv-st-2");
-    ok(await st2.locator(".slv-locked").textContent() === "Dieses Feibeitsblatt erscheint, sobald dich die Präsentation oben dorthin schickt (Folie 3)." &&
+    ok(/slv-intro \| .*slv-guide \| .*slv-plan/.test(order), "die ganze Präsentation steht unter dem Kasten und über dem Ablaufplan (" + order + ")");
+    ok(await st2.locator(".slv-locked").textContent() === "Dieses Feibeitsblatt erscheint, sobald dich die Präsentation oben dorthin schickt (Folie 4)." &&
       !(await st2.textContent()).includes("K7Q-M4X") && !(await sp.locator("main").textContent()).includes("Notfall-Feibeitsblatt"),
       "vorher: das Feibeitsblatt ist gesperrt (kein Code, nicht unter „Weiteres Material“, kein Notfall-Feibeitsblatt)");
     const audio = sp.locator("#slv-st-1 audio.slv-audio");
@@ -90,15 +149,15 @@ export async function leitpraesentationE2E({ browser, tp, BASE, T, tool, ok, OUT
     ok((await sp.locator("#slv-st-1 .slv-ainote").textContent()) === SL.MEDIA_AI_NOTE(false) && await sp.locator("#slv-st-1 [data-ai-generated=true]").count() === 1, "KI-Kennzeichnung über dem Player");
     await sp.screenshot({ ...SHOT, path: join(OUT, "leitpraesentation-schueler-vorher.png") });
     const next = sp.locator("section.slv-guide .sv-next");
-    await next.click(); await next.click();
+    await next.click(); await next.click(); await next.click();
     await st2.locator(".slv-lockslot.slv-new .slv-el").waitFor({ timeout: 10000 });
     ok((await st2.textContent()).includes("K7Q-M4X") && (await sp.locator("section.slv-guide [role=status]").last().textContent()).includes("Neu freigeschaltet: Feibeitsblatt „" + FB + "“ bei Station 2."),
-      "mit „Nächste Folie“ bis Folie 3: das Feibeitsblatt erscheint an seiner Station (Ansage für Screenreader)");
+      "mit „Nächste Folie“ bis Folie 4: das Feibeitsblatt erscheint an seiner Station (Ansage für Screenreader)");
     await sp.screenshot({ ...SHOT, path: join(OUT, "leitpraesentation-schueler-frei.png") });
     await sp.reload();
     await sp.locator("section.slv-guide .sv-frame").waitFor({ timeout: 30000 });
-    await sp.waitForFunction(() => /Folie 3 von 5/.test((document.querySelector("section.slv-guide .sv-count") || {}).textContent || ""), null, { timeout: 10000 });
-    ok(!(await st2.locator(".slv-locked").count()) && (await st2.textContent()).includes("K7Q-M4X"), "nach dem Neuladen: wieder Folie 3, das Feibeitsblatt bleibt freigeschaltet (nur dieses Gerät)");
+    await sp.waitForFunction(() => /Folie 4 von 60/.test((document.querySelector("section.slv-guide .sv-count") || {}).textContent || ""), null, { timeout: 10000 });
+    ok(!(await st2.locator(".slv-locked").count()) && (await st2.textContent()).includes("K7Q-M4X"), "nach dem Neuladen: wieder Folie 4, das Feibeitsblatt bleibt freigeschaltet (nur dieses Gerät)");
     if (horizontalIssues) { const hi = await horizontalIssues(sp); ok(hi.issues.length === 0, "1024 px: nur senkrecht scrollbar" + (hi.issues.length ? " " + JSON.stringify(hi.issues.slice(0, 2)) : "")); }
     // ein anderes Gerät beginnt von vorn
     const s2 = await browser.newContext({ viewport: { width: 1024, height: 900 } }), p2 = await s2.newPage(); watch(p2, "Schüler:in 2 (Leitpräsentation)");

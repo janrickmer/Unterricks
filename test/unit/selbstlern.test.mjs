@@ -243,12 +243,12 @@ test("save_selbstlern: erst prüfen, dann in einem Schritt umstellen – Archiv,
   sv = (await scall(c, ST.routeStudentLesson, "GET", "/x", undefined, l.id)).data;
   assert.deepEqual(sv.files.map((f) => f.name).sort(), ["Selbstlern-Präsentation.pdf", "Station Text.pdf", "Übrig.pdf"]);
   assert.ok(sv.homework && sv.homework.dueDate === "2026-11-19" && sv.homework.text.startsWith("Erledige alle Stationen"));
-  assert.equal(sv.selbstlern.intro, SL.SELBSTLERN_INTRO);
+  assert.equal(sv.selbstlern.intro, SL.selbstlernIntro("2026-11-17"));
   assert.deepEqual(sv.selbstlern.stationen.map((x) => [x.typ, x.label, x.fileId || x.code || (x.pending ? "offen" : "") || (x.video ? x.video.id : "")]),
     [["praesentation", "Präsentation zum Durchklicken", "5".repeat(16)], ["video", "Video", "Fk1u8VKrJGA"], ["feibeitsblatt", "Feibeitsblatt", "offen"], ["erklaer_chatbot", "Dem KI-Chatbot erklären", ""]]);
   assert.equal(sv.selbstlern.stationen[3].erklaeren, "Erkläre die Gewaltenteilung.");
   assert.ok(!JSON.stringify(sv).includes("drei Gewalten") && !JSON.stringify(sv).includes("Bundespräsident") && !JSON.stringify(sv).includes("Ruhe sorgen"), "Kriterien des Chatbots und Hinweis an die Aufsicht nie bei Schüler:innen");
-  assert.ok(sv.substitute.hinweis.startsWith(SL.SELBSTLERN_INTRO) && sv.substitute.schritte.length === 4, "bisherige Ansicht zeigt Hinweis und Stationen");
+  assert.ok(sv.substitute.hinweis.startsWith(SL.selbstlernIntro("2026-11-17")) && sv.substitute.schritte.length === 4, "bisherige Ansicht zeigt Hinweis und Stationen");
   assert.equal((await scall(c, ST.routeStudentFileLink, "POST", "/x", {}, "5".repeat(16))).status, 200);
   assert.ok((await scall(c, ST.routeStudentMe, "GET", "/x")).data.lessons.find((x) => x.id === l.id).hasHomework, "Hausaufgabe auch in der Liste");
   // Feibeitsblatt angelegt → Station mit Code

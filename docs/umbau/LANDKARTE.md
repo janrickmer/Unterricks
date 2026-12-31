@@ -61,7 +61,7 @@ Routen → Modul (alle unter `/api`, Lehrkraft-Routen unter `/api/teacher`):
   `dl`, `slide`, `tafel` · `cards.js`: `…/cards*`, `card/…` · `bases.js`: `subjects`, `teacher/subjects*`, `bases*`,
   `base/<id>` · `printjobs.js`: `teacher/print-next`, `teacher/print-days`, `teacher/print-day` · `podcast.js`: `teacher/podcast*`, `podcast/<id>`
 - `live.js`: `…/{live-ticket,live,polls*,collects*}`, `live/<id>` · `beamer.js`: `…/beamer*`, `beamer/*` ·
-  `substitute.js`: `…/substitute/*`, `…/selbstlern/*`, `…/escape`
+  `substitute.js`: `…/substitute/*`, `…/selbstlern/*`, `…/escape` (Regeln und Texte: `public/selbstlern.js`; Folien je Station `slidesByStation`, `moveFolien`, Fallbeispiele `casesOf`; Schüleransicht `public/selbstlernview.js`)
 - `parents.js`: `…/parent-link`, `…/parents*`, `eltern/*` · `colleagues.js`: `teacher/colleague-links*`, `kollegium/*`
 - `ai.js`: `teacher/ai*` · `mcp.js`: `teacher/mcp` · `fbrevise.js`: `teacher/fb-revisions*` · `trash.js`:
   `teacher/trash*` · `reset.js`: `teacher/reset*`, `backup` · `render.js`: `health/pdf` · `sicherung.js` (1.H6): `teacher/sicherung*`,
@@ -215,7 +215,7 @@ Links (`/api/dl`, `/api/slide`, `/api/tafel`; `signLink`/`checkLink` in `lib.js:
   `GET /api/teacher/schedule`, auf der Startseite und in den Einstellungen; Text überall aus `reviseTexts` in `planning.js`). Ausfall (3.H4): `ausfall.js`
   (Fenster `ausfallDialog`; `cancelLesson` für `gssession.js` und `session.js`, `askBreak` in `units.js`); was mit der Stunde geschah, sagt überall `CANCEL_SAID` (`planning.js`). Ungespeichertes beim Verlassen: `guardLeave`, vor dem Abmelden `mayLeave` (`app.js`).
 - Große Module: `shared.js` (2 699 Zeilen, Logik für Browser **und** Worker), `session.js` (2 195; `markedDialog` `:441`),
-  `presenter.js` (1 501), `planning.js` (1 146: Stundenplan, Termine, Nummern `rowNumber`, Schema `stepGroups`, Claude-Prompts), `selbstlern.js` (613),
+  `presenter.js` (1 501), `planning.js` (1 146: Stundenplan, Termine, Nummern `rowNumber`, Schema `stepGroups`, Claude-Prompts), `selbstlern.js` (707),
   `units.js` (`leupoldView` `:27`, `unitPage`).
 - Kompetenz je Stunde (3.H3, nur Jahrgänge 5–13): `competences.js` (Listen, `cleanKompetenz`, Stand je Stufe); in `planning.js` die Reihenfolge `kompetenzFolge` und alle
   Sätze für Claude (`kompetenz…`, `KOMPETENZ_…`), im Chat der Plattform `UNIT_KOMPETENZ_RULE`/`chatKompetenzRule` (`shared.js`), für die Weitergabe `SHARE_KOMPETENZ…` (`sharelib.js`).

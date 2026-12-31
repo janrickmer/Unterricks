@@ -111,11 +111,16 @@ export async function cutPdfBytes(bytes, n, PDFDocument, opt = {}) {
   catch (e) { throw loadErr(e, "kürzen"); }
   const total = src.getPageCount();
   if (!Number.isInteger(n) || n < 1 || n >= total) throw new Error("Bitte eine Folie zwischen 1 und " + (total - 1) + " wählen.");
-  return copyOut(src, n, PDFDocument, opt);
+  return copyOut(src, firstPages(n), PDFDocument, opt);
 }
-async function copyOut(src, n, PDFDocument, opt) {
-  if (opt.clean) for (const p of src.getPages().slice(0, n)) stripPage(p, opt.lib);
-  const out = await PDFDocument.create(), idx = Array.from({ length: n }, (_, i) => i);
+const firstPages = (n) => Array.from({ length: n }, (_, i) => i);
+/* Nur diese Seiten (Nummern ab 1, Reihenfolge wie angegeben) – Folien einer Station der Selbstlern-Phase (Umbau 4.H5); lib = ganzes Modul pdf-lib */
+export async function pickPdfBytes(bytes, pages, lib) {
+  return copyOut(await lib.PDFDocument.load(bytes, { updateMetadata: false }), pages.map((n) => n - 1), lib.PDFDocument, { lib });
+}
+async function copyOut(src, idx, PDFDocument, opt) {
+  if (opt.clean) for (const i of idx) stripPage(src.getPage(i), opt.lib);
+  const out = await PDFDocument.create();
   // mit pdf-lib (opt.lib): ohne mitkopierte spätere Seiten (copyPagesSafe); sonst wie bisher
   for (const p of opt.lib ? copyPagesSafe(out, src, idx, opt.lib) : await out.copyPages(src, idx)) out.addPage(p);
   try { const t = src.getTitle(); if (t && !noteLike(t, 200)) out.setTitle(t); } catch {}   // der Titel nur, wenn er keine Notizen tragen kann
@@ -127,7 +132,7 @@ export async function cleanPdfBytes(bytes, lib) {
   let src;
   try { src = await lib.PDFDocument.load(bytes, { updateMetadata: false }); }
   catch (e) { throw loadErr(e, "für Schüler:innen vorbereiten"); }
-  return copyOut(src, src.getPageCount(), lib.PDFDocument, { clean: true, lib });
+  return copyOut(src, firstPages(src.getPageCount()), lib.PDFDocument, { clean: true, lib });
 }
 
 /* Letzte gezeigte Folie setzen (n) oder aufheben (null): lädt die vollständige PDF, kürzt sie und lädt die gekürzte hoch – trägt die Präsentation

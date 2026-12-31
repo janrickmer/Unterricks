@@ -20,7 +20,7 @@
   /* Folienstift-Farben (Flächen) und ihre Tönungen */
   --blau: #2557c7; --violett: #6a3cc0; --kupfer: #b2490c; --marke: #16264a; --gelb: #ffd43b; --gelb-kante: #e5b80f; --rot: #c8281e; --gruen: #14794a;
   --blau-t: #e5ebf8; --violett-t: #ede8f7; --kupfer-t: #f6e9e2; --marke-t: #e8edf7; --gelb-t: #fff5cf; --rot-t: #fbe9e7; --gruen-t: #e3f2ea;
-  /* Orange: nur das Feld „Druckaufträge für den nächsten Arbeitstag“ (Wunsch der Lehrkraft, Anforderung 14) – keine Warnfarbe */
+  /* Orange: das Feld „Druckaufträge für den nächsten Arbeitstag“ (Wunsch der Lehrkraft, Anforderung 14) und der Kasten „Selbstlern-Unterricht“ (E60) – keine Warnfarbe */
   --orange: #e05d00; --orange-t: #fff0dc; --orange-ink: #fff;
   /* Timer der Live-Präsentation (Nachtrag 16): liegt auf der Projektionsfläche (immer dunkel) – hell wie dunkel gleich, deshalb ohne Umdefinition
      im dunklen Modus. Letzte Minute orange (Wunsch der Lehrkraft), abgelaufen Signalrot; Schrift darauf 7,6 : 1 bzw. 5,6 : 1 */
@@ -1361,7 +1361,8 @@ a.baselink { overflow-wrap: anywhere; }
 .sub-steps > li { margin-bottom: .75rem; }
 .sub-steps > li::marker { font-weight: 800; color: var(--fach-text); }
 .sub-steps .md { font-size: .97rem; margin-top: .2rem; }
-.substitute.student { margin-bottom: 1.1rem; background: var(--gelb-t); border: 1px solid color-mix(in srgb, var(--gelb-kante) 55%, var(--line)); }
+.substitute.student { margin-bottom: 1.1rem; background: var(--orange-t); border: 2px solid var(--orange); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .substitute.student { border-color: var(--orange); } }
 img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 1px solid var(--line); display: block; }
 /* Selbstlern-Phase (Nachtrag 29; ersetzt die Krankheitsvertretung): Karte oben in der Sitzung, Stationen mit ihren Verweisen */
 .substitute.selbstlern { border: 2px solid var(--fach); }
@@ -1396,7 +1397,8 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 /* Selbstlern-Phase – Schüleransicht (Nachtrag 29 Teil B): Erklärung oben, Ablaufplan mit nummerierten Stationen (abhaken), Element je Station,
    Video erst nach dem Klick (Platzhalter wie im Feibeitsblatt), Erklär-Chatbot. Alle Knöpfe mindestens 44 px hoch (iPad). */
 .slv-room .btn.small { min-height: 44px; }
-.card.slv-intro { background: var(--fach-t); border: 1px solid color-mix(in srgb, var(--fach) 30%, var(--line)); box-shadow: inset 5px 0 0 var(--fach), var(--shadow); margin-bottom: 1.15rem; }
+/* der Kasten ganz oben: in jedem Fach orange (E60) */
+.card.slv-intro { background: var(--orange-t); border: 2px solid var(--orange); margin-bottom: 1.15rem; }
 .slv-intro h2 { margin-bottom: .45rem; }
 .slv-lead { font-size: 1.08rem; font-weight: 600; margin: 0; }
 .slv-einl { margin: .55rem 0 0; }
@@ -1408,6 +1410,16 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .slv-locked { border: 1px dashed var(--line-ui); border-radius: var(--radius-s); padding: .6rem .75rem; background: var(--surface-2); }
 .slv-lockslot.slv-new { border-radius: var(--radius-s); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fach) 45%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .slv-lockslot.slv-new { animation: aufdecken .45s var(--ease) both; } }
+/* Folien an ihrer Station: bis das Fenster entsteht, hält der Platzhalter seine Höhe (Folie 16:9 und die Zeilen darum) – sonst spränge die Seite beim Scrollen */
+.slv-stslides.wait { position: relative; padding-bottom: calc(56.25% + 11.5rem); }
+.slv-stslides.wait > .slv-el { position: absolute; inset: 0; }
+/* Frage nach dem Fallbeispiel */
+.slv-ask { margin: .85rem 0; padding: .9rem 1rem; border: 2px solid var(--fach); border-radius: var(--radius-s); }
+.slv-ask h3 { margin: 0 0 .6rem; }
+.slv-ask .btn { min-height: 44px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.slv-ask .btn[aria-pressed="true"] { border-color: var(--fach); box-shadow: inset 0 0 0 1px var(--fach); }
+.slv-case { margin: .6rem 0 0; font-weight: 700; } .slv-case:first-child { margin: 0; }
+.slv-ask .linkbtn { min-height: 44px; min-width: 44px; }
 .slv-media { display: grid; gap: .45rem; }
 .slv-media video { width: 100%; max-height: 70vh; border-radius: var(--radius-s); background: #000; }
 .slv-media audio { width: 100%; }
@@ -1421,6 +1433,7 @@ img.sub-photo { max-width: 100%; max-height: 60vh; border-radius: 12px; border: 
 .slv-planhint { margin: .35rem 0 0; }
 .slv-progress { margin: .55rem 0 .8rem; font-weight: 700; }
 .slv-stations { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+.slv-stations[hidden] { display: none; }
 .slv-station { border: 1px solid var(--line-ui); border-radius: var(--radius-s); padding: .9rem 1rem 1rem; background: var(--surface); }
 .slv-station.done { border-color: color-mix(in srgb, var(--gruen) 70%, var(--line)); background: color-mix(in srgb, var(--gruen-t) 55%, var(--surface)); }
 .slv-head { display: flex; align-items: flex-start; gap: .75rem; }

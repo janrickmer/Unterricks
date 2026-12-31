@@ -240,7 +240,7 @@ async function lessonAnswer(c, lesson, joinedAt, preview = null) {
   // Selbstlern-Phase bzw. ältere Vertretung: die Ansicht der Stationen (Feibeitsblätter aus Entwürfen über ihren Code) – sonst keine Abfrage mehr
   const sub = lesson.sub_status === "aktiv" || selbst ? await getSubstitute(c.db, lessonId) : null;
   const drafts = selbst ? ((await c.db.prepare("SELECT id, status, sheet_code FROM fb_drafts WHERE lesson_id=?1").bind(lessonId).all()).results || []) : [];
-  const shown = studentSubstitute(sub, drafts, sheets.results || []);
+  const shown = studentSubstitute(sub, drafts, sheets.results || [], lesson.lesson_date);
   // Leitpräsentation (Nachtrag 75) nur, wenn ihre Datei da ist (sonst wären Feibeitsblätter gesperrt, ohne dass eine Folie sie freigibt)
   if (shown.selbstlern && shown.selbstlern.guide && !(files0.results || []).some((f) => f.id === shown.selbstlern.guide.fileId && f.mime === "application/pdf")) delete shown.selbstlern.guide;
   const upTo = p && p.shown_until && p.shown_until < p.pages ? p.shown_until : null;

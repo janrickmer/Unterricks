@@ -37,7 +37,7 @@ test("Lehrkraft-Seite: Karte „Selbstlern-Phase“ mit Vorschau oben, Stationen
   assert.equal(document.querySelector("#sl-h").textContent, "Selbstlern-Phase");
   assert.equal(card.getAttribute("aria-labelledby"), "sl-h");
   const t = card.textContent;
-  for (const s of [SL.SELBSTLERN_INTRO, "Ziel: Du kannst die Gewaltenteilung erklären.", "Ablaufplan: 4 Stationen (ca. 43 Minuten)", "Präsentation zum Durchklicken", "Datei: „Selbstlern-Präsentation.pdf“",
+  for (const s of [SL.selbstlernIntro("2026-11-17"), "Ziel: Du kannst die Gewaltenteilung erklären.", "Ablaufplan: 4 Stationen (ca. 43 Minuten)", "Präsentation zum Durchklicken", "Datei: „Selbstlern-Präsentation.pdf“",
     "YouTube-Video ab 0:45", "auf YouTube ansehen", "ist noch nicht angelegt", "Die Schüler:innen erklären dem Chatbot: Erkläre die Gewaltenteilung.", "drei Gewalten",
     "Material der Selbstlern-Phase ohne Station (die Schüler:innen sehen es trotzdem): „Übrig.pdf“", "Hausaufgabe (für die Schüler:innen von Anfang an sichtbar)", "Bis zur nächsten Sitzung mit Ihnen am Do, 19.11.2026:",
     "Hinweis für die Aufsicht", "Ursprüngliche Planung (archiviert)", "Original-Arbeitsblatt.pdf", "Original-Blatt (AEH-4VY)"]) assert.ok(t.includes(s), s);
@@ -72,4 +72,21 @@ test("Lehrkraft-Seite: älterer Vertretungsvorschlag nur lesbar (verwerfen, nich
   m.btn(SL.SELBSTLERN_BUTTON).click(); await D.sleep(5);
   assert.ok(!document.querySelector(".modal"), "kein Dialog (kein Prompt)");
   assert.ok([...document.querySelectorAll(".toast")].some((x) => x.textContent.includes("Für diese Sitzung ist noch eine ältere Vertretung aktiv – stellen Sie oben zuerst die ursprüngliche Planung wieder her.")));
+});
+
+test("Karte: „Folien der Stationen“ zeigen, prüfen, von Hand speichern und entfernen; Fallbeispiel an der Station (Umbau 4.H5)", async () => {
+  const G = "9".repeat(16), stationen = STORED.stationen.map((s, i) => (i > 1 ? { ...s, fallbeispiel: i === 2 ? "Mali" : "Kosovo" } : s));
+  const guide = { fileId: G, pages: 6, refs: [], folien: { ab: { 11111111: 1, 33333333: 3 }, schluss: 6 }, pruefen: true };
+  const files = [{ id: G, name: "Leit.pdf", area: "student", status: "ready", source: "selbstlern" }];
+  const m = mountCards({ status: "selbstlern", proposal: { ...STORED, stationen, guide }, archive: {}, confirmedAt: 1, updatedAt: 1 }, { files });
+  const box = document.getElementById("sl-folien"), t = document.querySelector(".substitute.selbstlern").textContent, sel = (k) => document.getElementById("sl-fol-" + k);
+  assert.ok(t.includes("Bitte die Folien der Stationen prüfen.") && t.includes("Fallbeispiel: Mali") && t.includes("je Fallbeispiel ca. 28–33 Minuten") && !t.includes("keiner Station zugeordnet"));
+  assert.deepEqual([1, 2, 3, 4, "end"].map((k) => sel(k).value), ["1", "", "3", "", "6"]);
+  assert.ok(box.textContent.includes("Folien 1–2: Station 1 · Folien 3–5: Station 3 · Folie 6: Schluss (für alle)"));
+  sel(2).value = "3"; D.fire(sel(2), "change"); m.btn("Zuordnung speichern").click(); await D.sleep(5);
+  assert.ok(box.querySelector("[role=alert]").textContent.includes("Zwei Anfänge liegen auf derselben Folie") && !m.calls.length);
+  sel(2).value = "2"; D.fire(sel(2), "change"); m.btn("Zuordnung speichern").click(); await D.sleep(5);
+  assert.deepEqual(m.calls[0], { method: "PUT", path: "/api/teacher/lessons/l1/selbstlern/folien", body: { fileId: G, ab: { 11111111: 1, 22222222: 2, 33333333: 3, 44444444: null }, schluss: 6 } });
+  m.btn("Zuordnung entfernen").click(); await D.sleep(5);
+  assert.deepEqual(m.calls[1].body, { fileId: G, ab: {}, schluss: null });
 });

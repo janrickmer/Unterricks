@@ -1,6 +1,6 @@
 // app.js – Einstieg: Router und Schüleransicht. Die Lehrkräfteansicht wird erst bei Bedarf geladen (teacher.js).
 import { h, $, clear, store, deviceId, api, apiUrl, wsUrl, ApiError, toast, errToast, busy, confirmDialog, copyText, fmtBytes, fmtDate, fmtClock, fileIcon, downloadUrl, downloadBlob, topbar, icon, setFach, pageHead, modal, openLayer, settleIn, bandShown, logoMark, loginFoils, firstLay } from "./ui.js";
-import { SUBJECTS, CLASS_GROUPS, subjectName, formatCode, normalizeCode, fmtDay, classShort, isAnalogClass, webUrlLabel, fmtClockBerlin, fmtDayBerlin } from "./shared.js";
+import { SUBJECTS, CLASS_GROUPS, subjectName, formatCode, normalizeCode, fmtDay, fmtDayLong, classShort, isAnalogClass, webUrlLabel, fmtClockBerlin, fmtDayBerlin } from "./shared.js";
 import { paintPortalPreview } from "./portalview.js";
 import { codeSlideDom } from "./codeslide.js";
 import { timerBand } from "./timerband.js";
@@ -273,8 +273,10 @@ async function sessionRoom(lessonId, io, bar = null) {
   // weiteres Material und ganz unten die KI-Begriffshilfe; ohne Live-Fenster und ohne die Präsentation der ursprünglichen Planung.
   // Jahrgang 5/6 (analog, auf Papier) behält die bisherige Ansicht.
   const selbst = !!(d.selbstlern && !d.selbstlern.analog && Array.isArray(d.selbstlern.stationen));
-  let SV = null;
-  if (selbst) {
+  // Fallbeispiele (Umbau 4.H5): auch in Jahrgang 5/6 fragt die Seite danach (casePicker)
+  const withCases = !!(d.selbstlern && Array.isArray(d.selbstlern.stationen) && d.selbstlern.stationen.some((x) => x.fallbeispiel));
+  let SV = null, picker = null;
+  if (selbst || withCases) {
     try { SV = await lazy(import("./selbstlernview.js")); }
     catch (e) {
       if (isModuleError(e)) { pageFailed(e, render); return; }
@@ -298,12 +300,18 @@ async function sessionRoom(lessonId, io, bar = null) {
   // 0) Vertretung: Hinweis auf die Abwesenheit der Lehrkraft und chronologische Anleitung ganz oben
   if (d.substitute && !selbst) {
     const sub = d.substitute;
+    const step = (x) => h("li", null,
+      h("div", { class: "row between" }, h("strong", { text: x.titel }), h("span", { class: "row" }, x.minuten ? h("span", { class: "badge", text: "ca. " + x.minuten + " Minuten" }) : null, x.abgabe ? h("span", { class: "badge ink", text: "Abgabe" }) : null)),
+      renderMarkdown(x.anleitung || ""));
+    const steps = sub.schritte || [], tail = h("ol", { class: "sub-steps" });
+    const paintTail = () => { clear(tail).append(...picker.tail().map(step)); tail.hidden = !tail.firstChild; };
+    if (withCases) picker = SV.casePicker({ lessonId, stations: steps, frage: d.selbstlern.fallbeispielFrage, keep: store, onPick: () => { paintTail(); paintMats(matsData); } });
+    const head = picker ? picker.head : steps;
+    if (picker) { tail.setAttribute("start", String(head.length + 1)); paintTail(); }
     main.append(h("section", { class: "card substitute student", "aria-label": "Vertretungsstunde" },
-      h("h2", { text: "Heute ohne deine Lehrkraft" }), h("div", { class: "notice" }, sub.hinweis),
+      h("h2", { text: d.lesson.date ? "Am " + fmtDayLong(d.lesson.date) + ", ohne deine Lehrkraft" : "Ohne deine Lehrkraft" }), h("div", { class: "notice" }, sub.hinweis),
       h("h3", { text: "So gehst du vor – Schritt für Schritt" }),
-      h("ol", { class: "sub-steps" }, (sub.schritte || []).map((x) => h("li", null,
-        h("div", { class: "row between" }, h("strong", { text: x.titel }), h("span", { class: "row" }, x.minuten ? h("span", { class: "badge", text: "ca. " + x.minuten + " Minuten" }) : null, x.abgabe ? h("span", { class: "badge ink", text: "Abgabe" }) : null)),
-        renderMarkdown(x.anleitung || "")))),
+      head.length ? h("ol", { class: "sub-steps" }, head.map(step)) : null, picker ? picker.el : null, picker ? tail : null,
       sub.abgabe ? h("p", null, h("strong", { text: "Was du abgibst: " }), sub.abgabe) : null,
       sub.escape ? h("div", { class: "escbox" }, h("h3", { text: "Escape-Room: " + sub.escape.name }), sub.escape.untertitel ? h("p", { class: "small", text: sub.escape.untertitel }) : null,
         h("a", { class: "btn primary big", href: io.escapeHref }, "Escape-Room starten"),
@@ -750,8 +758,10 @@ async function sessionRoom(lessonId, io, bar = null) {
     const sl = data.selbstlern;
     matsData = data;
     // Selbstlern-Phase: Material und Feibeitsblätter der Stationen stehen dort – hier nur das übrige („Weiteres Material“, nur wenn es welches gibt);
-    // Nachtrag 75: auch nicht die Leitpräsentation und Feibeitsblätter, bevor ihre Folie erreicht ist (samt ihrem Notfall-Feibeitsblatt)
+    // auch nicht die Leitpräsentation und Feibeitsblätter, bevor ihre Folie erreicht ist (samt ihrem Notfall-Feibeitsblatt)
     const later = selbst && slv && slv.hidden ? slv.hidden() : new Set();
+    // Jahrgang 5/6 mit Fallbeispielen: nichts von Stationen, die gerade nicht zu sehen sind (die Schritte tragen keine Dateien – die Stationen schon)
+    if (picker && sl) for (const x of SV.offWay(sl.stationen, sl.stationen.filter((y) => !y.fallbeispiel || y.fallbeispiel === picker.pick()))) later.add(x);
     const inStation = new Set(selbst && sl && Array.isArray(sl.stationen) ? sl.stationen.flatMap((x) => [x.fileId, x.code]).filter(Boolean) : []);
     for (const x of later) inStation.add(x);
     const files = data.files || [], sheetsShown = (data.sheets || []).filter((s) => !inStation.has(s.code));

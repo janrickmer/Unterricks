@@ -15,8 +15,8 @@ import { neighbourSql, courseIdOf } from "./classes.js";
 import { CONTENTS_SOURCE } from "../public/phasetexts.js";
 import { fileKey, checkStorage, deleteNotfallFiles, deleteFileObjects, uploadLength } from "./files.js";
 import { isAnalogClass, subjectName, classShort, GS_SUBJECT, normalizeFbDraft, formatCode, fmtDay, TEACHER_SUMMARY_TITLE } from "../public/shared.js";
-import { SELBSTLERN, SELBSTLERN_INTRO, SELBSTLERN_INTRO_ANALOG, normalizeSelbstlern, readSelbstlern, stationLabel, selbstlernHomework, selbstlernHomeworkNow, fmtVideoStart,
-  solutionClaudeText, GUIDE_LIMITS, cleanGuideRefs, guideLocks, sheetTitles, mediaKind, isMediaMime, MEDIA_MAX_BYTES, MEDIA_KINDS_TEXT } from "../public/selbstlern.js";
+import { SELBSTLERN, selbstlernIntro, normalizeSelbstlern, readSelbstlern, stationLabel, selbstlernHomework, selbstlernHomeworkNow, fmtVideoStart,
+  solutionClaudeText, GUIDE_LIMITS, cleanGuideRefs, guideLocks, sheetTitles, folienFromMarks, moveFolien, checkFolien, folienText, slidesByStation, stationKey, caseTag, casesOf, minutesText, mediaKind, isMediaMime, MEDIA_MAX_BYTES, MEDIA_KINDS_TEXT } from "../public/selbstlern.js";
 
 export const ESCAPE_ROOMS_AVAILABLE = true;   // Escape-Room-Vorlage der Plattform (public/escape.js, Finale im Feibeitsblatt)
 const parseJ = (s, d) => { try { const v = JSON.parse(s); return v ?? d; } catch { return d; } };
@@ -156,18 +156,21 @@ export async function saveSelbstlern(c, lessonId, raw) {
 }
 
 /* Nachtrag 75: Was die Lehrkraft in der Karte hochgeladen hat, überlebt ein erneutes save_selbstlern – die Leitpräsentation (solange ihre Datei da ist) und je
-   Station erklaermedium ohne file_id die Datei der früheren Station mit demselben Titel (sonst bei gleicher Zahl solcher Stationen die an derselben Stelle) */
+   Station erklaermedium ohne file_id die Datei der früheren Station mit demselben Titel und Fallbeispiel (sonst bei gleicher Zahl solcher Stationen die an derselben Stelle) */
 function keepUploads(was, stored, byId) {
   if (!was) return;
   const ok = (id) => typeof id === "string" && byId.has(id) && byId.get(id).source === SELBSTLERN;
-  if (was.guide && ok(was.guide.fileId)) stored.guide = was.guide;
-  const norm = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (was.guide && ok(was.guide.fileId)) {
+    // Umbau 4.H5: die Zuordnung der Folien wandert mit ihren Stationen – oder entfällt ganz (nie falsche Folien)
+    const old = readSelbstlern(was), f = old && old.guide && old.guide.folien, moved = f ? moveFolien(f, old.stationen, stored.stationen) : {};
+    stored.guide = { ...was.guide, folien: moved.folien || null, pruefen: !!moved.pruefen || was.guide.pruefen === true };
+  }
   const olds = (Array.isArray(was.stationen) ? was.stationen : []).filter((x) => x && x.typ === "erklaermedium" && ok(x.fileId) && isMediaMime(byId.get(x.fileId).mime));
   const news = stored.stationen.filter((x) => x.typ === "erklaermedium");
   const taken = new Set(news.map((x) => x.fileId).filter(Boolean));
   news.forEach((x, i) => {
     if (x.fileId) return;
-    const o = olds.find((y) => norm(y.titel) === norm(x.titel) && !taken.has(y.fileId)) || (olds.length === news.length && !taken.has(olds[i].fileId) ? olds[i] : null);
+    const o = olds.find((y) => stationKey(y) === stationKey(x) && !taken.has(y.fileId)) || (olds.length === news.length && (olds[i].fallbeispiel || "") === (x.fallbeispiel || "") && !taken.has(olds[i].fileId) ? olds[i] : null);
     if (o) { x.fileId = o.fileId; taken.add(o.fileId); }
   });
 }
@@ -191,7 +194,7 @@ export async function selbstlernBeforeLines(db, l, sub) {
   for (const x of run) {
     const p = readSelbstlern(x.proposal) || { stationen: [] };
     out.push("- „" + (x.title || "(ohne Titel)") + "“ am " + fmtDay(x.lesson_date) + " (Sitzungs-ID " + x.id + "): Stationen " +
-      (p.stationen.length ? p.stationen.map((st) => st.nr + ". " + st.titel + " (" + stationLabel(st.typ) + ")").join("; ") : "(keine)") +
+      (p.stationen.length ? p.stationen.map((st) => st.nr + ". " + st.titel + " (" + stationLabel(st.typ) + caseTag(st) + ")").join("; ") : "(keine)") +
       (x.homework ? " – Hausaufgabe: „" + String(selbstlernHomeworkNow(x.homework, l.lesson_date)).replace(/\s+/g, " ").slice(0, 400) + "“" : ""));
     // Nachtrag 63: ihre Musterlösung – die Schüler:innen sehen sie dort ab dem Beginn der jeweils folgenden Sitzung; Grundlage für die Besprechung im Plenum
     const sols = parseJ(x.sol, []).filter((f) => f && typeof f.id === "string" && typeof f.name === "string").slice(0, 5);
@@ -217,8 +220,10 @@ export function solutionLines(files, next, now) {
 export function selbstlernReply(r) {
   const s = r.stored, byId = new Map(r.files.map((f) => [f.id, f]));
   const name = (id) => { const f = byId.get(id); return f ? "„" + f.name + "“" : id; };
-  const st = s.stationen.map((x) => x.nr + ". " + x.titel + " (" + stationLabel(x.typ) + (x.minuten ? ", ca. " + x.minuten + " Min." : "") + ")");
+  const st = s.stationen.map((x) => x.nr + ". " + x.titel + " (" + stationLabel(x.typ) + (x.minuten ? ", ca. " + x.minuten + " Min." : "") + caseTag(x) + ")");
   const out = ["Selbstlern-Phase " + (r.first ? "gespeichert – die Sitzung ist umgestellt" : "überarbeitet") + ": " + s.stationen.length + (s.stationen.length === 1 ? " Station" : " Stationen") + " – " + st.join("; ") + "."];
+  const cases = casesOf(s.stationen);
+  if (cases.length) out.push("Fallbeispiele: " + cases.map((c) => "„" + c + "“").join(", ") + " – die Schüler:innen wählen vor der ersten betroffenen Station" + (minutesText(s.stationen) ? "; " + minutesText(s.stationen) : "") + ".");
   if (r.first) out.push("Ursprüngliche Planung archiviert (für die Schüler:innen unsichtbar, „Wiederherstellen“ in der Sitzung holt sie zurück): Schulportal-Eintrag, Hausaufgabe" +
     (r.toArchive.length ? ", " + r.toArchive.length + (r.toArchive.length === 1 ? " Datei" : " Dateien") + " (" + r.toArchive.slice(0, 12).map((f) => "„" + f.name + "“").join(", ") + (r.toArchive.length > 12 ? " …" : "") + ")" : "") +
     (r.unlink.length ? ", Feibeitsblätter " + r.unlink.map(formatCode).join(", ") : "") + ".");
@@ -236,7 +241,10 @@ export function selbstlernReply(r) {
   // Nachtrag 75: was die Lehrkraft noch hochladen muss
   const media = s.stationen.filter((x) => x.typ === "erklaermedium" && !x.fileId);
   if (media.length) out.push("Noch hochzuladen (Lehrkraft, Karte „Selbstlern-Phase“): " + media.map((x) => "Station " + x.nr + " – Erklärvideo bzw. -podcast aus Gemini Notebook").join("; ") + ".");
-  if (!r.analog) out.push(s.guide ? "Leitpräsentation: hochgeladen (" + (s.guide.pages || "?") + " Folien) – bei Änderungen an den Stationen erstelle sie neu; die Lehrkraft lädt sie dann erneut hoch."
+  if (!r.analog) out.push(s.guide ? "Leitpräsentation: hochgeladen (" + (s.guide.pages || "?") + " Folien) – " + (s.guide.folien
+    ? "die Folien stehen weiter an ihren Stationen" + (s.guide.pruefen ? "; es gibt neue Stationen noch ohne Folien – die Lehrkraft prüft die Folien der Stationen in der Karte" : "") + "."
+    : s.guide.pruefen ? "die Folien ließen sich den geänderten Stationen nicht mehr zuordnen; die Schüler:innen sehen die ganze Präsentation über dem Ablaufplan. Die Lehrkraft ordnet sie in der Karte unter „Folien der Stationen“ zu."
+      : "ohne Zuordnung zu den Stationen; die Schüler:innen sehen sie über dem Ablaufplan.") + " Ändert sich der Inhalt der Stationen, erstelle sie neu; die Lehrkraft lädt sie dann erneut hoch."
     : "Leitpräsentation: noch keine – erstelle sie jetzt (Schritt 9: PDF zum Herunterladen); die Lehrkraft lädt sie in der Karte „Selbstlern-Phase“ hoch.");
   const notOwn = [...used].filter((id) => { const f = byId.get(id); return f && f.source !== SELBSTLERN; });
   if (notOwn.length) out.push("Hinweis: " + notOwn.map(name).join(", ") + (notOwn.length === 1 ? " gehört" : " gehören") + " nicht zum Material der Selbstlern-Phase (ohne selbstlern: true angelegt bzw. ursprüngliches Material) und " +
@@ -250,17 +258,21 @@ export function selbstlernReply(r) {
 
 /* get_lesson: Abschnitt „Selbstlern-Phase“ (Stationen samt Verweisen und Kriterien des Erklär-Chatbots, Hausaufgabe, Archiv) bzw. eine ältere Vertretung */
 // files mit release_after/released_at, solNext = nextSession (Musterlösung, Nachtrag 63)
-export function selbstlernLines(sub, files, drafts, sheets, nextDate, solNext = null, now = Date.now()) {
+export function selbstlernLines(sub, files, drafts, sheets, nextDate, solNext = null, now = Date.now(), date = null) {
   if (!sub) return [];
   if (sub.status !== SELBSTLERN) return ["", "## Ältere Krankheitsvertretung", "Status: " + sub.status + (sub.status === "aktiv" ? " (die ursprüngliche Planung ist archiviert; bevor du eine Selbstlern-Phase speichern kannst, stellt die Lehrkraft sie in der Sitzung wieder her)" : " (nicht bestätigter Vorschlag – er lässt sich nicht mehr bestätigen; save_selbstlern ersetzt ihn)")];
   const p = readSelbstlern(sub.proposal) || { stationen: [], material: [] }, raw = parseJ(sub.proposal, {}), a = parseJ(sub.archive, {});
   const byId = new Map(files.map((f) => [f.id, f])), dById = new Map(drafts.map((d) => [d.id, d]));
   const fname = (id) => { const f = byId.get(id); return f ? "„" + f.name + "“ (file_id " + id + (f.area === "archive" ? ", archiviert" : "") + ")" : "file_id " + id + " (fehlt – gelöscht?)"; };
   const out = ["", "## Selbstlern-Phase (aktiv seit " + (sub.confirmed_at ? new Date(sub.confirmed_at).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" }) : "?") + ")",
-    "Die Lehrkraft ist zu dieser Sitzung nicht da: Die Schüler:innen arbeiten die Stationen selbstständig ab. Ganz oben sehen sie: „" + (p.analog ? SELBSTLERN_INTRO_ANALOG : SELBSTLERN_INTRO) + "“" + (p.einleitung ? " Dazu deine einleitung: „" + p.einleitung + "“" : ""),
+    "Die Lehrkraft ist zu dieser Sitzung nicht da: Die Schüler:innen arbeiten die Stationen selbstständig ab. Ganz oben sehen sie: „" + selbstlernIntro(date, p.analog) + "“" + (p.einleitung ? " Dazu deine einleitung: „" + p.einleitung + "“" : ""),
     "Stationen (überarbeiten: save_selbstlern mit allen Stationen – ersetzt die Selbstlern-Phase, das Archiv bleibt):"];
+  const guide = !p.analog && p.guide && byId.has(p.guide.fileId) ? p.guide : null, cases = casesOf(p.stationen);
+  const slides = guide && guide.folien ? slidesByStation(guide.folien, guide.pages, p.stationen, true) : null;
+  if (cases.length) out.push("Fallbeispiele (fallbeispiel je Station; Stationen ohne gelten für alle): " + cases.map((c) => "„" + c + "“").join(", ") + ". Die Seite fragt: „" + p.fallbeispielFrage + "“");
   for (const s of p.stationen) {
-    out.push(s.nr + ". " + s.titel + " – typ " + s.typ + (s.minuten ? ", ca. " + s.minuten + " Min." : ""));
+    out.push(s.nr + ". " + s.titel + " – typ " + s.typ + (s.minuten ? ", ca. " + s.minuten + " Min." : "") + (s.fallbeispiel ? ", fallbeispiel „" + s.fallbeispiel + "“" : ""));
+    if (slides) { const from = guide.folien.ab[s.id], own = from ? slides.get(s.id).filter((n) => n >= from) : []; out.push("   Folien der Leitpräsentation: " + (!own.length ? "keine" : own.length > 1 ? own[0] + "–" + own[own.length - 1] : own[0])); }
     if (s.fileId) out.push("   Datei: " + fname(s.fileId));
     if (s.code) out.push("   Feibeitsblatt " + formatCode(s.code));
     if (s.draftId) { const d = dById.get(s.draftId); out.push("   Feibeitsblatt-Entwurf " + s.draftId + (d ? (d.status === "created" && d.sheet_code ? " – angelegt, Code " + formatCode(d.sheet_code) : " – noch nicht angelegt (die Lehrkraft legt es in Unterricks an)") : " – fehlt (gelöscht?)")); }
@@ -270,16 +282,17 @@ export function selbstlernLines(sub, files, drafts, sheets, nextDate, solNext = 
     if (s.typ === "erklaermedium" && !s.fileId) out.push("   Datei: noch nicht hochgeladen (die Lehrkraft lädt das Erklärvideo bzw. den Erklär-Podcast in der Karte „Selbstlern-Phase“ hoch)");
     out.push("   anleitung: " + s.anleitung.replace(/\n/g, " / "));
   }
-  // Nachtrag 75: Leitpräsentation oben in der Schüleransicht – und ab welcher Folie welches Feibeitsblatt erscheint
+  // Leitpräsentation: ihre Folien an den Stationen (Umbau 4.H5) – ohne Zuordnung über dem Ablaufplan, samt den Sperren der Feibeitsblätter (Nachtrag 75)
   if (!p.analog) {
-    const g = p.guide && byId.has(p.guide.fileId) ? p.guide : null;
-    if (!g) out.push("Leitpräsentation: noch keine – erstelle sie als PDF zum Herunterladen (Regeln im Prompt der Plattform bzw. im Knopf „Leitpräsentation mit Claude erstellen“); die Lehrkraft lädt sie in der Karte „Selbstlern-Phase“ hoch.");
+    if (!guide) out.push("Leitpräsentation: noch keine – erstelle sie als PDF zum Herunterladen (Regeln im Prompt der Plattform bzw. im Knopf „Leitpräsentation mit Claude erstellen“); die Lehrkraft lädt sie in der Karte „Selbstlern-Phase“ hoch.");
+    else if (guide.folien) out.push("Leitpräsentation: " + fname(guide.fileId) + ", " + guide.pages + " Folien, für die Schüler:innen über dem Auftrag ihrer Station. " + folienText(guide.folien, p.stationen, guide.pages) + ".");
     else {
-      const locks = Object.entries(guideLocks(g, sheetTitles(p, sheets, (id) => { const d = dById.get(id); return d && d.status === "created" ? d.sheet_code : null; })));
-      out.push("Leitpräsentation: " + fname(g.fileId) + ", " + (g.pages || "?") + " Folien (die Schüler:innen klicken sie oben selbst durch). " + (locks.length
+      const locks = Object.entries(guideLocks(guide, sheetTitles(p, sheets, (id) => { const d = dById.get(id); return d && d.status === "created" ? d.sheet_code : null; })));
+      out.push("Leitpräsentation: " + fname(guide.fileId) + ", " + (guide.pages || "?") + " Folien, keiner Station zugeordnet (die Schüler:innen klicken sie über dem Ablaufplan selbst durch). " + (locks.length
         ? "Feibeitsblätter erscheinen erst ab ihrer Folie: " + locks.map(([code, n]) => formatCode(code) + " ab Folie " + n).join(", ") + "."
         : "Keine Folie nennt ein Feibeitsblatt mit seinem Titel – alle Feibeitsblätter sind von Beginn an sichtbar."));
     }
+    if (guide && guide.pruefen) out.push("Die Lehrkraft soll die Folien der Stationen in der Karte „Selbstlern-Phase“ noch prüfen.");
   }
   if (p.material.length) out.push("Weiteres Material der Selbstlern-Phase: " + p.material.map(fname).join(", "));
   out.push(...solutionLines(files, solNext, now));   // Nachtrag 63
@@ -427,7 +440,7 @@ async function selbstlernOf(c, lessonId) {
 // die Daten der Selbstlern-Phase ändern – nur, solange niemand sie inzwischen neu gespeichert hat (save_selbstlern, ein zweites Fenster)
 async function writeProposal(c, lessonId, s, p) {
   const r = await c.db.prepare("UPDATE substitutes SET proposal=?2, updated_at=?3 WHERE lesson_id=?1 AND status='selbstlern' AND updated_at=?4").bind(lessonId, JSON.stringify(p), Math.max(c.now, (s.updated_at || 0) + 1), s.updated_at).run();
-  if (!r.meta || !r.meta.changes) throw new HttpError(409, "changed", "Die Selbstlern-Phase wurde inzwischen geändert – bitte die Seite neu laden und noch einmal hochladen.");
+  if (!r.meta || !r.meta.changes) throw new HttpError(409, "changed", "Die Selbstlern-Phase wurde inzwischen geändert – bitte die Seite neu laden und es noch einmal versuchen.");
 }
 async function dropOwnFiles(c, lessonId, ids) {
   const list = [...new Set(ids)].filter(isId);
@@ -457,7 +470,8 @@ export async function routeGuideUpload(c, lessonId) {
     .bind(up.id, lessonId, /\.pdf$/i.test(name) ? name : name + ".pdf", up.len, c.now).run();
   return json({ ok: true, file: { id: up.id, name, size: up.len } });
 }
-/* PUT /api/teacher/lessons/:id/selbstlern/guide {fileId, pages, refs: [{n, text}]} – die Folientexte aus dem Browser (nur Folien mit „Feibeitsblatt“) → {guide} */
+/* PUT /api/teacher/lessons/:id/selbstlern/guide {fileId, pages, refs: [{n, text}], marks: [{n, station}]} – aus dem Browser: die Folientexte (nur Folien mit
+   „Feibeitsblatt“) und die Stationszeilen (Umbau 4.H5) → {guide} */
 export async function routeGuidePut(c, lessonId) {
   await requireTeacher(c);
   const { s, p } = await selbstlernOf(c, lessonId);
@@ -467,12 +481,24 @@ export async function routeGuidePut(c, lessonId) {
   const pages = Number(body.pages);
   if (!Number.isInteger(pages) || pages < 1 || pages > GUIDE_LIMITS.pages) throw bad("Die Leitpräsentation hat höchstens " + GUIDE_LIMITS.pages + " Folien.");
   const old = p.guide && p.guide.fileId !== f.id ? p.guide.fileId : null;
-  p.guide = { fileId: f.id, pages, refs: cleanGuideRefs(body.refs, pages), at: c.now };
+  p.guide = { fileId: f.id, pages, refs: cleanGuideRefs(body.refs, pages), ...folienFromMarks(body.marks, (readSelbstlern(p) || { stationen: [] }).stationen, pages), at: c.now };
   try { await writeProposal(c, lessonId, s, p); } catch (e) { await dropOwnFiles(c, lessonId, [f.id]); throw e; }
   await c.db.prepare("UPDATE files SET status='ready', pages=?3, updated_at=?4 WHERE id=?1 AND lesson_id=?2").bind(f.id, lessonId, pages, c.now).run();
   // die vorige Leitpräsentation und nie fertig gewordene Hochladeversuche
   const stale = await c.db.prepare("SELECT id FROM files WHERE lesson_id=?1 AND source='selbstlern' AND status='processing' AND id<>?2").bind(lessonId, f.id).all();
   await dropOwnFiles(c, lessonId, [...(old ? [old] : []), ...(stale.results || []).map((x) => x.id)]);
+  return json({ ok: true, guide: p.guide });
+}
+/* PUT /api/teacher/lessons/:id/selbstlern/folien {fileId, ab: {Kennung der Station: Folie}, schluss} – „Folien der Stationen“ von Hand (Umbau 4.H5); ab leer = Zuordnung entfernen */
+export async function routeFolienPut(c, lessonId) {
+  await requireTeacher(c);
+  const { s, p } = await selbstlernOf(c, lessonId);
+  const body = await readJson(c.request, 20_000), d = readSelbstlern(p);
+  if (!d || !d.guide || d.guide.fileId !== body.fileId) throw new HttpError(409, "changed", "Die Leitpräsentation wurde inzwischen geändert – bitte die Seite neu laden.");
+  const r = checkFolien({ ab: body.ab, schluss: body.schluss }, d.stationen, d.guide.pages);
+  if (r.error) throw bad(r.error);
+  p.guide = { ...p.guide, folien: r.folien, pruefen: false };
+  await writeProposal(c, lessonId, s, p);
   return json({ ok: true, guide: p.guide });
 }
 /* DELETE /api/teacher/lessons/:id/selbstlern/guide – die Leitpräsentation entfernen (die Feibeitsblätter sind dann von Beginn an sichtbar) */
@@ -527,7 +553,7 @@ const draftSheet = (drafts, id) => { const d = drafts.find((x) => x.id === id); 
    Hinweise an die Aufsicht – und zusätzlich in der Form der älteren Vertretung (Hinweis + Schritte), damit die bisherige Ansicht sie schon zeigt.
    drafts = Entwürfe der Sitzung (id, status, sheet_code) – nur bei einer Selbstlern-Phase nötig. */
 /* sheets (Nachtrag 75) = verknüpfte Feibeitsblätter der Sitzung [{code, title}] – für die Folien der Leitpräsentation */
-export function studentSubstitute(s, drafts = [], sheets = []) {
+export function studentSubstitute(s, drafts = [], sheets = [], date = null) {
   if (!s || !isAbsent(s.status)) return { substitute: null, selbstlern: null };
   const raw = parseJ(s.proposal, {});
   if (s.status !== SELBSTLERN) return { substitute: substituteForStudents(s), selbstlern: null };
@@ -536,6 +562,7 @@ export function studentSubstitute(s, drafts = [], sheets = []) {
   const escSheet = raw.escapeDraftId ? draftSheet(drafts, raw.escapeDraftId) : null;
   const stationen = p.stationen.map((x) => {
     const o = { nr: x.nr, id: x.id, titel: x.titel, typ: x.typ, label: stationLabel(x.typ), anleitung: x.anleitung, minuten: x.minuten };
+    if (x.fallbeispiel) o.fallbeispiel = x.fallbeispiel;
     if (x.fileId) o.fileId = x.fileId;
     if (x.typ === "feibeitsblatt") { const code = x.code || (x.draftId ? draftSheet(drafts, x.draftId) : null); if (code) o.code = code; else o.pending = true; }
     if (x.video) o.video = x.video;
@@ -543,14 +570,16 @@ export function studentSubstitute(s, drafts = [], sheets = []) {
     if (x.escape) { o.escape = true; if (!escSheet) o.pending = true; }
     return o;
   });
-  const intro = p.analog ? SELBSTLERN_INTRO_ANALOG : SELBSTLERN_INTRO;
+  const intro = selbstlernIntro(date, p.analog);
   const escape = raw.escape_room ? { name: raw.escape_room.name, titel: raw.escape_room.titel, untertitel: raw.escape_room.untertitel, ready: !!escSheet } : null;
-  // Nachtrag 75: Leitpräsentation {fileId, pages, locks: {CODE: Folie}} – ein Feibeitsblatt erscheint erst ab seiner Folie (ohne passende Folie sofort)
-  const guide = p.guide && !p.analog ? { fileId: p.guide.fileId, pages: p.guide.pages, locks: guideLocks(p.guide, sheetTitles(p, sheets, (id) => draftSheet(drafts, id))) } : null;
+  // Leitpräsentation {fileId, pages, folien | null, locks: {CODE: Folie}}: mit Zuordnung (Umbau 4.H5) stehen die Folien an ihren Stationen und nichts ist gesperrt,
+  // ohne erscheint ein Feibeitsblatt erst ab seiner Folie (Nachtrag 75; ohne passende Folie sofort)
+  const g = p.guide && !p.analog ? p.guide : null;
+  const guide = g ? { fileId: g.fileId, pages: g.pages, folien: g.folien, locks: g.folien ? {} : guideLocks(g, sheetTitles(p, sheets, (id) => draftSheet(drafts, id))) } : null;
   return {
-    selbstlern: { intro, einleitung: p.einleitung, analog: p.analog, stationen, material: p.material, ...(escape ? { escape } : {}), ...(guide ? { guide } : {}) },
+    selbstlern: { intro, einleitung: p.einleitung, analog: p.analog, stationen, ...(casesOf(p.stationen).length ? { fallbeispielFrage: p.fallbeispielFrage } : {}), material: p.material, ...(escape ? { escape } : {}), ...(guide ? { guide } : {}) },
     // bisherige Ansicht (bis Teil B die eigene baut): Hinweis und Schritte
-    substitute: { hinweis: intro + (p.einleitung ? " " + p.einleitung : ""), schritte: stationen.map((x) => ({ titel: x.titel + " (" + x.label + ")", anleitung: x.anleitung, minuten: x.minuten, abgabe: false })), abgabe: "", escape },
+    substitute: { hinweis: intro + (p.einleitung ? " " + p.einleitung : ""), schritte: stationen.map((x) => ({ titel: x.titel + " (" + x.label + ")", anleitung: x.anleitung, minuten: x.minuten, abgabe: false, ...(x.fallbeispiel ? { fallbeispiel: x.fallbeispiel } : {}) })), abgabe: "", escape },
   };
 }
 export const substituteForStudents = (s) => {

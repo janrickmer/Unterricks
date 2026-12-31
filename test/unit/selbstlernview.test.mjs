@@ -269,9 +269,9 @@ const localStorageGet = (k) => store.get(k);
 function mount(over = {}) {
   const calls = [], leave = [];
   let consented = !!over.consented;
-  const d = { lesson: { id: "0123456789abcdef" }, files: [{ id: "5".repeat(16), kind: "file", name: "Selbstlern-Präsentation.pdf", mime: "application/pdf", size: 100 }], sheets: [{ code: "AEH4VY", title: "Blatt" }],
+  const d = { lesson: { id: "0123456789abcdef", date: "2026-11-17" }, files: [{ id: "5".repeat(16), kind: "file", name: "Selbstlern-Präsentation.pdf", mime: "application/pdf", size: 100 }], sheets: [{ code: "AEH4VY", title: "Blatt" }],
     explain: { start: 0, end: Date.now() + 3600e3, untilNext: true, providers: ["Groq (USA)"] },
-    selbstlern: { intro: SL.SELBSTLERN_INTRO, einleitung: "Am Ende kannst du die Gewaltenteilung erklären.", analog: false, stationen: [
+    selbstlern: { intro: SL.selbstlernIntro("2026-11-17"), einleitung: "Am Ende kannst du die Gewaltenteilung erklären.", analog: false, stationen: [
       { nr: 1, id: "11111111", titel: "Präsentation", typ: "praesentation", label: "Präsentation zum Durchklicken", anleitung: "Klicke dich **durch**.", minuten: 10, fileId: "5".repeat(16) },
       { nr: 2, id: "22222222", titel: "Erklärvideo", typ: "video", label: "Video", anleitung: "Schau es dir an.", minuten: 8, video: { id: "Fk1u8VKrJGA", start: 45 } },
       { nr: 3, id: "33333333", titel: "Feibeitsblatt", typ: "feibeitsblatt", label: "Feibeitsblatt", anleitung: "Bearbeite es.", minuten: 15, code: "AEH4VY" },
@@ -297,9 +297,10 @@ test("Ansicht: Erklärung ganz oben, Ablaufplan als nummerierte Liste in der ric
   const { v } = mount();
   const app = document.getElementById("app");
   const secs = app.childNodes;
-  assert.equal(secs[0].querySelector("h2").textContent, "Heute: Selbstlern-Unterricht");
-  assert.equal(secs[0].querySelector(".slv-lead").textContent, SL.SELBSTLERN_INTRO);
-  assert.ok(SL.SELBSTLERN_INTRO.startsWith("Deine Lehrkraft kann zu dieser Sitzung nicht da sein. Deshalb gibt es heute einen Selbstlern-Unterricht"));
+  assert.equal(secs[0].querySelector("h2").textContent, "Selbstlern-Unterricht am Dienstag, 17.11.2026");
+  assert.equal(secs[0].querySelector(".slv-lead").textContent, SL.selbstlernIntro("2026-11-17"));
+  assert.ok(SL.selbstlernIntro("2026-11-17").startsWith("Deine Lehrkraft kann zu dieser Sitzung nicht da sein. Deshalb gibt es am Dienstag, 17.11.2026, einen Selbstlern-Unterricht"));
+  assert.equal(SL.selbstlernTitle(null), "Selbstlern-Unterricht"); assert.ok(!/heute/i.test(SL.selbstlernIntro(null) + SL.selbstlernIntro("2026-11-17", true)));
   assert.equal(secs[0].querySelector(".slv-einl").textContent, "Am Ende kannst du die Gewaltenteilung erklären.");
   assert.equal(secs[1].querySelector("h2").textContent, "Ablaufplan");
   assert.equal(secs[1].querySelector(".badge").textContent, "5 Stationen · ca. 48 Minuten");
@@ -391,4 +392,60 @@ test("Ansicht: Erklär-Chatbot – erst Einwilligung, dann Gespräch (Rückfrage
   assert.ok(document.getElementById("slv-st-4").textContent.includes("Den Erklär-Chatbot kannst du ab dem Beginn der Sitzung nutzen"));
   mount({ d: { explain: { start: 0, end: Date.now() - 1000, untilNext: true, providers: [] } }, consented: true });
   assert.ok(document.getElementById("slv-st-4").textContent.includes("die nächste Stunde mit deiner Lehrkraft hat begonnen"));
+});
+
+/* ---------- Umbau 4.H5: Folien an ihrer Station, Fallbeispiele ---------- */
+const LID = "0123456789abcdef", GID = "9".repeat(16);
+const caseStations = [
+  { nr: 1, id: "11111111", titel: "Start", typ: "aufgabe", label: "Arbeitsauftrag", anleitung: "Lies.", minuten: 5 },
+  { nr: 2, id: "22222222", titel: "Mali-Blatt", typ: "feibeitsblatt", label: "Feibeitsblatt", anleitung: "Bearbeite.", minuten: 10, code: "AEH4VY", fallbeispiel: "Mali" },
+  { nr: 3, id: "33333333", titel: "Kosovo-Text", typ: "material", label: "Material", anleitung: "Lies.", minuten: 20, fileId: "6".repeat(16), fallbeispiel: "Kosovo" },
+  { nr: 4, id: "44444444", titel: "Fazit", typ: "aufgabe", label: "Arbeitsauftrag", anleitung: "Schreib.", minuten: 5 }];
+const caseData = (guide) => ({ files: [{ id: GID, kind: "file", name: "Leit.pdf", mime: "application/pdf", size: 9 }, { id: "6".repeat(16), kind: "file", name: "Kosovo.pdf", mime: "application/pdf", size: 9 }],
+  selbstlern: { intro: "I", analog: false, stationen: caseStations, material: [], ...(guide ? { guide } : {}) } });
+class FakeIO { static all = []; constructor(fn) { this.fn = fn; this.els = new Set(); FakeIO.all.push(this); } observe(e) { this.els.add(e); } unobserve(e) { this.els.delete(e); } disconnect() { this.els.clear(); } near(e) { this.fn([{ target: e, isIntersecting: true }]); } }
+const texts = (sel) => [...document.querySelectorAll(sel)].map((x) => x.textContent), btn = (t) => [...document.querySelectorAll("#app button")].find((b) => b.textContent === t);
+
+test("Fallbeispiele: Frage vor der ersten betroffenen Station, danach nur der eigene Weg; Nummern, Minuten, Haken und Material folgen; Wahl bleibt und ist änderbar", () => {
+  for (const k of ["u.sl." + LID, "u.sl.f." + LID]) store.del(k);
+  const { v } = mount({ d: caseData() });
+  assert.deepEqual(texts("ol.slv-stations > li h3"), ["Station 1: Start"]);
+  assert.ok(document.querySelector(".slv-ask").textContent.includes("Mit welchem Fallbeispiel hast du gearbeitet?") && document.querySelector(".slv-ask").textContent.includes("Wähle zuerst aus, dann geht es weiter."));
+  assert.deepEqual([...v.hidden()].sort(), ["6".repeat(16), "AEH4VY"]);
+  const one = document.getElementById("slv-st-1-done"); one.checked = true; D.fire(one, "change");
+  assert.equal(document.querySelector(".slv-progress").textContent, "1 von 1 Stationen erledigt", "„Alle … erledigt“ erst nach der Wahl");
+  btn("Mali").click();
+  assert.deepEqual(texts("ol.slv-stations > li h3"), ["Station 1: Start", "Station 2: Mali-Blatt", "Station 3: Fazit"]);
+  assert.equal(document.querySelector(".slv-planhead .badge").textContent, "3 Stationen · ca. 20 Minuten"); assert.equal(document.querySelector(".slv-progress").textContent, "1 von 3 Stationen erledigt");
+  assert.deepEqual([...v.hidden()], ["6".repeat(16)]); assert.ok(document.querySelector(".slv-case").textContent.startsWith("Dein Fallbeispiel: Mali – ändern"));
+  const two = document.getElementById("slv-st-2-done"); two.checked = true; D.fire(two, "change");
+  // neu geladen: die Wahl bleibt; ändern löscht keine Haken
+  mount({ d: caseData() });
+  btn("ändern").click(); assert.equal(btn("Mali").getAttribute("aria-pressed"), "true"); btn("Kosovo").click();
+  assert.deepEqual(texts("ol.slv-stations > li h3"), ["Station 1: Start", "Station 2: Kosovo-Text", "Station 3: Fazit"]);
+  assert.equal(document.querySelector(".slv-planhead .badge").textContent, "3 Stationen · ca. 30 Minuten");
+  btn("ändern").click(); btn("Mali").click();
+  assert.equal(document.querySelector(".slv-progress").textContent, "2 von 3 Stationen erledigt");
+  // den Namen gibt es nicht mehr: neu fragen
+  store.set("u.sl.f." + LID, JSON.stringify({ at: Date.now(), fall: "Ruanda" })); mount({ d: caseData() });
+  assert.ok(btn("Mali") && document.querySelectorAll("ol.slv-stations > li").length === 1);
+});
+
+test("Folien an ihrer Station: keine Präsentation oben, Fenster nur mit eigenen Folien und erst in der Nähe; ohne Zuordnung die ganze Präsentation unter dem Kasten", async () => {
+  store.del("u.sl.f." + LID); globalThis.IntersectionObserver = FakeIO;
+  const { calls, leave } = mount({ d: caseData({ fileId: GID, pages: 7, folien: { ab: { 11111111: 2, 22222222: 3, 33333333: 5 }, schluss: 7 }, locks: {} }) });
+  const io = FakeIO.all.at(-1);
+  assert.deepEqual([...document.getElementById("app").children].map((x) => x.className), ["card slv-intro", "card slv-plan"]);
+  assert.equal(io.els.size, 1, "vor der Wahl nur Station 1"); btn("Mali").click();
+  assert.equal(io.els.size, 3, "Station 3 (ohne eigene Folien) zeigt die Schlussfolie"); assert.ok(!calls.some((x) => x.path.endsWith("/link")), "noch nichts geladen");
+  const li = document.getElementById("slv-st-2"), box = li.querySelector(".slv-stslides");
+  assert.ok(box.compareDocumentPosition(li.querySelector(".slv-task")) & 4, "über dem Auftrag");
+  io.near(box); await flush();
+  assert.equal(calls.filter((x) => x.path.endsWith("/link")).length, 1); assert.ok(!box.classList.contains("wait") && box.textContent.includes(V.SLV_TEXT.presFail), "offline: Hinweis, Erneut versuchen, ganze PDF");
+  btn("ändern").click(); btn("Kosovo").click(); assert.equal(io.els.size, 3, "alte Platzhalter abgemeldet");
+  leave.forEach((f) => f()); assert.equal(io.els.size, 0);
+  delete globalThis.IntersectionObserver; store.del("u.sl.f." + LID);
+  mount({ d: caseData({ fileId: GID, pages: 7, folien: null, locks: { AEH4VY: 4 } }) });
+  assert.deepEqual([...document.getElementById("app").children].map((x) => x.className), ["card slv-intro", "card slv-guide", "card slv-plan"]);
+  btn("Mali").click(); assert.ok(document.getElementById("slv-st-2").querySelector(".slv-locked"), "mit den Sperren wie vorher");
 });
