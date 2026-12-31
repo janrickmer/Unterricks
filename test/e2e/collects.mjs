@@ -473,8 +473,8 @@ export async function collectsE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizon
       && (await order(s1)) === "clouds-s,texts-s" && !(await pr.evaluate((el) => el.classList.contains("with-collect"))),
       "Folie 4: das Textbündel ist beendet – ganz unten „Textbündel“ (nach der Wortwolke, vor den bisherigen Sitzungen), zugeklappt mit Fragestellung und „· 2 Texte“; am Beamer nichts mehr");
     await det.locator("summary").click();
-    ok(JSON.stringify(await det.locator(".textcard").allTextContents()) === JSON.stringify([T1, T2]) && (await det.locator(".textcard").first().evaluate((el) => getComputedStyle(el).whiteSpace)) === "pre-line",
-      "aufgeklappt: beide Texte in der Reihenfolge des Eingangs, der Zeilenumbruch bleibt");
+    ok(JSON.stringify((await det.locator(".textcard").allTextContents()).sort()) === JSON.stringify([T1, T2].sort()) && (await det.locator(".textcard").first().evaluate((el) => getComputedStyle(el).whiteSpace)) === "pre-line",
+      "aufgeklappt: beide Texte (nach Zufallskennung geordnet, Paket 4.H7), der Zeilenumbruch bleibt");
     await s1.locator(".collectres-wrap").scrollIntoViewIfNeeded(); await s1.locator(".collectres-wrap").screenshot({ ...SHOT, path: join(OUT, "wortwolke-schueler-ergebnis.png") });
     await s2.locator("#texts-s details.collectres summary").click();
     const hi2 = (await horizontalIssues(s2)).issues;
