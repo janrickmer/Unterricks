@@ -818,13 +818,13 @@ export function collectLessonLines(slides, results) {
     }));
   return out;
 }
-/* Abschnitt „Wippe- und Plenums-Folien der Präsentation“ von get_lesson (Nachtrag 70) – nur die Folien; was die Schüler:innen auf ihre Wippen legen, bleibt auf ihren Geräten,
+/* Abschnitt „Wippe- und Plenums-Folien der Präsentation“ von get_lesson (Nachtrag 70) – nur die Folien; was die Schüler:innen auf ihre Wippen legen, bekommt Claude nicht (auch nicht von freigegebenen Wippen),
    und die Plenums-Argumente stehen nur in der Präsentation */
 export function wippeLessonLines(slides) {
   if (!slides.length) return [];
   const gaps = wippesWithoutPlenum(slides);
   return ["", "## Wippe- und Plenums-Folien der Präsentation",
-    "Auf einer Wippe-Folie erstellen die Schüler:innen auf ihren iPads eine eigene Argumentationswippe (sie bleibt nur auf ihrem Gerät); auf der folgenden Folie „Plenums-Argumente“ trägt die Lehrkraft " +
+    "Auf einer Wippe-Folie erstellen die Schüler:innen auf ihren iPads eine eigene Argumentationswippe (sie bleibt auf ihrem Gerät; nur wer sie freigibt, zeigt sie der Lehrkraft); auf der folgenden Folie „Plenums-Argumente“ trägt die Lehrkraft " +
       "im Gespräch Argumente in eine Tabelle ein, die Schüler:innen bewerten sie, und Unterricks zeigt das Gruppenergebnis (nur in der Präsentation, nicht gespeichert):",
     ...slides.map((v) => "- Folie " + v.n + ": " + (v.kind === "wippe" ? "Argumentationswippe – „" + v.q + "“" + (v.task ? " (Aufgabe: „" + v.task + "“)" : "") : "Plenums-Argumente – „" + v.q + "“")),
     ...(gaps.length ? ["Achtung: Auf " + (gaps.length === 1 ? "die Wippe-Folie " : "die Wippe-Folien ") + gaps.join(", ") + " folgt keine Folie „Plenums-Argumente“ – sie gehört direkt dahinter."] : []),

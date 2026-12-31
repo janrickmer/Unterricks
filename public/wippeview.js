@@ -3,7 +3,7 @@
 //    wie ein Baustein auf ±1), der ganze Text im Baustein (bei mehr Text kleiner), Neigung in drei Zuständen. Bausteine sind Knöpfe (antippen = ändern).
 //  • wippePng – dieselbe Wippe als Bilddatei (Canvas → PNG) mit Beurteilungsfrage
 //  • studentWippes – die Fenster der Schüler:innen unter der Live-Präsentation: je freigeschalteter Wippe ein aufklappbares Fenster (aufgeklappt, zuklappbar),
-//    das bleibt, auch wenn die Präsentation weiterblättert. Die Argumente liegen nur auf diesem Gerät (localStorage u.wippe.<Sitzung>) – nie beim Server.
+//    das bleibt, auch wenn die Präsentation weiterblättert. Die Argumente liegen auf diesem Gerät (localStorage u.wippe.<Sitzung>) – beim Server nur, wenn die Wippe ausdrücklich freigegeben wird (4.H4).
 //  • studentPlenum – Plenums-Argumente auf den Geräten: die Tabelle der Lehrkraft mitlesen, in der Phase „bewerten“ je Argument ein Gewicht der passenden Seite,
 //    nach „Gruppenergebnis sichtbar machen“ das Gruppenergebnis (live). Nur solange die Folie gezeigt wird – nichts davon bleibt in der Sitzung.
 //  • plenumBoard / beamerPlenum – Tabelle bzw. Gruppenergebnis groß (Beamer, Präsentationsansicht der Lehrkraft)
@@ -31,7 +31,7 @@ export function canvasMeasure() {
    set({q, items?} | null): ohne items die Frage „Wer zeigt seine Argumentationswippe?“ → {el, set} */
 export const SHARE_ASK = "Wer zeigt seine Argumentationswippe?";
 export function beamerShare() {
-  const el = h("div", { class: "bm-plenum bm-share", hidden: true, "aria-live": "off" });
+  const el = h("div", { class: "bm-share", hidden: true, "aria-live": "off" });
   let key = "";
   return {
     el,
@@ -118,7 +118,7 @@ export async function wippePng(w, { scale = 2 } = {}) {
   x.fillStyle = C.bg; x.fillRect(0, 0, L.width, H);
   x.textBaseline = "alphabetic"; x.textAlign = "left";
   x.fillStyle = C.label; x.font = "700 22px " + WIPPE_FONT;
-  x.fillText(T.title + (w.n > 0 ? " · " + T.slide(w.n) : ""), pad, pad + 22);
+  x.fillText(T.title + (w.n > 0 ? " · " + T.slide(w.n) : "") + (w.code ? " · " + w.code : ""), pad, pad + 22);
   x.fillStyle = C.title; x.font = "700 34px " + WIPPE_FONT;
   qLines.forEach((line, i) => x.fillText(line, pad, pad + 26 + 14 + 34 + i * 34 * 1.2));
   x.save(); x.translate(0, head);

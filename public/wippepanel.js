@@ -4,8 +4,9 @@
 // „Unterricks-Argumentationswippe: …“ bzw. „Unterricks-Plenums-Argumente: …“). Gespeichert an der Präsentation (hand, gilt vor der PDF; [] = bewusst keine).
 // Warnt bei einer Wippe ohne Plenums-Folie danach und bei einer Folie, auf der schon eine Umfrage bzw. eine Wortwolke oder ein Textbündel steht (dort gilt diese).
 // Baut sich nur beim Aufklappen neu (nie unter dem Fokus). Nur textContent – nie innerHTML.
-import { h, busy, stateLine, nn } from "./ui.js";
-import { wippeSlidesOf, strictWippeSpec, isWippeKind, wippesWithoutPlenum, withoutOtherSlides, WIPPE_KINDS, WIPPE_NAME, WIPPE_LIMITS, WIPPE_TASK_DEFAULT } from "./wippe.js";
+import { h, busy, stateLine, nn, confirmDialog, downloadBlob } from "./ui.js";
+import { wippeGraphic, wippePng } from "./wippeview.js";
+import { wippeSlidesOf, strictWippeSpec, isWippeKind, wippesWithoutPlenum, wippeFileName, withoutOtherSlides, WIPPE_KINDS, WIPPE_NAME, WIPPE_LIMITS, WIPPE_TASK_DEFAULT } from "./wippe.js";
 import { cleanSlideLine } from "./shared.js";
 
 const LIM = WIPPE_LIMITS;
@@ -13,7 +14,7 @@ export const WIPPES_TITLE = "Argumentationswippe und Plenums-Argumente";
 export const WIPPES_HINT = [
   "Auf einer Wippe-Folie erscheint auf jedem Schüler-iPad unter der Präsentation ein Fenster mit der Beurteilungsfrage, der Aufgabe und einer Wippe (links grün Pro, rechts rot Contra): " +
     "Die Schüler:innen tragen beliebig viele Argumente ein, gewichten jedes mit −3 bis +3 und sehen, wohin sich ihre Wippe neigt. Das Fenster bleibt auf den folgenden Folien; " +
-    "die Wippen liegen nur auf den Geräten der Schüler:innen (nicht bei Ihnen) und lassen sich dort als Bild speichern.",
+    "die Wippen liegen auf den Geräten der Schüler:innen und lassen sich dort als Bild speichern. Bei Ihnen liegt eine Wippe nur, wenn sie jemand für das Plenum freigibt (14 Tage nach der Stunde gelöscht).",
   "Auf der Plenums-Folie danach tragen Sie in Ihrer Präsentationsansicht die Argumente aus dem Gespräch in eine Tabelle ein (Pro | Contra); die Schüler:innen lesen live mit. " +
     "„Eintragen abschließen“ öffnet das Bewerten (anonym, je Gerät je Argument ein Gewicht der passenden Seite), „Gruppenergebnis sichtbar machen“ zeigt am Beamer und auf den Geräten, " +
     "wie der Kurs die Argumente gewichtet. Tabelle und Ergebnis stehen nur in der Präsentation – nicht in der Sitzung der Schüler:innen.",
@@ -77,11 +78,32 @@ export function wippeUploadNote(list) {
 
 /* p = Präsentation (fileOut), request(method, path, opt) = tapi, onSaved(file) nach dem Speichern, others() = geltende Umfrage- und Sammelfolien (für die Warnungen),
    ui = {open} (bleibt über Neuzeichnen). Das Feld (details) hat zusätzlich _sync(): nach dem Speichern der Umfrage- bzw. Sammelfolien Zusammenfassung und Warnungen angleichen. */
-export function wippesPanel({ p, request, onSaved, others = () => [], ui = { open: false } }) {
+export function wippesPanel({ p, lessonId = null, request, onSaved, others = () => [], ui = { open: false } }) {
   const sum = h("summary"), body = h("div", { class: "stack collectbody" });
-  const box = h("details", { class: "box collecteditbox", id: "wippes" }, sum, body);
+  // „Freigegebene Wippen“ (Paket 4.H4 D): Liste mit Kürzeln, je Eintrag ansehen, als Bild herunterladen, löschen; ihre Zahl steht in der zugeklappten Zeile
+  const shared = h("div", { class: "stack wippeshares", hidden: true });
+  const box = h("details", { class: "box collecteditbox", id: "wippes" }, sum, shared, body);
   box.open = ui.open;
-  const paintSum = () => { sum.replaceChildren(h("span", null, WIPPES_TITLE, h("span", { class: "muted small", text: " – " + wippesSummary(p) }))); };
+  let shares = [];
+  const paintSum = () => { sum.replaceChildren(h("span", null, WIPPES_TITLE, h("span", { class: "muted small", text: " – " + wippesSummary(p) + (shares.length ? " · " + shares.length + (shares.length === 1 ? " freigegebene Wippe" : " freigegebene Wippen") : "") }))); };
+  function paintShares() {
+    shared.hidden = !shares.length;
+    paintSum();
+    shared.replaceChildren(h("h4", { text: "Freigegebene Wippen" }), h("ul", { class: "wippesharelist" }, shares.map((x) => {
+      const view = h("div", {}), name = "Wippe " + x.num + " · " + x.code + " · " + (x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente");
+      const items = x.items.map((y, i) => ({ id: i.toString(16).padStart(8, "0"), t: y.t, w: y.w }));
+      const btn = (text, fn) => h("button", { class: "btn small", type: "button", "aria-label": text + ": " + name, onclick: (e) => fn(e.currentTarget) }, text);
+      return h("li", {}, h("p", { text: name + " – " + x.q }), h("div", { class: "row" },
+        btn("Ansehen", () => { if (view.firstChild) view.replaceChildren(); else { const g = wippeGraphic({ label: x.q }); g.set(items); view.replaceChildren(g.el); } }),
+        btn("Als Bild herunterladen", (b) => busy(b, async () => downloadBlob(await wippePng({ q: x.q, n: x.n, code: x.code, items }), wippeFileName(x.q, x.code)), "Bild wird erstellt …")),
+        btn("Löschen", async () => {
+          if (!(await confirmDialog("Wippe löschen", name + " wird gelöscht – auch am Gerät steht sie dann nicht mehr als freigegeben.", "Löschen", true))) return;
+          try { await request("POST", "/api/teacher/lessons/" + lessonId + "/wippe-shares/delete", { body: { id: x.id } }); shares = shares.filter((y) => y.id !== x.id); paintShares(); sum.focus(); }
+          catch (e) { view.replaceChildren(h("p", { class: "small err", role: "alert", text: e.message })); }
+        })), view);
+    })));
+  }
+  if (lessonId) Promise.resolve(request("GET", "/api/teacher/lessons/" + lessonId + "/wippe-shares")).then((r) => { shares = (r && r.shares) || []; paintShares(); }).catch(() => {});
   let seq = 0, rowsNow = null, paintMiss = () => {};
   function paint() {
     const list = wippeSlidesOf(p), rows = h("div", { class: "collectrows" });

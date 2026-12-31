@@ -2832,15 +2832,16 @@ main.colleague { max-width: 60rem; margin-inline: auto; }
 
 /* Beamer (Beamerfenster, Beamergerät) und Präsentationsansicht bei nur einem Bildschirm: die Tabelle bzw. das Gruppenergebnis groß über der Folie (Container-Einheiten wie
    bei Wortwolke und Textbündel; --many verkleinert bei vielen Argumenten) */
-.bm-plenum { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; background: rgba(8, 12, 22, .86); overflow: hidden;
+:is(.bm-plenum, .bm-share) { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; background: rgba(8, 12, 22, .86); overflow: hidden;
   padding: clamp(.5rem, 3cqh, 2.6rem) clamp(.5rem, 3.5cqw, 3.4rem); }
 .bm-plenum[hidden] { display: none; }
-.beamer.has-timer > .bm-plenum { grid-area: 2 / 1; }
-.bm-plenum .bpl-card { --many: 1; width: min(100%, 110rem); max-height: 100%; overflow: hidden; display: grid; align-content: start; gap: clamp(.3rem, 1.6cqh, 1.3rem); min-width: 0;
+.beamer.has-timer > :is(.bm-plenum, .bm-share) { grid-area: 2 / 1; }
+:is(.bm-plenum, .bm-share) .bpl-card { --many: 1; width: min(100%, 110rem); max-height: 100%; overflow: hidden; display: grid; align-content: start; gap: clamp(.3rem, 1.6cqh, 1.3rem); min-width: 0;
   padding: clamp(.6rem, 2.2cqmin, 2.2rem); border-radius: clamp(12px, 2cqmin, 22px); background: #13213b; color: #fff; border: 2px solid #46557a; box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
   font-size: calc(clamp(.65rem, 2.1cqmin, 2.2rem) * var(--many)); animation: bcl-in .3s var(--ease); }
-.bm-plenum .bpl-kick { margin: 0; font-size: .78em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #6fdca6; }
-.bm-plenum .bpl-q { margin: 0; font-size: 1.4em; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+:is(.bm-plenum, .bm-share) .bpl-kick { margin: 0; font-size: .78em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #6fdca6; }
+:is(.bm-plenum, .bm-share) .bpl-q { margin: 0; font-size: 1.4em; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.bm-share[hidden] { display: none; }
 .bm-plenum .plenum-cols { gap: .8em; }
 .bm-plenum .plenum-col { background: #1d2a48; border-color: #46557a; padding: .6em .8em; }
 .bm-plenum .plenum-col.pro { border-top-color: #5fd39a; } .bm-plenum .plenum-col.contra { border-top-color: #ff8a80; }
@@ -2923,3 +2924,7 @@ textarea.sich-key:focus-visible { outline: 3px solid var(--ring, var(--fach-text
 .wzpane .wippe-svg { max-width: 100%; }
 .presenter .wzpane { display: grid; gap: .5rem; }
 .presenter .wzpane[hidden] { display: none; }
+.wippesharelist { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.wippesharelist p { margin: 0 0 .3rem; }
+.wippeshares[hidden] { display: none; }
+.wippesharelist .wippe-svg { max-width: 34rem; width: 100%; }

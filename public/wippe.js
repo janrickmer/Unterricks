@@ -4,7 +4,7 @@
 // gewichten jedes Pflicht-mäßig mit −3, −2, −1, +1, +2 oder +3; jedes Argument wird ein Baustein auf der Wippe – links (grün) die Pro-, rechts (rot) die
 // Contra-Argumente, ±1 innen am Drehpunkt, ±3 außen, ein Baustein auf ±3 dreimal so groß wie einer auf ±1. Die Gewichte zusammen neigen die Wippe (drei Zustände:
 // Überhang Pro, ausgeglichen, Überhang Contra). Die Wippe bleibt auf den folgenden Folien sichtbar und lässt sich als Bild herunterladen; sie liegt nur im Speicher
-// des Browsers auf dem Gerät (nie auf dem Server, nie bei der Lehrkraft) und verschwindet erst, wenn die Browser-Daten gelöscht werden.
+// des Browsers auf dem Gerät (beim Server und bei der Lehrkraft nur, wenn sie ausdrücklich freigegeben wird, Paket 4.H4) und verschwindet erst, wenn die Browser-Daten gelöscht werden.
 // Auf die Wippe folgt eine Plenums-Folie: Die Lehrkraft trägt im Gespräch Pro- und Contra-Argumente live in eine zweispaltige Tabelle ein (die Schüler:innen lesen
 // mit), schließt das Eintragen ab, und jede:r bewertet einzeln jedes Argument (Antwort auf die Rückfrage: nur auf seiner Seite – Pro +1/+2/+3, Contra −1/−2/−3).
 // „Gruppenergebnis sichtbar machen“ zeigt am Beamer und – live, nicht gespeichert – auf den Geräten der Schüler:innen die Argumente nach ihren Gewichtungspunkten:
@@ -389,9 +389,9 @@ export const WIPPE_COLORS = { bg: "#ffffff", pro: "#2e7d32", proBg: "#e8f5e9", p
 export const tiltText = (tilt, sum) => (tilt === "pro" ? "Die Wippe neigt sich zur Pro-Seite (Überhang " + weightText(sum) + ")."
   : tilt === "contra" ? "Die Wippe neigt sich zur Contra-Seite (Überhang " + weightText(sum) + ")." : "Die Wippe ist ausgeglichen.");
 /* Dateiname des Bildes: „Argumentationswippe-<Frage, ASCII, gekürzt>.png“ */
-export function wippeFileName(q) {
+export function wippeFileName(q, code = "") {
   const base = str(q).normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
-  return "Argumentationswippe" + (base ? "-" + base : "") + ".png";
+  return "Argumentationswippe" + (base ? "-" + base : "") + (cleanShareCode(code) ? "-" + cleanShareCode(code) : "") + ".png";
 }
 
 /* ---------- Plenums-Argumente im Durable Object (worker/live.js) ----------
@@ -626,7 +626,7 @@ export const PLENUM_TEACHER = {
   title: "Plenums-Argumente",
   wippeTitle: "Argumentationswippe",
   wippeText: "Auf den Geräten der Schüler:innen steht jetzt das Fenster „Argumentationswippe“ mit dieser Beurteilungsfrage – sie tragen ihre Argumente dort ein und gewichten sie. " +
-    "Das Fenster bleibt auf den folgenden Folien; die Wippen liegen nur auf den Geräten der Schüler:innen.",
+    "Das Fenster bleibt auf den folgenden Folien; die Wippen liegen auf ihren Geräten – bei Ihnen nur, wenn jemand seine freigibt.",
   inputLabel: { pro: "Neues Pro-Argument", contra: "Neues Contra-Argument" },
   editLabel: (a) => "Argument ändern: " + a.t,
   edit: "Ändern", save: "Speichern", cancel: "Abbrechen", remove: "Entfernen", removeSure: "Wirklich entfernen? Noch einmal drücken",
