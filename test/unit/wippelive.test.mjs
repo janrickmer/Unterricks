@@ -522,3 +522,31 @@ test("Planung: Vorgabe zur Argumentationswippe unter „Feste Vorgaben“ (nicht
   assert.ok(!SH.PORTAL_EXAMPLE.includes("argumentationswippe.de"));
   for (const f of ["public/shared.js", "public/planning.js", "public/wippe.js", "worker/mcp.js"]) assert.ok(!src(f).includes("argumentationswippe.de"), f);
 });
+
+test("Durable Object: Befehle mit Folie, Kennung und Nummer – gelten für ihre Folie, laufen nie zweimal, werden je Seite quittiert (Paket 4.H4 A)", async () => {
+  CLOCK = 1_800_150_000_000;
+  const c = await setup(), room = c.room();
+  const t = await join(room, "teacher", "&lid=" + LESSON), s = await join(room, "student"), b = await join(room, "beamer", BEAMER);
+  const PAGE = "aaaaaaaa", ID = "12345678";
+  await send(room, t, { ...start({ slide: 3 }), page: PAGE });
+  assert.equal(t.last().plmAck, undefined);
+  await send(room, t, { t: "goto", slide: 2 });
+  const add = { t: "plenum", op: "add", k: K3, side: "pro", text: "Verspätet, aber für Folie 3", id: ID, page: PAGE, no: 1 };
+  await send(room, t, add);
+  assert.equal(t.last().plmAck, 1);
+  assert.deepEqual(room.ctx.data.get("plenums")[K3].args.map((a) => a.id), [ID], "Kennung der Seite übernommen");
+  await send(room, t, { t: "plenum", op: "del", k: K3, id: ID, page: PAGE, no: 2 });
+  await send(room, t, add);   // nach dem Wiederverbinden noch einmal
+  assert.deepEqual(room.ctx.data.get("plenums")[K3].args, [], "nie zweimal");
+  assert.equal(t.last().plmAck, 2);
+  // abgelehnt, ohne Wirkung, falsche Folie, „sichtbar“ für eine andere Folie: alles quittiert
+  let no = 2;
+  for (const m of [{ op: "add", k: K3, side: "pro", text: " " }, { op: "clear", k: K3 }, { op: "add", k: K2, side: "pro", text: "keine Plenums-Folie" }, { op: "show", k: K3, on: true }]) {
+    await send(room, t, { t: "plenum", ...m, page: PAGE, no: ++no });
+    assert.equal(t.last().plmAck, no, m.op);
+  }
+  assert.ok(!room.ctx.data.get("state").plenumShown);
+  assert.ok(![s, b].some((ws) => ws.msgs().some((m) => "plmAck" in m)), "Beamer und Schüler:innen ohne Quittung");
+  for (let i = 0; i < 10; i++) await send(room, t, { t: "plenum", op: "clear", k: K3, page: "bbbbbbb" + i, no: 1 });
+  assert.equal(room.ctx.data.get("plmacks").length, 8, "nur die letzten Seiten");
+});

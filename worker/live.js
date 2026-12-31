@@ -121,11 +121,13 @@ export class LiveRoom extends DurableObject {
     const forBeamers = bm ? JSON.stringify(bm) : forStudents;
     // mehrere Beamergeräte (Nachtrag 38): nur das erste spielt das Video mit Ton – sonst liefe es doppelt hörbar
     const forMuted = bm && bm.video ? JSON.stringify({ ...bm, video: { ...bm.video, mute: true } }) : forBeamers;
+    const acks = (await this.ctx.storage.get("plmacks")) || [];
     let lead = true;
     for (const ws of all) {
       const r = role(ws);
       if ((r === "student" && !students) || (r === "beamer" && !beamers)) continue;
-      try { ws.send(r === "teacher" ? forTeachers : r === "beamer" ? (lead ? forBeamers : forMuted) : forStudents); } catch {}
+      const ack = r === "teacher" ? ackFor(acks, ws) : null;
+      try { ws.send(ack && ack.plmAck ? JSON.stringify({ ...JSON.parse(forTeachers), ...ack }) : r === "teacher" ? forTeachers : r === "beamer" ? (lead ? forBeamers : forMuted) : forStudents); } catch {}
       if (r === "beamer") lead = false;
     }
   }
@@ -376,21 +378,41 @@ export class LiveRoom extends DurableObject {
      lesen die Tabelle mit). Ein Fehler (zu lang, zu viele …) geht nur an die Verbindung der Lehrkraft zurück. Endet das Bewerten bzw. wird geleert, endet auch das
      sichtbare Gruppenergebnis. */
   async plenumCommand(ws, m, lid, now) {
-    const st = await this.state(), spec = livePlenum(st);
-    if (!spec || (m.k !== undefined && m.k !== spec.k)) return;
+    const st = await this.state();
+    /* Quittung (Paket 4.H4 A): je Seite der Lehrkraft die höchste angewendete Nummer – ein Befehl läuft nie zweimal, und jeder Stand an diese Seite nennt sie
+       (auch nach „nichts geändert“ und „abgelehnt“). Gemerkt werden die letzten PLENUM_PAGES Seiten. Ohne Nummer (ältere Seite) wie bisher. */
+    const page = pageOf(ws), no = page && Number.isSafeInteger(m.no) && m.no > 0 ? m.no : 0;
+    const acks = no ? (await this.ctx.storage.get("plmacks")) || [] : [], old = acks.find((a) => a[0] === page);
+    if (old && no <= old[1]) return this.answer(ws, st);
+    const ack = no ? { plmacks: [...acks.filter((a) => a[0] !== page), [page, no]].slice(-PLENUM_PAGES) } : null;
+    const done = async () => { if (!ack) return; await this.ctx.storage.put(ack); await this.answer(ws, st); };
+    // mit k gilt der Befehl der Folie k, auch wenn inzwischen eine andere läuft – solange k eine Plenums-Folie der laufenden Präsentation ist
+    const spec = m.k === undefined ? livePlenum(st) : livePlenum({ ...st, slide: Number(String(m.k).split(":")[1]), codeShown: false });
+    if (!spec || (m.k !== undefined && m.k !== spec.k)) return done();
+    if (m.op === "show") {   // „Gruppenergebnis sichtbar machen“: nur für die laufende Folie und erst, wenn bewertet wird
+      const cur = livePlenum(st), e = cur && cur.k === spec.k && m.on === true ? (await this.plenums())[spec.k] : null;
+      if (!cur || cur.k !== spec.k || (m.on === true && (!e || e.phase !== "rate")) || !liveReduce(st, m, now)) return done();
+      await this.ctx.storage.put({ state: st, ...ack });
+      return this.broadcast(st);
+    }
     const all = await this.plenums(), e = all[spec.k] || newPlenum(spec.k, spec, lid, now), votes = (await this.ctx.storage.get("pr:" + spec.k)) || {};
-    const id = m.op === "add" ? [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("") : m.id;
-    if (m.op !== "add" && m.id !== undefined && !(typeof m.id === "string" && ARG_ID_RE.test(m.id))) return;
+    const own = typeof m.id === "string" && ARG_ID_RE.test(m.id);
+    const id = m.op !== "add" ? m.id : own && !e.args.some((x) => x.id === m.id) ? m.id : [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (m.op !== "add" && m.id !== undefined && !own) return done();
     const r = plenumCommand(e, votes, { ...m, id });
-    if (r.error) { try { ws.send(JSON.stringify({ t: "plenumerr", code: r.error, op: m.op })); } catch {} return; }
-    if (!r.changed) return;
+    if (r.error) { try { ws.send(JSON.stringify({ t: "plenumerr", code: r.error, op: m.op })); } catch {} return done(); }
+    if (!r.changed) return done();
     if (isId(lid) && !e.lid) e.lid = lid;
     all[spec.k] = e;
     const drop = this.trimPlenums(all, spec.k);
-    await this.ctx.storage.put({ plenums: all, ["pr:" + spec.k]: byVoter(votes) });
+    await this.ctx.storage.put({ plenums: all, ["pr:" + spec.k]: byVoter(votes), ...ack });
     if (drop.length) await this.ctx.storage.delete(drop.map((x) => "pr:" + x));
     if (e.phase !== "rate" && st.plenumShown === spec.n) { st.plenumShown = null; st.v = (st.v || 0) + 1; st.updatedAt = now; await this.ctx.storage.put("state", st); }
     await this.broadcast(st);
+  }
+  // Stand an eine Seite der Lehrkraft, mit ihrer Quittung (plmAck)
+  async answer(ws, st) {
+    try { ws.send(JSON.stringify({ ...(await this.message("teacher", st)), ...ackFor((await this.ctx.storage.get("plmacks")) || [], ws) })); } catch {}
   }
   // Plenen entfernen: alle einer Präsentation (fileId) bzw. alle (all) – samt den Bewertungen
   async dropPlenums({ fileId = null, all = false }) {
@@ -655,8 +677,13 @@ export class LiveRoom extends DurableObject {
     let m; try { m = JSON.parse(String(raw)); } catch { return; }
     if (!m || typeof m !== "object") return;
     const st = await this.state(), now = Date.now();
+    // Kennung der Seite (Paket 4.H4 A) zur Verbindung merken – für die Quittung der Plenums-Befehle
+    if (typeof m.page === "string" && ARG_ID_RE.test(m.page) && pageOf(ws) !== m.page) {
+      let a = null; try { a = ws.deserializeAttachment(); } catch {}
+      try { ws.serializeAttachment({ ...a, page: m.page }); } catch {}
+    }
     if (m.t === "hello") {
-      try { ws.send(JSON.stringify(await this.message("teacher", st))); } catch {}
+      await this.answer(ws, st);
       return;
     }
     // „Ergebnis am Beamer zeigen“ (Nachtrag 46) erst nach dem Ende der Abstimmung – sonst sähe die Klasse das Ergebnis, während noch abgestimmt wird. Vorher nur
@@ -665,9 +692,8 @@ export class LiveRoom extends DurableObject {
     // Wortwolke bzw. Textbündel (Nachtrag 54): sperren, wieder öffnen und ausblenden ändern den Eintrag im Objekt, nicht den Zustand (nur „Am Beamer zeigen“ und – Nachtrag 68 –
     // „für alle sichtbar“ gehen über liveReduce)
     if (m.t === "collect" && m.op !== "show" && m.op !== "all") { await this.collectCommand(m, teacherLid(ws), now); return; }
-    // Plenums-Argumente (Nachtrag 70): Tabelle und Phase ändern den Eintrag im Objekt; „Gruppenergebnis sichtbar machen“ geht über liveReduce – erst, wenn bewertet wird
-    if (m.t === "plenum" && m.op !== "show") { await this.plenumCommand(ws, m, teacherLid(ws), now); return; }
-    if (m.t === "plenum" && m.on === true) { const spec = livePlenum(st), e = spec ? (await this.plenums())[spec.k] : null; if (!e || e.phase !== "rate") return; }
+    // Plenums-Argumente (Nachtrag 70): alle Befehle, auch „Gruppenergebnis sichtbar machen“, mit Quittung (Paket 4.H4 A)
+    if (m.t === "plenum") { await this.plenumCommand(ws, m, teacherLid(ws), now); return; }
     const before = m.t === "start" || m.t === "goto" ? collectSlideOf(st) : null;   // vor liveReduce (verändert st)
     const forAll0 = forAllKey(st);   // „für alle sichtbar“ (Nachtrag 68) vor liveReduce: ändert es sich, bekommen auch die Schüler:innen den Stand
     // Foto vom Tafelbild (Nachtrag 64): die Seite der Lehrkraft schickt beim Start die Sicherungsfolien und Fotos, die sie kennt – nur, wenn das Objekt zu dieser
@@ -745,6 +771,16 @@ export class LiveRoom extends DurableObject {
 
 // so viele Plenen der Plenums-Argumente (Nachtrag 70) hält das Objekt höchstens (je Plenum die Tabelle und getrennt davon die Bewertungen)
 export const PLENUM_KEEP = 30;
+// für so viele Seiten der Lehrkraft merkt sich das Objekt die Quittung der Plenums-Befehle (Paket 4.H4 A)
+export const PLENUM_PAGES = 8;
+function pageOf(ws) {
+  let a = null; try { a = ws.deserializeAttachment(); } catch {}
+  return a && typeof a.page === "string" ? a.page : null;
+}
+function ackFor(acks, ws) {
+  const hit = acks.find((a) => a[0] === pageOf(ws));
+  return hit ? { plmAck: hit[1] } : {};
+}
 // so lange nach dem Ende der letzten Verbindung einer Lehrkraft nimmt eine Umfrage noch Stimmen an (Nachtrag 46: kurzer Verbindungsabbruch im WLAN)
 export const TEACHER_GRACE_MS = 90e3;
 function beamerExpired(ws, now) {
