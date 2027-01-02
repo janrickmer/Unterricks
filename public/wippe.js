@@ -17,7 +17,7 @@
 // mit iPads (nicht Jg. 5/6, nicht Grundschule).
 // Anonym: Die Bewertungen stehen im Durable Object der Sitzung je Prüfwert aus Gerät und Plenum – nie mit Namen; angezeigt werden nur Summen.
 // Reine Funktionen (auch im Worker und in Unit-Tests) – die Anzeige steht in public/wippeview.js und public/wippepanel.js.
-import { cleanSlideLine } from "./shared.js";
+import { cleanSlideLine, NO_PERSONAL_DATA } from "./shared.js";
 
 export const WIPPE_KINDS = ["wippe", "plenum"];
 export const WIPPE_MARK = { wippe: "Unterricks-Argumentationswippe", plenum: "Unterricks-Plenums-Argumente" };
@@ -580,7 +580,7 @@ export const WIPPE_TEXT = {
   title: "Argumentationswippe",
   slide: (n) => (n > 0 ? "Zu Folie " + n + " der Präsentation" : "Aus der Präsentation"),
   argLabel: "Dein Argument",
-  argHint: "Ein Argument je Eintrag – bei längeren Texten kannst du im Feld scrollen.",
+  argHint: "Ein Argument je Eintrag – bei längeren Texten kannst du im Feld scrollen. " + NO_PERSONAL_DATA,
   weightLabel: "Gewicht",
   weightNone: "Gewicht wählen …",
   weightOpt: (w) => weightText(w) + (w > 0 ? " (Pro" : " (Contra") + (Math.abs(w) === 3 ? ", sehr stark)" : Math.abs(w) === 2 ? ", stark)" : ", schwach)"),
@@ -608,7 +608,7 @@ export const WIPPE_TEXT = {
   unshared: "Die Freigabe ist zurückgenommen.",
   shared: (code, num) => "Freigegeben mit dem Kürzel " + code + " (Wippe " + num + ")",
   badCode: "Dein Kürzel: ein bis sechs Buchstaben, Ziffern oder Punkte.",
-  shareInfo: "Deine Lehrkraft sieht deine Wippe mit diesem Kürzel. Sie kann sie der Klasse zeigen, dann ohne das Kürzel, und als Bild mit Kürzel speichern. Schreib nicht deinen vollen Namen hinein. Du kannst die Freigabe jederzeit zurücknehmen; 14 Tage nach der Stunde löscht Unterricks sie von selbst.",
+  shareInfo: "Deine Lehrkraft sieht deine Wippe mit diesem Kürzel. Sie kann sie der Klasse zeigen und als Bild mit Kürzel speichern; beim Zeigen kann die Klasse dein Kürzel in der Liste sehen. Nimm deshalb ein Kürzel, nicht deinen Namen. Du kannst die Freigabe jederzeit zurücknehmen; 14 Tage nach der Stunde löscht Unterricks sie von selbst.",
   blockLabel: (a) => (a.w > 0 ? "Pro-Argument " : "Contra-Argument ") + weightText(a.w) + ": " + a.t + " – zum Ändern antippen",
   imgDone: "Das Bild deiner Argumentationswippe wird heruntergeladen.",
   imgFail: "Das Bild ließ sich gerade nicht erstellen. Bitte versuche es noch einmal.",

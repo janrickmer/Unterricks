@@ -90,7 +90,7 @@ export function wippesPanel({ p, lessonId = null, request, onSaved, others = () 
     shared.hidden = !shares.length;
     paintSum();
     shared.replaceChildren(h("h4", { text: "Freigegebene Wippen" }), h("ul", { class: "wippesharelist" }, shares.map((x) => {
-      const view = h("div", {}), name = "Wippe " + x.num + " · " + x.code + " · " + (x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente") + " · " + TILT_WORD[wippeTilt(x.items)];
+      const view = h("div", {}), name = x.code + " (Wippe " + x.num + ") · " + (x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente") + " · " + TILT_WORD[wippeTilt(x.items)];
       const items = x.items.map((y, i) => ({ id: i.toString(16).padStart(8, "0"), t: y.t, w: y.w }));
       const btn = (text, fn) => h("button", { class: "btn small", type: "button", "aria-label": text + ": " + name, onclick: (e) => fn(e.currentTarget) }, text);
       return h("li", {}, h("p", { text: name + " – " + x.q }), h("div", { class: "row" },

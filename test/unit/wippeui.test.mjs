@@ -254,7 +254,8 @@ async function openPresenter() {
   const socks = [], posts = [], chans = [];
   globalThis.WebSocket = class { constructor(u) { this.url = u; this.readyState = 0; this.sent = []; socks.push(this); } send(m) { this.sent.push(m); } close() { this.readyState = 3; } };
   globalThis.Image = class { set src(v) { this._s = v; } get src() { return this._s || ""; } };
-  globalThis.fetch = async () => new NativeResponse(JSON.stringify({ ok: true, url: "/api/live/l1?r=teacher&u=t&e=1&s=x" }), { headers: { "Content-Type": "application/json" } });
+  const share = { id: "aaaaaaaaaaaaaaaa", q: Q, n: 2, num: 1, code: "AB", items: [{ t: "Schützt die Grundrechte", w: 2 }], at: 0 };
+  globalThis.fetch = async (u) => new NativeResponse(JSON.stringify(String(u).endsWith("/wippe-shares") ? { ok: true, shares: [share] } : { ok: true, url: "/api/live/l1?r=teacher&u=t&e=1&s=x" }), { headers: { "Content-Type": "application/json" } });
   globalThis.BroadcastChannel = class { constructor() { chans.push(this); } postMessage(m) { posts.push(structuredClone(m)); } close() {} };
   const { startPresenter } = await import("../../public/presenter.js");
   // Folie 2 Wippe, Folie 3 Plenum, Folie 4 Umfrage und zugleich Wippe (die Umfrage gewinnt), Folie 5 Codefolie mit Plenum (gilt nicht)
@@ -290,9 +291,12 @@ test("Präsentationsansicht: Start-Nachricht mit den geltenden Wippe-/Plenums-Fo
     assert.equal(P.root.querySelector(".wzpane").hidden, false);
     assert.equal(P.root.querySelector(".stage .bm-share").hidden, false);
     assert.deepEqual(P.raw().at(-1), { t: "goto", slide: 2, wz: true });
-    // ein Bildschirm: die Liste ist zugeklappt, Einträge ohne Kürzel (Paket 4.H4 D); das Stylesheet hebt „hidden“ nicht auf
+    // ein Bildschirm: die Liste ist zugeklappt (Paket 4.H4 D); aufgeklappt sind die Einträge nach dem Kürzel benannt; das Stylesheet hebt „hidden“ nicht auf
     await D.sleep(20);
     assert.equal(P.root.querySelector(".wzpane ul").hidden, true);
+    P.root.querySelector(".wz-toggle").click();
+    assert.equal(P.root.querySelector(".wzpane ul").hidden, false);
+    assert.match(P.root.querySelector(".wzpane ul button").textContent, /^AB \(Wippe 1\) · 1 Argument · /);
     assert.match(src("public/styles.css"), /\.presenter \.wzpane \[hidden\] \{ display: none; \}/);
     D.press("ArrowRight");
     assert.equal(P.root.querySelector(".wzpane").hidden, true);

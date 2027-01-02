@@ -15,7 +15,7 @@
 // Anonym: Gesammelt wird im Durable Object der Sitzung – je Sammlung die Einträge und getrennt davon je Gerät nur die Zahl seiner Einträge (Prüfwert aus Gerät und
 // Sammlung); welcher Eintrag von welchem Gerät kam, wird nie gespeichert.
 // Reine Funktionen (auch im Worker und in Unit-Tests) – die Anzeige steht in public/collectview.js und public/collectpanel.js.
-import { cleanSlideLine } from "./shared.js";
+import { cleanSlideLine, NO_PERSONAL_DATA } from "./shared.js";
 
 export const COLLECT_KINDS = ["cloud", "texts"];
 export const COLLECT_MARK = { cloud: "Unterricks-Wortwolke", texts: "Unterricks-Textbündel" };
@@ -386,7 +386,7 @@ export const COLLECT_STUDENT = {
   cloud: {
     title: "Wortwolke",
     label: "Dein Begriff",
-    hint: (max) => "Schicke deine Begriffe einzeln – höchstens " + unitText("cloud", max) + " von diesem Gerät. Die Wortwolke ist anonym: Gespeichert wird nur, welche Begriffe genannt wurden und wie oft – nicht, wer sie geschickt hat.",
+    hint: (max) => "Schicke deine Begriffe einzeln – höchstens " + unitText("cloud", max) + " von diesem Gerät. Die Wortwolke ist anonym: Gespeichert wird nur, welche Begriffe genannt wurden und wie oft – nicht, wer sie geschickt hat. " + NO_PERSONAL_DATA,
     go: "Begriff senden",
     left: (n) => (n === 1 ? "Du kannst noch 1 Begriff schicken." : "Du kannst noch " + n + " Begriffe schicken."),
     done: "Danke – du hast alle deine Begriffe geschickt.",
@@ -396,7 +396,7 @@ export const COLLECT_STUDENT = {
   texts: {
     title: "Textbündel",
     label: "Dein Text",
-    hint: (max) => "Schreibe einen kurzen Text (höchstens " + COLLECT_LIMITS.text + " Zeichen) – höchstens " + unitText("texts", max) + " von diesem Gerät. Das Textbündel ist anonym: Gespeichert wird nur der Text – nicht, wer ihn geschickt hat.",
+    hint: (max) => "Schreibe einen kurzen Text (höchstens " + COLLECT_LIMITS.text + " Zeichen) – höchstens " + unitText("texts", max) + " von diesem Gerät. Das Textbündel ist anonym: Gespeichert wird nur der Text – nicht, wer ihn geschickt hat. " + NO_PERSONAL_DATA,
     go: "Text senden",
     left: (n) => (n === 1 ? "Du kannst noch 1 Text schicken." : "Du kannst noch " + n + " Texte schicken."),
     done: "Danke – dein Text ist angekommen.",
