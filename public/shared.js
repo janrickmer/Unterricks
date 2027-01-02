@@ -627,6 +627,8 @@ export const MATERIAL_SLIDE_REVEAL = "Material mit eigener Materialfolie sehen d
 export const CODE_SLIDE_LIMITS = { slides: 60, lines: 4, line: 160 };   // Prompt: höchstens drei Zeilen – eine umbrochene mehr geht noch
 const MARK_SRC = "u\\s?n\\s?t\\s?e\\s?r\\s?r\\s?i\\s?c\\s?k\\s?s\\s?[-\\u2010\\u2011\\u2013\\u2014]?\\s?c\\s?o\\s?d\\s?e\\s?f\\s?o\\s?l\\s?i\\s?e";   // auch gesperrt gesetzt (PDF.js fügt Leerzeichen ein)
 const MARK_RE = new RegExp(MARK_SRC, "i");
+// Bitte an Feldern, in die Schüler:innen frei schreiben
+export const NO_PERSONAL_DATA = "Gib keine persönlichen Daten ein (z. B. Namen, Adresse, Gesundheit).";
 export const cleanSlideLine = (s, max) => String(s == null ? "" : s).normalize("NFC").replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, " ")
   .replace(/\s+/g, " ").trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trim();
 // Erklärsatz zur Marke („Hier zeigt Unterricks den QR-Code und den Sitzungscode.“) – auch umbrochen: Zeilen, die nur ein Stück davon sind

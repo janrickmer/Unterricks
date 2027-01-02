@@ -801,7 +801,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     wzPaint(); sendWzWin();
   }
   const wzPick = (id) => { wzId = id; live.send({ t: "wippeshow", id }); wzPaint(); sendWzWin(); };
-  const wzLine = (x, code) => ["Wippe " + x.num, ...(code ? [x.code] : []), x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente", TILT_WORD[wippeTilt(x.items)]].join(" · ");
+  const wzLine = (x) => [x.code + " (Wippe " + x.num + ")", x.items.length === 1 ? "1 Argument" : x.items.length + " Argumente", TILT_WORD[wippeTilt(x.items)]].join(" · ");
   const wzGraphic = (x) => { const g = wippeGraphic({ label: x.q }); g.set(x.items.map((y, i) => ({ id: i.toString(16).padStart(8, "0"), t: y.t, w: y.w }))); return g.el; };
   function wzPaint() {
     const q = wzQ(), sep = separate(), a = document.activeElement, had = !!a && wzPane.contains(a) ? a.getAttribute("data-wz") : null;
@@ -822,7 +822,7 @@ export async function startPresenter({ lessonId, file, token, startSlide = 0, on
     if (key === wzKey) return;
     wzKey = key;
     wzList.replaceChildren(...list.map((x) => h("li", {}, h("button", { class: "btn small" + (x.id === (sep ? wzView : wzId) ? " on" : ""), type: "button", "data-wz": x.id, "aria-pressed": String(x.id === (sep ? wzView : wzId)),
-      onclick: () => { if (sep) { wzView = wzView === x.id ? null : x.id; wzPaint(); } else wzPick(wzId === x.id ? null : x.id); } }, wzLine(x, sep)))));
+      onclick: () => { if (sep) { wzView = wzView === x.id ? null : x.id; wzPaint(); } else wzPick(wzId === x.id ? null : x.id); } }, wzLine(x)))));
     const v = sep ? list.find((x) => x.id === wzView) : null;
     wzPrev.replaceChildren(...(v ? [wzGraphic(v), h("button", { class: "btn small primary", type: "button", "data-wz": "beam", onclick: () => wzPick(wzId === v.id ? null : v.id) }, wzId === v.id ? "Vom Beamer nehmen" : "Am Beamer zeigen")] : []));
     if (had) { const b = wzPane.querySelector('[data-wz="' + had + '"]'); if (b) try { b.focus({ preventScroll: true }); } catch {} }

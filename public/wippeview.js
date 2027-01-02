@@ -9,6 +9,7 @@
 //  • plenumBoard / beamerPlenum – Tabelle bzw. Gruppenergebnis groß (Beamer, Präsentationsansicht der Lehrkraft)
 // Nur textContent – nie innerHTML. Die Farben der Wippe sind fest (sie ist ein Bild, auch im dunklen Modus auf Weiß – Kontrast AA).
 import { h, clear, store, modal, downloadBlob, busy, rand } from "./ui.js";
+import { NO_PERSONAL_DATA } from "./shared.js";
 import { WIPPE_GEO as G, WIPPE_COLORS as C, WIPPE_TEXT as T, PLENUM_TEXT as PT, WIPPE_LIMITS, WEIGHTS, WIPPE_STORE_KEY, weightText, approxMeasure, wippeLayout,
   tiltText, wippeFileName, cleanLocalWippes, localUnlock, localArg, cleanArgText, cleanPlenumState, plenumResult, pointsText, plenumErrorText, PLENUM_ERRORS, questionKey, wippeTaskOf, isWeight, cleanShareCode, cleanShareItems } from "./wippe.js";
 
@@ -288,7 +289,7 @@ export function studentWippes({ lessonId, store: keep = store, onChange = null, 
       const eErr = h("p", { class: "err small hidden", role: "alert", id: pre + "-edit-err" });
       const back = () => { if (opener && opener.isConnected) { try { opener.focus(); } catch {} } else ta.focus(); };
       modal({ title: T.editTitle, onClose: () => setTimeout(back, 0),
-        body: h("div", { class: "wippe-edit" }, h("label", { for: pre + "-edit", text: T.argLabel }), eTa, h("label", { for: pre + "-edit-w", text: T.weightLabel }), eSel, eErr),
+        body: h("div", { class: "wippe-edit" }, h("label", { for: pre + "-edit", text: T.argLabel }), eTa, h("label", { for: pre + "-edit-w", text: T.weightLabel }), eSel, h("p", { class: "hint", text: NO_PERSONAL_DATA }), eErr),
         actions: [
           { label: T.remove, class: "danger", onClick: () => {
             const r = localArg(read(), id, "del", { id: item.id });

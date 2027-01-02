@@ -215,7 +215,7 @@ main.narrow { max-width: 780px; }
 label { display: block; font-weight: 700; font-size: .95rem; margin-bottom: .3rem; }
 .field { margin-bottom: .95rem; }
 .hint { font-size: .9rem; color: var(--muted); margin-top: .35rem; }
-input[type=text], input[type=password], input[type=number], input[type=date], input[type=search], input:not([type]), select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=number], input[type=date], input[type=search], input:not([type]), select, textarea {
   width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line-ui); border-radius: var(--radius-s); padding: .6rem .75rem; min-height: 44px;
   transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
 textarea { resize: vertical; min-height: 5rem; line-height: 1.5; }

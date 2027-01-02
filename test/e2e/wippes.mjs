@@ -208,7 +208,7 @@ export async function wippesE2E({ browser, tp, BASE, T, ok, OUT, SHOT, horizonta
     ok(badCode === WT.badCode && await wb.getByRole("button", { name: WT.unshare }).isVisible() && await wb.getByRole("button", { name: WT.shareUpdate }).isHidden(), "freigegeben mit Kürzel (ein ungültiges wird abgelehnt): „" + WT.shared("AB.1", 1) + "“");
     await p2.keyboard.press("ArrowRight");
     const wz = pr.locator(".wzpane");
-    await wz.getByRole("button", { name: /Wippe 1 · AB\.1 · 3 Argumente/ }).click();
+    await wz.getByRole("button", { name: /AB\.1 \(Wippe 1\) · 3 Argumente/ }).click();
     await bw.locator(".bm-share .bpl-kick").waitFor({ timeout: 10000 });
     ok(await bw.locator(".bm-share .wippe-svg").count() === 0 && (await pr.locator(".counter").textContent()).includes("2 / 5") && await s1.locator(".bm-share").count() === 0,
       "Folie zum Zeigen: Foliennummer bleibt 2 / 5; am Beamer die Frage, die Wippe erst mit „Am Beamer zeigen“");
